@@ -417,7 +417,7 @@
             "keen::ecs::RenderTransform.transform",
             "keen::WorldTransform.scale"
           ],
-          "at": "native/services/visuals/body_scale.cpp:140"
+          "at": "native/services/visuals/body_scale.cpp:141"
         }
       ],
       "api": [
@@ -430,10 +430,10 @@
         "KilnVisualsApi.body_shapes"
       ],
       "evidence": [
-        "native/services/visuals/body_scale.cpp:144",
-        "native/services/visuals/body_scale.cpp:247",
+        "native/services/visuals/body_scale.cpp:145",
+        "native/services/visuals/body_scale.cpp:248",
         "docs/re/character-editor-body.md:33",
-        "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:447"
+        "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:454"
       ],
       "confidence": "checked",
       "note": "char-1b-body (0.2.0-dev.33): AFTER wraps (systems.wraps.client) on the client world's render_transform programs, installed from the first shaped entity on; rows come from kiln:bodies (server to Kiln clients) or a host's own table. Colliders, step height, camera and the game's transform stay as they are. Host tests only (native/services/visuals/tests/body_scale_test.cpp); not seen in a real client."
@@ -469,7 +469,7 @@
             "keen::ecs::Offset.localOffset",
             "keen::ecs::Offset.worldOffset"
           ],
-          "at": "native/services/visuals/body_scale_core.h:265"
+          "at": "native/services/visuals/body_scale_core.h:277"
         }
       ],
       "api": [
@@ -478,8 +478,8 @@
         "KilnVisualsApi.body_shapes"
       ],
       "evidence": [
-        "native/services/visuals/body_scale.cpp:154",
-        "native/services/visuals/body_scale_core.h:282",
+        "native/services/visuals/body_scale.cpp:155",
+        "native/services/visuals/body_scale_core.h:294",
         "docs/re/character-editor-body.md:32"
       ],
       "confidence": "checked",
