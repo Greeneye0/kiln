@@ -4263,6 +4263,9 @@
       "other": "这些文件可能已被杀毒软件移除。"
     },
     "filesMissingSfUpdater": "ShroudForge 的更新程序已将 dinput8.dll 移至其回收站。",
+    "filesMissingAntivirusOthers": {
+      "other": "其他文件可能已被杀毒软件移除。"
+    },
     "filesMissingRepair": {
       "other": "点击「修复」可补回缺失的文件。"
     },

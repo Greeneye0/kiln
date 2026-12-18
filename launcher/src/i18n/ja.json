@@ -3886,6 +3886,9 @@
       "other": "ウイルス対策ソフトが削除した可能性があります。"
     },
     "filesMissingSfUpdater": "ShroudForge の Updater が dinput8.dll をごみ箱に移動しました。",
+    "filesMissingAntivirusOthers": {
+      "other": "ほかのファイルはウイルス対策ソフトが削除した可能性があります。"
+    },
     "filesMissingRepair": {
       "other": "「修復」で元に戻せます。"
     },

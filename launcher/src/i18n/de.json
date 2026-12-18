@@ -3955,6 +3955,10 @@
       "other": "Ein Virenschutz hat sie womöglich entfernt."
     },
     "filesMissingSfUpdater": "Der ShroudForge-Updater hat dinput8.dll in seinen Papierkorb verschoben.",
+    "filesMissingAntivirusOthers": {
+      "one": "Die andere Datei hat womöglich ein Virenschutz entfernt.",
+      "other": "Die anderen Dateien hat womöglich ein Virenschutz entfernt."
+    },
     "filesMissingRepair": {
       "one": "Reparieren legt sie zurück.",
       "other": "Reparieren legt sie zurück."

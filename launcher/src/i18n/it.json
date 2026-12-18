@@ -4923,6 +4923,10 @@
       "other": "Potrebbe averli rimossi un antivirus."
     },
     "filesMissingSfUpdater": "L'Updater di ShroudForge ha spostato dinput8.dll nel proprio cestino.",
+    "filesMissingAntivirusOthers": {
+      "one": "Un antivirus potrebbe aver rimosso l'altro file.",
+      "other": "Un antivirus potrebbe aver rimosso gli altri file."
+    },
     "filesMissingRepair": {
       "one": "Ripara lo rimette a posto.",
       "other": "Ripara li rimette a posto."

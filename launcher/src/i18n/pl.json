@@ -5105,6 +5105,12 @@
       "other": "Mógł je usunąć antywirus."
     },
     "filesMissingSfUpdater": "Updater ShroudForge przeniósł plik dinput8.dll do swojego kosza.",
+    "filesMissingAntivirusOthers": {
+      "one": "Drugi plik mógł usunąć antywirus.",
+      "few": "Pozostałe pliki mógł usunąć antywirus.",
+      "many": "Pozostałe pliki mógł usunąć antywirus.",
+      "other": "Pozostałe pliki mógł usunąć antywirus."
+    },
     "filesMissingRepair": {
       "one": "„Napraw” go przywróci.",
       "few": "„Napraw” je przywróci.",

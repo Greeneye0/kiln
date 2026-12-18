@@ -1254,7 +1254,9 @@ fn check_kiln_files(
         ("Some Kiln files are missing and others have changed.".into(),
          format!("{} missing and {} changed. Repair reinstalls Kiln {version} and backs up the files it replaces.", missing.len(), changed.len()))
     } else if !missing.is_empty() {
-        let why = if st.dinput8_recycled_by_shroudforge {
+        let why = if st.dinput8_recycled_by_shroudforge && missing.len() > 1 {
+            "ShroudForge's Updater moved dinput8.dll to its recycle bin; an antivirus may have removed the others."
+        } else if st.dinput8_recycled_by_shroudforge {
             "ShroudForge's Updater moved dinput8.dll to its recycle bin."
         } else {
             "An antivirus often removes DLLs like these."

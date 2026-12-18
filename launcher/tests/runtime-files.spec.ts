@@ -106,6 +106,7 @@ test("dinput8.dll moved by ShroudForge's Updater plus another missing DLL names 
   );
   const missing = banner(page, "Files missing");
   await expect(missing).toContainText("ShroudForge's Updater moved dinput8.dll to its recycle bin.");
-  await expect(missing).toContainText("An antivirus may have removed it. Repair puts them back.");
+  await expect(missing).toContainText("ShroudForge's Updater moved dinput8.dll to its recycle bin. An antivirus may have removed the other file. Repair puts them back.");
+  await expect(missing).not.toContainText("removed it");
   await expect(missing.getByRole("button", { name: "Antivirus help" })).toBeVisible();
 });

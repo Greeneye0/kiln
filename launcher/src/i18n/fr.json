@@ -3955,6 +3955,10 @@
       "other": "Un antivirus les a peut-être supprimés."
     },
     "filesMissingSfUpdater": "L'outil de mise à jour de ShroudForge a déplacé dinput8.dll dans sa corbeille.",
+    "filesMissingAntivirusOthers": {
+      "one": "Un antivirus a peut-être supprimé l'autre fichier.",
+      "other": "Un antivirus a peut-être supprimé les autres fichiers."
+    },
     "filesMissingRepair": {
       "one": "« Réparer » le remet en place.",
       "other": "« Réparer » les remet en place."

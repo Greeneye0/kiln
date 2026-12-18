@@ -163,9 +163,11 @@ export default function RuntimePage() {
           <div data-testid="runtime-missing-files">{rich("runtime.filesMissingText", { count: files.missing.length, files: <span className="k-mono">{fewPaths(files.missing, game.platform)}</span> })}</div>
           <div>
             {files.sfUpdater && <>{t("runtime.filesMissingSfUpdater")} </>}
-            {((!files.sfUpdater && files.dll) || (files.sfUpdater && files.otherDll)) && (
-              <>{t("runtime.filesMissingAntivirus", { count: files.sfUpdater ? files.missing.filter((f) => f.toLowerCase() !== "dinput8.dll").length : files.missing.length })} </>
+            {/* after naming the Updater, "removed it" would read as dinput8.dll: name the others as others */}
+            {files.sfUpdater && files.otherDll && (
+              <>{t("runtime.filesMissingAntivirusOthers", { count: files.missing.filter((f) => f.toLowerCase() !== "dinput8.dll").length })} </>
             )}
+            {!files.sfUpdater && files.dll && <>{t("runtime.filesMissingAntivirus", { count: files.missing.length })} </>}
             {st?.repairBlocked ? null : installedBundle ? t("runtime.filesMissingRepair", { count: files.missing.length }) : t("runtime.filesMissingNoBundle", { count: files.missing.length, version: current ?? "" })}
             {((!files.sfUpdater && files.dll) || (files.sfUpdater && files.otherDll)) && (
               <> <button type="button" className="k-link" onClick={() => void api.appOpenUrl(ANTIVIRUS_DOCS).catch((e) => toast.error(e))}>{t("runtime.antivirusHelp")}</button></>

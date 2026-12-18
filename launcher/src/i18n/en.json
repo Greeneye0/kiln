@@ -5151,6 +5151,10 @@
       "other": "An antivirus may have removed them."
     },
     "filesMissingSfUpdater": "ShroudForge's Updater moved dinput8.dll to its recycle bin.",
+    "filesMissingAntivirusOthers": {
+      "one": "An antivirus may have removed the other file.",
+      "other": "An antivirus may have removed the other files."
+    },
     "filesMissingRepair": {
       "one": "Repair puts it back.",
       "other": "Repair puts them back."

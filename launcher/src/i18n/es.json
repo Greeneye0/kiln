@@ -3955,6 +3955,10 @@
       "other": "Puede que un antivirus los haya eliminado."
     },
     "filesMissingSfUpdater": "El actualizador de ShroudForge movió dinput8.dll a su papelera.",
+    "filesMissingAntivirusOthers": {
+      "one": "Puede que un antivirus haya eliminado el otro archivo.",
+      "other": "Puede que un antivirus haya eliminado los otros archivos."
+    },
     "filesMissingRepair": {
       "one": "Reparar lo repone.",
       "other": "Reparar los repone."

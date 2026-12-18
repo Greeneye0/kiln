@@ -3955,6 +3955,10 @@
       "other": "Um antivírus pode tê-los removido."
     },
     "filesMissingSfUpdater": "O Updater do ShroudForge moveu dinput8.dll para a lixeira dele.",
+    "filesMissingAntivirusOthers": {
+      "one": "Um antivírus pode ter removido o outro arquivo.",
+      "other": "Um antivírus pode ter removido os outros arquivos."
+    },
     "filesMissingRepair": {
       "one": "Reparar o coloca de volta.",
       "other": "Reparar os coloca de volta."
