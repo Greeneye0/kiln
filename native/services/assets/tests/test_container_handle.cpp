@@ -5,7 +5,10 @@
 // the game opens Kiln's container once (flags 0x2000080) and closes it, the queue's completion port gets that value back,
 // then the game opens it again (0x60000080) and joins it to the port. Only the handle that joined is answered, and a
 // handle the game closes is forgotten, so a later file that gets the same value reads its own bytes.
+// 0.2.0-dev.33.13: Ultimate ASI Loader writing Windows' own CreateFileW back over Kiln's hook (the game then opens Kiln's
+// container past Kiln), and Kiln's hook put back by the slot check (iat_reassert.h, as reassert_content_imports does).
 #include "../container_disk.h"
+#include "../iat_reassert.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdarg>
@@ -137,6 +140,18 @@ std::atomic<uint64_t> g_reads{0}, g_read_bytes{0}, g_read_misses{0};
 
 #include "container_handle.inc"
 }  // namespace ka
+
+// Ultimate ASI Loader's own CreateFileW hook (it calls on to Windows' own function): in the game's slot before Kiln's at
+// boot, so Kiln's hook called on through it. And a DLL that hooked after Kiln: it calls on to Kiln's hook.
+static int ual_calls = 0, late_calls = 0;
+static HANDLE WINAPI ual_CreateFileW(LPCWSTR n, DWORD a, DWORD s, LPSECURITY_ATTRIBUTES sa, DWORD d, DWORD f, HANDLE t) {
+    ++ual_calls;
+    return ka::fake_CreateFileW(n, a, s, sa, d, f, t);
+}
+static HANDLE WINAPI late_CreateFileW(LPCWSTR n, DWORD a, DWORD s, LPSECURITY_ATTRIBUTES sa, DWORD d, DWORD f, HANDLE t) {
+    ++late_calls;
+    return ka::hk_CreateFileW(n, a, s, sa, d, f, t);
+}
 
 static int failures = 0;
 static void check(bool ok, const std::string& what) {
@@ -303,5 +318,80 @@ int main() {
     check(duplicate.queue() == ka::disk::Queue::Ambiguous && !ka::g_disk_open.load(),
           "disk.open: two qualifying readers cannot identify a single queue handle");
     ka::disk::active().store(nullptr);
+    ka::g_disk_admitting = false;
+
+    // 9. 0.2.0-dev.33.13, Ultimate ASI Loader loaded before Kiln: at boot its CreateFileW hook was in the game's import slot,
+    //    so Kiln's hook calls on through it (install_content_hooks keeps what the slot held). Later UAL writes back what it
+    //    saved there, Windows' own function, over Kiln's hook: the game opens Kiln's container past Kiln, the open never
+    //    becomes Kiln's, and its reads are the empty file's (mods' models invisible). The slot check before the queue puts
+    //    Kiln's hook back, calling on through Windows' own function: the next open, its port join and its reads are Kiln's.
+    {
+        using CreateFileWFn = HANDLE(WINAPI*)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+        ka::g_disk_on.store(false);
+        ka::g_file.store(nullptr);
+        ka::g_port.store(nullptr);
+        // the game exe's import slots, as the game calls them (CreateIoCompletionPort and ReadFile stay Kiln's)
+        CreateFileWFn iat_CreateFileW = &ka::hk_CreateFileW;
+        auto* const iat_port = &ka::hk_CreateIoCompletionPort;
+        ka::g_CreateFileW = &ual_CreateFileW;  // Kiln's `next` from boot: what the slot held before Kiln's hook
+        next_handles = {H(0x5100)};
+        HANDLE port2 = iat_port(INVALID_HANDLE_VALUE, nullptr, 0, 0);
+        iat_CreateFileW = &ka::fake_CreateFileW;  // UAL puts Windows' own function back
+        const uint32_t opens = ka::g_container_opens.load();
+        next_handles = {H(0x5000)};
+        HANDLE missed = iat_CreateFileW(kKiln, GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+        iat_port(missed, port2, 57, 0);
+        real_reads.clear();
+        posted.clear();
+        check(missed == H(0x5000) && ka::g_container_opens.load() == opens && ka::g_file.load() == nullptr && ka::g_port.load() == nullptr,
+              "ual.put_back: the game opens Kiln's container past Kiln's hook: Kiln never sees it, its port join is not Kiln's");
+        check(read(missed, 4096, buf, 8, &ov) && real_reads.size() == 1 && buf[0] == 0xAB && posted.empty(),
+              "ual.put_back: its reads are the empty file's (before this fix: mods' models invisible)");
+        ka::hk_CloseHandle(missed);
+
+        // the slot check before the queue (reassert_content_imports): Windows' own function in the slot is put back
+        const ka::SlotResult r = ka::reassert_slot(reinterpret_cast<const void*>(iat_CreateFileW), &ka::hk_CreateFileW,
+                                                   &ka::fake_CreateFileW, &ka::g_CreateFileW, [&](void* v) {
+                                                       iat_CreateFileW = reinterpret_cast<CreateFileWFn>(v);
+                                                       return true;
+                                                   });
+        check(r.state == ka::SlotState::PutBack && r.written && iat_CreateFileW == &ka::hk_CreateFileW &&
+                  ka::g_CreateFileW == &ka::fake_CreateFileW,
+              "ual.rehook: Kiln's hook back in the slot, calling on through Windows' own function (not UAL's stale hook)");
+        check(ka::check_slot(reinterpret_cast<const void*>(iat_port), reinterpret_cast<const void*>(&ka::hk_CreateIoCompletionPort),
+                             reinterpret_cast<const void*>(&ka::fake_CreateIoCompletionPort)) == ka::SlotState::Ours,
+              "ual.rehook: a slot that is still Kiln's is left as it is");
+
+        const int ual_before = ual_calls;
+        next_handles = {H(0x5200)};
+        HANDLE kiln2 = iat_CreateFileW(kKiln, GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+        check(kiln2 == H(0x5200) && ka::g_container_opens.load() == opens + 1 && ual_calls == ual_before,
+              "ual.rehook: the next open is Kiln's again (counted), through Windows' own function");
+        check(iat_port(kiln2, port2, 57, 0) == port2 && ka::g_file.load() == kiln2 && ka::g_port.load() == port2 &&
+                  ka::g_port_key.load() == 57,
+              "ual.rehook: it joins the completion port: Kiln's container");
+        real_reads.clear();
+        posted.clear();
+        std::memset(buf, 0xEE, sizeof buf);
+        check(read(kiln2, 4096 - 4, buf, sizeof buf, &ov) && real_reads.empty() && std::memcmp(buf, want, sizeof want) == 0 &&
+                  posted.size() == 1 && posted[0].port == port2 && posted[0].key == 57,
+              "ual.rehook: ReadFile serves Kiln's blob, with a completion on the queue's port");
+
+        // a DLL that hooked after Kiln (it calls on to Kiln's hook) is foreign: left in the slot, and Kiln still sees opens
+        CreateFileWFn chained = &late_CreateFileW;
+        int writes = 0;
+        const ka::SlotResult f = ka::reassert_slot(reinterpret_cast<const void*>(chained), &ka::hk_CreateFileW, &ka::fake_CreateFileW,
+                                                   &ka::g_CreateFileW, [&](void*) {
+                                                       ++writes;
+                                                       return true;
+                                                   });
+        next_handles = {H(0x5300)};
+        HANDLE via = chained(kKiln, GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+        check(f.state == ka::SlotState::Foreign && !f.written && writes == 0 && ka::g_CreateFileW == &ka::fake_CreateFileW &&
+                  via == H(0x5300) && late_calls == 1 && ka::g_container_opens.load() == opens + 2,
+              "ual.foreign: a DLL that chains to Kiln's hook is never overwritten, and Kiln still sees the open through it");
+        ka::hk_CloseHandle(via);
+        ka::hk_CloseHandle(kiln2);
+    }
     return failures ? 1 : 0;
 }

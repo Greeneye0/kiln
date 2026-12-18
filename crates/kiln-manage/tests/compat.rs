@@ -344,7 +344,11 @@ fn the_shipped_order_rule_on_an_imported_auto_loot_plus() {
     let a = profile::activate(&dirs, &p2.id, &inst).unwrap();
     assert!(!a.warnings.iter().any(|w| w == shipped), "{:?}", a.warnings);
     let c = chain::read(&game).unwrap();
-    assert!(c.late.len() == 1 && c.late[0].path.ends_with("AutoLootPlus.dll"), "its own switch decides: {c:?}");
+    // its own switch decides; UAL loads late by its own shipped rule (ultimate-asi-loader-after-kiln, 0.2.0-dev.33.13)
+    assert!(c.late.len() == 2 && c.late.iter().any(|e| e.path.ends_with("AutoLootPlus.dll")) && c.late.iter().any(|e| e.path == "..\\xinput9_1_0.dll"),
+        "{c:?}");
+    let text = chain::read_raw(&game).unwrap();
+    assert!(text.contains("; kiln rule ultimate-asi-loader-after-kiln\r\n..\\xinput9_1_0.dll") && !text.contains("auto-loot-plus-before"), "{text}");
 }
 
 /// Kiln's shipped rules (native/core/compat-rules.json, installed as <game>/kiln/compat-rules.json by the runtime's
@@ -355,5 +359,7 @@ fn the_shipped_rules_read() {
     let (rules, errors) = compat::parse_rules(&bytes, RuleSource::Kiln);
     assert!(errors.is_empty(), "{errors:?}");
     assert!(rules.iter().any(|r| r.rule.id == "auto-loot-plus-before-ultimate-asi-loader" && r.rule.action == RuleAction::Before));
+    assert!(rules.iter().any(|r| r.rule.id == "ultimate-asi-loader-after-kiln" && r.rule.action == RuleAction::Late
+        && r.rule.subject == Some(compat::Matcher::Engine("ultimate-asi-loader".into()))));
     assert!(rules.iter().all(|r| !r.rule.message.trim().is_empty()), "{rules:?}");
 }

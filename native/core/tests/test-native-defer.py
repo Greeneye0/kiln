@@ -85,7 +85,7 @@ int main(int, char** argv){
  auto shipped=parse_rules(shipped_text.str(),"shipped");
  {std::vector<std::string> ids;for(const auto& r:shipped.rules)ids.push_back(r.id);
   const std::vector<std::string> want={"shroudtopia-item-skill-text-original-code","auto-loot-plus-before-ultimate-asi-loader",
-   "auto-loot-plus-beside-kiln-auto-loot","auto-loot-plus-eml-beside-kiln-auto-loot","xhl-auto-loot-beside-kiln-auto-loot",
+   "ultimate-asi-loader-after-kiln","auto-loot-plus-beside-kiln-auto-loot","auto-loot-plus-eml-beside-kiln-auto-loot","xhl-auto-loot-beside-kiln-auto-loot",
    "xhl-auto-loot-eml-beside-kiln-auto-loot","xhl-auto-loot-xhl-beside-kiln-auto-loot",
    "livemap-known-hooks","creative-mode-building-tools-hud-dispatch","creative-mode-building-tools-native-hud-dispatch",
    "transmog-station-building-tools-ui-text","transmog-station-building-tools-native-ui-text"};

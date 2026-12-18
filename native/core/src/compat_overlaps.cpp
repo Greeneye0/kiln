@@ -423,34 +423,49 @@ Outcome outcome_of(const Rule& r, const std::vector<ChainRow>& rows, const Facts
     }
     const std::string what = matcher_text(r.subject);
     if (r.action == "late") {
-        if (r.subject.kind != Matcher::Kind::Module) {
+        if (r.subject.kind == Matcher::Kind::Symbol) {
             o.applied = false;
-            o.note = "only a chain entry (a module) can load late, not " + what + "; nothing was changed";
+            o.note = "only a chain entry can load late, not " + what + "; nothing was changed";
             return o;
         }
+        // A module names rows by file name. 0.2.0-dev.33.13: an engine or a mod names the rows whose DLL is that, as for
+        // `before` (rows_of): the shipped ultimate-asi-loader-after-kiln rule names Ultimate ASI Loader by its export,
+        // whatever the launcher chained it as. The notes name a module as the rule does, else the rows' files.
         std::vector<const ChainRow*> on;
-        subject_rows(r, rows, &on);
+        std::string name = r.subject.value;
+        if (r.subject.kind == Matcher::Kind::Module) {
+            subject_rows(r, rows, &on);
+        } else {
+            std::vector<size_t> at;
+            for (size_t i : rows_of(r.subject, rows)) {
+                if (!rows[i].on()) continue;
+                at.push_back(i);
+                on.push_back(&rows[i]);
+            }
+            if (!at.empty()) name = files_of(at, rows);
+        }
         auto any_of = [&](bool ChainRow::*flag) {
             return std::any_of(on.begin(), on.end(), [&](const ChainRow* c) { return c->*flag; });
         };
         if (on.empty()) {
             o.applied = false;
-            o.note = "no chain entry named " + r.subject.value + " in this start; nothing to move";
+            o.note = r.subject.kind == Matcher::Kind::Module ? "no chain entry named " + r.subject.value + " in this start; nothing to move"
+                                                             : "no chain entry of this start is " + what + "; nothing to move";
         } else if (any_of(&ChainRow::loader)) {
             // the proxy loads EMF's loader normally whatever chain.ini says: it holds the start of the game
             o.applied = false;
-            o.note = r.subject.value + " is EMF's loader: it starts EMF itself, so it always loads first and cannot be moved late";
+            o.note = name + " is EMF's loader: it starts EMF itself, so it always loads first and cannot be moved late";
         } else if (any_of(&ChainRow::late_ignored)) {
             o.applied = false;
-            o.note = r.subject.value + " is named in chain.ini [late], but another loader started it first, so it did not load late";
+            o.note = name + " is named in chain.ini [late], but another loader started it first, so it did not load late";
         } else if (std::all_of(on.begin(), on.end(), [](const ChainRow* c) { return c->late; })) {
-            o.note = r.subject.value + " already loads late";
+            o.note = name + " already loads late";
         } else if (any_of(&ChainRow::started_by_loader)) {
             o.applied = false;
-            o.note = r.subject.value + " is started by EMF's loader (dinput8-chain.ini), so chain.ini [late] cannot move it";
+            o.note = name + " is started by EMF's loader (dinput8-chain.ini), so chain.ini [late] cannot move it";
         } else {
             o.applied = false;
-            o.note = "rule " + r.id + " asks " + r.subject.value + " to load late; apply it in the launcher";
+            o.note = "rule " + r.id + " asks " + name + " to load late; apply it in the launcher";
         }
         return o;
     }

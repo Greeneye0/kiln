@@ -463,6 +463,33 @@ only as "Ultimate ASI Loader late, Auto Loot Plus not". The rule writes exactly 
   launcher shows "A rule file did not read: ... unknown variant `before`"; the core logs `rule #1: unknown key "target";
   dropped`) and keeps the file's other rules. Nothing moves there.
 
+**Ultimate ASI Loader after Kiln (`late`, 0.2.0-dev.33.13).** Ultimate ASI Loader saves the game's imports it hooks and
+writes Windows' own functions back into them later. Loaded before Kiln, it writes them back over Kiln's hooks on
+`CreateFileW` and `GetProcAddress`: Kiln never sees the game open its container, and the models, materials and effects
+Kiln serves for mods stay invisible. Kiln ships a rule that loads it late, whatever its "Load after Kiln and
+ShroudForge" switch says:
+
+```json
+{ "id": "ultimate-asi-loader-after-kiln",
+  "when": [ { "engine": "ultimate-asi-loader" } ],
+  "action": "late", "subject": { "engine": "ultimate-asi-loader" },
+  "message": "Ultimate ASI Loader loads after Kiln and ShroudForge. ..." }
+```
+
+- A `late` rule's subject may be an `engine` or a `mod` (0.2.0-dev.33.13), matched as for `before`. The launcher loads
+  every chain entry it names late: a `[chain]` entry gets a `; kiln rule <id>` line in `[late]`, a `[profile]` entry
+  (Ultimate ASI Loader imported into the Library, under any proxy name) loads late as if its switch were on. The
+  launcher knows a `[profile]` DLL as Ultimate ASI Loader by the same export.
+- With Auto Loot Plus in the profile both rules fire and agree (Ultimate ASI Loader late); the profile page names the
+  `before` rule.
+- kiln-core reports the rule in `hooks.json` `rules`: `applied: true` when every Ultimate ASI Loader entry loaded late,
+  otherwise `applied: false` and a kiln.log warning (`apply it in the launcher`). A core from before 0.2.0-dev.33.13
+  reports any non-`module` `late` subject as not applied; the launcher still loads the DLL late.
+- The game's async IO queue checks the hooked import slots again before it is made: a slot that holds Windows' own
+  function again gets Kiln's hook back (a kiln.log warning naming Ultimate ASI Loader); a slot another DLL hooked is
+  left alone (a warning naming the DLL). When Kiln never saw the game open its container, kiln.log says that another DLL
+  replaced Kiln's `CreateFileW` hook rather than blaming the I/O ring.
+
 **Two auto loot mods (`warn`, 0.2.0-dev.32.3).** Kiln Auto Loot (`kiln:kiln-auto-loot`) and another auto loot mod both
 pick up the same things. Five shipped rules warn when both are on in the profile: Auto Loot Plus (Full or Lite) as a
 native mod (`auto-loot-plus-beside-kiln-auto-loot`, `native:auto-loot-plus`) or Full's EML part

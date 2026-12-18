@@ -90,6 +90,41 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   "$here/test_io_create.cpp" "$here/../../../core/src/services/game_functions_core.cpp" -o "$out/test_io_create" -pthread
 "$out/test_io_create"
 
+# 0.2.0-dev.33.13: Ultimate ASI Loader loaded before Kiln writes Windows' own CreateFileW / GetProcAddress back over Kiln's
+# import hooks (cooked mod models invisible). The slot decision (iat_reassert.h: Ours, PutBack, Foreign; a foreign or null
+# slot is never written), then the production code's shape: on_io_create_override checks Kiln's import slots exactly once
+# for the kfc queue, before every call of the game's AsyncIoCreate (the other queues' pass-through excepted), and
+# reassert_content_imports checks the five slots install_content_hooks hooks (CloseHandle and GetProcAddress where it did).
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  "$here/test_iat_reassert.cpp" -o "$out/test_iat_reassert"
+"$out/test_iat_reassert"
+io_body=$(sed -n '/^void on_io_create_override(/,/^}/p' "$here/../hooks.cpp")
+reassert_at=$(grep -n 'reassert_content_imports()' <<<"$io_body" | cut -d: -f1 || true)
+other_start=$(grep -n '^    if (!kfc) {$' <<<"$io_body" | head -1 | cut -d: -f1 || true)
+other_end=$(awk -v s="${other_start:-0}" 'NR > s && /^    }$/ { print NR; exit }' <<<"$io_body")
+[ "$(grep -c 'reassert_content_imports()' <<<"$io_body" || true)" = 1 ] && [ -n "$other_start" ] && [ -n "$other_end" ] &&
+  [ "$reassert_at" -gt "$other_end" ] ||
+  { echo "FAIL assets.reassert-order: on_io_create_override does not check Kiln's import slots exactly once, after the other queues' pass-through (line ${reassert_at:-none})"; exit 1; }
+calls=0
+for l in $(grep -n 'call_original()' <<<"$io_body" | cut -d: -f1 || true); do
+  calls=$((calls + 1))
+  if [ "$l" -gt "$other_start" ] && [ "$l" -lt "$other_end" ]; then continue; fi
+  [ "$l" -gt "$reassert_at" ] ||
+    { echo "FAIL assets.reassert-order: line $l of on_io_create_override calls the game's AsyncIoCreate before reassert_content_imports (line $reassert_at)"; exit 1; }
+done
+[ "$calls" -ge 4 ] || { echo "FAIL assets.reassert-order: on_io_create_override lost its calls of the game's AsyncIoCreate ($calls)"; exit 1; }
+echo "PASS assets.reassert-order: on_io_create_override checks Kiln's import slots once for the kfc queue, before each of its $((calls - 1)) calls of the game's AsyncIoCreate"
+reassert_body=$(sed -n '/^ImportCheck reassert_content_imports() {/,/^}/p' "$here/../hooks.cpp")
+for imp in CreateFileW CreateIoCompletionPort ReadFile CloseHandle GetProcAddress; do
+  grep -qF "reassert_import<${imp}Fn>(\"$imp\", &hk_$imp, g_sys_$imp," <<<"$reassert_body" ||
+    { echo "FAIL assets.reassert-slots: reassert_content_imports does not check the game's $imp import slot"; exit 1; }
+  grep -qF "g_$imp = g_sys_$imp =" "$here/../hooks.cpp" ||
+    { echo "FAIL assets.reassert-slots: install_content_hooks does not keep kernel32's own $imp (what a put-back slot holds)"; exit 1; }
+done
+grep -qF 'if (g_close_hook)' <<<"$reassert_body" && grep -qF 'if (g_ioring_gate)' <<<"$reassert_body" ||
+  { echo "FAIL assets.reassert-slots: reassert_content_imports checks CloseHandle / GetProcAddress where Kiln did not hook them"; exit 1; }
+echo "PASS assets.reassert-slots: reassert_content_imports checks the five slots install_content_hooks hooked, against kernel32's own functions"
+
 g++ -std=c++20 -O1 -g -Wall -Wextra -DKILN_ASSETS_CATALOG_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
   "$here/test_store.cpp" "$here/../store.cpp" "$here/../carry.cpp" "$here/../catalog.cpp" "$here/../util.cpp" "$here/../registry.cpp" -o "$out/test_store" -pthread
