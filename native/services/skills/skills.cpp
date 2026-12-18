@@ -48,6 +48,7 @@
 #include "canvas.h"
 #include "client_view.h"
 #include "page_overflow.h"
+#include "purchase_burst.h"
 #include "look.h"
 #include "game_request.h"
 #include "login_diagnostic.h"
@@ -2226,7 +2227,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = kstr(KILN_SKILLS_SERVICE);
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
-    info->on_unload = [](void*) { look::shutdown_labels(); };
+    info->on_unload = [](void*) {
+        look::shutdown_labels();
+        purchase_burst::shutdown();  // KR-G3ZC: Kiln's two bytes back while they still read what Kiln wrote
+    };
     int64_t v = 0;
     if (cst("skills/tree.data", &v)) L.data = v;
     if (cst("skills/tree.guid", &v)) L.guid = v;
@@ -2285,6 +2289,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     canvas::init(api, owner);  // kiln.skills.canvas (0.2.0-dev.32.14): the game's skill-tree page and its view's glide
     page_overflow::init(api, owner);  // kiln#274: expands the SKILLS page past its 256-node inline cap on clients
     look::init(api, owner);  // kiln#283, kiln#289: the SKILLS page's labels, node/link colours and level-scaled descriptions on clients
+    purchase_burst::init(api, owner);  // KR-G3ZC: the SKILLS page's purchase highlight drawn on the node bought
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     api->subscribe_world(owner, &on_world, nullptr, &h);

@@ -17,49 +17,49 @@
           "kiln.world"
         ],
         "literals": [
-          "native/services/skills/skills.cpp:112 Layout fallbacks used when a constant is missing: tree data 0x20, guid 0x38, maps 0x48/0xa0/0xf8, ids 0x150, roots 0x178, login tree 0xd0, unlocked 0x80, ui 0x20"
+          "native/services/skills/skills.cpp:113 Layout fallbacks used when a constant is missing: tree data 0x20, guid 0x38, maps 0x48/0xa0/0xf8, ids 0x150, roots 0x178, login tree 0xd0, unlocked 0x80, ui 0x20"
         ]
       },
       "hooks": [
         {
           "symbol": "skills/TreeLoad",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2192"
+          "at": "native/services/skills/skills.cpp:2254"
         },
         {
           "symbol": "skills/LoginCheck",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2209"
+          "at": "native/services/skills/skills.cpp:2271"
         },
         {
           "symbol": "skills/IsUnlocked",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:853"
+          "at": "native/services/skills/shadow.cpp:1050"
         },
         {
           "symbol": "skills/NodeSet",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:857"
+          "at": "native/services/skills/shadow.cpp:1054"
         },
         {
           "symbol": "skills/Reachable",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:863"
+          "at": "native/services/skills/shadow.cpp:1060"
         },
         {
           "symbol": "skills/PointsSpent",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:869"
+          "at": "native/services/skills/shadow.cpp:1066"
         },
         {
           "symbol": "skills/Reset",
           "mode": "observe",
-          "at": "native/services/skills/shadow.cpp:873"
+          "at": "native/services/skills/shadow.cpp:1070"
         },
         {
           "symbol": "skills/TreeUi",
           "mode": "observe",
-          "at": "native/services/skills/shadow.cpp:903"
+          "at": "native/services/skills/shadow.cpp:1100"
         }
       ],
       "writes": [
@@ -74,9 +74,9 @@
           ],
           "literals": [
             "native/services/skills/tree.cpp:6 SkillTreeResource layout: node 140 B, link 16 B, sub-arrays +0x5c/+0x64/+0x6c/+0x74/+0x7c",
-            "native/services/skills/skills.cpp:789 asset type hash 0xe4b6994f (keen::SkillTreeResource)"
+            "native/services/skills/skills.cpp:790 asset type hash 0xe4b6994f (keen::SkillTreeResource)"
           ],
-          "at": "native/services/skills/skills.cpp:786-800"
+          "at": "native/services/skills/skills.cpp:787-801"
         },
         {
           "what": "unknown and shadow ids stripped from a joining player's UnlockedSkillNodes; the join check answered 'not ready'",
@@ -90,10 +90,10 @@
             "skills/login.tree"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:120 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20",
-            "native/services/skills/skills.cpp:1195 LoginCheck result: out[0]=1, +4=0, +8=0 = not ready"
+            "native/services/skills/skills.cpp:121 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20",
+            "native/services/skills/skills.cpp:1196-1200 LoginCheck result: out[0]=1, +4=0, +8=0 = not ready"
           ],
-          "at": "native/services/skills/skills.cpp:1019-1057"
+          "at": "native/services/skills/skills.cpp:1020-1058"
         },
         {
           "what": "game_request: a player's PlayerInput unlockSkillAction written (skillId, unlearn, reset, version+1); lab ops poke UnlockedSkillNodes, PerkContainerNew, SlotSelection; every size and offset from the build's reflection (kiln.types, native/services/skills/game_request.h), the handler's skillId read (skills/input.unlock) must agree",
@@ -128,7 +128,7 @@
             "keen::InventorySlotId.slotIndex",
             "keen::ecs::PlayerState@size"
           ],
-          "at": "native/services/skills/skills.cpp:1797-1964"
+          "at": "native/services/skills/skills.cpp:1814-1981"
         },
         {
           "what": "after the screen hook, shadow-node records written only when their map and three byte captures resolve (record_layout.h); missing writer-only bytes leave shadow hooks and the read-only view unchanged",
@@ -148,7 +148,7 @@
             "skills/ui.rec_low",
             "skills/ui.rec_unlocked"
           ],
-          "at": "native/services/skills/shadow.cpp:737-763"
+          "at": "native/services/skills/shadow.cpp:922-948"
         }
       ],
       "api": [
@@ -159,8 +159,8 @@
         "GameTree.SetShadowLevels"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2169-2214",
-        "native/services/skills/shadow.cpp:921-1003"
+        "native/services/skills/skills.cpp:2227-2272",
+        "native/services/skills/shadow.cpp:1141-1223"
       ],
       "confidence": "checked",
       "note": "a service row carries every part: tree expansion, login guard, shadow table hooks and the client screen hook. Several layout fallbacks are compiled in (skills.cpp:117-125) and used when sigdb lacks the constant."
@@ -335,42 +335,42 @@
         {
           "symbol": "skills/TreePageInit",
           "mode": "steer",
-          "at": "native/services/skills/page_overflow.cpp:279"
+          "at": "native/services/skills/page_overflow.cpp:281"
         },
         {
           "symbol": "skills/TreePageUpdate",
           "mode": "steer",
-          "at": "native/services/skills/page_overflow.cpp:280"
+          "at": "native/services/skills/page_overflow.cpp:282"
         },
         {
           "symbol": "skills/TreePageRootWalk",
           "mode": "steer",
-          "at": "native/services/skills/page_overflow.cpp:281"
+          "at": "native/services/skills/page_overflow.cpp:283"
         },
         {
           "symbol": "skills/TreePageCanUnlearn",
           "mode": "steer",
-          "at": "native/services/skills/page_overflow.cpp:283"
+          "at": "native/services/skills/page_overflow.cpp:285"
         },
         {
           "symbol": "skills/TreePageDrawNodes",
           "mode": "steer",
-          "at": "native/services/skills/page_overflow.cpp:285"
+          "at": "native/services/skills/page_overflow.cpp:287"
         },
         {
           "symbol": "skills/TreePageDrawNode",
           "mode": "steer",
-          "at": "native/services/skills/page_overflow.cpp:287"
+          "at": "native/services/skills/page_overflow.cpp:289"
         },
         {
           "symbol": "skills/TreePageDrawLink",
           "mode": "steer",
-          "at": "native/services/skills/page_overflow.cpp:289"
+          "at": "native/services/skills/page_overflow.cpp:291"
         },
         {
           "symbol": "skills/TreePageBestNode",
           "mode": "steer",
-          "at": "native/services/skills/page_overflow.cpp:291"
+          "at": "native/services/skills/page_overflow.cpp:293"
         }
       ],
       "writes": [
@@ -403,7 +403,7 @@
             "skills/page.entry_unlock_time",
             "skills/page.entry_reachable"
           ],
-          "at": "native/services/skills/page_overflow_logic.h:463"
+          "at": "native/services/skills/page_overflow_logic.h:572"
         }
       ],
       "api": [
@@ -414,11 +414,50 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-page.json:1-5",
-        "native/services/skills/page_overflow.cpp:257-315",
-        "native/services/skills/page_overflow_logic.h:798-1072"
+        "native/services/skills/page_overflow.cpp:258-316",
+        "native/services/skills/page_overflow_logic.h:919-1193"
       ],
       "confidence": "checked",
       "note": "kiln#274: the game's page keeps 256 nodes, 512 links, 32 roots and 8 neighbours per node inline; past any of them the hooks run the game's own per-node draw, hover, link, learn and respec code for every node of Kiln's copy (up to 4096) through a few stand-in entries, and pass straight through below the caps. Qualified (static) on clients 27054636, 27063612, 27093864 and 27234833: measured on 27093864, the same page code on the other three. Checked against an emulation of the page's code (test_page_overflow.cpp), not in a game here."
+    },
+    "skills.purchase_burst": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.skills",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.skills"
+        ]
+      },
+      "writes": [
+        {
+          "what": "two displacement bytes of the SKILLS page's purchase-burst reads in skills/TreePageDrawNode (the entry's canvas-local x / y, +4 / +8, become its screen-space centre, +0xc / +0x10) through kiln.internal.hooks v2 patch_code, each from the expected byte; bytes that already read the centre (Flameborn Skills' own fix) are left alone, other bytes refuse it",
+          "via": [
+            "skills/TreePageDrawNode",
+            "skills/TreePageBurst",
+            "skills/TreePageBurstX",
+            "skills/TreePageBurstY"
+          ],
+          "constants": [
+            "skills/page.entry_canvas_x",
+            "skills/page.entry_canvas_y",
+            "skills/page.entry_centre_x",
+            "skills/page.entry_centre_y"
+          ],
+          "at": "native/services/skills/purchase_burst_logic.h:137"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "sigdb/symbols/client.d/skills-burst.json:1-5",
+        "native/services/skills/purchase_burst.cpp:136-192",
+        "native/services/skills/purchase_burst_logic.h:102-149"
+      ],
+      "confidence": "checked",
+      "note": "KR-G3ZC (Goose, Flameborn Skills): the game draws the 0.5 s purchase burst at the bought node's canvas-local position, off the node by the canvas' screen origin and pan; DrawNode stores the node's screen-space centre in the same entry just before and draws the node there. On by default; kiln/config/skills.json \"purchaseBurstFix\": false turns it off. Qualified (static) on clients 27054636, 27063612, 27093864, 27234833 and 27410447 (DrawNode the same instructions on all five, purchase_burst_sigdb_test.py); on 26430625 DrawNode does not resolve. Checked against a fake of the game's code bytes (test_purchase_burst.cpp), not in a game here."
     },
     "skills.functions": {
       "kind": "sigdb-feature",
@@ -444,9 +483,9 @@
             "skills/login.tree"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:1147 LoginCheck verdict at out[0] and out[8]"
+            "native/services/skills/skills.cpp:1149 LoginCheck verdict at out[0] and out[8]"
           ],
-          "at": "native/services/skills/skills.cpp:1142-1181"
+          "at": "native/services/skills/skills.cpp:1144-1183"
         }
       ],
       "api": [
@@ -454,9 +493,9 @@
         "GameTree.Status"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2185-2189",
-        "native/services/skills/skills.cpp:1572-1619",
-        "native/services/skills/skills.cpp:1142-1181"
+        "native/services/skills/skills.cpp:2247-2251",
+        "native/services/skills/skills.cpp:1589-1636",
+        "native/services/skills/skills.cpp:1144-1183"
       ],
       "confidence": "guess",
       "note": "mostly diagnostics: simulate() runs NodeSet/Reachable/PointsSpent on Kiln's own static scratch copies (reads). Class 3 because log_failed_check calls UiRebuild on the joining player's own PlayerSkillsUi; whether UiRebuild changes anything the game would not rebuild itself is not traced."
@@ -478,7 +517,7 @@
         {
           "symbol": "skills/LoginCheck",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2209"
+          "at": "native/services/skills/skills.cpp:2271"
         }
       ],
       "writes": [
@@ -494,9 +533,9 @@
             "skills/login.tree"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:120 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20"
+            "native/services/skills/skills.cpp:121 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20"
           ],
-          "at": "native/services/skills/skills.cpp:1019-1057"
+          "at": "native/services/skills/skills.cpp:1020-1058"
         },
         {
           "what": "the join check's result forged as 'not ready yet' while Kiln.Rules has not given the player's paid record",
@@ -504,18 +543,18 @@
             "skills/LoginCheck"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:1195 out[0]=1, out+4=0, out[8]=0"
+            "native/services/skills/skills.cpp:1196-1200 out[0]=1, out+4=0, out[8]=0"
           ],
-          "at": "native/services/skills/skills.cpp:1186-1201"
+          "at": "native/services/skills/skills.cpp:1188-1203"
         }
       ],
       "api": [
         "GameTree.Status"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2207-2222",
-        "native/services/skills/skills.cpp:1019-1057",
-        "native/services/skills/skills.cpp:1186-1246"
+        "native/services/skills/skills.cpp:2269-2284",
+        "native/services/skills/skills.cpp:1020-1058",
+        "native/services/skills/skills.cpp:1188-1248"
       ],
       "confidence": "checked"
     },
@@ -535,8 +574,8 @@
           "GetComponent"
         ],
         "literals": [
-          "native/services/skills/shadow.cpp:74 UnlockedSkillNodes pointer at iter +0x80 when skills/login.unlocked is missing",
-          "native/services/skills/shadow.cpp:85 component hashes fnv(keen::ecs::PlayerSkillsUi / UnlockedSkillNodes / PlayerState) map addresses to players"
+          "native/services/skills/shadow.cpp:101 UnlockedSkillNodes pointer at iter +0x80 when skills/login.unlocked is missing",
+          "native/services/skills/shadow.cpp:112 component hashes fnv(keen::ecs::PlayerSkillsUi / UnlockedSkillNodes / PlayerState) map addresses to players"
         ],
         "layouts": [
           "keen::ecs::UnlockedSkillNodes@size",
@@ -550,27 +589,27 @@
         {
           "symbol": "skills/IsUnlocked",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:853"
+          "at": "native/services/skills/shadow.cpp:1050"
         },
         {
           "symbol": "skills/NodeSet",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:857"
+          "at": "native/services/skills/shadow.cpp:1054"
         },
         {
           "symbol": "skills/Reachable",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:863"
+          "at": "native/services/skills/shadow.cpp:1060"
         },
         {
           "symbol": "skills/PointsSpent",
           "mode": "steer",
-          "at": "native/services/skills/shadow.cpp:869"
+          "at": "native/services/skills/shadow.cpp:1066"
         },
         {
           "symbol": "skills/Reset",
           "mode": "observe",
-          "at": "native/services/skills/shadow.cpp:873"
+          "at": "native/services/skills/shadow.cpp:1070"
         }
       ],
       "writes": [
@@ -581,7 +620,7 @@
             "@skills/Unlock.calls",
             "@skills/LoginCheck.calls"
           ],
-          "at": "native/services/skills/shadow.cpp:335-606"
+          "at": "native/services/skills/shadow.cpp:421-692"
         }
       ],
       "api": [
@@ -592,8 +631,8 @@
       ],
       "evidence": [
         "native/services/skills/shadow.cpp:1-16",
-        "native/services/skills/shadow.cpp:921-962",
-        "native/services/skills/shadow.cpp:335-699"
+        "native/services/skills/shadow.cpp:1141-1182",
+        "native/services/skills/shadow.cpp:421-785"
       ],
       "confidence": "checked",
       "note": "the Reset detour calls the original with its arguments and only clears Kiln's own levels and ledger; no game memory is written by the shadow table on the server."
@@ -614,7 +653,7 @@
         {
           "symbol": "skills/TreeUi",
           "mode": "observe",
-          "at": "native/services/skills/shadow.cpp:903"
+          "at": "native/services/skills/shadow.cpp:1100"
         }
       ],
       "writes": [
@@ -636,15 +675,15 @@
             "skills/ui.rec_low",
             "skills/ui.rec_unlocked"
           ],
-          "at": "native/services/skills/shadow.cpp:737-763"
+          "at": "native/services/skills/shadow.cpp:922-948"
         }
       ],
       "api": [
         "GameTree.ShadowLevel"
       ],
       "evidence": [
-        "native/services/skills/shadow.cpp:943-959",
-        "native/services/skills/shadow.cpp:737-782"
+        "native/services/skills/shadow.cpp:1173-1189",
+        "native/services/skills/shadow.cpp:922-967"
       ],
       "confidence": "checked",
       "note": "The hook itself is unchanged. The post-hook record writer separately resolves only the map and record captures it reads; a missing writer capture leaves all shadow hooks and other skill features as they were."
@@ -667,7 +706,7 @@
         {
           "symbol": "skills/TreeLoad",
           "mode": "steer",
-          "at": "native/services/skills/skills.cpp:2192"
+          "at": "native/services/skills/skills.cpp:2254"
         }
       ],
       "writes": [
@@ -683,10 +722,10 @@
           "literals": [
             "native/services/skills/tree.cpp:6 SkillTreeResource nodes +0 / links +8; SkillTreeNode 140 B, SkillTreeNodeLink 16 B",
             "native/services/skills/tree.cpp:7 node sub-arrays uiValues +0x5c, simple +0x64, scaled +0x6c, incomingLinks +0x74, outgoingLinks +0x7c",
-            "native/services/skills/tree.cpp:1268 ImpactConfig type hashes (Float 0x1836a3c6, Sint32, Uint32, Bool, Scaled*) with the value at +0x4c",
-            "native/services/skills/skills.cpp:789 asset type hash 0xe4b6994f"
+            "native/services/skills/tree.cpp:1267 ImpactConfig type hashes (Float 0x1836a3c6, Sint32, Uint32, Bool, Scaled*) with the value at +0x4c",
+            "native/services/skills/skills.cpp:790 asset type hash 0xe4b6994f"
           ],
-          "at": "native/services/skills/skills.cpp:964-1002"
+          "at": "native/services/skills/skills.cpp:965-1003"
         }
       ],
       "api": [
@@ -694,8 +733,8 @@
         "GameTree.DefineJson"
       ],
       "evidence": [
-        "native/services/skills/skills.cpp:2191-2205",
-        "native/services/skills/skills.cpp:964-1002",
+        "native/services/skills/skills.cpp:2253-2267",
+        "native/services/skills/skills.cpp:965-1003",
         "native/services/skills/tree.cpp:1-16"
       ],
       "confidence": "checked",
@@ -717,7 +756,7 @@
         {
           "symbol": "skills/ClassHints",
           "mode": "steer",
-          "at": "native/services/skills/look.cpp:640"
+          "at": "native/services/skills/look.cpp:682"
         }
       ],
       "writes": [
@@ -738,7 +777,7 @@
             "skills/hint.direction",
             "skills/hint.distance"
           ],
-          "at": "native/services/skills/look.cpp:343"
+          "at": "native/services/skills/look.cpp:299"
         }
       ],
       "api": [
@@ -746,9 +785,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json:1-5",
-        "native/services/skills/look.cpp:289-347",
+        "native/services/skills/look.cpp:312-370",
         "native/services/skills/look_logic.h:533-597",
-        "native/services/skills/skills.cpp:395-439"
+        "native/services/skills/skills.cpp:396-440"
       ],
       "confidence": "checked",
       "note": "kiln#283 (cykel-far): the page's spec labels are the UI bundle's menu.skilltree.classHints, read only by skills/ClassHints; a mod label is one more row whose LocaTagReference's tag Kiln's loca answers (kc_nc_set_texts). Client look only: a vanilla client and a server never see it. Qualified (static) on clients 27054636, 27063612, 27093864, 27234833 and 27410447: measured on 27093864, the same code on the other four. Host-tested on the game's own twelve labels (test_look.cpp), not run in a game here."
@@ -769,12 +808,12 @@
         {
           "symbol": "skills/TreePageDrawNodeVisual",
           "mode": "steer",
-          "at": "native/services/skills/look.cpp:651"
+          "at": "native/services/skills/look.cpp:693"
         },
         {
           "symbol": "skills/TreePageDrawTooltip",
           "mode": "steer",
-          "at": "native/services/skills/look.cpp:652"
+          "at": "native/services/skills/look.cpp:694"
         }
       ],
       "writes": [
@@ -801,7 +840,7 @@
             "skills/page.entry_record",
             "skills/page.rec_class"
           ],
-          "at": "native/services/skills/look.cpp:463"
+          "at": "native/services/skills/look.cpp:505"
         }
       ],
       "api": [
@@ -810,9 +849,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json:1-5",
-        "native/services/skills/look.cpp:404-491",
+        "native/services/skills/look.cpp:446-533",
         "native/services/skills/look_logic.h:150-176",
-        "native/services/skills/skills.cpp:446-477"
+        "native/services/skills/skills.cpp:447-478"
       ],
       "confidence": "checked",
       "note": "kiln#283 (cykel-far): the page picks a node's glow ({idle, activated}) and its hover card's key colour by the class of its page record; Kiln puts the node's own colour (or its section entry's) in that class's slot for the one call. The frame textures are per node type and links are coloured by link state (linkConfigs), not class: neither changes. Client look only. Qualified (static) on clients 27054636, 27063612, 27093864, 27234833 and 27410447. Host-tested (test_look.cpp), not run in a game here."
@@ -833,7 +872,7 @@
         {
           "symbol": "skills/TreePageLinkStyle",
           "mode": "steer",
-          "at": "native/services/skills/look.cpp:617"
+          "at": "native/services/skills/look.cpp:659"
         }
       ],
       "writes": [
@@ -868,9 +907,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json:57-79",
-        "native/services/skills/look.cpp:380-392",
+        "native/services/skills/look.cpp:422-434",
         "native/services/skills/look_logic.h:230-255",
-        "native/services/skills/skills.cpp:446-483"
+        "native/services/skills/skills.cpp:447-484"
       ],
       "confidence": "checked",
       "note": "kiln#283. The checked tap inside TreePageDrawLink runs after the page selects its destination and link state, including the overflow page's stand-in entries. Static on clients 27054636, 27063612, 27093864, 27234833 and 27410447. Host-tested in test_look.cpp. Live drawing unverified."
@@ -892,7 +931,7 @@
         {
           "symbol": "skills/TreePageDescriptionTag",
           "mode": "steer",
-          "at": "native/services/skills/look.cpp:591"
+          "at": "native/services/skills/look.cpp:633"
         }
       ],
       "writes": [
@@ -921,9 +960,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json:15-38",
-        "native/services/skills/skills.cpp:708-712",
+        "native/services/skills/skills.cpp:709-713",
         "native/services/skills/tooltip_values.h:117-141",
-        "native/services/skills/look.cpp:361-367"
+        "native/services/skills/look.cpp:403-409"
       ],
       "confidence": "checked",
       "note": "The client lookup is optional. Level one is the locked preview and fixed per-level line. Static checks and a simulated lookup cover the level choice. A client hover remains unobserved."
