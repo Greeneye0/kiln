@@ -124,6 +124,7 @@
     "pending": "{count} waiting for the session",
     "missing": "Feature status is not available. Start with Kiln to see this run’s features.",
     "missingRun": "Feature status is not available. Kiln has not reported this run’s features.",
+    "notReported": "Not reported yet",
     "safeIdle": "Hooks are off: {reason}",
     "details": "Features & reasons",
     "scope": "These are runtime capabilities, including side and session requirements, not just build compatibility. Reasons are shown as Kiln reports them.",

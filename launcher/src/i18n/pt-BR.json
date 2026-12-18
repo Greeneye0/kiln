@@ -124,6 +124,7 @@
     "pending": "{count} aguardando a sessão",
     "missing": "O estado dos recursos não está disponível. Inicie com Kiln para ver os recursos desta execução.",
     "missingRun": "O estado dos recursos não está disponível. O Kiln não informou os recursos desta execução.",
+    "notReported": "Ainda não informado",
     "safeIdle": "Os hooks estão desativados: {reason}",
     "details": "Recursos e motivos",
     "scope": "São capacidades em execução, incluindo requisitos de lado e sessão, não apenas a compatibilidade da build. Os motivos são exibidos como o Kiln os informa.",

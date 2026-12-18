@@ -124,6 +124,7 @@
     "pending": "{count} in attesa della sessione",
     "missing": "Lo stato delle funzioni non è disponibile. Avvia con Kiln per vedere le funzioni di questa esecuzione.",
     "missingRun": "Lo stato delle funzioni non è disponibile. Kiln non ha comunicato le funzioni di questa esecuzione.",
+    "notReported": "Non ancora segnalato",
     "safeIdle": "Gli hook sono disattivati: {reason}",
     "details": "Funzioni e motivi",
     "scope": "Queste sono capacità in esecuzione, inclusi i requisiti di lato e sessione, non solo la compatibilità della build. I motivi sono mostrati come riportati da Kiln.",

@@ -426,3 +426,36 @@ test("unmeasurable strip button rect falls back to plain fade, and resize mid-fl
   await expect(page.locator(".k-upd-pop")).toHaveCount(0, { timeout: 3000 });
   await expect(page.getByTestId("live-update-action")).toHaveAttribute("data-update-absorbed", "true");
 });
+
+// (33.12 owner review) Hearth Dusk: the header's UPDATE word and its card never stand beside the full-width UPDATE
+// AVAILABLE strip; the strip is the one place to act on the offer. Dismissed, the word is back and opens the offer.
+test("Hearth Dusk: with the update strip up there is no header word or card; dismissed, the word is back", async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { __kilnRestartDelayMs: number }).__kilnRestartDelayMs = 120_000; });
+  await page.goto("/?look=new#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.look ?? "classic")).toBe("new");
+  await mock(page, "offer", "0.2.0-dev.43");
+  const strip = page.getByTestId("live-update-strip");
+  const stripBtn = page.getByTestId("live-update-action");
+  const offer = page.getByRole("dialog", { name: "Kiln 0.2.0-dev.43" });
+  await expect(strip).toBeVisible();
+  await expect(stripBtn).toBeVisible();
+  await expect(page.locator(".k-upd")).toHaveCount(0);
+  await expect(offer).toHaveCount(0);
+  // past the old card's two-second hold: still nothing beside the strip
+  await page.waitForTimeout(2600);
+  await expect(page.locator(".k-upd")).toHaveCount(0);
+  await expect(page.locator(".k-upd-pop")).toHaveCount(0);
+  // the tray asking to see the update pulses the strip's Download instead of opening a card
+  await page.evaluate(() => (window as unknown as { __kilnMock: { tray: { click: (k: string, t?: string) => void } } }).__kilnMock.tray.click("open", "update"));
+  await expect(stripBtn).toHaveAttribute("data-absorb-pulse", "true");
+  await expect(page.locator(".k-upd-pop")).toHaveCount(0);
+  // the Download is forged copper with ivory words, not a flat orange plate with dark ones
+  const ink = await stripBtn.evaluate((e) => getComputedStyle(e).color);
+  expect(ink).toBe("rgb(255, 247, 235)");
+  // dismissed: the header word is back and opens the offer
+  await strip.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(strip).toHaveCount(0);
+  await word(page, "Update").click();
+  await expect(offer).toBeVisible();
+});

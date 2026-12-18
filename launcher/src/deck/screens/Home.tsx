@@ -307,7 +307,8 @@ export default function Home() {
           <section className="deck-d6-card deck-d6-command">
             <div className="deck-d6-hero">
               <DeckHearth heat={heat} ready={!!act} />
-              <h1 className="deck-name">Enshrouded</h1>
+              {/* (33.12 owner review) the hearth is the picture; the game's name stays for screen readers */}
+              <h1 className="k-sr-only">Enshrouded</h1>
             </div>
 
             <StoppedStartNotice ctl={ctl} deck />

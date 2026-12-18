@@ -126,6 +126,7 @@
     "pending": "Oczekujące na sesję: {count}",
     "missing": "Stan funkcji jest niedostępny. Uruchom z Kiln, aby zobaczyć funkcje tego uruchomienia.",
     "missingRun": "Stan funkcji jest niedostępny. Kiln nie zgłosił funkcji tego uruchomienia.",
+    "notReported": "Jeszcze nie zgłoszono",
     "safeIdle": "Hooki są wyłączone: {reason}",
     "details": "Funkcje i przyczyny",
     "scope": "To możliwości w czasie działania, obejmujące wymagania strony i sesji, a nie tylko zgodność wersji. Przyczyny są wyświetlane tak, jak zgłasza je Kiln.",

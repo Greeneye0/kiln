@@ -635,21 +635,6 @@
   width: 100%;
   height: clamp(55cqw, 102%, 82cqw);
 }
-.deck[data-look="new"] .deck-d6-hero .deck-name {
-  position: relative;
-  z-index: 2;
-  margin: 0 0 9cqh;
-  font-family: var(--k-font-display);
-  font-weight: 560;
-  font-size: 2.75rem;
-  line-height: 1;
-  letter-spacing: -.032em;
-  background-image: none;
-  -webkit-background-clip: initial;
-  background-clip: initial;
-  color: #f8eee2;
-  text-shadow: 0 .1875rem .75rem rgba(23, 12, 6, .85);
-}
 .deck[data-look="new"] .deck-d6-alert {
   margin: 0 0 .5rem;
   font-size: .95rem;

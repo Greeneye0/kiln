@@ -8,3 +8,24 @@
 .k-build-features-list li { padding: 8px 0; border-top: 1px solid var(--k-line); }
 .k-build-features-list li > div { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .k-build-features-list code { color: var(--k-text-2); font-size: 11px; overflow-wrap: anywhere; }
+
+/* (0.2.0-dev.33.12 owner review) Hearth Dusk's Play: one row of the command card's status stack (newLook.css
+   .k-d6-stat-btn), its panel in a popover above the row, inside the card (the Crucible popover's place and surface). */
+.k-d6-build { position: relative; flex: none; border: 0; padding: 0; font-size: inherit; }
+.k-d6-build-btn .k-d6-stat-label { flex: none; }
+.k-d6-build-state { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 560 12px/1.2 var(--k-font-ui); letter-spacing: .02em; padding: 2px 7px; border-radius: 5px;
+  background: rgba(255, 255, 255, .045); box-shadow: inset 0 0 0 1px var(--k-line); }
+.k-d6-build-val { color: var(--k-text-2); }
+.k-d6-build-chev { flex: none; transition: transform .16s var(--k-out, ease-out); }
+.k-d6-build-btn.open .k-d6-build-chev { transform: rotate(180deg); }
+.k-d6-build-btn:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: -2px; }
+.k-d6-build-pop { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 45; padding: 12px 14px 14px;
+  max-height: min(420px, calc(100cqh - 120px)); overflow-y: auto; overscroll-behavior: contain; font-size: 12.5px;
+  border-radius: 10px; border: 1px solid rgba(255, 194, 132, .24); background: #1a1512;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .62), inset 0 1px rgba(255, 204, 156, .12); }
+.k-d6-build-pop[hidden] { display: none; }
+.k-d6-build-pop p { margin: 8px 0 0; color: var(--k-text-2); overflow-wrap: anywhere; }
+.k-d6-build-pop summary { cursor: pointer; padding: 8px 0 2px; }
+.k-d6-build-pop summary span { margin-left: 12px; color: var(--k-text-2); }
+.k-d6-build-pop .k-build-features-list { max-height: none; }

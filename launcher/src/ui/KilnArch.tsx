@@ -9,6 +9,10 @@
 //      (9 s and 14 s), faded towards the crown. They replace 98 live SVG sparks.
 //   4. Rim sheen: a narrow highlight that sweeps the outer ring once (-60° to +60°, 2 s) when the hearth kindles and when
 //      Play is hovered or focused.
+// (33.12 owner review, WebKitGTK) No mask over a moving layer: the mouth is a clip (its exact arch), the embers fade into
+// the crown under a still smoke layer (the mouth's ::after, below the inner rings, which are drawn over it), and the
+// arch dissolves into the card under a still vignette painted in the hearth's colours (.k-arch-vignette) instead of a
+// mask on the whole arch. The moving tiles stay plain compositor layers; nothing re-composites them through a mask.
 // Infinite motion: at most three layers (the breath and the two ember fields), and none while a client game starts or
 // runs, the window is in the background, motion is reduced or the page draws without the GPU (theme/newLook-motion.css,
 // ui/motion.ts motionAllowed). Play's press draws the bellows; its launch click ignites the hearth once (420 ms, finite,
@@ -134,12 +138,13 @@ const RING_MASK = svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4
 export const KILN_ARCH_EMBER_TILES = { near: emberTile("near"), far: emberTile("far") };
 export const KILN_ARCH_SPARKS = sparkSprite();
 export const KILN_ARCH_MASKS = { mouth: MOUTH_MASK, ring: RING_MASK };
-const ARCH_MASK_VARS = { "--k-arch-mouth": MOUTH_MASK, "--k-arch-ring": RING_MASK } as CSSProperties;
+// the mouth is a clip now (newLook-motion.css); the ring mask stays on the rim sheen alone (a still, finite layer)
+const ARCH_MASK_VARS = { "--k-arch-ring": RING_MASK } as CSSProperties;
 
 // ---------------------------------------------------------------- layer 1: the body (static, memoized)
 
 /** The rings' paths, in drawing order; `fill` paths are part of the body only (the warm overlay strokes them alone). */
-const RINGS: { r: number; fill?: string; stroke?: string; width?: number; opacity?: number; dash?: string }[] = [
+const RINGS: { r: number; fill?: string; stroke?: string; width?: number; opacity?: number; dash?: string; inner?: true }[] = [
   { r: 226, opacity: .19 },
   { r: 215, opacity: .25 },
   { r: 202, fill: "#100d0b", stroke: "#100e0c", width: 6 },
@@ -149,9 +154,12 @@ const RINGS: { r: number; fill?: string; stroke?: string; width?: number; opacit
   { r: 182, stroke: "#130e0b", width: 3 },
   { r: 180, fill: "#100d0c", width: 1.5 },
   { r: 169, fill: "steel", opacity: .6 },
-  { r: 162, fill: "#100d0c", width: 2 },
-  { r: 153, opacity: .55 },
+  { r: 162, fill: "#100d0c", width: 2, inner: true },
+  { r: 153, opacity: .55, inner: true },
 ];
+/** The rings at and inside the mouth's edge: their lines are drawn over the mouth (ArchInner), so the smoke that fades the
+ *  embers into the crown never dims them; the frame keeps only r 162's dark fill. */
+const INNER = RINGS.filter((p) => p.inner);
 const TICKS = [-60, -30, 0, 30, 60];
 
 /** The forged rings and the dial. `warm`: only the bevelled strokes, lit from below by the fire (laid over the cold body
@@ -180,12 +188,34 @@ const ArchFrame = memo(function ArchFrame({ id, warm }: { id: string; warm?: boo
         {RINGS.map((p) => {
           // the warm overlay has no fills, and no strokes of fixed colour (they do not take the fire's light)
           if (warm && p.stroke) return null;
+          // the inner rings' lines are ArchInner's; the cold body keeps r 162's fill (the mouth's dark back)
+          if (p.inner) return warm || !p.fill ? null : <path key={p.r} d={arch(p.r)} fill={p.fill} stroke="none" />;
           const fill = warm || !p.fill ? undefined : p.fill === "steel" ? `url(#${id}-steel)` : p.fill;
           return <path key={p.r} d={arch(p.r)} fill={fill} stroke={p.stroke} strokeWidth={p.width} strokeDasharray={p.dash} opacity={p.opacity} />;
         })}
         {TICKS.map((angle) => (
           <path key={angle} transform={`rotate(${angle} 240 229)`} d="M240 31l4 10-4 9-4-9Z" fill={warm ? undefined : "#201812"} />
         ))}
+      </g>
+    </svg>
+  );
+});
+
+/** The mouth's edge (r 162) and the inner hairline (r 153), over the mouth: cold, or `warm` (faded in with the heat as
+ *  the frame's warm strokes are). Static, memoized. */
+const ArchInner = memo(function ArchInner({ id, warm }: { id: string; warm?: boolean }) {
+  return (
+    <svg className={warm ? "k-arch-frame warm k-arch-inner" : "k-arch-frame k-arch-inner"} viewBox="0 0 480 350" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id={id + "-bevel"} x2="0" y2="1">
+          <stop stopColor="#97735a" />
+          <stop offset=".26" stopColor="#49372e" />
+          <stop offset=".58" stopColor="#54311f" />
+          <stop offset="1" stopColor={warm ? "#ff9a44" : "#483e36"} />
+        </linearGradient>
+      </defs>
+      <g fill="none" stroke={`url(#${id}-bevel)`}>
+        {INNER.map((p) => <path key={p.r} d={arch(p.r)} strokeWidth={p.width} opacity={p.opacity} />)}
       </g>
     </svg>
   );
@@ -380,6 +410,8 @@ export const KilnArch = memo(forwardRef<KilnArchHandle, KilnArchProps>(function 
           </div>
           <i className="k-arch-burst" style={{ backgroundImage: KILN_ARCH_SPARKS }} />
         </div>
+        <ArchInner id={id + "i"} />
+        <ArchInner id={id + "iw"} warm />
         <i className="k-d6-arch-grain" style={{ backgroundImage: `url("${KILN_ARCH_GRAIN}")` }} />
         <div className="k-arch-sheen"><i /></div>
         <div className="k-d6-arch-stone k-arch-gem" data-lit={lit || undefined}>
@@ -387,6 +419,8 @@ export const KilnArch = memo(forwardRef<KilnArchHandle, KilnArchProps>(function 
           <ArchGem id={id + "l"} lit />
           <i className="k-arch-gem-glint" />
         </div>
+        {/* the arch dissolves into the card: a still layer in the hearth's own colours, over everything (no mask) */}
+        <i className="k-arch-vignette" />
       </div>
     </div>
   );

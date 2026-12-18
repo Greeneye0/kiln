@@ -93,7 +93,8 @@ function NoGame({ error, hasOther, onAdded }: { error: unknown; hasOther: boolea
             <section className="k-d6-card k-d6-command" aria-label={t("play.label")}>
               <div className="k-d6-hero">
                 <KilnArch heat="unlit" />
-                <h1 className="k-d6-title">Enshrouded</h1>
+                {/* (33.12 owner review) the hearth is the picture; the game's name stays for screen readers */}
+                <h1 className="k-sr-only">Enshrouded</h1>
               </div>
               <p className="k-d6-setup-status" role="status">{msg}</p>
               {!looking && (
@@ -365,7 +366,6 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
             <Banners game={game} ctl={ctl} pending={pending.data ?? null} onOffer={() => setOfferOpen(true)} boot={fresh ? boot : null}
               state={state.data} nameOf={(f) => mods.rows.find((r) => r.kind === f.source && r.id === f.id)?.name} />
             {crucible && rt?.installed && mods.profileId && <CrucibleUpdateBanner game={game} profileId={mods.profileId} />}
-            {showBuildAlert && <BuildFeatures key={game.id} view={buildView} />}
           </div>
 
           <div className={setup ? "k-d6-grid setup" : "k-d6-grid"}>
@@ -380,7 +380,9 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                 )}
                 {/* the hearth with Round 4's forge eggs (shell/ForgeHearth.tsx: E1's stoking, E7's season touches) */}
                 <ForgeHearth archRef={archRef} heat={archHeat} />
-                <h1 className="k-d6-title" data-testid="game-build" title={buildTip(cb)}>Enshrouded</h1>
+                {/* (33.12 owner review) no wordmark over the arch: the player opened Kiln for this game. The name stays
+                    for screen readers; the build is the status row's (below) */}
+                <h1 className="k-sr-only" data-testid="game-build" title={buildTip(cb)}>Enshrouded</h1>
               </div>
 
               {setup && !installTask && <p className="k-d6-setup-status" role="status">{say}</p>}
@@ -468,6 +470,9 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                     {!rt?.installed ? t("play.notInstalled") : kilnNote ? kilnNote.text : t("newLook.runtimeReady")}
                   </span>
                 </button>
+
+                {/* (33.12 owner review) the build's features: one row here, its list in a popover, never a strip above */}
+                {showBuildAlert && <BuildFeatures key={game.id} view={buildView} compact />}
 
                 <div className="k-d6-stat">
                   <i className={`k-d6-dot ${healthDotTone}`} aria-hidden />

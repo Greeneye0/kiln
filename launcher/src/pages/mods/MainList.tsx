@@ -560,9 +560,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     // the virtual list has drawn goes on into the next one (it is scrolled to first)
     if (!newLook || e.ctrlKey || e.metaKey || e.altKey) return;
     const li = el.closest<HTMLElement>("li.k-mod");
-    const pos = li ? Number(li.dataset.pos) : Number.NaN;
+    // a row asked for and not drawn yet (keys faster than the virtual list draws): the keys go on from it, not from the
+    // row that still has the focus, so none is lost
+    const pending = e.key === "Tab" ? null : pendingRow.current;
+    const pos = pending ? pending.pos : li ? Number(li.dataset.pos) : Number.NaN;
     if (!li || !Number.isFinite(pos)) return;
-    const sel = arrowCol.current?.el === el ? arrowCol.current.sel
+    const sel = pending ? pending.sel : arrowCol.current?.el === el ? arrowCol.current.sel
       : el.matches("button.k-mod-switch") ? "button.k-mod-switch" : el.matches("button.k-mod-check") ? "button.k-mod-check" : "button.k-mod-name";
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey) {
       const to = pos + (e.key === "ArrowDown" ? 1 : -1);
@@ -571,6 +574,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       e.preventDefault();
       focusRow(e.key === "Home" ? 0 : shown.length - 1, sel);
     } else if (e.key === "Tab" && virtualize) {
+      dropPendingRow();
       const stops = [...li.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]")]
         .filter((x) => x.tabIndex >= 0 && !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0);
       const to = pos + (e.shiftKey ? -1 : 1);
@@ -891,23 +895,43 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   // the control kind Up/Down asked for: a row without it (a game-folder mod has no switch) lends its name for that
   // stop, and the next row gets the asked-for kind again
   const arrowCol = useRef<{ el: HTMLElement; sel: string } | null>(null);
+  /** (33.12 owner review) The row the keyboard asked for last while it is not focused yet (the virtual list draws it a
+   *  frame or more later), read synchronously by the next key; and the newest focusRow's number, so an older wait that
+   *  lands late never takes the focus back. Dropped when the row lands, on a click in the list, when the focus leaves
+   *  the list and when the rows change. */
+  const pendingRow = useRef<{ pos: number; sel: string } | null>(null);
+  const focusGen = useRef(0);
+  const dropPendingRow = () => {
+    if (!pendingRow.current) return;
+    pendingRow.current = null;
+    focusGen.current++;
+  };
+  useEffect(() => dropPendingRow(), [shown]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The keyboard into row `pos` (Arrow keys, Home/End, Tab past the last row drawn): a row the virtual list has not
    *  drawn is scrolled to first and focused once it is (33.12 R16; HadToRegister's 52 mods are a virtual list). */
   const focusRow = (pos: number, sel = "button.k-mod-name") => {
     const at = Math.max(0, Math.min(shown.length - 1, pos));
+    const gen = ++focusGen.current;
     const find = () => {
       const li = listEl.current?.querySelector<HTMLElement>(`li.k-mod[data-pos="${at}"]`);
       return li?.querySelector<HTMLElement>(sel) ?? li?.querySelector<HTMLElement>("button.k-mod-name") ?? null;
     };
-    const land = (el: HTMLElement) => { el.focus(); arrowCol.current = { el, sel }; };
+    const land = (el: HTMLElement) => {
+      pendingRow.current = null;
+      el.focus();
+      arrowCol.current = { el, sel };
+    };
     const now = find();
     if (virtualize) virtualizer.scrollToIndex(at, { align: "auto" });
     if (now) { land(now); return; }
+    pendingRow.current = { pos: at, sel };
     let tries = 0;
     const again = () => {
+      if (gen !== focusGen.current) return; // a newer key (or a click, or the focus leaving) took over
       const el = find();
       if (el) land(el);
       else if (tries++ < 12) requestAnimationFrame(again);
+      else pendingRow.current = null; // never drawn: the keys go on from the focused row again
     };
     requestAnimationFrame(again);
   };
@@ -1312,6 +1336,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ) : (
         <div className={"k-mods-body" + (detailMod ? " has-detail" : "")}>
           <ul ref={listEl} className="k-mods-list" aria-label={t("mods.list.mods")}
+            onPointerDown={dropPendingRow}
+            onBlur={(event) => {
+              // the focus going elsewhere (not a row unmounting under it: that has no next target) ends a key's wait
+              const next = event.relatedTarget as Node | null;
+              if (next && !event.currentTarget.contains(next)) dropPendingRow();
+            }}
             onFocus={(event) => {
               // Returning from a row menu can leave the button visible but clip the row.
               const row = event.target.closest<HTMLElement>("li.inspected");

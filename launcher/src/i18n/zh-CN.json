@@ -124,6 +124,7 @@
     "pending": "{count} 项等待会话",
     "missing": "功能状态不可用。使用 Kiln 启动后可查看本次运行的功能。",
     "missingRun": "功能状态不可用。Kiln 未报告本次运行的功能。",
+    "notReported": "尚未报告",
     "safeIdle": "挂钩已关闭：{reason}",
     "details": "功能与原因",
     "scope": "这些是运行时能力，包括客户端/服务器端和会话要求，而不仅是版本兼容性。原因按 Kiln 报告的原文显示。",

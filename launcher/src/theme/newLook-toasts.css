@@ -2,6 +2,17 @@
    Its own file, loaded right after newLook.css (main.tsx), so the toast work and the look's tokens/header never touch
    the same lines. Classic's rules are in ui/ui.css ("toasts"); these only restyle them under :root[data-look="new"]. */
 
+/* (33.12 owner review) the stack stands bottom-right, over the loadout, never over Play, its menu or the profiles in the
+   left column: cards come in from the right and leave to the right (ui.css's k-toast / k-toast-out read these) */
+:root[data-look="new"] .k-toast-dock {
+  left: auto;
+  right: 24px;
+  bottom: 20px;
+  width: min(390px, calc(100vw - 48px));
+  --k-toast-in: translateX(18px);
+  --k-toast-out-x: 20px;
+}
+
 /* a card leaving looks like the card it was (newLook.css restyles .k-toast; a leaving one has .k-toast-gone instead) */
 :root[data-look="new"] .k-toast-gone {
   border-radius: 12px;

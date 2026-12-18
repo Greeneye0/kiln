@@ -33,6 +33,7 @@ import { useStartWarnings } from "./sfiWarnings";
 import { applyKey, applyWait, autoTried, loadDecided, restartHold, runtimeToApply, saveDecided, sessionStore, type ApplyWait, type RestartDecision } from "./updateApply";
 import { useUnsavedKind } from "./unsaved";
 import { usePageHidden } from "./pageHidden";
+import { useNewLook } from "./newLook";
 import {
   ABSORB_FADE_MS,
   ABSORB_FLIGHT_MS,
@@ -169,6 +170,12 @@ function SelfUpdateTray() {
   const isOffer = !!s && !s.justUpdated && s.phase === "available" && !!s.available;
   const offerVersion = isOffer ? s.available!.version : null;
   const stripVisible = !!offerVersion && stripTarget?.version === offerVersion && isStripTargetShowing(stripTarget.el);
+  // (33.12 owner review) Hearth Dusk never shows the header's UPDATE word, or its card, beside the full-width UPDATE
+  // AVAILABLE strip: while the strip shows the offer it is the one place to act on it (a reveal from the tray or a check
+  // pulses its button instead of opening the card). Dismissed (its ×), or past the offer (downloading, ready, updated),
+  // the word is back in the header.
+  const newLook = useNewLook();
+  const stripOwnsOffer = newLook && stripVisible;
   const decision = decideOfferAbsorb({
     isOffer,
     version: offerVersion,
@@ -192,6 +199,15 @@ function SelfUpdateTray() {
         pausedByUserRef.current = false;
         setPausedByUser(false);
       }
+    }
+
+    if (stripOwnsOffer && offerVersion) {
+      if (flight.kind !== "none") setFlight({ kind: "none" });
+      const absorb = useUpdateAbsorbStore.getState();
+      if (!absorb.absorbedVersions.has(offerVersion)) absorb.markAbsorbed(offerVersion, { pulse: open && !reduced });
+      else if (open) absorb.triggerPulse(offerVersion);
+      if (open) setOpen(false);
+      return;
     }
 
     if (decision === "suppress-reduced" && offerVersion) {
@@ -265,7 +281,7 @@ function SelfUpdateTray() {
         holdStartedAtRef.current = null;
       }
     };
-  }, [decision, isOffer, offerVersion, open, away, pausedByUser, flight, setOpen]);
+  }, [decision, isOffer, offerVersion, open, away, pausedByUser, flight, setOpen, stripOwnsOffer, reduced]);
 
   useEffect(() => {
     if (flight.kind === "none") return;
@@ -376,7 +392,7 @@ function SelfUpdateTray() {
   };
 
   const word = s && wordFor(s);
-  if (!s || !word) return null;
+  if (!s || !word || stripOwnsOffer) return null;
   const expanded = open && flight.kind === "none";
   return (
     <div ref={trayRef} className="k-upd">

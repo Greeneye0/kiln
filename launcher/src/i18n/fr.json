@@ -124,6 +124,7 @@
     "pending": "{count} en attente de la session",
     "missing": "L’état des fonctions n’est pas disponible. Lancez avec Kiln pour voir les fonctions de cette exécution.",
     "missingRun": "L’état des fonctions n’est pas disponible. Kiln n’a pas signalé les fonctions de cette exécution.",
+    "notReported": "Pas encore signalé",
     "safeIdle": "Les hooks sont désactivés : {reason}",
     "details": "Fonctions et raisons",
     "scope": "Il s’agit des capacités à l’exécution, avec les exigences côté client/serveur et de session, pas seulement de la compatibilité de la version. Les raisons sont affichées telles que Kiln les signale.",

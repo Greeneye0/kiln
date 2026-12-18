@@ -32,7 +32,7 @@
 :is(.k-app, .deck):is([data-game-active], [data-window-blurred], [data-render="software"], [data-render="flat"])
   :is(.k-arch-fire, .k-arch-embers > i, .k-arch-sheen > i, .k-step.active > i::after, .k-nl-garland i, .k-spin,
     .k-d6-tool-btn.k-d6-upd-pin svg, .k-flame.on svg, .k-niche.hot .k-niche-fire i, .k-chain-link i, .k-start-step.is-running .k-start-dot,
-    .k-strip-prog.indeterminate > i, .k-door.heat-flare .k-door-fire) {
+    .k-strip-prog.indeterminate > i, .k-door.heat-flare .k-door-fire, .k-arch-stage) {
   animation: none !important;
 }
 :root:has(:is(.k-app, .deck):is([data-game-active], [data-window-blurred], [data-render="software"], [data-render="flat"]))
@@ -71,7 +71,10 @@
   --pose-glow: .32; --pose-fire: 1; --pose-scale: .96; --pose-coal: .45; --pose-far: 0; --pose-near: 0;
 }
 
-/* the stage: the 480×350 view of the drawing, bottom-centred and as large as fits (the SVG's xMidYMax meet) */
+/* the stage: the 480×350 view of the drawing, bottom-centred and as large as fits (the SVG's xMidYMax meet).
+   (33.12 owner review) It kindles into view once when it mounts: 420 ms of fade and a slight rise in scale from its
+   foot, finite and ending static (opacity and transform only); none where motion stops (the kill switch above, reduced
+   motion, "Animated hearth" off: those leave it simply there). */
 .k-arch-stage {
   position: absolute;
   inset: auto 0 0;
@@ -79,6 +82,12 @@
   width: min(100cqw, 100cqh * 480 / 350);
   aspect-ratio: 480 / 350;
   overflow: hidden;
+  transform-origin: 50% 100%;
+  animation: k-arch-reveal var(--k-dur-l, 420ms) var(--k-out) 1 both;
+}
+@keyframes k-arch-reveal {
+  from { opacity: 0; transform: scale(.94); }
+  to { opacity: 1; transform: none; }
 }
 .k-arch-frame,
 .k-arch-gem-art {
@@ -106,15 +115,26 @@
   background: radial-gradient(closest-side, rgba(255, 120, 32, .35), rgba(255, 92, 24, 0));
   opacity: var(--pose-coal);
 }
-/* the mouth: the inner arch (r 162), masked to its shape (KilnArch sets the mask) */
+/* the mouth: the inner arch (r 162), cut to its exact shape by its own rounded corners (a half circle on straight sides:
+   162 / 324 of its width, 162 / 283 of its height), not masked: a rounded overflow clip is the compositor's own fast
+   path, no mask pass under the moving embers (WebKitGTK) */
 .k-arch-mouth {
   position: absolute;
   left: 16.25%;
   width: 67.5%;
   top: 19.143%;
   height: 80.857%;
-  -webkit-mask: var(--k-arch-mouth) center / 100% 100% no-repeat;
-  mask: var(--k-arch-mouth) center / 100% 100% no-repeat;
+  overflow: hidden;
+  border-radius: 50% 50% 0 0 / 57.244% 57.244% 0 0;
+}
+/* the embers fade into the crown under still smoke in the mouth's own dark (the inner rings are drawn above it, so it
+   dims no line): one static layer, painted once, where a mask on the moving tiles re-composited them every frame */
+.k-arch-mouth::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(#100d0c 2%, rgba(16, 13, 12, .68) 24%, rgba(16, 13, 12, .28) 44%, rgba(16, 13, 12, 0) 60%);
 }
 .k-arch-glow,
 .k-arch-fire,
@@ -154,13 +174,12 @@
     rgba(96, 156, 255, .2) 66%, rgba(96, 156, 255, 0) 88%);
 }
 .k-d6-arch[data-masterwork] .k-arch-masterwork { opacity: 1; }
-/* layer 3: convection. Two pre-rendered ember fields drift up one tile (translate3d -50%) and loop; faded to the crown */
+/* layer 3: convection. Two pre-rendered ember fields drift up one tile (translate3d -50%) and loop; faded to the crown
+   by the mouth's smoke (::after above), not by a mask */
 .k-arch-embers {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(transparent 2%, rgba(0, 0, 0, .3) 24%, #000 60%);
-  mask-image: linear-gradient(transparent 2%, rgba(0, 0, 0, .3) 24%, #000 60%);
 }
 .k-arch-embers > i {
   position: absolute;
@@ -195,10 +214,12 @@
   background: center / 100% 100% no-repeat;
   opacity: 0;
 }
-/* the grain, over the glow as the old drawing had it: a baked 32-unit tile */
+/* the grain, over the glow as the old drawing had it: a baked 32-unit tile, only over the drawing (the outer ring's arch,
+   r 226: 14 to 466 across, its crown at 3), so the stage's empty corners keep the card itself */
 .k-d6-arch .k-d6-arch-grain {
   position: absolute;
-  inset: 0;
+  inset: .857% 2.917% 0;
+  border-radius: 50% 50% 0 0 / 65.13% 65.13% 0 0;
   background-repeat: repeat;
   background-size: 6.6667% auto;
   opacity: .05;
@@ -243,9 +264,25 @@
   opacity: 0;
 }
 .k-d6-arch[data-pose="hover"] .k-arch-gem-glint { opacity: 1; }
-/* without the GPU: no convection, no sheen, no burst, no masks; the glow stands still */
+/* (33.12 owner review) The arch dissolves into the card: a still layer over the whole drawing in the hearth's own
+   colours (--k-hearth where the arch stands: the crown into the card's top, the pillars' feet into its sides, the
+   mouth's fire left clear between them) in place of the masks the arch wore. A mask over the arch re-composited all of
+   it, embers included, on every frame they moved; this paints once and never changes. */
+.k-arch-vignette {
+  position: absolute;
+  /* only over the drawing, as the grain: the outer ring's arch (r 226), so the stage's empty corners keep the card */
+  inset: .857% 2.917% 0;
+  border-radius: 50% 50% 0 0 / 65.13% 65.13% 0 0;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(32, 27, 24, .92), rgba(32, 27, 24, 0) 12%),
+    radial-gradient(50% 45% at 0% 100%, #1e1712, rgba(30, 23, 18, .7) 35%, rgba(30, 23, 18, .2) 65%, rgba(30, 23, 18, 0)),
+    radial-gradient(50% 45% at 100% 100%, #1e1712, rgba(30, 23, 18, .7) 35%, rgba(30, 23, 18, .2) 65%, rgba(30, 23, 18, 0)),
+    linear-gradient(to top, rgba(30, 23, 18, .4), rgba(30, 23, 18, 0) 6%);
+}
+/* without the GPU: no convection, no sheen, no burst; the glow stands still (the mouth's clip and the still layers stay:
+   they cost one paint) */
 :is(.k-app, .deck):is([data-render="software"], [data-render="flat"]) :is(.k-arch-embers, .k-arch-sheen, .k-arch-burst) { display: none; }
-:is(.k-app, .deck):is([data-render="software"], [data-render="flat"]) .k-arch-mouth { -webkit-mask: none; mask: none; clip-path: inset(9% 0 0 round 46% 46% 0 0); }
 /* a game: no convection or sheen layers at all (they are still; this also drops their compositing) */
 :is(.k-app, .deck)[data-game-active] :is(.k-arch-embers, .k-arch-sheen) { visibility: hidden; }
 

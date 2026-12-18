@@ -411,8 +411,10 @@
 .k-toast-actions { flex: none; display: flex; gap: 6px; align-self: center; }
 .k-toast-close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--k-text-2); cursor: pointer; }
 .k-toast-close:hover { color: var(--k-text-0); background: var(--k-warm-2); }
-@keyframes k-toast { from { transform: translateY(16px); opacity: 0; } }
-@keyframes k-toast-out { to { transform: translateX(-20px); opacity: 0; } }
+/* the way in and out: Classic's dock is bottom-left (up from below, out to the left); a look whose dock stands elsewhere
+   sets --k-toast-in / --k-toast-out-x on .k-toast-dock (Hearth Dusk: bottom-right, in from and out to the right) */
+@keyframes k-toast { from { transform: var(--k-toast-in, translateY(16px)); opacity: 0; } }
+@keyframes k-toast-out { to { transform: translateX(var(--k-toast-out-x, -20px)); opacity: 0; } }
 @keyframes k-toast-shake { 0%, 100% { translate: 0; } 12.5%, 62.5% { translate: -3px 0; } 37.5%, 87.5% { translate: 3px 0; } }
 
 /* the Close all tray: one step darker than the cards, so it reads as behind them; out, 30 px show above the top card.

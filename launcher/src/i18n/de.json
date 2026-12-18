@@ -124,6 +124,7 @@
     "pending": "{count} warten auf die Sitzung",
     "missing": "Der Funktionsstatus ist nicht verfügbar. Starte mit Kiln, um die Funktionen dieses Laufs zu sehen.",
     "missingRun": "Der Funktionsstatus ist nicht verfügbar. Kiln hat die Funktionen dieses Laufs nicht gemeldet.",
+    "notReported": "Noch nicht gemeldet",
     "safeIdle": "Hooks sind aus: {reason}",
     "details": "Funktionen & Gründe",
     "scope": "Dies sind Laufzeitfunktionen mit Seiten- und Sitzungsanforderungen, nicht nur die Build-Kompatibilität. Gründe werden so angezeigt, wie Kiln sie meldet.",

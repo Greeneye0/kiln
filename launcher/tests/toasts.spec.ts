@@ -379,3 +379,37 @@ for (const look of ["classic", "new"] as const) {
     });
   });
 }
+
+// (33.12 owner review) Hearth Dusk's stack stands bottom-right, over the loadout: nine notices and the Close all tray
+// never cover Play, its menu or the profiles in the left column, at the smallest window and a common large one.
+for (const [w, h] of [[1024, 640], [1440, 900]] as const) {
+  test(`Hearth Dusk ${w}×${h}: nine notices stand bottom-right, clear of Play, its menu and the profiles`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto("/?look=new#/");
+    await page.locator(".k-splash").waitFor({ state: "detached" });
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.look ?? "classic")).toBe("new");
+    await expect(page.locator(".k-d6-play")).toBeVisible({ timeout: 10_000 });
+    await page.evaluate(async () => {
+      const { toast } = await import("/src/ui/Toast.tsx");
+      for (let i = 0; i < 9; i++) toast.info(`Kept folder ${i}`, `mods/Mod-${i}: may still run.`, { ms: 0 });
+    });
+    const tray = page.locator(".k-toast-tray");
+    await expect(tray).toBeVisible();
+    await expect.poll(() => tray.evaluate((e) => getComputedStyle(e).transform)).toBe("none");
+    await expect(tray.locator(".k-toast-tray-count")).toHaveText("9");
+    const dock = (await page.locator(".k-toast-dock").boundingBox())!;
+    const t = (await tray.boundingBox())!;
+    // bottom-right: 24 px in from the right edge, 20 px up from the foot
+    expect(Math.abs(w - (dock.x + dock.width) - 24)).toBeLessThan(1);
+    expect(Math.abs(h - (dock.y + dock.height) - 20)).toBeLessThan(1);
+    type Box = { x: number; y: number; width: number; height: number };
+    const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    for (const sel of [".k-d6-play", ".k-d6-launch-more", ".k-d6-profiles"]) {
+      const el = page.locator(sel).first();
+      await expect(el, sel).toBeVisible();
+      const b = (await el.boundingBox())!;
+      expect(overlaps(dock, b), `the stack over ${sel}`).toBe(false);
+      expect(overlaps(t, b), `the tray over ${sel}`).toBe(false);
+    }
+  });
+}
