@@ -6,7 +6,7 @@
 //
 // Layout: absolute at the top of Play's card, never in the hearth's flow, so it can't shrink, move or cover the arch.
 // It shows only where the card has room above the arch's crown (measured: full with its line of text, compact without,
-// else not at all) and every slide has the same fixed height, so changing slides shifts nothing. One slide at a time;
+// else not at all; the line's whole text is its tooltip) and every slide has the same fixed height, so changing slides shifts nothing. One slide at a time;
 // it turns every `rotateSeconds` while motion is allowed (ui/motion.ts: not under reduced motion, not while a game runs or
 // the window is in the background), pauses on hover and focus, and its dots (arrow keys too) pick a slide.
 import { useQuery } from "@tanstack/react-query";
@@ -30,10 +30,12 @@ import { fmtAgo } from "../ui";
 import { motionAllowed } from "../ui/motion";
 import "./playWidgets.css";
 
-/** Fixed slide heights (playWidgets.css) and the room each needs above the arch: its top inset, itself, a gap. */
-export const WIDGET_SIZES = { full: 96, compact: 54 } as const;
-const TOP = 14;
-const GAP = 8;
+/** Fixed slide heights (playWidgets.css) and the room each needs above the arch's crown: its top inset, itself, a gap. */
+export const WIDGET_SIZES = { full: 80, compact: 54 } as const;
+const TOP = 10;
+const GAP = 2;
+/** The arch's frame (ui/KilnArch .k-arch-frame) draws its outer ring from about 4% below the top of its box. */
+const CROWN = 0.04;
 export type WidgetSize = "full" | "compact" | "none";
 
 /** Which size fits `room` px between the card's top and the arch's crown. */
@@ -262,7 +264,7 @@ function SlideBody({ kicker, title, body, action }: {
           </button>
         )}
       </div>
-      {body && <p className="k-pw-body">{body}</p>}
+      {body && <p className="k-pw-body" title={typeof body === "string" ? body : undefined}>{body}</p>}
     </>
   );
 }
@@ -304,17 +306,22 @@ function useFitSize(rootRef: RefObject<HTMLElement>, active: boolean): WidgetSiz
     if (!el || !card) return;
     const measure = () => {
       const top = card.getBoundingClientRect().top;
-      const marks = [...card.querySelectorAll<HTMLElement>(".k-d6-arch, .k-d6-install-pick")]
-        .map((m) => m.getBoundingClientRect())
-        .filter((r) => r.height > 0)
-        .map((r) => r.top);
+      const marks: number[] = [];
+      card.querySelectorAll<HTMLElement>(".k-d6-arch").forEach((arch) => {
+        const r = (arch.querySelector(".k-arch-frame") ?? arch).getBoundingClientRect();
+        if (r.height > 0) marks.push(r.top + r.height * CROWN);
+      });
+      card.querySelectorAll<HTMLElement>(".k-d6-install-pick").forEach((pick) => {
+        const r = pick.getBoundingClientRect();
+        if (r.height > 0) marks.push(r.top);
+      });
       // no arch drawn (yet): nothing to stand above, so the slot waits
       setSize(marks.length ? widgetSizeFor(Math.min(...marks) - top) : "none");
     };
     measure();
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     ro?.observe(card);
-    card.querySelectorAll(".k-d6-hero, .k-d6-arch").forEach((n) => ro?.observe(n));
+    card.querySelectorAll(".k-d6-hero, .k-d6-arch, .k-arch-frame").forEach((n) => ro?.observe(n));
     window.addEventListener("resize", measure);
     return () => { ro?.disconnect(); window.removeEventListener("resize", measure); };
   }, [active]);

@@ -1,11 +1,11 @@
 /* (0.2.0-dev.33.17) Play's widget carousel above the arch (shell/PlayWidgets.tsx): a quiet Hearth Dusk plaque at the top
    of the command card. Absolute, so the hearth's flow never knows it is there (the arch keeps its size and place);
-   PlayWidgets measures the room above the arch's crown and picks full (kicker, title, one line), compact (kicker and
-   title) or none. Every slide has the size's fixed height and the slides share one cell, so a change shifts nothing. */
+   PlayWidgets measures the room above the arch's crown and picks full (kicker, title, one line: 80 px), compact (kicker
+   and title: 54 px) or none. Every slide has the size's fixed height and the slides share one cell, so a change shifts nothing. */
 
 .k-pw {
   position: absolute;
-  top: 14px;
+  top: 10px;
   left: var(--inset, 20px);
   right: var(--inset, 20px);
   z-index: 3;
@@ -20,7 +20,7 @@
   text-align: start;
 }
 .k-pw[hidden] { display: none; }
-.k-pw[data-size="full"] { height: 96px; }
+.k-pw[data-size="full"] { height: 80px; padding-block: 8px 7px; }
 .k-pw[data-size="compact"] { height: 54px; padding-block: 7px 6px; }
 
 .k-pw-track {
@@ -90,14 +90,10 @@
   font-size: 13px;
   line-height: 17px;
   color: var(--k-text-1);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  white-space: nowrap;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
 }
-.k-pw[data-size="full"] .k-pw-body { max-height: 34px; }
 .k-pw[data-size="compact"] .k-pw-body { display: none; }
 
 .k-pw-action {

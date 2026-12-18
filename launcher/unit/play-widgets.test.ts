@@ -108,10 +108,10 @@ describe("resolveWidgets", () => {
 describe("the slot's size above the arch", () => {
   test("full with its line of text, compact without it, else nothing", () => {
     expect(widgetSizeFor(200)).toBe("full");
-    expect(widgetSizeFor(14 + WIDGET_SIZES.full + 8)).toBe("full");
-    expect(widgetSizeFor(14 + WIDGET_SIZES.full + 7)).toBe("compact");
-    expect(widgetSizeFor(14 + WIDGET_SIZES.compact + 8)).toBe("compact");
-    expect(widgetSizeFor(14 + WIDGET_SIZES.compact + 7)).toBe("none");
+    expect(widgetSizeFor(10 + WIDGET_SIZES.full + 2)).toBe("full");
+    expect(widgetSizeFor(10 + WIDGET_SIZES.full + 1)).toBe("compact");
+    expect(widgetSizeFor(10 + WIDGET_SIZES.compact + 2)).toBe("compact");
+    expect(widgetSizeFor(10 + WIDGET_SIZES.compact + 1)).toBe("none");
     expect(widgetSizeFor(0)).toBe("none");
     expect(widgetSizeFor(-40)).toBe("none");
   });

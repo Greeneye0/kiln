@@ -24,7 +24,7 @@ const release = {
 };
 const latest = { stable: release, dev: release, beta: release };
 
-async function open(page: Page, query = "") {
+async function open(page: Page, query = "?lookChoice=new") {
   await page.goto(`/${query}#/`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
   await expect(page.getByTestId("newlook-play-btn")).toBeVisible();
@@ -57,7 +57,9 @@ test("without a widgets key: the release on the player's channel, then the world
   await setFeed(page, { latest });
   await expect(widgets(page)).toBeVisible();
   await expect(widgets(page)).toHaveAttribute("aria-roledescription", "carousel");
-  await expect(widgets(page)).toHaveAttribute("data-size", "full");
+  // news leads the list; the slide already showing (last played, from before the feed came) stays until the next turn
+  await expect(widgets(page).locator(".k-pw-slide").nth(0)).toHaveAttribute("data-kind", "news");
+  await widgets(page).locator(".k-pw-dot").nth(0).click();
   await expect(current(page)).toHaveAttribute("data-kind", "news");
   await expect(current(page)).toContainText("Kiln news");
   await expect(current(page)).toContainText("Kiln 0.2.0-dev.33.17");
@@ -71,6 +73,7 @@ test("without a widgets key: the release on the player's channel, then the world
   await expectAboveArch(page);
   const archAfter = (await page.locator(".k-d6-command .k-d6-arch").boundingBox())!;
   expect(archAfter).toEqual(archBefore);
+  await page.mouse.move(2, 2);
   await shot(page, "play-widgets-news");
   // What's new opens the notes in the system browser
   await current(page).getByRole("button", { name: "What's new" }).click();
@@ -168,7 +171,11 @@ test("reduced motion: the slides stay put until the player picks one", async ({ 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   await setFeed(page, { latest, widgets: { rotateSeconds: 4, slides: [{ id: "news", type: "news" }, { id: "lastPlayed", type: "lastPlayed" }] } });
+  await widgets(page).locator(".k-pw-dot").nth(0).click();
   await expect(current(page)).toHaveAttribute("data-kind", "news");
+  // away from the slot (hover and focus hold it anyway): only reduced motion keeps it still now
+  await page.mouse.move(2, 2);
+  await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.waitForTimeout(5500);
   await expect(current(page)).toHaveAttribute("data-kind", "news");
   expect(await current(page).evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");

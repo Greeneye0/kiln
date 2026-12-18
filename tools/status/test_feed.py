@@ -330,7 +330,7 @@ class WidgetsCliTests(unittest.TestCase):
         self.assertIn("jam\tcard\tBuild jam moved", listing)
         self.ok("widgets", "clear", f)
         self.assertNotIn("widgets", self.read_doc())
-        self.assertIn("defaults", self.ok("widgets", "list", f))
+        self.assertIn("no widgets key", self.ok("widgets", "list", f))
 
     def test_cards_refuse_unsafe_links_long_text_and_bad_targets(self) -> None:
         f = str(self.feed_path)
@@ -347,7 +347,7 @@ class WidgetsCliTests(unittest.TestCase):
         self.assertIn("later than", self.fails("widgets", "add-card", f, "--id", "c", "--title", "T",
                                                "--starts-at", "2026-12-22T00:00:00Z", "--expires-at", "2026-12-21T00:00:00Z"))
         self.assertIn("built-in", self.fails("widgets", "add-card", f, "--id", "news", "--title", "T"))
-        self.fails("widgets", "add-card", f, "--id", "-x", "--title", "T")
+        self.fails("widgets", "add-card", f, "--id=-x", "--title", "T")
         self.fails("widgets", "add-card", f, "--id", "c", "--title", "   ")
         for i in range(6):
             self.ok("widgets", "add-card", f, "--id", f"c{i}", "--title", "T")
