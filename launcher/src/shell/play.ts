@@ -97,7 +97,9 @@ export interface PlayControl {
   busy: boolean;
   /** Waiting for Kiln to boot: a start this launcher made (or a play-once start) with no fresh boot.json yet. */
   starting: boolean;
-  /** Seconds since the game started (while running). */
+  /** Seconds since the game started (while running), as of the last render of the shell. Once the game runs steadily the
+   *  shell no longer renders each second (ElapsedClock ticks on its own), so this is a snapshot: never put it in a label
+   *  or an aria-label, where it would be read out as the time now (33.12); show `<ElapsedClock since={startedAt} />`. */
   elapsed: number | null;
   /** Monotonic timestamp (playNow() space) when the game started, for isolated <ElapsedClock /> ticks. */
   startedAt: number | null;

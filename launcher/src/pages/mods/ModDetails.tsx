@@ -1,10 +1,10 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { MoreHorizontal, Settings, X } from "lucide-react";
+import { FolderOpen, MoreHorizontal, Settings, X } from "lucide-react";
 import * as api from "../../api/commands";
 import { KIND_NAME, KIND_SHORT, KIND_TONE } from "../../api/kinds";
 import type { ModUpdateStatus } from "../../api/updates";
 import { useT } from "../../i18n";
-import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
+import { ModIcon, iconRef, iconSwitchProps } from "../../shell/modIcons";
 import { companionIssueNote, crossEngineNames, displayRows, rowLabel, type ModRow } from "../../shell/mods";
 import { useNewLook } from "../../shell/newLook";
 import { availableUpdate, UpdateBadge } from "../../shell/modUpdates";
@@ -149,7 +149,13 @@ export function ModDetails({
       />
       <div className="k-mod-detail-head">
         {newLook && actions?.toggle ? (
-          <IconSwitch kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} on={actions.toggle.on} name={displayTitle} onChange={() => actions.toggle!.onClick()} />
+          // the lit medallion, as on the row; decorative here (33.12): "Turn on/off" below is the one switch a keyboard
+          // and a screen reader meet, never two toggles for one action
+          <button {...iconSwitchProps({ on: actions.toggle.on, name: displayTitle, onChange: () => actions.toggle!.onClick(), t })}
+            aria-hidden tabIndex={-1} data-testid="mod-details-medallion">
+            <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} />
+            <span className="k-mod-switch-mark" aria-hidden />
+          </button>
         ) : (
           <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} />
         )}
@@ -191,6 +197,13 @@ export function ModDetails({
           {actions?.toggle && (
             <Button variant="secondary" data-testid="mod-details-toggle" onClick={actions.toggle.onClick}>
               {actions.toggle.on ? t("mods.details.turnOff") : t("mods.details.turnOn")}
+            </Button>
+          )}
+          {/* HadToRegister 12-10 (32.37, R7): the mod's installed folder in the game; its Library copy stays in ⋯ */}
+          {folders?.open && (
+            <Button variant="secondary" data-testid="mod-details-open-folder" title={t("mods.list.openFolderHint")}
+              onClick={() => openPath(folders.open!.path, folders.open!.base)}>
+              <FolderOpen size={16} aria-hidden />{t("mods.list.openFolder")}
             </Button>
           )}
           <Menu label={t("mods.list.moreFor", { name: displayTitle })} icon={<MoreHorizontal />} items={inspector.menu} variant="secondary" />

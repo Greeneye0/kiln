@@ -7,7 +7,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncEx
 import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate, useNavigationType, useOutlet } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, BookOpen, ChevronDown, Compass, FileText, Gamepad2, Info, Layers, Play, Search, Settings as SettingsIcon, ShieldAlert, Sparkles, Stethoscope, Users } from "lucide-react";
+import { Activity, BookOpen, ChevronDown, Compass, FileText, Gamepad2, Info, Layers, Play, Search, Settings as SettingsIcon, ShieldAlert, Sparkles, Stethoscope, Users, UsersRound } from "lucide-react";
 import { useAppInfo, useBackendEvents, useNexusEnabled, useSettings } from "../api/hooks";
 import { isTauri } from "../api/commands";
 import { mockFallbackActive, useMockFallback } from "../api/fallback";
@@ -33,6 +33,7 @@ import { ModUpdatesWatcher } from "./modUpdates";
 import { TrayHost } from "./TrayHost";
 import { InstallKilnModal, detectGames, useAutoDetect, useDetect, useInstallPrompt, useKilnInstall } from "./firstRun";
 import { ElapsedClock, PlayControlProvider, clock, usePlayControlSource, type PlayControl } from "./play";
+import { useDoctorAttention } from "./doctorAttention";
 import { isGameActive, useGameActive } from "./gameActive";
 import { pageHidden, subscribePageHidden } from "./pageHidden";
 import { applyingWord } from "./applying";
@@ -83,10 +84,31 @@ function useLinger<T>(value: T, show: boolean, ms: number): T | null {
   return show ? value : last.current;
 }
 
-/** Streamlined core top-level tabs shown directly in the New Look capsule; diagnostics & secondary views sit inside Tools ▾. */
-const NEW_LOOK_TOOLS = new Set(["doctor", "logs", "runtime", "conflicts", "catalog", "community", "about"]);
+/** Streamlined core top-level tabs shown directly in the New Look capsule; diagnostics & secondary views sit inside Tools ▾.
+ *  Profiles (33.10's optional tab, hidden by default) joins them in the capsule only when the player turned its tab on. */
+const NEW_LOOK_TOOLS = new Set(["doctor", "logs", "runtime", "conflicts", "catalog", "community", "about", "profiles"]);
 
-function ToolsMenu({ nexusEnabled, community, unread, active }: { nexusEnabled: boolean; community: boolean; unread: number; active: boolean }) {
+/** A gamepad the browser has seen (after its first press): the header's Deck-mode button shows (33.12). No polling. */
+function usePadSeen(): boolean {
+  const [seen, setSeen] = useState(() => typeof navigator !== "undefined" && !!navigator.getGamepads?.().some(Boolean));
+  useEffect(() => {
+    const check = () => setSeen(!!navigator.getGamepads?.().some(Boolean));
+    window.addEventListener("gamepadconnected", check);
+    window.addEventListener("gamepaddisconnected", check);
+    return () => { window.removeEventListener("gamepadconnected", check); window.removeEventListener("gamepaddisconnected", check); };
+  }, []);
+  return seen;
+}
+
+interface ToolItem { to?: string; run?: () => void; title: string; desc?: string; icon: ReactNode; extra?: ReactNode; dot?: boolean; testId?: string }
+
+/** Hearth Dusk's Tools ▾ (33.12): two-line items in groups (Fix & inspect, Kiln, Profiles) and a footer (About, Classic
+ *  look, and Steam Deck mode when the header has no button for it). A menu: the arrow keys, Home and End move, a letter
+ *  goes to the next item starting with it, Escape (and a pick) give the focus back to the Tools button. A Doctor finding
+ *  puts a dot on the button and on Doctor; Community's unread count rides along. */
+function ToolsMenu({ nexusEnabled, community, unread, active, doctor, deckItem }: {
+  nexusEnabled: boolean; community: boolean; unread: number; active: boolean; doctor: number; deckItem: (() => void) | null;
+}) {
   const t = useT();
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -94,8 +116,9 @@ function ToolsMenu({ nexusEnabled, community, unread, active }: { nexusEnabled: 
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<CSSProperties>({});
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-
+  const backToTrigger = () => requestAnimationFrame(() => triggerRef.current?.focus());
 
   useEffect(() => {
     if (!open) return;
@@ -103,19 +126,33 @@ function ToolsMenu({ nexusEnabled, community, unread, active }: { nexusEnabled: 
       const node = e.target as Node;
       if (!wrapRef.current?.contains(node) && !menuRef.current?.contains(node)) setOpen(false);
     };
-    const trigger = wrapRef.current?.querySelector("button");
-    const buttons = [...(menuRef.current?.querySelectorAll("button") ?? [])];
-    buttons[0]?.focus();
+    const items = () => [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+    items()[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" || e.key === "Tab") {
+        if (e.key === "Escape") e.preventDefault();
         setOpen(false);
-        trigger?.focus();
+        triggerRef.current?.focus();
         return;
       }
-      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const list = items();
+      const at = list.findIndex((b) => b === document.activeElement);
+      let next = -1;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") next = (at + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = list.length - 1;
+      else if (e.key.length === 1 && /\S/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+        // type-ahead: the next item whose title starts with the letter, after the focused one
+        const k = e.key.toLocaleLowerCase();
+        const titleOf = (b: HTMLElement) => (b.querySelector(".k-nl-tools-item-title")?.textContent ?? b.textContent ?? "").trim().toLocaleLowerCase();
+        for (let i = 1; i <= list.length; i++) {
+          const j = (at + i + list.length) % list.length;
+          if (titleOf(list[j]).startsWith(k)) { next = j; break; }
+        }
+        if (next < 0) return;
+      } else return;
       e.preventDefault();
-      const at = buttons.findIndex((b) => b === document.activeElement);
-      buttons[(at + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+      list[next]?.focus();
     };
     const onResize = () => setOpen(false);
     document.addEventListener("mousedown", onDown);
@@ -130,58 +167,85 @@ function ToolsMenu({ nexusEnabled, community, unread, active }: { nexusEnabled: 
 
   const toggle = () => {
     const r = wrapRef.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 8, left: Math.max(12, r.right - 238) });
+    // right-aligned under the button, as wide as its words need (German and Russian run longer)
+    if (r) setPos({ top: r.bottom + 8, right: Math.max(12, window.innerWidth - r.right), left: "auto" });
     setOpen((o) => !o);
   };
 
-  const go = (to: string) => { setOpen(false); nav(to); };
-  const items: { to: string; title: string; desc: string; icon: ReactNode; extra?: ReactNode }[] = [
-    { to: "/doctor", title: t("nav.doctor"), desc: t("newLook.toolsDesc.health"), icon: <Stethoscope /> },
-    { to: "/logs", title: t("nav.logs"), desc: t("newLook.toolsDesc.logs"), icon: <FileText /> },
-    { to: "/runtime", title: t("nav.runtime"), desc: t("newLook.toolsDesc.runtime"), icon: <Layers /> },
-    { to: "/conflicts", title: t("nav.conflicts"), desc: t("newLook.toolsDesc.conflicts"), icon: <ShieldAlert /> },
-    { to: "/mods/order", title: t("mods.tabs.order"), desc: t("newLook.toolsDesc.order"), icon: <Activity /> },
-    { to: "/mods/engines", title: t("mods.tabs.engines"), desc: t("newLook.toolsDesc.engines"), icon: <Compass /> },
-    ...(nexusEnabled ? [{ to: "/catalog", title: t("nav.catalog"), desc: t("newLook.toolsDesc.catalog"), icon: <BookOpen /> }] : []),
-    ...(community ? [{ to: "/community", title: t("community.nav"), desc: t("newLook.toolsDesc.community"), icon: <Users />, extra: <NavCount /> }] : []),
-    { to: "/about", title: t("nav.about"), desc: t("newLook.aboutDesc"), icon: <Info /> },
+  const pick = (it: ToolItem) => {
+    setOpen(false);
+    if (it.to) nav(it.to);
+    else it.run?.();
+    backToTrigger();
+  };
+  const groups: { id: string; label: string; items: ToolItem[] }[] = [
+    { id: "fix", label: t("newLook.toolsGroups.fix"), items: [
+      { to: "/doctor", title: t("nav.doctor"), desc: t("newLook.toolsDesc.health"), icon: <Stethoscope />, dot: doctor > 0 },
+      { to: "/logs", title: t("nav.logs"), desc: t("newLook.toolsDesc.logs"), icon: <FileText /> },
+      { to: "/conflicts", title: t("nav.conflicts"), desc: t("newLook.toolsDesc.conflicts"), icon: <ShieldAlert /> },
+      { to: "/mods/order", title: t("mods.tabs.order"), desc: t("newLook.toolsDesc.order"), icon: <Activity /> },
+      { to: "/mods/engines", title: t("mods.tabs.engines"), desc: t("newLook.toolsDesc.engines"), icon: <Compass /> },
+    ] },
+    { id: "kiln", label: t("newLook.toolsGroups.kiln"), items: [
+      { to: "/runtime", title: t("nav.runtime"), desc: t("newLook.toolsDesc.runtime"), icon: <Layers /> },
+      ...(nexusEnabled ? [{ to: "/catalog", title: t("nav.catalog"), desc: t("newLook.toolsDesc.catalog"), icon: <BookOpen /> }] : []),
+      ...(community ? [{ to: "/community", title: t("community.nav"), desc: t("newLook.toolsDesc.community"), icon: <Users />, extra: <NavCount /> }] : []),
+    ] },
+    { id: "profiles", label: t("newLook.toolsGroups.profiles"), items: [
+      { to: "/profiles", title: t("nav.profiles"), desc: t("newLook.toolsDesc.profiles"), icon: <UsersRound />, testId: "newlook-tools-profiles" },
+    ] },
   ];
+  const footer: ToolItem[] = [
+    { to: "/about", title: t("nav.about"), icon: <Info /> },
+    { run: () => void setNewLook(qc, false), title: t("newLook.classicButton"), icon: <Sparkles /> },
+    ...(deckItem ? [{ run: deckItem, title: t("newLook.toolsDeckMode"), icon: <Gamepad2 />, testId: "newlook-tools-deck" }] : []),
+  ];
+  const item = (it: ToolItem, foot = false) => {
+    const on = !!it.to && (loc.pathname === it.to || loc.pathname.startsWith(it.to + "/"));
+    return (
+      <button key={it.to ?? it.title} type="button" role="menuitem" className={"k-nl-tools-item" + (on ? " on" : "") + (foot ? " foot" : "")}
+        aria-current={on ? "page" : undefined} data-testid={it.testId} title={foot ? it.title : undefined} onClick={() => pick(it)}>
+        {it.icon}
+        <span className="k-nl-tools-item-text">
+          <span className="k-nl-tools-item-title">{it.title}{it.extra && <> {it.extra}</>}{it.dot && <><i className="k-nl-tools-dot" aria-hidden /><span className="k-sr-only">{t("newLook.toolsDoctorDot", { count: doctor })}</span></>}</span>
+          {it.desc && <span className="k-nl-tools-item-desc">{it.desc}</span>}
+        </span>
+      </button>
+    );
+  };
+  // one dot on the trigger: Doctor found something at its last scan, or Community has unread posts (their number is on
+  // the Community item inside)
+  const attention = doctor > 0 || (community && unread > 0);
 
   return (
     <div ref={wrapRef} className="k-nl-tools-wrap">
       <button
+        ref={triggerRef}
         type="button"
         className={"k-nl-tools-btn" + (open ? " open" : "") + (active ? " on" : "")}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t("newLook.toolsAria")}
+        aria-label={attention ? t("newLook.toolsAriaAttention") : t("newLook.toolsAria")}
         data-testid="newlook-tools-btn"
+        data-attention={attention || undefined}
         onClick={toggle}
       >
         <span>{t("newLook.tools")}</span>
-        {community && unread > 0 && <NavCount />}
+        {attention && <i className="k-nl-tools-dot" aria-hidden />}
         <ChevronDown aria-hidden />
       </button>
       {open && createPortal(
-        <div ref={menuRef} className="k-nl-tools-menu" role="menu" aria-label={t("newLook.toolsAria")} style={pos}>
-          {items.map((it) => {
-            const on = loc.pathname === it.to || loc.pathname.startsWith(it.to + "/");
-            return (
-              <button key={it.to} type="button" role="menuitem" className={"k-nl-tools-item" + (on ? " on" : "")} title={it.desc} onClick={() => go(it.to)}>
-                {it.icon}
-                <span className="k-nl-tools-item-text">
-                  <span className="k-nl-tools-item-title">{it.title} {it.extra}</span>
-                </span>
-              </button>
-            );
-          })}
+        <div ref={menuRef} className="k-nl-tools-menu" role="menu" aria-label={t("newLook.toolsAria")} style={pos} data-testid="newlook-tools-menu">
+          {groups.filter((g) => g.items.length).map((g) => (
+            <div key={g.id} role="group" aria-label={g.label} className="k-nl-tools-group">
+              <div className="k-nl-tools-group-label" aria-hidden>{g.label}</div>
+              {g.items.map((it) => item(it))}
+            </div>
+          ))}
           <div className="k-menu-sep" role="separator" />
-          <button type="button" role="menuitem" className="k-nl-tools-item" onClick={() => { setOpen(false); void setNewLook(qc, false); }}>
-            <Sparkles />
-            <span className="k-nl-tools-item-text">
-              <span className="k-nl-tools-item-title">{t("newLook.classicButton")}</span>
-            </span>
-          </button>
+          <div role="group" aria-label={t("newLook.toolsGroups.more")} className="k-nl-tools-foot">
+            {footer.map((it) => item(it, true))}
+          </div>
         </div>,
         document.body,
       )}
@@ -218,6 +282,12 @@ function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayCont
     ? rawMain.filter((n) => !NEW_LOOK_TOOLS.has(n.id) || settings.data?.navTabs?.[n.id] === true)
     : rawMain;
   const shownKey = main.map((n) => n.id).join(" ");
+  // a Doctor finding at its last scan: a dot on Tools and on its Doctor item
+  const doctor = useDoctorAttention(newLook ? ctl.game?.id : null);
+  // (33.12) the header's Deck-mode button is one click from switching the whole UI: there only on a Steam Deck (or
+  // SteamOS / Game Mode) or with a gamepad seen; else it is an item of Tools
+  const padSeen = usePadSeen();
+  const deckHere = !!info.data?.deck?.detected || padSeen;
   // Position the sliding gold diamond under the active nav item (both Classic underline and New Look capsule).
   useLayoutEffect(() => {
     const place = () => {
@@ -280,7 +350,8 @@ function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayCont
             <span>{newLook && n.id === "studio" ? t("studio.title") : n.label}</span>{n.to === "/community" && <NavCount />}
           </NavLink>
         ))}
-        {newLook && <ToolsMenu active={isToolActive && !main.includes(active)} nexusEnabled={nexusEnabled} community={community} unread={unread} />}
+        {newLook && <ToolsMenu active={isToolActive && !main.includes(active)} nexusEnabled={nexusEnabled} community={community} unread={unread}
+          doctor={doctor} deckItem={deckHere ? null : () => switchUi(navTo, "deck")} />}
         {((!newLook && active && main.includes(active)) || (newLook && ((active && main.includes(active)) || isToolActive))) && (
           <span className="k-nav-dia" aria-hidden><i className="k-dia" /></span>
         )}
@@ -328,16 +399,18 @@ function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayCont
             >
               <SettingsIcon aria-hidden />
             </NavLink>
-            <button
-              type="button"
-              className="k-nl-icon-btn"
-              aria-label={t("newLook.deckMode")}
-              title={t("newLook.deckMode")}
-              data-testid="newlook-deck-btn"
-              onClick={() => switchUi(navTo, "deck")}
-            >
-              <Gamepad2 aria-hidden />
-            </button>
+            {deckHere && (
+              <button
+                type="button"
+                className="k-nl-icon-btn"
+                aria-label={t("newLook.deckMode")}
+                title={t("newLook.deckMode")}
+                data-testid="newlook-deck-btn"
+                onClick={() => switchUi(navTo, "deck")}
+              >
+                <Gamepad2 aria-hidden />
+              </button>
+            )}
           </>
         )}
       </div>
@@ -377,11 +450,13 @@ function Mouth({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
   } else if (ctl.starting) {
     word = t("shell.gameState.starting"); wordLen = String(word).length; sub = t("shell.play.waitingForKiln"); heat = "flare"; act = null; aria = t("shell.gameState.starting");
   } else if (ctl.running) {
-    const timeStr = ctl.elapsed !== null ? clock(ctl.elapsed) : v.label;
+    // the shell no longer renders each second while the game runs (shell/play.ts ElapsedClock ticks alone): a time in
+    // the label would be the one of the last render, read out as if it were now. The label says the state; the clock
+    // on the button is its own text
     word = ctl.startedAt !== null ? <ElapsedClock since={ctl.startedAt} /> : v.label;
-    wordLen = timeStr.length;
+    wordLen = ctl.startedAt === null ? String(v.label).length : (ctl.elapsed ?? 0) >= 3600 ? 7 : 5;
     sub = v.label; heat = v.word === "safeIdle" ? "low" : "embers"; act = null;
-    aria = ctl.elapsed !== null ? t("shell.appShell.labelFor", { label: v.label, time: timeStr }) : v.label;
+    aria = v.label;
   } else if (ctl.applying) {
     // (29.18) a profile is being applied to the game, whatever started it: Play waits for it (shell/applying.ts)
     const what = applyingWord(ctl.applying);

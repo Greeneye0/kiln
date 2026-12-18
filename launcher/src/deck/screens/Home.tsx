@@ -7,6 +7,7 @@ import { StoppedStartNotice } from "../../shell/StoppedStartNotice";
 // scrolls: on a Deck nothing else shows it (player report 327). When the pass failed in one mod and ran again without it
 // (`startupSkipped`), the same line and dialog name that mod; the other mods loaded.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ProfileSummary } from "../../api/commands";
 import { ArrowRight, ArrowUp, BookOpen, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
@@ -29,6 +30,7 @@ import { crossEngineNames, displayRows, rowLabel, rowSide, type ModRow } from ".
 import { availableUpdate, countAvailableUpdates, modUpdatesQueryOptions, openUpdatePage, statusOf } from "../../shell/modUpdates";
 import { useNewLook } from "../../shell/newLook";
 import { notifyActivation } from "../../shell/notices";
+import { savesSwap, swapQuestion, swapResult, type SavesSwap } from "../../shell/profileSwap";
 import { isDefaultProfile, useMods } from "../../shell/useMods";
 import { extractModDetails, safeExternalUrl } from "../../pages/mods/details";
 import { FindGameDialog, InstallDialog, PlayOnceDialog, ProfileDialog } from "../dialogs";
@@ -90,6 +92,9 @@ export default function Home() {
   // while the game runs the time on the mouth ticks on its own (shell/play.ts ElapsedClock): the shell does not re-render
   // each second any more
   let shown: ReactNode = null;
+  // what a screen reader hears for the mouth while the game runs: its state, never the time of the last render (the
+  // clock on it ticks on its own; 33.12)
+  let mouthAria: string | null = null;
   if (!game && (looking || loading || (!tried && !error))) { word = t("deck.home.looking"); sub = t("deck.home.lookingSub"); heat = "unlit"; }
   else if (!game) { word = t("deck.home.findGame"); sub = t("deck.home.findGameSub"); heat = "unlit"; act = () => void detectGames(qc).then((g) => { if (!g?.some((x) => x.kind === "client")) setOpen("find"); }); }
   else if (v.phase === "none") { word = t("deck.home.play"); sub = status.error ? errorText(status.error) : t("deck.home.checkingGame"); heat = "unlit"; }
@@ -101,7 +106,7 @@ export default function Home() {
   else if (ctl.starting) { word = t("deck.shared.starting"); sub = t("deck.home.waitingKiln"); heat = "flare"; }
   else if (ctl.running) {
     word = ctl.elapsed !== null ? clock(ctl.elapsed) : v.label; sub = v.label; heat = "embers";
-    if (ctl.startedAt !== null) shown = <ElapsedClock since={ctl.startedAt} />;
+    if (ctl.startedAt !== null) { shown = <ElapsedClock since={ctl.startedAt} />; mouthAria = v.label; }
   }
   // (29.18) a profile is being applied to the game, whatever started it: Play waits for it (shell/applying.ts)
   else if (ctl.applying) { word = t("deck.home.play"); sub = applyingWord(ctl.applying); heat = "low"; }
@@ -146,27 +151,42 @@ export default function Home() {
     if (idx < 0 || idx < 3) return profileList.slice(0, 3);
     return [profileList[0], profileList[1], profileList[idx]];
   }, [profileList, mods.profileId]);
+  // (33.12 O4) a load that swaps worlds and characters asks first (the dialog below); its notice says what moved and
+  // that the backend backed the outgoing saves up before the swap
+  const [swapAsk, setSwapAsk] = useState<{ p: ProfileSummary; swap: Exclude<SavesSwap, null> } | null>(null);
   const loadProfile = useMutation({
-    mutationFn: (pid: string) => api.profileActivate(pid, game!.id),
-    onMutate: (pid) => showActive(qc, game!.id, pid),
-    onSuccess: (r, pid) => {
+    mutationFn: ({ id }: { id: string; swap: SavesSwap; previous: string | null }) => api.profileActivate(id, game!.id),
+    onMutate: ({ id }) => showActive(qc, game!.id, id),
+    onSuccess: (r, { id, swap, previous }) => {
       qc.setQueryData(qk.active(game!.id), r);
       invalidateGame(qc, game!.id);
-      const pName = profileList.find((p) => p.id === pid)?.name ?? pid;
-      toast.ok(t("profilesSettings.loadedToast", { name: pName }));
+      const pName = profileList.find((p) => p.id === id)?.name ?? id;
+      if (swap) {
+        void qc.invalidateQueries({ queryKey: qk.backups(game!.id) });
+        void qc.invalidateQueries({ queryKey: qk.profileSaves(game!.id) });
+      }
+      toast.ok(t("profilesSettings.loadedToast", { name: pName }), swap ? swapResult(t, swap, pName, previous) : undefined);
       notifyActivation(r);
     },
-    onError: (e, pid, undo) => {
+    onError: (e, vars, undo) => {
       undo?.();
-      if (!notifyLibraryChanged(qc, e, () => loadProfile.mutate(pid))) toast.error(e);
+      if (!notifyLibraryChanged(qc, e, () => loadProfile.mutate(vars))) toast.error(e);
     },
   });
+  const curProfile = profileList.find((p) => p.id === mods.profileId) ?? null;
+  const pickProfile = (p: ProfileSummary) => {
+    const swap = savesSwap(p, curProfile);
+    if (swap) setSwapAsk({ p, swap });
+    else loadProfile.mutate({ id: p.id, swap: null, previous: curProfile?.name ?? null });
+  };
   const updateOf = (r: ModRow): ModUpdateStatus | undefined => (newLook && !r.found ? statusOf(updates.data, r.kind, r.id) : undefined);
   const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, updates.data) : 0,
     [newLook, updates.data, mods.rows]);
   const focusedMod = focusModKey ? visibleRows.find((r) => r.key === focusModKey) ?? null : null;
   const detailMod = detailModKey ? visibleRows.find((r) => r.key === detailModKey) ?? null : null;
   const actions: DeckAction[] = [];
+  // (33.12) Help left the LB/RB bar in Hearth Dusk: View opens it, and the hint bar says so on Home
+  if (newLook) actions.push({ button: "select", label: t("newLook.toolsHelp"), run: () => nav("/deck/help") });
   if (newLook && focusedMod) {
     const key = focusedMod.key;
     actions.push({ button: "y", label: t("newLook.deck.modDetails"), run: () => setDetailModKey(key) });
@@ -202,6 +222,19 @@ export default function Home() {
       {open === "share" && mods.profileId && <DeckShareDialog profileId={mods.profileId} profileName={mods.summary?.name ?? mods.profileId} onClose={() => setOpen(null)} />}
       {open === "code" && <DeckCodeDialog onClose={() => setOpen(null)} />}
       {sfOpen && <SfStartupDialog note={sfOpen} onClose={() => setSfOpen(null)} />}
+      {swapAsk && (
+        <Dialog name="profile-swap" title={t("newLook.profiles.askTitle", { name: swapAsk.p.name })} onClose={() => setSwapAsk(null)} backLabel={t("common.cancel")}
+          buttons={<>
+            <DeckButton primary onClick={() => {
+              const a = swapAsk;
+              setSwapAsk(null);
+              if (!ctl.running && !loadProfile.isPending) loadProfile.mutate({ id: a.p.id, swap: a.swap, previous: curProfile?.name ?? null });
+            }}>{t("profilesSettings.load")}</DeckButton>
+            <DeckButton onClick={() => setSwapAsk(null)}>{t("common.cancel")}</DeckButton>
+          </>}>
+          <p className="deck-line deck-wrap" data-testid="deck-profile-swap-ask">{swapQuestion(t, swapAsk.swap, curProfile?.name ?? null)}</p>
+        </Dialog>
+      )}
       {detailMod && (
         <DeckHomeModDetailDialog
           row={detailMod}
@@ -253,7 +286,7 @@ export default function Home() {
               data-deck-id="mouth"
               data-deck-a={act ? word : undefined}
               data-glimmer={act ? "" : undefined}
-              aria-label={sub ? t("deck.home.mouthAria", { word, sub }) : word}
+              aria-label={mouthAria ?? (sub ? t("deck.home.mouthAria", { word, sub }) : word)}
               onPointerEnter={act ? glimmer.onPointerEnter : undefined}
               onFocus={(e) => { setFocusModKey(null); deckFire.hot = !!act; if (act) glimmer.onFocus?.(e); }}
               onBlur={() => { deckFire.hot = false; }}
@@ -286,7 +319,7 @@ export default function Home() {
                       onFocus={() => setFocusModKey(null)}
                       onClick={() => {
                         if (active) setOpen("profile");
-                        else if (!profileBlocked) loadProfile.mutate(p.id);
+                        else if (!profileBlocked) pickProfile(p);
                       }}
                     >
                       <span>{p.name}</span>
@@ -504,7 +537,7 @@ export default function Home() {
           (aria-disabled, A does nothing): a gamepad is never left with nothing focused for the two minutes of a start,
           or after it, nor when an install's task has ended a moment before its change has */}
       <button type="button" className={`deck-mouth heat-${heat}`} disabled={playDisabled} aria-disabled={!act || undefined} onClick={() => act?.()}
-        data-deck-autofocus="" data-deck-id="mouth" data-deck-a={act ? word : undefined} aria-label={sub ? t("deck.home.mouthAria", { word, sub }) : word}
+        data-deck-autofocus="" data-deck-id="mouth" data-deck-a={act ? word : undefined} aria-label={mouthAria ?? (sub ? t("deck.home.mouthAria", { word, sub }) : word)}
         onFocus={() => { deckFire.hot = !!act; }} onBlur={() => { deckFire.hot = false; }}>
         <span className="deck-mouth-fire" aria-hidden />
         <svg className="deck-mouth-ring" viewBox="0 0 100 88" preserveAspectRatio="none" aria-hidden>

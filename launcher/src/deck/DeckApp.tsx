@@ -443,13 +443,21 @@ function MenuDialog({ onClose }: { onClose: () => void }) {
   const nav = useNavigate();
   const loc = useLocation();
   const [quit, setQuit] = useState(false);
+  const newLook = useNewLook();
   // Start Menu always lists every available Deck screen (including Help, Add mods, Catalog) in both Classic and New Look.
-  const tabs = tabsFor(useNexusEnabled(), useShown(), false);
-  const cur = tabs.findIndex((x) => x.to === normPath(loc.pathname));
+  // Hearth Dusk took Help off the LB/RB bar: "Help & support" heads the menu instead (33.12; the Deck tester's and every
+  // player's path to support)
+  const tabs = tabsFor(useNexusEnabled(), useShown(), false).filter((x) => !newLook || x.to !== "/deck/help");
+  const path = normPath(loc.pathname);
+  const cur = tabs.findIndex((x) => x.to === path);
   if (quit) return <QuitDialog onClose={() => { setQuit(false); onClose(); }} />;
   return (
     <Dialog name="menu" title={t("deck.app.menu")} onClose={onClose} backLabel={t("common.close")} actions={[{ button: "start", label: t("common.close"), run: onClose }]}>
       <div className="deck-list">
+        {newLook && (
+          <Row id="menu-help" title={t("newLook.toolsHelp")} a={t("common.open")} end={path === "/deck/help" ? <span className="deck-dim">{t("deck.app.here")}</span> : undefined}
+            onClick={() => { onClose(); nav("/deck/help"); }} />
+        )}
         {tabs.map((x, i) => <Row key={x.to} id={`menu-${i}`} title={tabLabel(x)} a={t("common.open")} end={i === cur ? <span className="deck-dim">{t("deck.app.here")}</span> : undefined} onClick={() => { onClose(); nav(x.to); }} />)}
         <Row id="menu-quit" title={t("deck.app.quitKiln")} a={t("deck.dialogs.quit")} onClick={() => setQuit(true)} />
       </div>
