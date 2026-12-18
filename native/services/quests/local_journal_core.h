@@ -46,6 +46,7 @@ struct Frame {
 };
 
 // One evaluation: KILN_KNOW_LOCAL_UNKNOWN / UNMET / MET, or kFault when the game faulted.
+// kiln-game-value: not a game value: Kiln's own mark in its per-query state bytes (the KILN_KNOW_LOCAL_* values are 0-2)
 inline constexpr uint8_t kFault = 0xff;
 
 class Book {
