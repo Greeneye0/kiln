@@ -146,7 +146,7 @@ def stage_fixture(root):
     for path in ('cmake/bin/dinput8.dll', 'cmake/bin/kiln-core.dll', 'cmake/bin/kiln-core.pdb',
                  'cmake/bin/plugins/kiln-eml.dll', 'cmake/bin/plugins/kiln-shroudforge.dll',
                  'host/Kiln.Host.dll', 'host/Kiln.Eml.dll', 'host/Kiln.Api.dll', 'host/Kiln.Game.dll',
-                 'host/game/server-000000000000/Kiln.Game.dll',
+                 'host/Kiln.Libraries.json', 'host/game/server-000000000000/Kiln.Game.dll',
                  'mods/kiln-admin/Kiln.Admin.dll', 'mods/kiln-admin/kiln.mod.json',
                  'mods/hello/Hello.dll', 'mods/hello/kiln.mod.json', 'cmake/bin/kiln-native-hello.dll',
                  'enshwick-runtime/enshwick.dll', 'enshwick-runtime/LICENSE', 'enshwick-runtime/enshwick.tag'):
@@ -274,6 +274,15 @@ class ForkBuildTests(unittest.TestCase):
                 'shroudforge_update(handle: *mut RuntimeHandle, delta_seconds: f64,) -> bool',
                 'shroudforge_destroy(handle: *mut RuntimeHandle)',
             ]
+            # The host's skip list and the restore-only entry (fork pins since 0.2.0-dev.31.12 and 32.25): check-contract.py
+            # compares them with kiln/abi/host_skip.h and restore_clean.h when the fork layer has those headers.
+            for name, declaration in (('host_skip.h', 'shroudforge_host_skip_packages(ids: *const u16) -> bool'),
+                                      ('restore_clean.h', 'shroudforge_restore_clean(game: *const u16, reason: *mut '
+                                                          'std::ffi::c_char, reason_size: usize) -> i32')):
+                if (FORK_LAYER / 'kiln/abi' / name).exists():
+                    (root / 'kiln/abi').mkdir(exist_ok=True)
+                    shutil.copyfile(FORK_LAYER / 'kiln/abi' / name, root / 'kiln/abi' / name)
+                    declarations.append(declaration)
             source = '\n'.join('#[unsafe(no_mangle)]\npub unsafe extern "C" fn ' + d + ' {}' for d in declarations)
             target = root / 'modules/entrypoints/loader/embedded.rs'
             write(target, source)
@@ -319,6 +328,8 @@ class ForkBuildTests(unittest.TestCase):
                 'modules/game-runtime/native/json/LICENSE.MIT': 'MIT', 'modules/hotkeys/SDL/LICENSE.txt': 'zlib',
                 'modules/game-runtime/profiles/server.json': '{}', 'mods/a/mod.json': '{}', 'mods/z/readme': 'not a mod',
                 'build/ui/modloader/index.html': 'stale', 'modules/modloader/ui/package.json': '{}',
+                # build.sh checks that VERSION (compiled into the runtime) names kiln/UPSTREAM-VERSION's release
+                'VERSION': (FORK_LAYER / 'kiln/UPSTREAM-VERSION').read_text(),
             }
             for path, content in files.items(): write(fork / path, content)
             write(bins / 'npm', '#!/bin/sh\nif [ "$1" = run ]; then printf fresh > ../../../build/ui/modloader/index.html; fi\n', True)
@@ -327,9 +338,12 @@ class ForkBuildTests(unittest.TestCase):
 mkdir -p "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release"
 printf runtime > "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/shroudforge_modloader.dll"
 ''', True)
-            # the export table check of build.sh (since the 112d939 pin); SF_TEST_FAIL=export drops one export
+            # the export table checks of build.sh (since the 112d939 pin; kfc-runtime.dll's since the 1.8.5 pin, which
+            # builds it from upstream's static parts): one list answers for both DLLs. SF_TEST_FAIL=export drops one.
             exports = ['shroudforge_prepare_startup', 'shroudforge_create', 'shroudforge_update', 'shroudforge_destroy'] + \
-                [name for name, _, _ in FEED_EXPORTS]
+                [name for name, _, _ in FEED_EXPORTS] + ['shroudforge_host_skip_packages', 'shroudforge_restore_clean'] + \
+                ['KfcRuntime' + name for name in ('Abi', 'Initialize', 'Tick', 'Shutdown', 'Status', 'SetHost', 'EcsConfigure',
+                                                  'Diagnostics')]
             write(bins / 'llvm-readobj', '#!/bin/sh\n' + ''.join(
                 f'[ "${{SF_TEST_FAIL:-}}" = export ] && [ {name} = shroudforge_input_host_end ] || printf "  Name: {name}\\n"\n'
                 for name in exports), True)

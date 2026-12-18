@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     env.pop('DISPLAY', None)
     MISSING = object()  # menu_key: no toggleKey in ShroudForge's config (None writes a JSON null)
     only = os.environ.get('KILN_SF_ONLY', '')  # run only the cases whose name starts with this
-    def case(name, installed='good', bundled='good', early=False, fault=False, linked_layout=False, linked_game=False, busy=False, reservation=None, extra_env=None, verify=None, lock_dir=False, helper=False, menu_off=False, self_hosted=False, menu_key=MISSING, runtime='runtime', versions=None, use_installed=None, game_proxies=False):
+    def case(name, installed='good', bundled='good', early=False, fault=False, linked_layout=False, linked_game=False, busy=False, reservation=None, extra_env=None, verify=None, lock_dir=False, helper=False, menu_off=False, self_hosted=False, menu_key=MISSING, runtime='runtime', versions=None, use_installed=None, game_proxies=False, expect_source=None, failed=None):
         if only and not name.startswith(only):
             return
         game = root / name
@@ -45,6 +45,8 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
             shutil.copyfile(build / ({'bad-abi': 'bad_kfc.dll', 'old': 'old_kfc.dll'}.get(mode, 'good_kfc.dll')), dest / 'kfc-runtime.dll')
             if mode == 'corrupt':
                 (dest / 'shroudforge-runtime.dll').write_bytes(b'not a DLL')
+            elif mode == 'missing':
+                pass
             else:
                 shutil.copyfile(build / (runtime + '.dll'), dest / 'shroudforge-runtime.dll')
         if use_installed is None:
@@ -112,6 +114,15 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
             assert calls == (['reserve'] if reservation == 'DENY_RESERVATION' else []), (name, calls)
             print('PASS', name)
             return
+        if failed is not None:
+            # no runtime may start: Kiln says why in kiln.log and in the status, and loads nothing of ShroudForge's
+            calls = log.read_text().splitlines() if log.exists() else []
+            assert status['mode'] == 'failed' and 'prepare' not in calls, (name, status, calls)
+            assert failed in status['reason'], (name, status)
+            if verify:
+                verify(status, calls, result.stdout.decode(errors='replace'))
+            print('PASS', name)
+            return
         calls = log.read_text().splitlines()
         if (extra_env or {}).get('KILN_SF_FAIL_PREPARE'):
             # the preparation failed: no runtime is created, and the status says the startup preparation returned
@@ -120,7 +131,9 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
             assert status['mode'] == 'failed' and status.get('startupPrepared') is False, (name, status)
             print('PASS', name)
             return
-        assert status['source'] == ('installed' if (installed == 'good' and use_installed) or name == 'bundled-corrupt' else 'bundled'), (name, status)
+        if expect_source is None:
+            expect_source = 'installed' if (installed == 'good' and use_installed) or name == 'bundled-corrupt' else 'bundled'
+        assert status['source'] == expect_source, (name, status)
         # ShroudForge's startup preparation succeeded in this process: Kiln's menu takes ShroudForge's record of its
         # startup pass as this start's on that word (the record itself keeps the time of the pass that wrote it)
         assert status.get('startupPrepared') is True, (name, status)
@@ -153,6 +166,32 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
         assert 'proxy-loaded' not in calls, ("a game-folder proxy was loaded through ShroudForge's runtime", calls)
     case('game-proxies', runtime='runtime_imports', game_proxies=True,
          extra_env={'WINEDLLOVERRIDES': 'winedbg.exe=d;version=n,b;winmm=n,b'}, verify=no_proxy)
+
+    # ---- 0.2.0-dev.33.18: ShroudForge 1.8.5 (src/contract.h runtime_in_dbghelp) ----
+    # Kiln's bundled runtime is 1.8.5. An installed ShroudForge 1.8.5 or newer keeps its runtime inside its own
+    # dbghelp.dll, which Kiln can't drive: a shroudforge-runtime.dll in its folder is left from an older release (a
+    # player's 2026-11-05 DLL beside version.json 1.8.5, 12-18), so Kiln never loads it, chosen or as a fallback.
+    in_dbghelp = "the installed ShroudForge 1.8.5 keeps its runtime inside its own dbghelp.dll, which Kiln can't drive"
+    def said_once(line):
+        def verify(status, calls, out):
+            assert out.count(line) == 1, (line, out)
+            assert status.get('version', '1.8.5') == '1.8.5', status
+        return verify
+    v185 = {'shroudforge': '1.8.5', 'kiln/plugins/shroudforge': '1.8.5'}
+    case('installed-185-chosen', versions=v185, use_installed=True, expect_source='bundled',
+         verify=said_once('"Use my installed ShroudForge" is on, but ' + in_dbghelp + ": using Kiln's bundled ShroudForge runtime"))
+    case('installed-185-beside', versions=v185, use_installed=False, expect_source='bundled',
+         verify=said_once("an installed ShroudForge 1.8.5 is here too; Kiln uses its bundled runtime (" + in_dbghelp + ")"))
+    # no bundled runtime that works: the leftover is still never the fallback (the reason is the bundled one's)
+    case('installed-185-no-fallback', versions=v185, bundled='corrupt', use_installed=False,
+         failed="bundled shroudforge-runtime.dll could not be loaded",
+         verify=said_once("an installed ShroudForge 1.8.5 is here too; Kiln uses its bundled runtime (" + in_dbghelp + ")"))
+    # no bundled runtime at all: the reason names the leftover
+    case('installed-185-alone', versions=v185, bundled='missing', use_installed=False,
+         failed=in_dbghelp + " (its shroudforge-runtime.dll is left from an older ShroudForge)")
+    # 1.8.3 and 1.8.4 still ship shroudforge-runtime.dll: an installed one runs when chosen
+    case('installed-184-chosen', versions={'shroudforge': '1.8.4', 'kiln/plugins/shroudforge': '1.8.5'}, use_installed=True,
+         expect_source='installed')
 
     # The real adapter loop must keep ticking while its filesystem I/O is slow. The fake host delays every rename the
     # adapter makes (heartbeat.json, shroudforge.json) and each open of ShroudForge's log, with no production seam.

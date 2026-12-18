@@ -39,7 +39,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD why, LPVOID) {
 }
 #elif TEST_runtime || TEST_runtime_feed || TEST_runtime_feed_partial || TEST_runtime_imports
 #if TEST_runtime_imports
-// Imports version.dll and winmm.dll by name, as shroudforge-runtime.dll 1.8.2 does (the game imports neither).
+// Imports version.dll and winmm.dll by name, as shroudforge-runtime.dll 1.8.2 and 1.8.5 do (the game imports neither).
 extern "C" __declspec(dllexport) void* sf_test_imports[] = {reinterpret_cast<void*>(&GetFileVersionInfoSizeW),
                                                             reinterpret_cast<void*>(&timeGetTime)};
 #endif
