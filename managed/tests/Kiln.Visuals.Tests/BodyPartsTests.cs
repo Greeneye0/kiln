@@ -361,6 +361,14 @@ public sealed class BodyPartsTests : IDisposable
         Assert.Equal(112, CharacterCatalog.AllParts.Count);
         Assert.Null(CharacterCatalog.FindPart("demo-mod:iron-chest"));
         Assert.Empty(CharacterCatalog.Parts(BodyPartSlot.EyeBrow));
+
+        // A mod part without a name or a key still has a DisplayName of its own (never its id's: that would ask itself).
+        CharacterCatalog.RegisterPart(new LookItemRef(ModHands), BodyPartSlot.Hands, " ", null, "nameless-mod");
+        var nameless = CharacterCatalog.Part(new LookItemRef(ModHands));
+        Assert.NotNull(nameless);
+        Assert.Equal($"Item {ModHands:x8}", nameless!.DisplayName);
+        Assert.Equal(nameless.DisplayName, new LookItemRef(ModHands).DisplayName);
+        CharacterCatalog.UnregisterModParts("nameless-mod");
     }
 
     // ---- Appearance split, overlay, DrawPart, barber & villagers ----

@@ -570,6 +570,9 @@ public static class CharacterCatalog
         var cleanName = string.IsNullOrWhiteSpace(displayName)
             ? (cleanKey is not null ? DisplayNames.FromId(cleanKey) : null)
             : displayName.Trim();
+        // Never leave a mod part without a name of its own: its DisplayName would fall back to the id's, which NameOf
+        // answers from this very part (endless recursion).
+        if (string.IsNullOrWhiteSpace(cleanName)) cleanName = $"Item {LookApi.Hex(id.Value)}";
         var info = new BodyPartInfo(id, part, number: 0, isMod: true, blockKey: cleanKey, debugName: "", displayName: cleanName);
         var owner = modId ?? "";
         lock (ModPartsGate)
