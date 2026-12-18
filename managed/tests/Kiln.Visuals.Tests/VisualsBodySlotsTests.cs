@@ -248,6 +248,46 @@ public sealed class VisualsBodySlotsTests : IDisposable
     }
 
     [Fact]
+    public void Hair_style_and_colour_layer_apart_so_a_recolour_keeps_the_look_overlays_hairstyle()
+    {
+        var p = new EntityId(10);
+        _host.V3Peers = true;
+        const uint modHair = 0xdeadbeef;
+        // Kiln's look overlay: a base-layer hairstyle (Appearance's own owner).
+        VisualsRuntime.SetOwned(500, p, VisualOverride.Show(VisualSlot.Hair, new ItemId(modHair), flags: VisualOverrideFlags.ApplyWhenEmpty),
+            VisualsNative.FlagBaseLayer, "test");
+        Visuals.Set(p, VisualOverride.Recolor(VisualSlot.Hair, VisualColors.All(Copper)));
+
+        VisualsNative.OverrideEntry Last(out VisualsNative.ColorsData colors)
+        {
+            Assert.True(VisualsWire.TryDecodeDelta(_host.BroadcastMessagesV3[^1].Body, VisualsWire.MaxMessageBytes, out var e, out var c));
+            colors = c is null ? default : c[0];
+            return Assert.Single(e!);
+        }
+
+        var sent = Last(out var colors);
+        Assert.Equal(VisualsNative.ModeItem, sent.Mode);            // the overlay's hairstyle stays
+        Assert.Equal(modHair, sent.ItemId);
+        Assert.Equal(VisualsNative.FlagColors | VisualsNative.FlagApplyWhenEmpty, sent.Flags);
+        Assert.Equal(VisualsNative.ColorsData.Keen(Copper), colors.Color0);
+
+        // A mod's hiding wins the style and drops the colour; clearing it brings both back.
+        Visuals.Set(p, VisualOverride.Hide(VisualSlot.Hair, priority: 5));
+        sent = Last(out _);
+        Assert.Equal(VisualsNative.ModeHide, sent.Mode);
+        Visuals.Set(p, VisualOverride.Recolor(VisualSlot.Hair, VisualColors.All(Copper)));
+        sent = Last(out colors);
+        Assert.Equal(VisualsNative.ModeItem, sent.Mode);
+        Assert.Equal(modHair, sent.ItemId);
+
+        // Without the overlay the recolour alone is the entry, as before.
+        VisualsRuntime.ClearOwned(500, p, VisualSlot.Hair, "test");
+        sent = Last(out colors);
+        Assert.Equal(VisualsNative.ModeKeep, sent.Mode);
+        Assert.Equal(VisualsNative.FlagColors, sent.Flags);
+    }
+
+    [Fact]
     public void Join_snapshots_carry_body_slots_to_format_3_peers_only()
     {
         var p = new EntityId(10);

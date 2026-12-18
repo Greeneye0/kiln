@@ -275,8 +275,13 @@ if (Visuals.Available && Visuals.BodyAvailable)
   colour is drawn with the gradient of the game's hair colour nearest to it (`CharacterCatalog.Nearest`, swatch distance);
   `VisualOverride.GradientColor` names the preset outright. A colour no preset is close to comes out as the nearest one:
   Kiln-made gradient textures for exact colours are planned.
+- **Hair and beard layer their style and their colour apart.** The style (a `Show` item or `Hide`) goes to the best entry
+  that has one, the colour to the best entry with colours that doesn't hide, so one mod's recolour (or a try-on colour)
+  colours another mod's hairstyle instead of putting the character's own back. A style entry with colours of its own
+  wins both; a hidden slot has no colour. `Effective` reports the result.
 - **Kiln's look overlay** draws a character's mod hairstyle or beard ([Appearance](appearance.md)) as a base-layer entry of
-  Kiln's own: any mod's `Hair` or `Beard` entry wins over it.
+  Kiln's own, on a bald or beardless character too (`ApplyWhenEmpty`): any mod's `Hair` or `Beard` item or hiding wins
+  over it, and any mod's recolour colours it.
 - **Not drawn yet**: the inventory and character creator previews still show the saved look's colours; body slots are
   drawn in the world only.
 - **Players without Kiln** see the character's saved look.

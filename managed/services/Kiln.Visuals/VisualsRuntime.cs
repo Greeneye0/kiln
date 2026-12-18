@@ -1718,6 +1718,12 @@ internal static unsafe partial class VisualsRuntime
             var hasBest = false;
             ulong bestOwner = 0;
             ServerEntryVal bestVal = default;
+            // Hair and beard (since 0.2.0-dev.33) layer their style and colour apart, as native kiln.visuals does: the best
+            // entry with an item or hiding gives the style, the best entry with colours the colour.
+            var styleSlot = VisualsNative.IsBodyStyleSlot((uint)slot);
+            bool hasStyle = false, hasColor = false;
+            ulong styleOwner = 0, colorOwner = 0;
+            ServerEntryVal styleVal = default, colorVal = default;
             foreach (var (owner, val) in byOwner)
             {
                 if (!hasBest || WinsOver(owner, val.Priority, val.BaseLayer, bestOwner, bestVal.Priority, bestVal.BaseLayer))
@@ -1726,6 +1732,36 @@ internal static unsafe partial class VisualsRuntime
                     bestOwner = owner;
                     bestVal = val;
                 }
+                if (!styleSlot) continue;
+                if (val.Mode is (byte)VisualsNative.ModeItem or (byte)VisualsNative.ModeHide &&
+                    (!hasStyle || WinsOver(owner, val.Priority, val.BaseLayer, styleOwner, styleVal.Priority, styleVal.BaseLayer)))
+                {
+                    hasStyle = true;
+                    styleOwner = owner;
+                    styleVal = val;
+                }
+                if (val.Mode != VisualsNative.ModeHide && (val.SyncFlags & VisualsNative.FlagColors) != 0 &&
+                    (!hasColor || WinsOver(owner, val.Priority, val.BaseLayer, colorOwner, colorVal.Priority, colorVal.BaseLayer)))
+                {
+                    hasColor = true;
+                    colorOwner = owner;
+                    colorVal = val;
+                }
+            }
+            if (hasStyle)
+            {
+                (bestOwner, bestVal) = (styleOwner, styleVal);
+                if (styleVal.Mode == VisualsNative.ModeItem)
+                {
+                    var flags = (byte)(styleVal.SyncFlags & ~VisualsNative.FlagColors);
+                    bestVal = hasColor
+                        ? styleVal with { SyncFlags = (byte)(flags | VisualsNative.FlagColors), Colors = colorVal.Colors }
+                        : styleVal with { SyncFlags = flags, Colors = default };
+                }
+            }
+            else if (hasColor)
+            {
+                (bestOwner, bestVal) = (colorOwner, colorVal);
             }
             if (hasBest)
             {

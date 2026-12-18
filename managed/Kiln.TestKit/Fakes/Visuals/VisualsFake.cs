@@ -189,6 +189,13 @@ internal sealed unsafe class VisualsFake : IKitFake
         colors = default;
         var hasBest = false;
         ulong bestOwner = 0;
+        // Hair and beard layer their style and colour apart, as native kiln.visuals does: the best entry with an item or
+        // hiding gives the style, the best entry with colours (not hiding) the colour.
+        var styleSlot = VisualsNative.IsBodyStyleSlot(slot);
+        bool hasStyle = false, hasColor = false;
+        ulong styleOwner = 0, colorOwner = 0;
+        VisualsNative.OverrideEntry style = default, color = default;
+        VisualsNative.ColorsData colorColors = default;
         foreach (var (k, v) in state.Entries)
         {
             if (k.EntityId != entityId || k.Slot != slot) continue;
@@ -199,6 +206,38 @@ internal sealed unsafe class VisualsFake : IKitFake
                 winner = v.Entry;
                 colors = v.Colors;
             }
+            if (!styleSlot) continue;
+            if (v.Entry.Mode is VisualsNative.ModeItem or VisualsNative.ModeHide &&
+                (!hasStyle || WinsOver(k.Owner, in v.Entry, styleOwner, in style)))
+            {
+                hasStyle = true;
+                styleOwner = k.Owner;
+                style = v.Entry;
+            }
+            if (v.Entry.Mode != VisualsNative.ModeHide && (v.Entry.Flags & VisualsNative.FlagColors) != 0 &&
+                (!hasColor || WinsOver(k.Owner, in v.Entry, colorOwner, in color)))
+            {
+                hasColor = true;
+                colorOwner = k.Owner;
+                color = v.Entry;
+                colorColors = v.Colors;
+            }
+        }
+        if (hasStyle)
+        {
+            winner = style;
+            colors = default;
+            winner.Flags &= ~VisualsNative.FlagColors;
+            if (style.Mode == VisualsNative.ModeItem && hasColor)
+            {
+                winner.Flags |= VisualsNative.FlagColors;
+                colors = colorColors;
+            }
+        }
+        else if (hasColor)
+        {
+            winner = color;
+            colors = colorColors;
         }
         return hasBest;
     }

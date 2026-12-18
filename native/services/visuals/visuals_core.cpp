@@ -380,21 +380,59 @@ void Store::rebuild_and_publish_locked() {
         KilnOwner          owner = 0;
         KilnVisualOverride ov{};
         KilnVisualColors   colors{};
+
+        void offer(KilnOwner o, const KilnVisualOverride& d, const KilnVisualColors& c) {
+            if (set && !wins_over(o, d, owner, ov)) return;
+            set = true;
+            owner = o;
+            ov = d;
+            colors = c;
+        }
     };
-    std::unordered_map<uint32_t, Winner[KILN_VISUAL_SLOT_COUNT]> grouped;
+    // Hair and beard (since 0.2.0-dev.33) layer their style and their colour apart: the best entry with an item or hiding
+    // gives the style, the best entry with colours the colour. So a recolour keeps the hairstyle a lower entry shows (Kiln's
+    // look overlay is a base-layer item) and a hairstyle keeps a lower entry's colour. Other slots have one winner.
+    struct BodyStyle {
+        Winner style;  // ITEM or HIDE
+        Winner color;  // KILN_VISUAL_FLAG_COLORS, not HIDE
+    };
+    struct Group {
+        Winner    slots[KILN_VISUAL_SLOT_COUNT];
+        BodyStyle body[2];  // [0] hair, [1] beard
+    };
+    std::unordered_map<uint32_t, Group> grouped;
     for (const auto& [k, v] : entries_) {
-        auto& arr = grouped[k.entity_id];
-        auto& w = arr[k.slot];
-        if (!w.set || wins_over(k.owner, v.data, w.owner, w.ov)) {
-            w.set = true;
-            w.owner = k.owner;
-            w.ov = v.data;
-            w.colors = v.colors;
+        auto& g = grouped[k.entity_id];
+        if (is_body_style_slot(k.slot)) {
+            BodyStyle& b = g.body[k.slot == KILN_VISUAL_HAIR ? 0 : 1];
+            if (v.data.mode == KILN_VISUAL_ITEM || v.data.mode == KILN_VISUAL_HIDE) b.style.offer(k.owner, v.data, v.colors);
+            if (v.data.mode != KILN_VISUAL_HIDE && (v.data.flags & KILN_VISUAL_FLAG_COLORS) != 0) b.color.offer(k.owner, v.data, v.colors);
+        }
+        g.slots[k.slot].offer(k.owner, v.data, v.colors);
+    }
+    for (auto& [entity_id, g] : grouped) {
+        for (uint32_t k = 0; k < 2; ++k) {
+            const BodyStyle& b = g.body[k];
+            Winner& w = g.slots[k == 0 ? KILN_VISUAL_HAIR : KILN_VISUAL_BEARD];
+            if (b.style.set) {
+                w = b.style;
+                if (w.ov.mode == KILN_VISUAL_HIDE) continue;  // nothing drawn: no colour
+                if (b.color.set) {
+                    w.ov.flags |= KILN_VISUAL_FLAG_COLORS;
+                    w.colors = b.color.colors;
+                } else {
+                    w.ov.flags &= ~static_cast<uint32_t>(KILN_VISUAL_FLAG_COLORS);
+                    w.colors = KilnVisualColors{};
+                }
+            } else if (b.color.set) {
+                w = b.color;
+            }
         }
     }
 
     next->entities.reserve(grouped.size());
-    for (const auto& [entity_id, arr] : grouped) {
+    for (const auto& [entity_id, g] : grouped) {
+        const auto& arr = g.slots;
         EntityEffective eff{};
         eff.entity_id = entity_id;
         for (uint32_t s = 0; s < KILN_VISUAL_SLOT_COUNT; ++s) {

@@ -2074,6 +2074,91 @@ void test_body_slots() {
     CHECK_EQ(store.body_color_entities(), 0u);
 }
 
+// Hair and beard layer their style and colour apart (review of char-1a-look): a recolour over Kiln's look overlay (a base-layer
+// hairstyle item) keeps that hairstyle, a hairstyle keeps a lower colour, hiding drops the colour, a try-on composes too.
+void test_body_style_and_colour_layering() {
+    kvis::Store store;
+    const uint32_t player = 720;
+    const KilnOwner looks = 90;  // Kiln's look overlay: a base-layer item
+    const KilnOwner tint = 3;    // a mod's recolour
+    const KilnOwner other = 4;   // another mod's hairstyle
+    const KilnVisualColors pink = make_colors(0xffa04fffu, 0x23bb889cu, 0);
+    const KilnVisualColors gold = make_colors(0xff00d7ffu, 0x11112222u, 0);
+    KilnVisualOverride got{};
+    KilnVisualColors got_c{};
+    got.size = sizeof(got);
+
+    KilnVisualOverride mod_hair = make_ov(player, KILN_VISUAL_HAIR, KILN_VISUAL_ITEM, 0xdeadbeefu, 0,
+                                          KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY | KILN_VISUAL_FLAG_BASE_LAYER);
+    CHECK_EQ(store.set(looks, &mod_hair), KILN_OK);
+    KilnVisualOverride recolor = make_ov(player, KILN_VISUAL_HAIR, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS);
+    CHECK_EQ(store.set_ex(tint, &recolor, &pink), KILN_OK);
+    CHECK_EQ(store.get_effective_ex(player, KILN_VISUAL_HAIR, &got, &got_c), KILN_OK);
+    CHECK_EQ(got.mode, static_cast<uint32_t>(KILN_VISUAL_ITEM));  // the overlay's hairstyle stays
+    CHECK_EQ(got.item_id, 0xdeadbeefu);
+    CHECK((got.flags & KILN_VISUAL_FLAG_COLORS) != 0);             // with the recolour's colour
+    CHECK((got.flags & KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY) != 0);
+    CHECK_EQ(got_c.color1, pink.color1);
+    CHECK_EQ(store.hair_color_entities(), 1u);
+
+    // Another mod's hairstyle (no colour) wins the style; the recolour still gives the colour.
+    KilnVisualOverride other_hair = make_ov(player, KILN_VISUAL_HAIR, KILN_VISUAL_ITEM, 61, 0, 0, 5);
+    CHECK_EQ(store.set(other, &other_hair), KILN_OK);
+    CHECK_EQ(store.get_effective_ex(player, KILN_VISUAL_HAIR, &got, &got_c), KILN_OK);
+    CHECK_EQ(got.item_id, 61u);
+    CHECK((got.flags & KILN_VISUAL_FLAG_COLORS) != 0);
+    CHECK_EQ(got_c.color0, pink.color0);
+
+    // A hairstyle with its own colour above the recolour: its colour wins.
+    KilnVisualOverride other_gold = make_ov(player, KILN_VISUAL_HAIR, KILN_VISUAL_ITEM, 61, 0, KILN_VISUAL_FLAG_COLORS, 5);
+    CHECK_EQ(store.set_ex(other, &other_gold, &gold), KILN_OK);
+    CHECK_EQ(store.get_effective_ex(player, KILN_VISUAL_HAIR, &got, &got_c), KILN_OK);
+    CHECK_EQ(got_c.color1, gold.color1);
+
+    // Hiding wins the style: nothing is drawn, no colour, the gradient tap has nothing to do.
+    KilnVisualOverride hide = make_ov(player, KILN_VISUAL_HAIR, KILN_VISUAL_HIDE, 0, 0, 0, 9);
+    CHECK_EQ(store.set(other, &hide), KILN_OK);
+    CHECK_EQ(store.get_effective_ex(player, KILN_VISUAL_HAIR, &got, &got_c), KILN_OK);
+    CHECK_EQ(got.mode, static_cast<uint32_t>(KILN_VISUAL_HIDE));
+    CHECK((got.flags & KILN_VISUAL_FLAG_COLORS) == 0);
+    CHECK_EQ(store.hair_color_entities(), 0u);
+
+    // The other mod clears: the overlay's hairstyle with the recolour again. The tint clears: the plain hairstyle.
+    CHECK_EQ(store.clear_slot(other, player, KILN_VISUAL_HAIR, 0), KILN_OK);
+    CHECK_EQ(store.get_effective_ex(player, KILN_VISUAL_HAIR, &got, &got_c), KILN_OK);
+    CHECK_EQ(got.item_id, 0xdeadbeefu);
+    CHECK_EQ(got_c.color0, pink.color0);
+    CHECK_EQ(store.clear_slot(tint, player, KILN_VISUAL_HAIR, 0), KILN_OK);
+    CHECK_EQ(store.get_effective_ex(player, KILN_VISUAL_HAIR, &got, &got_c), KILN_OK);
+    CHECK_EQ(got.item_id, 0xdeadbeefu);
+    CHECK((got.flags & KILN_VISUAL_FLAG_COLORS) == 0);
+    CHECK_EQ(store.hair_color_entities(), 0u);
+
+    // A colour only (no style entry): the recolour alone, as before.
+    KilnVisualOverride beard_tint = make_ov(player, KILN_VISUAL_BEARD, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS);
+    CHECK_EQ(store.set_ex(tint, &beard_tint, &pink), KILN_OK);
+    CHECK_EQ(store.get_effective_ex(player, KILN_VISUAL_BEARD, &got, &got_c), KILN_OK);
+    CHECK_EQ(got.mode, static_cast<uint32_t>(KILN_VISUAL_KEEP));
+    CHECK_EQ(store.hair_color_entities(), 1u);
+
+    // A client's try-on of a colour (local preview) over the synced hairstyle keeps the hairstyle.
+    KilnVisualOverride preview = make_ov(player, KILN_VISUAL_HAIR, KILN_VISUAL_KEEP, 0, 0,
+                                         KILN_VISUAL_FLAG_COLORS | KILN_VISUAL_FLAG_LOCAL_PREVIEW);
+    CHECK_EQ(store.set_ex(tint, &preview, &gold), KILN_OK);
+    CHECK_EQ(store.get_effective_ex(player, KILN_VISUAL_HAIR, &got, &got_c), KILN_OK);
+    CHECK_EQ(got.mode, static_cast<uint32_t>(KILN_VISUAL_ITEM));
+    CHECK_EQ(got.item_id, 0xdeadbeefu);
+    CHECK_EQ(got_c.color1, gold.color1);
+
+    // Equipment slots keep one winner: a recolour there still keeps what the entity wears, not a lower item.
+    KilnVisualOverride head_item = make_ov(player, KILN_VISUAL_HEAD, KILN_VISUAL_ITEM, 21, 0, KILN_VISUAL_FLAG_BASE_LAYER);
+    CHECK_EQ(store.set(looks, &head_item), KILN_OK);
+    KilnVisualOverride head_tint = make_ov(player, KILN_VISUAL_HEAD, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS);
+    CHECK_EQ(store.set_ex(tint, &head_tint, &pink), KILN_OK);
+    CHECK_EQ(store.get_effective(player, KILN_VISUAL_HEAD, &got), KILN_OK);
+    CHECK_EQ(got.mode, static_cast<uint32_t>(KILN_VISUAL_KEEP));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2091,6 +2176,7 @@ int main(int argc, char** argv) {
         test_color_copy_reclaim_clock_order();
         test_preview_colors();
         test_body_slots();
+        test_body_style_and_colour_layering();
     }
     test_concurrent_rcu_reads_and_writes();
     if (g_failures > 0) {

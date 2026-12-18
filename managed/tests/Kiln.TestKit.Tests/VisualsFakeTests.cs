@@ -239,4 +239,31 @@ public sealed unsafe class VisualsFakeTests
         kiln.As(mod, () => Visuals.Set(player.Entity, VisualOverride.Recolor(VisualSlot.EyeBrows, VisualColors.All(copper))));
 #pragma warning restore KILNX037
     }
+
+    [Fact]
+    public void Hair_style_and_colour_layer_apart_offline()
+    {
+        using var kiln = new KilnHarness();
+        var styles = kiln.Load<VisualsFakeModA>(new ModManifest("vis-hair-style"));
+        var tints = kiln.Load<VisualsFakeModB>(new ModManifest("vis-hair-tint"));
+        kiln.Boot();
+        var player = kiln.Players.Join("Tester");
+        kiln.Step();
+
+#pragma warning disable KILNX037 // experimental body slots
+        var pink = new Color(0xff, 0x4f, 0xa0);
+        kiln.As(styles, () => Visuals.Set(player.Entity, VisualOverride.Show(VisualSlot.Hair, new ItemId(77))));
+        kiln.As(tints, () => Visuals.Set(player.Entity, VisualOverride.Recolor(VisualSlot.Hair, VisualColors.All(pink), priority: 10)));
+        // the recolour wins the colour, the lower hairstyle keeps the style
+        var hair = Visuals.Effective(player.Entity, VisualSlot.Hair)!.Value;
+        Assert.Equal(new ItemId(77), hair.Item);
+        Assert.Equal(VisualColors.All(pink), hair.Colors);
+
+        // hiding wins the style and drops the colour
+        kiln.As(styles, () => Visuals.Set(player.Entity, VisualOverride.Hide(VisualSlot.Hair)));
+        hair = Visuals.Effective(player.Entity, VisualSlot.Hair)!.Value;
+        Assert.True(hair.Hidden);
+        Assert.Null(hair.Colors);
+#pragma warning restore KILNX037
+    }
 }
