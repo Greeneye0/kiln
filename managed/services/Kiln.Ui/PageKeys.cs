@@ -1127,18 +1127,22 @@ internal sealed class PageKeys : IKilnPage
             var none = KilnText.T("keyspage.no_clash");
             d.Badge(x0 + d.BadgeWidth(none), y + d.U(22), none, UiTone.Ok);
         }
+        // Stack the owner above its action when all rows fit. Otherwise keep the original
+        // 42-unit budget used by HelpLines so adding owners never displaces another clash.
+        var tall = d.Line(GameTextStyle.UiSecondary, 16) + d.Line(GameTextStyle.UiControl, 22) + d.U(10);
+        var stack = y + rows.Count * tall <= bottomRoom;
+        var rowHeight = stack ? tall : d.U(42);
         foreach (var (x, k) in rows)
         {
-            if (y + d.U(42) > bottomRoom) break;
-            y = ClashLine(d, x0, x1, y, x, k);
+            if (y + rowHeight > bottomRoom) break;
+            y = ClashLine(d, x0, x1, y, x, k, rowHeight, stack);
         }
         DrawButtons(d, r, x0, a, listening, buttons);
     }
 
     // One action of a clash, with its key on the clashing column (key).
-    private float ClashLine(SystemDraw d, float x0, float x1, float y, KeyAction a, KeyChord key)
+    private float ClashLine(SystemDraw d, float x0, float x1, float y, KeyAction a, KeyChord key, float h, bool stack)
     {
-        var h = d.U(42);
         var cy = y + h / 2;
         var right = x1;
         if (key.IsPad)
@@ -1164,8 +1168,18 @@ internal sealed class PageKeys : IKilnPage
                 Mix(d.C(UiToken.KeycapShade), d.C(UiToken.Ember), 0.70f + 0.25f * pulse));
             right -= cw + d.U(8);
         }
+        var room = Math.Max(0, right - x0 - d.U(8));
+        var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
         var (_, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
-        d.Text(x0, cy - nh / 2, d.Fit(a.Name, GameTextStyle.UiControl, 22, right - x0 - d.U(8)), GameTextStyle.UiControl, 22, UiToken.Sub);
+        var ownerWidth = stack ? room : Math.Min(ow, room * 0.42f);
+        var offset = stack ? 0 : ownerWidth + d.U(10);
+        var owner = d.Fit(a.Group, GameTextStyle.UiSecondary, 16, ownerWidth);
+        var action = d.Fit(a.Name, GameTextStyle.UiControl, 22, Math.Max(0, room - offset));
+        d.Text(x0, stack ? y + d.U(4) : cy - oh / 2, owner, GameTextStyle.UiSecondary, 16, UiToken.Gold);
+        d.Text(x0 + offset, stack ? y + d.U(5) + oh : cy - nh / 2, action, GameTextStyle.UiControl, 22, UiToken.Sub);
+        if ((owner != a.Group || action != a.Name) && d.Ui.Pointer is { } p &&
+            p.X >= x0 && p.X < right && p.Y >= y && p.Y < y + h)
+            d.Tip(x0, y, $"{a.Group}: {a.Name}", x1);
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.4f);
         return y + h;
     }

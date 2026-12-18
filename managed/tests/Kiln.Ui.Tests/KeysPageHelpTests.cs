@@ -785,6 +785,33 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     }
 
     [Fact]
+    public void Long_conflict_owners_leave_room_for_actions_and_keycaps()
+    {
+        var name = "Storage " + new string('W', 150);
+        var map = Register("map." + Guid.NewGuid().ToString("N"), "F6", "Map search", "Map");
+        Register("find." + Guid.NewGuid().ToString("N"), "F6", "Find item", name);
+        var page = new PageKeys();
+        var (_, info, _, _, _) = Draw(page, "##kiln.keys." + map.Id + ".k");
+        var owner = Assert.Single(info.Where(t => t.Text.StartsWith("Storage ", StringComparison.Ordinal)));
+        Assert.NotEqual(name, owner.Text);
+        Assert.Contains(info, t => t.Text == "Find item");
+        Assert.Contains(info, t => t.Text == "F6");
+    }
+
+    [Fact]
+    public void Inspector_identifies_both_mods_even_when_their_actions_have_the_same_name()
+    {
+        var map = Register("map." + Guid.NewGuid().ToString("N"), "Shift+F", "Search", "The Worst Map Mod");
+        Register("find." + Guid.NewGuid().ToString("N"), "Shift+F", "Search", "Find - Base Storage Search");
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var (_, info, _, _, _) = Draw(page, "##kiln.keys." + map.Id + ".k");
+        Assert.Contains(info, t => t.Text == "The Worst Map Mod");
+        Assert.Contains(info, t => t.Text == "Find - Base Storage Search");
+        Assert.Equal(2, info.Count(t => t.Text == "Search" && t.Style == (uint)GameTextStyle.UiControl));
+    }
+
+    [Fact]
     public void Long_help_preserves_owner_default_guidance_raw_id_clashes_and_buttons_and_ellipsizes_or_omits_first()
     {
         var b = Register("help.clash.a." + Guid.NewGuid().ToString("N"), "F6", "Highlight nearby", "Worst Map Mod");
