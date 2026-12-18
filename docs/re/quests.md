@@ -275,6 +275,45 @@ knowledge**, `{recipeId, Flags, flag 0}`:
   entry ([`0x121b540`]).
 - Vanilla clients therefore store states for ids they do not know (harmless; nothing reads them).
 
+### The joined client's journal **[dis]** (0.2.0-dev.33.18, kiln#329; static on clients 26404966 to 27410447)
+The client keeps its knowledge copy in its client world's `G38Knowledge` singleton, and its journal, quest and
+tracker UI ask that copy through one small wrapper (sigdb `quests/LocalQueryEval`):
+
+```
+push rbx; sub rsp,30h; mov eax,[rip+g]   ; a global u32 becomes the player argument
+mov rbx,rcx; mov [rsp+28h],r9            ; opts: the evaluator's sixth argument
+mov r9,r8                                ; the KnowledgeQueryData
+mov r8,[rdx+8]; mov rdx,[rdx+10h]        ; two fields of the G38Knowledge object
+mov [rsp+20h],eax; call evaluator; mov rax,rbx; ret
+```
+
+`ResultQuery* (out, G38Knowledge*, const KnowledgeQueryData*, const {u32 mode; u8 use_mode}*)`. The result is the
+error byte +0, a u32 +4 and flags +8. The journal tests flag 0x04 (the requirement holds); 0x01 is the save-game mark,
+which can be set either way. The wrapper's evaluator is a different function from the hosting world's
+`quests/QueryEval` (which takes the player in r9d and opts on the stack). The game's own callers pass mode 0 (journal
+pages), 2 (player quests) or a computed value, with `use_mode` 1 or a flag. The version getter (sigdb
+`quests/LocalKnowledgeVersion`) is `u16 (G38Knowledge*)`:
+`mov rdx,[rcx+10h]; mov rax,[rdx+records]; cmp byte [rax+valid],0; je; movzx eax,word [rax+version]; add ax,[rdx+version]`.
+It returns 0 while the records are not valid. The UI compares it before it asks again.
+
+| Client build | LocalQueryEval | LocalKnowledgeVersion | hosting QueryEval |
+|---|---|---|---|
+| 26404966 | `0xf0a940` | `0xf08fc0` | `0xf0a9b0` |
+| 26430625 | `0xf0aa20` | `0xf090a0` | `0xf0aa90` |
+| 27054636 | `0xf2a4e0` | `0xf28b60` | `0xf2a550` |
+| 27063612 | `0xf2afc0` | `0xf29640` | `0xf2b030` |
+| 27093864 | `0xf2b670` | `0xf29cf0` | `0xf2b6e0` |
+| 27234833 | `0xf2b9a0` | `0xf2a020` | `0xf2ba10` |
+| 27410447 | `0xf2ba70` | `0xf2a0f0` | `0xf2bae0` |
+
+Each pattern matches once per build, and the wrapper has 9 call sites in each build's UI code
+(native/services/quests/tests/local_journal_sigdb_test.py). sdfox945's Embervale Minimap (MIT) calls the same two
+functions on 27234833 and 27410447 with mode 0 / use 1 and reported them working live on a joined client (160 of 474
+lore pages read, plus one more right after a new page). kiln.knowledge's `local_watch` asks with `{mode, 1}`, encodes
+queries with the build's KnowledgeQueryData layout (by name, as `query()` does) and reads again when the version or the
+client world changes (native/services/quests/local_journal.cpp). Not proven by Kiln in a real client yet, so the API
+is experimental (`KILNX002`).
+
 ## 5. Dialogue, NPC interaction and their knowledge
 In `docs/re/creatures.md` §7 (layout, the select/unlock programs, what the server trusts, hooks). Summary: the client
 builds and filters the options from its own template data; the server only receives `{option id, NPC}` and runs that

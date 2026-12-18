@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.38",
+  "version": "0.1.39",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -14796,6 +14796,66 @@
       "capability": "quests.journal",
       "doc": "Game function quests/QueryEval.",
       "stackArgs": 1
+    },
+    {
+      "id": "quests.localQueryEval",
+      "displayName": "Quests: Client Journal Query",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "quests/LocalQueryEval",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "capability": "quests.local_journal",
+      "doc": "The client's own journal query (the function the game's journal and quest pages call): evaluates a KnowledgeQueryData against the client world's G38Knowledge copy, the joined client included (native/services/quests/local_journal.cpp, kiln#329).",
+      "params": [
+        {
+          "name": "out16",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "knowledge",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "query12",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "opts",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Result: error byte +0, detail u32 +4, flags +8 (0x04: the requirement holds). opts: {u32 mode, u8 use the mode}. A different function from the hosting world's quests.queryEval."
+    },
+    {
+      "id": "quests.localKnowledgeVersion",
+      "displayName": "Quests: Client Knowledge Version",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "quests/LocalKnowledgeVersion",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "capability": "quests.local_journal",
+      "doc": "The client world's G38Knowledge copy's change counter, which the game's UI compares before it asks the journal again (native/services/quests/local_journal.cpp, kiln#329).",
+      "params": [
+        {
+          "name": "knowledge",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "u16"
     },
     {
       "id": "quests.questReward",

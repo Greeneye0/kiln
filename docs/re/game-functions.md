@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.38, stable
+- Version: 0.1.39, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -419,6 +419,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `quests.knowledgeApplyPlayer` | Quests: Knowledge Apply Player | both | serverTick | service | observe, before, after, cancel, override | `quests.grant_no_xp` | `quests/KnowledgeApplyPlayer` | - |
 | `quests.knowledgeApplyQueue` | Quests: Knowledge Apply Queue | both | any | service | call, observe, before, after | `-` | `quests/KnowledgeApplyQueue` | - |
 | `quests.queryEval` | Quests: Query Eval | both | serverTick | service | call | `quests.journal` | `quests/QueryEval` | - |
+| `quests.localQueryEval` | Quests: Client Journal Query | client | clientMain | service | call | `quests.local_journal` | `quests/LocalQueryEval` | - |
+| `quests.localKnowledgeVersion` | Quests: Client Knowledge Version | client | clientMain | service | call | `quests.local_journal` | `quests/LocalKnowledgeVersion` | - |
 | `quests.questReward` | Quests: Quest Reward | both | jobWorker | service | observe, before, after | `quests.quest_rewards` | `quests/QuestReward` | rewardPaid |
 | `quests.staticPlayerFind` | Quests: Static Player Find | both | any | service | call | `-` | `quests/StaticPlayerFind` | - |
 | `quests.staticWorldFind` | Quests: Static World Find | both | any | service | call | `-` | `quests/StaticWorldFind` | - |
@@ -4834,6 +4836,26 @@ Game function quests/QueryEval.
 - Stability: service; capability: `quests.journal`
 - Parameters: out16: sretPtr (rcx), knowledge: opaquePtr (rdx), query12: opaquePtr (r8), player: u32 (r9d), opts: opaquePtr (stack0)
 - Returns: `opaquePtr`
+
+### `quests.localQueryEval`
+
+The client's own journal query (the function the game's journal and quest pages call): evaluates a KnowledgeQueryData against the client world's G38Knowledge copy, the joined client included (native/services/quests/local_journal.cpp, kiln#329).
+
+- Stable id: `0x00360273`
+- Symbol: `quests/LocalQueryEval` (client, clientMain, win64)
+- Stability: service; capability: `quests.local_journal`
+- Parameters: out16: sretPtr (rcx), knowledge: opaquePtr (rdx), query12: opaquePtr (r8), opts: opaquePtr (r9)
+- Returns: `opaquePtr`
+
+### `quests.localKnowledgeVersion`
+
+The client world's G38Knowledge copy's change counter, which the game's UI compares before it asks the journal again (native/services/quests/local_journal.cpp, kiln#329).
+
+- Stable id: `0x00360274`
+- Symbol: `quests/LocalKnowledgeVersion` (client, clientMain, win64)
+- Stability: service; capability: `quests.local_journal`
+- Parameters: knowledge: opaquePtr (rcx)
+- Returns: `u16`
 
 ### `quests.questReward`
 

@@ -39,6 +39,23 @@ public static partial class Map
         MapCanvasRuntime.Draw(view, ModContext.CurrentMod ?? ModAttribution.Calling("Map.DrawCanvas", Assembly.GetCallingAssembly()));
 }
 
+/// <summary>The outline a map canvas cuts the map to (<see cref="MapCanvasView.Shape"/>). Since 0.2.0-dev.33.18,
+/// experimental (<c>KILNX002</c>): checked against the game's UI code in Kiln's tests, not yet seen in a player's game.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+public enum MapCanvasShape
+{
+    /// <summary>The whole <see cref="MapCanvasView.Clip"/> rectangle.</summary>
+    Rectangle = 0,
+    /// <summary>The circle inscribed in <see cref="MapCanvasView.Clip"/> (an ellipse when the rectangle is not square), for
+    /// a round minimap. The game's UI cuts rectangles only, so the map is drawn once per piece of a stepped outline: up to
+    /// <see cref="MapCanvas.RoundPieces"/> pieces, each a full map draw cut to its piece (more drawing work than a
+    /// rectangle). The steps are at most 4 UI units deep on a canvas up to about 160 units across and about 1/40 of the
+    /// width on a larger one (6 units on a 250-unit minimap); the outline stays within half a step of the true circle,
+    /// so a frame ring that wide over the edge hides them. Draw your own frame and markers on top, as for a
+    /// rectangle.</summary>
+    Round = 1,
+}
+
 /// <summary>What a map canvas shows and where (<see cref="Map.DrawCanvas"/>, <see cref="MapCanvas.Update"/>). The world
 /// is drawn whole and centred at one scale, north up: the rectangle's shorter side (for the world's shape) fits it, the
 /// other side shows more world. Since 0.2.0-dev.33.3.</summary>
@@ -65,6 +82,13 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
     /// <summary>Also drawn while a game screen is open over the HUD (inventory, map, menus). Off by default: the canvas
     /// shows on the plain in-game HUD only. Hidden HUD and full-screen paths always suppress it.</summary>
     public bool AllScreens { get; init; }
+
+    /// <summary>The outline the map is cut to: <see cref="MapCanvasShape.Rectangle"/> (the default) or
+    /// <see cref="MapCanvasShape.Round"/>, the circle inscribed in <see cref="Clip"/> (an ellipse when it is not square).
+    /// The centre, scale, <see cref="VisibleWorld"/> and <see cref="ToUi(double, double)"/> are the same for both. Since
+    /// 0.2.0-dev.33.18 (kiln#329), experimental (<c>KILNX002</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+    public MapCanvasShape Shape { get; init; }
 
     /// <summary>UI units per world metre the canvas draws at: the smaller of the rectangle's width over the world's width
     /// and its height over the world's depth (0 for a view that is not valid).</summary>
@@ -117,6 +141,12 @@ public sealed class MapCanvas : IDisposable
     internal readonly object Gate = new();
     private volatile MapCanvasView _view;
     private volatile bool _disposed;
+
+    /// <summary>The most pieces a <see cref="MapCanvasShape.Round"/> canvas draws the map in, each a full map draw cut
+    /// to its piece: the circle's inscribed square and four caps of up to six strips (kiln_map.h
+    /// KILN_MAP_CANVAS_ROUND_PIECES). Since 0.2.0-dev.33.18, experimental (<c>KILNX002</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+    public const int RoundPieces = 25;
 
     internal MapCanvas(ModContext? mod, MapCanvasView view)
     {

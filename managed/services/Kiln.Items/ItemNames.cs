@@ -27,6 +27,9 @@ internal static class ItemNames
         string? game = null, mod = null;
         try
         {
+            // kiln#322 follow-up: the first read starts the item list AND the language's text table, so a caching mod's second
+            // read does not wait for a table that only the second read would have started
+            GameNames.PreloadOnce();
             var item = new ItemId(id);
             if (edited && GameItemTexts.Edited(id, false, language) is { } text) return (text, DisplayNameSource.Mod);
             if (GameItemTexts.Of(item) is { } tags) game = DisplayNames.GameText(tags.Name, language);

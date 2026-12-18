@@ -163,6 +163,63 @@ applied in the next server-world step inside the game's knowledge update, comple
 flags, query names and bad arguments throw. Requests still queued when the world stops complete with an unavailable
 result; new submissions after the stop are refused as unavailable rather than left waiting in the queue.
 
+### The journal on a joined client (since 0.2.0-dev.33.18, experimental)
+Everything above reads the server world, so it works on a dedicated server or the host. A client that joined someone
+else's server has no server world, but the game keeps its own copy of the knowledge its journal shows (the client
+world's `G38Knowledge`, filled from what the server sends). `LocalJournal` reads that copy through the client's own
+journal code, the same code the game's journal and quest pages call (kiln#329, asked for by sdfox945 for Embervale
+Minimap). A client-only mod can show what the player has found without a server part. It is read-only. Nothing is sent
+to the server, and the client only sees what the server has sent it.
+
+```csharp
+#pragma warning disable KILNX002   // or <NoWarn>$(NoWarn);KILNX002</NoWarn> in the project
+using Kiln;
+
+// once (any thread): the requirements to follow, in the order the states come back
+var lore = LocalJournal.Watch(pageIds.Select(KnowledgeQuery.IsSet), KnowledgeMode.Shared, "Embervale lore pages");
+
+// every frame or on a timer: cheap until something changed
+ulong seen = 0;
+void Poll()
+{
+    if (lore.Revision == seen) return;
+    var r = lore.Read();                  // one state per query, all from one read
+    seen = r.Revision;
+    if (r.Status != LocalJournalStatus.Ready) { Log.Info(r.Reason!); return; }
+    Log.Info($"{r.MetCount} of {r.States.Count} lore pages found");
+}
+
+lore.Dispose();                           // or leave it: it ends when the mod unloads
+```
+
+| Member | Threads | Notes |
+|---|---|---|
+| `LocalJournal.Watch(queries, mode, displayName)` | any | 1 to 4096 `KnowledgeQuery`s (`Id` not 0, `Type` and `Compare` among their names), up to 64 watches per mod. The reads run in the client world's step: the first one in the next step while in a world, then again whenever the client's knowledge changes (its version). `mode`: the game's journal pages read `Shared`, its player quests `Personal`. Bad queries throw `ArgumentException`; too many watches or an unloading mod `InvalidOperationException`; a missing kiln.knowledge (older than 0.2.0-dev.33.18) or a fault earlier in the session `KilnUnavailableException` |
+| `LocalJournal.Available` | any | kiln.knowledge has these reads; whether this process can answer shows in a watch's `Status` |
+| `watch.Revision`, `watch.Status` | any | cheap: no copy. `Revision` moves whenever a state changes and when the states go back to `Unknown` (the world stopped or changed) |
+| `watch.Read()` | any | `LocalJournalReading {Status, Reason, Revision, KnowledgeVersion, States, Queries, MetCount, IsMet(i)}`; all states from one read, never half old and half new |
+| `watch.Dispose()` | any | stops the reads |
+
+`LocalJournalState`: `Met`, `Unmet`, or `Unknown` (not read yet, or the game could not answer that query: an id this build
+does not know, a named query the client cannot evaluate). `LocalJournalStatus`:
+- **Ready**: the states are the client's journal.
+- **Reading**: the first read has not run yet.
+- **NoWorld**: main menu or loading. Every state is `Unknown`.
+- **Off**: `Reason` says why. A dedicated server has no client journal (use `Knowledge.Query` there). The build's
+  client may lack the journal code (capability `quests.local_journal`), or the game's journal code faulted once, which
+  turns the reads off until the game restarts. A watch that was disposed or whose mod unloaded is Off too.
+
+Leaving a world turns every watch `NoWorld` at once (the world's stop), and the next world is read afresh, also when
+the game puts it at the same place in memory. Cost: a pass asks the game's journal code once per query, in the client's
+frame, only when the client's knowledge changed. Kiln asks at most 4096 times a frame, watches taking turns: one watch is
+read in one frame, several large ones over a few frames.
+
+It works the same on a hosting client: there it reads the host's own client copy, not the server world. How the
+client's code was found, and the static proof on every client build: [docs/re/quests.md](../../re/quests.md) "The
+joined client's journal". The C side: `KilnKnowledgeApi.local_watch` / `local_read` / `local_unwatch` (appended at 336
+in 0.2.0-dev.33.18; check `header.size` first). Experimental (`KILNX002`, [analyzers](../modding/analyzers.md#kilnx002)):
+it matches every client build's code, but no player has confirmed it in a real game yet.
+
 ### Which NPC runs which workshop
 Already readable (confirmed for the GreeneyeDS ports in 0.2.0-dev.32.12; nothing new was needed). `KnowledgeNpc.Workshop` is
 the workshop id the game's NPC resource names (0 for an NPC without one), the same id the recipe reads use:

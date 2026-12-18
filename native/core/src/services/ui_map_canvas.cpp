@@ -10,6 +10,8 @@
 //   ClipPush(ctx, the canvas rectangle, intersect)             the game's own UI scissor (its depth checked after)
 //   MapCanvasDraw(scope, Kiln's view block)                    zoom (UI units a metre), the world's size, its fit
 //   ClipPop(ctx); node rectangle := the saved one; UiFrameEnd(scope)
+// A round canvas (KILN_MAP_CANVAS_ROUND, 0.2.0-dev.33.18, kiln#329) repeats ClipPush / MapCanvasDraw / ClipPop once per
+// piece of its ellipse's stepped outline (mapcanvas::round_pieces), each piece checked as the rectangle is.
 // Each call is the game's own code under a structured-exception guard; a fault turns canvases off until the game
 // restarts (the clip is still popped and the scope closed when the fault came later). Before drawing Kiln checks the
 // map materials, the window stack UiScopeOpen increments and the active window (map-canvas.json). kiln.map's own
@@ -541,35 +543,45 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
         std::memcpy(view + g_cs.zoom, &it.p.units_per_metre, sizeof(float));
         std::memcpy(view + g_cs.size, size, sizeof size);
         std::memcpy(view + g_cs.fit, &fit, sizeof fit);
-        const float clip[4] = {it.clip[0], it.clip[1], it.clip[2], it.clip[3]};
+        // The pieces the map is cut to: the rectangle, or (KILN_MAP_CANVAS_ROUND, 0.2.0-dev.33.18) the disjoint pieces
+        // of the inscribed ellipse's stepped outline, one guarded push / draw / pop each (the UI scissor cuts rectangles
+        // only). The node's rectangle, and so the projection, is the same for every piece.
+        float pieces[mapcanvas::kRoundPieces][4];
+        int count = 1;
+        std::memcpy(pieces[0], it.clip, sizeof pieces[0]);
+        if (it.flags & KILN_MAP_CANVAS_ROUND) count = mapcanvas::round_pieces(it.clip, pieces);
         if (!env().write || !env().write(rect_at, it.p.map, sizeof it.p.map)) {
             *fault = "writing the canvas node's rectangle failed";
         } else {
-            if (!canvas_call(g_cs.clip_push, ctx, at(clip), 1)) {
-                *fault = "ClipPush faulted";
-            } else if (!stack.at(1)) {
-                *fault = "the UI clip and scissor stacks did not both grow by one";
-            } else if (stack.has_area() && bindings.save() && canvas_session() == f.session) {
-                t_expected_list = list;
-                t_scissor = static_cast<uint16_t>(stack.rectangles);
-                t_shader = f.shader;
-                t_submitted = false;
-                map_set_canvas_call(true);
-                const bool drew = canvas_call(g_cs.draw, at(scope), at(view));
-                map_set_canvas_call(false);
-                submitted = t_submitted;
-                t_expected_list = 0;
-                if (!bindings.restore()) *fault = "restoring the HUD's map draw state failed";
-                else if (!drew) *fault = "MapCanvasDraw faulted";
-            }
-            if (stack.at(1) && stack.transform_ready() && stack.prior_clip()) {
-                if (!canvas_call(g_cs.clip_pop, ctx)) {
-                    if (!*fault) *fault = "ClipPop faulted";
-                } else if (!stack.at(0)) {
-                    if (!*fault) *fault = "the UI clip stack did not come back";
+            for (int piece = 0; piece < count && !*fault; ++piece) {
+                // the first piece's stacks were checked above; each later one again (the scissor rectangles grow)
+                if (piece && !stack.ready()) break;
+                if (!canvas_call(g_cs.clip_push, ctx, at(pieces[piece]), 1)) {
+                    *fault = "ClipPush faulted";
+                } else if (!stack.at(1)) {
+                    *fault = "the UI clip and scissor stacks did not both grow by one";
+                } else if (stack.has_area() && bindings.save() && canvas_session() == f.session) {
+                    t_expected_list = list;
+                    t_scissor = static_cast<uint16_t>(stack.rectangles);
+                    t_shader = f.shader;
+                    t_submitted = false;
+                    map_set_canvas_call(true);
+                    const bool drew = canvas_call(g_cs.draw, at(scope), at(view));
+                    map_set_canvas_call(false);
+                    submitted = submitted || t_submitted;
+                    t_expected_list = 0;
+                    if (!bindings.restore()) *fault = "restoring the HUD's map draw state failed";
+                    else if (!drew) *fault = "MapCanvasDraw faulted";
                 }
-            } else if (!*fault) {
-                *fault = "the UI clip stack moved under the map draw";
+                if (stack.at(1) && stack.transform_ready() && stack.prior_clip()) {
+                    if (!canvas_call(g_cs.clip_pop, ctx)) {
+                        if (!*fault) *fault = "ClipPop faulted";
+                    } else if (!stack.at(0)) {
+                        if (!*fault) *fault = "the UI clip stack did not come back";
+                    }
+                } else if (!*fault) {
+                    *fault = "the UI clip stack moved under the map draw";
+                }
             }
         }
         if (!env().write || !env().write(rect_at, saved, sizeof saved)) {

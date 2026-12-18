@@ -608,6 +608,39 @@ enum {
     KILN_KNOW_GUARD_QUEST_REWARD = 4, /* an id is a quest's entry id, and share_status.quest_guard is 0 */
 };
 
+/* ---------------------------------------------------------------------------------- joined-client journal --- */
+
+/* local_watch / local_read / local_unwatch (since 0.2.0-dev.33.18, kiln#329): the journal as this client sees it. A
+ * client, hosting or joined, keeps its own copy of the knowledge its journal shows (the client world's G38Knowledge);
+ * these ask the client's own journal evaluator (quests/LocalQueryEval, feature quests.local_journal) about a list of
+ * queries, again whenever that copy changes. Read-only: nothing is sent to the server. */
+enum { KILN_KNOW_LOCAL_UNKNOWN = 0, KILN_KNOW_LOCAL_UNMET = 1, KILN_KNOW_LOCAL_MET = 2 }; /* one state per query */
+enum {
+    KILN_KNOW_LOCAL_OFF = 0,      /* not available: why says why */
+    KILN_KNOW_LOCAL_NO_WORLD = 1, /* no client world (main menu, loading; from the world's STOPPING): every state UNKNOWN */
+    KILN_KNOW_LOCAL_READING = 2,  /* in a world, the first pass over this watch has not run yet */
+    KILN_KNOW_LOCAL_READY = 3,    /* the states are the client's journal at knowledge_version */
+};
+enum {
+    KILN_KNOW_LOCAL_WHY_NONE = 0,
+    KILN_KNOW_LOCAL_WHY_NOT_CLIENT = 1, /* a dedicated server: use query() there */
+    KILN_KNOW_LOCAL_WHY_NO_SYMBOLS = 2, /* this build's client lacks quests.local_journal */
+    KILN_KNOW_LOCAL_WHY_NO_LAYOUT = 3,  /* the build's KnowledgeQueryData does not read (kiln.types) */
+    KILN_KNOW_LOCAL_WHY_FAULTED = 4,    /* the game's evaluator faulted once: off for this process */
+};
+typedef struct KilnKnowledgeLocalInfo {
+    uint32_t size;              /* set by the caller: sizeof(KilnKnowledgeLocalInfo) */
+    uint32_t status;            /* KILN_KNOW_LOCAL_OFF / NO_WORLD / READING / READY */
+    uint32_t why;               /* KILN_KNOW_LOCAL_WHY_*: why OFF */
+    uint32_t count;             /* queries in the watch */
+    uint32_t mode;              /* the watch's KILN_KNOW_MODE_* */
+    uint32_t knowledge_version; /* the client copy's version the states were read at (0 before the first pass) */
+    uint64_t revision;          /* moves whenever a published state changes (the first pass included) and when the
+                                   states go back to UNKNOWN (the client world stopped or changed) */
+    uint32_t passes;            /* full passes over the watch since the client world started */
+    uint32_t reserved;
+} KilnKnowledgeLocalInfo; /* 40 bytes */
+
 typedef struct KilnKnowledgeApi {
     KilnServiceHeader header; /* { sizeof(KilnKnowledgeApi), KILN_KNOWLEDGE_VERSION } */
 
@@ -761,7 +794,27 @@ typedef struct KilnKnowledgeApi {
      * guard being off: it passes once share_status.guard_ready is 1. Tick thread. */
     KilnResult(KILN_CALL* experience_guard_ex)(KilnOwner owner, KilnEntity player, const uint32_t* ids, uint32_t count,
                                                uint32_t* out_refusal);                                            /* +328 */
-} KilnKnowledgeApi; /* 336 bytes since 0.2.0-dev.32.14 (320 since 0.2.0-dev.32.13, 264 since 0.2.0-dev.29, 240 before) */
+
+    /* Appended in 0.2.0-dev.33.18 (kiln#329; check header.size covers them before calling them): the joined client's
+     * journal (KilnKnowledgeLocalInfo above). Any thread; the reads themselves run in the client world's Post step.
+     * local_watch: copies 1..4096 queries (each as query() takes it: id not 0, KILN_KNOW_CMP_*, KILN_KNOW_Q_*) to be
+     *   asked in `mode` (KILN_KNOW_MODE_*; the game's journal pages use SHARED, its player quests PERSONAL); *out_id
+     *   = the watch. Every state starts UNKNOWN; each full pass is published whole (the game is asked at most 4096
+     *   times a client step, the watches taking turns). A query the game cannot answer
+     *   (its error byte) reads UNKNOWN. INVALID_ARGUMENT: a bad query, count or mode; BUFFER_TOO_SMALL: the owner
+     *   holds 64 watches or all watches 65536 queries; UNAVAILABLE: the evaluator faulted (a watch on a dedicated
+     *   server or a build without the symbols is accepted and reads OFF, so a mod can tell why); REVOKED: the owner
+     *   is unloading or unloaded. An owner's watches end when it unloads.
+     * local_read: copies the states (one byte each, KILN_KNOW_LOCAL_UNKNOWN / UNMET / MET, in the watch's order) and
+     *   the info (set out->size first). states may be null with cap 0. BUFFER_TOO_SMALL: cap < count, the first cap
+     *   written; NOT_FOUND: no such watch.
+     * local_unwatch: ends a watch. NOT_FOUND when it is gone already. */
+    KilnResult(KILN_CALL* local_watch)(KilnOwner owner, const KilnKnowledgeQuery* queries, uint32_t count, uint32_t mode,
+                                       uint64_t* out_id);                                                         /* +336 */
+    KilnResult(KILN_CALL* local_read)(uint64_t id, uint8_t* states, uint32_t cap, KilnKnowledgeLocalInfo* out); /* +344 */
+    KilnResult(KILN_CALL* local_unwatch)(uint64_t id);                                                            /* +352 */
+} KilnKnowledgeApi; /* 360 bytes since 0.2.0-dev.33.18 (336 since 0.2.0-dev.32.14, 320 since 0.2.0-dev.32.13, 264 since
+                       0.2.0-dev.29, 240 before) */
 
 #ifdef __cplusplus
 }

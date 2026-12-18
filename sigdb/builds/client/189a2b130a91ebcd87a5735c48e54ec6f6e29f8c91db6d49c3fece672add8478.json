@@ -64,9 +64,9 @@
     }
   },
   "declared": {
-    "symbols": 2396,
+    "symbols": 2398,
     "constants": 2621,
-    "features": 512
+    "features": 513
   },
   "features": {
     "abilities.attributes": true,
@@ -358,6 +358,7 @@
     "quests.grant_no_xp": true,
     "quests.journal": true,
     "quests.knowledge": true,
+    "quests.local_journal": true,
     "quests.npc": true,
     "quests.npc_pages": true,
     "quests.npc_summon_room": true,
@@ -1339,6 +1340,8 @@
     "quests/KnowledgeApplyPlayer": "0x124f5d0",
     "quests/KnowledgeApplyQueue": "0x124a8d0",
     "quests/KnowledgeInputPush": "0x4211e6",
+    "quests/LocalKnowledgeVersion": "0xf2a0f0",
+    "quests/LocalQueryEval": "0xf2ba70",
     "quests/NpcEvalUnlocks": "0xf2d560",
     "quests/NpcFind": "0xeb8be0",
     "quests/NpcIsUnlocked": "0xec5d30",
@@ -8948,6 +8951,8 @@
         "quests/KnowledgeApplyPlayer": "static",
         "quests/KnowledgeApplyQueue": "static",
         "quests/KnowledgeInputPush": "static",
+        "quests/LocalKnowledgeVersion": "static",
+        "quests/LocalQueryEval": "static",
         "quests/NpcEvalUnlocks": "static",
         "quests/NpcFind": "static",
         "quests/NpcIsUnlocked": "static",
@@ -9024,6 +9029,7 @@
         "quests.grant_no_xp": "static",
         "quests.journal": "static",
         "quests.knowledge": "static",
+        "quests.local_journal": "static",
         "quests.npc": "static",
         "quests.npc_pages": "static",
         "quests.objects": "static",

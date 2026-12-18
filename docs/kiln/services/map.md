@@ -16,7 +16,7 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 | `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
 | `kiln.markers.map` v3 | appended `game_rows_detail` (upcoming native API) | the same game rows with entity identity and never-empty display names; v1/v2 prefixes unchanged |
 | `kiln.markers.map` v2 | the same table's tail (since 0.2.0-dev.32.13) | rules on the game's own map markers (hide, show hidden, re-type) and their rows |
-| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, map layers (`Map.AddLayer`, `MapLayer`) |
+| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission`, the map control (`Map.State`, `Map.Close`, ...), `MapFog`, `Map.SetZoomSteps`, `MapGameMarkers`, map layers (`Map.AddLayer`, `MapLayer`), the terrain heights (`MapTerrain`, from the game's map data through kiln.assets) |
 
 The explored map, the zoom steps and the game's own markers (since 0.2.0-dev.32.13) are guided by **Worst Map** by
 GreeneyeDS (`worst-map-mod-enshrouded`, MIT): its fog reader and reveal, its discovery range, its sliding zoom window, its
@@ -742,6 +742,45 @@ the in-game menu's map tab), close it, and send `kiln/logs/kiln.log`:
 
 What to send back with an issue: the `kiln.map trace` lines of one M-map opening and one menu-tab opening, plus the line
 `kiln.map: map layers draw inside the game's map` from the start of the log.
+
+## Terrain heights (`MapTerrain`, kiln#330)
+
+Since 0.2.0-dev.33.18, experimental (`KILNX002`: opt in to use it). The heights the game's world map is drawn from, in
+metres, read-only from the client's own map data: one height a metre over the whole 10,240 m world (`MapTerrain.World`,
+x east and z north from 0). It is the ground as the game ships it, not caves, overhangs, player building or
+terraforming. Any thread.
+
+```csharp
+if (!MapTerrain.Available)
+{
+    Log.Info($"no terrain heights here: {MapTerrain.UnavailableReason}");
+    return;
+}
+float? here = MapTerrain.HeightAt(4592.7, 3153.4);                              // one spot, null outside the world
+float[]? relief = MapTerrain.ReadHeights(new MapWorldBounds(4000, 2600, 5200, 3800), 256, 256);
+// relief: 256 x 256 heights row by row from the north-west (an image's pixel order), NaN outside the world
+```
+
+- **What it reads.** The world map's two height textures, found by their names among the game's UI textures:
+  `_map_shader_parameters_baseHeight` (R16, 1280 x 1280 coarse nodes 8 m apart, `value / 65535 * 4096` m) and
+  `DetailHeight(x,y)` (BC4, 10 x 10 tiles of 1024 x 1024, one 8-bit offset a metre, `byte - 127.5` m; tile x west to east,
+  y south to north). A sample is the coarse height (bilinear between nodes; node (i, k) sits on lattice sample (8i, 8k - 1)
+  from the north-west) plus its offset: the launcher's recipe (`crates/kiln-manage/src/gameart/map.rs`). Lattice sample
+  (column, row) is world (x, z) = (column, 10240 - row). `HeightAt` is bilinear between the four samples around the spot;
+  a grid cell is the height at its centre.
+- **Cost.** The first call looks the textures up among the game's UI textures and loads the coarse heights (about
+  3 MB); each 1024 m tile is decoded when a read first needs it (1 MB) and the 32 used last are kept. Both take a moment:
+  make the first calls from a task, not the game's frame. `ReadHeights` takes at most 4096 x 4096 cells
+  (`MapTerrain.MaxGridCells`, a 64 MB array); a grid that big reads 16.8 million heights plus the tiles it decodes and
+  takes seconds: read big grids in a task. It reads row by row, so another thread's `HeightAt` waits at most for one row.
+- **Where it cannot read.** `Available` is false and the reads return null on a dedicated server (it has no map
+  textures), while the game has not opened its data yet (asked again after 10 seconds), while another thread is loading
+  it (the call does not wait), and when a game build's map data has another form; `UnavailableReason` says which.
+- **Proven.** Host tests (`managed/tests/Kiln.Map.Tests/MapTerrainTests.cs`): the lattice, the tiles' places, bilinear
+  reads, the grid, missing tiles, the tile cache and each refusal, over synthetic textures. **Not yet compared with the
+  ground in a running game**, and the texture lookup through kiln.assets has not run on a client yet. The launcher draws
+  its admin map's relief from the same textures with this recipe (`gameart/map.rs`); its teleport heights read the same
+  data, sampled more coarsely (no half-node shift, the nearest fine sample).
 
 ## Not covered yet, later without an API break
 

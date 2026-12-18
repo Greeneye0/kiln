@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#pragma warning disable KILNX002  // MapCanvasShape (0.2.0-dev.33.18)
 // Map canvases (dev.33 lane atlas, Q6): Map.DrawCanvas / MapCanvas over a fake kiln.map v5 (MapCanvasNative.TableOverride,
 // its slots plain UnmanagedCallersOnly functions in FakeMapV5, shared with MapPanTests). Covers the mirrors' sizes and
 // offsets, the view to the native desc (name, flags, world, rectangle, owner), the checks, Ready and Reason from
@@ -312,6 +313,29 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Draw(view: new MapCanvasView(Around, Corner, "Everywhere") { AllScreens = true });
         Assert.Equal(MapCanvasNative.Hidden, FakeMapV5.Created[1].Desc.Flags);
         Assert.Equal(MapCanvasNative.AllScreens, FakeMapV5.Created[2].Desc.Flags);
+    }
+
+    [Fact]
+    public void ARoundViewSetsTheRoundFlagAndKeepsTheProjection()
+    {
+        var square = new MapCanvasView(Around, Corner, "Square");
+        var round = square with { DisplayName = "Round", Shape = MapCanvasShape.Round };
+        Assert.Equal(MapCanvasShape.Rectangle, square.Shape);
+        var c = Draw(view: round);
+        Assert.Equal(MapCanvasNative.Round, FakeMapV5.Created[0].Desc.Flags);
+        Assert.Equal(MapCanvasShape.Round, c.View.Shape);
+        Assert.Equal(square.UnitsPerMetre, round.UnitsPerMetre);
+        Assert.Equal(square.VisibleWorld, round.VisibleWorld);
+        Assert.Equal(square.ToUi(1500, 2500), round.ToUi(1500, 2500));
+        Draw(view: round with { DisplayName = "Round, hidden", Visible = false, AllScreens = true });
+        Assert.Equal(MapCanvasNative.Round | MapCanvasNative.Hidden | MapCanvasNative.AllScreens, FakeMapV5.Created[1].Desc.Flags);
+        Assert.Equal(25, MapCanvas.RoundPieces);
+        // a core older than 0.2.0-dev.33.18 refuses the flag: the message says what is needed
+        FakeMapV5.CreateRc = MapNative.InvalidArgument;
+        var e = Assert.Throws<ArgumentException>(() => Draw(view: round with { DisplayName = "Old core" }));
+        Assert.Contains("0.2.0-dev.33.18", e.Message);
+        e = Assert.Throws<ArgumentException>(() => Draw(view: square with { DisplayName = "Old core, square" }));
+        Assert.DoesNotContain("round", e.Message);
     }
 
     [Fact]

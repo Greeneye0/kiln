@@ -512,7 +512,9 @@ void arithmetic() {
     auto tiny = d;
     tiny.world = {0, 0, 1e-100, 1e-100};
     CHECK(!mapcanvas::desc_ok(&tiny, &name), "a scale which cannot fit the canvas view is refused");
-    d.flags = 4;
+    d.flags = KILN_MAP_CANVAS_ROUND;
+    CHECK(mapcanvas::desc_ok(&d, &name), "ROUND is a known flag (0.2.0-dev.33.18)");
+    d.flags = 8;
     CHECK(!mapcanvas::desc_ok(&d, &name), "unknown flags are refused");
     d = desc("", {0, 0, 100, 100}, 10, 10, 200, 200);
     CHECK(!mapcanvas::desc_ok(&d, &name), "an empty name is refused");
@@ -692,6 +694,128 @@ void draws() {
     t->canvas_destroy(h);
     frame(g);
     CHECK(!info().canvases && info().state == KILN_MAP_CANVAS_WAITING, "no stale service draw after last release");
+}
+
+// KILN_MAP_CANVAS_ROUND (0.2.0-dev.33.18, kiln#329): the pieces of the inscribed ellipse, then the draw per piece.
+bool round_covers(const float clip[4], int n, const float (*p)[4], double inner, double outer, std::string* why) {
+    const double a = clip[2] / 2.0, b = clip[3] / 2.0, cx = clip[0] + a, cy = clip[1] + b;
+    for (int i = 0; i < n; ++i) {
+        if (!(p[i][2] > 0) || !(p[i][3] > 0)) { *why = "a piece without area"; return false; }
+        if (p[i][0] < clip[0] - 1e-3 || p[i][1] < clip[1] - 1e-3 || p[i][0] + p[i][2] > clip[0] + clip[2] + 1e-3 ||
+            p[i][1] + p[i][3] > clip[1] + clip[3] + 1e-3) { *why = "a piece outside the clip"; return false; }
+        for (int j = i + 1; j < n; ++j) {
+            const double w = std::fmin(p[i][0] + p[i][2], p[j][0] + p[j][2]) - std::fmax(p[i][0], p[j][0]);
+            const double h = std::fmin(p[i][1] + p[i][3], p[j][1] + p[j][3]) - std::fmax(p[i][1], p[j][1]);
+            if (w > 1e-4 && h > 1e-4) { *why = "two pieces overlap"; return false; }
+        }
+    }
+    constexpr int kGrid = 301;
+    for (int gy = 0; gy < kGrid; ++gy)
+        for (int gx = 0; gx < kGrid; ++gx) {
+            const double x = clip[0] + (gx + 0.5) * clip[2] / kGrid, y = clip[1] + (gy + 0.5) * clip[3] / kGrid;
+            const double r = std::sqrt(((x - cx) / a) * ((x - cx) / a) + ((y - cy) / b) * ((y - cy) / b));
+            int hits = 0;
+            for (int i = 0; i < n; ++i)
+                hits += x >= p[i][0] && x < p[i][0] + p[i][2] && y >= p[i][1] && y < p[i][1] + p[i][3];
+            if (hits > 1) { *why = "a point under two pieces"; return false; }
+            if (r < inner && hits != 1) { *why = "a point inside the ellipse not covered"; return false; }
+            if (r > outer && hits) { *why = "a point outside the ellipse covered"; return false; }
+        }
+    return true;
+}
+
+void round_canvas() {
+    float p[mapcanvas::kRoundPieces][4];
+    std::string why;
+    const float square[4] = {1600, 40, 280, 280};
+    int n = mapcanvas::round_pieces(square, p);
+    CHECK(n == 25 && near(p[0][2], 280 / std::sqrt(2.0), 1e-3) && near(p[0][0] + p[0][2] / 2, 1740, 1e-3),
+          "a 280-unit circle: the inscribed square and 4 caps of 6 strips (25 pieces)");
+    CHECK(round_covers(square, n, p, 0.96, 1.04, &why), "the circle: %s", why.c_str());
+    const float small[4] = {10, 10, 20, 20};
+    n = mapcanvas::round_pieces(small, p);
+    CHECK(n == 5 && round_covers(small, n, p, 0.8, 1.2, &why), "a 20-unit circle: 1 strip a cap (5 pieces) %s", why.c_str());
+    const float medium[4] = {0, 0, 60, 60};
+    n = mapcanvas::round_pieces(medium, p);
+    CHECK(n == 1 + 4 * 3 && round_covers(medium, n, p, 0.93, 1.07, &why), "a 60-unit circle: 3 strips a cap %s",
+          why.c_str());
+    const float wide[4] = {100, 200, 400, 120};
+    n = mapcanvas::round_pieces(wide, p);
+    CHECK(n == 1 + 2 * 5 + 2 * 6 && round_covers(wide, n, p, 0.96, 1.04, &why),
+          "an ellipse in a wide rectangle: 5 strips on the short axis's caps, 6 on the long one's (23 pieces) %s",
+          why.c_str());
+    const float flat[4] = {0, 500, 400, 8};
+    n = mapcanvas::round_pieces(flat, p);
+    CHECK(n == 1 + 2 * 1 + 2 * 6 && round_covers(flat, n, p, 0.85, 1.15, &why),
+          "a flat ellipse: its 1.2-unit-deep top and bottom caps take one strip each (15 pieces) %s", why.c_str());
+    const float big[4] = {200, 100, 600, 600};
+    n = mapcanvas::round_pieces(big, p);
+    CHECK(n == 25 && round_covers(big, n, p, 0.97, 1.03, &why),
+          "a 600-unit circle: 25 pieces, the outline within half a strip (2.4 %% of the radius) %s", why.c_str());
+    const float huge[4] = {-1e5f, -1e5f, 4e5f, 4e5f};
+    CHECK(mapcanvas::round_pieces(huge, p) == mapcanvas::kRoundPieces, "any size: at most 25 pieces");
+    const float none[4] = {0, 0, 0, 10}, bad[4] = {0, 0, NAN, 10};
+    CHECK(!mapcanvas::round_pieces(none, p) && !mapcanvas::round_pieces(bad, p), "no pieces for a clip without area");
+    // neighbouring strips share their edge exactly (no seam between two scissors)
+    n = mapcanvas::round_pieces(square, p);
+    CHECK(p[1][1] + p[1][3] == p[0][1] && p[3][1] + p[3][3] == p[1][1] && p[2][1] == p[0][1] + p[0][3] &&
+              p[13][0] + p[13][2] == p[0][0] && p[14][0] == p[0][0] + p[0][2],
+          "the top cap's strips meet each other and the inscribed square exactly; the bottom, left and right caps start "
+          "at its edges");
+
+    reset();
+    FakeGame g;
+    const KilnMapApi* t = map_table();
+    KilnHandle h = 0;
+    KilnMapCanvasDesc d = desc("Round minimap", {1000, 1000, 2000, 2000}, 1600, 40, 280, 280);
+    d.flags = KILN_MAP_CANVAS_ROUND;
+    CHECK(t->canvas_create(9, &d, &h) == KILN_OK, "a round 280 x 280 canvas");
+    fake::tick();
+    calls.clear();
+    drawn.clear();
+    frame(g);
+    n = mapcanvas::round_pieces(square, p);
+    std::vector<std::string> want = {"open kilnMapCanvas1.3"};
+    for (int i = 0; i < n; ++i) want.insert(want.end(), {"push", "draw kilnMapCanvas1.3", "pop"});
+    want.push_back("close");
+    CHECK(calls == want, "one scope; per piece: clip push, MapCanvasDraw, clip pop");
+    bool same = drawn.size() == static_cast<size_t>(n);
+    for (size_t i = 0; same && i < drawn.size(); ++i)
+        same = std::memcmp(drawn[i].clip, p[i], sizeof p[i]) == 0 && drawn[i].rect[0] == drawn[0].rect[0] &&
+               drawn[i].rect[1] == drawn[0].rect[1] && near(drawn[i].zoom, 0.28) && drawn[i].guarded &&
+               drawn[i].depth == 2;
+    CHECK(same, "each piece's clip pushed in turn, the same projection and zoom for all, inside Kiln's guard");
+    float after[4];
+    std::memcpy(after, nodes["kilnMapCanvas1.3"].data() + 0x114, sizeof after);
+    CHECK(std::memcmp(after, kStale, sizeof after) == 0 && g_ui.depth() == 1 && g_ui.list[11] == 1,
+          "after: the node's rectangle is the game's again and the clip depth is back");
+    KilnMapCanvasInfo i = info(h);
+    CHECK(i.state == KILN_MAP_CANVAS_DRAWN && i.draws == 1 && i.flags == KILN_MAP_CANVAS_ROUND &&
+              near(i.units_per_metre, 0.28) && near(i.visible.min_x, 1000),
+          "info: DRAWN once in the frame, the same scale and visible world as a square canvas");
+    // back to a rectangle with an update
+    d.flags = 0;
+    CHECK(t->canvas_update(h, &d) == KILN_OK, "update to a rectangle");
+    calls.clear();
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.size() == 1 && drawn[0].clip[2] == 280, "a rectangle again: one draw");
+    d.flags = KILN_MAP_CANVAS_ROUND;
+    CHECK(t->canvas_update(h, &d) == KILN_OK, "round again");
+    drawn.clear();
+    frame(g);
+    CHECK(drawn.size() == static_cast<size_t>(n) && g_ui.depth() == 1 && info(h).draws == 3,
+          "round again: every piece drawn, the stacks balanced, one more frame counted");
+    // a fault in a piece's draw: the pieces stop, its clip is still popped, the scope closed, canvases go off
+    fault_at = kDraw;
+    calls.clear();
+    frame(g);
+    fault_at = 0;
+    CHECK(count("draw ") == 1 && count("push") == 1 && count("pop") == 1 && count("close") == 1 && g_ui.depth() == 1 &&
+              info(h).state == KILN_MAP_CANVAS_OFF,
+          "a faulting piece: no further pieces, the clip popped, the scope closed, the canvas OFF");
+    t->canvas_destroy(h);
+    frame(g);
 }
 
 void when_not_drawn() {
@@ -1783,6 +1907,7 @@ void run() {
     arithmetic();
     table_and_plan();
     draws();
+    round_canvas();
     when_not_drawn();
     readiness_and_passes();
     faults_and_owners();
