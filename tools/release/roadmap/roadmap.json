@@ -7965,7 +7965,52 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.16",
+      "status": "next",
+      "title": "Item imprint preservation, /instances UX, orange + Add button, EML status clarity and legacy .hot cleanup",
+      "summary": "Stops silent 3-session deletion of waiting item imprints across unvisited bases with a 10-minute monotonic match window, fixes stand set-aside contagion and burning-torch look-alike matching, improves /instances recovery hints and item names, highlights + Add in orange, localizes EML aside status with ShroudForge failure warnings, and adds optional legacy Greeneye .hot cleanup (#346).",
+      "patch": true,
+      "features": [
+        {
+          "title": "Item imprints preserved across unvisited bases and sessions",
+          "text": "Keeps waiting item-instance records instead of silently deleting them after 3 missed sessions, switches the match window to 10 minutes of real monotonic time, reuses unbound stand entries without spreading set-aside flags, and scopes differing-fuel/durability look-alikes so burning torches don't break twin-ring matching. Thanks to RuinousRaccoon.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Clearer /instances usage and item display names",
+          "text": "Shows full /instances usage on errors, suggests /instances claim when a 16-hex record ID is passed without claim, and displays item names alongside hex IDs in listings.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": false
+        },
+        {
+          "title": "Orange theme-accent + Add button",
+          "text": "Highlights the + Add button in Hearth Dusk's ember orange gradient (and as an orange link in Classic Hearth) so adding and updating mods stands out immediately while preserving contrast and bar width. Thanks to HadToRegister.",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": false
+        },
+        {
+          "title": "Localized EML aside status and ShroudForge failure clarity",
+          "text": "Replaces the untranslated grey 'aside' label on the Engines tab with localized status across all 11 languages and shows an amber warning when ShroudForge's startup pass failed so EML mods did not load either. Thanks to MrIngramm.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": false
+        },
+        {
+          "title": "Optional cleanup of legacy Greeneye .hot clash entries (#346)",
+          "text": "Adds an optional Remove old .hot pairs button in Hidden clash warnings (Desktop and Steam Deck) to clear pre-33.15 unversioned Greeneye .hot entries already managed by Greeneye without touching version-pinned or unrelated entries. Contributed by Greeneye0.",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": false
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",
