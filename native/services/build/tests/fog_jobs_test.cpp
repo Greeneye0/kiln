@@ -438,6 +438,99 @@ void test_dedup() {
         CHECK(!cov.kept && !cov.shadowed && m.job_at(m.count() - 1) == covered);
         CHECK(s.kept(m.world()) == 1 && s.totals().kept == 1);
     }
+    {
+        // j) a newer C the game queues holds the shadowed N but not K: N goes (C's push took N out of the queue, the
+        //    game's dedup), and K shadows C in turn, kept after K. Then D, queued, holds K: every kept job goes, and
+        //    the overflow refill announced is over without a refill (note says drained)
+        Model m;
+        Store s;
+        for (const auto& j : altars(16)) hooked_push(m, s, j);
+        const Job k = box(100000, 0, 0, 1000, 500, 1000, 0x0e), n = box(100100, 10, 100, 100, 100, 100, 0x3e);
+        CHECK(hooked_push(m, s, k).kept);
+        const RefillResult full = before_update(m, s);  // the queue is full: announced, K stays
+        CHECK(full.announce && full.requeued == 0 && full.left == 1 && !full.failed);
+        m.game_update(2);
+        CHECK(hooked_push(m, s, n).shadowed);
+        const Job c = box(100050, 0, 50, 300, 300, 300, 0x3e);
+        const NoteResult rc = hooked_push(m, s, c);
+        CHECK(rc.kept && rc.shadowed && rc.superseded == 1 && !rc.drained);
+        CHECK(m.count() == 15 && m.job_at(14) == c);  // C's push took N out
+        const auto kept = s.snapshot(m.world());
+        CHECK(kept.size() == 2 && kept[0] == k && kept[1] == c);
+        const Job d = box(99000, -100, -100, 3000, 1000, 3000, 0x3e);
+        const NoteResult rd = hooked_push(m, s, d);
+        CHECK(!rd.kept && !rd.shadowed && rd.superseded == 2);
+        CHECK(rd.drained && rd.episode_kept == 3 && rd.episode_requeued == 0);
+        CHECK(m.count() == 15 && m.job_at(14) == d);  // D's push took C out
+        CHECK(s.pending() == 0 && s.worlds() == 0);
+        const Totals t = s.totals();
+        CHECK(t.kept == 3 && t.superseded == 3 && t.requeued == 0);
+        // never announced: superseding the last kept job closes nothing
+        Store s2;
+        Model m2;
+        for (const auto& j : altars(16)) hooked_push(m2, s2, j);
+        CHECK(hooked_push(m2, s2, k).kept);
+        m2.game_update(1);
+        const NoteResult quiet = hooked_push(m2, s2, d);
+        CHECK(!quiet.kept && quiet.superseded == 1 && !quiet.drained && s2.worlds() == 0);
+    }
+}
+
+// Random nested and overlapping zones while the flame level rises (a newer mask holds every older one, as the lift sync
+// gives). Each episode: every zone pushed once (the queue overflows), then a few rounds that push some zones again with
+// the level maybe higher, frames in between, then the queue drains. Every job the game was given runs, or a job that
+// covers it (box and ids) runs, no earlier than the frame it was pushed in; a newer kept box never holds an older one (so
+// one kept job per box at most); no push back fails. Few zones are pushed twice, so a job lost is seldom covered later.
+void test_nested_fuzz(Codegen c, uint32_t seed) {
+    std::mt19937 rng(seed);
+    const auto pick = [&](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
+    size_t shadowed = 0;
+    for (int episode = 0; episode < 40; ++episode) {
+        std::vector<Job> zones;
+        for (int i = 0; i < 40; ++i)
+            zones.push_back(box(pick(0, 99), pick(0, 24), pick(0, 99), pick(1, 60), pick(1, 30), pick(1, 60), 0));
+        Model m(c);
+        Store s;
+        std::vector<std::pair<Job, int>> pushed;  // every job the game pushed, and the frame it did
+        std::vector<int> ran_at;                  // the frame of each m.processed entry
+        int frame = 0;
+        const auto step = [&](size_t budget) {
+            CHECK(!before_update(m, s).failed);
+            m.game_update(budget);
+            ran_at.resize(m.processed.size(), frame);
+            ++frame;
+        };
+        uint64_t ids = 1;
+        for (int round = 0; round < 8; ++round) {
+            if (round && pick(0, 1)) ids |= uint64_t{1} << pick(0, 63);  // the flame level rises
+            for (Job z : zones) {
+                if (round && pick(0, 3)) continue;  // round 0: every zone; then a new zone or flag pushes some
+                z.mask[0] = ids;
+                const NoteResult r = hooked_push(m, s, z);
+                CHECK(!r.lost);
+                shadowed += r.shadowed;
+                pushed.emplace_back(z, frame);
+            }
+            const auto kept = s.snapshot(m.world());
+            for (size_t a = 0; a < kept.size(); ++a)
+                for (size_t b = a + 1; b < kept.size(); ++b) CHECK(!holds(kept[b], kept[a]));
+            for (int f = pick(1, 3); f > 0; --f) step(static_cast<size_t>(pick(0, 3)));
+        }
+        for (int f = 0; (m.count() || s.pending()) && f < 10000; ++f) step(3);
+        CHECK(m.count() == 0 && s.pending() == 0 && s.worlds() == 0);
+        size_t missed = 0;
+        for (const auto& [j, at] : pushed) {
+            bool ran = false;
+            for (auto p = static_cast<size_t>(std::lower_bound(ran_at.begin(), ran_at.end(), at) - ran_at.begin());
+                 p < m.processed.size() && !ran; ++p)
+                ran = covers(m.processed[p], j);
+            missed += !ran;
+        }
+        CHECK(missed == 0);
+        const Totals t = s.totals();
+        CHECK(t.kept > 0 && t.lost == 0 && t.forgotten == 0 && t.kept == t.requeued + t.superseded);
+    }
+    CHECK(shadowed > 0);  // the case the episodes are for came up
 }
 
 // Teardown: a destroyed world's kept jobs never reach a later world at the same address; world stop clears all.
@@ -596,6 +689,10 @@ int main() {
     }
     test_no_room_keeps_order();
     test_dedup();
+    for (uint32_t seed : {1u, 2u, 3u, 4u}) {
+        test_nested_fuzz(Codegen::Contained, seed);
+        test_nested_fuzz(Codegen::Equal, seed);
+    }
     test_teardown();
     test_isolation();
     test_failures();

@@ -1100,17 +1100,17 @@
         {
           "symbol": "build/VoxelWorldDestroy",
           "mode": "observe",
-          "at": "native/services/build/fog_jobs.cpp:149"
+          "at": "native/services/build/fog_jobs.cpp:154"
         },
         {
           "symbol": "build/VoxelWorldUpdate",
           "mode": "steer",
-          "at": "native/services/build/fog_jobs.cpp:151"
+          "at": "native/services/build/fog_jobs.cpp:156"
         },
         {
           "symbol": "build/FogJobPush",
           "mode": "observe",
-          "at": "native/services/build/fog_jobs.cpp:155"
+          "at": "native/services/build/fog_jobs.cpp:160"
         }
       ],
       "writes": [
@@ -1128,13 +1128,13 @@
             "build/fogjob.max",
             "build/fogjob.mask"
           ],
-          "at": "native/services/build/fog_jobs.cpp:72-98"
+          "at": "native/services/build/fog_jobs.cpp:80-103"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/build.json:433-530",
         "native/services/build/fog_jobs.h:120-146",
-        "native/services/build/fog_jobs.cpp:52-105",
+        "native/services/build/fog_jobs.cpp:59-110",
         "docs/re/build.md:1027-1091"
       ],
       "confidence": "checked",

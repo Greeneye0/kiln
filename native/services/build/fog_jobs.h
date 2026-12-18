@@ -150,6 +150,8 @@ struct NoteResult {
     bool shadowed = false;      // the game queued it, but a kept job's box holds it and not all its ids: kept too
     bool lost = false;          // to keep, and this world already keeps kMaxKeptPerWorld jobs
     size_t superseded = 0;      // kept jobs the new job's box holds, forgotten (the game's dedup)
+    bool drained = false;       // the game queued it and it superseded the last kept job of an announced overflow
+    size_t episode_kept = 0, episode_requeued = 0;  // with drained: that overflow's (RefillResult's)
 };
 
 struct RefillResult {
@@ -198,6 +200,11 @@ public:
                 }
             }
             if (q.empty() && !dropped) {
+                if (it->second.announced) {  // the overflow refill announced is over: no refill will say so
+                    r.drained = true;
+                    r.episode_kept = it->second.episode_kept;
+                    r.episode_requeued = it->second.episode_requeued;
+                }
                 worlds_.erase(it);
                 return r;
             }

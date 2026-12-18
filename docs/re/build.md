@@ -1024,7 +1024,7 @@ TLSF arena + `32,768`-chunk initial map).
 | Server `27235125` | `0x83f520` | `0x59c2e0` | `0x24daf0` | `0x24e1f0` | `0x59d750` | `0x8486b0` |
 | Server `27410843` | `0x83f630` | `0x59c340` | `0x24db40` | `0x24e240` | `0x59d7b0` | `0x8487c0` |
 
-## 19. The fog VoxelWorld's 16-slot job queue and the Shroud over Flame Altar bases past the 16th (dev.33)
+## 19. The fog VoxelWorld's 16-slot job queue and the Shroud over Flame Altar bases past the 16th (33.12)
 
 Reports: more than 16 Flame Altar bases (MFA, XHL, `maxAltars`; KR-J8C6 35 altars, KR-CF53 21): the base check says
 "Flame protected area" while the Shroud over some bases stays. Read on all 11 pinned builds (`client-26430625`..

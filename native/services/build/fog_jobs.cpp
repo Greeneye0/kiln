@@ -49,6 +49,13 @@ void switch_off(const char* why) noexcept {
              why, n);
 }
 
+// An announced overflow is over: its last kept job went back, or a newer job the game queued replaced it.
+void log_drained(size_t requeued, size_t kept) noexcept {
+    logf(g_episodes.load(std::memory_order_relaxed) <= kEpisodesLogged ? KILN_LOG_INFO : KILN_LOG_DEBUG,
+         "fog removal queue: overflow cleared: %zu buffered job(s) re-queued, %zu replaced by newer ones", requeued,
+         kept - requeued);
+}
+
 void on_push(const gf::build::fogJobPush::Event& ev) noexcept {
     // A cancelled push never ran: its job is not the game's to keep.
     if (ev.cancelled() || !g_active.load(std::memory_order_acquire)) return;
@@ -65,6 +72,7 @@ void on_push(const gf::build::fogJobPush::Event& ev) noexcept {
             KB_W("fog removal queue: a world already keeps %zu Shroud removal jobs past the game's queue; a further one "
                  "was dropped as the game would have",
                  fj::kMaxKeptPerWorld);
+        if (r.drained) log_drained(r.episode_requeued, r.episode_kept);
     } catch (...) {
     }
 }
@@ -88,10 +96,7 @@ void on_update(gf::build::voxelWorldUpdate::BeforeEvent& ev) noexcept {
                  "(Shroud lift over Flame Altar bases)",
                  static_cast<unsigned long long>(slots), r.episode_kept);
         }
-        if (r.drained)
-            logf(g_episodes.load(std::memory_order_relaxed) <= kEpisodesLogged ? KILN_LOG_INFO : KILN_LOG_DEBUG,
-                 "fog removal queue: all %zu buffered job(s) re-queued (%zu kept in all)", r.episode_requeued,
-                 r.episode_kept);
+        if (r.drained) log_drained(r.episode_requeued, r.episode_kept);
         if (r.failed) switch_off("the game's queue did not take a job back");
     } catch (...) {
     }
