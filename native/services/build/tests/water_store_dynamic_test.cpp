@@ -852,6 +852,85 @@ void test_vanilla_cap_policy() {
     CHECK(effective_water_meter_ratio(180 * kMiB, 254 * kMiB, sub, 8192 * kMiB, 0, kStock, false) < 0.05f);
 }
 
+// waterStoreCapForVanilla off (the default) is today's behaviour: the config the engine gets, the meter the game gets and
+// every allocation outcome are the ones from before the switch existed, whether or not a player without Kiln is in.
+void test_vanilla_cap_off_is_today() {
+    const uint64_t stocks[] = {kStock, 1 * kMiB, 2 * kMiB};
+    const uint64_t mibs[] = {0, 1, 2, 100, 189, 190, 191, 512, 4096, UINT64_MAX >> 20, UINT64_MAX};
+    for (uint64_t stock : stocks) {
+        for (uint64_t mib : mibs) {
+            for (bool enabled : {true, false}) {
+                const WaterConfig before = normalize_water_config(enabled, mib, stock);  // the call from before the switch
+                const WaterConfig off = normalize_water_config(enabled, mib, stock, false);
+                CHECK(off.enabled == before.enabled && off.max_bytes == before.max_bytes && !off.cap_for_vanilla);
+                const Config today = engine_config(before);
+                for (bool vanilla : {false, true}) {
+                    const Config eff = effective_world_config(off, stock, vanilla);
+                    CHECK(eff.enabled == today.enabled && eff.fog == today.fog && eff.max_bytes == today.max_bytes);
+                }
+                // switch on but nobody without Kiln in the world: today's config too
+                const Config on_idle = effective_world_config(normalize_water_config(enabled, mib, stock, true), stock, false);
+                CHECK(on_idle.enabled == today.enabled && on_idle.fog == today.fog && on_idle.max_bytes == today.max_bytes);
+            }
+        }
+    }
+
+    // The meter: bit for bit the grown-heap meter whenever the cap is not active.
+    std::mt19937_64 rng(0x5eed33u);
+    for (int i = 0; i < 20000; ++i) {
+        const uint64_t cap = (rng() % (8192 * kMiB)) + 1;
+        const uint64_t used = rng() % (cap + 1);
+        const uint64_t sub = (i % 7 == 0) ? cap : rng() % (cap + 1);
+        const uint64_t os = (i % 11 == 0) ? UINT64_MAX : rng() % (16384 * kMiB);
+        const uint64_t max = (i % 3 == 0) ? 0 : rng() % (16384 * kMiB);
+        const float a = water_meter_ratio(used, cap, sub, os, max);
+        const float b = effective_water_meter_ratio(used, cap, sub, os, max, kStock, false);
+        CHECK(std::memcmp(&a, &b, sizeof a) == 0);
+    }
+
+    // Every allocation: the same deterministic run on two heaps, one with today's config, one with the switch off and a
+    // player without Kiln in the world. Same answers, same place (primary, Kiln pool, Fallback), same growth, same denies.
+    for (uint64_t mib : {uint64_t{0}, uint64_t{40}}) {
+        WaterHarness today, off;
+        today.init(2 * kMiB, 64 * kMiB);
+        off.init(2 * kMiB, 64 * kMiB);
+        today.cfg = engine_config(normalize_water_config(true, mib, 2 * kMiB));
+        off.cfg = effective_world_config(normalize_water_config(true, mib, 2 * kMiB, false), 2 * kMiB, true);
+        std::mt19937 r1(77u);
+        std::vector<void*> mine_today, mine_off;
+        auto where = [](WaterHarness& h, void* p) { return !p ? 0 : h.in_primary(p) ? 1 : h.in_kiln_pool(p) ? 2 : 3; };
+        for (int i = 0; i < 1500; ++i) {
+            if (!mine_today.empty() && (r1() % 4) == 0) {
+                const size_t k = r1() % mine_today.size();
+                CHECK(today.do_free(mine_today[k]) == off.do_free(mine_off[k]));
+                mine_today[k] = mine_today.back();
+                mine_today.pop_back();
+                mine_off[k] = mine_off.back();
+                mine_off.pop_back();
+                continue;
+            }
+            const size_t size = 256 + r1() % (96 << 10);
+            const uint8_t flags = (r1() % 3) == 0 ? kFlagAllowNull : 0;
+            const WaterAllocOutcome a = today.do_alloc(size, flags);
+            const WaterAllocOutcome b = off.do_alloc(size, flags);
+            CHECK(where(today, a.ptr) == where(off, b.ptr));
+            CHECK(a.game_answered == b.game_answered && a.engine.expanded == b.engine.expanded);
+            CHECK(a.engine.deny == b.engine.deny && a.engine.added_bytes == b.engine.added_bytes);
+            if (a.ptr) mine_today.push_back(a.ptr);
+            if (b.ptr) mine_off.push_back(b.ptr);
+            CHECK(mine_today.size() == mine_off.size());
+        }
+        CHECK(today.slot.extra_pools_len == off.slot.extra_pools_len);
+        CHECK(today.alloc.stats.total_capacity_bytes == off.alloc.stats.total_capacity_bytes);
+        CHECK(today.alloc.stats.used_bytes == off.alloc.stats.used_bytes);
+        CHECK(today.fallback.allocs.load() == off.fallback.allocs.load() && today.fatal == 0 && off.fatal == 0);
+        for (size_t k = 0; k < mine_today.size(); ++k) CHECK(today.do_free(mine_today[k]) == off.do_free(mine_off[k]));
+        CHECK(today.alloc.stats.used_bytes == 0 && off.alloc.stats.used_bytes == 0);
+        today.destroy();
+        off.destroy();
+    }
+}
+
 // End-to-end lifecycle of waterStoreCapForVanilla:
 //  A. vanilla joins before growth -> refuses growth (CapReached), hands back cleanly to game;
 //  B. vanilla leaves -> growth resumes into a Kiln pool;
@@ -991,6 +1070,7 @@ int main() {
     test_display_chunk_calls_grow();
     test_hosted_world_and_display_at_once();
     test_vanilla_cap_policy();
+    test_vanilla_cap_off_is_today();
     test_vanilla_cap_lifecycle();
     test_vanilla_cap_concurrent_toggle();
     std::printf("water_store_dynamic_test: %d checks passed\n", g_checks.load());

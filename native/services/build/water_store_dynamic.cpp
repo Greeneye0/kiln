@@ -33,6 +33,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -570,9 +571,14 @@ InstanceSlot* pin_water(SlotPin& pin) noexcept {
 void debug_store() {
     static constexpr const char* kGrowth[] = {"growth on", "growth off by config", "growth off (unmapped build)",
                                               "growth unavailable"};
-    KB_I("build debug: water store %s, cap %llu MiB, vanilla cap %s (%u non-Kiln), %s; water display %s%s",
+    // The vanilla-cap part only when waterStoreCapForVanilla is on: with it off the line is the one before the switch.
+    char vanilla_note[96] = "";
+    if (g_wcfg.cap_for_vanilla)
+        std::snprintf(vanilla_note, sizeof vanilla_note, ", waterStoreCapForVanilla %s (%u player(s) without Kiln)",
+                      vanilla_cap_active() ? "holding at stock" : "on", g_vanilla_count.load(std::memory_order_relaxed));
+    KB_I("build debug: water store %s, cap %llu MiB%s, %s; water display %s%s",
          g_active.load() ? "growth on" : "growth off", static_cast<unsigned long long>(g_cfg.max_bytes >> 20),
-         g_wcfg.cap_for_vanilla ? "on" : "off", g_vanilla_count.load(std::memory_order_relaxed), host_label(),
+         vanilla_note, host_label(),
          g_api && g_api->side && g_api->side() == KILN_SIDE_SERVER
              ? "none (dedicated)"
              : kGrowth[std::min<size_t>(static_cast<size_t>(g_display_growth.load()), 3)],
@@ -696,7 +702,8 @@ void* water_store_alloc(InstanceSlot& st, void* self, size_t size, size_t align,
     const bool display = is_display(st);
     const bool vcap = !display && vanilla_cap_active();
     ops.vanilla_cap = vcap && (g_cfg.max_bytes == 0 || g_cfg.max_bytes > st.primary_size);
-    const Config cfg = display ? g_dcfg : effective_world_config(g_wcfg, st.primary_size, vcap);
+    // With the switch off (or no player without Kiln in the world) this is the same g_cfg as before the switch existed.
+    const Config cfg = display ? g_dcfg : vcap ? effective_world_config(g_wcfg, st.primary_size, true) : g_cfg;
     const WaterAllocOutcome r = water_alloc_impl(st, self, size, align, flags, tag, off(), cfg, ops);
     if (r.engine.expanded) {
         const AllocatorStatsSnapshot stats = snapshot_stats(self, off(), &store_growth_yield);
