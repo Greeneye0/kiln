@@ -10,7 +10,8 @@ namespace Kiln;
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum LookChangeSource
 {
-    /// <summary>A player came into the world with the look of their character (the first look Kiln reads for them).</summary>
+    /// <summary>A player came into the world with the look of their character (the first look Kiln reads for them), or
+    /// their character's carried look layer arrived after that look.</summary>
     Join = 0,
 
     /// <summary>The barber (the game's ingame customization menu) changed it, or anything outside Kiln that rewrote the
@@ -30,13 +31,17 @@ public enum LookChangeSource
 /// <remarks>
 /// <para>The game keeps a character's look in its <c>CharacterSetup</c> and sends it to every player. Kiln keeps those
 /// bytes a look every game can draw: <see cref="Set"/> writes the game's presets, colours and styles there, and puts
-/// what no game list has (a mod's hairstyle or beard, any other id the game doesn't know) in the overlay instead, with a
-/// game value in the bytes (the character's current one, or its preset's hairstyle and beard). The overlay travels with
+/// what no game list has (a mod's hairstyle or beard, any other id the game doesn't know, a body type other than Female or
+/// Male) in the overlay instead, with a game value in the bytes (the character's current one, or its preset's hairstyle and
+/// beard). The overlay travels with
 /// a player's character (<c>CharacterData.Carried</c> of Kiln's owner <c>kiln-looks</c>); a villager's lasts for the
 /// session. Kiln clients draw the overlay's hairstyle and beard (through <see cref="Visuals"/>' base layer, so any mod's
-/// <see cref="VisualSlot.Hair"/> or <see cref="VisualSlot.Beard"/> override wins over it); players without Kiln see the
-/// game's look. Other overlay fields (a mod preset or colour) are kept and returned by <see cref="Of"/>, but nothing draws
-/// them yet.</para>
+/// <see cref="VisualSlot.Hair"/> or <see cref="VisualSlot.Beard"/> item or hiding wins over it, and a recolour colours it);
+/// players without Kiln see the game's look. Other overlay fields (a mod preset or colour, a body type) are kept and
+/// returned by <see cref="Of"/>, but nothing draws them yet.</para>
+/// <para>While a character's <see cref="CharacterLookChangingEvent"/> is raised, <see cref="Of"/> and <see cref="GameLook"/>
+/// give the look before the change, and <see cref="Set"/> (or <c>Barber.Wear</c>) on that character edits the change being
+/// decided, as setting <see cref="CharacterLookChangingEvent.Look"/> does: no second event is raised.</para>
 /// <para>Tints that aren't one of the game's colours (any skin, eye or hair colour) are visual overrides:
 /// <see cref="VisualOverride.Recolor"/> on <see cref="VisualSlot.Skin"/> and the other body slots.</para>
 /// </remarks>
@@ -54,7 +59,8 @@ public enum LookChangeSource
 public static class Appearance
 {
     /// <summary>The character's look as players with Kiln see it: the game's look with the overlay over it. Null when the
-    /// entity has no character setup (or it isn't set up yet).</summary>
+    /// entity has no character setup (or it isn't set up yet). During the character's <see cref="CharacterLookChangingEvent"/>:
+    /// the look before the change.</summary>
     /// <param name="character">A player's or a villager's entity.</param>
     /// <returns>The look, or null.</returns>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
@@ -72,21 +78,27 @@ public static class Appearance
     /// <see cref="LookChangeSource.Mod"/>) first, then the game's bytes and the overlay, then
     /// <see cref="CharacterLookChangedEvent"/>. Every game client sees the change; Kiln clients see the overlay too. The
     /// bytes go through the game's write tracking (<c>world.tracked_writes</c>), as the barber's do, so the save and
-    /// replication learn of them; they land in the next sim step, and <see cref="Of"/> reads the new look meanwhile.</summary>
+    /// replication learn of them; they land in the next sim step, and <see cref="Of"/> reads the new look meanwhile. Called
+    /// from a handler of the character's own <see cref="CharacterLookChangingEvent"/>, it edits that change instead (as
+    /// setting its <see cref="CharacterLookChangingEvent.Look"/>) and returns true unless the change is canceled already.</summary>
     /// <param name="character">A player's or a villager's entity.</param>
-    /// <param name="look">The look. Any ids: what the game's lists don't have goes into the overlay.</param>
+    /// <param name="look">The look. Any ids: what the game's lists don't have goes into the overlay. A preset of
+    /// <see cref="CharacterPresetRef.None"/> keeps the character's own (the game draws no body without one).</param>
     /// <returns>False when the entity has no character setup, the bytes can't be written (tracked writes off on this
-    /// build), or a handler canceled the change.</returns>
+    /// build, or kiln.visuals' write of <c>CharacterSetup</c> not taken), or a handler canceled the change.</returns>
     /// <exception cref="ArgumentException"><paramref name="character"/> is <see cref="EntityId.None"/>.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [ServerOnly, TickThreadOnly]
     public static bool Set(EntityId character, CharacterLook look) => AppearanceRuntime.Set(character, look, "Appearance.Set");
 }
 
-/// <summary>A character's look is about to change. Tick thread, on the server world. <see cref="Look"/> can be edited;
-/// <see cref="CancelableEvent.Cancel"/> refuses the change: at the barber the old look goes back (the player's game may show
-/// the new one for a moment), <see cref="Appearance.Set"/> returns false, and at a join the character keeps the look it came
-/// with (edits are dropped). Since 0.2.0-dev.33 (experimental).</summary>
+/// <summary>A character's look is about to change. Tick thread, on the server world. <see cref="Look"/> can be edited (or
+/// set with <see cref="Appearance.Set"/> on the same character); <see cref="CancelableEvent.Cancel"/> refuses the change: at
+/// the barber the old look goes back (the player's game may show the new one for a moment), <see cref="Appearance.Set"/>
+/// returns false, at a join the character keeps the look it came with (edits are dropped; the
+/// <see cref="CharacterLookChangedEvent"/> of the join is still raised, with that look), and when the carried look layer
+/// arrives late the character keeps the layer it had. While it is raised, <see cref="Appearance.Of"/> gives
+/// <see cref="Old"/>. Since 0.2.0-dev.33 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterLookChangingEvent : CancelableEvent
 {
@@ -106,7 +118,8 @@ public sealed class CharacterLookChangingEvent : CancelableEvent
     /// <summary>What is changing the look.</summary>
     public LookChangeSource Source { get; }
 
-    /// <summary>The look before the change (with the overlay); null at a <see cref="LookChangeSource.Join"/>.</summary>
+    /// <summary>The look before the change (with the overlay); null at a player's first <see cref="LookChangeSource.Join"/>
+    /// (not when the carried layer arrives later).</summary>
     public CharacterLook? Old { get; }
 
     /// <summary>The look the character gets. Set it to change what is applied (any ids, as <see cref="Appearance.Set"/>).</summary>
@@ -122,8 +135,8 @@ public sealed class CharacterLookChangingEvent : CancelableEvent
 }
 
 /// <summary>A character's look changed (after <see cref="CharacterLookChangingEvent"/>, with what was applied). Tick thread,
-/// on the server world. At a join it is also raised when the character's carried overlay arrives after the look. Since
-/// 0.2.0-dev.33 (experimental).</summary>
+/// on the server world. Raised at every join, a canceled one too (with the look the character keeps), and again when the
+/// character's carried overlay arrives after the look. Since 0.2.0-dev.33 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterLookChangedEvent : KilnEvent
 {
@@ -141,7 +154,7 @@ public sealed class CharacterLookChangedEvent : KilnEvent
     /// <summary>What changed the look.</summary>
     public LookChangeSource Source { get; }
 
-    /// <summary>The look before (with the overlay); null at a <see cref="LookChangeSource.Join"/>.</summary>
+    /// <summary>The look before (with the overlay); null at a player's first <see cref="LookChangeSource.Join"/>.</summary>
     public CharacterLook? Old { get; }
 
     /// <summary>The look now (with the overlay).</summary>

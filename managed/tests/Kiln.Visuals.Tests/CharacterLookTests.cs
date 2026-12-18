@@ -65,12 +65,15 @@ public sealed class CharacterLookTests : IDisposable
         c[0] = 1;
         for (var i = 0; i < 9; i++) BinaryPrimitives.WriteUInt32LittleEndian(c.AsSpan(4 + 4 * i), Ids[i]);
         c[0x28] = 1;
-        var look = CharacterLook.Decode(c);
+        var look = CharacterLook.DecodeComponent(c);
         Assert.Equal(CharacterLook.Decode(Packed(1, Ids, 1)), look);
         var back = new byte[44];
         look.EncodeComponent(back);
         Assert.Equal(c, back);
         Assert.Throws<ArgumentException>(() => look.EncodeComponent(new byte[43]));
+        // the in-memory component is Kiln's own: the public Decode takes the packed forms only
+        Assert.Throws<ArgumentException>(() => CharacterLook.Decode(c));
+        Assert.Throws<ArgumentException>(() => CharacterLook.DecodeComponent(new byte[38]));
     }
 
     [Theory]
@@ -78,6 +81,7 @@ public sealed class CharacterLookTests : IDisposable
     [InlineData(36)]
     [InlineData(39)]
     [InlineData(43)]
+    [InlineData(44)]
     [InlineData(45)]
     public void Other_lengths_are_refused(int length) =>
         Assert.Throws<ArgumentException>(() => CharacterLook.Decode(new byte[length]));

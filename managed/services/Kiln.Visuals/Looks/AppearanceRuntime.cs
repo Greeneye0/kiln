@@ -10,6 +10,9 @@
 // join (CharacterLookChanging, Source Join); a later change Kiln didn't make is the barber's (Source Barber: the barber
 // writes the component when the server applies the player's change, docs/re/character-editor-creator.md section 6); a
 // cancel puts the old bytes back, an edit is written over the barber's. Appearance.Set raises Source Mod before it writes.
+// While a character's CharacterLookChanging is raised, Appearance.Of and GameLook read the look before the change, and
+// Appearance.Set or Barber.Wear on that character edit the change being decided (as setting Look) instead of starting
+// another one: no second event, no stale write over the handler's (review of char-1a-look).
 //
 // Writes: Kiln writes the component through kiln.world's tracked writes (declared by native kiln.visuals as
 // "kiln.visuals"), so the save and every player's game learn of the change as they do of the barber's. A tracked write
@@ -20,6 +23,8 @@ namespace Kiln;
 /// <summary>The look fields the game's bytes cannot hold, as saved (0: none, the game's field shows).</summary>
 internal sealed class LookOverlayValue
 {
+    /// <summary>A body type the game doesn't have (not Female or Male); null: the game's.</summary>
+    public byte? Body { get; set; }
     public uint Preset { get; set; }
     public uint Voice { get; set; }
     public uint Hair { get; set; }
@@ -30,19 +35,20 @@ internal sealed class LookOverlayValue
     public uint EyeBrows { get; set; }
     public uint Eyes { get; set; }
 
-    internal bool IsEmpty => Preset == 0 && Voice == 0 && Hair == 0 && Beard == 0 && HairColor == 0 && BeardColor == 0 &&
+    internal bool IsEmpty => Body is null && Preset == 0 && Voice == 0 && Hair == 0 && Beard == 0 && HairColor == 0 && BeardColor == 0 &&
                              Skin == 0 && EyeBrows == 0 && Eyes == 0;
 
     internal LookOverlayValue Copy() => (LookOverlayValue)MemberwiseClone();
 
     internal bool SameAs(LookOverlayValue? o) =>
         o is null ? IsEmpty
-        : Preset == o.Preset && Voice == o.Voice && Hair == o.Hair && Beard == o.Beard && HairColor == o.HairColor &&
+        : Body == o.Body && Preset == o.Preset && Voice == o.Voice && Hair == o.Hair && Beard == o.Beard && HairColor == o.HairColor &&
           BeardColor == o.BeardColor && Skin == o.Skin && EyeBrows == o.EyeBrows && Eyes == o.Eyes;
 
     /// <summary><paramref name="game"/> with every overlay field that is set put over it.</summary>
     internal CharacterLook Over(CharacterLook game) => IsEmpty ? game : game with
     {
+        Body = Body is { } body ? (BodyType)body : game.Body,
         Preset = Preset != 0 ? new(Preset) : game.Preset,
         Voice = Voice != 0 ? new(Voice) : game.Voice,
         Hair = Hair != 0 ? new(Hair) : game.Hair,
@@ -61,11 +67,15 @@ internal interface IAppearanceHost
     /// <summary>The players in game now.</summary>
     IReadOnlyList<EntityId> Players { get; }
 
+    /// <summary>Whether the entity is in the server world (a villager's session overlay goes with it).</summary>
+    bool Exists(EntityId entity);
+
     /// <summary>A copy of the entity's CharacterSetup component (44 bytes), or null (none, or another size).</summary>
     byte[]? ReadSetup(EntityId entity);
 
     /// <summary>Writes the whole component through the game's write tracking. Null when it can't be written (no
-    /// component, another size, tracked writes off); else the write, done in a later sim step: true when it was taken.</summary>
+    /// component, another size, tracked writes off, kiln.visuals' declaration not taken); else the write, done in a later
+    /// sim step: true when it was taken.</summary>
     Task<bool>? WriteSetup(EntityId entity, byte[] setup);
 
     /// <summary>The character a player plays (<see cref="CharacterKey.None"/>: not a player, or unknown).</summary>
@@ -117,6 +127,8 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         }
     }
 
+    public bool Exists(EntityId entity) => World.Available && World.Exists(entity);
+
     public byte[]? ReadSetup(EntityId entity) =>
         World.Available && World.ReadBytes(entity, Component) is { Length: CharacterLook.ComponentSize } b ? b : null;
 
@@ -127,6 +139,14 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         try
         {
             var t = WorldWrites.Use(Api, entity);
+            // kiln.visuals declares CharacterSetup at start (visuals.cpp, declare_look_writes). A build or a native core
+            // where that wasn't taken says so here, before the write: Set returns false instead of a refusal later.
+            var info = WorldWrites.Info(Component, Who);
+            if (info.State is not (WorldWriteState.Ready or WorldWriteState.Pending))
+            {
+                WriteFault($"kiln.visuals' tracked write of {Component} is {info.State}{(string.IsNullOrEmpty(info.Reason) ? "" : $": {info.Reason}")}");
+                return null;
+            }
             return WorldWrites.Submit(t, entity, Component, 0, setup, whole: true, change: null, who: Who).ContinueWith(r =>
             {
                 if (r.IsCompletedSuccessfully && r.Result.Ok) return true;
@@ -188,7 +208,9 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         {
             if (_owner == 0) _owner = Backend.Current.OwnerCreate("kiln.looks");
             if (item == 0) VisualsRuntime.ClearOwned(_owner, entity, slot, Api);
-            else VisualsRuntime.SetOwned(_owner, entity, VisualOverride.Show(slot, new ItemId(item)), VisualsNative.FlagBaseLayer, Api);
+            // ApplyWhenEmpty: a bald character or one without a beard has no item in that slot, and gets the mod's style too
+            else VisualsRuntime.SetOwned(_owner, entity,
+                VisualOverride.Show(slot, new ItemId(item), flags: VisualOverrideFlags.ApplyWhenEmpty), VisualsNative.FlagBaseLayer, Api);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
@@ -213,6 +235,15 @@ internal static class AppearanceRuntime
         public uint DrawnHair, DrawnBeard;
     }
 
+    /// <summary>A character whose <see cref="CharacterLookChangingEvent"/> is being raised: the event (a Set or Barber.Wear
+    /// of that character edits its Look) and the component before the change (what Of and GameLook read meanwhile; null:
+    /// read as usual).</summary>
+    private sealed class Decision
+    {
+        public required CharacterLookChangingEvent Event;
+        public byte[]? Before;
+    }
+
     private static readonly object Gate = new();
     private static IAppearanceHost _host = LiveAppearanceHost.Instance;
     private static readonly Dictionary<uint, Seen> SeenPlayers = new();
@@ -220,6 +251,8 @@ internal static class AppearanceRuntime
     private static readonly HashSet<CharacterKey> Reload = [];
     /// <summary>Kiln's writes in flight, by entity: the bytes they write.</summary>
     private static readonly Dictionary<uint, (byte[] Bytes, Task<bool> Done)> Writing = new();
+    /// <summary>Characters whose CharacterLookChanging is being raised, by entity.</summary>
+    private static readonly Dictionary<uint, Decision> Deciding = new();
     private static uint _session;
     private static IDisposable? _importedSub;
 
@@ -232,6 +265,7 @@ internal static class AppearanceRuntime
             Others.Clear();
             Reload.Clear();
             Writing.Clear();
+            Deciding.Clear();
             _session = 0;
             _importedSub?.Dispose();
             _importedSub = null;
@@ -259,11 +293,15 @@ internal static class AppearanceRuntime
 
     // ---- reading and writing the component ----
 
-    /// <summary>The component as it is, or as Kiln's write in flight will leave it.</summary>
+    /// <summary>The component as it is, as Kiln's write in flight will leave it, or (while the character's change is being
+    /// decided) as it was before that change.</summary>
     private static byte[]? ReadSetup(EntityId entity)
     {
         lock (Gate)
+        {
             if (Writing.TryGetValue(entity.Value, out var w) && !w.Done.IsCompleted) return (byte[])w.Bytes.Clone();
+            if (Deciding.TryGetValue(entity.Value, out var d) && d.Before is { } before) return (byte[])before.Clone();
+        }
         return _host.ReadSetup(entity);
     }
 
@@ -297,7 +335,7 @@ internal static class AppearanceRuntime
     /// <summary>The game's look: a 44-byte component with a preset (an all-zero one is not set up yet).</summary>
     private static CharacterLook? GameOf(byte[]? bytes) =>
         bytes is { Length: CharacterLook.ComponentSize } && bytes.AsSpan().IndexOfAnyExcept((byte)0) >= 0
-            ? CharacterLook.Decode(bytes) : null;
+            ? CharacterLook.DecodeComponent(bytes) : null;
 
     private static LookOverlayValue? OverlayOf(EntityId entity, CharacterKey key)
     {
@@ -328,13 +366,24 @@ internal static class AppearanceRuntime
     // ---- the split ----
 
     /// <summary>Splits <paramref name="look"/> into what the game's bytes hold and the overlay: every field whose id a game
-    /// list has goes into the bytes; one no game list has (a mod's) goes into the overlay, and the bytes keep a value every
-    /// game draws (the current one when the game knows it, else the preset's, for hair and beard).</summary>
+    /// list has goes into the bytes; one no game list has (a mod's, a body type other than Female or Male) goes into the
+    /// overlay, and the bytes keep a value every game draws (the current one when the game knows it, else the preset's, for
+    /// hair and beard). A preset of <see cref="CharacterPresetRef.None"/> keeps the current one: without a preset the game
+    /// draws no body.</summary>
     internal static (CharacterLook Game, LookOverlayValue Overlay) Split(CharacterLook look, CharacterLook current)
     {
         var o = new LookOverlayValue();
         var g = look;
-        if (!look.Preset.IsNone && CharacterCatalog.Preset(look.Preset) is null)
+        if (look.Body is not (BodyType.Female or BodyType.Male))
+        {
+            o.Body = (byte)look.Body;
+            g = g with { Body = current.Body };
+        }
+        if (look.Preset.IsNone)
+        {
+            g = g with { Preset = current.Preset };
+        }
+        else if (CharacterCatalog.Preset(look.Preset) is null)
         {
             o.Preset = look.Preset.Value;
             g = g with { Preset = current.Preset };
@@ -380,23 +429,61 @@ internal static class AppearanceRuntime
 
     // ---- writing ----
 
-    /// <summary>Appearance.Set: Changing (Source Mod), then the split write. False: no character setup, or canceled.</summary>
+    /// <summary>The change being decided for <paramref name="entity"/> (a handler of its CharacterLookChanging runs), or null.</summary>
+    private static CharacterLookChangingEvent? Pending(EntityId entity)
+    {
+        lock (Gate) return Deciding.TryGetValue(entity.Value, out var d) ? d.Event : null;
+    }
+
+    /// <summary>Raises CharacterLookChanging. Meanwhile <see cref="Of"/> reads <paramref name="before"/> (null: as usual), and
+    /// a Set or Barber.Wear of the entity edits this event. Null when nothing subscribes.</summary>
+    private static CharacterLookChangingEvent? RaiseChanging(EntityId entity, LookChangeSource source, CharacterLook? old,
+        CharacterLook look, byte[]? before)
+    {
+        if (!Events.HasSubscribers<CharacterLookChangingEvent>()) return null;
+        var ev = new CharacterLookChangingEvent(entity, source, old, look);
+        lock (Gate) Deciding[entity.Value] = new Decision { Event = ev, Before = before };
+        try
+        {
+            return Events.Post(ev);
+        }
+        finally
+        {
+            lock (Gate) Deciding.Remove(entity.Value);
+        }
+    }
+
+    /// <summary>Appearance.Set: Changing (Source Mod), then the split write. False: no character setup, or canceled. From a
+    /// handler of the character's own CharacterLookChanging: an edit of that change (its Look), true unless it is canceled
+    /// already.</summary>
     internal static bool Set(EntityId entity, CharacterLook look, string api)
     {
         ArgumentNullException.ThrowIfNull(look);
         VisualsRuntime.RequireServerTick(api);
         if (entity.IsNone) throw new ArgumentException($"{api}: entity must not be EntityId.None", nameof(entity));
+        if (Pending(entity) is { } pending)
+        {
+            pending.Look = look;
+            return !pending.Canceled;
+        }
         return SetCore(entity, look);
     }
 
     /// <summary>Barber.Wear's way in (D2): the hairstyle or beard of the character's look; a mod's goes into the overlay.
-    /// False off the server world (a joined client), with no character setup, or when a handler canceled.</summary>
+    /// False off the server world (a joined client), with no character setup, or when a handler canceled. From a handler of
+    /// the character's own CharacterLookChanging: an edit of that change's hairstyle or beard.</summary>
     internal static bool WearStyle(EntityId entity, uint item, bool beard)
     {
         try { VisualsRuntime.RequireServerTick("Barber.Wear"); }
         catch (InvalidOperationException) { return false; }
-        if (entity.IsNone || Of(entity) is not { } current) return false;
+        if (entity.IsNone) return false;
         var style = new LookItemRef(item);
+        if (Pending(entity) is { } pending)
+        {
+            pending.Look = beard ? pending.Look with { Beard = style } : pending.Look with { Hair = style };
+            return !pending.Canceled;
+        }
+        if (Of(entity) is not { } current) return false;
         return SetCore(entity, beard ? current with { Beard = style } : current with { Hair = style });
     }
 
@@ -408,9 +495,8 @@ internal static class AppearanceRuntime
         var overlay = OverlayOf(entity, key);
         var old = overlay is { } o ? o.Over(game) : game;
 
-        if (Events.HasSubscribers<CharacterLookChangingEvent>())
+        if (RaiseChanging(entity, LookChangeSource.Mod, old, look, null) is { } ev)
         {
-            var ev = Events.Post(new CharacterLookChangingEvent(entity, LookChangeSource.Mod, old, look));
             if (ev.Canceled) return false;
             look = ev.Look;
         }
@@ -501,6 +587,7 @@ internal static class AppearanceRuntime
 
         var players = _host.Players;
         List<uint>? gone = null;
+        uint[]? others = null;
         lock (Gate)
         {
             foreach (var id in SeenPlayers.Keys)
@@ -516,6 +603,21 @@ internal static class AppearanceRuntime
                     SeenPlayers.Remove(id);
                     Writing.Remove(id);
                 }
+            if (Others.Count > 0) others = [.. Others.Keys];
+        }
+        // A villager's session overlay goes with its entity (kiln.visuals drops the entity's entries itself), so a later
+        // entity under the same id starts without it.
+        if (others is not null)
+        {
+            foreach (var id in others)
+            {
+                if (_host.Exists(new EntityId(id))) continue;
+                lock (Gate)
+                {
+                    Others.Remove(id);
+                    Writing.Remove(id);
+                }
+            }
         }
 
         foreach (var p in players)
@@ -564,18 +666,7 @@ internal static class AppearanceRuntime
             Barber(p, s, bytes!, game);
             return;
         }
-        if (reload)
-        {
-            var stored = _host.LoadOverlay(s.Key);
-            if (stored is null ? s.Overlay is null : stored.SameAs(s.Overlay)) return;
-            var old = s.Overlay is { } o ? o.Over(s.Game) : s.Game;
-            lock (Gate)
-            {
-                s.Overlay = stored is { IsEmpty: false } ? stored : null;
-                DrawLocked(p, s);
-            }
-            Changed(p, LookChangeSource.Join, old, s.Overlay is { } n ? n.Over(s.Game) : s.Game);
-        }
+        if (reload) Arrived(p, s);
     }
 
     private static void Join(EntityId p, byte[] bytes, CharacterLook game)
@@ -590,13 +681,47 @@ internal static class AppearanceRuntime
             DrawLocked(p, s);
         }
         var look = overlay is { } o ? o.Over(game) : game;
-        if (Events.HasSubscribers<CharacterLookChangingEvent>())
+        // canceling a join keeps the look the character came with
+        if (RaiseChanging(p, LookChangeSource.Join, null, look, null) is { Canceled: false } ev && ev.Look != look &&
+            Write(p, key, bytes, game, ev.Look, out var edited))
         {
-            var ev = Events.Post(new CharacterLookChangingEvent(p, LookChangeSource.Join, null, look));
-            // canceling a join keeps the look the character came with
-            if (!ev.Canceled && ev.Look != look && Write(p, key, bytes, game, ev.Look, out var edited)) look = edited;
+            look = edited;
         }
         Changed(p, LookChangeSource.Join, null, look);
+    }
+
+    /// <summary>The player's carried overlay arrived (or changed) after the look: a Join change from the overlay Kiln held to
+    /// the carried one. Cancel keeps the overlay it had (and puts it back in the carried data); an edit is written.</summary>
+    private static void Arrived(EntityId p, Seen s)
+    {
+        var stored = _host.LoadOverlay(s.Key);
+        if (stored is { IsEmpty: true }) stored = null;
+        if (stored is null ? s.Overlay is null : stored.SameAs(s.Overlay)) return;
+        var old = s.Overlay is { } o ? o.Over(s.Game) : s.Game;
+        var look = stored is { } n ? n.Over(s.Game) : s.Game;
+        if (RaiseChanging(p, LookChangeSource.Join, old, look, null) is { } ev)
+        {
+            if (ev.Canceled)
+            {
+                _host.SaveOverlay(s.Key, s.Overlay);
+                return;
+            }
+            if (ev.Look != look)
+            {
+                lock (Gate) s.Overlay = stored;   // the carried copy as it is now: the write saves what differs from it
+                if (Write(p, s.Key, s.Bytes, s.Game, ev.Look, out var edited))
+                {
+                    Changed(p, LookChangeSource.Join, old, edited);
+                    return;
+                }
+            }
+        }
+        lock (Gate)
+        {
+            s.Overlay = stored;
+            DrawLocked(p, s);
+        }
+        Changed(p, LookChangeSource.Join, old, look);
     }
 
     private static void Barber(EntityId p, Seen s, byte[] bytes, CharacterLook game)
@@ -606,6 +731,7 @@ internal static class AppearanceRuntime
         LookOverlayValue? overlay = s.Overlay?.Copy();
         if (overlay is not null)
         {
+            if (game.Body != s.Game.Body) overlay.Body = null;
             if (game.Preset != s.Game.Preset) overlay.Preset = 0;
             if (game.Voice != s.Game.Voice) overlay.Voice = 0;
             if (game.Hair != s.Game.Hair) overlay.Hair = 0;
@@ -618,9 +744,9 @@ internal static class AppearanceRuntime
             if (overlay.IsEmpty) overlay = null;
         }
         var look = overlay is { } o ? o.Over(game) : game;
-        if (Events.HasSubscribers<CharacterLookChangingEvent>())
+        // while handlers decide, Of and GameLook read the look before the change (s.Bytes and the overlay Kiln holds)
+        if (RaiseChanging(p, LookChangeSource.Barber, old, look, s.Bytes) is { } ev)
         {
-            var ev = Events.Post(new CharacterLookChangingEvent(p, LookChangeSource.Barber, old, look));
             if (ev.Canceled)
             {
                 // the old bytes go back (the overlay never changed)

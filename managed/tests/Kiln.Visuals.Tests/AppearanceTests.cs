@@ -23,6 +23,7 @@ public sealed class AppearanceTests : IDisposable
         private readonly List<(uint Entity, byte[] Bytes, TaskCompletionSource<bool> Done)> _held = [];
 
         public IReadOnlyList<EntityId> Players => PlayerList;
+        public bool Exists(EntityId entity) => Setups.ContainsKey(entity.Value);
         public byte[]? ReadSetup(EntityId entity) => Setups.TryGetValue(entity.Value, out var b) ? (byte[])b.Clone() : null;
 
         public Task<bool>? WriteSetup(EntityId entity, byte[] setup)
@@ -62,7 +63,7 @@ public sealed class AppearanceTests : IDisposable
         public void Draw(EntityId entity, VisualSlot slot, uint item) => Draws.Add((entity.Value, slot, item));
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
 
-        public CharacterLook GameLook(uint entity) => CharacterLook.Decode(Setups[entity]);
+        public CharacterLook GameLook(uint entity) => CharacterLook.DecodeComponent(Setups[entity]);
     }
 
     private readonly VisualsRuntimeTests.MockVisualsHost _visuals = new();
@@ -375,5 +376,163 @@ public sealed class AppearanceTests : IDisposable
         _host.Setups[P.Value] = Component(look with { Skin = other });
         AppearanceRuntime.Pump(1);
         Assert.Equal(LookChangeSource.Barber, _changing[^1].Source);
+    }
+
+    // ---- review of char-1a-look ----
+
+    [Fact]
+    public void Set_from_a_barber_handler_edits_the_change_and_keeps_its_mod_hair()
+    {
+        var look = Preset().Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        _changing.Clear();
+        _changed.Clear();
+
+        // A handler gives a barber visitor a mod hairstyle by Appearance.Set on the same character.
+        CharacterLook? seen = null;
+        _handler = e =>
+        {
+            if (e.Source != LookChangeSource.Barber) return;
+            seen = Appearance.Of(P);                                  // the look before the change
+            Assert.True(Appearance.Set(P, e.Look with { Hair = new(ModHair) }));
+        };
+        var skin = CharacterCatalog.SkinColors.First(c => c.Id != look.Skin).Id;
+        _host.Setups[P.Value] = Component(look with { Skin = skin });
+        AppearanceRuntime.Pump(1);
+
+        Assert.Equal(look, seen);
+        Assert.Equal(LookChangeSource.Barber, Assert.Single(_changing).Source);   // no second Changing for the Set
+        var done = Assert.Single(_changed);
+        Assert.Equal(LookChangeSource.Barber, done.Source);
+        Assert.Equal(new LookItemRef(ModHair), done.Look.Hair);
+        Assert.Equal(skin, done.Look.Skin);
+        Assert.Equal(ModHair, _host.Store[Key].Hair);
+        Assert.Equal((P.Value, VisualSlot.Hair, ModHair), _host.Draws[^1]);
+        Assert.Equal(new LookItemRef(ModHair), Appearance.Of(P)!.Hair);
+
+        // Kiln's own write is not taken for another barber change
+        _handler = null;
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        Assert.Single(_changing);
+        Assert.Equal(new LookItemRef(ModHair), Appearance.Of(P)!.Hair);
+    }
+
+    [Fact]
+    public void Set_and_wear_from_a_set_handler_edit_the_change_instead_of_recursing()
+    {
+        var look = Preset().Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        _changing.Clear();
+        _changed.Clear();
+
+        var eyes = CharacterCatalog.EyeColors.First(c => c.Id != look.Eyes).Id;
+        // a handler that always sets: would recurse forever if each Set raised another Changing
+        _handler = e =>
+        {
+            Assert.True(Appearance.Set(P, e.Look with { Eyes = eyes }));
+            Assert.True(AppearanceRuntime.WearStyle(P, ModBeard, beard: true));
+        };
+        var other = Preset(1);
+        Assert.True(Appearance.Set(P, look.WithPreset(other.Id)));
+        Assert.Single(_changing);
+        var done = Assert.Single(_changed);
+        Assert.Equal(other.Id, done.Look.Preset);
+        Assert.Equal(eyes, done.Look.Eyes);
+        Assert.Equal(new LookItemRef(ModBeard), done.Look.Beard);
+        Assert.Equal(eyes, _host.GameLook(P.Value).Eyes);
+        Assert.Equal(ModBeard, _host.Store[Key].Beard);
+
+        // a Set from a handler after another handler canceled: false, and nothing changes
+        _handler = e =>
+        {
+            e.Cancel();
+            Assert.False(Appearance.Set(P, look));
+        };
+        Assert.False(Appearance.Set(P, look));
+        Assert.Equal(other.Id, _host.GameLook(P.Value).Preset);
+    }
+
+    [Fact]
+    public void A_late_carried_overlay_goes_through_changing_and_a_cancel_keeps_the_old_one()
+    {
+        var look = Preset().Look;
+        _host.Store[Key] = new LookOverlayValue { Hair = ModHair };
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        _changing.Clear();
+        _changed.Clear();
+
+        // the client's carried copy arrives with another beard; a handler refuses it
+        _host.Store[Key] = new LookOverlayValue { Beard = ModBeard };
+        _handler = e => e.Cancel();
+        AppearanceRuntime.OnImported(Key);
+        AppearanceRuntime.Pump(1);
+        var ev = Assert.Single(_changing);
+        Assert.Equal(LookChangeSource.Join, ev.Source);
+        Assert.Equal(new LookItemRef(ModHair), ev.Old!.Hair);
+        Assert.Equal(new LookItemRef(ModBeard), ev.Look.Beard);
+        Assert.Empty(_changed);
+        Assert.Equal(ModHair, _host.Store[Key].Hair);                 // the old overlay goes back to the carried data
+        Assert.Equal(0u, _host.Store[Key].Beard);
+        Assert.Equal(new LookItemRef(ModHair), Appearance.Of(P)!.Hair);
+
+        // an edit is written over what arrived
+        _host.Store[Key] = new LookOverlayValue { Beard = ModBeard };
+        _handler = e => e.Look = e.Look with { Hair = new(ModHair) };
+        AppearanceRuntime.OnImported(Key);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(ModHair, _host.Store[Key].Hair);
+        Assert.Equal(ModBeard, _host.Store[Key].Beard);
+        Assert.Equal(new LookItemRef(ModBeard), Assert.Single(_changed).Look.Beard);
+    }
+
+    [Fact]
+    public void A_villagers_session_overlay_goes_when_its_entity_does()
+    {
+        var villager = new EntityId(30);
+        var look = Preset().Look;
+        Spawn(villager, look, player: false);
+        AppearanceRuntime.Pump(1);
+        Assert.True(AppearanceRuntime.WearStyle(villager, ModHair, beard: false));
+        Assert.Equal(new LookItemRef(ModHair), Appearance.Of(villager)!.Hair);
+        AppearanceRuntime.Pump(1);                                    // still there: kept
+        Assert.Equal(new LookItemRef(ModHair), Appearance.Of(villager)!.Hair);
+
+        // it despawns; a later entity under the same id has no mod hair
+        _host.Setups.Remove(villager.Value);
+        AppearanceRuntime.Pump(1);
+        Spawn(villager, look, player: false);
+        Assert.Equal(look.Hair, Appearance.Of(villager)!.Hair);
+        Assert.True(AppearanceRuntime.WearStyle(villager, ModHair, beard: false));
+        Assert.Equal((villager.Value, VisualSlot.Hair, ModHair), _host.Draws[^1]);
+        Assert.Equal(2, _host.Draws.Count(d => d == (villager.Value, VisualSlot.Hair, ModHair)));
+    }
+
+    [Fact]
+    public void The_games_bytes_stay_drawable_for_an_unknown_body_and_no_preset()
+    {
+        var preset = Preset();
+        var current = preset.Look;
+        var (game, overlay) = AppearanceRuntime.Split(current with { Body = (BodyType)7, Preset = CharacterPresetRef.None }, current);
+        Assert.Equal(current.Body, game.Body);                       // vanilla clients draw the body they know
+        Assert.Equal(current.Preset, game.Preset);                   // no preset draws no body: the current one stays
+        Assert.Equal((byte)7, overlay.Body);
+        Assert.Equal(0u, overlay.Preset);
+        Assert.Equal((BodyType)7, overlay.Over(game).Body);
+
+        // through Set and the barber: a body the player picks anew drops the overlay's
+        Spawn(P, current);
+        AppearanceRuntime.Pump(1);
+        Assert.True(Appearance.Set(P, current with { Body = (BodyType)7 }));
+        Assert.Equal(current.Body, _host.GameLook(P.Value).Body);
+        Assert.Equal((BodyType)7, Appearance.Of(P)!.Body);
+        var other = current.Body == BodyType.Male ? BodyType.Female : BodyType.Male;
+        _host.Setups[P.Value] = Component(_host.GameLook(P.Value) with { Body = other });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(other, Appearance.Of(P)!.Body);
+        Assert.False(_host.Store.ContainsKey(Key));
     }
 }

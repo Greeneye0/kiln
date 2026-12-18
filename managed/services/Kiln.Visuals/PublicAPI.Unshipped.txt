@@ -1,5 +1,4 @@
 #nullable enable
-[KILNX037]const Kiln.CharacterLook.ComponentSize = 44 -> int
 [KILNX037]const Kiln.CharacterLook.OldPackedSize = 37 -> int
 [KILNX037]const Kiln.CharacterLook.PackedSize = 38 -> int
 [KILNX037]Kiln.BodyType

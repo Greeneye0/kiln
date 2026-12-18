@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // CharacterLook (0.2.0-dev.33, experimental KILNX037): the typed form of a character's appearance, the game's
-// keen::CharacterSetup. Three byte forms carry it: the packed form a save and the creator upload hold (38 bytes: u8 gender,
-// u32 voicePackId, presetId, hair, beard, hairColorId, beardColorId, skinColor, eyeBrowColor, eyeColor, u8 useNewProportions;
-// 37 bytes below character revision 5, without the last byte; docs/re/player-storage.md), and the 44-byte ECS component
-// (gender u8 +0, voicePackId +4, presetId +8, hair +0xc, beard +0x10, hairColorId +0x14, beardColorId +0x18, skinColor +0x1c,
-// eyeBrowColor +0x20, eyeColor +0x24, useNewProportions u8 +0x28; docs/re/character-editor-creator.md). Every id is the
-// game's FNV-1a-32 of the thing's GUID; the id types name themselves through CharacterCatalog.
+// keen::CharacterSetup. Mods see the packed form a save and the creator upload hold (38 bytes: u8 gender, u32 voicePackId,
+// presetId, hair, beard, hairColorId, beardColorId, skinColor, eyeBrowColor, eyeColor, u8 useNewProportions; 37 bytes below
+// character revision 5, without the last byte; docs/re/player-storage.md). Kiln alone reads and writes the 44-byte ECS
+// component (gender u8 +0, voicePackId +4, presetId +8, hair +0xc, beard +0x10, hairColorId +0x14, beardColorId +0x18,
+// skinColor +0x1c, eyeBrowColor +0x20, eyeColor +0x24, useNewProportions u8 +0x28; docs/re/character-editor-creator.md):
+// that in-memory layout is the game's, so it stays internal (review of char-1a-look). Every id is the game's FNV-1a-32 of
+// the thing's GUID; the id types name themselves through CharacterCatalog.
 using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -148,8 +149,8 @@ public readonly record struct LookItemRef(uint Value)
 /// <summary>
 /// A character's look, typed: the game's <c>keen::CharacterSetup</c> (what the creator and the barber pick). Immutable; change
 /// it with <c>with</c> (<c>look with { Skin = CharacterCatalog.SkinColors[4].Id }</c>) and apply it with
-/// <see cref="Appearance.Set"/>. <see cref="Decode"/> reads the three byte forms the game keeps it in and
-/// <see cref="Encode"/> writes the 38-byte form saves and the creator upload hold. Since 0.2.0-dev.33.
+/// <see cref="Appearance.Set"/>. <see cref="Decode"/> reads and <see cref="Encode"/> writes the 38-byte form saves and the
+/// creator upload hold (37 bytes for characters from before revision 5). Since 0.2.0-dev.33.
 /// </summary>
 /// <remarks>Ids are kept as they are: a look may name a preset, colour or item the game doesn't have, and Kiln refuses none
 /// (mechanism, not policy). In the game's own bytes such an id draws nothing in those body slots
@@ -164,8 +165,8 @@ public sealed record CharacterLook
     /// <summary>The packed form's size below character revision 5: 37 bytes (no <see cref="NewProportions"/> byte).</summary>
     public const int OldPackedSize = 37;
 
-    /// <summary>The ECS component's size (<c>CharacterSetup</c> in memory): 44 bytes.</summary>
-    public const int ComponentSize = 44;
+    /// <summary>The ECS component's size (<c>CharacterSetup</c> in memory): 44 bytes. Kiln's own (the layout is the game's).</summary>
+    internal const int ComponentSize = 44;
 
     /// <summary>The body type (the creator's preset tab picks it with the preset).</summary>
     public BodyType Body { get; init; }
@@ -206,11 +207,11 @@ public sealed record CharacterLook
     public string DisplayName =>
         $"{Preset.DisplayName} ({Body}), {Skin.DisplayName}, {Hair.DisplayName}, {HairColor.DisplayName}";
 
-    /// <summary>Reads a look from any of the game's forms, told apart by length: 38 bytes (packed), 37 (packed, before
-    /// character revision 5: <see cref="NewProportions"/> false) or 44 (the ECS component). Little-endian.</summary>
+    /// <summary>Reads a look from the packed form, told apart by length: 38 bytes, or 37 (before character revision 5:
+    /// <see cref="NewProportions"/> false). Little-endian.</summary>
     /// <param name="bytes">The bytes.</param>
     /// <returns>The look.</returns>
-    /// <exception cref="ArgumentException"><paramref name="bytes"/> is not 37, 38 or 44 bytes long.</exception>
+    /// <exception cref="ArgumentException"><paramref name="bytes"/> is not 37 or 38 bytes long.</exception>
     public static CharacterLook Decode(ReadOnlySpan<byte> bytes) => bytes.Length switch
     {
         PackedSize or OldPackedSize => new CharacterLook
@@ -227,7 +228,13 @@ public sealed record CharacterLook
             Eyes = new(U32(bytes, 33)),
             NewProportions = bytes.Length == PackedSize && bytes[37] != 0,
         },
-        ComponentSize => new CharacterLook
+        _ => throw new ArgumentException(
+            $"a character look is {PackedSize} bytes ({OldPackedSize} below revision 5), not {bytes.Length}", nameof(bytes)),
+    };
+
+    /// <summary>Reads the 44-byte ECS component (<c>CharacterSetup</c> in memory). Kiln's own.</summary>
+    internal static CharacterLook DecodeComponent(ReadOnlySpan<byte> bytes) => bytes.Length == ComponentSize
+        ? new CharacterLook
         {
             Body = (BodyType)bytes[0],
             Voice = new(U32(bytes, 0x04)),
@@ -240,11 +247,8 @@ public sealed record CharacterLook
             EyeBrows = new(U32(bytes, 0x20)),
             Eyes = new(U32(bytes, 0x24)),
             NewProportions = bytes[0x28] != 0,
-        },
-        _ => throw new ArgumentException(
-            $"a character look is {PackedSize} bytes ({OldPackedSize} below revision 5) or the {ComponentSize}-byte component, not {bytes.Length}",
-            nameof(bytes)),
-    };
+        }
+        : throw new ArgumentException($"the component is {ComponentSize} bytes, not {bytes.Length}", nameof(bytes));
 
     /// <summary>The 38-byte packed form (what a save and the creator upload hold; the launcher's save editor reads it).</summary>
     /// <returns>A new array of <see cref="PackedSize"/> bytes.</returns>
@@ -310,11 +314,11 @@ public sealed record CharacterLook
     /// <returns>The hex text.</returns>
     public string ToHex() => Convert.ToHexStringLower(Encode());
 
-    /// <summary>Reads a look from hex text of any form <see cref="Decode"/> takes (74, 76 or 88 digits).</summary>
+    /// <summary>Reads a look from hex text of a form <see cref="Decode"/> takes (76 digits, or 74 before revision 5).</summary>
     /// <param name="hex">The hex text.</param>
     /// <returns>The look.</returns>
     /// <exception cref="FormatException"><paramref name="hex"/> is not hex.</exception>
-    /// <exception cref="ArgumentException">It is not 37, 38 or 44 bytes.</exception>
+    /// <exception cref="ArgumentException">It is not 37 or 38 bytes.</exception>
     public static CharacterLook FromHex(string hex) => Decode(Convert.FromHexString(hex ?? throw new ArgumentNullException(nameof(hex))));
 
     /// <summary><see cref="DisplayName"/>.</summary>

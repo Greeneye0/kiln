@@ -45,7 +45,9 @@ Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(hero.Id))
 
 `WithPreset` applies a preset the way the creator's preset tile does: its body type, voice, hairstyle, beard and colours.
 `Appearance.Set` raises `CharacterLookChangingEvent` first, writes the look, then raises `CharacterLookChangedEvent`. It
-returns false when the entity has no character setup, when the bytes can't be written, or when a handler canceled.
+returns false when the entity has no character setup, when the bytes can't be written (tracked writes off on this build,
+or kiln.visuals' write of `CharacterSetup` not taken), or when a handler canceled. A preset of `CharacterPresetRef.None`
+keeps the character's own (the game draws no body without one).
 
 What goes where (owner picks D1 and D2 of 2026-12-18):
 
@@ -53,12 +55,13 @@ What goes where (owner picks D1 and D2 of 2026-12-18):
   game list has. Kiln writes them through kiln.world's tracked writes (as `kiln.visuals`, declared by the native service),
   so the save and every player's game learn of the change as they do of the barber's. The write lands in the next sim
   step; `Of` reads the new look meanwhile.
-- **Kiln's look layer** gets a field no game list has: a mod's hairstyle or beard, or any other unknown id. The bytes
-  keep a value every game draws there: the character's current hairstyle or beard, or the preset's when that is a mod's
-  too. Kiln clients draw the layer's hairstyle and beard (a base-layer entry of Kiln's own in the [body
-  slots](visuals.md#body-slots-since-020-dev33-experimental-kilnx037), so any mod's `Hair` or `Beard` override wins over
-  it); players without Kiln see the game's style. Other layer fields (a mod preset or colour) are kept and returned by
-  `Of`, but nothing draws them yet.
+- **Kiln's look layer** gets a field no game list has: a mod's hairstyle or beard, a body type other than female or
+  male, or any other unknown id. The bytes keep a value every game draws there: the character's current one, or the
+  preset's hairstyle or beard when that is a mod's too. Kiln clients draw the layer's hairstyle and beard (a base-layer
+  entry of Kiln's own in the [body slots](visuals.md#body-slots-since-020-dev33-experimental-kilnx037), drawn on a bald
+  or beardless character too; a mod's `Hair` or `Beard` item or hiding wins over it, and a mod's recolour colours it);
+  players without Kiln, and Kiln players without the mod, see the game's style. Other layer fields (a mod preset or
+  colour, a body type) are kept and returned by `Of`, but nothing draws them yet.
 - **A player's layer** travels with the character (`CharacterData.Carried` of Kiln's owner `kiln-looks`, key `look`). A
   villager's lasts for the session.
 
@@ -80,14 +83,16 @@ void OnLook(CharacterLookChangingEvent e)
 
 | `Source` | When | Cancel |
 |---|---|---|
-| `Join` | Kiln first reads a player's look in the world (`Old` is null). `CharacterLookChangedEvent` is raised again when the player's carried layer arrives after the look | the character keeps the look it came with (an edit is dropped) |
+| `Join` | Kiln first reads a player's look in the world (`Old` is null); again when the player's carried layer arrives after the look (`Old` is the look before it) | first read: the character keeps the look it came with (an edit is dropped; `CharacterLookChangedEvent` is still raised, with that look). Late layer: the character keeps the layer it had |
 | `Barber` | the game's bytes changed and Kiln didn't change them: the barber, or anything outside Kiln | the old bytes go back; the player's game may show the barber's pick for a moment |
 | `Mod` | `Appearance.Set`, `Barber.Wear` | `Set` returns false |
 | `Creator` | reserved: not raised yet (the creator runs on a client with no world) | |
 
-`Look` can be edited in `CharacterLookChangingEvent` (any ids, as `Appearance.Set`). Kiln reads each player's bytes on the
-server tick to see joins and barber changes; a write of Kiln's own is not taken for the barber's. Both events run on the
-tick thread on the server world.
+`Look` can be edited in `CharacterLookChangingEvent` (any ids, as `Appearance.Set`). While it is raised, `Appearance.Of`
+and `GameLook` give the look before the change, and `Appearance.Set` or `Barber.Wear` on the same character edits the
+change being decided (no second event; `Set` returns true unless the change is canceled already). Kiln reads each
+player's bytes on the server tick to see joins and barber changes; a write of Kiln's own is not taken for the barber's.
+Both events run on the tick thread on the server world.
 
 ## Server characters
 
@@ -108,26 +113,26 @@ choose a race by preset and keep the rest of what the player made. Only the game
 For tools that read saves (the launcher's save editor, `crates/kiln-manage/src/saves.rs`): `CharacterLook.Decode` and
 `Encode` are the reference. Every number is little-endian; ids are as above (0: none).
 
-| Field | Packed (38 bytes, saves and the creator upload) | Component (`CharacterSetup`, 44 bytes in memory) |
-|---|---|---|
-| body type (u8: 0 female, 1 male) | 0 | 0x00 (then 3 padding bytes) |
-| voice (u32) | 1 | 0x04 |
-| preset (u32) | 5 | 0x08 |
-| hairstyle item (u32) | 9 | 0x0c |
-| beard item (u32) | 13 | 0x10 |
-| hair colour (u32) | 17 | 0x14 |
-| beard colour (u32) | 21 | 0x18 |
-| skin colour (u32) | 25 | 0x1c |
-| eyebrow colour (u32) | 29 | 0x20 |
-| eye colour (u32) | 33 | 0x24 |
-| new proportions (u8, 0 or 1) | 37 | 0x28 (then 3 padding bytes) |
+| Field | Offset (38 bytes, saves and the creator upload) |
+|---|---|
+| body type (u8: 0 female, 1 male) | 0 |
+| voice (u32) | 1 |
+| preset (u32) | 5 |
+| hairstyle item (u32) | 9 |
+| beard item (u32) | 13 |
+| hair colour (u32) | 17 |
+| beard colour (u32) | 21 |
+| skin colour (u32) | 25 |
+| eyebrow colour (u32) | 29 |
+| eye colour (u32) | 33 |
+| new proportions (u8, 0 or 1) | 37 |
 
 Characters before revision 5 have the 37-byte packed form (no proportions byte, read as 0). In a server character upload
 the 38 bytes follow the `player_character` header (`ServerCharacterWire`). Kiln's look layer is not in the game's save: it
 is in the character's carried data (`kiln/data/characters/<id>.json`, [character-data.md](character-data.md)), owner
 `kiln-looks`, key `look`, an object with the unsigned fields `Preset`, `Voice`, `Hair`, `Beard`, `HairColor`,
-`BeardColor`, `Skin`, `EyeBrows` and `Eyes` (0: the game's field shows). A save editor that shows a character's look
-puts the layer's non-zero fields over the bytes.
+`BeardColor`, `Skin`, `EyeBrows` and `Eyes` (0: the game's field shows) and `Body` (a body type other than 0 and 1; null
+or missing: the game's). A save editor that shows a character's look puts the layer's set fields over the bytes.
 
 ## Not yet
 
