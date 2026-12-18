@@ -299,7 +299,7 @@ internal sealed class PageKeys : IKilnPage
         {
             if (_selected != id) UiGameLook.PlaySound(UiSound.Focus);  // a new selection sounds as a cell's does
             _selected = id;
-            _confirmGroup = null;
+            if (_confirmGroup is not null && GroupOf(id)?.Name != _confirmGroup) _confirmGroup = null;  // as a cell's focus
             _column = KeyDevice.Keyboard;
             _index = 0;
             _pendingFocus = CellKey(id, _column);

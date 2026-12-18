@@ -749,6 +749,37 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     }
 
     [Fact]
+    public void Clicking_a_name_keeps_the_owner_reset_question_for_that_owner_and_drops_it_for_another()
+    {
+        var a1 = Register("ask.a1." + Guid.NewGuid().ToString("N"), "F7", "Ask first", "Ask Owner");
+        var a2 = Register("ask.a2." + Guid.NewGuid().ToString("N"), "F8", "Ask second", "Ask Owner");
+        var b = Register("ask.b." + Guid.NewGuid().ToString("N"), "F9", "Ask elsewhere", "Ask Other");
+        Assert.True(KeyBindings.Rebind(a1.Id, "F10"));
+        var page = new PageKeys();
+        page.SearchForTests("Ask ");
+        var cell = "##kiln.keys." + a1.Id + ".k";
+        Draw(page, cell);
+        _clickButtonId = "kiln.keys.resetowner";
+        Draw(page, cell);
+        Assert.Null(_clickButtonId);
+        Assert.Contains(Draw(page, cell).Buttons, id => id.Contains("kiln.keys.keep", StringComparison.Ordinal));
+
+        // another action of the owner being asked about: the question stays, as when its cell takes the focus
+        _clickButtonId = "##kiln.keys." + a2.Id + ".name";
+        var (_, info, buttons, _, _) = Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Contains("Ask second", Join(info));
+        Assert.Contains(buttons, id => id.Contains("kiln.keys.keep", StringComparison.Ordinal));
+
+        // another owner's action: the question goes
+        _clickButtonId = "##kiln.keys." + b.Id + ".name";
+        (_, info, buttons, _, _) = Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Contains("Ask elsewhere", Join(info));
+        Assert.DoesNotContain(buttons, id => id.Contains("kiln.keys.keep", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Name_targets_stay_out_of_keyboard_and_controller_navigation_and_never_interrupt_a_capture()
     {
         var a = Register("nav.a." + Guid.NewGuid().ToString("N"), "F7", "Nav first", "Nav Owner");
