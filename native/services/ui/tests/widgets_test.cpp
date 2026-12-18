@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui.widgets' pure rules (widgets_state.h), no ImGui and no game: the ABI's sizes and offsets, the states a widget
 // draws (error, disabled, focus), hover and press timing and the gesture bits, the slider's numbers (snapping, steps,
-// fractions, safe formats, its value text, typed values, slider_map's track), the owner's mouse-wheel rule, the search field's clear rules,
+// fractions, safe formats, its value text, typed values, slider_map's track), the owner's mouse-wheel rule and the lock-in
+// (0.2.0-dev.33.18), the - / + buttons' places and repeat, the search field's clear rules,
 // choice movement, button widths, badge colours, the hint glyphs per device and pad family, and the input snapshot.
 #include <cmath>
 #include <cstddef>
@@ -226,12 +227,11 @@ static void slider() {
 }
 
 static void wheel() {
-    // the pointer has rested 120 ms and the page has been still 200 ms: the wheel steps the slider
+    // the first notch: the pointer has rested 120 ms and the page has been still 200 ms
     CHECK(ws::wheel_applies(true, 1000, 880, 800));
     CHECK(!ws::wheel_applies(false, 1000, 0, 0));          // not over it
     CHECK(!ws::wheel_applies(true, 1000, 900, 0));         // moved 100 ms ago
     CHECK(!ws::wheel_applies(true, 1000, 0, 850));         // the page scrolled 150 ms ago: it was scrolled past
-    CHECK(ws::wheel_applies(true, 1000, 880, 800));
     // notches, with a touchpad's fractions carried
     float carry = 0;
     CHECK(ws::wheel_notches(1, carry) == 1 && carry == 0);
@@ -240,34 +240,97 @@ static void wheel() {
     CHECK(near(carry, 0.2f));
     CHECK(ws::wheel_notches(NAN, carry) == 0);
 
-    // A slider may reserve the next frame's key while idle. Only a real input starts a run.
-    ws::Anim a{}, other{};
-    CHECK(ws::claim_wheel(a, 1, true, false, 0, 1000, 800, 600));
-    CHECK(!ws::claim_wheel(a, 2, true, true, 1, 1010, 1010, 600));
-    CHECK(ws::claim_wheel(a, 3, true, true, 1, 1300, 1010, 1050));
-    CHECK(ws::claim_wheel(a, 4, true, true, 0, 1310, 1310, 1050)); // jitter between notches
-    CHECK(ws::claim_wheel(a, 5, true, true, -1, 1320, 1320, 1050));
-    CHECK(!ws::claim_wheel(other, 5, true, false, -1, 1320, 1320, 1050));
-    CHECK(!ws::claim_wheel(a, 6, false, true, 1, 1330, 1320, 1050)); // left, disabled or editing
-    CHECK(!ws::claim_wheel(a, 7, true, true, 1, 1340, 1340, 1050));
+    // where the pointer rests: a hand on the mouse moves it a pixel or two (3 here), and that is not moving
+    ws::PointerRest r;
+    r.see(true, 100, 100, 1000, 3);
+    CHECK(r.known && r.moved == 1000);                     // first seen: it just arrived
+    r.see(true, 102, 99, 1050, 3);
+    r.see(true, 98, 101, 1100, 3);
+    r.see(true, 100, 103, 1150, 3);                        // on the circle's edge: still resting
+    CHECK(r.moved == 1000);
+    r.see(true, 104, 100, 1200, 3);                        // out of it: moved, and it settles there
+    CHECK(r.moved == 1200 && r.x == 104);
+    r.see(true, 106, 100, 1250, 3);                        // 2 from the new spot
+    CHECK(r.moved == 1200);
+    r.see(true, 108, 100, 1300, 3);                        // drifting keeps moving (4 from where it settled)
+    CHECK(r.moved == 1300);
+    r.see(false, 0, 0, 1400, 3);                           // no pointer: moved
+    CHECK(!r.known && r.moved == 1400);
+    r.see(true, 108, 100, 1450, 3);
+    CHECK(r.known && r.moved == 1450);                     // back: it arrived again
+    r.see(true, NAN, 100, 1500, 3);
+    CHECK(!r.known && r.moved == 1500);
+    r.see(true, 108, INFINITY, 1550, 3);
+    CHECK(!r.known && r.moved == 1550);
 
-    CHECK(ws::claim_wheel(a, 8, true, true, 0.5f, 1600, 1340, 1050));
-    CHECK(ws::wheel_notches(0.5f, a.wheel) == 0);
-    CHECK(ws::claim_wheel(a, 9, true, true, 0.5f, 1610, 1610, 1050));
-    CHECK(ws::wheel_notches(0.5f, a.wheel) == 1);
-    CHECK(ws::wheel_notches(0.5f, a.wheel) == 0);
-    CHECK(!ws::claim_wheel(a, 10, true, true, 1, 1620, 1610, 1620)); // page scrolled
-    CHECK(a.wheel == 0);
-    CHECK(!ws::claim_wheel(a, 11, true, true, 1, 1819, 1610, 1620));
-    CHECK(ws::claim_wheel(a, 12, true, true, 1, 1820, 1610, 1620));
-    CHECK(!ws::claim_wheel(a, 14, true, true, 1, 1840, 1840, 1620)); // hidden for one frame
-    CHECK(ws::claim_wheel(a, 15, true, true, 1, 2000, 1840, 1620));
-    CHECK(!ws::claim_wheel(a, 16, true, false, 1, 2010, 2010, 1620)); // lost wheel ownership
-    // non-finite delta never locks continuation
+    // claim_wheel(anim, frame, over, near, owned, delta, now, pointer moved, page moved)
+    // A slider may reserve the next frame's wheel while idle under a resting pointer; only a notch locks it in.
+    ws::Anim a{}, other{};
+    CHECK(ws::claim_wheel(a, 1, true, true, false, 0, 1000, 800, 600));
+    CHECK(!ws::wheel_locked(a, 1));                        // hovering alone never locks
+    CHECK(!ws::claim_wheel(a, 2, true, true, true, 1, 1010, 1010, 600));  // the pointer just moved: the page's notch
+    CHECK(!ws::wheel_locked(a, 2));
+    CHECK(ws::claim_wheel(a, 3, true, true, true, 1, 1300, 1010, 1050)); // rested, page still: locked in
+    CHECK(ws::wheel_locked(a, 3) && a.wheel_at == 1300);
+    // locked in: the pointer jitters off the slider (still near), the page moves under it, the pointer "moves"
+    CHECK(ws::claim_wheel(a, 4, false, true, true, 0, 1310, 1310, 1050));
+    CHECK(ws::wheel_locked(a, 4) && a.wheel_at == 1300);   // a frame without a notch keeps the lock, not its clock
+    CHECK(ws::claim_wheel(a, 5, true, true, true, -1, 1320, 1320, 1315));
+    CHECK(ws::claim_wheel(a, 6, false, true, true, 1, 1330, 1330, 1330));
+    CHECK(ws::wheel_locked(a, 6) && a.wheel_at == 1330);
+    CHECK(!ws::claim_wheel(other, 6, false, false, false, 1, 1330, 1330, 1330));  // another slider: not its wheel
+    // a fast spin: notch after notch for 2 s with the pointer wandering near the slider and the page moving
+    bool held = true;
+    for (int f = 7; f < 127; ++f) {
+        const double now = 1330 + (f - 6) * 16.7;
+        held = held && ws::claim_wheel(a, f, f % 3 == 0, true, true, f % 2 ? 1.0f : 0.0f, now, now, now - 5);
+    }
+    CHECK(held && ws::wheel_locked(a, 126));
+    // the pointer leaves the slack: the lock ends at once, the wheel's fraction is dropped, and coming back right away
+    // is the first-notch rule again (it just moved)
+    a.wheel = 0.5f;
+    CHECK(!ws::claim_wheel(a, 127, false, false, true, 1, 3500, 3500, 3490));
+    CHECK(!ws::wheel_locked(a, 127) && a.wheel == 0);
+    CHECK(!ws::claim_wheel(a, 128, true, true, true, 1, 3517, 3517, 3517));
+    // a pause: the lock holds 1 s without a notch, then the first-notch rule decides again
+    ws::Anim p{};
+    CHECK(ws::claim_wheel(p, 1, true, true, true, 1, 5000, 4000, 4000));
+    CHECK(ws::claim_wheel(p, 2, false, true, true, 0, 5999, 5999, 5999));   // 999 ms on: still locked in
+    CHECK(ws::wheel_locked(p, 2));
+    CHECK(!ws::claim_wheel(p, 3, false, true, true, 1, 6000, 5999, 5999));  // 1 s: let go (it is not over it, it moved)
+    CHECK(!ws::wheel_locked(p, 3));
+    ws::Anim q{};
+    CHECK(ws::claim_wheel(q, 1, true, true, true, 1, 5000, 4000, 4000));
+    CHECK(ws::claim_wheel(q, 2, true, true, true, 0, 6100, 4000, 4000));    // after the pause, resting on it: claims,
+    CHECK(!ws::wheel_locked(q, 2));                                         // but unlocked until the next notch
+    CHECK(ws::claim_wheel(q, 3, true, true, true, 1, 6117, 4000, 4000));
+    CHECK(ws::wheel_locked(q, 3));
+    // the slider skipped a frame (not drawn) or lost the wheel (disabled, typed in, dragged: owned false): unlocked
+    CHECK(!ws::claim_wheel(q, 5, false, true, true, 1, 6150, 6150, 6150));
+    CHECK(ws::claim_wheel(q, 6, true, true, true, 1, 6400, 6000, 6000));
+    CHECK(!ws::claim_wheel(q, 7, false, true, false, 1, 6417, 6417, 6417));
+    CHECK(!ws::wheel_locked(q, 7));
+    // a touchpad's fractions add up while locked in, and are dropped when it lets go
+    ws::Anim t{};
+    CHECK(ws::claim_wheel(t, 1, true, true, true, 0.5f, 1600, 1340, 1050));
+    CHECK(ws::wheel_notches(0.5f, t.wheel) == 0);
+    CHECK(ws::claim_wheel(t, 2, false, true, true, 0.5f, 1610, 1610, 1610));
+    CHECK(ws::wheel_notches(0.5f, t.wheel) == 1);
+    CHECK(ws::claim_wheel(t, 3, false, true, true, 0.3f, 1620, 1620, 1620));
+    CHECK(ws::wheel_notches(0.3f, t.wheel) == 0 && near(t.wheel, 0.3f));
+    CHECK(!ws::claim_wheel(t, 4, false, false, true, 0.3f, 1630, 1630, 1630));
+    CHECK(t.wheel == 0);
+    // a delta that is not a number neither locks it in nor ends a lock
     ws::Anim nan_anim{};
-    CHECK(ws::claim_wheel(nan_anim, 1, true, true, NAN, 1000, 800, 600));
+    CHECK(ws::claim_wheel(nan_anim, 1, true, true, true, NAN, 1000, 800, 600));
     CHECK(nan_anim.wheel_frame == -1);
-    CHECK(!ws::claim_wheel(nan_anim, 2, true, true, 1, 1010, 1010, 600));
+    CHECK(!ws::claim_wheel(nan_anim, 2, true, true, true, 1, 1010, 1010, 600));
+    ws::Anim nan_locked{};
+    CHECK(ws::claim_wheel(nan_locked, 1, true, true, true, 1, 1000, 800, 600));
+    CHECK(ws::claim_wheel(nan_locked, 2, true, true, true, NAN, 1010, 1010, 1010));
+    CHECK(ws::wheel_locked(nan_locked, 2) && nan_locked.wheel_at == 1000);
+    CHECK(ws::claim_wheel(nan_locked, 3, true, true, true, INFINITY, 1020, 1020, 1020));
+    CHECK(nan_locked.wheel_at == 1000);
 
     // fallback page scroll when previously owned: allowed on release/disabled, blocked while editing/typing/dragging/unfocused/non-finite
     CHECK(ws::fallback_wheel_scroll(true, false, false, false, false, false, false, true, -1.0f));
@@ -282,6 +345,46 @@ static void wheel() {
     CHECK(!ws::fallback_wheel_scroll(true, false, false, false, false, false, false, true, 0.0f));
     CHECK(!ws::fallback_wheel_scroll(true, false, false, false, false, false, false, true, NAN));
     CHECK(!ws::fallback_wheel_scroll(true, false, false, false, false, false, false, true, INFINITY));
+}
+
+// A slider's - / + buttons (KILN_UI_W_NUDGE): their places, what a press starts, and a held button's repeat.
+static void nudge() {
+    namespace g = ws::geo;
+    // without them: the track at the pad, the value a gap after it (the layout before 33.18)
+    const ws::SliderPlaces plain = ws::slider_places(100, 400, 142, 1, false);
+    CHECK(plain.tx0 == 100 + g::kSliderPad && plain.tx1 == plain.tx0 + 142);
+    CHECK(plain.vx0 == plain.tx1 + g::kSliderGap && plain.vx1 == 400 - g::kSliderPad);
+    CHECK(plain.minus0 == plain.minus1 && plain.plus0 == plain.plus1);
+    CHECK(ws::nudge_room(1, false) == 0);
+    // with them, at scale 2: - button, gap, track, gap, + button, the value's gap
+    const float s = 2;
+    const ws::SliderPlaces p = ws::slider_places(100, 600, 142 * s, s, true);
+    CHECK(p.minus0 == 100 + g::kSliderPad * s && p.minus1 == p.minus0 + g::kNudgeW * s);
+    CHECK(p.tx0 == p.minus1 + g::kNudgeGap * s && p.tx1 == p.tx0 + 142 * s);
+    CHECK(p.plus0 == p.tx1 + g::kNudgeGap * s && p.plus1 == p.plus0 + g::kNudgeW * s);
+    CHECK(p.vx0 == p.plus1 + g::kSliderGap * s && p.vx1 == 600 - g::kSliderPad * s);
+    CHECK(ws::nudge_room(s, true) == 2 * (g::kNudgeW + g::kNudgeGap) * s);
+    CHECK(near(p.vx0 - (100 + g::kSliderPad * s + 142 * s + g::kSliderGap * s), ws::nudge_room(s, true)));  // the room they take
+    // presses: the buttons (and half the gap to the track), the track, the value (and half its gap)
+    CHECK(ws::slider_press(p, p.minus0, true, s) == -1);
+    CHECK(ws::slider_press(p, p.minus1 + g::kNudgeGap * s * 0.5f - 0.5f, true, s) == -1);
+    CHECK(ws::slider_press(p, p.tx0 - g::kNudgeGap * s * 0.5f, true, s) == 0);
+    CHECK(ws::slider_press(p, (p.tx0 + p.tx1) / 2, true, s) == 0);
+    CHECK(ws::slider_press(p, p.tx1 + g::kNudgeGap * s * 0.5f - 0.5f, true, s) == 0);
+    CHECK(ws::slider_press(p, p.tx1 + g::kNudgeGap * s * 0.5f, true, s) == 1);
+    CHECK(ws::slider_press(p, p.plus1, true, s) == 1);
+    CHECK(ws::slider_press(p, p.vx0 - g::kSliderGap * s * 0.5f, true, s) == ws::kPressValue);
+    CHECK(ws::slider_press(p, p.vx1, true, s) == ws::kPressValue);
+    CHECK(ws::slider_press(plain, plain.tx0 - 5, false, 1) == 0);  // no buttons: the track's (as before)
+    CHECK(ws::slider_press(plain, plain.vx0, false, 1) == ws::kPressValue);
+    // a held button: one step at the press, after the delay one each period (Dear ImGui's key repeat: 275 ms, 50 ms)
+    CHECK(ws::repeat_count(-1, 275, 50) == 0 && ws::repeat_count(NAN, 275, 50) == 0);
+    CHECK(ws::repeat_count(0, 275, 50) == 1 && ws::repeat_count(274, 275, 50) == 1);
+    CHECK(ws::repeat_count(275, 275, 50) == 2 && ws::repeat_count(324, 275, 50) == 2 && ws::repeat_count(325, 275, 50) == 3);
+    CHECK(ws::repeat_count(1275, 275, 50) == 22);
+    CHECK(ws::repeat_count(5000, 275, 0) == 2 && ws::repeat_count(5000, 275, NAN) == 2);  // no rate: one repeat
+    CHECK(ws::repeat_count(1e300, 0, 1e-300) == 1000002);                                  // capped
+    CHECK(ws::repeat_count(INFINITY, 275, 50) == 1000002);
 }
 
 static void search_and_choices() {
@@ -426,6 +529,7 @@ int main() {
     slider();
     slider_map();
     wheel();
+    nudge();
     search_and_choices();
     dropdown_browse();
     hints();

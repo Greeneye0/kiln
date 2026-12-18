@@ -86,6 +86,8 @@ pub const KILN_UI_W_GESTURE_END: i32 = 64;
 pub const KILN_UI_W_HOVERED: i32 = 4;
 pub const KILN_UI_W_INLINE: i32 = 32;
 pub const KILN_UI_W_NO_FIND_KEYS: i32 = 64;
+pub const KILN_UI_W_NUDGE: i32 = 256;
+pub const KILN_UI_W_REPEAT: i32 = 128;
 pub const KILN_UI_W_SELECTED: i32 = 8;
 pub const KILN_UI_W_SUBMITTED: i32 = 128;
 

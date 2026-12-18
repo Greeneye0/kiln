@@ -20,6 +20,13 @@
  *   input_flags         (appended, 0.2.0-dev.31.33) the KUI_INPUT_* flags this kiln-ui.dll understands. A reader that
  *                       wants KUI_INPUT_PASSWORD checks it here first: an older table without this slot, or without
  *                       the bit, would draw the text in clear.
+ *   button_ex           (appended, 0.2.0-dev.33.18; header.size >= 56) kiln.ui's button (label, width and height in
+ *                       pixels, 0: fit the label) with KUI_BUTTON_* flags; unknown bits are ignored. KUI_BUTTON_REPEAT:
+ *                       Dear ImGui's repeat mode (ImGuiItemFlags_ButtonRepeat), for - / + steppers: true on the press,
+ *                       then again while it stays held, after io.KeyRepeatDelay at io.KeyRepeatRate: the mouse button
+ *                       while the pointer stays on it, or Space / A held while it has the keyboard or controller focus
+ *                       (Enter presses it once: Dear ImGui's Enter activates on the press only). Without flags it is kiln.ui's button (true on the release). While it is held,
+ *                       item_state says KUI_ITEM_ACTIVE (with or without the flag).
  *
  * Readers check header.size against the end of each slot they call; the table is append-only. */
 #ifndef KILN_UI_BLOCKS_H
@@ -40,6 +47,8 @@ enum { KUI_COND_ALWAYS = 0u };
 enum { KUI_ITEM_ACTIVE = 1u, KUI_ITEM_DEACTIVATED = 2u, KUI_ITEM_DEACTIVATED_AFTER_EDIT = 4u, KUI_ITEM_EDITED = 8u };
 /* input_text_ex flags */
 enum { KUI_INPUT_ENTER_RETURNS = 1u, KUI_INPUT_READ_ONLY = 2u, KUI_INPUT_MULTILINE = 4u, KUI_INPUT_PASSWORD = 8u };
+/* button_ex flags (0.2.0-dev.33.18) */
+enum { KUI_BUTTON_REPEAT = 1u };
 
 typedef struct KilnUiBlocksApi {
     KilnServiceHeader header; /* KILN_UI_BLOCKS_VERSION; append-only */
@@ -49,6 +58,8 @@ typedef struct KilnUiBlocksApi {
     bool(KILN_CALL* input_text_ex)(KilnStr label, char* buffer, size_t capacity, uint32_t flags, float width, float height);
     /* appended in 0.2.0-dev.31.33 (header.size >= 48) */
     uint32_t(KILN_CALL* input_flags)(void);
+    /* appended in 0.2.0-dev.33.18 (header.size >= 56) */
+    bool(KILN_CALL* button_ex)(KilnStr label, float width, float height, uint32_t flags);
 } KilnUiBlocksApi;
 
 #ifdef __cplusplus

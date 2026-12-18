@@ -31,6 +31,7 @@
 #include "theme.h"
 #include "theme_tokens.h"
 #include "ui.h"
+#include "slider_wheel.h"
 #include "widgets.h"
 #include "widgets_state.h"
 
@@ -72,16 +73,8 @@ Specimen g_specimen = Specimen::None;
 bool g_specimen_open = false;
 KilnUiWidgetState g_last{};
 
-// the slider wheel rule's clocks: when the pointer last moved, when each scroll region last moved (ImGui time, ms)
-double g_pointer_moved = -1e9;
-int g_pointer_frame = -1;
-struct Seen {
-    float y = 0;
-    double moved = -1e9;
-    int frame = 0;  // the frame it was last looked at
-};
-std::unordered_map<ImGuiID, Seen> g_scrolls;
-std::unordered_map<uint32_t, double> g_noted;
+// the slider wheel rule's clocks: where the pointer settled, when each scroll region last moved (slider_wheel.h)
+slider_wheel::Clocks g_wheel;
 
 // the first search drawn in a frame takes Ctrl+F and Y
 int g_find_frame = -1;
@@ -111,10 +104,6 @@ uint64_t g_panel_serial = 0;
 constexpr size_t kMaxPanels = 32;  // nested panels in one frame; deeper ones draw nothing (panel_begin false)
 // kiln.ui's native windows begun this frame (t_begin), each with the mark its t_end unwinds to
 std::vector<WidgetsMark> g_window_marks;
-// the scroll clocks' entries are pruned once a frame (the rule looks back 200 ms; a closed window's entry goes)
-int g_scrolls_frame = -1;
-
-double ui_ms() { return ImGui::GetTime() * 1000.0; }  // ImGui time: the harness steps it too
 
 bool ready() { return in_frame() && ImGui::GetCurrentContext() && ImGui::GetCurrentWindowRead(); }
 
@@ -142,45 +131,6 @@ size_t id_bytes(KilnStr s) {
 const char* zstr(KilnStr s, std::string& buf) {
     buf.assign(s.ptr ? s.ptr : "", id_bytes(s));
     return buf.c_str();
-}
-
-// The pointer's and the scroll regions' clocks, once per frame and per window.
-void watch_scroll(ImGuiWindow* win) {
-    ImGuiContext& g = *GImGui;
-    const double now = ui_ms();
-    if (g_pointer_frame != g.FrameCount) {
-        g_pointer_frame = g.FrameCount;
-        if (g.IO.MouseDelta.x != 0 || g.IO.MouseDelta.y != 0) g_pointer_moved = now;
-        // ImGui's stationary clock runs in every frame, also those that drew no slider: a pointer that moved while no slider
-        // was on screen (a page change under it) has not rested
-        g_pointer_moved = std::max(g_pointer_moved, now - static_cast<double>(std::max(0.0f, g.MouseStationaryTimer)) * 1000.0);
-    }
-    if (g_scrolls_frame != g.FrameCount) {  // forget what the rule no longer looks at: closed windows, old list scrolls
-        g_scrolls_frame = g.FrameCount;
-        if (g_scrolls.size() > 64)
-            std::erase_if(g_scrolls, [&](const auto& e) { return g.FrameCount - e.second.frame > 600; });
-        std::erase_if(g_noted, [&](const auto& e) { return now - e.second > 10 * ws::kWheelQuietMs; });
-    }
-    for (ImGuiWindow* w = win; w; w = w->ParentWindow) {
-        Seen& s = g_scrolls[w->ID];
-        s.frame = g.FrameCount;
-        if (s.y != w->Scroll.y) {
-            s.y = w->Scroll.y;
-            s.moved = now;
-        }
-        if (g.WheelingWindow == w) s.moved = now;
-        if (!(w->Flags & ImGuiWindowFlags_ChildWindow)) break;
-    }
-}
-double region_moved(ImGuiWindow* win) {
-    double t = -1e9;
-    for (ImGuiWindow* w = win; w; w = w->ParentWindow) {
-        auto it = g_scrolls.find(w->ID);
-        if (it != g_scrolls.end()) t = std::max(t, it->second.moved);
-        if (!(w->Flags & ImGuiWindowFlags_ChildWindow)) break;
-    }
-    for (const auto& [id, at] : g_noted) t = std::max(t, at);
-    return t;
 }
 
 // A font at `em_px` pixels per em, as the styled text sizes it (ImGui sizes a font by its height: font_metrics.h), whatever
@@ -323,7 +273,13 @@ uint32_t KILN_CALL t_button(KilnStr id, KilnStr label, uint32_t kind, float widt
     const float wpx = ws::button_width(lw / e.s, wu, ImGui::GetContentRegionAvail().x / e.s, compact) * e.s;
     const float hpx = (compact ? geo::kButtonCompactHeight : e.t.metrics[KILN_UI_METRIC_BUTTON_HEIGHT]) * e.s;
     w::Item it;
-    if (!w::begin(it, e, id, wpx, hpx, flags, error, ImGuiButtonFlags_None)) return 0;
+    // REPEAT: Dear ImGui's repeat mode on this item (CLICKED on the press, then at the key repeat's rate while held,
+    // mouse or Space / A)
+    const bool repeat = (flags & KILN_UI_W_REPEAT) != 0;
+    if (repeat) ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    const bool shown = w::begin(it, e, id, wpx, hpx, flags, error, ImGuiButtonFlags_None);
+    if (repeat) ImGui::PopItemFlag();
+    if (!shown) return 0;
     ImDrawList* d = ImGui::GetWindowDrawList();
     const float s = e.s, x0 = it.x0, x1 = it.x1, y0 = it.y0 + it.travel, y1 = it.y1 + it.travel;
     const bool plain = kind == KILN_UI_BUTTON_SECONDARY || kind == KILN_UI_BUTTON_DESTRUCTIVE_PLAIN;
@@ -442,6 +398,23 @@ uint32_t KILN_CALL t_check(KilnStr id, KilnStr label, bool* value, uint32_t flag
 }
 
 // ---- slider ----
+// A slider's - or + button (KILN_UI_W_NUDGE): a small sunken key with its sign, gold while the pointer is on it, darker
+// while held, faded at the end of the range it moves toward (a press there does nothing).
+void nudge_button(ImDrawList* d, const w::Env& e, float x0, float y0, float x1, float y1, bool plus, bool hot, bool held,
+                  bool at_end, float alpha) {
+    const float s = e.s, a = alpha * (at_end ? ws::kDisabledAlpha : 1.0f);
+    const uint32_t base = ws::mix(w::color(e, KILN_UI_TOKEN_FIELD), w::color(e, KILN_UI_TOKEN_PANEL_DARK), held ? 0.7f : 0.3f);
+    w::rect(d, x0, y0, x1, y1, hot && !held ? ws::mix(base, w::color(e, KILN_UI_TOKEN_GOLD), 0.18f) : base, a);
+    w::rect(d, x0, y0, x1, y1, hot ? w::color(e, KILN_UI_TOKEN_GOLD) : ws::mix(w::color(e, KILN_UI_TOKEN_DIVIDER), w::color(e, KILN_UI_TOKEN_RULE), 0.3f),
+            a, e.t.metrics[KILN_UI_METRIC_HAIRLINE] * s);
+    // the sign: bars of whole pixels (crisp at any scale)
+    const uint32_t ink = hot ? w::color(e, KILN_UI_TOKEN_CAPTION_GOLD) : w::color(e, KILN_UI_TOKEN_INK);
+    const float cx = std::round((x0 + x1) * 0.5f), cy = std::round((y0 + y1) * 0.5f);
+    const float r = std::round((x1 - x0) * 0.24f), t = std::max(1.0f, std::round(2.0f * s)), h0 = std::floor(t * 0.5f);
+    w::rect(d, cx - r, cy - h0, cx + r, cy - h0 + t, ink, a);
+    if (plus) w::rect(d, cx - h0, cy - r, cx - h0 + t, cy + r, ink, a);
+}
+
 // slider and slider_map: `m` maps the track to the values (slider_map), null for the linear slider over lo..hi.
 uint32_t slider_impl(KilnStr id, KilnStr label, float* value, float lo, float hi, float step, KilnStr format, uint32_t flags,
                      KilnStr error, const ws::SliderMap* m) {
@@ -461,11 +434,14 @@ uint32_t slider_impl(KilnStr id, KilnStr label, float* value, float lo, float hi
         w::measure(e, KILN_TEXT_STYLE_UI_CONTROL, text, n, 0, &tmpw, &tmph);
         vw = std::max(vw, tmpw);
     }
+    // the - / + buttons at the track's ends (KILN_UI_W_NUDGE) take their room from the width, the track what is left
+    const bool nudge = (flags & KILN_UI_W_NUDGE) != 0;
+    const float room = ws::nudge_room(s, nudge);
     float track_w = geo::kTrackW * s;
-    float total = pad + track_w + gap + vw + pad;
+    float total = pad + room + track_w + gap + vw + pad;
     if (const float nw = next_width(0); nw > 0) {
         total = nw;
-        track_w = std::max(geo::kKnobW * s * 2, total - 2 * pad - gap - vw);
+        track_w = std::max(geo::kKnobW * s * 2, total - 2 * pad - gap - vw - room);
     }
     const float hpx = std::max(geo::kKnobH * s, line_px(e, e.t.type[theme::type_index(KILN_TEXT_STYLE_UI_CONTROL)].size)) + 2 * pad;
     std::string idz;
@@ -478,20 +454,41 @@ uint32_t slider_impl(KilnStr id, KilnStr label, float* value, float lo, float hi
     ws::Anim& a = *it.anim;
     // a place() narrower than the default width: the track gives way, so the value text keeps its gap (never runs into it),
     // down to two knobs' width as a narrow SetNextItemWidth's; a slider not placed keeps its track as it was
-    if (placed) track_w = std::min(track_w, std::max(geo::kKnobW * s * 2, (it.x1 - it.x0) - 2 * pad - gap - vw));
-    const float tx0 = it.x0 + pad, tx1 = tx0 + track_w, vx0 = tx1 + gap, vx1 = it.x1 - pad;
+    if (placed) track_w = std::min(track_w, std::max(geo::kKnobW * s * 2, (it.x1 - it.x0) - 2 * pad - gap - vw - room));
+    const ws::SliderPlaces at = ws::slider_places(it.x0, it.x1, track_w, s, nudge);
+    const float tx0 = at.tx0, tx1 = at.tx1, vx0 = at.vx0, vx1 = at.vx1;
     const float cy = (it.y0 + it.y1) * 0.5f;
     float v = ws::snap(*value, lo, hi, 0);
     const bool by_nav = it.pressed && g.NavActivatePressedId == it.id;
+    const double now = ImGui::GetTime() * 1000.0;
     bool start_edit = false;
-    // a press: on the value text (or A / Enter) types a number; on the track drags
+    // a press: on the value text (or A / Enter) types a number; on a - / + button steps (and repeats while held); on the
+    // track drags
     if (it.pressed && !it.disabled) {
-        if (by_nav || g.IO.MousePos.x >= vx0 - gap * 0.5f) start_edit = true;
+        const int where = by_nav ? ws::kPressValue : ws::slider_press(at, g.IO.MousePos.x, nudge, s);
+        a.nudge = 0;
+        if (where == ws::kPressValue) start_edit = true;
+        else if (where != 0) a.nudge = where, a.nudge_at = now, a.nudge_done = 0, a.wheel = 0, a.active = false;
         else a.wheel = 0, a.active = false;
     }
     const bool editing = g.ActiveId == it.id && g.TempInputId == it.id;
-    const bool dragging = !editing && !start_edit && it.held && g.ActiveId == it.id && g.ActiveIdSource == ImGuiInputSource_Mouse;
+    const bool by_mouse = it.held && g.ActiveId == it.id && g.ActiveIdSource == ImGuiInputSource_Mouse;
+    const bool nudging = nudge && a.nudge != 0 && !editing && !start_edit && !it.disabled && by_mouse;
+    if (!nudging) a.nudge = 0;
+    const bool dragging = !editing && !start_edit && !nudging && by_mouse;
     bool stepped = false;
+    if (nudging) {
+        // one step at the press, then the key repeat's steps while held, while the pointer stays on that button (a
+        // pointer moved off it pauses the repeat, as Dear ImGui's repeating buttons do)
+        const int due = ws::repeat_count(now - a.nudge_at, g.IO.KeyRepeatDelay * 1000.0, g.IO.KeyRepeatRate * 1000.0);
+        const int n = due - a.nudge_done;
+        a.nudge_done = due;
+        const bool on_it = it.hovered && ws::slider_press(at, g.IO.MousePos.x, nudge, s) == a.nudge;
+        if (n > 0 && on_it) {
+            const float nv = m ? ws::map_step_by(*m, v, n * a.nudge, lo, hi, step) : ws::step_by(v, n * a.nudge, lo, hi, step);
+            if (nv != v) v = nv, stepped = true;
+        }
+    }
     if (dragging && track_w > 0) {
         const float at = (g.IO.MousePos.x - tx0) / track_w;
         const float nv = m ? ws::snap(ws::map_value(*m, std::clamp(at, 0.0f, 1.0f)), lo, hi, step) : ws::at_fraction(at, lo, hi, step);
@@ -518,50 +515,31 @@ uint32_t slider_impl(KilnStr id, KilnStr label, float* value, float lo, float hi
         }
         if (key_held && (g.NavMoveDir == ImGuiDir_Left || g.NavMoveDir == ImGuiDir_Right)) ImGui::NavMoveRequestCancel();
     }
-    // A notch starts a wheel adjustment. Small movements within this slider keep it going.
-    watch_scroll(g.CurrentWindow);
-    const bool can_wheel = !it.disabled && !it.specimen && !editing && !typing && !start_edit && !dragging &&
-                           !g.IO.AppFocusLost && g.IO.AppAcceptingEvents && it.id != 0;
-    const bool raw_owned = it.id != 0 && ImGui::GetKeyOwner(ImGuiKey_MouseWheelY) == it.id;
-    const bool owned = can_wheel && raw_owned;
-    const bool over = can_wheel && it.hovered && ImGui::IsMouseHoveringRect({it.x0, it.y0}, {it.x1, it.y1});
-    const bool rule = ws::claim_wheel(a, g.FrameCount, over, owned, g.IO.MouseWheel,
-                                      ui_ms(), g_pointer_moved, region_moved(g.CurrentWindow));
-    if (can_wheel && rule) {
-        if (owned && std::isfinite(g.IO.MouseWheel) && g.IO.MouseWheel != 0) {
-            const int n = ws::wheel_notches(g.IO.MouseWheel, a.wheel);
-            if (n) {
-                const float nv = m ? ws::map_step_by(*m, v, n, lo, hi, step) : ws::step_by(v, n, lo, hi, step);
-                if (nv != v) v = nv, stepped = true;
-            }
-        }
-        ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, it.id);  // this frame's and the next frame's wheel are the slider's
-    } else if (ws::fallback_wheel_scroll(raw_owned, can_wheel && rule, editing, typing, start_edit, dragging,
-                                         g.IO.AppFocusLost, g.IO.AppAcceptingEvents, g.IO.MouseWheel)) {
-        // claimed on the previous frame, but pointer moved, left or slider became disabled: scroll what the page's
-        // wheel would (ImGui's choice: the hovered window, else the first parent that can scroll) and refresh its
-        // quiet clock even at scroll edges (0 / ScrollMax)
-        ImGuiWindow* win = g.HoveredWindow;
-        while (win && (win->ScrollMax.y == 0.0f || (win->Flags & (ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMouseInputs))) &&
-               (win->Flags & ImGuiWindowFlags_ChildWindow))
-            win = win->ParentWindow;
-        if (win && win->ScrollMax.y != 0.0f && !(win->Flags & (ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoMouseInputs))) {
-            const float step_px = ImTrunc(ImMin(2 * win->FontRefSize, win->InnerRect.GetHeight() * 0.67f));
-            ImGui::SetScrollY(win, win->Scroll.y - g.IO.MouseWheel * step_px);
-            g_scrolls[win->ID].moved = ui_ms();
-        }
+    // the mouse wheel: the owner's rule for the first notch, then locked in (slider_wheel.h, widgets_state.h claim_wheel)
+    slider_wheel::watch(g_wheel, g.CurrentWindow, ws::kPointerRestUnits * s);
+    slider_wheel::Slider sw;
+    sw.id = it.id;
+    sw.min = ImVec2(it.x0, it.y0);
+    sw.max = ImVec2(it.x1, it.y1);
+    sw.busy = editing || typing || start_edit || dragging || nudging;
+    sw.can_wheel = !it.disabled && !it.specimen && !sw.busy && !g.IO.AppFocusLost && g.IO.AppAcceptingEvents && it.id != 0;
+    sw.hovered = it.hovered;
+    sw.slack_px = ws::kWheelSlackUnits * s;
+    if (const int n = slider_wheel::take(g_wheel, a, sw)) {
+        const float nv = m ? ws::map_step_by(*m, v, n, lo, hi, step) : ws::step_by(v, n, lo, hi, step);
+        if (nv != v) v = nv, stepped = true;
     }
     if (stepped && v != *value) {
         *value = v;
         it.result |= KILN_UI_W_CHANGED;
         w::sound(it, KILN_UI_SOUND_SLIDER);
     }
-    // one gesture for a drag or a held key (one Undo step)
+    // one gesture for a drag, a held key or a held - / + button (one Undo step)
     const bool was_active = a.active;
-    a.active = dragging || key_held;
+    a.active = dragging || key_held || nudging;
     if (a.active && !was_active) it.result |= KILN_UI_W_GESTURE_BEGIN;
     if (!a.active && was_active) it.result |= KILN_UI_W_GESTURE_END;
-    if (dragging) it.result |= KILN_UI_W_ACTIVE;
+    if (dragging || nudging) it.result |= KILN_UI_W_ACTIVE;
 
     ImDrawList* d = ImGui::GetWindowDrawList();
     if (it.hover > 0.001f) w::hover_glow(d, e, it.x0, it.y0, it.x1, it.y1, it.hover, it.alpha);
@@ -578,6 +556,16 @@ uint32_t slider_impl(KilnStr id, KilnStr label, float* value, float lo, float hi
                 0xffffffffu, it.alpha, nullptr, nullptr, KILN_UI_NINE_STRETCH)) {
         diamond(d, kx, ty, kh * 0.42f, im(w::color(e, KILN_UI_TOKEN_TRIM), it.alpha));
         diamond(d, kx, ty, kh * 0.22f, im(w::color(e, KILN_UI_TOKEN_PANEL_DARK), it.alpha));
+    }
+    // the - / + buttons at the track's ends
+    if (nudge) {
+        const float nb = geo::kNudgeW * s, by0 = std::round(ty - nb * 0.5f);
+        const int under = it.hovered && !dragging && !editing && !typing ? ws::slider_press(at, g.IO.MousePos.x, true, s) : 0;
+        const float now_v = ws::snap(*value, lo, hi, 0);
+        nudge_button(d, e, at.minus0, by0, at.minus1, by0 + nb, false, under == -1 && !it.disabled, nudging && a.nudge < 0,
+                     now_v <= lo, it.alpha);
+        nudge_button(d, e, at.plus0, by0, at.plus1, by0 + nb, true, under == 1 && !it.disabled, nudging && a.nudge > 0,
+                     now_v >= hi, it.alpha);
     }
     // the value: text, or a number field while it is typed
     if (start_edit) {
@@ -1399,7 +1387,7 @@ static_assert(sizeof(kTable) == sizeof(KilnServiceHeader) + 32 * sizeof(void*), 
 const KilnUiWidgetsApi* widgets_table() { return &kTable; }
 
 void widgets_note_scroll(uint32_t region) {
-    if (ImGui::GetCurrentContext()) g_noted[region] = ui_ms();
+    if (ImGui::GetCurrentContext()) slider_wheel::note(g_wheel, region);
 }
 
 void widgets_specimen(Specimen s, bool open) {

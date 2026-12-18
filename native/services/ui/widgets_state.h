@@ -32,6 +32,8 @@ inline constexpr float kToggleCompactW = 46, kToggleCompactH = 31;
 inline constexpr float kCheckBox = 24, kCheckGap = 9, kCheckPad = 5, kCheckStroke = 2;
 // slider (.spec-range, input[type=range]): the track, the knob art, the value text after it
 inline constexpr float kTrackW = 142, kTrackH = 7, kKnobW = 24, kKnobH = 25, kSliderGap = 14, kSliderPad = 9, kValueMinW = 52;
+// a slider's - / + buttons (KILN_UI_W_NUDGE, 0.2.0-dev.33.18): square, at the track's ends, this far from it
+inline constexpr float kNudgeW = 22, kNudgeGap = 6;
 // sunken controls (.select, .spec-field, .search): drop-down, text field, search
 inline constexpr float kFieldW = 198, kFieldPadX = 12, kSelectPadX = 13, kChevron = 9;
 inline constexpr float kSearchPadX = 14, kSearchGap = 12, kMagnifier = 15, kMagnifierStroke = 2, kClearHit = 28, kClearX = 10;
@@ -133,7 +135,11 @@ struct Anim {
     bool active = false;    // a gesture (drag, typing) in progress
     int frame = -1;         // the frame it was last drawn in
     float wheel = 0;        // the wheel's fraction not stepped yet (touchpads)
-    int wheel_frame = -1;   // last consecutive frame holding the wheel after an accepted input
+    int wheel_frame = -1;   // the last frame the slider held the wheel locked in (claim_wheel); -1: not locked
+    double wheel_at = -1e9; // when the wheel last turned while the slider had it (ms, ImGui time)
+    int nudge = 0;          // a slider's - / + button held: -1, +1; 0: none (nudge_steps)
+    double nudge_at = 0;    // when that press began (ms)
+    int nudge_done = 0;     // the steps it has made so far
 };
 // `v` moved toward 1 (on) or 0 by dt over `duration` ms; no duration (reduced motion): at once.
 inline float approach(float v, bool on, float dt_ms, float duration_ms) {
@@ -370,20 +376,53 @@ inline float commit_typed(const char* s, size_t n, float current, float lo, floa
 // The text a value edit starts with: the bare number at the step's decimals.
 inline size_t edit_text(char* out, size_t cap, float v, float step) { return format_value(out, cap, nullptr, 0, v, step); }
 
-// Require a settled pointer and page before the first wheel input, so scrolling past a slider leaves it alone.
-inline constexpr double kWheelRestMs = 120, kWheelQuietMs = 200;
-inline bool wheel_applies(bool hovered, double now_ms, double pointer_moved_ms, double region_scrolled_ms,
-                          bool continuing = false) {
-    return hovered && (continuing || now_ms - pointer_moved_ms >= kWheelRestMs) && now_ms - region_scrolled_ms >= kWheelQuietMs;
+// The mouse wheel on a slider. The owner's rule (0.2.0-dev.32.2): scrolling the page past a slider never changes it, so
+// the first notch steps a slider only once the pointer has rested on it (kWheelRestMs) and the page around it has been
+// still (kWheelQuietMs); else the wheel scrolls the page. The pointer rests while it stays within kPointerRestUnits of
+// where it settled (PointerRest: a hand turning the wheel moves the mouse a pixel or two).
+// Lock-in (0.2.0-dev.33.18): once a notch stepped it, the slider keeps the wheel, however fast it turns, while the pointer
+// stays on the slider or within kWheelSlackUnits of its edges. It lets go when the pointer leaves that, after kWheelHoldMs
+// without a notch, or when the slider stops taking the wheel (disabled, typed in, dragged, not drawn, the window lost).
+// The page moving under a locked slider (a row growing, the scroll clamped) does not end the lock: the pointer test does.
+inline constexpr double kWheelRestMs = 120, kWheelQuietMs = 200, kWheelHoldMs = 1000;
+inline constexpr float kPointerRestUnits = 3, kWheelSlackUnits = 8;
+// The first notch's rule: over the slider, the pointer rested, the page still.
+inline bool wheel_applies(bool hovered, double now_ms, double pointer_moved_ms, double region_scrolled_ms) {
+    return hovered && now_ms - pointer_moved_ms >= kWheelRestMs && now_ms - region_scrolled_ms >= kWheelQuietMs;
 }
-inline bool claim_wheel(Anim& a, int frame, bool eligible, bool owned, float delta, double now, double moved, double scrolled) {
-    // ImGui reserves the key one frame ahead. Hovering alone must never lock the wheel.
-    const bool continuing = owned && a.wheel_frame >= 0 && a.wheel_frame == frame - 1;
-    const bool claim = wheel_applies(eligible, now, moved, scrolled, continuing);
-    if (!continuing || !claim) a.wheel = 0;
-    a.wheel_frame = claim && (continuing || (owned && std::isfinite(delta) && delta != 0)) ? frame : -1;
+// Where the pointer settled, for the first notch's rule: it has moved only once it leaves a circle of `slack` pixels
+// around that spot, and then it settles where it is (a pointer that drifts keeps moving). No pointer: moving.
+struct PointerRest {
+    float x = 0, y = 0;
+    double moved = -1e9;  // when it last left the circle (ms)
+    bool known = false;
+    void see(bool valid, float px, float py, double now, float slack) {
+        if (!valid || !std::isfinite(px) || !std::isfinite(py)) {
+            known = false;
+            moved = now;
+            return;
+        }
+        const float dx = px - x, dy = py - y;
+        if (!known || !(dx * dx + dy * dy <= slack * slack)) x = px, y = py, moved = now, known = true;
+    }
+};
+// One slider's claim on this frame's wheel. over: the pointer on the slider itself (Dear ImGui's hover); near: on it or
+// within the slack around it, in its window; owned: Dear ImGui gave this frame's wheel to the slider (the slider took it
+// the frame before); delta: this frame's wheel. True: the slider has the wheel this frame and takes the next frame's (a
+// slider resting under the pointer reserves it before the first notch, so the page never sees that notch). Only a notch
+// locks it in (a.wheel_frame == frame): hovering alone never does.
+inline bool claim_wheel(Anim& a, int frame, bool over, bool near, bool owned, float delta, double now, double moved,
+                        double scrolled) {
+    const bool input = owned && std::isfinite(delta) && delta != 0;
+    const bool locked = owned && a.wheel_frame >= 0 && a.wheel_frame == frame - 1 && now - a.wheel_at < kWheelHoldMs;
+    const bool claim = locked ? near : wheel_applies(over, now, moved, scrolled);
+    if (!locked || !claim) a.wheel = 0;
+    if (claim && input) a.wheel_at = now;
+    a.wheel_frame = claim && (locked || input) ? frame : -1;
     return claim;
 }
+// The slider is locked in on the wheel this frame (after claim_wheel).
+inline bool wheel_locked(const Anim& a, int frame) { return a.wheel_frame >= 0 && a.wheel_frame == frame; }
 // When this slider owned MouseWheelY from the previous frame but is not applying the wheel now, fall back to scrolling
 // the page unless an active edit, drag or focus loss is suppressing scroll (or delta is zero / non-finite).
 inline bool fallback_wheel_scroll(bool raw_owned, bool claimed, bool editing, bool typing, bool start_edit,
@@ -401,6 +440,47 @@ inline int wheel_notches(float wheel, float& carry) {
 }
 // Steps a key press makes: one, or ten while LT / RT is held.
 inline int key_steps(int dir, bool trigger_held) { return dir * (trigger_held ? 10 : 1); }
+
+// ---- a slider's places, and its - / + buttons (KILN_UI_W_NUDGE, 0.2.0-dev.33.18) ----
+// Along x, screen pixels: the - button, the track, the + button, the value text. Without the buttons their places are
+// empty at the track's ends (the track starts at the pad, the value a gap after the track, as before them).
+struct SliderPlaces {
+    float minus0 = 0, minus1 = 0;  // the - button
+    float tx0 = 0, tx1 = 0;        // the track
+    float plus0 = 0, plus1 = 0;    // the + button
+    float vx0 = 0, vx1 = 0;        // the value text
+};
+// The width the buttons and their gaps take from a slider (0 without them).
+inline float nudge_room(float s, bool nudge) { return nudge ? 2 * (geo::kNudgeW + geo::kNudgeGap) * s : 0; }
+inline SliderPlaces slider_places(float x0, float x1, float track_w, float s, bool nudge) {
+    const float pad = geo::kSliderPad * s, gap = geo::kSliderGap * s;
+    const float nb = nudge ? geo::kNudgeW * s : 0, ng = nudge ? geo::kNudgeGap * s : 0;
+    SliderPlaces p;
+    p.minus0 = x0 + pad, p.minus1 = p.minus0 + nb;
+    p.tx0 = p.minus1 + ng, p.tx1 = p.tx0 + track_w;
+    p.plus0 = p.tx1 + ng, p.plus1 = p.plus0 + nb;
+    p.vx0 = p.plus1 + gap, p.vx1 = x1 - pad;
+    return p;
+}
+// What a mouse press at x starts: the value's number field (kPressValue), a - / + button (-1 / +1, half the gap to the
+// track theirs), else a drag on the track (0).
+inline constexpr int kPressValue = 2;
+inline int slider_press(const SliderPlaces& p, float x, bool nudge, float s) {
+    if (x >= p.vx0 - geo::kSliderGap * s * 0.5f) return kPressValue;
+    if (!nudge) return 0;
+    const float half = geo::kNudgeGap * s * 0.5f;
+    if (x < p.tx0 - half) return -1;
+    if (x >= p.tx1 + half) return 1;
+    return 0;
+}
+// A held button's steps `held_ms` after its press: one at the press, then after the key repeat's delay one more each
+// repeat period while it stays held (Dear ImGui's io.KeyRepeatDelay / KeyRepeatRate, a held key's repeat). 0 before it.
+inline int repeat_count(double held_ms, double delay_ms, double rate_ms) {
+    if (!(held_ms >= 0)) return 0;
+    if (!(held_ms >= delay_ms)) return 1;
+    if (!(rate_ms > 0)) return 2;
+    return 2 + static_cast<int>(std::min(std::floor((held_ms - delay_ms) / rate_ms), 1e6));
+}
 
 // ---- the search field ----
 enum class SearchInput { None, Escape, PadClear, ClickClear };
