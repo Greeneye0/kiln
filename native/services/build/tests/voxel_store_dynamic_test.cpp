@@ -78,6 +78,9 @@ void test_store_kinds() {
         CHECK(!store_kind_for(other, k) && k == StoreKind::Solid);
     }
     CHECK(stock_size(StoreKind::Solid) == kVanillaSolidSize && stock_size(StoreKind::Fog) == kVanillaFogSize);
+    CHECK(std::strcmp(store_kind_label(StoreKind::Solid), "Solid") == 0 && std::strcmp(store_kind_label(StoreKind::Fog), "Fog") == 0);
+    // a hosted game's four stores, twice over a world switch, fit with room to spare
+    static_assert(kMaxTrackedInstances >= 2 * 4);
 }
 
 void test_os_budget_profiles() {

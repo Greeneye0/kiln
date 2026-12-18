@@ -54,14 +54,21 @@ inline constexpr uint32_t kVanillaEnvelopeChunks = 30000u;
 inline constexpr uint32_t kVanillaEnvelopeEarlyChunks = 25000u;
 inline constexpr uint64_t kVanillaEnvelopePhysicalBytes = 32ULL * kMiB;
 
-// A hosted game holds four tracked stores at once (server and client, Solid and Fog); a closed world frees its slots.
-inline constexpr size_t kMaxTrackedInstances = 8;
+// A hosted game holds four tracked stores at once (server and client, Solid and Fog), and a world switch can hold the
+// next world's four before the last world's close frees theirs. A store past this many is left at its stock size, so
+// keep room to spare: a lookup stops at its own slot (taken lowest first), so unused slots cost the hot path nothing.
+inline constexpr size_t kMaxTrackedInstances = 16;
 
-// Which of the world state's two VoxelStores an allocator belongs to, by its stock terraformingSize.
+// Which of the world state's two VoxelStores an allocator belongs to, by its stock terraformingSize. Another store of
+// a fixed stock size would add a kind here, its size to store_kind_for and stock_size, and its own log lines in
+// voxel_store_dynamic.cpp. The HUD Voxels meter, the stats API and the vanilla-client envelope read Solid only.
 enum class StoreKind : uint8_t {
     Solid = 0,
     Fog = 1,
 };
+
+// The kind's name in kiln.log lines.
+inline const char* store_kind_label(StoreKind kind) noexcept { return kind == StoreKind::Fog ? "Fog" : "Solid"; }
 
 // The kind of a VoxelStore made with this terraformingSize; false for any other store (left alone).
 inline bool store_kind_for(uint64_t terraforming_size, StoreKind& out) noexcept {

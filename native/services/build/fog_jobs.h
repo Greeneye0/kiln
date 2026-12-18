@@ -323,11 +323,12 @@ private:
 // The jobs clear fog by writing into the fog VoxelWorld's store ([fog world + build/world.store] + build/vstore.alloc): a
 // 20 MiB TLSF arena the 33.10 expansion left at its stock size. A write it cannot hold is dropped without a word
 // (VoxelStore::insert, docs/re/build.md §17). Since 33.17 the expansion grows it too (unless "fogStoreDynamic" is off,
-// or the store was not one it could take over); the 90% warning is for an arena that cannot grow. kiln.build reads the arena's AllocatorStats (build/AllocatorGetStats) and
-// says how full it is, and how many jobs the lift had: after a lift's jobs drain (the world load's push-all, with the
-// arena's peak), once a minute while they run (when the numbers moved), and a warning
-// once per fog world past 90% and once when an allocation went to the game's fallback heap (only allocations that may
-// fall back do: an insert's allocation may not, so a write the full arena refused is not counted anywhere).
+// or the store was not one it could take over); the 90% warning is for an arena that cannot grow. kiln.build reads the
+// arena's AllocatorStats (build/AllocatorGetStats) and says how full it is, and how many jobs the lift had: after a
+// lift's jobs drain (the world load's push-all, with the arena's peak), once a minute while they run (when the numbers
+// moved), and a warning once per fog world past 90% and once when an allocation went to the game's fallback heap (only
+// allocations that may fall back do: an insert's allocation may not, so a write the full arena refused is not counted
+// anywhere). The watch rides the fog queue fix's hooks, so "fogJobOverflow": false switches it off too.
 
 // What AllocatorGetStats says of the arena, in bytes.
 struct StoreUse {

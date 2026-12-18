@@ -265,11 +265,12 @@ void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t alig
 
     if (!r.ptr && size > 0 && r.deny != PoolDeny::FrozenOrDestroying) {
         // Rate-limited ceiling log (never spam every tick under OOM).
-        bool should_log = false;
+        bool should_log = false, first = false;
         {
             std::lock_guard<std::mutex> lock(st->grow_mu);
             const uint64_t now = GetTickCount64();
-            if (st->last_exhausted_log_ms == 0 || (now - st->last_exhausted_log_ms) >= kExhaustedLogIntervalMs) {
+            first = st->last_exhausted_log_ms == 0;
+            if (first || (now - st->last_exhausted_log_ms) >= kExhaustedLogIntervalMs) {
                 st->last_exhausted_log_ms = now;
                 should_log = true;
             }
@@ -277,8 +278,10 @@ void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t alig
         if (should_log) {
             AllocatorStatsSnapshot stats{};
             (void)read_allocator_stats(self, stats);
+            // A capped fog store refuses every further write of a long Shroud lift: one warning a store, then debug.
             if (st->kind == StoreKind::Fog)
-                KB_W("fog store: could not grow (side=%s, reason=%s, req=%zu B, pools=%u, capacity=%llu MiB, osAvail=%llu "
+                logf(first ? KILN_LOG_WARN : KILN_LOG_DEBUG,
+                     "fog store: could not grow (side=%s, reason=%s, req=%zu B, pools=%u, capacity=%llu MiB, osAvail=%llu "
                      "MiB): Shroud may stay over part of a Flame Altar area",
                      side_label(st->side.load(std::memory_order_acquire)), deny_reason_text(r), size, stats.pool_count,
                      static_cast<unsigned long long>(stats.total_capacity_bytes >> 20),
@@ -319,7 +322,7 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
     // The Solid VoxelStore (38 MiB) and the Fog VoxelStore (20 MiB, unless "fogStoreDynamic" is off); no other store.
     StoreKind kind{};
     if (!store_kind_for(terra_size, kind) || (kind == StoreKind::Fog && !g_cfg.fog)) return;
-    const char* const kind_name = kind == StoreKind::Fog ? "Fog" : "Solid";
+    const char* const kind_name = store_kind_label(kind);
 
     void* alloc = static_cast<uint8_t*>(store) + g_off.vstore_alloc;
     const auto* abytes = static_cast<const uint8_t*>(alloc);
@@ -630,7 +633,7 @@ void voxel_store_dynamic_install() {
         if (g_cfg.max_bytes == 0) {
             KB_I("voxel store: dynamic expansion on (uncapped; OS headroom guard active; %s)", fog);
         } else {
-            KB_I("voxel store: dynamic expansion on (cap %llu MiB a store; %s)",
+            KB_I("voxel store: dynamic expansion on (cap %llu MiB per store; %s)",
                  static_cast<unsigned long long>(g_cfg.max_bytes >> 20), fog);
         }
     } catch (...) {

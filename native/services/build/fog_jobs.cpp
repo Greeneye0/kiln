@@ -57,15 +57,19 @@ bool read_game(uintptr_t address, void* out, size_t n) noexcept {
     return address && seh_copy(out, reinterpret_cast<const void*>(address), n);
 }
 
+// What a look at a VoxelWorld's store gave: its numbers, no store (yet), or a read that failed.
+enum class StoreRead : uint8_t { Ok, NoStore, Failed };
+
 // A VoxelWorld's store, by the game's own AllocatorGetStats on [world + world.store] + vstore.alloc (the 88 bytes
 // getUsedTerraformingBudget reads; docs/re/build.md §17).
-bool read_store(uintptr_t world, fj::StoreUse& u) noexcept {
-    if (!g_store_diag.load(std::memory_order_acquire) || !world) return false;
+StoreRead read_store(uintptr_t world, fj::StoreUse& u) noexcept {
+    if (!g_store_diag.load(std::memory_order_acquire) || !world) return StoreRead::Failed;
     uintptr_t store = 0;
-    if (!read_game(world + static_cast<uintptr_t>(g_world_store), &store, sizeof store) || !store) return false;
+    if (!read_game(world + static_cast<uintptr_t>(g_world_store), &store, sizeof store)) return StoreRead::Failed;
+    if (!store) return StoreRead::NoStore;
     void* const alloc = reinterpret_cast<void*>(store + static_cast<uintptr_t>(g_vstore_alloc));
     vstore_dyn::AllocatorStatsSnapshot st{};
-    if (!gf::build::allocatorGetStats::call(g_owner, alloc, &st).ok()) return false;
+    if (!gf::build::allocatorGetStats::call(g_owner, alloc, &st).ok()) return StoreRead::Failed;
     u.grows = voxel_store_dynamic_grows_fog(alloc);
     u.used = st.used_bytes;
     u.peak = st.peak_used_bytes;
@@ -73,7 +77,7 @@ bool read_store(uintptr_t world, fj::StoreUse& u) noexcept {
     u.allocations = st.live_alloc_count;
     u.fallback = st.fallback_used_bytes;
     u.fallback_allocations = st.fallback_live_count;
-    return true;
+    return StoreRead::Ok;
 }
 
 unsigned long long kib(uint64_t bytes) noexcept { return static_cast<unsigned long long>(bytes >> 10); }
@@ -107,7 +111,9 @@ void watch_store(uintptr_t world) noexcept {
     {
         std::lock_guard lock(g_watch_mu);
         if (!g_watch.due(busy, now, pushed)) return;
-        if (!read_store(world, u)) {
+        const StoreRead r = read_store(world, u);
+        if (r == StoreRead::NoStore) return;  // no store this update: the next update looks again
+        if (r != StoreRead::Ok) {
             g_store_diag.store(false, std::memory_order_release);
             KB_W("fog store: Kiln stops reporting how full it is for this session (its stats could not be read)");
             return;
@@ -143,7 +149,8 @@ void on_push(const gf::build::fogJobPush::Event& ev) noexcept {
     // A cancelled push never ran: its job is not the game's to keep.
     if (ev.cancelled()) return;
     const auto world = reinterpret_cast<uintptr_t>(ev.voxelWorld);
-    // The world the lift pushes into is the fog world (the store watch follows it, with or without the overflow fix).
+    // The world the lift pushes into is the fog world (the store watch follows it, also after the overflow fix switched
+    // itself off for the session).
     if (world && g_fog_world.exchange(world, std::memory_order_acq_rel) != world) forget_fog_world();
     if (world) g_lift_pushed.fetch_add(1, std::memory_order_acq_rel);
     if (!g_active.load(std::memory_order_acquire)) return;
@@ -313,7 +320,8 @@ bool fog_query(uintptr_t& world, uintptr_t& mapping) noexcept {
 
 void log_store(const char* what, uintptr_t world) {
     fj::StoreUse u;
-    if (!read_store(world, u)) return KB_I("build debug: %s store %p unreadable", what, reinterpret_cast<void*>(world));
+    if (read_store(world, u) != StoreRead::Ok)
+        return KB_I("build debug: %s store %p unreadable", what, reinterpret_cast<void*>(world));
     KB_I("build debug: %s store of world %p: %u%% (used %llu KiB of %llu KiB, peak %llu KiB, %u allocations, "
          "fallback %u / %llu KiB)",
          what, reinterpret_cast<void*>(world), u.percent(), kib(u.used), kib(u.capacity), kib(u.peak), u.allocations,
