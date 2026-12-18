@@ -7935,7 +7935,38 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.15",
+      "status": "next",
+      "title": "Hosted ShroudForge backup/version fixes, Mod Health filtered Logs and Greeneye patch opt-in",
+      "summary": "Fixes hosted ShroudForge refusing to set aside stale backups when a leftover shroudforge-runtime.dll exists and checks mod release requirements against the bundled runtime's version, opens Play Mod Health directly to a deduplicated filtered Logs view (#344), and adds Greeneye same-function engine opt-in plus stable .hot attribution (#343).",
+      "patch": true,
+      "features": [
+        {
+          "title": "Hosted ShroudForge backup set-aside and compiled-in version check",
+          "text": "Counts only shroudforge-updater.exe as an installed Updater so leftover shroudforge-runtime.dll files no longer block setting aside stale backups after game updates, checks mod release requirements against the bundled runtime's compiled-in VERSION instead of version.json, improves backup-move advice, and adds <game>/shroudforge/ listings to support reports. Thanks to MrIngramm and Sliverton.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Play Mod Health opens a filtered Logs view (#344)",
+          "text": "Clicking Mod Health issues on Play opens the Kiln log filtered to the exact issues behind the count with a dismissible chip, Show full log toggle, Doctor link, stack traces, and Show in Mods links, while sharing one deduplicated issue list so failed mods stop being counted twice. Thanks to Greeneye0.",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": false
+        },
+        {
+          "title": "Greeneye disjoint same-function opt-in and .hot attribution (#343)",
+          "text": "Lets Greeneye mods opt into engine-managed disjoint same-function warnings via kilnSharedFunctions while keeping overlapping-byte, needs, curated, cross-engine, and uncertain warnings visible, and attributes .hot shadow copies stably across launches. Thanks to Greeneye0.",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": false
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",
