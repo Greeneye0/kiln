@@ -23,6 +23,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
 
     private static readonly List<DrawnText> Texts = [];
     private static readonly List<string> ButtonIds = [];
+    private static readonly List<string> SelectableIds = [];
     private static readonly Stack<UiToken?> PushedTextColor = new();
     private static float _scale = 1f, _textScale = 1f, _canvasW = 1920f, _canvasH = 1080f;
     private static float _bodyX = 356f, _bodyY = 154f, _bodyW = 921f, _bodyH = 804f;
@@ -162,6 +163,8 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         NativeMemory.Free(_widgetsTable);
         Texts.Clear();
         ButtonIds.Clear();
+        SelectableIds.Clear();
+        Sounds.Clear();
         PushedTextColor.Clear();
         _focusSelectableId = null;
         _lastSelectableFocused = false;
@@ -241,7 +244,13 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h)
     {
         var id = Str(label);
+        SelectableIds.Add(id);
         _lastSelectableFocused = _focusSelectableId is not null && id == _focusSelectableId && (flags & (uint)UiSelectableFlags.Disabled) == 0;
+        if (_clickButtonId == id && (flags & (uint)UiSelectableFlags.Disabled) == 0)
+        {
+            _clickButtonId = null;
+            return 1;
+        }
         return 0;
     }
 
@@ -349,7 +358,13 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     private static void Preload() { }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int PlaySound(uint s) => 0;
+    private static int PlaySound(uint s)
+    {
+        Sounds.Add(s);
+        return 0;
+    }
+
+    private static readonly List<uint> Sounds = [];
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int GetThemeStatus(ThemeNative.Status* s) => 0;
@@ -470,7 +485,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     private static int WidgetHintBar(WidgetsNative.Hint* hints, uint count) => 0;
 
     private static (List<DrawnText> Book, List<DrawnText> Info, List<string> Buttons, PageRect InfoRect, float Scale) Draw(
-        PageKeys page, string? focusCell = null, float width = 1920f, float height = 1080f, float scale = 1f, float textScale = 1f)
+        PageKeys page, string? focusCell = null, float width = 1920f, float height = 1080f, float scale = 1f, float textScale = 1f, bool mouse = false)
     {
         _focusSelectableId = focusCell;
         _textScale = textScale;
@@ -487,6 +502,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         _bodyH = Math.Max(40f * s, split.Book.Height - 221f * s);
         Texts.Clear();
         ButtonIds.Clear();
+        SelectableIds.Clear();
         var ui = new UiDraw();
         ui.Frame.Width = (int)width;
         ui.Frame.Height = (int)height;
@@ -498,7 +514,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         {
             Content = layout.Content,
             Scale = layout.Scale,
-            NavVisible = true,
+            NavVisible = !mouse,
             NowMs = 0,
             Device = ShellDevice.Keyboard,
         };
@@ -684,6 +700,124 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         var (_, infoRawBlank, _, _, _) = Draw(page, cell);
         Assert.Equal(infoRawNone, infoRawBlank);
         Assert.NotNull(other);
+    }
+
+    [Fact]
+    public void Clicking_an_action_inspects_its_conflicts_without_rebinding_and_keeps_selection()
+    {
+        var a = Register("map." + Guid.NewGuid().ToString("N"), "Shift+F", "Search the world map", "Map");
+        Register("find." + Guid.NewGuid().ToString("N"), "Shift+F", "Search off map", "Find");
+        var other = Register("other." + Guid.NewGuid().ToString("N"), "G", "Other action", "Other");
+        var page = new PageKeys();
+        var previous = "##kiln.keys." + other.Id + ".k";
+        Draw(page, previous);
+        _clickButtonId = "##kiln.keys." + a.Id + ".name";
+        var (_, info, _, _, _) = Draw(page, previous, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Contains("Search the world map", Join(info));
+        Assert.Contains("Search off map", Join(info));
+        Assert.False(page.Capture.Armed);
+        Assert.Contains("Search off map", Join(Draw(page, mouse: true).Info));
+        Assert.Equal("Shift+F", a.KeyboardKey.ToString());
+        _clickButtonId = "##kiln.keys." + a.Id + ".k";
+        Draw(page, mouse: true);
+        Assert.True(page.Capture.Armed);
+        Assert.Equal(a.Id, page.Capture.Id);
+    }
+
+    [Fact]
+    public void Clicking_a_name_plays_the_focus_sound_once_as_selecting_a_cell_does()
+    {
+        var a = Register("sound.a." + Guid.NewGuid().ToString("N"), "F7", "Sound first", "Sound Owner");
+        var b = Register("sound.b." + Guid.NewGuid().ToString("N"), "F8", "Sound second", "Sound Owner");
+        var page = new PageKeys();
+        page.SearchForTests("Sound Owner");
+        Draw(page, "##kiln.keys." + a.Id + ".k");
+        Sounds.Clear();
+        _clickButtonId = "##kiln.keys." + b.Id + ".name";
+        var (_, info, _, _, _) = Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Contains("Sound second", Join(info));
+        Assert.Equal(1, Sounds.Count(x => x == (uint)UiSound.Focus));
+
+        // the name of the action already shown: nothing changes, nothing plays
+        Sounds.Clear();
+        _clickButtonId = "##kiln.keys." + b.Id + ".name";
+        Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.DoesNotContain((uint)UiSound.Focus, Sounds);
+    }
+
+    [Fact]
+    public void Clicking_a_name_keeps_the_owner_reset_question_for_that_owner_and_drops_it_for_another()
+    {
+        var a1 = Register("ask.a1." + Guid.NewGuid().ToString("N"), "F7", "Ask first", "Ask Owner");
+        var a2 = Register("ask.a2." + Guid.NewGuid().ToString("N"), "F8", "Ask second", "Ask Owner");
+        var b = Register("ask.b." + Guid.NewGuid().ToString("N"), "F9", "Ask elsewhere", "Ask Other");
+        Assert.True(KeyBindings.Rebind(a1.Id, "F10"));
+        var page = new PageKeys();
+        page.SearchForTests("Ask ");
+        var cell = "##kiln.keys." + a1.Id + ".k";
+        Draw(page, cell);
+        _clickButtonId = "kiln.keys.resetowner";
+        Draw(page, cell);
+        Assert.Null(_clickButtonId);
+        Assert.Contains(Draw(page, cell).Buttons, id => id.Contains("kiln.keys.keep", StringComparison.Ordinal));
+
+        // another action of the owner being asked about: the question stays, as when its cell takes the focus
+        _clickButtonId = "##kiln.keys." + a2.Id + ".name";
+        var (_, info, buttons, _, _) = Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Contains("Ask second", Join(info));
+        Assert.Contains(buttons, id => id.Contains("kiln.keys.keep", StringComparison.Ordinal));
+
+        // another owner's action: the question goes
+        _clickButtonId = "##kiln.keys." + b.Id + ".name";
+        (_, info, buttons, _, _) = Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Contains("Ask elsewhere", Join(info));
+        Assert.DoesNotContain(buttons, id => id.Contains("kiln.keys.keep", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Name_targets_stay_out_of_keyboard_and_controller_navigation_and_never_interrupt_a_capture()
+    {
+        var a = Register("nav.a." + Guid.NewGuid().ToString("N"), "F7", "Nav first", "Nav Owner");
+        var b = Register("nav.b." + Guid.NewGuid().ToString("N"), "F8", "Nav second", "Nav Owner");
+        var page = new PageKeys();
+        page.SearchForTests("Nav Owner");
+        var cellA = "##kiln.keys." + a.Id + ".k";
+        Draw(page, cellA);
+        Assert.Contains(cellA, SelectableIds);
+        Assert.DoesNotContain(SelectableIds, id => id.EndsWith(".name", StringComparison.Ordinal));
+
+        // listening for A's key: B's name is no target, so a click there neither selects B nor ends the capture
+        _clickButtonId = cellA;
+        Draw(page, mouse: true);
+        Assert.True(page.Capture.Armed);
+        _clickButtonId = "##kiln.keys." + b.Id + ".name";
+        var (_, info, _, _, _) = Draw(page, mouse: true);
+        Assert.NotNull(_clickButtonId);
+        Assert.DoesNotContain(SelectableIds, id => id.EndsWith(".name", StringComparison.Ordinal));
+        Assert.True(page.Capture.Armed);
+        Assert.Equal(a.Id, page.Capture.Id);
+        Assert.DoesNotContain("Nav second", Join(info));
+        _clickButtonId = null;
+    }
+
+    [Fact]
+    public void Every_hit_on_the_list_has_its_own_id_when_one_action_id_looks_like_another_rows_name_target()
+    {
+        // binding ids are any text: "inspect.<x>"'s keyboard cell and "<x>.k"'s name target must not share an ImGui id
+        var x = Guid.NewGuid().ToString("N");
+        Register("inspect." + x, "F7", "Lookalike cell", "Lookalike A");
+        Register(x + ".k", "F8", "Lookalike name", "Lookalike B");
+        var page = new PageKeys();
+        page.SearchForTests("Lookalike");
+        Draw(page, mouse: true);
+        var ids = SelectableIds.Where(i => i.StartsWith("##kiln.keys.", StringComparison.Ordinal)).ToList();
+        Assert.Contains("##kiln.keys.inspect." + x + ".k", ids);
+        Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());
     }
 
     [Fact]
