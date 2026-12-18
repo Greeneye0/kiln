@@ -99,6 +99,17 @@ void test_client_lines() {
     CHECK(client_water_full("[Client][Water] Reset SceneChunk [3,4]") == ClientWaterFull::None);
     CHECK(client_water_full("Cannot allocate WaterflowChunk(s). WaterDataAllocator out of memory!") ==
           ClientWaterFull::None);
+    // the game's lines on a full display heap (the columns and map lines are AllowNull calls; the record line shares the
+    // prefix); the same text on all six pinned client builds
+    CHECK(client_water_full("[client][water] Cannot allocate WaterflowChunk columns. WaterDataAllocator out of memory!") ==
+          ClientWaterFull::Chunk);
+    CHECK(client_water_full("12:01:02 [warning] [client][water] Cannot allocate WaterflowChunk. WaterDataAllocator out of "
+                            "memory!\r") == ClientWaterFull::Chunk);
+    CHECK(client_water_full("[client][water] Cannot insert WaterflowChunk into Map. Map is out of memory at 2,048 entries") ==
+          ClientWaterFull::Chunk);
+    CHECK(client_water_full("Failed to add WaterFlow Entry to ReplicationData. WaterflowMap is out of memory!") ==
+          ClientWaterFull::None);  // not the display heap
+    CHECK(client_water_full("[client][water] Cannot insert") == ClientWaterFull::None);
     CHECK(client_water_full("") == ClientWaterFull::None);
     CHECK(client_water_full("[Client][Water] Failed to allocate") == ClientWaterFull::None);
 }

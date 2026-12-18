@@ -1120,9 +1120,21 @@ player (slot + 0xf8) that applies while that player's connection is behind (stat
 starts at 600 chunks and shrinks with the bytes still to send. Each step re-sorts up to 1,000 entries a list by
 distance and age (`0x9154d0`) and sends at most 50 chunks (`0x8b31a0`). So a player is sent the server's whole water,
 nearest first, not only the water near them: without Kiln the server's 190 MiB heap is what bounds it. A server whose
-heap grew can send a player more than that player's 40 MiB display heap holds; a game that does not grow it then puts
-the rest in its Fallback heap and, when that is full too, stops with its fatal out-of-memory break (below). Not seen in
-a game.
+heap grew can send a player more than that player's 40 MiB display heap holds; a game that does not grow it then drops
+the water it has no room for, puts the small chunk records in its Fallback heap and, when that is full too, stops with
+its fatal out-of-memory break (below). Not seen in a game.
+
+**Does a grown server send a player more than a vanilla one? [read, server 27410843 and client 27410447]** Yes, once the
+world's water needs more than the game's 190 MiB; how much more was not measured. The join walk (`0x86e890`) queues
+both the flowing chunks (`[sim + 0x40] + 0x1018`) and the packed ones (`+ 0x1040`), and the send (`0x8b31a0`) takes the
+flowing chunk (`0x8ae440`) or else the packed one (the grid's `+ 0x800` table): the 90% trim packs far water but does
+not take it out of what players are sent. Without Kiln the heap bounds the water itself: at its end adds fail, a base's
+water fails to load and a chunk that cannot even be packed is freed; a grown heap keeps all of it (the lab added real
+water at 465 MiB used), so it has more chunks, and every player is sent every chunk. A player's copy is smaller than the
+server's: the player's compact chunk (type-0 message) is a 0x68-byte record plus at most 514 bytes, laid out like the
+server's packed chunk, which is 0xf0 bytes plus the same array (`0x89ebe0`); the player's flowing chunk (type 2) is 0x130
+bytes plus its columns. Not traced: which message the server sends for a flowing and for a packed chunk, so whether far
+water the growth keeps flowing also costs players the bigger form.
 
 **What the game does above 90% [dis] [lab].** `WaterTrimCheck` (server `0x88e7c0`, client `0x1127280`) and the
 simulation update call the meter and compare it with 0.9 (float `0x3f666666`). At or below it they set the trim radius
@@ -1223,18 +1235,33 @@ and on hosted games (`[Server][Water] Begin creation`, then `[Client][Water] Beg
 reports, 12-15 to 12-18, MiniMageSammy's among them): the host's own game has a display heap too. Each server exe holds
 an uncalled copy of the function (only its .pdata entry names it): a dedicated server has no display heap.
 
-**When it is full [read].** Water chunks come from the heap through its vtable (`0x112f3f0`: 0x68 bytes, align 8,
-flags 8; their arrays through `0x88d480`, which breaks with `Out of memory for allocation` on a null; frees through the
-vtable's free, `0x8a2f00`). Flags 8 has neither AllowNull (4) nor NoFallback (2) and the heap's flags are 0, so
-`allocInternal` (`0x8c2f70`) gives a call that does not fit to the game's Fallback heap (`[0x20441d8]`, sized by config,
-flags & 8), and when that does not fit either, takes its fatal out-of-memory break (`0x8c3187`, `[tlsf] alloc: '%s' is
-out of memory!`). The game's own line `[Client][Water] Failed to allocate new Client Chunk. Out of memory.` (the chunk
-alloc's null branch, `0x112f51d`) needs a null and is not reached with these flags. (Before this was traced, this page
-said a full display heap only skips chunks.) Incoming water messages are copied into the fixed 6 MiB block
+**When it is full [read, client 27410447 and 26430625].** The heap answers each call by its flags. `allocInternal`
+(`0x8c2f70`; `0x8bc680` on 26430625) returns null for AllowNull (4, on the call or the heap) or NoFallback (2); any
+other call that does not fit goes to the game's Fallback heap (`[0x20441d8]`, flags & 8), and when that does not fit
+either, to the fatal out-of-memory break (`0x8c3187`, `[tlsf] alloc: '%s' is out of memory!`, then `0x8a7680`, a write
+through a null pointer). The Fallback heap exists only when the game's memory config sizes it (the `GF_Fallback` region,
+`0x910060`); it is made with flags 2 (NoFallback), so a full one takes that same break. The display's calls are of both
+kinds (frees all go through the vtable's free, `0x8a2f00`):
+- AllowNull, so a full heap gives null and the game drops that chunk with its own warning: a flowing chunk's columns
+  (type-2 message `0x1158210`, through `0x88d400`: up to 255 x 512 bytes, the bulk of the water shown),
+  `[client][water] Cannot allocate WaterflowChunk columns. WaterDataAllocator out of memory!`; and the chunk map's
+  growth (`0x1174a60`, rehash `0x11a4750`), `[client][water] Cannot insert WaterflowChunk into Map. Map is out of memory
+  at %,u entries`. That water does not show.
+- Flags 8 (zero-fill, no AllowNull), so a full heap sends them to the Fallback heap: the fixed-size chunk records (a
+  flowing chunk's 0x130 bytes at `0x1158ff8`; a compact chunk's 0x68 bytes, type-0 message, `0x112f3f0`) and the compact
+  chunk's array of at most 514 bytes (`0x88d480`, which breaks with `Out of memory for allocation` on a null). Their
+  null lines (`[client][water] Cannot allocate WaterflowChunk. WaterDataAllocator out of memory!`, `[Client][Water]
+  Failed to allocate new Client Chunk. Out of memory.` at `0x112f51d`) are not reached with these flags.
+So without growth a full display heap first stops showing water (the big column requests fail first) while the small
+records take the Fallback heap; the game stops with its out-of-memory break only when the Fallback heap is full too (or
+is not configured). The same code is on 26430625 (`0x112c0f0`, `0x11053c0`, columns through `0x886ac0` with AllowNull).
+(Before this was traced, this page said a full display heap only skips chunks; the lane's first trace said only the
+Fallback heap and the break.) Incoming water messages are copied into the fixed 6 MiB block
 (`0x119ec10`); when it is full the game logs `Declined Message. Message data allocator is full.` (warning) and drops
 that message. Messages are freed once applied (`0x115a150`), so the block holds a backlog, not the water. The game's
 own display fill, (used - 6 MiB) / (capacity - 6 MiB) at object + 0xbc0 (update `0x11afac0`), has no reader found (its
-getter `0x11511f0` has no callers). No player report has the Failed or Declined lines (the reports folder, 12-18).
+getter `0x11511f0` has no callers). No player report has any of these four lines (the reports folder, 12-18; 44
+reports have the game's `[Client][Water] Begin creation` line).
 
 **Kiln's growth (since 0.2.0-dev.33.17).** `native/services/build/water_store_dynamic.cpp` hooks `WaterDisplayCreate`
 (After, gate function `build.waterDisplayCreate`) and, when the heap's stock size and name match, attaches its
@@ -1264,5 +1291,5 @@ The server copies: `0x8928b0` (26430253), `0x89eb30` (27054986), `0x89f0c0` (270
 `0x89f130` (27410843).
 
 **Not seen:** a display heap growing in a real game (the lab runs no game client), a player on a server whose water grew
-past 40 MiB, the Fallback heap's size on players' machines, and the game's fatal break from a full display heap (read
-from the code only).
+past 40 MiB, the Fallback heap's size on players' machines, and what a full display heap does in a game (dropped water,
+then the Fallback heap and its fatal break: read from the code only).

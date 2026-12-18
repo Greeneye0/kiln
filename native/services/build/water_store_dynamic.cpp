@@ -15,8 +15,10 @@
 //   - A player's own water display heap ("WaterData_Client", 40 MiB on every pinned client build) grows the same way:
 //     the WaterDisplayCreate After-hook attaches it (StoreSide::Client, the same steps and OS headroom guard, no cap) on
 //     a joined player's game and on the host's own game in a hosted world. The server sends each player all of its
-//     water, so a grown server can send more than 40 MiB holds, and the game's own answer to a full display heap is its
-//     Fallback heap, then its fatal out-of-memory error (docs/re/world.md "A player's water display memory").
+//     water, so a grown server can send more than 40 MiB holds. The game's own answer to a full display heap: it drops
+//     the chunks whose columns do not fit (that water does not show), puts the small chunk records in its Fallback heap,
+//     and stops with its fatal out-of-memory error when that is full too (docs/re/world.md "A player's water display
+//     memory").
 //   - kiln.log says once, in plain words, when growth could not help a player's display (growth off, the free-memory
 //     reserve reached, a game build Kiln cannot grow it on) or the game's own fixed 6 MiB buffer for water messages was
 //     full (Kiln never grows that one).
@@ -165,8 +167,8 @@ void say_display_note(DisplayNote note, const char* detail = nullptr) noexcept {
             break;
     }
     KB_W("water display: this game's water display memory is full and %s%s%s%s. The game now answers as it does without "
-         "Kiln: it puts more water in its own spare memory, some water may not show here, and if that spare memory runs out "
-         "the game stops with an out-of-memory error. %s (said once until the game restarts)",
+         "Kiln: some water may not show here, the game keeps small pieces in its own spare memory, and if that spare memory "
+         "runs out too the game stops with an out-of-memory error. %s (said once until the game restarts)",
          why, detail ? " (" : "", detail ? detail : "", detail ? ")" : "", advice);
 }
 
@@ -197,7 +199,8 @@ struct WaterOps {
              prefix_of(st), deny_text(r), size, st.extra_pool_count.load(std::memory_order_relaxed),
              static_cast<unsigned long long>(st.extra_pool_bytes.load(std::memory_order_relaxed) >> 20),
              static_cast<unsigned long long>(r.os_avail_phys >> 20),
-             display ? "its Fallback heap, then its out-of-memory error" : "its Fallback heap, no water, or its out-of-memory error");
+             display ? "that water not shown, or its Fallback heap, then its out-of-memory error"
+                     : "its Fallback heap, no water, or its out-of-memory error");
         if (display)
             say_display_note(r.deny == PoolDeny::OsHeadroomExhausted ? DisplayNote::ReserveReached : DisplayNote::CouldNotGrow,
                              r.deny == PoolDeny::OsHeadroomExhausted ? nullptr : deny_text(r));
@@ -400,10 +403,10 @@ bool resolve_water_offsets() noexcept {
 }
 
 // ---- a player's own water display memory: the game's lines Kiln's growth could not prevent ----
-// The game logs a line when its display heap refuses a water chunk (reached only where the call got a null back) and
-// when its fixed 6 MiB message buffer is full. kiln.log says once (until the game restarts) what that means for this
-// game's state (display_full_note). Kiln's log thread (the game's log mirror), on the game client only: a dedicated
-// server has no display heap.
+// The game logs a line when its display heap gives a null (a flowing chunk's columns or the chunk map's growth, both
+// AllowNull: the game drops that chunk) and when its fixed 6 MiB message buffer is full. kiln.log says once (until the
+// game restarts) what that means for this game's state (display_full_note). Kiln's log thread (the game's log mirror), on
+// the game client only: a dedicated server has no display heap.
 KilnHandle g_client_log = 0;
 
 void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {

@@ -1064,13 +1064,13 @@ The world's heap only exists on the machine that runs the world: a dedicated ser
 Every player's game, the host's own included, has its own 40 MiB `WaterData_Client` display heap (about 33 MiB of it
 for water) for the water the server sends it, and shows the server's number. The server sends each player all of its
 water, nearest first, not only the water near them, so a server whose heap grew can send a player more than that heap
-holds. Without growth, the game puts the rest in its spare (Fallback) memory, and when that runs out too it stops
-with an out-of-memory error
+holds. Without growth, the game drops the water it has no room for (that water does not show), keeps the small pieces
+in its spare (Fallback) memory, and stops with an out-of-memory error if that runs out too
 ([RE notes](../../re/world.md#a-players-water-display-memory-since-020-dev3317)). So Kiln grows a player's display heap
 the same way: only when it is full, in the same pools, within the same free-memory reserve, with no cap. The pools go
 when the game leaves the world. A player without Kiln (or with Kiln before 0.2.0-dev.33.17) on such a server keeps the
-game's fixed 40 MiB: on a very big water world their game may not show some distant water, or run out of memory, and
-nothing on the server's side can change that; a server owner can keep the water within what they hold with
+game's fixed 40 MiB: on a very big water world their game may not show some distant water, in the worst case run out
+of memory, and nothing on the server's side can change that; a server owner can keep the water within what they hold with
 `"waterStoreMaxMiB"`. The display growth was read from the game's code and tested on its own, not seen in a game.
 
 Saves hold the water itself, not the heap, so a world saved with grown water is the same save format. A server without

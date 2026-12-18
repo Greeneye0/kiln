@@ -36,25 +36,36 @@ inline constexpr std::string_view kServerHeapName = "WaterData_Server";
 // not: the display object's own TlsfAllocator at +0, build/water.display_size (40 MiB on all six pinned client builds),
 // allocator flags 0, with the game's 6 MiB buffer for water messages and its message queue carved out of it. The server
 // sends a player every water chunk it holds, nearest first (docs/re/world.md "Which water a player is sent"), so a server
-// whose water heap grew can send more than 40 MiB holds. The display's chunks are allocated with flags 8 (zero-fill, no
-// AllowNull), so without growth a full display heap takes the game's Fallback heap and then its fatal out-of-memory
-// error (docs/re/world.md "A player's water display memory"). Since 0.2.0-dev.33.17 Kiln grows it as it grows the world's.
+// whose water heap grew can send more than 40 MiB holds. Without growth a full display heap answers per call (docs/re/world.md
+// "A player's water display memory"): a flowing chunk's columns (its bulk) and the chunk map's growth ask with AllowNull,
+// get null, and the game drops that chunk with its own line (that water does not show); the small fixed-size chunk records
+// ask with flags 8 (zero-fill, no AllowNull) and take the game's Fallback heap, then its fatal out-of-memory error.
+// Since 0.2.0-dev.33.17 Kiln grows it as it grows the world's.
 inline constexpr std::string_view kDisplayHeapName = "WaterData_Client";
 
 // kiln-game-value: kept: the game's own log lines when a player's water display memory or its message buffer is full (the
-// same text on all six pinned client builds; C:0x1e14740 / 0x1e14550 on 27410447, both through the game's logger).
+// same text on all six pinned client builds, through the game's logger; C: addresses on 27410447). A full display heap
+// reaches two "[client][water]" lines, both on AllowNull calls: a flowing chunk's columns (0x1e14610) and the chunk map's
+// growth (0x1e14670). The flowing chunk's record line (0x1e145b0, matched by the same prefix) and "Failed to allocate new
+// Client Chunk" (0x1e14740) sit on the null branches of flags-8 calls: kept in case a game update adds AllowNull there.
+// The message line is 0x1e14550.
 inline constexpr std::string_view kClientChunkFullLine = "[Client][Water] Failed to allocate new Client Chunk";
+inline constexpr std::string_view kClientFlowChunkFullLine = "[client][water] Cannot allocate WaterflowChunk";
+inline constexpr std::string_view kClientChunkMapFullLine = "[client][water] Cannot insert WaterflowChunk into Map";
 inline constexpr std::string_view kClientMessageFullLine = "[Client][Water] Declined Message. Message data allocator is full";
 
 enum class ClientWaterFull : uint8_t {
     None = 0,
-    Chunk = 1,    // the display heap refused a new chunk
+    Chunk = 1,    // the display heap refused water: a chunk, its columns, or the chunk map's growth
     Message = 2,  // the fixed 6 MiB buffer for water messages waiting to be applied (carved out of it) refused one
 };
 
-// Which of the two lines a game log line is (kiln.log's one-time client warning).
+// Which of the game's lines a game log line is (kiln.log's one-time client warning).
 inline ClientWaterFull client_water_full(std::string_view line) noexcept {
-    if (line.find(kClientChunkFullLine) != std::string_view::npos) return ClientWaterFull::Chunk;
+    if (line.find(kClientFlowChunkFullLine) != std::string_view::npos ||
+        line.find(kClientChunkMapFullLine) != std::string_view::npos ||
+        line.find(kClientChunkFullLine) != std::string_view::npos)
+        return ClientWaterFull::Chunk;
     if (line.find(kClientMessageFullLine) != std::string_view::npos) return ClientWaterFull::Message;
     return ClientWaterFull::None;
 }
@@ -122,9 +133,9 @@ enum class DisplayGrowth : uint8_t {
     Unavailable = 3,  // the shared registry, the hook or the last attach failed (its own line said why)
 };
 
-// What kiln.log says once when the game logs one of its two lines (or nothing). The chunk line comes only when the display
-// heap could not give a chunk, so with growth on it means Kiln could not grow it; the message buffer is a fixed 6 MiB block
-// inside the heap that Kiln never grows. Either way the line is said only where growth did not help.
+// What kiln.log says once when the game logs one of its lines (or nothing). A chunk line (ClientWaterFull::Chunk) comes only
+// when the display heap gave a null, so with growth on it means Kiln could not grow it; the message buffer is a fixed 6 MiB
+// block inside the heap that Kiln never grows. Either way the line is said only where growth did not help.
 enum class DisplayNote : uint8_t {
     None = 0,
     GrowthOff = 1,       // the chunk line, growth off by kiln/config/build.json
