@@ -23,6 +23,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
 
     private static readonly List<DrawnText> Texts = [];
     private static readonly List<string> ButtonIds = [];
+    private static readonly List<string> SelectableIds = [];
     private static readonly Stack<UiToken?> PushedTextColor = new();
     private static float _scale = 1f, _textScale = 1f, _canvasW = 1920f, _canvasH = 1080f;
     private static float _bodyX = 356f, _bodyY = 154f, _bodyW = 921f, _bodyH = 804f;
@@ -241,6 +242,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h)
     {
         var id = Str(label);
+        SelectableIds.Add(id);
         _lastSelectableFocused = _focusSelectableId is not null && id == _focusSelectableId && (flags & (uint)UiSelectableFlags.Disabled) == 0;
         if (_clickButtonId == id && (flags & (uint)UiSelectableFlags.Disabled) == 0)
         {
@@ -492,6 +494,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         _bodyH = Math.Max(40f * s, split.Book.Height - 221f * s);
         Texts.Clear();
         ButtonIds.Clear();
+        SelectableIds.Clear();
         var ui = new UiDraw();
         ui.Frame.Width = (int)width;
         ui.Frame.Height = (int)height;
@@ -700,7 +703,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         var page = new PageKeys();
         var previous = "##kiln.keys." + other.Id + ".k";
         Draw(page, previous);
-        _clickButtonId = "##kiln.keys.inspect." + a.Id;
+        _clickButtonId = "##kiln.keys." + a.Id + ".name";
         var (_, info, _, _, _) = Draw(page, previous, mouse: true);
         Assert.Null(_clickButtonId);
         Assert.Contains("Search the world map", Join(info));
@@ -712,6 +715,21 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Draw(page, mouse: true);
         Assert.True(page.Capture.Armed);
         Assert.Equal(a.Id, page.Capture.Id);
+    }
+
+    [Fact]
+    public void Every_hit_on_the_list_has_its_own_id_when_one_action_id_looks_like_another_rows_name_target()
+    {
+        // binding ids are any text: "inspect.<x>"'s keyboard cell and "<x>.k"'s name target must not share an ImGui id
+        var x = Guid.NewGuid().ToString("N");
+        Register("inspect." + x, "F7", "Lookalike cell", "Lookalike A");
+        Register(x + ".k", "F8", "Lookalike name", "Lookalike B");
+        var page = new PageKeys();
+        page.SearchForTests("Lookalike");
+        Draw(page, mouse: true);
+        var ids = SelectableIds.Where(i => i.StartsWith("##kiln.keys.", StringComparison.Ordinal)).ToList();
+        Assert.Contains("##kiln.keys.inspect." + x + ".k", ids);
+        Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());
     }
 
     [Fact]

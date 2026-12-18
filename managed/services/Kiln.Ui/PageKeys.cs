@@ -96,7 +96,7 @@ internal sealed class PageKeys : IKilnPage
         {
             _keyboard = Cells(KeyDevice.Keyboard, ".k");
             _controller = Cells(KeyDevice.Controller, ".c");
-            InspectHit = "##kiln.keys.inspect." + a.Id;
+            InspectHit = "##kiln.keys." + a.Id + ".name";  // after the id, as the cells' ".k"/".c": never another row's
             Shared = KeysModel.SharedWith(a, clashes);
             SharedLine = KeysModel.SharedLine(Shared);
 
