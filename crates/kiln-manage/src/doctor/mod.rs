@@ -102,7 +102,7 @@ pub enum Check {
     RuntimeInLibrary,
     /// Dynamic Solid VoxelStore expansion or worlds exceeding vanilla's building-memory envelope (0.2.0-dev.33.10+).
     VoxelStore,
-    /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.18).
+    /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.17).
     CompatLayers,
 }
 

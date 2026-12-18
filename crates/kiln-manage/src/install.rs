@@ -197,7 +197,7 @@ pub struct InstallState {
     /// bundle puts them back. Empty from older backends.
     #[serde(default)]
     pub missing_files: Vec<String>,
-    /// (0.2.0-dev.33.18) True when `dinput8.dll` is in [`missing_files`](Self::missing_files) and ShroudForge's
+    /// (0.2.0-dev.33.17) True when `dinput8.dll` is in [`missing_files`](Self::missing_files) and ShroudForge's
     /// recycle bin (`shroudforge/recycle-bin/<entry>/manifest.json`, reason `"Removed legacy ShroudForge DLLs"`)
     /// shows ShroudForge's Updater moved Kiln's loader there. Runtime names ShroudForge's Updater instead of blaming
     /// an antivirus.

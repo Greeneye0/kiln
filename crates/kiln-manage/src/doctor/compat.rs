@@ -1,4 +1,4 @@
-//! (0.2.0-dev.33.18, MrIngramm) Kiln Doctor's check and repair for Windows compatibility layers
+//! (0.2.0-dev.33.17, MrIngramm) Kiln Doctor's check and repair for Windows compatibility layers
 //! (`AppCompatFlags\Layers`, `crate::compat_layers`):
 //! - Per-user (`HKCU`) breaking layers (`RUNASADMIN`, `RUNASHIGHEST`, `ELEVATECREATEPROCESS`, and older Windows
 //!   compatibility modes) on the game's exes, `<game>\shroudforge\shroudforge.exe`, and the launcher are repaired

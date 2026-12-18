@@ -1,4 +1,4 @@
-// (0.2.0-dev.33.18, MrIngramm) Kiln Doctor compatibility-layer cards in mock mode:
+// (0.2.0-dev.33.17, MrIngramm) Kiln Doctor compatibility-layer cards in mock mode:
 // - HKCU (per-user): lists exact HKCU AppCompatFlags\Layers changes in confirm, repairs on Yes (keeping display flags
 //   like HIGHDPIAWARE), and Undo puts the original values back.
 // - HKLM (all users): explains administrator rights are needed, shows manual steps, points to Windows settings without

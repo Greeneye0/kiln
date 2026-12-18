@@ -648,7 +648,7 @@ impl UndoRecord {
         current || (self.action == Action::AppcompatLayer && self.legacy_layer_record())
     }
 
-    /// A record from a helper before 0.2.0-dev.33.18, which cleared one value only (this game's `enshrouded.exe`) with
+    /// A record from a helper before 0.2.0-dev.33.17, which cleared one value only (this game's `enshrouded.exe`) with
     /// a narrower rule: RUNASADMIN and the compatibility modes went, RUNASHIGHEST and ELEVATECREATEPROCESS stayed, and
     /// only `~` and `$` counted as markers. Its exact transition is still allowed, so an Undo made before an update
     /// still works.

@@ -602,7 +602,7 @@ export interface InstallState {
   /** (29.18) The files of `modified` that are not in the game folder at all: deleted, or removed or quarantined by an
    *  antivirus. A reinstall of the installed bundle (Runtime's Repair) puts them back. Absent from older backends. */
   missingFiles?: string[];
-  /** (0.2.0-dev.33.18) True when `dinput8.dll` is in `missingFiles` and ShroudForge's recycle bin shows ShroudForge's
+  /** (0.2.0-dev.33.17) True when `dinput8.dll` is in `missingFiles` and ShroudForge's recycle bin shows ShroudForge's
    *  Updater moved it ("Removed legacy ShroudForge DLLs"). Absent/false otherwise. */
   dinput8RecycledByShroudforge?: boolean;
   /** A file the installer cannot safely replace yet, with the reason. */

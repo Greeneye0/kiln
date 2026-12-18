@@ -405,7 +405,7 @@ fn appcompat_layer_covers_shroudforge_launcher_and_server_with_undo_and_allowlis
     assert_eq!(rs.value(LAYERS, srv).unwrap(), Some(RegData::Sz("~ RUNASADMIN".into())));
 }
 
-/// Undo records written by the helper before 0.2.0-dev.33.18 (one value, the narrower rule: RUNASHIGHEST and `#`
+/// Undo records written by the helper before 0.2.0-dev.33.17 (one value, the narrower rule: RUNASHIGHEST and `#`
 /// stayed) are still undone exactly; a forged record that only looks old is still refused.
 #[test]
 fn appcompat_layer_undo_records_from_older_helpers_still_undo() {

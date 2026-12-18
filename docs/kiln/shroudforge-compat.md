@@ -773,7 +773,7 @@ set to run as administrator for the account, started both windows and that keybo
 none after the call (dev33/out/b3317-sf-elevation/review-win). Not yet seen with ShroudForge's real runtime or in a
 game. If a helper still fails with 740, kiln.log says what it means and what to untick once per start, and a
 short line for each later helper; the support report lists the values (`compat-run-as-admin`) and the standby feed
-(section 5.6) gives mod shortcuts the game's keys. Since 0.2.0-dev.33.18, Kiln Doctor (`compat-layers`) detects
+(section 5.6) gives mod shortcuts the game's keys. Since 0.2.0-dev.33.17, Kiln Doctor (`compat-layers`) detects
 `RUNASADMIN` (and other breaking compatibility layers) on the game's exes, `shroudforge\shroudforge.exe` and
 `kiln-launcher.exe` in HKCU and HKLM: it clears the player's own HKCU layers after confirmation with Undo, and for
 all-users HKLM values explains that administrator rights are needed and offers either the single elevated fix in
@@ -1723,7 +1723,7 @@ edits: the fork's `kiln/UPSTREAM-PATCHES.md` and `kiln/README.md` ("Merging upst
   ShroudForge: if an older ShroudForge's record lists its own `dinput8.dll`, the `dinput8.dll` there (Kiln's loader)
   goes to ShroudForge's recycle bin and Kiln does not start until it is put back. Kiln can't stop that program; the
   launcher's Runtime page lists the missing `dinput8.dll` (`kiln_manage::install::missing_files`) and its Repair puts it
-  back. Since 0.2.0-dev.33.18, when ShroudForge's recycle bin (`shroudforge/recycle-bin/*/manifest.json`, entry
+  back. Since 0.2.0-dev.33.17, when ShroudForge's recycle bin (`shroudforge/recycle-bin/*/manifest.json`, entry
   `"Removed legacy ShroudForge DLLs"`) shows ShroudForge's Updater moved Kiln's `dinput8.dll`, the Runtime page names
   ShroudForge's Updater instead of blaming an antivirus. Proof is an entry newer than Kiln's last install or Repair whose
   `files` list holds `dinput8.dll` with the install receipt's SHA-256; `restorePaths` alone (the Updater asked for the
