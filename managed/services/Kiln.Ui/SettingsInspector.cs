@@ -134,7 +134,9 @@ internal sealed class SettingsInspector
     {
         var s = ctx.Scale;
         var p = ui.Cursor;  // the panel's inside (it scrolls when the text is long)
-        float x0 = panel.WindowX + 35 * s, x1 = panel.WindowX + panel.WindowWidth - 35 * s - (p.ScrollMaxY > 0 ? 14 * s : 0);
+        // the text gives the scroll bar its gutter while the panel scrolls; a preview always leaves it (kiln#340, below)
+        float x0 = panel.WindowX + 35 * s, xEnd = panel.WindowX + panel.WindowWidth - 35 * s;
+        var x1 = xEnd - (p.ScrollMaxY > 0 ? SettingPreviewLayout.ScrollGutterUnits * s : 0);
         var w = x1 - x0;
         var top = panel.WindowY - p.ScrollY;
 
@@ -184,13 +186,16 @@ internal sealed class SettingsInspector
             textEnd = SettingsDraw.Paragraph(ui, t, about, AboutStyle, UiToken.Sub, x0, y + TitleToAbout * s - (bodyLh + titleLh) / 2, w, s);
 
         // Optional local PNG / sprite-sheet preview under the description; absent, loading or invalid previews leave
-        // the normal layout untouched.
+        // the normal layout untouched. It is fitted to the column less the scroll bar's gutter whether or not the bar shows
+        // (SettingPreviewLayout.FitWidth), left-aligned like a preview the height cap narrows: its size, and so the panel's
+        // height, never swings with last frame's scroll range (kiln#340's on/off flicker).
         var preview = SettingPreviewResolver.Resolve(f, shown, highlightedChoice);
         var cy = textEnd - bodyLh / 2 + 65 * s;
         if (preview is not null && f.PreviewOwner is { } previewOwner &&
             _previews.TryGet(previewOwner, f.Key, preview, out var ready))
         {
-            var (pw, ph) = SettingPreviewLayout.Fit(ready.Sheet.FrameWidth, ready.Sheet.FrameHeight, w, panel.WindowHeight, s);
+            var (pw, ph) = SettingPreviewLayout.Fit(ready.Sheet.FrameWidth, ready.Sheet.FrameHeight,
+                SettingPreviewLayout.FitWidth(xEnd - x0, s), panel.WindowHeight, s);
             if (pw > 0f && ph > 0f)
             {
                 var previewY = textEnd + SettingPreviewLayout.TopGapUnits * s;

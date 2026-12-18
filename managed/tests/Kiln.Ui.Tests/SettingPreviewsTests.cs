@@ -160,6 +160,7 @@ public sealed unsafe class SettingPreviewsTests : IDisposable
     private static float _inspectorScrollY;
     private static float _inspectorWindowH = 760f;
     private static float _inspectorWindowW = 540f;
+    private static float _inspectorScrollMaxY = 400f;
     private static float _inspectorEndY;
     private static float _valueDividerY;
     private static bool _inInspector;
@@ -533,7 +534,7 @@ public sealed unsafe class SettingPreviewsTests : IDisposable
                 c.WindowWidth = _inspectorWindowW;
                 c.WindowHeight = _inspectorWindowH;
                 c.ScrollY = _inspectorScrollY;
-                c.ScrollMaxY = 400f;
+                c.ScrollMaxY = _inspectorScrollMaxY;
                 c.ScreenX = 1280;
                 c.ScreenY = 154 - _inspectorScrollY;
                 return c;
@@ -589,6 +590,7 @@ public sealed unsafe class SettingPreviewsTests : IDisposable
         _inspectorScrollY = 0f;
         _inspectorWindowH = 760f;
         _inspectorWindowW = 540f;
+        _inspectorScrollMaxY = 400f;
         _inspectorEndY = 0f;
         _valueDividerY = 0f;
         _inInspector = _inBody = false;
@@ -1247,6 +1249,111 @@ public sealed unsafe class SettingPreviewsTests : IDisposable
         Assert.Contains(DrawnTexts, t => t.Contains("Last value was refused", StringComparison.Ordinal));
         Assert.Contains(DrawnTexts, t => t.Contains("scale-mod · map.trackingRadius", StringComparison.Ordinal));
         Assert.True(_inspectorEndY > _valueDividerY);          // scroll extent includes preview and every section below it
+
+        cache.ReleaseAll();
+        Assert.Empty(LiveImages);
+    }
+
+    // kiln#340 (Greeneye): an 804 x 420 preview under a toggle's three-line description in a panel 540 wide at scale 1 (a
+    // column 470 wide, 456 less the scroll bar's gutter), 900 tall: the width limits the preview, not the height cap.
+    private (SettingsInspector Inspector, SettingsOwner Owner, SettingField Field, ShellPageContext Ctx, SettingPreviewCache Cache) AerialMap340()
+    {
+        var (_, owner, dir, _) = MakeFolderMod("worst-map", "mod-340");
+        File.WriteAllBytes(Path.Combine(dir, "previews", "aerial.png"), PngSynth.Create(804, 420, 0x34));
+        var field = new SettingField
+        {
+            Key = "worst-map/aerialMap",
+            Label = "Aerial map",
+            Description = "Use aerial photos for the world map and minimap. Requires The Worst Map Mod 1.3.73 or newer in a world. Dungeon maps keep their own artwork.",
+            Kind = SettingControl.Toggle,
+            Value = true,
+            Default = false,
+            Preview = new ConfigPreview("previews/aerial.png"),
+            PreviewOwner = owner,
+        };
+        var ownerModel = new SettingsOwner("worst-map", "Worst Map Mod", SettingsOwnerKind.Mod, [field], "worst-map");
+        var cache = new SettingPreviewCache(schedule: work => work(), register: false);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Scale = 1f, Content = new PageRect(356, 154, 1492, 804) };
+        _inspectorWindowW = 540f;
+        _inspectorWindowH = 900f;
+        var inspector = new SettingsInspector(cache);
+        inspector.Draw(_ui, ctx, UiGameLook.Tokens, ownerModel, field, true, (_, _) => { }, (_, _) => null, 540f, 900f);  // loads it
+        return (inspector, ownerModel, field, ctx, cache);
+    }
+
+    // One frame of the inspector given last frame's scroll range: the preview drawn and the content's height (End(): the
+    // cursor at the content's end, then a 1-unit item).
+    private (DrawnImageCall Image, float ContentHeight) InspectorFrame(SettingsInspector inspector, ShellPageContext ctx,
+        SettingsOwner owner, SettingField field, float scrollMaxY)
+    {
+        DrawnImages.Clear();
+        _inspectorScrollMaxY = scrollMaxY;
+        _inspectorEndY = 0f;
+        _ui.Frame.Number++;
+        inspector.Draw(_ui, ctx, UiGameLook.Tokens, owner, field, true, (_, _) => { }, (_, _) => null, _inspectorWindowW, _inspectorWindowH);
+        Assert.Single(DrawnImages);
+        return (DrawnImages[0], _inspectorEndY + 1f);
+    }
+
+    [Fact]
+    public void Preview_340_keeps_its_size_whether_or_not_the_inspector_scrolls()
+    {
+        var (inspector, owner, field, ctx, cache) = AerialMap340();
+
+        var still = InspectorFrame(inspector, ctx, owner, field, scrollMaxY: 0f);
+        var scrolled = InspectorFrame(inspector, ctx, owner, field, scrollMaxY: 5f);
+
+        // fitted to the column less the scroll bar's gutter (540 - 2 x 35 - 14) either way; the height cap (280) not reached
+        Assert.Equal(456f, still.Image.Width, 3);
+        Assert.Equal(456f * 420f / 804f, still.Image.Height, 3);
+        Assert.Equal(still.Image.Width, scrolled.Image.Width);
+        Assert.Equal(still.Image.Height, scrolled.Image.Height);
+        // the text narrows with the bar and only gets taller: once the bar shows, the content cannot fall back under the view
+        Assert.True(scrolled.ContentHeight >= still.ContentHeight, $"scrolled {scrolled.ContentHeight} < still {still.ContentHeight}");
+
+        // the same at a larger Kiln size: the gutter scales with it
+        ctx.Scale = 1.5f;
+        var stillBig = InspectorFrame(inspector, ctx, owner, field, scrollMaxY: 0f);
+        var scrolledBig = InspectorFrame(inspector, ctx, owner, field, scrollMaxY: 5f);
+        Assert.Equal((540f - 70f * 1.5f) - 14f * 1.5f, stillBig.Image.Width, 3);
+        Assert.Equal(stillBig.Image.Width, scrolledBig.Image.Width);
+        Assert.Equal(stillBig.Image.Height, scrolledBig.Image.Height);
+        Assert.True(scrolledBig.ContentHeight >= stillBig.ContentHeight, $"scrolled {scrolledBig.ContentHeight} < still {stillBig.ContentHeight}");
+
+        cache.ReleaseAll();
+        Assert.Empty(LiveImages);
+    }
+
+    [Fact]
+    public void Inspector_340_scroll_bar_settles_when_a_preview_overflows_the_panel_by_a_few_pixels()
+    {
+        var (inspector, owner, field, ctx, cache) = AerialMap340();
+
+        // the panel 3 pixels shorter than its content without a scroll bar ("a few pixels" in the report), still tall enough
+        // that the width, not the height cap, limits the preview (with the gutter or without it)
+        var calm = InspectorFrame(inspector, ctx, owner, field, scrollMaxY: 0f);
+        var viewH = calm.ContentHeight - 3f;
+        Assert.Equal(SettingPreviewLayout.Fit(804, 420, 456f, 900f, 1f), SettingPreviewLayout.Fit(804, 420, 456f, viewH, 1f));
+        Assert.True(SettingPreviewLayout.Fit(804, 420, 470f, viewH, 1f).Height > SettingPreviewLayout.Fit(804, 420, 456f, viewH, 1f).Height);
+        _inspectorWindowH = viewH;
+
+        // as Dear ImGui does: a frame's scroll range is the last frame's content less the view
+        var scrollMax = 0f;
+        var bars = "";
+        var sizes = new HashSet<(float, float)>();
+        for (var frame = 0; frame < 12; frame++)
+        {
+            var (img, contentH) = InspectorFrame(inspector, ctx, owner, field, scrollMax);
+            bars += scrollMax > 0f ? '|' : '.';
+            sizes.Add((img.Width, img.Height));
+            scrollMax = Math.Max(0f, contentH - viewH);
+        }
+
+        // the bar comes once and stays (before: on and off every frame, ".|.|.|.|.|.|", about 12 times a second)
+        Assert.Equal("." + new string('|', 11), bars);
+        Assert.Single(sizes);
 
         cache.ReleaseAll();
         Assert.Empty(LiveImages);
