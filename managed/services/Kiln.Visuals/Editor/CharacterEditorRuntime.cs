@@ -44,6 +44,8 @@ internal static unsafe class CharacterEditorRuntime
     private const int ErrUnavailable = 3;
     private const int ErrRevoked = 6;
     private const int MaxEventsPerPump = 64;
+    // Used only inside Pump while _pumping is held (Pump runs every UI and service tick: no 4 KB array each time).
+    private static readonly CharacterEditorNative.EventStruct[] PumpBuffer = new CharacterEditorNative.EventStruct[16];
     private const ulong InternalDraftOwnerFallback = 0x4b494c4e44524146ul; // "KILNDRAF"
 
     private static readonly JsonSerializerOptions OverlayJsonOptions = new()
@@ -1007,7 +1009,7 @@ internal static unsafe class CharacterEditorRuntime
         if (Interlocked.Exchange(ref _pumping, 1) != 0) return;
         try
         {
-            var buf = new CharacterEditorNative.EventStruct[16];
+            var buf = PumpBuffer;
             var total = 0;
             while (total < MaxEventsPerPump)
             {

@@ -297,7 +297,8 @@ private:
 
     void push_event_locked(const KilnCharEditorEvent& ev);
     void clear_editor_previews_locked(bool also_creator_visuals);
-    std::vector<TabDef> sorted_tabs_for_mode_locked(uint32_t mode) const;
+    // Pointers into tabs_: valid only while mu_ is held (per-frame callers copy what they keep, never every tab).
+    std::vector<const TabDef*> sorted_tabs_for_mode_locked(uint32_t mode) const;
     std::vector<SlotAssignment> compute_slots_locked(uint32_t mode) const;
     void render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::vector<KilnCharEditorEvent>& out_events);
 
