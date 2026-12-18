@@ -138,10 +138,13 @@ public sealed class MapTerrainTests : IDisposable
         public Dictionary<string, Func<byte[]?>> Blobs = new();
         public string? Why;
         public int Listed;
+        public ManualResetEventSlim? Listing, Release;  // a listing that holds until the test releases it
 
         IReadOnlyDictionary<string, MapTerrainRuntime.Part>? MapTerrainRuntime.ISource.Parts(out string why)
         {
             ++Listed;
+            Listing?.Set();
+            Release?.Wait(TimeSpan.FromSeconds(30));
             why = Why ?? "";
             return Why == null ? Parts : null;
         }
@@ -275,6 +278,38 @@ public sealed class MapTerrainTests : IDisposable
         Assert.Throws<ArgumentException>(() => MapTerrain.ReadHeights(new MapWorldBounds(5, 5, 5, 6), 1, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => MapTerrain.ReadHeights(MapTerrain.World, 0, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => MapTerrain.ReadHeights(MapTerrain.World, 4097, 4096));
+    }
+
+    [Fact]
+    public void AReadWhileAnotherThreadLoadsDoesNotWaitForIt()
+    {
+        // review of 0.2.0-dev.33.18: the game's frame must not stall behind a task's first load
+        var s = FakeSource.Whole(0);
+        s.Listing = new ManualResetEventSlim();
+        s.Release = new ManualResetEventSlim();
+        MapTerrainRuntime.Source = s;
+        var loader = Task.Run(() => MapTerrain.Available);
+        Assert.True(s.Listing.Wait(TimeSpan.FromSeconds(10)));
+        Assert.False(MapTerrain.Available);
+        Assert.Contains("another thread", MapTerrain.UnavailableReason);
+        Assert.Null(MapTerrain.HeightAt(10, 10));
+        Assert.Null(MapTerrain.ReadHeights(MapTerrain.World, 2, 2));
+        s.Release.Set();
+        Assert.True(loader.Wait(TimeSpan.FromSeconds(10)) && loader.Result);
+        Assert.True(MapTerrain.Available);
+        Assert.Equal(1, s.Listed);                          // the waiting calls did not list again
+        Assert.Equal(100 + 9 - 127.5f, MapTerrain.HeightAt(1, 10239)!.Value, 2);
+    }
+
+    [Fact]
+    public void AGridReadRowByRowIsTheModelsGrid()
+    {
+        MapTerrainRuntime.Source = FakeSource.Whole(0);
+        var m = MapTerrainRuntime.Model(out _)!;
+        var area = new MapWorldBounds(-300, 1500, 9000, 10400);
+        var expected = m.Grid(area, 37, 23)!;
+        Assert.Equal(expected, MapTerrain.ReadHeights(area, 37, 23));
+        Assert.True(float.IsNaN(expected[0]));               // the first column is past the world's west edge
     }
 
     [Fact]

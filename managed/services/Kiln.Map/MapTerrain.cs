@@ -15,8 +15,11 @@ namespace Kiln;
 /// as the game ships it (one height a metre), not caves, overhangs, player building or terraforming. Read-only. Since
 /// 0.2.0-dev.33.18 (kiln#330), experimental (<c>KILNX002</c>): read with the launcher's recipe from the game's map data,
 /// checked in Kiln's tests, not yet compared with the ground in a player's game.</summary>
-/// <remarks>The first read loads the map's coarse heights (about 3 MB) and each 1024 m tile of fine heights as a read
-/// first needs it (1 MB each; the 32 used last are kept). Every member works on any thread; reads are serialised.</remarks>
+/// <remarks>The first call looks the map's textures up among the game's UI textures and loads the coarse heights (about
+/// 3 MB); each 1024 m tile of fine heights is decoded when a read first needs it (1 MB each; the 32 used last are kept).
+/// Both take a moment, so make the first calls from a task, not the game's frame. Every member works on any thread and
+/// never waits for another thread's first load (it answers "not available" meanwhile); a grid is read row by row, so
+/// other threads' reads wait at most for one row.</remarks>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static class MapTerrain
 {
@@ -28,9 +31,9 @@ public static class MapTerrain
     public const int MaxGridCells = 4096 * 4096;
 
     /// <summary>Whether the heights can be read here: a game client whose map data Kiln found in the expected form. The
-    /// first call looks for it (and loads the coarse heights). False on a dedicated server (it has no map textures), while
-    /// the game has not opened its data yet, and when this game build's map data has another form;
-    /// <see cref="UnavailableReason"/> says why.</summary>
+    /// first call looks for it (and loads the coarse heights; asked again 10 s after a miss). False on a dedicated server
+    /// (it has no map textures), while the game has not opened its data yet, while another thread is loading it, and when
+    /// this game build's map data has another form; <see cref="UnavailableReason"/> says why.</summary>
     [AnyThread]
     public static bool Available => MapTerrainRuntime.Model(out _) != null;
 
@@ -38,9 +41,9 @@ public static class MapTerrain
     [AnyThread]
     public static string UnavailableReason => MapTerrainRuntime.Model(out var why) != null ? "" : why;
 
-    /// <summary>The terrain height at world position (<paramref name="x"/>, <paramref name="z"/>) in metres (the launcher's
-    /// admin map uses the same heights as <see cref="WorldPosition.Y"/> for its teleports; not yet compared with the ground
-    /// in a running game), bilinear between the four nearest one-metre samples. Null outside
+    /// <summary>The terrain height at world position (<paramref name="x"/>, <paramref name="z"/>) in metres, the scale of
+    /// <see cref="WorldPosition.Y"/> (the launcher's admin map reads the same data for its teleport heights; not yet
+    /// compared with the ground in a running game), bilinear between the four nearest one-metre samples. Null outside
     /// <see cref="World"/> (or a coordinate that is not finite), while the heights cannot be read
     /// (<see cref="UnavailableReason"/>) and while the game cannot give the spot's 1024 m tile yet.</summary>
     /// <param name="x">Metres east.</param>
@@ -56,7 +59,8 @@ public static class MapTerrain
     /// <summary>The heights over <paramref name="area"/> as a grid of <paramref name="columns"/> x <paramref name="rows"/>
     /// cells, row by row from the north-west (the order of an image's pixels), each the height at its cell's centre as
     /// <see cref="HeightAt"/> gives it, <see cref="float.NaN"/> outside <see cref="World"/>. Null while the heights cannot be
-    /// read (<see cref="UnavailableReason"/>) and while the game cannot give one of the area's 1024 m tiles yet.</summary>
+    /// read (<see cref="UnavailableReason"/>) and while the game cannot give one of the area's 1024 m tiles yet. A big grid
+    /// takes seconds (4096 x 4096 is 16.8 million heights, plus the tiles it decodes): read it in a task.</summary>
     /// <param name="area">The world rectangle; it may reach past <see cref="World"/>.</param>
     /// <param name="columns">Cells west to east, at least 1.</param>
     /// <param name="rows">Cells north to south, at least 1.</param>
@@ -73,7 +77,12 @@ public static class MapTerrain
             throw new ArgumentOutOfRangeException(nameof(columns), $"a grid has at most {MaxGridCells} cells");
         var model = MapTerrainRuntime.Model(out _);
         if (model == null) return null;
-        lock (model) return model.Grid(area, columns, rows);
+        // a row at a time: a big grid never holds the model (and another thread's HeightAt) for more than one row
+        var heights = new float[columns * rows];
+        for (var j = 0; j < rows; ++j)
+            lock (model)
+                if (!model.GridRow(area, columns, rows, j, heights)) return null;
+        return heights;
     }
 }
 
@@ -157,24 +166,29 @@ internal sealed class MapTerrainModel
     public float[]? Grid(MapWorldBounds area, int columns, int rows)
     {
         var heights = new float[columns * rows];
-        var cw = area.Width / columns;
-        var ch = area.Depth / rows;
         for (var j = 0; j < rows; ++j)
-        {
-            var z = area.MaxZ - (j + 0.5) * ch;
-            for (var i = 0; i < columns; ++i)
-            {
-                var x = area.MinX + (i + 0.5) * cw;
-                if (x < 0 || z < 0 || x > WorldMetres || z > WorldMetres)
-                {
-                    heights[j * columns + i] = float.NaN;
-                    continue;
-                }
-                if (HeightAt(x, z) is not { } h) return null;
-                heights[j * columns + i] = h;
-            }
-        }
+            if (!GridRow(area, columns, rows, j, heights)) return null;
         return heights;
+    }
+
+    /// <summary>Row <paramref name="j"/> (from the north) of that grid into <paramref name="heights"/>; false when a tile it
+    /// needs cannot be read now.</summary>
+    public bool GridRow(MapWorldBounds area, int columns, int rows, int j, float[] heights)
+    {
+        var cw = area.Width / columns;
+        var z = area.MaxZ - (j + 0.5) * (area.Depth / rows);
+        for (var i = 0; i < columns; ++i)
+        {
+            var x = area.MinX + (i + 0.5) * cw;
+            if (x < 0 || z < 0 || x > WorldMetres || z > WorldMetres)
+            {
+                heights[j * columns + i] = float.NaN;
+                continue;
+            }
+            if (HeightAt(x, z) is not { } h) return false;
+            heights[j * columns + i] = h;
+        }
+        return true;
     }
 
     /// <summary>The fine tile holding lattice tile (column, row from the north), read on first use; the last
@@ -226,7 +240,7 @@ internal static partial class MapTerrainRuntime
     }
 
     private static readonly object Gate = new();
-    private static MapTerrainModel? _model;
+    private static volatile MapTerrainModel? _model;
     private static string _why = "";
     private static long _retryAt;
 
@@ -243,14 +257,26 @@ internal static partial class MapTerrainRuntime
         }
     }
 
+    /// <summary>The loaded heights, or null with the reason. Loads on the first call (and 10 s after a miss); a call
+    /// while another thread loads does not wait for it (the game's frame must not stall behind a task's first read).</summary>
     internal static MapTerrainModel? Model(out string why)
     {
-        lock (Gate)
+        if (_model is { } loaded)
         {
-            if (_model != null)
+            why = "";
+            return loaded;
+        }
+        if (!Monitor.TryEnter(Gate))
+        {
+            why = "the map's heights are being read on another thread; ask again in a moment";
+            return null;
+        }
+        try
+        {
+            if (_model is { } m)
             {
                 why = "";
-                return _model;
+                return m;
             }
             var now = Environment.TickCount64;
             if (_retryAt != 0 && now < _retryAt)
@@ -258,10 +284,15 @@ internal static partial class MapTerrainRuntime
                 why = _why;
                 return null;
             }
-            _model = Load(Source, out _why);
-            _retryAt = _model == null ? now + RetryMs : 0;
+            var model = Load(Source, out _why);
+            _retryAt = model == null ? now + RetryMs : 0;
+            _model = model;
             why = _why;
-            return _model;
+            return model;
+        }
+        finally
+        {
+            Monitor.Exit(Gate);
         }
     }
 

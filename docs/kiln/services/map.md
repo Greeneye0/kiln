@@ -768,16 +768,19 @@ float[]? relief = MapTerrain.ReadHeights(new MapWorldBounds(4000, 2600, 5200, 38
   from the north-west) plus its offset: the launcher's recipe (`crates/kiln-manage/src/gameart/map.rs`). Lattice sample
   (column, row) is world (x, z) = (column, 10240 - row). `HeightAt` is bilinear between the four samples around the spot;
   a grid cell is the height at its centre.
-- **Cost.** The first call looks the textures up and loads the coarse heights (about 3 MB); each 1024 m tile is decoded
-  when a read first needs it (1 MB) and the 32 used last are kept. `ReadHeights` takes at most 4096 x 4096 cells
-  (`MapTerrain.MaxGridCells`); reads are serialised, so keep big grids off the game's threads (a task).
+- **Cost.** The first call looks the textures up among the game's UI textures and loads the coarse heights (about
+  3 MB); each 1024 m tile is decoded when a read first needs it (1 MB) and the 32 used last are kept. Both take a moment:
+  make the first calls from a task, not the game's frame. `ReadHeights` takes at most 4096 x 4096 cells
+  (`MapTerrain.MaxGridCells`, a 64 MB array); a grid that big reads 16.8 million heights plus the tiles it decodes and
+  takes seconds: read big grids in a task. It reads row by row, so another thread's `HeightAt` waits at most for one row.
 - **Where it cannot read.** `Available` is false and the reads return null on a dedicated server (it has no map
-  textures), while the game has not opened its data yet (asked again after 10 seconds), and when a game build's map data
-  has another form; `UnavailableReason` says which.
+  textures), while the game has not opened its data yet (asked again after 10 seconds), while another thread is loading
+  it (the call does not wait), and when a game build's map data has another form; `UnavailableReason` says which.
 - **Proven.** Host tests (`managed/tests/Kiln.Map.Tests/MapTerrainTests.cs`): the lattice, the tiles' places, bilinear
   reads, the grid, missing tiles, the tile cache and each refusal, over synthetic textures. **Not yet compared with the
-  ground in a running game**, and the texture lookup through kiln.assets has not run on a client yet. The launcher's admin
-  map uses the same recipe for its height read-out and its teleport heights.
+  ground in a running game**, and the texture lookup through kiln.assets has not run on a client yet. The launcher draws
+  its admin map's relief from the same textures with this recipe (`gameart/map.rs`); its teleport heights read the same
+  data, sampled more coarsely (no half-node shift, the nearest fine sample).
 
 ## Not covered yet, later without an API break
 
