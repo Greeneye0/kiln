@@ -15,7 +15,7 @@
 // ShroudForge reads the exe file's bytes there). A byte change of an operand only: a thread running the old or the
 // new read gets a whole instruction either way. Bytes that already read the screen centre (Flameborn Skills' own fix)
 // are left alone and never undone; other bytes refuse the fix. skills.page_overflow's detour on DrawNode relocates at
-// most 32 bytes of its prologue; the site is 0x396 + 8 bytes in (purchase_burst_sigdb_test.py).
+// most 20 bytes of its prologue (safetyhook's buffer holds 32); the site is 0x39e bytes in (purchase_burst_sigdb_test.py).
 #include "purchase_burst.h"
 
 #include <windows.h>
@@ -100,16 +100,21 @@ const KilnHooksInternalApi* patcher_table() {
 }
 
 // kiln/config/skills.json (the config folder: kiln/config, or the active profile's configDir) "purchaseBurstFix":
-// false switches the fix off; no file, another value or a file that does not parse leave it on.
+// false switches the fix off; no file, another value or a file that does not parse leave it on. Nothing throws out of
+// it (kiln_plugin_main is a C entry): a path the file system cannot take or an allocation failure leaves it on too.
 bool switched_on() {
     char path[1024];
     size_t len = 0;
     if (!g_api->path || g_api->path(KILN_PATH_CONFIG, path, sizeof path, &len) != KILN_OK || len >= sizeof path) return true;
-    std::ifstream file(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path), len)) / "skills.json");
-    if (!file) return true;
-    const auto doc = nlohmann::json::parse(file, nullptr, false);
-    if (!doc.is_object() || !doc.contains(kSwitch) || !doc[kSwitch].is_boolean()) return true;
-    return doc[kSwitch].get<bool>();
+    try {
+        std::ifstream file(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path), len)) / "skills.json");
+        if (!file) return true;
+        const auto doc = nlohmann::json::parse(file, nullptr, false);
+        const auto it = doc.is_object() ? doc.find(kSwitch) : doc.end();
+        return it == doc.end() || !it->is_boolean() || it->get<bool>();
+    } catch (...) {
+        return true;
+    }
 }
 
 bool sym(const char* n, uintptr_t* out) { return g_api->symbol(str(n), out) == KILN_OK && *out; }
