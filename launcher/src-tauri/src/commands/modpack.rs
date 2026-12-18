@@ -103,7 +103,21 @@ pub async fn modpack_pending(app: AppHandle, game_id: String) -> Result<Option<L
 #[tauri::command]
 pub async fn last_server_get(app: AppHandle, game_id: String) -> Result<Option<LastServer>, Error> {
     watch_last_server(&app);
-    blocking(move || kiln_manage::state::read_last_server(&game(&game_id)?.path)).await
+    blocking(move || {
+        let g = game(&game_id)?;
+        Ok(kiln_manage::state::read_last_server(&g.path)?.map(|last| with_hosted(last, &g.path)))
+    })
+    .await
+}
+
+/// `hosted` always set: a file from Kiln up to 0.2.0-dev.31.17 has none, and then the server id decides
+/// ([`LastServer::from_own_world`], as `modpack_pending` does), so the widget never calls the player's own world a server
+/// they joined.
+fn with_hosted(mut last: LastServer, game_dir: &std::path::Path) -> LastServer {
+    if last.hosted.is_none() {
+        last.hosted = Some(last.from_own_world(game_dir));
+    }
+    last
 }
 
 #[tauri::command]
@@ -260,6 +274,24 @@ mod tests {
         let mut r = refusal("2026-11-26T13:29:19Z", true);
         r.hosted = Some(true);
         assert!(worth_showing_in(&r, None, &dir), "a refusal from the own world still shows");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// last_server_get (Play's last-played widget): an older file without `hosted` gets it from the server id, so the
+    /// player's own world is never "Joined <their own server>"; a file that says it keeps its word.
+    #[test]
+    fn last_server_get_settles_hosted_for_older_files() {
+        let dir = std::env::temp_dir().join(format!("kl-last-server-hosted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("kiln/data/kiln-network")).unwrap();
+        let mut w = refusal("2026-12-18T20:00:00Z", false);
+        w.outcome = JoinOutcome::Welcome;
+        w.hosted = None;
+        assert_eq!(with_hosted(w.clone(), &dir).hosted, Some(false), "someone else's server");
+        std::fs::write(dir.join(kiln_manage::modpack::SERVER_ID_FILE), "srv-d09b032bfe63\n").unwrap();
+        assert_eq!(with_hosted(w.clone(), &dir).hosted, Some(true), "an older file: the game's own server id");
+        w.hosted = Some(false);
+        assert_eq!(with_hosted(w, &dir).hosted, Some(false), "the file's own word stands");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
