@@ -171,3 +171,27 @@ public sealed class Wardrobe : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_services_visuals_6
+{
+    using static DocSnippets.docs_services_visuals_6.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 263 "docs/kiln/services/visuals.md"
+if (Visuals.Available && Visuals.ColorsAvailable)
+{
+    Visuals.Set(player, VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(new Color(60, 125, 217))));
+    Visuals.Set(player, VisualOverride.HairColor(VisualSlot.Hair, CharacterCatalog.HairColors[3].Id));
+}
+if (Visuals.BodyAvailable)
+    Visuals.Set(player, VisualOverride.Hide(VisualSlot.Beard));
+#line default
+        }
+    }
+}
