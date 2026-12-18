@@ -193,6 +193,25 @@ public sealed class TilesAndUnitsTests
     }
 
     [Fact]
+    public void A_sliders_nudge_buttons_take_their_room_from_its_track_in_a_narrow_row_not_from_the_name()
+    {
+        // ControlWidth reads nothing of the UI for a slider
+        var f = new SettingField { Key = "r", Label = "Chest range", Kind = SettingControl.Slider, Min = 0, Max = 100, Step = 5 };
+        // 1080p at 100 %: an 866-unit row, the slider and its - / + buttons' 56 units (274)
+        Assert.Equal(218 + PageSettings.SliderNudgeUnits, PageSettings.ControlWidth(null!, f, null, 866, 1));
+        Assert.Equal(2 * (218 + PageSettings.SliderNudgeUnits), PageSettings.ControlWidth(null!, f, null, 2 * 866, 2));
+        // the smallest canvas (Kiln size 150 % at 1080p): a 445-unit row. Half of it, so the name keeps about the 203 units it
+        // had before the buttons (274 would leave it 147: "Frames a second", "Background opacity" cut)
+        var narrow = PageSettings.ControlWidth(null!, f, null, 445, 1);
+        Assert.Equal(222.5f, narrow);
+        Assert.True(445 - narrow - 24 >= 198);
+        // ... with the track still well over two knobs (the slider's floor): 2 pads, the value's gap and 52 units, the buttons
+        Assert.True(narrow - 2 * 9 - 14 - 52 - PageSettings.SliderNudgeUnits >= 80);
+        // never narrower than the slider alone
+        Assert.Equal(218f, PageSettings.ControlWidth(null!, f, null, 300, 1));
+    }
+
+    [Fact]
     public void A_unit_follows_its_number_after_a_no_break_space()
     {
         Assert.Equal(" m", SettingsText.UnitSuffix("m"));

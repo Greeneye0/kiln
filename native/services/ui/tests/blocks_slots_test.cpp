@@ -4,7 +4,8 @@
 // the player's own pick stays once it is no longer passed); set_next_item_open opens and closes a tree node with
 // KUI_COND_ALWAYS and ignores any other condition; item_state of a text field (active, edited, deactivated after an edit on
 // Enter); input_text_ex's flags (ENTER_RETURNS true only on Enter, READ_ONLY never changes the text, MULTILINE takes Enter
-// as a new line and stays active), a field cut to its capacity at a UTF-8 boundary, no buffer; the table's layout.
+// as a new line and stays active), a field cut to its capacity at a UTF-8 boundary, no buffer; button_ex's repeat mode
+// (KUI_BUTTON_REPEAT, 0.2.0-dev.33.18) with the mouse and with Enter held, and a plain button beside it; the table's layout.
 #include "../draw_slots.h"
 #include <cstdio>
 #include <cstring>
@@ -23,10 +24,11 @@ bool image_button(const char*, KilnHandle, float, float) { return false; }
 
 static_assert(offsetof(KilnUiBlocksApi, begin_tab_item_ex) == 8 && offsetof(KilnUiBlocksApi, set_next_item_open) == 16 &&
               offsetof(KilnUiBlocksApi, item_state) == 24 && offsetof(KilnUiBlocksApi, input_text_ex) == 32 &&
-              offsetof(KilnUiBlocksApi, input_flags) == 40 && sizeof(KilnUiBlocksApi) == 48);
+              offsetof(KilnUiBlocksApi, input_flags) == 40 && offsetof(KilnUiBlocksApi, button_ex) == 48 &&
+              sizeof(KilnUiBlocksApi) == 56);
 static_assert(KUI_TAB_SELECT == 1 && KUI_COND_ALWAYS == 0 && KUI_ITEM_ACTIVE == 1 && KUI_ITEM_DEACTIVATED == 2 &&
               KUI_ITEM_DEACTIVATED_AFTER_EDIT == 4 && KUI_ITEM_EDITED == 8 && KUI_INPUT_ENTER_RETURNS == 1 &&
-              KUI_INPUT_READ_ONLY == 2 && KUI_INPUT_MULTILINE == 4 && KUI_INPUT_PASSWORD == 8);
+              KUI_INPUT_READ_ONLY == 2 && KUI_INPUT_MULTILINE == 4 && KUI_INPUT_PASSWORD == 8 && KUI_BUTTON_REPEAT == 1);
 
 static int g_fail = 0, g_checks = 0;
 #define CHECK(cond)                                                     \
@@ -498,6 +500,91 @@ int main() {
         CHECK(!kui_draw::t_input_text_ex(S("##ml"), ml, sizeof ml, KUI_INPUT_PASSWORD | KUI_INPUT_MULTILINE, 100, 40));
         CHECK(GImGui->LastItemData.ID != ImGui::GetID("##ml"));
         end_frame();
+    }
+
+    // ---- button_ex (0.2.0-dev.33.18): without flags kiln.ui's button (true on the release, never again while held);
+    // KUI_BUTTON_REPEAT true on the press, then at the key repeat's rate while the mouse holds it over the button, none
+    // while the pointer is off it, none on the release; Space held while it has the focus repeats too, Enter presses once;
+    // item_state says ACTIVE while it is held ----
+    {
+        CHECK(!kui_draw::t_button_ex(S("-##outside"), 0, 0, KUI_BUTTON_REPEAT));  // outside a frame
+        ImGuiIO& io = ImGui::GetIO();
+        io.KeyRepeatDelay = 0.25f;
+        io.KeyRepeatRate = 0.05f;
+        struct Btn {
+            bool pressed;
+            uint32_t state;
+        };
+        auto btn = [&](uint32_t flags, bool focus = false) {
+            begin_frame();
+            ImGui::SetCursorScreenPos(ImVec2(20, 200));
+            if (focus) ImGui::SetKeyboardFocusHere();
+            Btn b{kui_draw::t_button_ex(S("-##step"), 40, 30, flags), kui_draw::t_item_state()};
+            end_frame();
+            return b;
+        };
+        auto count = [&](uint32_t flags, int frames) {
+            int n = 0;
+            for (int i = 0; i < frames; ++i) n += btn(flags).pressed ? 1 : 0;
+            return n;
+        };
+        move(40, 215);
+        btn(0);
+        btn(0);
+        button(true);
+        Btn b = btn(0);
+        CHECK(!b.pressed && (b.state & KUI_ITEM_ACTIVE));
+        CHECK(count(0, 60) == 0);  // held a second: a plain button does not repeat
+        button(false);
+        CHECK(btn(0).pressed);
+        CHECK(!(btn(0).state & KUI_ITEM_ACTIVE));
+
+        button(true);
+        b = btn(KUI_BUTTON_REPEAT);
+        CHECK(b.pressed && (b.state & KUI_ITEM_ACTIVE));  // on the press
+        CHECK(count(KUI_BUTTON_REPEAT, 14) == 0);         // not before the delay (0.25 s)
+        const int held = count(KUI_BUTTON_REPEAT, 46);    // to 1 s held: one each 0.05 s from 0.25 s
+        CHECK(held >= 14 && held <= 17);
+        move(300, 320);
+        CHECK(count(KUI_BUTTON_REPEAT, 12) == 0);  // off the button: paused
+        move(40, 215);
+        CHECK(count(KUI_BUTTON_REPEAT, 12) >= 2);  // back on it, still held: repeats again
+        button(false);
+        b = btn(KUI_BUTTON_REPEAT);
+        CHECK(!b.pressed);  // the release after repeats is no extra press
+        CHECK(!(btn(KUI_BUTTON_REPEAT).state & KUI_ITEM_ACTIVE));
+        CHECK(kui_draw::t_button_ex(S("-##outside"), 0, 0, 0) == false);
+
+        // the keyboard: the focus on the button with its cursor shown (as after an arrow key). Space held repeats (Dear
+        // ImGui keeps a held Space's activation); Enter presses once however long it is held (it activates on the press
+        // only), with the flag or without; Space without the flag presses once
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        move(-FLT_MAX, -FLT_MAX);
+        btn(KUI_BUTTON_REPEAT, true);
+        btn(KUI_BUTTON_REPEAT);  // the focus request's own activation lands here
+        ImGui::SetNavCursorVisible(true);
+        btn(KUI_BUTTON_REPEAT);
+        auto held_presses = [&](ImGuiKey k, uint32_t flags, bool* active) {
+            key(k);
+            int n = 0;
+            for (int i = 0; i < 61; ++i) n += btn(flags).pressed ? 1 : 0;
+            if (active) *active = (btn(flags).state & KUI_ITEM_ACTIVE) != 0;
+            key_up(k);
+            btn(flags);
+            return n;
+        };
+        bool active = false;
+        int pressed = held_presses(ImGuiKey_Space, KUI_BUTTON_REPEAT, &active);
+        CHECK(pressed >= 15 && pressed <= 18);  // the press, then one each 0.05 s from 0.25 s
+        CHECK(active);
+        CHECK(count(KUI_BUTTON_REPEAT, 10) == 0);  // let go: no more
+        CHECK(held_presses(ImGuiKey_Enter, KUI_BUTTON_REPEAT, nullptr) == 1);
+        CHECK(held_presses(ImGuiKey_Space, 0, &active) == 1);
+        CHECK(active);  // held, it is still the active item
+        CHECK(held_presses(ImGuiKey_Enter, 0, nullptr) == 1);
+        io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+        io.KeyRepeatDelay = 0.275f;
+        io.KeyRepeatRate = 0.050f;
     }
 
     // ---- no buffer: false, nothing drawn into ----

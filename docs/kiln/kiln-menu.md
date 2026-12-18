@@ -145,9 +145,12 @@ Open one to change its settings:
   follow the choice you hover or move to in an open drop-down or tile row without changing the setting until you pick it
   (with **Reduced motion** on, animated previews stay on frame 0). **# Show raw ID** shows the setting's name in the mod's
   file.
-- **Sliders**: drag them, use left and right (LT / RT held: ten steps), or turn the mouse wheel over one after resting
-  the pointer on it. Once the wheel adjusts a slider, you can move the pointer within that slider and keep
-  adjusting it. Move off the slider to scroll the page. Click the number to type an exact value.
+- **Sliders**: drag them, click the **-** and **+** buttons at the ends of the track (one step each; hold one to keep
+  stepping), use left and right (LT / RT held: ten steps), or turn the mouse wheel over one after resting the pointer on
+  it. Once the wheel steps a slider it stays on that slider, however fast you turn it, while the pointer stays on the
+  slider or just past its edges. Move the pointer off the slider (or, just past its edge, stop turning for a second) and
+  the wheel scrolls the page again. Scrolling the page past a slider never changes it. Click the number to type an exact
+  value.
 - A **Needs restart** setting is saved at once and applies at the next launch; until then the side panel shows the value
   in use.
 - **Server-locked**: on someone else's server, the server's own settings are read-only and show the server's values.

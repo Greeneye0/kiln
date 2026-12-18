@@ -21,7 +21,7 @@ internal static unsafe class WidgetsNative
 
     // flags in (KILN_UI_W_*)
     public const uint FDisabled = 1u << 0, FError = 1u << 1, FDefaultFocus = 1u << 2, FSelected = 1u << 3, FCompact = 1u << 4,
-        FInline = 1u << 5, FNoFindKeys = 1u << 6;
+        FInline = 1u << 5, FNoFindKeys = 1u << 6, FRepeat = 1u << 7, FNudge = 1u << 8;
 
     // KilnUiListState.request / .flags
     public const uint ReqTop = 1, ReqReveal = 2;

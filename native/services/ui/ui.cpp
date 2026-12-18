@@ -414,6 +414,7 @@ bool build_frame(float width, float height, float dpi) {
     }
     if (wheel_active()) wheel_frame(width, height, dpi);  // on top of the windows
     if (f.menu_open && subs.empty()) fallback_menu();
+    widgets_frame_end();       // a slider gone from the screen lets go of the mouse wheel (slider_wheel.h)
     kui_draw::v3_frame_end();  // font sizes, colours and spacings a callback left pushed
     style_frame_end();
     imerr::scopes_clear();  // a scope begun and never ended (draw_scope_begin with no draw_scope_end)
@@ -945,12 +946,14 @@ const KilnUiApi kTable = {
 // kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): the richer UI blocks' slots, a table of its own while kiln.ui is frozen.
 static_assert(offsetof(KilnUiBlocksApi, begin_tab_item_ex) == 8 && offsetof(KilnUiBlocksApi, set_next_item_open) == 16 &&
                   offsetof(KilnUiBlocksApi, item_state) == 24 && offsetof(KilnUiBlocksApi, input_text_ex) == 32 &&
-                  offsetof(KilnUiBlocksApi, input_flags) == 40 && sizeof(KilnUiBlocksApi) == 48,
+                  offsetof(KilnUiBlocksApi, input_flags) == 40 && offsetof(KilnUiBlocksApi, button_ex) == 48 &&
+                  sizeof(KilnUiBlocksApi) == 56,
               "KilnUiBlocksApi layout (UiNative.BlocksTable)");
 const KilnUiBlocksApi kBlocksTable = {
     {sizeof(KilnUiBlocksApi), KILN_UI_BLOCKS_VERSION},
     &t_begin_tab_item_ex, &t_set_next_item_open, &t_item_state, &t_input_text_ex,
     &t_input_flags,  // appended (0.2.0-dev.31.33): the flags this table understands, KUI_INPUT_PASSWORD among them
+    &t_button_ex,    // appended (0.2.0-dev.33.18): a button with flags, KUI_BUTTON_REPEAT for - / + steppers
 };
 
 std::string api_path(int kind) {

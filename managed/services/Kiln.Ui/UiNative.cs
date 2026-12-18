@@ -173,13 +173,30 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<NativeStr, byte*, nuint, uint, float, float, byte> InputTextEx;
         /// <summary>Appended in 0.2.0-dev.31.33 (header.size >= 48): the KUI_INPUT_* flags the table understands.</summary>
         public delegate* unmanaged[Cdecl]<uint> InputFlags;
+        /// <summary>Appended in 0.2.0-dev.33.18 (header.size >= 56): a button with KUI_BUTTON_* flags (repeat while held).</summary>
+        public delegate* unmanaged[Cdecl]<NativeStr, float, float, uint, byte> ButtonEx;
     }
 
     /// <summary>kiln.ui.blocks v1's first slots (0.2.0-dev.31): a table at least this big has them.</summary>
     internal const uint BlocksV1Size = 40;
 
+    /// <summary>A table at least this big has input_flags (0.2.0-dev.31.33) and at least this big button_ex (0.2.0-dev.33.18).</summary>
+    internal const uint BlocksInputFlagsSize = 48, BlocksButtonExSize = 56;
+
     /// <summary>The table has the appended input_flags slot.</summary>
-    internal static bool BlocksHasInputFlags => _blocks != null && _blocks->Header.Size >= (uint)sizeof(BlocksTable);
+    internal static bool BlocksHasInputFlags => _blocks != null && _blocks->Header.Size >= BlocksInputFlagsSize;
+
+    /// <summary>The table has the appended button_ex slot.</summary>
+    internal static bool BlocksHasButtonEx => _blocks != null && _blocks->Header.Size >= BlocksButtonExSize && _blocks->ButtonEx != null;
+
+    /// <summary>The lookup's view of kiln.ui.blocks: its v1 slots only, so an older Kiln's smaller table is still taken
+    /// (Services.Get refuses a table smaller than the type asked for).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BlocksTableV1
+    {
+        public ServiceHeader Header;
+        public nint BeginTabItemEx, SetNextItemOpen, ItemState, InputTextEx;
+    }
 
     /// <summary>KilnUiOwnedInput (kiln_ui_input.h, kiln.ui.input v1, 0.2.0-dev.31.13): one owned-input callback's record.</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -1422,7 +1439,8 @@ internal static unsafe class UiNative
             if (_blocks == null && !_blocksTried)
             {
                 _blocksTried = true;
-                var t = Services.Get<BlocksTable>("kiln.ui.blocks", 1);
+                // looked up by its v1 size: the slots appended later are checked on their own (BlocksHasInputFlags, BlocksHasButtonEx)
+                var t = (BlocksTable*)Services.Get<BlocksTableV1>("kiln.ui.blocks", 1);
                 if (t != null && t->Header.Size >= BlocksV1Size) _blocks = t;
             }
             return _blocks;

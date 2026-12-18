@@ -1368,7 +1368,9 @@ internal sealed partial class PageSettings : IKilnPage
             case SettingControl.Slider:
             {
                 var v = (float)(shown is double d ? d : 0);
-                var changed = ui.ValueSlider(id, ref v, (float)f.Min, (float)f.Max, (float)f.Step, SettingsText.SliderFormat(f));
+                // - / + buttons at the track's ends, one step each, repeating while held (HTR, 0.2.0-dev.33.18)
+                var changed = ui.ValueSlider(id, ref v, (float)f.Min, (float)f.Max, (float)f.Step, SettingsText.SliderFormat(f),
+                    new UiWidgetOptions { NudgeButtons = true });
                 st = ui.LastWidget;
                 if (changed) _editor.Change(_target, owner.Id, f, Math.Round(v, Math.Clamp(f.Digits, 0, 6)), st.Active && !st.Submitted, ctx.NowMs);
                 if (st.GestureEnd || st.Submitted || !st.Active && _editor.Holding(owner.Id, f.Key)) _editor.End(_target, owner.Id, f.Key, ctx.NowMs);
@@ -1478,6 +1480,9 @@ internal sealed partial class PageSettings : IKilnPage
         return _tileIds[i];
     }
 
+    // the room a slider's - / + buttons take (kiln.ui.widgets' KILN_UI_W_NUDGE: two 22-unit buttons, 6 units from the track)
+    internal const float SliderNudgeUnits = 56;
+
     /// <summary>A picker's width in pixels in a row <paramref name="rowPx"/> pixels wide (style.css .toggle, .ranger, .select, a
     /// text field): its <paramref name="tiles"/>' block (the row's layout, <see cref="SettingTiles.Of"/>; null for another
     /// picker), else a drop-down as wide as its longest choice needs (at least the plate's 170 units), at most 45 % of the row.</summary>
@@ -1494,7 +1499,9 @@ internal sealed partial class PageSettings : IKilnPage
                     ui.MeasureStyledText(KilnText.T("widgets.off"), GameTextStyle.UiControl).Width);
                 return Math.Max(80 * s, 52 * s + word + 2 * s);
             }
-            case SettingControl.Slider: return 218 * s;
+            // the slider and its - / + buttons' 56 units; in a narrow row (the smallest canvas) the buttons take their room
+            // from the track instead, so the name keeps the room it had: at most half the row, never under the slider alone
+            case SettingControl.Slider: return Math.Max(218 * s, Math.Min((218 + SliderNudgeUnits) * s, rowPx * 0.5f));
             case SettingControl.Choice:
             {
                 var widest = 0f;
