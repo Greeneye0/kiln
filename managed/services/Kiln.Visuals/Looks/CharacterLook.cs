@@ -246,7 +246,7 @@ public sealed record CharacterLook
             Skin = new(U32(bytes, 0x1c)),
             EyeBrows = new(U32(bytes, 0x20)),
             Eyes = new(U32(bytes, 0x24)),
-            NewProportions = bytes[0x28] != 0,
+            NewProportions = bytes[0x28] != 0,  // kiln-game-value: kept: CharacterSetup's new-proportions byte, the same 44-byte layout on every sigdb client and server build (char-1a-look review 12-18; characters/tests/character_editor_sigdb_test.py checks it per build), size checked at runtime
         }
         : throw new ArgumentException($"the component is {ComponentSize} bytes, not {bytes.Length}", nameof(bytes));
 
@@ -284,7 +284,7 @@ public sealed record CharacterLook
         W(component, 0x1c, Skin.Value);
         W(component, 0x20, EyeBrows.Value);
         W(component, 0x24, Eyes.Value);
-        component[0x28] = NewProportions ? (byte)1 : (byte)0;
+        component[0x28] = NewProportions ? (byte)1 : (byte)0;  // kiln-game-value: kept: CharacterSetup's new-proportions byte, the same 44-byte layout on every sigdb client and server build (char-1a-look review 12-18; characters/tests/character_editor_sigdb_test.py checks it per build), size checked at runtime
     }
 
     /// <summary>The look with <paramref name="preset"/> applied the way the game's creator applies a preset tile: the
