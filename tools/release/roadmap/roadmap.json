@@ -8013,10 +8013,55 @@
     {
       "version": "0.2.0-dev.33.17",
       "status": "next",
-      "title": "Shroud stays over large altar areas fixed, Checking… instead of Install Kiln, skill purchase highlight on the node, Keys page clash owners",
-      "summary": "Grows the game's fog memory when many large Flame Altar areas fill it, so the Shroud clears everywhere again and kiln.log reports how full it is; the launcher says Checking… while it reads the game instead of offering Install Kiln; the skill-tree purchase highlight lands on the node bought; and the Keys page shows each clash's owning mod and inspects an action by its name (#347, #348).",
+      "title": "Character looks for mods, ShroudForge 1.8.5, smoother sliders, map add-on APIs, every Flame Altar counted",
+      "summary": "Mods can read and change how characters look; Kiln's built-in ShroudForge is now 1.8.5; Kiln's sliders keep the mouse wheel and get - and + buttons; map mods can read your journal on a joined server, draw round minimaps and read terrain heights; and every Flame Altar counts in big worlds. Also fixes the Shroud over large altar areas, full water memory, a Detailed Settings crash, ShroudForge set to run as administrator, the launcher's start, control-port server pages and more. Mod API 0.2.67, no breaking changes.",
       "patch": true,
       "features": [
+        {
+          "title": "Mods can read and change how characters look",
+          "text": "Preset, hairstyle, beard, voice and the hair, beard, skin, eye and eyebrow colours by name, look events a mod can cancel or edit, and a look layer that keeps a mod's hairstyle or beard with the character while every game can still draw it. Server character profiles can set a new character's look. Experimental. Thanks to requiredfield for the request.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Kiln's built-in ShroudForge is now 1.8.5",
+          "text": "ShroudForge mods that need 1.8.5 run, with Kiln's own ShroudForge fixes kept. \"Use my installed ShroudForge\" works up to 1.8.4; with 1.8.5 or newer installed, Kiln runs its own. Kiln no longer asks ShroudForge's Updater to finish an install while the game runs. Thanks to Sliverton.",
+          "area": "compat",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Sliders keep the mouse wheel, with - and + buttons",
+          "text": "A slider in the Kiln menu keeps the wheel once it takes a notch, however fast you spin, and Kiln's Settings and Creative sliders have - and + buttons that repeat while held. Mods get buttons that repeat while held. Thanks to HadToRegister.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Map mods can read your journal on a server you joined (#329)",
+          "text": "Map mods can read the journal the game keeps on your own PC (lore pages, discoveries and other progress) on a joined client as on the host. Experimental. Thanks to sdfox945 (Embervale Minimap).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Round minimaps (#329)",
+          "text": "A map canvas can be cut to a circle; its centre, scale and markers line up as on the rectangle. Experimental. Thanks to sdfox945.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Map mods can read the terrain heights (#330)",
+          "text": "The ground height in metres from the data the game's world map is drawn from, for relief shading or a height read-out. Experimental. Thanks to Marshall (Lumenlytics, Living Landmarks).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Every Flame Altar counted in big worlds",
+          "text": "Kiln finds every altar, however many, and gives each base the same id every load, so station mods such as Busy Hands see every base and keep its settings. Mods see every altar of a big base. Thanks to HadToRegister.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
         {
           "title": "Shroud clears over every altar area in worlds with many large altars",
           "text": "Kiln grows the game's 20 MiB fog memory when large altar areas fill it, so later clears are no longer skipped, and kiln.log and the support report say how full it is. Proven on a test server; load your world once after updating. Thanks to MiniMageSammy.",
@@ -8044,11 +8089,74 @@
           "area": "core",
           "kind": "improved",
           "gamePending": true
+        },
+        {
+          "title": "The world's water memory grows when it fills",
+          "text": "Kiln grows the server's water memory and each player's own when they fill, as it does for building and fog memory, so busy water worlds stop trimming far water. A ceiling can be set for servers with players without Kiln. Thanks to MiniMageSammy.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "No crash when Detailed Settings opens with long slider lists",
+          "text": "A world settings slider holds at most 32 steps, the most the game can show; a longer list is refused with one kiln.log line instead of closing the game. Client-only data packs are no longer listed as mods players need. Thanks to HadToRegister.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "ShroudForge's windows and shortcuts start when ShroudForge is set to run as administrator",
+          "text": "Kiln starts ShroudForge's windows and keyboard helper with the game's own rights, passes the game's keys to ShroudForge mods' shortcuts when the helper isn't running, and explains error 740 in kiln.log and the support report. Thanks to MrIngramm.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Control-port servers show their page again",
+          "text": "A remote server linked through its control port shows its Mods and Backups cards and its update check again. Thanks to sneh0nja.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "The admin map's graves can be hidden or cleared",
+          "text": "A switch hides graves on the server admin map, and Clear graves removes the ones so far from your map; Kilnwarden gets the same. Thanks to peter.",
+          "area": "servers"
+        },
+        {
+          "title": "Weapon attacks played with UsedItem hit at the weapon's level (#339)",
+          "text": "A mod that plays a weapon attack with UsedItem now hands the game the item as its own attack does, so the attack hits, at the weapon's level. Thanks to cykel-far.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Item names in your language sooner (#322 follow-up)",
+          "text": "The first item name a mod asks for starts loading the game's item list and its text table together. Thanks to crypticjunk.",
+          "area": "api",
+          "kind": "fix"
         }
       ]
     }
   ],
   "later": [
+    {
+      "title": "Character Editor: body shape",
+      "text": "Mods could change a character's body proportions and size, kept with the character like the looks of 0.2.0-dev.33.17.",
+      "area": "api",
+      "note": "In the works"
+    },
+    {
+      "title": "Character Editor: presets and colours of your own",
+      "text": "Mods could add their own character presets and exact hair and skin colours, picked by name like the game's.",
+      "area": "api",
+      "note": "In the works"
+    },
+    {
+      "title": "Character Editor in the launcher",
+      "text": "The launcher's character editor could change a character's look: preset, hair, beard and colours.",
+      "area": "launcher",
+      "note": "In the works"
+    },
     {
       "title": "Nexus catalog back",
       "area": "launcher",
