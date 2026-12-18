@@ -9,8 +9,8 @@
 //    chunk with KILN_BENCH_ENTITIES entities (default 300) and their spawn data (21 kinds of spawn component).
 // The fake's member read walks the resource's JSON the way rbytes walks its bytes and copies what it names out, as rbytes builds
 // it. The bench times (its thread's CPU time, which other jobs on the machine move less than wall time) the index's reads (the
-// GUID map, the templates, every chunk) and asserts their cost per template and per chunk, and the ratio to the old per-field
-// route. Built with -O2 and no sanitizers (registry_view_bench_test.sh).
+// GUID map, the templates, every chunk) and asserts their cost per template and per chunk, and against the old per-field route
+// its calls, its JSON and a lower time. Built with -O2 and no sanitizers (registry_view_bench_test.sh).
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -708,14 +708,20 @@ int main() {
     }
 
     // fix-views-perf: the index's whole read (the GUID map, every template, every chunk part) within these bounds on the host (this
-    // lane's base: 36.9 us, 121.7 us and 2.27 ms; INT3b's lab: the views route 31.6 s in the game, the byte reader 0.33 s), at most
-    // half the cost of reading one field a call (whose reads this lane made cheaper too), in a few thousand calls and member reads
+    // lane's base: 36.9 us, 121.7 us and 2.27 ms; INT3b's lab: the views route 31.6 s in the game, the byte reader 0.33 s), cheaper
+    // than reading one field a call (whose reads this lane made cheaper too), in a few thousand calls and member reads
     const double before = old.map_ms + old.templates_ms + old.chunks_ms, after = b.map_ms + b.templates_ms + b.chunks_ms;
     std::printf("the index's reads: %.0f ms one field a call, %.0f ms batched (%.1fx)\n", before, after, before / after);
     CHECK(b.map_ms * 1000 / kTemplates <= 2.0);        // the GUID map: at most 2 us a template
     CHECK(b.templates_ms * 1000 / kTemplates <= 25.0);  // a template's eight fields: at most 25 us
     CHECK(b.chunks_ms / kParts <= 1.0);                 // a chunk part: at most 1 ms
-    CHECK(after * 2 <= before);
+    // The batching's saving is asserted on what does not move between machines and runs: a tenth of the calls and under a third of
+    // the JSON (37,146 answers and 188.1 MB one field a call, 3,209 and 51.8 MB batched). Its time only has to be lower: the two
+    // routes' time ratio moved between 1.5x and 3.0x on one runner for the same code (b3317-train-fixes), so the 2x it had to reach
+    // before failed on unchanged code; the bounds above keep the batched route's own cost.
+    CHECK(b.answers * 10 <= old.answers);
+    CHECK(b.bytes * 3 <= old.bytes);
+    CHECK(after < before);
     CHECK(b.answers <= 4000);       // calls: 1 + 7 template pages + 2 a chunk part at most
     CHECK(batched_members <= 100000);  // member reads: a template's kinds once, no walk to a kind it does not hold, a list once
     std::printf("registry-view-bench-test: %d passed, %d failed\n", g_pass, g_fail);
