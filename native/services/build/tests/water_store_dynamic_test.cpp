@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Host tests of the water heap's growth (water_store_dynamic.h over the shared engine, voxel_store_dynamic.h):
-//   1. Config, the heap check, the meter against the game's own fraction, the offset checks, free routing.
+//   1. Config (and "waterStoreMaxMiB" as written), the client display heap's full lines, the heap check, the meter
+//      against the game's own fraction, the offset checks, free routing.
 //   2. A flags-0 TlsfAllocator like "WaterData_Server" (no AllowNull) whose game alloc, on a full heap, serves a caller
 //      without AllowNull from a Fallback heap and else takes its fatal path, and whose game free forwards every
 //      non-primary pointer to the Fallback heap (S:0x599410 / S:0x59c8b0 on 27410843). Kiln must grow first, hand a call
 //      it cannot grow for back to the game unchanged, never let a Kiln pool's pointer reach the Fallback free, and never
-//      drop a Fallback pointer's free. Then a multi-threaded mix of growth, Fallback and frees (TSan run too).
+//      drop a Fallback pointer's free. Then a multi-threaded mix of growth, Fallback and frees (TSan run too), and a
+//      call that nests into the water heap while another grown heap grows.
 #include <sys/mman.h>
 
 #include <atomic>
@@ -63,6 +65,36 @@ void test_config() {
     CHECK(normalize_water_config(true, UINT64_MAX, kStock).max_bytes == 0);
     const Config e = engine_config(normalize_water_config(true, 1024, kStock));
     CHECK(e.enabled && e.max_bytes == 1024 * kMiB);
+    // "waterStoreMaxMiB" as a JSON number: 0, a negative number, NaN, infinity and 1e12 up mean no cap; a fraction is
+    // cut off; below the stock heap (or 190.9) is the stock heap, so no growth and the game's own meter
+    CHECK(max_mib_from_json(0.0) == 0 && max_mib_from_json(-512.0) == 0 && max_mib_from_json(0.5) == 0);
+    CHECK(max_mib_from_json(std::nan("")) == 0 && max_mib_from_json(INFINITY) == 0 && max_mib_from_json(-INFINITY) == 0);
+    CHECK(max_mib_from_json(1e12) == 0 && max_mib_from_json(1e12 - 1) == 999999999999ULL);
+    CHECK(max_mib_from_json(190.9) == 190 && max_mib_from_json(200.7) == 200 && max_mib_from_json(1) == 1);
+    CHECK(normalize_water_config(true, max_mib_from_json(1), kStock).max_bytes == kStock);
+    CHECK(normalize_water_config(true, max_mib_from_json(190.9), kStock).max_bytes == kStock);
+    CHECK(normalize_water_config(true, max_mib_from_json(191.5), kStock).max_bytes == 191 * kMiB);
+    CHECK(normalize_water_config(true, max_mib_from_json(-1), kStock).max_bytes == 0);
+    CHECK(normalize_water_config(true, max_mib_from_json(1e12 - 1), kStock).max_bytes == 999999999999ULL * kMiB);
+    // a cap at the stock size: the meter is the game's own (its trim at 0.9 as without Kiln)
+    CHECK(std::fabs(water_meter_ratio(170 * kMiB, kStock, 10 * kMiB, 8192 * kMiB, kStock) -
+                    game_water_ratio(170 * kMiB, kStock, 10 * kMiB)) < 1e-6);
+}
+
+// The game's own lines when a player's fixed 40 MiB water display heap is full (all six pinned client builds), with
+// whatever the logger puts around them; anything else is not one.
+void test_client_lines() {
+    CHECK(client_water_full("[Client][Water] Failed to allocate new Client Chunk. Out of memory.") == ClientWaterFull::Chunk);
+    CHECK(client_water_full("12:01:02 [error] [Client][Water] Failed to allocate new Client Chunk. Out of memory.\r") ==
+          ClientWaterFull::Chunk);
+    CHECK(client_water_full("[Client][Water] Declined Message. Message data allocator is full.") ==
+          ClientWaterFull::Message);
+    CHECK(client_water_full("[Client][Water] Declined Message. Message queue is full.") == ClientWaterFull::None);
+    CHECK(client_water_full("[Client][Water] Reset SceneChunk [3,4]") == ClientWaterFull::None);
+    CHECK(client_water_full("Cannot allocate WaterflowChunk(s). WaterDataAllocator out of memory!") ==
+          ClientWaterFull::None);
+    CHECK(client_water_full("") == ClientWaterFull::None);
+    CHECK(client_water_full("[Client][Water] Failed to allocate") == ClientWaterFull::None);
 }
 
 void test_heap_check() {
@@ -524,8 +556,52 @@ void test_concurrent_growth_fallback_and_frees() {
 
 }  // namespace
 
+// A call that nests into the water heap while another grown heap grows on the same thread (here one whose Ops is the
+// plain MockHostOps: another instantiation of dynamic_alloc_impl, as the Solid and Fog stores' are in kiln-build.dll)
+// is not grown: no second growth lock is taken, and the game answers it as without Kiln.
+void test_nested_growth_across_kinds() {
+    WaterHarness water;
+    water.init(1 * kMiB, 4 * kMiB);
+    WaterHarness other;
+    other.init(1 * kMiB, 0);
+    struct Ctx {
+        WaterHarness* water;
+        WaterAllocOutcome nested{};
+        bool ran = false;
+    } ctx{&water};
+    MockHostOps outer_ops;
+    outer_ops.on_query_data = &ctx;
+    outer_ops.on_query = [](void* d) {
+        auto& c = *static_cast<Ctx*>(d);
+        if (c.ran) return;
+        c.ran = true;
+        c.nested = c.water->do_alloc(2 * kMiB);  // past its 1 MiB primary: it would need a pool
+    };
+    ExpandOutcome r{};
+    {
+        SlotPin pin;
+        CHECK(pin.acquire(other.slot, &other.alloc));
+        r = dynamic_alloc_impl(other.slot, &other.alloc, 2 * kMiB, 16, 0, 0, other.off, other.cfg, outer_ops);
+    }
+    CHECK(r.ptr && r.expanded && ctx.ran);
+    CHECK(ctx.nested.engine.deny == PoolDeny::FrozenOrDestroying && !ctx.nested.engine.expanded);
+    CHECK(ctx.nested.game_answered && ctx.nested.ptr && water.fallback.allocs == 1 && water.fatal == 0);
+    CHECK(water.slot.extra_pools_len == 0 && water.ops.live_mappings.empty());
+    CHECK(water.do_free(ctx.nested.ptr) == FreeRoute::Game && water.fallback.frees == 1);
+    CHECK(other.do_free(r.ptr) == FreeRoute::KilnPool);
+    // t_expanding is back to false: the water heap grows again on its own
+    const WaterAllocOutcome later = water.do_alloc(2 * kMiB);
+    CHECK(later.ptr && later.engine.expanded && !later.game_answered);
+    CHECK(water.do_free(later.ptr) == FreeRoute::KilnPool);
+    const DestroyOutcome d = dynamic_destroy_impl(other.slot, &other.alloc, other.off, outer_ops);
+    CHECK(d.released_pools == 1 && outer_ops.live_mappings.empty());
+    CHECK(::munmap(other.primary_mem, other.alloc.primary_size) == 0);
+    water.destroy();
+}
+
 int main() {
     test_config();
+    test_client_lines();
     test_heap_check();
     test_meter();
     test_offsets();
@@ -536,6 +612,7 @@ int main() {
     test_frozen_goes_to_the_game();
     test_close_with_live_blocks();
     test_concurrent_growth_fallback_and_frees();
+    test_nested_growth_across_kinds();
     std::printf("water_store_dynamic_test: %d checks passed\n", g_checks.load());
     return 0;
 }

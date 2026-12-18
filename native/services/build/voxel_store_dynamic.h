@@ -536,13 +536,17 @@ struct DestroyOutcome {
     StoreKind kind = StoreKind::Solid;
 };
 
+// This thread is inside a grown heap's growth (it holds that slot's grow_mu). One flag for every kind and every Ops type
+// (the Solid and Fog stores' and the water heap's are separate instantiations of dynamic_alloc_impl), so a call that
+// nests into any grown heap while another one grows is answered without taking a second growth lock.
+inline thread_local bool t_expanding = false;
+
 // Portable core algorithm shared verbatim between production Windows runtime and Linux ASan/UBSan host tests.
 template <typename Ops>
 inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t size, size_t align,
                                         uint8_t flags, uint8_t tag, const Offsets& off,
                                         const Config& cfg, Ops& ops) noexcept {
     ExpandOutcome out{};
-    static thread_local bool expanding = false;
     const uint8_t safe_flags = static_cast<uint8_t>(flags | kFlagAllowNull);
 
     // Keen takes the fatal frozen path even when the caller sets AllowNull.
@@ -555,7 +559,7 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
     if (size > kTlsfSinglePoolMax || align > kTlsfSinglePoolMax ||
         (align > 8 && !std::has_single_bit(align))) {
         // The exhaustion logger also takes grow_mu. Suppress it for nested failures.
-        out.deny = expanding ? PoolDeny::FrozenOrDestroying : PoolDeny::RequestTooLarge;
+        out.deny = t_expanding ? PoolDeny::FrozenOrDestroying : PoolDeny::RequestTooLarge;
         return out;
     }
 
@@ -570,7 +574,7 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
 
     // OS/allocation callbacks can nest. Don't wait for a growth lock already owned by this thread,
     // or take a second allocator's growth lock while holding the first.
-    if (expanding) {
+    if (t_expanding) {
         out.deny = PoolDeny::FrozenOrDestroying; // the outer callback owns grow_mu, including its log throttle
         return out;
     }
@@ -586,12 +590,12 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
     struct GrowthScope {
         InstanceSlot& slot;
         explicit GrowthScope(InstanceSlot& s) : slot(s) {
-            expanding = true;
+            t_expanding = true;
             slot.growing.store(true, std::memory_order_release);
         }
         ~GrowthScope() {
             slot.growing.store(false, std::memory_order_release);
-            expanding = false;
+            t_expanding = false;
         }
     } scope(st);
 

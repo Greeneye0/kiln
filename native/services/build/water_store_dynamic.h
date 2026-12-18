@@ -25,17 +25,43 @@ namespace kb::wstore_dyn {
 using vstore_dyn::kMiB;
 
 // kiln-game-value: kept: the water heap's TLSF name ("WaterData_Server", 16 bytes, S:0x8a093a / C:0x1138d7a on
-// 27410843 / 27410447). A hosting client makes the same heap for its server and a separate 40 MiB "WaterData_Client"
-// display heap, which Kiln leaves alone.
+// 27410843 / 27410447). A player's game makes a separate fixed 40 MiB "WaterData_Client" display heap (C:0x1137570 on
+// 27410447, not through WaterHeapCreate) for the water chunks the server sends it; Kiln does not grow that one (see
+// client_water_full below).
 inline constexpr std::string_view kServerHeapName = "WaterData_Server";
 
-// The fill that earns a warning when the heap cannot grow (the game colours the row at 0.8 and red at 0.9).
-inline constexpr double kFullWarnRatio = 0.90;
+// kiln-game-value: kept: the game's own log lines when a player's water display memory is full (the same text on all six
+// pinned client builds; C:0x1e14740 / 0x1e14550 on 27410447, both through the game's logger). The server sends a player
+// every water chunk it holds, nearest first (docs/re/world.md "Which water a player is sent"), so a server whose water
+// heap grew can send more than that fixed heap holds: the player's game then skips those chunks and that water does not
+// show for that player. The server's water is not touched.
+inline constexpr std::string_view kClientChunkFullLine = "[Client][Water] Failed to allocate new Client Chunk";
+inline constexpr std::string_view kClientMessageFullLine = "[Client][Water] Declined Message. Message data allocator is full";
+
+enum class ClientWaterFull : uint8_t {
+    None = 0,
+    Chunk = 1,    // the 40 MiB display heap refused a new chunk
+    Message = 2,  // the message buffer carved out of it refused a chunk message
+};
+
+// Which of the two lines a game log line is (kiln.log's one-time client warning).
+inline ClientWaterFull client_water_full(std::string_view line) noexcept {
+    if (line.find(kClientChunkFullLine) != std::string_view::npos) return ClientWaterFull::Chunk;
+    if (line.find(kClientMessageFullLine) != std::string_view::npos) return ClientWaterFull::Message;
+    return ClientWaterFull::None;
+}
 
 struct WaterConfig {
     bool enabled = true;     // kiln/config/build.json "waterStoreDynamic" (default true)
     uint64_t max_bytes = 0;  // "waterStoreMaxMiB": 0 = uncapped (the OS headroom guard only); else at least the stock heap
 };
+
+// "waterStoreMaxMiB" as written in build.json (a JSON number) to whole MiB: a fraction is cut off; 0, a negative number,
+// NaN and anything from 1e12 MiB up mean no cap (0). normalize_water_config then raises a cap below the stock heap to it.
+inline uint64_t max_mib_from_json(double raw) noexcept {
+    if (!(raw > 0.0 && raw < 1e12)) return 0;
+    return static_cast<uint64_t>(raw);
+}
 
 // Normalises the two build.json fields; a non-zero cap below the stock heap is raised to it (a cap never shrinks it).
 inline WaterConfig normalize_water_config(bool enabled, uint64_t max_mib, uint64_t stock_bytes) noexcept {

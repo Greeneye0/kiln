@@ -12,6 +12,8 @@
 //   - The registry's TlsfAllocator::destroy hooks release the pools and put the game's vtable back.
 //   - The WaterUsedBudget After-hook answers the fill over the room the heap can still reach, so the meter and the
 //     game's own trim above 0.9 follow the grown heap.
+//   - On a player's game (hosting or not), one kiln.log line when the game says its own fixed 40 MiB water display
+//     heap is full: Kiln does not grow that heap, and a grown server can send a player more water than it holds.
 // Lock order as the registry's: g_reg_mu -> slot.grow_mu -> [self + tlsf.spinlock].
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -252,10 +254,8 @@ RawWaterConfig load_config() {
             if (doc.is_object()) {
                 if (doc.contains("waterStoreDynamic") && doc["waterStoreDynamic"].is_boolean())
                     enabled = doc["waterStoreDynamic"].get<bool>();
-                if (doc.contains("waterStoreMaxMiB") && doc["waterStoreMaxMiB"].is_number()) {
-                    const double raw = doc["waterStoreMaxMiB"].get<double>();
-                    if (raw > 0.0 && raw < 1e12) max_mib = static_cast<uint64_t>(raw);
-                }
+                if (doc.contains("waterStoreMaxMiB") && doc["waterStoreMaxMiB"].is_number())
+                    max_mib = max_mib_from_json(doc["waterStoreMaxMiB"].get<double>());
             }
         }
     }
@@ -274,9 +274,46 @@ bool resolve_water_offsets() noexcept {
     return ok && g_woff.valid();
 }
 
+// ---- a player's own water display memory (the game's fixed 40 MiB "WaterData_Client"; Kiln does not grow it) ----
+// The game logs a line for each water chunk its full display heap refuses; kiln.log says once (until the game
+// restarts) what that means. Kiln's log thread (the game's log mirror), on the game client only: a dedicated server has
+// no display heap.
+std::atomic<bool> g_client_full_said{false};
+KilnHandle g_client_log = 0;
+
+void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
+    if (g_client_full_said.load(std::memory_order_relaxed) || !text.ptr) return;
+    const ClientWaterFull what = client_water_full(std::string_view(text.ptr, text.len));
+    if (what == ClientWaterFull::None || g_client_full_said.exchange(true, std::memory_order_acq_rel)) return;
+    KB_W("water store: this game's own water display memory is full (the game's fixed 40 MiB \"WaterData_Client\" %s); "
+         "some of the server's water does not show here until the game frees room, and the server's water is not "
+         "touched. If it keeps happening, the server's water may have grown past what players' games can show: the "
+         "server's owner can cap it with \"waterStoreMaxMiB\" in kiln/config/build.json (said once until the game "
+         "restarts)",
+         what == ClientWaterFull::Chunk ? "refused a new water chunk" : "refused a water chunk message");
+}
+
+void client_watch_install() noexcept {
+    if (!g_api || !g_api->side || g_api->side() == KILN_SIDE_SERVER || !g_api->subscribe_log) return;
+    if (g_api->subscribe_log(g_owner, &on_game_log, nullptr, &g_client_log) != KILN_OK)
+        KB_I("water store: the game's log is not readable here, so a full water display memory is not reported");
+}
+
 // ---- lab debug channel (debug.cpp) ----
-struct Ballast {
+// Which open heap a ballast belongs to: its allocator, and its slot's index and publication (a later world's heap can
+// sit at the same address, in the same or another slot).
+struct HeapId {
     void* alloc = nullptr;
+    size_t slot = 0;
+    uint64_t epoch = 0;
+    bool operator==(const HeapId&) const = default;
+};
+HeapId heap_id(const InstanceSlot& st, void* alloc) noexcept {
+    return {alloc, store_growth_index(st), st.lifetime.load(std::memory_order_acquire) / InstanceSlot::generation};
+}
+
+struct Ballast {
+    HeapId heap{};
     std::vector<void*> blocks;
     uint64_t bytes = 0;
 };
@@ -326,21 +363,22 @@ void debug_store() {
              static_cast<unsigned long long>(s.fallback_used_bytes >> 10), s.fallback_live_count,
              notes.last_game_ratio.load(), game_water_ratio(s.used_bytes, slot.primary_size, sub),
              notes.last_kiln_ratio.load(), radius, notes.game_answers.load(),
-             static_cast<unsigned long long>(g_ballast.alloc == alloc ? g_ballast.bytes >> 10 : 0));
+             static_cast<unsigned long long>(g_ballast.heap == heap_id(slot, alloc) ? g_ballast.bytes >> 10 : 0));
     }
 }
 
 // Ballast: blocks taken from the water heap through its own vtable (AllowNull, so a full heap answers null instead of
 // its Fallback or fatal path), to bring the heap to its end without hours of real water. 0 gives them all back.
-// A world closed with ballast held drops it with its heap (never freed into the next world's).
+// A world closed with ballast held drops it with its heap (never freed into the next world's, even at the same address).
 void debug_ballast(uint64_t mib, uint64_t block_kib) {
     SlotPin pin;
     InstanceSlot* st = pin_water(pin);
     if (!st) return KB_I("build debug: waterballast: no water heap");
     void* alloc = st->alloc_ptr.load(std::memory_order_acquire);
+    const HeapId id = heap_id(*st, alloc);
     const TlsfVtable* vt = nullptr;
     if (!seh_copy(&vt, alloc, sizeof(vt)) || !vt) return KB_I("build debug: waterballast: unreadable vtable");
-    if (g_ballast.alloc && g_ballast.alloc != alloc) g_ballast = {};  // a closed world's: its heap is gone
+    if (g_ballast.heap.alloc && !(g_ballast.heap == id)) g_ballast = {};  // a closed world's: its heap is gone
     if (mib == 0) {
         for (void* p : g_ballast.blocks) vt->free(alloc, p, 0);
         KB_I("build debug: waterballast: gave back %zu block(s), %llu KiB", g_ballast.blocks.size(),
@@ -348,7 +386,7 @@ void debug_ballast(uint64_t mib, uint64_t block_kib) {
         g_ballast = {};
         return;
     }
-    g_ballast.alloc = alloc;
+    g_ballast.heap = id;
     const uint64_t block = std::max<uint64_t>(block_kib, 4) << 10;
     uint64_t got = 0;
     bool refused = false;
@@ -470,6 +508,8 @@ bool water_store_debug(const std::string& cmd, std::istringstream& in) {
 
 void water_store_dynamic_install() {
     try {
+        // A player's game, whatever the server does: one kiln.log line when its own water display memory is full.
+        client_watch_install();
         const RawWaterConfig raw = load_config();
         if (!raw.enabled) {
             KB_I("water store: growth off by kiln/config/build.json (waterStoreDynamic)");

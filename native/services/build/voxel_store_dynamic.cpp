@@ -47,8 +47,8 @@ constexpr uint64_t kExhaustedLogIntervalMs = 10000ULL;
 Offsets g_off{};
 Config g_cfg{};
 std::atomic<bool> g_active{false};  // the Solid/Fog growth (voxelStoreDynamic); the registry itself: g_shared
-int g_shared = 0;                   // store_growth_install: 0 not yet, 1 on, -1 off (plugin main only)
-const char* g_shared_why = nullptr; // why it is off
+std::atomic<int> g_shared{0};       // store_growth_install: 0 not yet, 1 on, -1 off (written in plugin main only)
+const char* g_shared_why = nullptr; // why it is off (plugin main only)
 
 std::mutex g_reg_mu;
 std::array<InstanceSlot, kMaxTrackedInstances> g_slots{};
@@ -561,8 +561,8 @@ bool resolve_tlsf_offsets(Offsets& out) noexcept {
 bool store_growth_install(const char** why) noexcept {
     const char* reason = nullptr;
     try {
-        if (g_shared == 0) {
-            g_shared = -1;
+        if (g_shared.load(std::memory_order_relaxed) == 0) {
+            g_shared.store(-1, std::memory_order_relaxed);
             if (!resolve_tlsf_offsets(g_off)) {
                 reason = "sigdb TlsfAllocator offsets missing or layout invariant failed";
             } else if (!gf::build::tlsfAllocatorDestroy::is_resolved() || !gf::build::tlsfAddPool::is_resolved() ||
@@ -591,24 +591,24 @@ bool store_growth_install(const char** why) noexcept {
                 } else {
                     (void)sub_destroy.detach();
                     (void)sub_restore.detach();
-                    g_shared = 1;
+                    g_shared.store(1, std::memory_order_release);  // g_off's TlsfAllocator part is complete
                 }
             }
             if (reason) g_shared_why = reason;
         }
     } catch (...) {
-        g_shared = -1;
+        g_shared.store(-1, std::memory_order_release);
         g_shared_why = "unexpected exception during install";
     }
     if (why) *why = g_shared_why;
-    return g_shared == 1;
+    return g_shared.load(std::memory_order_acquire) == 1;
 }
 
 const Offsets& store_growth_offsets() noexcept { return g_off; }
 
 StoreAttach store_growth_attach(void* alloc, void* owner, StoreKind kind, StoreSide side,
                                 uint64_t expected_primary) noexcept {
-    if (g_shared != 1) return StoreAttach::BadState;
+    if (g_shared.load(std::memory_order_acquire) != 1) return StoreAttach::BadState;
     return attach_store(alloc, owner, kind, side, expected_primary, nullptr);
 }
 
