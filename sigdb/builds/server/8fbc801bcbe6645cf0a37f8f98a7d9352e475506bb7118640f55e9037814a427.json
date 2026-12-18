@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1346,
-    "constants": 1418,
-    "features": 321
+    "symbols": 1349,
+    "constants": 1424,
+    "features": 322
   },
   "features": {
     "abilities.attributes": true,
@@ -73,6 +73,7 @@
     "build.voxel_store_dynamic": true,
     "build.write": true,
     "build.zones": true,
+    "characters.customization_action": true,
     "characters.id": true,
     "characters.server": true,
     "chat.players": true,
@@ -454,6 +455,8 @@
     "build/WaterSaveRecord": "0x8f6f00",
     "build/voxel.base_size": "0xbfb3e4",
     "characters/Capture": "0x731cd0",
+    "characters/ChangeCustomizationApply": "0x1a35b0",
+    "characters/CustomizationUnlockLookup": "0x947820",
     "characters/DecodeEntity": "0x4160c0",
     "characters/JoinApply": "0x7b36c0",
     "characters/ParseUpload": "0x71abb0",
@@ -1337,12 +1340,18 @@
     "build/zone.abandoned": "0x46",
     "build/zone.entity": "0x40",
     "build/zone.stride": "0x48",
+    "characters/consumed_input.customization": "0x50",
+    "characters/customization_action.gender": "0x24",
+    "characters/customization_unlocks.capacity": "0xa0",
+    "characters/customization_unlocks.count": "0xe4",
     "characters/gs.state": "0x20",
     "characters/gs.world": "0x1d0",
     "characters/knowledge.base": "0x10",
     "characters/knowledge.full": "0x12",
     "characters/knowledge.ready": "0xe",
     "characters/knowledge.stride": "0x110",
+    "characters/player_input.customization": "0x148",
+    "characters/player_input.customization_version": "0x170",
     "characters/rec.character": "0x50",
     "characters/rec.is_new": "0x140",
     "characters/rec.spawn": "0x14",
@@ -3013,6 +3022,27 @@
       "features": {
         "body.collider_scale": "static",
         "body.graph_inputs": "static"
+      }
+    },
+    "character-editor": {
+      "level": "static",
+      "date": "2026-12-18",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@characters/ChangeCustomizationConsume": "static",
+        "characters/ChangeCustomizationApply": "static",
+        "characters/CustomizationUnlockLookup": "static"
+      },
+      "constants": {
+        "characters/consumed_input.customization": "static",
+        "characters/customization_action.gender": "static",
+        "characters/customization_unlocks.capacity": "static",
+        "characters/customization_unlocks.count": "static",
+        "characters/player_input.customization": "static",
+        "characters/player_input.customization_version": "static"
+      },
+      "features": {
+        "characters.customization_action": "static"
       }
     },
     "characters": {
