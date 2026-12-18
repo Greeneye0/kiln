@@ -64,7 +64,7 @@ namespace DocSnippets.docs_services_character_editor_3
     {
         public async Task Run()
         {
-#line 104 "docs/kiln/services/character-editor.md"
+#line 106 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.PreviewAvailable)
 {
     CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
