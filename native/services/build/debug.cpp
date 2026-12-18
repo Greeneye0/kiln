@@ -9,13 +9,20 @@
 //   bases                                 flame altars and their build zones
 //   props <x> <y> <z> <r>                 entities around a point
 //   item <id>                             material / template an item places
+//   fogstore                              the fog world: its job queue, its store's use; the solid store's
+//   foglevels <hex offset>                the FogVoxelMapping's fog id levels (+0x60: fog_jobs.cpp)
+//   fogpush <x> <y> <z> <side> <level> <hex offset>
+//                                         a Shroud lift job: a cube of side metres around the point, ids of levels 1..level
+//   fogsample <x> <y> <z> ...             kiln.queries' shroud sample at each point (weights: no fog, levels 0..15, removed)
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 
 #include "internal.h"
+#include "services/kiln_queries.h"
 
 namespace kb {
 namespace {
@@ -239,6 +246,37 @@ void run(const std::string& line) {
             KB_I("build debug: %3lld %s", static_cast<long long>(tz), row.c_str());
         }
         KB_I("build debug: %u of %u tiles loaded", loaded, v->tiles[0] * v->tiles[1]);
+    } else if (cmd == "fogstore") {
+        fog_debug_store();
+    } else if (cmd == "foglevels") {
+        int64_t off = -1;
+        if (in >> std::hex >> off) fog_debug_levels(off);
+    } else if (cmd == "fogpush") {
+        double x, y, z, side;
+        int level;
+        int64_t off = -1;
+        if (in >> x >> y >> z >> side >> level >> std::hex >> off) fog_debug_push(x, y, z, side, level, off);
+    } else if (cmd == "fogsample") {
+        const auto* q = static_cast<const KilnQueriesApi*>(g_api->service(kstr(KILN_QUERIES_SERVICE), KILN_QUERIES_VERSION));
+        if (!q || q->header.size < offsetof(KilnQueriesApi, shroud_sample) + sizeof q->shroud_sample || !q->shroud_sample)
+            return KB_I("build debug: fogsample: no kiln.queries shroud_sample");
+        double x, y, z;
+        while (in >> x >> y >> z) {
+            KilnQueryShroudRequest rq{};
+            rq.size = sizeof rq;
+            rq.at = KilnVec3{x, y, z};
+            KilnQueryShroudResult r{};
+            r.size = sizeof r;
+            const KilnResult rc = q->shroud_sample(g_owner, &rq, &r);
+            std::string w;
+            char b[16];
+            for (float f : r.weights) {
+                std::snprintf(b, sizeof b, " %.3g", f);
+                w += b;
+            }
+            KB_I("build debug: fogsample (%.1f, %.1f, %.1f) rc %d ok %u %.*s loaded %u progress %u weights%s", x, y, z, rc,
+                 r.ok, static_cast<int>(r.reason.len), r.reason.ptr ? r.reason.ptr : "", r.loaded, r.progress, w.c_str());
+        }
     } else if (cmd == "item") {
         uint32_t id = 0;
         in >> id;

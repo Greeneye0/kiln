@@ -60,6 +60,24 @@ void test_config_normalization() {
 
     const Config cap512 = normalize_config(true, 512);
     CHECK(cap512.max_bytes == 512ULL * kMiB);
+
+    // 0.2.0-dev.33.17: the Fog store grows too, unless "fogStoreDynamic" is false or the expansion is off.
+    CHECK(def.fog && cap512.fog);
+    CHECK(!normalize_config(true, 0, false).fog && normalize_config(true, 0, false).enabled);
+    CHECK(!off.fog && !normalize_config(false, 0, true).fog);
+}
+
+// The world state's two VoxelStores by their stock terraformingSize (S:0x7b5702 Solid 0x2600000, S:0x7b575d Fog 0x1400000).
+void test_store_kinds() {
+    CHECK(kVanillaSolidSize == 0x2600000ULL && kVanillaFogSize == 0x1400000ULL);
+    StoreKind k = StoreKind::Fog;
+    CHECK(store_kind_for(0x2600000ULL, k) && k == StoreKind::Solid);
+    CHECK(store_kind_for(0x1400000ULL, k) && k == StoreKind::Fog);
+    for (uint64_t other : {uint64_t{0}, uint64_t{0x1400001}, uint64_t{0x13FFFFF}, uint64_t{0x4000000}, 64 * kMiB, uint64_t{UINT64_MAX}}) {
+        k = StoreKind::Solid;
+        CHECK(!store_kind_for(other, k) && k == StoreKind::Solid);
+    }
+    CHECK(stock_size(StoreKind::Solid) == kVanillaSolidSize && stock_size(StoreKind::Fog) == kVanillaFogSize);
 }
 
 void test_os_budget_profiles() {
@@ -550,7 +568,8 @@ struct Harness {
     TlsfVtable dyn_vt;
     void* primary_mem = nullptr;
 
-    void init(uint64_t primary_bytes = kVanillaSolidSize, uint8_t alloc_flags = kFlagAllowNull) {
+    void init(uint64_t primary_bytes = kVanillaSolidSize, uint8_t alloc_flags = kFlagAllowNull,
+              StoreKind kind = StoreKind::Solid) {
         CHECK(off.valid());
         primary_mem = ::mmap(nullptr, static_cast<size_t>(primary_bytes), PROT_READ | PROT_WRITE,
                              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -574,6 +593,7 @@ struct Harness {
         slot.primary_base = reinterpret_cast<uintptr_t>(primary_mem);
         slot.primary_size = primary_bytes;
         slot.side.store(StoreSide::Server, std::memory_order_relaxed);
+        slot.kind = kind;
         slot.next_step = kMinStepBytes;
         CHECK(slot.extra_pools_head == nullptr);
         CHECK(slot.extra_pools_len == 0);
@@ -688,6 +708,67 @@ void test_single_thread_expand_free_poison_and_reload() {
     }
     CHECK(h.ops.total_allocs.load() == 6);
     CHECK(h.ops.total_frees.load() == 6);
+}
+
+// 0.2.0-dev.33.17 (KR-TC92): the Fog store's 20 MiB primary grows through the same add-pool, frees only pointers of
+// its own pools (membership-checked, never another store's), and releases every pool on destroy, across reloads.
+void test_fog_store_grows_frees_and_releases() {
+    Harness solid;
+    solid.init(kVanillaSolidSize, kFlagAllowNull, StoreKind::Solid);
+    std::vector<void*> solid_ptrs;
+    for (int i = 0; i < 22; ++i) {  // 38 MiB primary (18) + a 32 MiB pool
+        const auto r = solid.do_alloc(2ULL * kMiB);
+        CHECK(r.ptr != nullptr);
+        solid_ptrs.push_back(r.ptr);
+    }
+    CHECK(solid.alloc.stats.pool_count == 2);
+
+    Harness fog;
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        fog.init(kVanillaFogSize, kFlagAllowNull, StoreKind::Fog);
+        CHECK(fog.alloc.stats.total_capacity_bytes == 20ULL * kMiB);
+        // Shroud-lift-sized writes: small blocks first (the lab's 180k allocations average ~100 B), then 2 MiB ones.
+        std::vector<void*> ptrs;
+        for (int i = 0; i < 4096; ++i) {
+            const auto r = fog.do_alloc(96);
+            CHECK(r.ptr != nullptr && !r.expanded);
+            ptrs.push_back(r.ptr);
+        }
+        int grew = 0;
+        for (int i = 0; i < 20; ++i) {  // 20 MiB primary (9 more) + a 32 MiB pool (15): one growth
+            const auto r = fog.do_alloc(2ULL * kMiB);
+            CHECK(r.ptr != nullptr);
+            if (r.expanded) {
+                ++grew;
+                CHECK(r.added_bytes == 32ULL * kMiB && r.new_pool_count == 2 && r.new_capacity_bytes == 52ULL * kMiB);
+            }
+            ptrs.push_back(r.ptr);
+        }
+        CHECK(grew == 1 && fog.alloc.stats.pool_count == 2);
+        CHECK(fog.alloc.stats.total_capacity_bytes == (20ULL + 32ULL) * kMiB);
+        CHECK(fog.slot.extra_pool_bytes.load() == 32ULL * kMiB && fog.ops.live_mappings.size() == 1);
+
+        // A pointer of the Solid store's pools, freed through the Fog store, is not the Fog store's to free; and back.
+        const int wild = g_wild_free_forwarded.load();
+        const uint32_t fog_live = fog.alloc.stats.live_alloc_count, solid_live = solid.alloc.stats.live_alloc_count;
+        fog.do_free(solid_ptrs.back());
+        fog.do_free(solid_ptrs.front());
+        solid.do_free(ptrs.back());
+        solid.do_free(ptrs.front());
+        CHECK(g_wild_free_forwarded.load() == wild);
+        CHECK(fog.alloc.stats.live_alloc_count == fog_live && solid.alloc.stats.live_alloc_count == solid_live);
+
+        for (void* p : ptrs) fog.do_free(p);
+        CHECK(fog.alloc.stats.live_alloc_count == 0 && fog.alloc.stats.used_bytes == 0);
+        const auto d = fog.do_destroy();
+        CHECK(d.kind == StoreKind::Fog && d.side == StoreSide::Server);
+        CHECK(d.released_pools == 1 && d.released_bytes == 32ULL * kMiB);
+    }
+    // The Solid store is untouched by the Fog store's three lives.
+    CHECK(solid.alloc.stats.pool_count == 2 && solid.alloc.stats.live_alloc_count == solid_ptrs.size());
+    for (void* p : solid_ptrs) solid.do_free(p);
+    const auto d = solid.do_destroy();
+    CHECK(d.kind == StoreKind::Solid && d.released_pools == 1);
 }
 
 void test_multithreaded_concurrent_oom_stress() {
@@ -990,10 +1071,12 @@ void test_concurrent_many_pool_growth_and_free_stress() {
 
 int main() {
     test_config_normalization();
+    test_store_kinds();
     test_os_budget_profiles();
     test_pool_sizing_curve_and_clamps();
     test_hud_ratio_and_vanilla_envelope();
     test_single_thread_expand_free_poison_and_reload();
+    test_fog_store_grows_frees_and_releases();
     test_multithreaded_concurrent_oom_stress();
     test_cap_and_virtual_alloc_failure_cleanly_return_null();
     test_chunk_rehash_and_mips_under_commit_pressure();

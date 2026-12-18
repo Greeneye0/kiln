@@ -978,6 +978,26 @@ To turn it off, set `"fogJobOverflow": false` in the host's `kiln/config/build.j
 `build.fog_job_overflow`; without it, or when the game's queue does not take a job back, Kiln warns once in `kiln.log`
 and leaves the game's behaviour as it was ([RE notes](../../re/build.md) §19).
 
+### The Shroud over many large Flame Altar areas: the fog store (since 0.2.0-dev.33.17)
+
+Clearing the Shroud writes into the fog world's own memory store, which the game makes 20 MiB. A world with many large
+altar areas over Shrouded ground fills it (in a lab, a dozen 239 m areas over Shroud roots did). After that the game
+drops every further write without a word: the altar's area says "Flame protected" while the Shroud over it stays, for a
+new altar too, and again after each world load (the game lifts every area again at load). Kiln now grows the fog store
+the same way it grows the building store (below): on demand, only past the stock 20 MiB, released when the world
+closes. A world that fits in 20 MiB uses no extra memory; one that needs more uses what the extra Shroud lifting needs
+(32 MiB for the first growth, then 64, 128 and 256 MiB at most per step).
+
+`kiln.log` reports the fog store after each Shroud lift, with how many lift jobs it had, for example
+`fog store: 41% full after the Shroud lift (23 job(s), used 22000 KiB of 53248 KiB, peak 22010 KiB, ...)` (a world
+load lifts every altar area in one go; a change that lifts nothing logs no line), and
+`fog store: grew (...)` when Kiln grows it. Where it cannot grow (`"fogStoreDynamic": false`, a memory cap, or a game
+build Kiln does not support for this) it warns once past 90% full, and `fog store: could not grow (...)` says why a
+growth failed. The support report shows the last of these as `Fog store:` under "The last start", next to `Voxel store:`.
+
+To keep the stock 20 MiB, set `"fogStoreDynamic": false` in `kiln/config/build.json` and restart (on the host and on
+each player's game: each keeps its own fog store). `"voxelStoreDynamic": false` turns both stores' growth off.
+
 ### Dynamic Solid VoxelStore expansion (since 0.2.0-dev.33.10)
 
 Vanilla Enshrouded gives Solid `VoxelWorld` a fixed 38 MiB `"Terraforming"` TLSF arena and an initial 32,768-chunk
@@ -986,7 +1006,8 @@ blocks on the server or drop coarse mip chunks (levels 5 through 0) on the clien
 "hall-of-mirrors" texture smearing on intact close-range meshes.
 
 With the `build.voxel_store_dynamic` gate active, Kiln replaces only the Solid `VoxelStore` allocator instance's
-`alloc` and `free` vtable slots (leaving Fog `VoxelWorld` and all other allocators untouched):
+`alloc` and `free` vtable slots, and since 0.2.0-dev.33.17 the Fog `VoxelStore`'s (above; all other allocators stay
+untouched):
 
 - **Zero upfront cost:** Worlds within vanilla's 38 MiB arena allocate zero extra memory and stay 100% vanilla-compatible.
 - **Uncapped on-demand growth:** When the 38 MiB primary pool fills, Kiln allocates additional 64 KiB-aligned slabs
@@ -999,9 +1020,11 @@ With the `build.voxel_store_dynamic` gate active, Kiln replaces only the Solid `
   against OS headroom (or `"voxelStoreMaxMiB"` if set), avoiding false sawtooth yellow/red warnings while still
   warning at 90% / 100% near real memory exhaustion.
 - **Configuration (`kiln/config/build.json`):**
-  - `"voxelStoreDynamic"`: default `true`; set `false` to disable dynamic expansion and keep vanilla's fixed 38 MiB limit.
+  - `"voxelStoreDynamic"`: default `true`; set `false` to disable dynamic expansion and keep vanilla's fixed 38 MiB limit
+    (and the Fog store's 20 MiB).
+  - `"fogStoreDynamic"`: default `true` (0.2.0-dev.33.17); set `false` to keep the Fog store at its stock 20 MiB.
   - `"voxelStoreMaxMiB"`: default `0` (uncapped, bounded only by OS headroom); set a non-zero MiB cap (clamped `>= 38`)
-    on memory-constrained shared hosts or Docker containers.
+    on memory-constrained shared hosts or Docker containers. It caps each store on its own.
 - **Multiplayer safety:** Once a server world crosses the vanilla envelope (more than one pool, `>= 30,000` chunks,
   `>= 32 MiB` physical usage, or `>= 25,000` chunks while coarse mips are still queued), `Kiln.Network` refuses vanilla
   clients (unless `kiln/config/network.json` sets `"allowVanillaOverVoxelCap": true`), refuses older Kiln `< 0.2.0-dev.33.10`
@@ -1325,7 +1348,9 @@ task threads `grid_for_session`
 ([below](#voxels-from-tasks-since-020-dev303)). Results in `KilnBuildResult` (`R_CHANGED`, `R_VERIFIED`, `R_KEPT`, `R_ZONE`, `R_BASE`,
 `R_NOT_LOADED`, `R_DRY_RUN`). Tick thread except `status`. Lab-only debug channel: create `kiln/data/kiln.build/debug`
 before boot, then write commands (`info`, `column x z`, `dump`, `surface`, `tiles`, `load`, `bases`, `props`, `item`,
-`shape`, `sing`, `vw`) to `kiln/data/kiln.build/cmd` (see `native/services/build/debug.cpp`).
+`shape`, `sing`, `vw`; since 0.2.0-dev.33.17 `fogstore`, `foglevels <hex>`, `fogpush x y z side level <hex>` and
+`fogsample x y z`: the fog world's store and job queue, its id levels, a Shroud lift job of one's own through the game's
+FogJobPush, and the game's FogSample) to `kiln/data/kiln.build/cmd` (see `native/services/build/debug.cpp`).
 
 ## Voxels from tasks (since 0.2.0-dev.30.3)
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder worldState (pure policy/math and testable multi-pool TLSF engine core for dynamic Solid VoxelStore)
+// gate: binder worldState (pure policy/math and testable multi-pool TLSF engine core for dynamic Solid and Fog VoxelStores)
 // Header-only portable core with zero Windows or game-binary dependencies so host unit tests run directly under
 // ASan/UBSan against a real TLSF 3.1 mock while kiln-build.dll executes the exact same logic in production.
 #pragma once
@@ -25,6 +25,10 @@ inline constexpr uint64_t kMiB = 1ULL << 20;
 inline constexpr uint64_t kGranularity = 64ULL << 10;          // 64 KiB Windows VirtualAlloc allocation granularity
 // kiln-game-value: kept: stock Solid VoxelStore primary terraformingSize (38 MiB = 0x2600000; Fog is 20 MiB = 0x1400000), verified 11/11 builds (docs/re/build.md §18)
 inline constexpr uint64_t kVanillaSolidSize = 38ULL * kMiB;
+// kiln-game-value: kept: stock Fog VoxelStore primary terraformingSize (20 MiB = 0x1400000), the second VoxelWorld the world
+// state makes (S:0x7b575d on 27410843; docs/re/build.md §19). 0.2.0-dev.33.17 (KR-TC92): clearing the Shroud writes here, and
+// a world with many large Flame Altar areas fills it; the same add-pool grows it.
+inline constexpr uint64_t kVanillaFogSize = 20ULL * kMiB;
 inline constexpr uint64_t kMinMaxMiB = 38ULL;                  // non-zero voxelStoreMaxMiB clamps >= primary 38 MiB
 inline constexpr uint64_t kMinStepBytes = 32ULL * kMiB;        // initial dynamic expansion slab (32 MiB)
 inline constexpr uint64_t kMaxStepBytes = 256ULL * kMiB;       // doubling schedule cap: 32 -> 64 -> 128 -> 256 MiB
@@ -50,7 +54,29 @@ inline constexpr uint32_t kVanillaEnvelopeChunks = 30000u;
 inline constexpr uint32_t kVanillaEnvelopeEarlyChunks = 25000u;
 inline constexpr uint64_t kVanillaEnvelopePhysicalBytes = 32ULL * kMiB;
 
+// A hosted game holds four tracked stores at once (server and client, Solid and Fog); a closed world frees its slots.
 inline constexpr size_t kMaxTrackedInstances = 8;
+
+// Which of the world state's two VoxelStores an allocator belongs to, by its stock terraformingSize.
+enum class StoreKind : uint8_t {
+    Solid = 0,
+    Fog = 1,
+};
+
+// The kind of a VoxelStore made with this terraformingSize; false for any other store (left alone).
+inline bool store_kind_for(uint64_t terraforming_size, StoreKind& out) noexcept {
+    if (terraforming_size == kVanillaSolidSize) {
+        out = StoreKind::Solid;
+        return true;
+    }
+    if (terraforming_size == kVanillaFogSize) {
+        out = StoreKind::Fog;
+        return true;
+    }
+    return false;
+}
+
+inline uint64_t stock_size(StoreKind kind) noexcept { return kind == StoreKind::Fog ? kVanillaFogSize : kVanillaSolidSize; }
 
 enum class StoreSide : uint8_t {
     Unknown = 0,
@@ -68,13 +94,15 @@ inline const char* side_label(StoreSide side) noexcept {
 
 struct Config {
     bool enabled = true;
-    uint64_t max_bytes = 0;  // 0 = uncapped (bounded only by OS headroom)
+    bool fog = true;         // the Fog store grows too (needs enabled)
+    uint64_t max_bytes = 0;  // 0 = uncapped (bounded only by OS headroom); a ceiling per store
 };
 
-// Normalize raw config fields from kiln/config/build.json ("voxelStoreDynamic", "voxelStoreMaxMiB").
-inline Config normalize_config(bool enabled, uint64_t max_mib) noexcept {
+// Normalize raw config fields from kiln/config/build.json ("voxelStoreDynamic", "voxelStoreMaxMiB", "fogStoreDynamic").
+inline Config normalize_config(bool enabled, uint64_t max_mib, bool fog = true) noexcept {
     Config cfg{};
     cfg.enabled = enabled;
+    cfg.fog = enabled && fog;
     if (max_mib == 0) {
         cfg.max_bytes = 0;
     } else {
@@ -396,6 +424,7 @@ struct InstanceSlot {
     uintptr_t primary_base = 0;
     uint64_t primary_size = 0;
     std::atomic<StoreSide> side{StoreSide::Unknown};
+    StoreKind kind = StoreKind::Solid;  // written before publish(), read only by pinned callers
 
     // Protected by grow_mu + [self + tlsf_spinlock]:
     //   - Writes prepend a pre-allocated ExtraPoolNode under BOTH grow_mu and [self + tlsf_spinlock]
@@ -466,6 +495,7 @@ struct DestroyOutcome {
     size_t released_pools = 0;
     uint64_t released_bytes = 0;
     StoreSide side = StoreSide::Unknown;
+    StoreKind kind = StoreKind::Solid;
 };
 
 // Portable core algorithm shared verbatim between production Windows runtime and Linux ASan/UBSan host tests.
@@ -694,6 +724,7 @@ inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const O
     DestroyOutcome out{};
     st.close_and_drain(ops.yield_thread);
     out.side = st.side.load(std::memory_order_acquire);
+    out.kind = st.kind;
 
     ExtraPoolNode* to_free = nullptr;
     {

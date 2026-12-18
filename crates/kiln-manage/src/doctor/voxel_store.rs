@@ -6,6 +6,13 @@
 //! - `net: voxel store: world crossed vanilla limit [mid-session] (...)` (Kiln.Network)
 //! - `voxel store: expansion capped/exhausted (side=..., reason=..., req=... B, pools=..., capacity=... MiB, osAvail=... MiB)`
 //! - `voxel store: released <N> dynamic pool(s) (side=...)` (ignored when `N == 0`)
+//! - `fog store: <P>% full after the Shroud lift (<J> job(s), used <U> KiB of <C> KiB, peak <K> KiB, <N> allocations, fallback <F> KiB)`
+//!   (or `... while Shroud lift jobs run (...)`), and its two warnings `fog store: <P>% full (used <U> KiB of <C> KiB): ...`
+//!   and `fog store: full: <A> allocation(s), <F> KiB, went to the game's fallback heap (...)` (`0.2.0-dev.33.17+`: the
+//!   fog world's 20 MiB store, which clearing the Shroud writes into)
+//! - `fog store: Kiln grows it when it fills (side=..., stock <S> MiB)`, `fog store: grew (side=..., pools=..., added=... MiB,
+//!   capacity=... MiB, used=... MiB, osAvail=... MiB)` and `fog store: could not grow (side=..., reason=..., req=... B,
+//!   pools=..., capacity=... MiB, osAvail=... MiB): ...` (`0.2.0-dev.33.17+`: the same expansion on the fog store)
 //!
 //! Combines log evidence with local `.ksd` save scanning ([`crate::saves::voxel_envelope`]) so
 //! healthy normal worlds stay 100% quiet, worlds over vanilla's building memory get a calm
@@ -42,12 +49,36 @@ pub struct VoxelStoreLogSummary {
     pub released_pools: u32,
     /// Last `voxel store: released <N> dynamic pool(s) ...` message where `N > 0`.
     pub last_released_line: Option<String>,
+    /// Last `fog store: <P>% full ...` line: how full the fog world's store was after the last Shroud lift, or while its
+    /// jobs ran (body without the `fog store: ` prefix).
+    pub last_fog_line: Option<String>,
+    /// The `fog store: <P>% full (used ...)` warning (past 90%) appeared in the latest boot: its numbers.
+    pub fog_high_line: Option<String>,
+    /// The `fog store: full: ... fallback heap` warning appeared in the latest boot: its numbers.
+    pub fog_fallback_line: Option<String>,
+    /// Kiln took over a fog store in the latest boot (`fog store: Kiln grows it when it fills`).
+    pub fog_grows: bool,
+    /// Count of `fog store: grew` lines in the latest boot.
+    pub fog_grew_count: u32,
+    /// Last `fog store: grew (...)` line (body without the `fog store: grew ` prefix).
+    pub last_fog_grew_line: Option<String>,
+    /// Last `fog store: could not grow (...)` warning: its reason and numbers.
+    pub fog_capped_line: Option<String>,
 }
 
 impl VoxelStoreLogSummary {
-    /// True when any dynamic voxel-store expansion or limit event occurred in the latest boot.
+    /// True when any dynamic voxel-store expansion or limit event, or a fog store line, occurred in the latest boot.
     pub fn any(&self) -> bool {
-        self.expanded || self.exceeded_vanilla || self.capped_or_exhausted || self.released_pools > 0
+        self.expanded
+            || self.exceeded_vanilla
+            || self.capped_or_exhausted
+            || self.released_pools > 0
+            || self.last_fog_line.is_some()
+            || self.fog_high_line.is_some()
+            || self.fog_fallback_line.is_some()
+            || self.fog_grows
+            || self.fog_grew_count > 0
+            || self.fog_capped_line.is_some()
     }
 }
 
@@ -76,6 +107,57 @@ fn parse_released_pools(body: &str) -> Option<u32> {
         return None;
     }
     count.parse().ok()
+}
+
+/// The build service's fixed `deny_reason_text` strings: the only reasons a public report may copy.
+fn known_deny_reason(reason: &str) -> bool {
+    matches!(
+        reason,
+        "VirtualAlloc failed"
+            | "tlsf_add_pool failed"
+            | "single allocation exceeds 4 GiB TLSF limit"
+            | "configured voxelStoreMaxMiB ceiling reached"
+            | "OS safe memory headroom exhausted"
+            | "allocator frozen or destroying"
+            | "allocation still failed after expansion"
+    )
+}
+
+/// A whole percent as the service logs it (`{:u}`, at most 999).
+fn percent(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 3 && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The fog store's `<P>% full ... (used ...)` info line: the body without `fog store: `, when its numbers are whole.
+fn parse_fog_line(body: &str) -> Option<String> {
+    let (pct, rest) = body.strip_prefix("fog store: ")?.split_once("% full ")?;
+    let values = rest
+        .strip_prefix("after the Shroud lift (")
+        .or_else(|| rest.strip_prefix("while Shroud lift jobs run ("))?;
+    (percent(pct)
+        && counters(values, &[" job(s), used ", " KiB of ", " KiB, peak ", " KiB, ", " allocations, fallback ", " KiB)"]))
+        .then(|| format!("{pct}% full {rest}"))
+}
+
+/// The fog store's two warnings, with their numbers: past 90% (`<P>% full (used <U> KiB of <C> KiB)`), and allocations in
+/// the game's fallback heap (`<A> allocation(s), <F> KiB`).
+fn parse_fog_warning(body: &str) -> (Option<String>, Option<String>) {
+    let Some(rest) = body.strip_prefix("fog store: ") else { return (None, None) };
+    if let Some(values) = rest.strip_prefix("full: ")
+        && counters(values, &[" allocation(s), ", " KiB, went to the game's fallback heap (used ", " KiB of ", " KiB)"])
+        && let Some((counts, _)) = values.split_once(", went to")
+    {
+        return (None, Some(counts.to_string()));
+    }
+    if let Some((pct, values)) = rest.split_once("% full (used ")
+        && let Some((numbers, tail)) = values.split_once("): ")
+        && percent(pct)
+        && tail.starts_with("clearing the Shroud writes here")
+        && counters(&format!("{numbers})"), &[" KiB of ", " KiB)"])
+    {
+        return (Some(format!("{pct}% full (used {numbers})")), None);
+    }
+    (None, None)
 }
 
 /// Parses `voxel store:` events from the **latest boot** in `kiln.log` text.
@@ -109,10 +191,7 @@ pub fn parse_voxel_store_log(text: &str) -> VoxelStoreLogSummary {
             && let Some((reason, values)) = fields.strip_prefix("reason=").and_then(|s| s.split_once(", req="))
             // Only the fixed strings from the build service's deny_reason_text
             // can be copied into a public report.
-            && matches!(reason, "VirtualAlloc failed" | "tlsf_add_pool failed"
-                | "single allocation exceeds 4 GiB TLSF limit" | "configured voxelStoreMaxMiB ceiling reached"
-                | "OS safe memory headroom exhausted" | "allocator frozen or destroying"
-                | "allocation still failed after expansion")
+            && known_deny_reason(reason)
             && counters(values, &[" B, pools=", ", capacity=", " MiB, osAvail=", " MiB)"])
         {
             out.capped_or_exhausted = true;
@@ -133,6 +212,39 @@ pub fn parse_voxel_store_log(text: &str) -> VoxelStoreLogSummary {
             if released > 0 {
                 out.released_pools = out.released_pools.saturating_add(released);
                 out.last_released_line = Some(body.to_string());
+            }
+        } else if let Some(fog) = parse_fog_line(body) {
+            out.last_fog_line = Some(fog);
+        } else if let Some(stock) = after_side(body, "fog store: Kiln grows it when it fills (side=")
+            .and_then(|s| s.strip_prefix("stock "))
+            && counters(stock, &[" MiB)"])
+        {
+            out.fog_grows = true;
+        } else if let Some(values) = after_side(body, "fog store: grew (side=").and_then(|s| s.strip_prefix("pools="))
+            && counters(values, &[", added=", " MiB, capacity=", " MiB, used=", " MiB, osAvail=", " MiB)"])
+        {
+            out.fog_grows = true;
+            out.fog_grew_count = out.fog_grew_count.saturating_add(1);
+            out.last_fog_grew_line = body.strip_prefix("fog store: grew ").map(str::to_string);
+        } else if let Some(fields) = after_side(body, "fog store: could not grow (side=")
+            && let Some((reason, values)) = fields.strip_prefix("reason=").and_then(|s| s.split_once(", req="))
+            && known_deny_reason(reason)
+            && counters(
+                values,
+                &[" B, pools=", ", capacity=", " MiB, osAvail=", " MiB): Shroud may stay over part of a Flame Altar area"],
+            )
+        {
+            out.fog_capped_line = body
+                .strip_prefix("fog store: could not grow (")
+                .and_then(|s| s.split_once("): "))
+                .map(|(inner, _)| inner.to_string());
+        } else if body.starts_with("fog store: ") {
+            let (high, fallback) = parse_fog_warning(body);
+            if high.is_some() {
+                out.fog_high_line = high;
+            }
+            if fallback.is_some() {
+                out.fog_fallback_line = fallback;
             }
         }
     }
@@ -313,6 +425,37 @@ pub(crate) fn report_entries(
     if !parts.is_empty() {
         summary_lines.push(format!("Voxel store:   {}", parts.join("; ")));
     }
+    // The fog world's store (0.2.0-dev.33.17): how full the last Shroud lift left it, and its warnings
+    let mut fog = Vec::new();
+    if let Some(line) = &log.last_fog_line {
+        fog.push(line.clone());
+    }
+    if log.fog_grows {
+        fog.push("Kiln grows it when full".into());
+    }
+    if log.fog_grew_count > 0 {
+        let detail = log.last_fog_grew_line.as_deref().unwrap_or("");
+        fog.push(format!("grew {}x {detail}", log.fog_grew_count).trim_end().to_string());
+    }
+    if let Some(high) = &log.fog_high_line {
+        fog.push(format!("warned at {high}"));
+    }
+    if let Some(fallback) = &log.fog_fallback_line {
+        fog.push(format!("full: {fallback} in the game's fallback heap"));
+    }
+    if let Some(capped) = &log.fog_capped_line {
+        fog.push(format!("could not grow ({capped})"));
+    }
+    if !fog.is_empty() {
+        summary_lines.push(format!("Fog store:     {}", fog.join("; ")));
+    }
+    if log.fog_high_line.is_some() || log.fog_fallback_line.is_some() || log.fog_capped_line.is_some() {
+        findings.push(crate::report::Finding {
+            id: "fog-store-full".into(),
+            level: Level::Warning,
+            text: "The fog world's store, where clearing the Shroud is written, was over 90% full or full and could not grow. The game drops what does not fit without a word, so Shroud may stay over part of a Flame Altar area.".into(),
+        });
+    }
     if !saves.worlds.is_empty() {
         let described: Vec<String> = saves
             .worlds
@@ -451,6 +594,125 @@ mod tests {
         }
         let log = event("PrivatePlayer at /home/anotherperson");
         assert!(!log.any());
+    }
+
+    #[test]
+    fn fog_store_lines_reach_the_report_summary() {
+        let text = "\
+[I 10:51:48.000] [kiln] Kiln 0.2.0-dev.33.17 starting
+[I 10:53:51.000] [service:kiln-build.dll] fog store: 61% full while Shroud lift jobs run (380 job(s), used 12600 KiB of 20480 KiB, peak 12700 KiB, 81000 allocations, fallback 0 KiB)
+[W 10:54:10.000] [service:kiln-build.dll] fog store: 92% full (used 18900 KiB of 20480 KiB): clearing the Shroud writes here, and the game drops a write that does not fit without a word, so Shroud may stay over part of a Flame Altar area
+[I 10:55:23.000] [service:kiln-build.dll] fog store: 97% full after the Shroud lift (412 job(s), used 19900 KiB of 20480 KiB, peak 20100 KiB, 130000 allocations, fallback 0 KiB)
+";
+        let log = parse_voxel_store_log(text);
+        assert!(log.any());
+        assert_eq!(
+            log.last_fog_line.as_deref(),
+            Some("97% full after the Shroud lift (412 job(s), used 19900 KiB of 20480 KiB, peak 20100 KiB, 130000 allocations, fallback 0 KiB)")
+        );
+        assert_eq!(log.fog_high_line.as_deref(), Some("92% full (used 18900 KiB of 20480 KiB)"));
+        assert!(log.fog_fallback_line.is_none() && !log.expanded);
+        let (summary, findings) = report_entries(&log, &VoxelEnvelopeReport::default());
+        assert_eq!(summary.len(), 1, "{summary:?}");
+        assert!(summary[0].starts_with("Fog store:     97% full after the Shroud lift (412 job(s), used 19900 KiB"), "{}", summary[0]);
+        assert!(summary[0].contains("; warned at 92% full (used 18900 KiB of 20480 KiB)"), "{}", summary[0]);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].id, "fog-store-full");
+
+        let fallback = parse_voxel_store_log(
+            "[W 10:56:00.000] [service:kiln-build.dll] fog store: full: 3 allocation(s), 960 KiB, went to the game's fallback heap (used 20400 KiB of 20480 KiB)",
+        );
+        assert_eq!(fallback.fog_fallback_line.as_deref(), Some("3 allocation(s), 960 KiB"));
+        let (summary, findings) = report_entries(&fallback, &VoxelEnvelopeReport::default());
+        assert_eq!(summary, vec!["Fog store:     full: 3 allocation(s), 960 KiB in the game's fallback heap".to_string()]);
+        assert_eq!(findings.len(), 1);
+
+        // a quiet lift: the number, no finding
+        let quiet = parse_voxel_store_log(
+            "[I 10:55:12.874] [service:kiln-build.dll] fog store: 22% full after the Shroud lift (1 job(s), used 4632 KiB of 20480 KiB, peak 4632 KiB, 34878 allocations, fallback 0 KiB)",
+        );
+        let (summary, findings) = report_entries(&quiet, &VoxelEnvelopeReport::default());
+        assert_eq!(summary.len(), 1);
+        assert!(findings.is_empty());
+
+        // only the service's own numbers enter the report; another source, a name or a partial line does not
+        for line in [
+            "[I 10:55:12.874] [mod:x] fog store: 22% full after the Shroud lift (1 job(s), used 4632 KiB of 20480 KiB, peak 4632 KiB, 34878 allocations, fallback 0 KiB)",
+            "[I 10:55:12.874] [service:kiln-build.dll] fog store: 22% full after PrivatePlayer (1 job(s), used 4632 KiB of 20480 KiB, peak 4632 KiB, 34878 allocations, fallback 0 KiB)",
+            "[I 10:55:12.874] [service:kiln-build.dll] fog store: 22% full after the Shroud lift (1 job(s), used 4632 KiB of 20480 KiB, peak 4632 KiB, 348",
+            "[I 10:55:12.874] [service:kiln-build.dll] fog store: 1234% full after the Shroud lift (1 job(s), used 4632 KiB of 20480 KiB, peak 4632 KiB, 34878 allocations, fallback 0 KiB)",
+            "[W 10:54:10.000] [service:kiln-build.dll] fog store: 92% full (used 18900 KiB of 20480 KiB): PrivatePlayer",
+            "[W 10:56:00.000] [service:kiln-build.dll] fog store: full: 3 allocation(s), 960 KiB, went to /home/someone (used 20400 KiB of 20480 KiB)",
+            "[I 10:56:00.000] [service:kiln-build.dll] fog store: Kiln does not report how full it is on this game build (build/world.store, build/vstore.alloc or build/AllocatorGetStats unresolved)",
+        ] {
+            assert!(!parse_voxel_store_log(line).any(), "{line}");
+        }
+
+        // an earlier boot's lines go with it
+        let restarted = format!("{text}[I 11:00:00.000] [kiln] Kiln 0.2.0-dev.33.17 starting\n");
+        assert!(!parse_voxel_store_log(&restarted).any());
+    }
+
+    #[test]
+    fn fog_store_growth_reaches_the_report_summary() {
+        let text = "\
+[I 12:18:31.000] [kiln] Kiln 0.2.0-dev.33.17 starting
+[I 12:18:31.206] [service:kiln-build.dll] voxel store: dynamic expansion on (uncapped; OS headroom guard active; Solid and Fog stores)
+[I 12:18:36.040] [service:kiln-build.dll] fog store: Kiln grows it when it fills (side=server, stock 20 MiB)
+[I 12:25:01.000] [service:kiln-build.dll] fog store: grew (side=server, pools=2, added=32 MiB, capacity=52 MiB, used=19 MiB, osAvail=20480 MiB)
+[I 12:25:02.000] [service:kiln-build.dll] fog store: 41% full after the Shroud lift (1 job(s), used 22000 KiB of 53248 KiB, peak 22010 KiB, 200000 allocations, fallback 0 KiB)
+";
+        let log = parse_voxel_store_log(text);
+        assert!(log.fog_grows && log.fog_grew_count == 1 && log.fog_capped_line.is_none());
+        assert_eq!(
+            log.last_fog_grew_line.as_deref(),
+            Some("(side=server, pools=2, added=32 MiB, capacity=52 MiB, used=19 MiB, osAvail=20480 MiB)")
+        );
+        let (summary, findings) = report_entries(&log, &VoxelEnvelopeReport::default());
+        assert_eq!(summary.len(), 1, "{summary:?}");
+        assert_eq!(
+            summary[0],
+            "Fog store:     41% full after the Shroud lift (1 job(s), used 22000 KiB of 53248 KiB, peak 22010 KiB, 200000 allocations, fallback 0 KiB); Kiln grows it when full; grew 1x (side=server, pools=2, added=32 MiB, capacity=52 MiB, used=19 MiB, osAvail=20480 MiB)"
+        );
+        assert!(findings.is_empty(), "{findings:?}");
+
+        // the takeover line alone: a short summary, no finding
+        let only = parse_voxel_store_log(
+            "[I 12:18:36.040] [service:kiln-build.dll] fog store: Kiln grows it when it fills (side=client, stock 20 MiB)",
+        );
+        let (summary, findings) = report_entries(&only, &VoxelEnvelopeReport::default());
+        assert_eq!(summary, vec!["Fog store:     Kiln grows it when full".to_string()]);
+        assert!(findings.is_empty());
+
+        // could not grow: the fixed reason and numbers, and the finding
+        let capped = parse_voxel_store_log(
+            "[W 12:30:00.000] [service:kiln-build.dll] fog store: could not grow (side=server, reason=OS safe memory headroom exhausted, req=65536 B, pools=3, capacity=116 MiB, osAvail=900 MiB): Shroud may stay over part of a Flame Altar area",
+        );
+        assert_eq!(
+            capped.fog_capped_line.as_deref(),
+            Some("side=server, reason=OS safe memory headroom exhausted, req=65536 B, pools=3, capacity=116 MiB, osAvail=900 MiB")
+        );
+        let (summary, findings) = report_entries(&capped, &VoxelEnvelopeReport::default());
+        assert_eq!(
+            summary,
+            vec!["Fog store:     could not grow (side=server, reason=OS safe memory headroom exhausted, req=65536 B, pools=3, capacity=116 MiB, osAvail=900 MiB)".to_string()]
+        );
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].id, "fog-store-full");
+
+        // another source, an unknown reason, a name or a partial line stays out
+        for line in [
+            "[I 12:18:36.040] [mod:x] fog store: Kiln grows it when it fills (side=server, stock 20 MiB)",
+            "[I 12:18:36.040] [service:kiln-build.dll] fog store: Kiln grows it when it fills (side=PrivatePlayer, stock 20 MiB)",
+            "[I 12:18:36.040] [service:kiln-build.dll] fog store: Kiln grows it when it fills (side=server, stock twenty MiB)",
+            "[I 12:25:01.000] [service:kiln-build.dll] fog store: grew (side=server, pools=2, added=32 MiB, capacity=52 MiB, used=19 MiB, osAv",
+            "[I 12:25:01.000] [service:kiln-build.dll] fog store: grew (side=server, pools=2, added=32 MiB, capacity=52 MiB, used=PrivatePlayer MiB, osAvail=1 MiB)",
+            "[W 12:30:00.000] [service:kiln-build.dll] fog store: could not grow (side=server, reason=C:\\Users\\someone, req=65536 B, pools=3, capacity=116 MiB, osAvail=900 MiB): Shroud may stay over part of a Flame Altar area",
+            "[W 12:30:00.000] [service:kiln-build.dll] fog store: could not grow (side=server, reason=VirtualAlloc failed, req=65536 B, pools=3, capacity=116 MiB, osAvail=900 MiB): PrivatePlayer",
+            "[I 12:40:00.000] [service:kiln-build.dll] fog store: released 2 pool(s) (side=server)",
+        ] {
+            assert!(!parse_voxel_store_log(line).any(), "{line}");
+        }
     }
 
     #[test]
