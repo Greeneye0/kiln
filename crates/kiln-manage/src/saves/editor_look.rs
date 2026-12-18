@@ -462,6 +462,8 @@ mod tests {
         assert_eq!(bytes[0], 1);
         assert_eq!(&bytes[5..9], &PRESET_01.to_le_bytes());
         assert_eq!(bytes[37], 1);
+        // the same bytes as the browser codec's test (launcher/unit/editor-look.test.ts GOLDEN)
+        assert_eq!(crate::hash::hex(&bytes), "0155b55cd65c1cda8df21cc5f300000000c1554d23c1554d232910f52de72eae1a4ae4df6d01");
         assert_eq!(CharacterLook::decode(&bytes).unwrap(), l);
         let old = l.encode(OLD_LOOK_SIZE).unwrap();
         assert_eq!(old.len(), 37);

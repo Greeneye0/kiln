@@ -12,6 +12,8 @@ import * as K from "../src/editor/kiln/looks.js";
 import { describeChange } from "../src/editor/kiln/history.js";
 
 const PRESET_01 = 0x8dda1c5c;
+// Preset 01's look as 38 bytes: the same in crates/kiln-manage/src/saves/editor_look.rs (look_bytes_round_trip_in_both_sizes)
+const GOLDEN = "0155b55cd65c1cda8df21cc5f300000000c1554d23c1554d232910f52de72eae1a4ae4df6d01";
 const look = () => ({ body: 1, voice: 0xd65cb555, preset: PRESET_01, hair: 0xf3c51cf2, beard: 0, hairColor: 0x234d55c1,
   beardColor: 0x234d55c1, skin: 0x2df51029, eyeBrows: 0x1aae2ee7, eyes: 0x6ddfe44a, newProportions: true });
 
@@ -21,6 +23,8 @@ test("a look round-trips through 38 bytes, and 37 before character revision 5", 
   expect(bytes[0]).toBe(1);
   expect(bytes.readUInt32LE(5)).toBe(PRESET_01);
   expect(bytes[37]).toBe(1);
+  expect(Buffer.from(bytes).toString("hex")).toBe(GOLDEN);
+  expect(L.decodeLook(Buffer.from(GOLDEN, "hex"))).toEqual(look());
   expect(L.decodeLook(bytes)).toEqual(look());
   const old = L.encodeLook(look(), 37);
   expect(old.length).toBe(37);
