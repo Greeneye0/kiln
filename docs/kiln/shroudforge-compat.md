@@ -747,6 +747,20 @@ in `game-runtime/native/ecs/read_entity_components.cpp:86-106`, a direct read un
 polling on this path. The game reads the keyboard through its own raw input (Kiln's
 `native/services/ui/input.cpp:3-7`) and fills that component itself.
 
+**Error 740 (0.2.0-dev.33.17, MrIngramm).** Windows answers CreateProcess with error 740 ("requires elevation") when
+it is set to run `shroudforge.exe` as administrator (Properties > Compatibility, "Run this program as an
+administrator", for the account or for all users: an `AppCompatFlags\Layers` value with `RUNASADMIN`) and the game
+runs without administrator rights. Every helper then fails: the Modloader and World Editor windows (Kiln's
+`processes.cpp`) and SF's keyboard helper (the runtime's own start, logged as `Could not start isolated SDL input:
+... (os error 740)`). Kiln starts its helpers with an environment block that has `__COMPAT_LAYER=RunAsInvoker` in
+front of the game's own layers (`src/elevation.h`); the runtime's keyboard helper inherits the same value, which Kiln
+sets in the process only while `shroudforge_create` runs and restores after (until the fork sets it on its own
+`Command`; the written reason is in `processes.cpp`). Proven on Windows 11 (26300, UAC on) with a limited token: a
+program with an HKCU or HKLM `RUNASADMIN` layer or a `requireAdministrator` manifest fails with 740 from CreateProcess
+and starts, unelevated, with that variable, given either way. If a helper still fails with 740, kiln.log says what it
+means and what to untick, once per helper; the support report lists the values (`compat-run-as-admin`) and the
+standby feed (section 5.6) gives mod shortcuts the game's keys.
+
 **SF's key helper is a different path.** `shroudforge.input.is_keybind_down` and `was_keybind_pressed` (for mods
 with a `control: "keybind"` setting) take key state from a hidden child,
 `<game>/shroudforge/shroudforge.exe --keyboard-input --parent-pid <pid>`. The runtime starts it itself when such a mod
@@ -849,6 +863,14 @@ kiln-shroudforge feeds it (`native/plugins/shroudforge/src/key_feed.cpp`):
   - `shroudforge.exe` installed: no `begin`; the helper keeps the key state (`helper`). `begin` gives the helper up for
     the session (`end` does not bring it back), and kiln.ui may not come at the plugin step (a `kiln-ui.dll` that did not
     load or is older, policy `any` on a game build whose UI places do not resolve).
+    **Standby** (0.2.0-dev.33.17, MrIngramm): the adapter keeps the feed ready. Once `shroudforge_create` has returned
+    (the runtime has started its helper, if a mod with a shortcut loaded, and waited for its first answer) and kiln.ui
+    is there (the plugin step, or at once when the runtime is slower than the plugin step), it calls `begin`: an
+    answer of 0 means the helper runs and Kiln backs off (unsubscribes, `helper` stays); 1 means no SF input runs (the
+    helper could not start, e.g. Windows error 740, or no mod with a shortcut had loaded), so Kiln feeds from then on
+    (`kiln`, reason "ShroudForge's own keyboard helper ... was not running once its runtime had started"). `begin` after
+    the helper failed is safe: the runtime has given up its own input by then (`observe_keyboard.rs`), and the feed
+    API supports a later `begin`. `run.py` `keys-real-ui-helper*`.
   - If kiln.hooks is unavailable at the early `on_ready`, there is no `begin`: `none` (or `helper`) at once. A declined
     unverified start never reaches this callback.
   - kiln.ui already there when the worker starts (a start in which the early pass did not start it, the old test
