@@ -100,7 +100,8 @@ public sealed class CharacterLooksMod : Mod
             return;
         }
         var pieces = args.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-        if (!Enum.TryParse<BodyPartSlot>(pieces[0], ignoreCase: true, out var slot) || !Enum.IsDefined(slot))
+        if (!pieces[0].All(char.IsAsciiLetter) || !Enum.TryParse<BodyPartSlot>(pieces[0], ignoreCase: true, out var slot) ||
+            !Enum.IsDefined(slot))
             throw new CommandException($"unknown body part slot '{pieces[0]}': one of {string.Join(", ", Enum.GetNames<BodyPartSlot>())}");
         if (pieces.Length == 1)
         {

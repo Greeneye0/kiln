@@ -516,6 +516,11 @@ public sealed class BodyPartsTests : IDisposable
     {
         var bridge = new ProfileLooks();
         Assert.Throws<InvalidDataException>(() => bridge.Validate(new AppearanceNames(Parts: new Dictionary<string, string> { ["tail"] = "none" })));
+        // A slot is named, never numbered or listed (Enum.TryParse alone takes "6" as Chest and "head,chest" as Chest).
+        Assert.Throws<InvalidDataException>(() => bridge.Validate(new AppearanceNames(Parts: new Dictionary<string, string> { ["6"] = "none" })));
+        Assert.Throws<InvalidDataException>(() => bridge.Validate(new AppearanceNames(Parts: new Dictionary<string, string> { ["head,chest"] = "none" })));
+        Assert.True(LookCatalogData.TryParsePartSlot(" eyeBrow ", out var brow) && brow == BodyPartSlot.EyeBrow);
+        Assert.False(LookOverlayValue.TryParsePartKey("17", out _));
         Assert.Throws<InvalidDataException>(() => bridge.Validate(new AppearanceNames(Parts: new Dictionary<string, string> { ["chest"] = "no-such-part" })));
         Assert.Throws<InvalidDataException>(() => bridge.Validate(new AppearanceNames(Parts: new Dictionary<string, string> { ["chest"] = "0x51a0c001" })));
         Assert.Throws<InvalidDataException>(() => bridge.Validate(new AppearanceNames(Parts: new Dictionary<string, string> { ["Chest"] = "none", ["chest"] = "none" })));

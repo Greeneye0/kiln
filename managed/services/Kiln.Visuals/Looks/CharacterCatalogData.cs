@@ -211,9 +211,13 @@ internal sealed class LookCatalogData
         d.GameParts = [.. all];
     }
 
+    /// <summary>A <see cref="BodyPartSlot"/> by its name in any case ("chest", "eyeBrow", "UpperArms"); never a number or a
+    /// comma list, which <see cref="Enum.TryParse{TEnum}(string, bool, out TEnum)"/> would also take.</summary>
     internal static bool TryParsePartSlot(string name, out BodyPartSlot slot)
     {
-        if (Enum.TryParse(name.Trim(), ignoreCase: true, out slot) && Enum.IsDefined(slot)) return true;
+        var key = name.Trim();
+        if (key.Length > 0 && key.All(char.IsAsciiLetter) && Enum.TryParse(key, ignoreCase: true, out slot) && Enum.IsDefined(slot))
+            return true;
         slot = default;
         return false;
     }
