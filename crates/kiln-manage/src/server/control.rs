@@ -276,7 +276,7 @@ pub fn mods(instance: &ServerInstance) -> Result<Vec<ServerMod>> {
                     let effects = super::effects::of(kind, &id, &d);
                     out.push(ServerMod { id, folder, folder_conflict: false, kind: Some(kind), version: m.as_ref().map(|m| m.version.clone()), effects,
                         path: Some(rel_of(server, &d)),
-                        clients: m.as_ref().map(|m| m.clients), steam_messages: m.as_ref().is_some_and(|m| m.steam_messages),
+                        clients: m.as_ref().map(|m| m.players_clients()), steam_messages: m.as_ref().is_some_and(|m| m.steam_messages),
                         name: m.as_ref().map(|m| m.name.clone()).filter(|n| !n.is_empty()), side: m.as_ref().map(|m| m.side),
                         source: package_owner(&copies, &d).cloned(), enabled, state });
                 }
@@ -291,7 +291,7 @@ pub fn mods(instance: &ServerInstance) -> Result<Vec<ServerMod>> {
                     Ok(m) => {
                         folder_ids.insert(m.id.clone());
                         let name = Some(m.name).filter(|n| !n.is_empty());
-                        (m.id, Some(m.version), Some(m.clients), m.steam_messages, name, Some(m.side))
+                        (m.id, Some(m.version), Some(m.players_clients()), m.steam_messages, name, Some(m.side))
                     }
                     Err(_) => (folder.clone(), None, None, false, None, None),
                 },

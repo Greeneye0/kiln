@@ -147,6 +147,8 @@ pub struct ServerMod {
     pub folder_conflict: bool,
     /// From the sync receipt; None for a mod put there by hand.
     pub source: Option<crate::library::LibraryRef>,
+    /// What joining players need of it: a Kiln mod's [`crate::manifest::KilnManifest::players_clients`] (a side client mod
+    /// that states no `clients` needs nothing, as the server advertises it since 0.2.0-dev.33.17), a native mod's `clients`.
     pub clients: Option<Clients>,
     /// From state/mods.json while the server runs.
     pub state: Option<crate::state::ManagedState>,

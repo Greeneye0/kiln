@@ -307,15 +307,20 @@ pub(crate) fn assemble(dirs: &DataDirs, instance: &ServerInstance, settings: &Pa
         if !ids.insert((r.kind, r.id.clone())) {
             continue;
         }
+        // a side client mod on the server's list: the server never runs it, so it travels for players only (0.2.0-dev.33.17: its
+        // clients, which players_clients makes none when it states nothing, must not make it a server-only part)
+        let client_only = m.side == Some(crate::manifest::Side::Client);
         // players need it unless the mod says they don't: clients none (a server-only mod such as Kilnwarden) or kiln (players
         // need Kiln, not the mod)
-        let players = !matches!(m.clients, Some(Clients::None | Clients::Kiln));
-        if !players {
+        let players = client_only || !matches!(m.clients, Some(Clients::None | Clients::Kiln));
+        if client_only {
+            env.insert(r.id.clone(), Env { client: Need::Required, server: Need::Unsupported });
+        } else if !players {
             env.insert(r.id.clone(), Env { client: Need::Unsupported, server: Need::Required });
         }
         mods.list_mut(r.kind).push(profile_mod(&r));
         parts.push(PackPart { kind: r.kind, id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), name: m.name.clone().or_else(|| lib_name(&lib, r.kind, &r.id)),
-            from: "server".into(), needs: if players { "both" } else { "server" }.into() });
+            from: "server".into(), needs: if client_only { "players" } else if players { "both" } else { "server" }.into() });
     }
     for pick in &setup.client_mods {
         if ids.contains(&(pick.kind, pick.id.clone())) {

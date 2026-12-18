@@ -121,6 +121,33 @@ fn a_servers_pack_carries_its_mods_the_players_mods_and_every_setting() {
     assert!(!cfg.join("alpha-server.json").exists() && !cfg.join("locked-settings.json").exists(), "server-only files stay off clients");
 }
 
+/// 0.2.0-dev.33.17: a side client mod on the server's own list (a dedicated server never runs it) travels for players only,
+/// its settings with it, and the Mods page says players need nothing of it unless it states `clients` (what the server
+/// advertises); one that states `"clients": "mod"` says so.
+#[test]
+fn a_client_mod_on_the_servers_list_travels_for_players_only() {
+    let t = tmp("server-pack-client-mod");
+    let dirs = DataDirs::at(t.0.join("owner"));
+    let menu = lib_mod(&dirs, &t.0, "menu", "client");
+    let inst = server(&t.0, "pawz");
+    crate::server::control::sync_add(&dirs, &inst, &[menu], &mut NoProgress).unwrap();
+    write(inst.dir.clone().unwrap().join("kiln/config/menu.json"), "{ \"steps\": 32 }\n");
+    let listed = crate::server::control::mods(&inst).unwrap();
+    let m = listed.iter().find(|m| m.id == "menu").expect("menu on the server's list");
+    assert_eq!((m.side, m.clients), (Some(crate::manifest::Side::Client), Some(crate::manifest::Clients::None)));
+    let plan = players_pack::plan(&dirs, &inst).unwrap();
+    let ids: Vec<(&str, &str, &str)> = plan.mods.iter().map(|m| (m.id.as_str(), m.from.as_str(), m.needs.as_str())).collect();
+    assert_eq!(ids, [("menu", "server", "players")]);
+    let sides: Vec<(&str, pack::PartSide)> = plan.settings.iter().map(|s| (s.path.as_str(), s.side)).collect();
+    assert_eq!(sides, [("menu.json", pack::PartSide::Client)]);
+    // the same mod stating clients "mod": players need it, and it still travels for players only
+    let d = inst.dir.clone().unwrap().join("kiln/mods").join(&m.folder);
+    let text = std::fs::read_to_string(d.join("kiln.mod.json")).unwrap().replace(r#""side": "client""#, r#""side": "client", "clients": "mod""#);
+    std::fs::write(d.join("kiln.mod.json"), text).unwrap();
+    let m = crate::server::control::mods(&inst).unwrap().into_iter().find(|m| m.id == "menu").unwrap();
+    assert_eq!(m.clients, Some(crate::manifest::Clients::Mod));
+}
+
 #[test]
 fn a_crucible_code_goes_onto_another_server() {
     let t = tmp("code-server");
