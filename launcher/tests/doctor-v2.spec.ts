@@ -101,6 +101,8 @@ test.describe("quick check before Play", () => {
     await d.getByTestId("doctor-quick-play").click();
     await expect(d).toHaveCount(0);
     await expect.poll(() => running(page), { timeout: 10_000 }).toBe(true);
+    // the launcher saw the run before it ends (else its start waits up to 2 minutes for a game that never came)
+    await expect(door).toHaveAccessibleName(/Running/, { timeout: 15_000 });
     await mock(page, "stopGame");
     await expect.poll(() => running(page)).toBe(false);
     // Play again: the same findings do not ask, the game starts at once
@@ -108,6 +110,7 @@ test.describe("quick check before Play", () => {
     await door.click();
     await expect.poll(() => running(page), { timeout: 10_000 }).toBe(true);
     await expect(quickDialog(page)).toHaveCount(0);
+    await expect(door).toHaveAccessibleName(/Running/, { timeout: 15_000 });
     await mock(page, "stopGame");
     await expect.poll(() => running(page)).toBe(false);
     // the data files were written again (another size): that finding asks again, the other two stay answered
@@ -176,12 +179,15 @@ test.describe("quick check before Play", () => {
     await d.getByRole("button", { name: "Play anyway" }).click();
     await expect(d).toHaveCount(0);
     await expect.poll(() => running(page), { timeout: 10_000 }).toBe(true);
+    // the launcher saw the run before it ends (else its start waits up to 2 minutes for a game that never came)
+    await expect(mouth).toHaveAccessibleName(/Running/, { timeout: 15_000 });
     await mock(page, "stopGame");
     await expect.poll(() => running(page)).toBe(false);
     await expect(mouth).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
     await mouth.click();
     await expect.poll(() => running(page), { timeout: 10_000 }).toBe(true);
     await expect(d).toHaveCount(0);
+    await expect(mouth).toHaveAccessibleName(/Running/, { timeout: 15_000 });
     await mock(page, "stopGame");
     await expect.poll(() => running(page)).toBe(false);
     // the data files are written again: the Deck asks again, and its Fix runs Steam's check in the desktop Doctor
