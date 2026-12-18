@@ -104,10 +104,12 @@ public static class CharacterEditor
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearPreview() => CharacterEditorRuntime.ClearPreview(Assembly.GetCallingAssembly());
 
-    /// <summary>Updates the open editor's live draft look. Vanilla fields are written directly into the game's 38-byte
+    /// <summary>Updates the open editor's live draft look. Vanilla fields are written directly into the game's live
     /// customization draft so vanilla clients and saves remain valid; non-vanilla fields (such as mod hairstyles or beards)
-    /// are staged in Kiln's look overlay and written to the character's carried sidecar on Creator finish (or applied via
-    /// <see cref="Appearance.Set"/> on Barber apply when hosting).</summary>
+    /// are staged in Kiln's look overlay and written to the character's carried sidecar on Creator finish, or applied via
+    /// <see cref="Appearance.Set"/> on Barber apply when this client hosts the world (on a joined server only the vanilla
+    /// fields apply).</summary>
+    /// <exception cref="InvalidOperationException">No creator or barber is open, or this is a dedicated server.</exception>
     [ClientOnly, AnyThread, RequiresCapability(Capability)]
     public static void SetDraft(CharacterLook look) => CharacterEditorRuntime.SetDraft(look);
 }

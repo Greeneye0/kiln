@@ -116,14 +116,31 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
 - **Preview layering**: body-slot `Visuals.SetLocalPreview` overrides (`Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`)
   also render on the creator and barber 3D preview model (layer 0). `CharacterEditor.SetPreview` (layer 1) wins over
   `Visuals.SetLocalPreview`.
+- **Creator layer 0 starts empty**: the creator's model never shows previews set before it opened, and layer-0
+  previews set while it is open end when it closes, so a new character never picks up an in-world preview. The barber's
+  model shows the in-world `Visuals.SetLocalPreview` entries of the current world (not ones from an earlier world).
 - **Automatic cleanup**: every `CharacterEditor.SetPreview` entry clears automatically as soon as the creator or barber
   closes (applied or cancelled), while in-world `Visuals.SetLocalPreview` entries remain untouched.
 - **Vanilla compatibility on `SetDraft`**: `SetDraft` runs the same split as `Appearance.Set` ([appearance.md](appearance.md#changing-a-look)).
-  Vanilla fields write directly into the game's live 38-byte customization draft so saves and non-Kiln clients stay valid.
+  Vanilla fields write directly into the game's live customization draft (the 44-byte `CharacterSetup`) so saves and
+  non-Kiln clients stay valid. `SetDraft` throws `InvalidOperationException` when no creator or barber is open.
   Any non-vanilla hairstyle or beard is previewed live on the 3D model and staged in Kiln's look overlay:
   - When a **new character** finishes in the Character Creator, Kiln persists the overlay to that character's client
     sidecar (`kiln/data/characters/<id>.json`, owner `kiln-looks`, key `look`) so it travels with the character into any
     Kiln world.
   - When the **barber** applies on a hosted world, Kiln applies the staged overlay via `Appearance.Set` on the server
     tick. If the player subsequently clicked a vanilla option for that same field before clicking Apply, the player's
-    newer vanilla pick wins.
+    newer vanilla pick wins. On a server this client only joined, the barber applies the vanilla fields alone: the
+    non-vanilla ones are dropped.
+
+## Not proven yet
+
+This service is built from static reverse engineering of the game (`docs/re/character-editor-creator.md`) and unit
+tests; it has not yet run in a live client. Until it has:
+
+- The tab bar, option grid and camera framing of Kiln tabs, how the game redraws a page after `SetDraft`, and the
+  3D preview overrides are unverified on screen.
+- The close detection is a heuristic: the barber counts as closed after 3 UI frames without its page and the creator
+  after 60 frames without its page (when the game's finish or cancel was not seen).
+- It is qualified on client builds 27054636 to 27410447; on 26430625 and any unmeasured build the service is off
+  (`Available`, `NativeTabsAvailable` and `PreviewAvailable` stay `false`).
