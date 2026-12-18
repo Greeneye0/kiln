@@ -43,7 +43,7 @@ const current = (page: Page) => widgets(page).locator(".k-pw-slide[data-on]");
  *  PlayWidgets measures it), inside the card. */
 async function expectAboveArch(page: Page) {
   const box = (await widgets(page).boundingBox())!;
-  const frame = (await page.locator(".k-d6-command .k-arch-frame").boundingBox())!;
+  const frame = (await page.locator(".k-d6-command .k-arch-frame").first().boundingBox())!;
   const card = (await page.locator(".k-d6-command").boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(card.y);
   expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height * 0.04 + 0.5);
