@@ -4,10 +4,13 @@
 // contributors; licenses/ShroudForge-LICENSE.txt). Each helper is `shroudforge.exe --<mode> --root <game> --game-pid
 // <pid> --stop-event <name>`; it closes when the named event is set. Skipped on dedicated servers and when the module
 // is switched off in ShroudForge's settings, as in ShroudForge, and when the installed app is older than the runtime Kiln
-// runs (src/helper_version.h).
+// runs (src/helper_version.h). Each starts with the game's own rights, even when Windows is set to run shroudforge.exe as
+// administrator (src/elevation.h).
+#include <atomic>
 #include <fstream>
 #include <vector>
 
+#include "elevation.h"
 #include "helper_version.h"
 #include "nlohmann/json.hpp"
 #include "sf_internal.h"
@@ -41,7 +44,107 @@ Helper g_helpers[] = {
 HANDLE g_menu = nullptr;
 bool g_menu_enabled = false, g_server = true;
 
+// This process's environment with __COMPAT_LAYER=RunAsInvoker (and the game's own layers, elevation.h): the block a
+// helper gets, so that a "Run this program as an administrator" box on shroudforge.exe (or an administrator manifest)
+// cannot stop it with error 740. Its children inherit it as children do. Empty when Windows gives no block (out of
+// memory): the helper then inherits the game's environment as before.
+std::vector<wchar_t> helper_environment() {
+    wchar_t* current = GetEnvironmentStringsW();
+    if (!current) return {};
+    std::vector<wchar_t> block;
+    try {
+        const std::wstring layers = elevation::invoker_layers(elevation::environment_value(current, elevation::kCompatLayer));
+        block = elevation::environment_with(current, elevation::kCompatLayer, layers);
+    } catch (...) {
+        block.clear();
+    }
+    FreeEnvironmentStringsW(current);
+    return block;
+}
+
+// Set by invoker_environment_begin, for invoker_environment_end (the worker only)
+bool g_layer_set = false, g_layer_had = false;
+std::wstring g_layer_before, g_layer_mine;
+
+// The variable's value now; *had: it is set (an empty value counts). Read again when it grew in between.
+std::wstring current_layer(bool* had) {
+    std::wstring v(64, L'\0');
+    for (;;) {
+        SetLastError(ERROR_SUCCESS);
+        const DWORD n = GetEnvironmentVariableW(elevation::kCompatLayer.data(), v.data(), static_cast<DWORD>(v.size()));
+        if (n == 0) {
+            *had = GetLastError() != ERROR_ENVVAR_NOT_FOUND;
+            v.clear();
+            return v;
+        }
+        if (n < v.size()) {
+            *had = true;
+            v.resize(n);
+            return v;
+        }
+        v.assign(n, L'\0');  // n: the size it needs, with the terminating NUL
+    }
+}
+
+// kiln.log's line for a helper that could not start with error 740: the advice (elevation.h) the first time in this
+// process, a short line after that, whichever helper comes first.
+std::string needs_elevation_line(std::string_view what, const std::filesystem::path& exe) {
+    static std::atomic<bool> advised{false};
+    if (advised.exchange(true)) return elevation::advice_again(what);
+    return elevation::advice(what, to_utf8(exe.wstring()));
+}
+
 }  // namespace
+
+// ShroudForge's runtime starts its keyboard helper (shroudforge.exe --keyboard-input) itself, inside shroudforge_create
+// when a mod with a shortcut loads, with Rust's Command and no environment of its own: CreateProcessW without a block,
+// so the child gets this process's environment as it is at that moment (what SetEnvironmentVariableW changes). The
+// runtime is the fork's code (third_party/shroudforge, modules/hotkeys/observe_keyboard.rs read_input_process): an
+// .env() on that Command needs a fork commit, a push and a new pin, so until it has one Kiln sets __COMPAT_LAYER in this
+// process for as long as shroudforge_create runs (the helper is started and has answered, or failed, before it returns)
+// and puts the old value back after: exactly the old value, or none when there was none, and only when nobody changed it
+// in between. Clients only. What else it touches, and why that is harmless:
+//   - Whatever else this process starts in that time (about half a second in MrIngramm's start; longer when ShroudForge
+//     scans a new game build, or up to 10 s more while it waits for a slow helper) gets the layer too, and keeps it for its life, as its own children do. Kiln starts nothing else
+//     then: its only CreateProcess is the helpers' below, with their own block, and its link opener (Kiln.Client
+//     OpenUrl, ShellExecute of a web link) runs when a mod asks. The game is not known to start a process at boot. The
+//     plugin step may load other mods while ShroudForge's runtime starts; one that starts a program then is the case.
+//   - RunAsInvoker changes one thing: Windows does not ask for administrator rights for that program. Started with
+//     CreateProcess, as programs start programs, it could never get them from a game without them (Windows answers
+//     740), so the only change is that it starts. Started with ShellExecute (a shell "open"), Windows would have shown
+//     its administrator prompt; now it starts without the rights instead. No known program does that at boot.
+//   - The game's own layers stay in the value. A game that runs as administrator is unchanged: its children inherit that.
+// Never throws: the window must close on every path (plugin.cpp opens it as a scope guard around the call).
+void invoker_environment_begin() {
+    if (g_layer_set) return;
+    try {
+        g_layer_before = current_layer(&g_layer_had);
+        g_layer_mine = elevation::invoker_layers(g_layer_before);
+        g_layer_set = SetEnvironmentVariableW(elevation::kCompatLayer.data(), g_layer_mine.c_str()) != 0;
+    } catch (...) {
+        g_layer_set = false;
+    }
+}
+
+void invoker_environment_end() {
+    if (!g_layer_set) return;
+    g_layer_set = false;
+    try {
+        bool had = false;
+        if (current_layer(&had) != g_layer_mine) return;  // someone else changed it since: theirs stays
+    } catch (...) {
+        // could not read it back: put the old value back anyway, the window must not stay open
+    }
+    SetEnvironmentVariableW(elevation::kCompatLayer.data(), g_layer_had ? g_layer_before.c_str() : nullptr);
+}
+
+void say_helper_needs_elevation(const std::filesystem::path& root) {
+    static std::atomic<bool> said{false};
+    if (said.exchange(true)) return;  // ShroudForge says it twice (its [hotkeys] and [runtime] lines)
+    logf(KILN_LOG_WARN, "%s; Kiln passes the game's own keys to ShroudForge's mod shortcuts when it can (the \"key state "
+                        "from\" line says)",
+         needs_elevation_line("ShroudForge's keyboard helper", root / L"shroudforge" / L"shroudforge.exe").c_str());
+}
 
 bool sf_module_enabled(const std::filesystem::path& root, const char* name) {
     try {
@@ -123,6 +226,7 @@ void start_helper_processes(const std::filesystem::path& root, bool server, cons
     const std::string refusal = helper_windows_refusal(app_version, runtime_version);
     const std::string note = refusal.empty() ? helper_windows_note(app_version, runtime_version) : std::string();
     bool said = false;
+    std::vector<wchar_t> environment;  // helper_environment(), made for the first helper that starts
     for (auto& h : g_helpers) {
         if (!sf_module_enabled(root, h.module)) {
             logf(KILN_LOG_INFO, "%s: switched off in ShroudForge's settings", h.what);
@@ -139,11 +243,16 @@ void start_helper_processes(const std::filesystem::path& root, bool server, cons
                                L"\" --game-pid " + std::to_wstring(pid) + L" --stop-event \"" + event_name + L"\"";
         std::vector<wchar_t> line(command.begin(), command.end());
         line.push_back(0);
+        if (environment.empty()) environment = helper_environment();  // empty: none to give, the game's is inherited
         STARTUPINFOW si{sizeof si};
         PROCESS_INFORMATION pi{};
-        if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE,
-                            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, nullptr, root.c_str(), &si, &pi)) {
-            logf(KILN_LOG_WARN, "%s could not be started (error %lu)", h.what, GetLastError());
+        if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+                            environment.empty() ? nullptr : environment.data(), root.c_str(), &si, &pi)) {
+            const DWORD error = GetLastError();
+            if (error == elevation::kElevationRequired)
+                logf(KILN_LOG_WARN, "%s", needs_elevation_line(h.what, exe).c_str());
+            else
+                logf(KILN_LOG_WARN, "%s could not be started (error %lu)", h.what, error);
             CloseHandle(h.stop);
             h.stop = nullptr;
             continue;

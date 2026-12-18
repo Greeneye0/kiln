@@ -312,6 +312,9 @@ impl Fx {
             roots: Some(Vec::new()),
             deck: Some(false),
             redactor: Some(red(&self.root)),
+            // the test machine's own Windows compatibility settings stay out (a flagged kiln-launcher.exe anywhere on
+            // it would add compat-run-as-admin to every report); the section still shows on Windows, as "none"
+            compat_layers: if cfg!(windows) { Some(Ok(Vec::new())) } else { None },
             ..Default::default()
         }
     }
@@ -7138,4 +7141,63 @@ fn kr_2sxv_report_unlisted_wording_for_shroudforge_switched_off_hand_eml() {
         "{}",
         u_srv.text
     );
+}
+
+// (0.2.0-dev.33.17, MrIngramm) Windows' Compatibility-tab settings of the game folder's programs and the launcher:
+// listed with their text and paths redacted; "run as administrator" is a finding that says what to untick.
+#[test]
+fn compat_layers_section_lists_the_game_folder_values() {
+    use crate::compat_layers::{Layer, Scope};
+    let f = Fx::healthy("compat-layers");
+    let mut input = f.input();
+    let sf = format!("{}/shroudforge/shroudforge.exe", f.game.display());
+    let layer = |scope, path: &str, value: &str| Layer { scope, path: path.into(), value: value.into() };
+    input.compat_layers = Some(Ok(vec![
+        layer(Scope::AllUsers, &sf, "$ ~ RUNASADMIN WIN8RTM"),
+        layer(Scope::User, r"C:\Windows\notepad.exe", "~ RUNASADMIN"),
+        layer(Scope::User, &sf, "~ HIGHDPIAWARE RUNASADMIN"),
+        layer(Scope::User, &format!("{}/enshrouded.exe", f.game.display()), "~ HIGHDPIAWARE"),
+    ]));
+    let r = build(&input);
+    let s = &r.summary;
+    let at = s.find("== Windows compatibility settings ==").unwrap_or_else(|| panic!("{s}"));
+    let section: Vec<&str> = s[at..].lines().skip(1).take_while(|l| !l.is_empty()).collect();
+    assert_eq!(section.len(), 3, "{s}");
+    assert!(section[0].starts_with("HKCU (this account) ") && section[0].ends_with("Enshrouded/enshrouded.exe: ~ HIGHDPIAWARE"), "{s}");
+    assert!(section[1].ends_with("Enshrouded/shroudforge/shroudforge.exe: ~ HIGHDPIAWARE RUNASADMIN  <- runs it as administrator"), "{s}");
+    assert!(section[2].starts_with("HKLM (all users) ") && section[2].ends_with("shroudforge.exe: $ ~ RUNASADMIN WIN8RTM  <- runs it as administrator"), "{s}");
+    assert!(!s.contains("notepad"), "only the game folder's programs and the launcher: {s}");
+    assert!(!s.contains(&f.root.to_string_lossy().to_string()), "paths are redacted: {s}");
+    let n = finding(&r, "compat-run-as-admin");
+    assert_eq!(n.level, Level::Warning);
+    assert!(n.text.contains("error 740") && n.text.contains("untick \"Run this program as an administrator\"")
+        && n.text.contains("\"Change settings for all users\""), "{}", n.text);
+    assert!(n.text.starts_with("Windows is set to run shroudforge.exe as administrator. "), "one program, named once: {}", n.text);
+    assert!(!n.text.contains("The game runs without"), "the report does not know how the game runs: {}", n.text);
+    assert!(!n.text.contains(&f.root.to_string_lossy().to_string()), "{}", n.text);
+
+    // two programs: both named
+    input.compat_layers = Some(Ok(vec![
+        layer(Scope::User, &sf, "~ RUNASADMIN"),
+        layer(Scope::User, &format!("{}/enshrouded.exe", f.game.display()), "$ ~ RunAsAdmin"),
+    ]));
+    let r = build(&input);
+    let n = finding(&r, "compat-run-as-admin");
+    assert!(n.text.starts_with("Windows is set to run enshrouded.exe and shroudforge.exe as administrator. "), "{}", n.text);
+
+    // display settings only: listed, no finding
+    input.compat_layers = Some(Ok(vec![layer(Scope::User, &sf, "~ HIGHDPIAWARE")]));
+    let r = build(&input);
+    assert!(r.summary.contains("shroudforge.exe: ~ HIGHDPIAWARE\n"), "{}", r.summary);
+    assert!(!ids(&r).contains(&"compat-run-as-admin"));
+
+    // none, unreadable, and not Windows (nothing given, no section)
+    input.compat_layers = Some(Ok(vec![layer(Scope::User, r"C:\Windows\notepad.exe", "~ RUNASADMIN")]));
+    assert!(build(&input).summary.contains("== Windows compatibility settings ==\nnone for the game folder's programs or the launcher\n"));
+    input.compat_layers = Some(Err("HKCU: Windows error 5".into()));
+    assert!(build(&input).summary.contains("== Windows compatibility settings ==\ncould not be read: HKCU: Windows error 5\n"));
+    if !cfg!(windows) {
+        input.compat_layers = None;
+        assert!(!build(&input).summary.contains("== Windows compatibility settings =="));
+    }
 }

@@ -471,6 +471,12 @@ static const void* service(KilnStr name, uint32_t min) {
 static uint32_t side() { return GetEnvironmentVariableW(L"KILN_SF_CLIENT", nullptr, 0) ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER; }
 // A windowless stand-in for the installed helper: owns/consumes precisely SF's public auto-reset toggle event.
 static int helper(int argc, char** argv) {
+    // KILN_SF_SHOW_COMPAT: the __COMPAT_LAYER the adapter started this helper with (src/elevation.h)
+    if (GetEnvironmentVariableW(L"KILN_SF_SHOW_COMPAT", nullptr, 0)) {
+        char value[512] = "";
+        const DWORD n = GetEnvironmentVariableA("__COMPAT_LAYER", value, sizeof value);
+        mark((std::string("helper-compat ") + argv[1] + " " + (n ? value : "(none)")).c_str());
+    }
     if (std::string(argv[1]) != "--module-ui") return 0;
     std::wstring pid, stop;
     for (int i = 2; i + 1 < argc; ++i) {
@@ -638,6 +644,10 @@ int main(int argc, char** argv) {
         print_status("after the early phase");
         if (GetEnvironmentVariableW(L"KILN_SF_PLUGIN_STEP_AFTER_STOP", nullptr, 0))
             for (int i = 0; i < 400 && !marked("shutdown"); ++i) Sleep(25);
+        // KILN_SF_STEP_AFTER_CREATE: Kiln's plugin step only once the worker's shroudforge_create has returned (its loop
+        // runs), as in a real start where the runtime is ready before the plugin step
+        if (GetEnvironmentVariableW(L"KILN_SF_STEP_AFTER_CREATE", nullptr, 0))
+            for (int i = 0; i < 400 && !marked("update"); ++i) Sleep(25);
         auto normal = reinterpret_cast<KilnPluginMainFn>(GetProcAddress(h, "kiln_plugin_main"));
         if (!no_plugin_step) ui_published = true;
         if (sfi && !no_plugin_step && !sfi_step()) return 18;
@@ -733,6 +743,10 @@ int main(int argc, char** argv) {
         if (normal(&api, 2, &info) != KILN_OK) return 6;
         if (info.on_ready) info.on_ready(info.user);
     }
+    // KILN_SF_SLOW_CREATE, KILN_SF_SPAWN_KEYBOARD (fake.cpp: create sleeps, or waits for the child it starts): the
+    // teardown waits until create has returned and the loop runs
+    if (GetEnvironmentVariableW(L"KILN_SF_SLOW_CREATE", nullptr, 0) || GetEnvironmentVariableW(L"KILN_SF_SPAWN_KEYBOARD", nullptr, 0))
+        for (int i = 0; i < 400 && !marked("update"); ++i) Sleep(25);
     if (info.on_unload) info.on_unload(info.user);
     Sleep(delayed ? 2500 : 150); // allow signalled, serial worker cleanup (slow writer join + final status) before exit
     if (window.joinable()) {

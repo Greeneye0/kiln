@@ -61,6 +61,7 @@
 #include "nlohmann/json.hpp"
 #include "services/kiln_caps.h"
 #include "services/kiln_profile.h"
+#include "elevation.h"
 #include "log_level.h"
 #include "own_skip.h"
 #include "play_once.h"
@@ -414,6 +415,7 @@ struct LogTail {
             while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
             if (line.empty()) continue;
             logf(sf_line_level(line), "[sf] %s", line.c_str());
+            if (!g_server && elevation::sf_helper_needs_elevation(line)) say_helper_needs_elevation(g_game);
             if (const auto f = g_joined.line(line, worlds, g_mirror_polls)) tell_joined(*f);
         }
         partial.erase(0, start);
@@ -547,7 +549,16 @@ void run_loop() {
     const auto root = g_game.wstring();
     const auto t0 = std::chrono::steady_clock::now();
     void* handle = nullptr;
-    invoke(g_create, &handle, root.c_str());
+    {
+        // the runtime starts its keyboard helper in here, with this process's environment (processes.cpp): the old
+        // __COMPAT_LAYER comes back when this block ends, on every path
+        struct InvokerWindow {
+            bool on;
+            explicit InvokerWindow(bool client) : on(client) { if (on) invoker_environment_begin(); }
+            ~InvokerWindow() { if (on) invoker_environment_end(); }
+        } const invoker(!g_server);
+        invoke(g_create, &handle, root.c_str());
+    }
     cleanup.handle = handle;
     const double create_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (!handle) {
@@ -560,6 +571,9 @@ void run_loop() {
     }
     logf(KILN_LOG_INFO, "ShroudForge runtime ready (%.0f ms): its mods loop runs every 16 ms", create_ms);
     set_status("runtime", "running");  // start_worker wrote mode "hosted"; the writer's first turn writes this
+    // ShroudForge's own keyboard helper has started, or failed, by now: with the plugin step done too, Kiln feeds the
+    // keys when the helper is not running (key_feed.cpp, "standby")
+    if (KeySource keys{}; key_feed_created(&keys)) report_keys(keys);
     cleanup.heartbeat.start();
     auto previous = std::chrono::steady_clock::now();
     auto next_status = previous;

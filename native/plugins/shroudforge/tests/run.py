@@ -18,6 +18,8 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
                WAYLAND_DISPLAY='kiln-no-display', WINEDLLOVERRIDES='winedbg.exe=d')
     env.pop('DISPLAY', None)
     MISSING = object()  # menu_key: no toggleKey in ShroudForge's config (None writes a JSON null)
+    def assert_(ok, what):
+        assert ok, what
     only = os.environ.get('KILN_SF_ONLY', '')  # run only the cases whose name starts with this
     def case(name, installed='good', bundled='good', early=False, fault=False, linked_layout=False, linked_game=False, busy=False, reservation=None, extra_env=None, verify=None, lock_dir=False, helper=False, menu_off=False, self_hosted=False, menu_key=MISSING, runtime='runtime', versions=None, use_installed=None, game_proxies=False):
         if only and not name.startswith(only):
@@ -277,6 +279,36 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     case('menu-disabled', extra_env=dict(client, KILN_SF_MENU_OFF='1'), menu_off=True, verify=menu_is('off'))
     case('menu-self-hosted', extra_env=dict(client, KILN_SF_SELF_HOSTED='1'), self_hosted=True)
 
+    # ---- 0.2.0-dev.33.17: ShroudForge's helpers start with the game's own rights (src/elevation.h; MrIngramm: "Modloader
+    # window could not be started (error 740)" at every start). Kiln's two windows get an environment block with
+    # __COMPAT_LAYER=RunAsInvoker (the game's own layers kept, RunAsAdmin dropped); the runtime, which starts its keyboard
+    # helper inside shroudforge_create with this process's environment, sees the same while create runs, and the game's
+    # value is back afterwards (fake.cpp and host.cpp write what each saw). Wine ignores the layer itself: these show
+    # what each process gets; dev33/out/b3317-sf-elevation proves on Windows what the layer does.
+    def invoker(game_value):
+        def verify(status, calls, out):
+            want = 'RunAsInvoker' + (' HighDpiAware' if game_value else '')
+            for flag in ('--module-ui', '--world-editor-ui'):
+                assert f'helper-compat {flag} {want}' in calls, (flag, calls)
+            assert f'create-compat {want}' in calls, calls
+            # the runtime's own keyboard helper, started inside create with the process's environment (fake.cpp)
+            assert 'keyboard-spawn ok' in calls and f'helper-compat --keyboard-input {want}' in calls, calls
+            assert f'update-compat {game_value or "(none)"}' in calls, calls
+            assert 'could not be started' not in out and 'could not start' not in out, out
+        return verify
+    shown = dict(client, KILN_SF_SHOW_COMPAT='1', KILN_SF_SPAWN_KEYBOARD='1')
+    case('helpers-run-as-invoker', extra_env=shown, helper=True, verify=invoker(None))
+    case('helpers-run-as-invoker-game-layers', extra_env=dict(shown, __COMPAT_LAYER='HighDpiAware RunAsAdmin'), helper=True,
+         verify=invoker('HighDpiAware RunAsAdmin'))
+    # ShroudForge's runtime could not start its keyboard helper with error 740 (its two lines): one kiln.log line says what
+    # it means and what to untick
+    def elevation_advice(status, calls, out):
+        line = "ShroudForge's keyboard helper could not start (error 740): Windows is set to run "
+        assert out.count(line) == 1, out
+        assert 'shroudforge.exe as administrator' in out and 'Run this program as an administrator' in out, out
+        assert out.index('(os error 740)') < out.index(line), out
+    case('sf-helper-740-advice', installed='corrupt', extra_env=dict(client, KILN_SF_LOG_740='1'), verify=elevation_advice)
+
     # ---- dev.30.7: ShroudForge's own app older than the runtime Kiln runs opens no window (src/helper_version.h) ----
     # An older shroudforge.exe checks the settings the newer runtime writes against its own older schema and refuses
     # them (a player's 1.7.9 app beside the bundled 1.8.1: "Additional properties are not allowed ('uiTargets' was
@@ -491,7 +523,7 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     keys_case('keys-real-old-ui', installed='corrupt', runtime='runtime_feed', extra_env=dict(client, KILN_SF_FAKE_UI='4'),
               verify=ui_never)
     # (b) with shroudforge.exe installed: begin would give up the helper for good, and kiln.ui may not come: the helper
-    # keeps the key state, decided at the early on_ready and unchanged by the plugin step
+    # keeps the key state at the early on_ready. kiln.ui does not come at the plugin step either: it keeps it to the end.
     def helper_kept(why):
         def verify(status, calls, out):
             assert feed_calls(calls) == [] and 'ui-subscribe' not in calls, calls
@@ -501,8 +533,51 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
         return verify
     keys_case('keys-real-no-ui-helper', installed='corrupt', runtime='runtime_feed', extra_env=client, helper=True,
               verify=helper_kept("comes only at Kiln's plugin step"))
-    keys_case('keys-real-ui-helper', installed='corrupt', runtime='runtime_feed', extra_env=ui5, helper=True,
-              verify=helper_kept("comes only at Kiln's plugin step"))
+    # (b) standby (0.2.0-dev.33.17, MrIngramm: the helper failed with error 740 at every start and no shortcut fired):
+    # kiln.ui is there at the plugin step, and once shroudforge_create has returned Kiln asks begin. This fake runtime
+    # starts no helper, so begin answers 1 (not running) and Kiln passes the records from then on; KILN_SF_FEED_BEGIN=0
+    # is a helper that runs: it keeps the key state. Who asks: the plugin step (create returned before it, as in a real
+    # start) or the worker (KILN_SF_SLOW_CREATE: the plugin step came while create ran).
+    def standby(took_over, asked_by):
+        def verify(status, calls, out):
+            early = moment(out, 'after the early phase')
+            assert early['source'] == 'helper' and "comes only at Kiln's plugin step" in early['reason'], early
+            assert "Kiln passes the game window's records from its plugin step on instead" in early['reason'], early
+            assert not [c for c in calls if c.startswith('feed-out-of-turn')], calls
+            assert calls.index('create') < calls.index('ui-subscribe') < calls.index('feed-version') < calls.index('feed-begin'), calls
+            step = moment(out, 'after the plugin step')
+            assert '[fake kiln.ui] subscriptions left: 0' in out, out
+            if not took_over:
+                assert feed_calls(calls) == ['feed-version', 'feed-begin'], feed_calls(calls)
+                assert calls.index('feed-begin') < calls.index('ui-unsubscribe'), calls
+                assert step == status['keys'] == early, (step, status)
+                return
+            assert status['keys']['source'] == 'kiln', status
+            assert 'was not running once its runtime had started' in status['keys']['reason'], status
+            assert 'not a check' in status['keys']['reason'], status
+            assert 'key state from Kiln: ShroudForge\'s own keyboard helper' in out, out
+            assert calls.index('ui-unsubscribe') < calls.index('feed-end') < calls.index('destroy'), calls
+            if asked_by == 'plugin step':
+                assert step == status['keys'], (step, status)
+                assert feed_calls(calls) == ['feed-version', 'feed-begin'] + FED + ['feed-end'], feed_calls(calls)
+            else:  # the plugin step saw the helper still in charge; the worker took over after create returned
+                assert step == early, step
+                assert calls.index('update') > calls.index('feed-begin'), calls
+                assert feed_calls(calls)[:2] == ['feed-version', 'feed-begin'] and feed_calls(calls)[-1] == 'feed-end', calls
+        return verify
+    after_create = dict(ui5, KILN_SF_STEP_AFTER_CREATE='1')
+    keys_case('keys-real-ui-helper', installed='corrupt', runtime='runtime_feed', extra_env=after_create, helper=True,
+              verify=standby(True, 'plugin step'))
+    keys_case('keys-real-ui-helper-late-create', installed='corrupt', runtime='runtime_feed', helper=True,
+              extra_env=dict(ui5, KILN_SF_SLOW_CREATE='800'), verify=standby(True, 'worker'))
+    keys_case('keys-real-ui-helper-running', installed='corrupt', runtime='runtime_feed', helper=True,
+              extra_env=dict(after_create, KILN_SF_FEED_BEGIN='0'), verify=standby(False, 'plugin step'))
+    keys_case('keys-real-ui-helper-running-late-create', installed='corrupt', runtime='runtime_feed', helper=True,
+              extra_env=dict(ui5, KILN_SF_SLOW_CREATE='800', KILN_SF_FEED_BEGIN='0'), verify=standby(False, 'worker'))
+    # an upstream runtime (no host key feed) with the helper: nothing to stand by with, no call, no subscription
+    keys_case('keys-real-ui-helper-old-runtime', installed='corrupt', runtime='runtime', extra_env=after_create, helper=True,
+              verify=lambda status, calls, out: (assert_(feed_calls(calls) == [] and 'ui-subscribe' not in calls, calls),
+                                                 assert_(status['keys']['source'] == 'helper', status)))
     # (b) safe idle: kiln.hooks is not served to the early plugins and no plugin step comes: the final answer at once
     safe_idle = dict(ui5, KILN_SF_REAL_ORDER='1', KILN_SF_NO_PLUGIN_STEP='1')
     def idle(source):

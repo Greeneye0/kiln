@@ -18,6 +18,14 @@ static void mark(const char* what) {
     WriteFile(f, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
     CloseHandle(f);
 }
+// KILN_SF_SHOW_COMPAT: "<when>-compat <value>" with this process's __COMPAT_LAYER ("(none)" when it has none), so the
+// cases see what ShroudForge's runtime would start its keyboard helper with (src/elevation.h, processes.cpp).
+static void mark_compat(const char* when) {
+    if (!GetEnvironmentVariableW(L"KILN_SF_SHOW_COMPAT", nullptr, 0)) return;
+    char value[512] = "";
+    const DWORD n = GetEnvironmentVariableA("__COMPAT_LAYER", value, sizeof value);
+    mark((std::string(when) + "-compat " + (n ? value : "(none)")).c_str());
+}
 static void timing(const char* operation, double dt = 0) {
     if (!GetEnvironmentVariableW(L"KILN_SF_SLOW_HEARTBEAT", nullptr, 0)) return;
     char text[160];
@@ -125,6 +133,42 @@ extern "C" __declspec(dllexport) bool shroudforge_prepare_startup(const wchar_t*
 }
 extern "C" __declspec(dllexport) void* shroudforge_create(const wchar_t* root) {
     mark("create");
+    mark_compat("create");
+    // KILN_SF_LOG_740: the runtime's own two lines when its keyboard helper cannot start because Windows asks for
+    // administrator rights (MrIngramm's kiln.log, 0.2.0-dev.33.16), in the client's log the adapter mirrors
+    if (root && GetEnvironmentVariableW(L"KILN_SF_LOG_740", nullptr, 0)) {
+        const std::wstring logs = std::wstring(root) + L"\\shroudforge\\logs";
+        CreateDirectoryW((std::wstring(root) + L"\\shroudforge").c_str(), nullptr);
+        CreateDirectoryW(logs.c_str(), nullptr);
+        if (FILE* f = _wfopen((logs + L"\\shroudforge-client.log").c_str(), L"ab")) {
+            std::fprintf(f, "[E 2026-12-18 18:43:37,209 UTC] [hotkeys] SDL input stopped error=Could not start isolated SDL "
+                            "input: The requested operation requires elevation. (os error 740)\n"
+                            "[W 2026-12-18 18:43:37,210 UTC] [runtime] Keyboard shortcuts unavailable: Could not start "
+                            "isolated SDL input: The requested operation requires elevation. (os error 740)\n");
+            std::fclose(f);
+        }
+    }
+    // KILN_SF_SPAWN_KEYBOARD: start <root>\shroudforge\shroudforge.exe --keyboard-input the way ShroudForge's runtime
+    // starts its keyboard helper inside create (Rust's Command: CreateProcessW without an environment block, so the child
+    // gets this process's environment as it is now), wait for it, and write "keyboard-spawn ok" or "keyboard-spawn error
+    // <n>" (740: Windows asked for administrator rights)
+    if (root && GetEnvironmentVariableW(L"KILN_SF_SPAWN_KEYBOARD", nullptr, 0)) {
+        const std::wstring exe = std::wstring(root) + L"\\shroudforge\\shroudforge.exe";
+        std::wstring line = L"\"" + exe + L"\" --keyboard-input --parent-pid " + std::to_wstring(GetCurrentProcessId());
+        STARTUPINFOW si{sizeof si};
+        PROCESS_INFORMATION pi{};
+        if (CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+            WaitForSingleObject(pi.hProcess, 10000);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            mark("keyboard-spawn ok");
+        } else {
+            mark(("keyboard-spawn error " + std::to_string(GetLastError())).c_str());
+        }
+    }
+    // KILN_SF_SLOW_CREATE: create returns after this many ms (Kiln's plugin step comes while it runs)
+    wchar_t slow[16] = L"";
+    if (GetEnvironmentVariableW(L"KILN_SF_SLOW_CREATE", slow, 16)) Sleep(static_cast<DWORD>(_wtoi(slow)));
     // A new line in ShroudForge's log after the adapter's start, so its [sf] mirror has something to read in the loop.
     if (root && GetEnvironmentVariableW(L"KILN_SF_SLOW_HEARTBEAT", nullptr, 0)) {
         const std::wstring logs = std::wstring(root) + L"\\shroudforge\\logs";
@@ -140,6 +184,11 @@ extern "C" __declspec(dllexport) void* shroudforge_create(const wchar_t* root) {
 extern "C" __declspec(dllexport) bool shroudforge_update(void* h, double dt) {
     timing("update", dt);
     mark("update");
+    static bool compat_marked = false;
+    if (!compat_marked) {
+        compat_marked = true;
+        mark_compat("update");
+    }
     if (GetEnvironmentVariableW(L"KILN_SF_STALL_UPDATE", nullptr, 0)) Sleep(4400);  // past the writer's second turn (host.cpp)
     if (GetEnvironmentVariableW(L"KILN_SF_FAULT_UPDATE", nullptr, 0)) RaiseException(0xc0000005, 0, 0, nullptr);
     // KILN_SF_FAULT_AFTER_SUBSCRIBE: the first update waits until the host's fake kiln.ui is inside a subscribe call

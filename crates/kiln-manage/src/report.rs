@@ -1147,6 +1147,9 @@ pub struct ReportInput {
     /// XKB layout code like `us` or `de (nodeadkeys)`). `None` probes the current OS automatically (or omits when
     /// unavailable); `Some("")` suppresses probing.
     pub keyboard_layout: Option<String>,
+    /// (0.2.0-dev.33.17) Windows' Compatibility-tab settings (`AppCompatFlags\Layers`, HKCU and HKLM): `None` reads them
+    /// on Windows (nothing elsewhere); the report lists those of the game folder's programs and the launcher.
+    pub compat_layers: Option<std::result::Result<Vec<crate::compat_layers::Layer>, String>>,
 }
 
 /// Windows `PreferSystem32Images` status of the launcher, `steam.exe`, and the running game process
@@ -1212,7 +1215,7 @@ pub struct Finding {
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
     /// `clr-failed`, `optiscaler`, `optiscaler-twice`, `optiscaler-dbghelp-wine`, `optiscaler-menu-key`, `install-blocked`,
-    /// `ual-startup-failed`,
+    /// `ual-startup-failed`, `compat-run-as-admin` (0.2.0-dev.33.17),
     /// `doctor-repairs` (0.2.0-dev.33: the repairs Kiln Doctor ran); from the launcher ([`ReportInput::findings`]): `webkit-sandbox`, `launcher-files-missing`,
     /// `doctor-offers` and `game-data-not-steam` (Kiln Doctor's check, [`crate::doctor::report_finding`]),
     /// `server-kiln-silent` (since 0.2.0-dev.32.17: a local server runs without the Kiln in its folder, server::run::kiln_silent_finding).
@@ -4529,9 +4532,62 @@ pub fn build(input: &ReportInput) -> Report {
         cx.add_log_text(name, text, note.as_deref());
     }
 
+    let cl = compat_layers_section(&mut cx, input, game);
     let mut body = String::new();
     let _ = writeln!(body, "\n== Game ==\n{g}\n== Kiln in the game ==\n{k}\n== Profile ==\n{pr}\n== The last start ==\n{ls}");
+    if let Some(cl) = cl {
+        let _ = writeln!(body, "== Windows compatibility settings ==\n{cl}");
+    }
     finish(cx, s, sys, body, input, dirs.as_ref(), &tool, now, &facts)
+}
+
+/// (0.2.0-dev.33.17, MrIngramm) summary.txt's "Windows compatibility settings": the Compatibility-tab values
+/// (`AppCompatFlags\Layers`, HKCU and HKLM) of programs in the game folder and of the launcher, with their text (paths
+/// redacted with the rest of summary.txt), and the finding `compat-run-as-admin` when one says "run as administrator".
+/// None (no section): not Windows and none given.
+fn compat_layers_section(cx: &mut Ctx<'_>, input: &ReportInput, game: &Path) -> Option<String> {
+    use crate::compat_layers::{self as cl, Scope};
+    #[cfg(windows)]
+    let read = || Some(cl::read());
+    #[cfg(not(windows))]
+    let read = || None;
+    let all = match input.compat_layers.clone().or_else(read)? {
+        Ok(all) => all,
+        Err(why) => return Some(format!("could not be read: {why}\n")),
+    };
+    let launcher = std::env::current_exe().ok();
+    let layers = cl::concerning(all, game, launcher.as_deref());
+    if layers.is_empty() {
+        return Some("none for the game folder's programs or the launcher\n".into());
+    }
+    let mut out = String::new();
+    for l in &layers {
+        let whose = match l.scope {
+            Scope::User => "this account",
+            Scope::AllUsers => "all users",
+        };
+        let _ = writeln!(out, "{} ({whose}) {}: {}{}", l.scope.hive(), l.path, l.value,
+            if l.run_as_admin() { "  <- runs it as administrator" } else { "" });
+    }
+    let admin: Vec<&cl::Layer> = layers.iter().filter(|l| l.run_as_admin()).collect();
+    if !admin.is_empty() {
+        let names = cl::programs(&admin);
+        let names = match names.split_last() {
+            Some((last, [])) => last.to_string(),
+            Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+            None => String::new(),
+        };
+        let each: Vec<String> = admin.iter().map(|l| format!("{} ({}: {})", l.path, match l.scope {
+            Scope::User => "for this account",
+            Scope::AllUsers => "for all users",
+        }, cl::untick_advice(l))).collect();
+        cx.find("compat-run-as-admin", Level::Warning, format!(
+            "Windows is set to run {names} as administrator. A game that runs without administrator rights can't start a \
+             program set that way (Windows error 740): before Kiln 0.2.0-dev.33.17 this stopped ShroudForge's Modloader \
+             and World Editor windows and its keyboard helper, which Kiln now starts anyway. To change it: {}.",
+            each.join("; ")));
+    }
+    Some(out)
 }
 
 /// Facts the short summary and the checks share.
