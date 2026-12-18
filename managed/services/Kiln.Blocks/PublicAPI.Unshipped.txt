@@ -1,1 +1,26 @@
 #nullable enable
+[KILNX037]Kiln.BodyPartBlock
+[KILNX037]Kiln.BodyPartBlock.<Clone>$() -> Kiln.BodyPartBlock!
+[KILNX037]Kiln.BodyPartBlock.BodyPartBlock() -> void
+[KILNX037]Kiln.BodyPartBlock.Description.get -> string?
+[KILNX037]Kiln.BodyPartBlock.Description.init -> void
+[KILNX037]Kiln.BodyPartBlock.Equals(Kiln.BodyPartBlock? other) -> bool
+[KILNX037]Kiln.BodyPartBlock.Look.get -> Kiln.PartRef<Kiln.WornLook!>!
+[KILNX037]Kiln.BodyPartBlock.Look.init -> void
+[KILNX037]Kiln.BodyPartBlock.Name.get -> string!
+[KILNX037]Kiln.BodyPartBlock.Name.init -> void
+[KILNX037]Kiln.BodyPartBlock.Part.get -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartBlock.Part.init -> void
+[KILNX037]Kiln.BodyPartBlock.Tweak.get -> Kiln.FieldValues!
+[KILNX037]Kiln.BodyPartBlock.Tweak.init -> void
+[KILNX037]Kiln.BodyPartBlock.Was.get -> string?
+[KILNX037]Kiln.BodyPartBlock.Was.init -> void
+[KILNX037]override Kiln.BodyPartBlock.Equals(object? obj) -> bool
+[KILNX037]override Kiln.BodyPartBlock.GetHashCode() -> int
+[KILNX037]override Kiln.BodyPartBlock.ToString() -> string!
+[KILNX037]static Kiln.BodyPartBlock.operator !=(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool
+[KILNX037]static Kiln.BodyPartBlock.operator ==(Kiln.BodyPartBlock? left, Kiln.BodyPartBlock? right) -> bool
+[KILNX037]Kiln.BodyParts
+[KILNX037]static Kiln.BodyParts.Clear(Kiln.EntityId character, Kiln.BodyPartSlot slot) -> bool
+[KILNX037]static Kiln.BodyParts.Wear(Kiln.EntityId character, Kiln.BlockHandle! part) -> bool
+[KILNX037]static Kiln.BodyParts.Wear(Kiln.EntityId character, Kiln.BodyPartSlot slot, Kiln.LookItemRef item) -> bool

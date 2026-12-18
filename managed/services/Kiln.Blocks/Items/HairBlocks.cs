@@ -162,6 +162,11 @@ internal static partial class Compiler
         low.Json["worn"] = worn;
         low.Json["bodyLook"] = kind == BodyLook.Hair ? "hair" : "beard";
         d.Commit(display, description);
+        var modId = ctx.Mod.Id;
+        var blockKey = $"{modId}:{name}";
+        var partId = new LookItemRef(BlockIds.Fnv(d.Guid));
+        var partSlot = kind == BodyLook.Hair ? BodyPartSlot.Hair : BodyPartSlot.Beard;
+        low.AfterCommit(() => CharacterCatalog.RegisterPart(partId, partSlot, blockKey, display, modId));
         return block switch
         {
             HairBlock h => new BlockHandle<HairBlock>(ctx.Mod.Id, name, d.Guid, d.Game, h),

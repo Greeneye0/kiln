@@ -21,7 +21,7 @@ internal static class DataClients
         ["items"] = Kiln, ["wands"] = Kiln, ["armor"] = Kiln, ["stations"] = Kiln, ["cosmetics"] = Kiln, ["wornLooks"] = Kiln, ["looks"] = Kiln,
         ["weaponStats"] = Kiln, ["armorStats"] = Kiln, ["weaponClasses"] = Kiln, ["armorSlots"] = Kiln, ["armorSets"] = Kiln, ["onHits"] = Kiln,
         ["props"] = Kiln, ["placements"] = Kiln, ["comforts"] = Kiln, ["processing"] = Kiln, ["menus"] = Kiln,
-        ["containers"] = Kiln, ["doors"] = Kiln, ["beds"] = Kiln, ["seats"] = Kiln, ["interactions"] = Kiln, ["hair"] = Kiln, ["beards"] = Kiln,
+        ["containers"] = Kiln, ["doors"] = Kiln, ["beds"] = Kiln, ["seats"] = Kiln, ["interactions"] = Kiln, ["hair"] = Kiln, ["beards"] = Kiln, ["bodyParts"] = Kiln,
         ["recipes"] = Kiln,
         // nothing a player's game has to know, unless a field says so (an ability that places something, an NPC attack of its own: kiln)
         ["effects"] = None, ["abilities"] = None, ["triggers"] = None, ["screenEffects"] = None,

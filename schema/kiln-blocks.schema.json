@@ -182,6 +182,7 @@
     "scaledShapes": {"type": "object", "description": "The game's own shapes at 2, 3 or 4 times their size, each a hammer entry of its own: a table each game merges at its start, so needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/scaledShape"}},
     "hair": {"type": "object", "description": "Hair styles: worn looks on the head. A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/hair"}},
     "beards": {"type": "object", "description": "Beards: worn looks on the jaw. A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/beard"}},
+    "bodyParts": {"type": "object", "description": "Custom humanoid body parts on the existing player rig (head, chest, hands, eyebrows, etc.). A look with files of the mod's own needs \"clients\": \"mod\".", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/bodyPartBlock"}},
     "lootTables": {"type": "object", "description": "Tables of what drops, rolled by Kiln: a creature's drops name one, and so does code (LootTableHandle.Roll/Drop/Give). Server only.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/lootTable"}},
     "recipes": {"type": "object", "description": "Recipes of their own: one more way to make any item at a station, such as a game item at the game's workbench.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"allOf": [{"$ref": "#/$defs/recipe"}, {"required": ["output"]}]}},
     "quests": {
@@ -2697,6 +2698,57 @@
         },
         "description": {
           "type": "string"
+        },
+        "look": {
+          "$ref": "#/$defs/wornLookRef"
+        },
+        "was": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "additionalProperties": false
+    },
+    "bodyPartSlot": {
+      "type": "string",
+      "enum": [
+        "head",
+        "hair",
+        "eyeBrow",
+        "beard",
+        "neck",
+        "collar",
+        "chest",
+        "waist",
+        "crotch",
+        "upperArms",
+        "lowerArms",
+        "hands",
+        "upperLegs",
+        "lowerLegs",
+        "feet"
+      ]
+    },
+    "bodyPartBlock": {
+      "type": "object",
+      "required": [
+        "name",
+        "part",
+        "look"
+      ],
+      "description": "A custom humanoid body part on the existing player rig: a worn look targeting one of the 15 BodyPartSlot slots.",
+      "properties": {
+        "tweak": {
+          "$ref": "#/$defs/tweak"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/bodyPartSlot"
         },
         "look": {
           "$ref": "#/$defs/wornLookRef"
