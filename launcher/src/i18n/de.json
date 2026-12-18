@@ -3346,6 +3346,7 @@
         "heldText": "Er bleibt gestoppt, auch wenn sein Container neu startet, bis jemand ihn startet.",
         "game": "Spiel",
         "gameUp": "Läuft, Build {build}, {players} online",
+        "gameUpNoCount": "Läuft, Build {build}",
         "gameDown": "Läuft nicht",
         "kiln": "Kiln",
         "image": "Image",

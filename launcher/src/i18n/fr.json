@@ -3346,6 +3346,7 @@
         "heldText": "Il reste arrêté, même si son conteneur redémarre, jusqu'à ce que quelqu'un le démarre.",
         "game": "Jeu",
         "gameUp": "En marche, build {build}, {players} en ligne",
+        "gameUpNoCount": "En marche, build {build}",
         "gameDown": "Pas en marche",
         "kiln": "Kiln",
         "image": "Image",

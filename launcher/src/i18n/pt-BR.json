@@ -3346,6 +3346,7 @@
         "heldText": "Ele continua parado, mesmo se o contêiner reiniciar, até alguém iniciá-lo.",
         "game": "Jogo",
         "gameUp": "Em execução, build {build}, {players} online",
+        "gameUpNoCount": "Em execução, build {build}",
         "gameDown": "Não está em execução",
         "kiln": "Kiln",
         "image": "Imagem",

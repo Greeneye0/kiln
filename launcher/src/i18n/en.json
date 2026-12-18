@@ -4535,6 +4535,7 @@
         "heldText": "It stays stopped, also when its container restarts, until someone starts it.",
         "game": "Game",
         "gameUp": "Running, build {build}, {players} online",
+        "gameUpNoCount": "Running, build {build}",
         "gameDown": "Not running",
         "kiln": "Kiln",
         "image": "Image",

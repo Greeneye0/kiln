@@ -3346,6 +3346,7 @@
         "heldText": "Sigue detenido, aunque su contenedor se reinicie, hasta que alguien lo inicie.",
         "game": "Juego",
         "gameUp": "En marcha, build {build}, {players} en línea",
+        "gameUpNoCount": "En marcha, build {build}",
         "gameDown": "No está en marcha",
         "kiln": "Kiln",
         "image": "Imagen",

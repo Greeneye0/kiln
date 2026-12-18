@@ -3596,6 +3596,7 @@
         "heldText": "即使容器重启，它也会保持停止，直到有人启动它。",
         "game": "游戏",
         "gameUp": "运行中，版本 {build}，{players} 人在线",
+        "gameUpNoCount": "运行中，版本 {build}",
         "gameDown": "未运行",
         "kiln": "Kiln",
         "image": "镜像",
