@@ -2938,8 +2938,30 @@ fn detects_dinput8_moved_to_shroudforge_recycle_bin_and_ignores_unrelated_entrie
         "winmm.dll",
         &dinput8_sha,
     );
+    // No stored hash: no proof that the file was Kiln's
+    write_manifest("legacy-shroudforge-dlls-no-sha", install::SF_LEGACY_DLLS_REASON, installed_ts + 120, "dinput8.dll", "");
+    // The Updater asked for dinput8.dll but found nothing to move: restorePaths lists it, files does not
+    let asked_only = serde_json::json!({
+        "schemaVersion": 1,
+        "id": "legacy-shroudforge-dlls-asked-only",
+        "reason": install::SF_LEGACY_DLLS_REASON,
+        "createdAt": installed_ts + 120,
+        "expiresAt": installed_ts + 120 + 2_592_000,
+        "files": [],
+        "restorePaths": ["dinput8.dll"],
+        "restoreRootFiles": true,
+    });
+    put(
+        &game,
+        "shroudforge/recycle-bin/legacy-shroudforge-dlls-asked-only/manifest.json",
+        serde_json::to_vec(&asked_only).unwrap().as_slice(),
+    );
     assert!(
         !install::status(&dirs, &inst).unwrap().dinput8_recycled_by_shroudforge,
-        "unrelated/stale recycle-bin entries must not hide a possible antivirus removal"
+        "unrelated/stale/unproven recycle-bin entries must not hide a possible antivirus removal"
     );
+
+    // Control: one proven entry among them (Kiln's hash, after the last install) is enough
+    write_manifest("legacy-shroudforge-dlls-2", install::SF_LEGACY_DLLS_REASON, installed_ts + 180, "dinput8.dll", &dinput8_sha);
+    assert!(install::status(&dirs, &inst).unwrap().dinput8_recycled_by_shroudforge);
 }

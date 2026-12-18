@@ -406,6 +406,9 @@ pub fn missing_files(game_dir: &Path, modified: &[String]) -> Vec<String> {
 /// ShroudForge 1.8.5+ Updater's recycle-bin reason when `migration.legacy-shroudforge-dlls` removes root DLLs.
 pub const SF_LEGACY_DLLS_REASON: &str = "Removed legacy ShroudForge DLLs";
 
+/// The part of a ShroudForge recycle-bin `manifest.json` the hint reads (fork `modules/updater/recycle_bin.rs`
+/// `EntryManifest`). Only `files` counts as proof: `restorePaths` lists every path the Updater asked for, also one it
+/// did not find and so never moved.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SfRecycleManifest {
@@ -415,8 +418,6 @@ struct SfRecycleManifest {
     created_at: Option<u64>,
     #[serde(default)]
     files: Vec<SfRecycleFile>,
-    #[serde(default)]
-    restore_paths: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -450,9 +451,9 @@ fn is_proxy_rel(path: &str) -> bool {
 }
 
 /// True when `dinput8.dll` is in `missing_files` and ShroudForge's recycle bin (`<game>/shroudforge/recycle-bin/*/manifest.json`)
-/// has a `"Removed legacy ShroudForge DLLs"` entry showing ShroudForge's Updater moved Kiln's loader there.
-/// Bounds directory/file reads, refuses symlinks, and checks both SHA-256 and install/repair timestamp when available so
-/// an older entry (from ShroudForge's own legacy DLL or before Kiln's last Repair) does not hide a later antivirus deletion.
+/// has a `"Removed legacy ShroudForge DLLs"` entry that stored Kiln's own `dinput8.dll`: its SHA-256 equals the install
+/// receipt's. No receipt hash or no stored hash means no proof, so no hint. An entry older than Kiln's last install or
+/// Repair is left out, so it does not hide a later antivirus deletion. Bounded reads; symlinks are refused.
 pub fn dinput8_recycled_by_shroudforge(
     game_dir: &Path,
     receipt: Option<&InstallReceipt>,
@@ -461,13 +462,16 @@ pub fn dinput8_recycled_by_shroudforge(
     if !missing_files.iter().any(|p| p.eq_ignore_ascii_case(PROXY)) {
         return false;
     }
+    let Some(receipt_sha) = receipt
+        .and_then(|r| r.files.iter().find(|f| f.path.eq_ignore_ascii_case(PROXY)))
+        .map(|f| f.sha256.as_str())
+        .filter(|s| !s.is_empty())
+    else {
+        return false;
+    };
     let Some(sf_dir) = find_dir_ci(game_dir, "shroudforge") else { return false };
     let Some(recycle_dir) = find_dir_ci(&sf_dir, "recycle-bin") else { return false };
 
-    let receipt_sha = receipt
-        .and_then(|r| r.files.iter().find(|f| f.path.eq_ignore_ascii_case(PROXY)))
-        .map(|f| f.sha256.as_str())
-        .filter(|s| !s.is_empty());
     let receipt_ts = receipt.and_then(|r| {
         r.updated
             .as_deref()
@@ -501,15 +505,11 @@ pub fn dinput8_recycled_by_shroudforge(
                 continue;
             }
         }
-        if let Some(stored) = manifest.files.iter().find(|f| is_proxy_rel(&f.path)) {
-            if let (Some(want), true) = (receipt_sha, !stored.sha256.is_empty())
-                && !stored.sha256.eq_ignore_ascii_case(want)
-            {
-                continue;
-            }
-            return true;
-        }
-        if manifest.files.is_empty() && manifest.restore_paths.iter().any(|p| is_proxy_rel(p)) {
+        if manifest
+            .files
+            .iter()
+            .any(|f| is_proxy_rel(&f.path) && !f.sha256.is_empty() && f.sha256.eq_ignore_ascii_case(receipt_sha))
+        {
             return true;
         }
     }
