@@ -316,14 +316,21 @@ public sealed class ServerCharacterCodecTests
         Assert.Equal("demo:elder-chest", looks.LastParts!["chest"]);
         Assert.Equal("none", looks.LastParts["hands"]);
         Assert.Equal(0, commits);
-        built.Commit!();
+        // The look overlay is its own commit (run after the profile's modData), never folded into the journal's.
+        Assert.Null(built.Commit);
+        built.LookCommit!();
         Assert.Equal(1, commits);
 
-        // Data-only appearance clears any previous carried look overlay on commit.
+        // Data-only appearance clears any previous carried look overlay on commit; reset does too; keep leaves it.
         var dataOnly = Set($$"""{"data":"{{Convert.ToBase64String(new byte[38])}}"}""");
         var builtData = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = dataOnly });
-        builtData.Commit!();
+        builtData.LookCommit!();
         Assert.Equal(1, cleared);
+        var builtReset = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = new(PartMode.Reset) });
+        builtReset.LookCommit!();
+        Assert.Equal(2, cleared);
+        var builtKeep = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = new(PartMode.Keep) });
+        Assert.Null(builtKeep.LookCommit);
 
         // Reject invalid parts structures (empty, non-string, blank, raw hex).
         Assert.ThrowsAny<Exception>(() => codec.Validate(CharacterPart.Appearance, Set("""{"parts":{}}""")));

@@ -27,7 +27,7 @@ public sealed partial class ServerCharacterTests : IDisposable
         internal bool Reject, FailCommit;
         internal int Calls, Commits;
         internal uint Scene = 37;
-        internal Action<CharacterKey>? OnCommit;
+        internal Action<CharacterKey>? OnCommit, OnLookCommit;
         public uint? ResolveSpawn(PartRule rule) => rule.Mode switch
         {
             PartMode.Keep => null,
@@ -45,7 +45,8 @@ public sealed partial class ServerCharacterTests : IDisposable
                 ? new CharacterPartResult(p, CharacterPartStatus.Unsupported, "bag unavailable")
                 : new CharacterPartResult(p, CharacterPartStatus.Applied)).ToArray(),
                 () => { if (FailCommit) throw new InvalidOperationException("Journal write failed"); OnCommit?.Invoke(key); Commits++; },
-                rules.TryGetValue(CharacterPart.Spawn, out var spawn) ? ResolveSpawn(spawn) : null);
+                rules.TryGetValue(CharacterPart.Spawn, out var spawn) ? ResolveSpawn(spawn) : null,
+                OnLookCommit is { } look ? () => look(key) : null);
         }
 
         public IReadOnlyDictionary<CharacterPart, PartRule> Capture(CharacterKey key, byte[] current, uint? scene) =>
@@ -652,7 +653,7 @@ public sealed partial class ServerCharacterTests : IDisposable
     }
 
     [Fact]
-    public void ProfileModDataResetRunsBeforeCommitSoAppearanceOverlaySurvives()
+    public void ProfileModDataResetRunsBetweenJournalAndLookCommitsSoAppearanceOverlaySurvives()
     {
         var manager = Open();
         CharacterStore.Replace(Hero, new Dictionary<string, Dictionary<string, string>>
@@ -660,8 +661,17 @@ public sealed partial class ServerCharacterTests : IDisposable
             ["old-mod"] = new() { ["score"] = "99" },
             ["kiln-looks"] = new() { ["look"] = "{\"Hair\":1}" },
         });
+        var order = new List<string>();
+        // The journal commits before modData, as it did before look overlays: it still sees the old carried data.
         _codec.OnCommit = key =>
         {
+            order.Add("journal");
+            Assert.True(CharacterStore.Snapshot(key).ContainsKey("old-mod"));
+        };
+        // Kiln's look overlay commits after modData's reset, so the reset can't wipe the look the profile names.
+        _codec.OnLookCommit = key =>
+        {
+            order.Add("look");
             Assert.False(CharacterStore.Snapshot(key).ContainsKey("old-mod"));
             CharacterStore.Merge(key, new Dictionary<string, Dictionary<string, string>>
             {
@@ -674,10 +684,41 @@ public sealed partial class ServerCharacterTests : IDisposable
             var snap = CharacterStore.Snapshot(Hero);
             Assert.False(snap.ContainsKey("old-mod"));
             Assert.Equal("{\"Parts\":{\"Chest\":1234}}", snap["kiln-looks"]["look"]);
+            Assert.Equal(["journal", "look"], order);
         }
         finally
         {
             _codec.OnCommit = null;
+            _codec.OnLookCommit = null;
+        }
+    }
+
+    [Fact]
+    public void AFailedJournalCommitLeavesCarriedModDataAndTheLookUntouched()
+    {
+        var manager = Open();
+        var carried = new Dictionary<string, Dictionary<string, string>>
+        {
+            ["old-mod"] = new() { ["score"] = "99" },
+            ["kiln-looks"] = new() { ["look"] = "{\"Hair\":1}" },
+        };
+        CharacterStore.Replace(Hero, carried);
+        var looks = 0;
+        _codec.OnLookCommit = _ => looks++;
+        _codec.FailCommit = true;
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => manager.Join(1, Hero, "Hero", null, [10, 5, 2]));
+            var snap = CharacterStore.Snapshot(Hero);
+            Assert.Equal("99", snap["old-mod"]["score"]);
+            Assert.Equal("{\"Hair\":1}", snap["kiln-looks"]["look"]);
+            Assert.Equal(0, looks);
+            Assert.Null(manager.Store.Read(Hero));
+        }
+        finally
+        {
+            _codec.FailCommit = false;
+            _codec.OnLookCommit = null;
         }
     }
 }

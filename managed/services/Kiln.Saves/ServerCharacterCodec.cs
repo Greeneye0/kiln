@@ -335,15 +335,9 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                 catch (Exception e) { foreach (var part in budget) results[part] = Error(part, e); }
             }
         }
-        if (lookCommit != null)
-        {
-            var journalCommit = commit;
-            var overlayCommit = lookCommit;
-            commit = journalCommit == null ? overlayCommit : () => { journalCommit(); overlayCommit(); };
-        }
         return results.Values.Any(r => r.Status != CharacterPartStatus.Applied)
             ? new(null, [.. results.Values])
-            : new(target.Write(), [.. results.Values], commit, scene);
+            : new(target.Write(), [.. results.Values], commit, scene, lookCommit);
     }
 
     // The dedicated server may select a spawn before the client is asked for the character body.

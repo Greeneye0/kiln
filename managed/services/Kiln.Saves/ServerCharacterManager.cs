@@ -207,8 +207,11 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
             origins: origins);
         try
         {
-            if (data != null) ServerModData.Apply(key, data);
+            // The journal commits before modData as it always has; Kiln's look overlay after it, so a profile's modData
+            // reset can't wipe the look it names (mod styles and body parts live in the kiln-looks carried data).
             build.Commit?.Invoke();
+            if (data != null) ServerModData.Apply(key, data);
+            build.LookCommit?.Invoke();
             if (rules.ContainsKey(CharacterPart.Inventory))
                 SavesRuntime.Store.Storage.ResetServerCharacter(key);
             SavesRuntime.Store.Instances.EnterServerCharacter(key, origins);
