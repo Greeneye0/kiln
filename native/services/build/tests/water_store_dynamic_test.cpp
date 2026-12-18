@@ -8,6 +8,10 @@
 //      it cannot grow for back to the game unchanged, never let a Kiln pool's pointer reach the Fallback free, and never
 //      drop a Fallback pointer's free. Then a multi-threaded mix of growth, Fallback and frees (TSan run too), and a
 //      call that nests into the water heap while another grown heap grows.
+//   3. A player's water display heap ("WaterData_Client", 40 MiB, flags 0): its own policy (the same switch, no cap, the
+//      plain kiln.log line only where growth could not help), the game's chunk calls (flags 8, no AllowNull) growing
+//      instead of reaching the Fallback heap and the fatal path, the reserve handing back to the game, and a hosted
+//      game's world and display heaps growing at once on many threads (TSan run too).
 #include <sys/mman.h>
 
 #include <atomic>
@@ -49,6 +53,8 @@ using namespace kb_tlsf_mock;
 
 constexpr uint64_t kStock = 0xbe00000ULL;  // the game's 190 MiB (build/water.heap_size on all 11 pinned builds)
 constexpr uint8_t kFlagNoFallback = 0x02u;
+constexpr uint8_t kFlagChunk = 0x08u;           // the game's water chunk calls on a player's display heap (C:0x112f3f0)
+constexpr uint64_t kDisplayStock = 0x2800000ULL;  // 40 MiB (build/water.display_size on all six pinned client builds)
 
 // ---- Part 1: policy ----
 
@@ -599,6 +605,139 @@ void test_nested_growth_across_kinds() {
     water.destroy();
 }
 
+// ---- Part 3: a player's display heap ----
+
+void test_display_policy() {
+    CHECK(kDisplayHeapName == "WaterData_Client" && kDisplayHeapName.size() == 16);
+    CHECK(is_display_water_heap(kDisplayStock, kDisplayStock, "WaterData_Client"));
+    CHECK(!is_display_water_heap(kDisplayStock, kDisplayStock, "WaterData_Server"));  // the world's heap
+    CHECK(!is_display_water_heap(kStock, kDisplayStock, "WaterData_Client"));         // another size
+    CHECK(!is_display_water_heap(kDisplayStock, kDisplayStock, ""));                  // unreadable name
+    CHECK(!is_display_water_heap(kDisplayStock, kDisplayStock, "WaterData_Client2"));
+    CHECK(!is_display_water_heap(0, 0, "WaterData_Client"));                          // no stock size resolved
+    CHECK(!is_server_water_heap(kDisplayStock, kDisplayStock, "WaterData_Client"));
+    // the same switch ("waterStoreDynamic"); "waterStoreMaxMiB" caps the world's heap, never a player's display
+    Config d = display_engine_config(normalize_water_config(true, 512, kStock));
+    CHECK(d.enabled && d.max_bytes == 0);
+    d = display_engine_config(normalize_water_config(false, 512, kStock));
+    CHECK(!d.enabled && d.max_bytes == 0);
+    CHECK(engine_config(normalize_water_config(true, 512, kStock)).max_bytes == 512 * kMiB);
+
+    // the plain kiln.log line: only where growth did not help, worded by this game's state
+    using CW = ClientWaterFull;
+    using G = DisplayGrowth;
+    using N = DisplayNote;
+    for (G g : {G::On, G::OffByConfig, G::Unmapped, G::Unavailable}) {
+        for (bool reserve : {false, true}) {
+            CHECK(display_full_note(CW::None, g, reserve) == N::None);
+            CHECK(display_full_note(CW::Message, g, reserve) == N::MessageBuffer);  // Kiln never grows that buffer
+        }
+    }
+    CHECK(display_full_note(CW::Chunk, G::OffByConfig, false) == N::GrowthOff);
+    CHECK(display_full_note(CW::Chunk, G::OffByConfig, true) == N::GrowthOff);
+    CHECK(display_full_note(CW::Chunk, G::Unmapped, false) == N::Unmapped);
+    CHECK(display_full_note(CW::Chunk, G::Unmapped, true) == N::Unmapped);
+    CHECK(display_full_note(CW::Chunk, G::On, true) == N::ReserveReached);
+    CHECK(display_full_note(CW::Chunk, G::On, false) == N::CouldNotGrow);
+    CHECK(display_full_note(CW::Chunk, G::Unavailable, false) == N::CouldNotGrow);
+    CHECK(display_full_note(CW::Chunk, G::Unavailable, true) == N::CouldNotGrow);
+}
+
+// A display heap as the registry holds it: side Client, the display engine config.
+void make_display(WaterHarness& h, uint64_t world_cap_mib = 0) {
+    h.slot.side.store(StoreSide::Client);
+    h.cfg = display_engine_config(normalize_water_config(true, world_cap_mib, h.alloc.primary_size));
+}
+
+// The game's chunk calls (flags 8: neither AllowNull nor NoFallback) on a full display heap: without Kiln, its Fallback
+// heap and then its fatal out-of-memory error. With growth they land in Kiln's pools, past any world cap.
+void test_display_chunk_calls_grow() {
+    WaterHarness h;
+    h.init(1 * kMiB, 1 * kMiB);
+    make_display(h, 2);  // a server owner's 2 MiB "waterStoreMaxMiB": not the display's
+    std::vector<void*> ptrs;
+    for (int i = 0; i < 200; ++i) {  // 200 x 64 KiB = 12.5 MiB through a 1 MiB heap
+        const WaterAllocOutcome r = h.do_alloc(64 << 10, kFlagChunk, 8);
+        CHECK(r.ptr && !r.game_answered && (h.in_primary(r.ptr) || h.in_kiln_pool(r.ptr)));
+        ptrs.push_back(r.ptr);
+    }
+    CHECK(h.slot.side.load() == StoreSide::Client && h.slot.extra_pools_len >= 1);
+    CHECK(h.alloc.stats.total_capacity_bytes > 12 * kMiB);
+    CHECK(h.fallback.allocs == 0 && h.fatal == 0 && h.ops.cannot_grow_calls == 0);
+    for (void* p : ptrs) CHECK(h.do_free(p) != FreeRoute::Game);
+    CHECK(h.alloc.stats.used_bytes == 0 && h.alloc.stats.live_alloc_count == 0);
+    CHECK(h.fallback.frees == 0 && h.fallback.foreign_frees == 0);
+    h.destroy();  // the pools go when the game destroys the heap (a disconnect)
+
+    // the same calls with nothing to spare: the game's own answer, as without Kiln
+    WaterHarness g;
+    g.init(1 * kMiB, 256 << 10);
+    make_display(g);
+    g.ops.budget = compute_os_budget(4ULL << 30, 0, 0);
+    CHECK(g.ops.budget.safe_headroom == 0);
+    std::vector<void*> heap, fb;
+    for (int i = 0; i < 24; ++i) {
+        const WaterAllocOutcome r = g.do_alloc(64 << 10, kFlagChunk, 8);
+        if (!r.ptr) continue;  // the fatal path (the game logs out of memory and breaks)
+        (g.in_primary(r.ptr) ? heap : fb).push_back(r.ptr);
+        if (!g.in_primary(r.ptr)) CHECK(r.game_answered && r.engine.deny == PoolDeny::OsHeadroomExhausted);
+    }
+    CHECK(!heap.empty() && fb.size() == 4 && g.fatal > 0 && g.slot.extra_pools_len == 0);
+    // the reason the plain line words as the free-memory reserve
+    CHECK(g.ops.last_deny == static_cast<int>(PoolDeny::OsHeadroomExhausted));
+    CHECK(display_full_note(ClientWaterFull::Chunk, DisplayGrowth::On,
+                            g.ops.last_deny == static_cast<int>(PoolDeny::OsHeadroomExhausted)) == DisplayNote::ReserveReached);
+    for (void* p : fb) CHECK(g.do_free(p) == FreeRoute::Game);
+    for (void* p : heap) CHECK(g.do_free(p) == FreeRoute::Primary);
+    CHECK(g.fallback.foreign_frees == 0 && g.alloc.stats.used_bytes == 0);
+    g.destroy();
+}
+
+// A hosted game: the world's heap (capped here, so it spills into its Fallback heap) and the host's own display heap
+// (uncapped) grow at once on many threads, with frees and the game's chunk flags; neither touches the other.
+void test_hosted_world_and_display_at_once() {
+    WaterHarness world, display;
+    world.init(1 * kMiB, 1ULL << 30);  // the Fallback arenas are never written: address room only
+    world.cfg = engine_config(normalize_water_config(true, 4, 1 * kMiB));  // one 3 MiB pool, then the game's Fallback
+    display.init(1 * kMiB, 1ULL << 30);
+    make_display(display, 8);
+    constexpr int kThreads = 6;
+    std::vector<std::thread> ts;
+    for (int t = 0; t < kThreads; ++t) {
+        ts.emplace_back([&, t] {
+            std::mt19937 rng(777u + static_cast<unsigned>(t));
+            std::vector<std::pair<WaterHarness*, void*>> mine;
+            for (int i = 0; i < 1500; ++i) {
+                if (!mine.empty() && (rng() % 5) < 2) {
+                    const size_t k = rng() % mine.size();
+                    mine[k].first->do_free(mine[k].second);
+                    mine[k] = mine.back();
+                    mine.pop_back();
+                    continue;
+                }
+                WaterHarness* h = (t % 2 == 0 || (rng() % 3) == 0) ? &display : &world;
+                const size_t size = 256 + rng() % (32 << 10);
+                const WaterAllocOutcome r = h->do_alloc(size, h == &display ? kFlagChunk : 0, 8);
+                CHECK(r.ptr);
+                mine.emplace_back(h, r.ptr);
+            }
+            for (auto& [h, p] : mine) h->do_free(p);
+        });
+    }
+    for (auto& t : ts) t.join();
+    CHECK(world.fatal == 0 && display.fatal == 0);
+    CHECK(display.fallback.allocs == 0 && display.ops.cannot_grow_calls == 0);  // grown, never handed back
+    CHECK(display.alloc.stats.total_capacity_bytes > 8 * kMiB);                 // past the 8 MiB given as a world cap
+    CHECK(world.alloc.stats.total_capacity_bytes == 4 * kMiB && world.fallback.allocs > 0);
+    CHECK(world.fallback.frees == world.fallback.allocs && world.fallback.foreign_frees == 0);
+    CHECK(world.alloc.stats.used_bytes == 0 && display.alloc.stats.used_bytes == 0);
+    std::printf("  hosted: world %zu pool(s) + %d Fallback block(s), display %zu pool(s) (%llu MiB)\n",
+                world.slot.extra_pools_len, world.fallback.allocs.load(), display.slot.extra_pools_len,
+                static_cast<unsigned long long>(display.slot.extra_pool_bytes.load() >> 20));
+    world.destroy();
+    display.destroy();
+}
+
 int main() {
     test_config();
     test_client_lines();
@@ -613,6 +752,9 @@ int main() {
     test_close_with_live_blocks();
     test_concurrent_growth_fallback_and_frees();
     test_nested_growth_across_kinds();
+    test_display_policy();
+    test_display_chunk_calls_grow();
+    test_hosted_world_and_display_at_once();
     std::printf("water_store_dynamic_test: %d checks passed\n", g_checks.load());
     return 0;
 }
