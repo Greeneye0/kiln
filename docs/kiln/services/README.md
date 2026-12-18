@@ -160,6 +160,7 @@ row above and grows its own page.
 | Page | What |
 |---|---|
 | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog` (Kiln.Visuals, `KILNX037`): a character's look by name, Kiln's look layer for mod hairstyles and beards (carried with the character), `CharacterLookChangingEvent` / `CharacterLookChangedEvent` at join, barber and mod changes, server character profiles by name, the byte layout for save tools; body slot tints in [visuals.md](visuals.md#body-slots-since-020-dev33-experimental-kilnx037) |
+| [character-editor.md](character-editor.md) | `kiln.character_editor` / `CharacterEditor` (Kiln.Visuals, client, `KILNX037`): creator and barber lifecycle events, 3D draft preview (`SetPreview` over body-slot `Visuals.SetLocalPreview`, auto-cleared on close), `SetDraft` with vanilla split + new-character sidecar overlay, and native custom tabs (`EditorTab`, swatches, visual tiles with RGBA images, sliders, toggles, buttons) |
 
 ### Kiln-internal pages
 

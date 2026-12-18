@@ -211,3 +211,261 @@
 [KILNX037]static Kiln.Appearance.GameLook(Kiln.EntityId character) -> Kiln.CharacterLook?
 [KILNX037]static Kiln.Appearance.Of(Kiln.EntityId character) -> Kiln.CharacterLook?
 [KILNX037]static Kiln.Appearance.Set(Kiln.EntityId character, Kiln.CharacterLook! look) -> bool
+[KILNX037]Kiln.CharacterEditor
+[KILNX037]Kiln.CharacterEditorCamera
+[KILNX037]Kiln.CharacterEditorCamera.Default = 0 -> Kiln.CharacterEditorCamera
+[KILNX037]Kiln.CharacterEditorCamera.Eyes = 3 -> Kiln.CharacterEditorCamera
+[KILNX037]Kiln.CharacterEditorCamera.FullBody = 1 -> Kiln.CharacterEditorCamera
+[KILNX037]Kiln.CharacterEditorCamera.Head = 2 -> Kiln.CharacterEditorCamera
+[KILNX037]Kiln.CharacterEditorFinishedEvent
+[KILNX037]Kiln.CharacterEditorFinishedEvent.Applied.get -> bool
+[KILNX037]Kiln.CharacterEditorFinishedEvent.Character.get -> Kiln.CharacterKey
+[KILNX037]Kiln.CharacterEditorFinishedEvent.DisplayName.get -> string!
+[KILNX037]Kiln.CharacterEditorFinishedEvent.Look.get -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterEditorFinishedEvent.Mode.get -> Kiln.CharacterEditorMode
+[KILNX037]Kiln.CharacterEditorFinishedEvent.Name.get -> string!
+[KILNX037]Kiln.CharacterEditorMode
+[KILNX037]Kiln.CharacterEditorMode.Barber = 1 -> Kiln.CharacterEditorMode
+[KILNX037]Kiln.CharacterEditorMode.Creation = 2 -> Kiln.CharacterEditorMode
+[KILNX037]Kiln.CharacterEditorMode.None = 0 -> Kiln.CharacterEditorMode
+[KILNX037]Kiln.CharacterEditorOpenedEvent
+[KILNX037]Kiln.CharacterEditorOpenedEvent.Character.get -> Kiln.CharacterKey
+[KILNX037]Kiln.CharacterEditorOpenedEvent.DisplayName.get -> string!
+[KILNX037]Kiln.CharacterEditorOpenedEvent.Look.get -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterEditorOpenedEvent.Mode.get -> Kiln.CharacterEditorMode
+[KILNX037]Kiln.CharacterEditorOpenedEvent.Name.get -> string!
+[KILNX037]Kiln.CharacterEditorShow
+[KILNX037]Kiln.CharacterEditorShow.Barber = 2 -> Kiln.CharacterEditorShow
+[KILNX037]Kiln.CharacterEditorShow.Both = Kiln.CharacterEditorShow.Creation | Kiln.CharacterEditorShow.Barber -> Kiln.CharacterEditorShow
+[KILNX037]Kiln.CharacterEditorShow.Creation = 1 -> Kiln.CharacterEditorShow
+[KILNX037]Kiln.CharacterEditorTabChangedEvent
+[KILNX037]Kiln.CharacterEditorTabChangedEvent.DisplayName.get -> string!
+[KILNX037]Kiln.CharacterEditorTabChangedEvent.Mode.get -> Kiln.CharacterEditorMode
+[KILNX037]Kiln.CharacterEditorTabChangedEvent.TabId.get -> string?
+[KILNX037]Kiln.CharacterEditorTabChangedEvent.TabIndex.get -> int
+[KILNX037]Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.CharacterEditorTabIcon.Beard = 4 -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.CharacterEditorTabIcon.BeardColor = 5 -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.CharacterEditorTabIcon.Body = 0 -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.CharacterEditorTabIcon.EyeBrows = 7 -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.CharacterEditorTabIcon.Eyes = 6 -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.CharacterEditorTabIcon.Hair = 2 -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.CharacterEditorTabIcon.HairColor = 3 -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.CharacterEditorTabIcon.Name = 9 -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.CharacterEditorTabIcon.Skin = 1 -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.CharacterEditorTabIcon.Voice = 8 -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.EditorButtonRow
+[KILNX037]Kiln.EditorButtonRow.Color.get -> Kiln.Color?
+[KILNX037]Kiln.EditorButtonRow.Color.init -> void
+[KILNX037]Kiln.EditorButtonRow.Deconstruct(out string! Id, out string! Label, out System.Action? OnClick, out Kiln.Color? Color, out bool Disabled) -> void
+[KILNX037]Kiln.EditorButtonRow.EditorButtonRow(string! Id, string! Label, System.Action? OnClick = null, Kiln.Color? Color = null, bool Disabled = false) -> void
+[KILNX037]Kiln.EditorButtonRow.Equals(Kiln.EditorButtonRow? other) -> bool
+[KILNX037]Kiln.EditorButtonRow.OnClick.get -> System.Action?
+[KILNX037]Kiln.EditorButtonRow.OnClick.init -> void
+[KILNX037]Kiln.EditorImage
+[KILNX037]Kiln.EditorImage.DisplayName.get -> string!
+[KILNX037]Kiln.EditorImage.Height.get -> int
+[KILNX037]Kiln.EditorImage.Rgba8.get -> System.ReadOnlyMemory<byte>
+[KILNX037]Kiln.EditorImage.Width.get -> int
+[KILNX037]Kiln.EditorLabelRow
+[KILNX037]Kiln.EditorLabelRow.Color.get -> Kiln.Color?
+[KILNX037]Kiln.EditorLabelRow.Color.init -> void
+[KILNX037]Kiln.EditorLabelRow.Deconstruct(out string! Id, out string! Text, out Kiln.Color? Color, out bool Small) -> void
+[KILNX037]Kiln.EditorLabelRow.EditorLabelRow(string! Id, string! Text, Kiln.Color? Color = null, bool Small = false) -> void
+[KILNX037]Kiln.EditorLabelRow.Equals(Kiln.EditorLabelRow? other) -> bool
+[KILNX037]Kiln.EditorLabelRow.Small.get -> bool
+[KILNX037]Kiln.EditorLabelRow.Small.init -> void
+[KILNX037]Kiln.EditorLabelRow.Text.get -> string!
+[KILNX037]Kiln.EditorLabelRow.Text.init -> void
+[KILNX037]Kiln.EditorRow
+[KILNX037]Kiln.EditorRow.Deconstruct(out string! Id, out string! Label, out bool Disabled) -> void
+[KILNX037]Kiln.EditorRow.Disabled.get -> bool
+[KILNX037]Kiln.EditorRow.Disabled.init -> void
+[KILNX037]Kiln.EditorRow.DisplayName.get -> string!
+[KILNX037]Kiln.EditorRow.EditorRow(Kiln.EditorRow! original) -> void
+[KILNX037]Kiln.EditorRow.EditorRow(string! Id, string! Label, bool Disabled = false) -> void
+[KILNX037]Kiln.EditorRow.Id.get -> string!
+[KILNX037]Kiln.EditorRow.Id.init -> void
+[KILNX037]Kiln.EditorRow.Label.get -> string!
+[KILNX037]Kiln.EditorRow.Label.init -> void
+[KILNX037]Kiln.EditorSliderRow
+[KILNX037]Kiln.EditorSliderRow.Color.get -> Kiln.Color?
+[KILNX037]Kiln.EditorSliderRow.Color.init -> void
+[KILNX037]Kiln.EditorSliderRow.Deconstruct(out string! Id, out string! Label, out float Min, out float Max, out float Value, out float Step, out Kiln.Color? Color, out System.Action<float>? OnChange, out bool Disabled) -> void
+[KILNX037]Kiln.EditorSliderRow.EditorSliderRow(string! Id, string! Label, float Min, float Max, float Value, float Step = 0, Kiln.Color? Color = null, System.Action<float>? OnChange = null, bool Disabled = false) -> void
+[KILNX037]Kiln.EditorSliderRow.Equals(Kiln.EditorSliderRow? other) -> bool
+[KILNX037]Kiln.EditorSliderRow.Max.get -> float
+[KILNX037]Kiln.EditorSliderRow.Max.init -> void
+[KILNX037]Kiln.EditorSliderRow.Min.get -> float
+[KILNX037]Kiln.EditorSliderRow.Min.init -> void
+[KILNX037]Kiln.EditorSliderRow.OnChange.get -> System.Action<float>?
+[KILNX037]Kiln.EditorSliderRow.OnChange.init -> void
+[KILNX037]Kiln.EditorSliderRow.Step.get -> float
+[KILNX037]Kiln.EditorSliderRow.Step.init -> void
+[KILNX037]Kiln.EditorSliderRow.Value.get -> float
+[KILNX037]Kiln.EditorSliderRow.Value.init -> void
+[KILNX037]Kiln.EditorSwatch
+[KILNX037]Kiln.EditorSwatch.<Clone>$() -> Kiln.EditorSwatch!
+[KILNX037]Kiln.EditorSwatch.Color.get -> Kiln.Color
+[KILNX037]Kiln.EditorSwatch.Color.init -> void
+[KILNX037]Kiln.EditorSwatch.Deconstruct(out Kiln.Color Color, out string? Label) -> void
+[KILNX037]Kiln.EditorSwatch.DisplayName.get -> string!
+[KILNX037]Kiln.EditorSwatch.EditorSwatch(Kiln.Color Color, string? Label = null) -> void
+[KILNX037]Kiln.EditorSwatch.Equals(Kiln.EditorSwatch? other) -> bool
+[KILNX037]Kiln.EditorSwatch.Label.get -> string?
+[KILNX037]Kiln.EditorSwatch.Label.init -> void
+[KILNX037]Kiln.EditorSwatchesRow
+[KILNX037]Kiln.EditorSwatchesRow.Columns.get -> int
+[KILNX037]Kiln.EditorSwatchesRow.Columns.init -> void
+[KILNX037]Kiln.EditorSwatchesRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<Kiln.EditorSwatch!>! Swatches, out int SelectedIndex, out int Columns, out System.Action<int>? OnSelect, out bool Disabled) -> void
+[KILNX037]Kiln.EditorSwatchesRow.EditorSwatchesRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<Kiln.EditorSwatch!>! Swatches, int SelectedIndex = -1, int Columns = 8, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+[KILNX037]Kiln.EditorSwatchesRow.Equals(Kiln.EditorSwatchesRow? other) -> bool
+[KILNX037]Kiln.EditorSwatchesRow.OnSelect.get -> System.Action<int>?
+[KILNX037]Kiln.EditorSwatchesRow.OnSelect.init -> void
+[KILNX037]Kiln.EditorSwatchesRow.SelectedIndex.get -> int
+[KILNX037]Kiln.EditorSwatchesRow.SelectedIndex.init -> void
+[KILNX037]Kiln.EditorSwatchesRow.Swatches.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorSwatch!>!
+[KILNX037]Kiln.EditorSwatchesRow.Swatches.init -> void
+[KILNX037]Kiln.EditorTab
+[KILNX037]Kiln.EditorTab.<Clone>$() -> Kiln.EditorTab!
+[KILNX037]Kiln.EditorTab.Camera.get -> Kiln.CharacterEditorCamera
+[KILNX037]Kiln.EditorTab.Camera.init -> void
+[KILNX037]Kiln.EditorTab.Deconstruct(out string! Id, out string! Title, out System.Collections.Generic.IReadOnlyList<Kiln.EditorRow!>! Rows, out Kiln.CharacterEditorShow Modes, out int Order, out Kiln.CharacterEditorTabIcon Icon, out Kiln.EditorImage? IconImage, out Kiln.CharacterEditorCamera Camera) -> void
+[KILNX037]Kiln.EditorTab.DisplayName.get -> string!
+[KILNX037]Kiln.EditorTab.EditorTab(string! Id, string! Title, System.Collections.Generic.IReadOnlyList<Kiln.EditorRow!>! Rows, Kiln.CharacterEditorShow Modes = Kiln.CharacterEditorShow.Both, int Order = 0, Kiln.CharacterEditorTabIcon Icon = Kiln.CharacterEditorTabIcon.Body, Kiln.EditorImage? IconImage = null, Kiln.CharacterEditorCamera Camera = Kiln.CharacterEditorCamera.Default) -> void
+[KILNX037]Kiln.EditorTab.Equals(Kiln.EditorTab? other) -> bool
+[KILNX037]Kiln.EditorTab.Icon.get -> Kiln.CharacterEditorTabIcon
+[KILNX037]Kiln.EditorTab.Icon.init -> void
+[KILNX037]Kiln.EditorTab.IconImage.get -> Kiln.EditorImage?
+[KILNX037]Kiln.EditorTab.IconImage.init -> void
+[KILNX037]Kiln.EditorTab.Id.get -> string!
+[KILNX037]Kiln.EditorTab.Id.init -> void
+[KILNX037]Kiln.EditorTab.Modes.get -> Kiln.CharacterEditorShow
+[KILNX037]Kiln.EditorTab.Modes.init -> void
+[KILNX037]Kiln.EditorTab.Order.get -> int
+[KILNX037]Kiln.EditorTab.Order.init -> void
+[KILNX037]Kiln.EditorTab.Rows.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorRow!>!
+[KILNX037]Kiln.EditorTab.Rows.init -> void
+[KILNX037]Kiln.EditorTab.Title.get -> string!
+[KILNX037]Kiln.EditorTab.Title.init -> void
+[KILNX037]Kiln.EditorTile
+[KILNX037]Kiln.EditorTile.<Clone>$() -> Kiln.EditorTile!
+[KILNX037]Kiln.EditorTile.Color.get -> Kiln.Color?
+[KILNX037]Kiln.EditorTile.Color.init -> void
+[KILNX037]Kiln.EditorTile.Deconstruct(out string! Label, out Kiln.Color? Color, out Kiln.EditorImage? Image) -> void
+[KILNX037]Kiln.EditorTile.DisplayName.get -> string!
+[KILNX037]Kiln.EditorTile.EditorTile(string! Label, Kiln.Color? Color = null, Kiln.EditorImage? Image = null) -> void
+[KILNX037]Kiln.EditorTile.Equals(Kiln.EditorTile? other) -> bool
+[KILNX037]Kiln.EditorTile.Image.get -> Kiln.EditorImage?
+[KILNX037]Kiln.EditorTile.Image.init -> void
+[KILNX037]Kiln.EditorTile.Label.get -> string!
+[KILNX037]Kiln.EditorTile.Label.init -> void
+[KILNX037]Kiln.EditorTilesRow
+[KILNX037]Kiln.EditorTilesRow.Columns.get -> int
+[KILNX037]Kiln.EditorTilesRow.Columns.init -> void
+[KILNX037]Kiln.EditorTilesRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>! Tiles, out int SelectedIndex, out int Columns, out float TileAspect, out System.Action<int>? OnSelect, out bool Disabled) -> void
+[KILNX037]Kiln.EditorTilesRow.EditorTilesRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>! Tiles, int SelectedIndex = -1, int Columns = 4, float TileAspect = 1, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+[KILNX037]Kiln.EditorTilesRow.Equals(Kiln.EditorTilesRow? other) -> bool
+[KILNX037]Kiln.EditorTilesRow.OnSelect.get -> System.Action<int>?
+[KILNX037]Kiln.EditorTilesRow.OnSelect.init -> void
+[KILNX037]Kiln.EditorTilesRow.SelectedIndex.get -> int
+[KILNX037]Kiln.EditorTilesRow.SelectedIndex.init -> void
+[KILNX037]Kiln.EditorTilesRow.TileAspect.get -> float
+[KILNX037]Kiln.EditorTilesRow.TileAspect.init -> void
+[KILNX037]Kiln.EditorTilesRow.Tiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>!
+[KILNX037]Kiln.EditorTilesRow.Tiles.init -> void
+[KILNX037]Kiln.EditorToggleRow
+[KILNX037]Kiln.EditorToggleRow.Checked.get -> bool
+[KILNX037]Kiln.EditorToggleRow.Checked.init -> void
+[KILNX037]Kiln.EditorToggleRow.Deconstruct(out string! Id, out string! Label, out bool Checked, out System.Action<bool>? OnToggle, out bool Disabled) -> void
+[KILNX037]Kiln.EditorToggleRow.EditorToggleRow(string! Id, string! Label, bool Checked, System.Action<bool>? OnToggle = null, bool Disabled = false) -> void
+[KILNX037]Kiln.EditorToggleRow.Equals(Kiln.EditorToggleRow? other) -> bool
+[KILNX037]Kiln.EditorToggleRow.OnToggle.get -> System.Action<bool>?
+[KILNX037]Kiln.EditorToggleRow.OnToggle.init -> void
+[KILNX037]abstract Kiln.EditorRow.<Clone>$() -> Kiln.EditorRow!
+[KILNX037]const Kiln.CharacterEditor.Capability = "ui.character_editor" -> string!
+[KILNX037]const Kiln.CharacterEditor.NativeTabsCapability = "ui.character_editor.native" -> string!
+[KILNX037]const Kiln.CharacterEditor.PreviewCapability = "ui.character_editor.preview" -> string!
+[KILNX037]override Kiln.EditorButtonRow.<Clone>$() -> Kiln.EditorButtonRow!
+[KILNX037]override Kiln.EditorButtonRow.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorButtonRow.GetHashCode() -> int
+[KILNX037]override Kiln.EditorButtonRow.ToString() -> string!
+[KILNX037]override Kiln.EditorImage.ToString() -> string!
+[KILNX037]override Kiln.EditorLabelRow.<Clone>$() -> Kiln.EditorLabelRow!
+[KILNX037]override Kiln.EditorLabelRow.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorLabelRow.GetHashCode() -> int
+[KILNX037]override Kiln.EditorLabelRow.ToString() -> string!
+[KILNX037]override Kiln.EditorRow.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorRow.GetHashCode() -> int
+[KILNX037]override Kiln.EditorRow.ToString() -> string!
+[KILNX037]override Kiln.EditorSliderRow.<Clone>$() -> Kiln.EditorSliderRow!
+[KILNX037]override Kiln.EditorSliderRow.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorSliderRow.GetHashCode() -> int
+[KILNX037]override Kiln.EditorSliderRow.ToString() -> string!
+[KILNX037]override Kiln.EditorSwatch.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorSwatch.GetHashCode() -> int
+[KILNX037]override Kiln.EditorSwatch.ToString() -> string!
+[KILNX037]override Kiln.EditorSwatchesRow.<Clone>$() -> Kiln.EditorSwatchesRow!
+[KILNX037]override Kiln.EditorSwatchesRow.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorSwatchesRow.GetHashCode() -> int
+[KILNX037]override Kiln.EditorSwatchesRow.ToString() -> string!
+[KILNX037]override Kiln.EditorTab.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorTab.GetHashCode() -> int
+[KILNX037]override Kiln.EditorTab.ToString() -> string!
+[KILNX037]override Kiln.EditorTile.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorTile.GetHashCode() -> int
+[KILNX037]override Kiln.EditorTile.ToString() -> string!
+[KILNX037]override Kiln.EditorTilesRow.<Clone>$() -> Kiln.EditorTilesRow!
+[KILNX037]override Kiln.EditorTilesRow.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorTilesRow.GetHashCode() -> int
+[KILNX037]override Kiln.EditorTilesRow.ToString() -> string!
+[KILNX037]override Kiln.EditorToggleRow.<Clone>$() -> Kiln.EditorToggleRow!
+[KILNX037]override Kiln.EditorToggleRow.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorToggleRow.GetHashCode() -> int
+[KILNX037]override Kiln.EditorToggleRow.ToString() -> string!
+[KILNX037]override sealed Kiln.EditorButtonRow.Equals(Kiln.EditorRow? other) -> bool
+[KILNX037]override sealed Kiln.EditorLabelRow.Equals(Kiln.EditorRow? other) -> bool
+[KILNX037]override sealed Kiln.EditorSliderRow.Equals(Kiln.EditorRow? other) -> bool
+[KILNX037]override sealed Kiln.EditorSwatchesRow.Equals(Kiln.EditorRow? other) -> bool
+[KILNX037]override sealed Kiln.EditorTilesRow.Equals(Kiln.EditorRow? other) -> bool
+[KILNX037]override sealed Kiln.EditorToggleRow.Equals(Kiln.EditorRow? other) -> bool
+[KILNX037]static Kiln.CharacterEditor.Available.get -> bool
+[KILNX037]static Kiln.CharacterEditor.ClearPreview() -> void
+[KILNX037]static Kiln.CharacterEditor.ClearTabs() -> void
+[KILNX037]static Kiln.CharacterEditor.CurrentCharacter.get -> Kiln.CharacterKey
+[KILNX037]static Kiln.CharacterEditor.CurrentLook.get -> Kiln.CharacterLook?
+[KILNX037]static Kiln.CharacterEditor.CurrentMode.get -> Kiln.CharacterEditorMode
+[KILNX037]static Kiln.CharacterEditor.CurrentName.get -> string!
+[KILNX037]static Kiln.CharacterEditor.IsOpen.get -> bool
+[KILNX037]static Kiln.CharacterEditor.NativeTabsAvailable.get -> bool
+[KILNX037]static Kiln.CharacterEditor.PreviewAvailable.get -> bool
+[KILNX037]static Kiln.CharacterEditor.RemoveTab(string! tabId) -> void
+[KILNX037]static Kiln.CharacterEditor.SetDraft(Kiln.CharacterLook! look) -> void
+[KILNX037]static Kiln.CharacterEditor.SetPreview(Kiln.CharacterLook? look) -> void
+[KILNX037]static Kiln.CharacterEditor.SetPreview(Kiln.VisualOverride entry) -> void
+[KILNX037]static Kiln.CharacterEditor.SetTab(Kiln.EditorTab! tab) -> System.IDisposable!
+[KILNX037]static Kiln.EditorButtonRow.operator !=(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
+[KILNX037]static Kiln.EditorButtonRow.operator ==(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
+[KILNX037]static Kiln.EditorImage.FromRgba(int width, int height, System.ReadOnlySpan<byte> rgba8) -> Kiln.EditorImage!
+[KILNX037]static Kiln.EditorImage.FromSolid(int width, int height, Kiln.Color color) -> Kiln.EditorImage!
+[KILNX037]static Kiln.EditorLabelRow.operator !=(Kiln.EditorLabelRow? left, Kiln.EditorLabelRow? right) -> bool
+[KILNX037]static Kiln.EditorLabelRow.operator ==(Kiln.EditorLabelRow? left, Kiln.EditorLabelRow? right) -> bool
+[KILNX037]static Kiln.EditorRow.operator !=(Kiln.EditorRow? left, Kiln.EditorRow? right) -> bool
+[KILNX037]static Kiln.EditorRow.operator ==(Kiln.EditorRow? left, Kiln.EditorRow? right) -> bool
+[KILNX037]static Kiln.EditorSliderRow.operator !=(Kiln.EditorSliderRow? left, Kiln.EditorSliderRow? right) -> bool
+[KILNX037]static Kiln.EditorSliderRow.operator ==(Kiln.EditorSliderRow? left, Kiln.EditorSliderRow? right) -> bool
+[KILNX037]static Kiln.EditorSwatch.operator !=(Kiln.EditorSwatch? left, Kiln.EditorSwatch? right) -> bool
+[KILNX037]static Kiln.EditorSwatch.operator ==(Kiln.EditorSwatch? left, Kiln.EditorSwatch? right) -> bool
+[KILNX037]static Kiln.EditorSwatchesRow.operator !=(Kiln.EditorSwatchesRow? left, Kiln.EditorSwatchesRow? right) -> bool
+[KILNX037]static Kiln.EditorSwatchesRow.operator ==(Kiln.EditorSwatchesRow? left, Kiln.EditorSwatchesRow? right) -> bool
+[KILNX037]static Kiln.EditorTab.operator !=(Kiln.EditorTab? left, Kiln.EditorTab? right) -> bool
+[KILNX037]static Kiln.EditorTab.operator ==(Kiln.EditorTab? left, Kiln.EditorTab? right) -> bool
+[KILNX037]static Kiln.EditorTile.operator !=(Kiln.EditorTile? left, Kiln.EditorTile? right) -> bool
+[KILNX037]static Kiln.EditorTile.operator ==(Kiln.EditorTile? left, Kiln.EditorTile? right) -> bool
+[KILNX037]static Kiln.EditorTilesRow.operator !=(Kiln.EditorTilesRow? left, Kiln.EditorTilesRow? right) -> bool
+[KILNX037]static Kiln.EditorTilesRow.operator ==(Kiln.EditorTilesRow? left, Kiln.EditorTilesRow? right) -> bool
+[KILNX037]static Kiln.EditorToggleRow.operator !=(Kiln.EditorToggleRow? left, Kiln.EditorToggleRow? right) -> bool
+[KILNX037]static Kiln.EditorToggleRow.operator ==(Kiln.EditorToggleRow? left, Kiln.EditorToggleRow? right) -> bool
+[KILNX037]virtual Kiln.EditorRow.EqualityContract.get -> System.Type!
+[KILNX037]virtual Kiln.EditorRow.Equals(Kiln.EditorRow? other) -> bool
+[KILNX037]virtual Kiln.EditorRow.PrintMembers(System.Text.StringBuilder! builder) -> bool

@@ -346,7 +346,10 @@ internal static unsafe partial class VisualsRuntime
         {
             VisualsCaps.Rows.Ensure();
             if (ReferenceEquals(_host, LiveVisualsHost.Instance))
+            {
                 StartLiveInfrastructure();
+                CharacterEditorRuntime.EnsureStarted();
+            }
         }
         catch (Exception e)
         {
@@ -809,6 +812,8 @@ internal static unsafe partial class VisualsRuntime
         if (NeedsColors(in placeholder)) RequireColors();
 
         WatchMod(mod);
+        if (CharacterEditorRuntime.IsBodySlot(entry.Slot))
+            CharacterEditorRuntime.SyncVisualsLocalPreview(owner, entry);
         lock (StateLock)
         {
             if (!SyncPreviewSessionLocked(out var session, out var local))
@@ -862,6 +867,11 @@ internal static unsafe partial class VisualsRuntime
         if (needsColors) RequireColors();
 
         WatchMod(mod);
+        for (var i = 0; i < entries.Length; i++)
+        {
+            if (CharacterEditorRuntime.IsBodySlot(entries[i].Slot))
+                CharacterEditorRuntime.SyncVisualsLocalPreview(owner, entries[i]);
+        }
         lock (StateLock)
         {
             if (!SyncPreviewSessionLocked(out var session, out var local))
@@ -928,6 +938,8 @@ internal static unsafe partial class VisualsRuntime
     private static void ClearLocalPreviewCore(ulong owner, ModContext? mod, VisualSlot slot)
     {
         WatchMod(mod);
+        if (CharacterEditorRuntime.IsBodySlot(slot))
+            CharacterEditorRuntime.SyncVisualsLocalPreviewClearSlot(owner, slot);
         lock (StateLock)
         {
             _ = SyncPreviewSessionLocked(out _, out var local);
@@ -967,6 +979,7 @@ internal static unsafe partial class VisualsRuntime
         var owner = RequireOwner(api, callerAssembly, out var mod);
 
         WatchMod(mod);
+        CharacterEditorRuntime.SyncVisualsLocalPreviewClearOwner(owner);
         lock (StateLock)
         {
             _ = SyncPreviewSessionLocked(out _, out var local);
@@ -1564,6 +1577,7 @@ internal static unsafe partial class VisualsRuntime
     {
         if (owner == 0) return;
         OnGlowOwnerUnloaded(owner);
+        CharacterEditorRuntime.SyncVisualsLocalPreviewClearOwner(owner);
         lock (StateLock)
             OnAttachmentOwnerRetiredLocked(owner);
 

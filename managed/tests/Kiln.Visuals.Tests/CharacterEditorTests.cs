@@ -1,0 +1,503 @@
+// SPDX-License-Identifier: MIT
+// Unit tests for CharacterEditor (KILNX037, 0.2.0-dev.33): creator/barber lifecycle events, 3D draft preview
+// layering (CharacterEditor.SetPreview over Visuals.SetLocalPreview, auto-clear on close), SetDraft vanilla split
+// + client sidecar / barber overlay handoff, native tab registration/update/dispose/mod-unload cleanup, row action
+// callback dispatch, RGBA image dedup & release, and non-empty DisplayName on every public type.
+using System.Text;
+using Kiln;
+using Xunit;
+
+namespace VisualsTests;
+
+[Collection("VisualsRuntime")]
+public sealed unsafe class CharacterEditorTests : IDisposable
+{
+    private sealed class FakeEditorHost : ICharacterEditorHost
+    {
+        public bool NativeAvailable { get; set; } = true;
+        public bool HooksAvailable { get; set; } = true;
+        public bool NativeTabsAvailable { get; set; } = true;
+        public bool PreviewAvailable { get; set; } = true;
+        public bool ImagesAvailable { get; set; } = true;
+        public bool IsDedicatedServer { get; set; }
+        public bool IsHosting { get; set; }
+        public EntityId LocalPlayer { get; set; } = EntityId.None;
+
+        public uint Mode;
+        public Guid CharacterGuid;
+        public string Name = "";
+        public byte[] DraftSetup = new byte[CharacterEditorNative.SetupBytes];
+
+        public readonly Dictionary<(ulong Owner, ulong TabKey), EditorTab> Tabs = new();
+        public readonly Dictionary<(ulong Owner, uint Layer), CharacterEditorNative.PreviewStruct> Previews = new();
+        public readonly Dictionary<(ulong Owner, ulong ImageKey), (int W, int H, byte[] Rgba)> Images = new();
+        public int ImageUploadCount;
+        public int ImageReleaseCount;
+        public int ClearOwnerCount;
+        public readonly List<byte[]> DraftWrites = [];
+        public readonly List<(Guid Id, LookOverlayValue Overlay)> SavedOverlays = [];
+        public readonly List<(LookOverlayValue Overlay, CharacterLook GameLook)> AppliedBarberOverlays = [];
+        public readonly Queue<CharacterEditorNative.EventStruct> PendingEvents = new();
+        public readonly List<string> Logs = [];
+
+        public int ReadState(out CharacterEditorNative.StateStruct state)
+        {
+            state = default;
+            state.Size = (uint)sizeof(CharacterEditorNative.StateStruct);
+            state.Mode = Mode;
+            state.Available = (HooksAvailable ? CharacterEditorNative.AvailHooks : 0u) |
+                              (NativeTabsAvailable ? CharacterEditorNative.AvailNativeTabs : 0u) |
+                              (PreviewAvailable ? CharacterEditorNative.AvailPreview : 0u) |
+                              (ImagesAvailable ? CharacterEditorNative.AvailImages : 0u);
+            if (CharacterGuid != Guid.Empty)
+            {
+                state.HasGuid = 1;
+                var gb = CharacterGuid.ToByteArray();
+                for (var i = 0; i < 16; i++) state.CharacterGuid[i] = gb[i];
+            }
+            for (var i = 0; i < CharacterEditorNative.SetupBytes; i++) state.DraftSetup[i] = DraftSetup[i];
+            var nb = Encoding.UTF8.GetBytes(Name);
+            var n = Math.Min(nb.Length, CharacterEditorNative.NameCap - 1);
+            state.NameLen = (ushort)n;
+            for (var i = 0; i < n; i++) state.Name[i] = nb[i];
+            return 0;
+        }
+
+        public int SetTab(ulong owner, ulong tabKey, EditorTab tab)
+        {
+            Tabs[(owner, tabKey)] = tab;
+            return 0;
+        }
+
+        public int RemoveTab(ulong owner, ulong tabKey)
+        {
+            Tabs.Remove((owner, tabKey));
+            return 0;
+        }
+
+        public int ClearOwner(ulong owner)
+        {
+            ClearOwnerCount++;
+            foreach (var k in Tabs.Keys.Where(k => k.Owner == owner).ToArray()) Tabs.Remove(k);
+            foreach (var k in Previews.Keys.Where(k => k.Owner == owner).ToArray()) Previews.Remove(k);
+            foreach (var k in Images.Keys.Where(k => k.Owner == owner).ToArray()) Images.Remove(k);
+            return 0;
+        }
+
+        public int SetPreview(ulong owner, uint layer, in CharacterEditorNative.PreviewStruct preview)
+        {
+            Previews[(owner, layer)] = preview;
+            return 0;
+        }
+
+        public int ClearPreview(ulong owner, uint layer)
+        {
+            Previews.Remove((owner, layer));
+            return 0;
+        }
+
+        public int SetDraft(ReadOnlySpan<byte> setup44)
+        {
+            if (Mode == CharacterEditorNative.ModeNone) return 3;
+            var copy = setup44[..CharacterEditorNative.SetupBytes].ToArray();
+            DraftSetup = copy;
+            DraftWrites.Add(copy);
+            return 0;
+        }
+
+        public int SupplyImage(ulong owner, ulong imageKey, int width, int height, ReadOnlySpan<byte> rgba8)
+        {
+            ImageUploadCount++;
+            Images[(owner, imageKey)] = (width, height, rgba8.ToArray());
+            return 0;
+        }
+
+        public int ReleaseImage(ulong owner, ulong imageKey)
+        {
+            ImageReleaseCount++;
+            Images.Remove((owner, imageKey));
+            return 0;
+        }
+
+        public int PollEvents(Span<CharacterEditorNative.EventStruct> buffer, out int count)
+        {
+            count = 0;
+            while (count < buffer.Length && PendingEvents.Count > 0)
+                buffer[count++] = PendingEvents.Dequeue();
+            return 0;
+        }
+
+        public void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay) =>
+            SavedOverlays.Add((characterId, overlay.Copy()));
+
+        public void ApplyBarberOverlay(LookOverlayValue overlay, CharacterLook finalGameLook) =>
+            AppliedBarberOverlays.Add((overlay.Copy(), finalGameLook));
+
+        public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
+
+        public void EnqueueOpened(uint mode, Guid guid, string name, CharacterLook look)
+        {
+            Mode = mode;
+            CharacterGuid = guid;
+            Name = name;
+            DraftSetup = new byte[CharacterEditorNative.SetupBytes];
+            look.EncodeComponent(DraftSetup);
+
+            var ev = MakeEvent(CharacterEditorNative.EvOpened, mode, false, guid, name, DraftSetup);
+            PendingEvents.Enqueue(ev);
+        }
+
+        public void EnqueueClosed(uint mode, bool applied, Guid guid, string name, CharacterLook? overrideLook = null)
+        {
+            var setup = DraftSetup;
+            if (overrideLook is not null)
+            {
+                setup = new byte[CharacterEditorNative.SetupBytes];
+                overrideLook.EncodeComponent(setup);
+            }
+            var ev = MakeEvent(applied ? CharacterEditorNative.EvFinished : CharacterEditorNative.EvCancelled,
+                mode, applied, guid, name, setup);
+            Mode = CharacterEditorNative.ModeNone;
+            CharacterGuid = Guid.Empty;
+            Name = "";
+            // Native auto-clears editor layer previews on close.
+            foreach (var k in Previews.Keys.Where(k => k.Layer == CharacterEditorNative.PreviewLayerEditor).ToArray())
+                Previews.Remove(k);
+            PendingEvents.Enqueue(ev);
+        }
+
+        public void EnqueueTabChanged(uint mode, uint tabIndex, ulong owner = 0, ulong tabKey = 0)
+        {
+            CharacterEditorNative.EventStruct ev = default;
+            ev.Size = (uint)sizeof(CharacterEditorNative.EventStruct);
+            ev.Kind = CharacterEditorNative.EvTabChanged;
+            ev.Mode = mode;
+            ev.TabIndex = tabIndex;
+            ev.Owner = owner;
+            ev.TabId = tabKey;
+            PendingEvents.Enqueue(ev);
+        }
+
+        public void EnqueueRowAction(uint mode, ulong owner, string tabId, string rowId, int itemIndex = -1, bool toggle = false, float slider = 0f)
+        {
+            CharacterEditorNative.EventStruct ev = default;
+            ev.Size = (uint)sizeof(CharacterEditorNative.EventStruct);
+            ev.Kind = CharacterEditorNative.EvRowAction;
+            ev.Mode = mode;
+            ev.Owner = owner;
+            ev.TabId = CharacterEditorRuntime.HashId(tabId);
+            ev.RowId = CharacterEditorRuntime.HashId(rowId);
+            ev.ItemIndex = itemIndex;
+            ev.ToggleValue = toggle ? 1u : 0u;
+            ev.SliderValue = slider;
+            PendingEvents.Enqueue(ev);
+        }
+
+        private static CharacterEditorNative.EventStruct MakeEvent(uint kind, uint mode, bool applied, Guid guid, string name, byte[] setup44)
+        {
+            CharacterEditorNative.EventStruct ev = default;
+            ev.Size = (uint)sizeof(CharacterEditorNative.EventStruct);
+            ev.Kind = kind;
+            ev.Mode = mode;
+            ev.Applied = applied ? 1u : 0u;
+            if (guid != Guid.Empty)
+            {
+                ev.HasGuid = 1;
+                var gb = guid.ToByteArray();
+                for (var i = 0; i < 16; i++) ev.CharacterGuid[i] = gb[i];
+            }
+            for (var i = 0; i < CharacterEditorNative.SetupBytes; i++) ev.Setup[i] = setup44[i];
+            var nb = Encoding.UTF8.GetBytes(name);
+            var n = Math.Min(nb.Length, CharacterEditorNative.NameCap - 1);
+            ev.NameLen = (ushort)n;
+            for (var i = 0; i < n; i++) ev.Name[i] = nb[i];
+            return ev;
+        }
+    }
+
+    private readonly FakeEditorHost _host = new();
+    private readonly VisualsRuntimeTests.MockVisualsHost _visuals = new();
+    private readonly List<IDisposable> _subs = [];
+    private ulong _owner = 101;
+
+    private static readonly Guid NewCharGuid = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+    private const uint ModHairItem = 0xdeadbeefu;
+
+    public CharacterEditorTests()
+    {
+        CharacterEditorRuntime.ResetForTests(_host);
+        CharacterEditorRuntime.CallerOwnerOverride = () => _owner;
+        _visuals.IsClient = true;
+        _visuals.InGame = false;
+        VisualsRuntime.Reset(_visuals);
+        VisualsRuntime.CallerOwnerOverride = () => _owner;
+    }
+
+    public void Dispose()
+    {
+        foreach (var s in _subs) s.Dispose();
+        CharacterEditorRuntime.ResetForTests(null);
+        VisualsRuntime.Reset(null);
+    }
+
+    private static CharacterLook BaseLook()
+    {
+        var p = CharacterCatalog.Presets.First(x => x.Offered);
+        return p.Look;
+    }
+
+    [Fact]
+    public void CreatorLifecycle_SetDraftModHair_KeepsVanillaBytesValid_AndWritesSidecarOnFinish()
+    {
+        var opened = new List<CharacterEditorOpenedEvent>();
+        var finished = new List<CharacterEditorFinishedEvent>();
+        _subs.Add(Events.On<CharacterEditorOpenedEvent>(e => opened.Add(e)));
+        _subs.Add(Events.On<CharacterEditorFinishedEvent>(e => finished.Add(e)));
+
+        var baseLook = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", baseLook);
+        CharacterEditorRuntime.Pump();
+
+        Assert.Single(opened);
+        Assert.Equal(CharacterEditorMode.Creation, opened[0].Mode);
+        Assert.Equal(NewCharGuid, opened[0].Character.Id);
+        Assert.Equal("Aldric", opened[0].Name);
+        Assert.True(CharacterEditor.IsOpen);
+        Assert.Equal(CharacterEditorMode.Creation, CharacterEditor.CurrentMode);
+        Assert.Equal("Aldric", CharacterEditor.CurrentName);
+
+        // SetDraft with a non-vanilla mod hairstyle: vanilla 44 bytes must keep a valid vanilla hairstyle, while
+        // CurrentLook reports the mod hairstyle and a layer-0 preview displays it.
+        var desired = baseLook with { Hair = new LookItemRef(ModHairItem) };
+        CharacterEditor.SetDraft(desired);
+
+        Assert.Single(_host.DraftWrites);
+        var vanillaWritten = CharacterLook.DecodeComponent(_host.DraftWrites[0]);
+        Assert.Equal(baseLook.Hair, vanillaWritten.Hair); // valid vanilla style preserved for non-Kiln clients
+        Assert.Equal(new LookItemRef(ModHairItem), CharacterEditor.CurrentLook!.Hair);
+
+        // Finish creation -> sidecar gets kiln-looks overlay, Finished event has Applied=true and full look.
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, applied: true, NewCharGuid, "Aldric");
+        CharacterEditorRuntime.Pump();
+
+        Assert.Single(_host.SavedOverlays);
+        Assert.Equal(NewCharGuid, _host.SavedOverlays[0].Id);
+        Assert.Equal(ModHairItem, _host.SavedOverlays[0].Overlay.Hair);
+        Assert.Single(finished);
+        Assert.True(finished[0].Applied);
+        Assert.Equal(CharacterEditorMode.Creation, finished[0].Mode);
+        Assert.Equal(new LookItemRef(ModHairItem), finished[0].Look.Hair);
+        Assert.False(CharacterEditor.IsOpen);
+        Assert.Null(CharacterEditor.CurrentLook);
+    }
+
+    [Fact]
+    public void CreatorCancel_DoesNotWriteSidecar_AndClearsEditorPreview()
+    {
+        var finished = new List<CharacterEditorFinishedEvent>();
+        _subs.Add(Events.On<CharacterEditorFinishedEvent>(e => finished.Add(e)));
+
+        var baseLook = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", baseLook);
+        CharacterEditorRuntime.Pump();
+
+        CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
+        CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
+        Assert.True(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerEditor)));
+
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, applied: false, NewCharGuid, "Aldric");
+        CharacterEditorRuntime.Pump();
+
+        Assert.Empty(_host.SavedOverlays);
+        Assert.Single(finished);
+        Assert.False(finished[0].Applied);
+        Assert.False(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerEditor)));
+    }
+
+    [Fact]
+    public void BarberLifecycle_AppliesOverlayWhenApplied_AndSkipsWhenCancelled()
+    {
+        var finished = new List<CharacterEditorFinishedEvent>();
+        _subs.Add(Events.On<CharacterEditorFinishedEvent>(e => finished.Add(e)));
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+
+        var baseLook = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
+        CharacterEditorRuntime.Pump();
+
+        Assert.Equal(CharacterEditorMode.Barber, CharacterEditor.CurrentMode);
+        Assert.Equal(CharacterKey.None, CharacterEditor.CurrentCharacter);
+
+        CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
+        CharacterEditorRuntime.Pump();
+
+        Assert.Single(_host.AppliedBarberOverlays);
+        Assert.Equal(ModHairItem, _host.AppliedBarberOverlays[0].Overlay.Hair);
+        Assert.Single(finished);
+        Assert.True(finished[0].Applied);
+        Assert.Equal(CharacterEditorMode.Barber, finished[0].Mode);
+
+        // If the user picks a vanilla hair in the barber AFTER SetDraft, the vanilla pick replaces the staged overlay hair.
+        _host.AppliedBarberOverlays.Clear();
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
+        var otherVanillaHair = CharacterCatalog.HairStyles.First(h => h.Id != baseLook.Hair).Id;
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "", baseLook with { Hair = otherVanillaHair });
+        CharacterEditorRuntime.Pump();
+
+        Assert.Empty(_host.AppliedBarberOverlays);
+    }
+
+    [Fact]
+    public void PreviewLayering_VisualsLocalPreviewForwardsToLayer0_AndEditorPreviewUsesLayer1()
+    {
+        // Body-slot Visuals.SetLocalPreview works even while main-menu Character Creator is open (InGame == false)
+        // and forwards into CharacterEditor layer 0.
+        Visuals.SetLocalPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Green)));
+        Assert.True(_host.Previews.TryGetValue((_owner, CharacterEditorNative.PreviewLayerVisuals), out var l0));
+        Assert.Equal(CharacterEditorNative.PreviewSkinColor, l0.Flags);
+        Assert.Equal(Color.Green.Rgba, l0.SkinRgba);
+
+        // CharacterEditor.SetPreview writes to layer 1 (which native resolves above layer 0) and accumulates multiple body slots.
+        var hairColor = CharacterCatalog.HairColors[0].Id;
+        CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Red)));
+        CharacterEditor.SetPreview(VisualOverride.HairColor(VisualSlot.Hair, hairColor));
+
+        Assert.True(_host.Previews.TryGetValue((_owner, CharacterEditorNative.PreviewLayerEditor), out var l1));
+        Assert.Equal(CharacterEditorNative.PreviewSkinColor | CharacterEditorNative.PreviewHairColorId, l1.Flags);
+        Assert.Equal(Color.Red.Rgba, l1.SkinRgba);
+        Assert.Equal(hairColor.Value, l1.HairColorId);
+
+        // Clearing editor preview removes layer 1 while leaving layer 0 intact.
+        CharacterEditor.ClearPreview();
+        Assert.False(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerEditor)));
+        Assert.True(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerVisuals)));
+
+        // Clearing Visuals local preview clears layer 0.
+        Visuals.ClearLocalPreview(VisualSlot.Skin);
+        Assert.False(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerVisuals)));
+
+        // Non-body slot rejected by CharacterEditor.SetPreview.
+        Assert.Throws<ArgumentException>(() => CharacterEditor.SetPreview(VisualOverride.Hide(VisualSlot.Head)));
+    }
+
+    [Fact]
+    public void NativeTabs_SetUpdateDispose_RowCallbacks_ImageDedup_AndOwnerUnload()
+    {
+        var swatchPick = -1;
+        var tilePick = -1;
+        var sliderVal = -1f;
+        var toggleVal = false;
+        var clicks = 0;
+
+        var tabIcon = EditorImage.FromSolid(16, 16, Color.Orange);
+        var tileImg = EditorImage.FromSolid(24, 24, Color.Cyan);
+
+        var tab = new EditorTab(
+            Id: "looks-tab",
+            Title: "Mod Looks",
+            Icon: CharacterEditorTabIcon.Hair,
+            IconImage: tabIcon,
+            Camera: CharacterEditorCamera.Head,
+            Rows:
+            [
+                new EditorLabelRow("hdr", "Custom Colours"),
+                new EditorSwatchesRow("sw", "Tint", [new EditorSwatch(Color.Red, "Crimson"), new EditorSwatch(Color.Cyan, "Frost")],
+                    SelectedIndex: 0, OnSelect: i => swatchPick = i),
+                new EditorTilesRow("tl", "Styles", [new EditorTile("Wave", Color.Gray, tileImg)], OnSelect: i => tilePick = i),
+                new EditorSliderRow("sl", "Strength", 0f, 100f, 50f, Step: 5f, OnChange: v => sliderVal = v),
+                new EditorToggleRow("tg", "Enabled", false, OnToggle: b => toggleVal = b),
+                new EditorButtonRow("bt", "Reset", OnClick: () => clicks++),
+            ]);
+
+        var handle1 = CharacterEditor.SetTab(tab);
+        Assert.Single(_host.Tabs);
+        Assert.Equal(2, _host.ImageUploadCount); // tabIcon + tileImg uploaded once
+
+        // Updating the same tab reuses the already uploaded images (0 extra uploads).
+        var handle2 = CharacterEditor.SetTab(tab with { Title = "Mod Looks v2" });
+        Assert.Single(_host.Tabs);
+        Assert.Equal(2, _host.ImageUploadCount);
+
+        // Disposing the superseded handle1 must NOT remove the newer handle2 registration.
+        handle1.Dispose();
+        Assert.Single(_host.Tabs);
+
+        // Dispatch row actions & tab-changed event.
+        var tabChanges = new List<CharacterEditorTabChangedEvent>();
+        _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => tabChanges.Add(e)));
+
+        _host.EnqueueTabChanged(CharacterEditorNative.ModeCreator, 10, _owner, CharacterEditorRuntime.HashId("looks-tab"));
+        _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "sw", itemIndex: 1);
+        _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "tl", itemIndex: 0);
+        _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "sl", slider: 75f);
+        _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "tg", toggle: true);
+        _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "bt");
+        CharacterEditorRuntime.Pump();
+
+        Assert.Single(tabChanges);
+        Assert.Equal("looks-tab", tabChanges[0].TabId);
+        Assert.Equal(10, tabChanges[0].TabIndex);
+        Assert.Equal(1, swatchPick);
+        Assert.Equal(0, tilePick);
+        Assert.Equal(75f, sliderVal);
+        Assert.True(toggleVal);
+        Assert.Equal(1, clicks);
+
+        // Disposing handle2 removes the tab and releases both images.
+        handle2.Dispose();
+        Assert.Empty(_host.Tabs);
+        Assert.Equal(2, _host.ImageReleaseCount);
+
+        // Re-register and verify OnOwnerUnloaded cleans up tabs + previews + images.
+        CharacterEditor.SetTab(tab);
+        CharacterEditor.SetPreview(BaseLook());
+        Assert.Single(_host.Tabs);
+        CharacterEditorRuntime.OnOwnerUnloaded(_owner);
+        Assert.Empty(_host.Tabs);
+        Assert.Empty(_host.Previews);
+        Assert.Empty(_host.Images);
+        Assert.Equal(1, _host.ClearOwnerCount);
+    }
+
+    [Fact]
+    public void DedicatedServer_ReportsUnavailable_AndRefusesMutations()
+    {
+        _host.IsDedicatedServer = true;
+        Assert.False(CharacterEditor.Available);
+        Assert.False(CharacterEditor.NativeTabsAvailable);
+        Assert.False(CharacterEditor.PreviewAvailable);
+        Assert.False(CharacterEditor.IsOpen);
+        Assert.Equal(CharacterEditorMode.None, CharacterEditor.CurrentMode);
+        Assert.Null(CharacterEditor.CurrentLook);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            CharacterEditor.SetTab(new EditorTab("id", "Title", [new EditorLabelRow("r", "Hi")])));
+        Assert.Throws<InvalidOperationException>(() => CharacterEditor.SetPreview(BaseLook()));
+        Assert.Throws<InvalidOperationException>(() => CharacterEditor.SetDraft(BaseLook()));
+    }
+
+    [Fact]
+    public void PublicTypes_DisplayNameIsNeverNullOrEmpty()
+    {
+        var img = EditorImage.FromSolid(4, 4, Color.White);
+        Assert.False(string.IsNullOrWhiteSpace(img.DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorSwatch(Color.Red).DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorSwatch(Color.Red, "Red").DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorTile("").DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorTile("Preset").DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorLabelRow("l", "").DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorSwatchesRow("s", "", []).DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorTilesRow("t", "", []).DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorSliderRow("sl", "", 0, 1, 0).DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorToggleRow("tg", "", false).DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorButtonRow("b", "").DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new EditorTab("id", "", []).DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new CharacterEditorOpenedEvent(CharacterEditorMode.Creation, CharacterKey.None, "", BaseLook()).DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new CharacterEditorFinishedEvent(CharacterEditorMode.Barber, true, CharacterKey.None, "", BaseLook()).DisplayName));
+        Assert.False(string.IsNullOrWhiteSpace(new CharacterEditorTabChangedEvent(CharacterEditorMode.Creation, 2, null).DisplayName));
+    }
+}

@@ -323,6 +323,11 @@
       "2": { "wrap": "method", "stubs": ["Player player"] },
       "3": { "wrap": "members" }
     } },
+    "docs/kiln/services/character-editor.md": { "cover": "all", "fences": {
+      "1": { "wrap": "members" },
+      "2": { "wrap": "method" },
+      "3": { "wrap": "method" }
+    } },
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "file" }

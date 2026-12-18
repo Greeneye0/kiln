@@ -13,8 +13,9 @@ can draw. This is phase 1A of the character editor. The API is experimental (`KI
 | `CharacterCatalog` | `Looks/CharacterCatalog.cs`, `Looks/Data/character-looks.tsv` | The creator's lists in its order (`Presets`, `SkinColors`, `HairColors`, `EyeColors`, `EyeBrowColors`, `Voices`, `HairStyles`, `Beards`), lookups by id, `Find*` by name, `Nearest` colour |
 | `Appearance` | `Looks/Appearance.cs`, `Looks/AppearanceRuntime.cs` | `Of`, `GameLook`, `Set`; `CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource` |
 | Body slots | [visuals.md](visuals.md#body-slots-since-020-dev33-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`: tints of any colour and drawn styles that don't change the look |
+| Creator & barber | [character-editor.md](character-editor.md) | `CharacterEditor`, `EditorTab`, `EditorRow`, `CharacterEditorOpenedEvent` / `FinishedEvent`: native creator/barber tabs, 3D draft preview and live draft edits |
 | Server characters | [server-characters.md](server-characters.md) | A profile's `appearance` by name |
-| Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, skin and hair tints, a lock against the barber |
+| Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, skin and hair tints, a lock against the barber, and a native creator/barber "Looks" tab |
 
 ## Reading a look
 
@@ -136,9 +137,9 @@ or missing: the game's). A save editor that shows a character's look puts the la
 
 ## Not yet
 
-- The inventory and character creator previews draw the game's bytes: a mod hairstyle and the body slot tints show in
-  the world only.
-- Mod presets and colours (`CharacterPresetBlock`), native creator tabs and body shape are later phases.
+- The inventory screen preview draws the game's bytes (the character creator and barber 3D preview support mod
+  hairstyles, beards and body tints via [CharacterEditor](character-editor.md)).
+- Mod presets and colours (`CharacterPresetBlock`) and body shape sliders are later phases.
 - A free hair colour is drawn with the nearest game hair colour's gradient; exact colours need Kiln-made gradients.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
 
