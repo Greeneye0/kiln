@@ -1732,11 +1732,14 @@ internal sealed partial class InstanceStore
             loadSlots = gw.Entries.Select(e => e.Slot).ToList();
         }
         var activeStorageGroups = storageHolders is null ? null : (IReadOnlySet<int>)storageHolders.Keys.ToHashSet();
-        // A player's character loader does not make the items in flat-slot order (worn gear first): checked per link.
+        // A player's character loader does not make the items in flat-slot order (worn gear first): checked per link. Its
+        // saved states say whether look-alikes with differing durability or fuel in two of the character's links could
+        // make the inventory look like one of them after an unseen swap (0.2.0-dev.33.16).
         string order;
         IReadOnlySet<StableFingerprint>? crossGroupLookAlikes = null;
         var asMade = h.Key.Kind == HolderKind.Player
-            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, i.Fields)).ToList(), out order, out crossGroupLookAlikes, storageHolders)
+            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, i.Fields)).ToList(), out order, out crossGroupLookAlikes, storageHolders,
+                h.Witness.Values.Select(x => x.Entries), byPart: recs.Any(r => r.PartOnly))
             : LoadOrder.AsMade(h.Bound, h.Key.Kind == HolderKind.World, items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value)).ToList(),
                 made, loadSlots, out order);
         // A client's character file can be newer than a restored world, including an invisible swap of twins.

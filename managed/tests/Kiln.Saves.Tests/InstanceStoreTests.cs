@@ -1411,6 +1411,79 @@ public sealed class InstanceHardeningTests : IDisposable
         Assert.Equal(2, _h.Parked().Count(x => x.State == ParkedState.SetAside && x.Item == Rec.Ring));
     }
 
+    [Theory]
+    [InlineData(256, 10)]   // a lit torch in a worn link, the spare in the backpack: two of the character's links
+    [InlineData(2, 10)]     // both in the backpack: one link
+    public void TorchesWithDifferentFuelBesideTwinRingsDoNotStopTheRingsAttachingOnRejoin(int litSlot, int spareSlot)
+    {
+        // 0.2.0-dev.33.16 review: two torches of one kind with different fuel and no data turned rule 1 off for the whole
+        // character when they sat in two of its links, so imprinted twin rings were set aside at every rejoin. No saved state
+        // has the torches the other way round, so no unseen swap of them can make the inventory look like one it is not.
+        var lit = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0, fuel: 60, fuelMax: 100);
+        var spare = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0, fuel: 100, fuelMax: 100);
+        var w = _h.World;
+        w.PlayerLoaderWornFirst = true;
+        var p = w.Join(Hero);
+        w.Give(p, litSlot, lit);
+        var r1 = w.Give(p, 266, Ring);
+        var r2 = w.Give(p, 267, Ring);
+        w.Give(p, spareSlot, spare);
+        _h.Tag(r1, 101);
+        _h.Tag(r2, 202);
+        _h.Tick();
+        _h.Save(1);
+        w.SendCharacter(p);
+        w.Crash(p);
+        _h.Tick();
+
+        var back = w.Join(Hero);
+        _h.Events.Clear();
+        _h.Tick();
+
+        Assert.Equal(101, _h.Count(w.At(back, 266)));
+        Assert.Equal(202, _h.Count(w.At(back, 267)));
+        Assert.Equal(2, _h.Of<InstanceDataRestoredEvent>().Count(e => e.Match == InstanceMatch.Exact));
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+        Assert.Empty(_h.Parked());
+    }
+
+    [Fact]
+    public void TorchesSavedTheOtherWayRoundStillStopTwinRingsAttachingAfterAnUnseenSwap()
+    {
+        // The witness-aliasing case with a lit torch and a spare: Save 1 has the lit torch worn and the spare in the backpack,
+        // Save 2 has them the other way round and the twin rings swapped. The client keeps Save 1's file, rejoins, and the
+        // torches change places before the match: the inventory looks like Save 2 while the rings are where Save 1 had them.
+        var lit = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0, fuel: 60, fuelMax: 100);
+        var spare = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0, fuel: 100, fuelMax: 100);
+        var w = _h.World;
+        w.PlayerLoaderWornFirst = true;
+        var p = w.Join(Hero);
+        var worn = w.Give(p, 256, lit);
+        var rA = w.Give(p, 266, Ring);
+        var rB = w.Give(p, 267, Ring);
+        var bag = w.Give(p, 10, spare);
+        _h.Tag(rA, 111);
+        _h.Tag(rB, 222);
+        _h.Tick();
+        _h.Save(1);
+        w.SendCharacter(p);
+
+        w.Swap(worn, bag);
+        w.Swap(rA, rB);
+        _h.Save(2);
+        w.Crash(p);
+        _h.Tick();
+
+        var back = w.Join(Hero);
+        w.Swap(w.At(back, 256), w.At(back, 10), seen: false);
+        _h.Events.Clear();
+        _h.Tick();
+
+        Assert.Null(_h.Count(w.At(back, 266)));
+        Assert.Null(_h.Count(w.At(back, 267)));
+        Assert.Equal(2, _h.Parked().Count(x => x.State == ParkedState.SetAside && x.Item == Rec.Ring));
+    }
+
     [Fact]
     public void TwinRingsPlayerStorageAndCrossLinkDuplicatesAllAttachOnRejoin()
     {
@@ -1667,6 +1740,30 @@ public sealed class InstanceHardeningTests : IDisposable
         _h.Restart(3, FakeInstanceWorld.Load(new FakeInstanceWorld.Snapshot([(identity, items)], [])));
         var sword = _h.Parked().Single(x => x.Value!.Count == 44);
         Assert.Equal((ParkedState.SetAside, InstanceMatcher.NoListReason), (sword.State, sword.Reason));
+    }
+
+    [Theory]
+    [InlineData(0.0)]    // two stands at one spot (one holder key)
+    [InlineData(0.03)]   // overlapping, inside the 0.05 m static radius
+    public void AStandSetAsideEarlierThatTakesANewItemBesideAnotherStandStaysCrowdedAndNeverAttachesIt(double offset)
+    {
+        // B1 lets an entity at a set-aside stand's spot take its entry over, but its crowding is this save's own check: with
+        // a second stand inside the radius the new record is set aside at the next load like the old one, never swapped.
+        var (w, stand) = StandSetAsideEarlier();
+        w.Chest(WallStandTemplate, new WorldPosition(StandAt.X + offset, StandAt.Y, StandAt.Z));
+        _h.Tag(w.Give(stand, 1, Sword), 44);
+        _h.Save(3);
+        var saved = Assert.Single(_h.Bundle(3, "instances/sword-mod")!["holders"]!.AsArray())!;
+        Assert.True(saved["crowded"]!.GetValue<bool>());
+
+        _h.Events.Clear();
+        _h.Restart(3, FakeInstanceWorld.Load(w.SaveGame()));
+        Assert.Empty(_h.Of<InstanceDataRestoredEvent>());
+        var parked = _h.Parked();
+        Assert.Equal(2, parked.Count);
+        Assert.All(parked, x => Assert.Equal(ParkedState.SetAside, x.State));
+        Assert.Contains(parked, x => x.Value!.Count == 44);
+        Assert.Contains(parked, x => x.Value!.Count == 33);
     }
 
     [Fact]

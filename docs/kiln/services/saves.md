@@ -400,6 +400,11 @@ one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.
      character id, and with the storage holders known each holder's links are one, their ids lying between that holder
      and the next. So two lamps with different fuel, one in the backpack and one in player storage, keep rule 1 for the
      rest of the inventory, twin rings included (0.2.0-dev.33.16; before, any differing durability or fuel failed the join).
+     In the character's own zone the join fails only when one of the holder's saved states holds those look-alikes in
+     another arrangement of the durability and fuel they have now (a swap could then make the inventory look like that
+     state): a lit torch in a worn link and a spare in the backpack keep rule 1 for the rest too, unless a save had the
+     spare worn and the lit one in the backpack. After a selective character reset the backpack and the links are also
+     compared on their own.
 
    Then a record goes to the item in its own slot if item id and stable fingerprint agree, twins included. Otherwise it
    waits.
