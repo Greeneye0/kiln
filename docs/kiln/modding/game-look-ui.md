@@ -331,10 +331,10 @@ A slider from `min` to `max` in steps of `step` (0: continuous), with its value 
 value changes. Left / right and the d-pad move one step, LT / RT held ten; the mouse wheel moves one step, but the first
 notch only once the pointer has rested on the slider (a page scrolled past it never changes it). After a notch stepped
 it, the slider keeps the wheel however fast it turns while the pointer stays on it or within 8 units of its edges (over
-nothing else); the pointer moving away, or a second without a notch, gives the wheel back to the page (since
-0.2.0-dev.33.18). Clicking the number (or A / Enter on it) types an exact value: Enter commits it (clamped to the range,
-on the step), Esc / B cancels. A drag is one gesture. In a `PlaceNextWidget` rectangle narrower than its own width the
-track gives way, so the value text keeps its gap (the track never narrower than two knobs).
+nothing else), until a second passes without a notch; then the first notch's rule holds again (since 0.2.0-dev.33.18).
+Clicking the number (or A / Enter on it) types an exact value: Enter commits it (clamped to the range, on the step), Esc
+/ B cancels. A drag is one gesture. In a `PlaceNextWidget` rectangle narrower than its own width the track gives way, so
+the value text keeps its gap (the track never narrower than two knobs).
 
 `NudgeButtons` (since 0.2.0-dev.33.18) puts a - and a + button at the ends of the track: one step a click, repeating
 while held (as a held key repeats), one gesture from the press to the release (`GestureBegin` / `GestureEnd`, and

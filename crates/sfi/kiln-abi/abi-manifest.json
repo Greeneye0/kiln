@@ -13280,7 +13280,7 @@
           "size": 56
         }
       },
-      "sha256": "7bd83d0b1c736d3ad1c548583bbe1d0cc9ddb4963644f7d15c396ef70eb33801"
+      "sha256": "42c8418b3f943d3fd72a05d163344238b5dc1de6764f46e5f22a3f9f0298706d"
     },
     "native/core/abi/services/kiln_ui_chest.h": {
       "function_macros": [],
@@ -15199,7 +15199,7 @@
           "size": 88
         }
       },
-      "sha256": "a4c7dc18d008af616a0d7a828aadc7e7f488ed0909c7570c828773f01be011b6"
+      "sha256": "177ba5dfef768e109292ad0f8d6474570a35a76158338efabfcfa7e2a4f3983e"
     },
     "native/core/abi/services/kiln_vfx.h": {
       "function_macros": [],

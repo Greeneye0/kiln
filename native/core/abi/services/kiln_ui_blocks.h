@@ -25,8 +25,9 @@
  *                       Dear ImGui's repeat mode (ImGuiItemFlags_ButtonRepeat), for - / + steppers: true on the press,
  *                       then again while it stays held, after io.KeyRepeatDelay at io.KeyRepeatRate: the mouse button
  *                       while the pointer stays on it, or Space / A held while it has the keyboard or controller focus
- *                       (Enter presses it once: Dear ImGui's Enter activates on the press only). Without flags it is kiln.ui's button (true on the release). While it is held,
- *                       item_state says KUI_ITEM_ACTIVE (with or without the flag).
+ *                       (Enter presses it once: Dear ImGui's Enter activates on the press only). Without flags it is
+ *                       kiln.ui's button (true on the release). While it is held, item_state says KUI_ITEM_ACTIVE (with
+ *                       or without the flag).
  *
  * Readers check header.size against the end of each slot they call; the table is append-only. */
 #ifndef KILN_UI_BLOCKS_H

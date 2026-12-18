@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // UiDraw's calls over kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): a tab selected from code (BeginControlledTab), a
 // tree node's open state set from code, the edit state of the widget drawn last (LastItemState, ItemActive), a text field
-// with Kiln's own flags (TextField) and a button that repeats while held (RepeatButton, 0.2.0-dev.33.18). New names, not overloads: BeginTab and InputText keep their dev.26 shapes (Kiln.Contract.Tests). The
-// richer UI blocks (Kiln.Blocks) draw with them; mods may too. On a Kiln without the table they fall back to the plain calls.
+// with Kiln's own flags (TextField) and a button that repeats while held (RepeatButton, 0.2.0-dev.33.18). New names, not
+// overloads: BeginTab and InputText keep their dev.26 shapes (Kiln.Contract.Tests). The richer UI blocks (Kiln.Blocks) draw with them; mods may too. On a Kiln without the table they fall back to the plain calls.
 using System.Text;
 
 namespace Kiln;
@@ -98,8 +98,8 @@ public sealed unsafe partial class UiDraw
     /// <summary>
     /// A button (as <see cref="Button"/>) that repeats while it is held: true on the frame it is pressed, then again as a
     /// held key repeats (after the key repeat's delay, then at its rate) while the mouse holds it down over it, or Space /
-    /// A / Cross holds it while it has the focus (Enter presses it once). For - / + steppers: <c>if (ui.RepeatButton("+##count", 30, 0)) count++;</c>.
-    /// Width and height in pixels; 0 fits the label. On a Kiln older than 0.2.0-dev.33.18 it is <see cref="Button"/>
+    /// A / Cross holds it while it has the focus (Enter presses it once). For - / + steppers:
+    /// <c>if (ui.RepeatButton("+##count", 30, 0)) count++;</c>. Width and height in pixels; 0 fits the label. On a Kiln older than 0.2.0-dev.33.18 it is <see cref="Button"/>
     /// (true once per click). Since 0.2.0-dev.33.18.
     /// </summary>
     public bool RepeatButton(string label, float width = 0, float height = 0)

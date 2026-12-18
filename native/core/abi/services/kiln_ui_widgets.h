@@ -419,8 +419,8 @@ typedef struct KilnUiWidgetsApi {
      *   points, KilnUiSliderKnot) say which value each place of the track shows; the slider runs from the first point's
      *   value to the last's. Everything else as slider: the drag follows the mapping, the value is snapped to `step`
      *   (0: none) and typed in values; left / right and the d-pad move the knob 1 % of the track (10 % with LT / RT held),
-     *   at least one step, as do a wheel notch and a NUDGE button's step. Points that are not increasing (or not finite, or too few or many) draw
-     *   the linear slider between the first and the last value. */
+     *   at least one step, as do a wheel notch and a NUDGE button's step. Points that are not increasing (or not finite,
+     *   or too few or many) draw the linear slider between the first and the last value. */
     uint32_t(KILN_CALL* slider_map)(KilnStr id, KilnStr label, float* value, const KilnUiSliderKnot* knots, uint32_t count, float step,
                                     KilnStr format, uint32_t flags, KilnStr error);
     /* show_focus: the keyboard and controller focus shows now (the gold outline on the focused widget, as after a d-pad or

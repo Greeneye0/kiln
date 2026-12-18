@@ -42,6 +42,8 @@ struct Clocks {
     std::unordered_map<uint32_t, double> noted; // regions that scroll themselves (widgets_note_scroll), when they last did
     double wheeling = -1e9;                     // when Dear ImGui's own wheel lock was last seen
     int scrolls_frame = -1;                     // the frame the old entries were last pruned
+    ImGuiID holder = 0;                         // the slider that last took the wheel keys (take), 0: none
+    int holder_seen = -1;                       // the last frame that slider was drawn (asked take)
 };
 
 inline double now_ms() { return ImGui::GetTime() * 1000.0; }  // Dear ImGui time: a test steps it too
@@ -121,6 +123,7 @@ inline int take(Clocks& c, wstate::Anim& a, const Slider& s) {
     const float delta = g.IO.MouseWheel;
     const bool raw_owned = s.id != 0 && ImGui::GetKeyOwner(ImGuiKey_MouseWheelY) == s.id;
     const bool owned = s.can_wheel && raw_owned;
+    if (s.id != 0 && s.id == c.holder) c.holder_seen = g.FrameCount;
     const bool over = s.can_wheel && s.hovered && ImGui::IsMouseHoveringRect(s.min, s.max);
     const bool claim = wstate::claim_wheel(a, g.FrameCount, over, near_slider(s), owned, delta, now, c.rest.moved,
                                            region_moved(c, g.CurrentWindow));
@@ -130,6 +133,7 @@ inline int take(Clocks& c, wstate::Anim& a, const Slider& s) {
         // this frame's and the next frame's wheel are the slider's, sideways too (a touchpad's swipe is never quite straight)
         ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, s.id);
         ImGui::SetKeyOwner(ImGuiKey_MouseWheelX, s.id);
+        c.holder = s.id, c.holder_seen = g.FrameCount;
         return n;
     }
     if (wstate::fallback_wheel_scroll(raw_owned, false, s.busy, false, false, false, g.IO.AppFocusLost, g.IO.AppAcceptingEvents,
@@ -154,8 +158,21 @@ inline int take(Clocks& c, wstate::Anim& a, const Slider& s) {
         // page still until the wheel paused. Typed in or dragged, the wheel goes nowhere until then.
         ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImGuiKeyOwner_NoOwner);
         ImGui::SetKeyOwner(ImGuiKey_MouseWheelX, ImGuiKeyOwner_NoOwner);
+        if (c.holder == s.id) c.holder = 0;
     }
     return 0;
+}
+
+// The frame's end (widgets_frame_end, after every window): a slider that held the wheel keys and was not drawn this frame
+// nor the last (its window closed, its page changed, it scrolled out of sight) lets go of them here. Dear ImGui keeps a
+// key's owner while the key stays down, and a touchpad or a free-spinning wheel turns it every frame: the page under the
+// pointer would stay still until the wheel paused. One frame missed keeps it (a slider drawn again next frame takes the
+// wheel back under the first notch's rule, as before).
+inline void frame_end(Clocks& c) {
+    if (!c.holder || GImGui->FrameCount - c.holder_seen < 2) return;
+    for (ImGuiKey k : {ImGuiKey_MouseWheelY, ImGuiKey_MouseWheelX})
+        if (ImGui::GetKeyOwner(k) == c.holder) ImGui::SetKeyOwner(k, ImGuiKeyOwner_NoOwner);
+    c.holder = 0;
 }
 
 }  // namespace kui::slider_wheel

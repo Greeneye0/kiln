@@ -1390,6 +1390,10 @@ void widgets_note_scroll(uint32_t region) {
     if (ImGui::GetCurrentContext()) slider_wheel::note(g_wheel, region);
 }
 
+void widgets_frame_end() {
+    if (ImGui::GetCurrentContext()) slider_wheel::frame_end(g_wheel);
+}
+
 void widgets_specimen(Specimen s, bool open) {
     g_specimen = s;
     g_specimen_open = open;

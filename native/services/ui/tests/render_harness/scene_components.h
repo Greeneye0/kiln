@@ -435,6 +435,152 @@ void widgets_check(Req&& req) {
         req(std::fabs(narrow - 250) < 5, what);
     }
 
+    // - / + buttons (KILN_UI_W_NUDGE, 0.2.0-dev.33.18) on a slider placed a Settings row's 274 units wide: a press steps once
+    // (one gesture, ACTIVE while held), held it repeats as a held key does (io.KeyRepeatDelay, then io.KeyRepeatRate), the
+    // pointer off the button pauses it, the release ends the gesture; it stops at the range's end; the track between them
+    // still drags; a fractional step lands on the step. A REPEAT button answers at the press and again while held.
+    {
+        namespace ws = kui::wstate;
+        namespace geo = kui::wstate::geo;
+        const float u = S();
+        float v = 50, lo = 0, hi = 100, step = 1;
+        uint32_t res = 0, seen = 0;  // this frame's result, every result since the last look
+        float sx0 = 0, sx1 = 0, cy = 0;
+        auto draw = [&] {
+            check_window("slider.nudge", 0, 0);
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            w->place(p.x, p.y, p.x + 274 * u, p.y + 43 * u);
+            res = w->slider(ks("nudge"), KilnStr{}, &v, lo, hi, step, ks("%g"), KILN_UI_W_NUDGE, KilnStr{});
+            seen |= res;
+            st = KilnUiWidgetState{};
+            st.size = sizeof st;
+            if (w->state(&st) == KILN_OK) sx0 = st.x0, sx1 = st.x1, cy = (st.y0 + st.y1) * 0.5f;
+            ImGui::End();
+        };
+        auto frames = [&](int n) {
+            for (int i = 0; i < n; ++i) frame(draw);
+        };
+        frame(draw);
+        // where slider_impl puts the buttons: the value text's room is at least kValueMinW for "0" .. "100"
+        const float track = std::min(geo::kTrackW * u, std::max(geo::kKnobW * u * 2, (sx1 - sx0) - 2 * geo::kSliderPad * u -
+                                                                     geo::kSliderGap * u - geo::kValueMinW * u - ws::nudge_room(u, true)));
+        const ws::SliderPlaces at = ws::slider_places(sx0, sx1, track, u, true);
+        const float minus_x = (at.minus0 + at.minus1) * 0.5f, plus_x = (at.plus0 + at.plus1) * 0.5f;
+        ImGuiIO& io = ImGui::GetIO();
+        const float delay = io.KeyRepeatDelay, rate = io.KeyRepeatRate;
+        io.AddMousePosEvent(plus_x, cy);
+        frames(2);
+        seen = 0;
+        io.AddMouseButtonEvent(0, true);
+        frame(draw);
+        std::snprintf(what, sizeof what, "slider + button: a press steps once, one gesture begins (%.0f, result %#x)", v, res);
+        req(v == 51 && (res & KILN_UI_W_CHANGED) && (res & KILN_UI_W_GESTURE_BEGIN) && (res & KILN_UI_W_ACTIVE), what);
+        // held 1 s from the press: a step at the press, then one at the delay and one each period after it
+        const int held = static_cast<int>(std::lround(1.0f / io.DeltaTime));
+        frames(held - 1);
+        const int want = ws::repeat_count(1000.0 * (held - 1) / held, delay * 1000.0, rate * 1000.0);
+        std::snprintf(what, sizeof what, "slider + button: held a second it repeats at the key repeat's rate (%.0f, about %d)", v, 50 + want);
+        req(std::fabs(v - (50 + want)) <= 1 && (res & KILN_UI_W_ACTIVE) && !(seen & KILN_UI_W_GESTURE_END), what);
+        // the pointer onto the track, still held: no steps (and the track does not drag either)
+        const float paused_at = v;
+        io.AddMousePosEvent((at.tx0 + at.tx1) * 0.5f, cy);
+        frames(20);
+        std::snprintf(what, sizeof what, "slider + button: the pointer off it pauses the repeat (%.0f, was %.0f)", v, paused_at);
+        req(v == paused_at, what);
+        io.AddMousePosEvent(plus_x, cy);
+        frames(12);
+        std::snprintf(what, sizeof what, "slider + button: back on it, still held, it repeats again (%.0f, was %.0f)", v, paused_at);
+        req(v >= paused_at + 2, what);
+        seen = 0;
+        io.AddMouseButtonEvent(0, false);
+        frame(draw);
+        const float released = v;
+        frames(10);
+        std::snprintf(what, sizeof what, "slider + button: the release ends the gesture and the steps (%.0f, result %#x)", v, seen);
+        req(v == released && (seen & KILN_UI_W_GESTURE_END), what);
+        // - : one click, one step down
+        io.AddMousePosEvent(minus_x, cy);
+        frames(2);
+        io.AddMouseButtonEvent(0, true);
+        frame(draw);
+        io.AddMouseButtonEvent(0, false);
+        frames(2);
+        std::snprintf(what, sizeof what, "slider - button: a click steps down once (%.0f, was %.0f)", v, released);
+        req(v == released - 1, what);
+        // at the end of the range + does nothing
+        v = hi;
+        io.AddMousePosEvent(plus_x, cy);
+        frames(2);
+        seen = 0;
+        io.AddMouseButtonEvent(0, true);
+        frames(30);
+        io.AddMouseButtonEvent(0, false);
+        frames(2);
+        std::snprintf(what, sizeof what, "slider + button: at the range's end it stays there (%.0f, result %#x)", v, seen);
+        req(v == hi && !(seen & KILN_UI_W_CHANGED), what);
+        // the track's middle between the buttons is still the track: a press there drags to the middle of the range
+        io.AddMousePosEvent(at.tx0 + track * 0.5f, cy);
+        frames(2);
+        io.AddMouseButtonEvent(0, true);
+        frame(draw);
+        io.AddMouseButtonEvent(0, false);
+        frames(2);
+        std::snprintf(what, sizeof what, "slider with - / + buttons: a press on its track's middle is the range's middle (%.1f)", v);
+        req(std::fabs(v - 50) <= 1, what);
+        // a fractional step: 0.05 from 0.5 lands on 0.55, not 0.5500001 (the step grid)
+        v = 0.5f, lo = 0, hi = 1, step = 0.05f;
+        io.AddMousePosEvent(plus_x, cy);
+        frames(2);
+        io.AddMouseButtonEvent(0, true);
+        frame(draw);
+        io.AddMouseButtonEvent(0, false);
+        frames(2);
+        std::snprintf(what, sizeof what, "slider + button: a 0.05 step from 0.5 lands on 0.55 (%.9g)", v);
+        req(v == ws::snap(0.55f, 0, 1, 0.05f) && std::fabs(v - 0.55f) < 1e-6f, what);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        frames(2);
+
+        // a REPEAT button (ActionButton's Repeat): CLICKED at the press, then at the key repeat's rate while held; none on the
+        // release. Without REPEAT: once, on the release.
+        auto presses = [&](uint32_t flags, int held_frames, int* on_release) {
+            float bx = 0, by = 0;
+            uint32_t r = 0;
+            auto bdraw = [&] {
+                check_window("button.repeat", 0, 0);
+                r = w->button(ks("rep"), ks("+"), KILN_UI_BUTTON_SECONDARY, 60, flags, KilnStr{});
+                st = KilnUiWidgetState{};
+                st.size = sizeof st;
+                if (w->state(&st) == KILN_OK) bx = (st.x0 + st.x1) * 0.5f, by = (st.y0 + st.y1) * 0.5f;
+                ImGui::End();
+            };
+            frame(bdraw);
+            io.AddMousePosEvent(bx, by);
+            frame(bdraw);
+            frame(bdraw);
+            int n = 0;
+            io.AddMouseButtonEvent(0, true);
+            for (int i = 0; i < held_frames; ++i) {
+                frame(bdraw);
+                n += (r & KILN_UI_W_CLICKED) ? 1 : 0;
+            }
+            io.AddMouseButtonEvent(0, false);
+            frame(bdraw);
+            *on_release = (r & KILN_UI_W_CLICKED) ? 1 : 0;
+            io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+            frame(bdraw);
+            return n;
+        };
+        int rel = 0;
+        const int rep = presses(KILN_UI_W_REPEAT, held, &rel);
+        const int want_rep = ws::repeat_count(1000.0 * (held - 1) / held, delay * 1000.0, rate * 1000.0);
+        std::snprintf(what, sizeof what, "button REPEAT: held a second it answers %d times (about %d), none at the release (%d)", rep,
+                      want_rep, rel);
+        req(rep >= want_rep - 1 && rep <= want_rep + 1 && rel == 0, what);
+        const int plain = presses(0, held, &rel);
+        std::snprintf(what, sizeof what, "button without REPEAT: none while held (%d), once at the release (%d)", plain, rel);
+        req(plain == 0 && rel == 1, what);
+    }
+
     // the drop-down's list stays on the screen: under the box when there is room, above it near the bottom, cut (and
     // scrolling) when it is longer than the room
     static const char* const kNames[] = {"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel"};

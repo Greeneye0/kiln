@@ -13,7 +13,12 @@
 //  - the owner's rule (0.2.0-dev.32.2): the page scrolled past the slider never changes it, nor a notch right after the
 //    page stopped; once the page has been still, the slider under the resting pointer takes the next notch;
 //  - a pause of a second ends the lock;
-//  - a list that scrolled itself (widgets_note_scroll) keeps the first notch off the slider.
+//  - a list that scrolled itself (widgets_note_scroll) keeps the first notch off the slider;
+//  - a slider gone mid-turn (its window closed, its page changed) with the wheel turning every frame lets go of it at the
+//    frame's end (frame_end) after a frame, so the page scrolls; one frame missed keeps it;
+//  - a second slider 4 pixels under the first: the pointer moving onto it mid-turn hands the wheel to the page, never to
+//    it; resting on it later, it takes the wheel;
+//  - at UI scale 2 the slack is 16 pixels.
 // io.ConfigInputTrickleEventQueue is off: each frame gets its pointer move and its wheel together.
 #include "../slider_wheel.h"
 
@@ -36,20 +41,23 @@ static int g_fail = 0, g_checks = 0;
 
 constexpr float kSliderW = 200, kSliderH = 36, kOtherGap = 4, kOtherH = 30;
 constexpr float kRest = 3, kSlack = 8;  // kPointerRestUnits and kWheelSlackUnits at scale 1
+static float g_scale = 1;               // the UI scale the slider's rest and slack are taken at
 
 // The page as the last frame drew it.
 struct Page {
     float slider_y = 120;     // the slider's place in the page's content
     bool draw_slider = true;
     float set_scroll = -1;    // >= 0: scroll the page there in the next frame (as a row growing moves it)
+    bool other_slider = false;  // the item under the slider is a second slider (else a button)
     int steps = 0;            // notches the slider took, all frames
     int last = 0;             // this frame's
+    int other_steps = 0;      // notches the second slider took
     bool hovered = false;     // the slider, this frame
     ImVec2 min, max;          // the slider's screen rectangle
     ImVec2 other_min, other_max;
 };
 static sw::Clocks g_clocks;
-static ws::Anim g_anim;
+static ws::Anim g_anim, g_other_anim;
 static Page g_page;
 
 static ImGuiWindow* page_window() { return ImGui::FindWindowByName("Page"); }
@@ -58,6 +66,18 @@ static float scroll_x() { return page_window()->Scroll.x; }
 static bool imgui_wheel_lock() { return GImGui->WheelingWindow != nullptr; }
 static void move(float x, float y) { ImGui::GetIO().AddMousePosEvent(x, y); }
 static ImVec2 center() { return ImVec2((g_page.min.x + g_page.max.x) / 2, (g_page.min.y + g_page.max.y) / 2); }
+
+// A slider's wheel this frame, as slider_impl asks for it.
+static int slider(ImGuiWindow* win, ImGuiID id, const ImRect& bb, bool hovered, ws::Anim& a) {
+    sw::watch(g_clocks, win, kRest * g_scale);
+    sw::Slider s;
+    s.id = id;
+    s.min = bb.Min, s.max = bb.Max;
+    s.can_wheel = true;
+    s.hovered = hovered;
+    s.slack_px = kSlack * g_scale;
+    return sw::take(g_clocks, a, s);
+}
 
 // One frame at 60 Hz with this much wheel (up = +1, as io.MouseWheel).
 static void frame(float wy = 0, float wx = 0) {
@@ -87,30 +107,36 @@ static void frame(float wy = 0, float wx = 0) {
         if (ImGui::ItemAdd(bb, id)) {  // as slider_impl: a slider scrolled out of sight is not drawn and asks nothing
             bool held = false;
             ImGui::ButtonBehavior(bb, id, &p.hovered, &held);
-            sw::watch(g_clocks, win, kRest);
-            sw::Slider s;
-            s.id = id;
-            s.min = bb.Min, s.max = bb.Max;
-            s.can_wheel = true;
-            s.hovered = p.hovered;
-            s.slack_px = kSlack;
-            p.last = sw::take(g_clocks, g_anim, s);
+            p.last = slider(win, id, bb, p.hovered, g_anim);
             p.steps += p.last;
         }
     }
     ImGui::SetCursorPos(ImVec2(40, p.slider_y + kSliderH + kOtherGap));
-    ImGui::Button("other", ImVec2(kSliderW, kOtherH));
+    if (p.other_slider) {
+        const ImVec2 at = win->DC.CursorPos;
+        const ImRect ob(at, ImVec2(at.x + kSliderW, at.y + kOtherH));
+        ImGui::ItemSize(ImVec2(kSliderW, kOtherH));
+        const ImGuiID oid = win->GetID("other slider");
+        if (ImGui::ItemAdd(ob, oid)) {
+            bool hovered = false, held = false;
+            ImGui::ButtonBehavior(ob, oid, &hovered, &held);
+            p.other_steps += slider(win, oid, ob, hovered, g_other_anim);
+        }
+    } else {
+        ImGui::Button("other", ImVec2(kSliderW, kOtherH));
+    }
     p.other_min = ImGui::GetItemRectMin(), p.other_max = ImGui::GetItemRectMax();
     ImGui::SetCursorPos(ImVec2(1990, 1990));  // content: 2000 x 2000, both ways scrollable
     ImGui::Dummy(ImVec2(10, 10));
     ImGui::End();
+    sw::frame_end(g_clocks);  // widgets_frame_end
     ImGui::Render();
 }
 static void idle(double ms) {
     for (int i = 0, n = static_cast<int>(std::ceil(ms / (1000.0 / 60))); i < n; ++i) frame();
 }
 
-static void reset(float slider_y) {
+static void reset(float slider_y, bool other_slider = false, float scale = 1) {
     if (ImGui::GetCurrentContext()) ImGui::DestroyContext();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -122,9 +148,11 @@ static void reset(float slider_y) {
     io.Fonts->AddFontDefault();
     io.Fonts->GetTexDataAsRGBA32(&pixels, &fw, &fh);
     g_clocks = sw::Clocks{};
-    g_anim = ws::Anim{};
+    g_anim = g_other_anim = ws::Anim{};
     g_page = Page{};
     g_page.slider_y = slider_y;
+    g_page.other_slider = other_slider;
+    g_scale = scale;
     move(-FLT_MAX, -FLT_MAX);
     frame();
     frame();
@@ -350,6 +378,74 @@ static void not_drawn() {
     CHECK(g_page.steps == -2 && scroll_y() == 0);
 }
 
+static void gone_mid_turn() {
+    // the wheel turning every frame (a touchpad, a free-spinning wheel) when the slider goes for good (its window closed):
+    // the frame it went and the next one go nowhere (Dear ImGui still gives them to the slider's id), then the page scrolls
+    reset(120);
+    rest_on_slider();
+    frame(-0.5f);
+    frame(-0.5f);
+    CHECK(g_page.steps == -1 && scroll_y() == 0);
+    g_page.draw_slider = false;
+    frame(-0.5f);
+    frame(-0.5f);
+    CHECK(scroll_y() == 0);
+    frame(-0.5f);
+    CHECK(scroll_y() > 0 && imgui_wheel_lock());
+    const float before = scroll_y();
+    for (int i = 0; i < 4; ++i) frame(-0.5f);
+    CHECK(scroll_y() > before && g_page.steps == -1);
+    // one frame missed, the wheel turning every frame: still the slider's when it is back (the first notch's rule)
+    reset(120);
+    rest_on_slider();
+    frame(-1);
+    g_page.draw_slider = false;
+    frame(-1);
+    g_page.draw_slider = true;
+    for (int i = 0; i < 4; ++i) frame(-1);
+    CHECK(g_page.steps == -5 && scroll_y() == 0);
+}
+
+static void two_sliders() {
+    // a second slider 4 pixels under the first (inside the first's slack): mid-turn, the pointer moving onto it (well past
+    // the rest circle) hands the wheel to the page within a frame; the second never steps
+    reset(120, true);
+    rest_on_slider();
+    for (int i = 0; i < 3; ++i) frame(-1);
+    CHECK(g_page.steps == -3);
+    move(center().x, g_page.other_min.y + 2);
+    frame(-1);  // the second was not hovered last frame yet: the first may take this one
+    frame(-1);
+    const int steps = g_page.steps;
+    CHECK(steps == -4 || steps == -5);
+    float before = scroll_y();
+    for (int i = 0; i < 4; ++i) frame(-1);
+    CHECK(g_page.steps == steps && g_page.other_steps == 0 && scroll_y() > before);
+    // the page back where it was; resting on the second, the page still for a while: it takes the next notch, the first
+    // does not
+    g_page.set_scroll = 0;
+    idle(100);
+    move((g_page.other_min.x + g_page.other_max.x) / 2, (g_page.other_min.y + g_page.other_max.y) / 2);
+    idle(1100);
+    before = scroll_y();
+    frame(-1);
+    CHECK(g_page.other_steps == -1 && g_page.steps == steps && scroll_y() == before);
+}
+
+static void scaled() {
+    // UI scale 2: 16 pixels of slack. 12 pixels right of the slider's edge (over nothing) stays locked in; at scale 1 it
+    // lets go
+    for (float scale : {2.0f, 1.0f}) {
+        reset(120, false, scale);
+        rest_on_slider();
+        frame(-1);
+        move(g_page.max.x + 12, center().y);
+        for (int i = 0; i < 3; ++i) frame(-1);
+        if (scale == 2) CHECK(g_page.steps == -4 && scroll_y() == 0);
+        else CHECK(g_page.steps == -1 && scroll_y() > 0);
+    }
+}
+
 int main() {
     first_notch_and_jitter();
     fast_spin_near_edges();
@@ -359,6 +455,9 @@ int main() {
     pause_ends_lock();
     noted_list_scroll();
     not_drawn();
+    gone_mid_turn();
+    two_sliders();
+    scaled();
     ImGui::DestroyContext();
     std::printf("wheel_lock_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

@@ -414,6 +414,7 @@ bool build_frame(float width, float height, float dpi) {
     }
     if (wheel_active()) wheel_frame(width, height, dpi);  // on top of the windows
     if (f.menu_open && subs.empty()) fallback_menu();
+    widgets_frame_end();       // a slider gone from the screen lets go of the mouse wheel (slider_wheel.h)
     kui_draw::v3_frame_end();  // font sizes, colours and spacings a callback left pushed
     style_frame_end();
     imerr::scopes_clear();  // a scope begun and never ended (draw_scope_begin with no draw_scope_end)
