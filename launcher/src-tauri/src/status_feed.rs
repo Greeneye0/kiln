@@ -217,11 +217,18 @@ pub struct Announcement {
 
 // ---------------------------------------------------------------- Play widgets (0.2.0-dev.33.17)
 //
-// `widgets: { rotateSeconds, slides: [{ id, type: "news" | "lastPlayed" | "card", ... }] }`: data only, never remote code
-// or markup. The launcher draws each slide type itself (src/shell/PlayWidgets.tsx); a card's text is plain text and its
-// one link passes `is_safe_https_url` and opens in the system browser. Unknown types and invalid slides are skipped one
-// by one; the player's channel, distribution, version and the slide's dates are matched in the UI (statusFeed.ts
-// `resolveWidgets`, like the live notices), so a slide whose time comes while the launcher runs shows without a poll.
+// `widgets: { rotateSeconds, slides: [{ id, type: "news" | "lastPlayed" | "card" | "sponsored", ... }] }`: data only,
+// never remote code or markup. The launcher draws each slide type itself (src/shell/PlayWidgets.tsx); a card's text is
+// plain text and its one link passes `is_safe_https_url` and opens in the system browser. Unknown types and invalid
+// slides are skipped one by one; the player's channel, distribution, version and the slide's dates are matched in the UI
+// (statusFeed.ts `resolveWidgets`, like the live notices), so a slide whose time comes while the launcher runs shows
+// without a poll.
+//
+// (33.17, owner: "that widget slot should also be reserved for an ad spot") A `sponsored` slide is a card the launcher
+// always labels "Sponsored" (its own word, never the feed's), with the link's domain shown, and an optional picture from
+// Frostdev's own hosts only ([`SPONSORED_IMAGE_HOSTS`], the same two in tauri.conf.json's CSP img-src), so showing it
+// contacts no third party. At most one shows at a time (the UI keeps the `reserved` one, else the first for the player).
+// No tracking: nothing reports that it was shown or clicked, and its link opens exactly as the feed gives it.
 
 /// Slides kept from the feed (after the invalid ones are dropped).
 pub const MAX_WIDGET_SLIDES: usize = 8;
@@ -238,6 +245,8 @@ const VERSION_FIELD_MAX: usize = 64;
 const WIDGET_ID_MAX: usize = 64;
 const CHANNEL_NAMES: [&str; 3] = ["stable", "dev", "beta"];
 const DISTRIBUTION_NAMES: [&str; 2] = ["direct", "nexus"];
+/// The only hosts a sponsored slide's picture may come from (https, no port): Frostdev's own, never the sponsor's.
+pub const SPONSORED_IMAGE_HOSTS: [&str; 2] = ["frostdev.io", "cdn.frostdev.io"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -255,6 +264,8 @@ pub enum WidgetKind {
     LastPlayed,
     /// Generic text with an optional https link.
     Card,
+    /// A card the launcher labels "Sponsored", with its link's domain and an optional picture from Frostdev's hosts.
+    Sponsored,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -273,6 +284,12 @@ pub struct WidgetSlide {
     pub action_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_url: Option<String>,
+    /// A sponsored slide's picture: https on [`SPONSORED_IMAGE_HOSTS`] only (else dropped, the text stays).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_url: Option<String>,
+    /// A sponsored slide the feed holds the slot for: when it is for the player now, it is the one sponsored slide shown.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reserved: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub channels: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -285,6 +302,20 @@ pub struct WidgetSlide {
     pub starts_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<String>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// A sponsored slide's picture URL: a safe https link whose host is exactly one of [`SPONSORED_IMAGE_HOSTS`] (any case,
+/// no port, no userinfo).
+pub fn is_sponsored_image_url(url: &str) -> bool {
+    if !is_safe_https_url(url) {
+        return false;
+    }
+    let authority = url["https://".len()..].split(['/', '?', '#']).next().unwrap_or("");
+    SPONSORED_IMAGE_HOSTS.iter().any(|h| authority.eq_ignore_ascii_case(h))
 }
 
 fn lenient_widgets<'de, D>(de: D) -> Result<Option<WidgetsFeed>, D::Error>
@@ -383,6 +414,7 @@ pub fn parse_slide(raw: &serde_json::Value) -> Option<WidgetSlide> {
         "news" => WidgetKind::News,
         "lastPlayed" => WidgetKind::LastPlayed,
         "card" => WidgetKind::Card,
+        "sponsored" => WidgetKind::Sponsored,
         _ => return None,
     };
     let channels = known_names(obj.get("channels"), &CHANNEL_NAMES)?;
@@ -424,6 +456,8 @@ pub fn parse_slide(raw: &serde_json::Value) -> Option<WidgetSlide> {
         body: None,
         action_label: None,
         action_url: None,
+        image_url: None,
+        reserved: false,
         channels,
         distributions,
         min_version,
@@ -431,10 +465,14 @@ pub fn parse_slide(raw: &serde_json::Value) -> Option<WidgetSlide> {
         starts_at,
         expires_at,
     };
-    // the built-in slides draw their own words (in the player's language); only a card carries the feed's text
-    if kind == WidgetKind::Card {
+    // the built-in slides draw their own words (in the player's language); only a card or a sponsored slide carries the
+    // feed's text. A sponsored slide's kicker is the launcher's own "Sponsored" (the feed's is dropped); its link may go to
+    // any safe https host (the sponsor's), its picture only to Frostdev's
+    if matches!(kind, WidgetKind::Card | WidgetKind::Sponsored) {
         slide.title = Some(clean_text(str_field(obj, "title")?, TITLE_MAX)?);
-        slide.kicker = str_field(obj, "kicker").and_then(|s| clean_text(s, KICKER_MAX));
+        if kind == WidgetKind::Card {
+            slide.kicker = str_field(obj, "kicker").and_then(|s| clean_text(s, KICKER_MAX));
+        }
         slide.body = str_field(obj, "body").and_then(|s| clean_text(s, BODY_MAX));
         let label = str_field(obj, "actionLabel").and_then(|s| clean_text(s, ACTION_LABEL_MAX));
         let url = str_field(obj, "actionUrl").filter(|u| is_safe_https_url(u));
@@ -442,6 +480,10 @@ pub fn parse_slide(raw: &serde_json::Value) -> Option<WidgetSlide> {
             slide.action_label = Some(label);
             slide.action_url = Some(url.to_string());
         }
+    }
+    if kind == WidgetKind::Sponsored {
+        slide.image_url = str_field(obj, "imageUrl").filter(|u| is_sponsored_image_url(u)).map(String::from);
+        slide.reserved = obj.get("reserved").and_then(serde_json::Value::as_bool).unwrap_or(false);
     }
     Some(slide)
 }
@@ -2025,6 +2067,60 @@ mod tests {
         // a link without words (or words without a link) is no button
         assert_eq!(card("https://frostdev.io/kiln", None).action_url, None);
         assert_eq!(card("https://frostdev.io/kiln", Some("  ")).action_url, None);
+    }
+
+    #[test]
+    fn sponsored_slides_carry_the_launchers_label_any_https_link_and_a_frostdev_picture_only() {
+        let sp = |extra: serde_json::Value| {
+            let mut v = serde_json::json!({ "id": "sp", "type": "sponsored", "title": "Hosting by Example" });
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            slide(v)
+        };
+        let s = sp(serde_json::json!({
+            "kicker": "Totally not an ad", "body": "Servers from $5.", "actionLabel": "Visit",
+            "actionUrl": "https://example-hosting.com/kiln", "imageUrl": "https://cdn.frostdev.io/kiln/sponsors/example.png",
+            "reserved": true, "channels": ["dev"], "startsAt": "2026-12-19T00:00:00Z",
+        }))
+        .unwrap();
+        assert_eq!(s.kind, WidgetKind::Sponsored);
+        assert_eq!(s.kicker, None, "the label is the launcher's own word, never the feed's");
+        assert_eq!(s.title.as_deref(), Some("Hosting by Example"));
+        assert_eq!(s.body.as_deref(), Some("Servers from $5."));
+        assert_eq!(s.action_url.as_deref(), Some("https://example-hosting.com/kiln"), "any safe https host, as the feed gives it");
+        assert_eq!(s.image_url.as_deref(), Some("https://cdn.frostdev.io/kiln/sponsors/example.png"));
+        assert!(s.reserved);
+        assert_eq!(s.channels, ["dev"]);
+        // the JSON the UI gets: `imageUrl`, `reserved` (only when true)
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["type"], "sponsored");
+        assert_eq!(json["reserved"], true);
+        assert!(serde_json::to_value(sp(serde_json::json!({})).unwrap()).unwrap().get("reserved").is_none());
+        // a picture from anywhere but Frostdev's two hosts is dropped (the slide's text stays)
+        for bad in [
+            "https://example-hosting.com/banner.png",
+            "https://frostdev.io.evil.example/x.png",
+            "https://evilfrostdev.io/x.png",
+            "https://frostdev.io:8443/x.png",
+            "https://user@frostdev.io/x.png",
+            "http://frostdev.io/x.png",
+            "https://cdn.frostdev.io/x y.png",
+            "data:image/png;base64,AAAA",
+        ] {
+            let s = sp(serde_json::json!({ "imageUrl": bad })).unwrap();
+            assert_eq!(s.image_url, None, "{bad}");
+        }
+        assert!(is_sponsored_image_url("https://FrostDev.io/kiln/sponsor.png"));
+        assert!(is_sponsored_image_url("https://frostdev.io"));
+        // a link that is not safe https is no button; a picture or reserved on another type is dropped
+        let s = sp(serde_json::json!({ "actionLabel": "Visit", "actionUrl": "http://example-hosting.com" })).unwrap();
+        assert_eq!((s.action_label, s.action_url), (None, None));
+        let c = slide(serde_json::json!({ "id": "c", "type": "card", "title": "T", "reserved": true,
+            "imageUrl": "https://frostdev.io/a.png" }))
+        .unwrap();
+        assert_eq!((c.image_url, c.reserved), (None, false));
+        // like a card, it needs a title; `reserved` that is not a boolean is just not reserved
+        assert!(slide(serde_json::json!({ "id": "sp", "type": "sponsored" })).is_none());
+        assert!(!sp(serde_json::json!({ "reserved": "yes" })).unwrap().reserved);
     }
 
     #[test]

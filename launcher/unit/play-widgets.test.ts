@@ -8,6 +8,7 @@ import {
   DEFAULT_WIDGET_SLIDES,
   WIDGET_ROTATE,
   filterAnnouncements,
+  isSponsoredImageUrl,
   matchesTarget,
   nextWidgetChangeMs,
   resolveWidgets,
@@ -61,6 +62,31 @@ describe("resolveWidgets", () => {
       { id: "", type: "news" },
     ]), ctx);
     expect(ids(r)).toEqual(["n"]);
+  });
+
+  test("at most one sponsored slide: the reserved one when it is for the player, else the first that is", () => {
+    const sp = (id: string, o: Partial<WidgetSlide> = {}): WidgetSlide => ({ id, type: "sponsored", title: `Sponsor ${id}`, ...o });
+    expect(ids(resolveWidgets(feedWith([{ id: "news", type: "news" }, sp("a"), sp("b"), sp("c", { reserved: true })]), ctx)))
+      .toEqual(["news", "c"]);
+    // the reserved one is for other players (or not yet): the first one that is for this player, in its own place
+    expect(ids(resolveWidgets(feedWith([sp("a", { channels: ["stable"] }), { id: "news", type: "news" }, sp("b"),
+      sp("c", { reserved: true, startsAt: "2027-01-01T00:00:00Z" })]), ctx))).toEqual(["news", "b"]);
+    // cards are never limited; a sponsored slide without a title is skipped like a card without one
+    expect(ids(resolveWidgets(feedWith([{ id: "c1", type: "card", title: "A" }, { id: "c2", type: "card", title: "B" },
+      { id: "s0", type: "sponsored", title: " " }, sp("s1")]), ctx))).toEqual(["c1", "c2", "s1"]);
+    // no sponsored slide in the feed: nothing in its place
+    expect(ids(resolveWidgets(feedWith([{ id: "news", type: "news" }]), ctx))).toEqual(["news"]);
+  });
+
+  test("a sponsored picture only from Frostdev's two hosts", () => {
+    for (const ok of ["https://frostdev.io/kiln/sponsors/a.png", "https://cdn.frostdev.io/a.webp", "https://CDN.frostdev.io/a.png"]) {
+      expect(isSponsoredImageUrl(ok)).toBe(true);
+    }
+    for (const bad of ["https://example.com/a.png", "https://frostdev.io.evil.example/a.png", "https://evilfrostdev.io/a.png",
+      "https://frostdev.io:8443/a.png", "http://frostdev.io/a.png", "https://user@frostdev.io/a.png", "data:image/png;base64,AA",
+      "//frostdev.io/a.png", null, undefined, ""]) {
+      expect(isSponsoredImageUrl(bad)).toBe(false);
+    }
   });
 
   test("channel, distribution, version and dates pick the player's slides", () => {

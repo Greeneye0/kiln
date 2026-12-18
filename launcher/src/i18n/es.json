@@ -9154,6 +9154,9 @@
       "joined": "Entraste: {ago}",
       "joinedServer": "Entraste en {server}: {ago}",
       "saves": "Partidas"
+    },
+    "sponsored": {
+      "label": "Patrocinado"
     }
   }
 }

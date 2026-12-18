@@ -235,7 +235,21 @@ export const DEFAULT_WIDGET_SLIDES: readonly WidgetSlide[] = [
   { id: "lastPlayed", type: "lastPlayed" },
 ];
 export const WIDGET_ROTATE = { default: 8, min: 4, max: 60 } as const;
-const WIDGET_KINDS = new Set<string>(["news", "lastPlayed", "card"]);
+const WIDGET_KINDS = new Set<string>(["news", "lastPlayed", "card", "sponsored"]);
+/** The only hosts a sponsored slide's picture may come from (status_feed.rs SPONSORED_IMAGE_HOSTS; tauri.conf.json's CSP
+ *  img-src lists the same two): Frostdev's own, so showing it contacts no third party. */
+export const SPONSORED_IMAGE_HOSTS: readonly string[] = ["frostdev.io", "cdn.frostdev.io"];
+
+/** A sponsored slide's picture URL: safe https on exactly one of SPONSORED_IMAGE_HOSTS, no port. */
+export function isSponsoredImageUrl(url: string | null | undefined): url is string {
+  if (!isSafeHttpsUrl(url)) return false;
+  try {
+    const u = new URL(url);
+    return u.port === "" && SPONSORED_IMAGE_HOSTS.includes(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 
 export interface ResolvedWidgets {
   rotateSeconds: number;
@@ -245,8 +259,9 @@ export interface ResolvedWidgets {
 
 /** The slides Play's carousel may show now, in the feed's order: the feed's own list (status_feed.rs already dropped
  *  invalid ones; checked again here: an unknown type, a card without a title) filtered by the player's channel,
- *  distribution, version and the slides' dates, or the defaults when the feed has no widgets. An empty list (the feed
- *  turned the slot off, or nothing is for this player) collapses the slot. */
+ *  distribution, version and the slides' dates, or the defaults when the feed has no widgets. At most one sponsored
+ *  slide: the `reserved` one when it is for this player now, else the first that is (in its own place in the order). An
+ *  empty list (the feed turned the slot off, or nothing is for this player) collapses the slot. */
 export function resolveWidgets(feed: StatusFeed | null | undefined, ctx: TargetContext): ResolvedWidgets {
   const w = feed?.widgets;
   if (!w || !Array.isArray(w.slides)) {
@@ -257,12 +272,14 @@ export function resolveWidgets(feed: StatusFeed | null | undefined, ctx: TargetC
   const seen = new Set<string>();
   const slides = w.slides.filter((s) => {
     if (!s || typeof s.id !== "string" || !s.id || seen.has(s.id) || !WIDGET_KINDS.has(s.type)) return false;
-    if (s.type === "card" && !s.title?.trim()) return false;
+    if ((s.type === "card" || s.type === "sponsored") && !s.title?.trim()) return false;
     if (!matchesTarget(s, ctx)) return false;
     seen.add(s.id);
     return true;
   });
-  return { rotateSeconds, slides, source: "feed" };
+  const sponsored = slides.filter((s) => s.type === "sponsored");
+  const keep = sponsored.find((s) => s.reserved === true) ?? sponsored[0];
+  return { rotateSeconds, slides: slides.filter((s) => s.type !== "sponsored" || s === keep), source: "feed" };
 }
 
 /** A slide's dates that are still ahead (a start, an end): the carousel re-checks at the nearest one. */

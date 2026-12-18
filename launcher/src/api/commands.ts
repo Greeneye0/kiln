@@ -2384,8 +2384,9 @@ export interface StatusFeed {
   widgets?: WidgetsFeed | null;
 }
 /** A slide of Play's widget carousel: data only. `news` and `lastPlayed` draw their own words; a `card` carries plain
- *  text and at most one https link. Targets and dates work like a live notice's. */
-export type WidgetKind = "news" | "lastPlayed" | "card";
+ *  text and at most one https link; a `sponsored` slide is a card the launcher labels "Sponsored", with its link's domain
+ *  and an optional picture from Frostdev's own hosts (at most one shows). Targets and dates work like a live notice's. */
+export type WidgetKind = "news" | "lastPlayed" | "card" | "sponsored";
 export interface WidgetSlide {
   id: string;
   type: WidgetKind;
@@ -2394,6 +2395,10 @@ export interface WidgetSlide {
   body?: string | null;
   actionLabel?: string | null;
   actionUrl?: string | null;
+  /** sponsored: a picture on https://frostdev.io or https://cdn.frostdev.io only (status_feed.rs SPONSORED_IMAGE_HOSTS). */
+  imageUrl?: string | null;
+  /** sponsored: the one the feed holds the slot for, when it is for this player now. */
+  reserved?: boolean;
   channels?: string[];
   distributions?: string[];
   minVersion?: string | null;

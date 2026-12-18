@@ -9532,6 +9532,9 @@
       "joined": "加入于 {ago}",
       "joinedServer": "加入 {server}：{ago}",
       "saves": "存档"
+    },
+    "sponsored": {
+      "label": "赞助"
     }
   }
 }

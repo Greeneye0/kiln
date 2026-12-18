@@ -9203,6 +9203,9 @@
       "joined": "접속: {ago}",
       "joinedServer": "{server} 접속: {ago}",
       "saves": "세이브"
+    },
+    "sponsored": {
+      "label": "스폰서"
     }
   }
 }

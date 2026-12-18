@@ -9594,6 +9594,9 @@
       "joined": "Подключение: {ago}",
       "joinedServer": "Подключение к {server}: {ago}",
       "saves": "Сохранения"
+    },
+    "sponsored": {
+      "label": "Реклама"
     }
   }
 }

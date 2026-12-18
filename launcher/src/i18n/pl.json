@@ -11021,6 +11021,9 @@
       "joined": "Dołączono: {ago}",
       "joinedServer": "Dołączono do {server}: {ago}",
       "saves": "Zapisy"
+    },
+    "sponsored": {
+      "label": "Sponsorowane"
     }
   }
 }

@@ -8942,6 +8942,9 @@
       "joined": "参加: {ago}",
       "joinedServer": "{server} に参加: {ago}",
       "saves": "セーブ"
+    },
+    "sponsored": {
+      "label": "スポンサー"
     }
   }
 }

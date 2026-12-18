@@ -10792,6 +10792,9 @@
       "joined": "Joined {ago}",
       "joinedServer": "Joined {server} {ago}",
       "saves": "Saves"
+    },
+    "sponsored": {
+      "label": "Sponsored"
     }
   }
 }

@@ -142,6 +142,61 @@ test("the feed's widgets: its order, its cards, its targets, and it turns by its
   expect(await current(page).getAttribute("data-kind")).toBe(held);
 });
 
+/** A 1 x 1 PNG: the sponsored picture, served by the test (no network). */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+test("a sponsored slide: labelled, its link's domain shown, a Frostdev picture only, the link opened as given", async ({ page }) => {
+  // every picture request is recorded: Frostdev's CDN answers here, any other host would be a third party contacted
+  const asked: string[] = [];
+  await page.route("https://cdn.frostdev.io/**", (route) => { asked.push(route.request().url()); return route.fulfill({ status: 200, contentType: "image/png", body: PNG }); });
+  await page.route("https://images.example.com/**", (route) => { asked.push(route.request().url()); return route.abort(); });
+  await open(page);
+  const sponsor = { id: "host-a", type: "sponsored", title: "Hosting by Example", body: "Kiln servers from $5 a month.", actionLabel: "Visit",
+    actionUrl: "https://example-hosting.com/kiln?ref=feed", imageUrl: "https://cdn.frostdev.io/kiln/sponsors/a.png", reserved: true };
+  await setFeed(page, { latest, widgets: { rotateSeconds: 30, slides: [
+    { id: "news", type: "news" },
+    { id: "host-b", type: "sponsored", title: "Second sponsor", imageUrl: "https://images.example.com/b.png" },
+    sponsor,
+  ] } });
+  // news stays first; one sponsored slide only, the reserved one
+  await expect(widgets(page).locator(".k-pw-slide")).toHaveCount(2);
+  await expect(widgets(page).locator(".k-pw-slide").nth(0)).toHaveAttribute("data-kind", "news");
+  await widgets(page).locator(".k-pw-dot").nth(1).click();
+  const sp = current(page);
+  await expect(sp).toHaveAttribute("data-kind", "sponsored");
+  await expect(sp.locator(".k-pw-sp-label")).toHaveText("Sponsored");
+  await expect(sp.locator(".k-pw-sp-domain")).toHaveText("example-hosting.com");
+  await expect(sp).toContainText("Hosting by Example");
+  await expect(sp).toContainText("Kiln servers from $5 a month.");
+  await expect(widgets(page)).toHaveAttribute("data-current", "sponsored");
+  await expect(sp.getByTestId("play-widget-sponsored-image")).toBeVisible();
+  await expectAboveArch(page);
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(450); // the cross-fade (0.38 s) settles before the picture
+  await shot(page, "play-widgets-sponsored");
+  // no tracking: the link opens exactly as the feed gave it, nothing added
+  await sp.getByRole("button", { name: "Visit" }).click();
+  await expect.poll(async () => (await opened(page)).filter((u) => u.includes("example-hosting"))).toEqual(["https://example-hosting.com/kiln?ref=feed"]);
+  // a picture on another host is never asked for: the other sponsor shows without one
+  await setFeed(page, { latest, widgets: { rotateSeconds: 30, slides: [
+    { id: "news", type: "news" },
+    { id: "host-b", type: "sponsored", title: "Second sponsor", imageUrl: "https://images.example.com/b.png" },
+  ] } });
+  await widgets(page).locator(".k-pw-dot").nth(1).click();
+  await expect(current(page)).toContainText("Second sponsor");
+  await expect(current(page).locator(".k-pw-sp-label")).toHaveText("Sponsored");
+  await expect(current(page).getByTestId("play-widget-sponsored-image")).toHaveCount(0);
+  // no link: no domain, no button
+  await expect(current(page).locator(".k-pw-sp-domain")).toHaveCount(0);
+  await expect(current(page).getByRole("button")).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(asked.filter((u) => !u.startsWith("https://cdn.frostdev.io/"))).toEqual([]);
+  // no sponsored slide in the feed: nothing in its place
+  await setFeed(page, { latest, widgets: { rotateSeconds: 30, slides: [{ id: "news", type: "news" }] } });
+  await expect(widgets(page).locator('[data-kind="sponsored"]')).toHaveCount(0);
+  await expect(widgets(page).locator(".k-pw-slide")).toHaveCount(1);
+});
+
 test("slides: [] turns the slot off, and a list with nothing for this player collapses it", async ({ page }) => {
   await open(page);
   await setFeed(page, { latest, widgets: { rotateSeconds: 8, slides: [] } });
@@ -171,7 +226,8 @@ test("offline or before the first fetch: no release to show, so last played alon
 test("reduced motion: the slides stay put until the player picks one", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
-  await setFeed(page, { latest, widgets: { rotateSeconds: 4, slides: [{ id: "news", type: "news" }, { id: "lastPlayed", type: "lastPlayed" }] } });
+  await setFeed(page, { latest, widgets: { rotateSeconds: 4, slides: [{ id: "news", type: "news" }, { id: "lastPlayed", type: "lastPlayed" },
+    { id: "sp", type: "sponsored", title: "A sponsor" }] } });
   await widgets(page).locator(".k-pw-dot").nth(0).click();
   await expect(current(page)).toHaveAttribute("data-kind", "news");
   // away from the slot (hover and focus hold it anyway): only reduced motion keeps it still now
@@ -182,6 +238,10 @@ test("reduced motion: the slides stay put until the player picks one", async ({ 
   expect(await current(page).evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
   await widgets(page).locator(".k-pw-dot").nth(1).click();
   await expect(current(page)).toHaveAttribute("data-kind", "lastPlayed");
+  // the sponsored slide too: labelled, and its plaque changes without a transition
+  await widgets(page).locator(".k-pw-dot").nth(2).click();
+  await expect(current(page).locator(".k-pw-sp-label")).toHaveText("Sponsored");
+  expect(await widgets(page).evaluate((el) => getComputedStyle(el).transitionDuration.split(",").every((d) => d.trim() === "0s"))).toBe(true);
 });
 
 test("short and narrow windows: compact or out of the way, never over the arch", async ({ page }) => {

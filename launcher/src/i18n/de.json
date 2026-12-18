@@ -9154,6 +9154,9 @@
       "joined": "Beigetreten: {ago}",
       "joinedServer": "{server} beigetreten: {ago}",
       "saves": "Spielstände"
+    },
+    "sponsored": {
+      "label": "Gesponsert"
     }
   }
 }

@@ -384,6 +384,55 @@ class WidgetsCliTests(unittest.TestCase):
         self.feed_path.write_text(json.dumps({**base, "widgets": {"slides": [{"id": "c", "type": "card"}]}}), encoding="utf-8")
         self.assertIn("title is required", self.fails("announce", "list", str(self.feed_path)))
 
+    def test_sponsored_slides_label_link_picture_hosts_and_one_reserved(self) -> None:
+        f = str(self.feed_path)
+        self.ok("widgets", "add-sponsored", f, "--id", "host-a", "--title", "Hosting by Example", "--body", "Servers from $5.",
+                "--action-label", "Visit", "--action-url", "https://example-hosting.com/kiln?ref=feed",
+                "--image-url", "https://cdn.frostdev.io/kiln/sponsors/a.png", "--channels", "dev", "--starts-at", "2026-12-19T00:00:00Z")
+        slide = self.read_doc()["widgets"]["slides"][-1]
+        self.assertEqual(self.slide_ids(), ["news", "lastPlayed", "host-a"], "news stays first by default")
+        self.assertEqual(slide["type"], "sponsored")
+        self.assertEqual(slide["actionUrl"], "https://example-hosting.com/kiln?ref=feed", "the link is kept exactly as given")
+        self.assertEqual(slide["imageUrl"], "https://cdn.frostdev.io/kiln/sponsors/a.png")
+        self.assertNotIn("reserved", slide)
+        # the picture only from Frostdev's two hosts; the link from any public https host
+        for bad in ("https://example-hosting.com/a.png", "https://frostdev.io.evil.example/a.png", "https://frostdev.io:8443/a.png",
+                    "http://frostdev.io/a.png", "https://user@frostdev.io/a.png"):
+            self.fails("widgets", "add-sponsored", f, "--id", "host-b", "--title", "T", "--image-url", bad)
+        self.assertIn("frostdev.io", self.fails("widgets", "add-sponsored", f, "--id", "host-b", "--title", "T",
+                                                "--image-url", "https://images.example.com/a.png"))
+        self.fails("widgets", "add-sponsored", f, "--id", "host-b", "--title", "T", "--action-label", "Go", "--action-url", "http://x.example")
+        self.assertIn("ASCII", self.fails("widgets", "add-sponsored", f, "--id", "host-b", "--title", "T",
+                                          "--action-label", "Go", "--action-url", "https://caf\u00e9.example/"))
+        # one reserved: a new reservation moves it
+        self.ok("widgets", "add-sponsored", f, "--id", "host-b", "--title", "Other host", "--reserved")
+        self.assertIn("no longer reserved: 'host-b'", self.ok("widgets", "add-sponsored", f, "--id", "host-c", "--title", "Third", "--reserved"))
+        slides = {s["id"]: s for s in self.read_doc()["widgets"]["slides"]}
+        self.assertNotIn("reserved", slides["host-b"])
+        self.assertIs(slides["host-c"]["reserved"], True)
+        self.assertIn("reserved", self.ok("widgets", "list", f))
+        # the operator places it: order puts the sponsored slide anywhere
+        self.ok("widgets", "order", f, "host-c", "news")
+        self.assertEqual(self.slide_ids()[:2], ["host-c", "news"])
+
+    def test_validate_checks_sponsored_documents(self) -> None:
+        base = feed.empty_feed()
+        sp = {"id": "s", "type": "sponsored", "title": "Sponsor"}
+        self.assertEqual(feed.validate_feed_doc({**base, "widgets": {"slides": [sp]}}), [])
+        cases = [
+            ({**sp, "kicker": "Ad"}, "label is the launcher's own"),
+            ({"id": "s", "type": "sponsored"}, "title is required for a sponsored"),
+            ({**sp, "imageUrl": "https://cdn.example.com/a.png"}, "sponsored picture"),
+            ({**sp, "reserved": "yes"}, "reserved must be a boolean"),
+            ({"id": "c", "type": "card", "title": "T", "imageUrl": "https://frostdev.io/a.png"}, "only a sponsored slide carries a picture"),
+            ({"id": "c", "type": "card", "title": "T", "reserved": True}, "only a sponsored slide can hold"),
+        ]
+        for slide, needle in cases:
+            problems = feed.validate_feed_doc({**base, "widgets": {"slides": [slide]}})
+            self.assertTrue(any(needle in p for p in problems), (slide, problems))
+        two = [{**sp, "id": "a", "reserved": True}, {**sp, "id": "b", "reserved": True}]
+        self.assertTrue(any("at most one sponsored slide is reserved" in p for p in feed.validate_feed_doc({**base, "widgets": {"slides": two}})))
+
     def test_widgets_survive_the_other_commands(self) -> None:
         f = str(self.feed_path)
         self.ok("widgets", "add-card", f, "--id", "jam", "--title", "Build jam")

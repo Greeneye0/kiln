@@ -9154,6 +9154,9 @@
       "joined": "Entrou: {ago}",
       "joinedServer": "Entrou em {server}: {ago}",
       "saves": "Saves"
+    },
+    "sponsored": {
+      "label": "Patrocinado"
     }
   }
 }

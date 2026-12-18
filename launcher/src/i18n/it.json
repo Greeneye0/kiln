@@ -10509,6 +10509,9 @@
       "joined": "Entrato: {ago}",
       "joinedServer": "Entrato in {server}: {ago}",
       "saves": "Salvataggi"
+    },
+    "sponsored": {
+      "label": "Sponsorizzato"
     }
   }
 }

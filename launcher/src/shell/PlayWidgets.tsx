@@ -1,8 +1,10 @@
 // (0.2.0-dev.33.17, owner request) Play's widget slot above the arch: a small carousel the live status feed drives
 // (status_feed.rs `widgets`), so its slides change without a launcher update. Data only, never remote code: `news` (the
 // latest release on the player's channel, "What's new" to its notes), `lastPlayed` (the world played last and the server
-// joined last, from this PC), `card` (plain text and at most one https link, opened in the system browser). Without a
-// `widgets` key, offline or before the first fetch: news, then last played (api/statusFeed.ts DEFAULT_WIDGET_SLIDES).
+// joined last, from this PC), `card` (plain text and at most one https link, opened in the system browser), `sponsored`
+// (owner, 33.17: the slot also holds an ad spot; a card always labelled "Sponsored" with its link's domain, at most one).
+// Without a `widgets` key, offline or before the first fetch: news, then last played (api/statusFeed.ts
+// DEFAULT_WIDGET_SLIDES); no sponsored slide in the feed: none, and no empty box for one.
 //
 // Layout: absolute at the top of Play's card, never in the hearth's flow, so it can't shrink, move or cover the arch.
 // It shows only where the card has room above the arch's crown (measured: full with its line of text, compact without,
@@ -20,6 +22,7 @@ import {
   channelFeedEntry,
   currentBuildVersion,
   isSafeHttpsUrl,
+  isSponsoredImageUrl,
   nextWidgetChangeMs,
   resolveWidgets,
   useStatusFeedSnapshot,
@@ -68,7 +71,8 @@ export function plainSummary(text: string | null | undefined): string | null {
 type Shown =
   | { slide: WidgetSlide; kind: "news"; entry: ReleaseEntry }
   | { slide: WidgetSlide; kind: "lastPlayed"; world: LogicalSaveSlot | null; server: LastServer | null }
-  | { slide: WidgetSlide; kind: "card" };
+  | { slide: WidgetSlide; kind: "card" }
+  | { slide: WidgetSlide; kind: "sponsored" };
 
 /** The feed's channel, distribution and version for this launcher (the same as the live notices' LiveNoticeDock). */
 function useTargetContext(nowMs: number) {
@@ -143,6 +147,8 @@ function PlayWidgetsSlot({ gameId }: { gameId: string }) {
         if (last.world || last.server) out.push({ slide, kind: "lastPlayed", world: last.world, server: last.server });
       } else if (slide.type === "card" && slide.title?.trim()) {
         out.push({ slide, kind: "card" });
+      } else if (slide.type === "sponsored" && slide.title?.trim()) {
+        out.push({ slide, kind: "sponsored" });
       }
     }
     return out;
@@ -213,6 +219,7 @@ function PlayWidgetsSlot({ gameId }: { gameId: string }) {
       ref={rootRef}
       className="k-pw"
       data-size={size}
+      data-current={shown[index]?.kind}
       data-testid="play-widgets"
       hidden={size === "none"}
       aria-roledescription={t("playWidgets.roledescription")}
@@ -251,6 +258,8 @@ function PlayWidgetsSlot({ gameId }: { gameId: string }) {
                 body={lastLine(s.world, s.server, t, nowMs)}
                 action={s.world ? { label: t("playWidgets.last.saves"), run: () => nav("/saves") } : null}
               />
+            ) : s.kind === "sponsored" ? (
+              <SponsoredSlide slide={s.slide} label={t("playWidgets.sponsored.label")} open={open} />
             ) : (
               <SlideBody
                 kicker={s.slide.kicker?.trim() || null}
@@ -285,10 +294,10 @@ function PlayWidgetsSlot({ gameId }: { gameId: string }) {
 }
 
 function SlideBody({ kicker, title, body, action }: {
-  kicker: string | null;
+  kicker: ReactNode | null;
   title: string;
   body: ReactNode | null;
-  action: { label: string; run: () => void; external?: boolean } | null;
+  action: { label: string; run: () => void; external?: boolean; title?: string } | null;
 }) {
   return (
     <>
@@ -296,13 +305,43 @@ function SlideBody({ kicker, title, body, action }: {
       <div className="k-pw-head">
         <p className="k-pw-title" title={title}>{title}</p>
         {action && (
-          <button type="button" className="k-pw-action" onClick={action.run}>
+          <button type="button" className="k-pw-action" title={action.title} onClick={action.run}>
             <span>{action.label}</span>
             {action.external && <ExternalLink size={12} aria-hidden />}
           </button>
         )}
       </div>
       {body && <p className="k-pw-body" title={typeof body === "string" ? body : undefined}>{body}</p>}
+    </>
+  );
+}
+
+/** A sponsored slide (owner, 33.17: "that widget slot should also be reserved for an ad spot"): the launcher's own
+ *  "Sponsored" label and the link's domain on the kicker line, the feed's plain text and link, and a picture only from
+ *  Frostdev's hosts (isSponsoredImageUrl; the CSP's img-src allows no other remote host but Nexus's).
+ *
+ *  No tracking: the launcher never reports that a sponsored slide was shown or clicked, and opens its link exactly as the
+ *  feed gives it, with no ids or parameters added. Its picture loads with the carousel (every slide is in the page; only
+ *  the shown one is visible), not when the slide turns up or is clicked, and without a referrer. */
+function SponsoredSlide({ slide, label, open }: { slide: WidgetSlide; label: string; open: (url: string) => void }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const url = slide.actionLabel?.trim() && isSafeHttpsUrl(slide.actionUrl) ? slide.actionUrl : null;
+  const domain = url ? new URL(url).hostname : null;
+  const image = isSponsoredImageUrl(slide.imageUrl) && slide.imageUrl !== failed ? slide.imageUrl : null;
+  return (
+    <>
+      {image && (
+        <img className="k-pw-sp-img" src={image} alt="" width={52} height={52} decoding="async" referrerPolicy="no-referrer"
+          draggable={false} onError={() => setFailed(image)} data-testid="play-widget-sponsored-image" />
+      )}
+      <div className="k-pw-sp-text">
+        <SlideBody
+          kicker={<><span className="k-pw-sp-label">{label}</span>{domain && <span className="k-pw-sp-domain">{domain}</span>}</>}
+          title={slide.title?.trim() ?? ""}
+          body={slide.body?.trim() || null}
+          action={url ? { label: slide.actionLabel!.trim(), external: true, title: url, run: () => open(url) } : null}
+        />
+      </div>
     </>
   );
 }

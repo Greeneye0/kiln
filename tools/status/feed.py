@@ -11,16 +11,25 @@ optional `widgets` key, additive to format 1 (older launchers ignore it):
     {"id": "lastPlayed", "type": "lastPlayed"},  the world played last and the server joined last (the player's PC)
     {"id": "jam", "type": "card", "kicker": "Event", "title": "Build jam", "body": "...", "actionLabel": "Details",
      "actionUrl": "https://frostdev.io/...", "channels": [...], "distributions": [...], "minVersion": "...",
-     "maxVersion": "...", "startsAt": "...Z", "expiresAt": "...Z"}]}
+     "maxVersion": "...", "startsAt": "...Z", "expiresAt": "...Z"},
+    {"id": "host-ad", "type": "sponsored", "title": "...", "body": "...", "actionLabel": "Visit", "actionUrl": "https://...",
+     "imageUrl": "https://cdn.frostdev.io/...", "reserved": true, + the same targets and dates as a card}]}
 
 Data only: plain text, one https link per card (opened in the player's browser). Without the key the launcher shows news
 then last played; `slides: []` turns the slot off. Each slide hides itself while it has nothing to say (no release on the
-player's channel, no world played yet). Operators:
+player's channel, no world played yet).
+
+A sponsored slide (owner, 33.17: the slot also holds an ad spot) is a card the launcher always labels "Sponsored", with its
+link's domain shown; its link may go to any https host, its picture only to https://frostdev.io or https://cdn.frostdev.io
+(the launcher's CSP allows no other). At most one shows: the `reserved` one when it is for the player, else the first that
+is. No tracking: the launcher never reports a view or a click and opens the link exactly as given. Operators:
 
   feed.py widgets set FILE [--rotate-seconds N] [--builtins [news] [lastPlayed]]   create / tune (empty --builtins: none)
   feed.py widgets add-card FILE --id ID --title T [--kicker K] [--body B] [--action-label L --action-url URL]
                                [--channels ...] [--distributions ...] [--min-version V] [--max-version V]
                                [--starts-at ISO] [--expires-at ISO] [--first]     add or replace a card by id
+  feed.py widgets add-sponsored FILE --id ID --title T [--body B] [--action-label L --action-url URL]
+                               [--image-url https://cdn.frostdev.io/...] [--reserved] [targets and dates as add-card]
   feed.py widgets remove FILE --id ID      feed.py widgets order FILE ID [ID ...]      (listed first, the rest after)
   feed.py widgets list FILE                feed.py widgets clear FILE   (drop the key: the launcher's defaults again)
 
@@ -52,12 +61,16 @@ MAX_FEED_BYTES = 256 * 1024
 
 # Play widgets (must match launcher/src-tauri/src/status_feed.rs; the launcher cuts longer text, this CLI refuses it)
 WIDGET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-WIDGET_TYPES = ("news", "lastPlayed", "card")
+WIDGET_TYPES = ("news", "lastPlayed", "card", "sponsored")
 BUILTIN_WIDGETS = ("news", "lastPlayed")
 MAX_WIDGET_SLIDES = 8
 ROTATE_SECONDS = (4, 60)
 DEFAULT_ROTATE_SECONDS = 8
 WIDGET_TEXT_MAX = {"kicker": 32, "title": 80, "body": 200, "actionLabel": 32}
+# the feed's text each type carries (a sponsored slide's label is the launcher's own "Sponsored", never the feed's kicker)
+WIDGET_TEXT_KEYS = {"card": ("kicker", "title", "body", "actionLabel"), "sponsored": ("title", "body", "actionLabel")}
+# a sponsored slide's picture: these hosts only (status_feed.rs SPONSORED_IMAGE_HOSTS, the launcher's CSP img-src)
+SPONSORED_IMAGE_HOSTS = ("frostdev.io", "cdn.frostdev.io")
 HEADLINE_MAX = 160
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 # a slide's dates: what the launcher's parser (kiln_manage::util::parse_rfc3339) and its WebView's Date.parse both read
@@ -342,29 +355,49 @@ def widgets_problems(widgets: Any) -> list[str]:
         if kind not in WIDGET_TYPES:
             problems.append(f"{prefix}.type must be one of {WIDGET_TYPES}, got {kind!r}")
             continue
+        text_keys = WIDGET_TEXT_KEYS.get(kind, ())
         for key, limit in WIDGET_TEXT_MAX.items():
             val = sl.get(key)
             if val is None:
                 continue
-            if kind != "card":
-                problems.append(f"{prefix}.{key}: only a card carries text ({kind} draws its own words)")
+            if key not in text_keys:
+                if kind == "sponsored":
+                    problems.append(f"{prefix}.{key}: a sponsored slide's label is the launcher's own (\"Sponsored\")")
+                else:
+                    problems.append(f"{prefix}.{key}: only a card carries text ({kind} draws its own words)")
             elif not isinstance(val, str) or not val.strip():
                 problems.append(f"{prefix}.{key} must be a non-empty string or null")
             else:
                 problems.extend(text_problems(val, f"{prefix}.{key}", limit))
-        if kind == "card" and not (isinstance(sl.get("title"), str) and sl["title"].strip()):
-            problems.append(f"{prefix}.title is required for a card")
+        if text_keys and not (isinstance(sl.get("title"), str) and sl["title"].strip()):
+            problems.append(f"{prefix}.title is required for a {kind}")
         url = sl.get("actionUrl")
         if url is not None:
-            if kind != "card":
-                problems.append(f"{prefix}.actionUrl: only a card carries a link")
+            if not text_keys:
+                problems.append(f"{prefix}.actionUrl: only a card or a sponsored slide carries a link")
             elif not isinstance(url, str):
                 problems.append(f"{prefix}.actionUrl must be a string or null")
             else:
                 try:
-                    validate_https_url(url, f"{prefix}.actionUrl")
+                    validate_widget_url(url, f"{prefix}.actionUrl")
                 except FeedError as exc:
                     problems.append(str(exc))
+        image = sl.get("imageUrl")
+        if image is not None:
+            if kind != "sponsored":
+                problems.append(f"{prefix}.imageUrl: only a sponsored slide carries a picture")
+            elif not isinstance(image, str):
+                problems.append(f"{prefix}.imageUrl must be a string or null")
+            else:
+                try:
+                    validate_sponsored_image_url(image, f"{prefix}.imageUrl")
+                except FeedError as exc:
+                    problems.append(str(exc))
+        if "reserved" in sl:
+            if kind != "sponsored":
+                problems.append(f"{prefix}.reserved: only a sponsored slide can hold the slot")
+            elif not isinstance(sl["reserved"], bool):
+                problems.append(f"{prefix}.reserved must be a boolean")
         if (sl.get("actionUrl") is None) != (sl.get("actionLabel") is None):
             problems.append(f"{prefix}: actionLabel and actionUrl go together")
         for list_key, allowed in (("channels", CHANNELS), ("distributions", DISTRIBUTIONS)):
@@ -392,7 +425,30 @@ def widgets_problems(widgets: Any) -> list[str]:
                 problems.append(str(exc))
         if "startsAt" in parsed_ts and "expiresAt" in parsed_ts and parsed_ts["expiresAt"] <= parsed_ts["startsAt"]:
             problems.append(f"{prefix}.expiresAt must be later than startsAt")
+    reserved = [sl.get("id") for sl in slides if isinstance(sl, dict) and sl.get("type") == "sponsored" and sl.get("reserved") is True]
+    if len(reserved) > 1:
+        problems.append(f"widgets.slides: at most one sponsored slide is reserved, got {reserved}")
     return problems
+
+
+def validate_widget_url(value: str, field: str) -> str:
+    """A slide's link as the launcher keeps it: the notices' https rule, and printable ASCII only (status_feed.rs
+    is_safe_https_url drops anything else)."""
+    raw = validate_https_url(value, field)
+    if any(not (0x21 <= ord(ch) <= 0x7E) or ch == "\\" for ch in raw):
+        raise FeedError(f"{field}: URL must be printable ASCII without backslashes (use punycode and %-escapes): {value!r}")
+    return raw
+
+
+def validate_sponsored_image_url(value: str, field: str) -> str:
+    """A sponsored slide's picture: https on exactly one of SPONSORED_IMAGE_HOSTS (no port, no userinfo), so showing it
+    contacts no third party."""
+    raw = validate_widget_url(value, field)
+    authority = re.split(r"[/?#]", raw[len("https://") :], maxsplit=1)[0]
+    if authority.lower() not in SPONSORED_IMAGE_HOSTS:
+        raise FeedError(f"{field}: a sponsored picture must be on {' or '.join('https://' + h for h in SPONSORED_IMAGE_HOSTS)} "
+                        f"(no port), not {authority!r}")
+    return raw
 
 
 def load_feed(path: Path, create_if_missing: bool) -> dict[str, Any]:
@@ -710,6 +766,15 @@ def cmd_widgets_set(args: argparse.Namespace) -> int:
 
 
 def cmd_widgets_add_card(args: argparse.Namespace) -> int:
+    return add_text_slide(args, "card")
+
+
+def cmd_widgets_add_sponsored(args: argparse.Namespace) -> int:
+    return add_text_slide(args, "sponsored")
+
+
+def add_text_slide(args: argparse.Namespace, kind: str) -> int:
+    """`widgets add-card` and `widgets add-sponsored`: add or replace a text slide by id (validated, atomic)."""
     path = Path(args.file)
     doc = load_feed(path, create_if_missing=True)
     sid = args.id.strip()
@@ -717,8 +782,8 @@ def cmd_widgets_add_card(args: argparse.Namespace) -> int:
         raise FeedError("--id must be 1..64 letters, digits, '.', '_' or '-', starting with a letter or digit")
     if sid in BUILTIN_WIDGETS:
         raise FeedError(f"--id {sid!r} is a built-in slide's id")
-    card: dict[str, Any] = {"id": sid, "type": "card"}
-    for key, val in (("kicker", args.kicker), ("title", args.title), ("body", args.body), ("actionLabel", args.action_label)):
+    card: dict[str, Any] = {"id": sid, "type": kind}
+    for key, val in (("kicker", getattr(args, "kicker", None)), ("title", args.title), ("body", args.body), ("actionLabel", args.action_label)):
         if val is None:
             continue
         line = clean_line(val)
@@ -726,9 +791,14 @@ def cmd_widgets_add_card(args: argparse.Namespace) -> int:
             raise FeedError(f"--{re.sub(r'([A-Z])', lambda m: '-' + m.group(1).lower(), key)} must not be empty")
         card[key] = line
     if args.action_url:
-        card["actionUrl"] = validate_https_url(args.action_url, "--action-url")
+        card["actionUrl"] = validate_widget_url(args.action_url, "--action-url")
     if ("actionUrl" in card) != ("actionLabel" in card):
         raise FeedError("--action-label and --action-url go together")
+    if kind == "sponsored":
+        if args.image_url:
+            card["imageUrl"] = validate_sponsored_image_url(args.image_url, "--image-url")
+        if args.reserved:
+            card["reserved"] = True
     if args.channels:
         card["channels"] = parse_csv_enum(args.channels, CHANNELS, "--channels", list(CHANNELS))
     if args.distributions:
@@ -743,6 +813,13 @@ def cmd_widgets_add_card(args: argparse.Namespace) -> int:
         card["expiresAt"] = validate_iso_timestamp(args.expires_at, "--expires-at")
     w = load_widgets(doc)
     slides = w["slides"]
+    moved = []
+    if card.get("reserved"):
+        # one reserved sponsored slide: this one takes the slot from any other
+        for sl in slides:
+            if sl.get("id") != sid and sl.get("reserved") is True:
+                sl.pop("reserved")
+                moved.append(sl.get("id"))
     at = next((i for i, sl in enumerate(slides) if sl.get("id") == sid), None)
     if at is not None:
         slides[at] = card
@@ -756,7 +833,9 @@ def cmd_widgets_add_card(args: argparse.Namespace) -> int:
     problems = widgets_problems(w)
     if problems:
         raise FeedError("; ".join(problems))
-    return save_widgets(path, doc, f"{verb} widget card {sid!r}")
+    note = f" (reserved; no longer reserved: {', '.join(map(repr, moved))})" if moved else (" (reserved)" if card.get("reserved") else "")
+    what = "sponsored slide" if kind == "sponsored" else "card"
+    return save_widgets(path, doc, f"{verb} widget {what} {sid!r}{note}")
 
 
 def cmd_widgets_remove(args: argparse.Namespace) -> int:
@@ -804,9 +883,11 @@ def cmd_widgets_list(args: argparse.Namespace) -> int:
         for key in ("channels", "distributions"):
             if sl.get(key):
                 extra.append(f"{key}={','.join(sl[key])}")
-        for key in ("minVersion", "maxVersion", "startsAt", "expiresAt"):
+        for key in ("minVersion", "maxVersion", "startsAt", "expiresAt", "imageUrl"):
             if sl.get(key):
                 extra.append(f"{key}={sl[key]}")
+        if sl.get("reserved") is True:
+            extra.append("reserved")
         print("\t".join([sl.get("id", "?"), sl.get("type", "?"), sl.get("title") or "", " ".join(extra)]).rstrip())
     return 0
 
@@ -909,6 +990,24 @@ def build_parser() -> argparse.ArgumentParser:
     wa.add_argument("--expires-at", default=None)
     wa.add_argument("--first", action="store_true", help="put a new card first (else last)")
     wa.set_defaults(func=cmd_widgets_add_card)
+
+    wsp = wid_sub.add_parser("add-sponsored", help="Add or replace a sponsored slide by id (labelled \"Sponsored\" by the launcher)")
+    wsp.add_argument("file")
+    wsp.add_argument("--id", required=True)
+    wsp.add_argument("--title", required=True, help=f"at most {WIDGET_TEXT_MAX['title']} characters (name the sponsor)")
+    wsp.add_argument("--body", default=None, help=f"at most {WIDGET_TEXT_MAX['body']} characters")
+    wsp.add_argument("--action-label", default=None, help=f"the link's words, at most {WIDGET_TEXT_MAX['actionLabel']} characters")
+    wsp.add_argument("--action-url", default=None, help="https link to any public host, opened as given in the player's browser (its domain shows on the slide)")
+    wsp.add_argument("--image-url", default=None, help=f"picture on {' or '.join('https://' + h for h in SPONSORED_IMAGE_HOSTS)} only")
+    wsp.add_argument("--reserved", action="store_true", help="hold the slot for this one (any other loses reserved)")
+    wsp.add_argument("--channels", nargs="+", default=None)
+    wsp.add_argument("--distributions", nargs="+", default=None)
+    wsp.add_argument("--min-version", default=None)
+    wsp.add_argument("--max-version", default=None)
+    wsp.add_argument("--starts-at", default=None)
+    wsp.add_argument("--expires-at", default=None)
+    wsp.add_argument("--first", action="store_true", help="put a new one first (else last: news stays first)")
+    wsp.set_defaults(func=cmd_widgets_add_sponsored)
 
     wr = wid_sub.add_parser("remove", help="Remove a slide by id")
     wr.add_argument("file")
