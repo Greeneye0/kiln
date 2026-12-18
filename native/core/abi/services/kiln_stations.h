@@ -14,7 +14,7 @@
  *    barrels that hold water). Ordinary chests are never in it: the game's fill button and crafting from base storage
  *    never use them, and neither does this service. A base's id is the smallest BaseIdComponent.baseId of its altars (the
  *    16 bytes compared in memory order; an altar the game has given no id yet, all zero, does not count); it changes when
- *    an overlapping altar is added or removed, and only then. Since 0.2.0-dev.33.18 Kiln finds every altar of the world
+ *    an overlapping altar is added or removed, and only then. Since 0.2.0-dev.33.17 Kiln finds every altar of the world
  *    (before, at most 64: past that the altars found, and so a base's id and altar list, could change from load to load,
  *    and a base none of whose altars was found had no id). Kiln's altar order (KilnStationBase.altars, base_altars): by
  *    that id, altars without one last by entity; the ids are kept in the save, so the same world gives the same order and
@@ -86,7 +86,7 @@ extern "C" {
 #define KILN_STATIONS_MAX_BASES 16u   /* the game's own limit */
 #define KILN_STATIONS_MAX_ALTARS 16u  /* altars KilnStationBase lists (the first 16 in Kiln's altar order); a base can have
                                        more (a mod such as More Flame Altars allows more altars, and overlapping ones merge
-                                       into one base): base_altars lists every one (since 0.2.0-dev.33.18) */
+                                       into one base): base_altars lists every one (since 0.2.0-dev.33.17) */
 #define KILN_STATIONS_MAX_INPUTS 32u  /* recipe inputs (the game's data has at most 32) */
 #define KILN_STATIONS_MAX_OUTPUTS 8u
 #define KILN_STATIONS_MAX_CHANGES 32u /* ledger entries in a result */
@@ -168,7 +168,7 @@ typedef struct KilnStationBase {
     uint32_t reserved[4];
 } KilnStationBase;
 
-/* One flame altar of a base (base_altars, since 0.2.0-dev.33.18). 20 bytes. */
+/* One flame altar of a base (base_altars, since 0.2.0-dev.33.17). 20 bytes. */
 typedef struct KilnStationAltar {
     KilnEntity entity; /* the altar's entity this session */
     KilnBaseId id;     /* its own baseId, kept in the save (all zero: the game has given it none yet) */
@@ -338,7 +338,7 @@ enum {
     KILN_STATION_DROPPED = 12,      /* not run: the world closed, or kiln_items_stations did not run it in 10 s */
     KILN_STATION_TIMED_OUT = 13,    /* STOP after craft: the cycle did not end in time (about an hour of steps); nothing written */
     KILN_STATION_QUEUE_FULL = 14,   /* not taken: the queue was full (a managed result for submit's KILN_ERR_BUFFER_TOO_SMALL,
-                                       which a kiln.stations before 0.2.0-dev.33.18 answered with 1024 actions waiting) */
+                                       which a kiln.stations before 0.2.0-dev.33.17 answered with 1024 actions waiting) */
     KILN_STATION_CANCELED = 15,     /* STOP after craft: withdrawn before it was written, by a later RESUME, SELECT or STOP
                                        (not after craft) of kiln.stations' on the station that passed its checks (that
                                        action's message says it withdrew it), or because the station's selected recipe
@@ -566,7 +566,7 @@ typedef struct KilnStationsApi {
     KilnResult(KILN_CALL* base_water)(uint32_t index, KilnEntity* out, uint32_t capacity, uint32_t* out_count);
     KilnResult(KILN_CALL* base_stock)(uint32_t index, KilnStationStack* out, uint32_t capacity, uint32_t* out_count);
     /* Production stations: base_index -1 = all, else those in that base. A scan of the world's entities at most every 32
-     * steps (or on demand when older); every station of the world (since 0.2.0-dev.33.18; before, at most 4096). */
+     * steps (or on demand when older); every station of the world (since 0.2.0-dev.33.17; before, at most 4096). */
     KilnResult(KILN_CALL* stations)(int32_t base_index, KilnEntity* out, uint32_t capacity, uint32_t* out_count);
     /* KILN_ERR_NOT_FOUND: the entity has no FactoryStation. */
     KilnResult(KILN_CALL* station_read)(KilnEntity station, KilnStation* out);
@@ -585,7 +585,7 @@ typedef struct KilnStationsApi {
     KilnResult(KILN_CALL* plan)(const KilnStationRequest* request, KilnStationPlan* out);
     /* Queues an action. KILN_ERR_INVALID_ARGUMENT: bad size, action, flags or reserved fields, station 0, crafts outside
      * 1..1000 (1..65535 with KILN_STATION_FILL_ITEM), keep_count over 64, an item on anything but an item fill. KILN_ERR_UNAVAILABLE: the capability is off or no server world here.
-     * KILN_OK: `done` (may be NULL) runs once. The queue has no fixed size (since 0.2.0-dev.33.18; before, 1024 waiting
+     * KILN_OK: `done` (may be NULL) runs once. The queue has no fixed size (since 0.2.0-dev.33.17; before, 1024 waiting
      * actions answered KILN_ERR_BUFFER_TOO_SMALL): the program runs 16 a step and answers DROPPED for one it did not run
      * within 250 steps (~10 s). */
     KilnResult(KILN_CALL* submit)(KilnOwner owner, const KilnStationRequest* request, KilnStationDoneFn done, void* user,
@@ -601,7 +601,7 @@ typedef struct KilnStationsApi {
     /* ---- since 0.2.0-dev.29.17 (header.size tells whether these are here) ---- */
     /* Station outputs as crafting stock: on = 1 opts the station in (its Outputs become the last source of every FILL in
      * its base), 0 opts it out. Any thread. KILN_ERR_UNAVAILABLE: stations.output_sources is off; KILN_ERR_INVALID_ARGUMENT:
-     * station 0 or on > 1. Any number of stations (since 0.2.0-dev.33.18; before, KILN_ERR_BUFFER_TOO_SMALL past 4096). The
+     * station 0 or on > 1. Any number of stations (since 0.2.0-dev.33.17; before, KILN_ERR_BUFFER_TOO_SMALL past 4096). The
      * set is this session's and is cleared when the server world closes. Whether the entity is a station is checked at
      * each fill, not here. */
     KilnResult(KILN_CALL* set_output_source)(KilnEntity station, uint32_t on);
@@ -612,7 +612,7 @@ typedef struct KilnStationsApi {
     uint32_t(KILN_CALL* max_chests)(void);
     /* ---- collect (header.size tells whether this is here) ---- */
     /* Moves a station's finished stacks, each through kiln.items' move (the game's slot transfer; KilnStationCollect has
-     * the rules). Joins the same action queue as submit (no fixed size since 0.2.0-dev.33.18; before, 1024 waiting and
+     * the rules). Joins the same action queue as submit (no fixed size since 0.2.0-dev.33.17; before, 1024 waiting and
      * KILN_ERR_BUFFER_TOO_SMALL when it was full). Any thread; `done` (may be NULL) runs once, on the tick thread. KILN_ERR_INVALID_ARGUMENT: a bad request.
      * KILN_ERR_UNAVAILABLE: no server world, stations.read is off, items.move is off, or a fault switched the service's
      * actions off. */
@@ -648,7 +648,8 @@ typedef struct KilnStationsApi {
     /* ---- player crafting sources, since 0.2.0-dev.30.6; capability crafting.sources ---- */
     /* Tick thread, server world. Rejects non-containers, players/NPCs, production stations (FactoryStation), and
      * inventory links without a container setup. Production stations lend their outputs through set_output_source.
-     * Up to 4096 registrations and 65536 filter items per registration. Returns an owner-bound disposable handle.
+     * Any number of registrations (since 0.2.0-dev.33.17; before, KILN_ERR_BUFFER_TOO_SMALL past 4096) and up to 65536
+     * filter items per registration. Returns an owner-bound disposable handle.
      * Registrations are session-only: after restart the mod must register them again. */
     KilnResult(KILN_CALL* add_source)(KilnOwner owner, const KilnCraftSourceRequest* request, uint64_t* out_handle);
     /* Any thread. NOT_FOUND for a removed handle or another owner's handle. In-flight payments may finish. */
@@ -750,7 +751,7 @@ typedef struct KilnStationsApi {
      * the altar and flame upgrade recipes, at most KILN_STATIONS_MAX_ALTAR_STOCK; on 0 clears it (rows ignored). Any
      * thread. KILN_ERR_INVALID_ARGUMENT: on > 1, count over the limit, rows null with count > 0, or an item 0. */
     KilnResult(KILN_CALL* set_altar_stock)(uint32_t on, const KilnStationStack* rows, uint32_t count);
-    /* ---- every altar of a base, since 0.2.0-dev.33.18 (header.size tells whether this is here) ---- */
+    /* ---- every altar of a base, since 0.2.0-dev.33.17 (header.size tells whether this is here) ---- */
     /* All the flame altars whose zones make base `index` (base_at's record index), in Kiln's altar order (see the top):
      * KilnStationBase lists the first KILN_STATIONS_MAX_ALTARS of these, in the same order (from the same scan of the
      * world's altars, which runs at most every 32 steps). *out_count = all of them; KILN_ERR_BUFFER_TOO_SMALL when capacity

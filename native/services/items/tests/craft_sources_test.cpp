@@ -49,11 +49,12 @@ int main() {
     const auto relog = logins.add(10, 1, 2003, false, true, {}, 6);
     CHECK(relog && logins.copy(1).size() == 1 && logins.copy(1)[0].container == 2003 && logins.copy(1)[0].player_session == 6);
     CHECK(logins.copy(2).size() == 1);
-    CraftSourceRegistry full;
-    for (uint32_t i = 0; i < 4096; ++i) full.add(10, 1, 2000 + i, false, true, {}, 5);
-    CHECK(!full.add(10, 2, 9000, false, true, {}, 1));  // still capped for live registrations
-    CHECK(full.add(10, 1, 9001, false, true, {}, 6));   // a re-login re-registration is never starved by dead links
-    CHECK(full.copy(1).size() == 1 && full.add(10, 2, 9000, false, true, {}, 1));
+    CraftSourceRegistry many;
+    for (uint32_t i = 0; i < 5000; ++i) many.add(10, 1, 2000 + i, false, true, {}, 5);
+    CHECK(many.copy(1).size() == 5000);                  // 0.2.0-dev.33.17: no fixed cap (before, 4096 for everyone)
+    CHECK(many.add(10, 2, 9000, false, true, {}, 1));    // the 5,001st live registration
+    CHECK(many.add(10, 1, 9001, false, true, {}, 6));    // a re-login re-registration frees that player's dead links
+    CHECK(many.copy(1).size() == 1 && many.copy(2).size() == 1);
     std::vector<uint32_t> order;
     CHECK(craft_order(0,1,nullptr,0,&order) && order == std::vector<uint32_t>({1}));
     CHECK(source_identity_ok(1,2000,false,true));

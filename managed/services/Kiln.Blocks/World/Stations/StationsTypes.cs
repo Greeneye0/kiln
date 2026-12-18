@@ -8,7 +8,7 @@ namespace Kiln;
 /// made of several overlapping altar zones takes the smallest of all its altars' ids (the 16 bytes compared in memory
 /// order; an altar the game has given no id yet does not count), so the id changes when an overlapping altar is added or
 /// removed, and only then: the same world gives its bases the same ids every load, however many altars it has (since
-/// 0.2.0-dev.33.18; before, Kiln found at most 64 altars in the whole world, and past that a base's id could change from
+/// 0.2.0-dev.33.17; before, Kiln found at most 64 altars in the whole world, and past that a base's id could change from
 /// load to load). Since 0.2.0-dev.29.14.</summary>
 /// <param name="Value">The GUID.</param>
 public readonly record struct BaseId(Guid Value)
@@ -31,7 +31,7 @@ public readonly record struct BaseId(Guid Value)
 /// <param name="Altars">Every flame altar whose zone is part of the base (more than one when their zones overlap), each with
 /// its own id: keep per-base data by these (one of them stays when an overlapping altar comes or goes). In Kiln's altar
 /// order: by their own ids, so the same world lists them in the same order every load, and the first is the altar whose id
-/// is the base's <paramref name="Id"/> (altars the game has given no id yet come last). Since 0.2.0-dev.33.18 every altar,
+/// is the base's <paramref name="Id"/> (altars the game has given no id yet come last). Since 0.2.0-dev.33.17 every altar,
 /// however many; before, at most 16, in no fixed order.</param>
 /// <param name="Min">The corner of the base's box with the smallest coordinates.</param>
 /// <param name="Max">The opposite corner.</param>
@@ -42,7 +42,7 @@ public readonly record struct BaseId(Guid Value)
 public sealed record BaseInfo(BaseId Id, int Index, IReadOnlyList<BaseAltar> Altars, WorldPosition Min, WorldPosition Max,
     int StorageCount, int WaterCount, int ZoneCount, int StationCount)
 {
-    /// <summary>The name a player gave the base's first flame altar (the one whose id is the base's, since 0.2.0-dev.33.18);
+    /// <summary>The name a player gave the base's first flame altar (the one whose id is the base's, since 0.2.0-dev.33.17);
     /// null when none. Read when asked (one read of the altar), on the tick thread.</summary>
     public string? Name
     {
@@ -56,7 +56,7 @@ public sealed record BaseInfo(BaseId Id, int Index, IReadOnlyList<BaseAltar> Alt
 
     /// <summary>What players call the base, never null or empty: <see cref="Name"/> when a player named its first altar, else
     /// a name made from the base's id ("Flame Altar base 0b0c0d0e"), the same name <see cref="BaseBuildCheck.DisplayName"/>
-    /// gives. Read when asked (one read of the altar), on the tick thread. Since 0.2.0-dev.33.18.</summary>
+    /// gives. Read when asked (one read of the altar), on the tick thread. Since 0.2.0-dev.33.17.</summary>
     public string DisplayName =>
         Name is { Length: > 0 } n ? n : BaseMembersCore.DerivedName(Altars.Count > 0 && !Altars[0].Id.IsNone ? Altars[0].Id : Id);
 
@@ -77,7 +77,7 @@ public readonly record struct BaseAltar(EntityId Entity, BaseId Id)
 {
     /// <summary>The altar's name, never null or empty: the name a player gave it with the Rename button (read when asked, on
     /// the tick thread, as <see cref="Items.ContainerName"/>), else one made from its id ("Flame Altar 0b0c0d0e"; "Flame
-    /// Altar #1234" by its entity while the game has given it no id). Since 0.2.0-dev.33.18.</summary>
+    /// Altar #1234" by its entity while the game has given it no id). Since 0.2.0-dev.33.17.</summary>
     public string DisplayName
     {
         get
@@ -91,6 +91,14 @@ public readonly record struct BaseAltar(EntityId Entity, BaseId Id)
             return Id.IsNone ? "Flame Altar #" + Entity.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : "Flame Altar " + Id.Value.ToString("N")[..8];
         }
+    }
+
+    // ToString stays "BaseAltar { Entity = ..., Id = ... }" as before DisplayName: a record prints its readable properties,
+    // and DisplayName reads the game (the altar's name, tick thread), which ToString must not.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Entity = ").Append(Entity.ToString()).Append(", Id = ").Append(Id.ToString());
+        return true;
     }
 }
 
@@ -451,7 +459,7 @@ public enum StationActionStatus
     Dropped = 12,
     /// <summary>Stop after the current craft: the cycle did not end within about an hour of steps; nothing was written.</summary>
     TimedOut = 13,
-    /// <summary>Not taken: the action queue was full. Try again in a step. Since 0.2.0-dev.33.18 the queue has no fixed size
+    /// <summary>Not taken: the action queue was full. Try again in a step. Since 0.2.0-dev.33.17 the queue has no fixed size
     /// and this no longer comes (before, 1024 waiting actions filled it).</summary>
     QueueFull = 14,
     /// <summary>Stop after the current craft: withdrawn before it was written, by a later <see cref="Stations.Resume"/>,

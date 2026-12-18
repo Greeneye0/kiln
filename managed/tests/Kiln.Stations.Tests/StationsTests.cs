@@ -73,7 +73,7 @@ public sealed unsafe class StationsTests : IDisposable
         public (int Rc, uint[] Ids) BaseList(uint index, bool water) =>
             !Rebuilt && (water ? Water : Storage).TryGetValue(index, out var ids) ? (0, ids) : (StationsNative.NotFound, []);
 
-        /// <summary>base_altars' rows per record index (0.2.0-dev.33.18); the table has the slot when <see cref="AltarsOn"/>.</summary>
+        /// <summary>base_altars' rows per record index (0.2.0-dev.33.17); the table has the slot when <see cref="AltarsOn"/>.</summary>
         public readonly Dictionary<uint, StationsNative.Altar[]> AltarRows = new();
         public bool AltarsOn;
         public readonly List<uint> AltarCalls = [];
@@ -328,13 +328,13 @@ public sealed unsafe class StationsTests : IDisposable
                                                                                     // 0.2.0-dev.32.3 the crafting stock overlay's lists;
                                                                                     // 0.2.0-dev.32.11 respec_sources (respec-apis);
                                                                                     // GitHub #210 set_gem_stock; GitHub #211 set_altar_stock;
-                                                                                    // 0.2.0-dev.33.18 base_altars
+                                                                                    // 0.2.0-dev.33.17 base_altars
         Assert.Equal(StationsNative.TableBaseStock + sizeof(nint), StationsNative.TableRespecSources);
         Assert.Equal(StationsNative.TableRespecSources + sizeof(nint), StationsNative.TableGems);
         Assert.Equal(StationsNative.TableGems + sizeof(nint), StationsNative.TableAltar);
         Assert.Equal(StationsNative.TableAltar + sizeof(nint), StationsNative.TableBaseAltars);
         Assert.Equal(StationsNative.TableBaseAltars, sizeof(StationsNative.Table));
-        Assert.Equal(20, sizeof(StationsNative.Altar));                             // KilnStationAltar (0.2.0-dev.33.18)
+        Assert.Equal(20, sizeof(StationsNative.Altar));                             // KilnStationAltar (0.2.0-dev.33.17)
         Assert.Equal(4, (int)Marshal.OffsetOf<StationsNative.Altar>("Id"));
         Assert.Equal(24, (int)Marshal.OffsetOf<StationsNative.Base>("AltarCount"));
         Assert.Equal(192, (int)Marshal.OffsetOf<StationsNative.Station>("LeftNs"));  // 0.2.0-dev.32.37: reserved[2..3] before
@@ -372,7 +372,7 @@ public sealed unsafe class StationsTests : IDisposable
         Assert.Equal(376, sizeof(StationsNative.Table));  // GitHub #147: SetLockStock, LockAsks; #132: SetBuildStock, FillFlags; #150: SetRespecStock;
                                                           // 0.2.0-dev.32.3: BaseStockLists, SetBaseStockLists (kiln_stations.h, stations_test.cpp);
                                                           // 0.2.0-dev.32.11: RespecSources (respec-apis);
-                                                          // GitHub #210: SetGemStock; GitHub #211: SetAltarStock; 0.2.0-dev.33.18: BaseAltars
+                                                          // GitHub #210: SetGemStock; GitHub #211: SetAltarStock; 0.2.0-dev.33.17: BaseAltars
         Assert.Equal(368, (int)Marshal.OffsetOf<StationsNative.Table>("BaseAltars"));
         Assert.Equal(352, (int)Marshal.OffsetOf<StationsNative.Table>("SetGemStock"));
         Assert.Equal(360, (int)Marshal.OffsetOf<StationsNative.Table>("SetAltarStock"));
@@ -502,7 +502,7 @@ public sealed unsafe class StationsTests : IDisposable
 
     /// <summary>A base of <paramref name="count"/> altars at record <paramref name="index"/>, over x 200..220: base_altars' rows
     /// (Kiln's altar order: by id) and the record as kiln-items fills it (the first 16 of them, altar_count at most 16, the
-    /// id of the first). 0.2.0-dev.33.18.</summary>
+    /// id of the first). 0.2.0-dev.33.17.</summary>
     internal static (StationsNative.Base Record, StationsNative.Altar[] Rows) BigBase(uint index, int count)
     {
         var rows = new StationsNative.Altar[count];
@@ -538,7 +538,7 @@ public sealed unsafe class StationsTests : IDisposable
         using var kiln = Kiln();
         var id = new BaseId(StationsNative.GuidOf(record.Id));
         var b = kiln.Run(() => Bases.Get(id))!;
-        Assert.Equal(count, b.Altars.Count);  // every altar (the record lists 16; before 0.2.0-dev.33.18 so did BaseInfo)
+        Assert.Equal(count, b.Altars.Count);  // every altar (the record lists 16; before 0.2.0-dev.33.17 so did BaseInfo)
         Assert.Equal(rows.Select(r => new EntityId(r.Entity)), b.Altars.Select(a => a.Entity));
         Assert.Equal(rows.Select(r => StationsNative.GuidOf(r.Id)), b.Altars.Select(a => a.Id.Value));
         Assert.Equal(b.Id, b.Altars[0].Id);  // the first altar holds the base's id
@@ -588,6 +588,10 @@ public sealed unsafe class StationsTests : IDisposable
         Assert.Equal("Flame Altar #77", kiln.Run(() => new BaseAltar(new EntityId(77), BaseId.None).DisplayName));
         Assert.Equal("Flame Altar #0", new BaseAltar(EntityId.None, BaseId.None).DisplayName);  // off the tick thread too
         Assert.Equal("Flame Altar 0b0c0d0e", b.Altars[0].DisplayName);
+        // ToString prints the altar's entity and id as before, and reads nothing from the game (no DisplayName)
+        var a = b.Altars[0];
+        Assert.Equal($"BaseAltar {{ Entity = {a.Entity}, Id = {a.Id} }}", a.ToString());
+        Assert.Equal($"BaseAltar {{ Entity = {a.Entity}, Id = {a.Id} }}", kiln.Run(() => a.ToString()));
     }
 
     [Fact]

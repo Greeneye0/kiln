@@ -189,7 +189,8 @@ public static class Crafting
     /// <returns>A session-only handle. Dispose or unload the registering mod to remove it; re-register after restart.</returns>
     /// <exception cref="ArgumentException">Invalid player, non-container, production station, or zero item id.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Unknown option or more than 65536 filter items.</exception>
-    /// <exception cref="InvalidOperationException">Wrong thread, unloading mod, or 4096 registrations already exist.</exception>
+    /// <exception cref="InvalidOperationException">Wrong thread, or unloading mod; or, on a Kiln before 0.2.0-dev.33.17, 4096
+    /// registrations already existed (any number since).</exception>
     /// <exception cref="KilnUnavailableException">Wrong side, missing native service/payment symbols, offline or no server session.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability(SourcesCapability)]
     public static CraftSourceHandle AddSource(EntityId player, EntityId container, CraftSourceOptions? options = null)
@@ -366,7 +367,7 @@ internal static unsafe class CraftingCore
             rc = t->AddSource(owner, &r, &id);
         }
         if (rc == StationsNative.InvalidArgument) throw new ArgumentException("Crafting.AddSource: player or initialized storage container is invalid (player/NPC inventories are not containers; production stations lend their outputs through Stations.SetOutputSource)");
-        if (rc == StationsNative.BufferTooSmall) throw new InvalidOperationException("Crafting.AddSource: 4096 sources are registered already");
+        if (rc == StationsNative.BufferTooSmall) throw new InvalidOperationException("Crafting.AddSource: kiln.stations has no room for more registrations");
         if (rc != StationsNative.Ok || id == 0) throw new KilnUnavailableException(Crafting.SourcesCapability, "Crafting.AddSource: no server session, or native payment/access checks are unavailable");
         return id;
     }

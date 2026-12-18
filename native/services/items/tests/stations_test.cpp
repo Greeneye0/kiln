@@ -11,6 +11,7 @@
 #include <limits>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <random>
 #include <string>
 #include <unordered_map>
@@ -64,7 +65,7 @@ int game_fill(const std::vector<InputNow>& in, uint32_t n, std::vector<uint32_t>
     return 0;
 }
 
-// ---- the world's altars (0.2.0-dev.33.18) ----
+// ---- the world's altars (0.2.0-dev.33.17) ----
 // A fake world for the altar scan: kiln.world's find on BaseIdComponent (its capacity rule: the count, the first `capacity`
 // written, KILN_ERR_BUFFER_TOO_SMALL when they do not fit) listing `listing` in that order, each altar's id and the base the
 // game's position lookup puts it in.
@@ -158,7 +159,7 @@ void altar_scan_tests() {
         std::vector<KilnEntity> buf;
         std::vector<ScannedAltar> rows;
         w.scan(&buf, &rows);
-        CHECK(rows.size() == total);  // every altar (before 0.2.0-dev.33.18: 64)
+        CHECK(rows.size() == total);  // every altar (before 0.2.0-dev.33.17: 64)
         CHECK(buf.size() >= total && w.finds == 2);  // the 64-entry first try, then grown once to what find said
         CHECK(in_order(rows));
         KilnBaseId ids16[KILN_STATIONS_MAX_BASES];
@@ -286,6 +287,23 @@ void altar_scan_tests() {
         CHECK(nine.altar_count == 1 && nine.altars[0] == 50);  // listed, though it gives the base no id
     }
 
+    // ---- a listing that keeps growing (never on the tick thread): 4 finds, then the entities the last find wrote ----
+    {
+        int finds = 0;
+        uint32_t total = 100;
+        std::vector<KilnEntity> buf;
+        const uint32_t got = find_all(&buf, [&](KilnEntity* out, uint32_t cap, uint32_t* n) {
+            ++finds;
+            total += 1000;  // more every call than the last growth allowed for
+            *n = total;
+            for (uint32_t i = 0; i < cap && i < total; ++i) out[i] = 1 + i;
+            return total > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+        });
+        bool written = got > 0 && got <= buf.size();  // every entity counted was written by a find (no zero tail)
+        for (uint32_t i = 0; written && i < got; ++i) written = buf[i] == 1 + i;
+        CHECK(finds == 4 && written && got < total);
+    }
+
     // ---- find fails: no altars (no such component here, the wrong thread) ----
     for (const KilnResult rc : {KILN_ERR_NOT_FOUND, KILN_ERR_WRONG_THREAD, KILN_ERR_UNAVAILABLE}) {
         FakeAltars w;
@@ -352,7 +370,7 @@ int main() {
                   KILN_CRAFT_SOURCE_GEMS == 16 && KILN_CRAFT_SOURCE_ALTAR == 32 &&
                   KILN_CRAFT_SOURCE_STOCK_GEMS == 32 && KILN_CRAFT_SOURCE_STOCK_ALTAR == 64 &&
                   KILN_STATIONS_MAX_GEM_STOCK == 1024 && KILN_STATIONS_MAX_ALTAR_STOCK == 1024);
-    // 0.2.0-dev.33.18: base_altars after set_altar_stock, its 20-byte rows; KilnStationBase unchanged
+    // 0.2.0-dev.33.17: base_altars after set_altar_stock, its 20-byte rows; KilnStationBase unchanged
     static_assert(offsetof(KilnStationsApi, base_altars) == 368 && sizeof(KilnStationsApi) == 376 &&
                   sizeof(KilnStationAltar) == 20 && offsetof(KilnStationAltar, id) == 4 && KILN_STATIONS_MAX_ALTARS == 16 &&
                   sizeof(KilnStationBase) == 432 && offsetof(KilnStationBase, altar_count) == 24 && offsetof(KilnStationBase, altars) == 28);
@@ -801,6 +819,32 @@ int main() {
         CHECK(w.size() == 2 && after.size() == 1 && after[0].r.station == 11);
         auto all = take_if(&after, [](const Req&) { return true; });
         CHECK(all.size() == 1 && after.empty());
+    }
+    // ---- 0.2.0-dev.33.17: the queue has no fixed size: one pass drops many, in order, from a vector or a deque ----
+    {
+        std::deque<Req> ready(20000);
+        for (uint32_t i = 0; i < ready.size(); ++i) {
+            ready[i].ticket = i + 1;
+            ready[i].submitted = i < 15000 ? 1 : 300;  // the first 15,000 are stale at step 260
+        }
+        std::vector<uint64_t> dropped;
+        drop_if(&ready, [](const Req& q) { return 260 > q.submitted + 250; }, [&](const Req& q) { dropped.push_back(q.ticket); });
+        bool ordered = dropped.size() == 15000 && ready.size() == 5000;
+        for (uint32_t i = 0; ordered && i < dropped.size(); ++i) ordered = dropped[i] == i + 1;
+        for (uint32_t i = 0; ordered && i < ready.size(); ++i) ordered = ready[i].ticket == 15001 + i;
+        CHECK(ordered);
+        // every other one, from the middle out: the rest keep their order
+        drop_if(&ready, [](const Req& q) { return q.ticket % 2 == 0; }, [](const Req&) {});
+        bool kept = ready.size() == 2500;
+        for (uint32_t i = 0; kept && i < ready.size(); ++i) kept = ready[i].ticket == 15001 + 2 * i;
+        CHECK(kept);
+        std::vector<Req> after(5000);
+        for (uint32_t i = 0; i < after.size(); ++i) after[i].r.station = i % 3 ? 7 : 8;
+        auto mine = take_if(&after, [](const Req& q) { return q.r.station == 8; });
+        CHECK(mine.size() == 1667 && after.size() == 3333 &&
+              std::all_of(after.begin(), after.end(), [](const Req& q) { return q.r.station == 7; }));
+        drop_if(&ready, [](const Req&) { return true; }, [](const Req&) {});
+        CHECK(ready.empty());
     }
 
     // ---- one step's requests: withdrawals in order, after the action passed ----

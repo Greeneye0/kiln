@@ -37,7 +37,7 @@ public static partial class Stations
     /// loaded); false when it holds for this session only (an entity the save does not keep, or kiln.saves is off).
     /// Opting out returns true when nothing is left kept.</returns>
     /// <exception cref="ArgumentException">The entity is none, or no production station.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread; or, on a Kiln before 0.2.0-dev.33.18, 4096 stations
+    /// <exception cref="InvalidOperationException">Not on the tick thread; or, on a Kiln before 0.2.0-dev.33.17, 4096 stations
     /// were opted in already (any number since).</exception>
     /// <exception cref="KilnUnavailableException"><c>stations.output_sources</c> is off, or no server world here.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability(OutputSourcesCapability)]

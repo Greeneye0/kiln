@@ -485,7 +485,7 @@ internal interface IStationsBackend
     bool HasFillUi { get; }
     int SetFillAnswers(StationsNative.FillAnswer[] rows);
     (int Rc, StationsNative.FillKey[] Keys) FillAsks();
-    /// <summary>The table has <c>base_altars</c> (every altar of a base, 0.2.0-dev.33.18).</summary>
+    /// <summary>The table has <c>base_altars</c> (every altar of a base, 0.2.0-dev.33.17).</summary>
     bool HasBaseAltars => false;
     /// <summary>Every altar of base record <paramref name="index"/>, in Kiln's altar order (native <c>base_altars</c>): the
     /// record's <see cref="StationsNative.Base.Altars"/> are its first 16.</summary>
@@ -915,7 +915,7 @@ internal static unsafe partial class StationsCore
             new WorldPosition(b.Max.X, b.Max.Y, b.Max.Z), (int)b.StorageCount, (int)b.WaterCount, (int)b.ZoneCount, (int)b.StationCount);
     }
 
-    /// <summary>A base whose record lists 16 altars may have more (0.2.0-dev.33.18): base_altars lists every one, from the same
+    /// <summary>A base whose record lists 16 altars may have more (0.2.0-dev.33.17): base_altars lists every one, from the same
     /// scan and in the same order, so its first 16 are the record's. When they are not (the record index names another base
     /// by now) or the table has no base_altars, the record's 16 stay.</summary>
     private static List<BaseAltar>? AllAltars(uint index, List<BaseAltar> first)

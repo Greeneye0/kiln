@@ -66,7 +66,7 @@ public sealed unsafe class BaseMembersTests : IDisposable
     [Fact]
     public void A_big_base_s_members_are_found_by_any_of_its_altars()
     {
-        // 0.2.0-dev.33.18: a base of 40 altars lists them all, so a membership kept by its 30th altar is the base's
+        // 0.2.0-dev.33.17: a base of 40 altars lists them all, so a membership kept by its 30th altar is the base's
         var (record, rows) = StationsTests.BigBase(1, 40);
         _fake.BaseRows.Add(record);
         _fake.AltarRows[1] = rows;

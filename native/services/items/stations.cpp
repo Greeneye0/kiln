@@ -43,6 +43,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -121,7 +122,7 @@ using namespace stations;
 // 0.2.0-dev.32.15: why a fill refuses when the op record captures did not resolve (transaction_layout.h)
 constexpr const char* kNoOpLayout = "station fills are off on this build: the inventory op record's layout did not resolve";
 constexpr const char* kProgram = "kiln_items_stations";
-// 0.2.0-dev.33.18: no fixed caps on what the world holds or what mods ask for. The action queue, the opted-in output
+// 0.2.0-dev.33.17: no fixed caps on what the world holds or what mods ask for. The action queue, the opted-in output
 // stations and the scans of the world's stations and altars all grow (before: 1024 waiting actions, 4096 opted-in
 // stations, 4096 stations and 64 altars in the whole world). What stays bounded is cost per step, not count: the program
 // runs kPerStep actions a step and answers DROPPED for one it did not run within kTimeoutSteps.
@@ -283,7 +284,7 @@ struct Callback {
     void* user;
 };
 std::vector<Req> g_incoming;  // submitted, SELECT not checked yet (g_mu)
-std::vector<Req> g_ready;     // the program takes them (g_mu)
+std::deque<Req> g_ready;      // the program takes them, the oldest first (g_mu; a deque: the program takes from the front)
 std::vector<Req> g_after;     // STOP after craft, waiting for the cycle's end (program thread only, under g_mu)
 std::vector<KilnStationResult> g_done;  // g_mu
 std::unordered_map<uint64_t, Callback> g_callbacks;  // g_mu
@@ -303,7 +304,7 @@ std::unordered_map<KilnEntity, Wrote> g_wrote;
 // once grown): a STOP waiting for the cycle's end takes them as the cycle's start, not as a new cycle (after_craft_due)
 std::vector<std::pair<KilnEntity, int64_t>> g_moved_starts;
 
-// ---- station outputs as crafting stock: the opted-in stations (g_mu), this session's; any number (since 0.2.0-dev.33.18) ----
+// ---- station outputs as crafting stock: the opted-in stations (g_mu), this session's; any number (since 0.2.0-dev.33.17) ----
 CraftSourceRegistry g_registered;
 std::vector<KilnEntity> g_sources;  // sorted, unique
 
@@ -323,7 +324,7 @@ std::vector<KilnEntity> g_stations;  // the last scan (tick thread)
 std::vector<KilnEntity> g_station_buf;  // scan_stations' find buffer, grown to the world's stations (tick thread)
 uint64_t g_stations_step = 0;
 // The last scan of the world's altars (tick thread): every altar, in Kiln's altar order (stations_logic.h altar_before),
-// and each base record's id from them. Since 0.2.0-dev.33.18 (before: at most 64 altars in the whole world, in the
+// and each base record's id from them. Since 0.2.0-dev.33.17 (before: at most 64 altars in the whole world, in the
 // entity map's order, so past 64 the altars found and the bases' ids could change from load to load).
 std::vector<ScannedAltar> g_altars;
 std::vector<KilnEntity> g_altar_buf;  // scan_altars' find buffer
@@ -4128,7 +4129,7 @@ void push_event(const KilnStationEvent& ev) {
 }
 
 // The stations of the world (a scan of the entity map through kiln.world), at most every kScanEvery steps: every one
-// (since 0.2.0-dev.33.18; before, at most 4096).
+// (since 0.2.0-dev.33.17; before, at most 4096).
 void scan_stations(uint64_t step, void* sys, bool events) {
     g_stations_step = step ? step : 1;
     const uint32_t n =
@@ -4172,9 +4173,9 @@ void scan_stations(uint64_t step, void* sys, bool events) {
             ++it;
         }
     }
-    g_stations = ids;
-    g_scanned = true;
     g_station_count.store(static_cast<uint32_t>(ids.size()), std::memory_order_relaxed);
+    g_stations = std::move(ids);
+    g_scanned = true;
     g_scanned_any.store(true, std::memory_order_relaxed);
 }
 
@@ -4323,7 +4324,7 @@ KilnResult KILN_CALL t_base_of(KilnEntity e, KilnStationBase* out) {
     return t_base_at_position(&p, out);
 }
 
-// 0.2.0-dev.33.18: every altar of base `index` (KilnStationBase lists the first 16), in Kiln's altar order: the same scan
+// 0.2.0-dev.33.17: every altar of base `index` (KilnStationBase lists the first 16), in Kiln's altar order: the same scan
 // and order as base_at's, so its first 16 are base_at's altars and altar_ids.
 KilnResult KILN_CALL t_base_altars(uint32_t index, KilnStationAltar* out, uint32_t capacity, uint32_t* out_count) {
     if (!out_count || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
@@ -4478,7 +4479,7 @@ KilnResult KILN_CALL t_station_read(KilnEntity e, KilnStation* out) {
     }
     {
         std::lock_guard lock(g_mu);
-        auto waits = [&](const std::vector<Req>& l) {
+        auto waits = [&](const auto& l) {
             return std::any_of(l.begin(), l.end(), [&](const Req& q) {
                 return q.r.station == e && q.r.action == KILN_STATION_STOP && (q.r.flags & KILN_STATION_AFTER_CRAFT);
             });
@@ -6604,7 +6605,7 @@ const KilnStationsApi kTable = {
     &t_respec_sources,   // respec-apis (0.2.0-dev.32.11)
     &t_set_gem_stock,    // GitHub #210
     &t_set_altar_stock,  // GitHub #211
-    &t_base_altars,      // 0.2.0-dev.33.18: every altar of a base
+    &t_base_altars,      // 0.2.0-dev.33.17: every altar of a base
 };
 
 bool sym(const char* name, uintptr_t* out) {
@@ -7699,19 +7700,16 @@ void stations_pre(uint64_t step) {
         for (auto& r : refused) g_done.push_back(r);
         const int state = g_state.load();
         const bool off = g_off.load() || state == KILN_ITEMS_PROGRAM_NONE;
-        for (auto i = g_ready.begin(); i != g_ready.end();) {
-            const bool stale = step > i->submitted + kTimeoutSteps;
-            if (off || stale) {
-                KilnStationResult res = result_base(*i);
+        // one pass (no fixed queue size since 0.2.0-dev.33.17: erasing one at a time would be quadratic)
+        drop_if(
+            &g_ready, [&](const Req& q) { return off || step > q.submitted + kTimeoutSteps; },
+            [&](const Req& q) {
+                KilnStationResult res = result_base(q);
                 finish(&res, off ? KILN_STATION_UNAVAILABLE : KILN_STATION_DROPPED,
                        off ? "kiln.stations' actions went off" : "kiln_items_stations did not run it within 10 s");
                 res.step = step;
                 g_done.push_back(res);
-                i = g_ready.erase(i);
-                continue;
-            }
-            ++i;
-        }
+            });
         if (off) {  // the program no longer runs: the stops waiting for a cycle's end are answered too
             for (const Req& q : take_if(&g_after, [](const Req&) { return true; })) {
                 KilnStationResult res = result_base(q);
@@ -7729,14 +7727,17 @@ void stations_pre(uint64_t step) {
 void stations_world_closed() {
     {
         std::lock_guard lock(g_mu);
-        for (auto* list : {&g_incoming, &g_ready, &g_after}) {
-            for (const Req& q : *list) {
+        auto drop_all = [](auto& list) {
+            for (const Req& q : list) {
                 KilnStationResult res = result_base(q);
                 finish(&res, KILN_STATION_DROPPED, "the server world closed");
                 g_done.push_back(res);
             }
-            list->clear();
-        }
+            list.clear();
+        };
+        drop_all(g_incoming);
+        drop_all(g_ready);
+        drop_all(g_after);
         g_pending_n.store(0, std::memory_order_release);
         g_wrote.clear();
         g_ring.clear();
