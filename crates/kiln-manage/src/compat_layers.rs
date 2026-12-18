@@ -1,7 +1,8 @@
 //! (0.2.0-dev.33.17, MrIngramm) Windows' compatibility settings of a program: the Compatibility tab of its
 //! Properties writes one value per program to `AppCompatFlags\Layers`, named by the program's full path, in HKCU (the
 //! player's own: "Run this program as an administrator" ticked on the tab) or HKLM ("Change settings for all users").
-//! The value is a list of words: markers (`~`, `$`) and layers (`RUNASADMIN`, `HIGHDPIAWARE`, `WIN8RTM`, ...).
+//! The value is a list of words: markers (`~`, `$`; any word without a letter or digit) and layers (`RUNASADMIN`,
+//! `HIGHDPIAWARE`, `WIN8RTM`, ...), any case, separated by any run of spaces.
 //!
 //! `RUNASADMIN` on `shroudforge.exe` makes every start of it from the game (which runs without administrator rights)
 //! fail with Windows error 740: ShroudForge's Modloader and World Editor windows and its keyboard helper do not open.
@@ -50,8 +51,9 @@ impl Layer {
     }
 }
 
+/// `~`, `$` and any other word without a letter or digit: a marker, not a layer.
 fn marker(word: &str) -> bool {
-    word == "~" || word == "$"
+    !word.chars().any(char::is_alphanumeric)
 }
 
 /// The value asks Windows to run the program as administrator (`RUNASADMIN`, any case).
@@ -93,9 +95,26 @@ pub fn concerning(all: Vec<Layer>, game: &Path, launcher: Option<&Path>) -> Vec<
     out
 }
 
+/// The program's file name (`shroudforge.exe`) from a value's path.
+pub fn program(path: &str) -> &str {
+    path.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+/// The file names of these values' programs, each once (Windows names compare without case), in their order.
+pub fn programs<'a>(layers: &[&'a Layer]) -> Vec<&'a str> {
+    let mut out: Vec<&str> = Vec::new();
+    for l in layers {
+        let p = program(&l.path);
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(p)) {
+            out.push(p);
+        }
+    }
+    out
+}
+
 /// What to untick for a value with `RUNASADMIN`, in the player's words.
 pub fn untick_advice(l: &Layer) -> String {
-    let exe = l.path.rsplit(['\\', '/']).next().unwrap_or(&l.path);
+    let exe = program(&l.path);
     match l.scope {
         Scope::User => format!(
             "right-click {exe}, open Properties > Compatibility and untick \"Run this program as an administrator\""
@@ -106,22 +125,38 @@ pub fn untick_advice(l: &Layer) -> String {
     }
 }
 
-/// HKCU's and HKLM's `Layers` values (read only), or why they could not be read.
+/// A value's text: REG_SZ or REG_EXPAND_SZ, also when another program wrote it without its terminating NUL (the
+/// registry reader keeps such text as raw bytes); None for any other type.
+#[cfg(any(windows, test))]
+fn value_text(d: &crate::doctor::admin::RegData) -> Option<String> {
+    use crate::doctor::admin::RegData;
+    const REG_SZ: u32 = 1;
+    const REG_EXPAND_SZ: u32 = 2;
+    match d {
+        RegData::Sz(s) | RegData::ExpandSz(s) => Some(s.clone()),
+        RegData::Other { kind: REG_SZ | REG_EXPAND_SZ, bytes } => {
+            let w: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            Some(String::from_utf16_lossy(&w).trim_end_matches('\0').to_string())
+        }
+        _ => None,
+    }
+}
+
+/// HKCU's and HKLM's `Layers` values (read only: the registry is opened for reading values, never written), or why the
+/// player's own (HKCU) could not be read. HKLM's (all users) may be closed to an account without administrator rights:
+/// then only HKCU's are listed, quietly.
 #[cfg(windows)]
 pub fn read() -> std::result::Result<Vec<Layer>, String> {
     use crate::doctor::admin::{Registry, win::Hklm};
     let mut out = Vec::new();
-    let mut errors = Vec::new();
     for (scope, reg) in [(Scope::User, Hklm::current_user()), (Scope::AllUsers, Hklm::new())] {
         match reg.values(LAYERS_KEY) {
             Ok(values) => out.extend(values.into_iter().filter_map(|(path, d)| {
-                Some(Layer { scope, path, value: d.string()?.to_string() })
+                Some(Layer { scope, path, value: value_text(&d)? })
             })),
-            Err(e) => errors.push(format!("{}: {}", scope.hive(), e.message)),
+            Err(e) if scope == Scope::User => return Err(format!("{}: {}", scope.hive(), e.message)),
+            Err(_) => {}
         }
-    }
-    if out.is_empty() && !errors.is_empty() {
-        return Err(errors.join("; "));
     }
     Ok(out)
 }
@@ -141,6 +176,8 @@ mod tests {
         assert!(!run_as_admin("~ RUNASINVOKER"));
         assert!(!run_as_admin("~ NOTRUNASADMIN"));
         assert!(!run_as_admin(""));
+        assert!(run_as_admin("  $  ~\tRunAsAdmin  "), "extra spaces, tabs, mixed case");
+        assert!(!run_as_admin("~ RUNASADMIN2"));
     }
 
     #[test]
@@ -152,6 +189,22 @@ mod tests {
         assert_eq!(without_run_as_admin("RUNASADMIN"), None);
         assert_eq!(without_run_as_admin("~ RunAsAdmin  DISABLEDXMAXIMIZEDWINDOWEDMODE").as_deref(), Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE"));
         assert_eq!(without_run_as_admin("~ HIGHDPIAWARE").as_deref(), Some("~ HIGHDPIAWARE"));
+        assert_eq!(without_run_as_admin("  ~   runAsAdmin\tHIGHDPIAWARE  ").as_deref(), Some("~ HIGHDPIAWARE"), "spaces and tabs");
+        assert_eq!(without_run_as_admin("# ~ RUNASADMIN"), None, "any word without a letter is a marker");
+        assert_eq!(without_run_as_admin(""), None);
+        assert_eq!(without_run_as_admin("$ ~ win8rtm RUNASADMIN").as_deref(), Some("$ ~ win8rtm"), "case kept");
+    }
+
+    #[test]
+    fn value_text_reads_text_values_also_without_their_nul() {
+        use crate::doctor::admin::RegData;
+        let bytes = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        assert_eq!(value_text(&RegData::Sz("~ RUNASADMIN".into())).as_deref(), Some("~ RUNASADMIN"));
+        assert_eq!(value_text(&RegData::ExpandSz("~ RUNASADMIN".into())).as_deref(), Some("~ RUNASADMIN"));
+        assert_eq!(value_text(&RegData::Other { kind: 1, bytes: bytes("~ RUNASADMIN") }).as_deref(), Some("~ RUNASADMIN"));
+        assert_eq!(value_text(&RegData::Other { kind: 2, bytes: bytes("~ RUNASADMIN\0\0") }).as_deref(), Some("~ RUNASADMIN"));
+        assert_eq!(value_text(&RegData::Dword(1)), None);
+        assert_eq!(value_text(&RegData::Other { kind: 3, bytes: bytes("~ RUNASADMIN") }), None);
     }
 
     #[test]
@@ -190,6 +243,17 @@ mod tests {
             (Scope::AllUsers, r"F:\Games\Enshrouded\shroudforge\shroudforge.exe"),
         ]);
         assert!(got[1].run_as_admin() && !got[0].run_as_admin());
+    }
+
+    #[test]
+    fn programs_are_named_once() {
+        let l = |scope, path: &str| Layer { scope, path: path.into(), value: "~ RUNASADMIN".into() };
+        let a = l(Scope::User, r"F:\G\shroudforge\shroudforge.exe");
+        let b = l(Scope::AllUsers, r"f:\g\shroudforge\ShroudForge.exe");
+        let c = l(Scope::User, r"F:\G\enshrouded.exe");
+        assert_eq!(programs(&[&a, &b, &c]), vec!["shroudforge.exe", "enshrouded.exe"]);
+        assert_eq!(program("C:/x/kiln-launcher.exe"), "kiln-launcher.exe");
+        assert_eq!(program("kiln-launcher.exe"), "kiln-launcher.exe");
     }
 
     #[test]

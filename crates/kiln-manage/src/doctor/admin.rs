@@ -114,7 +114,7 @@ impl RegData {
         }
     }
 
-    pub(crate) fn string(&self) -> Option<&str> {
+    fn string(&self) -> Option<&str> {
         match self {
             RegData::Sz(s) | RegData::ExpandSz(s) => Some(s),
             _ => None,

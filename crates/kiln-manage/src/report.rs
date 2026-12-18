@@ -4571,15 +4571,21 @@ fn compat_layers_section(cx: &mut Ctx<'_>, input: &ReportInput, game: &Path) -> 
     }
     let admin: Vec<&cl::Layer> = layers.iter().filter(|l| l.run_as_admin()).collect();
     if !admin.is_empty() {
+        let names = cl::programs(&admin);
+        let names = match names.split_last() {
+            Some((last, [])) => last.to_string(),
+            Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+            None => String::new(),
+        };
         let each: Vec<String> = admin.iter().map(|l| format!("{} ({}: {})", l.path, match l.scope {
             Scope::User => "for this account",
             Scope::AllUsers => "for all users",
         }, cl::untick_advice(l))).collect();
         cx.find("compat-run-as-admin", Level::Warning, format!(
-            "Windows is set to run {} as administrator. The game runs without administrator rights, so a program it starts \
-             that Windows wants to run as administrator fails with error 740 (ShroudForge's Modloader and World Editor windows \
-             and its keyboard helper; Kiln 0.2.0-dev.33.17 and later start them without it). To change it: {}.",
-            if admin.len() == 1 { "this program" } else { "these programs" }, each.join("; ")));
+            "Windows is set to run {names} as administrator. A game that runs without administrator rights can't start a \
+             program set that way (Windows error 740): before Kiln 0.2.0-dev.33.17 this stopped ShroudForge's Modloader \
+             and World Editor windows and its keyboard helper, which Kiln now starts anyway. To change it: {}.",
+            each.join("; ")));
     }
     Some(out)
 }

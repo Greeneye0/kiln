@@ -7168,8 +7168,19 @@ fn compat_layers_section_lists_the_game_folder_values() {
     let n = finding(&r, "compat-run-as-admin");
     assert_eq!(n.level, Level::Warning);
     assert!(n.text.contains("error 740") && n.text.contains("untick \"Run this program as an administrator\"")
-        && n.text.contains("\"Change settings for all users\"") && n.text.contains("these programs"), "{}", n.text);
+        && n.text.contains("\"Change settings for all users\""), "{}", n.text);
+    assert!(n.text.starts_with("Windows is set to run shroudforge.exe as administrator. "), "one program, named once: {}", n.text);
+    assert!(!n.text.contains("The game runs without"), "the report does not know how the game runs: {}", n.text);
     assert!(!n.text.contains(&f.root.to_string_lossy().to_string()), "{}", n.text);
+
+    // two programs: both named
+    input.compat_layers = Some(Ok(vec![
+        layer(Scope::User, &sf, "~ RUNASADMIN"),
+        layer(Scope::User, &format!("{}/enshrouded.exe", f.game.display()), "$ ~ RunAsAdmin"),
+    ]));
+    let r = build(&input);
+    let n = finding(&r, "compat-run-as-admin");
+    assert!(n.text.starts_with("Windows is set to run enshrouded.exe and shroudforge.exe as administrator. "), "{}", n.text);
 
     // display settings only: listed, no finding
     input.compat_layers = Some(Ok(vec![layer(Scope::User, &sf, "~ HIGHDPIAWARE")]));
