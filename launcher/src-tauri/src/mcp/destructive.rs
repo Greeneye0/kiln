@@ -85,7 +85,7 @@ pub fn tools() -> Vec<ToolDef> {
             &["game_id", "finding_id"], "doctor_repair", (|c, a| Box::pin(doctor_repair(c, a)), |a| Box::pin(ask_doctor_repair(a)))),
         destructive("doctor_undo", "Undo a Kiln Doctor repair",
             "Puts back what one of Kiln Doctor's repairs changed (a record of doctor_scan's history that can be undone), as the Doctor \
-             page's Undo: only while the files are still as the repair left them. Needs confirm: true and the player's Yes in the launcher.",
+             page's Undo: only while the files (or, for compat-layers, the Windows settings) are still as the repair left them. Needs confirm: true and the player's Yes in the launcher.",
             json!({"game_id": st("The game (status)."), "record_id": st("The repair's id (doctor_scan's history).")}),
             &["game_id", "record_id"], "doctor_undo", (|c, a| Box::pin(doctor_undo(c, a)), |a| Box::pin(ask_doctor_undo(a)))),
     ]

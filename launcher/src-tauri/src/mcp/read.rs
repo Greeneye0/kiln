@@ -74,7 +74,9 @@ pub fn tools() -> Vec<ToolDef> {
             "Kiln Doctor's check of a game, as the launcher's Doctor page shows it: the problems it finds (the game's data files are not \
              Steam's and there is no clean copy, another loader's own loader makes Kiln step aside, chain-load lines name missing DLLs, \
              Kiln's files are missing or changed, mods in the game folder the profile does not load, a mod needs a newer Kiln, Steam's \
-             PreferSystem32), each with its fix, and the repairs that ran (newest first). Reads only. A fix of kind \"doctor\" runs with \
+             PreferSystem32, Windows compatibility settings such as \"Run as administrator\" on the game, ShroudForge or the \
+             launcher: compat-layers for this account, compat-layers-all-users for all users, whose fix is the launcher's \
+             Windows settings behind Windows' administrator prompt), each with its fix, and the repairs that ran (newest first). Reads only. A fix of kind \"doctor\" runs with \
              doctor_repair; the others are the launcher's own pages or steps for the player.",
             obj(json!({"game_id": st("The game (status).")}), &["game_id"]), "doctor_scan", |c, a| Box::pin(doctor_scan(c, a))),
         read("servers_list", "List servers", "The dedicated servers the launcher knows: id, name, runner, folder, port. Remote and rented ones are listed but managed in the launcher only.",
