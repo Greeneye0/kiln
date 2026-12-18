@@ -7,9 +7,12 @@
 //! every place where the live code differed from the exe file's, with the module its jump or redirected call goes into
 //! (`by`; kiln-core follows a relay stub to the module it serves). A patch is that module's mod's
 //! ([`Attribution`]): a Library mod by its folder (`.kiln-library.json` in Kiln's game-folder copy, a Library or Copy-mode
-//! path), else by its folder's name among the profile's mods, else the DLL itself. Kiln's own patches go into its
-//! detours (no module) or Kiln's own folders; foreign files in `kiln/chain` and `kiln/profiles` still count. Kiln mods
-//! and plugins chain through Kiln's hooks and registries: none of them count.
+//! path), a player's own `greeneye/<id>/` folder by its own `mod.json` (that names the folder and this DLL), else by its
+//! folder's name among the profile's mods, else the DLL itself. Greeneye's hot-reload shadow copies,
+//! `<mod folder>/.hot/<stem>.<pid>.<n>.dll`, are their mod's when the stem is its `mod.json` `dll` (one mod across
+//! starts, whatever the process id). Kiln's own patches go into its detours (no module) or Kiln's own folders; foreign
+//! files in `kiln/chain` and `kiln/profiles` still count. Kiln mods and plugins chain through Kiln's hooks and
+//! registries: none of them count.
 //!
 //! Two mods meet ([`ClashHow`]) when
 //! - `bytes`: their patched ranges overlap (not proof of breakage: hooks may chain);
@@ -25,6 +28,14 @@
 //! Patches of one mod (or of one DLL Kiln knows no mod for) never pair. A pair a compat rule already names (one `when`
 //! matcher for each side, e.g. the curated Creative Mode + Building Tools warnings, which warn before the first start)
 //! is left to that rule ([`ForeignClashes::curated`]). A mod switched off in the profile since that start ends its pairs.
+//!
+//! Pairs left to their engine (kiln#343, 0.2.0-dev.33.15): two mods of one engine that only share a function (every
+//! place `function`: no byte in common, no startup scan hit) go to [`ForeignClashes::engine_managed`] instead of the
+//! warning when both mods' own manifests say their engine manages that (`"kilnSharedFunctions": "engine"`, read from
+//! Greeneye's `mod.json`) and Kiln is certain whose every module of both is ([`ClashMod::engine_managed`]: Kiln's copy,
+//! the Library, Copy mode, or the player's own `greeneye/<id>/` folder; a shadow copy only of this start's process).
+//! `bytes`, `needs`, a compat rule's pair, two engines, a mod of no known engine and one uncertain module keep the
+//! warning. Mechanism, not policy: the mod's author opts in, the pair stays in the data and in the launcher log.
 
 use crate::compat::{self, CodePatchRow, HooksState, Matcher, SourcedRule};
 use crate::game::{GameInstall, GameKind};
@@ -51,6 +62,14 @@ const MAX_OWNERS: usize = 256;
 const MAX_DLLS: usize = 32;
 const MAX_LABEL: usize = 260;
 const MAX_SCAN_SYMBOLS: usize = 1024;
+/// The top-level key of a mod's own manifest, and its one value, that leave same-function pairs between mods of its
+/// engine to that engine (#343). Any other value, or a value that is no string, is no opt-in.
+pub const SHARED_FUNCTIONS_KEY: &str = "kilnSharedFunctions";
+pub const SHARED_FUNCTIONS_ENGINE: &str = "engine";
+/// Greeneye's shadow copies' folder in a mod's folder (hot reload, native/plugins/greeneye/src/hot.cpp `Load`).
+pub const HOT_DIR: &str = ".hot";
+const GREENEYE_MANIFEST: &str = "mod.json";
+const MAX_MANIFEST_BYTES: u64 = 64 << 10;
 
 /// How two mods meet, worst first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -84,6 +103,11 @@ pub struct ClashMod {
     /// The version in the profile (else the Library's newest when known; None for an unmanaged DLL).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// Kiln is certain whose this module is, it is the DLL the mod's own manifest names (or a shadow copy this start
+    /// made of it), and that manifest leaves same-function pairs with mods of its engine to that engine
+    /// (`"kilnSharedFunctions": "engine"`, #343). A mod is so only while every one of its modules is ([`sites`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub engine_managed: bool,
 }
 
 impl ClashMod {
@@ -159,6 +183,10 @@ pub struct ForeignClashes {
     /// Pairs the player marked OK for this profile (each tied to both mods' versions).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub acknowledged: Vec<AcknowledgedClash>,
+    /// Pairs left to their engine (#343): two mods of one engine, both [`ClashMod::engine_managed`], whose places are
+    /// all `function`. No warning; the Mods page lists them with the hidden warnings, the launcher log names them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub engine_managed: Vec<ForeignClash>,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -272,7 +300,111 @@ fn unknown(m: &PatchModule) -> ClashMod {
     let p = parts(&path);
     let name = if p.len() > 1 { format!("{} ({lead}{})", m.file, p[..p.len() - 1].join("/")) } else { m.file.clone() };
     ClashMod { kind: None, id: None, name, modules: vec![m.file.clone()],
-        module_path: (!path.is_empty()).then(|| format!("{lead}{}", p.join("/"))), on: None, version: None }
+        module_path: (!path.is_empty()).then(|| format!("{lead}{}", p.join("/"))), on: None, version: None, engine_managed: false }
+}
+
+fn add_module(modules: &mut Vec<String>, name: &str) {
+    if modules.len() < MAX_DLLS && !modules.iter().any(|m| m.eq_ignore_ascii_case(name)) {
+        modules.push(name.to_string());
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// a Greeneye mod's own mod.json (#343)
+
+/// What Kiln takes from a Greeneye mod's own `mod.json` to name its DLLs: only what Greeneye Loader reads the same way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GreeneyeManifest {
+    /// The top-level `id`, which Greeneye's flat key search finds first too.
+    id: String,
+    /// The DLL Greeneye loads (`dll`, else `<id>.dll`): a bare `*.dll` file name in the mod's folder.
+    dll: String,
+    /// Trimmed, at most [`MAX_LABEL`] characters, no control characters.
+    name: Option<String>,
+    version: Option<String>,
+    /// `"kilnSharedFunctions": "engine"` at the top level.
+    shared: bool,
+}
+
+impl GreeneyeManifest {
+    /// What `file` is of this mod's DLL: the DLL itself in the mod's folder (`Some(None)`), or a shadow copy in its
+    /// `.hot/` (`in_hot`) made by process `pid` (`Some(Some(pid))`). None for anything else: a helper DLL, another
+    /// stem, a malformed generation.
+    fn dll_form(&self, file: &str, in_hot: bool) -> Option<Option<u64>> {
+        if !in_hot {
+            return self.dll.eq_ignore_ascii_case(file).then_some(None);
+        }
+        let (stem, pid, _) = hot_name(file)?;
+        // `dll` ends in ".dll" (checked when read): its stem is what hot.cpp names the copy by
+        self.dll[..self.dll.len() - 4].eq_ignore_ascii_case(stem).then_some(Some(pid))
+    }
+}
+
+/// Greeneye's name for a shadow copy (hot.cpp `Load`): `<stem>.<pid>.<generation>.dll`, both numbers as
+/// `std::to_wstring` writes a Windows process id and a generation counted from 1 (decimal, no sign, no leading zero,
+/// 32 bit). None for any other name.
+fn hot_name(file: &str) -> Option<(&str, u64, u32)> {
+    let cut = file.len().checked_sub(4)?;
+    let rest = file.get(cut..).filter(|x| x.eq_ignore_ascii_case(".dll")).map(|_| &file[..cut])?;
+    let (rest, generation) = rest.rsplit_once('.')?;
+    let (stem, pid) = rest.rsplit_once('.')?;
+    let decimal = |s: &str| !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit());
+    if stem.is_empty() || !decimal(pid) || !decimal(generation) {
+        return None;
+    }
+    Some((stem, u64::from(pid.parse::<u32>().ok()?), generation.parse::<u32>().ok()?))
+}
+
+/// A bare DLL file name in a mod's own folder (no folder part, no Windows path syntax).
+fn is_dll_file_name(s: &str) -> bool {
+    s.len() > 4 && s.len() <= MAX_LABEL && !s.contains(['/', '\\']) && game_relative(s)
+        && s.get(s.len() - 4..).is_some_and(|x| x.eq_ignore_ascii_case(".dll"))
+}
+
+/// Greeneye Loader's read of a string field (native/plugins/greeneye/src/greeneye_json.h `FindKey` + `JsonString`):
+/// the first `"key"` anywhere in the file (in a comment or a nested object too), the first ':' after it, blanks, then a
+/// quoted string up to the next '"' or NUL, `\x` read as `x`. None where Greeneye takes its fallback instead.
+fn greeneye_flat(bytes: &[u8], key: &str) -> Option<Vec<u8>> {
+    let quoted = format!("\"{key}\"");
+    let at = bytes.windows(quoted.len()).position(|w| w == quoted.as_bytes())? + quoted.len();
+    let mut i = at + bytes[at..].iter().position(|&b| b == b':')? + 1;
+    while matches!(bytes.get(i), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+        i += 1;
+    }
+    if bytes.get(i) != Some(&b'"') {
+        return None;
+    }
+    i += 1;
+    let mut out = Vec::new();
+    while let Some(&c) = bytes.get(i).filter(|&&c| c != b'"' && c != 0) {
+        if c == b'\\' && bytes.get(i + 1).is_some_and(|&n| n != 0) {
+            i += 1;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    Some(out)
+}
+
+/// The author's `mod.json` at the top of `folder` (not Kiln's: [`crate::updates::coordinator::authored_manifest`],
+/// at most 64 KiB, no linked folder or file), when Greeneye Loader reads the same `id` and `dll` from it. Its id is
+/// otherwise uncertain: whatever the file says then, nothing is left to the engine.
+fn read_greeneye_manifest(folder: &Path) -> Option<GreeneyeManifest> {
+    let (bytes, root) = crate::updates::coordinator::authored_manifest(folder, GREENEYE_MANIFEST, MAX_MANIFEST_BYTES)?;
+    let id = root.get("id")?.as_str()?.to_string();
+    if greeneye_flat(&bytes, "id")? != id.as_bytes() {
+        return None;
+    }
+    let default = format!("{id}.dll");
+    let dll = root.get("dll").and_then(crate::jsonc::Node::as_str).map(str::to_string).unwrap_or_else(|| default.clone());
+    if greeneye_flat(&bytes, "dll").unwrap_or_else(|| default.into_bytes()) != dll.as_bytes() || !is_dll_file_name(&dll) {
+        return None;
+    }
+    let text = |key: &str| root.get(key).and_then(crate::jsonc::Node::as_str).map(str::trim)
+        .filter(|s| !s.is_empty() && s.chars().count() <= MAX_LABEL && !s.chars().any(char::is_control)).map(str::to_string);
+    let opt_in: Vec<_> = root.members().iter().filter(|m| m.key == SHARED_FUNCTIONS_KEY).collect();
+    let shared = !opt_in.is_empty() && opt_in.iter().all(|m| m.value.as_str() == Some(SHARED_FUNCTIONS_ENGINE));
+    Some(GreeneyeManifest { id, dll, name: text("name"), version: text("version"), shared })
 }
 
 /// What the launcher knows to name patches by: the game folder (markers), the Library and the profile.
@@ -281,6 +413,9 @@ pub struct Attribution<'a> {
     pub game: &'a Path,
     pub library: &'a [LibraryEntry],
     pub profile: &'a Profile,
+    /// The process of the start the patches are from (hooks.json `pid`): a Greeneye shadow copy another process made
+    /// is not certainly this start's mod (#343).
+    pub pid: Option<u64>,
 }
 
 /// A patch's owner: a mod, Kiln's own (`None` from [`Attribution::owner`]), or a DLL.
@@ -310,7 +445,77 @@ impl Attribution<'_> {
             }
         }
         let name = lib.map(|l| l.name.trim()).filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| id.clone());
-        Some(ClashMod { kind: Some(kind), id: Some(id), name, modules, module_path: None, on: entry.map(|m| m.enabled), version })
+        Some(ClashMod { kind: Some(kind), id: Some(id), name, modules, module_path: None, on: entry.map(|m| m.enabled), version, engine_managed: false })
+    }
+
+    /// The Greeneye `mod.json` in `folder` ([`read_greeneye_manifest`]), when the folder and the file are inside the
+    /// game or the Library, also once links are followed. Parsed again only when the file changed: the Mods page polls.
+    fn greeneye_manifest(&self, folder: &Path) -> Option<Arc<GreeneyeManifest>> {
+        static PARSED: std::sync::LazyLock<crate::filecache::Memo<Option<Arc<GreeneyeManifest>>>> =
+            std::sync::LazyLock::new(|| crate::filecache::Memo::new(MAX_OWNERS));
+        let file = folder.join(GREENEYE_MANIFEST);
+        let inside = |root: &Path| confined(root, folder).is_some() && confined(root, &file).is_some();
+        if !inside(self.game) && !self.dirs.is_some_and(|d| inside(&d.library())) {
+            return None;
+        }
+        // checked on every call (a link can appear while the file it names stays the same); again in the parse
+        let (dir, meta) = (std::fs::symlink_metadata(folder).ok()?, std::fs::symlink_metadata(&file).ok()?);
+        if !dir.is_dir() || dir.file_type().is_symlink() || crate::hash::is_reparse_point(&dir)
+            || !meta.is_file() || meta.file_type().is_symlink() || crate::hash::is_reparse_point(&meta) || meta.len() > MAX_MANIFEST_BYTES {
+            return None;
+        }
+        PARSED.get(&file, |_| Ok::<_, ()>(read_greeneye_manifest(folder).map(Arc::new))).ok().flatten()
+    }
+
+    /// The DLL itself, or a shadow copy this start's process made of it.
+    fn this_start(&self, form: Option<Option<u64>>) -> bool {
+        match form {
+            Some(None) => true,
+            Some(Some(pid)) => self.pid == Some(pid),
+            None => false,
+        }
+    }
+
+    /// A mod Kiln is certain of (its copy's marker, its Library or Copy-mode path). For a Greeneye mod, its own
+    /// `mod.json` in `root` (the mod's folder, when the module is a DLL there or a shadow copy in its `.hot/`) adds the
+    /// DLL a shadow copy is of, for compat rules' `module` globs, and whether this module leaves same-function pairs to
+    /// Greeneye: only the DLL the manifest names, or a copy this start made of it, never a helper DLL (#343).
+    fn certain(&self, kind: ModKind, id: &str, m: &PatchModule, root: Option<&Path>, in_hot: bool) -> Option<ClashMod> {
+        let mut o = self.known(kind, id, Some(&m.file))?;
+        if kind != ModKind::Greeneye {
+            return Some(o);
+        }
+        let Some(g) = root.and_then(|r| self.greeneye_manifest(r)) else { return Some(o) };
+        let form = g.dll_form(&m.file, in_hot);
+        if form.is_some() {
+            add_module(&mut o.modules, &g.dll);
+        }
+        o.engine_managed = g.shared && self.this_start(form);
+        Some(o)
+    }
+
+    /// A player's own folder in `greeneye/` (no marker: Greeneye Loader's own layout, a mod author's build) by its own
+    /// `mod.json` (#343): when that names this folder and this module is its DLL or a shadow copy this start made of it.
+    /// A mod the profile lists is that mod; else the manifest's name and version. None otherwise: the folder-name guess
+    /// and the DLL's own name follow, and a shadow copy of another process stays a DLL Kiln knows no mod for.
+    fn greeneye_own(&self, m: &PatchModule, p: &[&str], in_hot: bool) -> Option<ClashMod> {
+        if p.len() != 3 + usize::from(in_hot) || !p[0].eq_ignore_ascii_case(crate::engine_mods::GREENEYE_MODS) {
+            return None;
+        }
+        let g = self.greeneye_manifest(&self.game.join(p[0]).join(p[1]))?;
+        // Greeneye Loader matches a mod by its id case-insensitively, as Windows does folder names
+        if !g.id.eq_ignore_ascii_case(p[1]) || !crate::manifest::is_mod_id(&g.id.to_ascii_lowercase())
+            || !self.this_start(g.dll_form(&m.file, in_hot)) {
+            return None;
+        }
+        let mut o = match self.profile.mods.greeneye.iter().find(|e| e.id.eq_ignore_ascii_case(&g.id)) {
+            Some(e) => self.known(ModKind::Greeneye, &e.id, Some(&g.dll))?,
+            None => ClashMod { kind: Some(ModKind::Greeneye), id: Some(g.id.clone()), name: g.name.clone().unwrap_or_else(|| g.id.clone()),
+                modules: vec![g.dll.clone()], module_path: None, on: None, version: g.version.clone(), engine_managed: false },
+        };
+        add_module(&mut o.modules, &m.file);
+        o.engine_managed = g.shared;
+        Some(o)
     }
 
     /// The mod a row's module belongs to; None when it is Kiln's own.
@@ -324,14 +529,24 @@ impl Attribution<'_> {
             return None;
         }
         let p = parts(&m.path);
+        // a Greeneye shadow copy, `<mod folder>/.hot/<stem>.<pid>.<n>.dll`: the mod's folder is one up
+        let in_hot = p.len() >= 2 && p[p.len() - 2].eq_ignore_ascii_case(HOT_DIR);
+        let hot = usize::from(in_hot);
         if game_relative(&m.path) && p.len() >= 6 && p[0].eq_ignore_ascii_case("kiln") && p[1].eq_ignore_ascii_case("profiles") {
             // A manual chain can still name a different profile's copy. It has no switch in this profile.
             if !p[2].eq_ignore_ascii_case(&self.profile.id) { return Some(unknown(m)); }
-            if let Some((k, id)) = kind_id_of_path(&m.path) { return self.known(k, &id, Some(&m.file)); }
+            if let Some((k, id)) = kind_id_of_path(&m.path) {
+                // the mod's folder: kiln/profiles/<pid>/<kind>/<id>/
+                let root = (p.len() == 6 + hot).then(|| p[..5].iter().fold(self.game.to_path_buf(), |f, s| f.join(s)));
+                return self.certain(k, &id, m, root.as_deref(), in_hot);
+            }
         }
-        if let Some(path) = self.dirs.and_then(|d| below(&d.library(), &m.path)) {
+        if let Some((library, path)) = self.dirs.map(DataDirs::library).and_then(|l| below(&l, &m.path).map(|p| (l, p))) {
             if let Some((k, id)) = kind_id_of_path(&format!("library/{path}")) {
-                return self.known(k, &id, Some(&m.file));
+                // the version's folder: library/<kind>/<id>/<version>/
+                let q = parts(&path);
+                let root = (q.len() == 4 + hot).then(|| q[..3].iter().fold(library.clone(), |f, s| f.join(s)));
+                return self.certain(k, &id, m, root.as_deref(), in_hot);
             }
         }
         if game_relative(&m.path) && p.len() >= 2 {
@@ -340,14 +555,19 @@ impl Attribution<'_> {
             for s in &p[..p.len() - 1] {
                 folder.push(s);
             }
-            for dir in [Some(folder.as_path()), (p.len() >= 3).then(|| folder.parent()).flatten()].into_iter().flatten() {
+            for (up, dir) in [(false, Some(folder.as_path())), (true, (p.len() >= 3).then(|| folder.parent()).flatten())] {
+                let Some(dir) = dir else { continue };
                 let file = dir.join(crate::engine_mods::MARKER);
                 let file = confined(self.game, &file).or_else(|| self.dirs.and_then(|d| confined(&d.library(), &file)));
                 let mk = file.filter(|p| p.is_file()).and_then(|p| compat::read_capped(&p, 64 << 10).ok())
                     .and_then(|b| serde_json::from_slice::<crate::engine_mods::Marker>(&b).ok());
                 if let Some(mk) = mk.filter(|m| m.format == 1 && crate::manifest::is_mod_id(&m.id)) {
-                    return self.known(mk.kind, &mk.id, Some(&m.file));
+                    // the marker's folder is the mod's: a DLL there, or a shadow copy in its .hot/
+                    return self.certain(mk.kind, &mk.id, m, (up == in_hot).then_some(dir), in_hot);
                 }
+            }
+            if let Some(o) = self.greeneye_own(m, &p, in_hot) {
+                return Some(o);
             }
             // the player's own folder of a mod the profile has: `mods/<id>/x.dll`, `greeneye/<id>/x.dll`, an EML or XHL
             // mod's original folder name
@@ -524,6 +744,9 @@ pub fn sites(rows: &[CodePatchRow], owner_of: &dyn Fn(&PatchModule) -> Option<Cl
             o.modules.truncate(MAX_DLLS);
             let key = o.key();
             if let Some(i) = owners.iter().position(|x| x.key() == key) {
+                // one module Kiln is not certain of (a helper DLL, another process's shadow copy) never borrows the
+                // certainty of the mod's other modules (#343)
+                owners[i].engine_managed &= o.engine_managed;
                 for f in o.modules.into_iter().take(MAX_DLLS) {
                     if owners[i].modules.len() < MAX_DLLS && !owners[i].modules.iter().any(|x| x.eq_ignore_ascii_case(&f)) {
                         owners[i].modules.push(f);
@@ -587,8 +810,20 @@ fn add_place(have: &mut Vec<ClashPlace>, p: ClashPlace) {
     have.truncate(MAX_PLACES);
 }
 
-/// Every pair of owners that met, worst first; the pairs a compat rule names apart.
-pub fn clashes(mut inp: Inputs<'_>) -> (Vec<ForeignClash>, Vec<CuratedPair>) {
+/// What [`clashes`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pairs {
+    /// The warnings, worst first, at most [`MAX_CLASHES`].
+    pub clashes: Vec<ForeignClash>,
+    /// The pairs a compat rule names.
+    pub curated: Vec<CuratedPair>,
+    /// The pairs left to their engine (#343), worst first, at most [`MAX_CLASHES`] of their own, so they never take a
+    /// warning's place.
+    pub engine_managed: Vec<ForeignClash>,
+}
+
+/// Every pair of owners that met, worst first; the pairs a compat rule names and the pairs left to their engine apart.
+pub fn clashes(mut inp: Inputs<'_>) -> Pairs {
     // (owner a, owner b) -> places; a < b except for `needs` (a patched, b reads)
     let mut met: BTreeMap<(usize, usize), Vec<ClashPlace>> = BTreeMap::new();
     let place = |how, rva: u64, symbol: Option<String>| ClashPlace { how, rva: format!("{rva:#x}"), symbol, scan: None, feature: None };
@@ -678,8 +913,7 @@ pub fn clashes(mut inp: Inputs<'_>) -> (Vec<ForeignClash>, Vec<CuratedPair>) {
             if p.how != ClashHow::Needs || *orientation == (x, y) { add_place(have, p); }
         }
     }
-    let mut out = Vec::new();
-    let mut curated = Vec::new();
+    let mut out = Pairs::default();
     for (_, ((x, y), mut places)) in merged {
         let (a, b) = (&inp.owners[x], &inp.owners[y]);
         // switched off in the profile since that start: that is the fix
@@ -690,17 +924,23 @@ pub fn clashes(mut inp: Inputs<'_>) -> (Vec<ForeignClash>, Vec<CuratedPair>) {
         keys.sort();
         let key = keys.join("|");
         if let Some(rule) = curated_rule(inp.rules, a, b) {
-            curated.push(CuratedPair { rule: rule.to_string(), key });
+            out.curated.push(CuratedPair { rule: rule.to_string(), key });
             continue;
         }
         places.sort_by(|p, q| p.how.cmp(&q.how).then_with(|| hex_rva(&p.rva).cmp(&hex_rva(&q.rva))));
         places.dedup();
         places.truncate(MAX_PLACES);
-        out.push(ForeignClash { key, a: a.clone(), b: b.clone(), how: places[0].how, places });
+        // Left to their engine (#343) only when the worst place is a shared function (so every place is: no byte in
+        // common, no startup scan hit), both mods are of one engine, and both are certain and opted in.
+        let left = places[0].how == ClashHow::Function && a.kind.is_some() && a.kind == b.kind && a.engine_managed && b.engine_managed;
+        let c = ForeignClash { key, a: a.clone(), b: b.clone(), how: places[0].how, places };
+        if left { out.engine_managed.push(c) } else { out.clashes.push(c) }
     }
-    out.sort_by(|p, q| p.how.cmp(&q.how).then_with(|| p.key.cmp(&q.key)));
-    out.truncate(MAX_CLASHES);
-    (out, curated)
+    for list in [&mut out.clashes, &mut out.engine_managed] {
+        list.sort_by(|p, q| p.how.cmp(&q.how).then_with(|| p.key.cmp(&q.key)));
+        list.truncate(MAX_CLASHES);
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -816,7 +1056,7 @@ pub fn view(dirs: &DataDirs, profile: &Profile, install: &GameInstall) -> Result
         return Ok(res);
     }
     let library = crate::library::list(dirs, None).unwrap_or_default();
-    let who = Attribution { dirs: Some(dirs), game: &install.path, library: &library, profile };
+    let who = Attribution { dirs: Some(dirs), game: &install.path, library: &library, profile, pid: hooks.pid };
     let (owners, sites) = sites(rows, &|m| who.owner(m));
 
     let symbols = sha.as_deref().and_then(|s| build_symbols(&install.path, side, s));
@@ -855,13 +1095,58 @@ pub fn view(dirs: &DataDirs, profile: &Profile, install: &GameInstall) -> Result
         (install.path.join(compat::SHIPPED_RULES), compat::RuleSource::Kiln),
         (dirs.profile(&profile.id).join("config").join(compat::RULES_FILE), compat::RuleSource::User),
     ]);
-    let (clashes, curated) = clashes(Inputs {
+    let pairs = clashes(Inputs {
         owners, sites, functions: functions.as_deref(), symbols: symbols.as_deref(), foreign: &foreign, side, rules: &rules,
         reader: &|id| who.profile_mod(id),
     });
-    res.clashes = clashes;
-    res.curated = curated;
+    res.clashes = pairs.clashes;
+    res.curated = pairs.curated;
+    res.engine_managed = pairs.engine_managed;
+    if let Some(line) = engine_managed_note(res.session.as_deref(), &res.engine_managed) {
+        crate::logs::launcher_note("clashes", &line);
+    }
     Ok(res)
+}
+
+/// Pairs named in one log line, the line's length at most, and the lines remembered as said.
+const NOTE_PAIRS: usize = 16;
+const MAX_NOTE: usize = 4096;
+const NOTES_SAID: usize = 16;
+
+/// The launcher-log line for the pairs a start left to their engine (#343), once per start and set of pairs (the Mods
+/// page polls, for each profile and game): "left to greeneye: Air Time + Town Portals (0x2dbe24); ...". None when
+/// there is nothing new to say.
+fn engine_managed_note(session: Option<&str>, pairs: &[ForeignClash]) -> Option<String> {
+    static SAID: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
+    if pairs.is_empty() {
+        return None;
+    }
+    let seen = format!("{}|{}", session.unwrap_or_default(), pairs.iter().map(|c| c.key.as_str()).collect::<Vec<_>>().join(","));
+    {
+        let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if said.contains(&seen) {
+            return None;
+        }
+        if said.len() >= NOTES_SAID {
+            said.pop_front();
+        }
+        said.push_back(seen);
+    }
+    // names come from mods' own files: one line, no control characters
+    let clean = |s: &str| s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(MAX_LABEL).collect::<String>();
+    let mut by_engine: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for c in pairs.iter().take(NOTE_PAIRS) {
+        let places = c.places.iter().take(3).map(|p| clean(p.symbol.as_deref().unwrap_or(&p.rva))).collect::<Vec<_>>().join(", ");
+        by_engine.entry(c.a.kind.map_or("?", ModKind::as_str)).or_default().push(format!("{} + {} ({places})", clean(&c.a.name), clean(&c.b.name)));
+    }
+    let mut line = by_engine.iter().map(|(e, l)| format!("left to {e}: {}", l.join("; "))).collect::<Vec<_>>().join(" | ");
+    if pairs.len() > NOTE_PAIRS {
+        line.push_str(&format!(" | and {} more", pairs.len() - NOTE_PAIRS));
+    }
+    if let Some(s) = session {
+        line.push_str(&format!(" (start of {})", clean(s)));
+    }
+    Some(line.chars().take(MAX_NOTE).collect())
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

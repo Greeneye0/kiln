@@ -56,6 +56,7 @@ import {
 import { withDropin } from "../profiles/dropins";
 import { ModIcon, iconRef, iconSwitchProps } from "../../shell/modIcons";
 import { useNewLook } from "../../shell/newLook";
+import { hiddenClashCount } from "../../shell/foreignClash";
 import { noteModsLit, useForgeEggs } from "../../shell/forgeEggs";
 import { EASE_OUT, animateGated, switchFx } from "../../ui/motion";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
@@ -254,7 +255,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   }, [searchExpanded]);
   const [ackedClashesOpen, setAckedClashesOpen] = useState(false);
   const foreignClashesQuery = useForeignClashes(game, mods);
-  const ackedClashes = foreignClashesQuery.data?.acknowledged ?? [];
+  // pairs marked OK and pairs left to their engine (kiln#343): both are in the hidden-warnings dialog
+  const hiddenClashes = hiddenClashCount(foreignClashesQuery.data, mods.rows);
   const [kind, setKind] = useState<ModKind | "">("");
   const [side, setSide] = useState<RowSide | "">("");
   const [settings, setSettings] = useState<{ kind: ModKind; id: string; name: string } | null>(null);
@@ -808,7 +810,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const bulkShown = visibleRows.length > 0 && !mods.error;
   const sets = mods.error ? [] : modSetsOf(mods.profile).slice(0, RESTORE_SHOWN);
   const candidates = newLook ? (detailMod ? [] : links.filter((l) => l === "updates" || l === "order")) : links;
-  const fit = useBarFit(barEl, actsEl, measureEl, candidates, newLook || bulkShown || sets.length > 0 || ackedClashes.length > 0);
+  const fit = useBarFit(barEl, actsEl, measureEl, candidates, newLook || bulkShown || sets.length > 0 || hiddenClashes > 0);
   // HadToRegister 12-02 (32.11, B11): Check for updates is the last link to leave the bar. In Hearth Dusk it never goes
   // into More: with the inspector open (the bar has no room for links) or once its words no longer fit (a 1024 px
   // window), it stays as an icon with its name (33.12 R4). The icon's room counts when the words come back (useBarFit
@@ -870,7 +872,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       : { label: linkText(l), onSelect: () => navigate(to[l]) })),
     ...bulkItems,
     ...sets.map((s, i) => restoreItem(s, i === 0)),
-    ...(ackedClashes.length > 0 ? [{ label: t("foreignClashNotice.manageMenu", { count: ackedClashes.length }), sep: true, onSelect: () => setAckedClashesOpen(true) }] : []),
+    ...(hiddenClashes > 0 ? [{ label: t("foreignClashNotice.manageMenu", { count: hiddenClashes }), sep: true, onSelect: () => setAckedClashesOpen(true) }] : []),
     // (33.12 R16) the rows' height: a pick here is kept; without one a short window gets compact rows (./density.ts)
     ...(newLook && visibleRows.length > 0 ? [
       { label: t("newLook.density.comfortable"), icon: density === "comfortable" ? <Check aria-hidden /> : undefined, sep: true,

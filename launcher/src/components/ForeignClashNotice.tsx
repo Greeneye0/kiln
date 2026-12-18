@@ -1,13 +1,15 @@
 // Two other mods on the same game code (0.2.0-dev.32.12): the Mods page's warning about any two non-Kiln mods whose
 // patches met at the last game start (kiln_manage::foreign_overlap, foreign_clashes). Warns only; "Switch <mod> off" is
 // the Mods list's own switch, for a side the profile has on; "Works for me, don't show again" marks the pair OK for
-// those exact versions (re-shows automatically when either mod's version changes).
+// those exact versions (re-shows automatically when either mod's version changes). Pairs left to their engine (kiln#343:
+// both mods' own manifests opted in, nothing shared but a game function) are never warned about; the hidden-warnings
+// dialog lists them read only.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import { GAME_POLL_MS, usePoll } from "../api/hooks";
 import { useT } from "../i18n";
 import type { useMods } from "../shell/useMods";
-import { acknowledgedLabel, partitionClashes } from "../shell/foreignClash";
+import { acknowledgedLabel, engineManagedLines, hiddenClashesEmpty, partitionClashes } from "../shell/foreignClash";
 import { Banner, Button, Modal, fmtAgo, toast } from "../ui";
 import { DeckButton, Dialog, Row } from "../deck/ui";
 
@@ -103,7 +105,8 @@ export function ForeignClashNotice({ game, mods, deck = false }: { game: api.Gam
   );
 }
 
-/** Modal (or Steam Deck dialog) to inspect and un-mark clash pairs that the player marked OK for this profile. */
+/** Modal (or Steam Deck dialog) to inspect and un-mark clash pairs that the player marked OK for this profile, and to see
+ *  (read only) the pairs left to their engine (kiln#343). Closes by itself only once both lists are empty. */
 export function AcknowledgedClashesModal({
   open,
   onClose,
@@ -123,11 +126,16 @@ export function AcknowledgedClashesModal({
   const query = useForeignClashes(game, mods, open);
   const acknowledged = query.data?.acknowledged ?? [];
   const clashes = query.data?.clashes ?? [];
+  const engine = engineManagedLines(query.data, mods.rows);
+  // the last pair shown again: the dialog has nothing left to show, unless pairs left to their engine remain
+  const closeIfEmpty = (next: api.AcknowledgedClash[], vars: { pid: string; gameId?: string }) => {
+    if (hiddenClashesEmpty(next, engine) && vars.pid === pid && vars.gameId === game?.id) onClose();
+  };
   const unack = useMutation({
     mutationFn: ({ pid: targetPid, key }: { pid: string; gameId?: string; key: string }) => api.foreignClashUnack(targetPid, key),
     onSuccess: (next, vars) => {
       updateAckedCache(qc, vars.gameId, vars.pid, next);
-      if (!next.length && vars.pid === pid && vars.gameId === game?.id) onClose();
+      closeIfEmpty(next, vars);
     },
     onError: (e) => toast.error(e),
   });
@@ -135,11 +143,13 @@ export function AcknowledgedClashesModal({
     mutationFn: ({ pid: targetPid }: { pid: string; gameId?: string }) => api.foreignClashAckClear(targetPid),
     onSuccess: (_, vars) => {
       updateAckedCache(qc, vars.gameId, vars.pid, []);
-      if (vars.pid === pid && vars.gameId === game?.id) onClose();
+      closeIfEmpty([], vars);
     },
     onError: (e) => toast.error(e),
   });
   const busy = unack.isPending || clearAll.isPending;
+  // shown when nothing is hidden at all; with only pairs left to their engine, just their section
+  const showAcked = acknowledged.length > 0 || engine.length === 0;
   if (deck) {
     if (!open) return null;
     return (
@@ -160,28 +170,41 @@ export function AcknowledgedClashesModal({
           </>
         }
       >
-        <p className="deck-note">{t("foreignClashNotice.manageHint")}</p>
-        {acknowledged.length === 0 ? (
-          <p className="deck-note">{t("foreignClashNotice.manageEmpty")}</p>
-        ) : (
-          <div className="deck-list deck-scroll" role="list" aria-label={t("foreignClashNotice.manageTitle")}>
-            {acknowledged.map((a) => {
-              const label = acknowledgedLabel(a, mods.rows, clashes);
-              const left = label.aVersion ? `${label.aName} ${label.aVersion}` : label.aName;
-              const right = label.bVersion ? `${label.bName} ${label.bVersion}` : label.bName;
-              return (
-                <Row
-                  key={a.key}
-                  id={`foreign-clash-unack-${a.key}`}
-                  title={t("foreignClashNotice.pairItem", { a: left, b: right })}
-                  a={t("foreignClashNotice.showAgain")}
-                  disabled={!pid || busy}
-                  onClick={() => pid && unack.mutate({ pid, gameId: game?.id, key: a.key })}
-                />
-              );
-            })}
-          </div>
-        )}
+        {showAcked && <p className="deck-note">{t("foreignClashNotice.manageHint")}</p>}
+        {/* one scroll area for both lists: the right stick scrolls it from a marked pair's row or from Done, so the
+            read-only pairs left to their engine (no D-pad stops) can be read however many there are */}
+        <div className="deck-list deck-scroll" style={{ overflowWrap: "anywhere" }}>
+          {!showAcked ? null : acknowledged.length === 0 ? (
+            <p className="deck-note">{t("foreignClashNotice.manageEmpty")}</p>
+          ) : (
+            <div className="deck-list" style={{ flex: "none" }} role="list" aria-label={t("foreignClashNotice.manageTitle")}>
+              {acknowledged.map((a) => {
+                const label = acknowledgedLabel(a, mods.rows, clashes);
+                const left = label.aVersion ? `${label.aName} ${label.aVersion}` : label.aName;
+                const right = label.bVersion ? `${label.bName} ${label.bVersion}` : label.bName;
+                return (
+                  <Row
+                    key={a.key}
+                    id={`foreign-clash-unack-${a.key}`}
+                    title={t("foreignClashNotice.pairItem", { a: left, b: right })}
+                    a={t("foreignClashNotice.showAgain")}
+                    disabled={!pid || busy}
+                    onClick={() => pid && unack.mutate({ pid, gameId: game?.id, key: a.key })}
+                  />
+                );
+              })}
+            </div>
+          )}
+          {engine.length > 0 && (
+            <section className="deck-list" style={{ flex: "none" }} data-foreign-clash-engine>
+              <h3 className="deck-sec-head">{t("foreignClashNotice.engineTitle")}</h3>
+              <p className="deck-note">{t("foreignClashNotice.engineHint")}</p>
+              <ul className="deck-list" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label={t("foreignClashNotice.engineTitle")}>
+                {engine.map((l) => <li key={l.key} className="deck-note" data-foreign-clash-engine-pair={l.key}>{l.text}</li>)}
+              </ul>
+            </section>
+          )}
+        </div>
       </Dialog>
     );
   }
@@ -202,8 +225,8 @@ export function AcknowledgedClashesModal({
         </>
       }
     >
-      <p className="k-hint">{t("foreignClashNotice.manageHint")}</p>
-      {acknowledged.length === 0 ? (
+      {showAcked && <p className="k-hint">{t("foreignClashNotice.manageHint")}</p>}
+      {!showAcked ? null : acknowledged.length === 0 ? (
         <p className="k-hint">{t("foreignClashNotice.manageEmpty")}</p>
       ) : (
         <ul className="k-stack" style={{ listStyle: "none", margin: "10px 0 0", padding: 0, gap: 8 }}>
@@ -223,6 +246,17 @@ export function AcknowledgedClashesModal({
             );
           })}
         </ul>
+      )}
+      {engine.length > 0 && (
+        <section className="k-stack" style={{ gap: 6, marginTop: showAcked ? 16 : 0 }} data-testid="foreign-clash-engine">
+          <h3 className="k-label">{t("foreignClashNotice.engineTitle")}</h3>
+          <p className="k-hint">{t("foreignClashNotice.engineHint")}</p>
+          <ul className="k-stack" style={{ listStyle: "none", margin: 0, padding: 0, gap: 8 }}>
+            {engine.map((l) => (
+              <li key={l.key} className="k-list-item" style={{ overflowWrap: "anywhere" }} data-testid={`foreign-clash-engine-${l.key}`}>{l.text}</li>
+            ))}
+          </ul>
+        </section>
       )}
     </Modal>
   );

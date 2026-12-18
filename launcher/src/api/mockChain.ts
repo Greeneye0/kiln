@@ -4,7 +4,7 @@
 // The "last session" saw XHL-Core hook ChatLogAdd before Kiln, ReShade hook over a ShroudForge target, and
 // ShroudForge refuse SpawnNpc because FPS Unlock patched it first. Rules: the shipped "xhl-after-sf" (fires when the
 // profile runs ShroudForge mods) and a warn on the chat overlap.
-import type { AcknowledgedClash, ChainOverlap, ChainView, ChainViewEntry, CompatRuleResult, ForeignClashes, KilnError, LibraryEntry, ModAge, ModAgeView, Profile } from "./commands";
+import type { AcknowledgedClash, ChainOverlap, ChainView, ChainViewEntry, ClashMod, CompatRuleResult, ForeignClashes, KilnError, LibraryEntry, ModAge, ModAgeView, Profile } from "./commands";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 interface Deps {
@@ -82,8 +82,13 @@ function view(p: Profile, library: LibraryEntry[]): ChainView {
 }
 
 /** `?clash`: the last start saw Better Chests (ShroudForge) and Zoom Out (Greeneye) patch one game function, and Better
- *  Chests patch bytes Zoom Out looks for (foreign_clashes; the Mods page's warning). Without it: none. */
-const CLASH_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("clash");
+ *  Chests patch bytes Zoom Out looks for (foreign_clashes; the Mods page's warning). `?clash=engine` (kiln#343): instead,
+ *  two Greeneye mods from the player's own greeneye/ folders, Air Time (a hot-reload shadow copy) and Town Portals,
+ *  patched one function without a byte in common, and both mod.json files say `"kilnSharedFunctions": "engine"`: no
+ *  warning, the pair is left to Greeneye. `?clash=both`: both at once. Without it: none. */
+const CLASH_PARAM = typeof location !== "undefined" ? new URLSearchParams(location.search).get("clash") : null;
+const CLASH_SEED = CLASH_PARAM !== null && CLASH_PARAM !== "engine";
+const ENGINE_CLASH_SEED = CLASH_PARAM === "engine" || CLASH_PARAM === "both";
 
 function normalizeMockPair(
   aId: string,
@@ -126,9 +131,18 @@ function clashes(p: Profile, library: LibraryEntry[], ackedByProfile: Map<string
     const m = (p.mods[kind] ?? []).find((x) => x.id === id);
     return m ? { kind, id, name: library.find((l) => l.kind === kind && l.id === id)?.name ?? id, modules: [`${id}.dll`], on: m.enabled, version: m.version } : null;
   };
+  const own = (id: string, name: string, modules: string[]): ClashMod => ({ kind: "greeneye", id, name, modules, on: null, version: "1.4.0", engineManaged: true });
+  const engineManaged: ForeignClashes["engineManaged"] = ENGINE_CLASH_SEED ? [{
+    key: "greeneye:air-time|greeneye:town-portals",
+    a: own("air-time", "Air Time", ["air-time.dll", "air-time.49220.1.dll"]),
+    b: own("town-portals", "Town Portals", ["town-portals.dll"]),
+    how: "function",
+    places: [{ how: "function", rva: "0x2dbe24", symbol: "ui/PortalList" }],
+  }] : [];
+  const seeded = engineManaged.length ? { ...none, engineManaged } : none;
   const a = mod("shroudforge", "better-chests"), b = mod("greeneye", "zoom-out");
-  if (!CLASH_SEED || !a || !b || !a.on || !b.on) return none;
-  return { ...none, clashes: [{ key: "greeneye:zoom-out|shroudforge:better-chests", a, b, how: "needs", places: [
+  if (!CLASH_SEED || !a || !b || !a.on || !b.on) return seeded;
+  return { ...seeded, clashes: [{ key: "greeneye:zoom-out|shroudforge:better-chests", a, b, how: "needs", places: [
     { how: "needs", rva: "0xc70570", symbol: "ui/PlayStateUi", scan: "PlayUi", feature: "its zoom keys" },
     { how: "function", rva: "0x2dbe24", symbol: null },
   ] }] };

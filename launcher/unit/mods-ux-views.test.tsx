@@ -216,6 +216,89 @@ test("Deck Mods screen exposes Hidden clash warnings even when all clashes are a
   expect(html).toContain("Hidden clash warnings (2)");
 });
 
+// kiln#343: Air Time and Town Portals (Greeneye, the player's own folders) share one game function and both opted in
+const engineData = (acknowledged: ForeignClashes["acknowledged"] = [], withClashes = false): ForeignClashes => {
+  const ge = (id: string, name: string) => ({ kind: "greeneye" as const, id, name, modules: [`${id}.dll`], on: null, version: "1.4.0", engineManaged: true });
+  return {
+    ...clashesData(acknowledged),
+    clashes: withClashes ? clashesData().clashes : [],
+    engineManaged: [{ key: "greeneye:air-time|greeneye:town-portals", a: ge("air-time", "Air Time"), b: ge("town-portals", "Town Portals"), how: "function",
+      places: [{ how: "function", rva: "0x2dbe24", symbol: "ui/PortalList" }] }],
+  };
+};
+const engineSentence = "Air Time and Town Portals both change the game&#x27;s menu and on-screen text code (ui/PortalList).";
+
+test("pairs left to their engine never show the Play warning, on Desktop and Deck", () => {
+  const mods = fakeMods([]);
+  const qc = setupQc(engineData());
+  for (const deck of [false, true]) {
+    expect(renderToStaticMarkup(<QueryClientProvider client={qc}><ForeignClashNotice game={game} mods={mods} deck={deck} /></QueryClientProvider>)).toBe("");
+  }
+  // beside a real warning: only the warning
+  const html = renderToStaticMarkup(<QueryClientProvider client={setupQc(engineData([], true))}><ForeignClashNotice game={game} mods={mods} /></QueryClientProvider>);
+  expect(html).toContain("data-foreign-clash");
+  expect(html).toContain("2 pairs of mods change the same game code");
+  expect(html).not.toContain("Air Time");
+});
+
+test("the hidden-warnings dialog lists pairs left to their engine read only, with or without pairs marked OK", () => {
+  stubDocAndPortals();
+  const mods = fakeMods([]);
+  const render = (data: ForeignClashes, deck: boolean) => renderToStaticMarkup(
+    <QueryClientProvider client={setupQc(data)}>
+      <AcknowledgedClashesModal open onClose={() => {}} game={game} mods={mods} deck={deck} />
+    </QueryClientProvider>,
+  );
+  for (const deck of [false, true]) {
+    // only pairs left to their engine: their section alone, nothing to show again or clear
+    const html = render(engineData(), deck);
+    expect(html).toContain("Left to their engine");
+    expect(html).toContain(engineSentence);
+    expect(html).not.toContain("No pairs are currently marked OK.");
+    expect(html).not.toContain("foreign-clash-clear-all");
+    expect(html).not.toContain("Show again");
+    expect(html).toContain(deck ? 'data-foreign-clash-engine-pair="greeneye:air-time|greeneye:town-portals"' : 'data-testid="foreign-clash-engine-greeneye:air-time|greeneye:town-portals"');
+    // Deck: the read-only pairs have no D-pad stops, so they sit in the dialog's one scroll area (the right stick's)
+    if (deck) {
+      const scroll = html.indexOf('class="deck-list deck-scroll"');
+      expect(scroll).toBeGreaterThanOrEqual(0);
+      expect(scroll).toBeLessThan(html.indexOf("data-foreign-clash-engine"));
+    }
+    // with a pair marked OK: both sections, the marked pair can be shown again
+    const acked = [{ key: "greeneye:zoom-out|shroudforge:building-tools", aId: "greeneye:zoom-out", aVersion: "1.0.0", bId: "shroudforge:building-tools", bVersion: "0.35.3" }];
+    const both = render(engineData(acked, true), deck);
+    expect(both).toContain("Warnings for these pairs stay hidden until either mod&#x27;s version changes.");
+    expect(both).toContain("Show again");
+    expect(both).toContain("Left to their engine");
+    expect(both).toContain(engineSentence);
+    expect(both.indexOf("Show again")).toBeLessThan(both.indexOf("Left to their engine"));
+  }
+  // nothing hidden at all: as before
+  const none = render({ ...clashesData(), engineManaged: [] }, false);
+  expect(none).toContain("No pairs are currently marked OK.");
+  expect(none).not.toContain("Left to their engine");
+});
+
+test("Deck Mods screen counts pairs left to their engine in Hidden clash warnings", () => {
+  const html = (data: ForeignClashes) => renderToStaticMarkup(
+    <QueryClientProvider client={setupQc(data)}>
+      <MemoryRouter initialEntries={["/deck/mods"]}>
+        <DeckMods />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const only = html(engineData());
+  expect(only).not.toContain("data-foreign-clash=");
+  expect(only).toContain('data-deck-id="foreign-clash-manage"');
+  expect(only).toContain("Hidden clash warnings (1)");
+  const acked = [
+    { key: "shroudforge:building-tools|shroudforge:transmog-station", aId: "shroudforge:building-tools", aVersion: "0.35.3", bId: "shroudforge:transmog-station", bVersion: "1.2.0" },
+    { key: "greeneye:zoom-out|shroudforge:building-tools", aId: "greeneye:zoom-out", aVersion: "1.0.0", bId: "shroudforge:building-tools", bVersion: "0.35.3" },
+  ];
+  expect(html(engineData(acked, true))).toContain("Hidden clash warnings (3)");
+  expect(html({ ...clashesData(), engineManaged: [] })).not.toContain('data-deck-id="foreign-clash-manage"');
+});
+
 test("LoadOrder Copy mod list button is disabled while empty or while resolve preview is loading", () => {
   stubDocAndPortals();
   outletSpy = spyOn(routing, "useOutletContext").mockReturnValue({ aside: {} });

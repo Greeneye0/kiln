@@ -147,6 +147,54 @@ says `active generation N` when the swap happened. What the old generation regis
 game's UI frame (found by Greeneye's pattern), a mod's `host->poll`, the loader's watcher thread on a dedicated server,
 and on Kiln also each client-world step.
 
+The shadow copies are named `<stem>.<pid>.<n>.dll`: the `dll` from `mod.json` without `.dll`, the game's process id and
+the generation (from 1). Since 0.2.0-dev.33.15 the launcher's clash check ([README.md](README.md#when-two-other-mods-change-the-same-game-code))
+counts a hook in `.hot/air-time.49220.3.dll` as Air Time's, and names it `air-time.dll`, when `air-time` is the stem of
+the mod's `dll` and `49220` is the process id of the start it reads (hooks.json `pid`). A shadow copy of an older start,
+a name that is not exactly that form, or a DLL in `.hot/` that is not the mod's `dll` is named by its file, as
+before. All generations of one start count as one mod, so a mod never clashes with its own earlier generation.
+
+## Sharing a game function with other Greeneye mods (`kilnSharedFunctions`)
+
+Greeneye chains hooks per function: two Greeneye mods with a hook each in one game function both run. Kiln's launcher
+still warns about such a pair by default (it cannot tell how a foreign engine chains). A Greeneye mod that is written
+to share game functions with other Greeneye mods can say so, and its pairs with other mods that say so too are left to
+Greeneye (since 0.2.0-dev.33.15, kiln#343). Add one top-level key to the mod's root `mod.json`:
+
+```json
+{
+  "id": "air-time",
+  "name": "Air Time",
+  "version": "1.4.0",
+  "dll": "air-time.dll",
+  "side": "client",
+  "api": 2,
+  "kilnSharedFunctions": "engine"
+}
+```
+
+Greeneye Loader and `kiln-greeneye` ignore the key. The launcher then shows no banner for a pair, and lists it read-only
+under **Hidden clash warnings > Left to their engine**, only when every one of these holds:
+
+- **Both mods say so.** The value is exactly the string `"engine"` (any other value, a nested key or a duplicate key with
+  another value does not count).
+- **Same engine, function only.** Both are Greeneye mods and the pair's places are all "one function". Two hooks on the
+  same bytes, or a change to bytes the other mod looks for when it starts, still warn: Greeneye's chain does not make
+  those safe.
+- **Kiln knows the DLL is the mod's.** Every hooking DLL of each mod is its `mod.json` `dll` (or this start's shadow
+  copy of it, above), in Kiln's copy (`greeneye/<id>/` with Kiln's marker, the Library or a Copy-mode profile) or in
+  the player's own `greeneye/<folder>/` when the manifest's `id` equals `<folder>` and is a valid Kiln mod id. A helper DLL beside it, a subfolder,
+  a `dll` with a path, or a DLL only guessed by its folder or file name keeps the warning.
+- **One reading of `mod.json`.** The manifest is the author's own (not a Kiln-generated `mod.json` for a bare DLL),
+  at most 64 KiB, UTF-8 (a BOM is fine), a JSON object with a string `id`, not behind a symlink or junction, inside
+  the game folder or Kiln's Library. Its `id` and `dll` read the same with Greeneye's flat key search (the first `"id"`
+  and `"dll"` anywhere in the file) as with a JSON reader: put them at the top, outside any nested object or comment,
+  once each.
+
+If either mod stops saying so, the pair warns again as soon as the launcher next reads the changed `mod.json` (no new
+start needed). To check what Kiln saw, the launcher log has a
+`clashes` line (`left to greeneye: Air Time + Town Portals (...)`) for each start with such pairs.
+
 ## When Greeneye Loader is installed too
 
 See [README.md](README.md#when-the-other-loader-is-installed-too). Greeneye's own claim decides: whichever loader

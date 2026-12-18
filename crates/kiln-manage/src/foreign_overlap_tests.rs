@@ -25,7 +25,7 @@ fn building_tools() -> ForeignFile {
 }
 
 fn sf(id: &str, on: Option<bool>) -> ClashMod {
-    ClashMod { kind: Some(ModKind::ShroudForge), id: Some(id.into()), name: id.into(), modules: Vec::new(), module_path: None, on, version: None }
+    ClashMod { kind: Some(ModKind::ShroudForge), id: Some(id.into()), name: id.into(), modules: Vec::new(), module_path: None, on, version: None, engine_managed: false }
 }
 
 /// The fixture's modules as the player's game had them: ShroudForge copies in mods/<id>/, Greeneye's in greeneye/<id>/.
@@ -37,7 +37,7 @@ fn by_folder(m: &PatchModule) -> Option<ClashMod> {
     let mut o = match p.as_slice() {
         ["mods", id, _] => sf(id, Some(true)),
         ["greeneye", id, _] => ClashMod { kind: Some(ModKind::Greeneye), ..sf(id, Some(true)) },
-        _ => ClashMod { kind: None, id: None, name: m.file.clone(), modules: Vec::new(), module_path: None, on: None, version: None },
+        _ => ClashMod { kind: None, id: None, name: m.file.clone(), modules: Vec::new(), module_path: None, on: None, version: None, engine_managed: false },
     };
     o.modules.push(m.file.clone());
     Some(o)
@@ -46,7 +46,8 @@ fn by_folder(m: &PatchModule) -> Option<ClashMod> {
 fn run(hooks: &HooksState, owner_of: &dyn Fn(&PatchModule) -> Option<ClashMod>, functions: Option<&Functions>, symbols: Option<&HashMap<String, u64>>,
        foreign: &[ForeignFile], rules: &[SourcedRule]) -> (Vec<ForeignClash>, Vec<CuratedPair>) {
     let (owners, sites) = sites(&hooks.code_patches.as_ref().unwrap().rows, owner_of);
-    clashes(Inputs { owners, sites, functions, symbols, foreign, side: "client", rules, reader: &|_| None })
+    let p = clashes(Inputs { owners, sites, functions, symbols, foreign, side: "client", rules, reader: &|_| None });
+    (p.clashes, p.curated)
 }
 
 fn summary(c: &ForeignClash) -> (String, String, ClashHow, Vec<(ClashHow, String, Option<String>, Option<String>)>) {
@@ -150,13 +151,13 @@ fn a_registry_mod_that_patched_nothing_is_the_profiles() {
     h.code_patches.as_mut().unwrap().rows.retain(|r| !r.by.contains("BuildingTools.dll"));
     let (owners, sites) = sites(&h.code_patches.as_ref().unwrap().rows, &by_folder);
     let reader = |id: &str| (id == "building-tools").then(|| sf("building-tools", Some(true)));
-    let (c, _) = clashes(Inputs { owners: owners.clone(), sites: sites.clone(), functions: None, symbols: Some(&s), foreign: &[building_tools()], side: "client", rules: &[], reader: &reader });
+    let c = clashes(Inputs { owners: owners.clone(), sites: sites.clone(), functions: None, symbols: Some(&s), foreign: &[building_tools()], side: "client", rules: &[], reader: &reader }).clashes;
     assert_eq!(c.iter().map(|c| (c.a.name.as_str(), c.b.name.as_str(), c.how)).collect::<Vec<_>>(), [("transmog-station", "building-tools", ClashHow::Needs)]);
     // not in the profile (or off there): nobody looks for those bytes
-    let (c, _) = clashes(Inputs { owners: owners.clone(), sites: sites.clone(), functions: None, symbols: Some(&s), foreign: &[building_tools()], side: "client", rules: &[], reader: &|_| None });
+    let c = clashes(Inputs { owners: owners.clone(), sites: sites.clone(), functions: None, symbols: Some(&s), foreign: &[building_tools()], side: "client", rules: &[], reader: &|_| None }).clashes;
     assert!(c.is_empty());
     // a server reads only the registry's server scans (UI_BEGIN_TEXT is the client's)
-    let (c, _) = clashes(Inputs { owners, sites, functions: None, symbols: Some(&s), foreign: &[building_tools()], side: "server", rules: &[], reader: &reader });
+    let c = clashes(Inputs { owners, sites, functions: None, symbols: Some(&s), foreign: &[building_tools()], side: "server", rules: &[], reader: &reader }).clashes;
     assert!(c.is_empty());
 }
 
@@ -175,7 +176,7 @@ fn one_mods_patches_never_pair_and_kiln_never_counts() {
     assert_eq!(owners.len(), 1, "{owners:?}");
     assert_eq!(owners[0].modules, ["a.dll", "a2.dll"]);
     assert_eq!(sites.len(), 2);
-    let (c, _) = clashes(Inputs { owners, sites, functions: Some(&f), symbols: None, foreign: &[], side: "client", rules: &[], reader: &|_| None });
+    let c = clashes(Inputs { owners, sites, functions: Some(&f), symbols: None, foreign: &[], side: "client", rules: &[], reader: &|_| None }).clashes;
     assert!(c.is_empty(), "{c:?}");
 }
 
@@ -188,7 +189,7 @@ fn bytes_overlap_between_two_dlls_kiln_does_not_know() {
         row("0x5013", 5, "jmp to third.dll+0x30 [third.dll]", None), // right after: no byte in common
     ];
     let (owners, sites) = sites(&rows, &by_folder);
-    let (c, _) = clashes(Inputs { owners, sites, functions: None, symbols: None, foreign: &[], side: "client", rules: &[], reader: &|_| None });
+    let c = clashes(Inputs { owners, sites, functions: None, symbols: None, foreign: &[], side: "client", rules: &[], reader: &|_| None }).clashes;
     assert_eq!(c.iter().map(summary).collect::<Vec<_>>(), [(
         "trainer.dll".into(), "overlay.dll".into(), ClashHow::Bytes, vec![(ClashHow::Bytes, "0x5005".into(), Some("combat/RegenAdd".into()), None)],
     )]);
@@ -298,7 +299,7 @@ fn attribution_by_marker_folder_library_and_dll() {
         "clients": null, "size": 1, "source": null, "manifestId": null, "manifest": {"dlls": ["bin/fps_unlock.dll"]}
     })).unwrap());
     library.push(native);
-    let who = Attribution { dirs: Some(&dirs), game, library: &library, profile: &p };
+    let who = Attribution { dirs: Some(&dirs), game, library: &library, profile: &p, pid: None };
     let m = |by: &str| who.owner(&patch_module(by).unwrap());
 
     let o = m("jmp to transmog_station.dll+0x1 [mods/transmog-station/transmog_station.dll]").unwrap();
@@ -434,7 +435,7 @@ fn another_profiles_snapshot_has_no_warning_or_switch() {
 #[test]
 fn chain_and_profile_dll_names_do_not_make_them_kiln() {
     let (_t, dirs, install, p) = scratch("prefix");
-    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p };
+    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p, pid: None };
     for path in ["kiln/chain/kiln-foreign.dll", "kiln/profiles/p/native/foreign/kiln-foreign.dll"] {
         let m = patch_module(&format!("jmp to kiln-foreign.dll+0x1 [{path}]")).unwrap();
         assert!(who.owner(&m).is_some(), "{path}");
@@ -454,7 +455,7 @@ fn marker_symlinks_cannot_read_outside_roots() {
     marker(&t.0, "outside", ModKind::Kiln, "hidden");
     std::fs::create_dir_all(install.path.join("mods")).unwrap();
     std::os::unix::fs::symlink(t.0.join("outside"), install.path.join("mods/escape")).unwrap();
-    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p };
+    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p, pid: None };
     let m = patch_module("jmp to x.dll+0x1 [mods/escape/x.dll]").unwrap();
     assert!(who.owner(&m).is_some(), "an external marker must not hide the foreign DLL");
 }
@@ -490,9 +491,9 @@ fn wildcard_bytes_are_not_required_scan_bytes() {
         name: "read".into(), pattern: "48 8B ?? ?? 89".into(), kiln: BTreeMap::from([("ui/Test".into(), serde_json::Value::Null)]), ..Default::default()
     }], ..Default::default() };
     let symbols = HashMap::from([("ui/Test".into(), 0x1000)]);
-    let (c, _) = clashes(Inputs { owners: vec![sf("patcher", Some(true)), sf("reader", Some(true))],
+    let c = clashes(Inputs { owners: vec![sf("patcher", Some(true)), sf("reader", Some(true))],
         sites: vec![Site { rva: 0x1002, end: 0x1004, symbol: None, jump: false, owner: 0 }], functions: None,
-        symbols: Some(&symbols), foreign: &[scan], side: "client", rules: &[], reader: &|_| None });
+        symbols: Some(&symbols), foreign: &[scan], side: "client", rules: &[], reader: &|_| None }).clashes;
     assert!(c.is_empty(), "wildcard-only changes do not prevent a signature match: {c:?}");
 }
 
@@ -515,7 +516,7 @@ fn marker_reads_are_capped_and_windows_aliases_are_not_relative_paths() {
     let mut value: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     value["padding"] = "x".repeat((1 << 20) + 1).into();
     std::fs::write(file, serde_json::to_vec(&value).unwrap()).unwrap();
-    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p };
+    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p, pid: None };
     assert!(who.owner(&patch_module("jmp to x.dll+0x1 [mods/large/x.dll]").unwrap()).is_some());
     for path in ["mods/.. /x.dll", "mods/../x.dll", "mods/NUL/x.dll", "mods/folder./x.dll"] {
         assert!(!game_relative(path), "{path}");
@@ -543,13 +544,13 @@ fn place_accumulation_is_bounded_and_keeps_the_most_important_places() {
 #[test]
 fn distinct_unmanaged_dlls_with_one_filename_are_not_one_module() {
     let (_t, dirs, install, p) = scratch("same-filename");
-    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p };
+    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p, pid: None };
     let row = |rva: &str, path: &str| CodePatchRow { rva: rva.into(), size: 5, by: format!("jmp to addon.dll+0x1 [{path}]"), ..Default::default() };
     let rows = [row("0x1000", "mods/unmanaged-a/addon.dll"), row("0x1100", "mods/unmanaged-b/addon.dll")];
     let (owners, sites) = sites(&rows, &|m| who.owner(m));
     assert_eq!(owners.len(), 2, "different module paths, not just different rows of the same DLL");
-    let (c, _) = clashes(Inputs { owners, sites, functions: Some(&Functions(vec![(0x1000, 0x2000)])), symbols: None,
-        foreign: &[], side: "client", rules: &[], reader: &|_| None });
+    let c = clashes(Inputs { owners, sites, functions: Some(&Functions(vec![(0x1000, 0x2000)])), symbols: None,
+        foreign: &[], side: "client", rules: &[], reader: &|_| None }).clashes;
     assert_eq!(c.len(), 1);
     assert_ne!(c[0].a.name, c[0].b.name, "the notice must tell the folders apart");
     let rows = [row("0x1000", "mods/unmanaged-a/addon.dll"), row("0x1100", "MODS\\UNMANAGED-A\\addon.dll")];
@@ -566,11 +567,11 @@ fn two_way_scan_conflicts_keep_the_feature_with_its_reader() {
         name: format!("{id}Scan"), feature: format!("{id} feature"), pattern: "48 89".into(),
         kiln: BTreeMap::from([(symbol.into(), serde_json::Value::Null)]), ..Default::default()
     }], ..Default::default() };
-    let (c, _) = clashes(Inputs { owners: vec![sf("a", Some(true)), sf("b", Some(true))],
+    let c = clashes(Inputs { owners: vec![sf("a", Some(true)), sf("b", Some(true))],
         sites: vec![Site { rva: 0x2000, end: 0x2005, symbol: Some("ui/ForB".into()), jump: true, owner: 0 },
                     Site { rva: 0x1000, end: 0x1005, symbol: Some("ui/ForA".into()), jump: true, owner: 1 }],
         functions: None, symbols: None, foreign: &[scan("a", "ui/ForA"), scan("b", "ui/ForB")],
-        side: "client", rules: &[], reader: &|_| None });
+        side: "client", rules: &[], reader: &|_| None }).clashes;
     assert_eq!(c.len(), 1);
     assert_eq!(c[0].places[0].feature.as_deref(), Some(format!("{} feature", c[0].b.name).as_str()));
 }
@@ -597,8 +598,8 @@ fn acknowledged_pair_normalizes_order_persists_per_profile_and_invalidates_on_ve
     // Matches exact versions even when ForeignClash swaps a/b orientation
     let mk_clash = |v_quiver: &str, v_unified: &str| ForeignClash {
         key: "eml:unified-tweaks|shroudforge:quiver-spellbook".into(),
-        a: ClashMod { kind: Some(ModKind::ShroudForge), id: Some("quiver-spellbook".into()), name: "Quiver".into(), modules: vec![], module_path: None, on: Some(true), version: Some(v_quiver.into()) },
-        b: ClashMod { kind: Some(ModKind::Eml), id: Some("unified-tweaks".into()), name: "Unified".into(), modules: vec![], module_path: None, on: Some(true), version: Some(v_unified.into()) },
+        a: ClashMod { kind: Some(ModKind::ShroudForge), id: Some("quiver-spellbook".into()), name: "Quiver".into(), modules: vec![], module_path: None, on: Some(true), version: Some(v_quiver.into()), engine_managed: false },
+        b: ClashMod { kind: Some(ModKind::Eml), id: Some("unified-tweaks".into()), name: "Unified".into(), modules: vec![], module_path: None, on: Some(true), version: Some(v_unified.into()), engine_managed: false },
         how: ClashHow::Needs,
         places: vec![],
     };
@@ -609,8 +610,8 @@ fn acknowledged_pair_normalizes_order_persists_per_profile_and_invalidates_on_ve
     // A third mod clashing with one of the pair is NOT suppressed
     let third = ForeignClash {
         key: "eml:third-mod|shroudforge:quiver-spellbook".into(),
-        a: ClashMod { kind: Some(ModKind::ShroudForge), id: Some("quiver-spellbook".into()), name: "Quiver".into(), modules: vec![], module_path: None, on: Some(true), version: Some("1.2.0".into()) },
-        b: ClashMod { kind: Some(ModKind::Eml), id: Some("third-mod".into()), name: "Third".into(), modules: vec![], module_path: None, on: Some(true), version: Some("1.0.0".into()) },
+        a: ClashMod { kind: Some(ModKind::ShroudForge), id: Some("quiver-spellbook".into()), name: "Quiver".into(), modules: vec![], module_path: None, on: Some(true), version: Some("1.2.0".into()), engine_managed: false },
+        b: ClashMod { kind: Some(ModKind::Eml), id: Some("third-mod".into()), name: "Third".into(), modules: vec![], module_path: None, on: Some(true), version: Some("1.0.0".into()), engine_managed: false },
         how: ClashHow::Bytes,
         places: vec![],
     };
@@ -660,7 +661,7 @@ fn view_populates_clash_mod_versions_and_acknowledged_pairs() {
     p.mods.eml.push(crate::profile::ProfileMod { id: "tweaks".into(), version: "2.0.0".into(), hash: format!("kdh1:{}", "b".repeat(64)), enabled: true });
     p = crate::profile::save(&dirs, &p).unwrap();
 
-    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p };
+    let who = Attribution { dirs: Some(&dirs), game: &install.path, library: &[], profile: &p, pid: None };
     let q = who.known(ModKind::ShroudForge, "quiver", Some("quiver.dll")).unwrap();
     assert_eq!(q.version.as_deref(), Some("1.0.0"));
     let u = who.known(ModKind::Eml, "tweaks", Some("tweaks.dll")).unwrap();
@@ -684,8 +685,8 @@ fn acknowledged_pair_handles_none_vs_empty_version_case_self_pair_reversed_key_a
     let list = acknowledge_pair(&dirs, &p.id, "dll:a.dll", "", "eml:b", "1.0").unwrap();
     let mk_opt = |va: Option<&str>, vb: Option<&str>| ForeignClash {
         key: "dll:a.dll|eml:b".into(),
-        a: ClashMod { kind: None, id: None, name: "a.dll".into(), modules: vec!["a.dll".into()], module_path: Some("a.dll".into()), on: None, version: va.map(Into::into) },
-        b: ClashMod { kind: Some(ModKind::Eml), id: Some("b".into()), name: "B".into(), modules: vec![], module_path: None, on: Some(true), version: vb.map(Into::into) },
+        a: ClashMod { kind: None, id: None, name: "a.dll".into(), modules: vec!["a.dll".into()], module_path: Some("a.dll".into()), on: None, version: va.map(Into::into), engine_managed: false },
+        b: ClashMod { kind: Some(ModKind::Eml), id: Some("b".into()), name: "B".into(), modules: vec![], module_path: None, on: Some(true), version: vb.map(Into::into), engine_managed: false },
         how: ClashHow::Bytes,
         places: vec![],
     };
@@ -715,4 +716,402 @@ fn acknowledged_pair_handles_none_vs_empty_version_case_self_pair_reversed_key_a
     assert!(unacknowledge_pair(&dirs, &p.id, "dll:a.dll|eml:b").is_err());
     assert!(clear_acknowledged(&dirs, &p.id).is_err());
     assert!(!dirs.profile(&p.id).exists(), "must not recreate deleted profile dir");
+}
+
+// ---- #343: pairs left to their engine; a Greeneye mod's own mod.json and its hot-reload shadow copies
+
+const HOT_PID: u64 = 49220;
+const OPT_IN: &str = r#", "kilnSharedFunctions": "engine""#;
+
+/// A Greeneye mod.json as its author writes it; `extra` goes in at the top level.
+fn greeneye_json(id: &str, name: &str, extra: &str) -> String {
+    format!(r#"{{"id": "{id}", "name": "{name}", "version": "1.4.0", "dll": "{id}.dll", "side": "client"{extra}}}"#)
+}
+
+fn greeneye_folder(root: &Path, rel: &str, json: &str) -> PathBuf {
+    let d = root.join(rel);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("mod.json"), json).unwrap();
+    d
+}
+
+fn who_at<'a>(dirs: &'a DataDirs, install: &'a GameInstall, p: &'a Profile, pid: Option<u64>) -> Attribution<'a> {
+    Attribution { dirs: Some(dirs), game: &install.path, library: &[], profile: p, pid }
+}
+
+/// The owner of a module at `path` (game-relative or absolute), named as kiln-core writes a jump into it.
+fn owner_at(who: &Attribution, path: &str) -> Option<ClashMod> {
+    let file = path.rsplit(['/', '\\']).next().unwrap();
+    who.owner(&patch_module(&format!("jmp to {file}+0x10 [{path}]")).unwrap())
+}
+
+fn ge(id: &str, managed: bool) -> ClashMod {
+    ClashMod { kind: Some(ModKind::Greeneye), name: id.into(), modules: vec![format!("{id}.dll")], engine_managed: managed, ..sf(id, Some(true)) }
+}
+
+fn site(owner: usize, rva: u64, size: u64) -> Site {
+    Site { rva, end: rva + size, symbol: None, jump: true, owner }
+}
+
+/// The pairs of `owners` and `sites` with one game function at 0x1000..0x2000 and another at 0x3000..0x4000.
+fn pairs_of(owners: Vec<ClashMod>, sites: Vec<Site>, foreign: &[ForeignFile], symbols: Option<&HashMap<String, u64>>, rules: &[SourcedRule]) -> Pairs {
+    let f = Functions(vec![(0x1000, 0x2000), (0x3000, 0x4000)]);
+    clashes(Inputs { owners, sites, functions: Some(&f), symbols, foreign, side: "client", rules, reader: &|_| None })
+}
+
+#[test]
+fn shadow_copy_names_and_greeneyes_flat_key_search() {
+    assert_eq!(hot_name("air-time.49220.1.dll"), Some(("air-time", 49220, 1)));
+    assert_eq!(hot_name("Air.Time.4294967295.4294967295.DLL"), Some(("Air.Time", u32::MAX as u64, u32::MAX)), "a dotted stem; 32-bit numbers");
+    for bad in ["air-time.dll", "air-time.49220.dll", "air-time.49220.0.dll", "air-time.0.1.dll", "air-time.49220.01.dll",
+                "air-time.049220.1.dll", "air-time.49220.x.dll", "air-time.49220.-1.dll", "air-time.+49220.1.dll",
+                "air-time.4294967296.1.dll", "air-time.49220.4294967296.dll", "air-time.49220.1.exe", ".49220.1.dll",
+                "air-time.49220.1.dll.bak", "air-time..1.dll", ""] {
+        assert_eq!(hot_name(bad), None, "{bad}");
+    }
+    let flat = |json: &[u8], key: &str| greeneye_flat(json, key).map(|v| String::from_utf8(v).unwrap());
+    assert_eq!(flat(br#"{"id": "air-time"}"#, "id").as_deref(), Some("air-time"));
+    assert_eq!(flat(b"{\"id\"\n :\t\r\n\"x\"}", "id").as_deref(), Some("x"));
+    assert_eq!(flat(br#"{"id": "a\"b\\c\n"}"#, "id").as_deref(), Some("a\"b\\cn"), "\\x reads as x, as Greeneye's loop does");
+    assert_eq!(flat(b"{\"id\": \"ab\0cd\"}", "id").as_deref(), Some("ab"), "a NUL ends the C string");
+    assert_eq!(flat(br#"{"about": {"id": "town-portals"}, "id": "air-time"}"#, "id").as_deref(), Some("town-portals"), "the first anywhere");
+    assert_eq!(flat(br#"{"name": "id", "id": "z"}"#, "id").as_deref(), Some("z"), "a value \"id\" then the next ':'");
+    assert_eq!(flat(br#"{"id": 5}"#, "id"), None);
+    assert_eq!(flat(br#"{"dll": "x.dll"}"#, "id"), None);
+    assert_eq!(flat(br#"{"id" "x"}"#, "id"), None);
+    assert_eq!(flat(br#"{"id": "unterminated"#, "id").as_deref(), Some("unterminated"));
+    for (name, ok) in [("air-time.dll", true), ("AIR.DLL", true), ("x.dll", true), (".dll", false), ("air-time", false),
+                       ("bin/air-time.dll", false), ("bin\\air-time.dll", false), ("C:air.dll", false), ("air.dll.", false),
+                       ("nul.dll", false), ("a\u{1}.dll", false)] {
+        assert_eq!(is_dll_file_name(name), ok, "{name}");
+    }
+}
+
+#[test]
+fn a_greeneye_shadow_copy_is_its_mod_across_starts() {
+    let (_t, dirs, install, mut p) = scratch("hot-own");
+    let game = install.path.clone();
+    greeneye_folder(&game, "greeneye/air-time", &greeneye_json("air-time", "Air Time", OPT_IN));
+    let seen = |o: &ClashMod| (o.key(), o.name.clone(), o.version.clone(), o.on, o.engine_managed);
+    let want = ("greeneye:air-time".to_string(), "Air Time".to_string(), Some("1.4.0".to_string()), None, true);
+    {
+        let who = who_at(&dirs, &install, &p, Some(HOT_PID));
+        let o = owner_at(&who, "greeneye/air-time/.hot/air-time.49220.1.dll").unwrap();
+        assert_eq!(seen(&o), want);
+        assert_eq!(o.modules, ["air-time.dll", "air-time.49220.1.dll"], "compat rules' module globs still see the real DLL");
+        assert_eq!(o.module_path, None);
+        // the DLL itself (hot reload off): the same mod
+        let o = owner_at(&who, "greeneye/air-time/air-time.dll").unwrap();
+        assert_eq!((seen(&o), o.modules.clone()), (want.clone(), vec!["air-time.dll".to_string()]));
+        // the path as kiln-core writes it for a module below the game, absolute
+        let abs = game.join("greeneye").join("air-time").join(".hot").join("air-time.49220.1.dll");
+        assert_eq!(seen(&owner_at(&who, &abs.display().to_string()).unwrap()), want);
+    }
+    // the next launch: another process, a later generation: the same mod, the same key
+    let who = who_at(&dirs, &install, &p, Some(51004));
+    assert_eq!(seen(&owner_at(&who, "greeneye/air-time/.hot/air-time.51004.3.dll").unwrap()), want);
+    // a mod the profile has: its switch and its version, still the engine's
+    p.mods.greeneye.push(ProfileMod { id: "air-time".into(), version: "1.3.9".into(), hash: format!("kdh1:{}", "d".repeat(64)), enabled: true });
+    let who = who_at(&dirs, &install, &p, Some(HOT_PID));
+    let o = owner_at(&who, "greeneye/air-time/.hot/air-time.49220.2.dll").unwrap();
+    assert_eq!((o.key(), o.on, o.version.as_deref(), o.engine_managed), ("greeneye:air-time".into(), Some(true), Some("1.3.9"), true));
+    assert_eq!(o.modules, ["air-time.dll", "air-time.49220.2.dll"]);
+    // no opt-in: the same mod, by name, but nothing is left to the engine
+    std::fs::write(game.join("greeneye/air-time/mod.json"), greeneye_json("air-time", "Air Time", "")).unwrap();
+    let o = owner_at(&who, "greeneye/air-time/.hot/air-time.49220.2.dll").unwrap();
+    assert_eq!((o.key(), o.engine_managed), ("greeneye:air-time".into(), false));
+}
+
+#[test]
+fn an_uncertain_greeneye_module_keeps_its_warning() {
+    let (t, dirs, install, p) = scratch("hot-reject");
+    let game = install.path.clone();
+    let outside = t.0.join("outside");
+    let folder = greeneye_folder(&game, "greeneye/air-time", &greeneye_json("air-time", "Air Time", OPT_IN));
+    let unknown_at = |who: &Attribution, path: &str| {
+        let o = owner_at(who, path).unwrap();
+        assert_eq!((o.kind, o.engine_managed), (None, false), "{path}: {o:?}");
+        o
+    };
+    let who = who_at(&dirs, &install, &p, Some(HOT_PID));
+    for path in [
+        "greeneye/air-time/.hot/air-time.1234.1.dll",          // another process's copy
+        "greeneye/air-time/.hot/town-portals.49220.1.dll",     // another stem
+        "greeneye/air-time/.hot/air-time.49220.dll",           // malformed generations
+        "greeneye/air-time/.hot/air-time.49220.0.dll",
+        "greeneye/air-time/.hot/air-time.49220.01.dll",
+        "greeneye/air-time/.hot/air-time.49220.x.dll",
+        "greeneye/air-time/.hot/air-time.49220.4294967296.dll",
+        "greeneye/air-time/.hot/air-time.dll",                 // the DLL's own name in .hot is no shadow copy
+        "greeneye/air-time/helper.dll",                        // a helper DLL: not the one mod.json names
+        "greeneye/air-time/bin/air-time.dll",                  // not in the mod's folder
+    ] {
+        let o = unknown_at(&who, path);
+        assert!(o.name.starts_with(path.rsplit('/').next().unwrap()), "{o:?}");
+    }
+    // a start without a process id cannot own a shadow copy
+    unknown_at(&who_at(&dirs, &install, &p, None), "greeneye/air-time/.hot/air-time.49220.1.dll");
+    // the manifest does not name this folder: the folder's name guesses nothing (no profile mod of that name)
+    greeneye_folder(&game, "greeneye/airtime", &greeneye_json("air-time", "Air Time", OPT_IN));
+    unknown_at(&who, "greeneye/airtime/air-time.dll");
+    unknown_at(&who, "greeneye/airtime/.hot/air-time.49220.1.dll");
+    // a manifest whose id is no Kiln id, even though it names its folder
+    greeneye_folder(&game, "greeneye/Air Time", &greeneye_json("Air Time", "Air Time", OPT_IN));
+    unknown_at(&who, "greeneye/Air Time/Air Time.dll");
+    // what Greeneye's flat key search reads differs from the top-level value: whose mod this is is uncertain
+    for json in [
+        format!(r#"{{"about": {{"id": "town-portals"}}, "id": "air-time", "dll": "air-time.dll"{OPT_IN}}}"#),
+        format!("{{ /* \"id\": \"town-portals\" */ \"id\": \"air-time\", \"dll\": \"air-time.dll\"{OPT_IN}}}"),
+        format!(r#"{{"id": "air-time", "id": "town-portals", "dll": "air-time.dll"{OPT_IN}}}"#),
+        format!(r#"{{"id": "air-time", "build": {{"dll": "debug.dll"}}, "dll": "air-time.dll"{OPT_IN}}}"#),
+        format!(r#"{{"name": "x", "dll": "air-time.dll"{OPT_IN}}}"#),                          // no id (Greeneye: the folder's)
+        format!(r#"{{"id": "air-time", "dll": "bin/air-time.dll"{OPT_IN}}}"#),                // no bare file name
+        format!(r#"{{"id": "air-time", "dll": "air-time"{OPT_IN}}}"#),
+        // Kiln wrote it (a bare DLL's import)
+        format!(r#"{{"id": "air-time", "dll": "air-time.dll", "description": "Generated by Kiln from air-time.dll"{OPT_IN}}}"#),
+        // larger than 64 KiB
+        format!(r#"{{"id": "air-time", "dll": "air-time.dll", "pad": "{}"{OPT_IN}}}"#, "x".repeat(64 << 10)),
+        "[1]".to_string(),
+        "{".to_string(),
+    ] {
+        std::fs::write(folder.join("mod.json"), &json).unwrap();
+        unknown_at(&who, "greeneye/air-time/air-time.dll");
+        unknown_at(&who, "greeneye/air-time/.hot/air-time.49220.1.dll");
+    }
+    // UTF-16 text: Kiln could parse it, Greeneye's byte search finds no "id" in it
+    let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain(greeneye_json("air-time", "Air Time", OPT_IN).encode_utf16().flat_map(u16::to_le_bytes)).collect();
+    std::fs::write(folder.join("mod.json"), utf16).unwrap();
+    unknown_at(&who, "greeneye/air-time/air-time.dll");
+    // a UTF-8 BOM is no problem for either
+    std::fs::write(folder.join("mod.json"), format!("\u{feff}{}", greeneye_json("air-time", "Air Time", OPT_IN))).unwrap();
+    assert!(owner_at(&who, "greeneye/air-time/air-time.dll").unwrap().engine_managed);
+    let _ = &outside;
+    // opt-ins that are not: another value, another type, another case, one of two
+    for extra in [r#", "kilnSharedFunctions": "Engine""#, r#", "kilnSharedFunctions": "engine ""#, r#", "kilnSharedFunctions": true"#,
+                  r#", "kilnSharedFunctions": ["engine"]"#, r#", "kilnsharedfunctions": "engine""#, r#", "kilnSharedFunctions": "kiln""#,
+                  r#", "kilnSharedFunctions": "engine", "kilnSharedFunctions": "none""#, r#", "options": {"kilnSharedFunctions": "engine"}"#] {
+        std::fs::write(folder.join("mod.json"), greeneye_json("air-time", "Air Time", extra)).unwrap();
+        let o = owner_at(&who, "greeneye/air-time/air-time.dll").unwrap();
+        assert_eq!((o.key(), o.engine_managed), ("greeneye:air-time".into(), false), "{extra}");
+    }
+    #[cfg(unix)]
+    {
+        // a linked folder: out of the game, or inside it
+        greeneye_folder(&outside, "linked", &greeneye_json("linked", "Linked", OPT_IN));
+        std::os::unix::fs::symlink(outside.join("linked"), game.join("greeneye/linked")).unwrap();
+        unknown_at(&who, "greeneye/linked/linked.dll");
+        greeneye_folder(&game, "elsewhere/inner", &greeneye_json("inner", "Inner", OPT_IN));
+        std::os::unix::fs::symlink(game.join("elsewhere/inner"), game.join("greeneye/inner")).unwrap();
+        unknown_at(&who, "greeneye/inner/inner.dll");
+        // a linked mod.json, even to the mod's own text inside the game
+        std::fs::create_dir_all(game.join("greeneye/linkfile")).unwrap();
+        std::fs::write(game.join("elsewhere/linkfile.json"), greeneye_json("linkfile", "L", OPT_IN)).unwrap();
+        std::os::unix::fs::symlink(game.join("elsewhere/linkfile.json"), game.join("greeneye/linkfile/mod.json")).unwrap();
+        unknown_at(&who, "greeneye/linkfile/linkfile.dll");
+        // the greeneye folder itself linked out of the game
+        std::fs::remove_dir_all(game.join("greeneye")).unwrap();
+        greeneye_folder(&outside, "greeneye/air-time", &greeneye_json("air-time", "Air Time", OPT_IN));
+        std::os::unix::fs::symlink(outside.join("greeneye"), game.join("greeneye")).unwrap();
+        unknown_at(&who, "greeneye/air-time/air-time.dll");
+    }
+}
+
+#[test]
+fn kilns_copies_of_a_greeneye_mod_and_their_shadow_copies() {
+    let (_t, dirs, install, mut p) = scratch("hot-certain");
+    p.mods.greeneye.push(ProfileMod { id: "air-time".into(), version: "1.4.0".into(), hash: format!("kdh1:{}", "e".repeat(64)), enabled: true });
+    let game = install.path.clone();
+    let who = who_at(&dirs, &install, &p, Some(HOT_PID));
+    let seen = |o: Option<ClashMod>| o.map(|o| (o.key(), o.on, o.engine_managed, o.modules.iter().any(|m| m == "air-time.dll")));
+    let managed = Some(("greeneye:air-time".to_string(), Some(true), true, true));
+    // Kiln's copy in greeneye/ (its marker)
+    let copy = greeneye_folder(&game, "greeneye/air-time", &greeneye_json("air-time", "Air Time", OPT_IN));
+    marker(&game, "greeneye/air-time", ModKind::Greeneye, "air-time");
+    assert_eq!(seen(owner_at(&who, "greeneye/air-time/.hot/air-time.49220.1.dll")), managed);
+    assert_eq!(seen(owner_at(&who, "greeneye/air-time/air-time.dll")), managed);
+    let o = owner_at(&who, "greeneye/air-time/.hot/air-time.49220.1.dll").unwrap();
+    assert_eq!(o.modules, ["air-time.49220.1.dll", "air-time.dll"]);
+    // the marker says whose: named the same, but another process's copy and helper DLLs are never left to the engine
+    for path in ["greeneye/air-time/.hot/air-time.1234.1.dll", "greeneye/air-time/helper.dll", "greeneye/air-time/bin/air-time.dll",
+                 "greeneye/air-time/.hot/air-time.49220.x.dll"] {
+        let o = owner_at(&who, path).unwrap();
+        assert_eq!((o.key(), o.engine_managed), ("greeneye:air-time".into(), false), "{path}");
+    }
+    // Copy mode's copy
+    let cm = format!("kiln/profiles/{}/greeneye/air-time", p.id);
+    greeneye_folder(&game, &cm, &greeneye_json("air-time", "Air Time", OPT_IN));
+    assert_eq!(seen(owner_at(&who, &format!("{cm}/.hot/air-time.49220.2.dll"))), managed);
+    assert_eq!(seen(owner_at(&who, &format!("{cm}/air-time.dll"))), managed);
+    assert_eq!(owner_at(&who, &format!("{cm}/sub/air-time.dll")).map(|o| o.engine_managed), Some(false));
+    // the Library entry
+    let lib = greeneye_folder(&dirs.library(), "greeneye/air-time/1.4.0+eeeeeeee", &greeneye_json("air-time", "Air Time", OPT_IN));
+    assert_eq!(seen(owner_at(&who, &lib.join(".hot").join("air-time.49220.1.dll").display().to_string())), managed);
+    assert_eq!(seen(owner_at(&who, &lib.join("air-time.dll").display().to_string())), managed);
+    assert_eq!(owner_at(&who, &lib.join(".hot").join("air-time.7.1.dll").display().to_string()).map(|o| o.engine_managed), Some(false));
+    // a manifest Greeneye reads another id from: the copy is still Kiln's mod, nothing is left to the engine
+    std::fs::write(copy.join("mod.json"), format!(r#"{{"x": {{"id": "y"}}, "id": "air-time", "dll": "air-time.dll"{OPT_IN}}}"#)).unwrap();
+    let o = owner_at(&who, "greeneye/air-time/.hot/air-time.49220.1.dll").unwrap();
+    assert_eq!((o.key(), o.engine_managed, o.modules.clone()), ("greeneye:air-time".into(), false, vec!["air-time.49220.1.dll".to_string()]));
+    // other kinds never read a mod.json for this
+    marker(&game, "mods/sf-mod", ModKind::ShroudForge, "sf-mod");
+    greeneye_folder(&game, "mods/sf-mod", &greeneye_json("sf-mod", "SF", OPT_IN));
+    assert_eq!(owner_at(&who, "mods/sf-mod/sf-mod.dll").map(|o| o.engine_managed), Some(false));
+}
+
+#[test]
+fn pairs_left_to_their_engine_and_pairs_that_stay() {
+    let one_fn = |a: ClashMod, b: ClashMod| pairs_of(vec![a, b], vec![site(0, 0x1000, 5), site(1, 0x1010, 5)], &[], None, &[]);
+    // both opted in, disjoint, one function: left to Greeneye
+    let p = one_fn(ge("air-time", true), ge("town-portals", true));
+    assert!(p.clashes.is_empty() && p.curated.is_empty(), "{p:?}");
+    assert_eq!(p.engine_managed.iter().map(|c| (c.key.as_str(), c.how)).collect::<Vec<_>>(), [("greeneye:air-time|greeneye:town-portals", ClashHow::Function)]);
+    // one side not opted in (or uncertain): the warning
+    for (a, b) in [(true, false), (false, true), (false, false)] {
+        let p = one_fn(ge("air-time", a), ge("town-portals", b));
+        assert_eq!((p.clashes.len(), p.engine_managed.len()), (1, 0), "{a} {b}");
+    }
+    // two engines, even both opted in; DLLs of no known engine
+    let sf_on = ClashMod { engine_managed: true, ..sf("better-chests", Some(true)) };
+    assert_eq!(one_fn(ge("air-time", true), sf_on).clashes.len(), 1);
+    let dll = |n: &str| ClashMod { kind: None, id: None, name: n.into(), modules: vec![n.into()], module_path: None, on: None, version: None, engine_managed: true };
+    assert_eq!(one_fn(dll("a.dll"), dll("b.dll")).clashes.len(), 1);
+    // overlapping bytes besides the shared function: the warning, with every place
+    let p = pairs_of(vec![ge("air-time", true), ge("town-portals", true)],
+        vec![site(0, 0x1000, 5), site(1, 0x1002, 5), site(0, 0x3000, 5), site(1, 0x3010, 5)], &[], None, &[]);
+    assert_eq!((p.clashes.len(), p.engine_managed.len()), (1, 0));
+    assert_eq!(p.clashes[0].how, ClashHow::Bytes);
+    assert!(p.clashes[0].places.iter().any(|x| x.how == ClashHow::Function));
+    // a patch on bytes the other looks for when it starts: the warning
+    let scan = ForeignFile { format: 1, id: "town-portals".into(), scans: vec![ForeignScan {
+        name: "PortalUi".into(), pattern: "48 89 5C 24 08".into(), feature: "its portal list".into(),
+        kiln: BTreeMap::from([("ui/PortalList".into(), serde_json::Value::Null)]), ..Default::default()
+    }], ..Default::default() };
+    let symbols = HashMap::from([("ui/PortalList".to_string(), 0x1000u64)]);
+    let p = pairs_of(vec![ge("air-time", true), ge("town-portals", true)], vec![site(0, 0x1000, 5), site(1, 0x1010, 5)], &[scan], Some(&symbols), &[]);
+    assert_eq!((p.clashes.len(), p.engine_managed.len(), p.clashes[0].how), (1, 0, ClashHow::Needs));
+    // a compat rule's pair: the rule says it
+    let rules = parse_rules(br#"{"format":1,"rules":[{"id":"ge","when":[{"mod":"greeneye:air-time"},{"mod":"greeneye:town-portals"}],"action":"warn","message":"m"}]}"#, RuleSource::Kiln).0;
+    let p = pairs_of(vec![ge("air-time", true), ge("town-portals", true)], vec![site(0, 0x1000, 5), site(1, 0x1010, 5)], &[], None, &rules);
+    assert_eq!((p.clashes.len(), p.engine_managed.len(), p.curated.len()), (0, 0, 1));
+    // switched off since: neither list
+    let p = one_fn(ge("air-time", true), ClashMod { on: Some(false), ..ge("town-portals", true) });
+    assert_eq!(p, Pairs::default());
+}
+
+#[test]
+fn one_uncertain_module_makes_its_mod_uncertain_whatever_the_order() {
+    let row = |rva: &str, path: &str| CodePatchRow { rva: rva.into(), size: 5, by: format!("jmp to {}+0x10 [{path}]", path.rsplit('/').next().unwrap()), ..Default::default() };
+    let owner = |m: &PatchModule| {
+        let id = parts(&m.path)[1].to_string();
+        Some(ClashMod { modules: vec![m.file.clone()], ..ge(&id, m.file != "helper.dll") })
+    };
+    for rows in [
+        vec![row("0x1000", "greeneye/air-time/air-time.dll"), row("0x1100", "greeneye/air-time/helper.dll"), row("0x1200", "greeneye/town-portals/town-portals.dll")],
+        vec![row("0x1100", "greeneye/air-time/helper.dll"), row("0x1000", "greeneye/air-time/air-time.dll"), row("0x1200", "greeneye/town-portals/town-portals.dll")],
+    ] {
+        let (owners, sites) = sites(&rows, &owner);
+        assert_eq!(owners.iter().map(|o| (o.id.as_deref().unwrap(), o.engine_managed)).collect::<Vec<_>>(), [("air-time", false), ("town-portals", true)]);
+        let p = pairs_of(owners, sites, &[], None, &[]);
+        assert_eq!((p.clashes.len(), p.engine_managed.len()), (1, 0));
+    }
+}
+
+#[test]
+fn two_generations_of_one_mod_are_one_owner() {
+    let (_t, dirs, install, p) = scratch("hot-generations");
+    greeneye_folder(&install.path, "greeneye/air-time", &greeneye_json("air-time", "Air Time", OPT_IN));
+    greeneye_folder(&install.path, "greeneye/town-portals", &greeneye_json("town-portals", "Town Portals", OPT_IN));
+    let who = who_at(&dirs, &install, &p, Some(HOT_PID));
+    let row = |rva: &str, path: &str| CodePatchRow { rva: rva.into(), size: 5, by: format!("jmp to {}+0x10 [{path}]", path.rsplit('/').next().unwrap()), ..Default::default() };
+    let rows = [
+        row("0x1000", "greeneye/air-time/.hot/air-time.49220.1.dll"),
+        row("0x1002", "greeneye/air-time/.hot/air-time.49220.2.dll"), // the reload's generation, over the first one's bytes
+        row("0x1100", "greeneye/town-portals/town-portals.dll"),
+    ];
+    let (owners, sites) = sites(&rows, &|m| who.owner(m));
+    assert_eq!(owners.len(), 2, "{owners:?}");
+    assert_eq!(owners[0].modules, ["air-time.dll", "air-time.49220.1.dll", "air-time.49220.2.dll"]);
+    let p = pairs_of(owners, sites, &[], None, &[]);
+    assert!(p.clashes.is_empty(), "no pair with itself: {p:?}");
+    assert_eq!(p.engine_managed.iter().map(|c| (c.a.name.as_str(), c.b.name.as_str())).collect::<Vec<_>>(), [("Air Time", "Town Portals")]);
+}
+
+#[test]
+fn pairs_left_to_their_engine_never_crowd_out_warnings() {
+    // 13 opted-in Greeneye mods in one function and 13 ShroudForge mods in another: 78 pairs each
+    let mut owners: Vec<ClashMod> = (0..13).map(|i| ge(&format!("ge-{i:02}"), true)).collect();
+    owners.extend((0..13).map(|i| sf(&format!("sf-{i:02}"), Some(true))));
+    let sites = (0..26).map(|i| site(i, (if i < 13 { 0x1000 } else { 0x3000 }) + 8 * i as u64, 4)).collect();
+    let p = pairs_of(owners, sites, &[], None, &[]);
+    assert_eq!((p.clashes.len(), p.engine_managed.len()), (MAX_CLASHES, MAX_CLASHES));
+    assert!(p.clashes.iter().all(|c| c.key.starts_with("shroudforge:")), "every warning is a ShroudForge pair");
+    assert!(p.engine_managed.iter().all(|c| c.a.kind == Some(ModKind::Greeneye) && c.b.kind == Some(ModKind::Greeneye)));
+}
+
+#[test]
+fn the_view_leaves_a_greeneye_pair_to_greeneye_until_a_mod_stops_saying_so() {
+    let (_t, dirs, install, mut p) = scratch("engine-view");
+    p.mods.greeneye.push(ProfileMod { id: "town-portals".into(), version: "2.0.1".into(), hash: format!("kdh1:{}", "f".repeat(64)), enabled: true });
+    let game = install.path.clone();
+    greeneye_folder(&game, "greeneye/air-time", &greeneye_json("air-time", "Air Time", OPT_IN));
+    let tp = greeneye_folder(&game, "greeneye/town-portals", &greeneye_json("town-portals", "Town Portals", OPT_IN));
+    let hooks = serde_json::json!({"format": 1, "generated": "2026-12-18T05:00:00Z", "pid": HOT_PID, "targets": [], "codePatches": {
+        "available": true, "total": 3, "rows": [
+            {"rva": "0x1000", "size": 5, "by": "jmp to air-time.49220.1.dll+0x10 [greeneye/air-time/.hot/air-time.49220.1.dll]"},
+            {"rva": "0x1040", "size": 14, "by": "jmp to town-portals.dll+0x20 [greeneye/town-portals/town-portals.dll]", "symbol": "ui/PortalList"},
+            {"rva": "0x1080", "size": 5, "by": "call redirected to town-portals.dll+0x30 [greeneye/town-portals/town-portals.dll]"},
+        ]}});
+    let exe = crate::pe::build_test_exe_with_functions(&[(0x1000, 0x1100)]);
+    put_start(&game, &exe, &serde_json::to_vec(&hooks).unwrap(), HOT_PID, &p);
+    let v = view(&dirs, &p, &install).unwrap();
+    assert!(v.clashes.is_empty(), "{v:?}");
+    assert_eq!(v.engine_managed.len(), 1);
+    let c = &v.engine_managed[0];
+    assert_eq!((c.key.as_str(), c.how, c.a.name.as_str(), c.b.name.as_str()), ("greeneye:air-time|greeneye:town-portals", ClashHow::Function, "Air Time", "town-portals"));
+    assert_eq!((c.a.on, c.b.on, c.b.version.as_deref()), (None, Some(true), Some("2.0.1")));
+    let json = serde_json::to_value(&v).unwrap();
+    assert_eq!(json["engineManaged"][0]["a"]["engineManaged"], true);
+    assert_eq!(json["engineManaged"][0]["b"]["engineManaged"], true);
+    assert_eq!(json["clashes"], serde_json::json!([]));
+    assert!(json.get("engine_managed").is_none() && !json.to_string().contains("engine_managed"));
+    // the launcher's line for it
+    let line = engine_managed_note(Some("note-test-1"), &v.engine_managed).unwrap();
+    assert!(line.starts_with("left to greeneye: Air Time + town-portals (0x1000)"), "{line}");
+    assert_eq!(engine_managed_note(Some("note-test-1"), &v.engine_managed), None, "once per start");
+    assert!(engine_managed_note(Some("note-test-2"), &v.engine_managed).is_some());
+    assert_eq!(engine_managed_note(Some("note-test-3"), &[]), None);
+    // Town Portals no longer says so: the warning is back, nothing left to the engine
+    std::fs::write(tp.join("mod.json"), greeneye_json("town-portals", "Town Portals", "")).unwrap();
+    let v = view(&dirs, &p, &install).unwrap();
+    assert!(v.engine_managed.is_empty());
+    assert_eq!(v.clashes.iter().map(|c| (c.key.as_str(), c.how)).collect::<Vec<_>>(), [("greeneye:air-time|greeneye:town-portals", ClashHow::Function)]);
+    let json = serde_json::to_value(&v).unwrap();
+    assert!(json.get("engineManaged").is_none(), "left out when empty");
+    assert_eq!(json["clashes"][0]["a"]["engineManaged"], true);
+    assert!(json["clashes"][0]["b"].get("engineManaged").is_none(), "false is left out");
+    // a later start's process: the old shadow copy is no longer certainly Air Time's, so the warning names the DLL
+    std::fs::write(tp.join("mod.json"), greeneye_json("town-portals", "Town Portals", OPT_IN)).unwrap();
+    let mut later = hooks.clone();
+    later["pid"] = 51004.into();
+    put_start(&game, &exe, &serde_json::to_vec(&later).unwrap(), 51004, &p);
+    let v = view(&dirs, &p, &install).unwrap();
+    assert!(v.engine_managed.is_empty());
+    assert_eq!(v.clashes.len(), 1);
+    assert_eq!(v.clashes[0].a.kind.or(v.clashes[0].b.kind), Some(ModKind::Greeneye));
+    assert!([&v.clashes[0].a, &v.clashes[0].b].iter().any(|m| m.kind.is_none() && m.name.starts_with("air-time.49220.1.dll")));
+}
+
+#[test]
+fn the_launcher_line_is_one_bounded_line() {
+    let c = |a: &str, b: &str, sym: Option<&str>| ForeignClash {
+        key: format!("greeneye:{a}|greeneye:{b}"), a: ClashMod { name: format!("{a}\nInjected"), ..ge(a, true) }, b: ge(b, true), how: ClashHow::Function,
+        places: vec![ClashPlace { how: ClashHow::Function, rva: "0x2dbe24".into(), symbol: sym.map(Into::into), scan: None, feature: None }],
+    };
+    let many: Vec<_> = (0..40).map(|i| c(&format!("m{i:02}"), &"n".repeat(300), Some("ui/X"))).collect();
+    let line = engine_managed_note(Some("note-test-bounded"), &many).unwrap();
+    assert!(!line.contains('\n') && line.chars().count() <= MAX_NOTE, "{}", line.len());
+    assert!(line.starts_with("left to greeneye: m00 Injected + "));
+    let few = [c("air-time", "town-portals", Some("ui/PortalList"))];
+    let line = engine_managed_note(Some("note-test-few"), &few).unwrap();
+    assert_eq!(line, "left to greeneye: air-time Injected + town-portals (ui/PortalList) (start of note-test-few)");
 }

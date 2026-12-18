@@ -2844,6 +2844,9 @@ export interface ClashMod {
   on: boolean | null;
   /** The version in the profile (else the Library's newest when known; absent for an unmanaged DLL). */
   version?: string | null;
+  /** (kiln#343) Kiln is certain whose every module of it is, and the mod's own manifest leaves same-function pairs with
+   *  mods of its engine to that engine (`"kilnSharedFunctions": "engine"`). Absent: false. */
+  engineManaged?: boolean;
 }
 export interface AcknowledgedClash {
   /** Order-independent normalized pair key ("<aId>|<bId>", sorted), matching ForeignClash.key. */
@@ -2873,6 +2876,9 @@ export interface ForeignClashes {
   off: string[];
   /** Pairs the player marked OK for this profile (each pinned to both mods' versions). */
   acknowledged?: AcknowledgedClash[];
+  /** (kiln#343) Pairs left to their engine: two mods of one engine, both `engineManaged`, whose places are all
+   *  `function`. Not warned about; listed read-only with the hidden warnings. Absent: none. */
+  engineManaged?: ForeignClash[];
 }
 export const foreignClashes = (profileId: ProfileId, gameId: GameId) => call<ForeignClashes>("foreign_clashes", { profileId, gameId });
 export const foreignClashAck = (profileId: ProfileId, aId: string, aVersion: string, bId: string, bVersion: string) =>

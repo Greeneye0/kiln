@@ -4768,7 +4768,9 @@
     "manageHint": "Warnungen für diese Paare bleiben ausgeblendet, bis sich die Version einer der beiden Mods ändert.",
     "manageEmpty": "Derzeit sind keine Paare als OK markiert.",
     "clearAll": "Alle wieder anzeigen",
-    "pairItem": "{a} + {b}"
+    "pairItem": "{a} + {b}",
+    "engineTitle": "Ihrer Engine überlassen",
+    "engineHint": "Laut ihren Autoren sorgt die Engine, die diese Mods ausführt, dafür, dass sie zusammen funktionieren. Sie ändern verschiedene Teile desselben Spielcodes, daher warnt Kiln nicht. Ändern sie dieselben Bytes, warnt Kiln weiterhin."
   },
   "reportContents": {
     "title": "Was in diesem Bericht steckt",

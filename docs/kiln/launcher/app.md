@@ -138,7 +138,15 @@ text is about Kiln's own kind it says "Kiln mods".
   and on the Deck's Mods screen,
   `foreign_clashes`): a warning banner for each pair of non-Kiln mods whose patches met at the last start, both named as
   the list names them, the place in words (`shell/foreignClash.ts`), and "Switch <mod> off" for each side the profile
-  has on; Hide folds it until another pair shows up. Warns only ([../engines/README.md](../engines/README.md#when-two-other-mods-change-the-same-game-code)).
+  has on; Hide folds it until another pair shows up; "Works for me, don't show again" hides a pair for these two
+  versions (`foreign_clash_ack`). Warns only ([../engines/README.md](../engines/README.md#when-two-other-mods-change-the-same-game-code)).
+  **Hidden clash warnings (N)** (the Mods page's More menu and the Deck's Mods screen, shown while N > 0; N counts the
+  pairs marked OK plus the pairs left to their engine, `hiddenClashCount`) opens a dialog: the pairs marked OK, each
+  with "Show again", and "Show all again"; since 0.2.0-dev.33.15 (kiln#343) also a read-only **Left to their engine**
+  list: `engineManaged` pairs, two mods of one engine that both say their engine keeps shared game functions working
+  (Greeneye's `"kilnSharedFunctions": "engine"`, [../engines/greeneye.md](../engines/greeneye.md#sharing-a-game-function-with-other-greeneye-mods-kilnsharedfunctions)),
+  which never show a banner. The dialog stays open while either list has a pair (`hiddenClashesEmpty`). Browser mock:
+  `?clash` (a warning), `?clash=engine` (Air Time + Town Portals left to Greeneye), `?clash=both`.
 - **Filter** (above the list once it has more than six mods; `MainList.tsx`, `shell/mods.ts` `filterRows`): the name or id,
   the Kind menu, and the side filter (0.2.0-dev.32.37, `components/SideChips.tsx`), one line of chips under the bar
   named "Runs on": **All**, **Server**, **Both**, **Client**, each with how many of the list it holds, and **Unknown**
