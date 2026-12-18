@@ -39,13 +39,18 @@
   body > :not(#root) :is(.k-step.active > i::after, .k-spin, .k-d6-tool-btn.k-d6-upd-pin svg) {
   animation: none !important;
 }
+/* Play's one-shot sheen (finite, but decoration): not drawn at all there, nor with the hearth's motion off */
+:is(.k-app, .deck):is([data-game-active], [data-window-blurred], [data-render="software"], [data-render="flat"]) .k-forge-sheen,
+:root[data-hearth-motion="off"] .k-forge-sheen {
+  display: none;
+}
 @media (prefers-reduced-motion: reduce) {
   :is(.k-d6-arch, .k-d6-arch *, .k-nav-pill, .k-nav-dia, .k-nav-dia *, .k-cmd-bar, .k-mod-switch, .k-mod-switch *, .k-tray-count, .k-step > i),
   :is(.k-mod-switch, .k-step > i)::after {
     animation: none !important;
     transition: none !important;
   }
-  .k-ghost { display: none !important; }
+  .k-ghost, .k-forge-sheen { display: none !important; }
 }
 
 /* ---------------------------------------------------------------- §3.1 THE HEARTH (ui/KilnArch.tsx)
@@ -245,8 +250,19 @@
 :is(.k-app, .deck)[data-game-active] :is(.k-arch-embers, .k-arch-sheen) { visibility: hidden; }
 
 /* ---------------------------------------------------------------- Play: the bellows (pressed) */
-.k-d6-play { transition: filter .16s ease, transform var(--k-dur-xs) var(--k-out), box-shadow .18s ease; }
+.k-d6-play { transition: border-color .2s ease, box-shadow .2s ease, transform var(--k-dur-xs) var(--k-out); }
 .k-d6-play:is(:active, [data-draw]):not(:disabled) { transform: scale(.98); }
+/* Play's sheen (33.12 R4): one glide of light across the forged bar's top bevel when Play is hovered or focused (the
+   Deck: when the pad's focus lands on it). Finite, 900 ms, transform and opacity on its own small layer; none where
+   motion stops (the kill switch above, reduced motion, "Animated hearth" off). */
+:is(.k-d6-play:is(:hover, :focus-visible), .deck-d6-play:focus):not(:disabled, [aria-disabled="true"], .running, .starting) .k-forge-sheen::before {
+  animation: k-forge-sheen 900ms var(--k-out) 1 both;
+}
+@keyframes k-forge-sheen {
+  0% { opacity: 0; transform: translateX(-110%); }
+  18%, 76% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(300%); }
+}
 
 /* ---------------------------------------------------------------- §3.2 the capsule pill and the gold diamond */
 :root[data-look="new"] .k-nav-pill {

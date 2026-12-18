@@ -7,11 +7,11 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncEx
 import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate, useNavigationType, useOutlet } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, BookOpen, ChevronDown, Compass, FileText, Gamepad2, Info, Layers, Play, Search, Settings as SettingsIcon, ShieldAlert, Sparkles, Stethoscope, Users, UsersRound } from "lucide-react";
+import { Activity, BookOpen, ChevronDown, Compass, FileText, Gamepad2, Info, Layers, Search, Settings as SettingsIcon, ShieldAlert, Sparkles, Stethoscope, Users, UsersRound } from "lucide-react";
 import { useAppInfo, useBackendEvents, useNexusEnabled, useSettings, useWindowActive } from "../api/hooks";
 import { isTauri } from "../api/commands";
 import { mockFallbackActive, useMockFallback } from "../api/fallback";
-import { Lockup, Mark, Skeleton, Splash, TaskTray, Toaster, useRowContextMenu, useTaskFeed } from "../ui";
+import { Lockup, Mark, PlayGlyph, Skeleton, Splash, TaskTray, Toaster, useRowContextMenu, useTaskFeed } from "../ui";
 import { EASE_SPRING, animateGated, glimmerProps, staggerStyle, stopMotion, useExitGhost } from "../ui/motion";
 import { GameArtAuto } from "../components/GameArt";
 import { switchUi } from "../deck/mode";
@@ -423,7 +423,7 @@ function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayCont
             onClick={() => headPlayAction?.()}
             {...glimmerProps(!!headPlayAction)}
           >
-            <Play aria-hidden />
+            <PlayGlyph />
             <span>{headPlayLabel}</span>
           </button>
         )}

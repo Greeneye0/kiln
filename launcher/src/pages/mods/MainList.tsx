@@ -788,10 +788,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const sets = mods.error ? [] : modSetsOf(mods.profile).slice(0, RESTORE_SHOWN);
   const candidates = newLook ? (detailMod ? [] : links.filter((l) => l === "updates" || l === "order")) : links;
   const fit = useBarFit(barEl, actsEl, measureEl, candidates, newLook || bulkShown || sets.length > 0 || ackedClashes.length > 0);
-  // HadToRegister 12-02 (32.11, B11): Check for updates is the last link to leave the bar. With the inspector open in
-  // Hearth Dusk the bar has no room for links, so it stays as an icon with its name (33.12 R4; it never goes into More)
-  const pinUpdates = newLook && !!detailMod && links.includes("updates");
-  const inline: BarLink[] = pinUpdates ? ["updates", ...candidates.slice(0, fit)] : candidates.slice(0, fit);
+  // HadToRegister 12-02 (32.11, B11): Check for updates is the last link to leave the bar. In Hearth Dusk it never goes
+  // into More: with the inspector open (the bar has no room for links) or once its words no longer fit (a 1024 px
+  // window), it stays as an icon with its name (33.12 R4). The icon's room counts when the words come back (useBarFit
+  // measures what the bar shows), so the two never take turns.
+  const pinUpdates = newLook && links.includes("updates") && (!!detailMod || !candidates.slice(0, fit).includes("updates"));
+  const inline: BarLink[] = pinUpdates ? ["updates", ...candidates.slice(0, fit).filter((l) => l !== "updates")] : candidates.slice(0, fit);
   const linkText = (l: BarLink): string => l === "updates" ? (checking ? t("mods.list.checking") : t("mods.list.checkUpdates"))
     : l === "order" ? t("mods.tabs.order") : l === "engines" ? t("mods.tabs.engines") : t("mods.list.catalog");
   // the links in the More menu, in the bar's order: the button names them and shows its dot (./barMore.tsx)

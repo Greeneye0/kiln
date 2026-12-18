@@ -43,7 +43,7 @@ import { buildLine, buildTip, currentBuild } from "../shell/gameBuild";
 import { channelNotice } from "../api/channel";
 import { useUpdate } from "../api/update";
 import { rich, t, useT } from "../i18n";
-import { ArchText, Banner, Button, Field, KeyValue, KilnArch, Menu, Modal, PathPicker, StepTrack, TaskProgress, errorText, toast, type MenuItem } from "../ui";
+import { ArchText, Banner, Button, Field, KeyValue, KilnArch, Menu, Modal, PathPicker, PlayGlyph, StepTrack, TaskProgress, errorText, toast, type MenuItem } from "../ui";
 import { BuildPackNote, StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
 import { PreferSystem32Notice, clearPreferSystem32Dismissed } from "../components/PreferSystem32Banner";
 import { NewLookWelcome } from "../components/NewLookWelcome";
@@ -99,8 +99,9 @@ function NoGame({ error, hasOther, onAdded }: { error: unknown; hasOther: boolea
                 <>
                   <div className="k-d6-launch">
                     <button type="button" className="k-d6-play" onClick={() => setAdding(true)} {...glimmerProps(true)}>
-                      <FolderPlus size={22} aria-hidden />
-                      <span>{t("play.noGame.addFolder")}</span>
+                      <span className="k-forge-sheen" aria-hidden />
+                      <FolderPlus size={20} className="k-d6-play-icon" aria-hidden />
+                      <span className="k-d6-play-label">{t("play.noGame.addFolder")}</span>
                     </button>
                   </div>
                   <Button variant="ghost" onClick={() => void detectGames(qc)}>{t("play.noGame.lookAgain")}</Button>
@@ -408,7 +409,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
               <div className="k-d6-launch">
                 <button
                   type="button"
-                  className={"k-d6-play" + (ctl.running ? " running" : "") + (ctl.starting ? " starting" : "")}
+                  className={"k-d6-play" + (ctl.running ? " running" : "") + (ctl.starting ? " starting" : "") + (isPlainPlay ? " plain" : "")}
                   disabled={!primaryAction}
                   data-testid="newlook-play-btn"
                   onClick={() => {
@@ -418,12 +419,9 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                   }}
                   {...hearthPlayProps(archRef, !!primaryAction)}
                 >
-                  {isPlainPlay && (
-                    <svg className="k-d6-play-tri" width="16" height="18" viewBox="0 0 18 20" aria-hidden="true">
-                      <path fill="currentColor" d="M2 3Q2 0 5 1.6L16 8.4Q18 10 16 11.6L5 18.4Q2 20 2 17Z" />
-                    </svg>
-                  )}
-                  <span>
+                  <span className="k-forge-sheen" aria-hidden />
+                  {isPlainPlay && <PlayGlyph />}
+                  <span className="k-d6-play-label">
                     {ctl.running && !starting && ctl.startedAt !== null
                       ? <>{v.label} · <ElapsedClock since={ctl.startedAt} /></>
                       : primaryLabel}

@@ -23,9 +23,15 @@ export function Badge({ tone = "idle", title, children }: { tone?: Tone; title?:
   return <span className={`k-badge k-tone-${tone}`} title={title}>{cap(children)}</span>;
 }
 
+/** A badge's word as Badge shows it ("shroudlink" → "Shroudlink"): for badges drawn without Badge (the Deck's engine
+ *  badges), so both shells write a kind the same way. */
+export function badgeWord(word: string): string {
+  return word.length ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+}
+
 /** Words read as words: "running" shows as "Running". */
 function cap(c: ReactNode): ReactNode {
-  return typeof c === "string" && c.length ? c.charAt(0).toUpperCase() + c.slice(1) : c;
+  return typeof c === "string" ? badgeWord(c) : c;
 }
 
 export function Kbd({ children }: { children: ReactNode }) {

@@ -99,6 +99,9 @@ label.k-st-name { cursor: pointer; }
 .k-st-p:last-child { margin-bottom: 0; }
 .k-st-ctl { display: flex; align-items: center; gap: 10px; justify-self: end; min-width: 0; }
 .k-st-ctl .k-select { width: 230px; max-width: 100%; }
+/* Hearth Dusk: room for a whole English option ("Same as the game (default)"): 288 px from a 1108 px window up, 266 px
+   at 1024 (33.12 R4); the chevron keeps its own 28 px */
+:root[data-look="new"] .k-st-ctl .k-select { width: clamp(240px, 26vw, 288px); padding-right: 28px; }
 .k-st-ctl .k-toggle { padding: 4px 0; }
 .k-st-path { width: min(440px, 100%); flex-wrap: nowrap; }
 .k-st-items .k-list-item { padding: 9px 4px 10px 2px; }

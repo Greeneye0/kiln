@@ -97,8 +97,13 @@
 .k-d6-profile-ask > p { margin: 0; font: 400 13px/1.35 var(--k-font-ui); color: var(--k-text-1); }
 .k-d6-profile-ask-acts { display: flex; gap: 8px; justify-content: flex-end; }
 
-/* ---- Mods bar: "Check for updates" pinned as an icon while the inspector is open ---- */
+/* ---- Mods bar: "Check for updates" pinned as an icon (the inspector open, or its words do not fit) ---- */
 .k-d6-tool-btn.k-d6-upd-pin svg { width: 15px; height: 15px; }
+/* (33.12 R4) the More button's size, the two side by side; the bar keeps their room (a 1024 px window, a longer
+   language): the Runs-on capsule scrolls first, so the pinned icon never runs over the "Updates" chip */
+:root[data-look="new"] .k-d6-subbar .k-d6-tool-btn.k-d6-upd-pin { width: 34px; height: 34px; }
+:root[data-look="new"] .k-d6-subbar .k-mods-acts:has(.k-d6-upd-pin) { gap: 8px; min-width: 76px; }
+:root[data-look="new"] .k-d6-subbar .k-d6-sides { flex: 0 1 auto; min-width: 0; }
 .k-d6-tool-btn.k-d6-upd-pin[aria-busy="true"] svg { animation: k-nl-upd-spin 0.9s linear infinite; }
 @keyframes k-nl-upd-spin { to { transform: rotate(360deg); } }
 
@@ -157,7 +162,8 @@
 :root[data-look="new"] .k-d6-load .k-mods[data-density="compact"] .k-mod-note {
   flex: 1 1 0;
   font-size: 13px;
-  min-width: 0;
+  /* the version keeps room to be read: a long name gives way first (33.12 R4) */
+  min-width: min(9em, 45%);
   overflow: hidden;
   text-overflow: ellipsis;
 }

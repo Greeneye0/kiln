@@ -14,10 +14,11 @@ import { useNavigate } from "react-router-dom";
 import * as api from "../../api/commands";
 import { GAME_POLL_MS, invalidateGame, qk, showActive, useGame, useGameStatus, useLaunchState, useNexusEnabled, usePoll, useProfiles, useRuntimeChanges } from "../../api/hooks";
 import { KIND_SHORT } from "../../api/kinds";
+import { badgeWord } from "../../ui/StatusPill";
 import * as up from "../../api/updates";
 import type { ModUpdateStatus } from "../../api/updates";
 import { engineStatusKey } from "../../components/EngineStatus";
-import { KilnArch, errorText, toast } from "../../ui";
+import { KilnArch, PlayGlyph, errorText, toast } from "../../ui";
 import { glimmerProps } from "../../ui/motion";
 import { ElapsedClock, clock, usePlayControl } from "../../shell/play";
 import { applyingWord } from "../../shell/applying";
@@ -326,12 +327,9 @@ export default function Home() {
               onFocus={(e) => { setFocusModKey(null); deckFire.hot = !!act; if (act) glimmer.onFocus?.(e); }}
               onBlur={() => { deckFire.hot = false; }}
             >
-              <span className="deck-d6-play-main">
-                {isPlainPlay && (
-                  <svg width="18" height="20" viewBox="0 0 18 20" aria-hidden="true">
-                    <path fill="currentColor" d="M2 3Q2 0 5 1.6L16 8.4Q18 10 16 11.6L5 18.4Q2 20 2 17Z" />
-                  </svg>
-                )}
+              <span className="k-forge-sheen" aria-hidden />
+              <span className={"deck-d6-play-main" + (isPlainPlay ? " plain" : "")}>
+                {isPlainPlay && <PlayGlyph />}
                 <span>{shown ?? word}</span>
               </span>
               {sub && <span className="deck-d6-play-sub">{sub}</span>}
@@ -480,7 +478,7 @@ export default function Home() {
                         const upd = updateOf(r);
                         const hasUpd = availableUpdate(upd, r.entry?.version);
                         const side = sideLabelOf(r);
-                        const kindBadge = r.found ? t("deck.mods.gameFolder") : r.kind ? KIND_SHORT[r.kind] : "";
+                        const kindBadge = r.found ? t("deck.mods.gameFolder") : r.kind ? badgeWord(KIND_SHORT[r.kind]) : "";
                         return (
                           <button
                             key={r.key}
@@ -671,7 +669,7 @@ function DeckHomeModDetailDialog({ row, title, updateStatus, nexusEnabled, canTo
         </span>
         <div className="deck-nl-details-meta">
           <div className="deck-nl-details-tags">
-            {info.kind && <span className="deck-nl-badge" data-engine={info.kind}>{KIND_SHORT[info.kind]}</span>}
+            {info.kind && <span className="deck-nl-badge" data-engine={info.kind}>{badgeWord(KIND_SHORT[info.kind])}</span>}
             {info.version && <span className="deck-mono deck-dim">{info.version}</span>}
             <Word tone={row.on || row.found ? "ok" : "idle"}>{row.on || row.found ? t("newLook.enabled") : t("newLook.disabled")}</Word>
           </div>

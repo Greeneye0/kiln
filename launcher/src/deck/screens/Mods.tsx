@@ -17,6 +17,7 @@ import * as api from "../../api/commands";
 import type { AddReport } from "../../api/commands";
 import { qk, useGame, useGameStatus, useNexusEnabled } from "../../api/hooks";
 import { KIND_SHORT } from "../../api/kinds";
+import { badgeWord } from "../../ui/StatusPill";
 import * as up from "../../api/updates";
 import type { ModUpdateStatus } from "../../api/updates";
 import { cookAgain } from "../../shell/cook";
@@ -247,7 +248,7 @@ export default function Mods() {
   const updateOf = (r: ModRow): ModUpdateStatus | undefined => (newLook && !r.found ? statusOf(updates.data, r.kind, r.id) : undefined);
   const endOf = (r: ModRow) => {
     if (!newLook) return word(r);
-    const kindBadge = r.found ? t("deck.mods.gameFolder") : r.kind ? KIND_SHORT[r.kind] : "";
+    const kindBadge = r.found ? t("deck.mods.gameFolder") : r.kind ? badgeWord(KIND_SHORT[r.kind]) : "";
     const upd = updateOf(r);
     const showUpdate = noticeable(upd, r.entry?.version) && up.hasUpdate(upd);
     return (

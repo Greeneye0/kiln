@@ -96,7 +96,7 @@
 /* "Animated hearth" off (Settings > General > Look; shell/newLook.ts sets the root's data-hearth-motion) */
 :root[data-hearth-motion="off"] :is(.k-d6-arch, .k-d6-arch *) { animation: none !important; }
 /* Without the GPU the arch's fade mask is one more full-size pass per repaint: the arch keeps its hard edge there. */
-:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) .k-d6-arch { mask-image: none; }
+:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) .k-d6-arch { -webkit-mask-image: none; mask-image: none; }
 
 /* ========================================================================
    HEARTH DUSK DESIGN TOKENS (:root[data-look="new"])
@@ -507,36 +507,55 @@
   display: none;
 }
 
-/* Compact Play CTA in header when browsing secondary pages */
+/* Compact Play CTA in header when browsing secondary pages: Play's own molten copper, ivory and gilded rim (33.12 R4) */
 .k-nl-head-play {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   height: 36px;
-  padding: 0 13px;
+  padding: 0 14px 0 12px;
   border-radius: 9px;
-  border: 1px solid #ffa25b;
-  background: linear-gradient(#ff984e, #ff701f 92%);
-  color: #240e03;
-  font: 680 13.5px/1 var(--k-font-ui);
-  box-shadow: inset 0 1px rgba(255, 212, 165, 0.58), 0 3px 12px rgba(255, 100, 25, 0.22);
+  border: 1px solid rgba(246, 188, 118, 0.56);
+  background: linear-gradient(#9a3a13, #7c2c0e 52%, #5e1f0a);
+  color: #fff7eb;
+  font: 640 13.5px/1 var(--k-font-ui);
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 2px rgba(22, 8, 2, 0.65);
+  box-shadow: inset 0 1px rgba(255, 228, 184, 0.45), inset 0 -2px rgba(20, 7, 2, 0.55), 0 4px 14px rgba(185, 68, 16, 0.26);
   cursor: pointer;
   white-space: nowrap;
-  transition: filter 0.16s ease, transform 0.16s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.16s ease;
 }
-.k-nl-head-play:hover:not(:disabled) {
-  filter: brightness(1.06);
+.k-nl-head-play::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(ellipse 70% 120% at 50% 0%, rgba(255, 196, 120, 0.32), rgba(255, 150, 72, 0.12) 45%, rgba(255, 120, 50, 0) 75%);
+  opacity: 0.8;
+  pointer-events: none;
+  transition: opacity 0.24s var(--k-out);
+}
+.k-nl-head-play:is(:hover, :focus-visible):not(:disabled) {
+  border-color: rgba(255, 214, 152, 0.84);
+  box-shadow: inset 0 1px rgba(255, 234, 198, 0.58), inset 0 -2px rgba(20, 7, 2, 0.55), 0 6px 18px rgba(205, 78, 18, 0.36);
   transform: translateY(-1px);
 }
+.k-nl-head-play:is(:hover, :focus-visible):not(:disabled)::before { opacity: 1; }
 .k-nl-head-play:disabled {
   opacity: 0.55;
   cursor: default;
   background: var(--k-bg-2);
   border-color: var(--k-line-strong);
   color: var(--k-text-1);
+  text-shadow: none;
   box-shadow: none;
 }
-.k-nl-head-play svg { width: 13px; height: 13px; flex: none; fill: currentColor; }
+.k-nl-head-play:disabled::before { opacity: 0; }
+.k-nl-head-play .k-play-glyph { width: 11px; height: 13px; }
 
 /* Notice dock */
 :root[data-look="new"] .k-notice-dock {
@@ -695,11 +714,22 @@
   border-radius: 20px 20px 0 0;
   container: hearth / size;
 }
+/* The whole arch stands in the hero, crown and diamond too: a short hero (a 1024 x 640 or 1280 x 720 window) draws it
+   smaller rather than cutting its top off (33.12 R4; it was at least 59cqw tall, so the hero cut its crown and hid the
+   diamond). Its pillars dissolve into the card over its lower part, the mouth's fire stays warm in the middle, so the
+   arch meets Play without a flat cut above the bar. */
 .k-d6-hero .k-d6-arch {
   width: 102%;
-  height: clamp(59cqw, 102%, 82cqw);
+  height: min(102%, 82cqw);
 }
-@container hearth (max-height: 210px) {
+:is(.k-d6-hero, .deck-d6-hero) .k-d6-arch {
+  -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 58%, rgba(0, 0, 0, 0.5) 80%, rgba(0, 0, 0, 0.14) 93%, transparent),
+    radial-gradient(ellipse 38% 34% at 50% 80%, #000 35%, rgba(0, 0, 0, 0.5) 70%, transparent);
+  mask-image: linear-gradient(transparent, #000 16%, #000 58%, rgba(0, 0, 0, 0.5) 80%, rgba(0, 0, 0, 0.14) 93%, transparent),
+    radial-gradient(ellipse 38% 34% at 50% 80%, #000 35%, rgba(0, 0, 0, 0.5) 70%, transparent);
+}
+/* below about 128 px the title would reach the diamond: the arch keeps its frame, the diamond steps out */
+@container hearth (max-height: 128px) {
   .k-d6-arch-stone { visibility: hidden; }
 }
 
@@ -742,85 +772,174 @@
 .k-d6-boot { gap: 14px; justify-content: space-between; }
 .k-d6-boot .k-step { min-width: 36px; }
 
-/* Launch Row: Play (sole orange fill) + quiet square ··· options button */
+/* Launch Row: Play and its ⋯ as one forged instrument (33.12 Round 4, the owner: the neon Play "feels way out of
+   place"). The same height, radius, rim and top lip; ⋯ is the smoked bronze of the bar's own casting. */
 .k-d6-launch {
   position: relative;
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex: none;
 }
 
+/* Play: burnished molten copper with warm ivory words and a gilded rim. Every stop of the fill keeps 6.6:1 or more with
+   #fff7eb (6.61, 8.88, 11.79; unit/contrast.test.ts), and 5.5:1 with the hearth's light on it at its brightest. That
+   light pours down from the diamond and the title above in ::before (compositor-only: opacity and transform), the
+   gilded top lip is ::after, and the one-shot sheen across the bevel is .k-forge-sheen (newLook-motion.css). */
 .k-d6-play {
+  --play-rim: rgba(246, 188, 118, 0.56);
+  position: relative;
+  isolation: isolate;
   flex: 1;
   min-width: 0;
-  height: 58px;
+  height: 52px;
   padding: 0 22px;
   border-radius: 12px;
-  border: 1px solid #ffa25b;
-  background: linear-gradient(#ff984e, #ff701f 92%);
-  color: #240e03;
-  font: 680 22px/1 var(--k-font-ui);
-  letter-spacing: -0.01em;
+  border: 1px solid var(--play-rim);
+  background: linear-gradient(#9a3a13, #7c2c0e 52%, #5e1f0a);
+  color: #fff7eb;
+  font: 600 16px/1 var(--k-font-ui);
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 2px rgba(22, 8, 2, 0.65);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 11px;
   cursor: pointer;
   box-shadow:
-    inset 0 1px rgba(255, 212, 165, 0.6),
-    inset 0 -2px rgba(172, 56, 4, 0.34),
-    0 3px 16px rgba(255, 100, 25, 0.22),
-    0 -18px 60px rgba(228, 90, 21, 0.14);
-  transition: filter 0.16s ease, transform 0.14s var(--k-out), box-shadow 0.18s ease;
+    inset 0 1px rgba(255, 228, 184, 0.45),
+    inset 0 -2px rgba(20, 7, 2, 0.62),
+    0 6px 24px rgba(185, 68, 16, 0.32),
+    0 -14px 44px rgba(214, 92, 28, 0.1);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.14s var(--k-out);
 }
-.k-d6-play:hover:not(:disabled) {
-  filter: brightness(1.06);
+/* the hearth's light on the bar: a warm bloom at the top centre */
+.k-d6-play::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(ellipse 62% 115% at 50% 0%, rgba(255, 196, 120, 0.38), rgba(255, 150, 72, 0.16) 42%,
+    rgba(255, 120, 50, 0) 72%);
+  opacity: 0.8;
+  transform-origin: 50% 0;
+  pointer-events: none;
+  transition: opacity 0.28s var(--k-out), transform 0.28s var(--k-out);
+}
+/* the gilded top lip: brightest where the light falls */
+.k-d6-play::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14%;
+  right: 14%;
+  z-index: -1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 232, 196, 0), rgba(255, 236, 204, 0.78), rgba(255, 232, 196, 0));
+  opacity: 0.7;
+  pointer-events: none;
+  transition: opacity 0.28s var(--k-out);
+}
+.k-d6-play:is(:hover, :focus-visible):not(:disabled) {
+  --play-rim: rgba(255, 214, 152, 0.84);
   box-shadow:
-    inset 0 1px rgba(255, 224, 184, 0.72),
-    inset 0 -2px rgba(172, 56, 4, 0.38),
-    0 6px 22px rgba(255, 100, 25, 0.32),
-    0 -22px 68px rgba(228, 90, 21, 0.2);
+    inset 0 1px rgba(255, 234, 198, 0.58),
+    inset 0 -2px rgba(20, 7, 2, 0.62),
+    0 8px 28px rgba(205, 78, 18, 0.42),
+    0 -18px 56px rgba(228, 102, 32, 0.16);
 }
-.k-d6-play:active:not(:disabled) {
-  transform: translateY(1px);
+.k-d6-play:is(:hover, :focus-visible):not(:disabled)::before { opacity: 1; transform: scale(1.06, 1.12); }
+.k-d6-play:is(:hover, :focus-visible):not(:disabled)::after { opacity: 1; }
+/* pressed (the bellows, newLook-motion.css): the light sinks into the metal */
+.k-d6-play:is(:active, [data-draw]):not(:disabled) {
+  box-shadow:
+    inset 0 2px 6px rgba(20, 7, 2, 0.5),
+    inset 0 -1px rgba(255, 214, 160, 0.16),
+    0 3px 14px rgba(185, 68, 16, 0.3);
 }
+.k-d6-play:is(:active, [data-draw]):not(:disabled)::before { opacity: 0.6; transform: none; }
 .k-d6-play:disabled {
   cursor: default;
-  filter: none;
-  background: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
-  border-color: var(--k-line-strong);
-  color: var(--k-text-0);
+  background: linear-gradient(#2a211c, #1e1814);
+  border-color: rgba(255, 220, 187, 0.2);
+  color: var(--k-text-1);
+  text-shadow: none;
   box-shadow: inset 0 1px rgba(255, 204, 156, 0.1);
 }
+.k-d6-play:disabled::before,
+.k-d6-play:disabled::after { opacity: 0; }
+/* starting and running: smoked bronze, the ember edge kept, the words in the UI face */
 .k-d6-play.running,
 .k-d6-play.starting {
-  background: linear-gradient(125deg, rgba(255, 112, 31, 0.22), rgba(33, 25, 20, 0.94));
-  border-color: rgba(255, 152, 78, 0.5);
-  color: #ffcf9c;
-  font-size: 17px;
-  box-shadow: inset 0 1px rgba(255, 204, 156, 0.16);
+  background: linear-gradient(125deg, rgba(156, 58, 19, 0.3), rgba(33, 25, 20, 0.94) 70%);
+  border-color: rgba(246, 188, 118, 0.38);
+  color: #ffd9ae;
+  font-size: 15.5px;
+  box-shadow: inset 0 1px rgba(255, 204, 156, 0.16), inset 0 -2px rgba(20, 7, 2, 0.4);
 }
-.k-d6-play-tri {
-  flex: none;
+.k-d6-play:is(.running, .starting)::before { opacity: 0.35; transform: none; }
+/* the idle word ("Play") in the display face, as "Kiln", "Enshrouded" and "Active Loadout" (Cyrillic, CJK: the
+   display face's own fallbacks above) */
+.k-d6-play.plain .k-d6-play-label {
+  font: 600 20px/1.3 var(--k-font-display);
+  letter-spacing: 0.012em;
+}
+.k-d6-play-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+/* the play mark: a faceted gold triangle (ui/PlayGlyph.tsx), its upper face lit, its lower face in shadow */
+.k-play-glyph { flex: none; width: 15px; height: 17px; color: #ffd99e; overflow: visible; }
+.k-play-glyph-lit { fill: rgba(255, 249, 236, 0.42); }
+.k-play-glyph-shade { fill: rgba(122, 46, 8, 0.22); }
+.k-d6-play-icon { flex: none; color: #ffd99e; }
+/* the sheen's track: the bar's top bevel, clipped to its corners (the glimmer's flecks rise outside it) */
+.k-forge-sheen {
+  position: absolute;
+  inset: 1px 1px auto;
+  z-index: -1;
+  height: 62%;
+  border-radius: 11px 11px 0 0;
+  overflow: hidden;
+  pointer-events: none;
+  /* brightest on the bevel's lip, gone by the bar's middle (a still mask: the light moves inside it) */
+  -webkit-mask-image: linear-gradient(#000, rgba(0, 0, 0, 0.55) 45%, transparent);
+  mask-image: linear-gradient(#000, rgba(0, 0, 0, 0.55) 45%, transparent);
+}
+.k-forge-sheen::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  background: linear-gradient(100deg, rgba(255, 226, 182, 0), rgba(255, 232, 196, 0.34) 50%, rgba(255, 226, 182, 0));
+  opacity: 0;
+  transform: translateX(-110%);
 }
 
 :root[data-look="new"] .k-btn.k-d6-launch-more {
-  width: 56px;
-  height: 58px;
-  min-width: 56px;
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
   padding: 0;
   border-radius: 12px;
-  border: 1px solid rgba(255, 224, 192, 0.17);
-  background: linear-gradient(rgba(255, 255, 255, 0.048), rgba(255, 255, 255, 0.016));
-  color: #efdfd0;
-  box-shadow: none;
+  border: 1px solid rgba(246, 188, 118, 0.3);
+  background: linear-gradient(#31241c, #231a15 55%, #1b1410);
+  color: #f3dcc0;
+  box-shadow:
+    inset 0 1px rgba(255, 228, 184, 0.16),
+    inset 0 -2px rgba(10, 4, 2, 0.5),
+    0 6px 18px rgba(0, 0, 0, 0.22);
 }
-:root[data-look="new"] .k-btn.k-d6-launch-more:hover:not(:disabled) {
-  border-color: rgba(255, 193, 125, 0.44);
-  background: rgba(255, 255, 255, 0.07);
-  color: #fff6ec;
+:root[data-look="new"] .k-btn.k-d6-launch-more:hover:not(:disabled),
+:root[data-look="new"] .k-btn.k-d6-launch-more[aria-expanded="true"] {
+  border-color: rgba(255, 214, 152, 0.62);
+  background: linear-gradient(#3c2b20, #2b1f18 55%, #20170f);
+  color: #fff7eb;
+  box-shadow:
+    inset 0 1px rgba(255, 234, 198, 0.26),
+    inset 0 -2px rgba(10, 4, 2, 0.5),
+    0 6px 20px rgba(185, 68, 16, 0.18);
 }
 
 /* Segmented Profile Track (no glow, no hanging diamond) */
@@ -1448,7 +1567,7 @@
   padding: 0 22px 12px;
 }
 :root[data-look="new"] .k-d6-load .k-mods-body.has-detail .k-mods-list {
-  padding: 0 15px 12px;
+  padding: 0 15px 12px 24px;
 }
 
 :root[data-look="new"] .k-d6-load .k-mod {
@@ -1485,12 +1604,13 @@
   border-top-color: transparent;
 }
 
-/* The checkbox occupies the gutter. Revealing it never moves a switch. */
+/* The checkbox occupies the gutter, 5 px clear of the row's edge (its lit outline on hover and when inspected; 33.12 R4:
+   it sat across that edge). Revealing it never moves a switch. */
 :root[data-look="new"] .k-d6-load .k-mod-check {
   position: absolute;
   width: 16px;
   height: 16px;
-  left: -12px;
+  left: -21px;
   top: calc(50% - 8px);
   border-width: 1px;
   background: var(--k-bg-2);
@@ -1574,11 +1694,13 @@
   margin-right: 6px;
   color: var(--k-text-2);
 }
+/* the version and side: one line that gives way with an ellipsis, never under the engine badge (33.12 R4) */
 .k-d6-mod-sub {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .k-d6-mod-sub code.k-mono, .k-d6-load .k-mod-detail-ver.k-mono {
@@ -1592,6 +1714,8 @@
 }
 
 /* Quiet Translucent Engine Glaze Badges (low saturation, matching Astra) */
+/* a row's engine badge keeps its whole word; the text beside it gives way (the inspector's badge is its own) */
+:root[data-look="new"] .k-d6-load li.k-mod > .k-mod-kind { flex: none; max-width: 42%; }
 :root[data-look="new"] .k-mod-kind .k-badge {
   padding: 4px 10px;
   border-radius: 24px;
@@ -1708,7 +1832,7 @@
   }
 }
 @container k-d6-mods (max-width: 365px) {
-  :root[data-look="new"] .k-d6-load .k-mods-body.has-detail .k-mods-list { padding-inline: 15px 10px; }
+  :root[data-look="new"] .k-d6-load .k-mods-body.has-detail .k-mods-list { padding-inline: 24px 10px; }
   :root[data-look="new"] .k-d6-load .k-mods-body.has-detail .k-mods-list .k-mod-switch { width: 42px; height: 42px; }
   :root[data-look="new"] .k-d6-load .k-mods-body.has-detail .k-mods-list .k-mod-switch .k-mod-icon { width: 100%; height: 100%; }
 }
@@ -1890,18 +2014,22 @@
 }
 :root[data-look="new"] .k-btn-primary,
 :root[data-look="new"] .k-btn-molten {
-  background: linear-gradient(#ff984e, #ff701f 92%);
-  border: 1px solid #ffa25b;
-  color: #240e03;
-  font-weight: 680;
-  box-shadow: inset 0 1px rgba(255, 212, 165, 0.56), 0 4px 16px rgba(255, 100, 25, 0.22);
+  /* Play's material (33.12 R4): molten copper, ivory words (6.6:1 and more on every stop), a gilded rim */
+  background: linear-gradient(#9a3a13, #7c2c0e 52%, #5e1f0a);
+  border: 1px solid rgba(246, 188, 118, 0.56);
+  color: #fff7eb;
+  font-weight: 640;
+  text-shadow: 0 1px 2px rgba(22, 8, 2, 0.6);
+  box-shadow: inset 0 1px rgba(255, 228, 184, 0.42), inset 0 -2px rgba(20, 7, 2, 0.55), 0 4px 16px rgba(185, 68, 16, 0.24);
 }
 :root[data-look="new"] .k-btn-primary:hover:not(:disabled),
 :root[data-look="new"] .k-btn-molten:hover:not(:disabled) {
-  filter: brightness(1.06);
   transform: translateY(-1px);
-  border-color: #ffb070;
-  background: linear-gradient(#ff9f58, #ff7829 92%);
+  border-color: rgba(255, 214, 152, 0.84);
+  /* 5.63:1 at its brightest stop */
+  background: linear-gradient(#a8441a, #873210 52%, #66230b);
+  color: #fff7eb;
+  box-shadow: inset 0 1px rgba(255, 234, 198, 0.56), inset 0 -2px rgba(20, 7, 2, 0.55), 0 6px 20px rgba(205, 78, 18, 0.34);
 }
 :root[data-look="new"] .k-btn-ghost {
   background: transparent;
@@ -2403,9 +2531,10 @@
 :root[data-look="new"] :is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) :is(.k-card, .k-panel, .k-server-head) {
   box-shadow: inset 0 1px rgba(255, 204, 156, 0.12);
 }
-:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) :is(.k-d6-play, .k-d6-play:hover:not(:disabled), .k-nl-head-play) {
-  box-shadow: inset 0 1px rgba(255, 212, 165, 0.6);
-  transition: filter 0.16s ease, transform 0.14s var(--k-out);
+:is(.k-app, .deck):is([data-render="flat"], [data-render="software"])
+  :is(.k-d6-play, .k-d6-play:is(:hover, :focus-visible):not(:disabled), .k-nl-head-play, .k-nl-head-play:is(:hover, :focus-visible):not(:disabled), .deck-d6-play) {
+  box-shadow: inset 0 1px rgba(255, 228, 184, 0.45), inset 0 -2px rgba(20, 7, 2, 0.62);
+  transition: border-color 0.16s ease, transform 0.14s var(--k-out);
 }
 :is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) :is(.k-d6-dot, .k-nav-dia .k-dia) { box-shadow: none; }
 :root[data-look="new"]:has(:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]))

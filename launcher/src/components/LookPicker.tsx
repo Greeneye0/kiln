@@ -26,12 +26,13 @@ function DuskArt() {
       <rect x="105" y="9" width="12" height="2" rx="1" fill="#d3c6bb" />
       <rect x="121" y="9" width="12" height="2" rx="1" fill="#d3c6bb" />
       <rect x="137" y="9" width="12" height="2" rx="1" fill="#d3c6bb" />
-      <rect x="208" y="6" width="22" height="8" rx="2.5" fill="#ff8a3d" />
+      <rect x="208" y="6" width="22" height="8" rx="2.5" fill="#8a3311" stroke="#e0a86a" strokeWidth=".6" />
       <rect x="10" y="28" width="88" height="114" rx="8" fill="#211b17" stroke="#4a3b31" strokeWidth=".8" />
       <path d="M22 104V68a32 32 0 0 1 64 0v36" fill="#140f0c" stroke="#7a5a45" strokeWidth="1.5" />
       <path d="M30 104V70a24 24 0 0 1 48 0v34" fill="url(#k-look-dusk-glow)" />
       <path d="M54 58l7 9-7 8-7-8z" fill="#ffc06a" />
-      <rect x="18" y="110" width="58" height="12" rx="3" fill="#ff7a28" />
+      <rect x="18" y="110" width="58" height="12" rx="3" fill="#8a3311" stroke="#e0a86a" strokeWidth=".7" />
+      <rect x="40" y="115" width="14" height="2" rx="1" fill="#fff7eb" opacity=".9" />
       <rect x="79" y="110" width="12" height="12" rx="3" fill="#2a221d" stroke="#5a4537" strokeWidth=".8" />
       <rect x="18" y="128" width="72" height="1" fill="#3a2f28" />
       <rect x="18" y="133" width="40" height="3" rx="1.5" fill="#c2b1a4" />
