@@ -252,6 +252,7 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Vec<Doct
         proxy,
         modified: missing.clone(),
         missing_files: missing,
+        dinput8_recycled_by_shroudforge: false,
         repair_blocked,
         upgrade_available: None,
         missing_parts: Vec::new(),
