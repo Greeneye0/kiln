@@ -242,6 +242,14 @@ impl LookLayer {
         (self.body.is_none() || self.body == other.body) && self.ids.iter().zip(other.ids).all(|(a, b)| *a == 0 || *a == b)
     }
 
+    /// A field's JSON value (`Body`: null when unset).
+    fn value_json(&self, field: Field) -> String {
+        match field {
+            Field::Body => self.body.map_or("null".to_owned(), |b| b.to_string()),
+            f => self.ids[f.index()].to_string(),
+        }
+    }
+
     /// The JSON Kiln writes: every field, `Body` null when unset.
     pub fn to_json(&self) -> String {
         let mut out = format!("{{\"Body\":{}", self.body.map_or("null".to_owned(), |b| b.to_string()));
@@ -293,8 +301,13 @@ fn cut_member(text: &str, at: usize, key: &str) -> Result<(usize, usize)> {
     Ok(if k + 1 < list.len() { (list[k].1, list[k + 1].1) } else if k > 0 { (list[k - 1].3, list[k].3) } else { (list[k].1, list[k].3) })
 }
 
+/// The layer field a member name is (Kiln reads them in any case), or None for a field this launcher doesn't know.
+fn layer_field(key: &str) -> Option<Field> { Field::ALL.into_iter().find(|f| key.eq_ignore_ascii_case(f.layer_name())) }
+
 /// The new sidecar: the original bytes with the top-level `revision` one higher and `mods["kiln-looks"].look` replaced
-/// by `layer` (taken out when None or empty; `kiln-looks` with it when nothing else is left in it).
+/// by `layer` (taken out when None or empty; `kiln-looks` with it when nothing else is left in it). A layer that holds a
+/// field this launcher doesn't know (a newer Kiln's) keeps it, byte for byte: then only the known fields' values change
+/// in place and the layer stays, as only Kiln can tell whether the rest is empty.
 fn build_sidecar(text: &str, old: &Value, id: &str, layer: Option<&LookLayer>) -> Result<String> {
     if old["format"] != 1 || !same_guid(&old["character"], id) {
         return Err(Error::invalid("sidecar character or format does not match"));
@@ -314,10 +327,25 @@ fn build_sidecar(text: &str, old: &Value, id: &str, layer: Option<&LookLayer>) -
     let mods = member(text, root, "mods")?;
     let looks = member(text, mods.0, "kiln-looks")?;
     let look = member(text, looks.0, "look")?;
-    let edit = match layer {
-        Some(l) => (look, l.to_json()),
-        None if members(text, looks.0)?.len() == 1 => (cut_member(text, mods.0, "kiln-looks")?, String::new()),
-        None => (cut_member(text, looks.0, "look")?, String::new()),
+    let fields = members(text, look.0)?;
+    let edit = if fields.iter().any(|m| layer_field(&m.0).is_none()) {
+        let new = layer.copied().unwrap_or_default();
+        let (mut value, mut at) = (String::with_capacity(look.1 - look.0), look.0);
+        for (key, _, start, end) in &fields {
+            if let Some(f) = layer_field(key) {
+                value.push_str(&text[at..*start]);
+                value.push_str(&new.value_json(f));
+                at = *end;
+            }
+        }
+        value.push_str(&text[at..look.1]);
+        (look, value)
+    } else {
+        match layer {
+            Some(l) => (look, l.to_json()),
+            None if members(text, looks.0)?.len() == 1 => (cut_member(text, mods.0, "kiln-looks")?, String::new()),
+            None => (cut_member(text, looks.0, "look")?, String::new()),
+        }
     };
     let mut parts = [(member(text, root, "revision")?, envelope.to_string()), edit];
     parts.sort_by_key(|((start, _), _)| *start);
@@ -329,18 +357,26 @@ fn build_sidecar(text: &str, old: &Value, id: &str, layer: Option<&LookLayer>) -
         at = end;
     }
     out.push_str(&text[at..]);
-    // The result: the same document but for the revision and the layer.
+    // The result: the same document but for the revision and the layer's known fields, which are `layer`'s.
     let next: Value = serde_json::from_str(&out)?;
     let rest = |v: &Value| -> Value {
         let mut v = v.clone();
         if let Some(o) = v.as_object_mut() { o.remove("revision"); }
         if let Some(o) = v["mods"].as_object_mut() {
-            let empty = o.get_mut("kiln-looks").and_then(Value::as_object_mut).map(|l| { l.remove("look"); l.is_empty() });
+            let empty = o.get_mut("kiln-looks").and_then(Value::as_object_mut).map(|l| {
+                let unknown = l.get_mut("look").and_then(Value::as_object_mut).map(|look| {
+                    look.retain(|k, _| layer_field(k).is_none());
+                    !look.is_empty()
+                });
+                if unknown != Some(true) { l.remove("look"); }
+                l.is_empty()
+            });
             if empty == Some(true) { o.remove("kiln-looks"); }
         }
         v
     };
-    if rest(old) != rest(&next) || rev(&next["revision"])? != envelope {
+    let written = match &next["mods"]["kiln-looks"]["look"] { Value::Null => LookLayer::default(), v => LookLayer::read(v)? };
+    if rest(old) != rest(&next) || rev(&next["revision"])? != envelope || written != layer.copied().unwrap_or_default() {
         return Err(Error::new(ErrorCode::Internal, "the look layer edit changed other data"));
     }
     Ok(out)
@@ -636,6 +672,27 @@ mod tests {
         let f = Fixture::new(r#"{"keep": 2, "look": {"Eyes": 5}}"#);
         f.write().unwrap();
         assert!(f.sidecar().contains(r#""kiln-looks": {"keep": 2}"#), "{}", f.sidecar());
+    }
+
+    #[test]
+    fn a_layer_field_this_launcher_does_not_know_is_kept() {
+        // a newer Kiln's layer (a body scale, a tint): only the known fields change, in place, and the layer stays
+        const NEWER: &str = r#"{"look": {"Hair": 3735928559, "Scale":  1.25, "Skin": 4660, "Tints": {"Hair": 7, "Eyes": [1, 2.0]}, "Body": 9}}"#;
+        let mut f = Fixture::new(NEWER);
+        f.request.look = Some(r#"{"Hair":3735928559,"Body":9}"#.into());
+        f.write().unwrap();
+        let text = f.sidecar();
+        assert!(text.contains(r#""kiln-looks": {"look": {"Hair": 3735928559, "Scale":  1.25, "Skin": 0, "Tints": {"Hair": 7, "Eyes": [1, 2.0]}, "Body": 9}}"#), "{text}");
+        assert!(text.contains(OTHER) && text.contains("\"revision\": 42"), "{text}");
+        // every known field taken out: still only Kiln can tell the rest is empty
+        let f = Fixture::new(NEWER);
+        f.write().unwrap();
+        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Hair": 0, "Scale":  1.25, "Skin": 0, "Tints": {"Hair": 7, "Eyes": [1, 2.0]}, "Body": null}}"#), "{}", f.sidecar());
+        // and still nothing is added or changed
+        let mut f = Fixture::new(NEWER);
+        f.request.look = Some(r#"{"Eyes": 3}"#.into());
+        assert!(f.write().is_err());
+        assert_eq!(f.sidecar(), f.request.expected_sidecar);
     }
 
     #[test]
