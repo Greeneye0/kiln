@@ -119,6 +119,8 @@ export default function RuntimePage() {
     { key: "c", header: t("runtime.built"), width: "100px", render: (b) => <span style={{ fontSize: 16, color: "#d0beac" }}>{fmtAgo(b.created)}</span> },
     { key: "comp", header: t("runtime.parts"), width: "minmax(0, 1.4fr)", render: (b) => <span style={{ fontSize: 16, color: "#d0beac" }} title={b.components.join(", ")}>{b.components.join(", ")}</span> },
     { key: "act", header: <span className="k-sr-only">{t("runtime.action")}</span>, width: "112px", align: "right", render: (b) => {
+      // (33.17) no action until the game's Kiln is read: without it every bundle would say Install (HTR, Play's card)
+      if (!st) return null;
       const older = !!current && isOlder(b.version, current, bundles.data ?? []);
       // Installing the same bundle restores missing or changed files, keeping changed copies in backups.
       const damaged = files.missing.length > 0 || files.changed.length > 0;
@@ -141,7 +143,7 @@ export default function RuntimePage() {
   const live = !!boot.data?.boot && !boot.data.stale;
   return (
     <Page>
-      <PageHeader title={t("runtime.title")} sub={say} actions={st?.installed ? (
+      <PageHeader title={t("runtime.title")} sub={say} actions={!st ? undefined : st.installed ? (
         <Button variant="danger" disabled={running || busy} onClick={() => setUninstall(true)}>{t("runtime.uninstall")}</Button>
       ) : newest && !sf ? (
         <Button variant="primary" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick({ bundle: newest, mode: "install" })}>{t("common.install")}</Button>

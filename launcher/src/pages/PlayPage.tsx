@@ -24,6 +24,7 @@ import { invalidateGame, qk, showActive, useGame, useGameSel, useGameStatus, use
 import { detectGames, useDetect, useEnsureProfile, useInstallPrompt, useKilnInstall } from "../shell/firstRun";
 import { setNewLook, useNewLook } from "../shell/newLook";
 import { ElapsedClock, clock, usePlayControl, type PlayControl } from "../shell/play";
+import { playHero } from "../shell/playWord";
 import { glimmerProps } from "../ui/motion";
 import { hearthPlayProps, type KilnArchHandle } from "../ui/KilnArch";
 import { RuntimeFailure } from "../shell/RuntimeFailure";
@@ -310,19 +311,24 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const doctorFindings = useDoctorAttention(newLook ? game.id : null);
 
   if (newLook) {
-    const setup = !rt?.installed && !ctl.running && !starting && !ctl.timeline;
+    // (33.17, HTR) `card`: the Play card alone, centred (Kiln not in the game, or the game's status not read yet); `setup`:
+    // the status says Kiln is not in the game. While it loads, Play says Checking…, disabled: never Install Kiln
+    // (shell/playWord.ts)
+    const hero = playHero({ known: !!s, failed: !!status.error, installed: !!rt?.installed, running: ctl.running, starting,
+      timeline: !!ctl.timeline, updating: v.phase === "updating", installing: kilnInstall.installing });
+    const { card, setup } = hero;
     const primaryAction = setup
-      ? s && !kilnInstall.installing ? askInstall : null
+      ? !kilnInstall.installing ? askInstall : null
       : ctl.canPlay ? () => ctl.play("profile") : null;
-    const primaryLabel = v.phase === "updating"
-      ? t("shell.gameState.updating")
-      : setup
-        ? (kilnInstall.installing ? t("shell.appShell.installing") : t("play.installKiln"))
-        : ctl.starting
-          ? t("shell.gameState.starting")
-          : ctl.running
-            ? v.label
-            : t("nav.play");
+    const primaryLabel = {
+      updating: t("shell.gameState.updating"),
+      installing: t("shell.appShell.installing"),
+      install: t("play.installKiln"),
+      starting: t("shell.gameState.starting"),
+      running: v.label,
+      checking: t("play.checking"),
+      play: t("nav.play"),
+    }[hero.word];
     const isPlainPlay = !!rt?.installed && !ctl.running && !ctl.starting && v.phase !== "updating";
     const archHeat: Heat = !rt?.installed && !ctl.running
       ? "unlit"
@@ -370,7 +376,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
             {crucible && rt?.installed && mods.profileId && <CrucibleUpdateBanner game={game} profileId={mods.profileId} />}
           </div>
 
-          <div className={setup ? "k-d6-grid setup" : "k-d6-grid"}>
+          <div className={card ? "k-d6-grid setup" : "k-d6-grid"}>
             <section className="k-d6-card k-d6-command" aria-label={t("play.label")}>
               <div className="k-d6-hero">
                 {clients.length > 1 && (
@@ -387,7 +393,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                 <h1 className="k-sr-only" data-testid="game-build" title={buildTip(cb)}>Enshrouded</h1>
               </div>
 
-              {setup && !installTask && <p className="k-d6-setup-status" role="status">{say}</p>}
+              {card && !installTask && <p className="k-d6-setup-status" role="status">{say}</p>}
               {installTask && <div className="k-d6-inline-task"><TaskProgress taskId={installTask} cancel={false} /></div>}
 
               {starting && !ctl.timeline && (
@@ -455,8 +461,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                 </Link>
               )}
 
-              {setup && s && <Button variant="ghost" disabled={!ctl.canPlay || kilnInstall.installing} onClick={() => setVanillaOpen(true)}>{t("play.playVanilla")}</Button>}
-              {!setup && <div className="k-d6-stats">
+              {setup && <Button variant="ghost" disabled={!ctl.canPlay || kilnInstall.installing} onClick={() => setVanillaOpen(true)}>{t("play.playVanilla")}</Button>}
+              {!card && <div className="k-d6-stats">
                 <button
                   type="button"
                   className="k-d6-stat-btn"
@@ -524,7 +530,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
               </div>}
             </section>
 
-            {!setup && <section className="k-d6-card k-d6-load" aria-label={t("newLook.modsTitle")}>
+            {!card && <section className="k-d6-card k-d6-load" aria-label={t("newLook.modsTitle")}>
               {ctl.timeline ? (
                 <div className="k-d6-start-pane">
                   <h2>{t("shell.gameState.starting")}</h2>
@@ -632,7 +638,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
         <dl className="k-hero-facts">
           <div>
             <dt>Kiln{kilnNote && <> · <button type="button" className={`k-link k-tone-${kilnNote.tone}`} title={kilnNote.title} onClick={() => nav("/runtime")}>{kilnNote.text}</button></>}</dt>
-            <dd title={kiln ?? undefined}>{kiln ? kilnLabel(kiln) : t("play.notInstalled")}</dd>
+            {/* (33.17) not "Not installed" while the game's status loads (or could not be read): not known yet */}
+            <dd title={kiln ?? undefined}>{kiln ? kilnLabel(kiln) : s ? t("play.notInstalled") : status.error ? "-" : t("play.checking")}</dd>
           </div>
           <div><dt>{t("play.proxyLabel")}</dt><dd>{rt?.proxy ? proxyName(rt.proxy.kind) ?? rt.proxy.kind : "-"}</dd></div>
           <div><dt>{t("play.runsOn")}</dt><dd>{platform(game)}</dd></div>
