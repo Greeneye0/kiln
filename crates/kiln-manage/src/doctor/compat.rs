@@ -296,12 +296,32 @@ pub(super) fn check(
         Err(_) => skipped.push("Kiln could not read Windows compatibility settings for this account.".into()),
     }
     if let Some(hklm) = compat.hklm
-        && let Ok(entries) = read_entries(hklm, install, compat.launcher)
+        && let Ok(entries) = all_users_entries(hklm, install)
         && !entries.is_empty()
     {
         findings.push(all_users_finding(&entries));
     }
     findings
+}
+
+/// HKLM's breaking layers exactly as the elevated fix in Windows settings lists them ([`admin::candidates`] for
+/// `appcompat-layer`), so the card never names a value that fix would leave alone.
+fn all_users_entries(hklm: &dyn admin::Registry, install: &GameInstall) -> Result<Vec<CompatEntry>> {
+    let exe = install.path.join(&install.exe).to_string_lossy().into_owned();
+    let mut out = Vec::new();
+    for e in admin::candidates(hklm, admin::Action::AppcompatLayer, &exe)? {
+        let Some(before_text) = cl::value_text(&e.data) else { continue };
+        out.push(CompatEntry {
+            flags: cl::breaking_flags(&before_text),
+            after_text: e.after.as_ref().and_then(cl::value_text),
+            name: e.name,
+            before: e.data,
+            before_text,
+            after: e.after,
+        });
+    }
+    out.sort_by(|a, b| cl::norm(&a.name).cmp(&cl::norm(&b.name)));
+    Ok(out)
 }
 
 /// Validates a backup's registry entries before apply or Undo: only allowlisted targets for this game/launcher and
@@ -638,40 +658,111 @@ mod tests {
         assert_eq!(validate_backup(&fx.install, None, &forged).unwrap_err().code, ErrorCode::Conflict);
     }
 
+    /// A Windows game folder that need not exist: [`check`] reads only the registry.
+    fn windows_install() -> GameInstall {
+        GameInstall {
+            id: "g-win".into(),
+            kind: GameKind::Client,
+            path: PathBuf::from(r"C:\Games\Enshrouded"),
+            exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID,
+            library: None,
+            platform: Platform::Windows,
+            prefix: None,
+            build_id: None,
+            exe_sha256: None,
+            steam_flavor: None,
+            path_mode: PathMode::Native,
+            source: "manual".into(),
+        }
+    }
+
+    struct FailReg;
+    impl Registry for FailReg {
+        fn value(&self, _: &str, _: &str) -> Result<Option<RegData>> {
+            Err(Error::new(ErrorCode::Permission, "denied"))
+        }
+        fn values(&self, _: &str) -> Result<Vec<(String, RegData)>> {
+            Err(Error::new(ErrorCode::Permission, "denied"))
+        }
+        fn subkeys(&self, _: &str) -> Result<Vec<String>> {
+            Err(Error::new(ErrorCode::Permission, "denied"))
+        }
+        fn set(&mut self, _: &str, _: &str, _: &RegData) -> Result<()> {
+            Err(Error::new(ErrorCode::Permission, "denied"))
+        }
+        fn delete(&mut self, _: &str, _: &str) -> Result<()> {
+            Err(Error::new(ErrorCode::Permission, "denied"))
+        }
+        fn delete_key(&mut self, _: &str) -> Result<()> {
+            Err(Error::new(ErrorCode::Permission, "denied"))
+        }
+    }
+
     #[test]
     fn hklm_is_reported_as_advice_never_modified_and_proton_is_skipped() {
-        let fx = TmpGame::new("hklm-advice", Platform::Windows);
-        let sf = fx.exe_path("shroudforge/shroudforge.exe");
-        let mut hkcu = Fake::default();
+        let install = windows_install();
+        let sf = r"C:\Games\Enshrouded\shroudforge\shroudforge.exe";
+        let launcher = r"C:\Users\player\AppData\Local\Kiln Launcher\kiln-launcher.exe";
+        // a launcher exe saved under another name: HKCU's fix knows the running launcher's path, the elevated fix
+        // (and so the all-users card) only kiln-launcher.exe
+        let renamed = r"D:\Downloads\kiln-launcher (1).exe";
+        let hkcu = Fake::default();
         let mut hklm = Fake::default();
-        hklm.put(LAYERS_KEY, &sf, RegData::Sz("~ RUNASADMIN".into()));
+        hklm.put(LAYERS_KEY, sf, RegData::Sz("~ RUNASADMIN".into()));
+        hklm.put(LAYERS_KEY, launcher, RegData::Sz("~ RUNASHIGHEST HIGHDPIAWARE".into()));
+        hklm.put(LAYERS_KEY, renamed, RegData::Sz("~ RUNASADMIN".into()));
+        hklm.put(LAYERS_KEY, r"C:\Games\Enshrouded\other_tool.exe", RegData::Sz("~ RUNASADMIN".into()));
 
-        let scan = scan_with_compat(
-            &fx.input(),
-            Some(&CompatRegistries { hkcu: &hkcu, hklm: Some(&hklm), launcher: None }),
-        );
-        assert!(!scan.findings.iter().any(|f| f.id == "compat-layers"));
-        let all_users = scan
-            .findings
-            .iter()
-            .find(|f| f.id == "compat-layers-all-users")
-            .expect("HKLM finding");
+        let regs = CompatRegistries { hkcu: &hkcu, hklm: Some(&hklm), launcher: Some(Path::new(renamed)) };
+        let mut skipped = Vec::new();
+        let findings = check(&install, Some(&regs), &mut skipped);
+        assert!(skipped.is_empty(), "{skipped:?}");
+        assert!(!findings.iter().any(|f| f.id == "compat-layers"));
+        let all_users = findings.iter().find(|f| f.id == "compat-layers-all-users").expect("HKLM finding");
         assert_eq!(all_users.check, Check::CompatLayers);
         assert_eq!(all_users.args["scope"], "allUsers");
         assert_eq!(all_users.args["reason"], "allUsersAdmin");
-        assert_eq!(all_users.args["programs"], "shroudforge.exe");
+        assert_eq!(all_users.args["programs"], "shroudforge.exe, kiln-launcher.exe");
+        assert_eq!(all_users.args["count"], "2");
         let fix = all_users.fix.as_ref().unwrap();
         assert_eq!(fix.kind, FixKind::Advice);
+        assert!(fix.changes.is_empty() && !fix.undo);
         assert!(all_users.text.contains("administrator"));
         assert!(fix.steps.iter().any(|s| s.contains("Windows settings")));
         assert!(fix.steps.iter().any(|s| s.contains("Change settings for all users")));
 
-        // Unelevated doctor::repair refuses HKLM advice findings
-        let mut regs = CompatRegistriesMut { hkcu: &mut hkcu, hklm: Some(&hklm), launcher: None };
-        let err = repair_with_compat(&fx.input(), Some(&mut regs), "compat-layers-all-users", &fix.token, By::Launcher, &|_| Ok(()))
+        // The card names exactly what the elevated fix in Windows settings would change
+        let exe = r"C:\Games\Enshrouded\enshrouded.exe";
+        let elevated = admin::candidates(&hklm, admin::Action::AppcompatLayer, exe).unwrap();
+        let mut names: Vec<&str> = elevated.iter().map(|e| e.name.as_str()).collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        assert_eq!(names, [sf, launcher]);
+        assert_eq!(hklm.writes, 0, "the check only reads");
+
+        // The same values in HKCU: the running launcher's own path counts there too
+        let mut hkcu2 = Fake::default();
+        hkcu2.put(LAYERS_KEY, renamed, RegData::Sz("~ RUNASADMIN".into()));
+        let regs = CompatRegistries { hkcu: &hkcu2, hklm: None, launcher: Some(Path::new(renamed)) };
+        let user = check(&install, Some(&regs), &mut skipped);
+        assert_eq!(user.iter().find(|f| f.id == "compat-layers").map(|f| f.args["programs"].as_str()), Some("kiln-launcher (1).exe"));
+
+        // Unelevated doctor::repair never runs an advice card. HKLM values are named by Windows paths, so only a game
+        // folder with one (the Windows runner's temp folder) has the card to ask for.
+        let fx = TmpGame::new("hklm-advice", Platform::Windows);
+        let sf_tmp = fx.exe_path("shroudforge/shroudforge.exe");
+        let mut hklm_tmp = Fake::default();
+        hklm_tmp.put(LAYERS_KEY, &sf_tmp, RegData::Sz("~ RUNASADMIN".into()));
+        let mut hkcu_tmp = Fake::default();
+        let scan = scan_with_compat(&fx.input(), Some(&CompatRegistries { hkcu: &hkcu_tmp, hklm: Some(&hklm_tmp), launcher: None }));
+        let token = scan.findings.iter().find(|f| f.id == "compat-layers-all-users").map(|f| f.fix.as_ref().unwrap().token.clone());
+        assert_eq!(token.is_some(), cfg!(windows));
+        let mut regs = CompatRegistriesMut { hkcu: &mut hkcu_tmp, hklm: Some(&hklm_tmp), launcher: None };
+        let err = repair_with_compat(&fx.input(), Some(&mut regs), "compat-layers-all-users", &token.unwrap_or_default(), By::Launcher, &|_| Ok(()))
             .unwrap_err();
-        assert_eq!(err.code, ErrorCode::Refused);
-        assert_eq!(hklm.value(LAYERS_KEY, &sf).unwrap(), Some(RegData::Sz("~ RUNASADMIN".into())));
+        assert_eq!(err.code, if cfg!(windows) { ErrorCode::Refused } else { ErrorCode::NotFound });
+        assert_eq!(hklm_tmp.value(LAYERS_KEY, &sf_tmp).unwrap(), Some(RegData::Sz("~ RUNASADMIN".into())));
+        assert_eq!(hkcu_tmp.writes, 0);
 
         // Non-Windows (Proton) does not check Windows registry layers
         let proton = TmpGame::new("proton", Platform::Proton);
@@ -681,36 +772,17 @@ mod tests {
         assert!(!pscan.findings.iter().any(|f| f.check == Check::CompatLayers));
 
         // Unreadable HKCU records a skipped note; unreadable HKLM stays quiet while HKCU still runs
-        struct FailReg;
-        impl Registry for FailReg {
-            fn value(&self, _: &str, _: &str) -> Result<Option<RegData>> {
-                Err(Error::new(ErrorCode::Permission, "denied"))
-            }
-            fn values(&self, _: &str) -> Result<Vec<(String, RegData)>> {
-                Err(Error::new(ErrorCode::Permission, "denied"))
-            }
-            fn subkeys(&self, _: &str) -> Result<Vec<String>> {
-                Err(Error::new(ErrorCode::Permission, "denied"))
-            }
-            fn set(&mut self, _: &str, _: &str, _: &RegData) -> Result<()> {
-                Err(Error::new(ErrorCode::Permission, "denied"))
-            }
-            fn delete(&mut self, _: &str, _: &str) -> Result<()> {
-                Err(Error::new(ErrorCode::Permission, "denied"))
-            }
-            fn delete_key(&mut self, _: &str) -> Result<()> {
-                Err(Error::new(ErrorCode::Permission, "denied"))
-            }
-        }
         let fail_reg = FailReg;
-        let bad_hkcu = scan_with_compat(&fx.input(), Some(&CompatRegistries { hkcu: &fail_reg, hklm: Some(&hklm), launcher: None }));
-        assert!(bad_hkcu.skipped.iter().any(|s| s.contains("Windows compatibility settings")), "{:?}", bad_hkcu.skipped);
-        assert!(bad_hkcu.findings.iter().any(|f| f.id == "compat-layers-all-users"), "HKLM still reported");
+        let mut skipped = Vec::new();
+        let bad_hkcu = check(&install, Some(&CompatRegistries { hkcu: &fail_reg, hklm: Some(&hklm), launcher: None }), &mut skipped);
+        assert!(skipped.iter().any(|s| s.contains("Windows compatibility settings")), "{skipped:?}");
+        assert!(bad_hkcu.iter().any(|f| f.id == "compat-layers-all-users"), "HKLM still reported");
 
         let mut good_hkcu = Fake::default();
-        good_hkcu.put(LAYERS_KEY, &sf, RegData::Sz("~ RUNASADMIN".into()));
-        let bad_hklm = scan_with_compat(&fx.input(), Some(&CompatRegistries { hkcu: &good_hkcu, hklm: Some(&fail_reg), launcher: None }));
-        assert!(bad_hklm.findings.iter().any(|f| f.id == "compat-layers"));
-        assert!(!bad_hklm.skipped.iter().any(|s| s.contains("Windows compatibility settings")), "HKLM failure stays quiet");
+        good_hkcu.put(LAYERS_KEY, sf, RegData::Sz("~ RUNASADMIN".into()));
+        let mut skipped = Vec::new();
+        let bad_hklm = check(&install, Some(&CompatRegistries { hkcu: &good_hkcu, hklm: Some(&fail_reg), launcher: None }), &mut skipped);
+        assert!(bad_hklm.iter().any(|f| f.id == "compat-layers"));
+        assert!(skipped.is_empty(), "HKLM failure stays quiet: {skipped:?}");
     }
 }

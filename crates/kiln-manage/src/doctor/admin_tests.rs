@@ -456,3 +456,15 @@ fn appcompat_layer_undo_records_from_older_helpers_still_undo() {
         assert!(!rec.valid(&Fake::default()), "{rec:?}");
     }
 }
+
+/// A layer value with a NUL inside is never offered: allowed() would refuse to write it back, so the helper could only
+/// fail after the preview.
+#[test]
+fn appcompat_layer_skips_text_with_a_nul_inside() {
+    let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+    let mut r = Fake::default();
+    r.put(LAYERS, EXE, RegData::Other { kind: 1, bytes: utf16("~ RUNASADMIN \0X") });
+    assert!(candidates(&r, Action::AppcompatLayer, EXE).unwrap().is_empty());
+    r.put(LAYERS, EXE, RegData::Other { kind: 1, bytes: utf16("~ RUNASADMIN") });
+    assert_eq!(candidates(&r, Action::AppcompatLayer, EXE).unwrap().len(), 1, "a NUL-less value without a NUL inside is fine");
+}

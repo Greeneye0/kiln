@@ -423,8 +423,11 @@ pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Result<Vec<Entry>
                 {
                     continue;
                 }
+                if crate::compat_layers::value_text(&d).is_none_or(|s| s.contains('\0')) {
+                    continue; // not text, or text with a NUL inside: allowed() refuses to write such data back
+                }
                 let Some(after) = crate::compat_layers::after_reg_data(&d) else {
-                    continue; // not text or display settings only: nothing that breaks starts or stops Kiln
+                    continue; // display settings only: nothing that breaks starts or stops Kiln
                 };
                 out.push(entry(LAYERS, &name, d, after));
             }
