@@ -564,10 +564,10 @@ bool store_growth_install(const char** why) noexcept {
         if (g_shared.load(std::memory_order_relaxed) == 0) {
             g_shared.store(-1, std::memory_order_relaxed);
             if (!resolve_tlsf_offsets(g_off)) {
-                reason = "sigdb TlsfAllocator offsets missing or layout invariant failed";
+                reason = "sigdb field offsets missing or layout invariant failed";  // the voxel line's old words
             } else if (!gf::build::tlsfAllocatorDestroy::is_resolved() || !gf::build::tlsfAddPool::is_resolved() ||
                        !gf::build::tlsfFree::is_resolved()) {
-                reason = "TlsfAllocator gate functions unresolved";
+                reason = "one or more gate functions unresolved";  // the voxel line's old words
             } else {
                 auto sub_destroy = gf::build::tlsfAllocatorDestroy::before(
                     g_owner,
