@@ -275,7 +275,7 @@ knowledge**, `{recipeId, Flags, flag 0}`:
   entry ([`0x121b540`]).
 - Vanilla clients therefore store states for ids they do not know (harmless; nothing reads them).
 
-### The joined client's journal **[dis]** (0.2.0-dev.33.18, kiln#329; static on clients 26404966 to 27410447)
+### The joined client's journal **[dis]** (0.2.0-dev.33.17, kiln#329; static on clients 26404966 to 27410447)
 The client keeps its knowledge copy in its client world's `G38Knowledge` singleton, and its journal, quest and
 tracker UI ask that copy through one small wrapper (sigdb `quests/LocalQueryEval`):
 

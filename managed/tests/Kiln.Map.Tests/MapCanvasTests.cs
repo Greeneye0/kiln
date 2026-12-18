@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX002  // MapCanvasShape (0.2.0-dev.33.18)
+#pragma warning disable KILNX002  // MapCanvasShape (0.2.0-dev.33.17)
 // Map canvases (dev.33 lane atlas, Q6): Map.DrawCanvas / MapCanvas over a fake kiln.map v5 (MapCanvasNative.TableOverride,
 // its slots plain UnmanagedCallersOnly functions in FakeMapV5, shared with MapPanTests). Covers the mirrors' sizes and
 // offsets, the view to the native desc (name, flags, world, rectangle, owner), the checks, Ready and Reason from
@@ -330,10 +330,10 @@ public sealed unsafe class MapCanvasTests : MapTestBase, IDisposable
         Draw(view: round with { DisplayName = "Round, hidden", Visible = false, AllScreens = true });
         Assert.Equal(MapCanvasNative.Round | MapCanvasNative.Hidden | MapCanvasNative.AllScreens, FakeMapV5.Created[1].Desc.Flags);
         Assert.Equal(25, MapCanvas.RoundPieces);
-        // a core older than 0.2.0-dev.33.18 refuses the flag: the message says what is needed
+        // a core older than 0.2.0-dev.33.17 refuses the flag: the message says what is needed
         FakeMapV5.CreateRc = MapNative.InvalidArgument;
         var e = Assert.Throws<ArgumentException>(() => Draw(view: round with { DisplayName = "Old core" }));
-        Assert.Contains("0.2.0-dev.33.18", e.Message);
+        Assert.Contains("0.2.0-dev.33.17", e.Message);
         e = Assert.Throws<ArgumentException>(() => Draw(view: square with { DisplayName = "Old core, square" }));
         Assert.DoesNotContain("round", e.Message);
     }

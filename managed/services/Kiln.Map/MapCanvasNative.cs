@@ -8,13 +8,13 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 
-#pragma warning disable KILNX002  // MapCanvasShape, MapCanvasView.Shape (0.2.0-dev.33.18): Kiln's own use
+#pragma warning disable KILNX002  // MapCanvasShape, MapCanvasView.Shape (0.2.0-dev.33.17): Kiln's own use
 
 namespace Kiln;
 
 internal static unsafe class MapCanvasNative
 {
-    public const uint Hidden = 1, AllScreens = 2, Round = 4;  // Round: since 0.2.0-dev.33.18 (kiln#329)
+    public const uint Hidden = 1, AllScreens = 2, Round = 4;  // Round: since 0.2.0-dev.33.17 (kiln#329)
     // kiln-game-value: not a game value: kiln.map v5's own state codes (KILN_MAP_CANVAS_OFF/WAITING/DRAWN/SKIPPED in kiln_map.h), never the game's
     public const uint StateOff = 0, StateWaiting = 1, StateDrawn = 2, StateSkipped = 3;
     // kiln-game-value: not a game value: kiln.map v5's own pan-limit state codes (KILN_MAP_PAN_* in kiln_map.h), never the game's
@@ -311,10 +311,10 @@ internal static unsafe class MapCanvasRuntime
             MapCalls.Log(LogLevel.Warn, $"ending map canvas '{canvas.DisplayName}' answered {rc}");
     }
 
-    // A native refusal of a view the checks here passed: a round canvas on a core older than 0.2.0-dev.33.18 (it does not
+    // A native refusal of a view the checks here passed: a round canvas on a core older than 0.2.0-dev.33.17 (it does not
     // know KILN_MAP_CANVAS_ROUND), else the native checks.
     private static string Refused(MapCanvasView view) => view.Shape == MapCanvasShape.Round
-        ? "kiln.map refused the canvas's view: a round canvas needs Kiln 0.2.0-dev.33.18 or later"
+        ? "kiln.map refused the canvas's view: a round canvas needs Kiln 0.2.0-dev.33.17 or later"
         : "kiln.map refused the canvas's view";
 
     // the desc without its name (the caller pins `name` and points DisplayName at it)

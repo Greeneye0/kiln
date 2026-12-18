@@ -435,7 +435,7 @@ void widgets_check(Req&& req) {
         req(std::fabs(narrow - 250) < 5, what);
     }
 
-    // - / + buttons (KILN_UI_W_NUDGE, 0.2.0-dev.33.18) on a slider placed a Settings row's 274 units wide: a press steps once
+    // - / + buttons (KILN_UI_W_NUDGE, 0.2.0-dev.33.17) on a slider placed a Settings row's 274 units wide: a press steps once
     // (one gesture, ACTIVE while held), held it repeats as a held key does (io.KeyRepeatDelay, then io.KeyRepeatRate), the
     // pointer off the button pauses it, the release ends the gesture; it stops at the range's end; the track between them
     // still drags; a fractional step lands on the step. A REPEAT button answers at the press and again while held.

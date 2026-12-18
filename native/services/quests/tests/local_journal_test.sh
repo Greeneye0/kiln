@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kiln.knowledge's joined-client journal book (local_journal_core.h, 0.2.0-dev.33.18, kiln#329) on the host, with
+# kiln.knowledge's joined-client journal book (local_journal_core.h, 0.2.0-dev.33.17, kiln#329) on the host, with
 # ASan/UBSan and with TSan. native/services/quests/tests/local_journal_test.sh   (no game, no Wine)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

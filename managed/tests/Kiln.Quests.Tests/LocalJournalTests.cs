@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The joined client's journal (0.2.0-dev.33.18, kiln#329): LocalJournal / LocalJournalWatch over kiln_knowledge.h
+// The joined client's journal (0.2.0-dev.33.17, kiln#329): LocalJournal / LocalJournalWatch over kiln_knowledge.h
 // local_watch / local_read / local_unwatch, against a synthetic table.
 #pragma warning disable KILNX002
 using System.Reflection;
@@ -228,6 +228,6 @@ public sealed unsafe class LocalJournalTests
         Reset();
         Assert.False(With(336, () => LocalJournal.Available));
         e = With(336, () => Record.Exception(() => LocalJournal.Watch(Lore)));
-        Assert.Contains("0.2.0-dev.33.18", Assert.IsType<KilnUnavailableException>(e).Message);
+        Assert.Contains("0.2.0-dev.33.17", Assert.IsType<KilnUnavailableException>(e).Message);
     }
 }

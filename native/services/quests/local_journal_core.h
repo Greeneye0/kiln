@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.knowledge's joined-client journal reads (0.2.0-dev.33.18, kiln#329 for sdfox945's Embervale Minimap), game-free:
+// kiln.knowledge's joined-client journal reads (0.2.0-dev.33.17, kiln#329 for sdfox945's Embervale Minimap), game-free:
 // the watch book behind local_watch / local_read / local_unwatch. A mod hands in a list of KilnKnowledgeQuery once; the
 // client-world Post tick (local_journal.cpp) asks the client's own journal evaluator for each of them whenever the
 // client's knowledge copy changes (its version) and publishes the states here. Readers on any thread copy them out.

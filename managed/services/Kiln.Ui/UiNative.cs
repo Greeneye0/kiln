@@ -173,14 +173,14 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<NativeStr, byte*, nuint, uint, float, float, byte> InputTextEx;
         /// <summary>Appended in 0.2.0-dev.31.33 (header.size >= 48): the KUI_INPUT_* flags the table understands.</summary>
         public delegate* unmanaged[Cdecl]<uint> InputFlags;
-        /// <summary>Appended in 0.2.0-dev.33.18 (header.size >= 56): a button with KUI_BUTTON_* flags (repeat while held).</summary>
+        /// <summary>Appended in 0.2.0-dev.33.17 (header.size >= 56): a button with KUI_BUTTON_* flags (repeat while held).</summary>
         public delegate* unmanaged[Cdecl]<NativeStr, float, float, uint, byte> ButtonEx;
     }
 
     /// <summary>kiln.ui.blocks v1's first slots (0.2.0-dev.31): a table at least this big has them.</summary>
     internal const uint BlocksV1Size = 40;
 
-    /// <summary>A table at least this big has input_flags (0.2.0-dev.31.33) and at least this big button_ex (0.2.0-dev.33.18).</summary>
+    /// <summary>A table at least this big has input_flags (0.2.0-dev.31.33) and at least this big button_ex (0.2.0-dev.33.17).</summary>
     internal const uint BlocksInputFlagsSize = 48, BlocksButtonExSize = 56;
 
     /// <summary>The table has the appended input_flags slot.</summary>

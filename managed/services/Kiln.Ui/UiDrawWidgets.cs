@@ -120,7 +120,7 @@ public sealed unsafe partial class UiDraw
     /// plain stone, or the red ones for destructive actions. True on the frame it is activated (a click released over it, or
     /// A / Enter while focused). <see cref="UiWidgetOptions.Width"/> in UI units: 0 fits the label (at least 170 units),
     /// negative fills the line. With <see cref="UiWidgetOptions.Repeat"/> it answers true at the press and again while held
-    /// (a - / + stepper; since 0.2.0-dev.33.18). The label follows Dear ImGui's id rules ("Remove##mod42"). Experimental
+    /// (a - / + stepper; since 0.2.0-dev.33.17). The label follows Dear ImGui's id rules ("Remove##mod42"). Experimental
     /// (KILNX033).
     /// </summary>
     /// <example><c>if (ui.ActionButton("Remove", UiButtonKind.Destructive, new() { Disabled = busy })) AskFirst();</c></example>
@@ -187,7 +187,7 @@ public sealed unsafe partial class UiDraw
     /// <see cref="UiWidgetState.GestureBegin"/> ... <see cref="UiWidgetState.GestureEnd"/>, one Undo step); left / right and
     /// the d-pad move one step, LT / RT held ten. The mouse wheel steps it once the pointer has rested on it (scrolling the
     /// page past a slider never changes it); after a notch stepped it, it keeps the wheel however fast it turns while the
-    /// pointer stays on it or within a few units of it, until a second passes without a notch (since 0.2.0-dev.33.18).
+    /// pointer stays on it or within a few units of it, until a second passes without a notch (since 0.2.0-dev.33.17).
     /// <see cref="UiWidgetOptions.NudgeButtons"/> adds - / + buttons at the track's ends, one step each, repeating while
     /// held. Click the value (or A / Enter) to type a number. Enter
     /// commits (<see cref="UiWidgetState.Submitted"/>, clamped and snapped), Esc / B cancels. To send the value once, when the

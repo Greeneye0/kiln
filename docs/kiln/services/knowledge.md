@@ -163,7 +163,7 @@ applied in the next server-world step inside the game's knowledge update, comple
 flags, query names and bad arguments throw. Requests still queued when the world stops complete with an unavailable
 result; new submissions after the stop are refused as unavailable rather than left waiting in the queue.
 
-### The journal on a joined client (since 0.2.0-dev.33.18, experimental)
+### The journal on a joined client (since 0.2.0-dev.33.17, experimental)
 Everything above reads the server world, so it works on a dedicated server or the host. A client that joined someone
 else's server has no server world, but the game keeps its own copy of the knowledge its journal shows (the client
 world's `G38Knowledge`, filled from what the server sends). `LocalJournal` reads that copy through the client's own
@@ -194,7 +194,7 @@ lore.Dispose();                           // or leave it: it ends when the mod u
 
 | Member | Threads | Notes |
 |---|---|---|
-| `LocalJournal.Watch(queries, mode, displayName)` | any | 1 to 4096 `KnowledgeQuery`s (`Id` not 0, `Type` and `Compare` among their names), up to 64 watches per mod. The reads run in the client world's step: the first one in the next step while in a world, then again whenever the client's knowledge changes (its version). `mode`: the game's journal pages read `Shared`, its player quests `Personal`. Bad queries throw `ArgumentException`; too many watches or an unloading mod `InvalidOperationException`; a missing kiln.knowledge (older than 0.2.0-dev.33.18) or a fault earlier in the session `KilnUnavailableException` |
+| `LocalJournal.Watch(queries, mode, displayName)` | any | 1 to 4096 `KnowledgeQuery`s (`Id` not 0, `Type` and `Compare` among their names), up to 64 watches per mod. The reads run in the client world's step: the first one in the next step while in a world, then again whenever the client's knowledge changes (its version). `mode`: the game's journal pages read `Shared`, its player quests `Personal`. Bad queries throw `ArgumentException`; too many watches or an unloading mod `InvalidOperationException`; a missing kiln.knowledge (older than 0.2.0-dev.33.17) or a fault earlier in the session `KilnUnavailableException` |
 | `LocalJournal.Available` | any | kiln.knowledge has these reads; whether this process can answer shows in a watch's `Status` |
 | `watch.Revision`, `watch.Status` | any | cheap: no copy. `Revision` moves whenever a state changes and when the states go back to `Unknown` (the world stopped or changed) |
 | `watch.Read()` | any | `LocalJournalReading {Status, Reason, Revision, KnowledgeVersion, States, Queries, MetCount, IsMet(i)}`; all states from one read, never half old and half new |
@@ -217,7 +217,7 @@ read in one frame, several large ones over a few frames.
 It works the same on a hosting client: there it reads the host's own client copy, not the server world. How the
 client's code was found, and the static proof on every client build: [docs/re/quests.md](../../re/quests.md) "The
 joined client's journal". The C side: `KilnKnowledgeApi.local_watch` / `local_read` / `local_unwatch` (appended at 336
-in 0.2.0-dev.33.18; check `header.size` first). Experimental (`KILNX002`, [analyzers](../modding/analyzers.md#kilnx002)):
+in 0.2.0-dev.33.17; check `header.size` first). Experimental (`KILNX002`, [analyzers](../modding/analyzers.md#kilnx002)):
 it matches every client build's code, but no player has confirmed it in a real game yet.
 
 ### Which NPC runs which workshop

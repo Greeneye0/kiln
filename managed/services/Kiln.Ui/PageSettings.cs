@@ -1368,7 +1368,7 @@ internal sealed partial class PageSettings : IKilnPage
             case SettingControl.Slider:
             {
                 var v = (float)(shown is double d ? d : 0);
-                // - / + buttons at the track's ends, one step each, repeating while held (HTR, 0.2.0-dev.33.18)
+                // - / + buttons at the track's ends, one step each, repeating while held (HTR, 0.2.0-dev.33.17)
                 var changed = ui.ValueSlider(id, ref v, (float)f.Min, (float)f.Max, (float)f.Step, SettingsText.SliderFormat(f),
                     new UiWidgetOptions { NudgeButtons = true });
                 st = ui.LastWidget;

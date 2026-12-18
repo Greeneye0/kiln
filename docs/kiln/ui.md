@@ -1076,7 +1076,7 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
     each masked draw, and kiln.ui leaves no copy of the text in Dear ImGui's state once the field lost the keyboard or was
     not drawn for a frame; the `ref string` is yours to drop. On a Kiln whose kiln-ui.dll cannot mask (an older one) the
     field is not drawn at all, never in clear (it shows a greyed note and returns false);
-  - since Kiln 0.2.0-dev.33.18: `RepeatButton(label, width, height)`, a `Button` that answers true at the press and again
+  - since Kiln 0.2.0-dev.33.17: `RepeatButton(label, width, height)`, a `Button` that answers true at the press and again
     while held, as a held key repeats (after the key repeat's delay, then at its rate), with the mouse, Space or A / Cross
     (Enter presses it once): a - / + stepper that keeps stepping (`if (ui.RepeatButton("+##count", 30, 0)) count++;`); on an older Kiln
     it is `Button`. `ItemActive` right after any widget: it is in use (a button held, a slider dragged, a field typed in),

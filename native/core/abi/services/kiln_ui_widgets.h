@@ -57,10 +57,10 @@ enum {
     KILN_UI_W_COMPACT = 1u << 4,        /* the smaller size (dense forms, tool windows) */
     KILN_UI_W_INLINE = 1u << 5,         /* info_tip: drawn in the layout at the cursor (an inspector line), not as a hover pop-up */
     KILN_UI_W_NO_FIND_KEYS = 1u << 6,   /* search: Ctrl+F and Y / Triangle do not focus this field */
-    KILN_UI_W_REPEAT = 1u << 7,         /* button (0.2.0-dev.33.18): CLICKED on the press, then again while held (below) */
-    KILN_UI_W_NUDGE = 1u << 8,          /* slider, slider_map (0.2.0-dev.33.18): - / + buttons at the track's ends (below) */
+    KILN_UI_W_REPEAT = 1u << 7,         /* button (0.2.0-dev.33.17): CLICKED on the press, then again while held (below) */
+    KILN_UI_W_NUDGE = 1u << 8,          /* slider, slider_map (0.2.0-dev.33.17): - / + buttons at the track's ends (below) */
 };
-/* A kiln-ui.dll older than 0.2.0-dev.33.18 ignores REPEAT and NUDGE: a plain button, a slider without the buttons. */
+/* A kiln-ui.dll older than 0.2.0-dev.33.17 ignores REPEAT and NUDGE: a plain button, a slider without the buttons. */
 
 /* button kinds */
 enum {
@@ -301,7 +301,7 @@ typedef struct KilnUiWidgetsApi {
 
     /* button: a KILN_UI_BUTTON_* with `label` (the UI_BUTTON type style). width_units: 0 fits the label (at least the
      *   design's 170 units, COMPACT less), < 0 the available width. CLICKED on release over it or A / Enter.
-     *   REPEAT (0.2.0-dev.33.18, a - / + stepper): CLICKED on the press instead, then again while it stays held, after the
+     *   REPEAT (0.2.0-dev.33.17, a - / + stepper): CLICKED on the press instead, then again while it stays held, after the
      *   key repeat's delay at its rate (Dear ImGui's repeat mode): the mouse button while the pointer stays on it, or
      *   Space / A held while it has the focus (Enter presses it once). Sound CLICK each time. */
     uint32_t(KILN_CALL* button)(KilnStr id, KilnStr label, uint32_t kind, float width_units, uint32_t flags,
@@ -319,11 +319,11 @@ typedef struct KilnUiWidgetsApi {
      *   rested on it for 120 ms (a pointer that stays within 3 units of where it settled rests) and the page around it
      *   has not scrolled for 200 ms, so a page scrolled past it never changes it; that notch locks the wheel in: the
      *   slider keeps it, however fast it turns, while the pointer stays on it or within 8 units of its edges (over no
-     *   other item), until 1 s passes without a notch or the slider stops taking input (0.2.0-dev.33.18). Otherwise the
+     *   other item), until 1 s passes without a notch or the slider stops taking input (0.2.0-dev.33.17). Otherwise the
      *   wheel scrolls the page. Clicking the value
      *   text (or Enter / A on a focused slider's value) opens it as a number field: Enter commits (SUBMITTED, clamped
      *   to the range, snapped to the step), Esc / B cancels (CANCELLED). Sound SLIDER per step.
-     *   NUDGE (0.2.0-dev.33.18): a - button before the track and a + button after it, one step each per click, then the
+     *   NUDGE (0.2.0-dev.33.17): a - button before the track and a + button after it, one step each per click, then the
      *   key repeat's steps while held (one gesture, GESTURE_BEGIN ... GESTURE_END, ACTIVE while held); they take 56
      *   units from the track (a slider not sized grows by that). Controller and keys step it with left / right as ever. */
     uint32_t(KILN_CALL* slider)(KilnStr id, KilnStr label, float* value, float min, float max, float step,

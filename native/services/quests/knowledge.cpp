@@ -1075,7 +1075,7 @@ bool quest_on() { return g_quest_state.load() > 0; }
 // admission, then check liveness under the same lock the retiring callback takes (a racing late call cannot revive it).
 const KilnOwnersInternalApi* g_share_owners = nullptr;
 void KILN_CALL share_owner_retiring(KilnOwner owner, void*) {
-    local_journal_owner_gone(owner);  // its joined-client journal watches (0.2.0-dev.33.18)
+    local_journal_owner_gone(owner);  // its joined-client journal watches (0.2.0-dev.33.17)
     {
         std::lock_guard lock(g_cu_mu);
         for (share::CatchUp* c : g_book.live())
@@ -2898,7 +2898,7 @@ const KilnKnowledgeApi kTable = {
     &t_share_status, &t_object_count, &t_object_at, &t_catchup_start, &t_catchup_status, &t_catchup_cancel,
     &t_experience_guard,  // since 0.2.0-dev.32.13
     &t_list_states, &t_experience_guard_ex,  // since 0.2.0-dev.32.14
-    &t_local_watch, &local_read, &local_unwatch,  // since 0.2.0-dev.33.18
+    &t_local_watch, &local_read, &local_unwatch,  // since 0.2.0-dev.33.17
 };
 static_assert(offsetof(KilnKnowledgeApi, flame_result) == 232 && offsetof(KilnKnowledgeApi, roster_world) == 240 &&
                   offsetof(KilnKnowledgeApi, roster_budget) == 248 && offsetof(KilnKnowledgeApi, npc_unlock_at) == 256,
@@ -2916,7 +2916,7 @@ static_assert(sizeof(KilnKnowledgeApi) == 360 && offsetof(KilnKnowledgeApi, loca
                   offsetof(KilnKnowledgeApi, local_read) == 344 && offsetof(KilnKnowledgeApi, local_unwatch) == 352 &&
                   sizeof(KilnKnowledgeLocalInfo) == 40 && offsetof(KilnKnowledgeLocalInfo, revision) == 24 &&
                   offsetof(KilnKnowledgeLocalInfo, passes) == 32,
-              "kiln.knowledge appends the joined-client journal at 336 (0.2.0-dev.33.18)");
+              "kiln.knowledge appends the joined-client journal at 336 (0.2.0-dev.33.17)");
 static_assert(sizeof(KilnNpcUnlockReply) == 40 && offsetof(KilnNpcUnlockReply, revision) == 32, "KilnNpcUnlockReply layout");
 
 // ------------------------------------------------------------------------------------------- setup ------------
@@ -3097,7 +3097,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
     if (!load_layout()) return KILN_ERR_UNAVAILABLE;
-    local_journal_main();  // the joined client's journal (0.2.0-dev.33.18): the client world's Post step
+    local_journal_main();  // the joined client's journal (0.2.0-dev.33.17): the client world's Post step
     install_hooks();
     start_stop_main();    // the state file of a start an earlier stop ended moves aside
     roster_main();        // before the build can ask for the roster's maximum

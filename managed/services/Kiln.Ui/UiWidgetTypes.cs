@@ -70,12 +70,12 @@ public readonly struct UiWidgetOptions
 
     /// <summary><see cref="UiDraw.ActionButton"/> only: held down (the mouse on it, Space or A / Cross), it answers
     /// true again and again as a held key repeats (after the key repeat's delay, then at its rate): a - / + stepper that
-    /// keeps stepping while held. Since 0.2.0-dev.33.18; an older Kiln answers once per press.</summary>
+    /// keeps stepping while held. Since 0.2.0-dev.33.17; an older Kiln answers once per press.</summary>
     public bool Repeat { get; init; }
 
     /// <summary><see cref="UiDraw.ValueSlider"/> only: a - and a + button at the ends of its track, one step each and
     /// repeating while held (as a held key repeats). The slider is 56 units wider for them, or its track 56 units shorter
-    /// when its width is set. A controller steps it with left / right as before. Since 0.2.0-dev.33.18; an older Kiln draws
+    /// when its width is set. A controller steps it with left / right as before. Since 0.2.0-dev.33.17; an older Kiln draws
     /// the slider without them.</summary>
     public bool NudgeButtons { get; init; }
 

@@ -10,7 +10,7 @@
 //   ClipPush(ctx, the canvas rectangle, intersect)             the game's own UI scissor (its depth checked after)
 //   MapCanvasDraw(scope, Kiln's view block)                    zoom (UI units a metre), the world's size, its fit
 //   ClipPop(ctx); node rectangle := the saved one; UiFrameEnd(scope)
-// A round canvas (KILN_MAP_CANVAS_ROUND, 0.2.0-dev.33.18, kiln#329) repeats ClipPush / MapCanvasDraw / ClipPop once per
+// A round canvas (KILN_MAP_CANVAS_ROUND, 0.2.0-dev.33.17, kiln#329) repeats ClipPush / MapCanvasDraw / ClipPop once per
 // piece of its ellipse's stepped outline (mapcanvas::round_pieces), each piece checked as the rectangle is.
 // Each call is the game's own code under a structured-exception guard; a fault turns canvases off until the game
 // restarts (the clip is still popped and the scope closed when the fault came later). Before drawing Kiln checks the
@@ -543,7 +543,7 @@ CanvasDrew canvas_draw_one(const CanvasDraw& it, const CanvasFrame& f, const cha
         std::memcpy(view + g_cs.zoom, &it.p.units_per_metre, sizeof(float));
         std::memcpy(view + g_cs.size, size, sizeof size);
         std::memcpy(view + g_cs.fit, &fit, sizeof fit);
-        // The pieces the map is cut to: the rectangle, or (KILN_MAP_CANVAS_ROUND, 0.2.0-dev.33.18) the disjoint pieces
+        // The pieces the map is cut to: the rectangle, or (KILN_MAP_CANVAS_ROUND, 0.2.0-dev.33.17) the disjoint pieces
         // of the inscribed ellipse's stepped outline, one guarded push / draw / pop each (the UI scissor cuts rectangles
         // only). The node's rectangle, and so the projection, is the same for every piece.
         float pieces[mapcanvas::kRoundPieces][4];

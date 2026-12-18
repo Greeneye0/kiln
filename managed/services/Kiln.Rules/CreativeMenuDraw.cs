@@ -22,7 +22,7 @@ namespace Kiln;
 internal static partial class CreativeMenu
 {
     private static readonly UiKit Kit = new();
-    // the menu's sliders: - / + buttons at the track's ends, one step each, repeating while held (0.2.0-dev.33.18)
+    // the menu's sliders: - / + buttons at the track's ends, one step each, repeating while held (0.2.0-dev.33.17)
     private static readonly UiWidgetOptions Nudge = new() { NudgeButtons = true };
 
     // Pixels the page laid out (at the kit's scale, Ui.Scale) as kiln.ui.widgets units: at the widgets' own scale here

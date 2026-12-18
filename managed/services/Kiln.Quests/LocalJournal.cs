@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The journal as this client sees it (0.2.0-dev.33.18, kiln#329 for sdfox945's Embervale Minimap): a joined client's
+// The journal as this client sees it (0.2.0-dev.33.17, kiln#329 for sdfox945's Embervale Minimap): a joined client's
 // own knowledge copy, asked through the client's journal evaluator (kiln_knowledge.h local_watch / local_read /
 // local_unwatch; native/services/quests/local_journal.cpp). Read-only. docs/kiln/services/knowledge.md
 // "The journal on a joined client".
@@ -9,7 +9,7 @@ using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
-/// <summary>One query's state in a <see cref="LocalJournalWatch"/>. Since 0.2.0-dev.33.18.</summary>
+/// <summary>One query's state in a <see cref="LocalJournalWatch"/>. Since 0.2.0-dev.33.17.</summary>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public enum LocalJournalState : byte
 {
@@ -22,7 +22,7 @@ public enum LocalJournalState : byte
     Met = 2,
 }
 
-/// <summary>Where a <see cref="LocalJournalWatch"/> stands. Since 0.2.0-dev.33.18.</summary>
+/// <summary>Where a <see cref="LocalJournalWatch"/> stands. Since 0.2.0-dev.33.17.</summary>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public enum LocalJournalStatus
 {
@@ -38,7 +38,7 @@ public enum LocalJournalStatus
 }
 
 /// <summary>One read of a <see cref="LocalJournalWatch"/>: a state per query, in the order the queries were given, all
-/// from one pass (never half old, half new). Since 0.2.0-dev.33.18.</summary>
+/// from one pass (never half old, half new). Since 0.2.0-dev.33.17.</summary>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed class LocalJournalReading
 {
@@ -87,7 +87,7 @@ public sealed class LocalJournalReading
 
 /// <summary>A list of requirements the client keeps reading from its own journal (<see cref="LocalJournal.Watch"/>).
 /// Reads run in the client world's step, again whenever the client's knowledge changes; read the result from any
-/// thread. Dispose it to stop; it also ends when its mod unloads. Since 0.2.0-dev.33.18.</summary>
+/// thread. Dispose it to stop; it also ends when its mod unloads. Since 0.2.0-dev.33.17.</summary>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed unsafe class LocalJournalWatch : IDisposable
 {
@@ -163,7 +163,7 @@ public sealed unsafe class LocalJournalWatch : IDisposable
 /// knowledge its journal shows, and these read it through the client's own journal code, so a client-only mod (a map,
 /// a lore tracker) knows what the player has found without a server part. Read-only: nothing is sent to the server, and
 /// the client sees what the server has sent it. On the server use <see cref="Knowledge.Query"/>. Since
-/// 0.2.0-dev.33.18 (kiln#329). Experimental (<c>KILNX002</c>): checked against every client build's code, not yet
+/// 0.2.0-dev.33.17 (kiln#329). Experimental (<c>KILNX002</c>): checked against every client build's code, not yet
 /// confirmed by a player in the game.</summary>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static unsafe class LocalJournal
@@ -171,7 +171,7 @@ public static unsafe class LocalJournal
     /// <summary>Most queries one watch holds.</summary>
     public const int MaxQueries = 4096;
 
-    /// <summary>True when kiln.knowledge has these reads (0.2.0-dev.33.18 or later). Whether this process and game build
+    /// <summary>True when kiln.knowledge has these reads (0.2.0-dev.33.17 or later). Whether this process and game build
     /// can answer shows in a watch's <see cref="LocalJournalWatch.Status"/> and <see cref="LocalJournalReading.Reason"/>
     /// (a dedicated server reads <see cref="LocalJournalStatus.Off"/>).</summary>
     [AnyThread]
@@ -184,7 +184,7 @@ public static unsafe class LocalJournal
     /// watches of up to <see cref="MaxQueries"/> queries each. Throws <see cref="ArgumentException"/> for no queries, too
     /// many, an id of 0 or a type / comparison none of the enums' names; <see cref="InvalidOperationException"/> when the
     /// mod holds 64 watches (or all mods 65536 queries) or is unloading; <see cref="KilnUnavailableException"/> when
-    /// kiln.knowledge is missing, older than 0.2.0-dev.33.18, or its reads faulted. The watch belongs to the calling mod
+    /// kiln.knowledge is missing, older than 0.2.0-dev.33.17, or its reads faulted. The watch belongs to the calling mod
     /// also when called from the mod's own thread or task, so it ends when that mod unloads.</summary>
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -210,7 +210,7 @@ public static unsafe class LocalJournal
         {
             QuestsCaps.Rows.Ensure();
             throw ServiceCaps.Unavailable(QuestsCaps.Service,
-                "LocalJournal.Watch: kiln.knowledge is missing or older than 0.2.0-dev.33.18");
+                "LocalJournal.Watch: kiln.knowledge is missing or older than 0.2.0-dev.33.17");
         }
         var native = new KnowledgeNative.Query[list.Length];
         for (var i = 0; i < list.Length; i++) native[i] = KnowledgeNative.ToNative(list[i]);

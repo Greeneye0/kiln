@@ -7496,7 +7496,7 @@
           "size": 32
         }
       },
-      "sha256": "ebcf25b610de6521c644a02c258b021864122c8faf949f78e58410874c258204"
+      "sha256": "fd201759acf23765168200743f07cb417ddcd3bc2e1c4b1543d97525a105834b"
     },
     "native/core/abi/services/kiln_map_actions.h": {
       "function_macros": [],
@@ -13289,7 +13289,7 @@
           "size": 56
         }
       },
-      "sha256": "42c8418b3f943d3fd72a05d163344238b5dc1de6764f46e5f22a3f9f0298706d"
+      "sha256": "9461eab6a0954ad22f7ee0d7e513914aeac98e86e93aee925addc2ad23eb1517"
     },
     "native/core/abi/services/kiln_ui_chest.h": {
       "function_macros": [],
@@ -15208,7 +15208,7 @@
           "size": 88
         }
       },
-      "sha256": "177ba5dfef768e109292ad0f8d6474570a35a76158338efabfcfa7e2a4f3983e"
+      "sha256": "336b10f6d8801252760e1bbbec364cdf09331042c5477875025d8a4920f29c73"
     },
     "native/core/abi/services/kiln_vfx.h": {
       "function_macros": [],

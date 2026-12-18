@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder playerState (the joined client's journal: reads of the client world's own knowledge copy through the game's journal code; nothing written or sent)
-// kiln.knowledge's joined-client journal reads (0.2.0-dev.33.18, kiln#329 for sdfox945's Embervale Minimap):
+// kiln.knowledge's joined-client journal reads (0.2.0-dev.33.17, kiln#329 for sdfox945's Embervale Minimap):
 // local_watch / local_read / local_unwatch of kiln_knowledge.h. A client, hosting or joined, keeps its own copy of the
 // knowledge its journal shows (the client world's G38Knowledge singleton). In the client world's Post step this asks
 // the client's own journal evaluator (quests/LocalQueryEval, the function the game's journal and quest pages call)

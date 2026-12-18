@@ -647,7 +647,7 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         _answer = WidgetsNative.Clicked;
         Assert.True(_ui.ActionButton("Undo", UiButtonKind.Secondary, new() { Disabled = true, DefaultFocus = true, Compact = true }));
         Assert.Equal("button Undo|Undo|1|0|21|", Last);  // DISABLED | DEFAULT_FOCUS | COMPACT
-        // a held - / + stepper (0.2.0-dev.33.18): REPEAT, and every press or repeat the native side answers is a click
+        // a held - / + stepper (0.2.0-dev.33.17): REPEAT, and every press or repeat the native side answers is a click
         Assert.True(_ui.ActionButton("+##count", UiButtonKind.Secondary, new() { Repeat = true, Width = 48 }));
         Assert.Equal("button +##count|+|1|48|128|", Last);
     }
@@ -707,7 +707,7 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         Assert.False(_ui.ValueSlider("Range", ref v, 1, 100));
         Assert.Equal(0.75f, v);
         Assert.Equal("slider Range|Range|0.75|1|100|0||0|", Last);
-        // - / + buttons at the track's ends (0.2.0-dev.33.18): NUDGE; a step they make is a change as any other
+        // - / + buttons at the track's ends (0.2.0-dev.33.17): NUDGE; a step they make is a change as any other
         _setFloat = 0.8f;
         _answer = WidgetsNative.Changed | WidgetsNative.Active | WidgetsNative.GestureBegin;
         Assert.True(_ui.ValueSlider("Volume##ui", ref v, 0, 1, 0.05f, "", new() { NudgeButtons = true }));

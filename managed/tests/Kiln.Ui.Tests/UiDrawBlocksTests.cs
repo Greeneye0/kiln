@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // UiDraw's calls over kiln.ui.blocks (UiDrawBlocks.cs, 0.2.0-dev.31; review S8): BeginControlledTab, SetNextItemOpen,
 // LastItemState and TextField on a fake kiln.ui.blocks table (the flag mapping, the capacity, a value that does not fit or
-// holds a NUL shown read-only and never written back), ItemActive and RepeatButton (button_ex, 0.2.0-dev.33.18), their
+// holds a NUL shown read-only and never written back), ItemActive and RepeatButton (button_ex, 0.2.0-dev.33.17), their
 // fallbacks on a Kiln without the table or with an older one, the lookup by the v1 size, and the table's layout.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -107,7 +107,7 @@ public sealed unsafe class UiDrawBlocksTests : IDisposable
     [Fact]
     public void The_table_is_the_headers_layout()
     {
-        // input_flags appended in 0.2.0-dev.31.33, button_ex in 0.2.0-dev.33.18; a 40-byte v1 table still loads
+        // input_flags appended in 0.2.0-dev.31.33, button_ex in 0.2.0-dev.33.17; a 40-byte v1 table still loads
         Assert.Equal(56, sizeof(UiNative.BlocksTable));
         Assert.Equal(40u, UiNative.BlocksV1Size);
         Assert.Equal(48u, UiNative.BlocksInputFlagsSize);

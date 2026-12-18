@@ -745,7 +745,7 @@ What to send back with an issue: the `kiln.map trace` lines of one M-map opening
 
 ## Terrain heights (`MapTerrain`, kiln#330)
 
-Since 0.2.0-dev.33.18, experimental (`KILNX002`: opt in to use it). The heights the game's world map is drawn from, in
+Since 0.2.0-dev.33.17, experimental (`KILNX002`: opt in to use it). The heights the game's world map is drawn from, in
 metres, read-only from the client's own map data: one height a metre over the whole 10,240 m world (`MapTerrain.World`,
 x east and z north from 0). It is the ground as the game ships it, not caves, overhangs, player building or
 terraforming. Any thread.

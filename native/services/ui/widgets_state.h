@@ -32,7 +32,7 @@ inline constexpr float kToggleCompactW = 46, kToggleCompactH = 31;
 inline constexpr float kCheckBox = 24, kCheckGap = 9, kCheckPad = 5, kCheckStroke = 2;
 // slider (.spec-range, input[type=range]): the track, the knob art, the value text after it
 inline constexpr float kTrackW = 142, kTrackH = 7, kKnobW = 24, kKnobH = 25, kSliderGap = 14, kSliderPad = 9, kValueMinW = 52;
-// a slider's - / + buttons (KILN_UI_W_NUDGE, 0.2.0-dev.33.18): square, at the track's ends, this far from it
+// a slider's - / + buttons (KILN_UI_W_NUDGE, 0.2.0-dev.33.17): square, at the track's ends, this far from it
 inline constexpr float kNudgeW = 22, kNudgeGap = 6;
 // sunken controls (.select, .spec-field, .search): drop-down, text field, search
 inline constexpr float kFieldW = 198, kFieldPadX = 12, kSelectPadX = 13, kChevron = 9;
@@ -380,7 +380,7 @@ inline size_t edit_text(char* out, size_t cap, float v, float step) { return for
 // the first notch steps a slider only once the pointer has rested on it (kWheelRestMs) and the page around it has been
 // still (kWheelQuietMs); else the wheel scrolls the page. The pointer rests while it stays within kPointerRestUnits of
 // where it settled (PointerRest: a hand turning the wheel moves the mouse a pixel or two).
-// Lock-in (0.2.0-dev.33.18): once a notch stepped it, the slider keeps the wheel, however fast it turns, while the pointer
+// Lock-in (0.2.0-dev.33.17): once a notch stepped it, the slider keeps the wheel, however fast it turns, while the pointer
 // stays on the slider or within kWheelSlackUnits of its edges. It lets go when the pointer leaves that, after kWheelHoldMs
 // without a notch, or when the slider stops taking the wheel (disabled, typed in, dragged, not drawn, the window lost).
 // The page moving under a locked slider (a row growing, the scroll clamped) does not end the lock: the pointer test does.
@@ -441,7 +441,7 @@ inline int wheel_notches(float wheel, float& carry) {
 // Steps a key press makes: one, or ten while LT / RT is held.
 inline int key_steps(int dir, bool trigger_held) { return dir * (trigger_held ? 10 : 1); }
 
-// ---- a slider's places, and its - / + buttons (KILN_UI_W_NUDGE, 0.2.0-dev.33.18) ----
+// ---- a slider's places, and its - / + buttons (KILN_UI_W_NUDGE, 0.2.0-dev.33.17) ----
 // Along x, screen pixels: the - button, the track, the + button, the value text. Without the buttons their places are
 // empty at the track's ends (the track starts at the pad, the value a gap after the track, as before them).
 struct SliderPlaces {

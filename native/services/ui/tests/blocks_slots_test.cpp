@@ -5,7 +5,7 @@
 // KUI_COND_ALWAYS and ignores any other condition; item_state of a text field (active, edited, deactivated after an edit on
 // Enter); input_text_ex's flags (ENTER_RETURNS true only on Enter, READ_ONLY never changes the text, MULTILINE takes Enter
 // as a new line and stays active), a field cut to its capacity at a UTF-8 boundary, no buffer; button_ex's repeat mode
-// (KUI_BUTTON_REPEAT, 0.2.0-dev.33.18) with the mouse and with Enter held, and a plain button beside it; the table's layout.
+// (KUI_BUTTON_REPEAT, 0.2.0-dev.33.17) with the mouse and with Enter held, and a plain button beside it; the table's layout.
 #include "../draw_slots.h"
 #include <cstdio>
 #include <cstring>
@@ -502,7 +502,7 @@ int main() {
         end_frame();
     }
 
-    // ---- button_ex (0.2.0-dev.33.18): without flags kiln.ui's button (true on the release, never again while held);
+    // ---- button_ex (0.2.0-dev.33.17): without flags kiln.ui's button (true on the release, never again while held);
     // KUI_BUTTON_REPEAT true on the press, then at the key repeat's rate while the mouse holds it over the button, none
     // while the pointer is off it, none on the release; Space held while it has the focus repeats too, Enter presses once;
     // item_state says ACTIVE while it is held ----

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# A slider's mouse wheel against Dear ImGui's own wheel (slider_wheel.h, 0.2.0-dev.33.18): wheel_lock_test.cpp on a
+# A slider's mouse wheel against Dear ImGui's own wheel (slider_wheel.h, 0.2.0-dev.33.17): wheel_lock_test.cpp on a
 # headless ImGui context, ASan/UBSan. Host only, no game, GPU or Wine.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

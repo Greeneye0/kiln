@@ -57,7 +57,7 @@ any thread):
    `GameTextStore` loads that table in the background — about a quarter of a second for a client language — and
    answers `null` while it does, so a read in that time falls back to the Catalog too.
 
-Since 0.2.0-dev.33.18 the first item-name read starts **both** loads at once (`ItemNames.Known` calls
+Since 0.2.0-dev.33.17 the first item-name read starts **both** loads at once (`ItemNames.Known` calls
 `GameNames.Preload()` once per load of the game's data; kiln#322 follow-up, crypticjunk). Before, the text table only
 started loading at a read made after the item list was in, so a second read still got the Catalog name. Re-resolving
 what the Catalog answered (below) is still needed: the first read itself never waits.

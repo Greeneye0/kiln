@@ -317,7 +317,7 @@ internal static unsafe class KnowledgeNative
     internal static GuardTable* GuardEx(Table* t) =>
         Lists(t) != null && t->Header.Size >= (uint)sizeof(GuardTable) ? (GuardTable*)t : null;
 
-    // kiln_knowledge.h KilnKnowledgeLocalInfo (0.2.0-dev.33.18, kiln#329, 40 bytes): a joined-client journal watch.
+    // kiln_knowledge.h KilnKnowledgeLocalInfo (0.2.0-dev.33.17, kiln#329, 40 bytes): a joined-client journal watch.
     [StructLayout(LayoutKind.Sequential)]
     internal struct LocalInfo
     {
@@ -326,7 +326,7 @@ internal static unsafe class KnowledgeNative
         public uint Passes, Reserved;
     }
 
-    /// <summary>The table with the joined-client journal appended in 0.2.0-dev.33.18 (local_watch, local_read,
+    /// <summary>The table with the joined-client journal appended in 0.2.0-dev.33.17 (local_watch, local_read,
     /// local_unwatch at 336 .. 352). Null from <see cref="Local"/> on an older kiln.knowledge.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct LocalTable
@@ -337,7 +337,7 @@ internal static unsafe class KnowledgeNative
         public delegate* unmanaged[Cdecl]<ulong, int> LocalUnwatch;
     }
 
-    /// <summary>The joined-client journal, or null when kiln.knowledge is missing or older than 0.2.0-dev.33.18.</summary>
+    /// <summary>The joined-client journal, or null when kiln.knowledge is missing or older than 0.2.0-dev.33.17.</summary>
     internal static LocalTable* Local(Table* t) =>
         sizeof(LocalInfo) == 40 && GuardEx(t) != null && t->Header.Size >= (uint)sizeof(LocalTable) ? (LocalTable*)t : null;
 

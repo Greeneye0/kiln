@@ -169,7 +169,7 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     case('game-proxies', runtime='runtime_imports', game_proxies=True,
          extra_env={'WINEDLLOVERRIDES': 'winedbg.exe=d;version=n,b;winmm=n,b'}, verify=no_proxy)
 
-    # ---- 0.2.0-dev.33.18: ShroudForge 1.8.5 (src/contract.h runtime_in_dbghelp) ----
+    # ---- 0.2.0-dev.33.17: ShroudForge 1.8.5 (src/contract.h runtime_in_dbghelp) ----
     # Kiln's bundled runtime is 1.8.5. An installed ShroudForge 1.8.5 or newer keeps its runtime inside its own
     # dbghelp.dll, which Kiln can't drive: a shroudforge-runtime.dll in its folder is left from an older release (a
     # player's 2026-11-05 DLL beside version.json 1.8.5, 12-18), so Kiln never loads it, chosen or as a fallback.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The joined client's journal reads (0.2.0-dev.33.18, kiln#329, feature quests.local_journal) on every client build:
+"""The joined client's journal reads (0.2.0-dev.33.17, kiln#329, feature quests.local_journal) on every client build:
 sigdb resolves the client's own journal query and its knowledge version, at the addresses below, and nothing else.
 
 For each client exe at hand (the exe-cache, then the sfi binaries; a missing one is skipped unless --require-all):

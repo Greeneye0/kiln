@@ -953,7 +953,7 @@ const KilnUiBlocksApi kBlocksTable = {
     {sizeof(KilnUiBlocksApi), KILN_UI_BLOCKS_VERSION},
     &t_begin_tab_item_ex, &t_set_next_item_open, &t_item_state, &t_input_text_ex,
     &t_input_flags,  // appended (0.2.0-dev.31.33): the flags this table understands, KUI_INPUT_PASSWORD among them
-    &t_button_ex,    // appended (0.2.0-dev.33.18): a button with flags, KUI_BUTTON_REPEAT for - / + steppers
+    &t_button_ex,    // appended (0.2.0-dev.33.17): a button with flags, KUI_BUTTON_REPEAT for - / + steppers
 };
 
 std::string api_path(int kind) {

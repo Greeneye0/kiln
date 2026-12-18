@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.knowledge's joined-client journal book (local_journal_core.h, 0.2.0-dev.33.18, kiln#329) on the host: watches,
+// kiln.knowledge's joined-client journal book (local_journal_core.h, 0.2.0-dev.33.17, kiln#329) on the host: watches,
 // whole-pass publishing, revisions, world changes, faults, owner unloads, limits and the step budget; with ASan/UBSan
 // and with TSan (readers on other threads while the client step publishes).
 #include <atomic>
@@ -277,7 +277,7 @@ void budget_and_removal() {
     std::puts("PASS budget and removal");
 }
 
-// The client world's lifecycle (review of 0.2.0-dev.33.18): a new world at the old address and version number is read
+// The client world's lifecycle (review of 0.2.0-dev.33.17): a new world at the old address and version number is read
 // again (its session), STOPPING makes the watches NO_WORLD at once (the main menu has no client step), a pass that was
 // running when the world stopped publishes nothing, faults stop every game call, and watches take turns for the budget.
 void lifecycle_and_turns() {

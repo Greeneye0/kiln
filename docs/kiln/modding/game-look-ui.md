@@ -285,7 +285,7 @@ puts the next one in a rectangle instead). Call them inside a draw callback.
   `Invalid` (the red edge alone), `DefaultFocus` (focused when its window appears: a dialog's safe choice), `Selected`
   (tabs, rows, cards, slots), `Compact` (a smaller size for dense tool windows), `Width` (UI units; 0 its own width,
   negative the rest of the line), `NoFindKeys` (search only), `Repeat` (buttons only: answers again while held, since
-  0.2.0-dev.33.18), `NudgeButtons` (sliders only: - / + buttons at the track's ends, since 0.2.0-dev.33.18).
+  0.2.0-dev.33.17), `NudgeButtons` (sliders only: - / + buttons at the track's ends, since 0.2.0-dev.33.17).
 - **Labels and ids** follow Dear ImGui's rules: `"Remove##lantern7"` shows "Remove" and is told apart by the whole text.
   A label of only an id (`"##volume"`) draws no label.
 - **What it did.** Interactive widgets answer true when clicked or changed. `ui.LastWidget` tells more about the one
@@ -304,7 +304,7 @@ The game's buttons: `UiButtonKind.Primary` is the gold-trimmed stone for the mai
 `Secondary` the plain square-ended stone (Settings, Undo, Cancel), `Destructive` and `DestructivePlain` the red ones
 (ask first, with the focus on the safe choice). True on the frame it is activated: a click released over it, or A /
 Enter while focused. A button is at least 170 units wide unless `Width` says otherwise. With `Repeat` (since
-0.2.0-dev.33.18) it answers true at the press and again while it is held, as a held key repeats (after the key repeat's
+0.2.0-dev.33.17) it answers true at the press and again while it is held, as a held key repeats (after the key repeat's
 delay, then at its rate), with the mouse, Space and A / Cross (Enter presses it once): a - / + stepper,
 `ui.ActionButton("+##count", UiButtonKind.Secondary, new() { Repeat = true, Width = 48 })`. An older Kiln answers once
 per press. The plain ImGui equivalent is `ui.RepeatButton` ([ui.md](../ui.md)).
@@ -331,12 +331,12 @@ A slider from `min` to `max` in steps of `step` (0: continuous), with its value 
 value changes. Left / right and the d-pad move one step, LT / RT held ten; the mouse wheel moves one step, but the first
 notch only once the pointer has rested on the slider (a page scrolled past it never changes it). After a notch stepped
 it, the slider keeps the wheel however fast it turns while the pointer stays on it or within 8 units of its edges (over
-nothing else), until a second passes without a notch; then the first notch's rule holds again (since 0.2.0-dev.33.18).
+nothing else), until a second passes without a notch; then the first notch's rule holds again (since 0.2.0-dev.33.17).
 Clicking the number (or A / Enter on it) types an exact value: Enter commits it (clamped to the range, on the step), Esc
 / B cancels. A drag is one gesture. In a `PlaceNextWidget` rectangle narrower than its own width the track gives way, so
 the value text keeps its gap (the track never narrower than two knobs).
 
-`NudgeButtons` (since 0.2.0-dev.33.18) puts a - and a + button at the ends of the track: one step a click, repeating
+`NudgeButtons` (since 0.2.0-dev.33.17) puts a - and a + button at the ends of the track: one step a click, repeating
 while held (as a held key repeats), one gesture from the press to the release (`GestureBegin` / `GestureEnd`, and
 `Committed` at the release). They take 56 units: the slider grows by that much, or in a set width (`Width`,
 `PlaceNextWidget`) its track gives them the room. The controller steps it with left / right as before. Kiln's own

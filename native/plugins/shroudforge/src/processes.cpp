@@ -99,11 +99,13 @@ std::string needs_elevation_line(std::string_view what, const std::filesystem::p
 // ShroudForge's runtime starts its keyboard helper (shroudforge.exe --keyboard-input) itself, inside shroudforge_create
 // when a mod with a shortcut loads, with Rust's Command and no environment of its own: CreateProcessW without a block,
 // so the child gets this process's environment as it is at that moment (what SetEnvironmentVariableW changes). The
-// runtime is the fork's code (third_party/shroudforge, modules/hotkeys/observe_keyboard.rs read_input_process): an
-// .env() on that Command needs a fork commit, a push and a new pin, so until it has one Kiln sets __COMPAT_LAYER in this
-// process for as long as shroudforge_create runs (the helper is started and has answered, or failed, before it returns)
-// and puts the old value back after: exactly the old value, or none when there was none, and only when nobody changed it
-// in between. Clients only. What else it touches, and why that is harmless:
+// runtime is the fork's code (third_party/shroudforge, modules/hotkeys/observe_keyboard.rs read_input_process). Since
+// 0.2.0-dev.33.17 the bundled fork (1.8.5) sets __COMPAT_LAYER=RunAsInvoker with .env() on that Command itself
+// (invoker_compat_layers, shroudforge-compat.md section 11b); an installed ShroudForge 1.7.8 to 1.8.4 that Kiln hosts
+// does not. So Kiln still sets __COMPAT_LAYER in this process for as long as shroudforge_create runs (the helper is
+// started and has answered, or failed, before it returns) and puts the old value back after: exactly the old value, or
+// none when there was none, and only when nobody changed it in between. With the bundled runtime the window changes
+// nothing for the helper (the same value both ways). Clients only. What else it touches, and why that is harmless:
 //   - Whatever else this process starts in that time (about half a second in MrIngramm's start; longer when ShroudForge
 //     scans a new game build, or up to 10 s more while it waits for a slow helper) gets the layer too, and keeps it for its life, as its own children do. Kiln starts nothing else
 //     then: its only CreateProcess is the helpers' below, with their own block, and its link opener (Kiln.Client

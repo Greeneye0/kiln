@@ -513,7 +513,7 @@ void arithmetic() {
     tiny.world = {0, 0, 1e-100, 1e-100};
     CHECK(!mapcanvas::desc_ok(&tiny, &name), "a scale which cannot fit the canvas view is refused");
     d.flags = KILN_MAP_CANVAS_ROUND;
-    CHECK(mapcanvas::desc_ok(&d, &name), "ROUND is a known flag (0.2.0-dev.33.18)");
+    CHECK(mapcanvas::desc_ok(&d, &name), "ROUND is a known flag (0.2.0-dev.33.17)");
     d.flags = 8;
     CHECK(!mapcanvas::desc_ok(&d, &name), "unknown flags are refused");
     d = desc("", {0, 0, 100, 100}, 10, 10, 200, 200);
@@ -696,7 +696,7 @@ void draws() {
     CHECK(!info().canvases && info().state == KILN_MAP_CANVAS_WAITING, "no stale service draw after last release");
 }
 
-// KILN_MAP_CANVAS_ROUND (0.2.0-dev.33.18, kiln#329): the pieces of the inscribed ellipse, then the draw per piece.
+// KILN_MAP_CANVAS_ROUND (0.2.0-dev.33.17, kiln#329): the pieces of the inscribed ellipse, then the draw per piece.
 bool round_covers(const float clip[4], int n, const float (*p)[4], double inner, double outer, std::string* why) {
     const double a = clip[2] / 2.0, b = clip[3] / 2.0, cx = clip[0] + a, cy = clip[1] + b;
     for (int i = 0; i < n; ++i) {

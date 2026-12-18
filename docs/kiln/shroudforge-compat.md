@@ -15,7 +15,7 @@ When a player has ShroudForge installed, the same adapter can drive the player's
 and a missing or broken copy falls back to the bundled one. Kiln's own `kiln-shroudforge.dll` stays MIT. Sections 5,
 7 and 10 describe the result.
 
-**Current pin.** 0.2.0-dev.33.18 bundles ShroudForge 1.8.5 with every Kiln patch kept; the adapter accepts 1.7.8 to
+**Current pin.** 0.2.0-dev.33.17 bundles ShroudForge 1.8.5 with every Kiln patch kept; the adapter accepts 1.7.8 to
 1.8.5 bundled, and an installed ShroudForge from 1.7.8 to 1.8.4 (1.8.5 and newer keep their runtime inside their own
 `dbghelp.dll`: section 11b). The pins of earlier releases follow as history.
 
@@ -75,7 +75,7 @@ profiles for client 27410447 and dedicated server 27410843 are identical to the 
 outdated working backups are set aside after a game update, so a leftover `shroudforge-runtime.dll` no longer keeps them
 (KR-GDZD, KR-9ADC: "After a game update, without SF's Updater" in section 5), and a mod's
 ShroudForge release requirement is checked against the running runtime's release (KR-PA47: section 11a). Kiln
-0.2.0-dev.33.18 bundles upstream ShroudForge 1.8.5 (`v1.8.5-build.49872768295`, `c914d54f`, upstream's latest release;
+0.2.0-dev.33.17 bundles upstream ShroudForge 1.8.5 (`v1.8.5-build.49872768295`, `c914d54f`, upstream's latest release;
 1.8.6 and 1.9.0 had only dev builds), merged into the fork's `kiln` branch on `b201e058`: fork commits `928c3a0b`
 (the merge) to `3e094b30` (the review's: `d5a1d895`, no Updater asked from inside the game while its post-install
 steps are pending, section 11b; `3e094b30`, `kiln/build.sh` builds again into a folder another checkout built). Every
@@ -1667,7 +1667,7 @@ what each kept: the fork's `kiln/UPSTREAM-PATCHES.md`.
   their mods. Kiln's launcher lists `mods/<id>/` only, so it does not show them. Kiln never installs such packs; only
   ShroudForge's own app does.
 
-## 11b. ShroudForge 1.8.5 next to Kiln (0.2.0-dev.33.18)
+## 11b. ShroudForge 1.8.5 next to Kiln (0.2.0-dev.33.17)
 
 What upstream 1.8.3 to 1.8.5 change that touches Kiln, checked when the bundled runtime moved to 1.8.5 (KR-PA47: mods
 that need ShroudForge 1.8.5 or newer). Upstream added 22 commits since 1.8.2. The merge's conflicts and the fork's
@@ -1723,7 +1723,7 @@ edits: the fork's `kiln/UPSTREAM-PATCHES.md` and `kiln/README.md` ("Merging upst
   back, though its hint names an antivirus as the likely cause. The bundled runtime used to ask that Updater
   for its post-install steps at every start, so with those steps still pending (the Updater's own run right after the
   install failed or was put off) the game start waited for the Updater, the Updater for the game, and once the game was
-  ended `dinput8.dll` could go. Since 0.2.0-dev.33.18 (fork `d5a1d895`) the runtime's start does not ask an Updater
+  ended `dinput8.dll` could go. Since 0.2.0-dev.33.17 (fork `d5a1d895`) the runtime's start does not ask an Updater
   whose post-install steps are pending (`shroudforge_loader_config::kiln_updater`: state.json's `updates` names an
   installed release that `update-queue.json`'s `lastAfterInstall` does not): it runs its own migration instead and
   ShroudForge's log, mirrored in kiln.log, warns "ShroudForge's Updater has not finished installing ShroudForge ...

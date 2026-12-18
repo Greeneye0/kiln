@@ -610,7 +610,7 @@ enum {
 
 /* ---------------------------------------------------------------------------------- joined-client journal --- */
 
-/* local_watch / local_read / local_unwatch (since 0.2.0-dev.33.18, kiln#329): the journal as this client sees it. A
+/* local_watch / local_read / local_unwatch (since 0.2.0-dev.33.17, kiln#329): the journal as this client sees it. A
  * client, hosting or joined, keeps its own copy of the knowledge its journal shows (the client world's G38Knowledge);
  * these ask the client's own journal evaluator (quests/LocalQueryEval, feature quests.local_journal) about a list of
  * queries, again whenever that copy changes. Read-only: nothing is sent to the server. */
@@ -795,7 +795,7 @@ typedef struct KilnKnowledgeApi {
     KilnResult(KILN_CALL* experience_guard_ex)(KilnOwner owner, KilnEntity player, const uint32_t* ids, uint32_t count,
                                                uint32_t* out_refusal);                                            /* +328 */
 
-    /* Appended in 0.2.0-dev.33.18 (kiln#329; check header.size covers them before calling them): the joined client's
+    /* Appended in 0.2.0-dev.33.17 (kiln#329; check header.size covers them before calling them): the joined client's
      * journal (KilnKnowledgeLocalInfo above). Any thread; the reads themselves run in the client world's Post step.
      * local_watch: copies 1..4096 queries (each as query() takes it: id not 0, KILN_KNOW_CMP_*, KILN_KNOW_Q_*) to be
      *   asked in `mode` (KILN_KNOW_MODE_*; the game's journal pages use SHARED, its player quests PERSONAL); *out_id
@@ -813,7 +813,7 @@ typedef struct KilnKnowledgeApi {
                                        uint64_t* out_id);                                                         /* +336 */
     KilnResult(KILN_CALL* local_read)(uint64_t id, uint8_t* states, uint32_t cap, KilnKnowledgeLocalInfo* out); /* +344 */
     KilnResult(KILN_CALL* local_unwatch)(uint64_t id);                                                            /* +352 */
-} KilnKnowledgeApi; /* 360 bytes since 0.2.0-dev.33.18 (336 since 0.2.0-dev.32.14, 320 since 0.2.0-dev.32.13, 264 since
+} KilnKnowledgeApi; /* 360 bytes since 0.2.0-dev.33.17 (336 since 0.2.0-dev.32.14, 320 since 0.2.0-dev.32.13, 264 since
                        0.2.0-dev.29, 240 before) */
 
 #ifdef __cplusplus

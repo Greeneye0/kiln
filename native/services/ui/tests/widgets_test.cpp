@@ -2,7 +2,7 @@
 // kiln.ui.widgets' pure rules (widgets_state.h), no ImGui and no game: the ABI's sizes and offsets, the states a widget
 // draws (error, disabled, focus), hover and press timing and the gesture bits, the slider's numbers (snapping, steps,
 // fractions, safe formats, its value text, typed values, slider_map's track), the owner's mouse-wheel rule and the lock-in
-// (0.2.0-dev.33.18), the - / + buttons' places and repeat, the search field's clear rules,
+// (0.2.0-dev.33.17), the - / + buttons' places and repeat, the search field's clear rules,
 // choice movement, button widths, badge colours, the hint glyphs per device and pad family, and the input snapshot.
 #include <cmath>
 #include <cstddef>
@@ -350,7 +350,7 @@ static void wheel() {
 // A slider's - / + buttons (KILN_UI_W_NUDGE): their places, what a press starts, and a held button's repeat.
 static void nudge() {
     namespace g = ws::geo;
-    // without them: the track at the pad, the value a gap after it (the layout before 33.18)
+    // without them: the track at the pad, the value a gap after it (the layout before 33.17)
     const ws::SliderPlaces plain = ws::slider_places(100, 400, 142, 1, false);
     CHECK(plain.tx0 == 100 + g::kSliderPad && plain.tx1 == plain.tx0 + 142);
     CHECK(plain.vx0 == plain.tx1 + g::kSliderGap && plain.vx1 == 400 - g::kSliderPad);

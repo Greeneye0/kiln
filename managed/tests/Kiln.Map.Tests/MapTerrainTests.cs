@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX002  // MapTerrain (0.2.0-dev.33.18)
+#pragma warning disable KILNX002  // MapTerrain (0.2.0-dev.33.17)
 // MapTerrain (kiln#330): the map's heights from synthetic textures (MapTerrainModel, MapTerrainRuntime.Load over a fake
 // source): the coarse lattice, the fine tiles' place and orientation, bilinear reads, the grid, the edges, missing tiles,
 // the tile cache, the checks of the game's texture parts and the public calls. Not covered: the game's own textures (no
@@ -283,7 +283,7 @@ public sealed class MapTerrainTests : IDisposable
     [Fact]
     public void AReadWhileAnotherThreadLoadsDoesNotWaitForIt()
     {
-        // review of 0.2.0-dev.33.18: the game's frame must not stall behind a task's first load
+        // review of 0.2.0-dev.33.17: the game's frame must not stall behind a task's first load
         var s = FakeSource.Whole(0);
         s.Listing = new ManualResetEventSlim();
         s.Release = new ManualResetEventSlim();

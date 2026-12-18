@@ -39,7 +39,7 @@ public static partial class Map
         MapCanvasRuntime.Draw(view, ModContext.CurrentMod ?? ModAttribution.Calling("Map.DrawCanvas", Assembly.GetCallingAssembly()));
 }
 
-/// <summary>The outline a map canvas cuts the map to (<see cref="MapCanvasView.Shape"/>). Since 0.2.0-dev.33.18,
+/// <summary>The outline a map canvas cuts the map to (<see cref="MapCanvasView.Shape"/>). Since 0.2.0-dev.33.17,
 /// experimental (<c>KILNX002</c>): checked against the game's UI code in Kiln's tests, not yet seen in a player's game.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public enum MapCanvasShape
@@ -86,7 +86,7 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
     /// <summary>The outline the map is cut to: <see cref="MapCanvasShape.Rectangle"/> (the default) or
     /// <see cref="MapCanvasShape.Round"/>, the circle inscribed in <see cref="Clip"/> (an ellipse when it is not square).
     /// The centre, scale, <see cref="VisibleWorld"/> and <see cref="ToUi(double, double)"/> are the same for both. Since
-    /// 0.2.0-dev.33.18 (kiln#329), experimental (<c>KILNX002</c>).</summary>
+    /// 0.2.0-dev.33.17 (kiln#329), experimental (<c>KILNX002</c>).</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     public MapCanvasShape Shape { get; init; }
 
@@ -144,7 +144,7 @@ public sealed class MapCanvas : IDisposable
 
     /// <summary>The most pieces a <see cref="MapCanvasShape.Round"/> canvas draws the map in, each a full map draw cut
     /// to its piece: the circle's inscribed square and four caps of up to six strips (kiln_map.h
-    /// KILN_MAP_CANVAS_ROUND_PIECES). Since 0.2.0-dev.33.18, experimental (<c>KILNX002</c>).</summary>
+    /// KILN_MAP_CANVAS_ROUND_PIECES). Since 0.2.0-dev.33.17, experimental (<c>KILNX002</c>).</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     public const int RoundPieces = 25;
 

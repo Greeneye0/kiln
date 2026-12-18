@@ -1176,7 +1176,7 @@ void KILN_CALL on_ready(void*) {
     }
     if (!bundled.present && !installed.present) {
         // an installed ShroudForge 1.8.5 or newer has no shroudforge-runtime.dll (its runtime is in its dbghelp.dll,
-        // contract.h runtime_in_dbghelp): it is installed, but not a runtime Kiln can host (0.2.0-dev.33.18)
+        // contract.h runtime_in_dbghelp): it is installed, but not a runtime Kiln can host (0.2.0-dev.33.17)
         if (runtime_in_dbghelp(installed.version)) {
             const std::string why = "Kiln's bundled ShroudForge runtime is not installed (kiln/plugins/shroudforge/), and "
                                     "the installed ShroudForge " + installed.version + " keeps its runtime inside its "
@@ -1216,7 +1216,7 @@ void KILN_CALL on_ready(void*) {
     }
     // order of attempts: the chosen one, then the other as a fallback. An installed ShroudForge of 1.8.5 or newer keeps
     // its runtime inside its own dbghelp.dll (contract.h runtime_in_dbghelp): never one to load, whatever
-    // shroudforge-runtime.dll an older release left in its folder (0.2.0-dev.33.18).
+    // shroudforge-runtime.dll an older release left in its folder (0.2.0-dev.33.17).
     std::vector<Candidate*> order;
     std::string last_error;
     const bool installed_in_dbghelp = runtime_in_dbghelp(installed.version);

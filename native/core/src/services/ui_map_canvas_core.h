@@ -114,7 +114,7 @@ inline uint64_t fnv1a64(const char* s, size_t n) {
     return h;
 }
 
-// KILN_MAP_CANVAS_ROUND (0.2.0-dev.33.18, kiln#329): the ellipse inscribed in `clip` (x, y, width, height; a circle
+// KILN_MAP_CANVAS_ROUND (0.2.0-dev.33.17, kiln#329): the ellipse inscribed in `clip` (x, y, width, height; a circle
 // when square) as disjoint rectangles, because the game's UI scissor only cuts rectangles. The ellipse's inscribed
 // rectangle (half-axes a/sqrt 2, b/sqrt 2) first, then the top and bottom caps of ny strips each, then the left and right
 // caps of nx strips each: ny (nx) the fewest strips no deeper than KILN_MAP_CANVAS_ROUND_EDGE units for the caps' depth
