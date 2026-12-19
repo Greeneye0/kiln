@@ -10,9 +10,12 @@ was run, and no lab was started (section 4.7 says why).
 This is lane "body" (R3, R4, R5) of the character editor's phase 0 (`out/character-editor-proposal/PROPOSAL.md` sections 3.2,
 3.3 and 3.7). Lane "creator" (R1, R2, R6) writes `character-editor-creator.md`.
 
-- Kiln's definitions: `sigdb/symbols/server.d/character-body.json` (both exes) and
-  `sigdb/symbols/client.d/character-body-render.json` (client only).
-- Checks: `native/services/characters/tests/character_body_sigdb_test.py`, run by the service's `tests/run.sh`.
+- Kiln's definitions: `sigdb/symbols/server.d/character-body.json` (both exes),
+  `sigdb/symbols/client.d/character-body-render.json` (client only),
+  `sigdb/symbols/server.d/body-physics.json` (both exes, phase 1B part 2) and
+  `sigdb/symbols/client.d/body-camera.json` (client only, phase 1B part 2).
+- Checks: `native/services/characters/tests/character_body_sigdb_test.py` (run by `characters`'s `tests/run.sh`) and
+  `native/services/visuals/tests/body_physics_sigdb_test.py` (all 11 measured exes).
 
 Evidence marks, per claim:
 - **known**: already written down in a Kiln doc, cited.
@@ -137,6 +140,26 @@ The proposal's guess (shapes come from the template, so they don't follow the sc
 Only `scale.x` is used: colliders scale uniformly. A collider scale different from the drawn scale needs a hook on the pose
 the move passes (or on the builder's scale), not data copies.
 
+**Part 2 static proof (`body/ShapeBuilder`, S 0x6c0ed0 / C 0xa276b0) [read, all 11 builds]:**
+- `body/ShapeBuilder(ColliderRecord* record, const ColliderPose* pose, const PoseHashOpt* hashOpt, ColliderWorld* world)`
+  is called by both `ColliderCreate` (at S 0x61f440, 0x61f9b2) and `ColliderUpdate` (at S 0x6c0c6e, 0x6c0cb4 — including on
+  stationary ticks when the pose hash matches `record + 0x7c`).
+- Inside `ShapeBuilder`, the rebuild flag `r12b` is set ONLY when `record->shape_count (+0x50) != template->shape_count`
+  or `record->shapes[i].template_hash (+0x04 + 0x10*i) != template->shapes[i].hash` (S 0x6c0f09..0x6c0f56). It does **not**
+  compare `record->scale (+0x74)` against `pose->scale (+0x0c)`. When `r12b == 0` and the pose hash differs, it only calls
+  `SetPositionAndRotation` (S 0x6c11ad, 0x6c11ce); when `r12b == 0` and the pose hash matches, it exits at S 0x6c113b.
+- When `r12b == 1`, `ShapeBuilder` takes the rebuild path (S 0x6c11f6) BEFORE the pose-hash early exit, destroys old bodies
+  through `0x640e60` (which reads only `shape_count (+0x50)`, `BodyID (+0x00)` and `cache_key (+0x0c)`, never
+  `template_hash (+0x04)`), creates Jolt `ScaledShape` (`0x1fa20`) from `pose->scale (+0x0c)`, and writes back the true
+  `template_hash` (S 0x6c133f).
+- Therefore, hooking `body/ShapeBuilder` BEFORE, replacing `pose` with a thread-local copy scaled at `+0x0c`, updating
+  `record+0x74`, and XOR-flipping `record+0x04` whenever `shape_count > 0` and `record+0x74 != scaled` rebuilds Jolt shapes
+  on both moving and stationary ticks without ever touching `CurrentTransform.scale` or triggering navmesh churn via
+  `hashOpt`. The entity id lives at `record+0x54` (`body/collider.entity_id`, written in `ColliderCreate`).
+- On hosted clients (`enshrouded.exe`), `KILN_WORLD_SERVER`'s `collider` / `move_colliders` (reading `CurrentTransform`)
+  and `KILN_WORLD_CLIENT`'s `collider_client` (reading `RenderTransform`) both call `body/ShapeBuilder` with distinct
+  `ColliderWorld*` (`r9`) instances; wrapping `KILN_WORLD_SERVER`'s two programs isolates the server `ColliderWorld*`.
+
 This contradicts `docs/kiln/services/world.md` ("What it is not": colliders, attachments and `ScaleComponent` keep their
 size). That page is not this lane's to edit; the report flags it.
 
@@ -144,18 +167,36 @@ size). That page is not this lane's to edit; the report flags it.
 
 `rules/ResolveActorCollider` (S 0x96910 / C 0x2861b0, Kiln's `rules.resolveActorCollider` seam, **known**
 `game-functions.md`) loads its 5th argument (`[rbp+0x630]`) into `r12`: the row's template slot array. `[r12+8]` is
-`MovementColliderConfig`, kept at `[rbp-0x28]` and read for `maxStepHeightVoxels` (+8), `enableCollideAndSlide` (+0x11) and
-by the query builders (S 0x3b290, `[rdx+8]`). The step reads no transform scale. The array belongs to the iterator, shared by
-every row of the template, so a per-entity step is a BEFORE hook on the seam that replaces the **5th argument** with a
-per-entity two-pointer array (`Locomotion`, scaled `MovementColliderConfig`), never a write into the shared array or the
-template. `MovementColliderConfig` is read as `tpl` by 34 programs on both exes; the width and height readers among them were
-not traced (open).
+`MovementColliderConfig`, kept at `[rbp-0x28]` and read for `width` (+0), `height` (+4), `maxStepHeightVoxels` (+8),
+`maxStepHeightProps` (+0x0c), `enableCollideAndSlide` (+0x11) and by the sweep query builders (`0x3b110` / `0x3b290`,
+which subtract a `0.005f` margin from radius at S 0x3b198 and divide by `height` at S 0x98228). The step reads no
+transform scale. The array belongs to the iterator, shared by every row of the template; callers reload stack arguments
+before every call, and the `MovementColliderConfig*` is never stored past the call (S 0x980a4 only formats a slow-move
+warning log). A BEFORE hook on `rules.resolveActorCollider` replaces `arg5` with a thread-local two-pointer array
+`{Locomotion*, scaled MovementColliderConfig*}` (flooring `width >= 0.01f` and `height >= 0.02f`), never writing the
+shared array or template. `MovementColliderConfig` is also read as `tpl` by 34 programs on both exes; other readers
+outside `ResolveActorCollider` were not traced (open).
 
 ### 3.4 The camera **[read, C 27410447]**
 
 `player_camera_control` (C 0x2b8ec0) reads no transform scale; the pivot, offset and distance come from the per-`CameraId`
-profile. The proposal's guess is **confirmed**. Kiln routes: its camera follow profile, or the `CameraStatesOverrideConfig`
-apply. The exact pivot write site was not isolated (candidate C 0xee6320).
+profile. The proposal's guess is **confirmed**.
+
+**Part 2 static proof (`body/CameraEvaluateProfile`, C 0xe97270) [read, all 6 client builds]:**
+- Call chain: `player_camera_control` (C 0x2b8ec0, local player only) -> `camera_update` (C 0xee6320, call at 0x2ba7f5) ->
+  profile blend stack (C 0xee1f50, call at 0xee6754) -> `body/CameraEvaluateProfile(cameraTable, cameraState, EvaluatedCameraProfile* outProfile, const void* evalCtx)`
+  (C 0xe97270, only callers at 0xee2417 and 0xee2847).
+- `EvaluatedCameraProfile` (0x50 bytes, written to `r8` / `outProfile`):
+  - `+0x14`: FOV (float, untouched);
+  - `+0x18..+0x2f`: world anchor / target (untouched);
+  - `+0x30`: `pivot_y` (float, world-up pivot offset);
+  - `+0x34..+0x38`: `local_xy` (float2, camera-local horizontal/vertical offset);
+  - `+0x3c`: `local_z` (float, camera-local depth offset);
+  - `+0x40`: `distance` (float, boom arm length; `0.0f` in first-person stays `0.0f`).
+- `0xee1f50` computes a pure convex combination of evaluated profiles (`dst = prev + sum_i (eval_i - prev) * w_i`,
+  `sum w_i = 1`), so scaling `outProfile` in an AFTER hook on `body/CameraEvaluateProfile` has zero frame-to-frame
+  accumulation, runs before camera collision raycasts and before `kiln.camera` overrides, and unwinds cleanly when the
+  factor returns to 1 or the hook disarms.
 
 ### 3.5 `UiOffsets` **[read, both catalogs]**
 
@@ -177,6 +218,15 @@ The proposal's guess (held weapons stay at scale 1) is **wrong on the client's d
 
 `ScaleHeldItems = true` is what the game does by itself; `false` needs a counter-scale (the item's own `ScaleComponent`, or a
 hook on the compute).
+
+**Riders (`client_entity_attachment`, C 0x309200) [read, C 27410447]:**
+- `client_entity_attachment` copies the parent entity's `RenderTransform` directly onto the child when the parent exists,
+  and when the parent lookup fails (C 0x30927d -> `0x9b0220`) it skips writing `RenderTransform` altogether.
+- An in-place AFTER multiply stage on `client_entity_attachment` is therefore **unsafe**: missing parents would compound
+  scale every frame, and a scaled mount's parent `RenderTransform` already carries the mount's scale (double-scaling).
+  Kiln does not wrap `client_entity_attachment`. By contrast, `render_transform_init` has the exact same
+  `read: ["CurrentTransform"]`, `write: ["RenderTransform"]` contract as `render_transform` and is wrapped to avoid the
+  1-frame spawn pop.
 
 ### 3.7 Replication and prediction: open; why no lab run
 
@@ -265,22 +315,24 @@ build by the test.
 | `body.hair_gradient` | client.d | `@body/EquipmentWorker.gradient`, `@body/PreviewUpdate.gradient`, `@body/GradientLookup.map`, `@body/InstanceGradientThunk.target`, `body/InstanceSetGradient`, captured `body/GradientLookup`, `body/InstanceGradientThunk` | hair slot 1, beard slot 3, setup +0x14/+0x18, instance +0x1a0 |
 | `body.render_scale` | client.d | `body/RenderTransformMatrix`, `@body/RenderTransformMatrix.scale`, `@body/SlotAttachment.scale` | `RenderTransform` scale +0x28..+0x30 |
 | `body.graph_retarget` | client.d | `@body/ClientGraphUpdate.retarget`, `speed/GraphWrap` | `AnimationGraphResourceComponent2.retargetData` +0x10 |
+| `visuals.body_colliders` | server.d/body-physics.json (both exes) | `body/ShapeBuilder`, `@body/ShapeBuilder.template_hash`, `@body/ColliderCreate.entity_id` | `body/collider.entity_id` (+0x54), `shape_count` (+0x50), `template` (+0x68), `template_hash` (+0x04), `scale` (+0x74) |
+| `visuals.body_camera` | client.d/body-camera.json (client) | `body/CameraEvaluateProfile`, `@body/CameraEvaluateProfile.distance`, `@body/CameraProfileOffsets` | `body/camera.pivot_y` (+0x30), `local_xy` (+0x34), `local_z` (+0x3c), `distance` (+0x40) |
 
 RVAs on each measured build **[read, resolver]**:
 
-| Build | `EquipmentWorker` | `ColorPresetLookup` | `GradientLookup` | `InstanceSetColor` | `InstanceSetGradient` | `RenderTransformMatrix` | `GraphGenderInputs` | `GraphSetBool` |
-|---|---|---|---|---|---|---|---|---|
-| C 27410447 | 0x38e520 | 0xeaf6d0 | 0x2535c0 | 0x113c00 | 0x114140 | 0xfa29b0 | 0x42cbc0 | 0x93f730 |
-| C 27234833 | 0x38e520 | 0xeaf600 | 0x2535c0 | 0x113c00 | 0x114140 | 0xfa28e0 | 0x42cbc0 | 0x93f660 |
-| C 27093864 | 0x38e430 | 0xeaf2d0 | 0x2535c0 | 0x113bb0 | 0x1140f0 | 0xfa25b0 | 0x42ca60 | 0x93f270 |
-| C 27063612 | 0x38e300 | 0xeaec40 | 0x253490 | 0x113cc0 | 0x114200 | 0xfa1d20 | 0x42c930 | 0x93f170 |
-| C 27054636 | 0x38e300 | 0xeae160 | 0x253490 | 0x113cc0 | 0x114200 | 0xfa1240 | 0x42c930 | 0x93f200 |
-| C 26430625 | 0x389ac0 | 0xe8e790 | 0x2511e0 | 0x112540 | 0x112a80 | 0xf7e670 | 0x427810 | 0x938bd0 |
-| S 27410843 | - | - | - | - | - | - | 0x1ca260 | 0x778470 |
-| S 27235125 | - | - | - | - | - | - | 0x1ca210 | 0x778410 |
-| S 27094742 | - | - | - | - | - | - | 0x1ca220 | 0x778580 |
-| S 27054986 | - | - | - | - | - | - | 0x1ca220 | 0x7781d0 |
-| S 26430253 | - | - | - | - | - | - | 0x1c7070 | 0x771930 |
+| Build | `EquipmentWorker` | `ColorPresetLookup` | `GradientLookup` | `InstanceSetColor` | `InstanceSetGradient` | `RenderTransformMatrix` | `GraphGenderInputs` | `GraphSetBool` | `ShapeBuilder` | `CameraEvaluateProfile` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| C 27410447 | 0x38e520 | 0xeaf6d0 | 0x2535c0 | 0x113c00 | 0x114140 | 0xfa29b0 | 0x42cbc0 | 0x93f730 | 0xa276b0 | 0xe97270 |
+| C 27234833 | 0x38e520 | 0xeaf600 | 0x2535c0 | 0x113c00 | 0x114140 | 0xfa28e0 | 0x42cbc0 | 0x93f660 | 0xa275e0 | 0xe971a0 |
+| C 27093864 | 0x38e430 | 0xeaf2d0 | 0x2535c0 | 0x113bb0 | 0x1140f0 | 0xfa25b0 | 0x42ca60 | 0x93f270 | 0xa27370 | 0xe96e70 |
+| C 27063612 | 0x38e300 | 0xeaec40 | 0x253490 | 0x113cc0 | 0x114200 | 0xfa1d20 | 0x42c930 | 0x93f170 | 0xa26e20 | 0xe967e0 |
+| C 27054636 | 0x38e300 | 0xeae160 | 0x253490 | 0x113cc0 | 0x114200 | 0xfa1240 | 0x42c930 | 0x93f200 | 0xa26eb0 | 0xe95d00 |
+| C 26430625 | 0x389ac0 | 0xe8e790 | 0x2511e0 | 0x112540 | 0x112a80 | 0xf7e670 | 0x427810 | 0x938bd0 | 0xa20310 | 0xe76340 |
+| S 27410843 | - | - | - | - | - | - | 0x1ca260 | 0x778470 | 0x6c0ed0 | - |
+| S 27235125 | - | - | - | - | - | - | 0x1ca210 | 0x778410 | 0x6c0e70 | - |
+| S 27094742 | - | - | - | - | - | - | 0x1ca220 | 0x778580 | 0x6c0fe0 | - |
+| S 27054986 | - | - | - | - | - | - | 0x1ca220 | 0x7781d0 | 0x6c0c30 | - |
+| S 26430253 | - | - | - | - | - | - | 0x1c7070 | 0x771930 | 0x6bcbc0 | - |
 
 The test also decodes the code around the anchors: the selector's order (female, then new proportions) and its reads; the
 collider record's stores and the update's write-back; three lookups then three parameters in the world worker, three lookups
@@ -296,8 +348,7 @@ feature turns off when its bytes change.
 ## 7. Open
 
 - The scale's codec in `CurrentTransform` replication and the local prediction's writes (3.7): real client.
-- `MovementColliderConfig.width` and `height`'s readers among the 34 `tpl` programs (3.3).
-- The camera pivot's write site (3.4).
+- `MovementColliderConfig.width` and `height`'s other readers among the 34 `tpl` programs outside `ResolveActorCollider` (3.3).
 - How the entity retarget profile is applied at run time (4.3).
 - The clip sampler inside the evaluator (4.4).
 - Which colour each of the three parameters drives in the body and hair shaders (2.1).

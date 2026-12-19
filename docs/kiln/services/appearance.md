@@ -3,7 +3,7 @@
 Since 0.2.0-dev.33, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) reads and changes a character's look by name:
 its body type, voice, preset, hairstyle, beard and five colours, and its body shape (size). A mod's own hairstyle or
 beard can be part of the look too: Kiln keeps it in a look layer of its own that travels with the character, so the
-game's save stays a look every game can draw. The body shape lives in the same layer. This is phase 1A and phase 1B part 1
+game's save stays a look every game can draw. The body shape lives in the same layer. This is phase 1A and phase 1B
 of the character editor. The API is experimental (`KILNX037`): opt in with
 `<NoWarn>$(NoWarn);KILNX037</NoWarn>` ([analyzers.md](../modding/analyzers.md#kilnx037)).
 
@@ -13,7 +13,7 @@ of the character editor. The API is experimental (`KILNX037`): opt in with
 | Id types | same file | `CharacterPresetRef`, `CharacterColorRef`, `VoicePackRef`, `LookItemRef` (a hairstyle or beard item), `BodyType`; each has a `DisplayName` |
 | `CharacterCatalog` | `Looks/CharacterCatalog.cs`, `Looks/Data/character-looks.tsv` | The creator's lists in its order (`Presets`, `SkinColors`, `HairColors`, `EyeColors`, `EyeBrowColors`, `Voices`, `HairStyles`, `Beards`), lookups by id, `Find*` by name, `Nearest` colour |
 | `Appearance` | `Looks/Appearance.cs`, `Looks/AppearanceRuntime.cs` | `Of`, `GameLook`, `Set`; `CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource` |
-| `BodyShape`, `CharacterBody` | `Looks/BodyShape.cs`, `Looks/BodyShapeSync.cs` | A character's size: `Height`, `Width`, `Labels` (drawn now), `Colliders`, `Step`, `Camera` (kept for part 2); `CharacterBody.Of`, `Set`, `Reset`; `CharacterLook.Shape` ([below](#body-shape)) |
+| `BodyShape`, `CharacterBody` | `Looks/BodyShape.cs`, `Looks/BodyShapeSync.cs`, `Looks/BodyPhysicsNative.cs` | A character's size: `Height`, `Width`, `Labels`, `Colliders`, `Step`, `Camera`; `CharacterBody.Of`, `Set`, `Reset`; `CharacterLook.Shape` ([below](#body-shape)) |
 | Body slots | [visuals.md](visuals.md#body-slots-since-020-dev33-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`: tints of any colour and drawn styles that don't change the look |
 | Server characters | [server-characters.md](server-characters.md) | A profile's `appearance` by name |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, skin and hair tints, `/look height 1.2` and the other size commands, a lock against the barber |
@@ -98,7 +98,7 @@ Both events run on the tick thread on the server world.
 
 ## Body shape
 
-Since 0.2.0-dev.33 (phase 1B, part 1; `KILNX037`) a character has a size. Like a mod hairstyle, it lives in Kiln's look
+Since 0.2.0-dev.33 (phase 1B; `KILNX037`) a character has a size. Like a mod hairstyle, it lives in Kiln's look
 layer (owner pick 2026-12-18): the game's bytes never hold it, so a save and players without Kiln see the game's size.
 
 ```csharp
@@ -108,12 +108,14 @@ CharacterBody.Set(player.Entity, shape with { Width = 0.9f });            // sli
 CharacterBody.Reset(player.Entity);                                       // the game's size
 ```
 
-| Factor | Today (part 1) |
+| Factor | Effect |
 |---|---|
-| `Height` | The drawn body's height, about its feet; also its width while `Width` is null. Drawn on every Kiln client. |
-| `Width` | The drawn body's X and Z; null follows `Height`. |
-| `Labels` | The heights of the nameplate, health bar and interaction prompt over the character (its `UiOffsets`); null follows `Height`. |
-| `Colliders`, `Step`, `Camera` | Kept, saved and sent to Kiln clients; **nothing applies them yet** (null follows `Height`). Part 2 reads these same fields, so a mod written now works unchanged then. A mod that wants a drawn-only size sets them to 1. |
+| `Height` | The drawn body's height, about its feet; also the default for any other factor left null. Drawn on every Kiln client (`visuals.body_scale`). |
+| `Width` | The drawn body's X and Z; null follows `Height` (`visuals.body_scale`). |
+| `Labels` | The heights of the nameplate, health bar and interaction prompt over the character (`UiOffsets`); null follows `Height` (`visuals.body_labels`). |
+| `Colliders` | Server Jolt hit/push colliders (`visuals.body_colliders`) and server/client movement collider width and height (`visuals.body_step`), without writing `CurrentTransform.scale`; null follows `Height`. |
+| `Step` | Maximum step-up height over voxels and props on the server and Kiln client movement prediction (`visuals.body_step`); null follows `Height`. |
+| `Camera` | Local Kiln client 3C camera pivot height, shoulder offset and boom arm distance for the local player (`visuals.body_camera`); null follows `Height`. A mod that wants a drawn-only size sets `Colliders`, `Step` and `Camera` to 1. |
 
 Every factor is finite and above 0; Kiln refuses nothing else (mechanism, not policy): a server that wants a range edits
 the change in `CharacterLookChangingEvent`. `BodyShape.Normal` (every factor 1) is the game's size, and `DisplayName`
@@ -131,20 +133,22 @@ The shape is part of the look:
   Each Kiln client draws them in its own world: the body, its worn equipment and held items, and the label heights. A
   host draws its own world's shapes directly.
 
-What part 1 does **not** change, by design (part 2 plugs into the same fields, no public API change):
+What stays vanilla, by design:
 
-- The game's transform, colliders and hit volumes, step height, the camera and eye height: a 2x character still walks
-  through a 1x door and is hit where a 1x one is. Server rules see the game's size.
-- Players without Kiln, and a Kiln client whose kiln.visuals is older than this one: the game's size (the client logs it).
-- Mounted riders and creatures: only what has a look is shaped (players; a villager through its look). A rider that a
-  mount carries by `EntityAttachment` takes the mount's whole transform on the client, so it may draw at the mount's
-  size while carried (not seen in a client).
+- `CurrentTransform.scale` and the 38 game bytes: never written (owner pick D1). Players without Kiln draw the game's
+  size, and server rules that read `CurrentTransform` directly still see scale 1. A Kiln client whose `kiln.visuals`
+  predates body shapes or `kiln.internal.body_physics` keeps the game's size for the missing side (the client logs it).
+- Mounted riders and creatures: only what has a look is shaped (players; a villager through its look). A rider carried by
+  `client_entity_attachment` takes the parent's `RenderTransform` directly and is not multiplied in-place (when the parent
+  is missing the game leaves `RenderTransform` untouched, and when present a scaled mount's transform already carries its
+  scale).
 - Previews draw at the game's size. The equipment screen's paper doll and `Ui.CreateCharacterPreview` do show body tints
   and mod styles ([Not yet](#not-yet)); the creator's and the character select screen's previews show the saved look.
 - Animation: the same clips play on the scaled body; feet may slide a little at large factors.
 
-`CharacterBody.DrawnCapability` (`visuals.body_scale`) and `CharacterBody.LabelsCapability` (`visuals.body_labels`) are
-the client rows: `Capabilities.Why` tells why a client does not draw a shape.
+`CharacterBody.DrawnCapability` (`visuals.body_scale`), `CharacterBody.LabelsCapability` (`visuals.body_labels`),
+`visuals.body_colliders`, `visuals.body_step` and `visuals.body_camera` report availability on each side: `Capabilities.Why`
+tells why a piece is off on a given build.
 
 ## Server characters
 
@@ -202,7 +206,6 @@ save editor that shows a character's look puts the layer's set fields over the b
   draws. They do not show the body shape (the
   preview has no size of its own yet) or a free hair colour's gradient (the preview binds its gradient in `preview/Update`,
   not hooked). Not seen in a real client.
-- Body shape part 2: colliders, step height, camera and eye height (the fields are there; nothing applies them).
 - Mod presets and colours (`CharacterPresetBlock`) and native creator tabs are later phases.
 - A free hair colour is drawn with the nearest game hair colour's gradient; exact colours need Kiln-made gradients.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.

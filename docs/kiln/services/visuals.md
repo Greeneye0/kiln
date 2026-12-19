@@ -305,20 +305,39 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   a snapshot when a client becomes ready (chunked to the channel's limit), then a `Set` or `Clear` per change. Frames go
   server to client only and are checked (version, direction, sizes, ids, factors finite and above 0) before anything is
   applied. A host draws its own world's shapes directly; a session change clears them.
-- **Drawn size** (`visuals.body_scale`, client): kiln.visuals wraps the client world's `render_transform` and
-  `render_transform_with_teleport` programs (AFTER, `systems.wraps.client`) once the first shape arrives, and sets a shaped
-  entity's `RenderTransform` scale to its `CurrentTransform` scale times (width, height, width). Only the client world's
-  draw copy changes: the game's transform, the save and the server are untouched. Worn equipment, held items and other slot
-  attachments follow, because the animation's slot matrices read that transform (RE: character-editor-body.md R4).
+- **Drawn size** (`visuals.body_scale`, client): kiln.visuals wraps the client world's `render_transform`,
+  `render_transform_with_teleport` and `render_transform_init` programs (AFTER, `systems.wraps.client`) once the first shape
+  arrives, and sets a shaped entity's `RenderTransform` scale to its `CurrentTransform` scale times (width, height, width).
+  Only the client world's draw copy changes: the game's transform, the save and the server are untouched. Worn equipment,
+  held items and other slot attachments follow, because the animation's slot matrices read that transform (RE:
+  character-editor-body.md R4).
 - **Labels** (`visuals.body_labels`, client): a Kiln client program (`kiln_visuals_body_labels`, writes `UiOffsets`)
   scales a shaped entity's health bar and interaction prompt offsets by `Labels`, from a copy of the game's values; factor
   1 puts the game's back. It runs only when a shape changed and every 20 steps while anything is shaped. It joins the next
   client world after kiln.visuals is ready.
-- **Native**: `KilnVisualsApi.body_shapes` (v2 table, 136 bytes) takes an owner's rows (`KilnVisualsBodyShape`: entity,
-  height, width, labels); the newest row across owners wins; up to 1024 shaped entities. Managed code uses
-  `CharacterBody`, not the table.
-- **Not changed** (part 1): collision, step height, camera and eye height; previews (drawn at the game's size); players
-  without Kiln. A client whose kiln.visuals has no `body_shapes` (an older native core) logs that it does not draw shapes.
+- **Colliders** (`visuals.body_colliders`, server and hosted server world): a lazy BEFORE subscription on
+  `visuals.bodyShapeBuilder` (`body/ShapeBuilder`) passes a thread-local copy of the 32-byte collider pose with its scale
+  multiplied by `BodyShape.Colliders`, updates the record's cached scale and forces a Jolt shape rebuild when the scale
+  changes. `CurrentTransform.scale` is never written, so players without Kiln never see the size. On hosted clients,
+  BEFORE/AFTER wraps on `KILN_WORLD_SERVER`'s `collider` and `move_colliders` identify the server `ColliderWorld*` so
+  `collider_client` (which already reads `RenderTransform`) is left alone. When a factor returns to 1, the entry stays
+  armed as reset-pending so the Jolt shape rebuilds back to 1 before disarming.
+- **Step height and movement collider** (`visuals.body_step`, server and client prediction): a lazy BEFORE subscription on
+  `rules.resolveActorCollider` (`rules/ResolveActorCollider`) replaces `arg5` (`{Locomotion*, MovementColliderConfig*}`)
+  with a thread-local 2-pointer array pointing to a scaled copy of `keen::ecs::MovementColliderConfig` (`width` and `height`
+  by `Colliders` with safe sweep/division floors; `maxStepHeightVoxels` and `maxStepHeightProps` by `Step`). The shared
+  iterator array and template config are never written.
+- **Camera** (`visuals.body_camera`, client): a lazy AFTER subscription on `visuals.cameraEvaluateProfile`
+  (`body/CameraEvaluateProfile`) scales the local player's evaluated 3C camera profile (`pivot_y`, `local_xy`, `local_z`
+  and boom `distance`, leaving FOV and anchor untouched and keeping first-person distance 0 at 0) before state blending
+  and camera collision raycasts.
+- **Native**: `KilnVisualsApi.body_shapes` (v2 table, 136 bytes) holds drawn rows (`KilnVisualsBodyShape`: entity,
+  height, width, labels); `kiln.internal.body_physics` v1 (`KilnBodyPhysicsApi`, 24 bytes, `KilnBodyPhysicsShape`, 16
+  bytes, `SERVER` and `CLIENT` scopes) holds collider, step and camera rows. Both use lock-free double-buffered tables
+  with newest-wins across owners, up to 1024 shaped entities. Managed code uses `CharacterBody`, not the tables directly.
+- **Not changed**: `CurrentTransform.scale` and saves (players without Kiln see the game's size); previews (drawn at the
+  game's size); carried riders (`client_entity_attachment`). A client whose kiln.visuals lacks `body_shapes` or
+  `kiln.internal.body_physics` (an older native core) logs that the missing part stays at the game's size.
 
 ## Held-weapon mesh glow (since 0.2.0-dev.33.10)
 
@@ -362,6 +381,10 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 | `visuals.body` | `Visuals.BodyCapability` | Client and server | Character looks (KILNX037): hairstyle and beard items and hiding (`VisualSlot.Hair`, `Beard`; `Visuals.BodyAvailable`) |
 | `visuals.body_colors` | `Visuals.BodyColorsCapability` | Client | Character looks (KILNX037): skin, eyebrow and eye colours drawn (`bodyColors` tap). Off on a server (wrong side): the colours are kept and sent |
 | `visuals.hair_colors` | `Visuals.HairColorsCapability` | Client | Character looks (KILNX037): hair and beard colours drawn (`hairGradient` tap, `visuals.gradientLookup`). Off on a server, as `visuals.body_colors` |
-| `visuals.body_scale` | `CharacterBody.DrawnCapability` | Client | Body shapes (KILNX037): a shaped entity drawn at its size (`render_transform` wraps). Off on a server (wrong side): the shapes are kept and sent |
+| `visuals.body_scale` | `CharacterBody.DrawnCapability` | Client | Body shapes (KILNX037): a shaped entity drawn at its size (`render_transform`, `render_transform_with_teleport` and `render_transform_init` wraps). Off on a server (wrong side): the shapes are kept and sent |
 | `visuals.body_labels` | `CharacterBody.LabelsCapability` | Client | Body shapes (KILNX037): nameplate, health bar and prompt heights follow `Labels` (client program on `UiOffsets`). Off on a server, as `visuals.body_scale` |
+| `kiln.internal.body_physics` | (internal service table) | Client and server | Body shapes (KILNX037): internal `KilnBodyPhysicsApi` v1 table feeding server colliders, movement collider/step height and client camera |
+| `visuals.body_colliders` | (capability row) | Client and server | Body shapes (KILNX037): server Jolt colliders follow `Colliders` (`visuals.bodyShapeBuilder` BEFORE hook, without writing `CurrentTransform.scale`; hosted clients separate server `ColliderWorld*` via server program wraps) |
+| `visuals.body_step` | (capability row) | Client and server | Body shapes (KILNX037): movement collider width/height (`Colliders`) and step-up height (`Step`) via per-entity `MovementColliderConfig` copy on `rules.resolveActorCollider` (server and client prediction) |
+| `visuals.body_camera` | (capability row) | Client | Body shapes (KILNX037): local player's 3C camera pivot height, local offset and boom distance follow `Camera` (`visuals.cameraEvaluateProfile` AFTER hook). Off on a server (wrong side) |
 | `visuals.held_glow` | `Visuals.HeldGlowCapability` | Client and server | Since 0.2.0-dev.33.10: held-weapon mesh glows (`Visuals.HeldGlowAvailable`). Active on dedicated servers (replication over `kiln:visuals_glow` v1) and on Kiln clients when `ui.mesh_glow` is active |
