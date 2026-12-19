@@ -335,6 +335,10 @@ test("no client, the Mac, outdated art, no WebGL, the launcher drawing without t
   await drawing(page);
   await expect(note(page)).toContainText("The 3D character is from an older version of the game.");
   await expect(note(page).getByRole("button")).toHaveText("Update it");
+  // the sentence stands above the 3D view, never over it (over the stage it covered the top of the character's head)
+  const line = (await note(page).boundingBox())!;
+  const host = (await view(page).locator(".ke-lv-host").boundingBox())!;
+  expect(line.y + line.height).toBeLessThanOrEqual(host.y + 0.5);
   await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "update" }));
   await note(page).getByRole("button", { name: "Update it" }).click();
   await expect(view(page)).toHaveAttribute("data-preview", "updating");
