@@ -15,9 +15,12 @@ internal static unsafe class AbilitiesDispatch
     private static readonly HashSet<ModContext> WatchedMods = new(ReferenceEqualityComparer.Instance);
     private static readonly object Gate = new();
 
-    /// <summary>Per-step work of the service (cast timers, sequence polling); run in the listener.</summary>
+    /// <summary>Per-step work of the service (cast timers, sequence polling); run in the listener, on the tick thread
+    /// only (<see cref="Game.IsTickThread"/>; kiln#353).</summary>
     internal static event Action<ulong>? Tick;
 
+    /// <summary>The listener's step: one per call (one per server-world step), also when <see cref="Tick"/> waits for the
+    /// tick thread. SpellEvents keys its per-step landing and repeat checks on it, so two steps never share a value.</summary>
     internal static ulong Step;
 
     public static void Ensure()
@@ -185,8 +188,12 @@ internal static unsafe class AbilitiesDispatch
         }
         try
         {
+            // kiln#353: the service tick runs on Kiln's tick thread only. A client hosting its world runs this listener
+            // (kiln.abilities' Pre) at the hosted world's first step before Kiln.Host's Pre marks that thread as the one
+            // driving the mods; the step's tick work waits for the next call. Nothing is drained here, so nothing is lost
+            // or run twice; the step still counts (Step), so the next call's work sees a new step.
             Step++;
-            Tick?.Invoke(Step);
+            if (Game.IsTickThread) Tick?.Invoke(Step);
         }
         catch (Exception e)
         {
