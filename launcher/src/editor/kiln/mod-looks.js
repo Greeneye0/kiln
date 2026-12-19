@@ -68,6 +68,10 @@ export function modGroups(looks) {
   return [...groups.values()].filter((g) => g.presets.length || g.hair.length || g.beard.length || g.parts.length || Object.keys(g.colors).length);
 }
 
+/** A group with something for the Mod looks tab (a race, a colour, a hairstyle or a beard): a mod with only body parts
+ *  has them on the Body parts tab, and nothing under its name here. */
+export const showsModLooks = (g) => g.presets.length > 0 || g.hair.length > 0 || g.beard.length > 0 || Object.keys(g.colors).length > 0;
+
 /** The enabled mods whose looks Kiln has not read yet (the game has not loaded them since they were added). */
 export const pendingMods = (looks) => looks.mods.filter((m) => m.enabled && m.pending);
 

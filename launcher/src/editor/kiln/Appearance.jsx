@@ -26,7 +26,7 @@ import { readOnly, useSession } from './session.js';
 import { COLOR_FIELDS, PROFILE_FIELDS, gameKnows, gameParts, lookCatalog, lookLabel, profileName, resolveProfileName, setLookBuild, styleName,
   swatch, viewOf, voiceBody, withPreset, hexId } from './looks.js';
 import { ID_FIELDS, clearLayer, decodeLook, layerEmpty, layerFields, layerParts, overLook, shapeOf, withPart, withShape } from '../shared/character-look.mjs';
-import { MIN_KILN, modGroups, pendingMods, pickModField, pickRace, presetLook, runtimeReads, useModLooks } from './mod-looks.js';
+import { MIN_KILN, modGroups, pendingMods, pickModField, pickRace, presetLook, runtimeReads, showsModLooks, useModLooks } from './mod-looks.js';
 import { gameName } from './game-names.js';
 import { lookArt } from './look-art.js';
 import { lookDataUrl } from './look-parts.js';
@@ -804,7 +804,8 @@ export default function Appearance({ model, setModel }) {
     return <PartCard key={slot} slot={slot} name={name} mod={m ? modInfo(m.mod) : it?.modded ? modInfo(it.mod) : null} disabled={!editable}
       deckId={`look-part-${slot}`} onTakeOff={() => setLayer(withPart(layer, slot, null))} />;
   });
-  const groups = modGroups(modLooks);
+  // the Mod looks tab's groups (a mod with only body parts has them on the Body parts tab)
+  const groups = modGroups(modLooks).filter(showsModLooks);
   const pending = pendingMods(modLooks);
   const modParts = [...modLooks.items.values()].filter((it) => it.kind === 'part' && it.slot && it.enabled !== false && it.unlock !== 'Mods only');
   const sizeValue = layer?.shape ? { height: layer.shape.Height ?? 1, ...(layer.shape.Width != null ? { width: layer.shape.Width } : {}) } : null;

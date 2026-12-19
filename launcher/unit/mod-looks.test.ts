@@ -165,6 +165,19 @@ test("the pickers list each enabled mod's looks under it; Mods only looks and di
   expect(M.modGroups(readModLooks(null))).toEqual([]);
 });
 
+test("a mod with only body parts has nothing under its name on the Mod looks tab (its parts are on the Body parts tab)", () => {
+  const looks = readModLooks({
+    format: 1,
+    items: [{ id: hex(MOD.part), key: "claws:claws", mod: "claws", kind: "part", slot: "Hands", displayName: "Claws" }],
+    mods: [{ id: "claws", name: "Claw Pack", enabled: true, report: true, pending: false }],
+  });
+  const groups = M.modGroups(looks);
+  expect(groups.map((g: { mod: { id: string } }) => g.mod.id)).toEqual(["claws"]);
+  expect(groups.filter(M.showsModLooks)).toEqual([]);
+  // with one mod look beside them it is shown
+  expect(M.modGroups(mods()).filter(M.showsModLooks).map((g: { mod: { id: string } }) => g.mod.id)).toEqual(["races", "other"]);
+});
+
 test("each pick needs a Kiln runtime that reads it; an older one would drop it", () => {
   expect(M.runtimeReads(null, "hair")).toBe(false);
   // the launcher mock's runtime, older than either
