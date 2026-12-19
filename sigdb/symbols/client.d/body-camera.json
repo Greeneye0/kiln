@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Body shape part 2 (char-1b2-body, 0.2.0-dev.33): local client 3C camera profile evaluation (docs/re/character-editor-body.md). body/CameraEvaluateProfile(cameraTable rcx, cameraState rdx, outProfile r8, evalCtx r9) evaluates one active CameraId profile into outProfile (0x50 bytes) before Camera3C blends states and runs camera collision. Called solely by the local player's 3C camera blend stack (27410447 0xee1f50 <- 0xee6320 <- 0x2ba7f5 player_camera_control). Static proof on all six measured client builds (26430625..27410447).",
+  "symbols": {
+    "body/CameraEvaluateProfile": {
+      "comment": "Evaluates one active CameraId profile into outProfile (r8, 0x50 bytes) before state blending and camera collision (27410447 0xe97270). outProfile holds pivot world Y (+body/camera.pivot_y), local shoulder offset XYZ (+body/camera.local_xy, +body/camera.local_z), and boom arm distance (+body/camera.distance).",
+      "find": [
+        {
+          "pattern": "48 8B C4 57 48 81 EC ?? ?? ?? ?? 48 89 58 08 49 8B F8 48 89 70 10 49 8B F1 4C 89 70 18 4C 8B F2 41 C7 40 04 00 00 80 3F 41 C7 40 0C 00 00 80 3F 49 8B 99 B0 01 00 00"
+        }
+      ]
+    },
+    "@body/CameraEvaluateProfile.distance": {
+      "comment": "Inside body/CameraEvaluateProfile: adds the modifier's distance offset into outProfile + body/camera.distance (+0x40).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/CameraEvaluateProfile",
+            "size": 1280
+          },
+          "pattern": "F3 0F 10 83 ?? ?? ?? ?? F3 0F 58 47 {body/camera.distance:d8} F3 0F 11 47 {body/camera.distance:d8}"
+        }
+      ]
+    },
+    "@body/CameraProfileOffsets": {
+      "comment": "Inside body/CameraEvaluateProfile's offset helper (27410447 0xe937b0, called at 0xe976c9): copies CameraModifierConfig pivot world Y into outProfile + body/camera.pivot_y (+0x30) and local offset XYZ into +body/camera.local_xy (+0x34, float2) and +body/camera.local_z (+0x3c, float).",
+      "find": [
+        {
+          "pattern": "8B 87 ?? ?? ?? ?? 89 41 {body/camera.pivot_y:d8} F2 0F 10 87 ?? ?? ?? ?? F2 0F 11 41 {body/camera.local_xy:d8} 8B 87 ?? ?? ?? ?? 89 41 {body/camera.local_z:d8}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "body/camera.pivot_y": {
+      "value": 48,
+      "comment": "EvaluatedCameraProfile +0x30: float vertical pivot offset along basis up (metres)"
+    },
+    "body/camera.local_xy": {
+      "value": 52,
+      "comment": "EvaluatedCameraProfile +0x34: float2 local offset X, Y (over-the-shoulder, metres)"
+    },
+    "body/camera.local_z": {
+      "value": 60,
+      "comment": "EvaluatedCameraProfile +0x3c: float local offset Z (metres)"
+    },
+    "body/camera.distance": {
+      "value": 64,
+      "min_votes": 2,
+      "comment": "EvaluatedCameraProfile +0x40: float boom arm distance behind pivot (metres; 0 in first person)"
+    }
+  },
+  "features": {
+    "visuals.body_camera": {
+      "comment": "Body shape part 2 (char-1b2-body): local client 3C camera pivot height, local offset, and boom distance follow the local player's BodyShape.Camera factor.",
+      "symbols": [
+        "body/CameraEvaluateProfile",
+        "@body/CameraEvaluateProfile.distance",
+        "@body/CameraProfileOffsets"
+      ],
+      "constants": [
+        "body/camera.pivot_y",
+        "body/camera.local_xy",
+        "body/camera.local_z",
+        "body/camera.distance"
+      ]
+    }
+  }
+}

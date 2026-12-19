@@ -63,8 +63,12 @@ public sealed class AppearanceTests : IDisposable
         public void Draw(EntityId entity, VisualSlot slot, uint item) => Draws.Add((entity.Value, slot, item));
         public readonly List<(uint Entity, BodyShape? Shape)> Shapes = [];
         public int ShapeClears;
+        public readonly List<(uint Entity, BodyShape? Shape)> Physics = [];
+        public int PhysicsClears;
         public void DrawShape(EntityId entity, BodyShape? shape) => Shapes.Add((entity.Value, shape));
         public void ClearShapes() => ShapeClears++;
+        public void ApplyPhysics(EntityId entity, BodyShape? shape) => Physics.Add((entity.Value, shape));
+        public void ClearPhysics() => PhysicsClears++;
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
 
         public CharacterLook GameLook(uint entity) => CharacterLook.DecodeComponent(Setups[entity]);
@@ -707,5 +711,46 @@ public sealed class AppearanceTests : IDisposable
         Assert.Null(_host.Store[Key].Shape);
         Assert.Null(new ProfileLooks().CaptureShape(Key));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ProfileLooks().CommitShape(Key, new ShapeFactors(0f)));
+    }
+
+    [Fact]
+    public void Body_physics_follows_every_draw_shape_and_clear_path()
+    {
+        var look = Preset().Look;
+        var tall = new BodyShape { Height = 1.5f, Colliders = 1.3f, Step = 1.8f, Camera = 1.4f };
+        _host.Store[Key] = new LookOverlayValue { Shape = LookShapeValue.From(tall) };
+        Spawn(P, look);
+
+        // 1. Player join (DrawLocked) applies physics alongside DrawShape
+        AppearanceRuntime.Pump(1);
+        Assert.Equal((P.Value, tall), _host.Physics[^1]);
+
+        // 2. CharacterBody.Set updates physics
+        var shorter = new BodyShape { Height = 0.8f, Colliders = 0.9f, Step = 1.1f };
+        Assert.True(CharacterBody.Set(P, shorter));
+        Assert.Equal((P.Value, shorter), _host.Physics[^1]);
+
+        // 3. Villager path in Write applies physics
+        var npc = new EntityId(500);
+        _host.Setups[npc.Value] = Component(look);
+        var npcShape = new BodyShape { Height = 1.2f, Colliders = 1.2f };
+        Assert.True(CharacterBody.Set(npc, npcShape));
+        Assert.Equal((npc.Value, npcShape), _host.Physics[^1]);
+
+        // 4. Player leave clears physics
+        _host.PlayerList.Remove(P);
+        AppearanceRuntime.Pump(1);
+        Assert.Contains((P.Value, (BodyShape?)null), _host.Physics);
+
+        // 5. Villager despawn clears physics
+        _host.Setups.Remove(npc.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.Contains((npc.Value, (BodyShape?)null), _host.Physics);
+
+        // 6. Server world change calls ClearPhysics alongside ClearShapes
+        var clears = _host.PhysicsClears;
+        AppearanceRuntime.Pump(2);
+        Assert.Equal(clears + 1, _host.PhysicsClears);
+        Assert.Equal(_host.ShapeClears, _host.PhysicsClears);
     }
 }

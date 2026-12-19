@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // gate: binder visuals (body shapes: client-world RenderTransform scale and UiOffsets copies only)
 // kiln.visuals body shapes (char-1b-body; native/core/abi/services/kiln_visuals.h body_shapes):
-//  - Drawn size: an After stage on the client world's render_transform_with_teleport (players) and render_transform
-//    (everything else) sets the entity's RenderTransform scale to its CurrentTransform scale times the shape's width
-//    and height. Everything drawn from RenderTransform follows: the body, the animation graph's slot matrices and so
-//    held items and worn equipment (docs/re/character-editor-body.md 3.1, 3.6). The stages are made when the first
-//    row comes and iterate only while there are rows.
+//  - Drawn size: an After stage on the client world's render_transform_with_teleport (players), render_transform
+//    (everything else) and render_transform_init (spawn frame, char-1b2-body) sets the entity's RenderTransform scale to
+//    its CurrentTransform scale times the shape's width and height. Everything drawn from RenderTransform follows: the
+//    body, the animation graph's slot matrices and so held items and worn equipment (docs/re/character-editor-body.md
+//    3.1, 3.6). The stages are made when the first row comes and iterate only while there are rows.
 //  - Labels: the client program kiln_visuals_body_labels writes each scaled entity's own UiOffsets copy (no game
 //    program writes it, docs/re 3.5): the nameplate, health bar and prompt offsets times the labels factor, and the
 //    game's values again when the factor returns to 1.
@@ -56,7 +56,7 @@ struct Stage {
     bool off = false;                                // main thread: this program is not as Kiln knows it (said once)
     uint32_t tries = 0;
 };
-Stage g_players{"render_transform_with_teleport"}, g_others{"render_transform"};
+Stage g_players{"render_transform_with_teleport"}, g_others{"render_transform"}, g_init{"render_transform_init"};
 
 // kiln.types' layouts (Pre, main thread; the stages read the atomics)
 std::atomic<uint32_t> g_cur_scale{0}, g_rt_scale{0};  // the scale float3 inside CurrentTransform / RenderTransform
@@ -101,7 +101,7 @@ bool held(const char* row) { return g_caps && kiln_caps_held(g_caps, ks(row)); }
 
 void fail_scale(const std::string& why) {
     if (g_scale_phase.exchange(kFailed) == kFailed) return;
-    for (Stage* s : {&g_players, &g_others}) {
+    for (Stage* s : {&g_players, &g_others, &g_init}) {
         if (s->handle && g_world) (void)g_world->game_program_unwrap(s->handle);
         s->handle = 0;
     }
@@ -295,8 +295,8 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     }
     // The drawn size: stages from the first row on, idle (no iteration) while there are none.
     if (g_scale_phase.load() == kWaiting && g_scale_ok.load() && g_table.live()) {
-        const bool a = wrap(g_players), b = wrap(g_others);
-        if (g_scale_phase.load() == kWaiting && (a || b)) {
+        const bool a = wrap(g_players), b = wrap(g_others), c = wrap(g_init);
+        if (g_scale_phase.load() == kWaiting && (a || b || c)) {
             g_scale_phase.store(kOn);
             if (!g_said_scale) {
                 g_said_scale = true;
@@ -304,8 +304,9 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
             }
         }
     } else if (g_scale_phase.load() == kOn) {
-        (void)wrap(g_players);  // the other one, if its directory came later
+        (void)wrap(g_players);  // the others, if their directory came later
         (void)wrap(g_others);
+        (void)wrap(g_init);
     }
     // Labels: a pass when the table changed, and now and then while anything is scaled.
     if (g_label_phase.load() == kWaiting || g_label_phase.load() == kOn) {
@@ -332,6 +333,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     if (g_pre % kCheckEvery == 0) {
         check_stage(g_players);
         check_stage(g_others);
+        check_stage(g_init);
         check_label_program();
     }
 }
@@ -406,7 +408,7 @@ void body_unload() {
     g_labels_ok.store(false);
     g_pass.store(0);
     if (g_world) {
-        for (Stage* s : {&g_players, &g_others}) {
+        for (Stage* s : {&g_players, &g_others, &g_init}) {
             if (s->handle) (void)g_world->game_program_unwrap(s->handle);
             s->handle = 0;
         }

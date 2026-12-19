@@ -17,9 +17,11 @@ public sealed class BodyShapeTests : IDisposable
         public uint ClientWorldSession { get; set; }
         public int MaxMessageBytes { get; set; } = BodyShapeWire.MaxMessageBytes;
         public bool NativeOk { get; set; } = true;
+        public bool PhysicsOk { get; set; } = true;
         public readonly List<(ushort Message, byte[] Body)> Broadcasts = [];
         public readonly List<(object Peer, ushort Message, byte[] Body)> Sent = [];
         public readonly List<(BodyShapeRow[] Rows, bool Replace)> NativeCalls = [];
+        public readonly List<(uint Scope, BodyShapeRow[] Rows, bool Replace)> PhysicsCalls = [];
         public readonly List<string> Logs = [];
 
         public void Broadcast(ushort message, byte[] body) => Broadcasts.Add((message, body));
@@ -29,6 +31,12 @@ public sealed class BodyShapeTests : IDisposable
         {
             NativeCalls.Add(([.. rows], replace));
             return NativeOk;
+        }
+
+        public bool NativePhysics(uint scope, IReadOnlyList<BodyShapeRow> rows, bool replace)
+        {
+            PhysicsCalls.Add((scope, [.. rows], replace));
+            return PhysicsOk;
         }
 
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
@@ -350,5 +358,85 @@ public sealed class BodyShapeTests : IDisposable
             Assert.Equal(16, sizeof(VisualsNative.BodyRow));
             Assert.Equal(136, sizeof(VisualsNative.TableBodies));
         }
+    }
+
+    [Fact]
+    public void The_native_physics_row_and_table_match_the_c_abi()
+    {
+        var r = BodyPhysicsNative.PhysicsRow.Of(new BodyShapeRow(7, new BodyShape { Height = 1.5f }));
+        Assert.Equal((7u, 1.5f, 1.5f, 1.5f), (r.Entity, r.Colliders, r.Step, r.Camera));
+        r = BodyPhysicsNative.PhysicsRow.Of(new BodyShapeRow(9, new BodyShape { Height = 1.5f, Colliders = 2f, Step = 0.75f, Camera = 1.1f }));
+        Assert.Equal((9u, 2f, 0.75f, 1.1f), (r.Entity, r.Colliders, r.Step, r.Camera));
+        // the game's size and a drawn-only size send exactly 1, which native erases (body_physics_test: unit_is_the_game_path)
+        r = BodyPhysicsNative.PhysicsRow.Of(new BodyShapeRow(5, BodyShape.Normal));
+        Assert.Equal((5u, 1f, 1f, 1f), (r.Entity, r.Colliders, r.Step, r.Camera));
+        r = BodyPhysicsNative.PhysicsRow.Of(new BodyShapeRow(6, new BodyShape { Height = 2f, Colliders = 1f, Step = 1f, Camera = 1f }));
+        Assert.Equal((6u, 1f, 1f, 1f), (r.Entity, r.Colliders, r.Step, r.Camera));
+        unsafe
+        {
+            Assert.Equal(16, sizeof(BodyPhysicsNative.PhysicsRow));
+            Assert.Equal(24, sizeof(BodyPhysicsNative.Table));
+        }
+    }
+
+    [Fact]
+    public void Joined_client_pushes_client_scope_physics_and_clears_on_world_change_or_disconnect()
+    {
+        _host.IsServer = false;
+        _host.IsClient = true;
+        _host.ClientWorldSession = 3;
+        var shape = new BodyShape { Height = 1.4f, Colliders = 1.2f, Step = 1.8f, Camera = 1.5f };
+        var snap = BodyShapeWire.EncodeSnapshot([new(10, shape)], 4096)[0];
+        Assert.True(BodyShapeSync.OnFrame(true, BodyShapeWire.MsgSnapshot, snap));
+        Assert.Single(_host.PhysicsCalls);
+        Assert.Equal(BodyPhysicsNative.ScopeClient, _host.PhysicsCalls[0].Scope);
+        Assert.True(_host.PhysicsCalls[0].Replace);
+        Assert.Equal(shape, _host.PhysicsCalls[0].Rows.Single().Shape);
+
+        // World change clears client physics scope
+        _host.ClientWorldSession = 4;
+        BodyShapeSync.ClientTick();
+        Assert.Equal(2, _host.PhysicsCalls.Count);
+        Assert.Equal(BodyPhysicsNative.ScopeClient, _host.PhysicsCalls[^1].Scope);
+        Assert.True(_host.PhysicsCalls[^1].Replace);
+        Assert.Empty(_host.PhysicsCalls[^1].Rows);
+
+        // Set then Disconnect clears client physics scope and never touches server scope
+        var set = BodyShapeWire.EncodeSet([new(11, shape)], 4096)[0];
+        Assert.True(BodyShapeSync.OnFrame(true, BodyShapeWire.MsgSet, set));
+        BodyShapeSync.Disconnected();
+        Assert.Equal(BodyPhysicsNative.ScopeClient, _host.PhysicsCalls[^1].Scope);
+        Assert.True(_host.PhysicsCalls[^1].Replace);
+        Assert.Empty(_host.PhysicsCalls[^1].Rows);
+        Assert.All(_host.PhysicsCalls, c => Assert.Equal(BodyPhysicsNative.ScopeClient, c.Scope));
+    }
+
+    [Fact]
+    public void Server_physics_uses_server_scope_and_missing_native_table_degrades_cleanly()
+    {
+        _host.IsServer = true;
+        _host.IsClient = false;
+        var shape = new BodyShape { Height = 1.6f, Colliders = 2f, Step = 1.5f };
+        BodyShapeSync.Set(P, shape);
+        Assert.Empty(_host.PhysicsCalls);  // dedicated server Set only broadcasts; AppearanceRuntime calls SetServerPhysics
+        BodyShapeSync.SetServerPhysics(P, shape);
+        Assert.Single(_host.PhysicsCalls);
+        Assert.Equal(BodyPhysicsNative.ScopeServer, _host.PhysicsCalls[0].Scope);
+        Assert.False(_host.PhysicsCalls[0].Replace);
+        Assert.Equal(shape, _host.PhysicsCalls[0].Rows.Single().Shape);
+
+        BodyShapeSync.SetServerPhysics(P, null);
+        Assert.Equal(BodyPhysicsNative.ScopeServer, _host.PhysicsCalls[^1].Scope);
+        Assert.True(_host.PhysicsCalls[^1].Rows.Single().Shape.IsNormal);
+
+        BodyShapeSync.ClearServerPhysics();
+        Assert.Equal(BodyPhysicsNative.ScopeServer, _host.PhysicsCalls[^1].Scope);
+        Assert.True(_host.PhysicsCalls[^1].Replace);
+        Assert.Empty(_host.PhysicsCalls[^1].Rows);
+
+        // Missing native physics table logs at most 3 times and never breaks broadcasting
+        _host.PhysicsOk = false;
+        for (var i = 1; i <= 5; i++) BodyShapeSync.SetServerPhysics(new EntityId((uint)i), shape);
+        Assert.Equal(3, _host.Logs.Count(l => l.Contains("body physics/camera", StringComparison.Ordinal)));
     }
 }

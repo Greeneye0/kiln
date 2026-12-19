@@ -187,9 +187,13 @@ internal interface IBodyShapeHost
     /// <summary>Sends a frame to one peer.</summary>
     void Send(object peer, ushort message, byte[] body);
 
-    /// <summary>Hands shapes to this game's native table (<paramref name="replace"/>: the table becomes exactly these). A
-    /// normal shape removes its entity. False when native kiln.visuals can't take them.</summary>
+    /// <summary>Hands shapes to this game's native draw table (<paramref name="replace"/>: the table becomes exactly these).
+    /// A normal shape removes its entity. False when native kiln.visuals can't take them.</summary>
     bool Native(IReadOnlyList<BodyShapeRow> rows, bool replace);
+
+    /// <summary>Hands physics/camera factors to this game's native body physics table (<paramref name="scope"/>: server or
+    /// client). A normal shape removes its entity. False when native kiln.internal.body_physics can't take them.</summary>
+    bool NativePhysics(uint scope, IReadOnlyList<BodyShapeRow> rows, bool replace);
 
     void Log(LogLevel level, string text);
 }
@@ -206,6 +210,7 @@ internal static unsafe class BodyShapeSync
     private static uint _clientSession;
     private static int _badFrames;
     private static int _nativeFaults;
+    private static int _physicsFaults;
     private static bool _started;
     private static int _startGeneration = -1;
     private static NetChannel? _channel;
@@ -221,6 +226,7 @@ internal static unsafe class BodyShapeSync
             _clientSession = 0;
             _badFrames = 0;
             _nativeFaults = 0;
+            _physicsFaults = 0;
             _started = false;
             _startGeneration = -1;
             try { _channel?.Dispose(); } catch { /* closing on reset */ }
@@ -253,11 +259,24 @@ internal static unsafe class BodyShapeSync
             if (!normal) Shapes[entity.Value] = shape!;
         }
         var row = new BodyShapeRow(entity.Value, normal ? BodyShape.Normal : shape!);
-        if (_host.IsClient) Native([row], replace: false);   // a host draws its own world from the same table
+        if (_host.IsClient) NativeClient([row], replace: false);   // a host draws and predicts its own world from the same rows
         var limit = _host.MaxMessageBytes;
         var frames = normal ? BodyShapeWire.EncodeClear([entity.Value], limit) : BodyShapeWire.EncodeSet([row], limit);
         foreach (var f in frames) _host.Broadcast(normal ? BodyShapeWire.MsgClear : BodyShapeWire.MsgSet, f);
     }
+
+    /// <summary>Server (tick thread): applies or removes one entity's server-world physics factors (colliders and step
+    /// height) in native kiln.internal.body_physics.</summary>
+    internal static void SetServerPhysics(EntityId entity, BodyShape? shape)
+    {
+        if (entity.IsNone) return;
+        var row = new BodyShapeRow(entity.Value, shape is null || shape.IsNormal ? BodyShape.Normal : shape);
+        NativePhysics(BodyPhysicsNative.ScopeServer, [row], replace: false);
+    }
+
+    /// <summary>Server: drops every server-world physics row (world change or teardown).</summary>
+    internal static void ClearServerPhysics() =>
+        NativePhysics(BodyPhysicsNative.ScopeServer, [], replace: true);
 
     /// <summary>Server: a new server world (or none): every shape goes. Clients drop theirs with their own world.</summary>
     internal static void ClearAll()
@@ -269,7 +288,7 @@ internal static unsafe class BodyShapeSync
             drop = [.. Shapes.Keys.Select(e => new BodyShapeRow(e, BodyShape.Normal))];
             Shapes.Clear();
         }
-        if (_host.IsClient) Native([], replace: true);
+        if (_host.IsClient) NativeClient([], replace: true);
         var frames = BodyShapeWire.EncodeClear([.. drop.Select(r => r.Entity)], _host.MaxMessageBytes);
         foreach (var f in frames) _host.Broadcast(BodyShapeWire.MsgClear, f);
     }
@@ -302,7 +321,7 @@ internal static unsafe class BodyShapeSync
                         else Received[r.Entity] = r.Shape;
                     }
                 }
-                Native(rows, reset);
+                NativeClient(rows, reset);
                 return true;
             }
             case BodyShapeWire.MsgClear:
@@ -313,7 +332,7 @@ internal static unsafe class BodyShapeSync
                     AdoptSessionLocked();
                     foreach (var e in entities) Received.Remove(e);
                 }
-                Native([.. entities.Select(e => new BodyShapeRow(e, BodyShape.Normal))], replace: false);
+                NativeClient([.. entities.Select(e => new BodyShapeRow(e, BodyShape.Normal))], replace: false);
                 return true;
             }
             default:
@@ -343,7 +362,7 @@ internal static unsafe class BodyShapeSync
                 _clientSession = 0;
             }
         }
-        if (drop) Native([], replace: true);
+        if (drop) NativeClient([], replace: true);
     }
 
     private static void OnClientTick(in TickInfo _) => ClientTick();
@@ -356,7 +375,7 @@ internal static unsafe class BodyShapeSync
             Received.Clear();
             _clientSession = 0;
         }
-        if (!_host.IsServer) Native([], replace: true);
+        if (!_host.IsServer) NativeClient([], replace: true);
     }
 
     private static void AdoptSessionLocked()
@@ -364,11 +383,24 @@ internal static unsafe class BodyShapeSync
         if (_clientSession == 0) _clientSession = _host.ClientWorldSession;
     }
 
+    private static void NativeClient(IReadOnlyList<BodyShapeRow> rows, bool replace)
+    {
+        Native(rows, replace);
+        NativePhysics(BodyPhysicsNative.ScopeClient, rows, replace);
+    }
+
     private static void Native(IReadOnlyList<BodyShapeRow> rows, bool replace)
     {
         if (_host.Native(rows, replace) || Interlocked.Increment(ref _nativeFaults) > 3) return;
         _host.Log(LogLevel.Info, "some body shapes are not drawn here: native kiln.visuals has no body shape table (an older " +
                                  "core) or holds more than 1024 shaped entities");
+    }
+
+    private static void NativePhysics(uint scope, IReadOnlyList<BodyShapeRow> rows, bool replace)
+    {
+        if (_host.NativePhysics(scope, rows, replace) || Interlocked.Increment(ref _physicsFaults) > 3) return;
+        _host.Log(LogLevel.Info, "some body physics/camera factors are not applied here: native kiln.internal.body_physics is " +
+                                 "missing (an older core) or holds more than 1024 shaped entities");
     }
 
     private static bool Bad(string what)
@@ -459,6 +491,13 @@ internal static unsafe class BodyShapeSync
             fixed (VisualsNative.BodyRow* p = native)
                 return t->BodyShapes(_owner, p, (uint)native.Length, (uint)sizeof(VisualsNative.BodyRow),
                     replace ? VisualsNative.BodyReplace : 0u) == VisualsNative.Ok;
+        }
+
+        public bool NativePhysics(uint scope, IReadOnlyList<BodyShapeRow> rows, bool replace)
+        {
+            if (BodyPhysicsNative.T == null) return false;
+            if (_owner == 0) _owner = Backend.Current.OwnerCreate("kiln.visuals.bodies");
+            return BodyPhysicsNative.SetShapes(_owner, scope, rows, replace);
         }
 
         public void Log(LogLevel level, string text) => Backend.Current.Log(0, level, "looks: " + text);

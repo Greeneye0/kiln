@@ -64,9 +64,9 @@
     }
   },
   "declared": {
-    "symbols": 2452,
-    "constants": 2685,
-    "features": 524
+    "symbols": 2459,
+    "constants": 2694,
+    "features": 526
   },
   "features": {
     "abilities.attributes": true,
@@ -564,6 +564,8 @@
     "vfx.move": true,
     "vfx.play": true,
     "visuals.attachment_draw": true,
+    "visuals.body_camera": true,
+    "visuals.body_colliders": true,
     "visuals.body_colors": true,
     "visuals.colors_preview": true,
     "visuals.equipment": true,
@@ -641,6 +643,7 @@
     "audio/VoiceoverRequest": "0x1261c30",
     "audio/VoiceoverSetPosition": "0x1262b50",
     "audio/VoiceoverUpdate": "0x1262c50",
+    "body/CameraEvaluateProfile": "0xe97270",
     "body/ColorPresetLookup": "0xeaf6d0",
     "body/EquipmentWorker": "0x38e520",
     "body/GradientLookup": "0x2535c0",
@@ -651,6 +654,7 @@
     "body/InstanceSetColor": "0x113c00",
     "body/InstanceSetGradient": "0x114140",
     "body/RenderTransformMatrix": "0xfa29b0",
+    "body/ShapeBuilder": "0xa276b0",
     "build/AllocatorGetStats": "0x8c7180",
     "build/ApplyMaterialsPaid": "0x49c262",
     "build/BaseBrickDecode": "0x10f4f60",
@@ -2200,8 +2204,17 @@
     "audio/vo.start": "0x58",
     "audio/vo.sys": "0x10",
     "audio/vo.volume": "0x708",
+    "body/camera.distance": "0x40",
+    "body/camera.local_xy": "0x34",
+    "body/camera.local_z": "0x3c",
+    "body/camera.pivot_y": "0x30",
+    "body/collider.entity_id": "0x54",
+    "body/collider.flags": "0x78",
+    "body/collider.mirror_flag": "0x2",
     "body/collider.scale": "0x74",
+    "body/collider.shape_count": "0x50",
     "body/collider.template": "0x68",
+    "body/collider.template_hash": "0x4",
     "body/color_map.bits": "0x40",
     "body/color_map.capacity": "0x48",
     "body/color_map.count": "0x8c",
@@ -5182,6 +5195,46 @@
       "features": {
         "ui.backpack_chest_viewport": "static",
         "ui.backpack_scroll": "static"
+      }
+    },
+    "body-camera": {
+      "level": "static",
+      "date": "2026-12-18",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@body/CameraEvaluateProfile.distance": "static",
+        "@body/CameraProfileOffsets": "static",
+        "body/CameraEvaluateProfile": "static"
+      },
+      "constants": {
+        "body/camera.distance": "static",
+        "body/camera.local_xy": "static",
+        "body/camera.local_z": "static",
+        "body/camera.pivot_y": "static"
+      },
+      "features": {
+        "visuals.body_camera": "static"
+      }
+    },
+    "body-physics": {
+      "level": "static",
+      "date": "2026-12-18",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@body/ColliderCreate.entity_id": "static",
+        "@body/ColliderMirror.flags": "static",
+        "@body/ShapeBuilder.template_hash": "static",
+        "body/ShapeBuilder": "static"
+      },
+      "constants": {
+        "body/collider.entity_id": "static",
+        "body/collider.flags": "static",
+        "body/collider.mirror_flag": "static",
+        "body/collider.shape_count": "static",
+        "body/collider.template_hash": "static"
+      },
+      "features": {
+        "visuals.body_colliders": "static"
       }
     },
     "build": {
