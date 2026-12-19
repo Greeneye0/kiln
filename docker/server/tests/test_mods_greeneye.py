@@ -313,6 +313,8 @@ class EngineRuleTests(unittest.TestCase):
                 "emf-loader": ({"name": "MyEMF", "loader": "emf"}, None, "emf/mods/emf-loader"),
                 "emf-version": ({"id": "v", "emfVersion": 2}, None, "emf/mods/emf-version"),
                 "emf-bool": ({"id": "b", "emf": True}, None, "mods/emf-bool"),
+                # an EMF Lua mod: "main" a .lua file (EMF's "emf" key is optional)
+                "emf-lua": ({"id": "emf-lua", "version": "1.0.0", "main": "main.lua"}, None, "emf/mods/emf-lua"),
                 "eml": ({"id": "eml", "entryAssembly": "x.dll"}, None, "kiln/eml/mods/eml"),
                 "flame-like": ({"id": "other", "dll": "o.dll"}, ("o.dll", pe_dll(["Other"])), "mods/flame-like"),
             }
@@ -324,9 +326,19 @@ class EngineRuleTests(unittest.TestCase):
             write_zip(m.mods / "ge-zip.zip", greeneye_files("ge-zip"), top="ge-zip")
             write_zip(m.mods / "emf-zip.zip", {"mod.json": json.dumps({"id": "emf-zip", "dll": "z.dll"}).encode(),
                                                "z.dll": EMF_MOD_DLL}, top="emf-zip")
+            write_zip(m.mods / "emf-lua-zip.zip", {"mod.json": json.dumps({"id": "emf-lua-zip", "version": "1.0.0",
+                                                                            "main": "src/Main.LUA"}).encode(),
+                                                   "src/Main.LUA": b"print(1)"}, top="emf-lua-zip")
             res = m.sync()
-            want = sorted([d for _doc, _dll, d in cases.values()] + ["greeneye/ge-zip", "emf/mods/emf-zip"])
+            want = sorted([d for _doc, _dll, d in cases.values()]
+                          + ["greeneye/ge-zip", "emf/mods/emf-zip", "emf/mods/emf-lua-zip"])
             self.assertEqual(sorted(res["synced"]), want)
+        # a "main" beside another engine's manifest, or with a "dll" (EMF refuses both), names no EMF Lua mod
+        lua = json.dumps({"id": "x", "version": "1.0.0", "main": "main.lua"}).encode()
+        self.assertEqual(mods_sync._classify_mod_json(lua, other_manifest=True), "mods")
+        both = json.dumps({"id": "x", "version": "1.0.0", "main": "main.lua", "dll": "x.dll"}).encode()
+        self.assertEqual(mods_sync._classify_mod_json(both), "mods")
+        self.assertEqual(mods_sync._classify_mod_json(json.dumps({"id": "x", "main": "x.py"}).encode()), "mods")
 
 
 class MultiUnitTests(unittest.TestCase):

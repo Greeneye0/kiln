@@ -102,6 +102,9 @@ MOD_MANIFESTS = (
     "flame.json",
     "shroudtopia.json",
 )
+# The manifests of engines whose folders may also hold a mod.json (Shrouded Engine Tweaks, Flame, Shroudtopia): such a
+# folder's `main` is that engine's, never an EMF Lua mod's.
+OTHER_ENGINE_MANIFESTS = ("init.lua", "flame.json", "shroudtopia.json")
 # A game-folder package's parts: the server's own mod folders, as ALLOWED_MOD_ROOTS (where the sync may write).
 LAYOUT_ROOTS = ALLOWED_MOD_ROOTS
 GREENEYE_LOADER_WHY = "Greeneye Loader, Greeneye's own loader: not installed, Kiln runs Greeneye mods itself (kiln-greeneye)"
@@ -438,10 +441,17 @@ def extract_zip_safely(zip_path: Path, dest_dir: Path, strip_prefix: str = "") -
     return written
 
 
-def _classify_mod_json(mod_json_bytes: bytes, has_native_plugin_ini: bool = False, read: Any = None) -> str:
+def _classify_mod_json(
+    mod_json_bytes: bytes,
+    has_native_plugin_ini: bool = False,
+    read: Any = None,
+    other_manifest: bool = False,
+) -> str:
     """Return destination root ('greeneye', 'emf/mods', 'kiln/eml/mods', or 'mods') from a mod.json. `read(rel, cap)`
     reads a file of the mod's folder: the DLL the mod.json names decides first (GreeneyeModStart: Greeneye Loader's,
-    whose plugin reads `greeneye/`; emf_mod_load: EMF's, `emf/mods/`), as in the launcher's Library."""
+    whose plugin reads `greeneye/`; emf_mod_load: EMF's, `emf/mods/`), as in the launcher's Library. `other_manifest`:
+    the folder also has another engine's manifest (init.lua, flame.json, shroudtopia.json), so a `main` names no EMF
+    Lua mod."""
     doc = _json_doc(mod_json_bytes)
     if doc is None:
         return "mods"
@@ -460,6 +470,11 @@ def _classify_mod_json(mod_json_bytes: bytes, has_native_plugin_ini: bool = Fals
         return "emf/mods"
     if loader == "eml" or has_native_plugin_ini or "entryAssembly" in doc:
         return "kiln/eml/mods"
+    # an EMF Lua mod: "main" a .lua file and no "dll" (EMF refuses both); EMF's lua mod runs it from emf/mods (the
+    # launcher's emf_lua_manifest). A folder with another engine's manifest stays that engine's.
+    main = doc.get("main")
+    if isinstance(main, str) and main.strip().lower().endswith(".lua") and "dll" not in doc and not other_manifest:
+        return "emf/mods"
     return "mods"
 
 
@@ -481,6 +496,7 @@ def _classify_folder(folder: Path, explicit_root: str | None = None) -> str | No
             (folder / "mod.json").read_bytes(),
             has_native_plugin_ini=(folder / "native-plugin.ini").is_file(),
             read=lambda rel, cap: _read_capped(folder / rel, cap),
+            other_manifest=any((folder / n).is_file() for n in OTHER_ENGINE_MANIFESTS),
         )
     if (folder / "init.lua").is_file():
         return "shrouded_engine_tweaks/mods"
@@ -553,6 +569,7 @@ def _detect_zip_layout(zip_path: Path, explicit_root: str | None = None) -> tupl
             mod_bytes,
             has_native_plugin_ini=("native-plugin.ini" in norm_set),
             read=lambda rel, cap: zread(f"{strip_prefix}/{rel}" if strip_prefix else rel, cap),
+            other_manifest=any(n in norm_set for n in OTHER_ENGINE_MANIFESTS),
         )
         return (root, strip_prefix, dest_name)
     if "init.lua" in norm_set:
