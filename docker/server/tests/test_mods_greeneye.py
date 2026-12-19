@@ -150,6 +150,9 @@ class ExportTests(unittest.TestCase):
         self.assertFalse(mods_sync.is_greeneye_loader(KILN_PLUGIN_DLL))
         self.assertFalse(mods_sync.is_greeneye_loader(pe_dll(["Other"], b"some mod")))
         self.assertFalse(mods_sync.is_greeneye_loader(b"greeneye, not a PE image"))
+        # another engine's mod that names Greeneye (built by its author): a mod, never the loader
+        for entry in ("emf_mod_load", "shroudlink_mod_v2", "enshwick_mod_init", "FlameStartRuntime", "CreateModInstance"):
+            self.assertFalse(mods_sync.is_greeneye_loader(pe_dll([entry], b"C:/Users/greeneye/src/x.pdb")), entry)
 
 
 class UniversalPackageTests(unittest.TestCase):
@@ -214,10 +217,16 @@ class UniversalPackageTests(unittest.TestCase):
             (m.mods / "plugins" / "umpdc.dll").write_bytes(GREENEYE_LOADER_DLL)
             write_zip(m.mods / "loader-only.zip", {"dbgcore.dll": GREENEYE_LOADER_DLL})
             (m.mods / "helper.dll").write_bytes(KILN_PLUGIN_DLL)
+            # loose mods of other engines naming Greeneye (built by its author) go where they always went
+            (m.mods / "emf").mkdir()
+            (m.mods / "emf" / "ge-emf.dll").write_bytes(pe_dll(["emf_mod_load"], b"C:/Users/greeneye/ge-emf.pdb"))
+            (m.mods / "shroudlink").mkdir()
+            (m.mods / "shroudlink" / "ge-link.dll").write_bytes(pe_dll(["shroudlink_mod_v2"], b"greeneye"))
             res = m.sync()
             self.assertEqual(sorted(res["skipped"]), sorted(f"{s}: {mods_sync.GREENEYE_LOADER_WHY}" for s in
                                                             ("dbgcore.dll", "plugins/umpdc.dll", "loader-only.zip")))
-            self.assertEqual(m.server_files(), ["kiln/plugins/helper.dll"], "a Kiln plugin naming Greeneye still goes in")
+            self.assertEqual(m.server_files(), ["emf/mods/ge-emf.dll", "kiln/plugins/helper.dll", "shroudlink_mods/ge-link.dll"],
+                             "a Kiln plugin or another engine's mod naming Greeneye still goes in")
             with self.assertRaisesRegex(ValueError, "Greeneye Loader"):
                 mods_sync.source_dests(m.mods / "dbgcore.dll")
 

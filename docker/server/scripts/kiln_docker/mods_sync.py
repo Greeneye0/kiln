@@ -77,6 +77,18 @@ EXPLICIT_KIND_SUBDIRS = {
 GREENEYE_MOD_EXPORT = "GreeneyeModStart"
 EMF_MOD_EXPORT = "emf_mod_load"
 KILN_PLUGIN_EXPORT = "kiln_plugin_main"
+# The entry points of the mods and plugins Kiln hosts (the launcher's engines.rs `detect_dll` takes a DLL with one for that
+# engine's mod, never for a loader): a DLL that exports one is a mod, whatever text it carries (an EMF or shroudlink mod
+# built by Greeneye's author names Greeneye too).
+MOD_ENTRY_EXPORTS = frozenset({
+    GREENEYE_MOD_EXPORT,
+    EMF_MOD_EXPORT,
+    KILN_PLUGIN_EXPORT,
+    "enshwick_mod_abi", "enshwick_mod_query", "enshwick_mod_init",  # Enshwick
+    "FlameStartRuntime",  # Flame
+    "CreateModInstance",  # Shroudtopia
+    "shroudlink_mod_v2", "shroudlink_mod_v1",  # shroudlink
+})
 MAX_DLL_READ = 64 * 1024 * 1024  # a mod DLL larger than this is not read for its exports
 MAX_MANIFEST_READ = 1024 * 1024
 # The manifests that make a folder a mod of its own (a package root with one of these is never a game-folder layout).
@@ -159,12 +171,13 @@ def pe_exports(data: bytes) -> set[str] | None:
 
 def is_greeneye_loader(data: bytes) -> bool:
     """Greeneye Loader itself (dbgcore.dll, or its other proxy names: umpdc.dll, cfgmgr32.dll, dinput8.dll on Linux): a
-    DLL naming Greeneye that is neither a Greeneye mod (GreeneyeModStart) nor a Kiln plugin (kiln-greeneye exports
-    kiln_plugin_main). The launcher tells it by the same text (engines.rs, Greeneye's row: "greeneye"). Kiln runs
-    Greeneye mods itself, and its core loads every DLL in kiln/plugins before it looks for kiln_plugin_main, so the sync
-    never places this one there: it would start a second loader in the server."""
+    DLL naming Greeneye that exports no mod's or plugin's entry point (MOD_ENTRY_EXPORTS: not a Greeneye mod, not
+    kiln-greeneye, which exports kiln_plugin_main, not another engine's mod). The launcher tells it by the same text
+    (engines.rs, Greeneye's row: "greeneye"). Kiln runs Greeneye mods itself, and its core loads every DLL in
+    kiln/plugins before it looks for kiln_plugin_main, so the sync never places this one there: it would start a second
+    loader in the server."""
     exports = pe_exports(data)
-    if exports is None or GREENEYE_MOD_EXPORT in exports or KILN_PLUGIN_EXPORT in exports:
+    if exports is None or exports & MOD_ENTRY_EXPORTS:
         return False
     return b"greeneye" in data.lower()
 
