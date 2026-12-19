@@ -11,7 +11,7 @@ namespace kiln::gate::functions {
 namespace save::beginNewCharacter {
 
 inline constexpr const char* kId = "save.beginNewCharacter";
-inline constexpr uint32_t kStableId = 0x00360278u;
+inline constexpr uint32_t kStableId = 0x0036027du;
 inline constexpr const char* kSymbol = "save/BeginNewCharacter";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
@@ -139,7 +139,7 @@ inline CallResult<void*> invoke_for_test(void* resultOut, void* saveSystem, cons
 namespace save::finishNewCharacter {
 
 inline constexpr const char* kId = "save.finishNewCharacter";
-inline constexpr uint32_t kStableId = 0x00360279u;
+inline constexpr uint32_t kStableId = 0x0036027eu;
 inline constexpr const char* kSymbol = "save/FinishNewCharacter";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
@@ -253,7 +253,7 @@ inline CallResult<void> invoke_for_test(void* saveSystem, const void* nameSpan, 
 namespace save::cancelNewCharacter {
 
 inline constexpr const char* kId = "save.cancelNewCharacter";
-inline constexpr uint32_t kStableId = 0x0036027au;
+inline constexpr uint32_t kStableId = 0x0036027fu;
 inline constexpr const char* kSymbol = "save/CancelNewCharacter";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
@@ -376,7 +376,7 @@ inline CallResult<void*> invoke_for_test(void* resultOut, void* saveSystem, uint
 namespace save::resolveCharacterSlot {
 
 inline constexpr const char* kId = "save.resolveCharacterSlot";
-inline constexpr uint32_t kStableId = 0x0036027bu;
+inline constexpr uint32_t kStableId = 0x00360280u;
 inline constexpr const char* kSymbol = "save/ResolveCharacterSlot";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;

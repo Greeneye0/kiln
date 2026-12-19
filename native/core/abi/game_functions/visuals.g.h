@@ -666,7 +666,7 @@ inline CallResult<uint32_t> invoke_for_test(const void* registry, uint32_t color
 namespace visuals::bodyShapeBuilder {
 
 inline constexpr const char* kId = "visuals.bodyShapeBuilder";
-inline constexpr uint32_t kStableId = 0x00360272u;
+inline constexpr uint32_t kStableId = 0x00360287u;
 inline constexpr const char* kSymbol = "body/ShapeBuilder";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;
@@ -774,7 +774,7 @@ inline CallResult<void> invoke_for_test(void* record, const void* pose, const vo
 namespace visuals::cameraEvaluateProfile {
 
 inline constexpr const char* kId = "visuals.cameraEvaluateProfile";
-inline constexpr uint32_t kStableId = 0x00360273u;
+inline constexpr uint32_t kStableId = 0x00360288u;
 inline constexpr const char* kSymbol = "body/CameraEvaluateProfile";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_JOB_WORKER;

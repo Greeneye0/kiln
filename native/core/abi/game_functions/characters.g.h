@@ -375,7 +375,7 @@ inline CallResult<void*> invoke_for_test(void* resultOut, void* blob, void* serv
 namespace characters::applyPresetToSetup {
 
 inline constexpr const char* kId = "characters.applyPresetToSetup";
-inline constexpr uint32_t kStableId = 0x0036027cu;
+inline constexpr uint32_t kStableId = 0x00360281u;
 inline constexpr const char* kSymbol = "characters/ApplyPresetToSetup";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
@@ -445,7 +445,7 @@ inline CallResult<bool> invoke_for_test(void* outSetup, uint32_t presetId, const
 namespace characters::presetVisuals {
 
 inline constexpr const char* kId = "characters.presetVisuals";
-inline constexpr uint32_t kStableId = 0x0036027du;
+inline constexpr uint32_t kStableId = 0x00360282u;
 inline constexpr const char* kSymbol = "characters/PresetVisuals";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;

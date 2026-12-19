@@ -12976,7 +12976,7 @@ inline CallResult<void*> invoke_for_test(uint8_t type, uint8_t param, uintptr_t 
 namespace ui::customizationPage {
 
 inline constexpr const char* kId = "ui.customizationPage";
-inline constexpr uint32_t kStableId = 0x00360272u;
+inline constexpr uint32_t kStableId = 0x00360277u;
 inline constexpr const char* kSymbol = "ui/CustomizationPage";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -13119,7 +13119,7 @@ inline CallResult<void*> invoke_for_test(void* resultOut, void* viewOut, void* d
 namespace ui::buildCustomizationTabs {
 
 inline constexpr const char* kId = "ui.buildCustomizationTabs";
-inline constexpr uint32_t kStableId = 0x00360273u;
+inline constexpr uint32_t kStableId = 0x00360278u;
 inline constexpr const char* kSymbol = "ui/BuildCustomizationTabs";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -13233,7 +13233,7 @@ inline CallResult<void> invoke_for_test(void* tabs, uint8_t mode, uintptr_t kiln
 namespace ui::customizationTabBar {
 
 inline constexpr const char* kId = "ui.customizationTabBar";
-inline constexpr uint32_t kStableId = 0x00360274u;
+inline constexpr uint32_t kStableId = 0x00360279u;
 inline constexpr const char* kSymbol = "ui/CustomizationTabBar";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -13375,7 +13375,7 @@ struct tap_iconDraw {
 namespace ui::customizationOptionGrid {
 
 inline constexpr const char* kId = "ui.customizationOptionGrid";
-inline constexpr uint32_t kStableId = 0x00360275u;
+inline constexpr uint32_t kStableId = 0x0036027au;
 inline constexpr const char* kSymbol = "ui/CustomizationOptionGrid";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -13468,7 +13468,7 @@ inline CallResult<bool> invoke_for_test(void* state, const void* tab, uintptr_t 
 namespace ui::barberPage {
 
 inline constexpr const char* kId = "ui.barberPage";
-inline constexpr uint32_t kStableId = 0x00360276u;
+inline constexpr uint32_t kStableId = 0x0036027bu;
 inline constexpr const char* kSymbol = "ui/BarberPage";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -13582,7 +13582,7 @@ inline CallResult<void> invoke_for_test(void* arg1, void* arg2, uintptr_t kiln_c
 namespace ui::pushCustomizationUpdate {
 
 inline constexpr const char* kId = "ui.pushCustomizationUpdate";
-inline constexpr uint32_t kStableId = 0x00360277u;
+inline constexpr uint32_t kStableId = 0x0036027cu;
 inline constexpr const char* kSymbol = "ui/PushCustomizationUpdate";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -13720,7 +13720,7 @@ inline CallResult<void> invoke_for_test(void* uiApp, const void* draft, uint8_t 
 namespace ui::gridLayout {
 
 inline constexpr const char* kId = "ui.gridLayout";
-inline constexpr uint32_t kStableId = 0x0036027eu;
+inline constexpr uint32_t kStableId = 0x00360283u;
 inline constexpr const char* kSymbol = "ui/GridLayout";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -13790,7 +13790,7 @@ inline CallResult<void*> invoke_for_test(void* frame, uint32_t columns, uint64_t
 namespace ui::fillRect {
 
 inline constexpr const char* kId = "ui.fillRect";
-inline constexpr uint32_t kStableId = 0x0036027fu;
+inline constexpr uint32_t kStableId = 0x00360284u;
 inline constexpr const char* kSymbol = "ui/FillRect";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -13857,7 +13857,7 @@ inline CallResult<void> invoke_for_test(void* frame, const void* color, uintptr_
 namespace ui::drawImage {
 
 inline constexpr const char* kId = "ui.drawImage";
-inline constexpr uint32_t kStableId = 0x00360280u;
+inline constexpr uint32_t kStableId = 0x00360285u;
 inline constexpr const char* kSymbol = "ui/DrawImage";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -13925,7 +13925,7 @@ inline CallResult<void> invoke_for_test(void* frame, const void* imageId, const 
 namespace ui::clickTest {
 
 inline constexpr const char* kId = "ui.clickTest";
-inline constexpr uint32_t kStableId = 0x00360281u;
+inline constexpr uint32_t kStableId = 0x00360286u;
 inline constexpr const char* kSymbol = "ui/ClickTest";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;

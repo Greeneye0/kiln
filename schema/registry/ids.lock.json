@@ -8934,7 +8934,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.40",
+      "version": "0.1.42",
       "since": "0.1.0",
       "history": [
         {
@@ -9059,6 +9059,12 @@
         },
         {
           "version": "0.1.40"
+        },
+        {
+          "version": "0.1.41"
+        },
+        {
+          "version": "0.1.42"
         }
       ],
       "fields": {
@@ -10229,7 +10235,9 @@
           "modes": [
             "call"
           ],
-          "taps": [],
+          "taps": [
+            "hairGradient"
+          ],
           "thread": "render",
           "params": [
             "preview:opaquePtr@rcx",
@@ -10240,7 +10248,21 @@
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [
+            {
+              "name": "hairGradient",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "slot:u8@r12b",
+                "context:opaquePtr@r14",
+                "texture:u32@eax"
+              ],
+              "writes": [
+                "texture:u32@eax"
+              ]
+            }
+          ]
         },
         "preview.render": {
           "id": 48,
@@ -25904,6 +25926,427 @@
             "colorId:u32@edx"
           ],
           "returns": "u32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.customizationPage": {
+          "id": 631,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/CustomizationPage",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "resultOut:opaquePtr@rcx",
+            "viewOut:opaquePtr@rdx",
+            "draft:opaquePtr@r8",
+            "hints:opaquePtr@r9",
+            "nameSpan:constOpaquePtr@stack0",
+            "mode:u8@stack1",
+            "reset:u8@stack2"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 3,
+          "tapMasks": []
+        },
+        "ui.buildCustomizationTabs": {
+          "id": 632,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/BuildCustomizationTabs",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "tabs:opaquePtr@rcx",
+            "mode:u8@edx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.customizationTabBar": {
+          "id": 633,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/CustomizationTabBar",
+          "modes": [
+            "override"
+          ],
+          "taps": [
+            "iconDraw"
+          ],
+          "thread": "clientMain",
+          "params": [
+            "state:opaquePtr@rcx",
+            "entries:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "iconDraw",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "imageIdPtr:opaquePtr@rax",
+                "frame:opaquePtr@rbp",
+                "stack:opaquePtr@rsp"
+              ],
+              "writes": []
+            }
+          ]
+        },
+        "ui.customizationOptionGrid": {
+          "id": 634,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/CustomizationOptionGrid",
+          "modes": [
+            "override"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "state:opaquePtr@rcx",
+            "tab:constOpaquePtr@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.barberPage": {
+          "id": 635,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/BarberPage",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "arg1:opaquePtr@rcx",
+            "arg2:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.pushCustomizationUpdate": {
+          "id": 636,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PushCustomizationUpdate",
+          "modes": [
+            "call",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiApp:opaquePtr@rcx",
+            "draft:constOpaquePtr@rdx",
+            "hasSetup:u8@r8b"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "save.beginNewCharacter": {
+          "id": 637,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "save/BeginNewCharacter",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "resultOut:sretPtr@rcx",
+            "saveSystem:opaquePtr@rdx",
+            "nameSpan:constOpaquePtr@r8",
+            "slot:u16@r9w"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "save.finishNewCharacter": {
+          "id": 638,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "save/FinishNewCharacter",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "saveSystem:opaquePtr@rcx",
+            "nameSpan:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "save.cancelNewCharacter": {
+          "id": 639,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "save/CancelNewCharacter",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "resultOut:sretPtr@rcx",
+            "saveSystem:opaquePtr@rdx",
+            "slot:u16@r8w"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "save.resolveCharacterSlot": {
+          "id": 640,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "save/ResolveCharacterSlot",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "saveSystem:opaquePtr@rcx",
+            "slot:u16@dx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "characters.applyPresetToSetup": {
+          "id": 641,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "characters/ApplyPresetToSetup",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "outSetup:opaquePtr@rcx",
+            "presetId:u32@edx",
+            "presetRegistry:constOpaquePtr@r8"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "characters.presetVisuals": {
+          "id": 642,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "characters/PresetVisuals",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "outSlots:opaquePtr@rcx",
+            "presetId:u32@edx",
+            "presetRegistry:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.gridLayout": {
+          "id": 643,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/GridLayout",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "columns:u32@edx",
+            "spacing:u64@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.fillRect": {
+          "id": 644,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FillRect",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "color:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.drawImage": {
+          "id": 645,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/DrawImage",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "imageId:constOpaquePtr@rdx",
+            "color:constOpaquePtr@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.clickTest": {
+          "id": 646,
+          "since": "0.1.41",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/ClickTest",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "outState:opaquePtr@rdx",
+            "arg3:u8@r8b",
+            "arg4:u8@r9b"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "visuals.bodyShapeBuilder": {
+          "id": 647,
+          "since": "0.1.42",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "body/ShapeBuilder",
+          "modes": [
+            "observe",
+            "before"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "record:opaquePtr@rcx",
+            "pose:constOpaquePtr@rdx",
+            "hashOpt:constOpaquePtr@r8",
+            "world:opaquePtr@r9"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "visuals.cameraEvaluateProfile": {
+          "id": 648,
+          "since": "0.1.42",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/CameraEvaluateProfile",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "cameraTable:opaquePtr@rcx",
+            "cameraState:opaquePtr@rdx",
+            "outProfile:opaquePtr@r8",
+            "evalCtx:constOpaquePtr@r9"
+          ],
+          "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
