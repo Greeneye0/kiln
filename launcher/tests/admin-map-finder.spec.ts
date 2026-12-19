@@ -7,7 +7,8 @@
 //     (data and icons at the build the host names) and draws its icons; an icon the API lacks is a dot;
 //   - an icon that failed is not asked again when its row mounts again (the tab switched away and back);
 //   - a host that learns its roots after the page opened (Kilnwarden reads its owner's setting after the sign-in) is
-//     picked up; an API that does not answer (offline) says so, and "Retry" loads it once it answers.
+//     picked up; an API that does not answer (offline) says so, and "Retry" loads it once it answers;
+//   - a waypoint without the art's icon is a gold dot on the map, not a broken picture.
 // Synthetic data and pictures only: no game art. The asset API is the test's own (page.route), never the network: every
 // request to it is answered here, and nothing asks `latest` (Playwright does not route the request a fulfilled redirect
 // leads to, so the redirect to a concrete build and its pinning are unit/admin-map-finder.test.ts's).
@@ -153,9 +154,14 @@ test("no map art: the Find tab reads the host's asset API at its build and draws
 
 test("a host without the asset API and no map art: the Find tab says the data is missing (not loading forever)", async ({ page }) => {
   await page.route("**/assets-local/**", (route) => route.fulfill({ status: 404, body: "" }));
+  // a waypoint: without the art's waypoint icon the map draws its gold dot, not a broken picture
+  await page.addInitScript(() => localStorage.setItem("kiln.admin.history.v1.lab", JSON.stringify({ waypoints: [{ name: "Finder test cairn", pos: { x: 5120, y: 50, z: 5120 }, at: 1764000000 }] })));
   await open(page, []);
   await expect(page.locator(".ka-map-panel")).toContainText("The finder's data", LOAD);
   await expect(page.locator("[data-find-problem]")).toHaveAttribute("data-find-problem", "missing");
+  const wp = page.locator(".ka-wp", { hasText: "Finder test cairn" });
+  await expect(wp.locator(".ka-wp-dot")).toBeVisible(LOAD);
+  await expect(wp.locator("img")).toHaveCount(0);
 });
 
 test("a host that gives its roots after the page opened (Kilnwarden after the sign-in): the Find tab picks them up", async ({ page }) => {

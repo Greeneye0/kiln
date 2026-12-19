@@ -293,6 +293,9 @@ export class MapEngine {
   findSrc: FindSource | null = null;
   /** the latest loadFind (an earlier one still on its way changes nothing) */
   private findGen = 0;
+  /** the waypoints on the map, and whether a rebuild waits for their icon's failure (setWaypoints) */
+  private waypointsShown: { name: string; pos: AdminPos }[] = [];
+  private waypointWatch = false;
   dropsBy: Record<string, string[]> = {};
   private PTS: Uint16Array | null = null;
   private CH: { items: Record<string, number[]>; chests: [number, number, number, number, number][] } | null = null;
@@ -834,13 +837,21 @@ export class MapEngine {
     }
   }
 
-  /** The admin's waypoints (the launcher's history of the server). */
+  /** The admin's waypoints (the launcher's history of the server). The map art's waypoint icon, else (no art: a
+   *  rented server's Kilnwarden) a gold dot: never a broken picture; drawn again once when the icon fails. */
   setWaypoints(waypoints: { name: string; pos: AdminPos }[]) {
+    this.waypointsShown = waypoints;
     this.worldLayer.clearLayers();
+    const wp = this.artImg("g-mapmarker_waypoint.webp");
+    if (wp && !wp.failed && !wp.complete && !this.waypointWatch) {
+      this.waypointWatch = true;
+      wp.addEventListener("error", () => { if (wp.failed) this.setWaypoints(this.waypointsShown); });
+    }
+    const pic = wp && !wp.failed ? `<img src="${esc(wp.urls[0])}" alt="">` : '<i class="ka-wp-dot"></i>';
     for (const w of waypoints) {
       const mk = L.marker(this.toLL(w.pos.x, w.pos.z), {
         pane: "live", zIndexOffset: 8000, keyboard: false,
-        icon: L.divIcon({ className: "ka-wp", iconSize: [26, 26], iconAnchor: [13, 24], html: `<img src="${this.root}i/g-mapmarker_waypoint.webp" alt=""><span>${esc(w.name)}</span>` }),
+        icon: L.divIcon({ className: "ka-wp", iconSize: [26, 26], iconAnchor: [13, 24], html: `${pic}<span>${esc(w.name)}</span>` }),
       }).bindTooltip(() => tip(w.name, esc(tr("admin.map.waypoint")), `<em>${esc(posTxt(w.pos))}</em>`), { direction: "top", offset: [0, -24], className: "ka-tip" }).addTo(this.worldLayer);
       const open = (e: L.LeafletMouseEvent) => { this.stop(e); this.cb.menu({ kind: "waypoint", name: w.name, pos: w.pos }, this.point(e)); };
       mk.on("click", open);
