@@ -190,7 +190,11 @@ test("skill tree keeps its own right-click level control", async ({ page }) => {
 test("Deck Start, keyboard, native B and tap-and-hold stay distinct", async ({ page }) => {
   await open(page, "/deck/mods");
   const row = page.locator("[data-deck-id^=mod-]").first();
-  await row.press("ContextMenu");
+  // The list arrives before the loaded profile. A disabled mod cannot take focus yet.
+  await expect(row).toBeEnabled();
+  await row.focus();
+  await expect(row).toBeFocused();
+  await page.keyboard.press("ContextMenu");
   await expect(page.locator('[data-deck-dialog="menu"]')).toBeVisible();
   await expect(popup(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
