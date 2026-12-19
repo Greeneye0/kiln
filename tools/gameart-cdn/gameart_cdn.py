@@ -481,6 +481,8 @@ def map_art_files(src: Path) -> tuple[dict[str, tuple[Path, str, int]], dict[str
     {id: (file, ext, size)}, and what was left out by reason. Raises MapArtRefused for what must never be packed:
     a symbolic link, a font under a name the kind serves, a file over MAP_ART_MAX_FILE, too many files or bytes, a
     file whose content is not its format, or a relief that is not complete."""
+    if src.is_symlink():
+        raise MapArtRefused(f"{src.name}: a link (the packer reads only the art's own files)")
     if not src.is_dir():
         raise MapArtRefused(f"{src} is not a folder")
     picked: dict[str, tuple[Path, str, int]] = {}
@@ -542,7 +544,9 @@ def pack_map_art(pack: Pack, src: Path, generated: str, game: dict) -> dict:
     entries: dict[str, dict] = {}
     groups: dict[str, dict[str, int]] = {}
     for id_, (f, ext, size) in files.items():
-        data = f.read_bytes()
+        # never more than the size checked (a file that grew since is refused, not read whole)
+        with open(f, "rb") as fh:
+            data = fh.read(size + 1)
         if len(data) != size:
             raise MapArtRefused(f"{id_}.{ext} changed while it was packed")
         if ext == "json":

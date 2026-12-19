@@ -190,6 +190,15 @@ class MapArtTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("tiles/2: a link", err)
         self.assertNoPack()
+        (self.art / "map" / "tiles" / "2").unlink()
+        # the map folder itself a link (to a copy elsewhere): refused too
+        real = self.tmp / "elsewhere"
+        (self.art / "map").rename(real)
+        os.symlink(real, self.art / "map")
+        code, _, err = self.pack()
+        self.assertEqual(code, 2)
+        self.assertIn("map: a link", err)
+        self.assertNoPack()
 
     def test_names_outside_the_layout_are_left_out(self):
         for rel in ("tiles/0/evil name.webp", "gpu/d/0_0_0.webp", "game/other.json", "i/g-x.png", "notes.txt", "gpu/base.json"):

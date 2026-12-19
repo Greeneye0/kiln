@@ -110,7 +110,7 @@ export function blobKey(sha256: string, ext: string): string {
 // ------------------------------------------------------------------------------------- per-isolate memory (memo)
 
 const BUILDS_TTL_MS = 60_000;
-// every kind's latest build stays read (five kinds); the bytes kept are capped too, since a kind's manifest may be up to
+// every kind's latest build stays read (six kinds); the bytes kept are capped too, since a kind's manifest may be up to
 // its maxManifestBytes (8 MiB) and the parsed copy is a few times its text: eight of the largest would not fit an isolate
 const MANIFESTS_KEPT = 8;
 const MANIFEST_BYTES_KEPT = 16 << 20;

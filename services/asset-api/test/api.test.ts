@@ -238,8 +238,29 @@ describe("map-art", () => {
     // the page reads both headers across origins
     expect(other.headers.get("Access-Control-Expose-Headers")).toContain("Kiln-Asset-Build");
     expect(other.headers.get("Access-Control-Expose-Headers")).toContain("Kiln-Asset-Fallback");
+    // `latest` is cached briefly (a new build is picked up within a minute), a concrete build's files and manifest a year
+    expect(latest.headers.get("Cache-Control")).toBe("public, max-age=60");
+    const man = await get("/v1/map-art/1326332/manifest.json");
+    expect([man.status, man.headers.get("Cache-Control")]).toEqual([200, "public, max-age=31536000, immutable"]);
+    // the page's probe is a HEAD: redirected the same way, and answered without a body at the build
+    const headLatest = await get("/v1/map-art/latest/gpu/d/0_0.webp", { method: "HEAD" });
+    expect([headLatest.status, headLatest.headers.get("Location"), await headLatest.text()]).toEqual([302, "/v1/map-art/1326332/gpu/d/0_0.webp", ""]);
     const head = await get("/v1/map-art/1326332/gpu/d/0_0.webp", { method: "HEAD" });
     expect([head.status, await head.text(), head.headers.get("Content-Type")]).toEqual([200, "", "image/webp"]);
+  });
+
+  test("its redirects stay on the API: a path of this kind at the latest build, never another site", async () => {
+    for (const p of ["latest/gpu/base.bin", "latest/game/lang/de-DE.json", "1330000/tiles/3/9_9.webp", "999/i/g-icon_chest-gold.webp", "latest/manifest.json"]) {
+      const r = await get(`/v1/map-art/${p}`);
+      const to = r.headers.get("Location") ?? "";
+      expect([p, r.status]).toEqual([p, 302]);
+      expect(to.startsWith("/v1/map-art/1326332/") && !to.startsWith("//") && !to.includes("..")).toBe(true);
+      expect(to).toBe(`/v1/map-art/1326332/${p.slice(p.indexOf("/") + 1)}`);
+    }
+    // a path that is not one of the kind's is a 404 at `latest` too (no redirect to follow)
+    for (const p of ["latest/fonts/harmonique.otf", "latest//assets.example/x.webp", "latest/game/markers.bin"]) {
+      expect([p, (await get(`/v1/map-art/${p}`)).status]).toEqual([p, 404]);
+    }
   });
 
   test("never the fonts, the finder's data or icons, or a path outside the layout; none reaches the bucket", async () => {
