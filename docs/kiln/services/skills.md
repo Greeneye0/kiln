@@ -263,28 +263,31 @@ kiln#355 (cykel-far): a 13th spec wedge whose start sits on the inner ring with 
 { "format": 1,
   "gameTree": {
     "nodes": [
-      { "guid": "35500000-0000-4000-8000-000000000001", "name": "sb_root", "type": "Root", "position": [4100, 2600],
+      { "guid": "35500000-0000-4000-8000-000000000001", "name": "sb_root", "type": "Root", "position": [4000, 3355],
         "like": "0xcfa5985b", "color": "#b04cff",
         "texts": { "en": { "name": "Spellblade", "description": "Start of the Spellblade path." } } },
-      { "guid": "35500000-0000-4000-8000-000000000002", "name": "sb_first", "from": ["sb_root"], "cost": 1,
-        "attribute": "Strength", "amount": 1 },
-      { "guid": "35500000-0000-4000-8000-000000000003", "name": "sb_edge", "from": ["sb_first"], "cost": 2, "maxLevel": 3,
-        "attribute": "Intelligence", "amount": 1 } ] } }
+      { "guid": "35500000-0000-4000-8000-000000000002", "name": "sb_first", "from": ["sb_root"], "position": [4000, 3132],
+        "cost": 1, "attribute": "Strength", "amount": 1 },
+      { "guid": "35500000-0000-4000-8000-000000000003", "name": "sb_edge", "from": ["sb_first"], "offset": [0, -180], "cost": 2,
+        "maxLevel": 3, "attribute": "Intelligence", "amount": 1 } ] } }
 ```
 ```csharp
 GameTree.Define(new GameNodeDefinition
 {
-    Guid = new Guid("35500000-0000-4000-8000-000000000001"), Name = "sb_root", Type = "Root", Position = (4100, 2600),
+    Guid = new Guid("35500000-0000-4000-8000-000000000001"), Name = "sb_root", Type = "Root", Position = (4000, 3355),
     Like = "0xcfa5985b", Color = new Color(0xb0, 0x4c, 0xff),
 });
 GameTree.Define(new GameNodeDefinition
 {
-    Guid = new Guid("35500000-0000-4000-8000-000000000002"), Name = "sb_first", From = ["sb_root"], Cost = 1,
-    Attribute = new Guid("64810163-59a0-4b55-82b9-5bb6290b22d7"), Amount = 1,  // Strength
+    Guid = new Guid("35500000-0000-4000-8000-000000000002"), Name = "sb_first", From = ["sb_root"], Position = (4000, 3132),
+    Cost = 1, Attribute = new Guid("64810163-59a0-4b55-82b9-5bb6290b22d7"), Amount = 1,  // Strength
 });
 ```
-The position is an example: read the game's roots' positions from `SkillTreeCanvas.Nodes` (`Type` `Root`) and put yours on
-their ring. A [label](#the-skills-pages-labels-and-node-colours-since-020-dev334) names the wedge like the game's own.
+`[4000, 3355]` is about 645 tree units straight out from the centre (4000, 4000): the ring the game's roots sit on, with the
+first node about 868 out, as the game's spec nodes are. Pick your wedge's angle: `SkillTreeCanvas.Nodes` lists the game's roots
+(`Type` `SkillNodeType.Root`) with their positions. `like` gives the root that node's icon (here a Mage Intelligence node;
+`like` one of the game's roots for their look). A [label](#the-skills-pages-labels-and-node-colours-since-020-dev334) names the
+wedge like the game's own.
 
 - **A root is never taken, as the game's own aren't.** It has no cost, no levels and no effect that runs, and it is never in a
   character's list, so nothing about it is saved. Its neighbours can be learned from the start, like the nodes next to a game
@@ -308,10 +311,15 @@ their ring. A [label](#the-skills-pages-labels-and-node-colours-since-020-dev334
 - **Removing the mod** leaves every save valid: no root was ever stored; the section's shadow levels stay in carried data,
   not applied, their points free; a game node that only the root's bridge reached is taken out at the next join and its
   points come back.
-- **No Kiln limit** on how many: each mod may define its own. The game's page keeps 32 roots (the game uses 12); past that,
+- **No Kiln limit** on how many: each mod may define its own. The game's page keeps 32 roots (the game uses 12), so 20 mods'
+  roots fit; past that,
   [`skills.page_overflow`](#the-skills-page-past-256-nodes-skillspage_overflow-since-020-dev33) keeps them all on qualified
-  clients.
-- `GameTree.Definitions`' JSON marks it `"root": true`.
+  clients. Without it the page keeps the first 32 it reads and stops there (never past its table): every root still draws and
+  opens the nodes next to it, but the page's respec check misses the others, so it may refuse to unlearn a node that hangs only
+  on one. The server's check is unaffected. kiln.log says so (a warning on such a client, a note on a dedicated server).
+- `SkillTreeCanvas.Nodes` lists it with `Type` `SkillNodeType.Root`, as the game's roots.
+- `GameTree.Simulate` runs on a scratch copy with no player, so it stays the game's own check there (as for kiln#323's bridges):
+  a game node only a root's bridge reaches is not connected in a simulation.
 
 ### kiln#236: open
 What the issue asked that this release does not do, and what each would take:
