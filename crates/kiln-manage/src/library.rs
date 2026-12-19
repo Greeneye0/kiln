@@ -3774,6 +3774,20 @@ fn read_manifest_json(kind: ModKind, folder: &Path) -> Option<serde_json::Value>
     crate::jsonc::parse(&crate::manifest::read_text(&folder.join(file)).ok()?).ok()
 }
 
+/// The name an entry is listed under: its record's. An entry Kiln imported from an archive's top before it named such a
+/// mod after the archive (0.2.0-dev.33.18) was recorded under Kiln's unpack folder (`.kiln-unpack-<random>`, a name the
+/// player never saw): it is listed under the archive's name without its version, as an import names it now. Its id
+/// stays (profiles, servers and packs name it); the same archive added again is an entry under the archive's id.
+fn shown_name(rec: &ImportRecord) -> Option<String> {
+    let name = rec.name.clone()?;
+    if !is_unpack_folder_name(&name) {
+        return Some(name);
+    }
+    let from = rec.source.as_ref().filter(|s| s.kind == "file").map(|s| Path::new(&s.from));
+    from.filter(|p| is_archive(p)).and_then(|p| archive_name(p)).map(|n| package_stem(&n).to_string())
+        .filter(|n| !n.trim().is_empty()).or(Some(name))
+}
+
 pub fn list(dirs: &DataDirs, kind: Option<ModKind>) -> Result<Vec<LibraryEntry>> {
     let kinds: Vec<ModKind> = match kind {
         Some(k) => vec![k],
@@ -3796,7 +3810,7 @@ pub fn list(dirs: &DataDirs, kind: Option<ModKind>) -> Result<Vec<LibraryEntry>>
             let is_kept = |rec: &ImportRecord| kept.contains_key(&crate::kept::info_key(k, &id, &rec.hash));
             versions.sort_by(|a, b| is_kept(&a.1).cmp(&is_kept(&b.1))
                 .then_with(|| crate::bundle::compare_versions(&b.1.version, &a.1.version)).then_with(|| b.1.imported.cmp(&a.1.imported)));
-            let name = versions.first().and_then(|v| v.1.name.clone()).unwrap_or_else(|| id.clone());
+            let name = versions.first().and_then(|v| shown_name(&v.1)).unwrap_or_else(|| id.clone());
             let kept_of = |hash: &str| kept.get(&crate::kept::info_key(k, &id, hash)).cloned();
             let versions = versions
                 .into_iter()
