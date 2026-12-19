@@ -409,7 +409,14 @@ const TILES = process.env.KILN_CHAR3D_TILES ?? "";
 const DEBUG_VIEWS = (process.env.KILN_CHAR3D_DEBUGVIEWS ?? "").split(",").filter(Boolean);
 const FIDELITY_ONLY = (process.env.KILN_CHAR3D_PRESETS ?? "").split(",").filter(Boolean).map(Number);
 
-type Score = { colour: number; ssim: number; iou: number; dL: number; da: number; db: number; cells: number; pixels: number };
+type Draw = { n: number; id: string; gender: string; model: any };
+/** The fidelity tests' inputs are all on this machine (the PC): lane 1's art, draws.json and the game's tiles. Anywhere
+ *  else they skip, never fail. */
+const realInputs = () => {
+  const art = process.env.KILN_CHAR3D_ART ?? "", draws = process.env.KILN_CHAR3D_DRAWS ?? "";
+  return !!art && !!draws && !!TILES && existsSync(join(art, "index.json")) && existsSync(draws) && existsSync(TILES);
+};
+const drawsOf = () => JSON.parse(readFileSync(process.env.KILN_CHAR3D_DRAWS!, "utf8")) as Draw[];
 
 /** Serves lane 1's art (/real-client/...) and the game's tiles (/real-tiles/<id>.webp) from the PC's folders. */
 async function serveArt(page: Page, art: string, tiles: string) {
@@ -514,8 +521,8 @@ const mean = (v: number[]) => v.reduce((x, y) => x + y, 0) / (v.length || 1);
 test.describe("fidelity (PC only)", () => {
   test("the 25 creator presets against the game's own tiles: colour, SSIM, framing", async ({ page }) => {
     const ART = process.env.KILN_CHAR3D_ART ?? "";
-    const DRAWS = process.env.KILN_CHAR3D_DRAWS ? JSON.parse(readFileSync(process.env.KILN_CHAR3D_DRAWS, "utf8")) as { n: number; id: string; gender: string; model: any }[] : [];
-    test.skip(!ART || !DRAWS.length || !TILES, "needs KILN_CHAR3D_ART, KILN_CHAR3D_DRAWS (tests/char3d/real-draws.ts) and KILN_CHAR3D_TILES");
+    test.skip(!realInputs(), "needs the PC's real art and the game's tiles: KILN_CHAR3D_ART, KILN_CHAR3D_DRAWS (tests/char3d/real-draws.ts) and KILN_CHAR3D_TILES, all present");
+    const DRAWS = drawsOf();
     test.setTimeout(3_600_000);
     mkdirSync(join(OUT, "side-by-side"), { recursive: true });
     if (DEBUG_VIEWS.length) mkdirSync(join(OUT, "debug"), { recursive: true });
@@ -563,9 +570,10 @@ test.describe("fidelity (PC only)", () => {
 test.describe("lighting basis (PC only)", () => {
   test("each light alone over the 25 creator presets, linear", async ({ page }) => {
     const ART = process.env.KILN_CHAR3D_ART ?? "";
-    const BASIS = process.env.KILN_CHAR3D_BASIS ? JSON.parse(readFileSync(process.env.KILN_CHAR3D_BASIS, "utf8")) as { name: string; patch: any }[] : [];
-    const DRAWS = process.env.KILN_CHAR3D_DRAWS ? JSON.parse(readFileSync(process.env.KILN_CHAR3D_DRAWS, "utf8")) as { n: number; id: string; gender: string; model: any }[] : [];
-    test.skip(!ART || !DRAWS.length || !TILES || !BASIS.length, "runs when asked: KILN_CHAR3D_BASIS (with the fidelity test's inputs)");
+    const basisFile = process.env.KILN_CHAR3D_BASIS ?? "";
+    test.skip(!basisFile || !existsSync(basisFile) || !realInputs(), "runs when asked: KILN_CHAR3D_BASIS (with the fidelity test's inputs)");
+    const BASIS = JSON.parse(readFileSync(basisFile, "utf8")) as { name: string; patch: any }[];
+    const DRAWS = drawsOf();
     test.setTimeout(7_200_000);
     await serveArt(page, ART, TILES);
     const raw = JSON.parse(readFileSync(join(ART, "index.json"), "utf8"));
