@@ -650,15 +650,19 @@ inbox, other games forwarded), tests and the real-API checklist. Mod authors: [c
   `ConfigDocument` for `<game>/kiln/kiln.json` (JSONC value-token edits, comments kept; validated with
   `kiln_manage::config::check_value` against the built-in snapshot).
 - `app_assets_status()` → `AssetsStatus {root, editor: {present, bytes, source, build, gameBuild, current, ...},
-  admin: {map, catalog, bytes, ...}}`; `app_assets_import(kind: "editor" | "admin", from)` → TaskId (result
-  AssetsStatus): `from` null extracts the art from the user's installed client ([gameart.md](gameart.md));
+  admin: {map, catalog, bytes, ...}, character: {present, bytes, current, problems, ...}}`;
+  `app_assets_import(kind: "editor" | "admin" | "character", from)` → TaskId (result
+  AssetsStatus): `from` null extracts the art from the user's installed client ([gameart.md](gameart.md);
+  `character`: [character-art.md](character-art.md), only when asked, `from` refused);
   a folder copies it from there (Save Editor `build-assets/game`, or `web/ext/map` + `data`) into
   `<data>/{editor,admin}-assets/`. Never downloads. Settings → "Game art", the editor's banner.
 
 ## Local game assets (`kiln-asset` protocol)
 `kiln-asset://localhost/<prefix>/<rel>` (Windows `http://kiln-asset.localhost/…`), `src-tauri/src/assets.rs`:
-`editor/` (roots `$KILN_EDITOR_ASSETS`, `<data>/editor-assets/`, debug `launcher/assets-local/editor/`) and `admin/`
-(the admin map and catalogs: `$KILN_ADMIN_ASSETS`, `<data>/admin-assets/`, debug `launcher/assets-local/`).
+`editor/` (roots `$KILN_EDITOR_ASSETS`, `<data>/editor-assets/`, debug `launcher/assets-local/editor/`), `admin/`
+(the admin map and catalogs: `$KILN_ADMIN_ASSETS`, `<data>/admin-assets/`, debug `launcher/assets-local/`) and
+`character/` (the 3D character preview: `$KILN_CHARACTER_ASSETS`, `<data>/character-assets/`, debug
+`launcher/assets-local/character/`). A path with `..`, a root or a drive is refused (on Windows `\` separates too).
 WebKitGTK does not load custom-scheme images into a page from `http://localhost` (`tauri dev`), so dev builds read
 `/assets-local/…` from the vite dev server; release builds use the protocol (checked on Linux: the editor's fonts and
 textures load).

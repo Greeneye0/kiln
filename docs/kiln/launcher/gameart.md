@@ -48,8 +48,8 @@ The `kiln-asset` protocol (`launcher/src-tauri/src/assets.rs`) serves the three 
     picks (refused while Steam updates it; `not_found` without a client). `from` a folder is refused: this art comes
     only from the game.
   - `from` a folder: copy from that folder (dev fallback; writes `.source.json` with `source: "copy"`).
-  - While one runs, a second call for the same kind returns the running task's id. Task titles: "Extract game art",
-    "Extract map art".
+  - While one runs, a second call for the same kind returns the running task's id (one start at a time). Task titles:
+    "Prepare game art", "Extract map art", "Prepare character art"; copies "Import editor art", "Import map assets".
 - `app_assets_status()` → `AssetsStatus`. Additions (all optional for older readers): `editor.{source, build, gameId,
   gameBuild, current, canExtract, task, counts, extracted, modded: {items, icons, current, version, generated, mods}}`,
   `admin.{source, build, gameBuild, current, canExtract, markers, task, counts, extracted}`,
@@ -323,7 +323,8 @@ versioning) is [character-art.md](character-art.md). How it is made:
   `ModelHierarchyResource`, and `RenderTextureResource` for the gradients) must have the same layout hash in the exe
   and the `.kfc`: otherwise the kind stops (`conflict`) and the old art stays. No exe: `unsupported`.
 - Presets, colours, cameras and lists from the creator (`characterCustomizationOptions`, `characterViews`); items: every
-  non-Dummy `VC_*` item and every item a preset names; their models (LOD 0, right-handed, skin and morphs; `mesh.rs`),
+  non-Dummy `VC_*` item, every item a creator preset names (an NPC preset's own clothes are left out) and the
+  creator's hair and beard lists; their models (LOD 0, right-handed, skin and morphs; `mesh.rs`),
   materials (`PbrRfxRenderMaterial` layout `0x1220f31f` only: its texture roles are a measured offset table; another
   layout leaves that material out with a problem line), textures (`ktx2.rs`: BCn levels kept from the first mip ≤ 1024;
   a lossless WebP fallback ≤ 512 through bcdec), the hair/beard gradients, the player skeleton and the creator's still
