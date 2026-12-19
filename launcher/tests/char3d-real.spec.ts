@@ -318,7 +318,8 @@ test.describe("real presets (PC only)", () => {
   });
 
   const ART = process.env.KILN_CHAR3D_ART ?? "";
-  const DRAWS = process.env.KILN_CHAR3D_DRAWS ? JSON.parse(readFileSync(process.env.KILN_CHAR3D_DRAWS, "utf8")) as { n: number; id: string; model: any }[] : [];
+  // read only where it is (the PC): a path that isn't there skips these tests instead of failing the whole file
+  const DRAWS = process.env.KILN_CHAR3D_DRAWS && existsSync(process.env.KILN_CHAR3D_DRAWS) ? JSON.parse(readFileSync(process.env.KILN_CHAR3D_DRAWS, "utf8")) as { n: number; id: string; model: any }[] : [];
   for (let n = 1; n <= 25; n++) {
     test(`lane 1's art: creator preset ${n} from format 1 with lane 3's look, next to its tile`, async ({ page }) => {
       const d = DRAWS.find((x) => x.n === n);
