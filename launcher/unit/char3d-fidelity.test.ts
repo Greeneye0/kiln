@@ -145,6 +145,46 @@ test("picture helpers: flipRows, downsample, downsampleMask, padTo", () => {
   expect(F.padTo(tile, 2, 2, 2, 2)).toBe(tile);
 });
 
+// ---- known answers: published values, not this file's own maths ----
+
+test("CIELAB: the sRGB primaries and mid grey give their published D65 values", () => {
+  // Bruce Lindbloom's sRGB -> Lab (D65, 2 degrees): red, green, blue; mid grey 128 is L* 53.585
+  const near = (got: number[], want: number[], tol: number) => got.forEach((v, i) => expect(Math.abs(v - want[i])).toBeLessThan(tol));
+  const lab = (r: number, g: number, b: number) => F.linearToLab(F.toLinear(r), F.toLinear(g), F.toLinear(b));
+  near(lab(255, 0, 0), [53.2408, 80.0925, 67.2032], 2e-3);
+  near(lab(0, 255, 0), [87.7347, -86.1827, 83.1793], 2e-3);
+  near(lab(0, 0, 255), [32.2970, 79.1875, -107.8602], 2e-3);
+  near(lab(128, 128, 128), [53.585, 0, 0], 2e-3);
+  expect(Math.abs(F.toLinear(128) - 0.2158605)).toBeLessThan(1e-6);  // the sRGB curve at 128
+});
+
+test("compare: flat red against flat blue scores their published delta E, 176.314, with the signed L* a* b*", () => {
+  const w = 16, h = 16, all = new Uint8Array(w * h).fill(1);
+  const s = F.compare(picture(w, h, () => [255, 0, 0]), picture(w, h, () => [0, 0, 255]), all, all, w, h);
+  // hypot(53.2408 - 32.2970, 80.0925 - 79.1875, 67.2032 + 107.8602)
+  expect(Math.abs(s.colour - 176.314)).toBeLessThan(2e-3);
+  expect(Math.abs(s.dL - 20.9438)).toBeLessThan(2e-3);
+  expect(Math.abs(s.da - 0.905)).toBeLessThan(2e-3);
+  expect(Math.abs(s.db - 175.0634)).toBeLessThan(2e-3);
+  expect(s.cells).toBe(4);
+});
+
+test("ssim: two flat greys score the luminance term alone, (2xy + C1) / (x^2 + y^2 + C1), C1 = (0.01 * 255)^2", () => {
+  const w = 24, h = 24, all = new Uint8Array(w * h).fill(1);
+  const flat = (v: number) => picture(w, h, () => [v, v, v]);  // luma of a grey is the grey (Rec. 709 weights sum to 1)
+  expect(F.compare(flat(100), flat(150), all, all, w, h).ssim).toBe(0.9231);   // 30006.5025 / 32506.5025
+  expect(F.compare(flat(60), flat(200), all, all, w, h).ssim).toBe(0.5505);    // 24006.5025 / 43606.5025
+});
+
+test("tile mask: the backdrop rule's edges (b >= 1.25 max(r, g) and r - g < 4 is backdrop)", () => {
+  const w = 40, h = 40;
+  const at = (rgb: RGB) => F.tileMask(picture(w, h, (x, y) => (inBox(x, y, 0, 0, 40, 20) ? rgb : NAVY)), w, h)[10 * w + 20];
+  expect(at([40, 40, 50])).toBe(0);   // b = 1.25 max(r, g) exactly, r = g: backdrop
+  expect(at([40, 40, 49])).toBe(1);   // just under: the character (grey hair)
+  expect(at([43, 40, 60])).toBe(0);   // r - g = 3: still backdrop
+  expect(at([44, 40, 60])).toBe(1);   // r - g = 4: the character (dark skin, a dark top)
+});
+
 test("silhouette and scoreDrawing: a drawing at twice the tile, averaged down, against the same character on a tile a row short", () => {
   const CH: RGB = [150, 100, 80];
   // ours: 32 x 48 (2x), the character x 8..24, y 8..40; the silhouette pass has it over pure green
