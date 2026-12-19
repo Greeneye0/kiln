@@ -1,25 +1,35 @@
 // SPDX-License-Identifier: MIT
-// The creator's stage: the misty backdrop, the warm pink key light, the purple ambient light and a soft floor shadow
-// (study 4.3: the game's tiles show these; the spike's neutral studio made the skin pale). Every number the look depends
-// on is in LOOK, so the fidelity lane (lane 6) tunes them once against the 25 preset tiles in one place.
+// The creator's stage: the misty backdrop, three lights (a warm key low from the camera's side, a strong violet light
+// from behind and above, a cool rim), a sky light and the environment's reflections, and a soft floor shadow (study 4.3:
+// the game's tiles show these; the spike's neutral studio made the skin pale). Every number the look depends on is in
+// LOOK, so it is tuned in one place.
 import * as THREE from 'three';
 
 /** The stage's tuning. Colours are sRGB hex; positions are in the view's space (the character at the origin facing +z,
  *  the creator's cameras in front of it towards -x). */
-// First pass (lane 2, 12-19, on the PC): exposure, tone mapping, the key's strength and place, the ambient and the rim
-// searched against the game's tiles of presets 1, 2 and 5 (the colour of 16 px cells where both show the character,
-// plus the cells' brightness spread, so contrast counts): error 30.4 -> 18.1 of 255, spread 23/26/22 against the
-// game's 22/31/23. ACES came out too contrasty (spread 33-39) and the Neutral curve too dark and red.
+// Lane 2's first pass (12-19) searched the key, rim, ambient and exposure against presets 1, 2 and 5. Lane 6 (12-19)
+// then fitted the lights against all 25 creator presets at once. Each light was drawn alone into a linear picture, so
+// any mix could be scored without the GPU. The fit used the fidelity test's scores (cell colour delta E and SSIM, mean
+// and worst tile), kept every tile better than before, and held the cells' brightness spread and chroma to the game's,
+// so a flat, grey picture could not win by averaging the shading out. Over the 25 tiles: colour 16.94 -> 15.28 (worst
+// 20.47 -> 18.67), SSIM 0.404 -> 0.418 (worst 0.304 -> 0.316); out/char3d-fidelity has the run. The single colours look
+// odd (a red sky light, a green top in the environment). Only their sum is fitted, the game's purple shadows with warm
+// lit skin, so change them together or not at all. The game's tiles come from two lighting setups (presets 1-15 lit
+// purple, 16-25 warmer), and one look sits between them.
+// AgX stays: at the same stage of the search the Neutral curve was worse on all four scores (lane 6); ACES was too
+// contrasty (lane 2).
 export const LOOK = Object.freeze({
   exposure: 1.5,
   toneMapping: 'agx',
-  // the key: warm pink, low from the camera's side (the tiles' lit side)
-  key: { color: '#ffc2ae', intensity: 3, position: [-2.4, 2.0, 1.2] },
+  // the key: warm peach, low from the camera's side
+  key: { color: '#ffbc97', intensity: 1.458, position: [-2.7762, 0.5209, 1.0105] },
   // a cool rim from behind, to part the hair and shoulders from the backdrop
-  rim: { color: '#a8b4ff', intensity: 0.3, position: [1.2, 2.4, -2.6] },
-  // the purple ambient: a sky/ground light and the environment's reflections
-  ambient: { sky: '#8a74c4', ground: '#2a2036', intensity: 0.25 },
-  env: { top: '#6f5fae', horizon: '#c99ab8', bottom: '#1c1828', intensity: 0.45 },
+  rim: { color: '#d2e8ff', intensity: 1.926, position: [-0.7255, 2.1213, -1.9934] },
+  // the violet light from behind and above that gives the tiles their purple edges and shadows (none: intensity 0)
+  back: { color: '#8974ff', intensity: 4.732, position: [-1.625, 2.1213, -1.3636] },
+  // the sky/ground light and the environment's reflections
+  ambient: { sky: '#ff1f03', ground: '#020401', intensity: 0.753 },
+  env: { top: '#2aa21f', horizon: '#ffccf1', bottom: '#010402', intensity: 0.435 },
   // the backdrop: the tiles' dark navy (top and bottom fitted to six tiles' backdrop pixels, mean error 9.7 of 255: their
   // misty wisps average out), a faint mist behind the shoulders for depth
   backdrop: { top: '#121129', bottom: '#070c18', mist: '#3a4a8a', mistStrength: 0.08, mistCentre: [0.5, 0.7], mistRadius: 0.45 },
@@ -110,6 +120,12 @@ export function buildStage(renderer, scene, look = LOOK) {
   const rim = add(new THREE.DirectionalLight(lin(look.rim.color), look.rim.intensity));
   rim.position.set(...look.rim.position);
   rim.name = 'rim';
+  // the third light only when the look has one (each light is a little more work for every pixel of the character)
+  if (look.back?.intensity > 0) {
+    const back = add(new THREE.DirectionalLight(lin(look.back.color), look.back.intensity));
+    back.position.set(...look.back.position);
+    back.name = 'back';
+  }
   add(new THREE.HemisphereLight(lin(look.ambient.sky), lin(look.ambient.ground), look.ambient.intensity)).name = 'ambient';
   let env = null;
   if (look.env.intensity > 0) {

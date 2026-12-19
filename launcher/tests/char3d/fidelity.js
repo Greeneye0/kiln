@@ -206,5 +206,8 @@ export function padTo(px, w, h, W, H) {
   return out;
 }
 
-/** The fidelity test's thresholds (tuned once against all 25 tiles; tests/char3d-real.spec.ts asserts them). */
-export const THRESHOLDS = { colourMean: Infinity, colourWorst: Infinity, ssimMean: 0, ssimWorst: 0, iouWorst: 0 };
+/** The fidelity test's thresholds: tests/char3d-real.spec.ts asserts them on a full run of stage.js's LOOK. Measured with
+ *  lane 6's look (12-19, SwiftShader on the PC): colour 15.28 mean, 18.67 worst; SSIM 0.418 mean, 0.316 worst; IoU 0.80
+ *  worst. The margins absorb renderer noise, not a worse look (before lane 6's lights: colour 16.94 / 20.47, SSIM
+ *  0.404 / 0.304, which fail them). */
+export const THRESHOLDS = { colourMean: 15.6, colourWorst: 19.2, ssimMean: 0.41, ssimWorst: 0.31, iouWorst: 0.79 };
