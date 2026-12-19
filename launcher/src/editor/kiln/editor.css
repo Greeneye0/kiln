@@ -278,14 +278,15 @@
 .ke-lt { position: relative; flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0; overflow: hidden;
   border: 0; border-radius: 10px; cursor: pointer; background: var(--k-well); box-shadow: inset 0 0 0 1px var(--k-line); color: var(--k-text-1);
   font: inherit; font-size: 14px; transition: box-shadow .15s, background .15s, color .15s, transform .15s; scroll-margin: 8px; }
-.ke-lt:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--k-line-hot); color: var(--k-text-0); }
+/* hover never hides the picked tile's ring: the mouse is still on the tile right after the click */
+.ke-lt:hover:not(:disabled):not(.on) { box-shadow: inset 0 0 0 1px var(--k-line-hot); color: var(--k-text-0); }
 .ke-lt.on { box-shadow: inset 0 0 0 2px var(--k-ember-400), 0 0 16px rgba(255, 106, 26, .3); color: var(--k-text-0); }
 .ke-lt.ghost:not(.on) { box-shadow: inset 0 0 0 1px var(--k-line-hot); outline: 1.5px dashed var(--k-gold-400); outline-offset: -5px; }
 /* the ring again over the tile's picture: a game picture (preset, hairstyle, beard) fills the whole tile and covers the
    inset ring beneath it, so the picked one would show only its glow */
 .ke-lt::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px var(--k-line);
   transition: box-shadow .15s; }
-.ke-lt:hover:not(:disabled)::after, .ke-lt.ghost:not(.on)::after { box-shadow: inset 0 0 0 1px var(--k-line-hot); }
+.ke-lt:hover:not(:disabled):not(.on)::after, .ke-lt.ghost:not(.on)::after { box-shadow: inset 0 0 0 1px var(--k-line-hot); }
 .ke-lt.on::after { box-shadow: inset 0 0 0 2px var(--k-ember-400); }
 .ke-lt:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
 .ke-lt:disabled { cursor: default; opacity: .55; }
