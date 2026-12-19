@@ -474,7 +474,7 @@ mod tests {
         };
         let mut b = vec![0u8; 32];
         let g = |n: u8| [n; 16];
-        let mut put = |b: &mut Vec<u8>, at: usize, els: Vec<Vec<u8>>| {
+        let put = |b: &mut Vec<u8>, at: usize, els: Vec<Vec<u8>>| {
             let start = b.len();
             b[at..at + 4].copy_from_slice(&((start - at) as i32).to_le_bytes());
             b[at + 4..at + 8].copy_from_slice(&(els.len() as u32).to_le_bytes());
