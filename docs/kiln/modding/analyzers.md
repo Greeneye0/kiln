@@ -1031,8 +1031,9 @@ See the [game functions catalog](registries/gameFunctions.md) for built-in entri
 `CharacterColorRef`, `VoicePackRef`, `LookItemRef`, `BodyType`), `CharacterCatalog` and its info types, `Appearance`,
 `CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource`, and the body slots of Kiln.Visuals
 (`VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`, `VisualOverride.HairColor`, `VisualOverride.GradientColor`,
-`Visuals.BodyAvailable` and the `visuals.body*` capability names). They are `[Experimental("KILNX037")]` while the
-editor's later phases (native creator tabs, mod presets, body shape) can still change what the look holds.
+`Visuals.BodyAvailable` and the `visuals.body*` capability names), and the body shape (`BodyShape`, `CharacterBody`,
+`CharacterLook.Shape`, since phase 1B). They are `[Experimental("KILNX037")]` while the editor's later phases (native
+creator tabs, mod presets, body shape part 2) can still change what the look holds.
 
 **Since when.** 0.2.0-dev.33.
 

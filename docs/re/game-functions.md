@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.40, stable
+- Version: 0.1.42, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -62,7 +62,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `chat.textInputFocus` | Chat Text Input Focus | client | clientMain | internal | call | `chat.ui.padkeyboard` | `chatui/TextInputFocus` | - |
 | `preview.factory` | Character Preview Factory | client | render | internal | call | `ui.character_preview_backend` | `preview/Factory` | - |
 | `preview.destroy` | Character Preview Destroy | client | render | internal | call | `ui.character_preview_backend` | `preview/Destroy` | - |
-| `preview.update` | Character Preview Update | client | render | internal | call | `ui.character_preview_backend` | `preview/Update` | - |
+| `preview.update` | Character Preview Update | client | render | internal | call | `ui.character_preview_backend` | `preview/Update` | hairGradient |
 | `preview.render` | Character Preview Render | client | render | internal | call | `ui.character_preview_backend` | `preview/Render` | - |
 | `preview.imageAllocate` | Render Image Allocate | client | render | internal | call | `-` | `preview/ImageAllocate` | - |
 | `preview.imageRelease` | Render Image Release | client | render | internal | call | `-` | `preview/ImageRelease` | - |
@@ -644,6 +644,24 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.waterDisplayCreate` | Create Water Display | client | any | internal | observe, after | `build.water_display_dynamic` | `build/WaterDisplayCreate` | - |
 | `visuals.bodyEquipmentWorker` | Draw Character Body | client | jobWorker | internal | taps only | `visuals.body_colors` | `body/EquipmentWorker` | bodyColors, hairGradient |
 | `visuals.gradientLookup` | Colour Gradient Lookup | client | any | internal | call | `visuals.hair_colors` | `body/GradientLookup` | - |
+| `ui.customizationPage` | Character Customization Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/CustomizationPage` | - |
+| `ui.buildCustomizationTabs` | Build Customization Tabs | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BuildCustomizationTabs` | - |
+| `ui.customizationTabBar` | Customization Tab Bar | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationTabBar` | iconDraw |
+| `ui.customizationOptionGrid` | Customization Option Grid | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationOptionGrid` | - |
+| `ui.barberPage` | Ingame Barber Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BarberPage` | - |
+| `ui.pushCustomizationUpdate` | Push Customization Update | client | clientMain | internal | call, before, after | `ui.character_editor.native` | `ui/PushCustomizationUpdate` | - |
+| `save.beginNewCharacter` | Begin New Character Save Slot | client | any | internal | before, after | `ui.character_editor.native` | `save/BeginNewCharacter` | - |
+| `save.finishNewCharacter` | Finish New Character Save Slot | client | any | internal | before, after | `ui.character_editor.native` | `save/FinishNewCharacter` | - |
+| `save.cancelNewCharacter` | Cancel New Character Save Slot | client | any | internal | before, after | `ui.character_editor.native` | `save/CancelNewCharacter` | - |
+| `save.resolveCharacterSlot` | Resolve Character Save Slot | client | any | internal | call | `ui.character_editor.native` | `save/ResolveCharacterSlot` | - |
+| `characters.applyPresetToSetup` | Apply Character Preset To Setup | client | any | internal | call | `ui.character_editor.preview` | `characters/ApplyPresetToSetup` | - |
+| `characters.presetVisuals` | Character Preset Visual Slots | client | any | internal | call | `ui.character_editor.preview` | `characters/PresetVisuals` | - |
+| `ui.gridLayout` | UI Grid Layout | client | clientMain | internal | call | `ui.character_editor.native` | `ui/GridLayout` | - |
+| `ui.fillRect` | UI Fill Rect | client | clientMain | internal | call | `ui.character_editor.native` | `ui/FillRect` | - |
+| `ui.drawImage` | UI Draw Image | client | clientMain | internal | call | `ui.character_editor.native` | `ui/DrawImage` | - |
+| `ui.clickTest` | UI Click Test | client | clientMain | internal | call | `ui.character_editor.native` | `ui/ClickTest` | - |
+| `visuals.bodyShapeBuilder` | Build Collider Shapes | both | jobWorker | internal | observe, before | `visuals.body_colliders` | `body/ShapeBuilder` | - |
+| `visuals.cameraEvaluateProfile` | Evaluate Camera Profile | client | jobWorker | internal | observe, after | `visuals.body_camera` | `body/CameraEvaluateProfile` | - |
 
 ## Signatures and taps
 
@@ -1164,6 +1182,10 @@ Advances character preview animation and camera state for one frame.
 - Stability: internal; capability: `ui.character_preview_backend`
 - Parameters: preview: opaquePtr (rcx), options: constOpaquePtr (rdx), nowNs: s64 (r8), elapsedNs: s64 (r9)
 - Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `hairGradient` | `preview/HairGradientTap` | modify | yes | `ui.character_editor.preview` | slot:u8 (r12b), context:opaquePtr (r14), texture:u32 (eax) | texture:u32 (eax) |
 
 ### `preview.render`
 
@@ -7592,4 +7614,188 @@ Looks up the gradient texture of a hair or beard colour preset in the client's C
 - Stability: internal; capability: `visuals.hair_colors`
 - Parameters: registry: constOpaquePtr (rcx), colorId: u32 (edx)
 - Returns: `u32`
+
+### `ui.customizationPage`
+
+Shared UI page for both the character creator (mode 1) and the ingame barber (mode 0) (native/services/characters/character_editor.cpp).
+
+- Stable id: `0x00360277`
+- Symbol: `ui/CustomizationPage` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: resultOut: opaquePtr (rcx), viewOut: opaquePtr (rdx), draft: opaquePtr (r8), hints: opaquePtr (r9), nameSpan: constOpaquePtr (stack0), mode: u8 (stack1), reset: u8 (stack2)
+- Returns: `opaquePtr`
+
+### `ui.buildCustomizationTabs`
+
+Populates the 10 vanilla customization tabs in CustomizationPage's inline SmallDynamicArray<TabEntry, 16>; after-hook appends Kiln mod tabs into free inline slots 10..15.
+
+- Stable id: `0x00360278`
+- Symbol: `ui/BuildCustomizationTabs` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: tabs: opaquePtr (rcx), mode: u8 (edx)
+- Returns: `void`
+
+### `ui.customizationTabBar`
+
+Draws the customization icon tab bar; override appends Kiln mod tabs into a Kiln-owned TabBarList copy without overflowing the game's 10-entry stack array.
+
+- Stable id: `0x00360279`
+- Symbol: `ui/CustomizationTabBar` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: state: opaquePtr (rcx), entries: constOpaquePtr (rdx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `iconDraw` | `ui/CustomizationTabBarIconTap` | observe (mutates memory) | yes | `ui.character_editor.native` | imageIdPtr:opaquePtr (rax), frame:opaquePtr (rbp), stack:opaquePtr (rsp) | - |
+
+### `ui.customizationOptionGrid`
+
+Draws the active customization tab's option grid; passes vanilla tabs (type < 10) straight through and renders Kiln mod tabs (type >= 10) with native UI primitives.
+
+- Stable id: `0x0036027a`
+- Symbol: `ui/CustomizationOptionGrid` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: state: opaquePtr (rcx), tab: constOpaquePtr (rdx)
+- Returns: `bool`
+
+### `ui.barberPage`
+
+Ingame customization (barber) menu page; tracks open/close lifecycle and applied vs cancelled state.
+
+- Stable id: `0x0036027b`
+- Symbol: `ui/BarberPage` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: arg1: opaquePtr (rcx), arg2: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.pushCustomizationUpdate`
+
+Queues UI command 0x43 with the customization draft (writes save slot in creator; submits ChangeCustomizationEvent on barber apply).
+
+- Stable id: `0x0036027c`
+- Symbol: `ui/PushCustomizationUpdate` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: uiApp: opaquePtr (rcx), draft: constOpaquePtr (rdx), hasSetup: u8 (r8b)
+- Returns: `void`
+
+### `save.beginNewCharacter`
+
+Creates a new character slot in state 3 with a fresh CharacterId GUID when the character creator opens.
+
+- Stable id: `0x0036027d`
+- Symbol: `save/BeginNewCharacter` (client, any, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: resultOut: sretPtr (rcx), saveSystem: opaquePtr (rdx), nameSpan: constOpaquePtr (r8), slot: u16 (r9w)
+- Returns: `opaquePtr`
+
+### `save.finishNewCharacter`
+
+Commits a newly created character slot (state 3 -> 4) with its chosen name.
+
+- Stable id: `0x0036027e`
+- Symbol: `save/FinishNewCharacter` (client, any, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: saveSystem: opaquePtr (rcx), nameSpan: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `save.cancelNewCharacter`
+
+Cancels/deletes a character slot; when the slot is in creation state (3), clears the record and signals creator cancellation.
+
+- Stable id: `0x0036027f`
+- Symbol: `save/CancelNewCharacter` (client, any, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: resultOut: sretPtr (rcx), saveSystem: opaquePtr (rdx), slot: u16 (r8w)
+- Returns: `opaquePtr`
+
+### `save.resolveCharacterSlot`
+
+Resolves a character slot index to its CharacterRecord pointer in SaveSystem.
+
+- Stable id: `0x00360280`
+- Symbol: `save/ResolveCharacterSlot` (client, any, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: saveSystem: opaquePtr (rcx), slot: u16 (dx)
+- Returns: `opaquePtr`
+
+### `characters.applyPresetToSetup`
+
+Fills a CharacterSetup from a CharacterPresetRegistry entry by preset id.
+
+- Stable id: `0x00360281`
+- Symbol: `characters/ApplyPresetToSetup` (client, any, win64)
+- Stability: internal; capability: `ui.character_editor.preview`
+- Parameters: outSetup: opaquePtr (rcx), presetId: u32 (edx), presetRegistry: constOpaquePtr (r8)
+- Returns: `bool`
+
+### `characters.presetVisuals`
+
+Fills 24 VisualEquippedItems slot records for a character preset from CharacterPresetRegistry.
+
+- Stable id: `0x00360282`
+- Symbol: `characters/PresetVisuals` (client, any, win64)
+- Stability: internal; capability: `ui.character_editor.preview`
+- Parameters: outSlots: opaquePtr (rcx), presetId: u32 (edx), presetRegistry: constOpaquePtr (r8)
+- Returns: `void`
+
+### `ui.gridLayout`
+
+Opens a native UI multi-column grid layout frame.
+
+- Stable id: `0x00360283`
+- Symbol: `ui/GridLayout` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: frame: opaquePtr (rcx), columns: u32 (edx), spacing: u64 (r8)
+- Returns: `opaquePtr`
+
+### `ui.fillRect`
+
+Fills a native UI frame's laid-out rectangle with a solid tint colour ({u32 abgr, f32 intensity}).
+
+- Stable id: `0x00360284`
+- Symbol: `ui/FillRect` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: frame: opaquePtr (rcx), color: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `ui.drawImage`
+
+Draws a registered native UI image id inside a UI frame with a tint colour ({u32 abgr, f32 intensity}).
+
+- Stable id: `0x00360285`
+- Symbol: `ui/DrawImage` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: frame: opaquePtr (rcx), imageId: constOpaquePtr (rdx), color: constOpaquePtr (r8)
+- Returns: `void`
+
+### `ui.clickTest`
+
+Hit-tests a native UI frame for clicks and returns its state word (byte 0 == 1 on click).
+
+- Stable id: `0x00360286`
+- Symbol: `ui/ClickTest` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.native`
+- Parameters: frame: opaquePtr (rcx), outState: opaquePtr (rdx), arg3: u8 (r8b), arg4: u8 (r9b)
+- Returns: `opaquePtr`
+
+### `visuals.bodyShapeBuilder`
+
+Updates or rebuilds a ColliderRecord's Jolt shapes from a 32-byte pose (pos float3, uniform scale at +0x0c, quat float4). Hooked BEFORE by kiln.visuals' body physics service on server worlds to scale colliders per entity without writing CurrentTransform.scale.
+
+- Stable id: `0x00360287`
+- Symbol: `body/ShapeBuilder` (both, jobWorker, win64)
+- Stability: internal; capability: `visuals.body_colliders`
+- Parameters: record: opaquePtr (rcx), pose: constOpaquePtr (rdx), hashOpt: constOpaquePtr (r8), world: opaquePtr (r9)
+- Returns: `void`
+
+### `visuals.cameraEvaluateProfile`
+
+Evaluates one active CameraId profile into outProfile (0x50 bytes) for the local player's 3C camera before state blending and camera collision. Hooked AFTER by kiln.visuals' body physics service to scale pivot world Y, local offset XYZ, and boom distance by the local player's BodyShape.Camera factor.
+
+- Stable id: `0x00360288`
+- Symbol: `body/CameraEvaluateProfile` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.body_camera`
+- Parameters: cameraTable: opaquePtr (rcx), cameraState: opaquePtr (rdx), outProfile: opaquePtr (r8), evalCtx: constOpaquePtr (r9)
+- Returns: `void`
 

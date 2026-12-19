@@ -185,8 +185,27 @@
       }
     },
     "appearance": {
-      "type": "object", "additionalProperties": false, "required": ["data"],
-      "properties": { "data": { "type": "string", "contentEncoding": "base64", "pattern": "^[a-zA-Z0-9+/]{51}=$" } }
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {
+        "data": { "type": "string", "contentEncoding": "base64", "pattern": "^[a-zA-Z0-9+/]{51}=$" },
+        "body": { "$ref": "#/$defs/name" },
+        "preset": { "$ref": "#/$defs/name" },
+        "voice": { "$ref": "#/$defs/name" },
+        "hair": { "$ref": "#/$defs/name" },
+        "beard": { "$ref": "#/$defs/name" },
+        "hairColor": { "$ref": "#/$defs/name" },
+        "beardColor": { "$ref": "#/$defs/name" },
+        "skin": { "$ref": "#/$defs/name" },
+        "eyeBrows": { "$ref": "#/$defs/name" },
+        "eyes": { "$ref": "#/$defs/name" },
+        "parts": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": { "$ref": "#/$defs/name" },
+          "description": "Custom body-part overrides keyed by BodyPartSlot name (e.g. chest, head, eyeBrow, hands) to a CharacterCatalog part name, mod block key (mod:name), or \"none\" to hide."
+        }
+      }
     },
     "spawn": {
       "oneOf": [

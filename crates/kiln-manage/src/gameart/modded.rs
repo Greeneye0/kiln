@@ -26,7 +26,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Bump when the overlay's format or rules change (2: pruned unused library versions and deduplicated mod summary).
-pub const MODDED_RECIPE: u32 = 2;
+/// 3: `looks.json` and `looks/` (installed mods' character looks for the 3D preview, [`super::modded_looks`]).
+pub const MODDED_RECIPE: u32 = 3;
 pub const DIR: &str = "modded";
 /// guid -> icon file stem (`<debugName>`) of every extracted item icon, written by the editor extraction.
 pub const ICON_INDEX: &str = ".icon-index.json";
@@ -742,6 +743,9 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
     for e in &inp.exports {
         s.push_str(&stat_line(e).unwrap_or_default());
     }
+    for f in super::modded_looks::fingerprint_lines(&inp.mods, inp.game.as_ref().map(|g| g.path.as_path())) {
+        s.push_str(&stat_line(&f).unwrap_or_default());
+    }
     for m in &inp.mods {
         s.push_str(&format!("mod {} {}\n", m.id, m.dir.display()));
         for f in files_of(&m.dir, "content", "json") {
@@ -1132,6 +1136,11 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         let overlay = Overlay { format: 1, generated: generated.clone(), fingerprint: fp.clone(), items, icons: overrides, problems: problems.clone() };
         std::fs::create_dir_all(&tmp).map_err(crate::util::io_at(&tmp, "creating"))?;
         crate::util::write_json_atomic(&tmp.join("items.json"), &overlay)?;
+        p.report(None, "Reading mod character looks");
+        let looks = super::modded_looks::write(&inp.mods, inp.game.as_ref().map(|g| g.path.as_path()), &tmp)?;
+        // a mod whose looks could not be read or copied is skipped there; say why with the rest
+        let mut problems = problems;
+        problems.extend(looks["problems"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p| format!("looks: {p}")));
         let info = ModdedInfo {
             format: 1,
             recipe: MODDED_RECIPE,
@@ -1288,6 +1297,52 @@ mod tests {
         // a changed pack makes it stale
         std::thread::sleep(std::time::Duration::from_millis(1100));
         std::fs::write(m.join("content/more.json"), r#"{"items": {"add": []}}"#).unwrap();
+        assert!(!current(&inp, &art));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn looks_are_built_with_the_overlay_and_say_their_problems() {
+        let root = tmp("looks");
+        let art = root.join("editor-assets");
+        std::fs::create_dir_all(&art).unwrap();
+        let m = root.join("mods/looks");
+        std::fs::create_dir_all(&m).unwrap();
+        std::fs::write(m.join("kiln.mod.json"), r#"{"id": "looks", "version": "1.0.0"}"#).unwrap();
+        let game = root.join("game");
+        let report = super::super::modded_looks::report_path(&game, "looks");
+        let write_report = |extra: &str| {
+            std::fs::create_dir_all(report.parent().unwrap()).unwrap();
+            std::fs::write(&report, serde_json::json!({"format": 1, "note": extra, "blocks": {"braids": {"items": [{"guid":
+                "0f8d4b7e-61a3-4c0f-9b9a-7e3a52c1d0a4", "name": "Kiln_Braids"}], "bodyLook": "hair",
+                "worn": {"model": "11111111-2222-5333-8444-555555555555"}}}}).to_string()).unwrap();
+        };
+        write_report("");
+        let install = crate::game::GameInstall {
+            id: "client".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
+            build_id: None, exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let inp = ModdedInputs { exports: vec![], mods: vec![ModSource { id: "looks".into(), dir: m.clone(), origin: "library".into() }],
+            game: Some(install) };
+        let info = build(&inp, &art, &mut crate::task::NoProgress).unwrap();
+        let looks: Value = crate::util::read_json(&art.join("modded/looks.json")).unwrap().unwrap();
+        assert_eq!(looks["items"][0]["key"], "looks:braids");
+        assert_eq!(looks["items"][0]["model"], Value::Null);
+        // the look whose model was not found is in the build's problems, with the rest
+        assert!(info.problems.iter().any(|p| p.starts_with("looks: looks: braids.model: no glTF file")), "{:?}", info.problems);
+        assert!(current(&inp, &art));
+        // the game writing the report again (it loaded the mods) makes the looks stale
+        write_report("loaded again");
+        assert!(!current(&inp, &art));
+        build(&inp, &art, &mut crate::task::NoProgress).unwrap();
+        assert!(current(&inp, &art));
+        // a folder made by the recipe before the looks (2) is not current: the next run rebuilds it, looks and all
+        let src = art.join("modded/source.json");
+        let mut old: Value = crate::util::read_json(&src).unwrap().unwrap();
+        old["recipe"] = 2.into();
+        old["fingerprint"] = old["fingerprint"].as_str().unwrap().replacen("modded 3\n", "modded 2\n", 1).into();
+        crate::util::write_json_atomic(&src, &old).unwrap();
         assert!(!current(&inp, &art));
         std::fs::remove_dir_all(&root).unwrap();
     }

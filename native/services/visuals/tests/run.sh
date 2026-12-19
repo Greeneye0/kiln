@@ -56,4 +56,23 @@ done
     -I"$abi" -I"$here/.." "$here/visuals_core_test.cpp" "$here/../visuals_core.cpp" -o "$out/visuals-core-tsan"
 "$out/visuals-core-tsan" --threads-only
 
-echo "visuals-tests: PASS (C11 ABI + model refs + attachments + ASan/UBSan + TSan)"
+# Body shapes (char-1b-body, body_scale_core.h): table, owner rows, drawn scale, label copies; lock-free reads under TSan
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/body_scale_test.cpp" -o "$out/body-scale-asan"
+"$out/body-scale-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -pthread \
+    -I"$abi" -I"$here/.." "$here/body_scale_test.cpp" -o "$out/body-scale-tsan"
+"$out/body-scale-tsan" --threads-only
+
+# Body physics (char-1b2-body, kiln.internal.body_physics + body_physics_core.h): C11 ABI, colliders/step/camera math,
+# reset-pending lifecycle, and proven-interleaving lock-free concurrency under ASan/UBSan and TSan
+"$cc" -std=c11 -Wall -Wextra -Werror -pedantic -I"$abi" "$here/body_physics_abi_test.c" -o "$out/body-physics-abi-test"
+"$out/body-physics-abi-test"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/body_physics_test.cpp" -o "$out/body-physics-asan"
+"$out/body-physics-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -pthread \
+    -I"$abi" -I"$here/.." "$here/body_physics_test.cpp" -o "$out/body-physics-tsan"
+"$out/body-physics-tsan" --threads-only
+
+echo "visuals-tests: PASS (C11 ABI + model refs + attachments + body shapes + body physics + ASan/UBSan + TSan)"

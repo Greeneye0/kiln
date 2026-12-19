@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { callAdmin } from "../../../api/admin";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "../../../i18n";
 import { Banner, Button, Modal, Segmented, Select, Toggle, errorText } from "../../../ui";
 // @ts-ignore Existing JavaScript editor.
@@ -9,17 +9,21 @@ import Skills from "../../../editor/kiln/Skills.jsx";
 import { VANILLA_LEVEL_CAP } from "../../../editor/kiln/character-level.js";
 // @ts-ignore Existing JavaScript editor.
 import { checkTree } from "../../../editor/src/treecheck.js";
+// @ts-ignore Existing JavaScript editor.
+import { ProfileLook, ProfileLookSummary } from "../../../editor/kiln/Appearance.jsx";
 import skillPoints from "../../../editor/data/skill-points.json";
 import "../../../editor/kiln/editor.css";
 import capacities from "../../../editor/data/backpack-capacities.json";
 import { skillId, skillName, type Draft } from "./capture";
 import { ItemPicker, Range } from "./ItemPicker";
-import { parts, type Mod, type Part, type Profile, type Rule, type Rules, type Target, type Values } from "./profiles";
+import { appearanceEmpty, parts, type Mod, type Part, type Profile, type Rule, type Rules, type Target, type Values } from "./profiles";
 
 type Mode = Rule | "set";
 const seed: Partial<Values> = {
   level: { level: 1, xp: 0 }, skills: { nodes: [] }, inventory: { main: [], mainPages: 5, extra: [], backpackPages: 0 },
   equipment: { slots: {} }, modData: {}, spawn: { kind: "start" },
+  // a look of the creator's names needs no capture: it applies over the joining player's own
+  appearance: {},
 };
 
 function startingValues(rules: Rules) {
@@ -43,8 +47,10 @@ export function ProfileEditor({ target, levelCap, skillPointsPerLevel, draft, mo
   const [active, setActive] = useState<Part>("level");
   const [error, setError] = useState("");
   const [reviewed, setReviewed] = useState(false);
+  // the look gets the dialog's whole body (the character's view and the creator's tabs); Escape goes back to the parts
+  const [lookOpen, setLookOpen] = useState(false);
   const update = (changes: Partial<Values>) => { setValues({ ...values, ...changes }); setError(""); };
-  const missing = parts.filter(p => modes[p] === "set" && !values[p]);
+  const missing = parts.filter(p => modes[p] === "set" && (!values[p] || (p === "appearance" && appearanceEmpty(values.appearance!))));
   const level = modes.level === "set" ? values.level!.level : 1;
   // A different local game install can have unrelated balance mods. Use the vanilla
   // slider range offline, retaining higher levels already stored in a custom profile.
@@ -153,18 +159,37 @@ export function ProfileEditor({ target, levelCap, skillPointsPerLevel, draft, mo
         </>;
       }
       case "appearance":
+        return <ProfileLookSummary value={values.appearance} disabled={busy} onEdit={() => setLookOpen(true)} />;
       case "buffs":
         return <span className="k-hint">{t("servers.characters.capturedPart")}</span>;
     }
   };
+  const look = lookOpen && modes.appearance === "set" && !!values.appearance;
+  // focus follows the swap: into the look editor's chosen tab, and back to "Edit look" (the button that opened it)
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (look === wasOpen.current) return;
+    wasOpen.current = look;
+    requestAnimationFrame(() => {
+      const target = look ? document.querySelector<HTMLElement>(".kc-look-full [role=tab][aria-selected=true]")
+        : document.querySelector<HTMLElement>("[data-testid=profile-look-summary] [data-autofocus]");
+      target?.focus();
+    });
+  }, [look]);
   return <Modal open title={t("servers.characters.editTitle", { name: draft.profile.displayName, revision: draft.profile.revision })}
-    onClose={onClose} locked={busy} width={1080} footer={<>
+    onClose={look ? () => setLookOpen(false) : onClose} locked={busy} width={look ? 1280 : 1080} footer={look
+      ? <Button variant="primary" onClick={() => setLookOpen(false)} disabled={busy}>{t("servers.characters.lookDone")}</Button>
+      : <>
       <Button onClick={onClose} disabled={busy}>{t("servers.characters.cancel")}</Button>
       <Button variant="primary" loading={busy} disabled={!!missing.length || !!overflow || !!badLevel || badTree || limit.isFetching || (!!draft.warnings && !reviewed)} onClick={save}>
         {t("servers.characters.upload")}
       </Button>
     </>}>
-    <div className="kc-stack">
+    {look ? <div className="kc-look-full">
+      <button type="button" className="k-link kc-look-back" onClick={() => setLookOpen(false)}><span aria-hidden="true">‹ </span>{t("servers.characters.lookBack")}</button>
+      <ProfileLook value={values.appearance} mods={mods} disabled={busy}
+        onChange={(appearance: Values["appearance"]) => update({ appearance })} />
+    </div> : <div className="kc-stack">
       {draft.from && <strong>{t("servers.characters.capturedFrom", { name: draft.from })}</strong>}
       {draft.warnings && <div className="kc-stack kc-well">
         <strong>{t("servers.characters.unavailable")}</strong>
@@ -193,6 +218,6 @@ export function ProfileEditor({ target, levelCap, skillPointsPerLevel, draft, mo
       {badLevel && <div className="k-error-text">{t("servers.characters.badLevel")}</div>}
       {overflow && <div className="k-error-text">{t("servers.characters.overflow")}</div>}
       {error && <Banner tone="warn" title={error} />}
-    </div>
+    </div>}
   </Modal>;
 }

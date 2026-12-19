@@ -492,6 +492,43 @@ fn token_of(parts: &[String]) -> String {
 
 // ---------------------------------------------------------------- game data (steam-verify)
 
+/// Whether the archive originals a mod loader kept in the client folder `game` (`enshrouded.kfc.bak` +
+/// `enshrouded.kfc_resources.bak`) are stale: no longer the installed game's own data, because an update, a rollback or
+/// a branch switch replaced the archive after they were kept. The one notion of a stale backup in Kiln: the game-data
+/// page decides it so (the check before Play only guesses from the build tags when hashing would be slow), and
+/// gameart reads the originals (`Kfc::unpatched`) only when this is not `Some(true)`.
+/// - Steam's file list for this folder is on the machine: stale unless the backup header has Steam's size and SHA-1 and
+///   the backup resources Steam's size (a patched live header that carries another build tag does not matter).
+/// - Otherwise: stale when the KFC4 build tags of the live and the backup header differ (EML and ShroudForge keep the
+///   tag verbatim; [`mixed::stale_version`]).
+///
+/// None: it cannot be told (a file missing, unreadable or not a regular file).
+pub fn backup_stale(game: &Path) -> Option<bool> {
+    if let Some((header, resources)) = steam_data_files(game) {
+        let b = file_facts(game, BACKUP_FILES[0], true).ok()??;
+        let r = file_facts(game, BACKUP_FILES[1], false).ok()??;
+        return Some(b != (header.size, header.sha1) || r.0 != resources.size);
+    }
+    mixed::stale_version(game, None)
+}
+
+/// Steam's listing of the client archive (`enshrouded.kfc` with its SHA-1, `enshrouded.kfc_resources`) for a game folder
+/// in a Steam library whose app record names this very folder; None otherwise.
+fn steam_data_files(game: &Path) -> Option<(depot::Listed, depot::Listed)> {
+    let dir = crate::steam::canon(game);
+    let app_id = crate::game::exe_kind(&dir)?.2;
+    let lib = crate::game::library_of(&dir)?;
+    let m = crate::steam::app_manifest(&lib, app_id).ok().flatten()?;
+    if !crate::steam::same_path(&crate::steam::canon(&m.install_dir), &dir) {
+        return None;
+    }
+    let depot::Installed::Known { files, .. } = depot::installed(&lib, app_id, &crate::steam::roots().unwrap_or_default()) else {
+        return None;
+    };
+    let (k, r) = (files.get(DATA_FILES[0])?, files.get(DATA_FILES[1])?);
+    (k.sha1.is_some() && k.size > 0 && r.size > 0).then(|| (k.clone(), r.clone()))
+}
+
 /// Hash resources only for a suspected mixed pair in the full check.
 fn file_facts(game: &Path, name: &str, hash: bool) -> Result<Option<(u64, Option<[u8; 20]>)>> {
     use sha1::{Digest, Sha1};

@@ -31,14 +31,14 @@ public enum LookChangeSource
 /// <remarks>
 /// <para>The game keeps a character's look in its <c>CharacterSetup</c> and sends it to every player. Kiln keeps those
 /// bytes a look every game can draw: <see cref="Set"/> writes the game's presets, colours and styles there, and puts
-/// what no game list has (a mod's hairstyle or beard, any other id the game doesn't know, a body type other than Female or
-/// Male) in the overlay instead, with a game value in the bytes (the character's current one, or its preset's hairstyle and
-/// beard). The overlay travels with
+/// what no game list has (a mod's hairstyle or beard, custom body parts in <see cref="CharacterLook.Parts"/>, any other
+/// id the game doesn't know, a body type other than Female or Male) in the overlay instead, with a game value in the
+/// bytes (the character's current one, or its preset's hairstyle and beard). The overlay travels with
 /// a player's character (<c>CharacterData.Carried</c> of Kiln's owner <c>kiln-looks</c>); a villager's lasts for the
-/// session. Kiln clients draw the overlay's hairstyle and beard (through <see cref="Visuals"/>' base layer, so any mod's
-/// <see cref="VisualSlot.Hair"/> or <see cref="VisualSlot.Beard"/> item or hiding wins over it, and a recolour colours it);
-/// players without Kiln see the game's look. Other overlay fields (a mod preset or colour, a body type) are kept and
-/// returned by <see cref="Of"/>, but nothing draws them yet.</para>
+/// session. Kiln clients draw the overlay's hairstyle, beard and custom body parts (through <see cref="Visuals"/>' base
+/// layer, so any mod's <see cref="VisualSlot"/> override wins over it, and a hair recolour colours it); players without
+/// Kiln see the game's vanilla look. Other overlay fields (a mod preset or colour, a body type) are kept and returned by
+/// <see cref="Of"/>, but nothing draws them yet.</para>
 /// <para>While a character's <see cref="CharacterLookChangingEvent"/> is raised, <see cref="Of"/> and <see cref="GameLook"/>
 /// give the look before the change, and <see cref="Set"/> (or <c>Barber.Wear</c>) on that character edits the change being
 /// decided, as setting <see cref="CharacterLookChangingEvent.Look"/> does: no second event is raised.</para>

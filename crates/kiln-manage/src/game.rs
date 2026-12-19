@@ -570,7 +570,7 @@ fn default_data_root() -> PathBuf {
     DataDirs::locate().map(|d| d.root).unwrap_or_else(|_| PathBuf::from("/nonexistent-kiln-data"))
 }
 
-fn exe_kind(dir: &Path) -> Option<(GameKind, &'static str, u32)> {
+pub(crate) fn exe_kind(dir: &Path) -> Option<(GameKind, &'static str, u32)> {
     if dir.join(SERVER_EXE).is_file() {
         Some((GameKind::Server, SERVER_EXE, crate::SERVER_APP_ID))
     } else if dir.join(CLIENT_EXE).is_file() {
@@ -581,7 +581,7 @@ fn exe_kind(dir: &Path) -> Option<(GameKind, &'static str, u32)> {
 }
 
 /// `<library>/steamapps/common/<dir>` -> `<library>`.
-fn library_of(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn library_of(dir: &Path) -> Option<PathBuf> {
     let common = dir.parent()?;
     let steamapps = common.parent()?;
     let ok = common.file_name()?.eq_ignore_ascii_case("common") && steamapps.file_name()?.eq_ignore_ascii_case("steamapps");

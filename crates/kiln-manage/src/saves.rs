@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub mod archive;
+pub mod editor_look;
 pub mod editor_storage;
 pub mod profile_saves;
 pub mod transfer;
@@ -1486,6 +1487,8 @@ pub mod editor {
             return Err(Error::invalid("not a save (SV2C header missing)"));
         }
         if p.is_file() {
+            // Kiln: a changed look must be one the game draws without a mod (saves/editor_look.rs)
+            super::editor_look::check_write(&std::fs::read(&p)?, data)?;
             make_backup(&p)?;
         }
         replace_save(&p, data, None)

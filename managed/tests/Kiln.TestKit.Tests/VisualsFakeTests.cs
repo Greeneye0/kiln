@@ -22,12 +22,15 @@ public sealed unsafe class VisualsFakeTests
         Assert.True(T != null);
         Assert.Equal((uint)sizeof(VisualsNative.TableV2), ((uint*)T)[0]);
         Assert.Equal(2u, ((uint*)T)[1]);
+#pragma warning disable KILNX037 // experimental body-parts capability
         Assert.Contains(Coverage.All, r => r.Area == "Visuals" &&
             r.Kind == CoverageKind.RecordingFake &&
             r.Capabilities.Contains(VisualsNative.Service) &&
             r.Capabilities.Contains(Visuals.EquipmentCapability) &&
             r.Capabilities.Contains(Visuals.GliderCapability) &&
-            r.Capabilities.Contains(Visuals.ColorsCapability));
+            r.Capabilities.Contains(Visuals.ColorsCapability) &&
+            r.Capabilities.Contains(Visuals.BodyPartsCapability));
+#pragma warning restore KILNX037
     }
 
     [Fact]
@@ -264,6 +267,42 @@ public sealed unsafe class VisualsFakeTests
         hair = Visuals.Effective(player.Entity, VisualSlot.Hair)!.Value;
         Assert.True(hair.Hidden);
         Assert.Null(hair.Colors);
+#pragma warning restore KILNX037
+    }
+
+    [Fact]
+    public void Body_part_slots_compose_offline_and_need_the_body_parts_capability()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<VisualsFakeModA>(new ModManifest("vis-body-parts"));
+        kiln.Boot();
+        var player = kiln.Players.Join("Tester");
+        kiln.Step();
+
+#pragma warning disable KILNX037 // experimental body part slots
+        Assert.True(Visuals.BodyPartsAvailable);
+        kiln.As(mod, () => Visuals.Set(player.Entity, [
+            VisualOverride.Show(VisualSlot.BodyChest, new ItemId(401), flags: VisualOverrideFlags.ApplyWhenEmpty),
+            VisualOverride.Show(VisualSlot.BodyEyeBrow, new ItemId(402), flags: VisualOverrideFlags.ApplyWhenEmpty),
+            VisualOverride.Hide(VisualSlot.BodyHands),
+        ]));
+        Assert.Equal(new ItemId(401), Visuals.Effective(player.Entity, VisualSlot.BodyChest)!.Value.Item);
+        Assert.Equal(new ItemId(402), Visuals.Effective(player.Entity, VisualSlot.BodyEyeBrow)!.Value.Item);
+        Assert.True(kiln.Visuals.EffectiveOf(player.Entity)[VisualSlot.BodyHands].Hidden);
+
+        // Recolour and dye are refused on body-part slots.
+        Assert.Throws<ArgumentException>(() =>
+            kiln.As(mod, () => Visuals.Set(player.Entity, VisualOverride.Recolor(VisualSlot.BodyChest, VisualColors.All(new Color(1, 2, 3))))));
+        Assert.Throws<ArgumentException>(() =>
+            kiln.As(mod, () => Visuals.Set(player.Entity, VisualOverride.Show(VisualSlot.BodyHead, new ItemId(1), dye: new ItemId(2)))));
+
+        // Disabling visuals.body_parts blocks BodyChest but still allows Hair.
+        kiln.Capabilities.Override(Visuals.BodyPartsCapability, false);
+        Assert.False(Visuals.BodyPartsAvailable);
+        var ex = Assert.Throws<KilnUnavailableException>(() =>
+            kiln.As(mod, () => Visuals.Set(player.Entity, VisualOverride.Show(VisualSlot.BodyChest, new ItemId(500)))));
+        Assert.Equal(Visuals.BodyPartsCapability, ex.Capability);
+        kiln.As(mod, () => Visuals.Set(player.Entity, VisualOverride.Show(VisualSlot.Hair, new ItemId(77))));
 #pragma warning restore KILNX037
     }
 }

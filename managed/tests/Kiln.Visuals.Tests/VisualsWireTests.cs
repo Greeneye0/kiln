@@ -131,10 +131,10 @@ public sealed class VisualsWireTests
         Assert.False(VisualsWire.TryDecodeDelta([1, 0, 1], VisualsWire.MaxMessageBytes, out _));
         Assert.False(VisualsWire.TryDecodeClearEntity([1, 0, 1], VisualsWire.MaxMessageBytes, out _));
 
-        // Bad format version (1 is kiln:visuals', 2 kiln:visuals2's, 3 kiln:visuals3's)
-        Assert.False(VisualsWire.TryDecodeSnapshot([4, 1, 0, 0], VisualsWire.MaxMessageBytes, out _, out _));
-        Assert.False(VisualsWire.TryDecodeDelta([4, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0], VisualsWire.MaxMessageBytes, out _));
-        Assert.False(VisualsWire.TryDecodeClearEntity([4, 0, 1, 0, 1, 0, 0, 0], VisualsWire.MaxMessageBytes, out _));
+        // Bad format version (1 is kiln:visuals', 2 kiln:visuals2's, 3 kiln:visuals3's, 4 kiln:visuals4's)
+        Assert.False(VisualsWire.TryDecodeSnapshot([5, 1, 0, 0], VisualsWire.MaxMessageBytes, out _, out _));
+        Assert.False(VisualsWire.TryDecodeDelta([5, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0], VisualsWire.MaxMessageBytes, out _));
+        Assert.False(VisualsWire.TryDecodeClearEntity([5, 0, 1, 0, 1, 0, 0, 0], VisualsWire.MaxMessageBytes, out _));
         Assert.False(VisualsWire.TryDecodeSnapshot([0, 1, 0, 0], VisualsWire.MaxMessageBytes, out _, out _));
 
         // Bad snapshot flags / reserved byte

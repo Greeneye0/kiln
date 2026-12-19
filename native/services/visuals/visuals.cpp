@@ -24,6 +24,8 @@
 #include "services/kiln_world.h"
 
 #include "attachment_visibility.h"
+#include "body_physics.h"
+#include "body_scale.h"
 #include "creature_attachments.h"
 #include "model_ref.h"
 #include "seh.h"
@@ -793,6 +795,10 @@ void sync_visual_hooks(bool force_disarm = false) {
             report_cap("visuals.equipment", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, err.c_str());
             report_cap("visuals.colors", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
                        "the ResolveEquipmentVisuals hook is not active");
+            report_cap("visuals.body", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                       "the ResolveEquipmentVisuals hook is not active");
+            report_cap("visuals.body_parts", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                       "the ResolveEquipmentVisuals hook is not active");
             logf(KILN_LOG_WARN, "visuals: ResolveEquipmentVisuals hook failed (%s)", err.c_str());
             status_changed = true;
         }
@@ -898,6 +904,8 @@ KilnResult KILN_CALL api_hide_attachments(KilnOwner owner, uint32_t client, cons
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
     (void)api_hide_attachments(owner, 0, nullptr, 0);
+    kbs::body_retire(owner);
+    kbp::physics_retire(owner);
     g_store.retire_owner(owner);
     sync_visual_hooks();
 }
@@ -930,6 +938,8 @@ KilnResult KILN_CALL api_clear_entity(KilnOwner owner, uint32_t entity_id, uint3
 
 KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
     (void)api_hide_attachments(owner, 0, nullptr, 0);
+    kbs::body_retire(owner);
+    kbp::physics_retire(owner);
     const KilnResult rc = g_store.clear_owner(owner);
     if (rc == KILN_OK) sync_visual_hooks();
     return rc;
@@ -978,6 +988,7 @@ const KilnVisualsApi kVisualsTable = {
     &kav::attachment_current,
     &api_hide_attachments,
     &kmr::model_bounds,
+    &kbs::body_shapes,  // char-1b-body: body_scale.cpp
 };
 
 void KILN_CALL on_unload(void*) {
@@ -1008,6 +1019,8 @@ void KILN_CALL on_unload(void*) {
     g_entity_tracker.reset();
     kmr::model_ref_unload();
     kav::attachments_unload();
+    kbs::body_unload();
+    kbp::physics_unload();
     kiln::retire::shut_down();
 }
 
@@ -1031,6 +1044,8 @@ void KILN_CALL on_ready(void*) {
     kav::attachments_ready(g_caps);
     g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     declare_look_writes();
+    kbs::body_ready(g_caps, g_world);  // char-1b-body: drawn body sizes (client only)
+    kbp::physics_ready(g_caps, g_world);  // char-1b2-body: colliders, step height, camera
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
@@ -1177,6 +1192,37 @@ void KILN_CALL on_ready(void*) {
                  "beard overrides inactive", static_cast<long long>(v_hair), static_cast<long long>(v_beard), sig_hair,
                  sig_beard);
         }
+
+        // Remaining 13 humanoid body slots (char-3-parts): VisualEquippedItems BodyPart_Head..BodyPart_Feet minus Hair/Beard,
+        // checked against sigdb body/slot.body_last when present (client builds have it; dedicated server sigdb does not).
+        static constexpr const char* kBodyPartEnumNames[kvis::kBodyPartSlotCount] = {
+            "BodyPart_Head",      "BodyPart_EyeBrow",   "BodyPart_Neck",      "BodyPart_Collar",
+            "BodyPart_Chest",     "BodyPart_Waist",     "BodyPart_Crotch",    "BodyPart_UpperArms",
+            "BodyPart_LowerArms", "BodyPart_Hands",     "BodyPart_UpperLegs", "BodyPart_LowerLegs",
+            "BodyPart_Feet",
+        };
+        uint32_t sig_body_last = 0;
+        const bool have_body_last = cst("body/slot.body_last", &sig_body_last);
+        uint32_t resolved_parts[kvis::kBodyPartSlotCount]{};
+        bool parts_ok = true;
+        for (uint32_t k = 0; k < kvis::kBodyPartSlotCount; ++k) {
+            const int64_t val = kiln::game_enum::value(types, "keen::VisualEquippedItems", kBodyPartEnumNames[k]);
+            if (val < 0 || val >= static_cast<int64_t>(g_layout.slot_count) ||
+                (have_body_last && val > static_cast<int64_t>(sig_body_last))) {
+                logf(KILN_LOG_WARN, "visuals: VisualEquippedItems::%s did not resolve (%lld, slot_count=%u, body_last=%u/%d); "
+                     "body part overrides inactive", kBodyPartEnumNames[k], static_cast<long long>(val), g_layout.slot_count,
+                     sig_body_last, have_body_last ? 1 : 0);
+                parts_ok = false;
+                break;
+            }
+            resolved_parts[k] = static_cast<uint32_t>(val);
+        }
+        if (parts_ok) {
+            for (uint32_t k = 0; k < kvis::kBodyPartSlotCount; ++k) {
+                g_layout.body_part_slot_indices[k] = resolved_parts[k];
+            }
+            g_layout.body_parts_valid = true;
+        }
     }
 
     // Body colours and hair gradients (client): the render worker's two links and the frame offsets sigdb captured.
@@ -1276,6 +1322,13 @@ void KILN_CALL on_ready(void*) {
                 preview_installed = true;
                 logf(KILN_LOG_INFO, "visuals: AppearancePrefix ready at 0x%llx (preview colours, lazy subscribe)",
                      static_cast<unsigned long long>(gf::preview::appearancePrefix::address()));
+                // Body tints in previews (char-1b-body): the body records take the skin, eyebrow and eye colours the world
+                // draws, so only with visuals.body_colors, and only where sigdb pins the body slot range (body/slot.body_last).
+                uint32_t body_last = 0;
+                if (body_colors_ok && cst("body/slot.body_last", &body_last) && body_last < g_layout.preview_record_count) {
+                    g_layout.preview_body_count = body_last + 1;
+                    logf(KILN_LOG_INFO, "visuals: previews show body tints (records 0..%u)", body_last);
+                }
             }
         }
     } else {
@@ -1385,6 +1438,16 @@ void KILN_CALL on_ready(void*) {
         report_cap("visuals.body", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
                    "keen::VisualEquippedItems BodyPart_Hair/BodyPart_Beard did not resolve");
     }
+    // visuals.body_parts: the remaining 13 humanoid body slots (Head, EyeBrow, Neck..Feet) ride the equipment hook too.
+    if (eq_installed && g_layout.body_parts_valid) {
+        report_cap("visuals.body_parts", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    } else if (!eq_installed) {
+        report_cap("visuals.body_parts", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                   "the ResolveEquipmentVisuals hook is not active");
+    } else {
+        report_cap("visuals.body_parts", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+                   "keen::VisualEquippedItems BodyPart_* indices did not resolve");
+    }
     // visuals.body_colors / visuals.hair_colors: the worker's links, armed while an entity has such an entry.
     if (body_colors_ok) {
         report_cap("visuals.body_colors", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
@@ -1431,7 +1494,7 @@ void KILN_CALL on_ready(void*) {
 } // namespace
 
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
-    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\"]}";
+    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\",\"" KILN_BODY_PHYSICS_SERVICE "\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1441,6 +1504,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_api = api;
     g_owner = owner;
     kav::attachments_init(api, owner);
+    kbs::body_init(api, owner);
+    kbp::physics_init(api, owner);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);
     info->version = ks("2");
@@ -1459,5 +1524,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // leaves the visual overrides above working.
     if (kmr::model_ref_register(api, owner) != KILN_OK)
         logf(KILN_LOG_WARN, "visuals: kiln.internal.model_ref could not be registered; model references resolve nowhere");
+    if (kbp::physics_register(api, owner) != KILN_OK)
+        logf(KILN_LOG_WARN, "visuals: kiln.internal.body_physics could not be registered; body colliders, step height and camera stay vanilla");
     return KILN_OK;
 }

@@ -18,12 +18,15 @@
     <ProjectReference Include="../Kiln.Items/Kiln.Items.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Saves/Kiln.Saves.csproj" Private="false" />
     <InternalsVisibleTo Include="Kiln.Visuals.Tests" />
-    <!-- since 0.2.0-dev.33.17: the shipped table of the creator's look lists (tools/kfc/kfc/characterlooks.py) -->
+    <!-- since 0.2.0-dev.33.17: the shipped table of the creator's look lists, and since 0.2.0-dev.33.18 the game humanoid body parts (tools/kfc/kfc/characterlooks.py) -->
     <EmbeddedResource Include="Data/character-looks.tsv" LogicalName="Kiln.character-looks.tsv" />
+    <EmbeddedResource Include="Data/character-parts.tsv" LogicalName="Kiln.character-parts.tsv" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
     <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
     <InternalsVisibleTo Include="Kiln.Saves.Tests" />
     <!-- since 0.2.0-dev.33.17: Barber.Wear puts a mod hairstyle or beard in the look overlay (AppearanceRuntime.WearStyle) -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
+    <!-- since 0.2.0-dev.33: the look blocks' tests read what the blocks registered (ModLooks) -->
+    <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
   </ItemGroup>
 </Project>

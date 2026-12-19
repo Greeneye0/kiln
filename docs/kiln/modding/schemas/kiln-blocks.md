@@ -29,10 +29,13 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `behaviours` | object |  | Behaviours: attacks, rules, a brain. |
 | `blueprints` | object |  | New shapes for the game's building materials, half a metre a cell: a table each game merges at its start, so needs "clients": "mod". |
 | `bodies` | object |  | Bodies, for creatures and NPCs to name. |
+| `bodyParts` | object |  | Custom humanoid body parts on the existing player rig (head, chest, hands, eyebrows, etc.). A look with files of the mod's own needs "clients": "mod". |
 | `buffTags` | object |  | What kind of buff a buff is, beside Kiln's table from the game's data (since 0.2.0-dev.32.37): a buff by id (0x<8 hex digits>, game:buff_<8 hex digits> or a GUID) -> its tags. A status of this mod says its own (tags). |
 | `buildingMaterialPools` | object |  |  |
 | `buildingMaterials` | object |  | New building materials: an id and a GUID in the game's tables, and a block item. 49 fit across all mods. Needs "clients": "mod". |
 | `buildingTools` | object |  |  |
+| `characterColors` | object |  | Named character colours of the mod (CharacterColorBlock, experimental KILNX037): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games. |
+| `characterPresets` | object |  | Character presets of the mod (CharacterPresetBlock, experimental KILNX037): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group ("Race" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names. |
 | `comforts` | object |  | Parts: what the game's comfort counts. |
 | `containers` | object |  | Things that hold items, as the game's chests do: a lid, sounds and upgrades from the game's small chest. |
 | `cosmetics` | object |  | Pieces for the vanity slots: shown over what is worn there, with no stats. A look with files of the mod's own needs "clients": "mod". |
@@ -392,10 +395,13 @@ A beard: a worn look on the jaw. A morph target named Female is its shape on a f
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `colors` | array of [lookRef](#lookref) |  | The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037). |
 | `description` | string |  |  |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `name` | string | yes | min length 1 |
+| `preview` | [iconPng](#iconpng) |  | Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037). |
 | `tweak` | [tweak](#tweak) |  |  |
+| `unlock` | [lookUnlock](#lookunlock) |  |  |
 | `was` | [name](#name) |  |  |
 
 ## bed
@@ -479,6 +485,23 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 A body part, or what is worn in a slot. Hidden, it is not drawn.
 
 Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"` \| `"chest"` \| `"waist"` \| `"crotch"` \| `"upperArms"` \| `"lowerArms"` \| `"hands"` \| `"upperLegs"` \| `"lowerLegs"` \| `"feet"` \| `"armorHead"` \| `"armorUpperBody"` \| `"armorArms"` \| `"armorLowerBody"` \| `"armorFeet"` \| `"ringLeft"` \| `"ringRight"` \| `"shield"` \| `"mainHand"`
+
+## bodyPartBlock
+
+A custom humanoid body part on the existing player rig: a worn look targeting one of the 15 BodyPartSlot slots.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `description` | string |  |  |
+| `look` | [wornLookRef](#wornlookref) | yes |  |
+| `name` | string | yes | min length 1 |
+| `part` | [bodyPartSlot](#bodypartslot) | yes |  |
+| `tweak` | [tweak](#tweak) |  |  |
+| `was` | [name](#name) |  |  |
+
+## bodyPartSlot
+
+Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"` \| `"chest"` \| `"waist"` \| `"crotch"` \| `"upperArms"` \| `"lowerArms"` \| `"hands"` \| `"upperLegs"` \| `"lowerLegs"` \| `"feet"`
 
 ## bodyPoint
 
@@ -586,6 +609,44 @@ How a spell or an ability is cast: animation, timing, costs.
 | `releaseAt` | number |  | Seconds into the animation the spell leaves the staff. |
 | `staminaCost` | integer |  | min 0 |
 | `vfx` | [vfx](#vfx) |  |  |
+
+## characterColor
+
+A named character colour (CharacterColorBlock, experimental KILNX037).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `base` | string |  | The game's colour of the same list the game's bytes keep ("Skin 03", "Hair Colour 12", its number or id); default: the game's colour closest to color. min length 1 |
+| `color` | [lookColor](#lookcolor) | yes |  |
+| `kind` | `"skin"` \| `"hair"` \| `"beard"` \| `"eyes"` \| `"eyeBrows"` | yes | Its list: skin, hair (hair and beards), beard (beards only), eyes or eyeBrows. |
+| `name` | string | yes | The colour's name on every picker. min length 1 |
+| `tips` | [lookColor](#lookcolor) |  | Hair and beard: the colour at the tips (default: color all along). |
+| `unlock` | [lookUnlock](#lookunlock) |  |  |
+| `was` | [name](#name) |  |  |
+
+## characterPreset
+
+A character preset (CharacterPresetBlock, experimental KILNX037). Every field left out is its base's.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `base` | string | yes | The game's preset it starts from ("Preset 07", its number or id); the game's bytes keep it. min length 1 |
+| `beard` | [lookRef](#lookref) |  | A beard block, one of the game's beards, or "none". |
+| `beardColor` | [lookRef](#lookref) |  | A hair or beard colour block or one of the game's hair colours. |
+| `body` | `"female"` \| `"male"` |  | The body type (default: the base's). |
+| `data` |  |  | The mod's own data of the preset (any JSON value), handed back as CharacterPresetInfo.Data. |
+| `eyeBrows` | [lookRef](#lookref) |  | An eyebrow colour block or one of the game's eyebrow colours. |
+| `eyes` | [lookRef](#lookref) |  | An eye colour block or one of the game's eye colours. |
+| `group` | string |  | The mod's grouping of its presets ("Race", "Class"): pickers show presets by group. min length 1 |
+| `hair` | [lookRef](#lookref) |  | A hair block, one of the game's hairstyles, or "none". |
+| `hairColor` | [lookRef](#lookref) |  | A hair colour block or one of the game's hair colours. |
+| `name` | string | yes | The preset's name on every picker. min length 1 |
+| `parts` | object |  | Body part items by part (head, and neck to feet), kept for the lane that draws body parts: nothing draws them yet. |
+| `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers: a PNG in the mod's folder. |
+| `skin` | [lookRef](#lookref) |  | A skin colour block or one of the game's skin colours. |
+| `unlock` | [lookUnlock](#lookunlock) |  |  |
+| `voice` | string |  | One of the game's voices ("Voice 04", its number or id). min length 1 |
+| `was` | [name](#name) |  |  |
 
 ## clothCollider
 
@@ -932,10 +993,13 @@ A hair style: a worn look on the head. A morph target named Female is its shape 
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `colors` | array of [lookRef](#lookref) |  | The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037). |
 | `description` | string |  |  |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `name` | string | yes | min length 1 |
+| `preview` | [iconPng](#iconpng) |  | Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037). |
 | `tweak` | [tweak](#tweak) |  |  |
+| `unlock` | [lookUnlock](#lookunlock) |  |  |
 | `was` | [name](#name) |  |  |
 
 ## hits
@@ -1072,6 +1136,24 @@ The game's tracking of one of the mod's items or recipes. One of of and identity
 The tooltip's level; a made item has exactly this. min 1 max 55
 
 Type: integer
+
+## lookColor
+
+A colour, "#rrggbb".
+
+Type: string
+
+## lookRef
+
+A look: one of the game's ("Preset 07", "Hair Colour 12", "Pony Bun", "VC_Hair_04_01_pixie"), or a block of this mod by name, or "other-mod:name". min length 1 Pattern `\S`.
+
+Type: string
+
+## lookUnlock
+
+Who may pick it in the barber and Kiln's pickers: always (anyone, the default), mods (only a mod gives it: a barber pick of it is put back), or knowledge:<name> (when that knowledge holds for the player). Mods always may.
+
+Type: string
 
 ## loot
 

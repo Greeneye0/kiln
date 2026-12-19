@@ -21,6 +21,8 @@ import { readExactCharacter, writeExactCharacter } from '../shared/character-exa
 import { inventoryWitness } from '../shared/storage-witness.mjs';
 import { planStorageReturn, storageView } from '../shared/player-storage.mjs';
 import { vanillaStackLimit } from '../shared/storage-catalog.mjs';
+import { layerJson, layerShape, lookSize, readLayer, readLook, sameLayer, sameLook, writeLook } from '../shared/character-look.mjs';
+import { lookBuild, lookCatalog, lookProblems } from '../kiln/looks.js';
 
 // Kiln: commands reject with a KilnError {code, message}; the editor shows e.message, so wrap it in an Error.
 const wrap = (p) => p.catch((e) => {
@@ -78,15 +80,22 @@ async function load(path, includeStorage = false) {
       }
     }
   } catch (e) { error = e.message; }
+  // Kiln: the character's look (the block's first bytes; read even when the rest of the block is not) and Kiln's look
+  // layer from the character's carried data (kiln/data/characters/<id>.json, mods["kiln-looks"].look)
+  const version = pc.head.readUInt32LE(10);
+  let look = null;
+  try { look = readLook(pc.payload, version); } catch { look = null; }
   let knowledge = null;
   const pk = save.blocks.find((b) => b.name === 'player_knowledge');
   try { if (pk?.payload) knowledge = know.parseBlock(pk.payload); } catch (e) { knowledge = null; }
-  let storage = null, storageSnapshot = null;
+  let storage = null, storageSnapshot = null, lookLayer = null, lookLayerError = null, lookShape = null;
   if (includeStorage) {
     try {
       storageSnapshot = await wrap(kiln.editorStorageRead(path, useGameSel.getState().gameId));
       if (storageSnapshot?.text) {
         const sidecar = JSON.parse(storageSnapshot.text);
+        try { lookLayer = readLayer(sidecar.mods?.['kiln-looks']?.look); } catch (e) { lookLayerError = e.message; }
+        lookShape = layerShape(sidecar.mods?.['kiln-looks']?.look);
         if (sidecar.mods?.['kiln-items']?.storage) {
           const exact = readExactCharacter(pc.payload, pc.head.readUInt32LE(10));
           storage = { ...await storageView(exact, sidecar, storageSnapshot.character), local: storageSnapshot.local };
@@ -95,7 +104,7 @@ async function load(path, includeStorage = false) {
       }
     } catch (e) { storage = { hasStorage: true, canReturn: false, groups: [], error: e.message }; }
   }
-  return { save, character, knowledge, error, bytes, storage, storageSnapshot };
+  return { save, character, knowledge, error, bytes, storage, storageSnapshot, look, lookSize: lookSize(version), lookLayer, lookLayerError, lookShape };
 }
 
 function publicModel(path, modified, s) {
@@ -110,6 +119,8 @@ function publicModel(path, modified, s) {
     // so when it read empty
     inventoryUnsure: !!c?._invUnsure,
     storage: s.storage,
+    // Kiln: the Appearance tab (kiln/Appearance.jsx)
+    look: s.look, lookSize: s.lookSize, lookLayer: s.lookLayer, lookLayerError: s.lookLayerError, lookShape: s.lookShape,
     blocks: s.save.blocks.map((b) => ({ name: b.name, size: b.payload ? b.payload.length : b.size })),
   };
 }
@@ -193,11 +204,23 @@ export default {
     if (s.error) throw new Error(s.error);
     checkModel(model);
     const c = { ...s.character, level: model.level, xp: model.xp, skills: model.skills, equipment: model.equipment, main: model.main, extra: model.extra };
-    const payload = buildCharacter(c);
     const pc = s.save.blocks.find((b) => b.name === 'player_character');
-    if (!inventoryMatches(payload, pc.head.readUInt32LE(10), c)) {
+    const version = pc.head.readUInt32LE(10);
+    let payload = buildCharacter(c);
+    if (!inventoryMatches(payload, version, c)) {
       throw new Error(t('Inventário não lido com certeza neste save (mochila e barras): somente leitura'));
     }
+    // Kiln: a new look goes into the block's first bytes, only ids the game's own lists have (owner pick D1: a game
+    // without a mod still draws the character; the launcher's Rust side checks the same before it writes)
+    const lookChanged = !!(model.look && s.look && !sameLook(model.look, s.look));
+    if (lookChanged) {
+      const bad = lookProblems(s.look, model.look, lookCatalog(lookBuild()));
+      if (bad.length) throw new Error(launcherT('editor.look.cannotDraw', { fields: bad.map((f) => launcherT(`editor.look.${f}`)).join(', ') }));
+      payload = writeLook(payload, version, model.look);
+      if (!sameLook(readLook(payload, version), model.look)) throw new Error(launcherT('editor.look.cannotDraw', { fields: '?' }));
+    }
+    const layerChanged = !sameLayer(model.lookLayer, s.lookLayer);
+    if (layerChanged && !s.storageSnapshot?.text) throw new Error(launcherT('editor.look.layerGone'));
     parseCharacter(payload, isItem, isSkill, ehEquipavel); // confere que o bloco novo é lido de volta
     const pk = mudouConhecimento(s, model) ? know.buildBlock({ ...s.knowledge, entries: model.knowledge }) : null;
     const blocks = s.save.blocks.map((b) => {
@@ -208,8 +231,17 @@ export default {
     const data = await sv2c.build({ header: s.save.header, blocks }, compress);
     await sv2c.parse(data, decompress, []); // valida hashes e estrutura
     // Kiln: write_save copies the save (and the game's own backups) to the editor's backups before it writes; a
-    // backup_file call here made a second, identical copy of each
-    await invoke('write_save', { path, data: Array.from(data) });
+    // backup_file call here made a second, identical copy of each. A changed look layer goes with the save in one
+    // step (editor_look_write: both files compared with what was read, both backed up, the carried data first)
+    if (layerChanged) {
+      await wrap(kiln.editorLookWrite({ path, gameId: s.storageSnapshot.gameId, expectedSave: Array.from(s.bytes),
+        expectedSidecar: s.storageSnapshot.text, data: Array.from(data),
+        // Only the layer's value: the launcher splices it into the sidecar's exact bytes (other mods' data is never
+        // re-encoded); null takes the layer out, as Kiln does when it is empty
+        look: model.lookLayer ? JSON.stringify(layerJson(model.lookLayer)) : null }));
+    } else {
+      await invoke('write_save', { path, data: Array.from(data) });
+    }
     const fresh = await load(path, true);
     sessions.set(path, fresh);
     const { modified } = await invoke('file_info', { path });

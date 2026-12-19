@@ -286,6 +286,149 @@ public sealed class ServerCharacterCodecTests
         Assert.DoesNotContain("preset", codec.Capture(Key, bytes, 37)[CharacterPart.Appearance].Value!.Value.ToString());
     }
 
+    // Records the order of the look layer's writes.
+    private sealed class OrderLooks(List<string> log) : IServerCharacterLooks
+    {
+        public void Validate(AppearanceNames names) { }
+        public byte[] Apply(AppearanceNames names, byte[] current) => (byte[])current.Clone();
+        public byte[] Apply(CharacterKey key, AppearanceNames names, byte[] current, out Action? overlay)
+        {
+            overlay = () => log.Add("looks");
+            return (byte[])current.Clone();
+        }
+        public Action? ClearOverlay(CharacterKey key, bool keepShape) => () => log.Add(keepShape ? "clear-looks" : "clear-all");
+        public Action CommitShape(CharacterKey key, ShapeFactors shape) => () => log.Add("shape " + shape.Height.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void TheLookLayerIsWrittenAfterTheJournalNamedLooksFirstThenTheShape()
+    {
+        var bytes = Progressed().Write();
+        var log = new List<string>();
+        var codec = new ServerCharacterCodec
+        {
+            JournalOverride = new Books(), LooksOverride = new OrderLooks(log), LevelInfo = _ => (1000, 50),
+            PointsPerLevel = () => 2, SkillTree = () => [], SkillName = _ => "", SkillCost = _ => 0, SpawnPoints = () => [],
+            Catalog = () => [], PerkNames = _ => [], SlotName = _ => null,
+        };
+        CharacterBuild Build(PartRule rule)
+        {
+            if (rule.Mode == PartMode.Set) codec.Validate(CharacterPart.Appearance, rule);
+            var built = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = rule });
+            Assert.All(built.Parts, p => Assert.True(p.Status == CharacterPartStatus.Applied, p.Reason));
+            return built;
+        }
+
+        // names and a shape: nothing before the upload commits, and nothing in the journal's commit (it runs before the
+        // profile's mod data replaces the carried data); LookCommit (after mod data) writes the looks, then the shape
+        var built = Build(Set("""{"preset":"Preset 07","shape":{"height":1.2}}"""));
+        Assert.Empty(log);
+        built.Commit?.Invoke();
+        Assert.Empty(log);
+        built.LookCommit!();
+        Assert.Equal(new[] { "looks", "shape 1.2" }, log);
+        Assert.Null(built.LookClear);
+
+        // a shape alone: only the shape
+        log.Clear();
+        var shapeOnly = Build(Set("""{"shape":{"height":0.9}}"""));
+        Assert.Null(shapeOnly.LookClear);
+        shapeOnly.LookCommit!();
+        Assert.Equal(new[] { "shape 0.9" }, log);
+
+        // raw data and a shape: the data's fields go from the layer (the shape stays) before the profile's mod data
+        // (LookClear), so mod data that holds the layer (a captured profile) brings the captured looks back; then the
+        // new shape after the mod data (LookCommit)
+        log.Clear();
+        var raw = Build(Set($$$"""{"data":"{{{Convert.ToBase64String(new byte[38])}}}","shape":{"height":1.1}}"""));
+        raw.LookClear!();
+        Assert.Equal(new[] { "clear-looks" }, log);
+        raw.LookCommit!();
+        Assert.Equal(new[] { "clear-looks", "shape 1.1" }, log);
+
+        // reset: the whole layer, after the mod data
+        log.Clear();
+        var reset = Build(Reset);
+        Assert.Null(reset.LookClear);
+        reset.LookCommit!();
+        Assert.Equal(new[] { "clear-all" }, log);
+    }
+
+    [Fact]
+    public void NamedAppearancePartsValidateAndCommitLookOverlayWithoutDirtyingGameBytes()
+    {
+        var bytes = Progressed().Write();
+        var commits = 0;
+        var cleared = new List<bool>();
+        var looks = new OverlayLooks(() => commits++, keepShape => cleared.Add(keepShape));
+        var codec = new ServerCharacterCodec
+        {
+            JournalOverride = new Books(),
+            LooksOverride = looks,
+            LevelInfo = _ => (1000, 50),
+            PointsPerLevel = () => 2,
+            SkillTree = () => [],
+            SkillName = _ => "",
+            SkillCost = _ => 0,
+            SpawnPoints = () => [],
+            Catalog = () => [],
+            PerkNames = _ => [],
+            SlotName = _ => null,
+        };
+
+        var rule = Set("""{"preset":"Preset 07","parts":{"chest":"demo:elder-chest","hands":"none"}}""");
+        codec.Validate(CharacterPart.Appearance, rule);
+        var built = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = rule });
+        Assert.All(built.Parts, p => Assert.True(p.Status == CharacterPartStatus.Applied, p.Reason));
+        Assert.NotNull(looks.LastParts);
+        Assert.Equal("demo:elder-chest", looks.LastParts!["chest"]);
+        Assert.Equal("none", looks.LastParts["hands"]);
+        Assert.Equal(0, commits);
+        // The look overlay is its own commit (run after the profile's modData), never folded into the journal's.
+        Assert.Null(built.Commit);
+        built.LookCommit!();
+        Assert.Equal(1, commits);
+
+        // Data-only appearance clears the overlay's byte fields and parts before the mod data (LookClear) but keeps the
+        // shape; reset clears it all after the mod data (LookCommit); keep leaves it.
+        var dataOnly = Set($$"""{"data":"{{Convert.ToBase64String(new byte[38])}}"}""");
+        var builtData = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = dataOnly });
+        Assert.Empty(cleared);
+        Assert.Null(builtData.LookCommit);
+        builtData.LookClear!();
+        Assert.Equal(new[] { true }, cleared);
+        var builtReset = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = new(PartMode.Reset) });
+        Assert.Null(builtReset.LookClear);
+        builtReset.LookCommit!();
+        Assert.Equal(new[] { true, false }, cleared);
+        var builtKeep = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = new(PartMode.Keep) });
+        Assert.Null(builtKeep.LookCommit);
+        Assert.Null(builtKeep.LookClear);
+
+        // Reject invalid parts structures (empty, non-string, blank, raw hex).
+        Assert.ThrowsAny<Exception>(() => codec.Validate(CharacterPart.Appearance, Set("""{"parts":{}}""")));
+        Assert.ThrowsAny<Exception>(() => codec.Validate(CharacterPart.Appearance, Set("""{"parts":{"chest":123}}""")));
+        Assert.ThrowsAny<Exception>(() => codec.Validate(CharacterPart.Appearance, Set("""{"parts":{"chest":"0x12345678"}}""")));
+        Assert.ThrowsAny<Exception>(() => codec.Validate(CharacterPart.Appearance, Set("""{"parts":{"chest":" spaced"}}""")));
+    }
+
+    private sealed class OverlayLooks(Action onCommit, Action<bool> onClear) : IServerCharacterLooks
+    {
+        public IReadOnlyDictionary<string, string>? LastParts;
+        public void Validate(AppearanceNames names)
+        {
+            if (names.Preset is not (null or "Preset 07")) throw new InvalidDataException($"Unknown preset '{names.Preset}'.");
+        }
+        public byte[] Apply(AppearanceNames names, byte[] current) => (byte[])current.Clone();
+        public byte[] Apply(CharacterKey key, AppearanceNames names, byte[] current, out Action? overlay)
+        {
+            LastParts = names.Parts;
+            overlay = onCommit;
+            return (byte[])current.Clone();
+        }
+        public Action? ClearOverlay(CharacterKey key, bool keepShape) => () => onClear(keepShape);
+    }
+
     [Fact]
     public void CaptureRejectsAnEquipmentSlotThatWouldFailOnRestore()
     {

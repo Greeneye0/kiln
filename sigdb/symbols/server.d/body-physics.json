@@ -1,0 +1,88 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Body shape part 2 (char-1b2-body, 0.2.0-dev.33): server-world collider shape builder (shared by server and hosted client exes; docs/re/character-editor-body.md). body/ShapeBuilder(ColliderRecord* rcx, const float pose[8] rdx, const HashOpt* r8, ColliderWorld* r9) updates or rebuilds a ColliderRecord's Jolt shapes from pose[3] (uniform scale at +0x0c) without writing CurrentTransform.scale. On an existing record, ShapeBuilder only rebuilds Jolt shapes when shape_count or a cached template hash mismatches, so kiln.visuals' body physics BEFORE hook swaps pose to a scaled thread-local copy, updates record+scale, and flips record+template_hash when shape_count > 0 and scale changed so Jolt bodies are cleanly destroyed and recreated at the new factor. The collider mirror's records (record + body/collider.flags has body/collider.mirror_flag) already take the source record's scale and are never multiplied again. Static proof across all 11 measured exes (clients 26430625..27410447, servers 26430253..27410843).",
+  "symbols": {
+    "body/ShapeBuilder": {
+      "comment": "ColliderRecord Jolt shape builder / pose updater (server 27410843 0x6c0ed0, client 27410447 0xa276b0; called by ColliderCreate and ColliderUpdate). Reads record.shape_count (+body/collider.shape_count), record.template (+body/collider.template), compares shapes[i].template_hash (+body/collider.template_hash) against the template, and on mismatch destroys old Jolt bodies and rebuilds scaled shapes using pose[3] (+0x0c).",
+      "find": [
+        {
+          "pattern": "4C 89 4C 24 20 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 0F B6 59 {body/collider.shape_count:d8} 49 8B F8 4C 8B 59 {body/collider.template:d8} 4C 8B C2 4C 8B E9 ?? 8B 73 34"
+        }
+      ]
+    },
+    "@body/ShapeBuilder.template_hash": {
+      "comment": "Inside body/ShapeBuilder's template comparison loop: lea rdx, [r13 + body/collider.template_hash] (offset +4 of shapes[0] in ColliderRecord). Flipping this u32 when shape_count > 0 forces the vanilla rebuild path (destroys old Jolt bodies via 0x640e60 without reading +4, then recreates scaled shapes and rewrites the real template hash).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/ShapeBuilder",
+            "size": 160
+          },
+          "pattern": "4D 63 4B 30 49 8D 55 {body/collider.template_hash:d8} 49 83 C3 30"
+        }
+      ]
+    },
+    "@body/ColliderCreate.entity_id": {
+      "comment": "Inside ColliderCreate (server 27410843 0x61f2e0, client 27410447 0x9864e0): stores the entity's own EntityId at record + body/collider.entity_id (+0x54), template at +body/collider.template (+0x68), and initial uniform scale at +body/collider.scale (+0x74).",
+      "find": [
+        {
+          "pattern": "4C 8B F8 48 85 C0 74 ?? 38 5D ?? 89 70 {body/collider.entity_id:d8} 0F 45 5D ?? 89 58 64 89 78 60 48 8B 45 ?? 49 89 47 {body/collider.template:d8} 45 84 E4 74 05 41 80 4F 78 01 F3 0F 10 45 ?? 4C 8D 45 ?? 4D 8B CD F3 41 0F 11 47 {body/collider.scale:d8}"
+        }
+      ]
+    },
+    "@body/ColliderMirror.flags": {
+      "comment": "Inside the collider mirror (server 27410843 0x615570: sites 0x61603d, 0x615eb4; client 27410447 0x97c770: sites 0x97d23d, 0x97d0b4): it copies main-world colliders into a second ColliderWorld and calls body/ShapeBuilder with a pose whose scale is the SOURCE record's scale (+body/collider.scale), so a record kiln.visuals already scaled must not be scaled again. find[0]: a mirror record made here gets bit body/collider.mirror_flag in record + body/collider.flags (the only writer of that bit; the record allocator clears the byte), copies entity_id and template, and calls body/ShapeBuilder. find[1]: an existing record is reused only when it has that bit. Both calls must target body/ShapeBuilder.",
+      "find": [
+        {
+          "pattern": "80 48 {body/collider.flags:d8} {body/collider.mirror_flag:d8} 4C 8D 85 ?? ?? ?? ?? 41 8B 4E {body/collider.entity_id:d8} 48 8D 95 ?? ?? ?? ?? 89 48 {body/collider.entity_id:d8} 4C 8B CE 41 8B 4E 60 89 48 60 49 8B 4E {body/collider.template:d8} 48 89 48 {body/collider.template:d8} 48 8B C8 C6 85 ?? ?? ?? ?? 00 E8 {body/ShapeBuilder:rel32}"
+        },
+        {
+          "pattern": "48 8B 09 F6 41 {body/collider.flags:d8} {body/collider.mirror_flag:d8} 0F 84 ?? ?? ?? ?? 49 8B 46 {body/collider.template:d8} 4C 8D 85 ?? ?? ?? ?? 4C 8B CE 48 89 41 {body/collider.template:d8} 48 8D 95 ?? ?? ?? ?? C6 85 ?? ?? ?? ?? 00 E8 {body/ShapeBuilder:rel32}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "body/collider.entity_id": {
+      "value": 84,
+      "comment": "ColliderRecord +0x54: the entity's own u32 EntityId (distinct from owner/DespawnLink root at +0x60)"
+    },
+    "body/collider.shape_count": {
+      "value": 80,
+      "comment": "ColliderRecord +0x50: u8 count of active Jolt shapes in the inline 5-slot array at +0x00"
+    },
+    "body/collider.template_hash": {
+      "value": 4,
+      "comment": "ColliderRecord +0x04: shapes[0].template_hash u32 checked by body/ShapeBuilder to trigger shape rebuild"
+    },
+    "body/collider.flags": {
+      "value": 120,
+      "comment": "ColliderRecord +0x78: u8 flags (bit 0: set by ColliderCreate from its flag argument, ColliderUpdate then queues the moved bounds; bit body/collider.mirror_flag: a mirror record). The record allocator clears it"
+    },
+    "body/collider.mirror_flag": {
+      "value": 2,
+      "comment": "Bit in record + body/collider.flags that marks a record the collider mirror made in its second ColliderWorld (its pose scale is the source record's scale)"
+    }
+  },
+  "features": {
+    "visuals.body_colliders": {
+      "comment": "Body shape part 2 (char-1b2-body): server-world Jolt colliders follow BodyShape.Colliders through body/ShapeBuilder without writing CurrentTransform.scale.",
+      "symbols": [
+        "body/ShapeBuilder",
+        "@body/ShapeBuilder.template_hash",
+        "@body/ColliderCreate.entity_id",
+        "@body/ColliderMirror.flags"
+      ],
+      "constants": [
+        "body/collider.entity_id",
+        "body/collider.shape_count",
+        "body/collider.template",
+        "body/collider.template_hash",
+        "body/collider.scale",
+        "body/collider.flags",
+        "body/collider.mirror_flag"
+      ]
+    }
+  }
+}

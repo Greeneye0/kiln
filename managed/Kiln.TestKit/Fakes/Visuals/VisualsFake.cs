@@ -45,7 +45,7 @@ internal sealed unsafe class VisualsFake : IKitFake
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
         FakeTables.Features([Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.ColorsCapability, Visuals.HeldGlowCapability,
-            Visuals.BodyCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability]);
+            Visuals.BodyCapability, Visuals.BodyPartsCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability]);
     }
 
     public void Start(KilnHarness harness)
@@ -79,12 +79,13 @@ internal sealed unsafe class VisualsFake : IKitFake
         "Visuals",
         CoverageKind.RecordingFake,
         [VisualsNative.Service, Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.SyncCapability, Visuals.ColorsCapability,
-            Visuals.HeldGlowCapability, Visuals.BodyCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability],
+            Visuals.HeldGlowCapability, Visuals.BodyCapability, Visuals.BodyPartsCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability],
         "Kiln.Visuals' own code on the kit's kiln.visuals v2 table. Models per-owner priority layering, deterministic " +
         "owner tie-breaking, client local preview precedence over normal overrides, the base layer under every other " +
         "entry, Show/Hide/Recolor/Clear/ClearAll, dye, colour and behaviour flags, Effective queries, EffectiveChanged " +
         "events, and automatic mod-unload cleanup, and the body slots' rules (skin, eyebrow and eye colours; hair and beard " +
-        "items, hiding and colours). Capabilities visuals.equipment, visuals.glider, visuals.colors and visuals.body can " +
+        "items, hiding and colours; and the 13 humanoid body-part slots' items and hiding). Capabilities visuals.equipment, " +
+        "visuals.glider, visuals.colors, visuals.body and visuals.body_parts can " +
         "be toggled off per test. Not modelled: game binary hooks (ResolveEquipmentVisuals, ResolveSpawnEntityRequest, the " +
         "character render worker's colour and gradient taps), the ItemInfo colour copies, rendered 3D meshes, hide/blend masks, per-item colours (they need kiln.saves' instance " +
         "data and kiln.items' worn items), or remote client transport frames."));
@@ -146,6 +147,13 @@ internal sealed unsafe class VisualsFake : IKitFake
         if (VisualsNative.IsBodyStyleSlot(entry->Slot) &&
             (entry->Flags & (VisualsNative.FlagPreserveAnimSets | VisualsNative.FlagOverrideDye | VisualsNative.FlagClearDye)) != 0)
             return false;
+        if (VisualsNative.IsBodyPartSlot(entry->Slot))
+        {
+            if (entry->Mode == VisualsNative.ModeKeep) return false;
+            const uint forbidden = VisualsNative.FlagOverrideDye | VisualsNative.FlagClearDye |
+                                   VisualsNative.FlagPreserveAnimSets | VisualsNative.FlagColors;
+            if ((entry->Flags & forbidden) != 0) return false;
+        }
         return true;
     }
 

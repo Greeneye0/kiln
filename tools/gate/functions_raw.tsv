@@ -17,6 +17,7 @@ native/plugins/shroudtopia/src/context.cpp	raw_hook 5
 native/services/assets/hooks.cpp	fn_cast 5, symbol_lookup 2
 native/services/build/build.cpp	symbol_lookup 2
 native/services/build/regions.cpp	symbol_lookup 1
+native/services/characters/character_editor.cpp	symbol_lookup 4
 native/services/characters/server_transport.cpp	fn_cast 2, raw_hook 2, symbol_lookup 1
 native/services/chat/chat.cpp	symbol_lookup 1
 native/services/combat/combat.cpp	symbol_lookup 1

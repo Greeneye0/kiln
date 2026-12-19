@@ -38,6 +38,14 @@ bool validate_override(const KilnVisualOverride* entry, const KilnVisualColors* 
         (entry->flags & (KILN_VISUAL_FLAG_PRESERVE_ANIM_SETS | KILN_VISUAL_FLAG_OVERRIDE_DYE | KILN_VISUAL_FLAG_CLEAR_DYE)) != 0) {
         return false;
     }
+    // Remaining 13 humanoid body parts (char-3-parts): ITEM or HIDE (or NONE) only; no KEEP, dyes, per-slot colours, or
+    // animation-set flags (body slots take the character's single skin/eyebrow/eye colour set).
+    if (is_body_part_slot(entry->slot)) {
+        if (entry->mode == KILN_VISUAL_KEEP) return false;
+        constexpr uint32_t kBodyPartForbidden = KILN_VISUAL_FLAG_OVERRIDE_DYE | KILN_VISUAL_FLAG_CLEAR_DYE |
+                                                KILN_VISUAL_FLAG_PRESERVE_ANIM_SETS | KILN_VISUAL_FLAG_COLORS;
+        if ((entry->flags & kBodyPartForbidden) != 0) return false;
+    }
     return true;
 }
 
@@ -66,6 +74,8 @@ struct PreviewColorSlot {
 struct PreviewColorStash {
     const void*      array;      // the resolved span's data: null = nothing stashed
     uint32_t         used_mask;  // bit j: slot j holds colours
+    uint32_t         body_mask;  // bit k: body colour k (skin, eyebrow, eye) is the entity's (char-1b-body)
+    uint32_t         body_color[3];
     PreviewColorSlot slots[kMaxEngineVisualSlots];
 };
 thread_local PreviewColorStash t_preview_stash;
@@ -156,6 +166,30 @@ bool apply_colors(const VisualLayout& layout, const VisualMemOps& mem, ColorCopi
     slot->dye_item_info = copy;
     *touched = true;
     return true;
+}
+
+// The skin, eyebrow and eye colours an entity's winners set (KEEP + COLORS on KILN_VISUAL_SKIN..EYE, colour 0 each): bit k of
+// the result says colors[k] is set. The world's body colour tap and the preview's body tints use this one rule.
+uint32_t body_color_winners(const EntityEffective& e, uint32_t colors[3]) {
+    uint32_t want = 0;
+    if (!e.has_body_colors) return 0;
+    for (uint32_t k = 0; k < 3; ++k) {
+        const uint32_t s = KILN_VISUAL_SKIN + k;
+        if (!e.has_slot[s] || e.slots[s].mode != KILN_VISUAL_KEEP || (e.slots[s].flags & KILN_VISUAL_FLAG_COLORS) == 0) {
+            continue;
+        }
+        colors[k] = e.colors[s].color0;
+        want |= 1u << k;
+    }
+    return want;
+}
+
+// Leaves the entity's body tints for the preview's AppearancePrefix (char-1b-body): the stash's array is set by the caller.
+void stash_preview_body(const VisualLayout& layout, const EntityEffective& ov) {
+    PreviewColorStash& st = t_preview_stash;
+    st.body_mask = 0;
+    if (!layout.preview_valid || layout.preview_body_count == 0) return;
+    st.body_mask = body_color_winners(ov, st.body_color);
 }
 
 // Leaves the slot's colours for the preview's AppearancePrefix (only a slot the world now draws with the copy).
@@ -450,6 +484,8 @@ void Store::rebuild_and_publish_locked() {
                     if (colored && mode != KILN_VISUAL_HIDE && arr[s].colors.color1 != 0) eff.has_hair_colors = true;
                 } else if (is_body_color_slot(s)) {
                     if (colored && mode == KILN_VISUAL_KEEP) eff.has_body_colors = true;
+                } else if (is_body_part_slot(s)) {
+                    if (mode == KILN_VISUAL_ITEM || mode == KILN_VISUAL_HIDE) eff.has_any_equipment = true;
                 }
             }
         }
@@ -715,8 +751,10 @@ bool Store::prepare_equipment_visuals(const VisualLayout& layout, const VisualMe
     // Every resolve on this thread starts here (the BEFORE half): whatever an earlier one left for the preview is stale.
     t_preview_stash.array = nullptr;
     t_preview_stash.used_mask = 0;
+    t_preview_stash.body_mask = 0;
     if (!out_pending) return false;
     out_pending->active = false;
+    out_pending->body_only = false;
     if (!layout.equipment_valid || active_count() == 0 || !mem.copy_in || !mem.copy_out ||
         !mem.current_entity_id || !mem.item_registry_find || !out_slots_ptr || !in_out_hide_mask || !params) {
         return false;
@@ -732,9 +770,11 @@ bool Store::prepare_equipment_visuals(const VisualLayout& layout, const VisualMe
         return false;
     }
 
-    if (!copy_entity_effective(entity_id, &out_pending->ov) || !out_pending->ov.has_any_equipment) {
-        return false;
-    }
+    if (!copy_entity_effective(entity_id, &out_pending->ov)) return false;
+    // An entity with only body tints still takes this resolve, for the preview's body records (the slots stay the game's).
+    const bool body_tints = layout.preview_valid && layout.preview_body_count > 0 && out_pending->ov.has_body_colors;
+    if (!out_pending->ov.has_any_equipment && !body_tints) return false;
+    out_pending->body_only = !out_pending->ov.has_any_equipment;
 
     uint32_t orig_hide_mask = 0;
     if (!mem.copy_in(reinterpret_cast<uintptr_t>(in_out_hide_mask), &orig_hide_mask, sizeof(orig_hide_mask), mem.user)) {
@@ -764,6 +804,13 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
     if (!span.data || span.count < layout.slot_count || layout.slot_count == 0 || layout.slot_count > kMaxEngineVisualSlots) {
         return;
     }
+    if (pending.body_only) {  // nothing to draw differently: only the preview's body tints
+        if (layout.preview_valid) {
+            t_preview_stash.array = span.data;
+            stash_preview_body(layout, ov);
+        }
+        return;
+    }
 
     const void* item_registry = nullptr;
     (void)mem.copy_in(reinterpret_cast<uintptr_t>(params) + layout.item_registry_param_off,
@@ -776,7 +823,10 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
     bool force_hide_shield = false;
     bool force_hide_main_hand = false;
     bool touched_slots = false;
-    if (layout.preview_valid) t_preview_stash.array = span.data;
+    if (layout.preview_valid) {
+        t_preview_stash.array = span.data;
+        stash_preview_body(layout, ov);
+    }
 
     for (uint32_t s = 0; s < kVisualEqSlotCount; ++s) {
         if (!ov.has_slot[s]) continue;
@@ -813,6 +863,26 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
             if (!ov.has_slot[s]) continue;
             const KilnVisualOverride& o = ov.slots[s];
             const uint32_t idx = layout.body_slot_indices[k];
+            if (idx >= layout.slot_count) continue;
+            GameVisualSlot& entry = slots[idx];
+            if (o.mode == KILN_VISUAL_HIDE) {
+                std::memset(&entry, 0, sizeof(entry));
+                touched_slots = true;
+            } else if (o.mode == KILN_VISUAL_ITEM) {
+                (void)apply_item_and_dye(o, item_registry, mem, &entry, &touched_slots);
+            }
+        }
+    }
+
+    // Remaining 13 humanoid body parts (since 0.2.0-dev.33, char-3-parts): replace a preset body part (or add into an empty
+    // slot such as BodyPart_EyeBrow with APPLY_WHEN_EMPTY), or clear it on HIDE. Armour hiding and body-part hide/blend masks
+    // are recomputed across all resolved slots right below.
+    if (layout.body_parts_valid) {
+        for (uint32_t k = 0; k < kBodyPartSlotCount; ++k) {
+            const uint32_t s = KILN_VISUAL_BODY_HEAD + k;
+            if (!ov.has_slot[s]) continue;
+            const KilnVisualOverride& o = ov.slots[s];
+            const uint32_t idx = layout.body_part_slot_indices[k];
             if (idx >= layout.slot_count) continue;
             GameVisualSlot& entry = slots[idx];
             if (o.mode == KILN_VISUAL_HIDE) {
@@ -877,14 +947,7 @@ uint32_t Store::apply_body_colors(const VisualLayout& layout, const BodyTapOps& 
         const Snapshot* snap = rg.get();
         const EntityEffective* e = snap ? snap->find(entity) : nullptr;
         if (!e || !e->has_body_colors) return 0;
-        for (uint32_t k = 0; k < 3; ++k) {
-            const uint32_t s = KILN_VISUAL_SKIN + k;
-            if (!e->has_slot[s] || e->slots[s].mode != KILN_VISUAL_KEEP || (e->slots[s].flags & KILN_VISUAL_FLAG_COLORS) == 0) {
-                continue;
-            }
-            colors[k] = e->colors[s].color0;
-            want |= 1u << k;
-        }
+        want = body_color_winners(*e, colors);
     }
     const uintptr_t at[3] = {rbp + layout.worker_skin_local, rsp + layout.worker_eyebrow_local,
                              rsp + layout.worker_eye_local};
@@ -955,9 +1018,11 @@ uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& me
     PreviewColorStash& st = t_preview_stash;
     const void* const array = st.array;
     const uint32_t    mask = st.used_mask;
+    const uint32_t    body_mask = st.body_mask;
     st.array = nullptr;  // used once
     st.used_mask = 0;
-    if (!array || mask == 0 || array != selections || !out_records || !mem.copy_in || !mem.copy_out ||
+    st.body_mask = 0;
+    if (!array || (mask == 0 && body_mask == 0) || array != selections || !out_records || !mem.copy_in || !mem.copy_out ||
         !preview_geometry_fits(layout)) {
         return 0;
     }
@@ -988,12 +1053,32 @@ uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& me
         const uint8_t one = 1;
         if (ok && mem.copy_out(rec + layout.preview_flag_off, &one, sizeof(one), mem.user)) ++patched;
     }
+
+    // Body tints (char-1b-body): the body records the producer gave the character's colours (a model, its flag set) take
+    // the entity's skin, eyebrow and eye colours in place of the game's, each colour the entity sets and no other. A record
+    // without the flag (no CharacterSetup) is left alone: setting it would draw the other colours from an empty record.
+    const uint32_t body_count = std::min(layout.preview_body_count, layout.preview_record_count);
+    for (uint32_t j = 0; body_mask != 0 && j < body_count; ++j) {
+        if ((mask & (1u << j)) != 0) continue;  // an equipment colour already went there
+        const uintptr_t rec = out_records + static_cast<uintptr_t>(j) * layout.preview_record_stride;
+        VisualGuid guid{};
+        uint8_t    flag = 0;
+        if (!mem.copy_in(rec + layout.preview_guid_off, guid.b, sizeof(guid.b), mem.user) || guid.is_zero()) continue;
+        if (!mem.copy_in(rec + layout.preview_flag_off, &flag, sizeof(flag), mem.user) || flag == 0) continue;
+        bool ok = true;
+        for (uint32_t k = 0; k < 3 && ok; ++k) {
+            if ((body_mask & (1u << k)) == 0) continue;
+            ok = mem.copy_out(rec + layout.preview_color_off[k], &st.body_color[k], sizeof(uint32_t), mem.user);
+        }
+        if (ok) ++patched;
+    }
     return patched;
 }
 
 void discard_preview_colors() {
     t_preview_stash.array = nullptr;
     t_preview_stash.used_mask = 0;
+    t_preview_stash.body_mask = 0;
 }
 
 void Store::apply_glider_spawn(const VisualLayout& layout, const VisualMemOps& mem,

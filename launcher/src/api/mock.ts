@@ -18,6 +18,7 @@ import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSettin
 import type { Preflight, StartWarning, StartFailure, HealthLog, HealthLogEntry, LogErrors } from "./commands";
 import type { DataRestoreBase, EngineStatus, OpenedFile } from "./commands";
 import type { DoctorFinding, DoctorRecord, DoctorScan } from "./commands";
+import type { AssetsStatus } from "./commands";
 import type { DoctorAdminFinding, DoctorAdminUndo, DoctorQuick, DoctorServerCheck, DoctorServerRepair } from "./commands";
 import { adminMockHandlers } from "../admin/mock";
 import { serverMockHandlers, webPanelMockHooks } from "../pages/servers/mockServers";
@@ -803,6 +804,8 @@ function engineSettingsBase(kind: ModKind, id: string, pid: string) {
 // ---------------------------------------------------------------- tasks
 
 const tasks = new Map<string, Task>();
+/** Tasks waiting at a holdTasks gate: their tick, which a cancel runs at once (it sees the cancel and ends them). */
+const heldTasks = new Map<string, () => void>();
 const cancels = new Set<string>();
 let taskSeq = 0;
 
@@ -846,7 +849,12 @@ function startTask(kind: string, title: string, steps: readonly TaskStep[], fini
       setTimeout(tick, stepMs);
       return;
     }
-    if (hold && !gateOf(hold.gate).open) { gateOf(hold.gate).waiters.push(() => setTimeout(end, 0)); return; }
+    // held: a cancel ends it at once (the task feed's Cancel), else it ends when the gate opens
+    if (hold && !gateOf(hold.gate).open) {
+      heldTasks.set(id, tick);
+      gateOf(hold.gate).waiters.push(() => setTimeout(() => { if (heldTasks.delete(id)) end(); }, 0));
+      return;
+    }
     end();
   };
   setTimeout(tick, stepMs);
@@ -1713,7 +1721,22 @@ const crashes: CrashReport[] = [{ name: "2026-11-03T22-10-04Z-night-sky.txt", cr
 
 // ---------------------------------------------------------------- settings, servers
 
-const assets = { root: "/home/player/.local/share/kiln", editor: { present: true, bytes: 0 }, admin: { map: false, catalog: false, bytes: 0 } };
+// The 3D character's art (AssetsStatus.character). `?charArt=`: missing (the default: a client to make it from),
+// ready, outdated (made from an older game build), none (no client to make it from), error (app_assets_status fails
+// until `__kilnMock.assetsReadable()`, then missing). `?platform=macos`: the Mac's
+// app_info. `?webgl=0`: a window without WebGL (app_info.noWebgl) while the launcher draws with the GPU.
+const CHAR_Q = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
+const CHAR_BUILD = "1326332";
+const charReady = (): NonNullable<AssetsStatus["character"]> => ({ present: true, bytes: 275_000_000, source: "game", build: CHAR_BUILD, gameBuild: CHAR_BUILD,
+  current: true, canExtract: true, counts: { models: 1243, textures: 2617, gradients: 210, presets: 28 }, extracted: now(), problems: [], task: null });
+const charArt = (q: string | null | undefined): NonNullable<AssetsStatus["character"]> =>
+  q === "ready" ? charReady()
+    : q === "outdated" ? { ...charReady(), build: "1317040", current: false }
+      : q === "none" ? { present: false, bytes: 0, canExtract: false, task: null }
+        : { present: false, bytes: 0, canExtract: true, current: null, gameBuild: CHAR_BUILD, task: null };
+const assets: AssetsStatus = { root: "/home/player/.local/share/kiln", editor: { present: true, bytes: 0 }, admin: { map: false, catalog: false, bytes: 0 },
+  character: charArt(CHAR_Q?.get("charArt")) };
+let assetsUnreadable = CHAR_Q?.get("charArt") === "error";
 /** runtime_install's versions (tests: `__kilnMock.installs()`). */
 const runtimeInstalls: string[] = [];
 const runtimeInstallCalls: { version: string; options: Record<string, unknown> }[] = [];
@@ -2406,8 +2429,8 @@ const handlers: Record<string, Handler> = {
     return null;
   },
   // app
-  app_info: (): AppInfo => ({ version: "0.2.0-dev", kiln: "0.2.0-dev", platform: "linux", arch: "x86_64", dataDir: mockDataDir(), commit: "0f1ffa6", mock: true,
-    noWebgl: render.mode === "software", distribution: MOCK_DISTRIBUTION, nexusEnabled: NEXUS_MOCK_ENABLED, render: { ...render }, desktop: { ...desktop }, sandbox: { ...sandbox },
+  app_info: (): AppInfo => ({ version: "0.2.0-dev", kiln: "0.2.0-dev", platform: CHAR_Q?.get("platform") === "macos" ? "macos" : "linux", arch: "x86_64", dataDir: mockDataDir(), commit: "0f1ffa6", mock: true,
+    noWebgl: render.mode === "software" || CHAR_Q?.get("webgl") === "0", distribution: MOCK_DISTRIBUTION, nexusEnabled: NEXUS_MOCK_ENABLED, render: { ...render }, desktop: { ...desktop }, sandbox: { ...sandbox },
     ...(MOCK_PREVIEW.length ? { preview: [...MOCK_PREVIEW] } : {}), ...(OWN_FILES.length ? { ownFilesMissing: [...OWN_FILES] } : {}) }),
   app_started: () => null,
   app_close_seen: () => null,
@@ -2481,10 +2504,34 @@ const handlers: Record<string, Handler> = {
   },
   task_list: () => [...tasks.values()],
   task_get: (a) => tasks.get(S(a.taskId)) ?? reject("not_found", "No such task."),
-  task_cancel: (a) => { cancels.add(S(a.taskId)); return null; },
-  app_assets_status: () => assets,
-  app_assets_import: (a) => startTask("app_assets_import", a.kind === "admin" ? "Import map assets" : "Import editor art", ["Copying fonts", "Copying icons", "Copying textures"],
-    () => { if (a.kind === "admin") assets.admin = { map: true, catalog: true, bytes: 55_000_000 }; else assets.editor = { present: true, bytes: 24_000_000 }; return assets; }),
+  task_cancel: (a) => {
+    const id = S(a.taskId);
+    cancels.add(id);
+    const held = heldTasks.get(id);
+    if (held) { heldTasks.delete(id); held(); }
+    return null;
+  },
+  app_assets_status: () => {
+    if (assetsUnreadable) reject("io", "The data folder could not be read.");
+    // a character task that ended (done, failed, canceled) no longer runs (commands/app.rs running_asset_task)
+    const ct = assets.character?.task;
+    if (ct && tasks.get(ct)?.state !== "running") assets.character = { ...assets.character!, task: null };
+    return clone(assets);
+  },
+  app_assets_import: (a) => {
+    if (a.kind === "character") {
+      // commands/app.rs extract_character_task: from the client only; the running one when it runs
+      if (a.from) reject("invalid_argument", "character art comes only from the game client");
+      if (!assets.character?.canExtract) reject("not_found", "No Enshrouded client found. Add it in Settings → Games.");
+      if (assets.character.task && tasks.get(assets.character.task)?.state === "running") return assets.character.task;
+      const id = startTask("app_assets_import", "Prepare character art", ["Reading the game's archives", "Character models", "Textures", "Colours and pose"],
+        () => { assets.character = { ...charReady(), task: null }; return clone(assets); }, 700);
+      assets.character = { ...assets.character, task: id };
+      return id;
+    }
+    return startTask("app_assets_import", a.kind === "admin" ? "Import map assets" : "Import editor art", ["Copying fonts", "Copying icons", "Copying textures"],
+      () => { if (a.kind === "admin") assets.admin = { map: true, catalog: true, bytes: 55_000_000 }; else assets.editor = { present: true, bytes: 24_000_000 }; return clone(assets); });
+  },
 
   // game
   game_list: () => games,
@@ -4283,7 +4330,7 @@ Object.assign(handlers, studioMockHandlers({ handlers, startTask, profiles, libr
 // with the mock made every first page of a cold dev server slower
 let editorMock: Promise<Record<string, Handler>> | null = null;
 for (const cmd of ["editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_game_running", "editor_backup_file",
-  "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups", "editor_storage_read", "editor_return_storage"]) {
+  "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups", "editor_storage_read", "editor_return_storage", "editor_look_write"]) {
   handlers[cmd] = async (a) => (await (editorMock ??= import("./mockEditor").then((m) => m.editorMockHandlers(reject, () => Object.values(running).some(Boolean)))))[cmd](a);
 }
 
@@ -4811,6 +4858,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   /** Tasks of `kind` started from now on wait before their last step until `openGate(gate)`; with `fail`, they then
    *  fail with that message. null clears it. */
   holdTasks: (kind: string, hold: { gate: string; fail?: string } | null) => { if (hold) taskHolds.set(kind, hold); else taskHolds.delete(kind); },
+  /** app_assets_status answers again (`?charArt=error` made it fail). */
+  assetsReadable: () => { assetsUnreadable = false; },
   /** Start and restart tasks from now on name their stages (Task.stage), or not (`false`: a backend before stages). */
   namedStages: (on: boolean) => { namedStages = on; },
   setOnceBootSnapshot: (profileId: string, s: BootSnapshot | null) => { if (s) onceBootSnapshots.set(profileId, s); else onceBootSnapshots.delete(profileId); },

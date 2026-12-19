@@ -365,6 +365,25 @@ class Recipe(MC.Base):
                                                                 "armorSets": {"s": {"head": {"model": "models/helm.glb", "attach": "Head"}, "chest": {"like": "Armor_X"}}}}))
             self.assertEqual(sorted(st["model"] for st in W.steps_from_blocks(root)), ["models/helm.glb", "models/mail.glb"])
 
+    def test_body_parts_looks_are_found(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "models").mkdir()
+            for f in ("horns.glb", "torso.glb", "torso_f.glb"):
+                (root / "models" / f).write_bytes(b"")
+            (root / "blocks").mkdir()
+            (root / "blocks" / "parts.json").write_text(json.dumps({
+                "format": 1,
+                "bodyParts": {
+                    "horns": {"name": "Horns", "part": "EyeBrow", "look": {"model": "models/horns.glb", "attach": "Head"}},
+                    "torso": {"name": "Torso", "part": "Chest", "look": {"model": "models/torso.glb", "female": "models/torso_f.glb"}},
+                    "vanilla": {"name": "Elder", "part": "Hands", "look": {"like": "VC_Body_Hands_Male_04_elder"}},
+                },
+            }))
+            got = {st["model"]: st for st in W.steps_from_blocks(root)}
+            self.assertEqual(sorted(got), ["models/horns.glb", "models/torso.glb", "models/torso_f.glb"])
+            self.assertEqual(got["models/horns.glb"]["attach"], "Head")
+
     def test_worn_step_needs_a_file(self):
         with self.assertRaisesRegex(recipe.RecipeError, "model missing"):
             self.run_worn("nofile", [{"op": "worn"}])

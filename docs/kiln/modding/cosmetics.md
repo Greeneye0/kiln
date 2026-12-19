@@ -73,6 +73,30 @@ Barber.Wear(player, crop);      // on the server: the character's choice, saved 
 - Weight the mesh to the head joint of `kiln skeleton player`; `Attach` and `Fits` don't apply. Morph targets: `Female` on both; on hair `Hat` and `Hood`, the cut the game raises under a hat or a hood; on a beard `Jaw01`..`Jaw16`, its shape on each of the game's jaw shapes, which the character's head raises. `Variants` take the same flags (`[Fit.Jaw03] = "models/trim-jaw3.glb"`).
 - The barber's and the character screen's lists show a style of yours beside the game's, with the preview of the game style it starts from (its look's `Like`, else a plain one): Kiln adds it to each Kiln client's lists. `Barber.Wear(character, block)` puts one on from the server, and `Barber.Of(character)` reads what is worn.
 - `clients: mod` for a look with files of the mod's own; one like a game item's needs `kiln`.
+- Experimental (`KILNX037`): `Colors`, the colours pickers offer it in (a mod's [colour blocks](../services/appearance.md#mod-looks) or the game's, `"Hair Colour 01"`; default any); `Unlock`, who may pick it (`always`, `mods`, `knowledge:<name>`, or `LookUnlock.When` in code; the server puts back a barber pick it refuses, and a character that joins with it refused gets the game style the save keeps for it); `Preview`, a PNG for pickers, shown where the mod's files are (the barber keeps the preview of the style it is `Like`). A character wearing it keeps the game style it is `Like` in the save: players without Kiln see that one.
+
+## Body parts (since 0.2.0-dev.33.18, experimental KILNX037)
+A `BodyPartBlock` declares a custom humanoid body part on the existing 102-joint player rig for any of the 15 `BodyPartSlot` slots (`Head`, `Hair`, `EyeBrow`, `Beard`, `Neck`, `Collar`, `Chest`, `Waist`, `Crotch`, `UpperArms`, `LowerArms`, `Hands`, `UpperLegs`, `LowerLegs`, `Feet`). Its look is a `WornLook`, reusing a game item's model (`Like` or `Model = "item:<name>"`) or shipping a glTF/GLB mesh cooked by `kiln cook` (skinned to `kiln skeleton player` or attached rigidly to a bone with `Attach`).
+```csharp
+var hands = Blocks.Define("elder-hands", new BodyPartBlock
+{
+    Name = "Elder Hands",
+    Part = BodyPartSlot.Hands,
+    Look = new WornLook { Like = "VC_Body_Hands_Male_04_elder" },
+});
+BodyParts.Wear(player, hands);          // server: updates Appearance, keeps vanilla bytes valid
+BodyParts.Clear(player, BodyPartSlot.Hands);
+```
+```jsonc
+"bodyParts": {
+  "horns": { "name": "Horns", "part": "eyeBrow", "look": { "model": "models/horns.glb", "attach": "Head" } }
+}
+```
+- **Replace, add, or hide**: Slots with a preset mesh (`Head`, `Chest`, `Hands`, etc.) replace that mesh when assigned; `BodyPartSlot.EyeBrow` is empty on vanilla presets, so assigning a `BodyPartBlock` adds a mesh there (for example horns or glasses). Pass `LookItemRef.None` to `BodyParts.Wear(character, slot, LookItemRef.None)` or `CharacterLook.WithPart` to hide a slot.
+- **Armour hiding**: Custom body parts participate in `ResolveEquipmentVisuals`'s 24-slot `hideMask` and `blendShapeMask` recomputation, so equipped armour hides underlying custom body parts just like vanilla body parts.
+- **Catalog and profiles**: Every `BodyPartBlock` (as well as `HairBlock` and `BeardBlock`) registers automatically in `CharacterCatalog` (`AllParts`, `Parts(slot)`, `FindPart`) and can be named by block key in server character profiles (`"appearance": { "set": { "parts": { "hands": "my-mod:elder-hands" } } }`).
+- **Fit variants**: `Hair` accepts `Female`, `Hat` and `Hood`; `Beard` accepts `Female` and `Jaw01`..`Jaw16`; the other 13 body slots accept `Female`.
+- **`clients` level**: `kiln` when reusing a game item's model, `mod` when shipping a glTF/GLB model or PNG icon. Players without Kiln still see the character's vanilla-valid base look. See [Appearance](../services/appearance.md) and `mods/samples/CharacterLooks`.
 
 ## Making the model
 **Skinned.** Weight the mesh to the player's skeleton. Get it from your own game:

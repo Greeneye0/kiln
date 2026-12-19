@@ -16,6 +16,7 @@ public sealed class AppearanceTests : IDisposable
         public readonly Dictionary<uint, CharacterKey> Keys = new();
         public readonly Dictionary<CharacterKey, LookOverlayValue> Store = new();
         public readonly List<(uint Entity, VisualSlot Slot, uint Item)> Draws = [];
+        public readonly List<(uint Entity, VisualSlot Slot, VisualOverride? Entry)> Entries = [];
         public readonly List<string> Logs = [];
         public int Writes;
         /// <summary>True: writes wait for <see cref="Land"/> (a tracked write lands in a later sim step).</summary>
@@ -60,7 +61,19 @@ public sealed class AppearanceTests : IDisposable
             else Store[character] = value.Copy();
         }
 
-        public void Draw(EntityId entity, VisualSlot slot, uint item) => Draws.Add((entity.Value, slot, item));
+        public void Draw(EntityId entity, VisualSlot slot, VisualOverride? entry)
+        {
+            Draws.Add((entity.Value, slot, entry?.Item?.Value ?? 0));
+            Entries.Add((entity.Value, slot, entry));
+        }
+        public readonly List<(uint Entity, BodyShape? Shape)> Shapes = [];
+        public int ShapeClears;
+        public readonly List<(uint Entity, BodyShape? Shape)> Physics = [];
+        public int PhysicsClears;
+        public void DrawShape(EntityId entity, BodyShape? shape) => Shapes.Add((entity.Value, shape));
+        public void ClearShapes() => ShapeClears++;
+        public void ApplyPhysics(EntityId entity, BodyShape? shape) => Physics.Add((entity.Value, shape));
+        public void ClearPhysics() => PhysicsClears++;
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
 
         public CharacterLook GameLook(uint entity) => CharacterLook.DecodeComponent(Setups[entity]);
@@ -80,6 +93,7 @@ public sealed class AppearanceTests : IDisposable
     public AppearanceTests()
     {
         CharacterCatalog.ResetForTests();
+        ModLooks.ResetForTests();
         VisualsRuntime.Reset(_visuals);
         VisualsRuntime.TickThreadCheckOverride = () => true;
         AppearanceRuntime.Reset(_host);
@@ -96,6 +110,7 @@ public sealed class AppearanceTests : IDisposable
         foreach (var s in _subs) s.Dispose();
         AppearanceRuntime.Reset();
         VisualsRuntime.Reset();
+        ModLooks.ResetForTests();
         CharacterCatalog.ResetForTests();
     }
 
@@ -534,5 +549,448 @@ public sealed class AppearanceTests : IDisposable
         AppearanceRuntime.Pump(1);
         Assert.Equal(other, Appearance.Of(P)!.Body);
         Assert.False(_host.Store.ContainsKey(Key));
+    }
+
+    // ---- body shapes (char-1b-body): overlay only, through the look events, sent to Kiln clients ----
+
+    [Fact]
+    public void A_shape_goes_into_the_overlay_never_the_bytes_and_set_raises_the_look_events()
+    {
+        var look = Preset().Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        _changing.Clear();
+        _changed.Clear();
+        var before = (byte[])_host.Setups[P.Value].Clone();
+
+        var tall = new BodyShape { Height = 1.2f, Width = 1.1f };
+        Assert.True(CharacterBody.Set(P, tall));
+        Assert.Equal(before, _host.Setups[P.Value]);                     // the game's bytes: untouched
+        Assert.Equal(0, _host.Writes);
+        Assert.Equal(1.2f, _host.Store[Key].Shape!.Height);              // carried with the character
+        Assert.Equal(1.1f, _host.Store[Key].Shape!.Width);
+        Assert.Equal((P.Value, tall), Assert.Single(_host.Shapes));      // sent to Kiln clients
+        var ev = Assert.Single(_changing);
+        Assert.Equal(LookChangeSource.Mod, ev.Source);
+        Assert.True(ev.Old!.Shape.IsNormal);
+        Assert.Equal(tall, ev.Look.Shape);
+        Assert.Equal(tall, Assert.Single(_changed).Look.Shape);
+        Assert.Equal(tall, CharacterBody.Of(P));
+        Assert.Equal(tall, Appearance.Of(P)!.Shape);
+        Assert.True(Appearance.GameLook(P)!.Shape.IsNormal);               // the game's look has no shape
+
+        // the same shape again: no draw; Reset: the game's size, the overlay goes
+        Assert.True(CharacterBody.Set(P, tall));
+        Assert.Single(_host.Shapes);
+        Assert.True(CharacterBody.Reset(P));
+        Assert.True(_host.Shapes[^1].Shape!.IsNormal);
+        Assert.False(_host.Store.ContainsKey(Key));
+        Assert.True(CharacterBody.Of(P)!.IsNormal);
+    }
+
+    [Fact]
+    public void A_shape_change_can_be_canceled_or_edited_and_set_from_a_handler_edits_it()
+    {
+        var look = Preset().Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+
+        _handler = e => e.Cancel();
+        Assert.False(CharacterBody.Set(P, BodyShape.Uniform(2f)));
+        Assert.Empty(_host.Shapes);
+        Assert.True(CharacterBody.Of(P)!.IsNormal);
+
+        // a handler that edits the shape (as a size limit a server mod picks)
+        _handler = e => e.Look = e.Look with { Shape = e.Look.Shape with { Height = Math.Min(e.Look.Shape.Height, 1.5f) } };
+        Assert.True(CharacterBody.Set(P, BodyShape.Uniform(3f)));
+        Assert.Equal(1.5f, CharacterBody.Of(P)!.Height);
+        Assert.Equal(1.5f, _host.Shapes[^1].Shape!.Height);
+
+        // CharacterBody.Set from a handler of the character's own change edits that change
+        _handler = e => CharacterBody.Set(e.Character, BodyShape.Uniform(0.5f));
+        var other = Preset(1);
+        Assert.True(Appearance.Set(P, look.WithPreset(other.Id)));
+        Assert.Equal(0.5f, CharacterBody.Of(P)!.Height);
+        Assert.Equal(other.Id, _host.GameLook(P.Value).Preset);
+    }
+
+    [Fact]
+    public void The_barber_keeps_the_shape_and_a_join_draws_the_carried_one()
+    {
+        var look = Preset().Look;
+        _host.Store[Key] = new LookOverlayValue { Shape = new LookShapeValue { Height = 1.3f } };
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(1.3f, Assert.Single(_host.Shapes).Shape!.Height);   // a join draws the carried shape
+        Assert.Equal(1.3f, Assert.Single(_changing).Look.Shape.Height);
+
+        var newHair = CharacterCatalog.HairStyles.First(h => h.Id != look.Hair).Id;
+        _host.Setups[P.Value] = Component(look with { Hair = newHair });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(LookChangeSource.Barber, _changing[^1].Source);
+        Assert.Equal(1.3f, _changing[^1].Look.Shape.Height);              // the barber never changes the shape
+        Assert.Equal(1.3f, _host.Store[Key].Shape!.Height);
+        Assert.Single(_host.Shapes);                                      // nothing to send again
+    }
+
+    [Fact]
+    public void A_player_who_leaves_takes_their_shape_along_and_a_new_world_clears_every_shape()
+    {
+        var look = Preset().Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        var clears = _host.ShapeClears;
+        Assert.True(CharacterBody.Set(P, BodyShape.Uniform(1.4f)));
+        _host.PlayerList.Clear();
+        AppearanceRuntime.Pump(1);
+        Assert.Equal((P.Value, (BodyShape?)null), _host.Shapes[^1]);      // Kiln clients drop it
+        AppearanceRuntime.Pump(2);
+        Assert.Equal(clears + 1, _host.ShapeClears);
+    }
+
+    [Fact]
+    public void A_villagers_shape_is_for_the_session_and_goes_with_its_entity()
+    {
+        var villager = new EntityId(30);
+        var look = Preset().Look;
+        Spawn(villager, look, player: false);
+        AppearanceRuntime.Pump(1);
+        Assert.True(CharacterBody.Set(villager, BodyShape.Uniform(0.7f)));
+        Assert.Equal((villager.Value, BodyShape.Uniform(0.7f)), Assert.Single(_host.Shapes));
+        Assert.Equal(0.7f, CharacterBody.Of(villager)!.Height);
+        Assert.Empty(_host.Store);                                        // nothing carried for a villager
+
+        _host.Setups.Remove(villager.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal((villager.Value, (BodyShape?)null), _host.Shapes[^1]);
+        Spawn(villager, look, player: false);
+        Assert.True(CharacterBody.Of(villager)!.IsNormal);
+    }
+
+    [Fact]
+    public void Body_shape_arguments_and_split()
+    {
+        Assert.Throws<ArgumentNullException>(() => CharacterBody.Set(P, null!));
+        Assert.Throws<ArgumentException>(() => CharacterBody.Set(EntityId.None, BodyShape.Normal));
+        Assert.False(CharacterBody.Set(new EntityId(999), BodyShape.Uniform(2f)));   // no character setup
+        Assert.Null(CharacterBody.Of(new EntityId(999)));
+
+        var current = Preset().Look;
+        var shape = new BodyShape { Height = 0.9f, Labels = 1.2f, Colliders = 1f };
+        var (game, overlay) = AppearanceRuntime.Split(current with { Shape = shape }, current);
+        Assert.True(game.Shape.IsNormal);
+        Assert.Equal(current, game);
+        Assert.Equal(shape, overlay.ShapeOf());
+        Assert.Equal(shape, overlay.Over(game).Shape);
+        Assert.False(overlay.IsEmpty);
+        var (_, plain) = AppearanceRuntime.Split(current with { Shape = BodyShape.Uniform(1f) }, current);
+        Assert.Null(plain.Shape);
+        Assert.True(plain.IsEmpty);
+
+        // a carried value someone edited badly reads as the game's size there, never throws
+        var bad = new LookShapeValue { Height = float.NaN, Width = -2f, Labels = 1.5f };
+        Assert.Equal(new BodyShape { Labels = 1.5f }, bad.ToShape());
+        var copy = new LookOverlayValue { Shape = new LookShapeValue { Height = 2f } };
+        var c = copy.Copy();
+        c.Shape!.Height = 3f;
+        Assert.Equal(2f, copy.Shape.Height);                              // Copy is deep for the shape
+    }
+
+    [Fact]
+    public void A_profile_shape_is_saved_into_the_carried_overlay_and_reloaded_in_game()
+    {
+        var look = Preset().Look;
+        _host.Store[Key] = new LookOverlayValue { Hair = ModHair };
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+
+        var commit = new ProfileLooks().CommitShape(Key, new ShapeFactors(1.25f, Width: 0.9f));
+        Assert.Equal(1f, _host.Store[Key].Shape?.Height ?? 1f);           // nothing until the upload commits
+        commit();
+        Assert.Equal(1.25f, _host.Store[Key].Shape!.Height);
+        Assert.Equal(ModHair, _host.Store[Key].Hair);                     // the rest of the overlay stays
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(1.25f, _host.Shapes[^1].Shape!.Height);
+        Assert.Equal(1.25f, CharacterBody.Of(P)!.Height);
+        Assert.Equal(new ShapeFactors(1.25f, Width: 0.9f), new ProfileLooks().CaptureShape(Key));
+
+        new ProfileLooks().CommitShape(Key, new ShapeFactors())();       // all 1: the shape goes
+        Assert.Null(_host.Store[Key].Shape);
+        Assert.Null(new ProfileLooks().CaptureShape(Key));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ProfileLooks().CommitShape(Key, new ShapeFactors(0f)));
+    }
+
+    [Fact]
+    public void A_profile_saves_the_named_looks_then_the_shape_and_neither_drops_the_other()
+    {
+        // the profile codec's two post-mod-data writes (CharacterBuild.LookCommit): the named looks, then the shape, each a
+        // fresh read of the carried overlay, so one keeps what the other wrote
+        var (load, save) = (ProfileLooks.LoadOverlay, ProfileLooks.SaveOverlay);
+        ProfileLooks.LoadOverlay = k => _host.LoadOverlay(k);
+        ProfileLooks.SaveOverlay = (k, v) => _host.SaveOverlay(k, v);
+        try
+        {
+            _host.Store[Key] = new LookOverlayValue { Hair = ModHair, Shape = LookShapeValue.From(new BodyShape { Height = 1.3f }) };
+            var preset = Preset();
+            var bridge = new ProfileLooks();
+            bridge.Apply(Key, new AppearanceNames(Skin: preset.Look.Skin.DisplayName), preset.Look.Encode(), out var looks);
+            var shape = bridge.CommitShape(Key, new ShapeFactors(1.1f));
+            looks!();
+            Assert.Equal(ModHair, _host.Store[Key].Hair);                  // only the named field changes
+            Assert.Equal(1.3f, _host.Store[Key].Shape!.Height);            // and the stored shape stays
+            shape();
+            Assert.Equal(1.1f, _host.Store[Key].Shape!.Height);
+            Assert.Equal(ModHair, _host.Store[Key].Hair);                  // the shape keeps the named looks
+
+            // a preset names every field: the mod hairstyle goes, the shape stays
+            bridge.Apply(Key, new AppearanceNames(Preset: preset.DisplayName), preset.Look.Encode(), out looks);
+            looks!();
+            Assert.Equal(0u, _host.Store[Key].Hair);
+            Assert.Equal(1.1f, _host.Store[Key].Shape!.Height);
+
+            // raw data without names clears the looks, not the shape; a reset clears the whole layer
+            _host.Store[Key].Hair = ModHair;
+            bridge.ClearOverlay(Key, keepShape: true)!();
+            Assert.Equal(0u, _host.Store[Key].Hair);
+            Assert.Equal(1.1f, _host.Store[Key].Shape!.Height);
+            bridge.ClearOverlay(Key, keepShape: false)!();
+            Assert.False(_host.Store.ContainsKey(Key));
+        }
+        finally
+        {
+            (ProfileLooks.LoadOverlay, ProfileLooks.SaveOverlay) = (load, save);
+        }
+    }
+
+    [Fact]
+    public void The_look_layer_writes_a_shape_and_parts_only_when_it_has_them()
+    {
+        // an overlay without either saves exactly as 0.2.0-dev.33.17's did (the launcher's codec reads it as before)
+        var plain = System.Text.Json.JsonSerializer.Serialize(new LookOverlayValue { Hair = ModHair });
+        Assert.DoesNotContain("Shape", plain);
+        Assert.DoesNotContain("Parts", plain);
+        var full = new LookOverlayValue
+        {
+            Hair = ModHair,
+            Shape = LookShapeValue.From(new BodyShape { Height = 1.2f }),
+            Parts = new(StringComparer.OrdinalIgnoreCase) { ["Chest"] = 5u },
+        };
+        var json = System.Text.Json.JsonSerializer.Serialize(full);
+        Assert.Contains("\"Shape\":{\"Height\":1.2", json);
+        Assert.Contains("\"Parts\":{\"Chest\":5}", json);
+        var back = System.Text.Json.JsonSerializer.Deserialize<LookOverlayValue>(json)!;
+        Assert.True(back.SameAs(full));
+        Assert.Equal(1.2f, back.ShapeOf().Height);
+    }
+
+    [Fact]
+    public void A_look_that_differs_only_in_its_shape_is_another_look()
+    {
+        var look = Preset().Look;
+        var tall = look with { Shape = new BodyShape { Height = 1.2f } };
+        Assert.NotEqual(look, tall);
+        Assert.False(look.Equals(tall));
+        Assert.NotEqual(look.GetHashCode(), tall.GetHashCode());
+        Assert.Equal(tall, look with { Shape = new BodyShape { Height = 1.2f } });
+        Assert.Equal(tall.GetHashCode(), (look with { Shape = new BodyShape { Height = 1.2f } }).GetHashCode());
+        // so a shape-only change at Set or a handler's edit is a change: it is written and raises the events
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        _changed.Clear();
+        Assert.True(Appearance.Set(P, Appearance.Of(P)! with { Shape = new BodyShape { Height = 1.2f } }));
+        Assert.Equal(1.2f, Assert.Single(_changed).Look.Shape.Height);
+    }
+
+    [Fact]
+    public void Body_physics_follows_every_draw_shape_and_clear_path()
+    {
+        var look = Preset().Look;
+        var tall = new BodyShape { Height = 1.5f, Colliders = 1.3f, Step = 1.8f, Camera = 1.4f };
+        _host.Store[Key] = new LookOverlayValue { Shape = LookShapeValue.From(tall) };
+        Spawn(P, look);
+
+        // 1. Player join (DrawLocked) applies physics alongside DrawShape
+        AppearanceRuntime.Pump(1);
+        Assert.Equal((P.Value, tall), _host.Physics[^1]);
+
+        // 2. CharacterBody.Set updates physics
+        var shorter = new BodyShape { Height = 0.8f, Colliders = 0.9f, Step = 1.1f };
+        Assert.True(CharacterBody.Set(P, shorter));
+        Assert.Equal((P.Value, shorter), _host.Physics[^1]);
+
+        // 3. Villager path in Write applies physics
+        var npc = new EntityId(500);
+        _host.Setups[npc.Value] = Component(look);
+        var npcShape = new BodyShape { Height = 1.2f, Colliders = 1.2f };
+        Assert.True(CharacterBody.Set(npc, npcShape));
+        Assert.Equal((npc.Value, npcShape), _host.Physics[^1]);
+
+        // 4. Player leave clears physics
+        _host.PlayerList.Remove(P);
+        AppearanceRuntime.Pump(1);
+        Assert.Contains((P.Value, (BodyShape?)null), _host.Physics);
+
+        // 5. Villager despawn clears physics
+        _host.Setups.Remove(npc.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.Contains((npc.Value, (BodyShape?)null), _host.Physics);
+
+        // 6. Server world change calls ClearPhysics alongside ClearShapes
+        var clears = _host.PhysicsClears;
+        AppearanceRuntime.Pump(2);
+        Assert.Equal(clears + 1, _host.PhysicsClears);
+        Assert.Equal(_host.ShapeClears, _host.PhysicsClears);
+    }
+
+    // ---- mods' looks (char-3-looks) ----
+
+    [Fact]
+    public void A_mod_preset_set_on_a_player_keeps_vanilla_bytes_and_draws_its_hair_and_colours()
+    {
+        ModLooksTests.RegisterRaces();
+        var start = ModLooksTests.GamePreset.Look;
+        Spawn(P, start);
+        AppearanceRuntime.Pump(1);
+        _host.Entries.Clear();
+
+        Assert.True(Appearance.Set(P, CharacterLook.FromPreset(new CharacterPresetRef(ModLooksTests.Tiefling))));
+        AppearanceRuntime.Pump(1);
+        var game = _host.GameLook(P.Value);
+        Assert.Equal(ModLooksTests.GamePreset.Id, game.Preset);
+        Assert.Equal(ModLooksTests.BraidBase, game.Hair);
+        Assert.True(CharacterCatalog.IsGameColor(game.Skin));
+        Assert.Equal((ModLooksTests.Tiefling, ModLooksTests.Braid, ModLooksTests.Ember), (_host.Store[Key].Preset, _host.Store[Key].Hair, _host.Store[Key].Skin));
+        Assert.Equal(new CharacterPresetRef(ModLooksTests.Tiefling), Appearance.Of(P)!.Preset);
+
+        var hair = _host.Entries.Last(e => e.Slot == VisualSlot.Hair).Entry!.Value;
+        Assert.Equal(new ItemId(ModLooksTests.Braid), hair.Item);
+        Assert.Equal(new VisualColors(ModLooksTests.AshRgb, ModLooksTests.AshRgb, ModLooksTests.AshTips), hair.Colors);
+        Assert.Equal(VisualColors.All(ModLooksTests.EmberRgb), _host.Entries.Last(e => e.Slot == VisualSlot.Skin).Entry!.Value.Colors);
+
+        // nothing changed: no redraw
+        var n = _host.Entries.Count;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(n, _host.Entries.Count);
+    }
+
+    [Fact]
+    public void The_barber_moves_a_mod_hairstyle_from_the_bytes_into_the_overlay()
+    {
+        ModLooksTests.RegisterRaces();
+        var look = ModLooksTests.GamePreset.Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        _changed.Clear();
+
+        // Kiln clients' barber lists mods' hairstyles: the pick comes in as the mod's item in the game's bytes
+        _host.Setups[P.Value] = Component(look with { Hair = new(ModLooksTests.Braid), HairColor = new(ModLooksTests.Ash) });
+        AppearanceRuntime.Pump(1);
+        var game = _host.GameLook(P.Value);
+        Assert.Equal(ModLooksTests.BraidBase, game.Hair);                       // the bytes stay vanilla
+        Assert.True(CharacterCatalog.IsGameColor(game.HairColor));
+        Assert.Equal((ModLooksTests.Braid, ModLooksTests.Ash), (_host.Store[Key].Hair, _host.Store[Key].HairColor));
+        Assert.Equal(new LookItemRef(ModLooksTests.Braid), Assert.Single(_changed).Look.Hair);
+        Assert.Equal(new ItemId(ModLooksTests.Braid), _host.Entries.Last(e => e.Slot == VisualSlot.Hair).Entry!.Value.Item);
+
+        // the split's own write is not a second barber change
+        _changed.Clear();
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changed);
+    }
+
+    [Fact]
+    public void A_barber_pick_its_unlock_rule_refuses_goes_back_to_what_the_character_had()
+    {
+        ModLooksTests.RegisterRaces(LookUnlock.ModOnly);
+        var look = ModLooksTests.GamePreset.Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+
+        _host.Setups[P.Value] = Component(look with { Hair = new(ModLooksTests.Braid), Skin = new(ModLooksTests.Ember) });
+        AppearanceRuntime.Pump(1);
+        var game = _host.GameLook(P.Value);
+        Assert.Equal(look.Hair, game.Hair);                                     // refused: the old hair
+        Assert.Equal(0u, _host.Store[Key].Hair);
+        Assert.Equal(ModLooksTests.Ember, _host.Store[Key].Skin);               // the skin colour may be picked
+        Assert.Contains(_host.Logs, l => l.Contains("put back (Mods only)", StringComparison.Ordinal));
+
+        // a mod gives it anyway: Set is not the barber
+        Assert.True(Appearance.Set(P, Appearance.Of(P)! with { Hair = new(ModLooksTests.Braid) }));
+        Assert.Equal(ModLooksTests.Braid, _host.Store[Key].Hair);
+    }
+
+    [Fact]
+    public void A_refused_barber_pick_over_a_mod_hairstyle_puts_the_old_bytes_back_too()
+    {
+        ModLooksTests.RegisterRaces(LookUnlock.ModOnly);
+        // the character wears a mod hairstyle (no base of its own) over a game hairstyle in the bytes other than its preset's
+        var look = Preset().Look;
+        var bytesHair = CharacterCatalog.HairStyles.Where(h => !h.IsMod && !h.Id.IsNone && h.Id != look.Hair).ElementAt(2).Id;
+        _host.Store[Key] = new LookOverlayValue { Hair = ModHair };
+        Spawn(P, look with { Hair = bytesHair });
+        AppearanceRuntime.Pump(1);
+
+        _host.Setups[P.Value] = Component(look with { Hair = new(ModLooksTests.Braid) });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(bytesHair, _host.GameLook(P.Value).Hair);                 // the bytes it had, not a recomputed base
+        Assert.Equal(ModHair, _host.Store[Key].Hair);
+        Assert.Equal(new LookItemRef(ModHair), Appearance.Of(P)!.Hair);
+    }
+
+    [Fact]
+    public void A_join_moves_a_mod_hairstyle_in_the_game_bytes_into_the_overlay()
+    {
+        // a Kiln client's creator lists mods' hairstyles: a character can come in with one in the game's bytes
+        ModLooksTests.RegisterRaces();
+        Spawn(P, ModLooksTests.GamePreset.Look with { Hair = new(ModLooksTests.Braid) });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(ModLooksTests.BraidBase, _host.GameLook(P.Value).Hair);   // players without Kiln get the base
+        Assert.Equal(ModLooksTests.Braid, _host.Store[Key].Hair);
+        Assert.Equal(new LookItemRef(ModLooksTests.Braid), Assert.Single(_changed).Look.Hair);
+        Assert.Equal(new LookItemRef(ModLooksTests.Braid), Appearance.Of(P)!.Hair);
+
+        // the split's own write is not a barber change
+        _changed.Clear();
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changed);
+    }
+
+    [Fact]
+    public void A_join_with_a_mod_hairstyle_its_unlock_rule_refuses_gets_the_base_and_a_carried_one_stays()
+    {
+        ModLooksTests.RegisterRaces(LookUnlock.ModOnly);
+        Spawn(P, ModLooksTests.GamePreset.Look with { Hair = new(ModLooksTests.Braid) });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(ModLooksTests.BraidBase, _host.GameLook(P.Value).Hair);
+        Assert.False(_host.Store.ContainsKey(Key));
+        Assert.Equal(ModLooksTests.BraidBase, Appearance.Of(P)!.Hair);
+        Assert.Contains(_host.Logs, l => l.Contains("(Mods only)", StringComparison.Ordinal));
+
+        // the carried overlay is Kiln's (a mod gave it): the rule doesn't take it back at a later join
+        AppearanceRuntime.Reset(_host);
+        _host.Store[Key] = new LookOverlayValue { Hair = ModLooksTests.Braid };
+        AppearanceRuntime.Pump(2);
+        Assert.Equal(new LookItemRef(ModLooksTests.Braid), Appearance.Of(P)!.Hair);
+    }
+
+    [Fact]
+    public void Mod_looks_registering_or_going_away_redraws_the_characters_that_carry_them()
+    {
+        _host.Store[Key] = new LookOverlayValue { HairColor = ModLooksTests.Ash };
+        Spawn(P, Preset().Look);
+        AppearanceRuntime.Pump(1);
+        Assert.DoesNotContain(_host.Entries, e => e.Entry is not null);       // a colour no mod has: nothing to draw
+
+        ModLooksTests.RegisterRaces();
+        AppearanceRuntime.Pump(1);
+        var hair = _host.Entries.Last(e => e.Slot == VisualSlot.Hair).Entry!.Value;
+        Assert.Null(hair.Item);
+        Assert.Equal(new VisualColors(ModLooksTests.AshRgb, ModLooksTests.AshRgb, ModLooksTests.AshTips), hair.Colors);
+
+        ModLooks.Forget("races");
+        AppearanceRuntime.Pump(1);
+        Assert.Null(_host.Entries[^1].Entry);
+        Assert.Equal(VisualSlot.Hair, _host.Entries[^1].Slot);
+        Assert.Equal(ModLooksTests.Ash, _host.Store[Key].HairColor);           // the carried look keeps it for when the mod is back
     }
 }

@@ -22,6 +22,8 @@ internal interface IVisualsHost
     bool GliderAvailable { get; }
     /// <summary>Hair and beard items and hiding (<c>visuals.body</c>); test hosts follow equipment.</summary>
     bool BodyAvailable => EquipmentAvailable;
+    /// <summary>Humanoid body-part overrides (<c>visuals.body_parts</c>); test hosts follow equipment.</summary>
+    bool BodyPartsAvailable => EquipmentAvailable;
     bool SyncAvailable { get; }
     /// <summary>kiln.visuals takes colour entries (its v2 table) and reports <c>visuals.colors</c>.</summary>
     bool ColorsAvailable { get; }
@@ -96,7 +98,7 @@ internal static unsafe partial class VisualsRuntime
     private sealed class EntitySlots
     {
         public readonly EffectiveSlot[] Slots = new EffectiveSlot[VisualsNative.SlotCount];
-        public ushort Mask;               // bit per VisualSlot (13 slots since 0.2.0-dev.33.17)
+        public uint Mask;                 // bit per VisualSlot (13 slots since 0.2.0-dev.33.17, 26 since 0.2.0-dev.33.18)
         public bool SeenAlive;
     }
 
@@ -114,6 +116,7 @@ internal static unsafe partial class VisualsRuntime
         public bool EquipmentAvailable => VisualsNative.T != null && Capabilities.Is(VisualsCaps.Equipment);
         public bool GliderAvailable => VisualsNative.T != null && Capabilities.Is(VisualsCaps.Glider);
         public bool BodyAvailable => VisualsNative.T != null && Capabilities.Is(VisualsCaps.Body);
+        public bool BodyPartsAvailable => VisualsNative.T != null && Capabilities.Is(VisualsCaps.BodyParts);
         public bool SyncAvailable => VisualsNative.T != null && Network.Available && Capabilities.Is(VisualsCaps.Sync);
         public bool ColorsAvailable => VisualsNative.T2 != null && Capabilities.Is(VisualsCaps.Colors);
         public bool NativeColors => VisualsNative.T2 != null;
@@ -206,12 +209,14 @@ internal static unsafe partial class VisualsRuntime
         public byte PeerWireVersion(object peer) => peer is NetPeer p ? WireVersionOf(p) : VisualsWire.FormatVersion;
 
         private static byte WireVersionOf(NetPeer p) =>
-            p.HasChannel(VisualsWire.ChannelNameV3) ? VisualsWire.FormatVersionV3
+            p.HasChannel(VisualsWire.ChannelNameV4) ? VisualsWire.FormatVersionV4
+            : p.HasChannel(VisualsWire.ChannelNameV3) ? VisualsWire.FormatVersionV3
             : p.HasChannel(VisualsWire.ChannelNameV2) ? VisualsWire.FormatVersionV2
             : VisualsWire.FormatVersion;
 
         private static NetChannel? ChannelOf(byte wireVersion) => wireVersion switch
         {
+            VisualsWire.FormatVersionV4 => _channelV4,
             VisualsWire.FormatVersionV3 => _channelV3,
             VisualsWire.FormatVersionV2 => _channelV2,
             _ => _channel,
@@ -267,6 +272,7 @@ internal static unsafe partial class VisualsRuntime
     private static NetChannel? _channel;
     private static NetChannel? _channelV2;
     private static NetChannel? _channelV3;
+    private static NetChannel? _channelV4;
     private static IDisposable? _serverTickSub;
     private static IDisposable? _playerJoinedSub;
     private static IDisposable? _playerLeftSub;
@@ -293,7 +299,7 @@ internal static unsafe partial class VisualsRuntime
 
     // Client local preview layer: owner -> active slot bitmask on _previewEntityId, plus pending entries queued while
     // in-game before the local player spawns.
-    private static readonly Dictionary<ulong, ushort> PreviewOwnerMasks = new();
+    private static readonly Dictionary<ulong, uint> PreviewOwnerMasks = new();
     private static readonly Dictionary<(ulong Owner, int Slot), (VisualsNative.OverrideEntry Entry, VisualsNative.ColorsData Colors)> PendingPreviews = new();
     private static uint _previewEntityId;
     private static uint _previewClientSession;
@@ -312,6 +318,7 @@ internal static unsafe partial class VisualsRuntime
     internal static bool IsEquipmentAvailable() => _host.EquipmentAvailable;
     internal static bool IsGliderAvailable() => _host.GliderAvailable;
     internal static bool IsBodyAvailable() => _host.BodyAvailable;
+    internal static bool IsBodyPartsAvailable() => _host.BodyPartsAvailable;
     internal static bool IsSyncAvailable() => _host.SyncAvailable;
     internal static bool IsColorsAvailable() => _host.ColorsAvailable;
 
@@ -346,7 +353,10 @@ internal static unsafe partial class VisualsRuntime
         {
             VisualsCaps.Rows.Ensure();
             if (ReferenceEquals(_host, LiveVisualsHost.Instance))
+            {
                 StartLiveInfrastructure();
+                CharacterEditorRuntime.EnsureStarted();
+            }
         }
         catch (Exception e)
         {
@@ -402,10 +412,19 @@ internal static unsafe partial class VisualsRuntime
                     ch.Ready += OnChannelReadyV3;
                     _channelV3 = ch;
                 }
+                if (_channelV4 is null)
+                {
+                    var ch = Network.Channel(VisualsWire.ChannelNameV4, VisualsWire.ChannelVersion, required: false,
+                        maxMessageBytes: VisualsWire.MaxMessageBytes);
+                    ch.OnRaw(OnRawNetworkMessage);
+                    ch.Ready += OnChannelReadyV4;
+                    _channelV4 = ch;
+                }
                 try { OpenAttachmentChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"attachment sync unavailable ({ex.Message})"); }
                 try { OpenGlowChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"held-glow sync unavailable ({ex.Message})"); }
+                BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
                 _peerLeftSub?.Dispose();
                 _peerLeftSub = Events.On<NetPeerLeftEvent>(OnNetPeerLeft, EventPriority.Monitor);
                 if (!_netDisconnectedHooked && Client.Available && Client.IsClient)
@@ -444,6 +463,8 @@ internal static unsafe partial class VisualsRuntime
             _channelV2 = null;
             try { _channelV3?.Dispose(); } catch { /* closing on reset */ }
             _channelV3 = null;
+            try { _channelV4?.Dispose(); } catch { /* closing on reset */ }
+            _channelV4 = null;
             ResetAttachmentsLocked();
 
             SlotOwners.Clear();
@@ -618,7 +639,7 @@ internal static unsafe partial class VisualsRuntime
         lock (StateLock)
         {
             // Snapshot effective state of every touched slot before applying batch in order.
-            var touchedMask = 0;
+            uint touchedMask = 0;
             Span<EffectiveSlot> beforeSlots = stackalloc EffectiveSlot[VisualsNative.SlotCount];
             ServerEntities.TryGetValue(entity.Value, out var existing);
             var hadEntityBefore = existing is not null;
@@ -626,9 +647,9 @@ internal static unsafe partial class VisualsRuntime
             for (var i = 0; i < nativeBatch.Length; i++)
             {
                 var s = (int)nativeBatch[i].Slot;
-                if ((touchedMask & (1 << s)) == 0)
+                if ((touchedMask & (1u << s)) == 0)
                 {
-                    touchedMask |= 1 << s;
+                    touchedMask |= 1u << s;
                     beforeSlots[s] = existing is not null ? existing.Slots[s] : default;
                 }
                 StoreRawServerEntryLocked(owner, in nativeBatch[i], in batchColors[i]);
@@ -636,7 +657,7 @@ internal static unsafe partial class VisualsRuntime
 
             for (var s = 0; s < VisualsNative.SlotCount; s++)
             {
-                if ((touchedMask & (1 << s)) == 0) continue;
+                if ((touchedMask & (1u << s)) == 0) continue;
                 var after = RecomputeSlotWinnerLocked(entity.Value, s, out _);
                 var before = beforeSlots[s];
                 if (!before.SameEffective(in after))
@@ -809,6 +830,8 @@ internal static unsafe partial class VisualsRuntime
         if (NeedsColors(in placeholder)) RequireColors();
 
         WatchMod(mod);
+        if (CharacterEditorRuntime.IsBodySlot(entry.Slot))
+            CharacterEditorRuntime.SyncVisualsLocalPreview(owner, entry);
         lock (StateLock)
         {
             if (!SyncPreviewSessionLocked(out var session, out var local))
@@ -830,7 +853,7 @@ internal static unsafe partial class VisualsRuntime
             _previewEntityId = local.Value;
             _previewClientSession = session;
             PreviewOwnerMasks.TryGetValue(owner, out var mask);
-            PreviewOwnerMasks[owner] = (ushort)(mask | (1 << (int)entry.Slot));
+            PreviewOwnerMasks[owner] = mask | (1u << (int)entry.Slot);
         }
     }
 
@@ -862,6 +885,11 @@ internal static unsafe partial class VisualsRuntime
         if (needsColors) RequireColors();
 
         WatchMod(mod);
+        for (var i = 0; i < entries.Length; i++)
+        {
+            if (CharacterEditorRuntime.IsBodySlot(entries[i].Slot))
+                CharacterEditorRuntime.SyncVisualsLocalPreview(owner, entries[i]);
+        }
         lock (StateLock)
         {
             if (!SyncPreviewSessionLocked(out var session, out var local))
@@ -899,9 +927,9 @@ internal static unsafe partial class VisualsRuntime
             PreviewOwnerMasks.TryGetValue(owner, out var mask);
             for (var i = 0; i < nativeBatch.Length; i++)
             {
-                var bit = (ushort)(1 << (int)nativeBatch[i].Slot);
-                if (nativeBatch[i].Mode == VisualsNative.ModeNone) mask = (ushort)(mask & ~bit);
-                else mask = (ushort)(mask | bit);
+                var bit = 1u << (int)nativeBatch[i].Slot;
+                if (nativeBatch[i].Mode == VisualsNative.ModeNone) mask &= ~bit;
+                else mask |= bit;
             }
             if (mask == 0) PreviewOwnerMasks.Remove(owner);
             else PreviewOwnerMasks[owner] = mask;
@@ -928,6 +956,8 @@ internal static unsafe partial class VisualsRuntime
     private static void ClearLocalPreviewCore(ulong owner, ModContext? mod, VisualSlot slot)
     {
         WatchMod(mod);
+        if (CharacterEditorRuntime.IsBodySlot(slot))
+            CharacterEditorRuntime.SyncVisualsLocalPreviewClearSlot(owner, slot);
         lock (StateLock)
         {
             _ = SyncPreviewSessionLocked(out _, out var local);
@@ -936,7 +966,7 @@ internal static unsafe partial class VisualsRuntime
             var targetEntity = _previewEntityId != 0 ? _previewEntityId : local.Value;
             if (PreviewOwnerMasks.TryGetValue(owner, out var mask))
             {
-                mask = (byte)(mask & ~(1 << (int)slot));
+                mask &= ~(1u << (int)slot);
                 if (mask == 0) PreviewOwnerMasks.Remove(owner);
                 else PreviewOwnerMasks[owner] = mask;
                 if (PreviewOwnerMasks.Count == 0)
@@ -967,6 +997,7 @@ internal static unsafe partial class VisualsRuntime
         var owner = RequireOwner(api, callerAssembly, out var mod);
 
         WatchMod(mod);
+        CharacterEditorRuntime.SyncVisualsLocalPreviewClearOwner(owner);
         lock (StateLock)
         {
             _ = SyncPreviewSessionLocked(out _, out var local);
@@ -1048,7 +1079,7 @@ internal static unsafe partial class VisualsRuntime
             if (rc != VisualsNative.Ok) continue;
             PreviewOwnerMasks.TryGetValue(owner, out var mask);
             for (var i = 0; i < list.Count; i++)
-                mask = (byte)(mask | (1 << (int)list[i].Slot));
+                mask |= 1u << (int)list[i].Slot;
             PreviewOwnerMasks[owner] = mask;
             _previewEntityId = local.Value;
             _previewClientSession = session;
@@ -1089,6 +1120,8 @@ internal static unsafe partial class VisualsRuntime
 
     internal static void OnChannelReadyV3(NetPeer peer) => OnChannelReadyFor(peer, VisualsWire.FormatVersionV3);
 
+    internal static void OnChannelReadyV4(NetPeer peer) => OnChannelReadyFor(peer, VisualsWire.FormatVersionV4);
+
     private static void OnChannelReadyFor(NetPeer peer, byte version)
     {
         if (peer.IsServer) return;
@@ -1117,7 +1150,7 @@ internal static unsafe partial class VisualsRuntime
                     var idx = 0;
                     for (var s = 0; s < VisualsNative.SlotCount; s++)
                     {
-                        if ((es.Mask & (1 << s)) == 0) continue;
+                        if ((es.Mask & (1u << s)) == 0) continue;
                         var eff = es.Slots[s];
                         slots[idx++] = new VisualsWireSlot((byte)s, eff.Mode, eff.SyncFlags, eff.ItemId, eff.DyeItemId, eff.Colors);
                     }
@@ -1138,7 +1171,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static bool OnWireMessage(bool toServer, ushort messageId, ReadOnlySpan<byte> body)
     {
-        // kiln:visuals, kiln:visuals2 and kiln:visuals3 (v1..v3 frames) are strictly server -> client; drop any client -> server
+        // kiln:visuals and kiln:visuals2..4 (v1..v4 frames) are strictly server -> client; drop any client -> server
         // message cleanly. The decoders take either frame version, each by its own rules.
         if (toServer) return false;
         // Local host client shares the server's native kiln.visuals table: never duplicate sync entries.
@@ -1564,6 +1597,7 @@ internal static unsafe partial class VisualsRuntime
     {
         if (owner == 0) return;
         OnGlowOwnerUnloaded(owner);
+        CharacterEditorRuntime.SyncVisualsLocalPreviewClearOwner(owner);
         lock (StateLock)
             OnAttachmentOwnerRetiredLocked(owner);
 
@@ -1781,12 +1815,12 @@ internal static unsafe partial class VisualsRuntime
                 ServerEntities[entityId] = es;
             }
             es.Slots[slot] = winner;
-            es.Mask = (ushort)(es.Mask | (1 << slot));
+            es.Mask |= 1u << slot;
         }
         else if (ServerEntities.TryGetValue(entityId, out var es))
         {
             es.Slots[slot] = default;
-            es.Mask = (ushort)(es.Mask & ~(1 << slot));
+            es.Mask &= ~(1u << slot);
             if (es.Mask == 0)
             {
                 ServerEntities.Remove(entityId);
@@ -1802,7 +1836,8 @@ internal static unsafe partial class VisualsRuntime
             ? new VisualsWireChange(entityId, slot, eff.Mode, eff.SyncFlags, eff.ItemId, eff.DyeItemId, eff.Colors)
             : new VisualsWireChange(entityId, slot, (byte)VisualsNative.ModeNone, 0, 0, 0);
 
-    private static readonly byte[] WireVersions = [VisualsWire.FormatVersion, VisualsWire.FormatVersionV2, VisualsWire.FormatVersionV3];
+    private static readonly byte[] WireVersions =
+        [VisualsWire.FormatVersion, VisualsWire.FormatVersionV2, VisualsWire.FormatVersionV3, VisualsWire.FormatVersionV4];
 
     private static void BroadcastDeltas(IReadOnlyList<VisualsWireChange> deltas)
     {
@@ -1921,8 +1956,8 @@ internal static unsafe partial class VisualsRuntime
     }
 
     /// <summary>The capability an entry of <paramref name="mode"/> on <paramref name="slot"/> needs beyond colours: gliders
-    /// theirs, equipment slots visuals.equipment, a hair or beard item or hiding visuals.body; null for body colours (only
-    /// <see cref="VisualsCaps.Colors"/>, checked apart).</summary>
+    /// theirs, equipment slots visuals.equipment, a hair or beard item or hiding visuals.body, the 13 humanoid body-part slots
+    /// visuals.body_parts; null for body colours (only <see cref="VisualsCaps.Colors"/>, checked apart).</summary>
     private static string? SlotCapability(VisualSlot slot, uint mode)
     {
         var s = (uint)slot;
@@ -1930,6 +1965,7 @@ internal static unsafe partial class VisualsRuntime
         if (VisualsNative.IsBodyColorSlot(s)) return null;
         if (VisualsNative.IsBodyStyleSlot(s))
             return mode is VisualsNative.ModeItem or VisualsNative.ModeHide ? VisualsCaps.Body : null;
+        if (VisualsNative.IsBodyPartSlot(s)) return VisualsCaps.BodyParts;
         return VisualsCaps.Equipment;
     }
 
@@ -1942,9 +1978,9 @@ internal static unsafe partial class VisualsRuntime
     /// reported for.</summary>
     private struct SlotNeeds
     {
-        private bool _equipment, _glider, _body, _bodyColors;
+        private bool _equipment, _glider, _body, _bodyParts, _bodyColors;
 
-        public readonly bool Any => _equipment || _glider || _body || _bodyColors;
+        public readonly bool Any => _equipment || _glider || _body || _bodyParts || _bodyColors;
 
         public void Add(VisualSlot slot, uint mode)
         {
@@ -1953,6 +1989,7 @@ internal static unsafe partial class VisualsRuntime
                 case VisualsCaps.Glider: _glider = true; break;
                 case VisualsCaps.Equipment: _equipment = true; break;
                 case VisualsCaps.Body: _body = true; break;
+                case VisualsCaps.BodyParts: _bodyParts = true; break;
                 default: _bodyColors = true; break;
             }
         }
@@ -1962,10 +1999,11 @@ internal static unsafe partial class VisualsRuntime
             if (_equipment) VisualsCaps.Require(VisualsCaps.Equipment);
             if (_glider) VisualsCaps.Require(VisualsCaps.Glider);
             if (_body) VisualsCaps.Require(VisualsCaps.Body);
+            if (_bodyParts) VisualsCaps.Require(VisualsCaps.BodyParts);
         }
 
         public readonly VisualSlot ReportSlot =>
-            _equipment ? VisualSlot.Head : _glider ? VisualSlot.Glider : _body ? VisualSlot.Hair : VisualSlot.Skin;
+            _equipment ? VisualSlot.Head : _glider ? VisualSlot.Glider : _body ? VisualSlot.Hair : _bodyParts ? VisualSlot.BodyHead : VisualSlot.Skin;
     }
 
     private static void CheckNativeResult(int rc, VisualSlot slot, string api)

@@ -5,6 +5,7 @@
   "apiVersion": "0.2",
   "license": "MIT",
   "entryAssembly": "CharacterLooks.dll",
-  "side": "server",
-  "description": "/look shows your look by name, /look preset 7 gives you a game preset, /look skin #3c7dd9 and /look hair #ff4fa0 tint any colour, /look lock refuses the barber's changes. Shows Kiln's character look calls."
+  "side": "both",
+  "clients": "kiln",
+  "description": "/look shows your look by name, /look preset 7 gives you a game preset, /look races lists the sample's race presets (/look preset tiefling), /look part <slot> <name|none|default> equips custom or game body parts, /look skin #3c7dd9 and /look hair #ff4fa0 tint any colour, /look height 1.2 makes you taller, /look lock refuses the barber's changes, and a native creator/barber tab previews tints and presets live. Shows Kiln's character look, body-part and character editor calls and mod looks in data (blocks/races.json)."
 }

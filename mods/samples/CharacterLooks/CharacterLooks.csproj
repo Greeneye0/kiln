@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Character looks sample (docs/kiln/services/appearance.md): a look read and changed by name (Appearance,
        CharacterCatalog), skin and hair tints of any colour (Visuals body slots) and the barber's changes watched or refused
-       (CharacterLookChangingEvent). The look API is experimental (KILNX037), so the project opts in below.
+       (CharacterLookChangingEvent), and a small race pack in data (blocks/races.json: CharacterColorBlock,
+       CharacterPresetBlock, a HairBlock with colours). The look API is experimental (KILNX037), so the project opts in below.
        Build: dotnet build mods/samples/CharacterLooks -c Release -o $KILN_OUT/mods/character-looks -artifacts-path $KILN_OUT/dotnet -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -15,7 +16,10 @@
   <ItemGroup>
     <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../../managed/services/Kiln.Visuals/Kiln.Visuals.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../../../managed/services/Kiln.Blocks/Kiln.Blocks.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../../managed/services/Kiln.Chat/Kiln.Chat.csproj" Private="false" ExcludeAssets="runtime" />
     <None Include="kiln.mod.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- blocks/races.json: a small race pack (character colours, presets, a hairstyle), read by Kiln.Blocks at load -->
+    <None Include="blocks/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

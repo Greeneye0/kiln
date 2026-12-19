@@ -24,8 +24,12 @@ import Inventory from '../kiln/Inventory.jsx';
 import Storage, { StorageRestoreWarning } from '../kiln/Storage.jsx';
 import Skills from '../kiln/Skills.jsx';
 import Knowledge from '../kiln/Knowledge.jsx';
+import Appearance from '../kiln/Appearance.jsx';
 import '../kiln/editor.css';
 import './deck-editor.css';
+
+// the Deck's save editor makes the editor's art and the 3D character's, never the admin map's
+const DECK_ART = ['editor', 'character'];
 
 export default function DeckEditor() {
   const root = useRef(null);
@@ -66,7 +70,7 @@ export default function DeckEditor() {
   }), []);
 
   // a part's first stop when the player switches to it (what had focus is gone with the part before)
-  const firstOf = { inv: '[data-deck-id^="slot-"]', char: '[data-deck-id="worn-5"], [data-deck-id^="worn-"]', skills: '[data-deck-id="node-681148866"], [data-deck-id^="node-"]', know: '[data-deck-id="know-search"]', storage: '[data-deck-id="storage-return"]' };
+  const firstOf = { inv: '[data-deck-id^="slot-"]', char: '[data-deck-id="worn-5"], [data-deck-id^="worn-"]', skills: '[data-deck-id="node-681148866"], [data-deck-id^="node-"]', know: '[data-deck-id="know-search"]', storage: '[data-deck-id="storage-return"]', look: '[data-deck-id^="look-preset-"]' };
   const switched = useRef(false);
   useEffect(() => {
     if (!switched.current) return;
@@ -103,7 +107,7 @@ export default function DeckEditor() {
 
   return (
     <EditorEnv.Provider value={env}>
-      <GameArtAuto only="editor" />
+      <GameArtAuto only={DECK_ART} />
       <Screen name="editor" className="deck-editor" actions={actions} back={back?.run} backLabel={back?.label}>
         <div ref={root} className="kiln-editor-deck">
           <header className="dke-head">
@@ -145,6 +149,7 @@ export default function DeckEditor() {
               {tab === 'skills' && <Skills model={model} setModel={setModel} />}
               {tab === 'know' && <Knowledge model={model} setModel={setModel} />}
               {tab === 'storage' && <Storage model={model} />}
+              {tab === 'look' && <Appearance model={model} setModel={setModel} />}
             </div>
           )}
           {!edit && saves !== null && (

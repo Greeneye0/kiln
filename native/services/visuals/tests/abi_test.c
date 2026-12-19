@@ -16,7 +16,20 @@ _Static_assert(KILN_VISUAL_EYEBROWS == 9, "EYEBROWS slot enum");
 _Static_assert(KILN_VISUAL_EYES == 10, "EYES slot enum");
 _Static_assert(KILN_VISUAL_HAIR == 11, "HAIR slot enum");
 _Static_assert(KILN_VISUAL_BEARD == 12, "BEARD slot enum");
-_Static_assert(KILN_VISUAL_SLOT_COUNT == 13, "SLOT_COUNT");
+_Static_assert(KILN_VISUAL_BODY_HEAD == 13, "BODY_HEAD slot enum");
+_Static_assert(KILN_VISUAL_BODY_EYEBROW == 14, "BODY_EYEBROW slot enum");
+_Static_assert(KILN_VISUAL_BODY_NECK == 15, "BODY_NECK slot enum");
+_Static_assert(KILN_VISUAL_BODY_COLLAR == 16, "BODY_COLLAR slot enum");
+_Static_assert(KILN_VISUAL_BODY_CHEST == 17, "BODY_CHEST slot enum");
+_Static_assert(KILN_VISUAL_BODY_WAIST == 18, "BODY_WAIST slot enum");
+_Static_assert(KILN_VISUAL_BODY_CROTCH == 19, "BODY_CROTCH slot enum");
+_Static_assert(KILN_VISUAL_BODY_UPPER_ARMS == 20, "BODY_UPPER_ARMS slot enum");
+_Static_assert(KILN_VISUAL_BODY_LOWER_ARMS == 21, "BODY_LOWER_ARMS slot enum");
+_Static_assert(KILN_VISUAL_BODY_HANDS == 22, "BODY_HANDS slot enum");
+_Static_assert(KILN_VISUAL_BODY_UPPER_LEGS == 23, "BODY_UPPER_LEGS slot enum");
+_Static_assert(KILN_VISUAL_BODY_LOWER_LEGS == 24, "BODY_LOWER_LEGS slot enum");
+_Static_assert(KILN_VISUAL_BODY_FEET == 25, "BODY_FEET slot enum");
+_Static_assert(KILN_VISUAL_SLOT_COUNT == 26, "SLOT_COUNT");
 
 _Static_assert(KILN_VISUAL_NONE == 0, "NONE mode");
 _Static_assert(KILN_VISUAL_ITEM == 1, "ITEM mode");
@@ -39,12 +52,17 @@ _Static_assert(offsetof(KilnVisualColors, color0) == 0, "color0");
 _Static_assert(offsetof(KilnVisualColors, color1) == 4, "color1");
 _Static_assert(offsetof(KilnVisualColors, color2) == 8, "color2");
 _Static_assert(offsetof(KilnVisualColors, reserved) == 12, "reserved");
-_Static_assert(sizeof(KilnVisualsApi) == 128 && offsetof(KilnVisualsApi, creature_drawables) == 96 &&
+_Static_assert(sizeof(KilnVisualsApi) == 136 && offsetof(KilnVisualsApi, creature_drawables) == 96 &&
                offsetof(KilnVisualsApi, attachment_current) == 104 && offsetof(KilnVisualsApi, hide_attachments) == 112,
                "v2 with the independent visibility tail");
 _Static_assert(offsetof(KilnVisualsApi, model_bounds) == 120 && sizeof(KilnVisualsModelBox) == 24 &&
                offsetof(KilnVisualsModelBox, local_max) == 12, "portable model box");
 _Static_assert(sizeof(KilnVisualsAttachmentHide) == 240, "attachment plus expiry");
+_Static_assert(offsetof(KilnVisualsApi, body_shapes) == 128, "body_shapes slot (char-1b-body)");
+_Static_assert(sizeof(KilnVisualsBodyShape) == 16 && offsetof(KilnVisualsBodyShape, height) == 4 &&
+               offsetof(KilnVisualsBodyShape, width) == 8 && offsetof(KilnVisualsBodyShape, labels) == 12,
+               "KilnVisualsBodyShape layout");
+_Static_assert(KILN_VISUALS_BODY_REPLACE == 1u, "BODY_REPLACE flag");
 _Static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "creature_attachments slot (33.x)");
 _Static_assert(sizeof(KilnVisualsAttachment) == 232, "KilnVisualsAttachment size == 232");
 _Static_assert(offsetof(KilnVisualsAttachment, child) == 4, "child");

@@ -46,6 +46,7 @@
 #include "game_functions/respec.g.h"
 #include "game_functions/routines.g.h"
 #include "game_functions/rules.g.h"
+#include "game_functions/save.g.h"
 #include "game_functions/saves.g.h"
 #include "game_functions/set.g.h"
 #include "game_functions/settings.g.h"

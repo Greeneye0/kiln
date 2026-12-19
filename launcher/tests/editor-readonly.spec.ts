@@ -69,3 +69,37 @@ for (const deck of [false, true]) {
     expect(await snapshot(page)).toEqual(before);
   });
 }
+
+// The header's Save looks switched off whenever it is (a read-only save; a save with no change yet) and on after a change,
+// in both looks: dimmed, with a not-allowed cursor, and disabled for assistive tech (the native attribute).
+for (const look of ["new", "classic"] as const) {
+  test(`${look === "new" ? "HD" : "Classic"} look: a switched-off Save looks off`, async ({ page }) => {
+    await page.goto(`/?look=${look}#/editor`);
+    await expect(page.locator(".ke .k-page-title")).toContainText("Aldric", { timeout: 15000 });
+    if (look === "new") await expect(page.locator("html")).toHaveAttribute("data-look", "new");
+    else await expect(page.locator("html")).not.toHaveAttribute("data-look", /./);
+    const save = page.locator('.ke .k-page-actions button[title="Ctrl+S"]');
+    const style = () => save.evaluate((b) => ({ opacity: Number(getComputedStyle(b).opacity), cursor: getComputedStyle(b).cursor }));
+    const off = async () => {
+      await expect(save).toBeDisabled();
+      await expect.poll(async () => (await style()).opacity).toBeLessThan(0.5);
+      expect((await style()).cursor).toBe("not-allowed");
+    };
+
+    await off(); // nothing changed yet
+    await page.locator(".ke-who-btn").click();
+    await page.locator('[role="option"]').filter({ hasText: "Mordred" }).click();
+    await expect(page.locator(".ke .k-page-title")).toContainText("Mordred");
+    await off(); // read-only
+
+    await page.locator(".ke-who-btn").click();
+    await page.locator('[role="option"]').filter({ hasText: "Aldric" }).click();
+    await expect(page.locator(".ke .k-page-title")).toContainText("Aldric");
+    await page.getByRole("tab", { name: "Appearance", exact: true }).click();
+    await page.locator('[data-look-tab="hair"]').click();
+    await page.locator('.ke-lg[data-look-field="hair"]').getByRole("button").nth(1).click();
+    await expect(save).toBeEnabled();
+    await expect.poll(async () => (await style()).opacity).toBe(1);
+    expect((await style()).cursor).not.toBe("not-allowed");
+  });
+}

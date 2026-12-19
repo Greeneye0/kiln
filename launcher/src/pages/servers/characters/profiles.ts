@@ -22,10 +22,23 @@ export type Values = {
   level: { level: number; xp?: number };
   skills: { nodes: { name: string; level: number }[]; unspent?: number };
   inventory: Inventory; equipment: Equipment;
-  buffs: { data: string; hunger?: string; attributes?: number[] }; appearance: { data: string };
+  buffs: { data: string; hunger?: string; attributes?: number[] }; appearance: Appearance;
   spawn: { kind: string; x?: number; y?: number; z?: number };
   modData: Record<string, Rule | Record<string, api.Json>>;
 };
+/** A set look: the captured 38 bytes (base64) and/or CharacterCatalog names ("Preset 07", "Skin 03", "Hair: Pony Bun",
+ *  "female", "none"); names apply over the data, or over the joining player's own look without it (Kiln.Saves). Since
+ *  Kiln 0.2.0-dev.33.18 also `parts` (a BodyPartSlot name other than hair and beard -> a part's name, or "none") and
+ *  `shape` (the body size: height, width, labels, colliders, step, camera, each above 0): the look editor (Appearance.jsx
+ *  ProfileLook) shows the parts as cards that can be taken off and picks the height and width from figure tiles, keeping
+ *  the other factors as they are. */
+export const lookNames = ["body", "preset", "voice", "hair", "beard", "hairColor", "beardColor", "skin", "eyeBrows", "eyes"] as const;
+export const shapeFactors = ["height", "width", "labels", "colliders", "step", "camera"] as const;
+export type Appearance = { data?: string; parts?: Record<string, string>; shape?: Partial<Record<typeof shapeFactors[number], number>> }
+  & Partial<Record<typeof lookNames[number], string>>;
+/** Neither data, a name, a body part nor a shape: the server refuses it. */
+export const appearanceEmpty = (a: Appearance) => typeof a.data !== "string" && !lookNames.some(n => typeof a[n] === "string")
+  && a.parts === undefined && a.shape === undefined;
 export type Rules = { [P in Part]: Rule | { set: Values[P] } };
 export type Profile = { name: string; displayName: string; revision: number; parts: Rules };
 export type Options = {
@@ -115,6 +128,12 @@ function object(value: unknown): value is Record<string, unknown> {
 const named = (item: unknown) => object(item) && typeof item.name === "string" && !!item.name.trim()
   && (item.perks == null || (Array.isArray(item.perks) && item.perks.length <= 5
     && item.perks.every(name => typeof name === "string" && !!name.trim())));
+// An appearance's body parts and shape, as Kiln.Saves takes them (it checks the names against the server's catalog).
+const lookParts = (v: unknown) => object(v) && Object.keys(v).length > 0
+  && Object.entries(v).every(([slot, name]) => !!slot.trim() && typeof name === "string" && !!name.trim());
+const lookShape = (v: unknown) => object(v)
+  && Object.entries(v).every(([k, n]) => (shapeFactors as readonly string[]).includes(k) && typeof n === "number" && Number.isFinite(n) && n > 0);
+
 function validRule(part: string, rule: unknown) {
   if (!parts.includes(part as Part)) return false;
   if (rule === "keep" || rule === "reset") return true;
@@ -128,7 +147,11 @@ function validRule(part: string, rule: unknown) {
       && (value.extra === undefined || (Array.isArray(value.extra) && value.extra.every(named)))
       && [value.mainPages, value.backpackPages].every(n => n === undefined || (Number.isInteger(n) && Number(n) >= 0 && Number(n) <= 16));
     case "equipment": return object(value.slots) && Object.values(value.slots).every(named);
-    case "appearance": case "buffs": return typeof value.data === "string";
+    case "appearance": return (value.data === undefined || typeof value.data === "string")
+      && Object.entries(value).every(([k, v]) => k === "data" || (k === "parts" ? lookParts(v) : k === "shape" ? lookShape(v)
+        : (lookNames as readonly string[]).includes(k) && typeof v === "string" && !!v.trim()))
+      && !appearanceEmpty(value as Appearance);
+    case "buffs": return typeof value.data === "string";
     case "quests": case "knowledge": return object(value.values);
     case "spawn": return typeof value.kind === "string";
     case "modData": return Object.values(value).every(x => x === "keep" || x === "reset" || object(x));

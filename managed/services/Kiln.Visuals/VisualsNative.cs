@@ -12,15 +12,52 @@ internal static unsafe class VisualsNative
     public const string Service = "kiln.visuals";
     public const uint Version = 1;
 
-    public const int SlotCount = 13;
-    /// <summary>The slots a kiln:visuals or kiln:visuals2 frame can carry (Head .. Glider); body slots need kiln:visuals3.</summary>
+    public const int SlotCount = 26;
+    /// <summary>The slots a kiln:visuals3 frame can carry (Head .. Beard); body parts (13..25) need kiln:visuals4.</summary>
+    public const int V3SlotCount = 13;
+    /// <summary>The slots a kiln:visuals or kiln:visuals2 frame can carry (Head .. Glider); body slots need kiln:visuals3+.</summary>
     public const int LegacySlotCount = 8;
+    /// <summary>The 13 humanoid body-part slots beyond Hair and Beard (<see cref="VisualSlot.BodyHead"/> .. <see cref="VisualSlot.BodyFeet"/>).</summary>
+    public const int BodyPartSlotCount = 13;
 
     /// <summary>Skin, eyebrows, eyes: a colour (KEEP + COLORS, color0) and nothing else.</summary>
     public static bool IsBodyColorSlot(uint slot) => slot is >= (uint)VisualSlot.Skin and <= (uint)VisualSlot.Eyes;
 
     /// <summary>Hair, beard: a style item, hiding, or a colour (color0; color1 the colour preset whose gradient draws it).</summary>
     public static bool IsBodyStyleSlot(uint slot) => slot is (uint)VisualSlot.Hair or (uint)VisualSlot.Beard;
+
+    /// <summary>The 13 remaining humanoid body-part slots (Head, EyeBrow, Neck..Feet): item or hiding only.</summary>
+    public static bool IsBodyPartSlot(uint slot) => slot is >= (uint)VisualSlot.BodyHead and <= (uint)VisualSlot.BodyFeet;
+
+    /// <summary>Maps any <see cref="BodyPartSlot"/> (all 15 humanoid slots) to its <see cref="VisualSlot"/>.</summary>
+    public static VisualSlot ToVisualSlot(BodyPartSlot part) => part switch
+    {
+        BodyPartSlot.Head => VisualSlot.BodyHead,
+        BodyPartSlot.Hair => VisualSlot.Hair,
+        BodyPartSlot.EyeBrow => VisualSlot.BodyEyeBrow,
+        BodyPartSlot.Beard => VisualSlot.Beard,
+        BodyPartSlot.Neck => VisualSlot.BodyNeck,
+        BodyPartSlot.Collar => VisualSlot.BodyCollar,
+        BodyPartSlot.Chest => VisualSlot.BodyChest,
+        BodyPartSlot.Waist => VisualSlot.BodyWaist,
+        BodyPartSlot.Crotch => VisualSlot.BodyCrotch,
+        BodyPartSlot.UpperArms => VisualSlot.BodyUpperArms,
+        BodyPartSlot.LowerArms => VisualSlot.BodyLowerArms,
+        BodyPartSlot.Hands => VisualSlot.BodyHands,
+        BodyPartSlot.UpperLegs => VisualSlot.BodyUpperLegs,
+        BodyPartSlot.LowerLegs => VisualSlot.BodyLowerLegs,
+        BodyPartSlot.Feet => VisualSlot.BodyFeet,
+        _ => throw new ArgumentOutOfRangeException(nameof(part), part, "not a valid BodyPartSlot"),
+    };
+
+    /// <summary>Maps one of the 13 extra body-part slots (index 0..12 from <see cref="VisualSlot.BodyHead"/>) back to its
+    /// <see cref="BodyPartSlot"/>.</summary>
+    public static readonly BodyPartSlot[] ExtraBodyPartSlots =
+    [
+        BodyPartSlot.Head, BodyPartSlot.EyeBrow, BodyPartSlot.Neck, BodyPartSlot.Collar, BodyPartSlot.Chest,
+        BodyPartSlot.Waist, BodyPartSlot.Crotch, BodyPartSlot.UpperArms, BodyPartSlot.LowerArms, BodyPartSlot.Hands,
+        BodyPartSlot.UpperLegs, BodyPartSlot.LowerLegs, BodyPartSlot.Feet,
+    ];
 
     public const uint ModeNone = 0;
     public const uint ModeItem = 1;
@@ -235,6 +272,44 @@ internal static unsafe class VisualsNative
         static bool Ordered(float lo, float hi) => float.IsFinite(lo) && float.IsFinite(hi) && lo <= hi;
     }
 
+    /// <summary>KilnVisualsBodyShape: one entity's drawn body factors (char-1b-body). All 1: the entity is removed.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BodyRow
+    {
+        public uint Entity;
+        public float Height;
+        public float Width;
+        public float Labels;
+
+        /// <summary>The drawn factors of a sent shape (part 1: height, width, labels; part 2 adds its own).</summary>
+        public static BodyRow Of(BodyShapeRow r) => new()
+        {
+            Entity = r.Entity, Height = r.Shape.Height, Width = r.Shape.DrawnWidth, Labels = r.Shape.LabelFactor,
+        };
+    }
+
+    /// <summary>body_shapes' flag: the caller's rows become exactly the rows given (KILN_VISUALS_BODY_REPLACE).</summary>
+    public const uint BodyReplace = 1;
+
+    /// <summary>The table with body shapes (appended at 128 in 0.2.0-dev.33, char-1b-body; the version stays 2).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableBodies
+    {
+        public TableModels Models;
+        public delegate* unmanaged[Cdecl]<ulong, BodyRow*, uint, uint, uint, int> BodyShapes;
+    }
+
+    /// <summary>The table with body shapes, or null when kiln.visuals is missing or older.</summary>
+    public static TableBodies* TBodies
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(TableBodies) &&
+                   ((TableBodies*)t)->BodyShapes != null ? (TableBodies*)t : null;
+        }
+    }
+
     public static TableVisibility* TVisibility
     {
         get
@@ -345,6 +420,13 @@ internal static unsafe class VisualsNative
             throw new ArgumentException($"{api}: {entry.Slot} takes no dye, ClearDye or PreserveAnimationSets (its colour is " +
                 "VisualOverride.Colors)", nameof(entry));
         }
+        if (IsBodyPartSlot(slotValue))
+        {
+            if (entry.Colors is not null)
+                throw new ArgumentException($"{api}: {entry.Slot} cannot carry Colors (body parts take the character's skin, eyebrow and eye colours)", nameof(entry));
+            if (entry.Dye is not null || (rawPublicFlags & (FlagClearDye | FlagPreserveAnimSets)) != 0)
+                throw new ArgumentException($"{api}: {entry.Slot} takes no dye, ClearDye or PreserveAnimationSets", nameof(entry));
+        }
 
         if (entry.Hidden)
         {
@@ -396,7 +478,7 @@ internal static unsafe class VisualsNative
         }
         if (entry.Colors is { } c)
         {
-            colors = BodyColors(slotValue, in c, entry.GradientColor) ?? ColorsData.From(in c);
+            colors = BodyColors(slotValue, in c, entry.GradientColor, entry.Fallback) ?? ColorsData.From(in c);
             nativeFlags |= FlagColors;
         }
 
@@ -424,7 +506,11 @@ internal static unsafe class VisualsNative
         var body = IsBodyColorSlot(raw.Slot) || IsBodyStyleSlot(raw.Slot);
         VisualColors? publicColors = (raw.Flags & FlagColors) == 0 ? null
             : body ? VisualColors.All(ColorsData.FromKeen(colors.Color0)) : colors.ToPublic();
-        var gradient = IsBodyStyleSlot(raw.Slot) && publicColors is not null ? new CharacterColorRef(colors.Color1) : default;
+        // hair and beard: a game colour's gradient (color2 0), or Kiln's own from color0 to color2 (color1: the fallback)
+        var exact = IsBodyStyleSlot(raw.Slot) && publicColors is not null && colors.Color2 != 0;
+        if (exact) publicColors = new VisualColors(ColorsData.FromKeen(colors.Color0), ColorsData.FromKeen(colors.Color0), ColorsData.FromKeen(colors.Color2));
+        var gradient = IsBodyStyleSlot(raw.Slot) && publicColors is not null && !exact ? new CharacterColorRef(colors.Color1) : default;
+        var fallback = exact ? new CharacterColorRef(colors.Color1) : default;
         return raw.Mode switch
         {
             ModeHide => new VisualOverride(slot, null, true, null, publicFlags, raw.Priority),
@@ -432,25 +518,30 @@ internal static unsafe class VisualsNative
             {
                 Colors = publicColors,
                 GradientColor = gradient,
+                Fallback = fallback,
             },
             ModeKeep when publicColors is not null => new VisualOverride(slot, null, false, dye, publicFlags, raw.Priority)
             {
                 Colors = publicColors,
                 GradientColor = gradient,
+                Fallback = fallback,
             },
             _ => null,
         };
     }
 
-    /// <summary>A body slot's native colours: the colour in color0; for hair and beard the colour preset whose gradient
-    /// draws it in color1 (<paramref name="gradient"/> when given, else the game's hair colour closest to it, 0 when none
-    /// is known). Null for the other slots.</summary>
-    public static ColorsData? BodyColors(uint slot, in VisualColors c, CharacterColorRef gradient)
+    /// <summary>A body slot's native colours: the colour in color0. Hair and beard: with <paramref name="gradient"/> (a game
+    /// hair colour) that colour's gradient draws it (color1, color2 0); without, a free colour: color0 at the root, color2
+    /// (the colours' <see cref="VisualColors.Color2"/>) at the tips, and color1 the game colour whose gradient draws it
+    /// (<paramref name="fallback"/>, else the game's hair colour closest to color0, 0 when none is known). The native tap
+    /// reads color1 only: color2 is there for Kiln-made gradients later. Null for the other slots.</summary>
+    public static ColorsData? BodyColors(uint slot, in VisualColors c, CharacterColorRef gradient, CharacterColorRef fallback = default)
     {
         if (IsBodyColorSlot(slot)) return new ColorsData(ColorsData.Keen(c.Color0), 0, 0);
         if (!IsBodyStyleSlot(slot)) return null;
-        var preset = !gradient.IsNone ? gradient.Value
+        if (!gradient.IsNone) return new ColorsData(ColorsData.Keen(c.Color0), gradient.Value, 0);
+        var preset = !fallback.IsNone ? fallback.Value
             : CharacterCatalog.Nearest(CharacterColorKind.Hair, c.Color0)?.Id.Value ?? 0u;
-        return new ColorsData(ColorsData.Keen(c.Color0), preset, 0);
+        return new ColorsData(ColorsData.Keen(c.Color0), preset, ColorsData.Keen(c.Color2));
     }
 }

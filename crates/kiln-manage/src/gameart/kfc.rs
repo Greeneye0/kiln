@@ -151,6 +151,8 @@ pub(crate) fn read_exact_at(f: &File, buf: &mut [u8], offset: u64) -> std::io::R
 pub struct Kfc {
     pub path: PathBuf,
     stem: PathBuf,
+    /// The resource stream file (`<stem>.kfc_resources`, or the `.bak` a mod loader kept: [`Kfc::unpatched`]).
+    resources: PathBuf,
     pub version: String,
     pub containers: usize,
     keys: Vec<ResourceKey>,
@@ -165,6 +167,12 @@ pub struct Kfc {
 }
 
 const CHUNK_CACHE: usize = 4;
+/// The most one zstd chunk of the resource stream may hold, packed or not (client 27410447: 8.7 MB at most). Every size
+/// read from the archive is checked before anything is allocated for it: a damaged or hostile archive is an error, not
+/// a 4 GiB allocation.
+const MAX_CHUNK: u32 = 256 << 20;
+/// The most one content blob read may take (client 27410447: 45 MB at most); it must also lie inside its `.dat` file.
+const MAX_CONTENT: usize = 1 << 30;
 
 /// The version string at 0x10 of a `.kfc` without reading the whole directory (the status check runs often).
 pub fn read_version(path: &Path) -> Result<String> {
@@ -195,10 +203,57 @@ impl Kfc {
     pub fn open(path: &Path) -> Result<Kfc> {
         let p = if path.is_dir() { find_kfc(path)? } else { path.to_path_buf() };
         let b = std::fs::read(&p).map_err(crate::util::io_at(&p, "reading"))?;
-        Self::parse(&p, &b)
+        let stem = p.with_extension("");
+        Self::parse(&p, &b, stem.clone(), stem.with_extension("kfc_resources"))
     }
 
-    fn parse(p: &Path, b: &[u8]) -> Result<Kfc> {
+    /// The game's own archive in a folder (or beside a `.kfc`) whose archive a mod loader patched, or None when it is as
+    /// the game shipped it (tools/kfc `Kfc.unpatched`): EML (and Kiln's archive patcher) rewrite `<name>.kfc` and
+    /// `<name>.kfc_resources` for their mods and keep the originals beside them as `<name>.kfc.bak` and
+    /// `<name>.kfc_resources.bak`; the `.dat` files only grow, so the originals' entries still read. Half a backup is no
+    /// backup, and neither is a stale one ([`crate::doctor::backup_stale`], Kiln's one notion of it: kept before an
+    /// update, a rollback or a branch switch replaced the archive, so the installed one is the game's own data): None.
+    /// Asked before the backup is read. Only the client's `enshrouded.kfc` has originals Kiln knows.
+    pub fn unpatched(path: &Path) -> Result<Option<Kfc>> {
+        let p = if path.is_dir() {
+            match find_kfc(path) {
+                Ok(p) => p,
+                Err(_) => return Ok(None),
+            }
+        } else {
+            path.to_path_buf()
+        };
+        if !p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(crate::doctor::DATA_FILES[0])) {
+            return Ok(None);
+        }
+        let stem = p.with_extension("");
+        let index = PathBuf::from(format!("{}.bak", p.display()));
+        let resources = PathBuf::from(format!("{}.kfc_resources.bak", stem.display()));
+        if !(index.is_file() && resources.is_file()) {
+            return Ok(None);
+        }
+        let dir = p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        if crate::doctor::backup_stale(dir) == Some(true) {
+            return Ok(None);
+        }
+        let b = std::fs::read(&index).map_err(crate::util::io_at(&index, "reading"))?;
+        Self::parse(&index, &b, stem, resources).map(Some)
+    }
+
+    /// [`Kfc::unpatched`] when a mod loader patched the archive, else [`Kfc::open`].
+    pub fn open_unpatched(path: &Path) -> Result<Kfc> {
+        match Self::unpatched(path)? {
+            Some(k) => Ok(k),
+            None => Self::open(path),
+        }
+    }
+
+    /// true: read from the originals a mod loader kept aside.
+    pub fn is_backup(&self) -> bool {
+        self.path.extension().is_some_and(|x| x == "bak")
+    }
+
+    fn parse(p: &Path, b: &[u8], stem: PathBuf, resources: PathBuf) -> Result<Kfc> {
         if b.get(..4) != Some(&MAGIC[..]) {
             return Err(bad(p, format!("magic {:?}, expected KFC4", b.get(..4).unwrap_or(&[]))));
         }
@@ -279,7 +334,8 @@ impl Kfc {
         }
         Ok(Kfc {
             path: p.to_path_buf(),
-            stem: p.with_extension(""),
+            stem,
+            resources,
             version,
             containers,
             keys,
@@ -326,19 +382,22 @@ impl Kfc {
             }
         }
         let ch = self.chunks[i];
-        let res = self.stem.with_extension("kfc_resources");
+        let res = &self.resources;
+        if ch.packed > MAX_CHUNK || ch.stream_size > MAX_CHUNK {
+            return Err(bad(res, format!("chunk {i}: {} bytes packed, {} unpacked (at most {MAX_CHUNK})", ch.packed, ch.stream_size)));
+        }
         let mut packed = vec![0u8; ch.packed as usize];
         {
             let mut f = self.res_file.lock().unwrap();
             if f.is_none() {
-                *f = Some(File::open(&res).map_err(crate::util::io_at(&res, "reading"))?);
+                *f = Some(File::open(res).map_err(crate::util::io_at(res, "reading"))?);
             }
-            read_exact_at(f.as_ref().unwrap(), &mut packed, ch.file_offset as u64).map_err(crate::util::io_at(&res, "reading"))?;
+            read_exact_at(f.as_ref().unwrap(), &mut packed, ch.file_offset as u64).map_err(crate::util::io_at(res, "reading"))?;
         }
         let data = zstd::bulk::decompress(&packed, ch.stream_size as usize)
-            .map_err(|e| bad(&res, format!("chunk {i}: zstd: {e}")))?;
+            .map_err(|e| bad(res, format!("chunk {i}: zstd: {e}")))?;
         if data.len() != ch.stream_size as usize {
-            return Err(bad(&res, format!("chunk {i}: {} bytes, expected {}", data.len(), ch.stream_size)));
+            return Err(bad(res, format!("chunk {i}: {} bytes, expected {}", data.len(), ch.stream_size)));
         }
         let data = std::sync::Arc::new(data);
         let mut c = self.cache.lock().unwrap();
@@ -351,8 +410,12 @@ impl Kfc {
 
     /// Bytes `[offset, offset+size)` of the decompressed resource stream (may span chunks).
     pub fn read_stream(&self, offset: u32, size: u32) -> Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(size as usize);
         let (mut pos, end) = (offset as u64, offset as u64 + size as u64);
+        let stream_end = self.chunks.iter().map(|c| c.stream_offset as u64 + c.stream_size as u64).max().unwrap_or(0);
+        if end > stream_end {
+            return Err(bad(&self.path, format!("resource [{offset}, +{size}) past the resource stream ({stream_end} bytes)")));
+        }
+        let mut out = Vec::with_capacity(size as usize);
         // chunks are contiguous and sorted by stream offset
         let mut i = self.chunks.partition_point(|c| (c.stream_offset as u64) <= pos).saturating_sub(1);
         while pos < end {
@@ -408,8 +471,12 @@ impl Kfc {
             .content_location(h)
             .ok_or_else(|| Error::not_found(format!("content {:08x}-{:08x} not in the directory", h.size, h.h[0])))?;
         let n = len.map_or(h.size as usize, |l| l.min(h.size as usize));
-        let mut buf = vec![0u8; n];
         let f = self.dat(loc.container)?;
+        let file_len = f.metadata().map_err(crate::util::io_at(&self.dat_path(loc.container), "reading"))?.len();
+        if n > MAX_CONTENT || loc.offset as u64 + n as u64 > file_len {
+            return Err(bad(&self.dat_path(loc.container), format!("content {:08x}-{:08x}: {n} bytes at {} (file {file_len} bytes)", h.size, h.h[0], loc.offset)));
+        }
+        let mut buf = vec![0u8; n];
         read_exact_at(&f, &mut buf, loc.offset as u64).map_err(crate::util::io_at(&self.dat_path(loc.container), "reading"))?;
         Ok(buf)
     }

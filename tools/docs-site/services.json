@@ -401,6 +401,7 @@
         "AffixSword",
         "BigCan",
         "BlockKinds",
+        "CharacterLooks",
         "Community",
         "CosmeticSample",
         "CreatureAi",
@@ -2206,12 +2207,25 @@
       "summary": "Entity equipment and glider visual overrides with priority layering, tint colours (per slot and per item), client local preview, and internal kiln:visuals replication",
       "guides": [
         "docs/kiln/services/visuals.md",
-        "docs/kiln/services/appearance.md"
+        "docs/kiln/services/appearance.md",
+        "docs/kiln/services/character-editor.md"
       ],
       "capabilities": [
         {
           "name": "saves.instance_data",
           "members": 3
+        },
+        {
+          "name": "ui.character_editor",
+          "members": 1
+        },
+        {
+          "name": "ui.character_editor.native",
+          "members": 1
+        },
+        {
+          "name": "ui.character_editor.preview",
+          "members": 2
         },
         {
           "name": "visuals.attachment_visibility",

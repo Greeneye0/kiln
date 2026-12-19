@@ -10,8 +10,9 @@ import { reopenIfClean } from './session.js';
 import { PLACEHOLDER } from './parts.jsx';
 import { t } from '../../i18n';
 import { setGameNames } from './game-names.js';
+import { resetLookData } from './look-parts.js';
 
-/** The dev fallback that copies upstream's art (the browser dev server only). */
+/** The dev fallback that copies upstream's art (the browser dev server only: never shown by a built launcher). */
 export const FETCH_SCRIPT = 'tools/launcher/fetch-editor-assets.sh';
 
 async function loadOverlay(version) {
@@ -59,19 +60,30 @@ export function useEditorArt(root) {
     });
     return () => { live = false; };
   }, [modVersion, artKey, known]);
+  // the 3D preview's character art and mods' looks (look-parts.js): read again the next time a renderer draws, once the
+  // launcher made new character art or the mods changed (nothing is loaded while only the stand-in draws)
+  const charKey = st.data?.character?.extracted ?? '';
+  const lookKey = useRef(null);
+  useEffect(() => {
+    const k = `${modVersion}|${charKey}`;
+    if (lookKey.current !== null && lookKey.current !== k) resetLookData();
+    lookKey.current = k;
+  }, [modVersion, charKey]);
   // on the document: the catalog is a dialog drawn outside the editor's element (the desktop's Modal, a Deck dialog)
   useEffect(() => {
     const onError = (ev) => {
       const img = ev.target;
-      if (img instanceof HTMLImageElement && img.src !== PLACEHOLDER && (root.current?.contains(img) || img.closest('.ke-cat, .ke-insp, .ke-slot'))) img.src = PLACEHOLDER;
+      // an image with its own fallback (data-fallback: the look pickers' pictures) draws that instead
+      if (img instanceof HTMLImageElement && img.src !== PLACEHOLDER && !img.hasAttribute('data-fallback') && (root.current?.contains(img) || img.closest('.ke-cat, .ke-insp, .ke-slot'))) img.src = PLACEHOLDER;
     };
     document.addEventListener('error', onError, true);
     return () => document.removeEventListener('error', onError, true);
   }, [root]);
   const preparing = IS_TAURI && (task || (assets === false && e?.canExtract !== false));
   // hintKey: the launcher key of the line (KilnEditor.jsx sets the dev script's name in code); hint: its text
+  // the dev script's line only in the browser dev server (the mock); every built launcher says what a player can do
   const hintKey = preparing ? 'editor.art.preparing'
-    : assets === false ? (IS_TAURI ? 'editor.art.needsClient' : 'editor.art.notFound')
+    : assets === false ? (IS_TAURI || !import.meta.env.DEV ? 'editor.art.needsClient' : 'editor.art.notFound')
       : null;
   const hint = hintKey ? t(hintKey, { script: FETCH_SCRIPT }) : null;
   return { ready, gen, assets, hint, hintKey, preparing: !!preparing };

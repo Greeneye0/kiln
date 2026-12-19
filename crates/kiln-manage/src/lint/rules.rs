@@ -413,7 +413,7 @@ fn block_item_names(mods: &[LMod]) -> Vec<DefRec> {
         let mut keys = HashSet::new();
         for f in m.files.iter().filter(|f| f.kind == "blocks") {
             let Some(root) = &f.root else { continue };
-            for section in ["spells", "weapons", "items", "wands", "armor", "stations", "props", "cosmetics", "containers", "doors", "beds", "seats", "blueprints", "hair", "beards", "buildingMaterials", "terrainMaterials", "buildingTools", "terrainBrushes", "abilities"] {
+            for section in ["spells", "weapons", "items", "wands", "armor", "stations", "props", "cosmetics", "containers", "doors", "beds", "seats", "blueprints", "hair", "beards", "bodyParts", "buildingMaterials", "terrainMaterials", "buildingTools", "terrainBrushes", "abilities"] {
                 for b in root.get(section).and_then(Node::as_object).into_iter().flatten() {
                     if b.value.as_object().is_none() { continue; }
                     if section == "terrainMaterials" && b.value.get("placeable").and_then(Node::as_bool) != Some(true) { continue; }
@@ -1416,7 +1416,7 @@ fn contents(m: &LMod) -> Contents {
                         c.new_vfx = Some((f.display.clone(), u.span, "a field that names a new VFX"));
                     }
                 }
-                for (key, what) in [("spells", "a new spell"), ("weapons", "a new weapon"), ("statuses", "a new status"), ("items", "a new item"), ("wands", "a new wand"), ("armor", "a new piece of armor"), ("stations", "a new station"), ("props", "a new prop"), ("cosmetics", "a new cosmetic"), ("perks", "a new perk"), ("containers", "a new container"), ("doors", "a new door"), ("beds", "a new bed"), ("seats", "a new seat"), ("hair", "a new hair style"), ("beards", "a new beard"), ("recipes", "a new recipe")] {
+                for (key, what) in [("spells", "a new spell"), ("weapons", "a new weapon"), ("statuses", "a new status"), ("items", "a new item"), ("wands", "a new wand"), ("armor", "a new piece of armor"), ("stations", "a new station"), ("props", "a new prop"), ("cosmetics", "a new cosmetic"), ("perks", "a new perk"), ("containers", "a new container"), ("doors", "a new door"), ("beds", "a new bed"), ("seats", "a new seat"), ("hair", "a new hair style"), ("beards", "a new beard"), ("bodyParts", "a new body part"), ("recipes", "a new recipe")] {
                     if c.definition.is_none()
                         && let Some(b) = r.get(key).and_then(Node::as_object).and_then(|o| o.first())
                     {
@@ -2525,7 +2525,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         ("vfx", "vfx"), ("materials", "material"), ("screenEffects", "screen effect"), ("materialTweaks", "material tweak"), ("buildingMaterials", "building material"), ("terrainMaterials", "terrain material"), ("surfaces", "surface"), ("strengths", "strength"), ("spells", "spell"), ("weapons", "weapon"), ("statuses", "status"), ("effects", "effect"), ("items", "item"), ("wands", "wand"), ("armor", "armor"), ("stations", "station"),
         ("looks", "look"), ("weaponStats", "weapon stats"), ("armorStats", "armor stats"), ("weaponClasses", "weapon class"), ("armorSlots", "armor slot"), ("armorSets", "armor set"), ("onHits", "on-hit"),
         ("cosmetics", "cosmetic"), ("wornLooks", "worn look"),
-        ("containers", "container"), ("doors", "door"), ("beds", "bed"), ("seats", "seat"), ("interactions", "interaction"), ("blueprints", "blueprint"), ("scaledShapes", "scaled shape"), ("hair", "hair"), ("beards", "beard"),
+        ("containers", "container"), ("doors", "door"), ("beds", "bed"), ("seats", "seat"), ("interactions", "interaction"), ("blueprints", "blueprint"), ("scaledShapes", "scaled shape"), ("hair", "hair"), ("beards", "beard"), ("bodyParts", "body part"),
         ("perks", "perk"), ("abilities", "ability"), ("talents", "talent"), ("talentTrees", "talent tree"), ("triggers", "trigger"),
         ("creatures", "creature"), ("npcs", "NPC"), ("bodies", "body"), ("animations", "animation"), ("ais", "AI"), ("behaviours", "behaviour"), ("attacks", "attack"), ("rules", "rule"),
         ("lootTables", "loot table"), ("recipes", "recipe"),
@@ -2533,6 +2533,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         ("windows", "window"), ("hudLines", "HUD line"), ("keyBindings", "key binding"),
         ("routines", "routine"), ("npcMotions", "NPC motion"), ("pets", "pet"), ("tamings", "taming"),
         ("affixes", "affix"), ("affixPools", "affix pool"), ("rarityRolls", "rarity roll"), ("rarityUpgrades", "rarity upgrade"),
+        ("characterColors", "character colour"), ("characterPresets", "character preset"),
         ("buildingMaterialPools", "building material pool"),
         ("buildingTools", "building tool"), ("terrainBrushes", "terrain brush"), ("toolMaterialPools", "tool material pool"),
     ];

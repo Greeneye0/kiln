@@ -185,6 +185,21 @@ class ContentHash(tuple):
     __repr__ = __str__
 
 
+def build_tag(path):
+    """The KFC4 build tag (the version field's bytes, as written) of an index file, or None when it is missing,
+    unreadable or not KFC4. Read from the first 64 KiB only."""
+    try:
+        with open(path, "rb") as f:
+            b = f.read(65536)
+    except OSError:
+        return None
+    if len(b) < 24 or b[:4] != MAGIC:
+        return None
+    rel, n = struct.unpack_from("<II", b, 0x10)
+    at = 0x10 + rel
+    return b[at:at + n] if n and at + n <= len(b) else None
+
+
 class Kfc:
     def __init__(self, path, chunk_cache=6, stem=None, resources=None):
         """`path`: the index file, or a folder holding one `*.kfc`. `stem` and `resources` name the other files when
@@ -213,7 +228,10 @@ class Kfc:
         shipped it. EML rewrites `<name>.kfc` and `<name>.kfc_resources` for its mods and keeps the originals beside
         them as `<name>.kfc.bak` and `<name>.kfc_resources.bak`; the `.dat` files only grow, so the originals' entries
         still read. Anything that states a fact about the game's data (a rule that holds for every game material)
-        has to read this one: in the patched archive a mod's resources stand where the game's were."""
+        has to read this one: in the patched archive a mod's resources stand where the game's were.
+        A stale backup is none either: one whose KFC4 build tag differs from the installed archive's was kept before an
+        update, a rollback or a branch switch replaced the archive, so the installed one is the game's own (the tag
+        half of Kiln's one notion, kiln_manage::doctor::backup_stale; Steam's file list is not read here)."""
         p = Path(path).expanduser()
         if p.is_dir():
             cands = sorted(p.glob("*.kfc"))
@@ -223,6 +241,9 @@ class Kfc:
         stem = p.with_suffix("")
         index, resources = Path(str(p) + ".bak"), Path(str(stem) + ".kfc_resources.bak")
         if not (index.is_file() and resources.is_file()):
+            return None
+        live, kept = build_tag(p), build_tag(index)
+        if live is not None and kept is not None and live != kept:
             return None
         return cls(index, chunk_cache=chunk_cache, stem=stem, resources=resources)
 

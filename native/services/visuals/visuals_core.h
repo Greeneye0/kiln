@@ -32,9 +32,12 @@ constexpr uint32_t kMaxPreviewRecordBytes = 256;                  // defensive c
 
 constexpr uint32_t kVisualEqSlotCount = KILN_VISUAL_MAIN_HAND + 1; // 0..6 (Head..MainHand)
 // Body slots (since 0.2.0-dev.33.17): skin, eyebrow and eye colours (KEEP + COLORS only) and hair and beard (ITEM, HIDE, KEEP;
-// colours pick a gradient).
+// colours pick a gradient); since 0.2.0-dev.33.18 the remaining 13 humanoid body parts (ITEM or HIDE; colours come from the
+// character's set).
+constexpr uint32_t kBodyPartSlotCount = KILN_VISUAL_BODY_FEET - KILN_VISUAL_BODY_HEAD + 1; // 13
 constexpr bool is_body_color_slot(uint32_t s) { return s >= KILN_VISUAL_SKIN && s <= KILN_VISUAL_EYES; }
 constexpr bool is_body_style_slot(uint32_t s) { return s == KILN_VISUAL_HAIR || s == KILN_VISUAL_BEARD; }
+constexpr bool is_body_part_slot(uint32_t s) { return s >= KILN_VISUAL_BODY_HEAD && s <= KILN_VISUAL_BODY_FEET; }
 constexpr uint32_t kMaxEngineVisualSlots = 32;                    // defensive cap over engine Count (24)
 
 // Dynamic engine offsets and enum indices resolved from sigdb + kiln.types at on_ready.
@@ -94,11 +97,19 @@ struct VisualLayout {
     uint32_t preview_guid_off = 0;                          // record: the model's GUID (16 bytes, zero = no model)
     uint32_t preview_color_off[3]{};                        // record: color0..2
     uint32_t preview_flag_off = 0;                          // record: the 'has colours' byte
+    // Body tints in previews (since 0.2.0-dev.33, char-1b-body): records 0..preview_body_count-1 are the body parts, which
+    // the producer gives the character's {skin, eyebrow, eye} as colours 0..2 (body/slot.body_last + 1, docs/re/
+    // character-editor-body.md 2.2). Set only with preview_valid and body_colors_valid; 0 = previews keep the game's.
+    uint32_t preview_body_count = 0;
 
     // Body (since 0.2.0-dev.33.17). Hair and beard items: their VisualEquippedItems indices (kiln.types BodyPart_Hair and
     // BodyPart_Beard, checked against sigdb body/slot.hair and body/slot.beard).
     bool     body_items_valid = false;
     uint32_t body_slot_indices[2]{};                        // [0] hair, [1] beard -> engine VisualEquippedItems index
+    // Remaining 13 humanoid body part slots (char-3-parts): VisualEquippedItems BodyPart_Head..BodyPart_Feet minus Hair and
+    // Beard, resolved from kiln.types and checked against sigdb body/slot.body_last when present.
+    bool     body_parts_valid = false;
+    uint32_t body_part_slot_indices[kBodyPartSlotCount]{};  // [slot - KILN_VISUAL_BODY_HEAD] -> engine VisualEquippedItems index
     // The render worker's frame (client, body/EquipmentWorker): where its parameter block keeps the CharacterSetup and the
     // gradient registry, and where its frame holds the three body colours and the slot index (sigdb looks/worker.*).
     bool     body_colors_valid = false;
@@ -189,7 +200,7 @@ using ResolveEquipmentOrigFn = void (*)(void* out_slots, uint32_t* in_out_hide_m
 struct EntityEffective {
     uint32_t           entity_id = 0;
     uint8_t            has_slot[KILN_VISUAL_SLOT_COUNT]{};
-    bool               has_any_equipment = false;              // an equipment slot, or a hair or beard ITEM / HIDE
+    bool               has_any_equipment = false;              // an equipment slot, or a body part/hair/beard ITEM or HIDE
     bool               has_body_colors = false;               // skin, eyebrow or eye colours
     bool               has_hair_colors = false;               // a hair or beard gradient
     KilnVisualOverride slots[KILN_VISUAL_SLOT_COUNT]{};
@@ -232,6 +243,7 @@ bool wins_over(KilnOwner owner_a, const KilnVisualOverride& a, KilnOwner owner_b
 
 struct EquipmentPending {
     bool            active = false;
+    bool            body_only = false;  // no equipment override: the resolve only leaves the body tints for the preview
     EntityEffective ov{};
     uint32_t        orig_hide_mask = 0;
     uint32_t        orig_blend_mask = 0;
@@ -297,7 +309,10 @@ private:
 // apply_preview_colors with the record buffer and the array it was given. A slot is patched only when the array is the one
 // that resolve filled, its item and dye pointers are still the ones it left, and its record draws a model. The stash is used
 // once (and every resolve on the thread starts it empty), so a preview that did not come from a coloured resolve is never
-// touched. Returns the number of records patched. Allocates nothing.
+// touched. Body tints (layout.preview_body_count > 0): the entity's skin, eyebrow and eye colours (the ones
+// Store::apply_body_colors draws in the world) go to the body records 0..preview_body_count-1 that draw a model and that
+// the producer already gave colours (its flag set: it had a CharacterSetup), each colour the entity sets and no other.
+// Returns the number of records patched. Allocates nothing.
 uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& mem, uintptr_t out_records,
                               const void* selections);
 // Drops this thread's stash without writing (the call that follows the resolve was not AppearancePrefix's).

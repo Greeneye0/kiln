@@ -40,7 +40,7 @@ pub const LOCK: &str = "data-folder.lock";
 /// The top-level entries a launcher data folder has (contracts.md section 3, and the launcher's and the `kiln` CLI's
 /// own folders), with whether each is a folder. Lock files (with the save backups' lock folder, [`SAVE_LOCKS`]) and the
 /// files of the default root ([`POINTER`], [`JOURNAL`]) are not in it: they are not data.
-pub const KNOWN_ENTRIES: [(&str, bool); 20] = [
+pub const KNOWN_ENTRIES: [(&str, bool); 21] = [
     ("settings.json", false),
     ("library", true),
     ("profiles", true),
@@ -57,6 +57,7 @@ pub const KNOWN_ENTRIES: [(&str, bool); 20] = [
     ("catalog", true),
     ("editor-assets", true),
     ("admin-assets", true),
+    ("character-assets", true),
     ("sdk", true),
     ("tools", true),
     ("state", true),
@@ -2050,5 +2051,17 @@ mod tests {
         let gb = 1u64 << 30;
         assert_eq!(needed_bytes(20 * gb, 10_000, 128 * 1024), 20 * gb + 10_000 * 128 * 1024 + MARGIN_BYTES + gb);
         assert_eq!(needed_bytes(u64::MAX, u64::MAX, u64::MAX), u64::MAX);
+    }
+
+    /// Every folder the launcher fills with game art is its own, so a move takes it along and removes the old copy.
+    #[test]
+    fn the_launchers_art_folders_are_known() {
+        for style in [PathStyle::Unix, PathStyle::Windows] {
+            for name in ["editor-assets", "admin-assets", "character-assets"] {
+                assert!(is_known(name, style), "{name} ({style:?})");
+            }
+        }
+        assert!(is_known("Character-Assets", PathStyle::Windows));
+        assert!(!written_in_place(&["character-assets".into(), "index.json".into()], PathStyle::Unix));
     }
 }

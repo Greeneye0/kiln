@@ -8,9 +8,14 @@
  * At 120 bytes v2 also exposes timed client visibility for independent creature models.
  * At 128 bytes v2 adds local model bounds for portable prop and item previews.
  * Since 0.2.0-dev.33.17 (char-1a-look; version still 2, the table unchanged): the body slots KILN_VISUAL_SKIN ..
- * KILN_VISUAL_BEARD (8..12) for a character's look. A core without them refuses slot 8 and up (KILN_ERR_INVALID_ARGUMENT):
- * check the capability rows visuals.body (hair and beard items), visuals.body_colors (skin, eyebrow and eye colours) and
- * visuals.hair_colors (hair and beard colour gradients) before using them.
+ * KILN_VISUAL_BEARD (8..12) for a character's look. Since 0.2.0-dev.33.18 (char-3-parts; version still 2, the table
+ * unchanged): the remaining 13 humanoid body slots KILN_VISUAL_BODY_HEAD .. KILN_VISUAL_BODY_FEET (13..25) on the existing
+ * player rig. A core without them refuses out-of-range slots (KILN_ERR_INVALID_ARGUMENT): check the capability rows
+ * visuals.body (hair and beard items), visuals.body_parts (the remaining 13 body parts), visuals.body_colors (skin, eyebrow
+ * and eye colours) and visuals.hair_colors (hair and beard colour gradients) before using them.
+ * At 136 bytes v2 adds body_shapes (char-1b-body, since 0.2.0-dev.33.18): a client's drawn body size per entity
+ * (KilnVisualsBodyShape). Check the capability rows visuals.body_scale (drawn size) and visuals.body_labels (nameplate and
+ * prompt offsets).
  *
  * Results:
  *   KILN_OK                    request applied or queried successfully.
@@ -55,9 +60,26 @@ enum KilnVisualSlot {
     KILN_VISUAL_SKIN        = 8,  /* VisualEquippedItems 0..14: the skin colour (CharacterSetup.skinColor's) */
     KILN_VISUAL_EYEBROWS    = 9,  /* the eyebrow colour (CharacterSetup.eyeBrowColor's) */
     KILN_VISUAL_EYES        = 10, /* the eye colour (CharacterSetup.eyeColor's) */
-    KILN_VISUAL_HAIR        = 11, /* VisualEquippedItems BodyPart_Hair (1) and its gradient */
-    KILN_VISUAL_BEARD       = 12, /* VisualEquippedItems BodyPart_Beard (3) and its gradient */
-    KILN_VISUAL_SLOT_COUNT  = 13
+    KILN_VISUAL_HAIR            = 11, /* VisualEquippedItems BodyPart_Hair (1) and its gradient */
+    KILN_VISUAL_BEARD           = 12, /* VisualEquippedItems BodyPart_Beard (3) and its gradient */
+    /* Since 0.2.0-dev.33 (char-3-parts): the remaining 13 humanoid body slots on the existing player rig
+     * (VisualEquippedItems 0..14 minus BodyPart_Hair (1) and BodyPart_Beard (3) above). Take ITEM (with optional
+     * KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY, needed for BodyPart_EyeBrow which vanilla presets leave empty) and HIDE only;
+     * colours come from KILN_VISUAL_SKIN / EYEBROWS / EYES. Check capability visuals.body_parts before using them. */
+    KILN_VISUAL_BODY_HEAD       = 13, /* VisualEquippedItems::BodyPart_Head (0) */
+    KILN_VISUAL_BODY_EYEBROW    = 14, /* VisualEquippedItems::BodyPart_EyeBrow (2) */
+    KILN_VISUAL_BODY_NECK       = 15, /* VisualEquippedItems::BodyPart_Neck (4) */
+    KILN_VISUAL_BODY_COLLAR     = 16, /* VisualEquippedItems::BodyPart_Collar (5) */
+    KILN_VISUAL_BODY_CHEST      = 17, /* VisualEquippedItems::BodyPart_Chest (6) */
+    KILN_VISUAL_BODY_WAIST      = 18, /* VisualEquippedItems::BodyPart_Waist (7) */
+    KILN_VISUAL_BODY_CROTCH     = 19, /* VisualEquippedItems::BodyPart_Crotch (8) */
+    KILN_VISUAL_BODY_UPPER_ARMS = 20, /* VisualEquippedItems::BodyPart_UpperArms (9) */
+    KILN_VISUAL_BODY_LOWER_ARMS = 21, /* VisualEquippedItems::BodyPart_LowerArms (10) */
+    KILN_VISUAL_BODY_HANDS      = 22, /* VisualEquippedItems::BodyPart_Hands (11) */
+    KILN_VISUAL_BODY_UPPER_LEGS = 23, /* VisualEquippedItems::BodyPart_UpperLegs (12) */
+    KILN_VISUAL_BODY_LOWER_LEGS = 24, /* VisualEquippedItems::BodyPart_LowerLegs (13) */
+    KILN_VISUAL_BODY_FEET       = 25, /* VisualEquippedItems::BodyPart_Feet (14) */
+    KILN_VISUAL_SLOT_COUNT      = 26
 };
 
 enum KilnVisualMode {
@@ -177,6 +199,20 @@ typedef struct KilnVisualsModelBox {
     float local_max[3];
 } KilnVisualsModelBox;
 
+/* One entity's drawn body size on this client (char-1b-body). Factors multiply the size the game gives the entity:
+ * the model, its held items and worn equipment are drawn height x taller and width x wider; labels scales the
+ * nameplate, health bar and interaction prompt offsets. 1 is the game's own size. Each factor must be finite and > 0.
+ * Client draw only: the entity's game transform, colliders, step height and camera stay as they are. */
+typedef struct KilnVisualsBodyShape {
+    uint32_t entity_id; /* the entity id as kiln:visuals3 rows name it (low 32 bits of the server EntityId) */
+    float    height;    /* drawn Y factor */
+    float    width;     /* drawn X and Z factor */
+    float    labels;    /* nameplate / health bar / prompt offset factor */
+} KilnVisualsBodyShape;
+
+/* body_shapes flags */
+#define KILN_VISUALS_BODY_REPLACE 1u /* drop every row this owner set before applying these */
+
 typedef struct KilnVisualsApi {
     KilnServiceHeader header; /* { sizeof(KilnVisualsApi), KILN_VISUALS_VERSION } */
     KilnResult (KILN_CALL* set)(KilnOwner owner, const KilnVisualOverride* entry);
@@ -225,6 +261,16 @@ typedef struct KilnVisualsApi {
      * KILN_ERR_NOT_FOUND for missing or empty models, KILN_ERR_UNAVAILABLE without resident
      * render data (including dedicated servers). Only KILN_OK yields a usable box. */
     KilnResult (KILN_CALL* model_bounds)(uint32_t item_id, KilnStr template_name, KilnVisualsModelBox* out);
+    /* Appended at 128 (char-1b-body; check header.size >= 136). Client presentation only: sets this owner's drawn body
+     * sizes. A row whose factors are all 1 removes that entity's row. KILN_VISUALS_BODY_REPLACE first drops every row
+     * the owner set (count 0 with it clears the owner). Rows are also dropped by clear_owner and owner retirement; a new
+     * client world session keeps them (entity ids are reused across worlds, so an owner clears or replaces its rows when
+     * the world changes). Any thread. KILN_ERR_INVALID_ARGUMENT: rows NULL with count > 0, row_size smaller than
+     * sizeof(KilnVisualsBodyShape), entity 0, a factor that is not finite and > 0, unknown flag bits, or more shaped
+     * entities than the table holds (1024, all owners together). KILN_ERR_UNAVAILABLE before the service has started.
+     * All or nothing. */
+    KilnResult (KILN_CALL* body_shapes)(KilnOwner owner, const KilnVisualsBodyShape* rows, uint32_t count,
+                                        uint32_t row_size, uint32_t flags);
 } KilnVisualsApi;
 
 #ifdef __cplusplus
@@ -236,7 +282,9 @@ static_assert(offsetof(KilnVisualsApi, set_ex) == 64, "KilnVisualsApi v2 set_ex 
 static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "KilnVisualsApi 0.2.0-dev.33.3 tail after the v2 table");
 static_assert(offsetof(KilnVisualsApi, creature_drawables) == 96 && offsetof(KilnVisualsApi, attachment_current) == 104 &&
               offsetof(KilnVisualsApi, hide_attachments) == 112 && offsetof(KilnVisualsApi, model_bounds) == 120 &&
-              sizeof(KilnVisualsApi) == 128, "KilnVisualsApi size mismatch");
+              offsetof(KilnVisualsApi, body_shapes) == 128 && sizeof(KilnVisualsApi) == 136,
+              "KilnVisualsApi size mismatch");
+static_assert(sizeof(KilnVisualsBodyShape) == 16 && offsetof(KilnVisualsBodyShape, labels) == 12, "body shape layout");
 static_assert(sizeof(KilnVisualsModelBox) == 24 && offsetof(KilnVisualsModelBox, local_max) == 12, "model box layout");
 static_assert(sizeof(KilnVisualsAttachmentHide) == 240, "KilnVisualsAttachmentHide layout");
 static_assert(sizeof(KilnVisualsAttachment) == 232 && offsetof(KilnVisualsAttachment, session) == 32 &&

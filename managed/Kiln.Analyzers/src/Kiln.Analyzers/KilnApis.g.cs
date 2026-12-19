@@ -261,6 +261,9 @@ internal static partial class KilnApis
         "M:Kiln.Camera.Set(Kiln.EntityId,Kiln.CameraOverride)", // Camera.Set(EntityId, CameraOverride): Services.RequireTickThread
         "M:Kiln.Camera.SetMode(Kiln.EntityId,Kiln.CameraMode,System.TimeSpan,Kiln.CameraTransitionOverride,System.Int32)", // Camera.SetMode(EntityId, CameraMode, TimeSpan, CameraTransitionOverride, int): Services.RequireTickThread
         "M:Kiln.Camera.Update(Kiln.CameraLease,Kiln.CameraOverride,Kiln.CameraUpdateTiming)", // Camera.Update(CameraLease, CameraOverride, CameraUpdateTiming): via Camera.RequireLeaseThread(CameraLease, string)
+        "M:Kiln.CharacterBody.Of(Kiln.EntityId)", // CharacterBody.Of(EntityId): via Appearance.Of(EntityId)
+        "M:Kiln.CharacterBody.Reset(Kiln.EntityId)", // CharacterBody.Reset(EntityId): via CharacterBody.Set(EntityId, BodyShape)
+        "M:Kiln.CharacterBody.Set(Kiln.EntityId,Kiln.BodyShape)", // CharacterBody.Set(EntityId, BodyShape): via AppearanceRuntime.SetShape(EntityId, BodyShape)
         "M:Kiln.CharacterData.Carried.Contains(Kiln.CharacterKey,System.String)", // CharacterData.Carried.Contains(CharacterKey, string): via CharacterStore.Contains(string, CharacterKey, string, string)
         "M:Kiln.CharacterData.Carried.Get``1(Kiln.CharacterKey,System.String)", // CharacterData.Carried.Get<T>(CharacterKey, string): via CharacterStore.Get<T>(string, CharacterKey, string, string)
         "M:Kiln.CharacterData.Carried.Get``1(Kiln.EntityId,System.String)", // CharacterData.Carried.Get<T>(EntityId, string): via CharacterData.Carried.Get<T>(CharacterKey, string)
@@ -1291,6 +1294,9 @@ internal static partial class KilnApis
         "P:Kiln.Build.TransactionsAvailable=build.transactions,kiln.build", // [CapabilityGuard("build.transactions")]; via Kiln.Build.Available
         "P:Kiln.BuildCursor.Available=client.build_cursor", // [CapabilityGuard("client.build_cursor")]
         "P:Kiln.BuildingInput.Available=client.building_input,kiln.client", // BuildingInputNative.Members != null: Services.Get("kiln.client"); Is("client.building_input")
+        "P:Kiln.CharacterEditor.Available=ui.character_editor", // [CapabilityGuard("ui.character_editor")]
+        "P:Kiln.CharacterEditor.NativeTabsAvailable=ui.character_editor.native", // [CapabilityGuard("ui.character_editor.native")]
+        "P:Kiln.CharacterEditor.PreviewAvailable=ui.character_editor.preview", // [CapabilityGuard("ui.character_editor.preview")]
         "P:Kiln.Chat.Available=kiln.chat", // T != null: Services.Get("kiln.chat")
         "P:Kiln.Client.Available=kiln.client", // T != null: Services.Get("kiln.client")
         "P:Kiln.Client.IsClientThread=kiln.client", // T != null: Services.Get("kiln.client")
@@ -1436,6 +1442,7 @@ internal static partial class KilnApis
         "P:Kiln.Villagers.Available=kiln.creatures", // t != null: Services.Get("kiln.creatures")
         "P:Kiln.Visuals.Available=visuals.equipment", // [CapabilityGuard("visuals.equipment")]
         "P:Kiln.Visuals.BodyAvailable=visuals.body", // [CapabilityGuard("visuals.body")]
+        "P:Kiln.Visuals.BodyPartsAvailable=visuals.body_parts", // [CapabilityGuard("visuals.body_parts")]
         "P:Kiln.Visuals.ColorsAvailable=visuals.colors", // [CapabilityGuard("visuals.colors")]
         "P:Kiln.Visuals.GliderAvailable=visuals.glider", // [CapabilityGuard("visuals.glider")]
         "P:Kiln.Visuals.HeldGlowAvailable=visuals.held_glow", // [CapabilityGuard("visuals.held_glow")]
