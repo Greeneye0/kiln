@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
 import config from "../playwright.config";
 import { artFile, drawableArt } from "./char3d/drawable";
+import { pickerModLooks } from "../unit/char-index-fixture";
 
 const DIR = process.env.KILN_LOOK_SHOTS;
 const ART = process.env.KILN_LOOK_ART;
@@ -116,15 +117,24 @@ async function hero(page: Page, name: string) {
   await page.setViewportSize(SIZE);
   await settle(page);
 }
+// the mods' looks the save editor's Mod looks, Body parts and Body size tabs offer (SYNTHETIC: unit/char-index-fixture.ts
+// pickerModLooks), and a game Kiln new enough for every pick (the mock's own is older: the one-sentence state)
+const NEW_KILN = "kilnRuntime=0.2.0-dev.33.17.1";
+async function modLooks(page: Page, looks: unknown) {
+  // any query: new Game art asks past the cache (look-parts.js lookDataUrl `?v=`)
+  await page.route(/\/assets-local\/editor\/modded\/looks\.json(\?.*)?$/, (route) => route.fulfill({ status: 200, json: looks }));
+}
 const lookParam = (look: Look) => `look=${look === "hd" ? "new" : "classic"}${CHAR ? "&charArt=ready" : ""}`;
 const lookTab = (page: Page, id: string) => page.locator(`[data-look-tab="${id}"]`).first();
 
 // ---------------------------------------------------------------- the save editor
 
 const tab = (page: Page) => page.getByRole("tab", { name: "Appearance", exact: true });
-async function openEditor(page: Page, look: Look) {
+/** The save editor; `query` more of the mock's switches, `mods` a modded/looks.json for the mod look pickers. */
+async function openEditor(page: Page, look: Look, query = "", mods: unknown = null) {
   await art(page);
-  await page.goto(`/?${lookParam(look)}#/editor`);
+  if (mods) await modLooks(page, mods);
+  await page.goto(`/?${lookParam(look)}${query ? `&${query}` : ""}#/editor`);
   await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 20_000 });
   await page.evaluate(async () => {
     Object.assign(window, { editorSession: await import(/* @vite-ignore */ "/src/editor/kiln/session.js") });
@@ -227,6 +237,73 @@ for (const look of LOOKS) {
   });
 }
 
+// ---------------------------------------------------------------- putting mod looks on (the save editor)
+
+for (const look of LOOKS) {
+  test(`save editor ${look}: putting mod looks on (a race, a colour, a hairstyle, body parts, a size)`, async ({ page }) => {
+    await openEditor(page, look, NEW_KILN, pickerModLooks());
+    await tab(page).click();
+    await lookTab(page, "mods").click();
+    await expect(page.locator("[data-look-mod-group]")).toHaveCount(1);
+    await shot(page, `editor-${look}-add-mods`);
+    await page.locator('[data-look-add="character-looks:tiefling"]').click();
+    await shot(page, `editor-${look}-add-race`);
+    await page.locator('[data-look-add="hairColor:character-looks:frost"]').click();
+    await page.locator('[data-look-add="character-looks:braids"]').click();
+    await shot(page, `editor-${look}-add-mods-on`);
+    await hero(page, `editor-${look}-add-mods-on`);
+    await lookTab(page, "skin").click();
+    await shot(page, `editor-${look}-add-skin-card`);
+    await lookTab(page, "parts").click();
+    await shot(page, `editor-${look}-add-parts`);
+    await page.locator('[data-look-slot="Head"]').click();
+    await page.locator('.ke-lg[data-look-field="part-Head"] [data-look-add^="game:"]').nth(1).click();
+    await shot(page, `editor-${look}-add-part-head`);
+    await page.locator('[data-look-slot="Hands"]').click();
+    await page.locator('[data-look-add="character-looks:claws"]').click();
+    await shot(page, `editor-${look}-add-part-hands`);
+    await lookTab(page, "shape").click();
+    await page.locator('[data-deck-id="look-size-height-125"]').click();
+    await page.locator('[data-deck-id="look-size-width-115"]').click();
+    await shot(page, `editor-${look}-add-size`);
+    await hero(page, `editor-${look}-add-size`);
+  });
+
+  test(`save editor ${look}: putting mod looks on with an older Kiln, and a mod Kiln has not read yet`, async ({ page }) => {
+    await openEditor(page, look, "", pickerModLooks());
+    await tab(page).click();
+    await lookTab(page, "mods").click();
+    await expect(page.getByTestId("look-runtime-old")).toBeVisible();
+    await shot(page, `editor-${look}-add-old-mods`);
+    await lookTab(page, "parts").click();
+    await shot(page, `editor-${look}-add-old-parts`);
+    await lookTab(page, "shape").click();
+    await shot(page, `editor-${look}-add-old-size`);
+  });
+
+  test(`save editor deck ${look}: putting mod looks on`, async ({ page }) => {
+    await page.setViewportSize(DECK);
+    await art(page);
+    await modLooks(page, pickerModLooks());
+    await page.goto(`/?ui=deck&${lookParam(look)}&${NEW_KILN}#/deck/editor`);
+    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 20_000 });
+    await page.locator('[data-deck-id="ed-tab-look"]').click();
+    await page.locator('.deck-editor [data-deck-id="look-tab-mods"]').click();
+    await page.locator('.deck-editor [data-deck-id="look-add-preset-7f00d001"]').focus();
+    await shot(page, `deck-${look}-add-mods`);
+    await page.keyboard.press("Enter");
+    await page.locator('.deck-editor [data-deck-id="look-add-hairColor-7f00c002"]').focus();
+    await shot(page, `deck-${look}-add-mods-focus`);
+    await page.locator('.deck-editor [data-deck-id="look-tab-parts"]').click();
+    await page.locator('.deck-editor [data-deck-id="look-slot-Hands"]').click();
+    await page.locator('.deck-editor [data-deck-id="look-part-Hands-7f00be03"]').focus();
+    await shot(page, `deck-${look}-add-parts`);
+    await page.locator('.deck-editor [data-deck-id="look-tab-shape"]').click();
+    await page.locator('.deck-editor [data-deck-id="look-size-height-110"]').focus();
+    await shot(page, `deck-${look}-add-size`);
+  });
+}
+
 // ---------------------------------------------------------------- a server character profile's look
 
 const dialog = (page: Page) => page.getByRole("dialog");
@@ -298,6 +375,18 @@ test.describe("200% zoom", () => {
       await shot(page, `zoom-${look}-editor-hair`);
       await page.locator(".ke-le-panel").scrollIntoViewIfNeeded();
       await shot(page, `zoom-${look}-editor-hair-scrolled`);
+    });
+    test(`zoom ${look}: putting mod looks on in the save editor`, async ({ page }) => {
+      await openEditor(page, look, NEW_KILN, pickerModLooks());
+      await tab(page).click();
+      await lookTab(page, "mods").click();
+      await page.locator('[data-look-add="character-looks:tiefling"]').click();
+      await shot(page, `zoom-${look}-editor-add-mods`);
+      await lookTab(page, "parts").click();
+      await page.locator('[data-look-slot="Hands"]').click();
+      await shot(page, `zoom-${look}-editor-add-parts`);
+      await lookTab(page, "shape").click();
+      await shot(page, `zoom-${look}-editor-add-size`);
     });
     test(`zoom ${look}: a profile's look in the dialog`, async ({ page }) => {
       await openServer(page, look);
