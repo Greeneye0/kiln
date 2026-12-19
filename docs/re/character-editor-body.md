@@ -13,9 +13,11 @@ This is lane "body" (R3, R4, R5) of the character editor's phase 0 (`out/charact
 - Kiln's definitions: `sigdb/symbols/server.d/character-body.json` (both exes),
   `sigdb/symbols/client.d/character-body-render.json` (client only),
   `sigdb/symbols/server.d/body-physics.json` (both exes, phase 1B part 2) and
-  `sigdb/symbols/client.d/body-camera.json` (client only, phase 1B part 2).
-- Checks: `native/services/characters/tests/character_body_sigdb_test.py` (run by `characters`'s `tests/run.sh`) and
-  `native/services/visuals/tests/body_physics_sigdb_test.py` (all 11 measured exes).
+  `sigdb/symbols/client.d/body-camera.json` (client only, phase 1B part 2) and
+  `sigdb/symbols/client.d/body-attach.json` (client only, held items under unequal axes, 3.8).
+- Checks: `native/services/characters/tests/character_body_sigdb_test.py` (run by `characters`'s `tests/run.sh`),
+  `native/services/visuals/tests/body_physics_sigdb_test.py` (all 11 measured exes) and
+  `native/services/visuals/tests/body_attach_sigdb_test.py` (all 6 measured clients).
 
 Evidence marks, per claim:
 - **known**: already written down in a Kiln doc, cited.
@@ -34,6 +36,7 @@ Evidence marks, per claim:
 | R4: camera pivot source | The camera program reads no transform scale. Pivot, offset and distance come from the per-`CameraId` profile. | read, C 0x2b8ec0; the guess is confirmed |
 | R4: `UiOffsets` readers | 14 programs read the entity's own `UiOffsets`, none writes it, none reads the template's. | read, both program catalogs |
 | R4: hand `visualEntity` scale | On the client the slot matrices carry the holder's drawn scale, so held items and every slot attachment draw at the holder's scale, times the attached entity's own `ScaleComponent` when it has one. | read, C 0xfa29b0, 0x3202b0, 0x3254f0 |
+| R4: held items under unequal axes | `speed/SlotToWorld`'s split keeps the slot's z row and builds y from z × x, so under a holder scale with unequal axes the item's y axis (the grip line, a sword's blade) turns away from the sheared hand's: up to 30° at (1.3, 0.75, 1.3), 4.6° at (1.3, 1.2, 1.3), none when the axes are equal. The grip point (the position) is exact. Armour, hair and other skinned parts follow the shear exactly. Kiln's `visuals.body_attach` replaces the split's orientation and scale for sheared slots (3.8). | read, C 0x3254f0, 0xfa4350, 0xfa45d0; host test |
 | R4: scale under replication and prediction | Not settled statically. `CurrentTransform` replicates and carries the scale (known); the codec's scale handling and the local prediction's writes are not traced. Needs a real client. | open |
 | R5: the retarget nodes | Three `RetargetSolver` nodes in the player graph's post-process chain, chosen by two bool inputs: "new proportions" and "female". Old proportions + male has **no** retarget (the raw pose). | read, graph `21319e83-...` |
 | R5: what selects them | `locomotion_animation` sets both bools every step from `CharacterSetup` (`gender == Female`, `useNewProportions`), on the server and in the client's prediction. Nothing else writes those two inputs. | read, C 0x42cbc0 / S 0x1ca260 |
@@ -231,7 +234,7 @@ The proposal's guess (held weapons stay at scale 1) is **wrong on the client's d
 - The server's rigged slot carry forcing scale 1 (**known** `mounts.md`) is the server-side attachment, a different thing.
 
 `ScaleHeldItems = true` is what the game does by itself; `false` needs a counter-scale (the item's own `ScaleComponent`, or a
-hook on the compute).
+hook on the compute). That holds for a uniform scale; with unequal axes the split tilts the item (3.8).
 
 **Riders (`client_entity_attachment`, C 0x309200) [read, C 27410447]:**
 - `client_entity_attachment` copies the parent entity's `RenderTransform` directly onto the child when the parent exists,
@@ -252,6 +255,95 @@ hook on the compute).
   decodes the stream. A lab's fake players have no client world ("nothing received", `replication.md`), so the one allowed lab
   run could not answer it. It was not spent. The check is the existing guided client check `13-world.transform-scale` with the
   TransformScale sample (`/tscale <entity> x y z`) on a real client, by the owner.
+
+### 3.8 Held items under unequal scale axes **[read, C 27410447; the same code on all 6 measured clients]**
+
+The report (requiredfield, #mod-dev, 0.2.0-dev.33.17, `World.SetTransformScale` on a dedicated server): uniform 0.75 and 0.8
+keep the held sword in the hand; X/Z 1.3 with Y 0.75 puts it "far lower than the hand, down by the feet"; X/Z 1.3 with Y 1.2
+"slightly low, the fist just above the grip". A `BodyShape` with `Width != Height` reaches the same draw path (3.1).
+
+**The held item's chain [read, C 27410447].** `Visuals_Sword_20` (template `2e43fa0d-77dd-4cd3-9ee7-9e20549b7815`, model
+`9e39ca13-...`): slot `HandR` (8, skeleton bone 94), zero offset, `ignoreOrientation` false; a client entity with
+`RenderTransform`, `SlotAttachment` and `ModelComponent`, drawn by `dynamic_render_model` from its `RenderTransform`.
+1. `update_animation_graph_slots_2` (update C 0x3202b0, row worker C 0x324b10) builds E = `RenderTransformMatrix` of the
+   holder's `RenderTransform` with its own position as origin: the quaternion's rows (C 0x449f0) times scale x, y, z, no
+   translation. Each slot is the graph's model-space bone matrix L (uniform bone scale: the graph's slot builder C 0x92b3f0
+   broadcasts each bone's scale.x) times E (C 0xea420, the full affine product), packed into
+   `AnimationGraphSlotComponent.localSlots` (+0x20 + 0x30 × slot; origin +8 = the holder's position).
+2. The slot attachment step C 0x3254f0 (`attach/SlotAttachmentCompute`; the updates of `slot_attachment` C 0x31c300 at
+   0x31c454, `slot_attachment_init` and both ammunition programs call it) copies the slot's 3×4 to `[rsp+0x20]`, multiplies
+   its nine rotation floats by the item's `ScaleComponent` when it has one (C 0x325660), and calls `speed/SlotToWorld` at
+   C 0x3256a5 with the item's `RenderTransform` (r14).
+3. `speed/SlotToWorld` C 0xfa4350: position = origin + translation (int64, 2^32 per metre: exact), then the split C 0xfa45d0
+   (main path C 0xfa4bda): z = row 2 / |row 2|, y = normalise(z × row 0), x = normalise(y × z), orientation from (x, y, z),
+   scale = (|row 0|, |row 1|, |row 2|) with the sign of dot(axis k, row k). Its closing 0.01 test checks only that the built
+   basis is orthogonal; it never sees the shear. It fails only on a row of length ≤ 1e-20.
+4. On success (C 0x32575b) the offset step C 0x96c870 adds the attachment's offset rotated by that orientation (not scaled,
+   also with a uniform scale), and the item is drawn with `RenderTransformMatrix` again.
+
+**The body [read].** The skinned palette is in model space (uploaded by `update_animation_graph_pose_2`), and the body's
+render instances take the holder's whole `RenderTransform` (C 0x118b60; matrix by the same rows-times-scale code
+C 0xfa2710; C 0xf9d960 only asks whether the scale is uniform, for the bounds). So the hand's vertices and bone 94 are at
+v × L × E, the same matrix the slot holds: the grip point the split returns is on the drawn hand under any scale.
+
+**Where they disagree: the split.** With the holder's scale S = diag(sx, sy, sz) and the bone's unit axes a_k (rows of L),
+the slot's rows are r_k = (a_k ⊙ s) × R. The sheared hand carries the item's axis k to r_k. The split keeps z on r2 but
+builds y ∝ r2 × r0, and a cross product of two scaled vectors is det(S) S⁻¹ times the cross product: y ∝ (a1 ⊘ s) × R,
+while the hand's own y is ∝ (a1 ⊙ s) × R. The item's y axis (the grip line; the sword's mesh runs along +y from y −0.2229 to
+1.1761 with the grip at the origin) turns away from the hand's by the axis ratio squared. With X = Z > Y the blade swings
+toward the vertical (down when the hand points it down); with Y > X = Z toward the horizontal. With equal axes a1 ⊘ s ∥
+a1 ⊙ s: no error, which is why uniform 0.75 and 0.8 hold. The scale part (row lengths) also changes with the bone's angle,
+so the item's length pulses as the hand turns. Neither the position, the bone matrices nor the hand IK differ.
+
+Worst grip-axis tilt over six hand poses, three holder turns and two item scales (`tests/body_attach_test.cpp`, the chain
+above rebuilt): (1.3, 0.75, 1.3) 30.0°; (1.4, 1, 1.4) 18.9°; (0.8, 1.2, 0.8) 22.6° (upward); (1.3, 1.2, 1.3) 4.6°;
+uniform 1, 0.75, 0.8 and 1.3: 0.
+
+The measured cases, assuming bone 94 at 0.95 m model height (an idle hand of a 1.8 m character; grip at 0.95 × Y in the
+world) and the blade pointing forward 20° or 45° down; heights in metres above the holder's feet:
+
+| Holder scale | Blade | Grip | Tip on the hand's line | Tip, game | Game tip off by |
+|---|---|---|---|---|---|
+| (1.3, 0.75, 1.3) | 20° down | 0.712 | 0.411 | −0.071 | 0.52 |
+| (1.3, 0.75, 1.3) | 45° down | 0.712 | 0.089 | −0.369 | 0.65 |
+| (1.3, 1.2, 1.3) | 20° down | 1.140 | 0.657 | 0.584 | 0.08 |
+| (1.3, 1.2, 1.3) | 45° down | 1.140 | 0.142 | 0.059 | 0.12 |
+| (0.75, 0.75, 0.75), (0.8, 0.8, 0.8) | both | 0.71, 0.76 | as the game | as the game | 0 |
+
+That fits "down by the feet" (the blade into the floor) and "slightly low", and the drop growing as Y falls below X/Z. In
+the game's own math the grip point stays on the hand bone; "the fist just above the grip" reads as the handle turned about
+5° out of the fist's line. If a real client shows the item's origin itself below the hand, that is a second cause this read
+did not find.
+
+**Other attachments under unequal axes [read, C 27410447]:**
+
+| What | Path | Under unequal axes |
+|---|---|---|
+| Armour, body parts, hair, beard, headgear | skinned `RenderEquipment` instances (worker C 0x38e520, instance transform C 0x118b60) | follow the shear exactly |
+| Held weapons, shields (`ArmL`), torches and lights (`Visuals_Ring_Of_Light`), back and hip items | `slot_attachment` / `slot_attachment_init` → C 0x3254f0 → `SlotToWorld` | tilted by the split; Kiln fixes it (below) |
+| Ammunition on the bow | `slot_attachment_ammunition(_init)` → C 0x3254f0 | the same; fixed |
+| Riders and seats (`EntityAttachment`) | `client_entity_attachment` C 0x309200: the parent's whole `RenderTransform` (position, orientation, scale), then the offset rotated, not scaled (C 0x96c870) | the rider is drawn with the mount's unequal axes (the game's behaviour); its own held items then take the slot step above (fixed). The seat offset is never scaled, also with a uniform scale. |
+| Other `SlotToWorld` users: slot colliders (`move_colliders` C 0xa24585, `collider_client` C 0xa23ba7), spawns at a slot (`spawn_sub_entities` C 0x350083, C 0x224ae1), fishing (C 0x39fc50, C 0x3a1935), `server_slot_attachment` (C 0x3287dc) | the same split on whichever world runs them | tilted the same way for `World.SetTransformScale` (a `BodyShape` never reaches the server). Not changed: gameplay shapes, not drawing (section 7). |
+
+**Kiln's fix (`visuals.body_attach`, `native/services/visuals/body_attach.cpp`) [design, on read anchors; host-tested].**
+An observe tap with memory writes (`visuals.slotAttachment.slotWorld`, sigdb `attach/SlotWorldTap`) on the success branch
+C 0x32575b: r14 is the WorldTransform `SlotToWorld` just wrote, `[rsp + attach/compute.matrix_local]` (0x20) the matrix it
+split. When that matrix is a rotation times one scale (rows orthogonal and of equal length within 1e-4) nothing is written,
+so every uniformly scaled slot stays byte for byte the game's. Otherwise the orientation becomes the matrix's y-first
+orthonormal basis (y along row 1, the hand's sheared grip line; x in the plane of rows 0 and 1; z = x × y) with the game's
+quaternion sign kept, and the scale the matrix's uniform part, the cube root of its determinant (the holder's mean scale
+times the bone's and the item's own: the same whatever the bone's angle). The position stays the game's; the offset step
+after the tap then turns the offset with the new orientation. Why these: the fingers close around the hand's y axis and a
+held weapon's grip and blade run along it, so y-first keeps the grip line in the fist; a rigid item cannot follow a shear,
+and a uniform scale keeps it rigid and steady; the polar rotation (the animator's unscaled angle) would leave half the
+error. Mirrored, flat or non-finite matrices are left to the game. Host test: Kiln's grip axis is within 0.00002° of the
+hand's in every case above; the blade is the item's own length times the mean scale (at (1.3, 0.75, 1.3) the sheared hand
+would squash a blade pointing straight down to 0.75 of its length; the fixed one is 1.08 everywhere).
+
+The tap is linked only while a holder in the client world is drawn with unequal axes: the client program
+`kiln_visuals_body_attach_scan` (reads `AnimationGraphSlotComponent` and `RenderTransform`) iterates the holders every 20
+client steps while unlinked (every 60 while linked) and nothing between; three clean scans in a row unlink it. While no
+holder is unevenly scaled, no Kiln code runs in the attachment step.
 
 ## 4. R5: the retarget nodes and what selects them
 
@@ -331,6 +423,7 @@ build by the test.
 | `body.graph_retarget` | client.d | `@body/ClientGraphUpdate.retarget`, `speed/GraphWrap` | `AnimationGraphResourceComponent2.retargetData` +0x10 |
 | `visuals.body_colliders` | server.d/body-physics.json (both exes) | `body/ShapeBuilder`, `@body/ShapeBuilder.template_hash`, `@body/ColliderCreate.entity_id` | `body/collider.entity_id` (+0x54), `shape_count` (+0x50), `template` (+0x68), `template_hash` (+0x04), `scale` (+0x74) |
 | `visuals.body_camera` | client.d/body-camera.json (client) | `body/CameraEvaluateProfile`, `@body/CameraEvaluateProfile.distance`, `@body/CameraProfileOffsets` | `body/camera.pivot_y` (+0x30), `local_xy` (+0x34), `local_z` (+0x3c), `distance` (+0x40) |
+| `visuals.body_attach` | client.d/body-attach.json (client) | `attach/SlotAttachmentCompute`, `attach/SlotWorldTap`, `@attach/SlotWorld.call` (its `jne` must land on the tap, its call on `speed/SlotToWorld`), `@attach/SlotMatrix.copy` | `attach/compute.matrix_local` (+0x20, two votes) |
 
 RVAs on each measured build **[read, resolver]**:
 
@@ -347,6 +440,18 @@ RVAs on each measured build **[read, resolver]**:
 | S 27094742 | - | - | - | - | - | - | 0x1ca220 | 0x778580 | 0x6c0fe0 | - |
 | S 27054986 | - | - | - | - | - | - | 0x1ca220 | 0x7781d0 | 0x6c0c30 | - |
 | S 26430253 | - | - | - | - | - | - | 0x1c7070 | 0x771930 | 0x6bcbc0 | - |
+
+`visuals.body_attach` on the six clients **[read, resolver; body_attach_sigdb_test.py]** (`SlotToWorld`, 0x166 bytes, and its split,
+0x990 bytes, decode to the same instructions on all six with addresses masked):
+
+| Build | `SlotAttachmentCompute` | `SlotWorldTap` | `SlotToWorld` | the split |
+|---|---|---|---|---|
+| C 27410447 | 0x3254f0 | 0x32575b | 0xfa4350 | 0xfa45d0 |
+| C 27234833 | 0x3254f0 | 0x32575b | 0xfa4280 | 0xfa4500 |
+| C 27093864 | 0x325400 | 0x32566b | 0xfa3f50 | 0xfa41d0 |
+| C 27063612 | 0x3252d0 | 0x32553b | 0xfa36c0 | 0xfa3940 |
+| C 27054636 | 0x3252d0 | 0x32553b | 0xfa2be0 | 0xfa2e60 |
+| C 26430625 | 0x3215e0 | 0x32184b | 0xf80010 | 0xf80290 |
 
 The test also decodes the code around the anchors: the selector's order (female, then new proportions) and its reads; the
 collider record's stores and the update's write-back; three lookups then three parameters in the world worker, three lookups
@@ -366,3 +471,7 @@ feature turns off when its bytes change.
 - How the entity retarget profile is applied at run time (4.3).
 - The clip sampler inside the evaluator (4.4).
 - Which colour each of the three parameters drives in the body and hair shaders (2.1).
+- Under `World.SetTransformScale` with unequal axes, the other `SlotToWorld` users (slot colliders, spawns at a slot,
+  fishing, `server_slot_attachment`) still take the game's split (3.8): a weapon's hit shape tilts like the old drawn
+  item. Gameplay, not drawing; unchanged.
+- Whether a real client shows any offset of the grip point itself under unequal axes (3.8 finds none in the code).
