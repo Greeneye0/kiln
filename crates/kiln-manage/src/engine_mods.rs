@@ -466,9 +466,13 @@ pub fn import_engine_mod(ctx: &mut ImportCtx) -> Result<()> {
         let found = match kind {
             ModKind::Enshwick => {
                 if work.join("pack.toml").is_file() {
+                    // a pack.toml without an id: the folder's name, or at an archive's top (src is Kiln's unpack
+                    // folder) the archive's, which detection gave it (library::own_name)
+                    let own = src.file_name().and_then(|n| n.to_str());
+                    let unpacked = own.is_some_and(|n| n.starts_with(".kiln-unpack-"));
                     crate::engines::pack_toml(&work).is_some_and(|m| {
                         m.get("id").and_then(|v| v.as_str()).map(str::to_owned)
-                            .or_else(|| src.file_name().and_then(|n| n.to_str()).map(crate::library::id_from_name)) == d.id
+                            .or_else(|| if unpacked { d.id.clone() } else { own.map(crate::library::id_from_name) }) == d.id
                             && m.get("version").and_then(|v| v.as_str()).map(str::to_owned) == d.version
                     })
                 } else { dll_of(&work, kind)?.is_some() }

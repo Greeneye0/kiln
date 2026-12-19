@@ -568,3 +568,80 @@ fn optiscaler_shortcut_key_detects_insert_default_and_rebinds() {
     put(&t.0, "OptiScaler.ini", b"[Menu]\nShortcutKey=0x24\n");
     assert!(!OptiScalerIni::read_shortcut_is_insert(&t.0));
 }
+
+/// A zip of `files` at its top.
+#[cfg(feature = "zip")]
+fn zip_with(out: &Path, files: &[(&str, Vec<u8>)]) {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::fs::File::create(out).unwrap());
+    for (name, bytes) in files {
+        w.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(bytes).unwrap();
+    }
+    w.finish().unwrap();
+}
+
+/// A mod at an archive's top that its engine names after its folder (no manifest gives an id: SET, Flame, Shroudtopia,
+/// shroudlink, Enshrouded ModLoader, Greeneye, an Enshwick pack, a CharosDX mod folder) is named after the archive
+/// without its version, as an .asi package is. Kiln unpacks an archive into a folder of its own (`.kiln-unpack-<random>`):
+/// its name changed on every unpack, so the same zip added twice became two Library entries, and it showed in the text
+/// a player reads. The same files dropped as a folder keep the folder's name.
+#[cfg(feature = "zip")]
+#[test]
+fn a_mod_at_an_archives_top_is_named_after_the_archive_not_the_unpack_folder() {
+    use kiln_manage::manifest::ModKind;
+    let t = tmp("archive-top");
+    let dllmod = |abi: u8| format!("ENSHROUDED_PACKAGE_V1\nkind=mod\nversion=1.0.0\nabi={abi}\n").into_bytes();
+    // (archive name, the kind it imports as, the id and name it gets, its files at the archive's top)
+    let cases: Vec<(&str, ModKind, &str, &str, Vec<(&str, Vec<u8>)>)> = vec![
+        ("Glow Tweaks 1.2.0", ModKind::Set, "glow-tweaks", "Glow Tweaks", vec![("init.lua", b"-- inert".to_vec())]),
+        ("Flame Glow 1.0", ModKind::Flame, "flame-glow", "Flame Glow",
+            vec![("flame.json", b"{}".to_vec()), ("flame-mod.dll", build_test_dll(&["FlameStartRuntime"], b""))]),
+        ("Topia Glow v2", ModKind::Shroudtopia, "topia-glow", "Topia Glow", vec![("topia.dll", build_test_dll(&["CreateModInstance"], b""))]),
+        ("Link Glow", ModKind::Shroudlink, "link-glow", "Link Glow", vec![("link.dll", build_test_dll(&["shroudlink_mod_v2"], b""))]),
+        ("Carry Glow 1.0.0", ModKind::Dllmod, "carry-glow", "Carry Glow",
+            vec![("carry.dll", build_test_dll(&["EnshroudedModInitialize"], b"")), ("carry.dll.mod", dllmod(1))]),
+        ("Greeneye Glow", ModKind::Greeneye, "greeneye-glow", "Greeneye Glow", vec![("ge.dll", build_test_dll(&["GreeneyeModStart"], b""))]),
+        ("Wick Glow 1.0.0", ModKind::Enshwick, "wick-glow", "Wick Glow", vec![("pack.toml", b"version = \"1.0.0\"\n".to_vec())]),
+        ("Native Glow 1.0", ModKind::Native, "native-glow", "Native Glow",
+            vec![("mod.json", b"{\"version\":\"1.0.0\"}".to_vec()), ("native/glow.dll", build_test_dll(&["x"], b""))]),
+    ];
+    let dirs = DataDirs::at(t.0.join("data"));
+    for (archive, kind, id, name, files) in &cases {
+        let z = t.0.join(format!("{archive}.zip"));
+        zip_with(&z, files);
+        let d = detect(&z);
+        assert_eq!((d.id.as_deref(), d.name.as_deref()), (Some(*id), Some(*name)), "{archive}: {d:?}");
+        assert!(!format!("{d:?}").contains("kiln-unpack"), "{archive}: {d:?}");
+        let rep = library::import(&dirs, std::slice::from_ref(&z), &mut NoProgress).unwrap();
+        assert_eq!(rep.imported.iter().map(|r| (r.kind, r.id.as_str())).collect::<Vec<_>>(), [(*kind, *id)], "{archive}: {rep:?}");
+        assert!(rep.skipped.is_empty(), "{archive}: {:?}", rep.skipped);
+        assert!(!format!("{rep:?}").contains("kiln-unpack"), "{archive}: {rep:?}");
+        let folder = library::path_of(&dirs, &rep.imported[0]).unwrap();
+        for f in std::fs::read_dir(&folder).unwrap().flatten().filter(|f| f.path().is_file()) {
+            let text = String::from_utf8_lossy(&std::fs::read(f.path()).unwrap()).into_owned();
+            assert!(!text.contains("kiln-unpack"), "{archive}: {}: {text}", f.path().display());
+        }
+        // the same zip again is the same entry: nothing new in the Library
+        let again = library::import(&dirs, std::slice::from_ref(&z), &mut NoProgress).unwrap();
+        assert!(again.imported.is_empty(), "{archive}: {again:?}");
+        assert_eq!(again.existing, rep.imported, "{archive}");
+        // the same files dropped as a folder keep the folder's own name, as before
+        let dir = t.0.join(archive);
+        for (rel, bytes) in files {
+            put(&dir, rel, bytes);
+        }
+        assert_eq!(detect(&dir).id.as_deref(), Some(library::id_from_name(archive).as_str()), "{archive}");
+    }
+    assert_eq!(library::list(&dirs, None).unwrap().len(), cases.len());
+    // a package Kiln cannot run says so with the archive's name, never the unpack folder's
+    let z = t.0.join("Carry Bad 1.0.zip");
+    zip_with(&z, &[("carry.dll", build_test_dll(&["EnshroudedModInitialize"], b"")), ("carry.dll.mod", dllmod(2))]);
+    let d = detect(&z);
+    assert_eq!(d.kind, DetectKind::Unknown);
+    assert!(d.reason.starts_with("Carry Bad: a package for Enshrouded ModLoader that Kiln cannot run"), "{}", d.reason);
+    let rep = library::import(&dirs, &[z], &mut NoProgress).unwrap();
+    assert_eq!(rep.skipped.len(), 1, "{rep:?}");
+    assert!(rep.skipped[0].reason.starts_with("Carry Bad: "), "{:?}", rep.skipped);
+    assert!(!format!("{rep:?}").contains("kiln-unpack"), "{rep:?}");
+}
