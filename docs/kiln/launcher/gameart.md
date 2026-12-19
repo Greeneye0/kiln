@@ -192,7 +192,8 @@ upload refuses to change a build already there. The page asks for the build the 
 redirects to the newest one and the map says so in one short line ("No map art for this server's game build (…) yet:
 showing build …"). The host's own copy always wins, and a host that makes its own (the launcher with the game) waits
 for it rather than download. The hosted files go without cookies or a referrer; tiles load as the view needs them and
-stop once the relief is drawn; every file of a build is cached for a year (its URL never changes).
+stop once the relief is drawn; every file of a build is cached for a year (its URL never changes). Where the API does
+not answer, the map says so in one line with Retry.
 
 ## Map markers (`map/markers.rs`)
 Rust port of Kiln's MIT reference `tools/kfc/kfc/mapmarkers.py` (`kfc.py map-markers`); both write the same JSON

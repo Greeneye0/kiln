@@ -225,16 +225,29 @@ no art for redirects to the newest it has; the map then says so in one short lin
 server's game build (1330000) yet: showing build 1326332.", `data-art-fallback`). The Markers tab's last line says where
 the art came from (`data-art-source="api"`: "Map art and markers from Kiln's asset API (game build …)."). The tiles are
 asked as the view needs them and dropped once the relief is drawn (each pan would ask more); the relief's 201 files are
-read once and kept by the browser (immutable for a year). Without an answer (offline, a 404, 10 s) the map is the plain
-background, as before. Place names use the page's own font. The finder's own copy (`map/data/`) and the local
-`data/markers.json` fallback are still read from the host's own root. The page reads the root at each render, so a
-host that learns it later is picked up then.
-The launcher passes `https://assets.kiln.nexus/v1/map-art/latest/` in the app (it does not know the server's game build;
-used only without the game), never in its mock. Kilnwarden passes `<its asset API>/map-art/<the game build it serves>/`
-where its owner allows the asset API (`gameArt.ts`'s `hostMapArtRoot`, in a Kilnwarden built on @kiln/admin-ui
-0.2.0-dev.33.18 or later). Checks: `unit/admin-map-art.test.ts`, `tests/admin-map-art.spec.ts` (no art: hosted relief,
-tiles, markers and icons at the build, tiles by view, no font asked; own art wins; a build without a pack and its line;
-a host making its own art; the API unreachable).
+read once and kept by the browser (immutable for a year). Every hosted file goes without cookies or a referrer: the
+fetches with `credentials: "omit"`, the tiles and the panel's icons as anonymous CORS images (the API allows any
+origin). Where the API has no art at all (a 404) the map is the plain background, as before. Where it does not answer
+(offline, the probe's 10 s, a 5xx or 429) the map is the plain background too, with one short line in the same corner
+("The map art did not come from Kiln's asset API. Check the connection, then try again.", `data-art-problem`) and
+Retry, as the Find tab does; nothing asks again on its own. After the probe, a hosted JSON file is given up after 30 s
+and a relief file after 120 s (a connection that hangs: the tiles stay). Place names use the page's own font. The
+finder's own copy (`map/data/`) and the local `data/markers.json` fallback are still read from the host's own root.
+The page reads the root at each render, so a host that learns it later is picked up then. What the page draws is
+`useMapArtShown()` (exported by @kiln/admin-ui: null while unknown or no Map page is open, false for none, else the
+source with `remote`), so a host's own "no map art" notice can go once the hosted art is drawn and come back when it is
+not.
+The launcher passes `https://assets.kiln.nexus/v1/map-art/latest/` in the app (used only without the game), never in its
+mock: it does not know a server's game data build (the session's hello names Kiln and the server; `server_stats` gives
+Steam's build id, and only to Kilnwarden), so it shows the newest hosted build without the "another build" line.
+Kilnwarden passes `<its asset API>/map-art/<the game build it serves>/` where its owner allows the asset API: the build
+is the one it reads from its server's `.kfc` (`GET /api/core/gameart`), the same as for its item icons (`gameArt.ts`'s
+`hostMapArtRoot`, in a Kilnwarden built on @kiln/admin-ui 0.2.0-dev.33.18 or later). Each kind's `latest` is its own
+newest pack: the map art's (made from the game, per build) and the finder's (the Interactive Map's data, labelled with
+the build it was packed for) need not be the same build, and the page never mixes two builds of the map art itself.
+Checks: `unit/admin-map-art.test.ts`, `tests/admin-map-art.spec.ts` (no art: hosted relief, tiles, markers and icons at
+the build, tiles by view, no font asked, no cookies or referrer; own art wins; a build without a pack and its line; a
+host making its own art; the API unreachable and Retry).
 
 No marker is ever invisible: an icon none of whose URLs loads (no art, a name neither the art nor the API has) is drawn
 on the map as its entry's dot (a finder entry's colour, a chest's gold, silver or wood) or a neutral pin, and in the side
@@ -456,7 +469,7 @@ the title; with neither, the launcher's line) the Markers tab's "No map data yet
 undefined: the launcher's words; `tests/admin-map-noart.spec.ts`), `crashReportsFromDisk(serverId)` (the launcher reads a stopped server's crash
 reports), `restartManagedServer(serverId)` (the launcher restarts a server it manages: its Tauri command
 `server_restart`), `itemIconsRoot()` (since 0.2.0-dev.31.34: where the game's item icons are, laid out as the launcher's
-game art has them; without it the pickers draw a neutral tile, see "Pickers instead of text boxes"), `creatureIconsRoot()` (since 0.2.0-dev.31.35: where creature portraits are, `<template name>@64.webp`; without it a glyph), `mapFinderRoot()` and `mapFinderIconsRoot()` (since 0.2.0-dev.33.18: where the map's Find & filter data and its icons are when the map art has no copy, laid out as the asset API's `map-finder` and `map-finder-icons` kinds; without them the Find tab says the data is missing, see "Find & filter from the asset API"), `mapArtRoot()` (since 0.2.0-dev.33.18: where the map's own art is, the asset API's `map-art` kind at the server's game build, for a host with no map art whose `useArtStatus()` says `canExtract: false`; never fonts; without it such a host shows the plain background, see "Map art from the asset API"), `gameNames(language)` (since 0.2.0-dev.31.35: a promise of the game's own display names in a UI language, `{items: {"<item number>": name}}`, or null; the launcher reads its game art's `names/names.json`; the pages show these before the server's English names; without it they show the server's), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
+game art has them; without it the pickers draw a neutral tile, see "Pickers instead of text boxes"), `creatureIconsRoot()` (since 0.2.0-dev.31.35: where creature portraits are, `<template name>@64.webp`; without it a glyph), `mapFinderRoot()` and `mapFinderIconsRoot()` (since 0.2.0-dev.33.18: where the map's Find & filter data and its icons are when the map art has no copy, laid out as the asset API's `map-finder` and `map-finder-icons` kinds; without them the Find tab says the data is missing, see "Find & filter from the asset API"), `mapArtRoot()` (since 0.2.0-dev.33.18: where the map's own art is, the asset API's `map-art` kind at the server's game build, for a host with no map art whose `useArtStatus()` says `canExtract: false`; never fonts; without it such a host shows the plain background; `useMapArtShown()` says what the page draws, see "Map art from the asset API"), `gameNames(language)` (since 0.2.0-dev.31.35: a promise of the game's own display names in a UI language, `{items: {"<item number>": name}}`, or null; the launcher reads its game art's `names/names.json`; the pages show these before the server's English names; without it they show the server's), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
 so the map's menus offer "Teleport me here" first; Kilnwarden 0.1.8 gives the account's linked Steam sign-in; the
 launcher gives none, and every player is listed alike), `creatureBrowse(ctx)` and `mapSpotItems(spot)` (since
 0.2.0-dev.32.17, below). Without them the pages leave those parts out: no folder crash list, no "Restart now" for a staged
