@@ -11,7 +11,7 @@ use crate::state::{blocking, dirs};
 use kiln_manage::Error;
 use kiln_manage::install_link::{self, ModLink, SiteMode, Sites};
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{Mutex, Once};
 use tauri::{AppHandle, Emitter};
 
 /// `{count}` mod links wait (`mod_links`).
@@ -31,10 +31,31 @@ pub(super) fn hold(app: &AppHandle, links: Vec<String>) {
     let _ = app.emit(EVENT, serde_json::json!({ "count": count }));
 }
 
-/// Mod links that arrived since the last call (drained).
-#[tauri::command]
-pub fn mod_links() -> Vec<String> {
+static CLEARED: Once = Once::new();
+
+/// Once per run, before the first link is shown or downloaded: removes every download a launcher left in
+/// `<data>/state/mod-links/` (closed or ended with a review open). No review is open yet, and a download started at the
+/// same time waits for this (`Once`), so nothing a review holds goes.
+fn clear_once() {
+    CLEARED.call_once(|| {
+        if let Err(e) = dirs().and_then(|d| install_link::clear_staging(&d)) {
+            launcher_log("links", &format!("could not remove earlier mod link downloads: {}", e.message));
+        }
+    });
+}
+
+fn take_links() -> Vec<String> {
     std::mem::take(&mut *LINKS.lock().unwrap())
+}
+
+/// Mod links that arrived since the last call (drained). The window's first call also clears earlier downloads
+/// ([`clear_once`]).
+#[tauri::command]
+pub async fn mod_links() -> Result<Vec<String>, Error> {
+    blocking(|| {
+        clear_once();
+        Ok(take_links())
+    }).await
 }
 
 /// What the first look shows, before anything is downloaded.
@@ -83,6 +104,7 @@ pub async fn mod_link_fetch(app: AppHandle, link: String) -> Result<TaskId, Erro
     let title = format!("Download a mod from {}", l.host());
     let agent = format!("kiln-launcher/{}", super::crucible::launcher_version());
     Ok(spawn_task(&app, "mod_link_fetch", title, move |p| {
+        clear_once();
         let d = dirs()?;
         let sites = Sites::read(&d)?;
         let transport = kiln_manage::net::UreqTransport::new();
@@ -127,7 +149,7 @@ mod tests {
     #[test]
     fn mod_links_wait_for_the_window_once() {
         LINKS.lock().unwrap().extend(["kiln://mod?url=https%3A%2F%2Fgithub.com%2Fa.kiln".to_string()]);
-        assert_eq!(mod_links().len(), 1);
-        assert!(mod_links().is_empty());
+        assert_eq!(take_links().len(), 1);
+        assert!(take_links().is_empty());
     }
 }
