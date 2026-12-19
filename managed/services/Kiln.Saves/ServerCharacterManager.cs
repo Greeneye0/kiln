@@ -208,8 +208,11 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         try
         {
             // The journal commits before modData as it always has; Kiln's look overlay after it, so a profile's modData
-            // reset can't wipe the look it names (mod styles and body parts live in the kiln-looks carried data).
+            // reset can't wipe the look it names (mod styles and body parts live in the kiln-looks carried data). Raw
+            // appearance data's clear of that layer comes before modData: a captured profile's modData brings back the
+            // layer its captured bytes go with.
             build.Commit?.Invoke();
+            build.LookClear?.Invoke();
             if (data != null) ServerModData.Apply(key, data);
             build.LookCommit?.Invoke();   // after the carried mod data, which replaces every carried value
             if (rules.ContainsKey(CharacterPart.Inventory))

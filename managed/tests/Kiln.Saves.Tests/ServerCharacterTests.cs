@@ -27,7 +27,7 @@ public sealed partial class ServerCharacterTests : IDisposable
         internal bool Reject, FailCommit;
         internal int Calls, Commits;
         internal uint Scene = 37;
-        internal Action<CharacterKey>? OnCommit, OnLookCommit;
+        internal Action<CharacterKey>? OnCommit, OnLookCommit, OnLookClear;
         public uint? ResolveSpawn(PartRule rule) => rule.Mode switch
         {
             PartMode.Keep => null,
@@ -46,7 +46,8 @@ public sealed partial class ServerCharacterTests : IDisposable
                 : new CharacterPartResult(p, CharacterPartStatus.Applied)).ToArray(),
                 () => { if (FailCommit) throw new InvalidOperationException("Journal write failed"); OnCommit?.Invoke(key); Commits++; },
                 rules.TryGetValue(CharacterPart.Spawn, out var spawn) ? ResolveSpawn(spawn) : null,
-                OnLookCommit is { } look ? () => look(key) : null);
+                OnLookCommit is { } look ? () => look(key) : null,
+                OnLookClear is { } clear ? () => clear(key) : null);
         }
 
         public IReadOnlyDictionary<CharacterPart, PartRule> Capture(CharacterKey key, byte[] current, uint? scene) =>
@@ -694,6 +695,55 @@ public sealed partial class ServerCharacterTests : IDisposable
     }
 
     [Fact]
+    public void RawAppearanceDataClearsTheLookLayerBeforeModDataSoACapturedProfileKeepsItsLooks()
+    {
+        // A captured profile: the character's raw appearance bytes and its carried data, Kiln's look layer among it (a
+        // mod hairstyle, a custom chest, a size). Raw data takes the layer's looks out (LookClear, as ProfileLooks does),
+        // but before modData, which brings back the layer the captured bytes go with; the shape's commit comes after it.
+        const string captured = """{"Hair":3735928559,"Parts":{"Chest":1234},"Shape":{"Height":1.2}}""";
+        var profile = CharacterProfiles.Parse("""
+            {"name":"captured","displayName":"Captured","revision":1,
+              "parts":{"modData":{"set":{"kiln-looks":{"look":CAPTURED},"other-mod":{"score":7}}}}}
+            """.Replace("CAPTURED", captured, StringComparison.Ordinal));
+        using var handler = Events.On<ServerCharacterCreatingEvent>(e => e.Profile = profile);
+        var manager = Open();
+        CharacterStore.Replace(Hero, new Dictionary<string, Dictionary<string, string>>
+        {
+            ["kiln-looks"] = new() { ["look"] = """{"Hair":1}""" },
+        });
+        var order = new List<string>();
+        _codec.OnCommit = _ => order.Add("journal");
+        _codec.OnLookClear = key =>
+        {
+            order.Add("clear");
+            Assert.False(CharacterStore.Snapshot(key).ContainsKey("other-mod"));   // before modData
+            CharacterStore.Merge(key, new Dictionary<string, Dictionary<string, string>>
+            {
+                ["kiln-looks"] = new() { ["look"] = """{"Shape":{"Height":1.5}}""" },
+            });
+        };
+        _codec.OnLookCommit = key =>
+        {
+            order.Add("look");
+            Assert.Equal(captured, CharacterStore.Snapshot(key)["kiln-looks"]["look"]);   // modData's layer, not the clear's
+        };
+        try
+        {
+            manager.Join(1, Hero, "Hero", null, [10, 5, 2]);
+            var snap = CharacterStore.Snapshot(Hero);
+            Assert.Equal(captured, snap["kiln-looks"]["look"]);
+            Assert.Equal("7", snap["other-mod"]["score"]);
+            Assert.Equal(["journal", "clear", "look"], order);
+        }
+        finally
+        {
+            _codec.OnCommit = null;
+            _codec.OnLookClear = null;
+            _codec.OnLookCommit = null;
+        }
+    }
+
+    [Fact]
     public void AFailedJournalCommitLeavesCarriedModDataAndTheLookUntouched()
     {
         var manager = Open();
@@ -705,6 +755,7 @@ public sealed partial class ServerCharacterTests : IDisposable
         CharacterStore.Replace(Hero, carried);
         var looks = 0;
         _codec.OnLookCommit = _ => looks++;
+        _codec.OnLookClear = _ => looks++;
         _codec.FailCommit = true;
         try
         {
@@ -719,6 +770,7 @@ public sealed partial class ServerCharacterTests : IDisposable
         {
             _codec.FailCommit = false;
             _codec.OnLookCommit = null;
+            _codec.OnLookClear = null;
         }
     }
 }

@@ -327,20 +327,30 @@ public sealed class ServerCharacterCodecTests
         Assert.Empty(log);
         built.LookCommit!();
         Assert.Equal(new[] { "looks", "shape 1.2" }, log);
+        Assert.Null(built.LookClear);
 
         // a shape alone: only the shape
         log.Clear();
-        Build(Set("""{"shape":{"height":0.9}}""")).LookCommit!();
+        var shapeOnly = Build(Set("""{"shape":{"height":0.9}}"""));
+        Assert.Null(shapeOnly.LookClear);
+        shapeOnly.LookCommit!();
         Assert.Equal(new[] { "shape 0.9" }, log);
 
-        // raw data and a shape: the data's fields go from the layer (the shape stays), then the new shape
+        // raw data and a shape: the data's fields go from the layer (the shape stays) before the profile's mod data
+        // (LookClear), so mod data that holds the layer (a captured profile) brings the captured looks back; then the
+        // new shape after the mod data (LookCommit)
         log.Clear();
-        Build(Set($$$"""{"data":"{{{Convert.ToBase64String(new byte[38])}}}","shape":{"height":1.1}}""")).LookCommit!();
+        var raw = Build(Set($$$"""{"data":"{{{Convert.ToBase64String(new byte[38])}}}","shape":{"height":1.1}}"""));
+        raw.LookClear!();
+        Assert.Equal(new[] { "clear-looks" }, log);
+        raw.LookCommit!();
         Assert.Equal(new[] { "clear-looks", "shape 1.1" }, log);
 
-        // reset: the whole layer
+        // reset: the whole layer, after the mod data
         log.Clear();
-        Build(Reset).LookCommit!();
+        var reset = Build(Reset);
+        Assert.Null(reset.LookClear);
+        reset.LookCommit!();
         Assert.Equal(new[] { "clear-all" }, log);
     }
 
@@ -379,18 +389,21 @@ public sealed class ServerCharacterCodecTests
         built.LookCommit!();
         Assert.Equal(1, commits);
 
-        // Data-only appearance clears the overlay's byte fields and parts on commit but keeps the shape; reset clears it all;
-        // keep leaves it.
+        // Data-only appearance clears the overlay's byte fields and parts before the mod data (LookClear) but keeps the
+        // shape; reset clears it all after the mod data (LookCommit); keep leaves it.
         var dataOnly = Set($$"""{"data":"{{Convert.ToBase64String(new byte[38])}}"}""");
         var builtData = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = dataOnly });
         Assert.Empty(cleared);
-        builtData.LookCommit!();
+        Assert.Null(builtData.LookCommit);
+        builtData.LookClear!();
         Assert.Equal(new[] { true }, cleared);
         var builtReset = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = new(PartMode.Reset) });
+        Assert.Null(builtReset.LookClear);
         builtReset.LookCommit!();
         Assert.Equal(new[] { true, false }, cleared);
         var builtKeep = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = new(PartMode.Keep) });
         Assert.Null(builtKeep.LookCommit);
+        Assert.Null(builtKeep.LookClear);
 
         // Reject invalid parts structures (empty, non-string, blank, raw hex).
         Assert.ThrowsAny<Exception>(() => codec.Validate(CharacterPart.Appearance, Set("""{"parts":{}}""")));

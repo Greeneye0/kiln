@@ -38,10 +38,11 @@ internal interface IServerCharacterLooks
         return Apply(names, current);
     }
 
-    // What raw 38-byte data without names, or a reset, does to Kiln's look overlay (run where `overlay` runs). Raw data
-    // sets every field the bytes hold, so the overlay's fields for them and its body parts go; the body shape stays (the
-    // bytes have no place for it: a profile gives it with "shape"). A reset (keepShape false) clears the whole overlay.
-    // Null: nothing to write.
+    // What raw 38-byte data without names, or a reset, does to Kiln's look overlay. Raw data sets every field the bytes
+    // hold, so the overlay's fields for them and its body parts go; the body shape stays (the bytes have no place for it:
+    // a profile gives it with "shape"). That runs before the profile's mod data (CharacterBuild.LookClear), so a captured
+    // profile, whose mod data holds the look layer the captured bytes go with, gets that layer back. A reset (keepShape
+    // false) clears the whole overlay, after the mod data (CharacterBuild.LookCommit). Null: nothing to write.
     Action? ClearOverlay(CharacterKey key, bool keepShape) => null;
 
     // The body shape (char-1b-body) lives in the look overlay Kiln carries with the character, not in the 38 bytes: the
@@ -160,15 +161,16 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
 
     // Names apply over the data, or over the character's own appearance (what keep would keep) when there is no data. A
     // shape alone keeps the character's own appearance too (the shape is not in the 38 bytes: CommitShape saves it). Raw
-    // data without names clears the overlay's fields the bytes hold (ClearOverlay).
-    private byte[] AppearanceOf(CharacterKey key, AppearanceValue value, byte[] original, out Action? overlay)
+    // data without names clears the overlay's fields the bytes hold (ClearOverlay, `clear`: before the profile's mod data).
+    private byte[] AppearanceOf(CharacterKey key, AppearanceValue value, byte[] original, out Action? overlay, out Action? clear)
     {
         overlay = null;
+        clear = null;
         if (value.Names() is { } names)
             return LookCatalog.Apply(key, names, value.Data ?? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance, out overlay);
         if (value.Data is { } raw)
         {
-            overlay = (LooksOverride ?? Looks ?? LoadLooks())?.ClearOverlay(key, keepShape: true);
+            clear = (LooksOverride ?? Looks ?? LoadLooks())?.ClearOverlay(key, keepShape: true);
             return raw;
         }
         return value.Shape is not null
@@ -279,7 +281,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         }
         catch (Exception e) { return new(null, rules.Keys.Select(part => Error(part, e)).ToList()); }
 
-        Action? commit = null, lookCommit = null, shapeCommit = null;
+        Action? commit = null, lookCommit = null, shapeCommit = null, lookClear = null;
         uint? scene = null;
         ItemNames? items = null;
         foreach (var (part, rule) in rules)
@@ -311,7 +313,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                         if (set)
                         {
                             var look = Read<AppearanceValue>(rule);
-                            target.Appearance = AppearanceOf(key, look, original, out lookCommit);
+                            target.Appearance = AppearanceOf(key, look, original, out lookCommit, out lookClear);
                             if (look.Shape is { } shape) shapeCommit = LookCatalog.CommitShape(key, shape);
                         }
                         else
@@ -376,10 +378,12 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         }
         // The look layer is carried data, which the profile's mod data replaces: the named looks' overlay and then the body
         // shape (each a fresh read of the overlay) run after it, in CharacterBuild.LookCommit; the journal commit stays first.
+        // Raw data's clear runs before the mod data (CharacterBuild.LookClear): mod data that holds the layer (a capture)
+        // brings back the layer its bytes go with.
         if (shapeCommit is { } saveShape) lookCommit = lookCommit is { } named ? () => { named(); saveShape(); } : saveShape;
         return results.Values.Any(r => r.Status != CharacterPartStatus.Applied)
             ? new(null, [.. results.Values])
-            : new(target.Write(), [.. results.Values], commit, scene, lookCommit);
+            : new(target.Write(), [.. results.Values], commit, scene, lookCommit, lookClear);
     }
 
     // The dedicated server may select a spawn before the client is asked for the character body.

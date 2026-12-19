@@ -264,7 +264,8 @@ layer (the character's carried `kiln-looks` data) gets the mod's ids and the bod
 data is in place, so `modData: "reset"` does not clear them. Only the named fields change there: naming a preset sets
 every field and the body parts (the stored parts go, the named ones are set); otherwise only the named fields and body
 part slots. Raw `data` without names sets every field the bytes hold, so the layer's looks and body parts go (its shape
-stays); `"appearance": "reset"` clears the whole layer. An unknown name fails the profile with the part, the name and the
+stays), before the profile's `modData` is put in place: a captured profile, whose `modData` holds the layer its bytes go
+with, keeps the captured mod looks. `"appearance": "reset"` clears the whole layer, after the `modData`. An unknown name fails the profile with the part, the name and the
 choices, the mods' by block name, so a mod that isn't loaded on the server shows.
 
 `shape` sets the [body shape](#body-shape): `"appearance": {"set": {"preset": "Preset 07", "shape": {"height": 1.2,
