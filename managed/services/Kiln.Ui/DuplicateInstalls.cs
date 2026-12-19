@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Duplicate installations on the in-game Mods page (kiln#352): copies of one mod (the same engine and id) in different
-// folders, exactly one of them loaded, show as one row that names every copy. A loose kiln/mods copy that the host
-// skipped because the profile lists the same id can be moved, intact, into kiln/backups.
+// folders, exactly one of them loaded, show as one row that names every copy (a Kiln copy only when the host skipped it
+// because the profile lists the same id). Such a loose kiln/mods copy can be moved, intact, into kiln/backups.
 using System.Text.Json;
 
 #pragma warning disable KILNX033
@@ -25,11 +25,19 @@ internal static class DuplicateInstalls
             if (loaded.Length != 1 || group.Select(m => ModCatalog.NormPath(m.Folder!))
                 .Distinct(StringComparer.OrdinalIgnoreCase).Count() != group.Count()) continue;
             var others = group.Where(m => m.State == ModRunState.NotLoaded).ToList();
+            // a Kiln copy folds only when the host skipped it because the profile lists the same id; one skipped for
+            // another reason (a .kiln package a folder wins over, an unloaded mod) keeps its own row and says why
+            if (others.Any(m => m.Engine == "kiln" && !ProfileWon(m))) continue;
             result[loaded[0]] = others;
             foreach (var copy in others) result[copy] = [];
         }
         return result;
     }
+
+    /// <summary>Whether Kiln.Host skipped this Kiln copy because the profile lists its id (<see cref="DropinReasons"/>;
+    /// the catalog shows reasons as sentences, so the first letter's case is ignored).</summary>
+    private static bool ProfileWon(CatalogMod m) =>
+        string.Equals(m.Reason, DropinReasons.ProfileWins(m.Id), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether <paramref name="dir"/> holds one of Kiln's markers: a copy Kiln placed (a profile mod's copy for
     /// an engine's own loader) or deployed there. Kiln manages those; the player is never offered to move them.</summary>

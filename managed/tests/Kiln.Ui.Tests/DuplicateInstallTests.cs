@@ -21,7 +21,8 @@ public sealed class DuplicateInstallTests : IDisposable
     public void One_loaded_owner_keeps_its_state_and_all_distinct_skipped_folders()
     {
         var active = Fixture.Mod("kiln", "map", "Map", folder: "library/map");
-        var other = active with { Folder = "mods/map", State = ModRunState.NotLoaded, Key = "second" };
+        // as the catalog shows Kiln.Host's reason: a sentence
+        var other = active with { Folder = "mods/map", State = ModRunState.NotLoaded, Key = "second", Reason = ProfileWinsMap };
         var third = other with { Folder = "mods/map2", Key = "third" };
         var lib = new ModsLibrary();
         lib.Update(Fixture.Snap(other, active, third), new FakeFacts());
@@ -35,11 +36,34 @@ public sealed class DuplicateInstallTests : IDisposable
     public void No_guessing_by_name_or_when_another_copy_failed_or_is_also_active()
     {
         var a = Fixture.Mod("kiln", "map", "Map", folder: "library/map");
-        var b = a with { Folder = "mods/map", State = ModRunState.NotLoaded };
+        var b = a with { Folder = "mods/map", State = ModRunState.NotLoaded, Reason = ProfileWinsMap };
+        Assert.NotEmpty(DuplicateInstalls.Group([a, b]));
         foreach (var other in new[] { b with { Engine = "greeneye" }, b with { Id = "another" },
             b with { Folder = "Library/MAP/" }, b with { State = ModRunState.Failed }, b with { State = ModRunState.Loaded },
             b with { Missing = true }, b with { Warn = true }, b with { State = ModRunState.Waiting } })
             Assert.Empty(DuplicateInstalls.Group([a, other]));
+    }
+
+    private const string ProfileWinsMap = "The profile lists map too (the profile wins over kiln/mods)";
+
+    [Fact]
+    public void A_kiln_copy_skipped_for_another_reason_keeps_its_own_row_and_reason()
+    {
+        // a .kiln package a folder wins over (Kiln.Host PackageConflict), an unloaded mod, a Kiln copy without a reason
+        var a = Fixture.Mod("kiln", "packed", "Packed", folder: "/mods/dev");
+        var package = a with { Folder = "/mods/packed.kiln", State = ModRunState.NotLoaded,
+            Reason = "A folder also provides mod 'packed' (the folder wins over the .kiln package)" };
+        foreach (var other in new[] { package, package with { Reason = "Unloaded" }, package with { Reason = null },
+            package with { Reason = "The profile lists other too (the profile wins over kiln/mods)" } })
+            Assert.Empty(DuplicateInstalls.Group([a, other]));
+        var lib = new ModsLibrary();
+        lib.Update(Fixture.Snap(a, package), new FakeFacts());
+        Assert.Equal(2, lib.Total);
+        Assert.Equal(2, lib.Rows.Count);
+        Assert.All(lib.Rows, r => Assert.Empty(r.Duplicates));
+        // another engine's skipped copy still folds as before
+        var ge = Fixture.Mod("greeneye", "hd-map", "HD Map", folder: "library/hd-map");
+        Assert.NotEmpty(DuplicateInstalls.Group([ge, ge with { Folder = "greeneye/hd-map", State = ModRunState.NotLoaded }]));
     }
 
     // kiln/mods/map with a manifest and a settings file, a loaded Library copy beside it, and the host's skipped copy.
