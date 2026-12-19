@@ -222,14 +222,41 @@ def _read_capped(path: Path, cap: int) -> bytes | None:
 
 
 def _zip_reader(zip_path: Path) -> Any:
-    """`read(rel, cap)` -> the bytes of one entry of a checked zip (None: no such file, or larger than `cap`)."""
+    """`read(rel, cap)` -> the bytes of one entry of a checked zip (None: no such file, or larger than `cap`). A name no
+    entry has exactly is matched whatever its case, as Windows, Wine and the loaders find a mod.json's DLL (the check
+    refuses two entries that differ only in case)."""
     sizes = {rel: info.file_size for info, rel in inspect_zip_entries(zip_path)}
+    folded = {rel.casefold(): rel for rel in sizes}
 
     def read(rel: str, cap: int) -> bytes | None:
-        if sizes.get(rel, cap + 1) > cap:
+        real = rel if rel in sizes else folded.get(rel.casefold())
+        if real is None or sizes[real] > cap:
             return None
         with zipfile.ZipFile(zip_path, "r") as zf:
-            return zf.read(rel)
+            return zf.read(real)
+
+    return read
+
+
+def _folder_reader(folder: Path) -> Any:
+    """`read(rel, cap)` -> the bytes of a file of a folder source (None: none, a link, or larger than `cap`), each part of
+    `rel` matched whatever its case when no file has it exactly, as `_zip_reader`."""
+
+    def read(rel: str, cap: int) -> bytes | None:
+        at = folder
+        for part in rel.split("/"):
+            if not (at / part).exists():
+                try:
+                    same = sorted(n for n in os.listdir(at) if n.casefold() == part.casefold())
+                except OSError:
+                    return None
+                if not same:
+                    return None
+                part = same[0]
+            at = at / part
+            if at.is_symlink():
+                return None
+        return _read_capped(at, cap)
 
     return read
 
@@ -343,7 +370,7 @@ def _zip_game_layout(zip_path: Path) -> tuple[str, list[tuple[str, str, str]], l
 
 
 def _folder_game_layout(folder: Path) -> tuple[str, list[tuple[str, str, str]], list[str], str | None] | None:
-    return game_layout(_folder_files(folder), lambda rel, cap: _read_capped(folder / rel, cap))
+    return game_layout(_folder_files(folder), _folder_reader(folder))
 
 CRUCIBLE_API = "https://frostdev.io/kiln/crucible/api/v1"
 CRUCIBLE_CDN = "https://cdn.frostdev.io"
@@ -495,7 +522,7 @@ def _classify_folder(folder: Path, explicit_root: str | None = None) -> str | No
         return _classify_mod_json(
             (folder / "mod.json").read_bytes(),
             has_native_plugin_ini=(folder / "native-plugin.ini").is_file(),
-            read=lambda rel, cap: _read_capped(folder / rel, cap),
+            read=_folder_reader(folder),
             other_manifest=any((folder / n).is_file() for n in OTHER_ENGINE_MANIFESTS),
         )
     if (folder / "init.lua").is_file():

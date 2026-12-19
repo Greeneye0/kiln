@@ -308,6 +308,8 @@ class EngineRuleTests(unittest.TestCase):
                 "ge-folder": ({"id": "ge-folder", "dll": "ge.dll", "side": "both"}, ("ge.dll", GREENEYE_MOD_DLL), "greeneye/ge-folder"),
                 "ge-default-dll": ({"id": "ge-default-dll"}, ("ge-default-dll.dll", GREENEYE_MOD_DLL), "greeneye/ge-default-dll"),
                 "ge-said": ({"id": "ge-said", "loader": "greeneye"}, None, "greeneye/ge-said"),
+                # the DLL named in another case than the file has (Windows, Wine and the loaders find it)
+                "ge-case": ({"id": "ge-case", "dll": "Bin/GE-Case.DLL"}, ("bin/ge-case.dll", GREENEYE_MOD_DLL), "greeneye/ge-case"),
                 "emf-dll": ({"id": "emf-dll", "dll": "e.dll"}, ("e.dll", EMF_MOD_DLL), "emf/mods/emf-dll"),
                 "emf-key": ({"id": "emf-key", "emf": 3, "dll": "k.dll"}, None, "emf/mods/emf-key"),
                 "emf-loader": ({"name": "MyEMF", "loader": "emf"}, None, "emf/mods/emf-loader"),
@@ -329,9 +331,11 @@ class EngineRuleTests(unittest.TestCase):
             write_zip(m.mods / "emf-lua-zip.zip", {"mod.json": json.dumps({"id": "emf-lua-zip", "version": "1.0.0",
                                                                             "main": "src/Main.LUA"}).encode(),
                                                    "src/Main.LUA": b"print(1)"}, top="emf-lua-zip")
+            write_zip(m.mods / "emf-case.zip", {"mod.json": json.dumps({"id": "emf-case", "dll": "EMF-Case.dll"}).encode(),
+                                                "emf-case.DLL": EMF_MOD_DLL}, top="emf-case")
             res = m.sync()
             want = sorted([d for _doc, _dll, d in cases.values()]
-                          + ["greeneye/ge-zip", "emf/mods/emf-zip", "emf/mods/emf-lua-zip"])
+                          + ["greeneye/ge-zip", "emf/mods/emf-zip", "emf/mods/emf-lua-zip", "emf/mods/emf-case"])
             self.assertEqual(sorted(res["synced"]), want)
         # a "main" beside another engine's manifest, or with a "dll" (EMF refuses both), names no EMF Lua mod
         lua = json.dumps({"id": "x", "version": "1.0.0", "main": "main.lua"}).encode()
