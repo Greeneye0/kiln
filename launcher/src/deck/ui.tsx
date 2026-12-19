@@ -42,8 +42,7 @@ export function DeckButton({ children, onClick, primary, danger, disabled, a, id
 }
 
 export interface RowProps {
-  /** Right click can offer this row’s ordinary A action. Never used for a hold. */
-  menuAction?: boolean | "danger";
+  /** The full value right-click copies from the sub line (a path the line shortens). */
   subCopy?: string;
   "data-menu-link"?: string | null;
   title: ReactNode;
@@ -67,11 +66,11 @@ export interface RowProps {
 }
 
 /** One line of a list: the whole row is the button. */
-export function Row({ title, sub, end, lit, onClick, onFocus, a, id, path, disabled, dim, icon, autoFocus, menuAction, subCopy, ...rest }: RowProps) {
+export function Row({ title, sub, end, lit, onClick, onFocus, a, id, path, disabled, dim, icon, autoFocus, subCopy, ...rest }: RowProps) {
   return (
     <button type="button" className={"deck-row" + (dim ? " dim" : "") + (lit === undefined ? "" : lit ? " lit" : " out")} onClick={onClick} onFocus={onFocus}
-      disabled={disabled} data-deck-a={a} data-deck-id={id} data-deck-path={path} data-menu-action={menuAction ? a : undefined} data-menu-row={menuAction ? "" : undefined}
-      data-menu-danger={menuAction === "danger" ? "" : undefined} data-deck-autofocus={autoFocus ? "" : undefined} aria-label={rest["aria-label"]} data-menu-link={rest["data-menu-link"]}>
+      disabled={disabled} data-deck-a={a} data-deck-id={id} data-deck-path={path} data-deck-autofocus={autoFocus ? "" : undefined} aria-label={rest["aria-label"]}
+      data-menu-link={rest["data-menu-link"]}>
       {lit !== undefined && <span className="deck-flame" aria-hidden><i /></span>}
       {icon && <span className="deck-row-icon" aria-hidden>{icon}</span>}
       <span className="deck-row-main">

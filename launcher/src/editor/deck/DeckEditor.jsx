@@ -276,7 +276,7 @@ function Characters({ model, saves, onPick, onClose }) {
     <Dialog name="editor-characters" title={t('editor.page.characters')} onClose={onClose} wide>
       <div className="deck-list deck-scroll">
         {saves.map((x) => (
-          <Row key={x.path} menuAction subCopy={x.path} id={`char-${x.file}`} title={x.name} a={t('editor.page.open')} dim={!!x.error}
+          <Row key={x.path} subCopy={x.error ? undefined : x.path} id={`char-${x.file}`} title={x.name} a={t('editor.page.open')} dim={!!x.error}
             sub={x.error ? x.error : `${x.file}${x.level !== undefined ? ` · ${t('editor.common.levelN', { n: x.level })}` : ''}`}
             end={model?.path === x.path ? <Word tone="ember">{t('editor.page.opened')}</Word> : undefined}
             onClick={() => onPick(x.path)} />
@@ -323,7 +323,7 @@ function Backups({ model, dirty, onClose }) {
           <section key={String(legacy)} data-backup-group={legacy ? 'legacy' : 'matching'}>
             {legacy && <><h3 className="deck-label">{t('editor.backups.legacyTitle')}</h3><p className="deck-note">{t('editor.backups.legacyHint')}</p></>}
             {entries.map((b) => (
-          <Row key={b.path} menuAction="danger" subCopy={b.path} id={`bk-${b.path}`} title={dataHora(b.modified)} sub={`${BACKUP_KIND[b.kind] ? t(BACKUP_KIND[b.kind]) : b.kind} · ${backupName(b)}`} a={t('editor.backups.restore')}
+          <Row key={b.path} subCopy={b.path} id={`bk-${b.path}`} title={dataHora(b.modified)} sub={`${BACKUP_KIND[b.kind] ? t(BACKUP_KIND[b.kind]) : b.kind} · ${backupName(b)}`} a={t('editor.backups.restore')}
             onClick={() => setConfirm(b)} />
             ))}
           </section>

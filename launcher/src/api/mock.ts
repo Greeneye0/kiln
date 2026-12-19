@@ -2507,6 +2507,8 @@ const handlers: Record<string, Handler> = {
     if (!url.startsWith("https://") || !fallback.startsWith("https://")) reject("refused", "Only https links open.");
     return mockDiscordOpen(url, fallback);
   },
+  // the page's own clipboard (Playwright grants it); the backend reads the OS clipboard through arboard
+  app_clipboard_text: async () => (await navigator.clipboard.readText()) || null,
   task_list: () => [...tasks.values()],
   task_get: (a) => tasks.get(S(a.taskId)) ?? reject("not_found", "No such task."),
   task_cancel: (a) => {

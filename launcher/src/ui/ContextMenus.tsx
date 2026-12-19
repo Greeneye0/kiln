@@ -1,6 +1,6 @@
 // Mounted alongside the router, including startup gates, Deck and portalled dialogs.
 import { useCallback, useState } from "react";
-import { appOpenUrl } from "../api/commands";
+import { appClipboardText, appOpenUrl } from "../api/commands";
 import { isSafeHttpsUrl } from "../api/statusFeed";
 import { t } from "../i18n";
 import { MenuList, useRowContextMenu, type MenuAnchor, type MenuItem } from "./Menu";
@@ -16,6 +16,16 @@ async function copy(text: string) {
   } catch {
     toast.error(t("servers.folder.noClipboard"), t("servers.folder.copyFailed"));
     return false;
+  }
+}
+
+/** Paste's text: the backend reads the OS clipboard (navigator.clipboard would make WebView2 ask the player and
+ *  WebKitGTK show its own paste prompt). The webview's read only when the backend cannot read it or refuses (a gate). */
+async function clipboardText() {
+  try {
+    return await appClipboardText();
+  } catch {
+    return await navigator.clipboard.readText();
   }
 }
 
@@ -45,7 +55,7 @@ export function fieldItems(field: Field): MenuItem[] {
   }
   if (!readOnly) items.push({ label: t("contextMenu.paste"), onSelect: async () => {
     try {
-      const text = await navigator.clipboard.readText();
+      const text = await clipboardText();
       if (text) replace(text);
     } catch { toast.error(t("servers.folder.noClipboard")); }
   } });

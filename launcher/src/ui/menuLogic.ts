@@ -1,6 +1,10 @@
-// Install before the router, mock or language chunks load. Capture also covers targets
-// that stop propagation. Leave the event itself for Leaflet and the skill tree.
-export function suppressWebviewMenu(event: Event) {
+/** The window's capture listener (ui/webviewMenuGuard.ts, main.tsx's first import): cancels the webview's own menu
+ *  (Reload, Back, Inspect) even where a target stops propagation, and leaves the event itself to the launcher's menus,
+ *  Leaflet and the skill tree. `dev` (tauri dev, the Vite server; never a release build) keeps the webview's menu, with
+ *  Inspect, on Ctrl+Shift+right-click, and no launcher menu opens over it. */
+export function suppressWebviewMenu(event: Event, dev = false) {
+  const { ctrlKey, shiftKey } = event as MouseEvent;
+  if (dev && ctrlKey && shiftKey) { event.stopImmediatePropagation(); return; }
   event.preventDefault();
 }
 
@@ -64,7 +68,8 @@ export function contextTarget(el: Element, selection: string) {
   if (row) {
     const actions = rowControls(row, "[data-menu-action]");
     if (row.matches("[data-menu-action]")) actions.unshift(row as HTMLElement);
-    if (actions.length) return { kind: "actions", actions } as const;
+    // A menu of just the control under the pointer would only repeat its left click.
+    if (actions.some(action => !action.contains(el))) return { kind: "actions", actions } as const;
   }
   return { kind: "none" } as const;
 }

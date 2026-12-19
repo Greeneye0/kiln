@@ -187,7 +187,11 @@ test("skill tree keeps its own right-click level control", async ({ page }) => {
   await expect(popup(page)).toHaveCount(0);
 });
 
-test("Deck Start, keyboard, native B and tap-and-hold stay distinct", async ({ page }) => {
+test("Deck Start, keyboard, native A and B and tap-and-hold stay distinct", async ({ page }) => {
+  const pad = (button: string) => page.evaluate((b) => {
+    const mock = (window as unknown as { __kilnMock: { emit: (n: string, v: unknown) => void } }).__kilnMock;
+    for (const pressed of [true, false]) mock.emit("kiln://gamepad", { kind: "button", button: b, pressed, repeat: false, device: "event9" });
+  }, button);
   await open(page, "/deck/mods");
   const row = page.locator("[data-deck-id^=mod-]").first();
   // The list arrives before the loaded profile. A disabled mod cannot take focus yet.
@@ -200,17 +204,20 @@ test("Deck Start, keyboard, native B and tap-and-hold stay distinct", async ({ p
   await page.keyboard.press("Escape");
   await expect(page.locator('[data-deck-dialog="menu"]')).toHaveCount(0);
   await expect(row).toBeFocused();
-  await row.press("Shift+F10");
-  await expect(popup(page)).toBeVisible();
-  const rect = (await row.boundingBox())!;
-  const popupBox = (await popup(page).boundingBox())!;
-  expect(Math.abs(popupBox.x - rect.x)).toBeLessThan(2);
-  await page.evaluate(() => {
-    const mock = (window as unknown as { __kilnMock: { emit: (n: string, v: unknown) => void } }).__kilnMock;
-    for (const pressed of [true, false]) mock.emit("kiln://gamepad", { kind: "button", button: "b", pressed, repeat: false, device: "event9" });
-  });
+  // the row's one action is its own A: right-click has nothing to add
+  await row.click({ button: "right" });
   await expect(popup(page)).toHaveCount(0);
-  await expect(row).toBeFocused();
+  await open(page, "/deck/help");
+  const option = page.getByTestId("deck-launch-option");
+  await option.click({ button: "right" });
+  await expect(popup(page).getByRole("menuitem")).toHaveText(["Copy"]);
+  await pad("down");
+  await pad("b");
+  await expect(popup(page)).toHaveCount(0);
+  await option.click({ button: "right" });
+  await expect(popup(page)).toBeVisible();
+  await pad("a");
+  await expect(popup(page)).toHaveCount(0);
   await open(page, "/deck/kiln");
   const hold = page.locator("[data-deck-hold]").first();
   await hold.dispatchEvent("pointerdown", { button: 2 });
@@ -249,6 +256,31 @@ test("a card action reaches its original confirmation, and never runs after beco
   await expect(confirm.getByRole("button", { name: "Delete server character" })).toBeVisible();
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(original).toBeVisible();
+});
+
+test("Paste reads the clipboard through the backend, and through the webview only when the backend cannot", async ({ page }) => {
+  await open(page, "/logs");
+  const filter = page.locator(".k-console-bar input");
+  const menu = popup(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void }; webviewReads: number };
+    w.__kilnMock.planCommand("app_clipboard_text", { result: "from-os" });
+    w.__kilnMock.planCommand("app_clipboard_text", { error: { code: "unsupported", message: "The clipboard could not be read" } });
+    // a webview read is WebView2's permission prompt in the app: never while the backend answers
+    w.webviewReads = 0;
+    Object.defineProperty(navigator.clipboard, "readText", { value: async () => { w.webviewReads++; return "from-webview"; } });
+  });
+  const reads = () => page.evaluate(() => (window as unknown as { webviewReads: number }).webviewReads);
+  await filter.fill("");
+  await filter.press("Shift+F10");
+  await menu.getByText("Paste", { exact: true }).click();
+  await expect(filter).toHaveValue("from-os");
+  expect(await reads()).toBe(0);
+  await filter.fill("");
+  await filter.press("Shift+F10");
+  await menu.getByText("Paste", { exact: true }).click();
+  await expect(filter).toHaveValue("from-webview");
+  expect(await reads()).toBe(1);
 });
 
 test("a delayed clipboard read cannot overwrite a newer textarea edit", async ({ page }) => {

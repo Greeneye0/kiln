@@ -9,7 +9,8 @@ const cases: [string, string, Result, string?][] = [
   ["/mods/engines", ".k-route .k-mono", "copy"],
   ["/mods/configs", ".k-route input.k-input", "edit"],
   ["/profiles", ".k-list-item:has([data-k-menu]) .k-item-title", "menu"],
-  ["/catalog", ".k-cat-name", "menu"],
+  // a card, a pack, a Deck row whose one action is its own left click: right-click repeats nothing
+  ["/catalog", ".k-cat-name", "none"],
   ["/runtime", ".k-table-row:has([data-menu-action]) [role=cell]:nth-child(2)", "menu"],
   ["/logs", ".k-log-line", "copy"],
   ["/doctor", "[data-finding]:has([data-menu-action]) .k-card-title", "menu"],
@@ -17,7 +18,8 @@ const cases: [string, string, Result, string?][] = [
   ["/saves", ".k-table-row:has([data-k-menu]) .k-table-cell:nth-child(2)", "menu"],
   ["/saves", "[data-testid=saves-backups-section] .k-table-row .k-table-cell:first-child", "menu", "save-backups"],
   ["/editor", ".ke .k-mono", "copy"],
-  ["/studio", ".kst-pack-name", "menu"],
+  ["/studio", ".kst-pack-name", "none"],
+  ["/studio", ".kst-pack-sub", "copy", "studio-version"],
   ["/studio/ember-run/test", ".kst-body .kst-p", "selection"],
   ["/studio/ember-run/publish", ".kst-body textarea", "edit"],
   ["/about", "[data-testid=support-kiln-link]", "link"],
@@ -37,15 +39,16 @@ const cases: [string, string, Result, string?][] = [
   ["/servers/lab/admin/players", ".ka-page .k-page-sub", "selection"],
   ["/servers/lab/admin/map", ".ka-map.leaflet-container", "map"],
   ["/servers/lab/admin/zones", ".ka-page .k-table-row [data-k-menu] button", "menu"],
-  ["/deck/mods", "[data-deck-id^=mod-]", "menu"],
+  ["/deck/mods", "[data-deck-id^=mod-]", "none"],
   ["/deck/add", ".deck-path", "copy"],
-  ["/deck/catalog", "[data-deck-id^=cat-]", "menu"],
+  ["/deck/catalog", "[data-deck-id^=cat-]", "none"],
   ["/deck/kiln", ".deck-facts [data-menu-copy]", "copy"],
   ["/deck/editor", ".deck-title", "none"],
-  ["/deck/community", "[data-deck-id=join]", "menu"],
-  ["/deck/add", "[data-deck-id^=file-] .deck-row-title", "menu", "deck-download"],
-  ["/deck/editor", "[data-deck-id^=char-] .deck-row-title", "menu", "deck-characters"],
-  ["/editor", ".ke-who-pop [role=option]", "menu", "characters"],
+  ["/deck/community", "[data-deck-id=join]", "none"],
+  ["/deck/add", "[data-deck-id^=file-] .deck-row-title", "none", "deck-download"],
+  ["/deck/add", "[data-deck-id^=file-] .deck-row-sub", "copy", "deck-download-path"],
+  ["/deck/editor", "[data-deck-id^=char-] .deck-row-title", "none", "deck-characters"],
+  ["/editor", ".ke-who-pop [role=option] .k-mono", "copy", "characters"],
   ["/", "[data-testid=mod-details-id]", "copy", "mod-details"],
   ["/deck/help", ".deck-code", "copy"],
   ["/deck/settings", ".deck-screen .k-path", "copy"],
@@ -61,7 +64,7 @@ for (const tab of ["items", "spawn", "world", "combat", "creatures", "gamedata",
 test.use({ reducedMotion: "reduce", viewport: { width: 1280, height: 800 } });
 for (const look of ["new", "classic"]) {
   const home: typeof cases[number] = look === "new"
-    ? ["/deck", "[data-deck-id^=home-mod-] .deck-d6-row-name", "menu"]
+    ? ["/deck", "[data-deck-id^=home-mod-] .deck-d6-row-name", "none"]
     : ["/deck", "[data-deck-id=mouth]", "none"];
   for (const [route, selector, result, id] of [...cases, home]) {
     const name = look + "-" + (id || route.slice(1).replaceAll("/", "-") || "play");

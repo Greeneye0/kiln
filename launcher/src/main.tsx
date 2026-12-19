@@ -1,11 +1,12 @@
 // Entry.
+// first: the webview's own right-click menu is gone before anything else loads
+import "./ui/webviewMenuGuard";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createHashRouter, RouterProvider } from "react-router-dom";
 import App from "./App";
 import { ContextMenus } from "./ui/ContextMenus";
-import { suppressWebviewMenu } from "./ui/menuLogic";
 import { isTauri, loadMock } from "./api/commands";
 // the admin pages talk to Kiln.Admin through the launcher's backend (Tauri commands); the hub gets that transport here
 import "./api/adminTauri";
@@ -27,8 +28,6 @@ import "./theme/newLook-toasts.css";
 import "./theme/newLook-nav.css";
 import "./theme/newLook-motion.css";
 import "./theme/newLook-eggs.css";
-
-window.addEventListener("contextmenu", suppressWebviewMenu, true);
 
 // Disable TanStack's own focus refetch so useRefetchOnFocus() (hooks.ts) owns the throttled 5s focus refresh without
 // triggering a duplicate burst of IPC calls on every window activation.

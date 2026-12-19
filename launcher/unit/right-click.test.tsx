@@ -13,6 +13,21 @@ test("capture cancels the webview menu without swallowing the app's event", () =
   expect(received).toBe(true);
 });
 
+test("only a dev build lets Ctrl+Shift+right-click through to the webview's Inspect, and opens no launcher menu then", () => {
+  const event = (mods: object) => Object.assign(new Event("contextmenu", { cancelable: true }), mods);
+  const run = (dev: boolean, mods: object) => {
+    const receiver = new EventTarget();
+    let reached = false;
+    receiver.addEventListener("contextmenu", e => suppressWebviewMenu(e, dev));
+    receiver.addEventListener("contextmenu", () => { reached = true; });
+    return { shown: receiver.dispatchEvent(event(mods)), reached };
+  };
+  expect(run(true, { ctrlKey: true, shiftKey: true })).toEqual({ shown: true, reached: false });
+  expect(run(false, { ctrlKey: true, shiftKey: true })).toEqual({ shown: false, reached: true });
+  expect(run(true, { shiftKey: true })).toEqual({ shown: false, reached: true });
+  expect(run(true, {})).toEqual({ shown: false, reached: true });
+});
+
 test("More stays lazy and leaves controller input alone while closed", () => {
   const button = renderToStaticMarkup(<Menu icon="…" label="More for Alpha" items={() => { throw Error("opened prematurely"); }} />);
   expect(button).toContain("data-k-menu");
@@ -24,7 +39,8 @@ test("More stays lazy and leaves controller input alone while closed", () => {
 test("the innermost row supplies its own controls, fields and selected text take precedence", () => {
   const more = { closest: () => row, querySelector: () => ({ disabled: false }) };
   const other = { closest: () => ({}) };
-  const action = { closest: () => row };
+  let inside: Element | null = null;
+  const action = { closest: () => row, contains: (el: unknown) => el === inside };
   const row = {
     querySelectorAll: (sel: string) => sel === "[data-k-menu]" ? [other, more] : [action],
     matches: () => false,
@@ -45,6 +61,12 @@ test("the innermost row supplies its own controls, fields and selected text take
   expect(contextTarget(leaf("data-menu-copy"), "")).toEqual({ kind: "copy", text: "/full/path" });
   row.querySelectorAll = ((sel: string) => sel === "[data-menu-action]" ? [action] : []) as unknown as Element["querySelectorAll"];
   expect(contextTarget(leaf(), "")).toEqual({ kind: "actions", actions: [action] });
+  // the row's only action, right-clicked itself: a menu would just repeat its left click
+  inside = leaf();
+  expect(contextTarget(inside, "")).toEqual({ kind: "none" });
+  const second = { closest: () => row, contains: () => false };
+  row.querySelectorAll = ((sel: string) => sel === "[data-menu-action]" ? [action, second] : []) as unknown as Element["querySelectorAll"];
+  expect(contextTarget(inside, "")).toEqual({ kind: "actions", actions: [action, second] });
   expect(contextTarget({ closest: () => null, matches: () => false } as unknown as Element, "")).toEqual({ kind: "none" });
 });
 

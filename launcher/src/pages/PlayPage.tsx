@@ -127,7 +127,7 @@ function NoGame({ error, hasOther, onAdded }: { error: unknown; hasOther: boolea
         <div className="k-hero-state">
           <p className="k-hero-say" role="status">{msg}</p>
           {!looking && (
-            <div className="k-hero-once" data-menu-row="">
+            <div className="k-hero-once">
               <button type="button" className="k-link" onClick={() => setAdding(true)}>{t("play.noGame.addFolder")}</button>
               <button type="button" className="k-link" onClick={() => void detectGames(qc)}>{t("play.noGame.lookAgain")}</button>
               <button type="button" className="k-look-pill" data-testid="try-new-look" onClick={() => void setNewLook(qc, true)}>
@@ -363,7 +363,9 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     const warnings = mods.preview.data?.warnings ?? [];
     const healthDotTone = issues.length ? "err" : warnings.length || updateCount ? "warn" : "ok";
     const healthTitle = problems.count ? lastBoot : issues.length ? issues.map(issueLine).join("\n") : warnings.join("\n") || undefined;
-    const profileBlocked = !rt?.installed || starting || ctl.running || loadProfile.isPending;
+    // why another profile cannot load now (the pills' and the list's tooltip), null when it can
+    const profileBlocked = !rt?.installed ? t("profilesSettings.installKiln") : starting || ctl.running ? t("profilesSettings.closeGame")
+      : loadProfile.isPending ? t("contextMenu.busy") : null;
     const buildView = rt?.installed ? partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build) : null;
     const showBuildAlert = !!buildView && (buildView.state !== "verified" || !!buildView.safeIdle || (buildView.off?.length ?? 0) > 0 || buildView.pending > 0);
 
@@ -629,17 +631,17 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
           <div className="k-hero-state" key="stop">
             <p className="k-hero-say">{say}</p>
             {rt?.installed ? (
-              <div className="k-hero-once" data-menu-row="">
+              <div className="k-hero-once">
                 <span className="k-sc k-muted" style={{ fontSize: 17 }}>{t("play.justOnce")}</span>
-                <button type="button" className="k-link" data-menu-action="" disabled={!ctl.canPlay} title={!ctl.canPlay ? v.label : undefined} onClick={() => setVanillaOpen(true)}>{t("play.vanilla")}</button>
-                <button type="button" className="k-link" data-menu-action="" disabled={!ctl.canPlay} title={withoutModsLines(t).join(" ")} onClick={() => ctl.play("no-mods")}>{t("play.withoutMods")}</button>
+                <button type="button" className="k-link" disabled={!ctl.canPlay} title={!ctl.canPlay ? v.label : undefined} onClick={() => setVanillaOpen(true)}>{t("play.vanilla")}</button>
+                <button type="button" className="k-link" disabled={!ctl.canPlay} title={withoutModsLines(t).join(" ")} onClick={() => ctl.play("no-mods")}>{t("play.withoutMods")}</button>
               </div>
             ) : installTask ? (
               <div className="k-hero-task"><TaskProgress taskId={installTask} cancel={false} /></div>
             ) : s && (
-              <div className="k-hero-once" data-menu-row="">
+              <div className="k-hero-once">
                 <button type="button" className="k-link" disabled={!ctl.canPlay || kilnInstall.installing} onClick={askInstall}>{t("play.installKiln")}</button>
-                <button type="button" className="k-link" data-menu-action="" disabled={!ctl.canPlay} title={!ctl.canPlay ? v.label : undefined} onClick={() => setVanillaOpen(true)}>{t("play.playVanilla")}</button>
+                <button type="button" className="k-link" disabled={!ctl.canPlay} title={!ctl.canPlay ? v.label : undefined} onClick={() => setVanillaOpen(true)}>{t("play.playVanilla")}</button>
               </div>
             )}
           </div>
@@ -695,7 +697,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
  *  profile with its own saves, or back to the shared ones) asks once, right here, before it runs: the backend backs the
  *  outgoing saves up first, and the notice after it says what moved (HadToRegister 12-16). */
 function ProfileSegments({ shown, all, activeId, blocked, onLoad, onManage }: {
-  shown: ProfileSummary[]; all: ProfileSummary[]; activeId: string | null; blocked: boolean;
+  shown: ProfileSummary[]; all: ProfileSummary[]; activeId: string | null; blocked: string | null;
   onLoad: (p: ProfileSummary, swap: SavesSwap) => void; onManage: () => void;
 }) {
   const t = useT();
@@ -742,11 +744,10 @@ function ProfileSegments({ shown, all, activeId, blocked, onLoad, onManage }: {
               role="radio"
               aria-checked={active}
               data-profile-id={p.id}
-              data-menu-action={all.length <= 3 && !active ? p.name : undefined}
               tabIndex={active || (!activeShown && i === 0) ? 0 : -1}
               className={"k-d6-profile-seg" + (active ? " on" : "")}
-              disabled={!active && blocked}
-              title={!active && blocked ? t("contextMenu.busy") : p.isolatedSaves ? `${p.name} · ${t("profilesSettings.ownSaves")}` : p.name}
+              disabled={!active && !!blocked}
+              title={!active && blocked ? blocked : p.isolatedSaves ? `${p.name} · ${t("profilesSettings.ownSaves")}` : p.name}
               onClick={() => pick(p)}
             >
               <span>{p.name}</span>
@@ -760,7 +761,7 @@ function ProfileSegments({ shown, all, activeId, blocked, onLoad, onManage }: {
             icon={<ChevronDown size={14} aria-hidden />}
             buttonClass="k-d6-profile-more"
             items={[
-              ...all.map((p): MenuItem => ({ label: p.name, disabled: p.id === activeId || blocked, title: p.id === activeId ? t("contextMenu.loaded") : blocked ? t("contextMenu.busy") : undefined, onSelect: () => pick(p) })),
+              ...all.map((p): MenuItem => ({ label: p.name, disabled: p.id === activeId || !!blocked, title: p.id === activeId ? t("contextMenu.loaded") : blocked ?? undefined, onSelect: () => pick(p) })),
               { label: t("newLook.manageProfiles"), sep: true, onSelect: onManage },
             ]}
           />

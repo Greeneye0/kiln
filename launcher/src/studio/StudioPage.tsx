@@ -66,7 +66,7 @@ function StudioIndex() {
         <ul className="kst-packs" data-testid="studio-packs">
           {packs.map((p) => (
             <li key={p.id}>
-              <NavLink to={"/studio/" + encodeURIComponent(p.id) + "/mods"} className="kst-pack" data-menu-action={t("common.open")} data-testid={"studio-pack-" + p.id}>
+              <NavLink to={"/studio/" + encodeURIComponent(p.id) + "/mods"} className="kst-pack" data-testid={"studio-pack-" + p.id}>
                 <span className="kst-pack-cover" style={{ backgroundImage: "url(" + COVER + ")" }} aria-hidden />
                 <span className="kst-pack-text">
                   <span className="kst-pack-name">{p.name}</span>

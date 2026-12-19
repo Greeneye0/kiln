@@ -496,8 +496,7 @@ export default function Home() {
                             type="button"
                             aria-pressed={r.found ? undefined : r.on}
                             className={"deck-d6-row" + (r.on || r.found ? " on" : " off")}
-                            data-deck-id={`home-mod-${r.key}`} data-menu-row=""
-                            data-menu-action={r.found ? t("common.open") : r.on ? t("deck.mods.turnOff") : t("deck.mods.turnOn")}
+                            data-deck-id={`home-mod-${r.key}`}
                             data-deck-a={r.found ? t("common.open") : t("newLook.deck.toggleMod")}
                             disabled={!r.found && !mods.profile}
                             onFocus={() => setFocusModKey(r.key)}

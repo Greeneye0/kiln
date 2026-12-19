@@ -141,7 +141,7 @@ function ModCard({ m, onOpen }: { m: CatalogMod; onOpen: () => void }) {
   const t = useT();
   const s = stateWord(m);
   return (
-    <button type="button" role="listitem" className="k-cat-card" data-menu-action={t("common.open")} onClick={onOpen} aria-label={m.name} data-mod={m.id}>
+    <button type="button" role="listitem" className="k-cat-card" onClick={onOpen} aria-label={m.name} data-mod={m.id}>
       <span className="k-cat-thumb">{m.thumbnail ? <img src={m.thumbnail} alt="" loading="lazy" /> : null}</span>
       <span className="k-cat-body">
         <span className="k-cat-name">{m.name}</span>

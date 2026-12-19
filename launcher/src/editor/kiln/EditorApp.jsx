@@ -206,7 +206,7 @@ function SaveSwitch({ model, saves, open, setOpen, onOpen, disabled }) {
       {open && (
         <div className="k-popover ke-who-pop" role="listbox" aria-label={t('editor.page.characters')}>
           {(saves ?? []).map((s) => (
-            <button key={s.path} type="button" role="option" data-menu-row="" data-menu-action={t('editor.page.open')} aria-selected={model?.path === s.path} className="k-menu-item" onClick={() => onOpen(s.path)}>
+            <button key={s.path} type="button" role="option" aria-selected={model?.path === s.path} className="k-menu-item" onClick={() => onOpen(s.path)}>
               <span style={{ fontWeight: model?.path === s.path ? 700 : 400 }}>{s.name}</span>
               <span className="k-mono k-muted" data-menu-copy={s.path}>{s.file}{s.level !== undefined ? ` · ${t('editor.common.levelN', { n: s.level })}` : ''}</span>
               {s.error && <span className="ke-note warn">{s.error}</span>}
