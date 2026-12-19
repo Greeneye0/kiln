@@ -167,7 +167,13 @@ for (const look of LOOKS) {
     await openEditor(page, look);
     await page.evaluate((layer) => (window as unknown as W).__kilnMockEditor.setSidecar("character1.ksd", JSON.stringify({ format: 1,
       character: "01010101-0101-0101-0101-010101010101", revision: 6, mods: { "kiln-looks": { look: layer } } })), RACE_LAYER);
-    await switchTo(page, "Brienne");
+    // the character picker open over the Appearance tab, then Brienne from it
+    await tab(page).click();
+    await page.locator(".ke-who-btn").click();
+    await expect(page.locator('[role="option"]').filter({ hasText: "Brienne" })).toBeVisible();
+    await shot(page, `editor-${look}-picker`);
+    await page.locator('[role="option"]').filter({ hasText: "Brienne" }).click();
+    await expect(page.locator(".k-page-title")).toContainText("Brienne");
     await tab(page).click();
     for (const id of ["body", "skin", "hair", "shape", "parts", "mods"]) {
       await lookTab(page, id).click();
