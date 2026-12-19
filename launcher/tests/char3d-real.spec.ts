@@ -221,7 +221,7 @@ test.describe("real presets (PC only)", () => {
   }
 
   test("lighting: one search against the three tiles (tone mapping, exposure, key, ambient, environment)", async ({ browser }) => {
-    test.skip(!process.env.KILN_CHAR3D_SEARCH || !SPIKE, "runs when asked: KILN_CHAR3D_SEARCH=1 (and KILN_CHAR3D_SPIKE)");
+    test.skip(!process.env.KILN_CHAR3D_SEARCH || !PRESETS.every(([p]) => existsSync(join(SPIKE, "assets", p, "scene.json"))), "runs when asked: KILN_CHAR3D_SEARCH=1 (and KILN_CHAR3D_SPIKE with its three presets)");
     mkdirSync(OUT, { recursive: true });
     const views = [];
     for (const [p, tile] of PRESETS) {
