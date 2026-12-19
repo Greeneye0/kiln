@@ -1850,3 +1850,17 @@ fn a_players_copy_under_another_name_is_named_as_one_the_dll_does_not_find() {
         && !note.contains("the mod's own DLL reads your own folder"), "{note}");
 }
 
+/// MrIngramm's game-folder dinput8-chain.ini (report KR-TZDQ) names rusty_boot.dll, as World Edit's README asks: a package
+/// whose own chain list names its helper DLL rather than xinput1_4.dll still reads its EML mods in the game folder, and its
+/// xinput1_4.dll is still the native entry named after its `mods` folders that an older import learns its folder from.
+#[test]
+fn a_package_chaining_its_helper_dll_still_reads_its_eml_mods_in_the_game_folder() {
+    let s = setup("world-edit-boot-chain");
+    let pkg = world_edit(&s.t.0, false);
+    put(&pkg, "dinput8-chain.ini", b"[Chain]\r\nrusty_boot.dll\r\n");
+    let r = library::import(&s.dirs, &[pkg], &mut NoProgress).unwrap();
+    for id in ["rusty_core", "rusty_city"] {
+        assert_eq!(library::record(&s.dirs, &eml_part(&r, id)).unwrap().game_folder.as_deref(), Some(id), "{r:?}");
+    }
+    assert!(r.imported.iter().any(|x| x.kind == ModKind::Native && x.id == "rusty_city-rusty_core"), "{r:?}");
+}
