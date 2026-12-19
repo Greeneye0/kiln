@@ -8014,7 +8014,7 @@
       "version": "0.2.0-dev.33.17",
       "status": "next",
       "title": "Character looks for mods, ShroudForge 1.8.5, smoother sliders, map add-on APIs, every Flame Altar counted",
-      "summary": "Mods can read and change how characters look; Kiln's built-in ShroudForge is now 1.8.5; Kiln's sliders keep the mouse wheel and get - and + buttons; map mods can read your journal on a joined server, draw round minimaps and read terrain heights; every Flame Altar counts in big worlds; and Play gets a small news panel above the hearth. Also fixes the Shroud over large altar areas, full water memory, a Detailed Settings crash, ShroudForge set to run as administrator, the launcher's start, control-port server pages and more. Mod API 0.2.67, no breaking changes.",
+      "summary": "Mods can read and change how characters look; Kiln's built-in ShroudForge is now 1.8.5; Kiln's sliders keep the mouse wheel and get - and + buttons; map mods can read your journal on a joined server, draw round minimaps and read terrain heights; every Flame Altar counts in big worlds; and Play gets a small news panel above the hearth. Also fixes the Shroud over large altar areas, full water memory, creatures a mod spawns without loot, a Detailed Settings crash, ShroudForge set to run as administrator, the launcher's start, control-port server pages and more. Mod API 0.2.67, no breaking changes.",
       "patch": true,
       "features": [
         {
@@ -8099,6 +8099,13 @@
           "title": "The world's water memory grows when it fills",
           "text": "Kiln grows the server's water memory and each player's own when they fill, as it does for building and fog memory, so busy water worlds stop trimming far water. Server owners can set a ceiling, or keep the game's own size while a player without Kiln is in the world (off by default). Thanks to MiniMageSammy.",
           "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Creatures a mod spawns can be looted again",
+          "text": "Creatures a mod spawns through Kiln, such as Reward Overhaul's champion packs, get the loot of the place the nearest enemy spawner belongs to, as the game's own spawners give it, instead of an empty corpse. Thanks to HadToRegister and Nero.",
+          "area": "content",
           "kind": "fix",
           "gamePending": true
         },
