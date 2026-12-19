@@ -850,8 +850,10 @@ As built (lane B):
   `manager-state.json` says the manager is idle (running, stopped or held, no task): the manager syncs `/data/mods`
   if it changed since the last sync (`sourcesSig` in the manifest: names, sizes and times, the protected units and
   the sync's rules version) or a unit the manifest lists is gone from the server. A busy manager is not asked (the
-  list would wait), and an image without the command answers "unknown command", which the daemon ignores. The
-  launcher reads the list when the card opens, on its refresh button and when the window comes back to the front.
+  list would wait); an idle one gets 5 s, then the list is read (a longer sync finishes on its own). An image
+  without the command answers "unknown command", which the daemon ignores. The launcher reads the list when the
+  card opens, on its refresh button and when the window comes back to the front. What the sync copies still takes
+  effect at the next start.
 - Uploads are the daemon's. `put` gets the staged file's absolute path, and the staged file is deleted when the op
   ends (answered, refused, failed or cancelled). The daemon removes leftovers when it starts.
 - The manager's refusal codes map to the wire's:
