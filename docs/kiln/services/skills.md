@@ -62,7 +62,7 @@ kiln-skills.dll reads these files natively at boot, for every mod in the load or
 |---|---|
 | `guid` | fixed; the node id is FNV-1a-32 of its 16 bytes (the game's own `SkillNodeId` rule). Never change a released one: saves keep the id |
 | `name` | debug name; other Kiln nodes refer to the node by it |
-| `type` | `PassiveSkill`, `Attribute`, `ActiveSkill` (no new roots); default: the like node's |
+| `type` | `PassiveSkill`, `Attribute`, `ActiveSkill`; default: the like node's. `Root` (since 0.2.0-dev.33.19): a mod section's own start, see [a mod's own root](#a-mods-own-root-a-sections-start-at-the-inner-ring-kiln355-since-020-dev3319) |
 | `class` | `Warrior`, `Mage`, `Ranger`, `Neutral` (the screen's colour); default: the like node's |
 | `position` / `near` + `offset` | absolute tree units (the game's tree spans about 1700..6500), or relative to a node (default: the first `from` node, offset `[140, 0]`) |
 | `from` / `to` | links into / out of the node. A node is a game node's `"0x<id>"`, a node GUID, or a Kiln node's name. The game unlocks along links in both directions |
@@ -243,8 +243,9 @@ and saved with the character.
   through Kiln nodes, bridges to game nodes included (since 0.2.0-dev.33.4, kiln#286; see [below](#kiln286-bridges)). The new
   link stays out of the root's outgoing list so the game's native save checks never walk into the section. Without the
   shadow table (an unknown build) Kiln refuses such a section and logs the reason.
-- It is never a `Root` in the resource: the game's join-check walk starts at every Root and has no bound on node indices
-  (server 27094742 `0x93f880`), so a root past index 255 would write past its masks.
+- An entry is never a `Root` in the resource. For a start drawn and treated like the game's own roots, define a
+  [mod's own root](#a-mods-own-root-a-sections-start-at-the-inner-ring-kiln355-since-020-dev3319) (since 0.2.0-dev.33.19) and
+  link the section to it.
 - Links to other game nodes ("bridges", `from` or `to` a game node, or a registry `links` entry) are optional and
   **bidirectional** by default (since 0.2.0-dev.33.9, kiln#323; see [below](#kiln286-bridges)): learning the game node
   opens the section node, and learning the section node opens the linked game node (as long as the optional
@@ -253,6 +254,64 @@ and saved with the character.
   (before 0.2.0-dev.33.4 it did, and those nodes could not be learned from the shadow node next to them: kiln#286), and an
   ordinary neighbour such as Evasion Attack does not become a prerequisite for an `entry`.
 - `SkillTreeCanvas.CenterOn("sb_start")` glides the page to the section: a mod's "go to my tree" button.
+
+### A mod's own root: a section's start at the inner ring (kiln#355, since 0.2.0-dev.33.19)
+kiln#355 (cykel-far): a 13th spec wedge whose start sits on the inner ring with the game's twelve roots, rather than an
+`entry` node hanging on the nearest one. Define a node with `"type": "Root"` and link your section to it:
+
+```json
+{ "format": 1,
+  "gameTree": {
+    "nodes": [
+      { "guid": "35500000-0000-4000-8000-000000000001", "name": "sb_root", "type": "Root", "position": [4100, 2600],
+        "like": "0xcfa5985b", "color": "#b04cff",
+        "texts": { "en": { "name": "Spellblade", "description": "Start of the Spellblade path." } } },
+      { "guid": "35500000-0000-4000-8000-000000000002", "name": "sb_first", "from": ["sb_root"], "cost": 1,
+        "attribute": "Strength", "amount": 1 },
+      { "guid": "35500000-0000-4000-8000-000000000003", "name": "sb_edge", "from": ["sb_first"], "cost": 2, "maxLevel": 3,
+        "attribute": "Intelligence", "amount": 1 } ] } }
+```
+```csharp
+GameTree.Define(new GameNodeDefinition
+{
+    Guid = new Guid("35500000-0000-4000-8000-000000000001"), Name = "sb_root", Type = "Root", Position = (4100, 2600),
+    Like = "0xcfa5985b", Color = new Color(0xb0, 0x4c, 0xff),
+});
+GameTree.Define(new GameNodeDefinition
+{
+    Guid = new Guid("35500000-0000-4000-8000-000000000002"), Name = "sb_first", From = ["sb_root"], Cost = 1,
+    Attribute = new Guid("64810163-59a0-4b55-82b9-5bb6290b22d7"), Amount = 1,  // Strength
+});
+```
+The position is an example: read the game's roots' positions from `SkillTreeCanvas.Nodes` (`Type` `Root`) and put yours on
+their ring. A [label](#the-skills-pages-labels-and-node-colours-since-020-dev334) names the wedge like the game's own.
+
+- **A root is never taken, as the game's own aren't.** It has no cost, no levels and no effect that runs, and it is never in a
+  character's list, so nothing about it is saved. Its neighbours can be learned from the start, like the nodes next to a game
+  root, and the respec walk starts at it. `cost` other than 0, `maxLevel`, `entry`, `unlocksAbility` and the effect fields
+  (`program`, `configs`, `scales`, `refs`, `attribute`, `amount`, `tooltipValues`) are refused with the reason; `like` still
+  gives it another node's icon and texts, and `color` / `linkColor` colour its section as an entry's do. It needs a `position`
+  (or `near` + `offset`, or a link). In C#, `Cost` is left out of the definition unless you set it.
+- **Its section** is the root and every Kiln node linked to it through Kiln nodes: all shadow nodes, as an entry's section
+  (it needs the shadow table; on a build without it, Kiln refuses the root and what hangs only on it, and logs
+  why). An `entry` linked with a mod's root starts there and gets no line from the nearest game root.
+- **In the resource** it is a real `Root` (type 0, cost 0), so the SKILLS page draws it and treats its neighbours as the
+  game's. Its own link lists stay empty: the game's root walk (the join check and an unlearn; server 27094742 `0x93f880`)
+  follows a root's lists into the other end's mask bit with no bound on its index. The links are in the tree's link list (the
+  page draws them), in the other end's list when that end is a shadow node, and in Kiln's shadow table. `verify` refuses a
+  root with links in its own lists. Kiln's Reachable hook answers false for it (the game's own says true for any root) and
+  NodeSet refuses it, so it can never be bought.
+- **Linked with a game node** (`from` / `to` a game node, or a `links` entry), the root is a [bridge](#kiln286-bridges) from a
+  node every player has: the game node can be learned from the start while `skills/TreeConnected` is hooked, and an unlearn or
+  the join check counts the root as learned. Without the hook the bridge stays one-way, as kiln#323's do (the page shows no
+  Unlock there).
+- **Removing the mod** leaves every save valid: no root was ever stored; the section's shadow levels stay in carried data,
+  not applied, their points free; a game node that only the root's bridge reached is taken out at the next join and its
+  points come back.
+- **No Kiln limit** on how many: each mod may define its own. The game's page keeps 32 roots (the game uses 12); past that,
+  [`skills.page_overflow`](#the-skills-page-past-256-nodes-skillspage_overflow-since-020-dev33) keeps them all on qualified
+  clients.
+- `GameTree.Definitions`' JSON marks it `"root": true`.
 
 ### kiln#236: open
 What the issue asked that this release does not do, and what each would take:
@@ -1020,7 +1079,7 @@ The centre is (4000, 4000) and the ring radius is 837 tree units, so a label's p
 `"#rrggbb"` (or `#rrggbbaa`) sets the node's glow (idle: learnable but not learned; activated: learned) and its hover
 card's tint. `{"idle", "activated", "key"}` sets them one by one. Red, green and blue replace the colour, alpha only
 when written, and the game's intensity stays.
-- **A section's colour.** A coloured `entry` node colours its section: every Kiln node linked to it through Kiln nodes
+- **A section's colour.** A coloured `entry` node (or a [mod's root](#a-mods-own-root-a-sections-start-at-the-inner-ring-kiln355-since-020-dev3319), since 0.2.0-dev.33.19) colours its section: every Kiln node linked to it through Kiln nodes
   takes the entry's colour unless it has its own. Game nodes stop the spread. Where two sections touch, the nearer entry
   wins (ties go to the earlier entry). A node's own colour does not spread. An edit colours the game node it edits (the
   last mod's edit wins).
