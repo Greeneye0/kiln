@@ -804,6 +804,8 @@ function engineSettingsBase(kind: ModKind, id: string, pid: string) {
 // ---------------------------------------------------------------- tasks
 
 const tasks = new Map<string, Task>();
+/** Tasks waiting at a holdTasks gate: their tick, which a cancel runs at once (it sees the cancel and ends them). */
+const heldTasks = new Map<string, () => void>();
 const cancels = new Set<string>();
 let taskSeq = 0;
 
@@ -847,8 +849,12 @@ function startTask(kind: string, title: string, steps: readonly TaskStep[], fini
       setTimeout(tick, stepMs);
       return;
     }
-    // held: a cancel asked for meanwhile ends it as canceled when the gate opens (the task feed's Cancel)
-    if (hold && !gateOf(hold.gate).open) { gateOf(hold.gate).waiters.push(() => setTimeout(() => (cancels.has(id) ? tick() : end()), 0)); return; }
+    // held: a cancel ends it at once (the task feed's Cancel), else it ends when the gate opens
+    if (hold && !gateOf(hold.gate).open) {
+      heldTasks.set(id, tick);
+      gateOf(hold.gate).waiters.push(() => setTimeout(() => { if (heldTasks.delete(id)) end(); }, 0));
+      return;
+    }
     end();
   };
   setTimeout(tick, stepMs);
@@ -2496,7 +2502,13 @@ const handlers: Record<string, Handler> = {
   },
   task_list: () => [...tasks.values()],
   task_get: (a) => tasks.get(S(a.taskId)) ?? reject("not_found", "No such task."),
-  task_cancel: (a) => { cancels.add(S(a.taskId)); return null; },
+  task_cancel: (a) => {
+    const id = S(a.taskId);
+    cancels.add(id);
+    const held = heldTasks.get(id);
+    if (held) { heldTasks.delete(id); held(); }
+    return null;
+  },
   app_assets_status: () => {
     // a character task that ended (done, failed, canceled) no longer runs (commands/app.rs running_asset_task)
     const ct = assets.character?.task;

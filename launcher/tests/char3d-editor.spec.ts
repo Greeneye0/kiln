@@ -37,6 +37,12 @@ const note = (page: Page) => page.getByTestId("look-viewport-note").first();
 const lookTab = (page: Page, id: string) => page.locator(`[data-look-tab="${id}"]`).first();
 const appearance = (page: Page) => page.getByRole("tab", { name: "Appearance", exact: true });
 const mock = (page: Page, f: (m: Mock) => void) => page.evaluate(`(${f.toString()})(window.__kilnMock)`);
+/** The character art's status as the backend (the mock) gives it now. */
+const character = (page: Page) => page.evaluate(async () => {
+  const api = await import(/* @vite-ignore */ "/src/api/commands.ts");
+  const c = (await api.appAssetsStatus()).character;
+  return { present: c?.present, task: c?.task ?? null };
+});
 
 async function openEditor(page: Page, query = "charArt=ready", deck = false) {
   await page.goto(deck ? `/?ui=deck&${query}#/deck/editor` : `/?${query}#/editor`);
@@ -210,8 +216,10 @@ test("making the art: Cancel stops it and the stand-in offers it again; a failur
   await note(page).getByRole("button", { name: "Make it now" }).click();
   await expect(view(page)).toHaveAttribute("data-preview", "extracting");
   await note(page).getByRole("button", { name: "Cancel" }).click();
-  await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("cancel"); });
   await standIn(page, "missing", "not made from your game yet", "Make it now");
+  // canceled for real: no art, nothing running (then the gate goes: nothing waits at it)
+  await expect.poll(() => character(page)).toEqual({ present: false, task: null });
+  await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("cancel"); });
   // a failure
   await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "char", fail: "The game's archive could not be read." }));
   await note(page).getByRole("button", { name: "Make it now" }).click();
@@ -226,11 +234,6 @@ test("making the art: Cancel stops it and the stand-in offers it again; a failur
 test("the automatic Game art makes the character art on its own (the desktop app's GameArtAuto), never while the game runs", async ({ page }) => {
   await serveArt(page);
   await page.addInitScript(() => localStorage.setItem("kiln.mock.gameArtAuto", "1"));
-  const character = () => page.evaluate(async () => {
-    const api = await import(/* @vite-ignore */ "/src/api/commands.ts");
-    const c = (await api.appAssetsStatus()).character;
-    return { present: c?.present, task: c?.task ?? null };
-  });
   // the game runs: nothing starts (one that started first is canceled), the view says why
   await page.goto("/?charArt=missing#/editor");
   await page.waitForFunction(() => !!(window as unknown as { __kilnMock?: unknown }).__kilnMock);
@@ -239,12 +242,12 @@ test("the automatic Game art makes the character art on its own (the desktop app
   await appearance(page).click();
   await standIn(page, "game", "The 3D view is off while the game runs", null);
   await page.waitForTimeout(2500);
-  expect(await character()).toEqual({ present: false, task: null });
+  expect(await character(page)).toEqual({ present: false, task: null });
   // the game closes: it starts without a click, and the character draws when it is done
   await mock(page, (m) => m.stopGame("client-steam"));
   await expect(view(page)).toHaveAttribute("data-preview", /extracting|ready/, { timeout: 30000 });
   await drawing(page);
-  expect((await character()).present).toBe(true);
+  expect((await character(page)).present).toBe(true);
 });
 
 test("no client, the Mac, outdated art, no WebGL, the launcher drawing without the GPU: each says one sentence", async ({ page }) => {

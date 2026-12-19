@@ -34,6 +34,11 @@ const drawn = (page: Page) => page.evaluate(async () => {
   await (document.querySelector(".ke-lv-host") as Host).__char3d!.debug.drawn();
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 });
+// the camera's glide to a tab's view is over (no fixed sleeps), then one more frame
+async function still(page: Page) {
+  await expect.poll(async () => (await stats(page)).glide, { timeout: 10000 }).toBeNull();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
 async function drawing(page: Page) {
   await expect(view(page)).toHaveAttribute("data-renderer", "character-3d", { timeout: 60000 });
   await expect.poll(() => page.evaluate(() => !!(document.querySelector(".ke-lv-host") as Host | null)?.__char3d?.debug), { timeout: 120000 }).toBe(true);
@@ -53,7 +58,7 @@ for (const [look, url, deck] of [
     await page.goto(url);
     await expect(page.locator(deck ? ".dke-name" : ".k-page-title")).toContainText("Aldric", { timeout: 30000 });
     const t0 = Date.now();
-    await page.getByRole("tab", { name: "Appearance", exact: true }).click();
+    await (deck ? page.locator('[data-deck-id="ed-tab-look"]') : page.getByRole("tab", { name: "Appearance", exact: true })).click();
     await drawing(page);
     const firstFrameMs = Date.now() - t0;
     await view(page).screenshot({ path: join(SHOTS, `${look}-body.png`) });
@@ -61,17 +66,17 @@ for (const [look, url, deck] of [
     const body = await stats(page);
     await page.locator('[data-look-tab="hair"]').first().click();
     await expect.poll(async () => (await stats(page)).view, { timeout: 10000 }).toBe("head");
-    await page.waitForTimeout(700);  // the camera's glide
+    await still(page);
     await view(page).screenshot({ path: join(SHOTS, `${look}-head.png`) });
     await page.locator('[data-look-tab="eyes"]').first().click();
     await expect.poll(async () => (await stats(page)).view, { timeout: 10000 }).toBe("eyes");
-    await page.waitForTimeout(700);
+    await still(page);
     await view(page).screenshot({ path: join(SHOTS, `${look}-eyes.png`) });
     // a pick: Preset 02 (female)
     await page.locator('[data-look-tab="body"]').first().click();
     await page.locator('.ke-lg[data-look-field="preset"]').first().getByRole("button", { name: "Preset 02", exact: true }).click();
     await drawn(page);
-    await page.waitForTimeout(700);
+    await still(page);
     await view(page).screenshot({ path: join(SHOTS, `${look}-preset02.png`) });
     const after = await stats(page);
     writeFileSync(join(SHOTS, `${look}.json`), JSON.stringify({ firstFrameMs, body: { parts: body.parts, reports: body.reports, textures: body.textures, gpu: body.gpu, memory: body.memory },
