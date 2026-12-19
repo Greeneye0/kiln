@@ -84,9 +84,9 @@
     }
   },
   "declared": {
-    "symbols": 2473,
-    "constants": 2710,
-    "features": 528
+    "symbols": 2477,
+    "constants": 2711,
+    "features": 529
   },
   "features": {
     "abilities.attributes": true,
@@ -586,6 +586,7 @@
     "vfx.move": true,
     "vfx.play": true,
     "visuals.attachment_draw": true,
+    "visuals.body_attach": true,
     "visuals.body_camera": true,
     "visuals.body_colliders": true,
     "visuals.body_colors": true,
@@ -652,6 +653,8 @@
     "assets/ResourcesByType": "0x10a9dc0",
     "assets/UiTextureAlloc": "0xa49200",
     "assets/UiTexturePopulate": "0xa5d040",
+    "attach/SlotAttachmentCompute": "0x3254f0",
+    "attach/SlotWorldTap": "0x32575b",
     "audio/InstanceLookup": "0x1083af0",
     "audio/SoundIsPlaying": "0x1086e50",
     "audio/SoundPlay": "0x109bf30",
@@ -2212,6 +2215,7 @@
     "assets/uitex.map": "0x3548",
     "assets/uitex.populated": "0x36c0",
     "assets/uitex.resources": "0x18",
+    "attach/compute.matrix_local": "0x20",
     "audio/vib.channel": "0x3ac9c",
     "audio/vib.entry_sound": "0x4",
     "audio/vib.extra": "0x68",
@@ -5243,6 +5247,23 @@
       "features": {
         "ui.backpack_chest_viewport": "static",
         "ui.backpack_scroll": "static"
+      }
+    },
+    "body-attach": {
+      "level": "static",
+      "date": "2026-12-19",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@attach/SlotMatrix.copy": "static",
+        "@attach/SlotWorld.call": "static",
+        "attach/SlotAttachmentCompute": "static",
+        "attach/SlotWorldTap": "static"
+      },
+      "constants": {
+        "attach/compute.matrix_local": "static"
+      },
+      "features": {
+        "visuals.body_attach": "static"
       }
     },
     "body-camera": {
