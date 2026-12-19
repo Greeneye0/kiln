@@ -101,6 +101,10 @@ public sealed class ModCatalogTests : IDisposable
         Assert.Equal(folder, Mod(Read(), "greeneye", "hd-map").ExtraGameFolder);
         Profile(new() { ["greeneye"] = [new { id = "hd-map", path = folder }] });
         Assert.Null(Mod(Read(), "greeneye", "hd-map").ExtraGameFolder);
+        // Kiln's own copy in greeneye/<id> (activation's marker) is the profile entry's copy, not a second installation
+        Profile(new() { ["greeneye"] = [new { id = "hd-map", path = library }] });
+        File.WriteAllText(Path.Combine(folder, ".kiln-library.json"), """{"format":1,"kind":"greeneye","id":"hd-map"}""");
+        Assert.Null(Mod(Read(), "greeneye", "hd-map").ExtraGameFolder);
     }
 
     private static CatalogMod Mod(CatalogSnapshot s, string engine, string id) => Assert.Single(s.Mods, m => m.Engine == engine && m.Id == id);

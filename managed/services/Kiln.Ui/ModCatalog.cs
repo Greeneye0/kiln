@@ -796,13 +796,14 @@ internal static class ModCatalog
             all.AddRange(mods);
         }
         // Greeneye may report only the selected package. Check the standard loose folder on the
-        // catalog worker, only for a matching profile entry and never on the draw thread.
+        // catalog worker, only for a matching profile entry and never on the draw thread. Kiln's own copy there (its
+        // marker: activation placed it for the profile) is that entry, not a second installation.
         foreach (var entry in profile.Of("greeneye"))
         {
             if (entry.Id is not { Length: > 0 } id || id is "." or ".." || id.IndexOfAny(['/', '\\', ':']) >= 0) continue;
             var folder = Path.Combine(src.GameDir, "greeneye", id);
             if (SamePath(entry.Path, folder) || all.Any(m => m.Engine == "greeneye" && m.Id == id &&
-                m.Folder is { } path && SamePath(path, folder))) continue;
+                m.Folder is { } path && SamePath(path, folder)) || !DirExists(folder) || DuplicateInstalls.KilnMarked(folder)) continue;
             var index = all.FindIndex(m => m.Engine == "greeneye" && m.Id == id && m.Folder is { } path && SamePath(path, entry.Path));
             if (index >= 0 && ReadJson(Path.Combine(folder, "mod.json"), out _) is { ValueKind: JsonValueKind.Object } manifest &&
                 Str(manifest, "id") == id) all[index] = all[index] with { ExtraGameFolder = folder };
