@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.37, stable
+- Version: 0.1.38, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -639,6 +639,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.voxelWorldDestroy` | Destroy Voxel World | both | any | internal | before | `build.fog_job_overflow` | `build/VoxelWorldDestroy` | - |
 | `visuals.bodyEquipmentWorker` | Draw Character Body | client | jobWorker | internal | taps only | `visuals.body_colors` | `body/EquipmentWorker` | bodyColors, hairGradient |
 | `visuals.gradientLookup` | Colour Gradient Lookup | client | any | internal | call | `visuals.hair_colors` | `body/GradientLookup` | - |
+| `visuals.bodyShapeBuilder` | Build Collider Shapes | both | jobWorker | internal | observe, before | `visuals.body_colliders` | `body/ShapeBuilder` | - |
+| `visuals.cameraEvaluateProfile` | Evaluate Camera Profile | client | jobWorker | internal | observe, after | `visuals.body_camera` | `body/CameraEvaluateProfile` | - |
 
 ## Signatures and taps
 
@@ -7537,4 +7539,24 @@ Looks up the gradient texture of a hair or beard colour preset in the client's C
 - Stability: internal; capability: `visuals.hair_colors`
 - Parameters: registry: constOpaquePtr (rcx), colorId: u32 (edx)
 - Returns: `u32`
+
+### `visuals.bodyShapeBuilder`
+
+Updates or rebuilds a ColliderRecord's Jolt shapes from a 32-byte pose (pos float3, uniform scale at +0x0c, quat float4). Hooked BEFORE by kiln.visuals' body physics service on server worlds to scale colliders per entity without writing CurrentTransform.scale.
+
+- Stable id: `0x00360272`
+- Symbol: `body/ShapeBuilder` (both, jobWorker, win64)
+- Stability: internal; capability: `visuals.body_colliders`
+- Parameters: record: opaquePtr (rcx), pose: constOpaquePtr (rdx), hashOpt: constOpaquePtr (r8), world: opaquePtr (r9)
+- Returns: `void`
+
+### `visuals.cameraEvaluateProfile`
+
+Evaluates one active CameraId profile into outProfile (0x50 bytes) for the local player's 3C camera before state blending and camera collision. Hooked AFTER by kiln.visuals' body physics service to scale pivot world Y, local offset XYZ, and boom distance by the local player's BodyShape.Camera factor.
+
+- Stable id: `0x00360273`
+- Symbol: `body/CameraEvaluateProfile` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.body_camera`
+- Parameters: cameraTable: opaquePtr (rcx), cameraState: opaquePtr (rdx), outProfile: opaquePtr (r8), evalCtx: constOpaquePtr (r9)
+- Returns: `void`
 

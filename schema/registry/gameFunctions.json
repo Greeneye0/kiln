@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.37",
+  "version": "0.1.38",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -24199,6 +24199,84 @@
       ],
       "returns": "u32",
       "notes": "Read-only map lookup; kiln.visuals calls it from the hairGradient tap with the registry the worker itself passed."
+    },
+    {
+      "id": "visuals.bodyShapeBuilder",
+      "displayName": "Build Collider Shapes",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "body/ShapeBuilder",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before"
+      ],
+      "capability": "visuals.body_colliders",
+      "doc": "Updates or rebuilds a ColliderRecord's Jolt shapes from a 32-byte pose (pos float3, uniform scale at +0x0c, quat float4). Hooked BEFORE by kiln.visuals' body physics service on server worlds to scale colliders per entity without writing CurrentTransform.scale.",
+      "params": [
+        {
+          "name": "record",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "pose",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "hashOpt",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "world",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "void",
+      "notes": "BEFORE hook replaces pose with a thread-local copy scaled by BodyShape.Colliders, updates record.scale, and flips shapes[0].template_hash when shape_count > 0 and scale changed so Jolt shapes cleanly rebuild."
+    },
+    {
+      "id": "visuals.cameraEvaluateProfile",
+      "displayName": "Evaluate Camera Profile",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "body/CameraEvaluateProfile",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "after"
+      ],
+      "capability": "visuals.body_camera",
+      "doc": "Evaluates one active CameraId profile into outProfile (0x50 bytes) for the local player's 3C camera before state blending and camera collision. Hooked AFTER by kiln.visuals' body physics service to scale pivot world Y, local offset XYZ, and boom distance by the local player's BodyShape.Camera factor.",
+      "params": [
+        {
+          "name": "cameraTable",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "cameraState",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "outProfile",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "evalCtx",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "void",
+      "notes": "AFTER hook scales outProfile's pivot_y, local_xy, local_z, and distance in place when the local player has BodyShape.Camera != 1."
     }
   ]
 }

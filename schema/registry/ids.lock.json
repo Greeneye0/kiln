@@ -8872,7 +8872,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.37",
+      "version": "0.1.38",
       "since": "0.1.0",
       "history": [
         {
@@ -8988,6 +8988,9 @@
         },
         {
           "version": "0.1.37"
+        },
+        {
+          "version": "0.1.38"
         }
       ],
       "fields": {
@@ -25726,6 +25729,54 @@
             "colorId:u32@edx"
           ],
           "returns": "u32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "visuals.bodyShapeBuilder": {
+          "id": 626,
+          "since": "0.1.38",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "body/ShapeBuilder",
+          "modes": [
+            "observe",
+            "before"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "record:opaquePtr@rcx",
+            "pose:constOpaquePtr@rdx",
+            "hashOpt:constOpaquePtr@r8",
+            "world:opaquePtr@r9"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "visuals.cameraEvaluateProfile": {
+          "id": 627,
+          "since": "0.1.38",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/CameraEvaluateProfile",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "cameraTable:opaquePtr@rcx",
+            "cameraState:opaquePtr@rdx",
+            "outProfile:opaquePtr@r8",
+            "evalCtx:constOpaquePtr@r9"
+          ],
+          "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

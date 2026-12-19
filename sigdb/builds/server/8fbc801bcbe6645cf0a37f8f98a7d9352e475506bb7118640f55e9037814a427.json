@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1349,
-    "constants": 1424,
-    "features": 322
+    "symbols": 1352,
+    "constants": 1427,
+    "features": 323
   },
   "features": {
     "abilities.attributes": true,
@@ -346,6 +346,7 @@
     "types.events": true,
     "types.systems": true,
     "ui.entity_check": true,
+    "visuals.body_colliders": true,
     "visuals.equipment": true,
     "visuals.glider": true,
     "weather.sample": true,
@@ -405,6 +406,7 @@
     "assets/ResourcesByType": "0x835270",
     "body/GraphGenderInputs": "0x1ca260",
     "body/GraphSetBool": "0x778470",
+    "body/ShapeBuilder": "0x6c0ed0",
     "build/AllocatorGetStats": "0x59d7b0",
     "build/ApplyMaterialsPaid": "0x230fc2",
     "build/BaseBrickDecode": "0x85bf90",
@@ -1252,8 +1254,11 @@
     "assets/svc.key_of": "0x7e0",
     "assets/svc.reader": "0x8",
     "assets/svc.submit": "0x808",
+    "body/collider.entity_id": "0x54",
     "body/collider.scale": "0x74",
+    "body/collider.shape_count": "0x50",
     "body/collider.template": "0x68",
+    "body/collider.template_hash": "0x4",
     "body/graph.bool_count": "0x11",
     "body/graph.bool_inputs": "0xc0",
     "body/graph.input_female": "0xd62f6dd5",
@@ -2795,6 +2800,24 @@
         "assets.content": "static",
         "assets.resources": "static",
         "mods.boot": "static"
+      }
+    },
+    "body-physics": {
+      "level": "static",
+      "date": "2026-12-18",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@body/ColliderCreate.entity_id": "static",
+        "@body/ShapeBuilder.template_hash": "static",
+        "body/ShapeBuilder": "static"
+      },
+      "constants": {
+        "body/collider.entity_id": "static",
+        "body/collider.shape_count": "static",
+        "body/collider.template_hash": "static"
+      },
+      "features": {
+        "visuals.body_colliders": "static"
       }
     },
     "build": {
