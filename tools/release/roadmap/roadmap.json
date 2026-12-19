@@ -8257,6 +8257,12 @@
           "gamePending": true
         },
         {
+          "title": "A mod installed twice shows as one row (#352)",
+          "text": "When a mod is in your profile and also in the game folder, the launcher and the in-game Mods page show one row that names every copy and says which one loads; the launcher can remove just the Library copy, and the in-game page can move a skipped copy into kiln/backups. Thanks to Greeneye0.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
           "title": "Sort on the Kiln menu's Settings and Keys (#350)",
           "text": "A selector beside the search with the Installed Mods orders; Kiln's own stay first. Thanks to Greeneye0.",
           "area": "content",
