@@ -1893,7 +1893,8 @@ kiln-items.dll; capability `items.tool_wear_debit`.
 - **Which game builds:** where the build record of the running exe qualifies `items.tool_wear_debit` (its `qualified`
   entry, [sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build), since 0.2.0-dev.32.15; before, a
   list of exe hashes in `wear.h`): the two debit sites read compiler-specific frames, so matching signatures are not
-  enough. Today: servers 26430253, 27054986 and 27094742 (lab, `toolwear-test` below) and client 26430625 (static).
+  enough. Today: servers 26430253, 27054986, 27094742, 27235125 and 27410843 (lab, `toolwear-test` below) and clients
+  26430625 and 27410447 (static; 27410447's five debit functions are server 27410843's apart from relative addresses).
   Elsewhere the capability is off with `policy` and "this game build (...) has no approved description of the debit's
   frames". A new build is a record entry after the frames are read and the lab passes, no code change.
 - **Hooks:** installed when a mod first sets a valid tool-wear rule, before the rule is published, rather than at startup; they remain installed until process exit even after all rules are removed. The host’s prediction and joined players still use the game’s own wear rate locally: this service does not reconcile their bars with the server, so early breaks, correction timing and repair display remain unconfirmed. Check `16b-g` currently covers the host only and does not require wearing the tool to zero.

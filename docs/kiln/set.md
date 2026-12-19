@@ -245,8 +245,8 @@ record of the running exe (`sigdb/builds/<side>/<sha256>.json`, its `qualified` 
 
 | Entry | Turns on | Records today |
 |---|---|---|
-| `set.game_build` | `Features().game_build` compatible | client 26430625 (static: SET 0.2.0 lists its stamp), servers 26430253 and 27054986 (lab), 27094742 (static, smoke lab) |
-| `set.combat_xp` | the catalog target `combat_xp` (its pattern and anchors are still checked) | the same four |
+| `set.game_build` | `Features().game_build` compatible | client 26430625 (static: SET 0.2.0 lists its stamp), servers 26430253 and 27054986 (lab), 27094742 (static, smoke lab), 27235125 and 27410843 (static), client 27410447 (static: `combat_xp_static.py` against 26430625 and server 27410843) |
+| `set.combat_xp` | the catalog target `combat_xp` (its pattern and anchors are still checked) | the same seven |
 | `set.hit` | the catalog target `hit` | client 26430625 |
 
 kiln-set asks the core once at start (`KilnApi.feature("qualified/set.<name>")`); a target the record does not qualify

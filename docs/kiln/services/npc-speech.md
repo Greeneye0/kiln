@@ -295,8 +295,9 @@ Two hooks do it: the dialogue window's draw (only its call from the HUD's NPC la
 window's two calls stay the game's) and the line call. Both go in on kiln.ui's post-frame UI tick, never on a caller's
 thread, on every Kiln client whose build record qualifies `npcspeech.close` and where they resolve (capability
 `npcspeech.close`, below; the record's `qualified` entry, [sigport.md "Qualified on this build"](../sigport.md#qualified-on-this-build),
-since 0.2.0-dev.32.15, before a hash in `npcspeech.cpp`): today client build 26430625, the build the close path was
-measured on. A new build is a record entry after the measurement, no code change. Where they do not, the talk stays open
+since 0.2.0-dev.32.15, before a hash in `npcspeech.cpp`): today client builds 26430625 and 27410447, the builds the
+close path was measured on. A new build is a record entry after the measurement (its row in `test_npcdialog_close.py`),
+no code change. Where they do not, the talk stays open
 after the reply, as before. Static evidence: [docs/re/npc-speech.md](../../re/npc-speech.md)
 section 7 and `tools/sigport/tests/test_npcdialog_close.py`.
 
