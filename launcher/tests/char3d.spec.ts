@@ -54,6 +54,8 @@ const drawn = (page: Page) => page.evaluate(async () => {
   await (window as unknown as Win).__cv.view.debug.drawn();
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 });
+/** Waits for two animation frames: a frame the view asked for (a turn, a shown view) has been drawn by then. */
+const painted = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 /** The pixel bytes where a point of the character shows (debug: one synchronous frame, then the read). */
 const pixelAt = (page: Page, p: number[]) => page.evaluate((p) => {
   const d = (window as unknown as Win).__cv.view.debug;
@@ -283,14 +285,26 @@ test("render on demand: no frames while idle or hidden; a turn is one frame; a v
   expect(await frames(page)).toBe(f0);
   // a turn (the editor's drag): exactly one frame
   await page.evaluate(() => (window as unknown as Win).__cv.set({ yaw: 0.6 }));
-  await settle(page);
+  await painted(page);
   expect(await frames(page)).toBe(f0 + 1);
   expect((await stats(page)).yaw).toBeCloseTo(0.6, 6);
-  // the creator's head view: the camera glides (a few frames), then stops
-  await page.evaluate(() => (window as unknown as Win).__cv.set({ view: "head" }));
-  await page.waitForTimeout(900);
+  // the creator's head view: the camera glides from where it was (no jump) to the head view over its frames, then stops.
+  // Read from the view's glide, not by counting frames in a fixed time: a slow runner draws a 320 ms glide in one frame.
+  const g = await page.evaluate(() => {
+    const v = (window as unknown as Win).__cv.view;
+    const from = v.debug.stats().camera;
+    (window as unknown as Win).__cv.set({ view: "head" });
+    const st = v.debug.stats();
+    return { from, camera: st.camera, glide: st.glide };
+  });
+  expect(g.camera).toEqual(g.from);
+  expect(g.glide?.ms).toBe(320);
+  await expect.poll(async () => (await stats(page)).glide, { timeout: 10000 }).toBeNull();
+  await painted(page);
   const f1 = await frames(page);
-  expect(f1).toBeGreaterThan(f0 + 2);
+  expect(f1).toBeGreaterThan(f0 + 1);
+  const end = (await stats(page)).camera;
+  for (const k of ["position", "target"] as const) near(end[k].map((v: number) => v * 1e4), g.glide!.to[k].map((v: number) => v * 1e4), 1);
   await page.waitForTimeout(1000);
   expect(await frames(page)).toBe(f1);
   // hidden (off screen or the window minimised): nothing draws, even on changes; shown again: one frame
@@ -314,9 +328,12 @@ test("render on demand: no frames while idle or hidden; a turn is one frame; a v
     await new Promise((r) => setTimeout(r, 400));
     const a = w.__cv.view.debug.stats().frames;
     w.__cv.set({ view: "eyes" });
-    await new Promise((r) => setTimeout(r, 600));
-    return { a, b: w.__cv.view.debug.stats().frames };
+    const glide = w.__cv.view.debug.stats().glide;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await new Promise((r) => setTimeout(r, 300));
+    return { a, b: w.__cv.view.debug.stats().frames, glide };
   }, cm.draw());
+  expect(st.glide).toBeNull();
   expect(st.b).toBe(st.a + 1);
 });
 

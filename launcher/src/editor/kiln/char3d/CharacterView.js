@@ -710,7 +710,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       pools: { geometries: geoPool.size, materials: matPool.size, textures: texPool.size, mods: modPool.size },
       parts: [...s.parts].map(([slot, p]) => ({ slot, model: p.part.model, kind: p.part.kind, source: p.part.source ?? null, meshes: p.meshes.map((m) => m.name) })),
       reports: s.reports.map((r) => ({ ...r })), lost: s.lost, restored: s.restored,
-      camera: s.cam, uniforms: { skin: U.kTintColor0.value.toArray(), eyebrows: U.kTintColor1.value.toArray(), eyes: U.kTintColor2.value.toArray(), hairMode: U.kGradModeHair.value, beardMode: U.kGradModeBeard.value },
+      camera: s.cam, glide: s.tween ? { to: s.tween.to, ms: s.tween.ms } : null, uniforms: { skin: U.kTintColor0.value.toArray(), eyebrows: U.kTintColor1.value.toArray(), eyes: U.kTintColor2.value.toArray(), hairMode: U.kGradModeHair.value, beardMode: U.kGradModeBeard.value },
     }),
     /** Resolves once the last look given to update() is settled on the stage: drawn (its parts, fallbacks and reports in
      *  stats()), kept from before because it could not be drawn, or handed to the stand-in. A look that comes while one is
