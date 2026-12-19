@@ -233,7 +233,7 @@ test("no art yet: the stand-in says so with Make it now; making it shows progres
   expect(seen).toContain("index.json");
 });
 
-test("making the art: Cancel stops it and the stand-in offers it again; a failure says so and offers Try again", async ({ page }) => {
+test("making the art: Cancel stops it and the stand-in offers it again; a failure says so and offers Try again, with no toast", async ({ page }) => {
   await serveArt(page);
   await openEditor(page, "charArt=missing");
   await appearance(page).click();
@@ -253,6 +253,11 @@ test("making the art: Cancel stops it and the stand-in offers it again; a failur
   await expect(view(page)).toHaveAttribute("data-preview", "extracting");
   await mock(page, (m) => m.openGate("char"));
   await standIn(page, "failed", "The 3D character could not be made from your game.", "Try again");
+  // the view's sentence says it, no toast repeats it over the view's buttons; the failure stays for tests and support
+  await page.waitForTimeout(500);
+  await expect(page.locator(".k-toast")).toHaveCount(0);
+  expect(await page.evaluate(async () => (await import(/* @vite-ignore */ "/src/components/CharacterPreview.tsx")).characterArtFailureNow()))
+    .toMatchObject({ message: "The game's archive could not be read." });
   await mock(page, (m) => m.holdTasks("app_assets_import", null));
   await note(page).getByRole("button", { name: "Try again" }).click();
   await drawing(page);

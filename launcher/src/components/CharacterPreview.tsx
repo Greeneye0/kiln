@@ -42,6 +42,10 @@ export const previewStatus = {
   get: () => current,
   act: (action: string) => actor?.(action),
 };
+// the last failed "Make it now" / "Update it" / "Try again" (a newer start clears it), for tests and support
+let lastFailure: { code: string; message: string } | null = null;
+/** For tests and support: why the last start from the view failed, or null. */
+export const characterArtFailureNow = () => lastFailure;
 function setStatus(next: PreviewStatus) {
   if (same(current, next)) return;
   current = next;
@@ -103,9 +107,19 @@ export function useCharacterPreview() {
   useEffect(() => {
     actor = (a) => {
       if (a === "prepare" || a === "update" || a === "retry") {
+        lastFailure = null;
         startArt("character")
-          // canceled, or the game started meanwhile (the view says so itself; the art is made after the game)
-          .catch((e: KilnError) => { if (e?.code !== "canceled" && e?.code !== "game_running") toast.error(e, t("gameArt.characterFailed")); })
+          // canceled, or the game started meanwhile: the view says so itself (the art is made after the game). A failure:
+          // no toast, the view's own sentence says it failed and offers Try again (a toast only repeated it, over the
+          // view's buttons and the Deck's header). The task's failure is in launcher.log; the last one stays here and in
+          // the console for tests and support. Steam updating the game isn't noted as failed (GameArt.startArt), so the
+          // view can't say it: that one keeps its toast.
+          .catch((e: KilnError) => {
+            if (e?.code === "canceled" || e?.code === "game_running") return;
+            lastFailure = { code: e?.code ?? "unknown", message: e?.message ?? String(e) };
+            console.warn(`character art could not be made: [${lastFailure.code}] ${lastFailure.message}`);
+            if (e?.code === "steam_updating") toast.error(e, t("gameArt.characterFailed"));
+          })
           .finally(() => { void qc.invalidateQueries({ queryKey: ASSETS_KEY }); });
       } else if (a === "cancel") {
         if (task) void api.taskCancel(task.id).catch((e: KilnError) => toast.error(e));
