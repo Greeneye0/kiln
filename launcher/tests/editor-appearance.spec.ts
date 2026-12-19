@@ -778,6 +778,17 @@ test("a mod Kiln has not read yet on a game Kiln too old for its looks: the Runt
   await expect(page.getByTestId("look-runtime-old")).toHaveCount(0);
 });
 
+test("no Kiln in the game: the sentence says so (not 'too old') and the pickers stay off", async ({ page }) => {
+  await withModLooks(page);
+  await open(page, false, "kilnRuntime=none");
+  await tab(page).click();
+  for (const id of ["mods", "parts", "shape"]) {
+    await lookTab(page, id).click();
+    await expect(page.getByTestId("look-runtime-old")).toContainText("Kiln isn't installed in this game; Kiln 0.2.0-dev.33.17.1 or newer puts these looks on.");
+    await expect(page.locator(".ke-le-panel [data-look-add]:enabled, .ke-le-panel .ke-lg[data-look-field] button:enabled")).toHaveCount(0);
+  }
+});
+
 test("a read-only save: the pickers stay off", async ({ page }) => {
   await withModLooks(page);
   await open(page, false, NEW_KILN);

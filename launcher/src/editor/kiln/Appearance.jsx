@@ -525,12 +525,13 @@ function AddRow({ title, kind, children }) {
   </>;
 }
 
-/** One sentence: the game's Kiln runtime is older than one that reads these looks; the Runtime page updates it. */
-function RuntimeLine({ need }) {
+/** One sentence: the game's Kiln runtime is older than one that reads these looks (`none`: the game has no Kiln at all);
+ *  the Runtime page updates it. */
+function RuntimeLine({ need, none = false }) {
   const navigate = useNavigate();
   return (
     <div className="ke-add-line warn" role="note" data-testid="look-runtime-old">
-      <p>{t('editor.look.runtimeOld', { version: need })}</p>
+      <p>{t(none ? 'editor.look.runtimeNone' : 'editor.look.runtimeOld', { version: need })}</p>
       <Button size="s" data-deck-id="look-open-runtime" onClick={() => navigate('/runtime')}>{t('common.openRuntime')}</Button>
     </div>
   );
@@ -817,12 +818,12 @@ export default function Appearance({ model, setModel }) {
     : groups.some((g) => g.hair.length || g.beard.length) && old('hair') ? MIN_KILN.style : null;
   const kiln = {
     shape: <>
-      {old('shape') && <RuntimeLine need={MIN_KILN.layer} />}
+      {old('shape') && <RuntimeLine need={MIN_KILN.layer} none={!runtime} />}
       <SizeTiles id="look-size" value={sizeValue} disabled={!editable || !can('shape')} look={shown} scene={scene} keepWord={t('editor.look.gameSize')}
         onChange={(v) => setLayer(withShape(layer, v ? { height: v.height ?? 1, width: v.width ?? null } : null))} />
     </>,
     parts: <>
-      {old('parts') && <RuntimeLine need={MIN_KILN.layer} />}
+      {old('parts') && <RuntimeLine need={MIN_KILN.layer} none={!runtime} />}
       <PendingLine mods={pending} modInfo={modInfo} />
       {parts.length > 0 && <div className="ke-mcs" data-testid="look-layer-parts">{partCards}</div>}
       <PartPicker layer={layer} modParts={modParts} modInfo={modInfo} can={can} disabled={!editable} onPick={(slot, item) => setLayer(withPart(layer, slot, item))} />
@@ -832,7 +833,7 @@ export default function Appearance({ model, setModel }) {
     </>,
     mods: <>
       {model.lookLayerError && <p className="ke-note warn" role="note">{t('editor.look.layerUnreadable', { reason: model.lookLayerError })}</p>}
-      {modsNeed && <RuntimeLine need={modsNeed} />}
+      {modsNeed && <RuntimeLine need={modsNeed} none={!runtime} />}
       <PendingLine mods={pending} modInfo={modInfo} />
       {!layerEmpty(layer) && layerFields(layer).length + parts.length > 0 && <>
         <div className="ke-mcs" data-testid="look-layer-cards">{Object.keys(cards).map(fieldCard)}{partCards}</div>

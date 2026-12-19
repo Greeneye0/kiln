@@ -7997,6 +7997,7 @@
       "partGame": "游戏默认",
       "pending": "请启动一次游戏，让 Kiln 读取 {mods} 的外观。",
       "runtimeOld": "此游戏的 Kiln 版本过旧，无法使用这些外观；需要 Kiln {version} 或更新版本。",
+      "runtimeNone": "此游戏尚未安装 Kiln，无法使用这些外观；需要 Kiln {version} 或更新版本。",
       "slots": {"head": "头部", "hair": "头发", "eyebrow": "眉毛", "beard": "胡子", "neck": "颈部", "collar": "肩部", "chest": "胸部", "waist": "腰部", "crotch": "臀部", "upperarms": "上臂", "lowerarms": "前臂", "hands": "手", "upperlegs": "大腿", "lowerlegs": "小腿", "feet": "脚"},
       "partsNone": "没有模组的身体部位。",
       "modsNone": "没有模组外观。",

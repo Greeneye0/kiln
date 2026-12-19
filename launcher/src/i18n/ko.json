@@ -7713,6 +7713,7 @@
       "partGame": "게임 기본",
       "pending": "Kiln이 {mods}의 외형을 읽을 수 있도록 게임을 한 번 실행하세요.",
       "runtimeOld": "이 게임의 Kiln이 너무 오래되어 이 외형을 적용할 수 없습니다 (Kiln {version} 이상 필요).",
+      "runtimeNone": "이 게임에는 Kiln이 설치되지 않아 이 외형을 적용할 수 없습니다 (Kiln {version} 이상 필요).",
       "slots": {"head": "머리", "hair": "머리카락", "eyebrow": "눈썹", "beard": "수염", "neck": "목", "collar": "어깨", "chest": "가슴", "waist": "허리", "crotch": "골반", "upperarms": "위팔", "lowerarms": "아래팔", "hands": "손", "upperlegs": "허벅지", "lowerlegs": "종아리", "feet": "발"},
       "partsNone": "모드 신체 부위가 없습니다.",
       "modsNone": "모드 외형이 없습니다.",

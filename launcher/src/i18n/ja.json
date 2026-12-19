@@ -7452,6 +7452,7 @@
       "partGame": "ゲーム標準",
       "pending": "Kiln が {mods} の外見を読み込めるよう、一度ゲームを起動してください。",
       "runtimeOld": "このゲームの Kiln は古いため、これらの外見を付けられません (Kiln {version} 以降が必要です)。",
+      "runtimeNone": "このゲームには Kiln がインストールされていないため、これらの外見を付けられません (Kiln {version} 以降が必要です)。",
       "slots": {"head": "頭", "hair": "髪", "eyebrow": "眉", "beard": "ひげ", "neck": "首", "collar": "肩", "chest": "胸", "waist": "ウエスト", "crotch": "腰回り", "upperarms": "上腕", "lowerarms": "前腕", "hands": "手", "upperlegs": "太もも", "lowerlegs": "すね", "feet": "足"},
       "partsNone": "MODの体のパーツはありません。",
       "modsNone": "MODの外見はありません。",

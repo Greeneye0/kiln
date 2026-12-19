@@ -157,11 +157,12 @@ const UPGRADE_SEED = typeof location !== "undefined" ? new URLSearchParams(locat
 const GREENEYE_OFF = typeof location !== "undefined" && new URLSearchParams(location.search).has("greeneyeOff");
 const GREENEYE_OFF_TEXT = "GreenEye support is turned off in Runtime: Kiln does not run Greeneye mods without it. Everything else works; turn the greeneye part on in Runtime to use them";
 /** `?kilnRuntime=<version>`: the game's Kiln runtime is that version (its receipt's), e.g. one new enough for every look
- *  the save editor puts on (editor/kiln/mod-looks.js MIN_KILN); the default is the example receipt's, older than that. */
+ *  the save editor puts on (editor/kiln/mod-looks.js MIN_KILN); the default is the example receipt's, older than that.
+ *  `?kilnRuntime=none`: the game has no Kiln installed. */
 const KILN_RUNTIME_SEED = typeof location !== "undefined" ? new URLSearchParams(location.search).get("kilnRuntime") : null;
 const seedReceipt: InstallReceipt = KILN_RUNTIME_SEED ? { ...baseReceipt, runtime: { ...baseReceipt.runtime, version: KILN_RUNTIME_SEED } } : baseReceipt;
 const runtime: Record<string, InstallState> = FRESH ? {} : {
-  "client-steam": {
+  "client-steam": KILN_RUNTIME_SEED === "none" ? { installed: false, receipt: null, proxy: null, modified: [], upgradeAvailable: null } : {
     installed: true, receipt: seedReceipt, proxy: kilnProxy, modified: [], upgradeAvailable: UPGRADE_SEED,
     ...(GREENEYE_OFF ? { greeneye: "off" as const, greeneyeCanApply: true } : {}),
   },

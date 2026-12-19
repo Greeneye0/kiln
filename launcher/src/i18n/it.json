@@ -8982,6 +8982,7 @@
       "partGame": "Quella del gioco",
       "pending": "Avvia il gioco una volta perché Kiln legga gli aspetti di {mods}.",
       "runtimeOld": "Il Kiln di questo gioco è troppo vecchio per questi aspetti; Kiln {version} o successivo li applica.",
+      "runtimeNone": "Kiln non è installato in questo gioco; Kiln {version} o successivo applica questi aspetti.",
       "slots": {"head": "Testa", "hair": "Capelli", "eyebrow": "Sopracciglia", "beard": "Barba", "neck": "Collo", "collar": "Spalle", "chest": "Petto", "waist": "Vita", "crotch": "Fianchi", "upperarms": "Braccia", "lowerarms": "Avambracci", "hands": "Mani", "upperlegs": "Cosce", "lowerlegs": "Gambe", "feet": "Piedi"},
       "partsNone": "Nessuna parte del corpo da mod.",
       "modsNone": "Nessun aspetto da mod.",
