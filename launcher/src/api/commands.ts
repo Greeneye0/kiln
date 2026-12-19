@@ -4617,12 +4617,17 @@ export interface ModLinkFetched {
   hops: string[];
   linkSiteKnown: boolean;
   fileSiteKnown: boolean;
+  /** The hosts among `hops` Kiln does not know, each once. */
+  unknownHosts: string[];
   size: number;
   sha256: string;
   /** The link named this SHA-256 and the file has it. */
   pinned: boolean;
-  /** What the package's own manifest says (nothing here is verified). */
-  mod: { id: string; name: string; version: string; authors: string[]; description: string; code: boolean; side: "server" | "client" | "both"; apiVersion: string; requires: string[]; url: string | null };
+  /** What the package's own manifest says (nothing here is verified). `hiddenCharacters`: the name, version, authors or
+   *  description had hidden or direction-changing characters, left out of these strings. */
+  mod: { id: string; name: string; version: string; authors: string[]; description: string; code: boolean; side: "server" | "client" | "both"; apiVersion: string; requires: string[]; url: string | null; hiddenCharacters: boolean };
+  /** A Kiln mod with the same id already in the Library (versions newest first): the install takes its place. */
+  library: { name: string; versions: string[] } | null;
 }
 export const modLinks = () => call<string[]>("mod_links");
 export const modLinkInfo = (link: string) => call<ModLinkInfo>("mod_link_info", { link });

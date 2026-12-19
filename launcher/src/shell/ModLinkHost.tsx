@@ -36,12 +36,14 @@ export function ModLinkHost() {
     return () => { live = false; off?.(); };
   }, []);
   const link = pending[0];
-  return link ? <ModLinkReview key={link} link={link} close={() => setPending((all) => all.slice(1))} /> : null;
+  // a page that sends link after link: each waits its turn, and one click drops the rest
+  return link ? <ModLinkReview key={link} link={link} waiting={pending.length - 1} close={() => setPending((all) => all.slice(1))}
+    skipOthers={() => setPending((all) => all.slice(0, 1))} /> : null;
 }
 
 type Busy = "fetch" | "install" | null;
 
-function ModLinkReview({ link, close }: { link: string; close: () => void }) {
+function ModLinkReview({ link, close, waiting, skipOthers }: { link: string; close: () => void; waiting: number; skipOthers: () => void }) {
   const t = useT();
   const addMods = useAddMods();
   const [info, setInfo] = useState<api.ModLinkInfo>();
@@ -104,6 +106,7 @@ function ModLinkReview({ link, close }: { link: string; close: () => void }) {
   };
 
   const footer = <>
+    {waiting > 0 && <Button variant="ghost" disabled={!!busy} onClick={skipOthers} data-testid="mod-link-skip-others">{t("modLink.skipOthers", { count: waiting })}</Button>}
     <Button disabled={busy === "install"} onClick={cancel}>{t("common.cancel")}</Button>
     {fetched
       ? <Button variant="primary" disabled={!!busy || !trust} loading={busy === "install"} onClick={() => void install()} data-testid="mod-link-install">
@@ -126,24 +129,34 @@ export function ModLinkBody({ info, fetched, trust, onTrust, disabled }: {
   if (fetched) {
     const m = fetched.mod;
     const host = fetched.linkHost;
-    const unknown = [!fetched.linkSiteKnown && fetched.linkHost, !fetched.fileSiteKnown && fetched.fileHost !== fetched.linkHost && fetched.fileHost].filter(Boolean) as string[];
+    // every site the download passed: each one chose where it went next, so the warning and the trust box name them all
+    const sites = [...new Set(fetched.hops.length ? fetched.hops : [host])];
+    const one = sites.length === 1;
+    const named = sites.join(", ");
     return <div className="kcr-trust" data-testid="mod-link-review">
-      <p><strong>{m.name}</strong> · {m.version}<br /><code>{m.id}</code></p>
+      {/* the manifest's words, as it says them (Rust left out hidden and direction characters); bdi keeps each apart */}
+      <p><strong><bdi>{m.name}</bdi></strong> · <bdi>{m.version}</bdi><br /><code>{m.id}</code></p>
       {m.authors.length > 0 && <p className="k-muted">{t("modLink.by", { names: m.authors.join(", ") })}</p>}
-      {m.description && <p>{m.description.length > 400 ? `${m.description.slice(0, 400)}…` : m.description}</p>}
+      {m.description && <p><bdi>{m.description}</bdi></p>}
+      {m.hiddenCharacters && <Banner tone="warn">{t("modLink.hiddenCharacters")}</Banner>}
+      {fetched.library && <div data-testid="mod-link-replaces"><Banner tone="warn">{t("modLink.replaces", { name: fetched.library.name, versions: fetched.library.versions.join(", "), id: m.id })}</Banner></div>}
       <KeyValue rows={[
         [t("modLink.source"), fetched.fileHost === host ? host : t("modLink.servedBy", { link: host, file: fetched.fileHost })],
+        fetched.hops.length > 1 && [t("modLink.route"), <span key="r" data-testid="mod-link-route">{fetched.hops.join(" → ")}</span>],
         [t("modLink.address"), <code key="a" style={{ overflowWrap: "anywhere" }}>{fetched.address}</code>],
         [t("modLink.size"), fmtBytes(fetched.size)],
         ["SHA-256", <code key="s" title={fetched.sha256}>{fetched.sha256.slice(0, 16)}…{fetched.pinned && <> · {t("modLink.matches")}</>}</code>],
         [t("modLink.contains"), m.code ? t("modLink.code") : t("modLink.dataOnly")],
         m.requires.length > 0 && [t("modLink.needs"), m.requires.join(", ")],
       ]} />
-      {unknown.map((h) => <Banner key={h} tone="warn">{t("modLink.unknownSite", { host: h })}</Banner>)}
+      {fetched.unknownHosts.map((h) => <Banner key={h} tone="warn">{t("modLink.unknownSite", { host: h })}</Banner>)}
       <div className="kcr-warn" data-testid="mod-link-warning"><ShieldAlert size={18} aria-hidden />
-        <span>{m.code ? t("modLink.warningCode", { host }) : t("modLink.warningData", { host })}</span></div>
+        <span>{one
+          ? (m.code ? t("modLink.warningCode", { host }) : t("modLink.warningData", { host }))
+          : (m.code ? t("modLink.warningCodeSites", { hosts: named }) : t("modLink.warningDataSites", { hosts: named }))}</span></div>
       <label className="kcr-tick"><input type="checkbox" className="k-check" checked={trust} disabled={disabled}
-        onChange={(e) => onTrust(e.target.checked)} data-testid="mod-link-trust" /><span>{t("modLink.trust", { host })}</span></label>
+        onChange={(e) => onTrust(e.target.checked)} data-testid="mod-link-trust" />
+        <span>{one ? t("modLink.trust", { host }) : t("modLink.trustSites", { hosts: named })}</span></label>
       {!trust && <p className="k-hint kcr-tick-hint">{t("modLink.tickFirst")}</p>}
     </div>;
   }

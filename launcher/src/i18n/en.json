@@ -188,7 +188,17 @@
     "needs": "Needs",
     "warningCode": "This mod runs code on your PC. Kiln does not check mods for safety: install it only if you trust its author and {host}.",
     "warningData": "Kiln does not check mods for safety: install it only if you trust its author and {host}.",
+    "warningCodeSites": "This mod runs code on your PC. Kiln does not check mods for safety: install it only if you trust its author and every site it came through: {hosts}.",
+    "warningDataSites": "Kiln does not check mods for safety: install it only if you trust its author and every site it came through: {hosts}.",
     "trust": "I trust this mod and {host}.",
+    "trustSites": "I trust this mod and the sites it came through: {hosts}.",
+    "route": "Came through",
+    "replaces": "Your Library already has {name} ({versions}) with this mod's id, {id}. Installing this file replaces it wherever you use it, whatever this one is called.",
+    "hiddenCharacters": "This mod's name or details hold hidden characters, or ones that change the direction of text. Kiln leaves them out here. Be careful if it looks like a mod you know.",
+    "skipOthers": {
+      "one": "Skip the other link",
+      "other": "Skip the {count} other links"
+    },
     "tickFirst": "Tick the box above to install.",
     "install": "Install",
     "installing": "Installing…"
