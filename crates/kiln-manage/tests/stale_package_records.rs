@@ -46,11 +46,39 @@ fn manifest(id: &str, version: &str, dll: &str) -> String {
     format!(r#"{{"id":"{id}","name":"{id} name","version":"{version}","apiVersion":"0.2","entryAssembly":"{dll}"}}"#)
 }
 
+const SHAPER_MANIFEST: &str = r#"{"id":"kiln-shaper","name":"Kiln Shaper","version":"1.5.1","apiVersion":"0.2","entryAssembly":"KilnShaper.dll","icon":"icons/shaper-wand.png"}"#;
+const WAND: &[u8] = include_bytes!("../../../launcher/src/assets/mod-icons/default-kiln.png");
+
 /// `<dir>/<id>.kiln` as Kiln.Sdk packs a mod: its manifest, its code and the conventional icon (which a Library mirrors).
 fn package(dir: &Path, id: &str, version: &str, dll: &str) -> PathBuf {
     let path = dir.join("packages").join(format!("{id}.kiln"));
     zip(&path, &[("kiln.mod.json", manifest(id, version, dll).as_bytes()), (dll, b"MZ code"), ("mod-icon.png", ICON)]);
     path
+}
+
+/// `<dir>/packages/kiln-shaper.kiln` as Kiln Shaper 1.5.1 is packed (Crucible's pack 24US-Z4K8): its manifest names an
+/// `icon` in a subfolder (icons/shaper-wand.png, which a Library mirrors beside the package, as mod-icon.png), and it
+/// holds a second icon the manifest does not name (not mirrored), two assemblies, locales and blocks.
+fn shaper_package(dir: &Path) -> PathBuf {
+    let path = dir.join("packages").join("kiln-shaper.kiln");
+    zip(&path, &[("KilnShaper.dll", b"MZ code"), ("KilnShaper.Core.dll", b"MZ core"), ("kiln.mod.json", SHAPER_MANIFEST.as_bytes()),
+        ("mod-icon.png", ICON), ("locales/en.json", b"{}"), ("icons/shaper-brush.png", ICON), ("icons/shaper-wand.png", WAND),
+        ("blocks/shaper-scaled.json", b"{}")]);
+    path
+}
+
+/// The files of a Library folder (relative, `/`), sorted.
+fn files_of(folder: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut pending = vec![folder.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            if e.file_type().unwrap().is_dir() { pending.push(e.path()); continue; }
+            out.push(e.path().strip_prefix(folder).unwrap().to_string_lossy().replace('\\', "/"));
+        }
+    }
+    out.sort();
+    out
 }
 
 /// A game client. `Platform::Windows`: the profile names Library paths (native path mode, Colt's and AlphaNovaLight's
@@ -100,7 +128,7 @@ struct Packs {
 /// same two packaged mods (Crucible's index names each by its Library hash and its contentHash).
 fn author_packs(root: &Path) -> Packs {
     let author = DataDirs::at(root.join("author"));
-    let pkgs = [package(root, "more-flame-altars", "0.5.11", "MoreFlameAltars.dll"), package(root, "kiln-shaper", "1.5.1", "KilnShaper.dll")];
+    let pkgs = [package(root, "more-flame-altars", "0.5.11", "MoreFlameAltars.dll"), shaper_package(root)];
     let refs = library::import(&author, &pkgs, &mut NoProgress).unwrap().imported;
     assert_eq!(refs.len(), 2);
     let mut p = profile::create(&author, "ShroudScrappersModded", None).unwrap();
@@ -127,6 +155,10 @@ fn colt_before(root: &Path, packs: &Packs, platform: Platform) -> (DataDirs, Gam
     let g = game(&root.join("game"), platform);
     kiln_manage::game::write_record(&colt, &g, None).unwrap();
     let installed = pack::install(&colt, Some(&g), &install_req(&packs.v106), &mut NoProgress).unwrap();
+    // Shaper's Library folder as Colt's holds it (and as Crucible stores it): the manifest's icon in its subfolder
+    let shaper = packs.refs.iter().find(|r| r.id == "kiln-shaper").unwrap();
+    assert_eq!(files_of(&library::path_of(&colt, shaper).unwrap()),
+        ["icons/shaper-wand.png", "kiln-shaper.kiln", "kiln.mod.json", "mod-icon.png"]);
     for r in &packs.refs {
         make_old_record(&colt, r);
     }
@@ -291,16 +323,79 @@ fn other_records_without_a_file_are_left_as_they_are() {
 fn a_packaged_mods_library_folder_imported_as_a_folder_is_the_package() {
     let s = scratch("wrapper");
     let dirs = DataDirs::at(s.0.join("data"));
-    let pkg = package(&s.0, "kiln-shaper", "1.5.1", "KilnShaper.dll");
+    let pkg = shaper_package(&s.0);
     let r = library::import(&DataDirs::at(s.0.join("other")), &[pkg.clone()], &mut NoProgress).unwrap().imported.remove(0);
     let wrapper = s.0.join("wrapper");
-    std::fs::create_dir_all(&wrapper).unwrap();
-    std::fs::write(wrapper.join("kiln.mod.json"), manifest("kiln-shaper", "1.5.1", "KilnShaper.dll")).unwrap();
+    std::fs::create_dir_all(wrapper.join("icons")).unwrap();
+    std::fs::write(wrapper.join("kiln.mod.json"), SHAPER_MANIFEST).unwrap();
     std::fs::write(wrapper.join("mod-icon.png"), ICON).unwrap();
+    std::fs::write(wrapper.join("icons/shaper-wand.png"), WAND).unwrap();
     std::fs::copy(&pkg, wrapper.join("kiln-shaper.kiln")).unwrap();
     let imported = folder_import(&dirs, &wrapper);
     assert_eq!(imported, r, "the same Library entry as the .kiln's import");
     let raw = raw_record(&dirs, &imported);
     assert_eq!(raw["file"], "kiln-shaper.kiln", "{raw}");
     assert_eq!(library::record(&dirs, &imported).unwrap().content_hash, library::record(&DataDirs::at(s.0.join("other")), &r).unwrap().content_hash);
+}
+
+/// The guard stops only an entry that cannot run as it would be written. Never: a switched-off entry (it is not loaded:
+/// written as before, and the profile with it), or a data mod's folder that carries a package of its id beside its own
+/// files. A data mod's package folder that cannot be proven to be the package is stopped, as a code mod's is.
+#[test]
+fn switched_off_entries_and_data_folders_are_never_stopped() {
+    let s = scratch("never-stopped");
+    let dirs = DataDirs::at(s.0.join("data"));
+    let g = game(&s.0.join("game"), Platform::Windows);
+    kiln_manage::game::write_record(&dirs, &g, None).unwrap();
+
+    // a packaged mod's old entry that cannot be healed (its files changed), switched off, beside a working folder mod
+    let pkg = package(&s.0, "more-flame-altars", "0.5.11", "MoreFlameAltars.dll");
+    let broken = library::import(&dirs, &[pkg], &mut NoProgress).unwrap().imported.remove(0);
+    make_old_record(&dirs, &broken);
+    let broken_folder = library::path_of(&dirs, &broken).unwrap();
+    std::fs::write(broken_folder.join("kiln.mod.json"), format!("{}\n", manifest("more-flame-altars", "0.5.11", "MoreFlameAltars.dll"))).unwrap();
+    let plain = s.0.join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    std::fs::write(plain.join("kiln.mod.json"), manifest("plain-mod", "1.0.0", "Plain.dll")).unwrap();
+    std::fs::write(plain.join("Plain.dll"), b"MZ plain").unwrap();
+    let plain = folder_import(&dirs, &plain);
+    let mut p = profile::create(&dirs, "Mixed", None).unwrap();
+    p.mods.kiln.push(profile::ProfileMod { id: broken.id.clone(), version: broken.version.clone(), hash: broken.hash.clone(), enabled: false });
+    p.mods.kiln.push(profile::ProfileMod { id: plain.id.clone(), version: plain.version.clone(), hash: plain.hash.clone(), enabled: true });
+    let p = profile::save(&dirs, &p).unwrap();
+    profile::activate(&dirs, &p.id, &g).expect("a switched-off entry never stops the profile");
+    let f = profile::read_game_profile(&g.path).unwrap().unwrap();
+    let off = f.mods.kiln.iter().find(|m| m.id == broken.id).unwrap();
+    assert!(!off.enabled);
+    assert_eq!(Path::new(&off.path), broken_folder, "written as before: it is not loaded");
+    // switched on, it stops with what to do
+    let mut p = profile::get(&dirs, &p.id).unwrap();
+    p.mods.kiln[0].enabled = true;
+    let p = profile::save(&dirs, &p).unwrap();
+    let e = profile::activate(&dirs, &p.id, &g).unwrap_err();
+    assert!(e.message.contains("was not put into the game's profile"), "{}", e.message);
+
+    // a data mod's folder with its own files and a package of its id (its build output): a folder mod, as before
+    let data_pkg = s.0.join("data-pkg").join("data-mod.kiln");
+    let data_manifest = r#"{"id":"data-mod","name":"Data mod","version":"1.0.0","apiVersion":"0.2"}"#;
+    zip(&data_pkg, &[("kiln.mod.json", data_manifest.as_bytes()), ("notes.txt", b"data")]);
+    let data = s.0.join("data-mod");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("kiln.mod.json"), data_manifest).unwrap();
+    std::fs::write(data.join("notes.txt"), b"data").unwrap();
+    std::fs::copy(&data_pkg, data.join("data-mod.kiln")).unwrap();
+    let data = folder_import(&dirs, &data);
+    assert!(raw_record(&dirs, &data).get("file").is_none());
+    let p = profile_with(&dirs, &data);
+    let f = profile::render(&dirs, &p, &g, PathMode::Native).unwrap();
+    assert_eq!(Path::new(&f.mods.kiln[0].path), library::path_of(&dirs, &data).unwrap(), "a folder mod stays a folder");
+
+    // a data mod's package folder (Crucible's: kiln.mod.json, mod-icon.png, the package) whose icon changed: stopped
+    let wrapped = library::import(&dirs, &[data_pkg], &mut NoProgress).unwrap().imported.remove(0);
+    make_old_record(&dirs, &wrapped);
+    let folder = library::path_of(&dirs, &wrapped).unwrap();
+    std::fs::write(folder.join("mod-icon.png"), ICON).unwrap();
+    let p = profile_with(&dirs, &wrapped);
+    let e = profile::render(&dirs, &p, &g, PathMode::Native).unwrap_err();
+    assert!(e.message.contains("was not put into the game's profile") && e.message.contains("data-mod.kiln"), "{}", e.message);
 }

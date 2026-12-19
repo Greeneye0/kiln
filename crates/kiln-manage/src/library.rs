@@ -3930,57 +3930,80 @@ pub fn record(dirs: &DataDirs, r: &LibraryRef) -> Result<ImportRecord> {
 /// server, the boot snapshot) takes the package and no profile names its metadata folder as a mod folder. Only a folder
 /// that is exactly the package's Library folder is healed ([`crate::mod_package::unnamed`]); every other shape (another
 /// kind, a folder with a DLL too, a missing folder, changed files) is left as it is and said once in launcher.log. When
-/// the record cannot be written (a read-only data folder) the heal still holds for this run.
+/// the record cannot be written (a read-only data folder) the heal still holds for this run. The write replaces the
+/// record whole (an exclusive temporary file renamed over it), and only while the record on disk is still the one read:
+/// what another writer put there meanwhile (a re-import that learned something, another launcher's heal) is never undone.
 fn heal_unnamed_package(dirs: &DataDirs, folder: &Path, rec: &mut ImportRecord) {
     use crate::filecache::FileKey;
     use crate::mod_package::Unnamed;
-    type Seen = std::collections::HashMap<PathBuf, ((Option<FileKey>, Option<FileKey>), Unnamed)>;
+    type Key = (Option<FileKey>, Option<FileKey>);
+    type Seen = std::collections::HashMap<PathBuf, (Key, Unnamed)>;
     // what each record was found to be, while it and its folder stay as they are: the folder is looked at once
     static SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+    let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if rec.file.is_some() || rec.kind == ModKind::Plugin {
         return;
     }
     let path = record_path(folder);
     let key = (FileKey::of(&path), FileKey::of(folder));
-    let known = SEEN.lock().ok().and_then(|s| s.as_ref().and_then(|m| m.get(&path)).filter(|(k, _)| *k == key).map(|(_, u)| u.clone()));
-    let first = known.is_none();
-    let found = known.unwrap_or_else(|| crate::mod_package::unnamed(folder, rec));
+    let known = |s: &Option<Seen>, key: &Key| s.as_ref().and_then(|m| m.get(&path)).filter(|(k, _)| k == key).map(|(_, u)| u.clone());
+    if let Some(found) = known(&*seen(), &key) {
+        if let Unnamed::Package { file, content_hash } = found {
+            rec.file = Some(file);
+            rec.content_hash = Some(content_hash);
+        }
+        return;
+    }
+    // looked at outside the lock (it may hash and stage a package): another thread may do the same meanwhile
+    let found = crate::mod_package::unnamed(folder, rec);
+    let read = rec.clone();
+    if let Unnamed::Package { file, content_hash } = &found {
+        rec.file = Some(file.clone());
+        rec.content_hash = Some(content_hash.clone());
+    }
+    // what is written and said, once: under the lock, and only while the record on disk is the one read
+    let mut s = seen();
+    if known(&*s, &key).is_some() {
+        return;
+    }
     let entry = format!("{} {} {}", rec.kind.as_str(), rec.id, rec.version);
+    let mut key = key;
     match &found {
         Unnamed::Folder => {}
-        Unnamed::Package { file, content_hash } => {
-            rec.file = Some(file.clone());
-            rec.content_hash = Some(content_hash.clone());
-            if first {
-                let written = crate::durable::json(&path, &*rec, &[folder.to_path_buf()]);
-                crate::logs::launcher_event(dirs, "library", &match &written {
-                    Ok(()) => format!("{entry}: its import record, written by a launcher that did not know .kiln packages, now names \
-                        its package {file}: profiles name the package, not its folder ({})", folder.display()),
-                    Err(e) => format!("{entry}: its import record names no package although its folder holds {file}; used as the \
-                        package, but the record could not be written ({}): {}", e.message, folder.display()),
-                });
+        Unnamed::Package { file, .. } => {
+            if crate::util::read_json::<ImportRecord>(&path).ok().flatten().as_ref() != Some(&read) {
+                // changed since it was read (another launcher healed it, an import learned something): read again next time
+                return;
             }
+            let written = crate::durable::json(&path, &*rec, &[folder.to_path_buf()]);
+            crate::logs::launcher_event(dirs, "library", &match &written {
+                Ok(()) => format!("{entry}: its import record, written by a launcher that did not know .kiln packages, now names \
+                    its package {file}: profiles name the package, not its folder ({})", folder.display()),
+                Err(e) => format!("{entry}: its import record names no package although its folder holds {file}; used as the \
+                    package, but the record could not be written ({}): {}", e.message, folder.display()),
+            });
+            // healed and written: the record names the file now, its next read stops above; not written: this run uses
+            // the package all the same, and says so once
+            key.0 = FileKey::of(&path);
         }
-        Unnamed::Unclear(why) => if first {
+        Unnamed::Unclear(why) => {
             crate::logs::launcher_event(dirs, "library", &format!("{entry}: its import record names no file and is left as it is: \
                 {why} ({})", folder.display()));
-        },
+        }
     }
-    if first && let Ok(mut s) = SEEN.lock() {
-        // healed and written: the record names the file now, its next read stops above
-        s.get_or_insert_with(Default::default).insert(path.clone(), ((FileKey::of(&path), key.1), found));
-    }
+    s.get_or_insert_with(Default::default).insert(path, (key, found));
 }
 
-/// The package a profile entry of the Kiln entry at `folder` names (`<id>.kiln` in that folder), None for a folder mod.
-/// A record that does not name the package of a folder that holds it and no code of its own ([`record`] could not heal
-/// it, or it says `contentHash` without `file`) is refused: the folder would be written into the profile, and Kiln.Host
-/// would look for the mod's DLL beside the package (KR-T6WX). The player is told what to do instead.
+/// The package an enabled profile entry of the Kiln entry at `folder` names (`<id>.kiln` in that folder), None for a
+/// folder mod. A record that does not name the package of a folder that cannot run as a folder mod without it
+/// ([`crate::mod_package::package_only`]: [`record`] could not heal it), or that says `contentHash` without `file`, is
+/// refused: the folder would be written into the profile, and Kiln.Host would look for the mod's DLL beside the package
+/// (KR-T6WX). The player is told what to do instead. A switched-off entry is never loaded: [`crate::mod_package::payload`].
 pub(crate) fn profile_payload<'a>(folder: &Path, rec: &'a ImportRecord) -> Result<Option<&'a str>> {
     if let Some(name) = crate::mod_package::payload(rec) {
         return Ok(Some(name));
     }
-    if rec.kind != ModKind::Kiln || !(rec.content_hash.is_some() || crate::mod_package::holds_own_package(folder, &rec.id)) {
+    if rec.kind != ModKind::Kiln || !(rec.content_hash.is_some() || crate::mod_package::package_only(folder, &rec.id)) {
         return Ok(None);
     }
     let file = crate::mod_package::filename(&rec.id);

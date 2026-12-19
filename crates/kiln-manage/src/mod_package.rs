@@ -563,7 +563,12 @@ pub(crate) fn staged_record(folder: &Path, source: &crate::library::ImportSource
 /// Only a canonical wrapper may pair a storage hash with the ZIP's logical identity. In particular the
 /// mirrored manifest/icons must describe this snapshot, not an earlier version replaced in place.
 pub(crate) fn wrapper_content_hash(folder: &Path, file: &str, storage_hash: &str) -> Result<String> {
-    let staged = stage(&folder.join(file), folder.parent().unwrap())?;
+    wrapper_content_hash_in(folder, file, storage_hash, folder.parent().unwrap())
+}
+
+/// [`wrapper_content_hash`], staging in `scratch` (a folder of its own is made there and removed again).
+fn wrapper_content_hash_in(folder: &Path, file: &str, storage_hash: &str, scratch: &Path) -> Result<String> {
+    let staged = stage(&folder.join(file), scratch)?;
     if crate::hash::mod_identity(staged.path())? != storage_hash {
         return Err(Error::new(ErrorCode::HashMismatch, format!("{file}: Library metadata does not match the package. Import the .kiln file again.")));
     }
@@ -621,40 +626,76 @@ pub(crate) fn unnamed(folder: &Path, rec: &crate::library::ImportRecord) -> Unna
         Ok(_) => return Unnamed::Unclear("its files changed since it was imported".into()),
         Err(e) => return Unnamed::Unclear(format!("its files cannot be read ({})", e.message)),
     }
-    match wrapper_content_hash(folder, &file, &rec.hash) {
+    // Staged in the system's temporary folder, not beside the entry: a read writes nothing into the Library, and a
+    // read-only Library is checked too. Only when that folder cannot be used is the Library's own one tried.
+    let checked = wrapper_content_hash_in(folder, &file, &rec.hash, &std::env::temp_dir())
+        .or_else(|e| if unreadable(&e) { wrapper_content_hash(folder, &file, &rec.hash) } else { Err(e) });
+    match checked {
         Ok(content_hash) => Unnamed::Package { file, content_hash },
+        Err(e) if unreadable(&e) => Unnamed::Unclear(format!("{file} could not be checked ({})", e.message)),
         Err(e) => Unnamed::Unclear(format!("{file} is not the package its Library folder was made from ({})", e.message)),
     }
 }
 
-/// Whether `folder` holds `<id>.kiln` that reads as a package of the mod `id` and no DLL of its own: a profile entry
-/// for that folder would be a package's metadata folder, not a mod folder ([`crate::library::profile_payload`]).
-pub(crate) fn holds_own_package(folder: &Path, id: &str) -> bool {
-    let package = folder.join(filename(id));
-    package.is_file() && first_dll(folder).is_none() && manifest(&package).is_ok_and(|m| m.id == id)
+/// An error that says nothing about the package itself (a folder that cannot be written or read).
+fn unreadable(e: &Error) -> bool {
+    matches!(e.code, ErrorCode::Io | ErrorCode::Permission | ErrorCode::NotFound | ErrorCode::AlreadyExists | ErrorCode::Timeout)
 }
 
-/// The first `.dll` file under `folder` (relative, `/`-separated), links not followed. Library folders are small; the
-/// walk stops after 4096 entries (then it says there is one: never call a big folder code-free).
+/// Whether the Kiln entry at `folder` (its record names no package) cannot be put into a profile as a folder: it holds
+/// `<id>.kiln` and no DLL of its own, and as a folder it would not run. Its kiln.mod.json names an assembly the folder
+/// does not hold (or cannot be read): Kiln.Host would look for that DLL beside the package. Or it is a data mod's
+/// package: the package reads as one of the mod `id`, and the folder holds nothing but what a package's Library folder
+/// mirrors (kiln.mod.json, its icons and the package). A folder mod that carries a file of that name beside files of its
+/// own (opaque data, a data mod's build output) runs as a folder, as before ([`crate::library::profile_payload`]).
+pub(crate) fn package_only(folder: &Path, id: &str) -> bool {
+    let file = filename(id);
+    let Some(files) = files_under(folder) else { return false };
+    if !folder.join(&file).is_file() || files.iter().any(|f| dll(f)) {
+        return false;
+    }
+    let Ok(m) = crate::manifest::read_kiln(folder) else { return true };
+    if !m.entry_assembly.is_empty() {
+        return !folder.join(&m.entry_assembly).is_file();
+    }
+    let mirrored = [crate::manifest::KILN_MANIFEST, crate::mod_icons::CONVENTION, file.as_str()];
+    files.iter().all(|f| mirrored.contains(&f.as_str()) || m.icon.as_deref() == Some(f.as_str()))
+        && manifest(&folder.join(&file)).is_ok_and(|p| p.id == id)
+}
+
+fn dll(rel: &str) -> bool {
+    rel.to_ascii_lowercase().ends_with(".dll")
+}
+
+/// The first `.dll` file under `folder` (relative, `/`-separated), links not followed. Library folders are small; past
+/// 4096 entries it says there is one: never call a big folder code-free.
 fn first_dll(folder: &Path) -> Option<String> {
+    match files_under(folder) {
+        Some(files) => files.into_iter().find(|f| dll(f)),
+        None => Some("...".into()),
+    }
+}
+
+/// Every file under `folder` (relative, `/`-separated), links not followed; None past 4096 entries.
+fn files_under(folder: &Path) -> Option<Vec<String>> {
     let mut pending = vec![(folder.to_path_buf(), String::new())];
-    let mut seen = 0usize;
+    let (mut seen, mut out) = (0usize, Vec::new());
     while let Some((dir, prefix)) = pending.pop() {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             seen += 1;
             if seen > 4096 {
-                return Some(format!("{prefix}..."));
+                return None;
             }
             let name = e.file_name().to_string_lossy().into_owned();
-            let rel = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+            let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
             match e.file_type() {
                 Ok(t) if t.is_dir() => pending.push((e.path(), rel)),
-                Ok(t) if t.is_file() && name.to_ascii_lowercase().ends_with(".dll") => return Some(rel),
+                Ok(t) if t.is_file() => out.push(rel),
                 _ => {}
             }
         }
     }
-    None
+    Some(out)
 }
 
 /// A verified modpack explicitly marks Library wrappers with their logical identity. Never infer package

@@ -1670,9 +1670,11 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
                 }
             } else { None };
             // a packaged mod's entry names its package, never the package's metadata folder (KR-T6WX: an old record that
-            // names no file is healed by library::record, and one that cannot be is refused here, not written)
+            // names no file is healed by library::record, and one that cannot be is refused here, not written). A
+            // switched-off entry is not loaded: it never stops the profile, and is written as before.
             let package = match rec.as_ref() {
-                Some(rec) => crate::library::profile_payload(&folder, rec)?,
+                Some(rec) if m.enabled => crate::library::profile_payload(&folder, rec)?,
+                Some(rec) => crate::mod_package::payload(rec),
                 None => None,
             };
             let path = match placed {
