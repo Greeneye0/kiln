@@ -315,12 +315,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_crosshair.h `KilnClientCrosshairApi.get` @8 `0.2.22` — The newest sample, copied into *out (out->size >= sizeof(KilnCrosshairHit)); *out_reason (may be NULL)...
 
 ## services/kiln_client_game_input.h — service `kiln.client.game_input`
-### KilnClientGameInputApi — 48 bytes
+### KilnClientGameInputApi — 72 bytes
 - kiln_client_game_input.h `KilnClientGameInputApi.last` @8 `0.2.28` — The newest sample into *out (out->size >= sizeof(KilnGameInputSample)); *out_reason (may be NULL) says...
 - kiln_client_game_input.h `KilnClientGameInputApi.subscribe` @16 `0.2.28` — fn(sample, user) at every sample whose gate is OPEN, until unsubscribe or the owner is revoked.
 - kiln_client_game_input.h `KilnClientGameInputApi.repeat` @24 `0.2.28` — Presses 'action' for one sample and releases it at the following ones, again every interval_ms (raised to...
 - kiln_client_game_input.h `KilnClientGameInputApi.unsubscribe` @32 `0.2.28` — Ends a subscribe, repeat or hold.
 - kiln_client_game_input.h `KilnClientGameInputApi.hold` @40 `0.2.44` — v2: holds *hold (above) until unsubscribe(*out) or the owner is revoked.
+- kiln_client_game_input.h `KilnClientGameInputApi.subscribe2` @48 `upcoming` — v3: subscribe with flags (KILN_GAME_INPUT_WHILE_UNFOCUSED, or 0: subscribe itself).
+- kiln_client_game_input.h `KilnClientGameInputApi.play` @56 `upcoming` — v3: a play (above): steps queued with play_step, each decided once through done, until unsubscribe(*out)...
+- kiln_client_game_input.h `KilnClientGameInputApi.play_step` @64 `upcoming` — v3: queues *step on the play 'play'.
 
 ## services/kiln_client_skill_input.h — service `kiln.client.skill_input`
 ### KilnClientSkillInputApi — 32 bytes
@@ -562,29 +565,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.anim_state_status` @408 `0.2.54` — Any thread.
 - kiln_creatures.h `KilnCreaturesApi.villager_return_to_post` @416 `0.2.58` — Tick thread (since 0.2.0-dev.33).
 - kiln_creatures.h `KilnCreaturesApi.target_forget` @424 `0.2.60` — Tick thread (since 0.2.0-dev.33.2; CreatureRef.ForgetTarget, VillagerCombat.ClearTarget).
-
-## services/kiln_decisions.h — service `kiln.decisions`
-### KilnDecisionsApiV1 — 192 bytes
-- kiln_decisions.h `KilnDecisionsApiV1.supported_kinds` @8 `0.2.4` — Bit n is set when kind n has a producer that is on: for a hooked kind (1, 2) its symbols resolved, and its...
-- kiln_decisions.h `KilnDecisionsApiV1.attach` @16 `0.2.4` — Makes 'dispatcher' the one consumer.
-- kiln_decisions.h `KilnDecisionsApiV1.resolve_entity` @24 `0.2.4` — Refreshes and returns the metadata row of one entity without a discovery scan. position may be null.
-- kiln_decisions.h `KilnDecisionsApiV1.interest` @32 `0.2.4` — Replaces the consumer's interest in one kind: all entities, or a copied list (at most...
-- kiln_decisions.h `KilnDecisionsApiV1.enqueue_prepared` @40 `0.2.4` — Pre adapters only, kinds 16, 17, 18: copies the request and assigns request_id, world_epoch, capture_step...
-- kiln_decisions.h `KilnDecisionsApiV1.begin_requests` @48 `0.2.4`
-- kiln_decisions.h `KilnDecisionsApiV1.read_requests` @56 `0.2.4`
-- kiln_decisions.h `KilnDecisionsApiV1.ack_requests` @64 `0.2.4`
-- kiln_decisions.h `KilnDecisionsApiV1.answer` @72 `0.2.4` — Answers one request. receipt->accepted is 1 when this call decided it, 0 when it was terminal already or...
-- kiln_decisions.h `KilnDecisionsApiV1.begin_outcomes` @80 `0.2.4`
-- kiln_decisions.h `KilnDecisionsApiV1.read_outcomes` @88 `0.2.4`
-- kiln_decisions.h `KilnDecisionsApiV1.ack_outcomes` @96 `0.2.4`
-- kiln_decisions.h `KilnDecisionsApiV1.reevaluate_pickup` @104 `0.2.4` — Forgets what the walk-over producer remembers about (drop, receiver) so the next exposure asks again.
-- kiln_decisions.h `KilnDecisionsApiV1.detach` @112 `0.2.4` — Releases every pending hold and the consumer's interests.
-- kiln_decisions.h `KilnDecisionsApiV1.window_begin` @120 `0.2.4` — Core only: after all Pre subscribers / after WaitWorldJobs, before the Post subscribers.
-- kiln_decisions.h `KilnDecisionsApiV1.window_end` @128 `0.2.4`
-- kiln_decisions.h `KilnDecisionsApiV1.set_death_guard` @136 `0.2.4` — ======== appended: the native guard seam (19d-pets).
-- kiln_decisions.h `KilnDecisionsApiV1.enqueue_native` @144 `0.2.4` — ======== appended: the verdict route of native Pre adapters (kind 18, kiln.items' equipment sets).
-- kiln_decisions.h `KilnDecisionsApiV1.prepare_kind` @152 `0.2.4` — ======== appended since 0.2.0-dev.29: producers that start when a mod listens, and the core's window calls.
-- kiln_decisions.h `KilnDecisionsApiV1.window_wanted` @160 `0.2.4` — Core only, after the last Pre subscriber of a step: nonzero when the step needs window_begin and...
-- kiln_decisions.h `KilnDecisionsApiV1.window_faulted` @168 `0.2.4` — Core only: a window call of this service faulted ('code' is the exception code); the core makes no further...
-- kiln_decisions.h `KilnDecisionsApiV1.is_stopped` @176 `0.2.4` — Any thread, lock-free.
-- kiln_decisions.h `KilnDecisionsApiV1.answer_by` @184 `0.2.33` — ======== appended since 0.2.0-dev.32 (the Gate, lane G10).

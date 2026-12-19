@@ -2,6 +2,32 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_decisions.h — service `kiln.decisions`
+### KilnDecisionsApiV1 — 192 bytes
+- kiln_decisions.h `KilnDecisionsApiV1.supported_kinds` @8 `0.2.4` — Bit n is set when kind n has a producer that is on: for a hooked kind (1, 2) its symbols resolved, and its...
+- kiln_decisions.h `KilnDecisionsApiV1.attach` @16 `0.2.4` — Makes 'dispatcher' the one consumer.
+- kiln_decisions.h `KilnDecisionsApiV1.resolve_entity` @24 `0.2.4` — Refreshes and returns the metadata row of one entity without a discovery scan. position may be null.
+- kiln_decisions.h `KilnDecisionsApiV1.interest` @32 `0.2.4` — Replaces the consumer's interest in one kind: all entities, or a copied list (at most...
+- kiln_decisions.h `KilnDecisionsApiV1.enqueue_prepared` @40 `0.2.4` — Pre adapters only, kinds 16, 17, 18: copies the request and assigns request_id, world_epoch, capture_step...
+- kiln_decisions.h `KilnDecisionsApiV1.begin_requests` @48 `0.2.4`
+- kiln_decisions.h `KilnDecisionsApiV1.read_requests` @56 `0.2.4`
+- kiln_decisions.h `KilnDecisionsApiV1.ack_requests` @64 `0.2.4`
+- kiln_decisions.h `KilnDecisionsApiV1.answer` @72 `0.2.4` — Answers one request. receipt->accepted is 1 when this call decided it, 0 when it was terminal already or...
+- kiln_decisions.h `KilnDecisionsApiV1.begin_outcomes` @80 `0.2.4`
+- kiln_decisions.h `KilnDecisionsApiV1.read_outcomes` @88 `0.2.4`
+- kiln_decisions.h `KilnDecisionsApiV1.ack_outcomes` @96 `0.2.4`
+- kiln_decisions.h `KilnDecisionsApiV1.reevaluate_pickup` @104 `0.2.4` — Forgets what the walk-over producer remembers about (drop, receiver) so the next exposure asks again.
+- kiln_decisions.h `KilnDecisionsApiV1.detach` @112 `0.2.4` — Releases every pending hold and the consumer's interests.
+- kiln_decisions.h `KilnDecisionsApiV1.window_begin` @120 `0.2.4` — Core only: after all Pre subscribers / after WaitWorldJobs, before the Post subscribers.
+- kiln_decisions.h `KilnDecisionsApiV1.window_end` @128 `0.2.4`
+- kiln_decisions.h `KilnDecisionsApiV1.set_death_guard` @136 `0.2.4` — ======== appended: the native guard seam (19d-pets).
+- kiln_decisions.h `KilnDecisionsApiV1.enqueue_native` @144 `0.2.4` — ======== appended: the verdict route of native Pre adapters (kind 18, kiln.items' equipment sets).
+- kiln_decisions.h `KilnDecisionsApiV1.prepare_kind` @152 `0.2.4` — ======== appended since 0.2.0-dev.29: producers that start when a mod listens, and the core's window calls.
+- kiln_decisions.h `KilnDecisionsApiV1.window_wanted` @160 `0.2.4` — Core only, after the last Pre subscriber of a step: nonzero when the step needs window_begin and...
+- kiln_decisions.h `KilnDecisionsApiV1.window_faulted` @168 `0.2.4` — Core only: a window call of this service faulted ('code' is the exception code); the core makes no further...
+- kiln_decisions.h `KilnDecisionsApiV1.is_stopped` @176 `0.2.4` — Any thread, lock-free.
+- kiln_decisions.h `KilnDecisionsApiV1.answer_by` @184 `0.2.33` — ======== appended since 0.2.0-dev.32 (the Gate, lane G10).
+
 ## services/kiln_eml.h — service `kiln.eml`
 ### KilnEmlApi — 40 bytes
 - kiln_eml.h `KilnEmlApi.add_mod` @8 `0.2.0` — Adds one EML mod folder (with mod.json) or .zip to this start's run, from an engine plugin that owns the...
@@ -577,11 +603,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcspeech.h `KilnNpcSpeechApi.dialog_status` @72 `0.2.33` — Any thread.
 - kiln_npcspeech.h `KilnNpcSpeechApi.menu_say` @80 `0.2.33` — One text (a tag) in the speech box of the NPC's dialogue menu on this game: now if it is open, else when...
 - kiln_npcspeech.h `KilnNpcSpeechApi.topics` @88 `0.2.33` — The NPC's Kiln topics (0..KILN_SPEECH_MAX_TOPICS; replaces the last call's, n 0 clears): rows after the...
-
-## services/kiln_pacing.h — service `kiln.pacing`
-### KilnPacingApi — 48 bytes
-- kiln_pacing.h `KilnPacingApi.sites` @8 `0.2.0` — The places this build has (KILN_PACING_*).
-- kiln_pacing.h `KilnPacingApi.set_receiver` @16 `0.2.0` — The one receiver of loop and server waits (the managed half; either may be NULL).
-- kiln_pacing.h `KilnPacingApi.arm` @24 `0.2.0` — Which places deliver now (KILN_PACING_LOOP_WAIT | MESSAGE_WAIT | SERVER_WAIT).
-- kiln_pacing.h `KilnPacingApi.cap_task_workers` @32 `0.2.0` — Caps the worker threads each task group starts with (0: leave a group).
-- kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`

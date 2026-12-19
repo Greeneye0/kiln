@@ -3,6 +3,10 @@
 // native/core/abi/services/kiln_client_game_input.h; docs/kiln/services/client.md "Game input"). Since Kiln
 // 0.2.0-dev.31.30 (mod API 0.2.28). The public surface is the one settled for the Combat And Attack Tweaks author (the
 // preview SDK 0.2.0-dev.31.30-preview.1): GameAction, GameInputHandler, GameInputSample and GameInput, member for member.
+// Since 0.2.0-dev.33.18 (v3, kiln#351): GameInputOptions (subscriptions and plays that also run unfocused), GameInputPlayer
+// (presses, holds, releases, a direction and the action bar's slot from a mod's own code) and GameInputResult.
+using System.Collections.Concurrent;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -36,6 +40,85 @@ public enum GameAction
     /// <summary>Sprint (the game's <c>Sprint</c>): the key as held. Character flight is faster while it is held. Since Kiln
     /// 0.2.0-dev.33.4.</summary>
     Sprint,
+    /// <summary>Weapon special (the game's <c>SpecialAbility</c>, with its tap and hold): the held weapon's special skill.
+    /// A build whose reflection lacks these names never reads it as held, and a press there changes nothing (a
+    /// <see cref="GameInputPlayer"/> step answers <see cref="GameInputRefusal.Unsupported"/>). Since Kiln
+    /// 0.2.0-dev.33.18.</summary>
+    Special,
+}
+
+/// <summary>Where a <see cref="GameInput"/> sample stands: open, or the gate that is closed. Since Kiln
+/// 0.2.0-dev.33.18.</summary>
+/// <remarks>The values of kiln.client.game_input's <c>KILN_GAME_INPUT_GATE_*</c>. When several gates are closed, the first
+/// of <see cref="NotPlaying"/>, <see cref="KilnUi"/>, <see cref="GameMenu"/> and <see cref="Unfocused"/> is the one
+/// named.</remarks>
+public enum GameInputGate
+{
+    /// <summary>Every gate is open: a world in play, the in-game HUD, no Kiln UI with the input, the game window in the
+    /// foreground.</summary>
+    Open = 0,
+    /// <summary>No world in play (the main menu, a loading screen).</summary>
+    NotPlaying = 1,
+    /// <summary>A game screen other than the in-game HUD has the input (menus, inventory, map, chat, dialogs).</summary>
+    GameMenu = 2,
+    /// <summary>Kiln's menu or a Kiln window has the input.</summary>
+    KilnUi = 3,
+    /// <summary>The game window is not the foreground window. Only <see cref="GameInputOptions.WhileUnfocused"/> runs
+    /// here.</summary>
+    Unfocused = 4,
+    /// <summary>Kiln's screen state is not available here (kiln-ui missing, or its screens off on this game build): never
+    /// open.</summary>
+    Unknown = 5,
+}
+
+/// <summary>What a <see cref="GameInput"/> subscription or <see cref="GameInputPlayer"/> asks for beyond the default.
+/// Since Kiln 0.2.0-dev.33.18.</summary>
+[Flags]
+public enum GameInputOptions
+{
+    /// <summary>The default: only while every gate is open (<see cref="GameInputGate.Open"/>).</summary>
+    None = 0,
+    /// <summary>Also while the only closed gate is <see cref="GameInputGate.Unfocused"/> (the game window is not in the
+    /// foreground). Every other gate still closes it: no world in play, a game screen, Kiln's UI.</summary>
+    /// <remarks>Explicit, per subscription or player: what runs unfocused is the mod's own code, never the keyboard's (Kiln
+    /// key handlers bound to real keys keep the focus gate, and so do <see cref="GameInput.Repeat"/> and the subscriptions
+    /// made without it). Any mod may ask.</remarks>
+    WhileUnfocused = 1,
+}
+
+/// <summary>Why a <see cref="GameInputPlayer"/> step did not play (<see cref="GameInputResult.Refusal"/>). Since Kiln
+/// 0.2.0-dev.33.18.</summary>
+public enum GameInputRefusal
+{
+    /// <summary>Not refused: played.</summary>
+    None = 0,
+    /// <summary>A gate is closed (<see cref="GameInputResult.Gate"/> says which; <see cref="GameInputGate.Unfocused"/>
+    /// for a player made without <see cref="GameInputOptions.WhileUnfocused"/>). A step that was down ends there.</summary>
+    Gate = 1,
+    /// <summary>A sample of it was not written: the game skipped its input writer for a step (blocked input) while the step
+    /// was down, so Kiln took its input back out of that step's message.</summary>
+    Skipped = 2,
+    /// <summary>The game's input message did not send what Kiln wrote: the record changed under it.</summary>
+    Changed = 3,
+    /// <summary>No local player in a live client world, or it changed (a respawn as a new entity).</summary>
+    NoPlayer = 4,
+    /// <summary>The client world ended.</summary>
+    WorldEnded = 5,
+    /// <summary>The player was disposed, or its mod unloaded, first.</summary>
+    Ended = 6,
+    /// <summary>Not on this game build: the action's names (<see cref="GameAction.Special"/>), the movement stick (row
+    /// <c>client.game_input_stick</c>) or the action bar's selection input (row <c>client.actionbar_hold</c>).</summary>
+    Unsupported = 7,
+    /// <summary>A hold keeps it from the game: Kiln.ToolInput (another mod's tool mode) releases that action or holds the
+    /// action bar now.</summary>
+    Blocked = 8,
+    /// <summary><see cref="GameInputPlayer.Press(GameAction, int)"/> or <see cref="GameInputPlayer.Hold(GameAction)"/> of
+    /// an action this player holds down: <see cref="GameInputPlayer.Release"/> it first.</summary>
+    Down = 9,
+    /// <summary><see cref="GameInputPlayer.Release"/> of an action this player does not hold down.</summary>
+    NotDown = 10,
+    /// <summary>The game's input record could not be read or written.</summary>
+    Fault = 11,
 }
 
 /// <summary>Called for each input sample of the local player (<see cref="GameInput.OnSample"/>), on the game's main
@@ -83,6 +166,11 @@ public unsafe ref struct GameInputSample
     /// <param name="action">The action; an unknown value reads as not held.</param>
     public bool IsHeld(GameAction action) => _sample != null && (_sample->Held & GameInputNative.Bit(action)) != 0;
 
+    /// <summary>The sample's gate: <see cref="GameInputGate.Open"/>, or <see cref="GameInputGate.Unfocused"/> at a sample
+    /// that asks only the handlers subscribed with <see cref="GameInputOptions.WhileUnfocused"/>. A default instance reads
+    /// <see cref="GameInputGate.Unknown"/>. Since Kiln 0.2.0-dev.33.18.</summary>
+    public GameInputGate Gate => _sample != null ? (GameInputGate)_sample->Gate : GameInputGate.Unknown;
+
     /// <summary>Sets <paramref name="action"/> for this sample.</summary>
     /// <remarks>The game sees the action's input down for this sample, without the bits it derives from a hold (so a
     /// press for one sample is a tap, never a heavy attack). The later of <see cref="Press"/> and <see cref="Release"/>
@@ -119,16 +207,21 @@ public unsafe ref struct GameInputSample
 
 /// <summary>Reads and changes the local player's game actions where the game has resolved its own input (rebinding,
 /// controllers, menus and focus included). Client only. Handlers run only on the local gameplay path: never while the
-/// game's menus, inventory, map or chat or Kiln's UI have input, and never unfocused. Kiln always clears synthetic presses
-/// that the outbound input message would resend after a skipped writer step. Since Kiln 0.2.0-dev.31.30 (mod API
-/// 0.2.28).</summary>
+/// game's menus, inventory, map or chat or Kiln's UI have input, and never unfocused unless the mod asks
+/// (<see cref="GameInputOptions.WhileUnfocused"/>, since 0.2.0-dev.33.18). Kiln always clears synthetic presses that the
+/// outbound input message would resend after a skipped writer step. Since Kiln 0.2.0-dev.31.30 (mod API 0.2.28).</summary>
 /// <remarks>
 /// <para>Where: the game client's local input writer, once per client world step (about 60 a second) on the game's main
 /// thread, after the game applied its key bindings, controller mapping and menu handling; Kiln reads there and writes
 /// there, before the simulation and the input message use the record. Nothing polls the keyboard.</para>
 /// <para>The gates (Kiln's own input state, read at each client world step): a world in play, the game's in-game HUD and
 /// no other game screen, neither Kiln's menu nor a Kiln window capturing input, and the game window in the foreground.
-/// Reading (<see cref="IsHeld"/>, <see cref="WasPressed"/>) is not gated: it is the game's own answer.</para>
+/// A subscription or player made with <see cref="GameInputOptions.WhileUnfocused"/> also runs when the foreground window is
+/// the only gate closed (<see cref="GameInputSample.Gate"/> reads <see cref="GameInputGate.Unfocused"/> then). Reading
+/// (<see cref="IsHeld"/>, <see cref="WasPressed"/>) is not gated: it is the game's own answer.</para>
+/// <para>Plays (<see cref="Play"/>, since 0.2.0-dev.33.18): presses, holds and releases with the game's own tap, hold and
+/// release inputs, a direction for them, and the action bar's slot, from a mod's own code, each answered with a
+/// <see cref="GameInputResult"/>.</para>
 /// <para>Multiplayer: the sample is the local player's input, sent to the host or server as the game sends its own; the
 /// host or server still decides what happens.</para>
 /// <para>Capability row <c>client.game_input</c>. Nothing is hooked until the first use of any member.</para>
@@ -184,6 +277,94 @@ public static unsafe class GameInput
         reg.NativeHandle = native;
         reg.Start(rc, "OnSample");
         return reg;
+    }
+
+    /// <summary>Calls <paramref name="handler"/> for each local input sample until the returned handle is disposed, with
+    /// <paramref name="options"/>. Since Kiln 0.2.0-dev.33.18.</summary>
+    /// <remarks>As <see cref="OnSample(GameInputHandler)"/>, which <see cref="GameInputOptions.None"/> is. With
+    /// <see cref="GameInputOptions.WhileUnfocused"/> the handler is also asked at samples whose only closed gate is the
+    /// foreground window (<see cref="GameInputSample.Gate"/> reads <see cref="GameInputGate.Unfocused"/>; only such
+    /// handlers run there, and repeats do not), and its presses and releases are written there as at an open sample.
+    /// Any thread.</remarks>
+    /// <param name="handler">The handler.</param>
+    /// <param name="options">What it asks for beyond the default.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="options"/> has a value outside
+    /// <see cref="GameInputOptions"/>.</exception>
+    /// <exception cref="InvalidOperationException">On a dedicated server, or where GameInput is unavailable.</exception>
+    public static IDisposable OnSample(GameInputHandler handler, GameInputOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        RequireOptions(options);
+        if (options == GameInputOptions.None) return OnSample(handler);
+        var t = Require(handler, out var mod);
+        RequirePlays(t);
+        var reg = new Registration(mod, handler, null, null, 0);
+        ulong native = 0;
+        var rc = t->Subscribe2(mod.Owner, (uint)options, &OnSampleNative, (void*)reg.Handle, &native);
+        reg.NativeHandle = native;
+        reg.Start(rc, "OnSample");
+        return reg;
+    }
+
+    /// <summary>A new <see cref="GameInputPlayer"/>: presses, holds and releases of the local player's actions, a
+    /// direction for them and the action bar's slot, from this mod's own code, each with its own result. Dispose it to end
+    /// it. Since Kiln 0.2.0-dev.33.18.</summary>
+    /// <remarks>A player counts toward the 64 game input subscriptions of the process (<see cref="OnSample(GameInputHandler)"/>,
+    /// <see cref="Repeat"/> and Kiln.ToolInput's holds together) and ends when the mod unloads. Any thread.</remarks>
+    /// <param name="options">What it asks for beyond the default: <see cref="GameInputOptions.WhileUnfocused"/> lets its
+    /// steps play while the game window is not in the foreground.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="options"/> has a value outside
+    /// <see cref="GameInputOptions"/>.</exception>
+    /// <exception cref="InvalidOperationException">On a dedicated server, where GameInput is unavailable, or with 64
+    /// subscriptions already.</exception>
+    public static GameInputPlayer Play(GameInputOptions options = GameInputOptions.None)
+    {
+        RequireOptions(options);
+        var t = Require(null, out var mod);
+        RequirePlays(t);
+        var player = new GameInputPlayer(mod, options);
+        ulong native = 0;
+        var rc = t->Play(mod.Owner, (uint)options, &OnDoneNative, &native);
+        if (rc != GameInputNative.Ok || native == 0)
+            throw rc switch
+            {
+                GameInputNative.Revoked => new InvalidOperationException($"mod '{mod.Info.Id}' is unloading"),
+                GameInputNative.BufferTooSmall => new InvalidOperationException(
+                    $"GameInput.Play: {GameInputNative.MaxSubscriptions} subscriptions (OnSample, Repeat and players together) already"),
+                GameInputNative.Unavailable => new InvalidOperationException(
+                    $"GameInput is unavailable here (kiln.client.game_input answered unavailable: {Capabilities.Get(Capability).ReasonText})"),
+                _ => new InvalidOperationException($"kiln.client.game_input's play answered {rc}"),
+            };
+        player.Bind(native);
+        lock (Gate)
+        {
+            if (!Watched.Contains(mod))
+            {
+                Watched.Add(mod);
+                mod.Retiring += () => Forget(mod);
+            }
+            Players.Add(player);
+        }
+        if (!mod.Alive) player.Dispose();  // retired meanwhile: its Retiring may have run before this was in the list
+        return player;
+    }
+
+    private static void RequireOptions(GameInputOptions options)
+    {
+        if ((options & ~GameInputOptions.WhileUnfocused) != 0)
+            throw new ArgumentOutOfRangeException(nameof(options), options, "not a GameInputOptions value");
+    }
+
+    private static void RequirePlays(GameInputNative.Table* t)
+    {
+        if (!GameInputNative.HasPlay(t))
+            throw new InvalidOperationException("kiln.client.game_input has no plays (a Kiln before 0.2.0-dev.33.18)");
+    }
+
+    internal static void Ended(GameInputPlayer player)
+    {
+        lock (Gate) Players.Remove(player);
     }
 
     /// <summary>Presses and releases <paramref name="action"/> every <paramref name="interval"/> (at least 50 ms) while
@@ -310,16 +491,35 @@ public static unsafe class GameInput
     private static readonly object Gate = new();
     private static readonly HashSet<Registration> LiveSet = new(ReferenceEqualityComparer.Instance);
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
+    private static readonly HashSet<GameInputPlayer> Players = new(ReferenceEqualityComparer.Instance);
 
     private static void Forget(ModContext mod)
     {
         Registration[] mine;
+        GameInputPlayer[] players;
         lock (Gate)
         {
             mine = LiveSet.Where(r => ReferenceEquals(r.Mod, mod)).ToArray();
+            players = Players.Where(p => ReferenceEquals(p.Mod, mod)).ToArray();
             Watched.Remove(mod);
         }
         foreach (var r in mine) r.Dispose();
+        foreach (var p in players) p.Dispose();
+    }
+
+    // A player's step is decided: on the game's main thread, under kiln.client.game_input's list lock. Completes the step's
+    // task (its continuations run elsewhere: RunContinuationsAsynchronously), nothing more.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnDoneNative(GameInputNative.Result* r, void* user)
+    {
+        try
+        {
+            if (r != null) GameInputPlayer.Decided((long)(nint)user, *r);
+        }
+        catch
+        {
+            // nothing unwinds into the game's main thread
+        }
     }
 
     private static Registration? Resolve(void* user)
@@ -591,8 +791,311 @@ public static unsafe class GameInput
     }
 }
 
-/// <summary>kiln.client.game_input v2 (native/core/abi/services/kiln_client_game_input.h; v1 since 0.2.0-dev.31.30, v2's hold
-/// since 0.2.0-dev.32.16). Byte-exact with the header: Kiln.Api.Tests' GameInputTests check every size and offset.</summary>
+/// <summary>Plays the local player's game actions from a mod's own code: presses, holds and releases (each with a
+/// direction if asked), and the action bar's slot, each answered with a <see cref="GameInputResult"/>. From
+/// <see cref="GameInput.Play"/>; dispose it to end it. Client only. Since Kiln 0.2.0-dev.33.18.</summary>
+/// <remarks>
+/// <para>What the game sees is what its own input mapper gives a real key (docs/re/game-input.md "Holds, taps and
+/// releases"): while an action is down, its down inputs, and its hold input once it has been down longer than the game's
+/// hold time (0.25 s for <see cref="GameAction.PrimaryAttack"/>'s heavy attack, 0.6 s for <see cref="GameAction.Interact"/>
+/// and <see cref="GameAction.Special"/>); at the sample it goes up, its release input and, after a short press (no longer
+/// than that time), its tap input. One sample is one client world step, about 1/60 s.</para>
+/// <para>Order: steps of one action run in the order they were queued, each when the one before it has completed; steps
+/// of different actions run side by side. At each sample Kiln writes the <see cref="GameInput.OnSample(GameInputHandler)"/>
+/// handlers and repeats first, then the players, then Kiln.ToolInput's holds (a hold wins:
+/// <see cref="GameInputRefusal.Blocked"/>).</para>
+/// <para>Nothing stays pressed: a closed gate, the end of the client world, a new local player, <see cref="Dispose"/> and the
+/// mod's unload end every step (an action that was down goes up at once) and answer the open ones refused. When the game
+/// skips its input writer for a step, Kiln takes its down inputs, direction and slot back out of that step's message and
+/// answers the steps that were down <see cref="GameInputRefusal.Skipped"/>.</para>
+/// <para>The answers (each step's task) complete off the game's main thread; a player keeps up to 16 unfinished steps. Any
+/// thread, also from inside an <see cref="GameInput.OnSample(GameInputHandler)"/> handler (the step starts at the next
+/// sample).</para>
+/// <para>Multiplayer: the steps are the local player's input, sent to the host or server as the game sends its own; the
+/// host or server still decides what happens.</para>
+/// </remarks>
+[ClientOnly]
+public sealed unsafe class GameInputPlayer : IDisposable
+{
+    // The steps waiting for their answer, by the id native calls back with (user): any player's.
+    private static readonly ConcurrentDictionary<long, Waiting> Open = new();
+    private static long _nextStep;
+
+    private readonly record struct Waiting(GameInputPlayer Player, TaskCompletionSource<GameInputResult> Task);
+
+    internal readonly ModContext Mod;
+    private ulong _native;
+    private int _disposed;
+
+    internal GameInputPlayer(ModContext mod, GameInputOptions options)
+    {
+        Mod = mod;
+        Options = options;
+    }
+
+    internal void Bind(ulong native) => _native = native;
+
+    /// <summary>What this player asked for beyond the default (<see cref="GameInput.Play"/>).</summary>
+    public GameInputOptions Options { get; }
+
+    /// <summary>Presses <paramref name="action"/>: down for <paramref name="samples"/> samples, then up at the next one,
+    /// as a real key pressed that long.</summary>
+    /// <remarks>A press of one sample is a tap (a light attack for <see cref="GameAction.PrimaryAttack"/>); one held longer
+    /// than the game's hold time adds the hold input (its heavy attack). The answer comes at the up sample.</remarks>
+    /// <param name="action">The action.</param>
+    /// <param name="samples">Samples it stays down: 1 to 36000 (about 10 minutes).</param>
+    /// <returns>The step's answer: <see cref="GameInputResult.Ok"/> when every sample was written and the game sent it.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="action"/> is not a <see cref="GameAction"/>, or
+    /// <paramref name="samples"/> is outside 1..36000.</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> Press(GameAction action, int samples = 1) =>
+        Queue(Step(GameInputNative.StepPress, action, Samples(samples), null));
+
+    /// <summary>Presses <paramref name="action"/> with the movement stick held toward <paramref name="direction"/> while it
+    /// is down: a dodge that way for <see cref="GameAction.Dodge"/>, as a real player does it.</summary>
+    /// <remarks>The direction is the game's movement stick (<c>keen::ecs::ClientPlayerInputData.movementStick</c>), from the
+    /// camera: X right (-1 left .. 1 right), Y forward (-1 back .. 1 forward). It replaces the keys' own while the step keeps
+    /// the action down; a later step's direction wins. A build without the stick's checks (row <c>client.game_input_stick</c>
+    /// off) answers <see cref="GameInputRefusal.Unsupported"/>. Otherwise as <see cref="Press(GameAction, int)"/>.</remarks>
+    /// <param name="action">The action.</param>
+    /// <param name="direction">The stick: each component in -1..1.</param>
+    /// <param name="samples">Samples it stays down: 1 to 36000.</param>
+    /// <returns>The step's answer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="action"/> is not a <see cref="GameAction"/>,
+    /// <paramref name="direction"/> has a component outside -1..1 (or not a number), or <paramref name="samples"/> is
+    /// outside 1..36000.</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> Press(GameAction action, Vector2 direction, int samples = 1) =>
+        Queue(Step(GameInputNative.StepPress, action, Samples(samples), Stick(direction)));
+
+    /// <summary>Holds <paramref name="action"/> down from the next sample until <see cref="Release"/> (of this player) lets
+    /// it go.</summary>
+    /// <remarks>The game adds the action's hold input once it has been down longer than its hold time (a heavy attack, a
+    /// held interaction, a charged special). The answer comes when the hold ends: <see cref="GameInputResult.Ok"/> when a
+    /// <see cref="Release"/> ended it, else refused with what ended it (a closed gate, the end of the world, the player
+    /// disposed: the action goes up at once).</remarks>
+    /// <param name="action">The action.</param>
+    /// <returns>The hold's answer, when it ends.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="action"/> is not a <see cref="GameAction"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> Hold(GameAction action) => Queue(Step(GameInputNative.StepHold, action, 0, null));
+
+    /// <summary>Holds <paramref name="action"/> down with the movement stick toward <paramref name="direction"/> until
+    /// <see cref="Release"/> lets it go.</summary>
+    /// <remarks>The stick as in <see cref="Press(GameAction, Vector2, int)"/>; otherwise as
+    /// <see cref="Hold(GameAction)"/>.</remarks>
+    /// <param name="action">The action.</param>
+    /// <param name="direction">The stick: each component in -1..1.</param>
+    /// <returns>The hold's answer, when it ends.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="action"/> is not a <see cref="GameAction"/>, or
+    /// <paramref name="direction"/> has a component outside -1..1 (or not a number).</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> Hold(GameAction action, Vector2 direction) =>
+        Queue(Step(GameInputNative.StepHold, action, 0, Stick(direction)));
+
+    /// <summary>Lets go of this player's <see cref="Hold(GameAction)"/> of <paramref name="action"/>: the action goes up at the
+    /// next sample, with the game's release input (and its tap input after a short hold).</summary>
+    /// <remarks>Its answer and the hold's come at that sample. A release queued behind a
+    /// <see cref="Press(GameAction, int)"/> of the same action runs after the press has gone up, and answers
+    /// <see cref="GameInputRefusal.NotDown"/>; so does one with no hold of this player to end.</remarks>
+    /// <param name="action">The action.</param>
+    /// <returns>The step's answer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="action"/> is not a <see cref="GameAction"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> Release(GameAction action) => Queue(Step(GameInputNative.StepRelease, action, 0, null));
+
+    /// <summary>Selects the action bar's (hotbar's) slot <paramref name="slot"/> (0: the first), as a slot key does.</summary>
+    /// <remarks>Kiln writes the game's own selection input for one sample
+    /// (<c>keen::ecs::ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection</c>, an absolute slot), and the game turns
+    /// it into the slot change it sends; it clamps the slot inside the bar. A build without the action bar's checks (row
+    /// <c>client.actionbar_hold</c> off) answers <see cref="GameInputRefusal.Unsupported"/>.</remarks>
+    /// <param name="slot">The slot: 0 to 127.</param>
+    /// <returns>The step's answer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="slot"/> is outside 0..127.</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> SelectSlot(int slot)
+    {
+        if (slot is < 0 or > 127) throw new ArgumentOutOfRangeException(nameof(slot), slot, "a slot is 0..127");
+        return Queue(new GameInputNative.Step { Size = (uint)sizeof(GameInputNative.Step), Kind = GameInputNative.StepSelect, Slot = slot });
+    }
+
+    /// <summary>Moves the action bar's (hotbar's) selection by <paramref name="step"/> slots (+1 the next, -1 the previous),
+    /// as a mouse wheel notch does.</summary>
+    /// <remarks>The game's own relative selection input for one sample; the game wraps it inside the bar. Otherwise as
+    /// <see cref="SelectSlot"/>.</remarks>
+    /// <param name="step">The step: -128 to 127, not 0.</param>
+    /// <returns>The step's answer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="step"/> is 0 or outside -128..127.</exception>
+    /// <exception cref="ObjectDisposedException">The player is disposed.</exception>
+    /// <exception cref="InvalidOperationException">16 unfinished steps already.</exception>
+    public Task<GameInputResult> StepSlot(int step)
+    {
+        if (step is 0 or < -128 or > 127) throw new ArgumentOutOfRangeException(nameof(step), step, "a step is -128..127, not 0");
+        return Queue(new GameInputNative.Step
+        {
+            Size = (uint)sizeof(GameInputNative.Step),
+            Kind = GameInputNative.StepSelect,
+            Flags = GameInputNative.StepRelative,
+            Slot = step,
+        });
+    }
+
+    /// <summary>Ends the player: every action it holds goes up at once, and its unfinished steps answer
+    /// <see cref="GameInputRefusal.Ended"/>. Also when the mod unloads. Any thread; a second call does nothing.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        var native = Interlocked.Exchange(ref _native, 0);
+        var t = GameInputNative.Members;
+        // native answers the unfinished steps ENDED before unsubscribe returns (from inside a callback: at the end of the
+        // sample); a revoked owner's play ended without answers (NOT_FOUND here). What is still open is answered here.
+        if (t != null && native != 0) t->Unsubscribe(native);
+        foreach (var (id, w) in Open)
+            if (ReferenceEquals(w.Player, this) && Open.TryRemove(id, out _))
+                w.Task.TrySetResult(GameInputResult.Ending);
+        GameInput.Ended(this);
+    }
+
+    internal static void Decided(long id, in GameInputNative.Result r)
+    {
+        if (Open.TryRemove(id, out var w)) w.Task.TrySetResult(new GameInputResult(r));
+    }
+
+    private static uint Samples(int samples) =>
+        samples is >= 1 and <= (int)GameInputNative.MaxSamples
+            ? (uint)samples
+            : throw new ArgumentOutOfRangeException(nameof(samples), samples, $"samples is 1..{GameInputNative.MaxSamples}");
+
+    private static Vector2 Stick(Vector2 direction) =>
+        direction.X is >= -1f and <= 1f && direction.Y is >= -1f and <= 1f  // false for NaN
+            ? direction
+            : throw new ArgumentOutOfRangeException(nameof(direction), direction, "each component of a direction is -1..1");
+
+    private static GameInputNative.Step Step(uint kind, GameAction action, uint samples, Vector2? stick)
+    {
+        if (GameInputNative.Bit(action) == 0) throw new ArgumentOutOfRangeException(nameof(action), action, "not a GameAction");
+        return new GameInputNative.Step
+        {
+            Size = (uint)sizeof(GameInputNative.Step),
+            Kind = kind,
+            Action = (uint)action,
+            Samples = samples,
+            Flags = stick.HasValue ? GameInputNative.StepStick : 0u,
+            StickX = stick?.X ?? 0f,
+            StickY = stick?.Y ?? 0f,
+        };
+    }
+
+    private Task<GameInputResult> Queue(GameInputNative.Step step)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        var t = GameInputNative.Members;
+        var native = Volatile.Read(ref _native);
+        if (t == null || !GameInputNative.HasPlay(t) || native == 0) return Task.FromResult(GameInputResult.Ending);
+        var id = Interlocked.Increment(ref _nextStep);
+        var task = new TaskCompletionSource<GameInputResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Open[id] = new Waiting(this, task);
+        var now = new GameInputNative.Result { Size = (uint)sizeof(GameInputNative.Result) };
+        int rc;
+        try
+        {
+            rc = t->PlayStep(native, &step, (void*)(nint)id, &now);
+        }
+        catch
+        {
+            Open.TryRemove(id, out _);
+            throw;
+        }
+        // QUEUED: native answers it once through OnDoneNative (maybe already). Anything else: no answer comes for it.
+        if (rc == GameInputNative.Ok && now.Status == GameInputNative.ResultQueued) return task.Task;
+        if (!Open.TryRemove(id, out _)) return task.Task;  // Dispose answered it meanwhile
+        return rc switch
+        {
+            GameInputNative.Ok => Task.FromResult(new GameInputResult(now)),
+            GameInputNative.NotFound => Task.FromResult(GameInputResult.Ending),  // ended: disposed, or the mod unloads
+            GameInputNative.BufferTooSmall => throw new InvalidOperationException(
+                $"GameInputPlayer: {GameInputNative.MaxSteps} unfinished steps already"),
+            GameInputNative.Unavailable => throw new InvalidOperationException(
+                $"GameInput is unavailable here ({GameInput.Capability}: {Capabilities.Get(GameInput.Capability).ReasonText})"),
+            _ => throw new InvalidOperationException($"kiln.client.game_input's play_step answered {rc}"),
+        };
+    }
+}
+
+/// <summary>The answer to one <see cref="GameInputPlayer"/> step: played, or refused and why. Since Kiln
+/// 0.2.0-dev.33.18.</summary>
+public sealed record GameInputResult : IKilnResult
+{
+    internal static readonly GameInputResult Ending = new(GameInputRefusal.Ended, GameInputGate.Open);
+
+    internal GameInputResult(in GameInputNative.Result r)
+    {
+        Refusal = r.Status == GameInputNative.ResultAccepted ? GameInputRefusal.None
+            : r.Reason is >= 1 and <= 11 ? (GameInputRefusal)r.Reason : GameInputRefusal.Fault;
+        Gate = r.Gate <= (uint)GameInputGate.Unknown ? (GameInputGate)r.Gate : GameInputGate.Unknown;
+        Unchecked = Ok && (r.Flags & GameInputNative.ResultUnchecked) != 0;
+        Samples = (int)Math.Min(r.Samples, int.MaxValue);
+        Reason = Ok ? null : Words(Refusal, Gate);
+    }
+
+    private GameInputResult(GameInputRefusal refusal, GameInputGate gate)
+    {
+        Refusal = refusal;
+        Gate = gate;
+        Reason = Words(refusal, gate);
+    }
+
+    /// <summary>True when the step played: every sample of it was written, and the game's input message sent what Kiln
+    /// wrote.</summary>
+    public bool Ok => Refusal == GameInputRefusal.None;
+
+    /// <summary>Why not, in words; null when <see cref="Ok"/>.</summary>
+    public string? Reason { get; }
+
+    /// <summary>Why not, as a value; <see cref="GameInputRefusal.None"/> when <see cref="Ok"/>.</summary>
+    public GameInputRefusal Refusal { get; }
+
+    /// <summary>The gate at the sample that decided it (for a step refused at once, the gate then).</summary>
+    public GameInputGate Gate { get; }
+
+    /// <summary><see cref="Ok"/>, but the game's input message for the step's last sample was not seen (the next sample
+    /// came first), so it was not checked.</summary>
+    public bool Unchecked { get; }
+
+    /// <summary>The samples Kiln wrote for it: the down samples and the up sample (0 when it never started).</summary>
+    public int Samples { get; }
+
+    private static string Words(GameInputRefusal refusal, GameInputGate gate) => refusal switch
+    {
+        GameInputRefusal.Gate => gate switch
+        {
+            GameInputGate.NotPlaying => "no world is in play",
+            GameInputGate.GameMenu => "a game screen has the input",
+            GameInputGate.KilnUi => "Kiln's UI has the input",
+            GameInputGate.Unfocused => "the game window is not in the foreground",
+            _ => "the game's screen state is not known here",
+        },
+        GameInputRefusal.Skipped => "the game skipped its input writer for a sample of it",
+        GameInputRefusal.Changed => "the game's input message did not send what Kiln wrote",
+        GameInputRefusal.NoPlayer => "no local player in a live client world",
+        GameInputRefusal.WorldEnded => "the client world ended",
+        GameInputRefusal.Ended => "the player ended first",
+        GameInputRefusal.Unsupported => "not on this game build",
+        GameInputRefusal.Blocked => "a hold (Kiln.ToolInput) keeps it from the game",
+        GameInputRefusal.Down => "this player holds the action down already",
+        GameInputRefusal.NotDown => "this player does not hold the action down",
+        _ => "the game's input record could not be read or written",
+    };
+}
+
+/// <summary>kiln.client.game_input v3 (native/core/abi/services/kiln_client_game_input.h; v1 since 0.2.0-dev.31.30, v2's hold
+/// since 0.2.0-dev.32.16, v3's subscribe2, play and play_step since 0.2.0-dev.33.18). Byte-exact with the header: Kiln.Api.Tests' GameInputTests check every size and offset.</summary>
 internal static unsafe class GameInputNative
 {
     public const string Service = "kiln.client.game_input";
@@ -601,9 +1104,16 @@ internal static unsafe class GameInputNative
     public const uint FlagBowDrawn = 1;
     public const uint HoldActionbar = 1;  // KILN_GAME_HOLD_ACTIONBAR
     public const int V1Size = 40;         // the table up to unsubscribe (v1)
+    public const int V2Size = 48;         // ... up to hold (v2)
     public const uint MinRepeatMs = 50;
     public const int MaxSubscriptions = 64;
-    public const int ActionCount = 8;
+    public const int ActionCount = 9;
+    public const uint StepPress = 1, StepHold = 2, StepRelease = 3, StepSelect = 4;  // KILN_GAME_STEP_*
+    public const uint StepStick = 1, StepRelative = 2;                               // KILN_GAME_STEP_STICK, _RELATIVE
+    public const uint ResultQueued = 1, ResultAccepted = 2, ResultRefused = 3;       // KILN_GAME_RESULT_*
+    public const uint ResultUnchecked = 1;                                           // KILN_GAME_RESULT_UNCHECKED
+    public const int MaxSteps = 16;                                                  // KILN_GAME_PLAY_MAX_STEPS
+    public const uint MaxSamples = 36000;                                            // KILN_GAME_PLAY_MAX_SAMPLES
 
     /// <summary>The bit of an action in the masks; 0 for a value outside <see cref="GameAction"/>.</summary>
     public static uint Bit(GameAction action) => (uint)action < ActionCount ? 1u << (int)action : 0u;
@@ -625,7 +1135,25 @@ internal static unsafe class GameInputNative
         public uint Size, Flags, Release, Reserved;
     }
 
-    /// <summary>KilnClientGameInputApi (48 bytes; a v1 table ends at <see cref="V1Size"/>, before <see cref="Hold"/>).</summary>
+    /// <summary>KilnGameInputStep (32 bytes, v3).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Step
+    {
+        public uint Size, Kind, Action, Samples, Flags;
+        public int Slot;
+        public float StickX, StickY;
+    }
+
+    /// <summary>KilnGameInputResult (48 bytes, v3).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Result
+    {
+        public uint Size, Status, Reason, Gate, Flags, Samples, FirstStep, LastStep;
+        public ulong FirstSequence, LastSequence;
+    }
+
+    /// <summary>KilnClientGameInputApi (72 bytes; a v1 table ends at <see cref="V1Size"/>, before <see cref="Hold"/>; a v2
+    /// table at <see cref="V2Size"/>, before <see cref="Subscribe2"/>).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -635,10 +1163,17 @@ internal static unsafe class GameInputNative
         public delegate* unmanaged[Cdecl]<ulong, uint, uint, delegate* unmanaged[Cdecl]<Sample*, void*, byte>, void*, ulong*, int> Repeat;
         public delegate* unmanaged[Cdecl]<ulong, int> Unsubscribe;
         public delegate* unmanaged[Cdecl]<ulong, HoldSpec*, ulong*, int> Hold;  // v2: read only when HasHold
+        public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<Sample*, void*, void>, void*, ulong*, int> Subscribe2;  // v3: HasPlay
+        public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<Result*, void*, void>, ulong*, int> Play;  // v3
+        public delegate* unmanaged[Cdecl]<ulong, Step*, void*, Result*, int> PlayStep;  // v3
     }
 
-    /// <summary>The table has v2's hold (its header covers the whole <see cref="Table"/>).</summary>
-    public static bool HasHold(Table* t) => t != null && t->Header.Size >= (uint)sizeof(Table) && t->Hold != null;
+    /// <summary>The table has v2's hold (its header covers it).</summary>
+    public static bool HasHold(Table* t) => t != null && t->Header.Size >= V2Size && t->Hold != null;
+
+    /// <summary>The table has v3's subscribe2, play and play_step (its header covers the whole <see cref="Table"/>).</summary>
+    public static bool HasPlay(Table* t) =>
+        t != null && t->Header.Size >= (uint)sizeof(Table) && t->Subscribe2 != null && t->Play != null && t->PlayStep != null;
 
     private sealed record Found(IKilnBackend Backend, nint Table);
     private static volatile Found? _found;

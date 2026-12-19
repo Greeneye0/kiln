@@ -7,6 +7,10 @@
 // action's own held bit by default) and ends when the world does. v2 (0.2.0-dev.32.16): Kiln.ToolInput's internal hold
 // sends what it holds, refuses with the row's reason, and ends with its handle; a v1 table has no hold. 0.2.0-dev.32.17: the
 // held item (GameInputSample.HeldItem, GameInput.HeldItem) is the sample's held_item, null for 0 and wherever reads are false.
+// v3 (0.2.0-dev.33.18, kiln#351): GameAction.Special, the sample's gate, OnSample with GameInputOptions (subscribe2), and
+// GameInputPlayer: each step reaches play_step byte for byte, its answer completes its task (queued, refused at once, the
+// native errors), and Dispose or the mod's unload ends the play and answers what is still open; a v2 table has no plays.
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -58,7 +62,7 @@ public sealed unsafe class GameInputTests : IDisposable
     public void The_binding_is_kiln_client_game_input_h_byte_for_byte()
     {
         Assert.Equal(72, sizeof(GameInputNative.Sample));
-        Assert.Equal(48, sizeof(GameInputNative.Table));
+        Assert.Equal(72, sizeof(GameInputNative.Table));
         Assert.Equal(16, sizeof(GameInputNative.HoldSpec));
         var s = default(GameInputNative.Sample);
         Assert.Equal(4, Offset(&s, &s.Player));
@@ -82,12 +86,15 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal(32, Offset(&t, &t.Unsubscribe));
         Assert.Equal(40, Offset(&t, &t.Hold));
         Assert.Equal(GameInputNative.V1Size, Offset(&t, &t.Hold));
+        Assert.Equal((48, 56, 64), (Offset(&t, &t.Subscribe2), Offset(&t, &t.Play), Offset(&t, &t.PlayStep)));
+        Assert.Equal(GameInputNative.V2Size, Offset(&t, &t.Subscribe2));
         var h = default(GameInputNative.HoldSpec);
         Assert.Equal((4, 8, 12), (Offset(&h, &h.Flags), Offset(&h, &h.Release), Offset(&h, &h.Reserved)));
         Assert.Equal(1u, GameInputNative.HoldActionbar);
         // KILN_GAME_ACTION_* and KILN_GAME_HELD_* (Kiln.ActionKind's numbers)
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7 }, Enum.GetValues<GameAction>().Select(a => (int)a));
-        Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact", "Sneak", "Sprint" }, Enum.GetNames<GameAction>());
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 }, Enum.GetValues<GameAction>().Select(a => (int)a));
+        Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact", "Sneak", "Sprint", "Special" },
+            Enum.GetNames<GameAction>());
         Assert.Equal((0, 1, 2), ((int)ActionKind.Melee, (int)ActionKind.Bow, (int)ActionKind.Tool));
     }
 
@@ -134,12 +141,12 @@ public sealed unsafe class GameInputTests : IDisposable
     {
         var input = typeof(GameInput);
         Assert.True(input.IsAbstract && input.IsSealed);  // static
-        Assert.Equal(new[] { "Available", "HeldItem", "IsHeld", "OnSample", "Repeat", "WasPressed" },
+        Assert.Equal(new[] { "Available", "HeldItem", "IsHeld", "OnSample", "OnSample", "Play", "Repeat", "WasPressed" },
             input.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true }).Select(m => m.Name).Order());
         var sample = typeof(GameInputSample);
         Assert.True(sample.IsByRefLike);
-        Assert.Equal(new[] { "BowFullyDrawn", "HeldItem", "HeldKind", "IsHeld", "Player", "Press", "Release" },
+        Assert.Equal(new[] { "BowFullyDrawn", "Gate", "HeldItem", "HeldKind", "IsHeld", "Player", "Press", "Release" },
             sample.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true } && m is not System.Reflection.ConstructorInfo)
                 .Select(m => m.Name).Order());
@@ -201,7 +208,7 @@ public sealed unsafe class GameInputTests : IDisposable
     public void Arguments_and_native_refusals()
     {
         Assert.Throws<ArgumentNullException>(() => GameInput.OnSample(null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Repeat((GameAction)8, TimeSpan.FromMilliseconds(100)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Repeat((GameAction)9, TimeSpan.FromMilliseconds(100)));
         FakeGameInputTable.Rc = 5;  // BUFFER_TOO_SMALL
         Assert.Contains("64 subscriptions", Assert.Throws<InvalidOperationException>(() => GameInput.OnSample((ref GameInputSample s) => { })).Message);
         FakeGameInputTable.Rc = 3;  // UNAVAILABLE (a refused install)
@@ -214,6 +221,13 @@ public sealed unsafe class GameInputTests : IDisposable
     }
 
     private static void StaticHandler(ref GameInputSample sample) { }
+
+    // a step's task once it is answered (the fake answers on the test's thread: never a wait)
+    private static GameInputResult Done(Task<GameInputResult> t)
+    {
+        Assert.True(t.IsCompletedSuccessfully);
+        return t.GetAwaiter().GetResult();
+    }
 
     [Fact]
     public void IsHeld_and_WasPressed_read_the_last_fresh_sample()
@@ -448,17 +462,233 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.False(FakeGameInputTable.Ask(0, &next));
         Assert.Equal([FakeGameInputTable.HandleOf(0)], FakeGameInputTable.Unsubscribed);
     }
+
+    // ---- v3 (0.2.0-dev.33.18, kiln#351) ----
+
+    [Fact]
+    public void The_v3_binding_is_kiln_client_game_input_h_byte_for_byte()
+    {
+        Assert.Equal(32, sizeof(GameInputNative.Step));
+        Assert.Equal(48, sizeof(GameInputNative.Result));
+        var st = default(GameInputNative.Step);
+        Assert.Equal((4, 8, 12, 16, 20, 24, 28), (Offset(&st, &st.Kind), Offset(&st, &st.Action), Offset(&st, &st.Samples),
+            Offset(&st, &st.Flags), Offset(&st, &st.Slot), Offset(&st, &st.StickX), Offset(&st, &st.StickY)));
+        var r = default(GameInputNative.Result);
+        Assert.Equal((4, 8, 12, 16, 20, 24, 28, 32, 40), (Offset(&r, &r.Status), Offset(&r, &r.Reason), Offset(&r, &r.Gate),
+            Offset(&r, &r.Flags), Offset(&r, &r.Samples), Offset(&r, &r.FirstStep), Offset(&r, &r.LastStep),
+            Offset(&r, &r.FirstSequence), Offset(&r, &r.LastSequence)));
+        // KILN_GAME_STEP_*, KILN_GAME_RESULT_*, KILN_GAME_PLAY_MAX_*, KILN_GAME_INPUT_WHILE_UNFOCUSED, KILN_GAME_ACTION_SPECIAL
+        Assert.Equal((1u, 2u, 3u, 4u, 1u, 2u), (GameInputNative.StepPress, GameInputNative.StepHold, GameInputNative.StepRelease,
+            GameInputNative.StepSelect, GameInputNative.StepStick, GameInputNative.StepRelative));
+        Assert.Equal((1u, 2u, 3u, 1u), (GameInputNative.ResultQueued, GameInputNative.ResultAccepted, GameInputNative.ResultRefused,
+            GameInputNative.ResultUnchecked));
+        Assert.Equal((16, 36000u), (GameInputNative.MaxSteps, GameInputNative.MaxSamples));
+        Assert.Equal((0, 1), ((int)GameInputOptions.None, (int)GameInputOptions.WhileUnfocused));
+        Assert.Equal((8, 1u << 8), ((int)GameAction.Special, GameInputNative.Bit(GameAction.Special)));
+        // KILN_GAME_INPUT_GATE_* and KILN_GAME_REFUSED_*
+        Assert.Equal(new[] { "Open", "NotPlaying", "GameMenu", "KilnUi", "Unfocused", "Unknown" }, Enum.GetNames<GameInputGate>());
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, Enum.GetValues<GameInputGate>().Select(g => (int)g));
+        Assert.Equal(new[] { "None", "Gate", "Skipped", "Changed", "NoPlayer", "WorldEnded", "Ended", "Unsupported", "Blocked",
+            "Down", "NotDown", "Fault" }, Enum.GetNames<GameInputRefusal>());
+        Assert.Equal(Enumerable.Range(0, 12), Enum.GetValues<GameInputRefusal>().Select(g => (int)g));
+    }
+
+    [Fact]
+    public void The_v3_public_surface()
+    {
+        var player = typeof(GameInputPlayer);
+        Assert.True(player.IsSealed && typeof(IDisposable).IsAssignableFrom(player));
+        Assert.Empty(player.GetConstructors());
+        Assert.Equal(new[] { "Dispose", "Hold", "Hold", "Options", "Press", "Press", "Release", "SelectSlot", "StepSlot" },
+            player.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly)
+                .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true }).Select(m => m.Name).Order());
+        Assert.All(player.GetMethods().Where(m => m.Name is "Press" or "Hold" or "Release" or "SelectSlot" or "StepSlot"),
+            m => Assert.Equal(typeof(Task<GameInputResult>), m.ReturnType));
+        var result = typeof(GameInputResult);
+        Assert.True(result.IsSealed && typeof(IKilnResult).IsAssignableFrom(result));
+        Assert.Empty(result.GetConstructors());
+        Assert.All(new[] { "Ok", "Reason", "Refusal", "Gate", "Unchecked", "Samples" }, n => Assert.Null(result.GetProperty(n)!.SetMethod));
+        Assert.True(typeof(GameInputOptions).IsDefined(typeof(FlagsAttribute), false));
+        Assert.True(typeof(GameInput).GetMethod("Play")!.GetParameters()[0].IsOptional);
+    }
+
+    [Fact]
+    public void OnSample_with_WhileUnfocused_subscribes2_and_reads_the_samples_gate()
+    {
+        using var plain = GameInput.OnSample((ref GameInputSample s) => { }, GameInputOptions.None);
+        Assert.Equal((1, 0), (FakeGameInputTable.Subscribes, FakeGameInputTable.Subscribes2));  // None is OnSample itself
+        var gates = new List<GameInputGate>();
+        using var unfocused = GameInput.OnSample((ref GameInputSample s) =>
+        {
+            gates.Add(s.Gate);
+            s.Press(GameAction.Special);
+        }, GameInputOptions.WhileUnfocused);
+        Assert.Equal((1, 1u, 4343ul), (FakeGameInputTable.Subscribes2, FakeGameInputTable.LastFlags, FakeGameInputTable.LastOwner));
+        var sample = FakeGameInputTable.Sample(held: 0, kind: -1, flags: 0);
+        sample.Gate = 4;  // KILN_GAME_INPUT_GATE_UNFOCUSED
+        FakeGameInputTable.Raise(1, &sample);
+        Assert.Equal([GameInputGate.Unfocused], gates);
+        Assert.Equal(1u << 8, sample.Press);
+        Assert.Equal(GameInputGate.Unknown, default(GameInputSample).Gate);
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.OnSample((ref GameInputSample s) => { }, (GameInputOptions)2));
+        Assert.Throws<ArgumentNullException>(() => GameInput.OnSample(null!, GameInputOptions.WhileUnfocused));
+        unfocused.Dispose();
+        Assert.Equal([FakeGameInputTable.HandleOf(1)], FakeGameInputTable.Unsubscribed);
+        // a v2 table (a Kiln before 0.2.0-dev.33.18): no subscribe2, no plays; None still subscribes
+        ((GameInputNative.Table*)_backend.Tables[GameInputNative.Service])->Header.Size = GameInputNative.V2Size;
+        Assert.Contains("no plays", Assert.Throws<InvalidOperationException>(
+            () => GameInput.OnSample((ref GameInputSample s) => { }, GameInputOptions.WhileUnfocused)).Message);
+        Assert.Contains("no plays", Assert.Throws<InvalidOperationException>(() => GameInput.Play()).Message);
+        using var stillPlain = GameInput.OnSample((ref GameInputSample s) => { }, GameInputOptions.None);
+        Assert.True(GameInputNative.HasHold(GameInputNative.Members));
+    }
+
+    [Fact]
+    public void Play_steps_reach_play_step_byte_for_byte()
+    {
+        using var player = GameInput.Play(GameInputOptions.WhileUnfocused);
+        Assert.Equal((1, 1u, 4343ul), (FakeGameInputTable.Plays, FakeGameInputTable.LastFlags, FakeGameInputTable.LastOwner));
+        Assert.Equal(GameInputOptions.WhileUnfocused, player.Options);
+        _ = player.Press(GameAction.PrimaryAttack, 3);
+        _ = player.Press(GameAction.Dodge, new Vector2(0f, -1f));
+        _ = player.Hold(GameAction.Special);
+        _ = player.Hold(GameAction.Jump, new Vector2(0.5f, 1f));
+        _ = player.Release(GameAction.Special);
+        _ = player.SelectSlot(4);
+        _ = player.StepSlot(-1);
+        var steps = FakeGameInputTable.Steps.Select(x => x.Step).ToArray();
+        Assert.All(steps, x => Assert.Equal(32u, x.Size));
+        Assert.Equal((1u, 0u, 3u, 0u), (steps[0].Kind, steps[0].Action, steps[0].Samples, steps[0].Flags));
+        Assert.Equal((1u, 3u, 1u, 1u, 0f, -1f), (steps[1].Kind, steps[1].Action, steps[1].Samples, steps[1].Flags, steps[1].StickX, steps[1].StickY));
+        Assert.Equal((2u, 8u, 0u, 0u), (steps[2].Kind, steps[2].Action, steps[2].Samples, steps[2].Flags));
+        Assert.Equal((2u, 4u, 1u, 0.5f, 1f), (steps[3].Kind, steps[3].Action, steps[3].Flags, steps[3].StickX, steps[3].StickY));
+        Assert.Equal((3u, 8u, 0u), (steps[4].Kind, steps[4].Action, steps[4].Flags));
+        Assert.Equal((4u, 0u, 0u, 4), (steps[5].Kind, steps[5].Action, steps[5].Flags, steps[5].Slot));
+        Assert.Equal((4u, 2u, -1), (steps[6].Kind, steps[6].Flags, steps[6].Slot));
+        Assert.All(FakeGameInputTable.Steps, x => Assert.Equal(FakeGameInputTable.HandleOf(0), x.Play));
+        Assert.Equal(7, FakeGameInputTable.Steps.Select(x => x.User).Distinct().Count());  // each step its own answer
+        // the arguments Kiln.Client checks before native does
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press((GameAction)9); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press(GameAction.Jump, 0); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press(GameAction.Jump, 36001); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press(GameAction.Dodge, new Vector2(1.5f, 0f)); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Hold(GameAction.Dodge, new Vector2(float.NaN, 0f)); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Release((GameAction)(-1)); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.SelectSlot(128); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.SelectSlot(-1); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.StepSlot(0); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.StepSlot(128); });
+        Assert.Equal(7, FakeGameInputTable.Steps.Count);
+    }
+
+    [Fact]
+    public void Each_step_is_answered_once_by_its_own_result()
+    {
+        using var player = GameInput.Play();
+        Assert.Equal(0u, FakeGameInputTable.LastFlags);
+        var press = player.Press(GameAction.PrimaryAttack);
+        var hold = player.Hold(GameAction.Block);
+        Assert.False(press.IsCompleted || hold.IsCompleted);
+        FakeGameInputTable.Decide(0, new GameInputNative.Result { Size = 48, Status = 2, Gate = 0, Samples = 2, Flags = 1 });
+        Assert.True(press.IsCompletedSuccessfully);
+        Assert.Equal((true, (string?)null, GameInputRefusal.None, true, 2), (Done(press).Ok, Done(press).Reason, Done(press).Refusal,
+            Done(press).Unchecked, Done(press).Samples));
+        FakeGameInputTable.Decide(0, new GameInputNative.Result { Size = 48, Status = 3, Reason = 1 });  // a second answer: ignored
+        FakeGameInputTable.Decide(1, new GameInputNative.Result { Size = 48, Status = 3, Reason = 1, Gate = 2, Samples = 30 });
+        Assert.Equal((false, GameInputRefusal.Gate, GameInputGate.GameMenu, false, 30), (Done(hold).Ok, Done(hold).Refusal,
+            Done(hold).Gate, Done(hold).Unchecked, Done(hold).Samples));
+        Assert.Equal("a game screen has the input", Done(hold).Reason);
+        IKilnResult r = Done(hold);
+        Assert.False(r.Ok);
+        // refused at once: no done comes, the task is already answered
+        FakeGameInputTable.Now = new GameInputNative.Result { Size = 48, Status = 3, Reason = 7, Gate = 0 };
+        var special = player.Press(GameAction.Special);
+        Assert.True(special.IsCompletedSuccessfully);
+        Assert.Equal((GameInputRefusal.Unsupported, "not on this game build"), (Done(special).Refusal, Done(special).Reason));
+        FakeGameInputTable.Now = new GameInputNative.Result { Size = 48, Status = 3, Reason = 4, Gate = 1 };
+        Assert.Equal((GameInputRefusal.NoPlayer, GameInputGate.NotPlaying), (Done(player.SelectSlot(0)).Refusal, Done(player.SelectSlot(0)).Gate));
+        FakeGameInputTable.Now = default;
+        // a reason this Kiln.Client does not know reads Fault, never an undefined value
+        var odd = player.Release(GameAction.Block);
+        FakeGameInputTable.Decide(FakeGameInputTable.Steps.Count - 1, new GameInputNative.Result { Size = 48, Status = 3, Reason = 99, Gate = 77 });
+        Assert.Equal((GameInputRefusal.Fault, GameInputGate.Unknown), (Done(odd).Refusal, Done(odd).Gate));
+        // the native errors
+        FakeGameInputTable.StepRc = 5;  // BUFFER_TOO_SMALL: 16 unfinished steps
+        Assert.Contains("16 unfinished steps", Assert.Throws<InvalidOperationException>(() => { _ = player.Press(GameAction.Jump); }).Message);
+        FakeGameInputTable.StepRc = 2;  // NOT_FOUND: the play ended (the owner revoked)
+        Assert.Equal(GameInputRefusal.Ended, Done(player.Press(GameAction.Jump)).Refusal);
+        FakeGameInputTable.StepRc = 3;  // UNAVAILABLE
+        Assert.Throws<InvalidOperationException>(() => { _ = player.Press(GameAction.Jump); });
+        FakeGameInputTable.StepRc = 0;
+    }
+
+    [Fact]
+    public void Dispose_or_the_mods_unload_ends_the_play_and_answers_what_is_open()
+    {
+        var player = GameInput.Play();
+        var hold = player.Hold(GameAction.PrimaryAttack);
+        player.Dispose();
+        player.Dispose();
+        Assert.Equal([FakeGameInputTable.HandleOf(0)], FakeGameInputTable.Unsubscribed);
+        Assert.Equal(GameInputRefusal.Ended, Done(hold).Refusal);  // native answered it ENDED before unsubscribe returned
+        Assert.Throws<ObjectDisposedException>(() => { _ = player.Press(GameAction.Jump); });
+
+        // a revoked owner's play ends without answers: Kiln.Client answers what is still open
+        FakeGameInputTable.AnswerOnUnsubscribe = false;
+        var other = HostAccess.CreateContext(new ModInfo("gi-play", "gi-play", "1.0.0", Path.GetTempPath()), 4545, Path.GetTempPath());
+        ModContext.CurrentMod = other;
+        var theirs = GameInput.Play();
+        ModContext.CurrentMod = _mod;
+        var open = theirs.Hold(GameAction.Block);
+        var mine = GameInput.Play();
+        var kept = mine.Hold(GameAction.Jump);
+        other.Retire();
+        Assert.Equal(GameInputRefusal.Ended, Done(open).Refusal);
+        Assert.Equal("the player ended first", Done(open).Reason);
+        Assert.False(kept.IsCompleted);  // another mod's player is not touched
+        Assert.Contains(FakeGameInputTable.HandleOf(1), FakeGameInputTable.Unsubscribed);
+        Assert.DoesNotContain(FakeGameInputTable.HandleOf(2), FakeGameInputTable.Unsubscribed);
+        Assert.Throws<ObjectDisposedException>(() => { _ = theirs.Press(GameAction.Jump); });
+        mine.Dispose();
+        Assert.Equal(GameInputRefusal.Ended, Done(kept).Refusal);
+    }
+
+    [Fact]
+    public void Play_refuses_as_OnSample_does()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Play((GameInputOptions)4));
+        FakeGameInputTable.Rc = 5;
+        Assert.Contains("64 subscriptions", Assert.Throws<InvalidOperationException>(() => GameInput.Play()).Message);
+        FakeGameInputTable.Rc = 6;
+        Assert.Contains("unloading", Assert.Throws<InvalidOperationException>(() => GameInput.Play()).Message);
+        FakeGameInputTable.Rc = 3;
+        Assert.Contains("unavailable", Assert.Throws<InvalidOperationException>(() => GameInput.Play()).Message);
+        FakeGameInputTable.Rc = 0;
+        _backend.Features.Remove(GameInput.Capability);
+        Assert.Throws<InvalidOperationException>(() => GameInput.Play());
+        _backend.Features.Add(GameInput.Capability);
+        ModContext.CurrentMod = null;
+        Assert.Contains("mod", Assert.Throws<InvalidOperationException>(() => GameInput.Play()).Message);
+        ModContext.CurrentMod = _mod;
+        FakeBuildingTable.Server();
+        Assert.Contains("dedicated server", Assert.Throws<InvalidOperationException>(() => GameInput.Play()).Message);
+        Assert.Equal(0, FakeGameInputTable.Plays);
+    }
 }
 
-/// <summary>A fake kiln.client.game_input v1 table (kiln_client_game_input.h). Subscriptions are kept so a test can call
+/// <summary>A fake kiln.client.game_input v3 table (kiln_client_game_input.h). Subscriptions are kept so a test can call
 /// them as the native dispatch does (on the test's thread, which stands for the game's main thread).</summary>
 internal static unsafe class FakeGameInputTable
 {
     public static GameInputNative.Sample Last;
-    public static uint Reason, LastSize, LastAction, LastInterval;
+    public static uint Reason, LastSize, LastAction, LastInterval, LastFlags;
     public static GameInputNative.HoldSpec LastHold;
     public static ulong LastOwner;
-    public static int Rc, Subscribes, Repeats;
+    public static int Rc, Subscribes, Repeats, Subscribes2, Plays, StepRc;
+    public static GameInputNative.Result Now;          // play_step's out_now: Status 0 = QUEUED
+    public static bool AnswerOnUnsubscribe = true;     // unsubscribe of a play answers its open steps ENDED (native does)
+    public static readonly List<(ulong Play, GameInputNative.Step Step, nint User)> Steps = [];
+    private static readonly HashSet<int> Answered = [];
     public static readonly List<ulong> Unsubscribed = [];
     private static readonly List<(ulong Handle, nint Fn, nint Cond, nint User)> Subs = [];
     private static ulong _next;
@@ -472,7 +702,12 @@ internal static unsafe class FakeGameInputTable
         Reason = LastSize = LastAction = LastInterval = 0;
         LastHold = default;
         LastOwner = 0;
-        Rc = Subscribes = Repeats = 0;
+        Rc = Subscribes = Repeats = Subscribes2 = Plays = StepRc = 0;
+        LastFlags = 0;
+        Now = default;
+        AnswerOnUnsubscribe = true;
+        Steps.Clear();
+        Answered.Clear();
         Unsubscribed.Clear();
         Subs.Clear();
     }
@@ -490,7 +725,19 @@ internal static unsafe class FakeGameInputTable
         t->Repeat = &RepeatFn;
         t->Unsubscribe = &UnsubscribeFn;
         t->Hold = &HoldFn;
+        t->Subscribe2 = &Subscribe2Fn;
+        t->Play = &PlayFn;
+        t->PlayStep = &PlayStepFn;
         return (nint)t;
+    }
+
+    // A play's step is decided: its done, as kiln.client.game_input calls it (once; a second call stands for a stray one).
+    public static void Decide(int step, GameInputNative.Result r)
+    {
+        var (play, _, user) = Steps[step];
+        Answered.Add(step);
+        var done = (delegate* unmanaged[Cdecl]<GameInputNative.Result*, void*, void>)Subs.Find(s => s.Handle == play).Fn;
+        done(&r, (void*)user);
     }
 
     // The native dispatch: a live subscription's fn, as kiln.client.game_input calls it.
@@ -568,6 +815,53 @@ internal static unsafe class FakeGameInputTable
     {
         if (Unsubscribed.Contains(handle) || !Subs.Exists(s => s.Handle == handle)) return 2;
         Unsubscribed.Add(handle);
+        if (AnswerOnUnsubscribe)
+            for (var i = 0; i < Steps.Count; i++)
+                if (Steps[i].Play == handle && !Answered.Contains(i))
+                    Decide(i, new GameInputNative.Result { Size = 48, Status = 3, Reason = 6 });  // ENDED
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Subscribe2Fn(ulong owner, uint flags, delegate* unmanaged[Cdecl]<GameInputNative.Sample*, void*, void> fn, void* user,
+                                    ulong* out_)
+    {
+        LastOwner = owner;
+        LastFlags = flags;
+        *out_ = 0;
+        if (Rc != 0) return Rc;
+        Subscribes2++;
+        *out_ = ++_next;
+        Subs.Add((*out_, (nint)fn, 0, (nint)user));
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlayFn(ulong owner, uint flags, delegate* unmanaged[Cdecl]<GameInputNative.Result*, void*, void> done, ulong* out_)
+    {
+        LastOwner = owner;
+        LastFlags = flags;
+        *out_ = 0;
+        if (Rc != 0) return Rc;
+        Plays++;
+        *out_ = ++_next;
+        Subs.Add((*out_, (nint)done, 0, 0));
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlayStepFn(ulong play, GameInputNative.Step* step, void* user, GameInputNative.Result* now)
+    {
+        if (step->Size < 32 || now->Size < 48) return 1;
+        if (StepRc != 0) return StepRc;
+        if (Unsubscribed.Contains(play) || !Subs.Exists(s => s.Handle == play)) return 2;
+        if (Now.Status != 0)
+        {
+            *now = Now;  // refused at once: no done for it
+            return 0;
+        }
+        Steps.Add((play, *step, (nint)user));
+        now->Status = 1;  // QUEUED
         return 0;
     }
 }
