@@ -6,7 +6,9 @@
 //    wraps on KILN_WORLD_SERVER's collider and move_colliders), replaces the 32-byte pose pointer with a thread-local
 //    copy whose scale (+0x0c) is multiplied by BodyShape.Colliders, updates record+scale, and flips shapes[0]'s cached
 //    template hash when shape_count > 0 and the scale changed so Jolt shapes rebuild cleanly. CurrentTransform.scale is
-//    never written, so vanilla clients never see the size (owner decision D1).
+//    never written, so vanilla clients never see the size (owner decision D1). A record of the game's collider mirror
+//    (its flags hold body/collider.mirror_flag) takes the source record's scale, already multiplied here, so it is never
+//    multiplied again, only rebuilt when that scale changed (kbody_phys::plan_collider).
 //  - Step & movement collider (visuals.body_step, server & client prediction): BEFORE subscription on
 //    rules.resolveActorCollider (rules/ResolveActorCollider). Replaces arg5 ({Locomotion*, MovementColliderConfig*})
 //    with a thread-local 2-pointer array pointing at a per-call scaled copy of keen::ecs::MovementColliderConfig
@@ -168,11 +170,11 @@ int guarded_read_u32(const void* base, uint32_t off, uint32_t* out) noexcept {
     }
 }
 
-int guarded_prepare_collider(void* record, const void* pose, const kbody_phys::ColliderLayout* layout, float factor,
-                             float out_pose[8], bool* out_rebuilt) noexcept {
+int guarded_plan_collider(void* record, const void* pose, const kbody_phys::ColliderLayout* layout,
+                          kbody_phys::Factors f, uint8_t entry_flags, float out_pose[8], bool* out_rebuilt) noexcept {
     __try {
-        return kbody_phys::prepare_collider_pose(static_cast<uint8_t*>(record), static_cast<const float*>(pose),
-                                                 *layout, factor, out_pose, out_rebuilt)
+        return kbody_phys::plan_collider(static_cast<uint8_t*>(record), static_cast<const float*>(pose), *layout, f,
+                                         entry_flags, out_pose, out_rebuilt)
                    ? 1
                    : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -320,7 +322,7 @@ void on_shape_builder_before(gf::visuals::bodyShapeBuilder::BeforeEvent& ev) {
     if (f.colliders == 1.f && !(flags & kbody_phys::kEntryResetPending)) return;
 
     bool rebuilt = false;
-    const int rc = guarded_prepare_collider(ev.record, ev.pose, &g_collider_layout, f.colliders, t_collider_pose, &rebuilt);
+    const int rc = guarded_plan_collider(ev.record, ev.pose, &g_collider_layout, f, flags, t_collider_pose, &rebuilt);
     if (rc < 0) {
         g_colliders_faulted.store(true, std::memory_order_release);
         return;
@@ -613,18 +615,20 @@ void physics_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
         report(kCollidersRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
                "sigdb feature visuals.body_colliders (body/ShapeBuilder) is off on this build");
     } else {
-        uint32_t off_entity = 0, off_sc = 0, off_th = 0, off_scale = 0;
+        uint32_t off_entity = 0, off_sc = 0, off_th = 0, off_scale = 0, off_flags = 0, mirror_bit = 0;
         const bool consts_ok = cst("body/collider.entity_id", &off_entity) &&
                                cst("body/collider.shape_count", &off_sc) &&
                                cst("body/collider.template_hash", &off_th) && cst("body/collider.scale", &off_scale) &&
-                               kbody_phys::collider_layout(off_entity, off_sc, off_th, off_scale, &g_collider_layout);
+                               cst("body/collider.flags", &off_flags) && cst("body/collider.mirror_flag", &mirror_bit) &&
+                               kbody_phys::collider_layout(off_entity, off_sc, off_th, off_scale, off_flags, mirror_bit,
+                                                           &g_collider_layout);
         const bool hosted_wraps_ok =
             g_is_dedicated_server ||
             (world && world->header.size >= offsetof(KilnWorldApi, game_program_wrap) + sizeof(void*) &&
              world->game_program_find && world->game_program_wrap && world->game_program_unwrap);
         if (!consts_ok) {
             report(kCollidersRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
-                   "collider record constants (entity_id, shape_count, template_hash, scale) are missing");
+                   "collider record constants (entity_id, shape_count, template_hash, scale, flags, mirror_flag) are missing");
         } else if (!hosted_wraps_ok) {
             report(kCollidersRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                    "kiln.world server program wraps are required on hosted clients to separate server colliders");

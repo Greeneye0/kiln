@@ -6,11 +6,16 @@ python3 -I native/services/visuals/tests/body_physics_sigdb_test.py
 
 Verifies:
   1. visuals.body_colliders (server.d/body-physics.json) on all 5 servers and all 6 clients (11 exes):
-     - body/ShapeBuilder, @body/ShapeBuilder.template_hash, @body/ColliderCreate.entity_id
-     - constants: body/collider.entity_id (0x54), shape_count (0x50), template (0x68), template_hash (0x04), scale (0x74)
+     - body/ShapeBuilder, @body/ShapeBuilder.template_hash, @body/ColliderCreate.entity_id, @body/ColliderMirror.flags
+     - constants: body/collider.entity_id (0x54), shape_count (0x50), template (0x68), template_hash (0x04), scale (0x74),
+       flags (0x78), mirror_flag (2)
+     - the collider mirror: both of its ShapeBuilder calls target body/ShapeBuilder, the made record gets the mirror bit
+       before the call, and the pose scale it passes is the source record's +scale (why the hook never multiplies a
+       mirror record again)
      - Capstone verification of ShapeBuilder prologue (safe for entry detour: no branch into entry+1..entry+13),
        reads of [rcx + shape_count], [rcx + template], and [r13 + template_hash]
-     - 1-byte mutation turns visuals.body_colliders off cleanly
+     - 1-byte mutations (ShapeBuilder's shape_count displacement, the mirror bit, the mirror's call target) turn
+       visuals.body_colliders off cleanly
   2. visuals.body_camera (client.d/body-camera.json) on all 6 clients:
      - body/CameraEvaluateProfile, @body/CameraEvaluateProfile.distance, @body/CameraProfileOffsets
      - constants: body/camera.pivot_y (0x30), local_xy (0x34), local_z (0x3c), distance (0x40)
@@ -56,7 +61,13 @@ COLLIDER_CONSTS = {
     "body/collider.template": 0x68,
     "body/collider.template_hash": 0x04,
     "body/collider.scale": 0x74,
+    "body/collider.flags": 0x78,
+    "body/collider.mirror_flag": 2,
 }
+MIRROR_MADE = ("80 48 78 02 4C 8D 85 ?? ?? ?? ?? 41 8B 4E 54 48 8D 95 ?? ?? ?? ?? 89 48 54 4C 8B CE 41 8B 4E 60 89 48 60 "
+               "49 8B 4E 68 48 89 48 68 48 8B C8 C6 85 ?? ?? ?? ?? 00 E8")
+MIRROR_REUSED = ("48 8B 09 F6 41 78 02 0F 84 ?? ?? ?? ?? 49 8B 46 68 4C 8D 85 ?? ?? ?? ?? 4C 8B CE 48 89 41 68 48 8D 95 ?? ?? "
+                 "?? ?? C6 85 ?? ?? ?? ?? 00 E8")
 CAMERA_CONSTS = {
     "body/camera.pivot_y": 0x30,
     "body/camera.local_xy": 0x34,
@@ -134,6 +145,29 @@ def make_case(side, steam, path):
                     if self.cs.reg_name(m.base) == "r13" and m.disp == 0x04:
                         saw_th = True
             self.assertTrue(saw_sc and saw_tpl and saw_th, f"{side}-{steam}: sc={saw_sc} tpl={saw_tpl} th={saw_th}")
+
+        def test_collider_mirror_sites(self):
+            sb = self.symbols["body/ShapeBuilder"]["rva"]
+            self.assertTrue(self.symbols["@body/ColliderMirror.flags"]["ok"], f"{side}-{steam}: mirror anchor")
+            for pattern in (MIRROR_MADE, MIRROR_REUSED):
+                hits = self.image.find(pattern, limit=2)
+                self.assertEqual(len(hits), 1, f"{side}-{steam}: {pattern[:20]}")
+                call = hits[0] + len(pattern.split()) - 1
+                target = call + 5 + int.from_bytes(self.image.img[call + 1:call + 5], "little", signed=True)
+                self.assertEqual(target, sb, f"{side}-{steam}: mirror call at 0x{call:x} goes to 0x{target:x}")
+            # the reused record's pose scale is the source record's +scale: movss xmm0, [r14 + 0x74] just before
+            reuse = self.image.find(MIRROR_REUSED, limit=2)[0]
+            insns = list(self.cs.disasm(self.image.img[reuse - 0x60:reuse], reuse - 0x60))
+            saw = any(i.mnemonic == "movss" and i.operands[1].type == X86_OP_MEM and
+                      self.cs.reg_name(i.operands[1].mem.base) == "r14" and i.operands[1].mem.disp == 0x74
+                      for i in insns if len(i.operands) == 2)
+            self.assertTrue(saw, f"{side}-{steam}: mirror pose scale is not read from the source record's +scale")
+
+        def test_collider_mirror_mutations_turn_feature_off(self):
+            made = self.image.find(MIRROR_MADE, limit=2)[0]
+            for at, what in ((made + 3, "mirror bit"), (made + len(MIRROR_MADE.split()), "mirror call target")):
+                _, _, feats_after = Resolver(flip_byte(self.image, at), self.doc).run()
+                self.assertFalse(feats_after.get("visuals.body_colliders"), f"{side}-{steam}: {what} flip left it on")
 
         def test_colliders_mutation_turns_feature_off(self):
             rva = self.symbols["body/ShapeBuilder"]["rva"]

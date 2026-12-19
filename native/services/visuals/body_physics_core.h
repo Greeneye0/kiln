@@ -10,6 +10,10 @@
 //  - prepare_collider_pose: builds a thread-local pose copy scaled by BodyShape.Colliders and triggers a clean Jolt
 //    rebuild (updating record.scale and flipping shapes[0].template_hash when shape_count > 0) whenever the effective
 //    scale changes, without ever writing CurrentTransform.scale.
+//  - plan_collider: the ShapeBuilder BEFORE hook's whole decision for one call. A row of 1 (or no row) leaves the call
+//    and the record alone; a mirror record (made by the game's collider mirror, whose pose scale is the source record's
+//    scale, which this hook already keeps at the effective scale) is never multiplied again, only rebuilt when that
+//    scale changed.
 //  - scale_move_collider: scales a per-call copy of keen::ecs::MovementColliderConfig (width/height by Colliders,
 //    maxStepHeightVoxels/Props by Step) without touching the game's shared template.
 //  - scale_camera_profile: scales the evaluated 3C camera profile's pivot world Y, local offset XYZ, and boom distance
@@ -322,6 +326,8 @@ struct ColliderLayout {
     uint32_t shape_count = 0;    // body/collider.shape_count
     uint32_t template_hash = 0;  // body/collider.template_hash
     uint32_t scale = 0;          // body/collider.scale
+    uint32_t flags = 0;          // body/collider.flags (u8)
+    uint8_t mirror_bit = 0;      // body/collider.mirror_flag: a mirror record's bit in flags
     bool ok = false;
 };
 
@@ -330,19 +336,24 @@ inline bool ranges_overlap(uint32_t a, uint32_t asz, uint32_t b, uint32_t bsz) {
 }
 
 inline bool collider_layout(uint32_t entity_id, uint32_t shape_count, uint32_t template_hash, uint32_t scale,
-                            ColliderLayout* out) {
+                            uint32_t flags, uint32_t mirror_bit, ColliderLayout* out) {
     if (!out) return false;
     if (entity_id + 4 > kColliderRecordMax || shape_count + 1 > kColliderRecordMax ||
-        template_hash + 4 > kColliderRecordMax || scale + 4 > kColliderRecordMax)
+        template_hash + 4 > kColliderRecordMax || scale + 4 > kColliderRecordMax || flags + 1 > kColliderRecordMax)
         return false;
-    if (ranges_overlap(entity_id, 4, shape_count, 1) || ranges_overlap(entity_id, 4, template_hash, 4) ||
-        ranges_overlap(entity_id, 4, scale, 4) || ranges_overlap(shape_count, 1, template_hash, 4) ||
-        ranges_overlap(shape_count, 1, scale, 4) || ranges_overlap(template_hash, 4, scale, 4))
-        return false;
+    // exactly one bit of the u8 flags byte
+    if (mirror_bit == 0 || mirror_bit > 0x80u || (mirror_bit & (mirror_bit - 1)) != 0) return false;
+    const uint32_t off[5] = {entity_id, shape_count, template_hash, scale, flags};
+    const uint32_t len[5] = {4, 1, 4, 4, 1};
+    for (int i = 0; i < 5; ++i)
+        for (int j = i + 1; j < 5; ++j)
+            if (ranges_overlap(off[i], len[i], off[j], len[j])) return false;
     out->entity_id = entity_id;
     out->shape_count = shape_count;
     out->template_hash = template_hash;
     out->scale = scale;
+    out->flags = flags;
+    out->mirror_bit = static_cast<uint8_t>(mirror_bit);
     out->ok = true;
     return true;
 }
@@ -384,6 +395,27 @@ inline bool prepare_collider_pose(uint8_t* record, const float orig_pose[8], con
         if (out_rebuilt) *out_rebuilt = true;
     }
     return true;
+}
+
+// The ShapeBuilder BEFORE hook's decision for one call on a record whose entity has published factors `f` and table
+// entry flags `entry_flags`. Returns true iff the caller substitutes `out_pose` as ShapeBuilder's pose.
+//  - Colliders 1 and no pending reset: nothing is read past the flags check and nothing is written (the game's call).
+//  - A mirror record (record + flags has mirror_bit): the game's collider mirror copies a main-world collider into a
+//    second ColliderWorld with the SOURCE record's scale (+scale) as its pose scale. This hook keeps that source scale at
+//    the effective (already multiplied) scale, so the mirror's pose is never multiplied again; the mirror record is only
+//    rebuilt when that scale differs from the one it was built at (factor 1 against its own +scale), and its pose stays
+//    the game's.
+//  - Anything else: prepare_collider_pose with the entity's factor.
+inline bool plan_collider(uint8_t* record, const float pose[8], const ColliderLayout& l, const Factors& f,
+                          uint8_t entry_flags, float out_pose[8], bool* out_rebuilt = nullptr) {
+    if (out_rebuilt) *out_rebuilt = false;
+    if (!record || !pose || !out_pose || !l.ok) return false;
+    if (f.colliders == 1.f && !(entry_flags & kEntryResetPending)) return false;
+    if (record[l.flags] & l.mirror_bit) {
+        (void)prepare_collider_pose(record, pose, l, 1.f, out_pose, out_rebuilt);
+        return false;
+    }
+    return prepare_collider_pose(record, pose, l, f.colliders, out_pose, out_rebuilt);
 }
 
 // ---- 2. Step height & movement collider (rules/ResolveActorCollider, keen::ecs::MovementColliderConfig) ----

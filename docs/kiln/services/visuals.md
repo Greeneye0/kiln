@@ -321,7 +321,9 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   changes. `CurrentTransform.scale` is never written, so players without Kiln never see the size. On hosted clients,
   BEFORE/AFTER wraps on `KILN_WORLD_SERVER`'s `collider` and `move_colliders` identify the server `ColliderWorld*` so
   `collider_client` (which already reads `RenderTransform`) is left alone. When a factor returns to 1, the entry stays
-  armed as reset-pending so the Jolt shape rebuilds back to 1 before disarming.
+  armed as reset-pending so the Jolt shape rebuilds back to 1 before disarming. The game's collider mirror (a second
+  collider world that copies nearby colliders) takes the source collider's scale, which already carries the factor, so
+  Kiln never multiplies a mirror record again; it only rebuilds one when the source's scale changed.
 - **Step height and movement collider** (`visuals.body_step`, server and client prediction): a lazy BEFORE subscription on
   `rules.resolveActorCollider` (`rules/ResolveActorCollider`) replaces `arg5` (`{Locomotion*, MovementColliderConfig*}`)
   with a thread-local 2-pointer array pointing to a scaled copy of `keen::ecs::MovementColliderConfig` (`width` and `height`

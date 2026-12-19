@@ -164,11 +164,16 @@ void collider_resets() {
 
 void collider_pose_math() {
     kbody_phys::ColliderLayout bad;
-    check(!kbody_phys::collider_layout(0x50, 0x50, 0x04, 0x74, &bad), "overlapping collider offsets rejected");
-    check(!kbody_phys::collider_layout(0x100, 0x50, 0x04, 0x74, &bad), "out-of-bounds collider offset rejected");
+    check(!kbody_phys::collider_layout(0x50, 0x50, 0x04, 0x74, 0x78, 2, &bad), "overlapping collider offsets rejected");
+    check(!kbody_phys::collider_layout(0x54, 0x50, 0x04, 0x74, 0x77, 2, &bad), "flags overlapping scale rejected");
+    check(!kbody_phys::collider_layout(0x54, 0x50, 0x04, 0x74, 0x78, 0, &bad), "no mirror bit rejected");
+    check(!kbody_phys::collider_layout(0x54, 0x50, 0x04, 0x74, 0x78, 3, &bad), "two mirror bits rejected");
+    check(!kbody_phys::collider_layout(0x54, 0x50, 0x04, 0x74, 0x78, 0x100, &bad), "mirror bit past a byte rejected");
+    check(!kbody_phys::collider_layout(0x100, 0x50, 0x04, 0x74, 0x78, 2, &bad), "out-of-bounds collider offset rejected");
 
     kbody_phys::ColliderLayout l;
-    check(kbody_phys::collider_layout(0x54, 0x50, 0x04, 0x74, &l) && l.ok, "valid collider layout");
+    check(kbody_phys::collider_layout(0x54, 0x50, 0x04, 0x74, 0x78, 2, &l) && l.ok && l.flags == 0x78 && l.mirror_bit == 2,
+          "valid collider layout");
 
     uint8_t record[128]{};
     const uint32_t entity = 17;
@@ -223,6 +228,70 @@ void collider_pose_math() {
     // 5. Next tick at factor 1.0 -> complete no-op
     check(!kbody_phys::prepare_collider_pose(record, orig_pose, l, 1.f, out_pose, &rebuilt), "already vanilla is no-op");
     check(!rebuilt, "no-op does not rebuild");
+}
+
+// The game's collider mirror (docs/re/character-editor-body.md 3.2) copies a main-world record into a second
+// ColliderWorld and calls ShapeBuilder with the SOURCE record's +scale as its pose scale: the hook keeps that at the
+// effective scale, so a mirror record must never be multiplied again, only rebuilt when that scale changes.
+void collider_mirror() {
+    kbody_phys::ColliderLayout l;
+    check(kbody_phys::collider_layout(0x54, 0x50, 0x04, 0x74, 0x78, 2, &l), "layout");
+    const uint32_t hash = 0xCAFE0000u;
+    float out_pose[8]{};
+    bool rebuilt = false;
+
+    // The main record at factor 2: built at 2, its +scale becomes 2 (what the mirror reads as its pose scale).
+    uint8_t src[128]{};
+    const float one = 1.f;
+    std::memcpy(src + 0x74, &one, 4);
+    const float game_pose[8] = {1.f, 2.f, 3.f, 1.f, 0.f, 0.f, 0.f, 1.f};
+    const kbody_phys::Factors two{2.f, 1.f, 1.f};
+    check(kbody_phys::plan_collider(src, game_pose, l, two, 0, out_pose, &rebuilt) && near(out_pose[3], 2.f) && rebuilt,
+          "main record scaled by its factor");
+    float src_scale = 0.f;
+    std::memcpy(&src_scale, src + 0x74, 4);
+    check(near(src_scale, 2.f), "main record +scale is the effective scale");
+
+    // A new mirror record (allocator: shape_count 0, flags bit set, +scale not initialized): pose scale = source +scale.
+    uint8_t mir[128];
+    std::memset(mir, 0xA5, sizeof mir);
+    mir[0x50] = 0;
+    mir[0x78] = 2;
+    std::memcpy(mir + 0x04, &hash, 4);
+    const float mirror_pose[8] = {1.f, 2.f, 3.f, src_scale, 0.f, 0.f, 0.f, 1.f};
+    float before[8];
+    std::memcpy(before, mirror_pose, sizeof before);
+    check(!kbody_phys::plan_collider(mir, mirror_pose, l, two, 0, out_pose, &rebuilt), "mirror pose never substituted");
+    check(std::memcmp(before, mirror_pose, sizeof before) == 0, "mirror pose untouched (no second multiply)");
+    float mir_scale = 0.f;
+    uint32_t th = 0;
+    std::memcpy(&mir_scale, mir + 0x74, 4);
+    std::memcpy(&th, mir + 0x04, 4);
+    check(near(mir_scale, 2.f) && th == hash, "new mirror record: +scale is its built scale, no flip before shapes");
+
+    // Built (shape_count 1), same source scale: nothing happens.
+    mir[0x50] = 1;
+    uint8_t snap[128];
+    std::memcpy(snap, mir, sizeof snap);
+    check(!kbody_phys::plan_collider(mir, mirror_pose, l, two, 0, out_pose, &rebuilt) && !rebuilt &&
+              std::memcmp(snap, mir, sizeof snap) == 0,
+          "steady mirror record is left byte for byte");
+
+    // The factor goes back to 1: the main record rebuilds to 1 (reset pending), then the mirror sees source +scale 1 and
+    // rebuilds to 1 too, still without its pose being touched.
+    const kbody_phys::Factors unit{1.f, 1.f, 1.f};
+    src[0x50] = 1;
+    check(kbody_phys::plan_collider(src, game_pose, l, unit, kbody_phys::kEntryResetPending, out_pose, &rebuilt) &&
+              rebuilt && near(out_pose[3], 1.f),
+          "main record rebuilds back to 1");
+    std::memcpy(&src_scale, src + 0x74, 4);
+    const float mirror_pose1[8] = {1.f, 2.f, 3.f, src_scale, 0.f, 0.f, 0.f, 1.f};
+    check(!kbody_phys::plan_collider(mir, mirror_pose1, l, unit, kbody_phys::kEntryResetPending, out_pose, &rebuilt) &&
+              rebuilt,
+          "mirror record rebuilds when the source scale changed");
+    std::memcpy(&mir_scale, mir + 0x74, 4);
+    std::memcpy(&th, mir + 0x04, 4);
+    check(near(mir_scale, 1.f) && th == (hash ^ 1u), "mirror record flips its hash to rebuild at 1");
 }
 
 void move_collider_math() {
@@ -384,6 +453,7 @@ int main(int argc, char** argv) {
         owners_rules();
         collider_resets();
         collider_pose_math();
+        collider_mirror();
         move_collider_math();
         camera_profile_math();
     }

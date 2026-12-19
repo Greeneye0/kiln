@@ -457,7 +457,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_body_physics.h:59",
-        "native/services/visuals/body_physics.cpp:590",
+        "native/services/visuals/body_physics.cpp:592",
         "native/services/visuals/visuals.cpp:1482",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
@@ -481,19 +481,21 @@
           "body/collider.entity_id",
           "body/collider.shape_count",
           "body/collider.template_hash",
-          "body/collider.scale"
+          "body/collider.scale",
+          "body/collider.flags",
+          "body/collider.mirror_flag"
         ]
       },
       "hooks": [
         {
           "symbol": "body/ShapeBuilder",
           "mode": "steer",
-          "at": "native/services/visuals/body_physics.cpp:431"
+          "at": "native/services/visuals/body_physics.cpp:433"
         }
       ],
       "writes": [
         {
-          "what": "Thread-local 32-byte collider pose copy (+0x0c scale), record+scale (+0x74) and shapes[0].template_hash (+0x04, flipped to force Jolt ScaledShape rebuild when scale changed); CurrentTransform.scale is never written",
+          "what": "Thread-local 32-byte collider pose copy (+0x0c scale), record+scale (+0x74) and shapes[0].template_hash (+0x04, flipped to force Jolt ScaledShape rebuild when scale changed); a collider mirror record (flags +0x78 has the mirror bit) keeps the game's pose (it already carries the source record's scale) and only gets the same rebuild when that scale changed; CurrentTransform.scale is never written",
           "via": [
             "body/ShapeBuilder"
           ],
@@ -501,9 +503,11 @@
             "body/collider.entity_id",
             "body/collider.shape_count",
             "body/collider.template_hash",
-            "body/collider.scale"
+            "body/collider.scale",
+            "body/collider.flags",
+            "body/collider.mirror_flag"
           ],
-          "at": "native/services/visuals/body_physics.cpp:323"
+          "at": "native/services/visuals/body_physics.cpp:325"
         }
       ],
       "api": [
@@ -514,13 +518,13 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/body-physics.json:1",
-        "native/services/visuals/body_physics.cpp:296",
-        "native/services/visuals/body_physics.cpp:608",
-        "native/services/visuals/body_physics_core.h:355",
+        "native/services/visuals/body_physics.cpp:298",
+        "native/services/visuals/body_physics.cpp:610",
+        "native/services/visuals/body_physics_core.h:366",
         "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:496"
       ],
       "confidence": "checked",
-      "note": "char-1b2-body (0.2.0-dev.33): lazy BEFORE subscription on visuals.bodyShapeBuilder (kiln.gate.functions) for server-world colliders only (hosted clients isolate KILN_WORLD_SERVER's ColliderWorld* via wraps on collider and move_colliders so collider_client is untouched). Reset-pending entries remain armed until Jolt rebuilds back to scale 1. Static proof on all 11 measured exes and host tests (ASan/UBSan + TSan); not seen in a real game."
+      "note": "char-1b2-body (0.2.0-dev.33): lazy BEFORE subscription on visuals.bodyShapeBuilder (kiln.gate.functions) for server-world colliders only (hosted clients isolate KILN_WORLD_SERVER's ColliderWorld* via wraps on collider and move_colliders so collider_client is untouched). Reset-pending entries remain armed until Jolt rebuilds back to scale 1. The game's collider mirror passes the source record's scale, so its records are never multiplied a second time (anchored by @body/ColliderMirror.flags). Static proof on all 11 measured exes and host tests (ASan/UBSan + TSan); not seen in a real game."
     },
     "visuals.body_step": {
       "kind": "service-row",
@@ -547,7 +551,7 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "steer",
-          "at": "native/services/visuals/body_physics.cpp:463"
+          "at": "native/services/visuals/body_physics.cpp:465"
         }
       ],
       "writes": [
@@ -563,7 +567,7 @@
             "keen::ecs::MovementColliderConfig.maxStepHeightVoxels",
             "keen::ecs::MovementColliderConfig.maxStepHeightProps"
           ],
-          "at": "native/services/visuals/body_physics.cpp:346"
+          "at": "native/services/visuals/body_physics.cpp:348"
         }
       ],
       "api": [
@@ -574,10 +578,10 @@
         "KilnBodyPhysicsApi.set_shapes"
       ],
       "evidence": [
-        "native/services/visuals/body_physics.cpp:331",
-        "native/services/visuals/body_physics.cpp:382",
-        "native/services/visuals/body_physics.cpp:640",
-        "native/services/visuals/body_physics_core.h:429"
+        "native/services/visuals/body_physics.cpp:333",
+        "native/services/visuals/body_physics.cpp:384",
+        "native/services/visuals/body_physics.cpp:644",
+        "native/services/visuals/body_physics_core.h:461"
       ],
       "confidence": "checked",
       "note": "char-1b2-body (0.2.0-dev.33): lazy BEFORE subscription on rules.resolveActorCollider (kiln.gate.functions) on server and Kiln client prediction; composes cleanly with other subscribers such as noclip. Host tests (ASan/UBSan + TSan); not seen in a real game."
@@ -605,7 +609,7 @@
         {
           "symbol": "body/CameraEvaluateProfile",
           "mode": "steer",
-          "at": "native/services/visuals/body_physics.cpp:495"
+          "at": "native/services/visuals/body_physics.cpp:497"
         }
       ],
       "writes": [
@@ -620,7 +624,7 @@
             "body/camera.local_z",
             "body/camera.distance"
           ],
-          "at": "native/services/visuals/body_physics.cpp:360"
+          "at": "native/services/visuals/body_physics.cpp:362"
         }
       ],
       "api": [
@@ -631,9 +635,9 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/body-camera.json:1",
-        "native/services/visuals/body_physics.cpp:354",
-        "native/services/visuals/body_physics.cpp:654",
-        "native/services/visuals/body_physics_core.h:475"
+        "native/services/visuals/body_physics.cpp:356",
+        "native/services/visuals/body_physics.cpp:658",
+        "native/services/visuals/body_physics_core.h:507"
       ],
       "confidence": "checked",
       "note": "char-1b2-body (0.2.0-dev.33): lazy AFTER subscription on visuals.cameraEvaluateProfile (kiln.gate.functions) for the local player on Kiln clients; off on dedicated servers (wrong side). Static proof on all 6 measured client builds and host tests (ASan/UBSan + TSan); not seen in a real client."

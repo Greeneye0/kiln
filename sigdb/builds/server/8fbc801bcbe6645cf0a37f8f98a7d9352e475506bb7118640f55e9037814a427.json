@@ -44,8 +44,8 @@
     }
   },
   "declared": {
-    "symbols": 1352,
-    "constants": 1427,
+    "symbols": 1353,
+    "constants": 1429,
     "features": 323
   },
   "features": {
@@ -1255,6 +1255,8 @@
     "assets/svc.reader": "0x8",
     "assets/svc.submit": "0x808",
     "body/collider.entity_id": "0x54",
+    "body/collider.flags": "0x78",
+    "body/collider.mirror_flag": "0x2",
     "body/collider.scale": "0x74",
     "body/collider.shape_count": "0x50",
     "body/collider.template": "0x68",
@@ -2808,11 +2810,14 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@body/ColliderCreate.entity_id": "static",
+        "@body/ColliderMirror.flags": "static",
         "@body/ShapeBuilder.template_hash": "static",
         "body/ShapeBuilder": "static"
       },
       "constants": {
         "body/collider.entity_id": "static",
+        "body/collider.flags": "static",
+        "body/collider.mirror_flag": "static",
         "body/collider.shape_count": "static",
         "body/collider.template_hash": "static"
       },

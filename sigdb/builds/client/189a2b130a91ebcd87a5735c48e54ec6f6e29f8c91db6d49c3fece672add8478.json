@@ -64,8 +64,8 @@
     }
   },
   "declared": {
-    "symbols": 2445,
-    "constants": 2681,
+    "symbols": 2446,
+    "constants": 2683,
     "features": 522
   },
   "features": {
@@ -2196,6 +2196,8 @@
     "body/camera.local_z": "0x3c",
     "body/camera.pivot_y": "0x30",
     "body/collider.entity_id": "0x54",
+    "body/collider.flags": "0x78",
+    "body/collider.mirror_flag": "0x2",
     "body/collider.scale": "0x74",
     "body/collider.shape_count": "0x50",
     "body/collider.template": "0x68",
@@ -5196,11 +5198,14 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@body/ColliderCreate.entity_id": "static",
+        "@body/ColliderMirror.flags": "static",
         "@body/ShapeBuilder.template_hash": "static",
         "body/ShapeBuilder": "static"
       },
       "constants": {
         "body/collider.entity_id": "static",
+        "body/collider.flags": "static",
+        "body/collider.mirror_flag": "static",
         "body/collider.shape_count": "static",
         "body/collider.template_hash": "static"
       },

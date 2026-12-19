@@ -143,7 +143,20 @@ the move passes (or on the builder's scale), not data copies.
 **Part 2 static proof (`body/ShapeBuilder`, S 0x6c0ed0 / C 0xa276b0) [read, all 11 builds]:**
 - `body/ShapeBuilder(ColliderRecord* record, const ColliderPose* pose, const PoseHashOpt* hashOpt, ColliderWorld* world)`
   is called by both `ColliderCreate` (at S 0x61f440, 0x61f9b2) and `ColliderUpdate` (at S 0x6c0c6e, 0x6c0cb4 — including on
-  stationary ticks when the pose hash matches `record + 0x7c`).
+  stationary ticks when the pose hash matches `record + 0x7c`), and by the collider mirror (S 0x615570, sites 0x615ee1 and
+  0x616072; C 0x97c770, sites 0x97d0e1 and 0x97d272; review of char-1b2-body).
+- The collider mirror copies main-world colliders that a broadphase query finds into a second `ColliderWorld`. Its pose
+  scale is the SOURCE record's `+0x74` (`movss xmm0, [r14+0x74]`, S 0x615e7c), not a transform. A record it makes gets bit
+  2 of `record + 0x78` (S 0x61603d, the only writer of that bit; the record allocator S 0x61ff70 clears the byte and leaves
+  `+0x74` unset), and it reuses a record only when that bit is set (S 0x615eb7). Four other walks over a world's records
+  skip records with that bit (S 0x602b7a, 0x6368eb, 0x65ab92, 0x68f1cc). Nothing else in the collider code writes `+0x74`
+  after `ColliderCreate`, and only the mirror and a collider query (S 0x611eab, which reports it as the collider's scale)
+  read it. So `+0x74` is "the scale the Jolt shape was built at", and Kiln keeps it that way.
+- A hook that multiplied every `ShapeBuilder` pose would scale a mirror record twice (factor squared: its pose already
+  carries the source's Kiln-written `+0x74`), on a dedicated server where the hook has no world filter. Kiln reads the
+  mirror bit (`@body/ColliderMirror.flags`: `body/collider.flags` `+0x78`, `body/collider.mirror_flag` 2, both mirror call
+  sites, their calls checked to target `body/ShapeBuilder` on all 11 builds) and never multiplies a mirror record's
+  pose; it only rebuilds a mirror record whose pose scale differs from its own `+0x74` (the source's scale changed).
 - Inside `ShapeBuilder`, the rebuild flag `r12b` is set ONLY when `record->shape_count (+0x50) != template->shape_count`
   or `record->shapes[i].template_hash (+0x04 + 0x10*i) != template->shapes[i].hash` (S 0x6c0f09..0x6c0f56). It does **not**
   compare `record->scale (+0x74)` against `pose->scale (+0x0c)`. When `r12b == 0` and the pose hash differs, it only calls
