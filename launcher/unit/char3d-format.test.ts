@@ -278,6 +278,12 @@ test("gamePartFor: the part a look names, else the game's own hair or beard, els
     items: { ...raw.items, "000000c2": { ...raw.items["000000c2"], visualModels: [{ mask: ["Female"], model: "hair2" }] } } };
   expect(F.gamePartFor(raw3, { ...draw, mask: ["Female", "Jaw03"] }, hair)).toMatchObject({ model: "hair2", morphs: {} });
   expect(F.gamePartFor({ ...raw3, items: raw.items }, { ...draw, mask: ["Female"] }, hair)).toMatchObject({ model: "hair", morphs: { Female: 1 } });
+  // FORMAT.md: an entry of the game's data without a model (`"model": null`) still wins the match: no model from that
+  // item, so the next fallback (here the game's own hair) is drawn, never the item's default model
+  const raw5 = { ...raw2, items: { ...raw2.items, "000000c2": { ...raw.items["000000c2"], visualModels: [{ mask: ["Female"], model: null }] } } };
+  expect(F.gameModelOf(raw5, raw5.items["000000c2"], "hair", new Set(["Female"]))).toEqual({ key: null, morphs: [] });
+  expect(F.gamePartFor(raw5, { ...draw, mask: ["Female"], gameItems: { hair: "000000d1", beard: null } }, hair)).toMatchObject({ model: "hair2", source: "game" });
+  expect(F.gamePartFor(raw5, { ...draw, mask: ["Female"] }, hair)).toBeNull();
   // no preset, no game item: none
   expect(F.gamePartFor(raw, { ...draw, preset: null }, hair)).toBeNull();
   expect(F.gamePartFor(raw, draw, { ...hair, slot: "armourHead" })).toBeNull();
