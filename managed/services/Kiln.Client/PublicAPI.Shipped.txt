@@ -101,12 +101,56 @@ Kiln.GameAction.Jump = 4 -> Kiln.GameAction
 Kiln.GameAction.PrimaryAttack = 0 -> Kiln.GameAction
 Kiln.GameAction.SecondaryAttack = 1 -> Kiln.GameAction
 Kiln.GameAction.Sneak = 6 -> Kiln.GameAction
+Kiln.GameAction.Special = 8 -> Kiln.GameAction
 Kiln.GameAction.Sprint = 7 -> Kiln.GameAction
 Kiln.GameInput
+Kiln.GameInputGate
+Kiln.GameInputGate.GameMenu = 2 -> Kiln.GameInputGate
+Kiln.GameInputGate.KilnUi = 3 -> Kiln.GameInputGate
+Kiln.GameInputGate.NotPlaying = 1 -> Kiln.GameInputGate
+Kiln.GameInputGate.Open = 0 -> Kiln.GameInputGate
+Kiln.GameInputGate.Unfocused = 4 -> Kiln.GameInputGate
+Kiln.GameInputGate.Unknown = 5 -> Kiln.GameInputGate
 Kiln.GameInputHandler
+Kiln.GameInputOptions
+Kiln.GameInputOptions.None = 0 -> Kiln.GameInputOptions
+Kiln.GameInputOptions.WhileUnfocused = 1 -> Kiln.GameInputOptions
+Kiln.GameInputPlayer
+Kiln.GameInputPlayer.Dispose() -> void
+Kiln.GameInputPlayer.Hold(Kiln.GameAction action) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputPlayer.Hold(Kiln.GameAction action, System.Numerics.Vector2 direction) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputPlayer.Options.get -> Kiln.GameInputOptions
+Kiln.GameInputPlayer.Press(Kiln.GameAction action, System.Numerics.Vector2 direction, int samples = 1) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputPlayer.Press(Kiln.GameAction action, int samples = 1) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputPlayer.Release(Kiln.GameAction action) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputPlayer.SelectSlot(int slot) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputPlayer.StepSlot(int step) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputRefusal
+Kiln.GameInputRefusal.Blocked = 8 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.Changed = 3 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.Down = 9 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.Ended = 6 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.Fault = 11 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.Gate = 1 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.NoPlayer = 4 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.None = 0 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.NotDown = 10 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.Skipped = 2 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.Unsupported = 7 -> Kiln.GameInputRefusal
+Kiln.GameInputRefusal.WorldEnded = 5 -> Kiln.GameInputRefusal
+Kiln.GameInputResult
+Kiln.GameInputResult.<Clone>$() -> Kiln.GameInputResult!
+Kiln.GameInputResult.Equals(Kiln.GameInputResult? other) -> bool
+Kiln.GameInputResult.Gate.get -> Kiln.GameInputGate
+Kiln.GameInputResult.Ok.get -> bool
+Kiln.GameInputResult.Reason.get -> string?
+Kiln.GameInputResult.Refusal.get -> Kiln.GameInputRefusal
+Kiln.GameInputResult.Samples.get -> int
+Kiln.GameInputResult.Unchecked.get -> bool
 Kiln.GameInputSample
 Kiln.GameInputSample.BowFullyDrawn.get -> bool
 Kiln.GameInputSample.GameInputSample() -> void
+Kiln.GameInputSample.Gate.get -> Kiln.GameInputGate
 Kiln.GameInputSample.HeldItem.get -> Kiln.ItemId?
 Kiln.GameInputSample.HeldKind.get -> Kiln.ActionKind?
 Kiln.GameInputSample.IsHeld(Kiln.GameAction action) -> bool
@@ -159,6 +203,9 @@ override Kiln.BuildingInputResult.Equals(object? obj) -> bool
 override Kiln.BuildingInputResult.GetHashCode() -> int
 override Kiln.BuildingInputResult.ToString() -> string!
 override Kiln.CrosshairHit.GetHashCode() -> int
+override Kiln.GameInputResult.Equals(object? obj) -> bool
+override Kiln.GameInputResult.GetHashCode() -> int
+override Kiln.GameInputResult.ToString() -> string!
 static Kiln.BuildingInput.Available.get -> bool
 static Kiln.BuildingInput.Dismantle(Kiln.EntityId prop, Kiln.WorldPosition position, System.Numerics.Quaternion rotation, System.Numerics.Vector3? scale = null, uint expectedSession = 0) -> Kiln.BuildingInputResult!
 static Kiln.BuildingInput.Place(Kiln.WorldPosition position, System.Numerics.Quaternion rotation, System.Numerics.Vector3? scale = null, uint expectedSession = 0) -> Kiln.BuildingInputResult!
@@ -196,8 +243,12 @@ static Kiln.GameInput.Available.get -> bool
 static Kiln.GameInput.HeldItem.get -> Kiln.ItemId?
 static Kiln.GameInput.IsHeld(Kiln.GameAction action) -> bool
 static Kiln.GameInput.OnSample(Kiln.GameInputHandler! handler) -> System.IDisposable!
+static Kiln.GameInput.OnSampleWith(Kiln.GameInputHandler! handler, Kiln.GameInputOptions options) -> System.IDisposable!
+static Kiln.GameInput.Play(Kiln.GameInputOptions options = Kiln.GameInputOptions.None) -> Kiln.GameInputPlayer!
 static Kiln.GameInput.Repeat(Kiln.GameAction action, System.TimeSpan interval, System.Func<bool>? whileHeld = null) -> System.IDisposable!
 static Kiln.GameInput.WasPressed(Kiln.GameAction action) -> bool
+static Kiln.GameInputResult.operator !=(Kiln.GameInputResult? left, Kiln.GameInputResult? right) -> bool
+static Kiln.GameInputResult.operator ==(Kiln.GameInputResult? left, Kiln.GameInputResult? right) -> bool
 virtual Kiln.GameInputHandler.Invoke(ref Kiln.GameInputSample sample) -> void
 ~[KILNX002]override Kiln.SteamGuardStatus.Equals(object obj) -> bool
 ~[KILNX002]override Kiln.SteamGuardStatus.ToString() -> string
