@@ -188,6 +188,8 @@ fn glb_json(b: &[u8]) -> Option<Value> {
 struct Models<'a> {
     mod_id: &'a str,
     dir: &'a Path,
+    /// The mod's folder with every link and junction resolved: everything read must be under it.
+    root: Option<PathBuf>,
     dest: PathBuf,
     url: String,
     /// GUID (lower case) -> (file relative to the mod, attach)
@@ -221,6 +223,7 @@ impl<'a> Models<'a> {
         Models {
             mod_id: &m.id,
             dir: &m.dir,
+            root: std::fs::canonicalize(&m.dir).ok(),
             dest: out.join(DIR).join(&safe),
             url: format!("{}/{DIR}/{}", super::modded::DIR, url_path(&safe)),
             by_guid,
@@ -254,25 +257,25 @@ impl<'a> Models<'a> {
         e
     }
 
+    /// The file at `rel` (already free of `..` and absolute forms, [`inside`]), read only when it really is inside the
+    /// mod's folder: a symlink or a junction anywhere on its way that leads out of the folder refuses it.
     fn read(&self, rel: &str, problems: &mut Vec<String>) -> Option<Vec<u8>> {
-        let p = self.dir.join(rel);
-        let meta = std::fs::symlink_metadata(&p).ok().filter(|m| m.is_file());
-        match meta {
-            None => {
-                problems.push(format!("{}: {rel}: not a file in the mod", self.mod_id));
+        let real = std::fs::canonicalize(self.dir.join(rel)).ok().filter(|r| self.root.as_ref().is_some_and(|root| r.starts_with(root)));
+        let meta = real.as_ref().and_then(|r| std::fs::metadata(r).ok()).filter(|m| m.is_file());
+        let (Some(p), Some(meta)) = (real, meta) else {
+            problems.push(format!("{}: {rel}: not a file in the mod's folder", self.mod_id));
+            return None;
+        };
+        if meta.len() > MAX_FILE {
+            problems.push(format!("{}: {rel}: larger than {} MB", self.mod_id, MAX_FILE >> 20));
+            return None;
+        }
+        match std::fs::read(&p) {
+            Ok(b) => Some(b),
+            Err(e) => {
+                problems.push(format!("{}: {rel}: {e}", self.mod_id));
                 None
             }
-            Some(m) if m.len() > MAX_FILE => {
-                problems.push(format!("{}: {rel}: larger than {} MB", self.mod_id, MAX_FILE >> 20));
-                None
-            }
-            Some(_) => match std::fs::read(&p) {
-                Ok(b) => Some(b),
-                Err(e) => {
-                    problems.push(format!("{}: {rel}: {e}", self.mod_id));
-                    None
-                }
-            },
         }
     }
 
@@ -467,6 +470,56 @@ mod tests {
     fn put(p: &Path, b: &[u8]) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, b).unwrap();
+    }
+
+    /// A hair look whose .gltf names `uri`, in a mod `id` at `dir`; returns looks.json.
+    fn one_gltf(root: &Path, id: &str, dir: &Path, gltf: &Value) -> Value {
+        let game = root.join("game");
+        put(&dir.join("models/hair.gltf"), serde_json::to_vec(gltf).unwrap().as_slice());
+        let report = json!({ "format": 1, "mod": id, "blocks": { "hair": { "items": [{ "guid": "41111111-2222-3333-4444-555555555555",
+            "name": "Kiln_Hair" }], "bodyLook": "hair", "worn": { "model": derive_guid(id, "model", "models/hair") } } } });
+        put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
+        build(&[ModSource { id: id.into(), dir: dir.to_path_buf(), origin: "profile".into() }], Some(&game), &root.join("out/modded"))
+    }
+
+    /// A folder link inside the mod that leads out of it: a .gltf naming a file through it is refused and nothing outside
+    /// is copied (`read` resolves every link and junction on the way). A mod whose own folder is a link still works.
+    fn escape_through(tag: &str, link: impl Fn(&Path, &Path) -> bool) {
+        let root = tmp(tag);
+        put(&root.join("outside/secret.bin"), b"secret");
+        let dir = root.join("mods/linky");
+        std::fs::create_dir_all(&dir).unwrap();
+        if !link(&root.join("outside"), &dir.join("link")) {
+            eprintln!("{tag}: this system made no link; skipped");
+            return;
+        }
+        let v = one_gltf(&root, "linky", &dir, &json!({ "asset": { "version": "2.0" }, "buffers": [{ "uri": "../link/secret.bin" }] }));
+        assert_eq!(v["items"][0]["model"], Value::Null, "{v}");
+        assert!(!root.join("out/modded/looks/linky/link").exists());
+        assert!(v["problems"].as_array().unwrap().iter().any(|p| p.as_str().unwrap().contains("link/secret.bin: not a file in the mod's folder")), "{v}");
+        // the mod's folder itself through a link: its own files are inside the folder it leads to
+        put(&root.join("real/models/hair.bin"), b"bin");
+        if link(&root.join("real"), &root.join("mods/linked")) {
+            let v = one_gltf(&root, "linked", &root.join("mods/linked"), &json!({ "asset": { "version": "2.0" }, "buffers": [{ "uri": "hair.bin" }] }));
+            assert_eq!(v["items"][0]["model"]["gltf"], "modded/looks/linked/models/hair.gltf", "{v}");
+            assert_eq!(std::fs::read(root.join("out/modded/looks/linked/models/hair.bin")).unwrap(), b"bin");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_out_of_the_mod_is_refused() {
+        escape_through("symlink", |target, link| std::os::unix::fs::symlink(target, link).is_ok());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_out_of_the_mod_is_refused() {
+        // a junction needs no rights (a symlink does): mklink /J, as a mod's archive or a player could leave one
+        escape_through("junction", |target, link| {
+            std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().is_ok_and(|o| o.status.success())
+        });
     }
 
     #[test]
