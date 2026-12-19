@@ -9211,6 +9211,7 @@
         "software": "The launcher is drawing without your graphics card, so there is no 3D view.",
         "extracting": "Making the 3D character from your game…",
         "updating": "Updating the 3D character for the new game version…",
+        "remaking": "Making the 3D character again from your game…",
         "mac": "The 3D view needs the game on this computer, and Enshrouded has no Mac version.",
         "noClient": "The 3D view needs the game on this computer. Add it in Settings.",
         "failed": "The 3D character could not be made from your game.",

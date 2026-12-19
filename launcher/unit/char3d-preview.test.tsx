@@ -37,6 +37,8 @@ test("every state: whether the 3D view may draw, its sentence and its button", (
   expect(st({ art: missing, task: { progress: 0.25 } })).toMatchObject({ state: "extracting", draw: false, action: "cancel", progress: 0.25 });
   // art already there keeps drawing while it is made again
   expect(st({ art: outdated, task: { progress: 2 } })).toMatchObject({ state: "updating", draw: true, action: "cancel", progress: 1 });
+  // made again although current (Make it now over art that can't be read): said so, not "for the new game version"
+  expect(st({ art: ready, task: { progress: 0.5 } })).toMatchObject({ state: "remaking", draw: true, action: "cancel", line: "editor.look.preview.remaking" });
   expect(st({ art: missing, task: { progress: null } })).toMatchObject({ state: "extracting", progress: null });
   expect(st({ art: outdated })).toMatchObject({ state: "outdated", draw: true, action: "update" });
   expect(st({ art: outdated, failed: true })).toMatchObject({ state: "outdated", draw: true, action: "retry" });

@@ -8,7 +8,8 @@
 //           GPU this start), art: AssetsStatus.character | undefined, task: {progress} | null (the running "Prepare
 //           character art"), failed: boolean (the last start of it failed and nothing newer is there), statusFailed:
 //           boolean (app_assets_status could not be read: `art` is missing for that reason, not because it is loading)}
-//   state  'game' | 'no-webgl' | 'software' | 'extracting' | 'updating' | 'mac' | 'no-client' | 'failed' | 'missing' |
+//   state  'game' | 'no-webgl' | 'software' | 'extracting' | 'updating' (outdated art made again for the new game) |
+//          'remaking' (art made again for another reason: Make it now over unreadable art) | 'mac' | 'no-client' | 'failed' | 'missing' |
 //          'outdated' | 'ready' | 'no-status' | 'unknown' (the status still loading: the stand-in, nothing said yet)
 //   draw   whether the 3D view may mount (false: the stand-in figure, the line under it)
 //   line   the i18n key of the one short sentence (null: nothing to say)
@@ -26,6 +27,7 @@ export const PREVIEW_LINES = {
   software: 'editor.look.preview.software',
   extracting: 'editor.look.preview.extracting',
   updating: 'editor.look.preview.updating',
+  remaking: 'editor.look.preview.remaking',
   mac: 'editor.look.preview.mac',
   'no-client': 'editor.look.preview.noClient',
   failed: 'editor.look.preview.failed',
@@ -44,7 +46,10 @@ export function previewState(input = {}) {
   if (software && noWebgl) return out('software', false, 'render');
   if (noWebgl) return out('no-webgl', false);
   if (!art) return statusFailed ? out('no-status', false, 'refresh') : out('unknown', false);
-  if (task) return art.present ? out('updating', true, 'cancel', pct(task)) : out('extracting', false, 'cancel', pct(task));
+  if (task) {
+    if (!art.present) return out('extracting', false, 'cancel', pct(task));
+    return out(art.current === false ? 'updating' : 'remaking', true, 'cancel', pct(task));
+  }
   if (!art.present) {
     if (art.canExtract === false) return platform === 'macos' ? out('mac', false) : out('no-client', false, 'games');
     return failed ? out('failed', false, 'retry') : out('missing', false, 'prepare');

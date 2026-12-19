@@ -272,7 +272,8 @@ test("art the launcher has but can't read (its index gone): the stand-in offers 
   art.files.set("index.json", index);
   await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "remake" }));
   await note(page).getByRole("button", { name: "Make it now" }).click();
-  await expect(view(page)).toHaveAttribute("data-preview", "updating");
+  await expect(view(page)).toHaveAttribute("data-preview", "remaking");
+  await expect(note(page)).toContainText("Making the 3D character again from your game");
   await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("remake"); });
   await expect(view(page)).toHaveAttribute("data-preview", "ready", { timeout: 15000 });
   await drawing(page);
