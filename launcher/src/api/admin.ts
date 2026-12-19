@@ -385,7 +385,9 @@ export interface AdminHost {
    *  `pts.bin`; `latest` or a build without a pack redirects to the latest, and the page keeps the build it lands on).
    *  The Map page reads its own map art's copy (`map/data/find.json`) first and this only where that has none, with or
    *  without map art (the Find tab then works on a plain background). Absent or undefined: as before, the Find tab says
-   *  the data is missing. Since 0.2.0-dev.33.18; a host must not rely on it with an older @kiln/admin-ui. */
+   *  the data is missing. Read at each render of the Map page, so a host that learns it later (a setting read after the
+   *  sign-in) may answer undefined first; where the API does not answer (offline) the Find tab says so with "Try
+   *  again". Since 0.2.0-dev.33.18; a host must not rely on it with an older @kiln/admin-ui. */
   mapFinderRoot?: () => string | undefined;
   /** Base URL of the finder's icons, laid out as the asset API's map-finder-icons kind
    *  (https://assets.kiln.nexus/v1/map-finder-icons/<build>/<name>, the names find.json gives, such as

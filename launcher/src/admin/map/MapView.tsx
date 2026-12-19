@@ -32,7 +32,7 @@ import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOv
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import { SIZE_SCALE, loadReadability, saveReadability, type MapFont, type MapReadability, type MapSize } from "./readability";
 import { hostSpotEntries } from "./hostSpot";
-import { NEUTRAL_PIN, finderIconUrls, iconUrls, rootOf, type FindSource } from "./finder";
+import { FindError, NEUTRAL_PIN, deadIcon, finderIconUrls, forgetDeadIcons, iconUrls, liveIconUrls, rootOf, type FindProblem, type FindSource } from "./finder";
 import "./map.css";
 
 /** The map art's base URL (read when used: the host may set it after this module loaded). */
@@ -44,11 +44,12 @@ const artIcon = (name: string | null | undefined) => iconUrls([`${mapRoot()}i/`]
  *  neither the art nor the asset API has) or there is none, the entry's dot (its colour, else a neutral pin). Never a
  *  broken picture. */
 function MapIcon({ urls, color, ...img }: { urls: readonly string[]; color?: string | null } & Omit<ImgHTMLAttributes<HTMLImageElement>, "src">) {
-  const key = urls.join("\n");
-  const [at, setAt] = useState<{ key: string; i: number }>({ key, i: 0 });
-  const i = at.key === key ? at.i : 0;
-  if (i >= urls.length) return <i className="ka-dot" style={{ background: color ?? NEUTRAL_PIN }} data-icon-fallback="" />;
-  return <img {...img} src={urls[i]} alt="" referrerPolicy="no-referrer" onError={() => setAt({ key, i: i + 1 })} />;
+  // a URL that failed anywhere on the page (another row, the map, an earlier mount of this one) is not asked again
+  // for a while (finder.ts deadIcon): rows that mount again and the search's results at each key ask nothing twice
+  const [, failed] = useState(0);
+  const url = liveIconUrls(urls)[0];
+  if (!url) return <i className="ka-dot" style={{ background: color ?? NEUTRAL_PIN }} data-icon-fallback="" />;
+  return <img {...img} src={url} alt="" referrerPolicy="no-referrer" onError={() => { deadIcon(url); failed((n) => n + 1); }} />;
 }
 const STORE = "kiln.admin.map.v1";
 
@@ -226,9 +227,15 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const [D, setD] = useState<MarkerData | null>(null);
   const [F, setF] = useState<FindData | null>(null);
   // the finder's data (spawns, plants, ore, chest loot) is not extracted from the game yet: a local copy in the map art,
-  // else the host's asset API (AdminHost.mapFinderRoot); with neither the Find tab says so
-  const [findMissing, setFindMissing] = useState(false);
+  // else the host's asset API (AdminHost.mapFinderRoot); with neither the Find tab says so, and where the API did not
+  // answer (offline, a timeout) it says that, with "Try again"
+  const [findMissing, setFindMissing] = useState<FindProblem | null>(null);
   const [findSrc, setFindSrc] = useState<FindSource | null>(null);
+  const [findTry, setFindTry] = useState(0);
+  // the host's roots, read at every render: a host that learns them later (Kilnwarden reads its owner's asset API
+  // setting after the sign-in) is picked up then
+  const finderHost = adminHost();
+  const finderRoots = `${rootOf(finderHost.mapFinderRoot?.()) ?? ""}\n${rootOf(finderHost.mapFinderIconsRoot?.()) ?? ""}`;
   const [markerLang, setMarkerLang] = useState<string | null>(null);
   const [loading, setLoading] = useState("");
   const [coords, setCoords] = useState<Spot | null>(null);
@@ -322,13 +329,30 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
         setUi({ vis, foundKey: key, ...(keepFound ? {} : { found: [] }) });
       }).catch((err) => toastError({ message: tr("admin.map.mapData", { message: (err as Error).message }) }));
     }
-    // the finder with or without map art (a plain background): the art's copy, else the host's asset API
-    const host = adminHost();
-    e.loadFind({ data: rootOf(host.mapFinderRoot?.()), icons: rootOf(host.mapFinderIconsRoot?.()) })
-      .then((f) => { if (eng.current !== e) return; setF(f); setFindSrc(e.findSrc); setFindMissing(false); }, () => { if (eng.current === e) setFindMissing(true); });
     return () => { ro.disconnect(); e.destroy(); eng.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assets]);
+  // the finder with or without map art (a plain background): the art's copy, else the host's asset API; again when the
+  // host's roots change or on "Try again" (after the engine's effect: eng.current is this map's)
+  useEffect(() => {
+    const e = eng.current;
+    if (!e) return;
+    let live = true;
+    const [data, icons] = finderRoots.split("\n");
+    // no data yet: "Loading…" while this one is on its way (not the last one's "missing")
+    if (!e.F) setFindMissing(null);
+    e.loadFind({ data: data || null, icons: icons || null }).then(
+      (f) => { if (!live || eng.current !== e) return; setF(f); setFindSrc(e.findSrc); setFindMissing(null); },
+      (err) => { if (live && eng.current === e && !e.F) setFindMissing(err instanceof FindError ? err.problem : "missing"); },
+    );
+    return () => { live = false; };
+  }, [assets, finderRoots, findTry]);
+  const retryFind = useCallback(() => {
+    forgetDeadIcons();
+    eng.current?.forgetFailedImgs();
+    setFindMissing(null);
+    setFindTry((n) => n + 1);
+  }, []);
   useEffect(() => { eng.current?.map.invalidateSize(); }, [height, ui.side]);
   const changeLang = useCallback((code: string) => {
     const e = eng.current;
@@ -682,7 +706,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
         </div>
         <div className="ka-map-panel" onClick={() => setResultsOpen(false)}>
           {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
-          {ui.tab === "find" ? <FindPanel F={F} src={findSrc} missing={findMissing} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
+          {ui.tab === "find" ? <FindPanel F={F} src={findSrc} missing={findMissing} onRetry={retryFind} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
             <LivePanel players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints}
               graves={graves} gravesOn={gravesOn} gravesCleared={hist.gravesClearedAt != null} onShowGraves={(on) => setGravesShown(id, on)} onClearGraves={() => void askClearGraves()} zones={zones.data ?? []} zoneKinds={zoneKinds} ui={ui} setUi={setUi}
@@ -957,12 +981,16 @@ function LayersPanel({ D, ui, setUi, assets, noArt, lang, onLang, readability, o
   );
 }
 
-function FindPanel({ F, src, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, clear, setUi }: {
-  F: FindData | null; src: FindSource | null; missing?: boolean; ui: MapUi; findQ: string; setFindQ: (s: string) => void; toggle: (k: FinderKind, s: string) => void; addAll: (l: [FinderKind, string][]) => void;
+function FindPanel({ F, src, missing, onRetry, ui, findQ, setFindQ, toggle, addAll, dropsBy, clear, setUi }: {
+  F: FindData | null; src: FindSource | null; missing?: FindProblem | null; onRetry: () => void; ui: MapUi; findQ: string; setFindQ: (s: string) => void; toggle: (k: FinderKind, s: string) => void; addAll: (l: [FinderKind, string][]) => void;
   dropsBy: Record<string, string[]>; clear: () => void; setUi: (p: Partial<MapUi>) => void;
 }) {
   const t = useT();
-  if (!F) return <p className="ka-map-muted">{missing ? t("admin.map.finderMissing") : t("admin.map.loading")}</p>;
+  if (!F) {
+    if (missing === "unreachable")
+      return <p className="ka-map-muted" data-find-problem="unreachable">{t("admin.map.finderUnreachable")} <Button size="s" variant="ghost" onClick={onRetry}>{t("common.retry")}</Button></p>;
+    return <p className="ka-map-muted" data-find-problem={missing ?? undefined}>{missing ? t("admin.map.finderMissing") : t("admin.map.loading")}</p>;
+  }
   const isOn = (k: FinderKind, s: string) => ui.finders.some((f) => f.kind === k && f.slug === s);
   const mine = ui.finders.map((f) => (F[f.kind]?.[f.slug] ? { ...F[f.kind][f.slug], kind: f.kind, slug: f.slug } : null)).filter(Boolean) as (FindData["spawns"][string] & { kind: FinderKind; slug: string })[];
   const q = findQ.trim();

@@ -971,6 +971,7 @@
       "sourceGameBuild": "Markers from your game's data (build {build}).",
       "sourceCopy": "Markers from a local copy (the game's own are made when the launcher prepares the map art).",
       "finderMissing": "The finder's data (creature spawns, plants, ore, chest loot) is not extracted from the game yet; without a local copy of it, the Find tab stays empty.",
+      "finderUnreachable": "The finder's data (creature spawns, plants, ore, chest loot) did not come from Kiln's asset API. Check the connection, then try again.",
       "findSourceApi": "Spawns, plants, ore and chest loot from Kiln's asset API (assets.kiln.nexus).",
       "findSourceArt": "Spawns, plants, ore and chest loot from the map art's local copy.",
       "loading": "Loading…",

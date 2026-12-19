@@ -4,7 +4,7 @@
 // The map itself (fallback dots on the canvas, the panel's icons): tests/admin-map-finder.spec.ts.
 //   bun test unit/admin-map-finder.test.ts
 import { describe, expect, test } from "bun:test";
-import { chestIconUrls, finderIconUrls, iconName, iconUrls, loadFindData, pinnedBase, rootOf, shapeFind, type FindSource } from "../src/admin/map/finder";
+import { DEAD_MS, FindError, chestIconUrls, deadIcon, finderIconUrls, forgetDeadIcons, iconName, iconUrls, liveIconUrls, loadFindData, pinnedBase, rootOf, shapeFind, type FindSource } from "../src/admin/map/finder";
 
 const API = "https://assets.kiln.nexus/v1/";
 const FIND = { spawns: { wolf: { n: "Wolf", c: 2, img: "p-creature-wolf.webp", o: [0, 2] } }, gather: {}, ore: {}, chests: { sword: { n: "Sword", c: 1, img: "i-sword.webp", g: "Weapons" } }, drops: { Fang: { by: ["wolf"], img: "j-fang.webp" } } };
@@ -47,6 +47,20 @@ describe("icon names and URLs", () => {
     // anything but gold and silver is a wooden chest, as the tooltip's name says
     expect(chestIconUrls("/art/map/", null, 9)).toEqual(["/art/map/i/g-icon_chest-wood.webp"]);
     expect(finderIconUrls(null, "p-x.webp")).toEqual([]);
+  });
+
+  test("an icon URL that failed is not asked again for a while, anywhere on the page; Try again forgets them", () => {
+    forgetDeadIcons();
+    const urls = ["/art/map/i/x.webp", `${API}map-finder-icons/1287369/x.webp`];
+    expect(liveIconUrls(urls, 1000)).toEqual(urls);
+    deadIcon(urls[0]!, 1000);
+    expect(liveIconUrls(urls, 2000)).toEqual([urls[1]]);
+    deadIcon(urls[1]!, 2000);
+    expect(liveIconUrls(urls, 3000)).toEqual([]);
+    // after DEAD_MS each may be asked once more
+    expect(liveIconUrls(urls, 1000 + DEAD_MS)).toEqual([urls[0]]);
+    forgetDeadIcons();
+    expect(liveIconUrls(urls, 3000)).toEqual(urls);
   });
 
   test("a base is pinned to where its redirect landed, on the same site only", () => {
@@ -101,6 +115,34 @@ describe("where the finder's data comes from", () => {
     await expect(loadFindData("/art/map/", { data: `${API}map-finder/latest/` }, get)).rejects.toThrow("find.json: 404");
     const bad = fakeFetch({ [`${API}map-finder/latest/find.json`]: () => res(JSON.stringify({ error: "not_found" })) });
     await expect(loadFindData("/art/map/", { data: `${API}map-finder/latest/` }, bad.get)).rejects.toThrow("not finder data");
+    // no local copy and no API: "missing"; an API that did not answer with the data: "unreachable" (with Try again)
+    const why = (p: Promise<unknown>) => p.then(() => "loaded", (e) => (e instanceof FindError ? e.problem : `other: ${e}`));
+    expect(await why(loadFindData("/art/map/", {}, get))).toBe("missing");
+    expect(await why(loadFindData("/art/map/", { data: `${API}map-finder/latest/` }, get))).toBe("unreachable");
+    expect(await why(loadFindData("/art/map/", { data: `${API}map-finder/latest/` }, bad.get))).toBe("unreachable");
+  });
+
+  test("offline or a hung connection: unreachable, never Loading… for ever", async () => {
+    const offline = (async (url: string) => {
+      if (url.startsWith(API)) throw new TypeError("Failed to fetch");
+      return res("", 404, "text/plain", url);
+    }) as unknown as typeof fetch;
+    await expect(loadFindData("/art/map/", { data: `${API}map-finder/latest/` }, offline)).rejects.toThrow("find.json: Failed to fetch");
+    // an answer that never comes is given up on (an abort), and so is a HEAD probe that hangs (the base stays unpinned)
+    const hang = (init?: RequestInit) => new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+    const hung = (async (url: string, init?: RequestInit) => (url.startsWith(API) ? hang(init) : res("", 404, "text/plain", url))) as unknown as typeof fetch;
+    const t0 = Date.now();
+    const e = await loadFindData("/art/map/", { data: `${API}map-finder/latest/` }, hung, { find: 50, probe: 50 }).catch((x) => x);
+    expect(e).toBeInstanceOf(FindError);
+    expect((e as FindError).problem).toBe("unreachable");
+    expect((e as Error).message).toBe("find.json: timed out");
+    expect(Date.now() - t0).toBeLessThan(2000);
+    const probeHangs = (async (url: string, init?: RequestInit) => {
+      if (init?.method === "HEAD") return hang(init);
+      return url === `${API}map-finder/1287369/find.json` ? res(JSON.stringify(FIND)) : res("", 404, "text/plain", url);
+    }) as unknown as typeof fetch;
+    const { src } = await loadFindData("/art/map/", { data: `${API}map-finder/1287369/`, icons: `${API}map-finder-icons/latest/` }, probeHangs, { find: 50, probe: 50 });
+    expect(src.icons).toEqual([`${API}map-finder-icons/latest/`, "/art/map/i/"]);
   });
 
   test("find.json as the panel reads it: missing sections empty, malformed entries left out", () => {
@@ -109,6 +151,11 @@ describe("where the finder's data comes from", () => {
     expect(shapeFind({ error: "x" })).toBeNull();
     const F = shapeFind({ spawns: { a: { n: "A", c: 1 }, b: { n: 3, c: 1 }, c: "x" }, drops: { X: { by: ["a", 4] }, Y: { by: "a" } } })!;
     expect(Object.keys(F.spawns)).toEqual(["a"]);
+    // a colour is drawn on the canvas and set as a CSS background: `#hex` only, never a url(…)
+    const C = shapeFind({ ore: { a: { n: "A", c: 1, color: "#5fd3c4" }, b: { n: "B", c: 1, color: "url(https://evil.test/x)" }, d: { n: "D", c: 1, color: 7 } } })!;
+    expect(C.ore.a.color).toBe("#5fd3c4");
+    expect("color" in C.ore.b).toBe(false);
+    expect("color" in C.ore.d).toBe(false);
     expect(F.gather).toEqual({});
     expect(F.ore).toEqual({});
     expect(F.chests).toEqual({});

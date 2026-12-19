@@ -993,6 +993,7 @@
       "sourceGameBuild": "Indicatori dai dati del tuo gioco (build {build}).",
       "sourceCopy": "Indicatori da una copia locale (quelli del gioco vengono creati quando il launcher prepara la grafica della mappa).",
       "finderMissing": "I dati del cercatore (spawn di creature, piante, minerali, bottino delle casse) non sono ancora estratti dal gioco; senza una loro copia locale, la scheda Cerca resta vuota.",
+      "finderUnreachable": "I dati del cercatore (spawn di creature, piante, minerali, bottino delle casse) non sono arrivati dall'API delle risorse di Kiln. Controlla la connessione, poi riprova.",
       "findSourceApi": "Comparse, piante, minerali e bottino dei forzieri dall'API delle risorse di Kiln (assets.kiln.nexus).",
       "findSourceArt": "Comparse, piante, minerali e bottino dei forzieri dalla copia locale dei dati della mappa.",
       "loading": "Caricamento…",

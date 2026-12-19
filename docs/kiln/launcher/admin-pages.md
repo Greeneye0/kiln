@@ -202,17 +202,24 @@ and `…/v1/map-finder-icons/<build>/<name>` (kinds `map-finder` and `map-finder
 build without a pack, redirects; the page keeps the build it lands on (one HEAD pins the icons' base), so nothing else
 is redirected. The asset API is asked without cookies or a referrer, and its icons are drawn with CORS (the map's canvas
 stays readable). The Find tab works without map art too, on the plain background; with neither a copy nor a root it
-says the data is missing, as before. Its last line says where the data came from (`data-find-source="art"` or `"api"`).
+says the data is missing, as before. Where the API does not answer (offline, down, 30 s without find.json) it says so
+with a "Retry" button, and asks nothing on its own until then (`data-find-problem="missing"` or `"unreachable"`). The
+page reads the two roots at each render, so a host that learns them after the page opened (Kilnwarden reads its owner's
+asset API setting after the sign-in) is picked up at the next one. Its last line says where the data came from
+(`data-find-source="art"` or `"api"`). The API's index and `/v1/map-finder`, `/v1/map-finder-icons` carry the
+Interactive Map's MIT notice in full (`credits`).
 The launcher passes both roots in the app (`latest`; tauri.conf.json's CSP allows `https://assets.kiln.nexus` for
 images and fetches), never in its mock; Kilnwarden passes them where its owner allows the asset API, as for its item
 icons.
 
 No marker is ever invisible: an icon none of whose URLs loads (no art, a name neither the art nor the API has) is drawn
 on the map as its entry's dot (a finder entry's colour, a chest's gold, silver or wood) or a neutral pin, and in the side
-panel and the search as the same dot (`MapIcon`). A chest's pin is the game art's `g-icon_chest-<gold|silver|wood>.webp`
-(extract_map), then the finder's `p-chest-*.webp` where its icons are. A chest's tooltip shows its item's icon only once
-it has loaded. Checks: `unit/admin-map-finder.test.ts`, `tests/admin-map-finder.spec.ts` (the four finder files without
-any icon; no map art with the host's API).
+panel and the search as the same dot (`MapIcon`). An icon URL that failed is not asked again anywhere on the page for 5
+minutes (a row that mounts again, the search's results at each key, the map; "Retry" forgets them). A chest's pin is
+the game art's `g-icon_chest-<gold|silver|wood>.webp` (extract_map), then the finder's `p-chest-*.webp` where its icons
+are. A chest's tooltip shows its item's icon only once it has loaded. An entry's colour is used only as `#hex`. Checks:
+`unit/admin-map-finder.test.ts`, `tests/admin-map-finder.spec.ts` (the four finder files without any icon; no map art
+with the host's API; roots that arrive late; offline and Retry).
 
 The map's Live tab has a Flame Altars section (since 0.2.0-dev.31.32, Kiln.Admin's `altars_list`, read every 15 s while
 its switch is on): each altar as a flame with its name and its build zone as a box (abandoned ones grey), a legend, the

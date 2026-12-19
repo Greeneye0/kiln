@@ -8,7 +8,8 @@
 //     `map/i/`, or the host's AdminHost.mapFinderIconsRoot (the asset API's map-finder-icons, pinned the same way).
 //     The chests' pins: the game art's `g-icon_chest-<type>.webp` (extract_map), then `p-chest-<type>.webp`.
 //   - An icon that none of its URLs answers is drawn as the entry's dot or a neutral pin (engine.ts ImgMarker,
-//     MapView.tsx MapIcon): a marker is never invisible.
+//     MapView.tsx MapIcon): a marker is never invisible. A URL that failed is not asked again for DEAD_MS anywhere on
+//     the page (deadIcon): a panel row that mounts again, the search's results at each key, the map's markers.
 import { isRemoteRoot } from "../pick/icons";
 import type { FindData, FindEntry } from "./engine";
 
@@ -34,6 +35,28 @@ export const iconName = (name: unknown): string | null => (typeof name === "stri
 
 /** A host's base URL ending in "/", or null where it gave none. */
 export const rootOf = (url: string | null | undefined): string | null => (url ? (url.endsWith("/") ? url : `${url}/`) : null);
+
+/** How long an icon URL that failed is left alone (no art, no network, a name the API lacks). */
+export const DEAD_MS = 5 * 60_000;
+const dead = new Map<string, number>();
+/** An icon URL that did not load: the page asks it again only after DEAD_MS (or forgetDeadIcons). */
+export function deadIcon(url: string, now = Date.now()): void {
+  dead.set(url, now);
+}
+/** The URLs of these not known to fail, in order. */
+export function liveIconUrls(urls: readonly string[], now = Date.now()): string[] {
+  return urls.filter((u) => {
+    const at = dead.get(u);
+    if (at === undefined) return true;
+    if (now - at < DEAD_MS) return false;
+    dead.delete(u);
+    return true;
+  });
+}
+/** "Try again": every icon URL may be asked once more. */
+export function forgetDeadIcons(): void {
+  dead.clear();
+}
 
 /** An icon's URLs under these bases, in order (none for a name that cannot be a file name). */
 export function iconUrls(bases: readonly string[], name: unknown): string[] {
@@ -71,16 +94,23 @@ export function pinnedBase(asked: string, finalUrl: string | null | undefined, t
 
 const SECTIONS = ["spawns", "gather", "ore", "chests"] as const;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const HEX_COLOR = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 /** find.json as the panel reads it: the four sections and the drops, each an object (a missing one empty); entries
- *  without a name or count, and drops without a list, are left out. Null for something else. */
+ *  without a name or count, and drops without a list, are left out; a colour that is not `#hex` is dropped (it is
+ *  drawn on the canvas and set as a CSS background: never a `url(…)`). Null for something else. */
 export function shapeFind(doc: unknown): FindData | null {
   if (!isObj(doc) || !SECTIONS.some((s) => isObj(doc[s]))) return null;
   const out = { spawns: {}, gather: {}, ore: {}, chests: {}, drops: {} } as FindData;
   for (const s of SECTIONS) {
     const sec = doc[s];
     if (!isObj(sec)) continue;
-    for (const [slug, e] of Object.entries(sec)) if (isObj(e) && typeof e.n === "string" && typeof e.c === "number") out[s][slug] = e as unknown as FindEntry;
+    for (const [slug, e] of Object.entries(sec)) {
+      if (!isObj(e) || typeof e.n !== "string" || typeof e.c !== "number") continue;
+      const entry = { ...e } as unknown as FindEntry;
+      if (entry.color !== undefined && !(typeof entry.color === "string" && HEX_COLOR.test(entry.color))) delete entry.color;
+      out[s][slug] = entry;
+    }
   }
   if (isObj(doc.drops)) for (const [item, d] of Object.entries(doc.drops)) if (isObj(d) && Array.isArray(d.by)) out.drops[item] = { by: d.by.filter((b): b is string => typeof b === "string"), img: typeof d.img === "string" ? d.img : undefined };
   return out;
@@ -94,9 +124,37 @@ function firstIcon(F: FindData): string | null {
 
 const isJson = (r: Response) => (r.headers.get("content-type") ?? "").includes("json");
 
+/** How long the asset API may take for find.json (215 KB) and for the icons' HEAD before the page stops waiting: a
+ *  connection that hangs (a captive portal, a stalled proxy) must not leave the Find tab on "Loading…". */
+export const FIND_TIMEOUT_MS = 30_000;
+export const PROBE_TIMEOUT_MS = 10_000;
+
+/** `work` with a fetch that gives up after `ms` (an abort; the body read inside `work` counts too). */
+async function timed<T>(ms: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), ms);
+  try {
+    return await work(ac.signal);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Why the finder has no data: `missing` (no local copy and the host gives no asset API) or `unreachable` (the host's
+ *  asset API did not answer with finder data: offline, down, a timeout). */
+export type FindProblem = "missing" | "unreachable";
+export class FindError extends Error {
+  readonly problem: FindProblem;
+  constructor(problem: FindProblem, message: string) {
+    super(message);
+    this.problem = problem;
+  }
+}
+
 /** The finder's data and where it came from: the map art's `data/find.json`, else the host's (mapFinderRoot, with
- *  its icons at mapFinderIconsRoot). Rejects with what was missing where neither has it. */
-export async function loadFindData(mapRoot: string, host: { data?: string | null; icons?: string | null }, get: typeof fetch = fetch): Promise<{ F: FindData; src: FindSource }> {
+ *  its icons at mapFinderIconsRoot). Rejects with a FindError saying what was missing where neither has it. */
+export async function loadFindData(mapRoot: string, host: { data?: string | null; icons?: string | null }, get: typeof fetch = fetch,
+  wait: { find: number; probe: number } = { find: FIND_TIMEOUT_MS, probe: PROBE_TIMEOUT_MS }): Promise<{ F: FindData; src: FindSource }> {
   const localIcons = `${mapRoot}i/`;
   const remoteData = rootOf(host.data), remoteIcons = rootOf(host.icons);
   const local = await get(`${mapRoot}data/find.json`).catch(() => null);
@@ -104,16 +162,20 @@ export async function loadFindData(mapRoot: string, host: { data?: string | null
     const F = shapeFind(await local.json().catch(() => null));
     if (F) return { F, src: { data: `${mapRoot}data/`, remote: false, icons: remoteIcons ? [localIcons, remoteIcons] : [localIcons] } };
   }
-  if (!remoteData) throw new Error(`data/find.json: ${local ? local.status : "no answer"}`);
-  const r = await get(`${remoteData}find.json`, REMOTE_INIT);
-  if (!r.ok || !isJson(r)) throw new Error(`find.json: ${r.status}`);
-  const F = shapeFind(await r.json());
-  if (!F) throw new Error("find.json: not finder data");
+  if (!remoteData) throw new FindError("missing", `data/find.json: ${local ? local.status : "no answer"}`);
+  const { F, url } = await timed(wait.find, async (signal) => {
+    const r = await get(`${remoteData}find.json`, { ...REMOTE_INIT, signal }).catch((e: Error) => { throw new FindError("unreachable", `find.json: ${e.name === "AbortError" ? "timed out" : e.message}`); });
+    if (!r.ok || !isJson(r)) throw new FindError("unreachable", `find.json: ${r.status}`);
+    const F = shapeFind(await r.json().catch(() => null));
+    if (!F) throw new FindError("unreachable", "find.json: not finder data");
+    return { F, url: r.url };
+  });
   let icons = remoteIcons;
   const probe = icons && firstIcon(F);
   if (icons && probe) {
-    const h = await get(`${icons}${probe}`, { ...REMOTE_INIT, method: "HEAD" }).catch(() => null);
+    const asked = icons;
+    const h = await timed(wait.probe, (signal) => get(`${asked}${probe}`, { ...REMOTE_INIT, method: "HEAD", signal })).catch(() => null);
     if (h?.ok) icons = pinnedBase(icons, h.url, probe);
   }
-  return { F, src: { data: pinnedBase(remoteData, r.url, "find.json"), remote: true, icons: icons ? [icons, localIcons] : [localIcons] } };
+  return { F, src: { data: pinnedBase(remoteData, url, "find.json"), remote: true, icons: icons ? [icons, localIcons] : [localIcons] } };
 }

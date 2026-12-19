@@ -17,7 +17,7 @@ import { draggedRadius, type AltarShape, type MapBox } from "./altars";
 import { dragGrip, gripAt, planBox, type Grip, type Plan } from "./zonebox";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
 import { DEFAULT_READABILITY, SIZE_SCALE, markerRadius, type MapReadability, type MapSize } from "./readability";
-import { NEUTRAL_PIN, REMOTE_INIT, chestIconUrls, finderIconUrls, iconUrls, isRemoteUrl, loadFindData, type FindSource } from "./finder";
+import { NEUTRAL_PIN, REMOTE_INIT, chestIconUrls, deadIcon, finderIconUrls, iconUrls, isRemoteUrl, liveIconUrls, loadFindData, type FindSource } from "./finder";
 
 const NATIVE = 5;
 export { WORLD, Height, teamColor };
@@ -291,6 +291,8 @@ export class MapEngine {
   F: FindData | null = null;
   /** where the finder's data came from and where its icons are looked for (loadFind) */
   findSrc: FindSource | null = null;
+  /** the latest loadFind (an earlier one still on its way changes nothing) */
+  private findGen = 0;
   dropsBy: Record<string, string[]> = {};
   private PTS: Uint16Array | null = null;
   private CH: { items: Record<string, number[]>; chests: [number, number, number, number, number][] } | null = null;
@@ -482,7 +484,8 @@ export class MapEngine {
 
   // ------------------------------------------------------------------ marker categories
   /** An icon tried at these URLs in order (one image per list); null for none. The markers waiting for it are drawn
-   *  when it loads, or with their fallback when none of the URLs answers. */
+   *  when it loads, or with their fallback when none of the URLs answers. Each URL is asked once: one that failed is
+   *  left out of every later list on the page for a while (finder.ts deadIcon), so nothing is asked again per draw. */
   img(urls: readonly string[]): Img | null {
     if (!urls.length) return null;
     const key = urls.join("\n");
@@ -490,20 +493,24 @@ export class MapEngine {
     if (!im) {
       const me = (im = new Image() as Img);
       me.waiting = new Set();
-      me.urls = [...urls];
+      me.urls = liveIconUrls(urls);
       me.at = 0;
-      me.failed = false;
+      me.failed = !me.urls.length;
       me.referrerPolicy = "no-referrer";
       const wake = () => { for (const l of me.waiting) if (l._map) l.redraw(); me.waiting.clear(); };
       // an asset API's icon is asked for with CORS (it answers Access-Control-Allow-Origin: *), so the canvas it is
       // drawn on stays readable
       const go = () => { const u = me.urls[me.at]!; me.crossOrigin = isRemoteUrl(u) ? "anonymous" : null; me.src = u; };
       me.onload = wake;
-      me.onerror = () => { if (++me.at < me.urls.length) go(); else { me.failed = true; wake(); } };
-      go();
+      me.onerror = () => { deadIcon(me.urls[me.at]!); if (++me.at < me.urls.length) go(); else { me.failed = true; wake(); } };
+      if (!me.failed) go();
       this.imgs.set(key, me);
     }
     return im;
+  }
+  /** "Try again": the icons none of whose URLs answered are made anew at the next setFinders. */
+  forgetFailedImgs(): void {
+    for (const [k, im] of this.imgs) if (im.failed) this.imgs.delete(k);
   }
   /** A marker icon of the map art (`i/<name>`). */
   private artImg(name: string | null | undefined): Img | null {
@@ -602,8 +609,14 @@ export class MapEngine {
   // ------------------------------------------------------------------ finder ("Find & filter")
   /** The finder's data: the map art's `data/find.json`, else the host's (AdminHost.mapFinderRoot, its icons at
    *  mapFinderIconsRoot: Kiln's asset API). Works without the map art (a plain background). */
+  /** Called again (the host's roots arrived later, "Try again"): the latest call wins; an earlier one still on its way
+   *  rejects and changes nothing. */
   async loadFind(host: { data?: string | null; icons?: string | null } = {}): Promise<FindData> {
+    const mine = ++this.findGen;
     const { F, src } = await loadFindData(this.root, host);
+    if (mine !== this.findGen) throw new Error("superseded");
+    // another source (the art's copy, another build of the API): its pts.bin, chests.json and ore.json are read anew
+    if (this.findSrc?.data !== src.data) { this.PTS = null; this.CH = null; this.ORE = null; }
     this.F = F;
     this.findSrc = src;
     this.dropsBy = {};
@@ -619,14 +632,16 @@ export class MapEngine {
       if (!r.ok) throw new Error(`${p}: ${r.status}`);
       return r;
     };
+    // what a source read is kept only while it is still the source
+    const same = () => this.findSrc === src;
     const kinds = new Set(finders.map((f) => f.kind));
-    if ((kinds.has("spawns") || kinds.has("gather")) && !this.PTS) this.PTS = new Uint16Array(await (await get("pts.bin")).arrayBuffer());
+    if ((kinds.has("spawns") || kinds.has("gather")) && !this.PTS) { const pts = new Uint16Array(await (await get("pts.bin")).arrayBuffer()); if (same()) this.PTS = pts; }
     if (kinds.has("chests") && !this.CH) {
       const ch = (await (await get("chests.json")).json()) as NonNullable<MapEngine["CH"]>;
       for (const k of Object.keys(ch.items)) { const a = ch.items[k]; for (let i = 1; i < a.length; i++) a[i] += a[i - 1]; }
-      this.CH = ch;
+      if (same()) this.CH = ch;
     }
-    if (kinds.has("ore") && !this.ORE) this.ORE = (await (await get("ore.json")).json()) as NonNullable<MapEngine["ORE"]>;
+    if (kinds.has("ore") && !this.ORE) { const ore = (await (await get("ore.json")).json()) as NonNullable<MapEngine["ORE"]>; if (same()) this.ORE = ore; }
   }
 
   async setFinders(finders: Finder[], surfaceOnly: boolean) {
@@ -663,11 +678,17 @@ export class MapEngine {
         for (let i = o; i < o + n; i++) add(this.PTS[2 * i] / 6, this.PTS[2 * i + 1] / 6, { item: f.kind === "gather", scale: e.boss ? 1.2 : 0.9, sub }, t);
       } else if (f.kind === "chests" && this.CH) {
         // the chest's item in its tooltip: only once its icon has loaded (no broken picture)
-        const item = this.img(finderIconUrls(this.findSrc, e.img));
+        const item = img;
+        // one pin per chest type (a common item is in thousands of chests: its URLs are not made per chest)
+        const pins = new Map<number, Img | null>();
+        const pin = (type: number) => {
+          if (!pins.has(type)) pins.set(type, this.img(chestIconUrls(this.root, this.findSrc, type)));
+          return pins.get(type)!;
+        };
         for (const ci of this.CH.items[f.slug] ?? []) {
           const [x, z, y, type, lv] = this.CH.chests[ci];
           if (this.lvOut(lv)) continue;
-          const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img: this.img(chestIconUrls(this.root, this.findSrc, type)), fallback: CHEST_COLOR[type] ?? KIND_COLOR.chests, scale: 0.9 });
+          const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img: pin(type), fallback: CHEST_COLOR[type] ?? KIND_COLOR.chests, scale: 0.9 });
           mk.bindTooltip(() => `${item && !item.failed && item.complete && item.naturalWidth ? `<img class="ka-tipimg" src="${esc(item.currentSrc || item.src)}" alt="">` : ""}${tip(e.n, esc(withLevel(chestName(type), lv)), `<em>${esc(posTxt({ x, z, y }))}</em>`)}`, { direction: "top", offset: [0, -8], className: "ka-tip" });
           const open = (ev: L.LeafletMouseEvent) => { this.stop(ev); this.cb.menu({ kind: "marker", pos: { x, z, y }, name: tr("admin.map.chestOf", { chest: chestName(type), item: e.n }), sub: "" }, this.point(ev)); };
           mk.on("click", open);
