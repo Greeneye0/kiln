@@ -205,8 +205,9 @@ impl Kfc {
     /// the game shipped it (tools/kfc `Kfc.unpatched`): EML (and Kiln's archive patcher) rewrite `<name>.kfc` and
     /// `<name>.kfc_resources` for their mods and keep the originals beside them as `<name>.kfc.bak` and
     /// `<name>.kfc_resources.bak`; the `.dat` files only grow, so the originals' entries still read. Half a backup is no
-    /// backup, and neither is a stale one: a backup whose version string differs from the installed archive's was kept
-    /// before a game update replaced the archive (the installed one is then the game's own, newer data), so None.
+    /// backup, and neither is a stale one ([`crate::doctor::backup_stale`], Kiln's one notion of it: kept before an
+    /// update, a rollback or a branch switch replaced the archive, so the installed one is the game's own data): None.
+    /// Asked before the backup is read. Only the client's `enshrouded.kfc` has originals Kiln knows.
     pub fn unpatched(path: &Path) -> Result<Option<Kfc>> {
         let p = if path.is_dir() {
             match find_kfc(path) {
@@ -216,18 +217,21 @@ impl Kfc {
         } else {
             path.to_path_buf()
         };
+        if !p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(crate::doctor::DATA_FILES[0])) {
+            return Ok(None);
+        }
         let stem = p.with_extension("");
         let index = PathBuf::from(format!("{}.bak", p.display()));
         let resources = PathBuf::from(format!("{}.kfc_resources.bak", stem.display()));
         if !(index.is_file() && resources.is_file()) {
             return Ok(None);
         }
-        let b = std::fs::read(&index).map_err(crate::util::io_at(&index, "reading"))?;
-        let k = Self::parse(&index, &b, stem, resources)?;
-        match read_version(&p) {
-            Ok(v) if v != k.version => Ok(None),
-            _ => Ok(Some(k)),
+        let dir = p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        if crate::doctor::backup_stale(dir) == Some(true) {
+            return Ok(None);
         }
+        let b = std::fs::read(&index).map_err(crate::util::io_at(&index, "reading"))?;
+        Self::parse(&index, &b, stem, resources).map(Some)
     }
 
     /// [`Kfc::unpatched`] when a mod loader patched the archive, else [`Kfc::open`].

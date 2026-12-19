@@ -309,8 +309,10 @@ Nothing here needs to change for it.
   idle clip must be `JointAnimation` layout `0x6f67dedc` (the codec's); a different one drops `poses` with a problem
   line, the rest still extracts.
 - A game folder whose archive a mod loader (EML, or Kiln's own archive patcher) patched is read through the originals
-  it kept aside (`enshrouded.kfc.bak` + `enshrouded.kfc_resources.bak`), so the art is the game's own. A backup whose
-  version string differs from the installed `enshrouded.kfc` is stale (kept before a game update replaced the archive)
-  and is ignored: the installed archive is then the game's own, newer data. `game.unpatched` says which was read.
+  it kept aside (`enshrouded.kfc.bak` + `enshrouded.kfc_resources.bak`), so the art is the game's own. A stale backup
+  (kept before an update, a rollback or a branch switch replaced the archive) is ignored: the installed archive is then
+  the game's own data. "Stale" is the Doctor's one notion (`kiln_manage::doctor::backup_stale`): against Steam's file
+  list when it is on the machine (the backup header's size and SHA-1, the resources' size), else the two KFC4 build
+  tags differ. It is asked before the backup is read. `game.unpatched` says which was read.
 - A model, texture or material that fails is left out and named in `problems`; the index never names a file that was
   not written.
