@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <cwchar>
 #include <string>
 #include "services/kiln_eml.h"
 // One line per call. Several threads write (the mods worker, kiln.ui's window thread): an append-only handle and one
@@ -131,9 +133,11 @@ extern "C" __declspec(dllexport) bool shroudforge_prepare_startup(const wchar_t*
     mark(root && *root ? "prepare" : "bad-root");
     return root && *root && !GetEnvironmentVariableW(L"KILN_SF_FAIL_PREPARE", nullptr, 0);
 }
+static std::wstring g_root;  // create's game folder, for update's log line (KILN_SF_UPDATE_FALSE)
 extern "C" __declspec(dllexport) void* shroudforge_create(const wchar_t* root) {
     mark("create");
     mark_compat("create");
+    if (root) g_root = root;
     // KILN_SF_LOG_740: the runtime's own two lines when its keyboard helper cannot start because Windows asks for
     // administrator rights (MrIngramm's kiln.log, 0.2.0-dev.33.16), in the client's log the adapter mirrors
     if (root && GetEnvironmentVariableW(L"KILN_SF_LOG_740", nullptr, 0)) {
@@ -190,7 +194,28 @@ extern "C" __declspec(dllexport) bool shroudforge_update(void* h, double dt) {
         mark_compat("update");
     }
     if (GetEnvironmentVariableW(L"KILN_SF_STALL_UPDATE", nullptr, 0)) Sleep(4400);  // past the writer's second turn (host.cpp)
-    if (GetEnvironmentVariableW(L"KILN_SF_FAULT_UPDATE", nullptr, 0)) RaiseException(0xc0000005, 0, 0, nullptr);
+    // KILN_SF_FAULT_UPDATE: an access violation raised as a bare record (no access words); =write: a real write to
+    // 0x10 inside this DLL, so the record's address is in shroudforge-runtime.dll and its words say "write of 0x10"
+    wchar_t fault[16] = L"";
+    if (GetEnvironmentVariableW(L"KILN_SF_FAULT_UPDATE", fault, 16)) {
+        if (!wcscmp(fault, L"write")) *reinterpret_cast<volatile int*>(static_cast<uintptr_t>(0x10)) = 1;
+        RaiseException(0xc0000005, 0, 0, nullptr);
+    }
+    // KILN_SF_UPDATE_FALSE: update returns false the way a ShroudForge runtime does after it caught a Rust panic, with
+    // the line the fork's runtime writes to its log first (kiln/abi/update_step.h)
+    if (GetEnvironmentVariableW(L"KILN_SF_UPDATE_FALSE", nullptr, 0)) {
+        const std::wstring logs = g_root + L"\\shroudforge\\logs";
+        CreateDirectoryW((g_root + L"\\shroudforge").c_str(), nullptr);
+        CreateDirectoryW(logs.c_str(), nullptr);
+        const wchar_t* name = GetEnvironmentVariableW(L"KILN_SF_CLIENT", nullptr, 0) ? L"\\shroudforge-client.log"
+                                                                                       : L"\\shroudforge-server.log";
+        if (FILE* f = _wfopen((logs + name).c_str(), L"ab")) {
+            std::fprintf(f, "[E 2026-12-19 16:46:44,580 UTC] [runtime] Runtime update stopped on a Rust panic in mod demo: "
+                            "on_update: fake panic at src/fake.rs:1:1\n");
+            std::fclose(f);
+        }
+        return false;
+    }
     // KILN_SF_FAULT_AFTER_SUBSCRIBE: the first update waits until the host's fake kiln.ui is inside a subscribe call
     // (host.cpp, KILN_SF_STOP_IN_SUBSCRIBE), then faults: the mods worker tears down during the adapter's attach.
     if (GetEnvironmentVariableW(L"KILN_SF_FAULT_AFTER_SUBSCRIBE", nullptr, 0)) {
@@ -201,6 +226,18 @@ extern "C" __declspec(dllexport) bool shroudforge_update(void* h, double dt) {
         RaiseException(0xc0000005, 0, 0, nullptr);
     }
     return h && std::isfinite(dt) && dt >= 0;
+}
+// The fork's step export (kiln/abi/update_step.h): KILN_SF_UPDATE_STEP's text, "" without it. Returns the full length.
+extern "C" __declspec(dllexport) size_t shroudforge_kiln_update_step(char* out, size_t size) {
+    char step[512] = "";
+    const DWORD n = GetEnvironmentVariableA("KILN_SF_UPDATE_STEP", step, sizeof step);
+    const size_t length = n < sizeof step ? n : 0;
+    if (out && size) {
+        const size_t copy = length < size - 1 ? length : size - 1;
+        std::memcpy(out, step, copy);
+        out[copy] = 0;
+    }
+    return length;
 }
 extern "C" __declspec(dllexport) void shroudforge_destroy(void*) {
     timing("destroy");
@@ -278,7 +315,18 @@ extern "C" __declspec(dllexport) bool KfcRuntimeInitialize() {
 #endif
     return true;
 }
-extern "C" __declspec(dllexport) void KfcRuntimeTick() { timing("tick"); mark("tick"); }
+// KILN_SF_FAULT_TICK=<n>: the n-th tick reads 0x20 inside this DLL (kfc-runtime.dll): the mods loop stops on the
+// tick, after n - 1 whole turns, and Kiln says it was the tick, not ShroudForge's update
+static unsigned g_ticks = 0;
+extern "C" __declspec(dllexport) void KfcRuntimeTick() {
+    timing("tick");
+    mark("tick");
+    wchar_t at[16] = L"";
+    if (GetEnvironmentVariableW(L"KILN_SF_FAULT_TICK", at, 16) && ++g_ticks >= static_cast<unsigned>(_wtoi(at))) {
+        mark("tick-fault");
+        (void)*reinterpret_cast<volatile int*>(static_cast<uintptr_t>(0x20));
+    }
+}
 extern "C" __declspec(dllexport) void KfcRuntimeShutdown() {
     timing("shutdown");
     mark("shutdown");

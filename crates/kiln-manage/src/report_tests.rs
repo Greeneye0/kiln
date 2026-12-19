@@ -7234,3 +7234,125 @@ fn compat_layers_section_lists_the_game_folder_values() {
         assert!(!build(&input).summary.contains("== Windows compatibility settings =="));
     }
 }
+
+// ---------------------------------------------------------------- ShroudForge log: errors, warnings, a stopped runtime
+
+#[test]
+fn shroudforge_log_line_times_and_severities() {
+    // 2026-12-19 16:46:44 UTC (KR-4HAR's stop)
+    assert_eq!(sf_line_time("[E 2026-12-19 16:46:44,580 UTC] [runtime] stopped"), Some(1_797_698_804));
+    assert_eq!(sf_line_time("  [I 1970-01-01 00:00:00,000 UTC] [x] y"), Some(0));
+    assert_eq!(sf_line_time("[I 2026-12-19 16:46:44,580] [x] local time, no zone"), None);
+    assert_eq!(sf_line_time("[I 2026-13-19 16:46:44,580 UTC] [x] month 13"), None);
+    assert_eq!(sf_line_time("[INFO] ShroudForge bootstrap"), None);
+    assert_eq!(sf_line_time("    at modules/x.rs:1:1"), None);
+    assert_eq!(sf_line_time("[I ２026-12-19 16:46:44,580 UTC] wide digit"), None);
+    assert!(sf_line_issue("[E 2026-12-19 16:46:44,580 UTC] [runtime] x"));
+    assert!(sf_line_issue("[W 2026-12-19 16:46:28,109 UTC] [network] x"));
+    assert!(sf_line_issue("[warn] older format"));
+    assert!(sf_line_issue("[ERROR] older format"));
+    assert!(!sf_line_issue("[I 2026-12-19 16:46:28,109 UTC] [network] error: in an info line"));
+    assert!(!sf_line_issue("[Ex 2026] not a level"));
+    assert!(!sf_line_issue("[WORLD] a channel"));
+    let at = |state: serde_json::Value| sf_runtime_stopped_at(&state);
+    assert_eq!(at(serde_json::json!({"mode": "failed", "runtime": "stopped", "updated": 1_797_698_804})), Some(1_797_698_804));
+    assert_eq!(
+        at(serde_json::json!({"mode": "failed", "runtime": "stopped", "updated": 1_797_699_000, "failure": {"time": 1_797_698_804}})),
+        Some(1_797_698_804),
+        "the failure's own time before the file's last write"
+    );
+    assert_eq!(at(serde_json::json!({"mode": "hosted", "runtime": "running", "updated": 1_797_698_804})), None);
+    assert_eq!(at(serde_json::json!({"mode": "failed", "updated": 1_797_698_804})), None, "no stopped runtime, no time");
+    assert_eq!(utc_time(1_797_698_804), "2026-12-19 16:46:44 UTC");
+}
+
+/// KR-4HAR (19 Dec 2026): ShroudForge's runtime stopped mid-game. The report kept 160 startup lines of
+/// shroudforge-client.log, and none of what the runtime wrote in its last 20 s (two `[W]` lines among them): its last
+/// kept line was 16 s before the stop.
+#[test]
+fn shroudforge_client_log_keeps_errors_warnings_and_the_lines_around_a_stopped_runtime() {
+    let f = Fx::healthy("sf-client-log-stop");
+    let mut log = String::from(
+        "[E 2026-12-19 12:00:00,000 UTC] [some-mod] on_update: attempt to index a nil value EARLY_ERROR\n\
+         [W 2026-12-19 14:00:00,000 UTC] [network] Steam P2P service is ready but no probe EARLY_WARNING\n",
+    );
+    for i in 0..(SF_STARTUP_MAX_LINES + 20) {
+        log.push_str(&format!("[I 2026-12-19 16:00:00,000 UTC] [loader] ShroudForge startup line {i:04}\n"));
+    }
+    log.push_str(
+        "[I 2026-12-19 16:40:00,000 UTC] [quiet-mod] QUIET_BEFORE_THE_WINDOW\n\
+         [I 2026-12-19 16:46:28,207 UTC] [unified-tweaks-live] Terrain drop: native DLL not running, using the Lua method\n\
+         [W 2026-12-19 16:46:42,366 UTC] [network] Steam P2P ready, no probe confirmed WINDOW_WARNING\n\
+         [I 2026-12-19 16:46:42,366 UTC] [network] Network service is ready. Automatic Steam session acceptance is active\n\
+         [I 2026-12-19 16:46:43,000 UTC] [chat] BobFriend: PRIVATE_CHAT_IN_THE_WINDOW\n\
+         [I 2026-12-19 16:46:44,100 UTC] [network] connected to 203.0.113.42\n\
+             CONTINUED_LINE_OF_THE_WINDOW\n\
+         [I 2026-12-19 16:47:18,453 UTC] [flameborn-skills] skills: client event processing ready AFTER_THE_WINDOW\n",
+    );
+    f.w("shroudforge/logs/shroudforge-client.log", &log);
+
+    let check = |state: serde_json::Value, stopped: bool| {
+        f.w("kiln/state/shroudforge.json", state.to_string());
+        let r = build(&f.input());
+        let entry = file(&r, SF_CLIENT_LOG_FILE).expect("shroudforge-client.log in the zip");
+        // errors and warnings from any time, startup words or not
+        assert!(entry.contains("EARLY_ERROR") && entry.contains("EARLY_WARNING") && entry.contains("WINDOW_WARNING"), "{entry}");
+        // the startup lines stay within their own cap, the newest kept
+        assert!(entry.contains(&format!("line {:04}", SF_STARTUP_MAX_LINES + 19)) && !entry.contains("line 0000"), "{entry}");
+        assert!(r.summary.contains("ShroudForge log: 160 startup lines in game/shroudforge/logs/shroudforge-client.log; 3 error or warning lines"), "{}", r.summary);
+        // never private lines, never what comes well after the stop
+        assert!(!entry.contains("PRIVATE_CHAT") && !entry.contains("BobFriend") && !entry.contains("203.0.113.42"), "{entry}");
+        assert!(!entry.contains("AFTER_THE_WINDOW"), "{entry}");
+        let window = ["Terrain drop: native DLL not running", "Network service is ready", "connected to <ip>", "CONTINUED_LINE_OF_THE_WINDOW", "QUIET_BEFORE_THE_WINDOW"];
+        if stopped {
+            for line in window {
+                assert!(entry.contains(line), "{line:?} kept around the stop: {entry}");
+            }
+            assert!(r.summary.contains("lines from around when its runtime stopped (2026-12-19 16:46:44 UTC)"), "{}", r.summary);
+            assert!(entry.contains("from 20 s before to 5 s after its runtime stopped at 2026-12-19 16:46:44 UTC"), "{entry}");
+            // in file order: the window's lines after the startup lines
+            let (a, b) = (entry.find(&format!("startup line {:04}", SF_STARTUP_MAX_LINES + 19)).unwrap(), entry.find("Terrain drop").unwrap());
+            assert!(a < b, "{entry}");
+        } else {
+            for line in window {
+                assert!(!entry.contains(line), "{line:?} only with a stopped runtime: {entry}");
+            }
+            assert!(!r.summary.contains("runtime stopped"), "{}", r.summary);
+        }
+        let body = entry.split_once('\n').map_or(entry, |(_, b)| b);
+        assert!(body.len() <= SF_STARTUP_MAX_BYTES + SF_ISSUE_MAX_BYTES + SF_STOP_MAX_BYTES);
+        assert!(body.lines().count() <= SF_STARTUP_MAX_LINES + SF_ISSUE_MAX_LINES + SF_STOP_MAX_LINES);
+    };
+    // Kiln 33.17's file: the stop is its last write
+    check(serde_json::json!({"mode": "failed", "runtime": "stopped", "reason": "shroudforge_update faulted", "updated": 1_797_698_804, "pid": 412}), true);
+    // 33.18 on: the failure's own time, whatever the file's last write
+    check(serde_json::json!({"mode": "failed", "runtime": "stopped", "updated": 1_797_699_900, "pid": 412,
+        "failure": {"call": "update", "how": "fault", "time": 1_797_698_804}}), true);
+    // a runtime that runs: errors and warnings, no window
+    check(serde_json::json!({"mode": "hosted", "runtime": "running", "updated": 1_797_698_804, "pid": 412}), false);
+}
+
+#[test]
+fn shroudforge_client_log_reasons_keep_their_own_caps() {
+    // many warnings never push the startup lines out, and each reason keeps its newest lines
+    let mut raw = String::new();
+    for i in 0..(SF_STARTUP_MAX_LINES + 10) {
+        raw.push_str(&format!("[I 2026-12-19 16:00:00,000 UTC] [loader] ShroudForge startup line {i:04}\n"));
+    }
+    for i in 0..(SF_ISSUE_MAX_LINES * 3) {
+        raw.push_str(&format!("[W 2026-12-19 16:10:00,000 UTC] [some-mod] a warning {i:04}\n"));
+    }
+    let sf = distill_sf_client_log(&raw, false, None, None);
+    let count = |f: fn(SfKeep) -> bool| sf.lines.iter().filter(|(_, why)| f(*why)).count();
+    assert_eq!(count(|k| k.startup), SF_STARTUP_MAX_LINES);
+    assert_eq!(count(|k| k.issue), SF_ISSUE_MAX_LINES);
+    assert_eq!(count(|k| k.stop), 0);
+    assert!(sf.lines.iter().any(|(l, _)| l.ends_with(&format!("warning {:04}", SF_ISSUE_MAX_LINES * 3 - 1))));
+    assert!(!sf.lines.iter().any(|(l, _)| l.ends_with("warning 0000")));
+    assert!(sf.lines.iter().any(|(l, _)| l.ends_with("startup line 0010")) && !sf.lines.iter().any(|(l, _)| l.ends_with("startup line 0009")));
+    assert_eq!(sf.omitted, 10 + SF_ISSUE_MAX_LINES * 2);
+    // redaction keeps the same caps
+    let out = finalize_sf_client_log(&sf, &Redactor::new(Some(HOME), Some("frostling"), None));
+    assert_eq!((out.kept, out.startup, out.issues, out.stop), (SF_STARTUP_MAX_LINES + SF_ISSUE_MAX_LINES, SF_STARTUP_MAX_LINES, SF_ISSUE_MAX_LINES, 0));
+    assert!(out.notable.as_deref().is_some_and(|n| n.contains("a warning")), "{:?}", out.notable);
+}
