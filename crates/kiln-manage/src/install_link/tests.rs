@@ -184,6 +184,29 @@ fn the_sites_file_is_read_and_a_broken_one_is_an_error() {
     }
 }
 
+#[test]
+fn a_sites_file_says_its_mode_and_lists_host_names() {
+    let d = data("sites-strict");
+    let read = |text: &str| {
+        std::fs::write(d.1.root.join(SITES_FILE), text).unwrap();
+        Sites::read(&d.1)
+    };
+    assert_eq!(read(r#"{"hosts": "any"}"#).unwrap(), Sites::default());
+    assert_eq!(read(r#"{"hosts": "listed"}"#).unwrap(), listed(&[]));
+    assert_eq!(read(r#"{"hosts": "listed", "allow": ["Mods.Example.org", " cdn.example.net "]}"#).unwrap(), listed(&["Mods.Example.org", " cdn.example.net "]));
+    // read as "any", each of these would let every site through where the player meant a list, or list nothing
+    for broken in [
+        "{}", r#"{"allow": ["mods.example.org"]}"#, r#"{"hosts": "any", "allow": ["mods.example.org"]}"#,
+        r#"{"hosts": "listed", "allow": ["https://mods.example.org"]}"#, r#"{"hosts": "listed", "allow": ["*"]}"#,
+        r#"{"hosts": "listed", "allow": ["*.example.org"]}"#, r#"{"hosts": "listed", "allow": ["mods.example.org/x"]}"#,
+        r#"{"hosts": "listed", "allow": ["10.0.0.1"]}"#, r#"{"hosts": "listed", "allow": [""]}"#, r#"{"hosts": "listed", "allow": ["nas.local"]}"#,
+        r#"{"hosts": "listed", "allow": ["mods.example.org."]}"#, r#"{"hosts": null}"#,
+    ] {
+        let e = read(broken).unwrap_err();
+        assert!(e.message.contains(SITES_FILE), "{broken}: {}", e.message);
+    }
+}
+
 // ------------------------------------------------------------------------------------------------- the download
 
 #[test]

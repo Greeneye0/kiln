@@ -220,11 +220,11 @@ pub enum SiteMode {
     Listed,
 }
 
-/// `<data>/mod-links.json`: `{"hosts": "any"}` or `{"hosts": "listed", "allow": ["example.org"]}`. No file: `any`.
+/// `<data>/mod-links.json`: `{"hosts": "any"}` or `{"hosts": "listed", "allow": ["example.org"]}`. No file: `any`. A
+/// file says its mode (`{}` or an `allow` without `"hosts": "listed"` is an error, never a quiet `any`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Sites {
-    #[serde(default)]
     pub hosts: SiteMode,
     /// Hosts the player allows besides the known ones (`listed` only), as DNS names.
     #[serde(default)]
@@ -253,7 +253,16 @@ impl Sites {
                 if !value.is_object() {
                     return Err(broken("it is not a JSON object".into()));
                 }
-                serde_json::from_value(value).map_err(|e| broken(e.to_string()))
+                let sites: Sites = serde_json::from_value(value).map_err(|e| broken(e.to_string()))?;
+                // an allow list read as "any" would let every site through where the player meant to list them
+                if sites.hosts == SiteMode::Any && !sites.allow.is_empty() {
+                    return Err(broken("\"allow\" is only read with \"hosts\": \"listed\"".into()));
+                }
+                // an entry that is no host name (a full address, a wildcard) would never match and say nothing
+                if let Some(a) = sites.allow.iter().find(|a| net::policy::parse_url(&format!("https://{}/", a.trim())).map_or(true, |u| u.host != a.trim().to_ascii_lowercase())) {
+                    return Err(broken(format!("\"{}\" in \"allow\" is not a site's host name such as example.org", a.escape_default())));
+                }
+                Ok(sites)
             }
         }
     }
