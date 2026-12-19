@@ -389,6 +389,76 @@ void camera_profile_math() {
     check(near(got_py, 0.875f) && near(got_dist, 0.f), "first-person distance stays 0");
 }
 
+// A shape of exactly 1 (or no shape) is the game's own path, byte for byte: nothing is published, so no hook arms; and
+// where a hook is armed for someone else, the decisions body_physics.cpp makes for this entity leave the call's
+// arguments and every game byte as they were.
+void unit_is_the_game_path() {
+    kbody_phys::Table t;
+    kbody_phys::Owners srv(t, /*track_collider_resets=*/true);
+    kbody_phys::Owners cli(t, /*track_collider_resets=*/false);
+
+    // 1. Exactly 1 (BodyShape.Normal, or a drawn-only size: Colliders = Step = Camera = 1): no row, no hook.
+    const KilnBodyPhysicsShape unit{7, 1.f, 1.f, 1.f};
+    check(srv.apply(1, &unit, 1, sizeof unit, 0) == KILN_OK && cli.apply(1, &unit, 1, sizeof unit, 0) == KILN_OK,
+          "unit rows accepted");
+    kbody_phys::Factors f;
+    check(t.live() == 0 && t.collider_count() == 0 && t.move_count() == 0 && t.camera_count() == 0 && !t.find(7, &f),
+          "unit rows publish nothing: the collider, step and camera hooks stay unsubscribed");
+
+    // 2. Hooks armed for another entity: an entity with no row is not found, so each hook returns before reading
+    //    anything of the call. An entity whose only factor is the camera passes the collider and step hooks untouched.
+    const KilnBodyPhysicsShape other{8, 2.f, 1.5f, 1.f};
+    const KilnBodyPhysicsShape cam_only{9, 1.f, 1.f, 1.25f};
+    check(srv.apply(1, &other, 1, sizeof other, 0) == KILN_OK && srv.apply(1, &cam_only, 1, sizeof cam_only, 0) == KILN_OK,
+          "armed for others");
+    check(t.collider_count() == 1 && t.move_count() == 1 && t.camera_count() == 1 && !t.find(7, &f), "7 still absent");
+
+    kbody_phys::ColliderLayout l;
+    check(kbody_phys::collider_layout(0x54, 0x50, 0x04, 0x74, 0x78, 2, &l), "layout");
+    uint8_t record[128];
+    for (int i = 0; i < 128; ++i) record[i] = static_cast<uint8_t>(i * 7 + 3);
+    const float game_scale = 1.f;
+    std::memcpy(record + 0x74, &game_scale, 4);
+    record[0x50] = 2;
+    uint8_t record_before[128];
+    std::memcpy(record_before, record, sizeof record);
+    const float pose[8] = {4.f, 5.f, 6.f, 1.f, 0.f, 0.7071f, 0.f, 0.7071f};
+    float out_pose[8]{};
+    bool rebuilt = true;
+    uint8_t flags = 0xFF;
+    check(t.find(9, &f, &flags) && flags == 0, "camera-only entity found without a reset flag");
+    check(!kbody_phys::plan_collider(record, pose, l, f, flags, out_pose, &rebuilt) && !rebuilt &&
+              std::memcmp(record, record_before, sizeof record) == 0,
+          "colliders 1: ShapeBuilder keeps the game's pose and the record is untouched");
+    uint8_t cfg[32];
+    for (int i = 0; i < 32; ++i) cfg[i] = static_cast<uint8_t>(0x40 + i);
+    uint8_t cfg_before[32], copy[32]{};
+    std::memcpy(cfg_before, cfg, sizeof cfg);
+    kbody_phys::MoveColliderLayout ml;
+    check(kbody_phys::move_collider_layout(32, 0, 4, 8, 12, &ml), "move layout");
+    check(!kbody_phys::scale_move_collider(cfg, copy, ml, f) && std::memcmp(cfg, cfg_before, sizeof cfg) == 0,
+          "colliders and step 1: ResolveActorCollider keeps the game's arg5");
+
+    // 3. The camera hook with factor 1 leaves the evaluated profile byte for byte.
+    kbody_phys::CameraProfileLayout cl;
+    check(kbody_phys::camera_profile_layout(0x30, 0x34, 0x3c, 0x40, &cl), "camera layout");
+    uint8_t prof[0x50], prof_before[0x50];
+    for (int i = 0; i < 0x50; ++i) prof[i] = static_cast<uint8_t>(0x11 * (i & 7));
+    std::memcpy(prof_before, prof, sizeof prof);
+    check(!kbody_phys::scale_camera_profile(prof, cl, 1.f) && std::memcmp(prof, prof_before, sizeof prof) == 0,
+          "camera 1: profile untouched");
+
+    // 4. After a reset to 1 finished (the record is back at the game's scale), a reset-pending entry is a no-op too.
+    srv.clear_owner(1);
+    check(srv.apply(1, &other, 1, sizeof other, 0) == KILN_OK, "8 shaped again");
+    const KilnBodyPhysicsShape other_unit{8, 1.f, 1.f, 1.f};
+    check(srv.apply(1, &other_unit, 1, sizeof other_unit, 0) == KILN_OK && srv.pending_reset_count() == 1, "8 pending");
+    check(t.find(8, &f, &flags) && (flags & kbody_phys::kEntryResetPending) != 0 && f.colliders == 1.f, "8 reset entry");
+    check(!kbody_phys::plan_collider(record, pose, l, f, flags, out_pose, &rebuilt) && !rebuilt &&
+              std::memcmp(record, record_before, sizeof record) == 0,
+          "reset pending on a record already at the game's scale: untouched");
+}
+
 // Proven-interleaving concurrency test: 4 readers race a writer republishing until every reader has observed rows
 // from at least 2 distinct publishes during the live write loop (zero torn rows, ASan + TSan clean).
 void concurrent(int min_rounds) {
@@ -454,6 +524,7 @@ int main(int argc, char** argv) {
         collider_resets();
         collider_pose_math();
         collider_mirror();
+        unit_is_the_game_path();
         move_collider_math();
         camera_profile_math();
     }

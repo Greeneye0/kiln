@@ -367,6 +367,11 @@ public sealed class BodyShapeTests : IDisposable
         Assert.Equal((7u, 1.5f, 1.5f, 1.5f), (r.Entity, r.Colliders, r.Step, r.Camera));
         r = BodyPhysicsNative.PhysicsRow.Of(new BodyShapeRow(9, new BodyShape { Height = 1.5f, Colliders = 2f, Step = 0.75f, Camera = 1.1f }));
         Assert.Equal((9u, 2f, 0.75f, 1.1f), (r.Entity, r.Colliders, r.Step, r.Camera));
+        // the game's size and a drawn-only size send exactly 1, which native erases (body_physics_test: unit_is_the_game_path)
+        r = BodyPhysicsNative.PhysicsRow.Of(new BodyShapeRow(5, BodyShape.Normal));
+        Assert.Equal((5u, 1f, 1f, 1f), (r.Entity, r.Colliders, r.Step, r.Camera));
+        r = BodyPhysicsNative.PhysicsRow.Of(new BodyShapeRow(6, new BodyShape { Height = 2f, Colliders = 1f, Step = 1f, Camera = 1f }));
+        Assert.Equal((6u, 1f, 1f, 1f), (r.Entity, r.Colliders, r.Step, r.Camera));
         unsafe
         {
             Assert.Equal(16, sizeof(BodyPhysicsNative.PhysicsRow));
