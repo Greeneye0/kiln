@@ -95,7 +95,7 @@ struct Pass::Impl {
     mutable std::mutex status_mu;
     PassStatus stats;
     bool logged_first = false;
-    bool logged_skip = false;  // a frame with a backdrop left alone (every slot of its image on the GPU): said once per swapchain
+    bool logged_skip = false;  // a frame with a backdrop left alone (every slot of its image on the GPU): said once per pass build
     uint32_t skips_in_a_row = 0;
     // the backdrop's chain (chain.cpp): built on a thread of its own once the rest is Ready and a backdrop is asked for. While cstate is
     // Building the chain belongs to its builder; Ready: to the callers of present and gone. A chain that cannot be built turns the backdrop
@@ -551,14 +551,15 @@ struct Pass::Impl {
         device = VK_NULL_HANDLE;
     }
 
-    // False: the GPU is still using them after the wait. Nothing may be destroyed then.
+    // False: the GPU is still using them after the wait. Nothing may be destroyed then. One wait for every frame slot in flight, so timeout_ns
+    // bounds the whole wait however many slots there are (one wait per fence could take up to that many timeouts).
     bool wait_for_flight(uint64_t timeout_ns) {
-        for (size_t i = 0; i < fences.size(); ++i) {
-            if (!in_flight[i] || !fences[i]) continue;
-            const VkResult r = fn.vkWaitForFences(device, 1, &fences[i], VK_TRUE, timeout_ns);
-            if (r == VK_TIMEOUT) return false;
-            in_flight[i] = 0;  // a lost device counts as done: nothing runs any more
-        }
+        std::vector<VkFence> busy;
+        for (size_t s = 0; s < fences.size(); ++s)
+            if (in_flight[s] && fences[s]) busy.push_back(fences[s]);
+        const uint32_t n = static_cast<uint32_t>(busy.size());
+        if (n && fn.vkWaitForFences(device, n, busy.data(), VK_TRUE, timeout_ns) == VK_TIMEOUT) return false;
+        for (auto& f : in_flight) f = 0;  // a lost device counts as done: nothing runs any more
         return true;
     }
 
