@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: MIT
 """Greeneye Loader mods in the image (dropped into /data/mods or added over the control port) and packages laid out as
-the game folder (Greeneye's "Universal" zips), and the engines told apart by their DLLs' exports. The packages are synthetic: the real ones' layout, no real binaries."""
+the game folder (Greeneye's "Universal" zips), the engines told apart by their DLLs' exports, and the quick sync the
+control port asks for before it lists the mods. The packages are synthetic: the real ones' layout, no real binaries."""
 
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 import zipfile
@@ -15,6 +17,7 @@ import helpers  # noqa: F401
 from helpers import make_env_for_root
 
 from kiln_docker import mods_sync
+from test_manager_control import _Harness, quiet
 
 
 def pe_dll(exports: list[str], text: bytes = b"") -> bytes:
@@ -125,6 +128,9 @@ class _Mods:
 
     def server_files(self) -> list[str]:
         return sorted(p.relative_to(self.server).as_posix() for p in self.server.rglob("*") if p.is_file())
+
+    def in_sync(self) -> bool:
+        return mods_sync.mods_in_sync(self.server, self.mods, self.state, self.protected)
 
 
 GREENEYE_UNIT = ["greeneye/deshrouded/deshrouded.dll", "greeneye/deshrouded/launcher-icon.png",
@@ -354,6 +360,49 @@ class MultiUnitTests(unittest.TestCase):
             write_tree(m.server / "greeneye" / "beta", {"mod.json": b"{}"})
             back = m.change(action="put_back", name=gone["removed"])
             self.assertEqual((back["ok"], back["why"]), (False, "server"))
+
+
+class QuickSyncTests(unittest.TestCase):
+    def test_in_sync_until_the_folder_or_the_server_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            self.assertFalse(m.in_sync(), "never synced")
+            write_zip(m.mods / "Deshrouded-1.0.7.zip", universal_files())
+            m.sync()
+            self.assertTrue(m.in_sync())
+            write_zip(m.mods / "hollow.zip", greeneye_files("hollow"), top="hollow")
+            self.assertFalse(m.in_sync(), "a source added by hand")
+            m.sync()
+            self.assertTrue(m.in_sync())
+            (m.mods / ".kiln-removed").mkdir()
+            (m.mods / ".kiln-removed" / "x.zip").write_bytes(b"x")
+            self.assertTrue(m.in_sync(), "dot folders are not sources")
+            (m.server / "greeneye" / "hollow" / "mod.json").unlink()
+            self.assertTrue(m.in_sync(), "a unit still there")
+            shutil.rmtree(m.server / "greeneye" / "hollow")
+            self.assertFalse(m.in_sync(), "a unit gone from the server")
+            m.sync()
+            self.assertTrue(m.in_sync())
+            m.protected = {"kiln/mods/kilnwarden.kiln"}
+            self.assertFalse(m.in_sync(), "what the sync must not touch changed")
+
+
+class ManagerModsSyncTests(unittest.TestCase):
+    def test_the_manager_syncs_a_hand_change_when_asked(self) -> None:
+        with tempfile.TemporaryDirectory() as td, quiet():
+            root = Path(td)
+            h = _Harness(root)
+            h.start()
+            first = h.send({"cmd": "mods_sync"})
+            self.assertEqual((first["ok"], first["changed"]), (True, False), "the start synced already")
+            write_zip(root / "mods" / "Deshrouded-1.0.7.zip", universal_files())
+            r = h.send({"cmd": "mods_sync"})
+            self.assertEqual((r["ok"], r["changed"], r["synced"]), (True, True, ["greeneye/deshrouded"]))
+            self.assertTrue((root / "server" / "greeneye" / "deshrouded" / "mod.json").is_file())
+            self.assertFalse((root / "server" / "dbgcore.dll").exists())
+            again = h.send({"cmd": "mods_sync"})
+            self.assertEqual((again["changed"], again["synced"]), (False, []))
+            h.stop()
 
 
 if __name__ == "__main__":

@@ -48,7 +48,14 @@ from .config_sync import (
 )
 from .cron import CronSchedule
 from .kilnwarden import sync_kilnwarden
-from .mods_sync import change_mods, kilnwarden_unit, mod_owner, sync_modpack, sync_mods_directory
+from .mods_sync import (
+    change_mods,
+    kilnwarden_unit,
+    mod_owner,
+    mods_in_sync,
+    sync_modpack,
+    sync_mods_directory,
+)
 from .updater import apply_coordinated_update, resolve_kilnctl_bin
 
 REFUSAL_EXIT_CODES = (1, 2, 3)
@@ -807,6 +814,19 @@ class ServerManager:
                 environ=self.environ,
             )
 
+    def mods_sync(self) -> dict[str, Any]:
+        """`mods_sync`: the mods sync, when /data/mods changed since the last one (a hand change while the server
+        runs). The control port asks before it lists the mods; when nothing changed nothing is read but names and
+        sizes, nothing is written. `{ok, changed, synced, removed, skipped, leftOut}`."""
+        server_dir, mods_dir, state_dir = self.dirs["server"], self.dirs["mods"], self.dirs["state"]
+        protected = self._protected_dests()
+        if mods_in_sync(server_dir, mods_dir, state_dir, protected):
+            return {"ok": True, "changed": False, "synced": [], "removed": [], "skipped": [], "leftOut": []}
+        log_info("The mods folder changed since the last sync: syncing it")
+        with self._task_ctx("mods_sync"):
+            res = sync_mods_directory(server_dir, mods_dir, state_dir, protected_dests=protected)
+        return {"ok": True, "changed": True, **res}
+
     # -- the manager socket -----------------------------------------------------------------------------------
 
     def _socket_request(self, req: dict[str, Any]) -> dict[str, Any]:
@@ -926,6 +946,8 @@ class ServerManager:
             return self.restore(str(req.get("name") or ""), by)
         if cmd == "mods_change":
             return self.mods_change(req, by)
+        if cmd == "mods_sync":
+            return self.mods_sync()
         # the daemon reads "unknown command" as an image older than its commands: keep the words
         return {"ok": False, "why": "invalid", "error": f"unknown command {cmd!r}"}
 

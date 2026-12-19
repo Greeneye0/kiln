@@ -334,6 +334,55 @@ async fn switched_off_and_removed_sources() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// A hand change in `/data/mods` shows in the list: an idle manager is asked for `mods_sync` before the list is read
+/// (it places a Greeneye mod in `greeneye/`, where the list finds it); a busy one is not asked (the list would wait for
+/// it), and an image without the command leaves the list as the server folder has it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_list_asks_an_idle_manager_to_sync_the_mods_folder() {
+    let d = temp("msync");
+    let b = docker(&d);
+    let ge = b.paths.server.join("greeneye/deshrouded");
+    std::fs::create_dir_all(ge.join("voice")).unwrap();
+    std::fs::write(ge.join("mod.json"), r#"{"id":"deshrouded","name":"Deshrouded","version":"1.0.7","dll":"deshrouded.dll","side":"both","api":2}"#).unwrap();
+    std::fs::write(ge.join("deshrouded.dll"), crate::pe::build_test_dll(&["GreeneyeModStart"], b"")).unwrap();
+    std::fs::write(ge.join("voice/song.wav"), b"RIFF").unwrap();
+    let old_image = Arc::new(Mutex::new(false));
+    let old = old_image.clone();
+    let (seen, _m) = fake_manager(&b.paths.socket(), move |req| match req["cmd"].as_str() {
+        Some("mods_sync") if *old.lock().unwrap() => json!({"ok": false, "why": "invalid", "error": "unknown command 'mods_sync'"}),
+        Some("mods_sync") => json!({"ok": true, "changed": true, "synced": ["greeneye/deshrouded"]}),
+        Some("mods_owner") => json!({"ok": true, "origin": "folder", "srcRel": "Deshrouded-1.0.7.zip", "writable": true}),
+        _ => json!({"ok": false, "error": "unknown command"}),
+    });
+    let cmds = |seen: &Seen| -> Vec<String> { seen.lock().unwrap().drain(..).map(|r| r["cmd"].as_str().unwrap_or("").to_string()).collect() };
+    let state = b.paths.state_file();
+    for (doc, asked) in [
+        (r#"{"state":"running"}"#, true),
+        (r#"{"state":"held","held":true}"#, true),
+        (r#"{"state":"running","task":"update","stage":"steamcmd"}"#, false),
+        (r#"{"state":"starting"}"#, false),
+    ] {
+        std::fs::write(&state, doc).unwrap();
+        let mods = b.mods().await.unwrap();
+        let list = mods["mods"].as_array().unwrap();
+        assert_eq!(list.len(), 1, "{mods}");
+        assert_eq!((list[0]["unit"].as_str(), list[0]["kind"].as_str(), list[0]["origin"].as_str()), (Some("greeneye/deshrouded"), Some("greeneye"), Some("folder")));
+        let want: &[&str] = if asked { &["mods_sync", "mods_owner"] } else { &["mods_owner"] };
+        assert_eq!(cmds(&seen), want, "{doc}");
+    }
+    // no manager-state.json: not asked
+    std::fs::remove_file(&state).unwrap();
+    b.mods().await.unwrap();
+    assert_eq!(cmds(&seen), ["mods_owner"]);
+    // an image older than the command: the list as the server folder has it
+    *old_image.lock().unwrap() = true;
+    std::fs::write(&state, r#"{"state":"running"}"#).unwrap();
+    let mods = b.mods().await.unwrap();
+    assert_eq!(mods["mods"][0]["unit"], "greeneye/deshrouded");
+    assert_eq!(cmds(&seen), ["mods_sync", "mods_owner"]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// The sources of a package laid out as the game folder, unpacked into `/data/mods` and switched off: the game
 /// folder's own mod folders in a kind folder name their sources one level down (`mods_sync.py` `mod_sources`).
 #[test]

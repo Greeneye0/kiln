@@ -37,6 +37,8 @@ pub fn held_update(a: &Value) -> Option<String> {
 pub const QUICK: Duration = Duration::from_secs(10);
 /// A command that runs the server or copies the world (start, stop, update, backup, restore).
 pub const LONG: Duration = Duration::from_secs(2 * 60 * 60);
+/// `mods_sync` before the mod list: the manager compares names and sizes only, unless `/data/mods` changed.
+const MODS_SYNC: Duration = Duration::from_secs(5);
 /// `manager-state.json` is small; a larger one is not read.
 const MAX_STATE_FILE: u64 = 64 * 1024;
 
@@ -164,6 +166,22 @@ impl Docker {
         self.manager(req, LONG).await
     }
 
+    /// Before the mod list: the manager's `mods_sync`, so what the host changed in `/data/mods` by hand (while the
+    /// server runs) shows now, not at the next start. Asked only of an idle manager (no task, not starting or
+    /// stopping): a busy one would hold the list up. A failure (an image older than the command, no answer in time)
+    /// leaves the list as the server folder has it.
+    async fn sync_mods_folder(&self) {
+        let file = self.paths.state_file();
+        let idle = match blocking(move || read_small(&file)).await {
+            Ok(Some(v)) => info_of(&v).is_some_and(|i| {
+                i.task.is_none() && matches!(i.snapshot.state, HostState::Running | HostState::Stopped | HostState::Held)
+            }),
+            _ => false,
+        };
+        if idle {
+            let _ = self.manager(json!({"cmd": "mods_sync"}), MODS_SYNC).await;
+        }
+    }
 }
 
 /// A manager answer as an op result. A refusal is `{ok: false, error, why, detail?}` (lane C's `why` codes: `invalid`,
@@ -805,6 +823,7 @@ impl Backend for Docker {
 
     fn mods(&self) -> BoxFut<'_, OpResult> {
         Box::pin(async move {
+            self.sync_mods_folder().await;
             let inst = self.instance.clone();
             let list = blocking(move || local::list(&inst)).await??;
             let mut out = Vec::with_capacity(list.len());

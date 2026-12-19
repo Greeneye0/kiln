@@ -562,6 +562,9 @@ def _detect_zip_layout(zip_path: Path, explicit_root: str | None = None) -> tupl
 NESTED_KIND_ROOTS = frozenset(
     r for r in ALLOWED_MOD_ROOTS if r.count("/") == 2 and r.split("/", 1)[0] in EXPLICIT_KIND_SUBDIRS
 )
+# Bump when the sync places a source somewhere else than before: `mods_in_sync` is then false until the next sync,
+# which moves what an older image placed.
+SYNC_RULES = 2
 
 
 def mod_sources(base: Path, strict: bool = True) -> list[tuple[str, Path, str | None]]:
@@ -601,6 +604,31 @@ def mod_sources(base: Path, strict: bool = True) -> list[tuple[str, Path, str | 
                 continue
             take(f"{item.name}/{sub.name}", sub, EXPLICIT_KIND_SUBDIRS[kind])
     return out
+
+
+def mods_signature(mods_dir: Path, protected: set[str] | None = None) -> str:
+    """What the sync of /data/mods depends on, cheaply: every name, size and change time under it (dot names left out,
+    as the sync skips them), the units it must not touch and SYNC_RULES. Files are not read."""
+    h = hashlib.sha256()
+    h.update(f"rules:{SYNC_RULES}\n".encode("utf-8"))
+    for dest in sorted(protected or ()):
+        h.update(f"protected:{dest}\n".encode("utf-8"))
+    if not mods_dir.is_dir():
+        h.update(b"none\n")
+        return h.hexdigest()
+    for dirpath, dirnames, filenames in os.walk(mods_dir, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        rel = Path(dirpath).relative_to(mods_dir).as_posix()
+        h.update(f"dir:{rel}\n".encode("utf-8", "surrogateescape"))
+        for name in sorted(filenames):
+            if name.startswith("."):
+                continue
+            try:
+                st = os.lstat(os.path.join(dirpath, name))
+            except OSError:
+                continue
+            h.update(f"{rel}/{name}:{st.st_size}:{st.st_mtime_ns}:{stat.S_IFMT(st.st_mode)}\n".encode("utf-8", "surrogateescape"))
+    return h.hexdigest()
 
 
 def _entry_dests(entry: Any) -> list[str]:
@@ -730,13 +758,15 @@ def sync_mods_directory(
     """Sync /data/mods/ entries safely into /data/server/, tracking removals via manifest.
 
     A source becomes one unit in the server, or several: a game-folder package (`game_layout`, Greeneye's "Universal"
-    zips) places each of its mod folders where its path says (its manifest entry lists them in `destRels`)."""
+    zips) places each of its mod folders where its path says (its manifest entry lists them in `destRels`). The
+    manifest also keeps `sourcesSig` (`mods_signature`, taken before the sources are read) for `mods_in_sync`."""
     manifest_path = state_dir / "mods-sync-manifest.json"
     prev_doc = read_json_optional(manifest_path) or {}
     prev_entries: dict[str, dict[str, Any]] = prev_doc.get("entries", {}) if isinstance(prev_doc, dict) else {}
     if not isinstance(prev_entries, dict):
         prev_entries = {}
     protected = protected_dests or set()
+    sources_sig = mods_signature(mods_dir, protected)
 
     def remove_unit(rel_dst: str, why: str) -> bool:
         try:
@@ -759,7 +789,7 @@ def sync_mods_directory(
             for rel_dst in _entry_dests(entry):
                 if rel_dst not in protected and remove_unit(rel_dst, f"{mods_dir} is gone"):
                     removed.append(rel_dst)
-        write_json_atomic(manifest_path, {"format": 1, "entries": {}})
+        write_json_atomic(manifest_path, {"format": 1, "entries": {}, "sourcesSig": sources_sig})
         return {"synced": [], "removed": removed, "skipped": [], "leftOut": []}
 
     refuse_symlinks_tree(mods_dir)
@@ -827,8 +857,32 @@ def sync_mods_directory(
             if remove_unit(old_dst, f"no longer from {mods_dir}"):
                 removed.append(old_dst)
 
-    write_json_atomic(manifest_path, {"format": 1, "entries": new_entries})
+    write_json_atomic(manifest_path, {"format": 1, "entries": new_entries, "sourcesSig": sources_sig})
     return {"synced": synced, "removed": removed, "skipped": skipped, "leftOut": left_out_all}
+
+
+def mods_in_sync(
+    server_dir: Path,
+    mods_dir: Path,
+    state_dir: Path,
+    protected_dests: set[str] | None = None,
+) -> bool:
+    """Whether the last mods sync is still current, cheaply: /data/mods unchanged since (`mods_signature`, as the
+    manifest keeps it) and every unit the manifest lists still in the server. Nothing is read but names and sizes."""
+    protected = protected_dests or set()
+    doc = read_json_optional(state_dir / "mods-sync-manifest.json") or {}
+    entries = doc.get("entries") if isinstance(doc, dict) else None
+    return (
+        isinstance(doc, dict)
+        and isinstance(entries, dict)
+        and doc.get("sourcesSig") == mods_signature(mods_dir, protected)
+        and all(
+            (server_dir / d).exists()
+            for entry in entries.values()
+            for d in _entry_dests(entry)
+            if d not in protected
+        )
+    )
 
 
 def parse_crucible_target(text: str) -> tuple[str, str] | None:
