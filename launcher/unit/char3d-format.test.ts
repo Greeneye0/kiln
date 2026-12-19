@@ -353,6 +353,16 @@ test("KTX2: the fixture's BC files parse with full mip chains; other files are r
   expect(() => T.parseKtx2(short.buffer)).toThrow(/short|past the end/);
 });
 
+test("textureBytes: a texture's GPU memory for the idle budget (KTX2 levels, data, a picture with or without mips)", () => {
+  const cm = makeCubeman({ bc: true });
+  const k = T.compressedTexture(ab(cm.files.get("tex/skin-albedo.ktx2")!), { srgb: true });
+  expect(T.textureBytes(k)).toBe([16, 8, 4, 2, 1].reduce((a, s) => a + Math.ceil(s / 4) ** 2 * 16, 0));  // BC7: 16 bytes a block
+  expect(T.textureBytes(T.gradientTexture([[1, 0, 0]]))).toBe(256 * 4);
+  expect(T.textureBytes({ image: { width: 512, height: 256 } })).toBe(Math.round(512 * 256 * 4 * 4 / 3));
+  expect(T.textureBytes({ image: { width: 512, height: 256 }, generateMipmaps: false })).toBe(512 * 256 * 4);
+  expect(T.textureBytes(null)).toBe(0);
+});
+
 test("the GPU probe reads the BC extensions and spots software renderers", () => {
   const fake = (exts: string[], renderer: string) => ({
     isWebGL2: true, RENDERER: 0x1f01, MAX_TEXTURE_SIZE: 0x0d33,

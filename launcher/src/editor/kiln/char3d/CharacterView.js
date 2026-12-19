@@ -18,6 +18,8 @@
 //                    without the BC extensions; index.js sets it in dev builds from localStorage `kiln.char3d.textures`)
 //   options.editorBase the editor art's address, which mod models' urls are relative to (scene.model.urls.editor wins)
 //   options.lostWaitMs (3000): how long a lost WebGL context may take to come back before the stand-in takes over
+//   options.idleTextureBytes (32 MB): the texture memory kept for looks no longer drawn (idle materials' textures, then
+//                    idle textures: each pool up to this), so going back to a look is quick and memory stays bounded
 //   options.centre   false keeps the creator's lookAt x/z (its character left of centre on a 16:9 screen)
 //   options.maxPixelRatio (2), options.maxPixels (2.4 M): the drawing buffer's cap (the Deck's APU)
 import * as THREE from 'three';
@@ -25,7 +27,7 @@ import { drawOfSpike, gamePartFor, jointCountOf, materialDesc, normaliseArt, nor
 import { clampZoom, creatorCamera, mixCamera, skinMatrices, tintBytes, VIEW_NAMES } from './maths.js';
 import { createMaterial, DEBUG_MODES, disposeMaterial, passesOf, sharedUniforms } from './material.js';
 import { buildStage, LOOK } from './stage.js';
-import { compressedTexture, disposeTexture, gpuTakes, gradientTexture, imageTexture, parseKtx2, pickSource, probeGpu, whiteTexture } from './textures.js';
+import { compressedTexture, disposeTexture, gpuTakes, gradientTexture, imageTexture, parseKtx2, pickSource, probeGpu, textureBytes, whiteTexture } from './textures.js';
 
 // a front camera for art without the creator's views (the synthetic fixtures): generic numbers, not the game's
 const PLAIN_VIEWS = {
@@ -35,9 +37,10 @@ const PLAIN_VIEWS = {
 };
 
 let tick = 0;
-/** Reference-counted GPU resources with a short idle list (a player flicking between two hairstyles reloads nothing). */
+/** Reference-counted GPU resources with a short idle list (a player flicking between two hairstyles reloads nothing): at
+ *  most `keep` idle entries, and with `cost`, at most `budget` bytes of them (the oldest go first). */
 class Pool {
-  constructor(free, keep) { this.m = new Map(); this.free = free; this.keep = keep; }
+  constructor(free, keep, { cost = null, budget = Infinity } = {}) { this.m = new Map(); this.free = free; this.keep = keep; this.cost = cost; this.budget = budget; }
   get(key, make) {
     let e = this.m.get(key);
     if (!e) {
@@ -51,8 +54,16 @@ class Pool {
   release(key) { const e = this.m.get(key); if (e) { e.refs = Math.max(0, e.refs - 1); e.t = ++tick; } }
   trim() {
     const idle = [...this.m].filter(([, e]) => e.refs === 0).sort((a, b) => a[1].t - b[1].t);
-    for (const [k, e] of idle.slice(0, Math.max(0, idle.length - this.keep))) this.drop(k, e);
+    const cost = (e) => (this.cost && e.done ? this.cost(e.done) : 0);
+    let n = idle.length, bytes = idle.reduce((a, [, e]) => a + cost(e), 0);
+    for (const [k, e] of idle) {
+      if (n <= this.keep && bytes <= this.budget) break;
+      n--; bytes -= cost(e);
+      this.drop(k, e);
+    }
   }
+  /** What an entry holds, once made (null before). */
+  peek(key) { return this.m.get(key)?.done ?? null; }
   drop(k, e) { this.m.delete(k); if (e.done) this.free(e.done); else e.v.then(this.free, () => {}); }
   clear() { for (const [k, e] of [...this.m]) this.drop(k, e); }
   get size() { return this.m.size; }
@@ -149,10 +160,16 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     if (!files.has(path)) files.set(path, Promise.resolve(art.bytes(path, s.draw?.base ?? undefined)));
     return files.get(path);
   };
-  const texPool = new Pool(disposeTexture, 24);
+  // idle textures are kept for a look the player goes back to, within a budget in bytes: the textures idle materials hold
+  // (each material counts all of its own), then the idle textures themselves (25 creator presets in a row held 150-230 MB
+  // by entry counts alone)
+  const idleBytes = Number.isFinite(options.idleTextureBytes) ? Math.max(0, options.idleTextureBytes) : 32 << 20;
+  const texPool = new Pool(disposeTexture, 24, { cost: textureBytes, budget: idleBytes });
   // a model's geometries (one per submesh), freed together: submeshes of one vertex group share its attributes
   const geoPool = new Pool((gs) => { for (const g of gs) g.dispose(); }, 24);
-  const matPool = new Pool(disposeMaterial, 32);
+  const matPool = new Pool(disposeMaterial, 32, {
+    cost: (mat) => (mat.userData.kilnTextures ?? []).reduce((a, [, key]) => a + textureBytes(texPool.peek(key)), 0), budget: idleBytes,
+  });
   // mod models (their glTF: geometries, materials and textures together), loaded by gltf.js's own chunk
   const modPool = new Pool((m) => m.dispose(), 4);
   const editorBase = options.editorBase ?? art.editor ?? null;

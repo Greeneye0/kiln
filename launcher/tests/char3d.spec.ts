@@ -250,6 +250,21 @@ test("a colour pick or a turn draws one frame; a hairstyle builds once and comes
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ beard: false }));
   await settle(page);
   expect((await stats(page)).parts.map((p: { slot: string }) => p.slot)).not.toContain("beard");
+  // idle textures within a byte budget (options.idleTextureBytes): with none, the head's own textures go with it (read
+  // again when it comes back); within the default, they stay
+  const noHead = cm.draw();
+  noHead.parts = noHead.parts.filter((p: { slot: string }) => p.slot !== "head");
+  for (const [budget, again] of [[null, []], [0, ["tex/eyes-albedo.png", "tex/eyes-tint2.png", "tex/face-tint0.png", "tex/face-tint1.png"]]] as const) {
+    await page.evaluate(() => (window as unknown as Win).__cv.view.dispose());
+    await mount(page, cm.draw(), budget === null ? {} : { idleTextureBytes: budget });
+    await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), noHead);
+    await settle(page);
+    const n = seen.length;
+    await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw());
+    await settle(page);
+    expect(seen.slice(n).filter((p) => p.startsWith("tex/")).sort(), `budget ${budget}`).toEqual(again);
+    expect((await stats(page)).parts.map((p: { slot: string }) => p.slot)).toContain("head");
+  }
 });
 
 test("render on demand: no frames while idle or hidden; a turn is one frame; a view change glides and stops", async ({ page }) => {

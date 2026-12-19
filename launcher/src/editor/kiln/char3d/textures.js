@@ -145,6 +145,15 @@ export function whiteTexture() {
   return settle(t, { srgb: true });
 }
 
+/** The GPU memory a texture takes, near enough to budget with: its levels' bytes (a picture's mip chain is a third more). */
+export function textureBytes(t) {
+  if (!t) return 0;
+  if (t.isCompressedTexture) return (t.mipmaps ?? []).reduce((a, m) => a + (m?.data?.byteLength ?? 0), 0);
+  if (t.isDataTexture) return t.image?.data?.byteLength ?? 0;
+  const w = t.image?.width ?? 0, h = t.image?.height ?? 0;
+  return Math.round(w * h * 4 * (t.generateMipmaps === false ? 1 : 4 / 3));
+}
+
 /** Frees a texture and the ImageBitmap behind it. */
 export function disposeTexture(t) {
   t.dispose();
