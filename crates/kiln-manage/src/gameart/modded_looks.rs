@@ -423,13 +423,159 @@ fn names(v: Option<&Value>) -> Option<Value> {
     v.and_then(Value::as_array).map(|a| Value::Array(a.iter().filter(|x| x.is_string()).cloned().collect()))
 }
 
+/// Kiln.Visuals' table of the game's looks (`kind  number  id  knowledge  debugName` rows).
+const TABLE: &str = include_str!("../../../../managed/services/Kiln.Visuals/Data/character-looks.tsv");
+/// The largest `blocks/*.json` and `kiln.mod.json` read, and the largest entry DLL looked into.
+const MAX_BLOCKS: u64 = 4 << 20;
+const MAX_DLL: u64 = 64 << 20;
+/// The largest preview picture copied.
+const MAX_PICTURE: u64 = 8 << 20;
+/// The block sections of `blocks/*.json` that make looks (FurnitureModel's hair, beards and bodyParts; CharacterLookBlocks).
+const LOOK_SECTIONS: [&str; 5] = ["characterColors", "characterPresets", "hair", "beards", "bodyParts"];
+/// The block types a mod's code makes looks with: their names in its entry DLL's metadata say it has looks to read.
+const LOOK_TYPES: [&[u8]; 5] = [b"HairBlock\0", b"BeardBlock\0", b"BodyPartBlock\0", b"CharacterColorBlock\0", b"CharacterPresetBlock\0"];
+
+/// The game's hairstyles and beards by debug name (lower case): a mod style that is `like` one has it as its base, the
+/// style the game's bytes keep under it (Kiln.Blocks HairBlocks: CharacterCatalog.GameStyleNamed).
+fn game_styles() -> &'static HashMap<String, u32> {
+    static S: std::sync::OnceLock<HashMap<String, u32>> = std::sync::OnceLock::new();
+    S.get_or_init(|| {
+        TABLE
+            .lines()
+            .filter_map(|l| {
+                let f: Vec<&str> = l.trim_end_matches('\r').split('\t').collect();
+                let id = u32::from_str_radix(f.get(2)?, 16).ok().filter(|id| *id != 0)?;
+                (matches!(f[0], "hairstyle" | "beard") && f.len() > 4 && f[4] != "-").then(|| (f[4].to_ascii_lowercase(), id))
+            })
+            .collect()
+    })
+}
+
+/// A JSON file Kiln reads (comments and trailing commas allowed), at most `max` bytes.
+fn read_jsonc(p: &Path, max: u64) -> Option<Value> {
+    let b = read_capped(p, max).ok()?;
+    super::modded::parse_jsonc(&String::from_utf8_lossy(&b)).ok()
+}
+
+/// The mod's `blocks/*.json` and `blocks/generated/*.json` (Kiln.Blocks reads both), sorted.
+fn block_files(dir: &Path) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    for sub in ["blocks", "blocks/generated"] {
+        let mut f: Vec<PathBuf> = std::fs::read_dir(dir.join(sub))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
+            .collect();
+        f.sort();
+        v.extend(f);
+    }
+    v
+}
+
+/// The DLLs at the top of the mod's folder (its entry assembly among them), sorted.
+fn root_dlls(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll")))
+        .collect();
+    v.sort();
+    v
+}
+
+/// What the mod's own files say about its looks, read before the game has loaded it: each look block's name (the `name`
+/// its `blocks/*.json` gives it: the report has none for colours and presets), and whether it has looks at all (a look
+/// section in a blocks file, or a look block type its DLL's code uses).
+struct ModFiles {
+    names: HashMap<String, String>,
+    has_looks: bool,
+}
+
+impl ModFiles {
+    fn read(dir: &Path, with_dlls: bool) -> Self {
+        let mut names = HashMap::new();
+        let mut has_looks = false;
+        for f in block_files(dir) {
+            let Some(doc) = read_jsonc(&f, MAX_BLOCKS) else { continue };
+            for sec in LOOK_SECTIONS {
+                let Some(blocks) = doc.get(sec).and_then(Value::as_object) else { continue };
+                has_looks |= !blocks.is_empty();
+                for (name, b) in blocks {
+                    if let Some(n) = b.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) {
+                        names.entry(name.clone()).or_insert_with(|| n.to_string());
+                    }
+                }
+            }
+        }
+        if with_dlls && !has_looks {
+            has_looks = root_dlls(dir).iter().any(|d| {
+                read_capped(d, MAX_DLL).is_ok_and(|b| {
+                    // each type name in the metadata's strings: "...Block\0" preceded by one of the look types
+                    b.windows(6).enumerate().any(|(i, w)| {
+                        w == b"Block\0" && LOOK_TYPES.iter().any(|t| i + 6 >= t.len() && &b[i + 6 - t.len()..i + 6] == *t
+                            && (i + 6 == t.len() || !b[i + 5 - t.len()].is_ascii_alphanumeric()))
+                    })
+                })
+            });
+        }
+        ModFiles { names, has_looks }
+    }
+}
+
+/// The mod's name from its `kiln.mod.json` (else its id).
+fn mod_name(dir: &Path, id: &str) -> String {
+    read_jsonc(&dir.join("kiln.mod.json"), MAX_BLOCKS)
+        .and_then(|v| v.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(String::from))
+        .unwrap_or_else(|| id.to_string())
+}
+
+impl Models<'_> {
+    /// A preview picture the block names (relative to the mod's folder): copied beside the models when it is a PNG inside
+    /// the folder; its url, or None.
+    fn picture(&mut self, rel: Option<&Value>, problems: &mut Vec<String>) -> Value {
+        let Some(rel) = rel.and_then(Value::as_str).and_then(inside) else { return Value::Null };
+        if !rel.to_ascii_lowercase().ends_with(".png") {
+            return Value::Null;
+        }
+        if let Some(e) = self.done.get(&format!("picture:{rel}")) {
+            return e.clone();
+        }
+        let real = std::fs::canonicalize(self.dir.join(&rel)).ok().filter(|r| self.root.as_ref().is_some_and(|root| r.starts_with(root)));
+        let got = real.and_then(|p| read_capped(&p, MAX_PICTURE).ok()).filter(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let url = match got {
+            Some(b) if self.put(&rel, &b, problems) => json!(format!("{}/{}", self.url, url_path(&rel))),
+            Some(_) => Value::Null,
+            None => {
+                problems.push(format!("{}: {rel}: not a PNG picture in the mod's folder", self.mod_id));
+                Value::Null
+            }
+        };
+        self.done.insert(format!("picture:{rel}"), url.clone());
+        url
+    }
+}
+
+/// The text of a look's unlock rule as the report writes it (null: anyone may pick it).
+fn unlock_of(v: Option<&Value>) -> Value {
+    v.filter(|u| u.as_str().is_some_and(|s| !s.is_empty() && s != "Always")).cloned().unwrap_or(Value::Null)
+}
+
 /// The looks of the installed mods (the first of an id wins, any case; an id that is not a plain file name is skipped
-/// with a problem), their models copied into `<out>/looks/<folder>/` ([`look_dir`]). Returns
-/// `looks.json`'s content: `{format: 1, items, colors, presets, problems}` (look-parts.js readModLooks).
+/// with a problem), their models and preview pictures copied into `<out>/looks/<folder>/` ([`look_dir`]). `mods` are the
+/// overlay's mods and the enabled ones without content (`ModdedInputs::looks`), in the order [`super::modded::look_sources`]
+/// gives (enabled first). Returns `looks.json`'s content: `{format: 1, mods, items, colors, presets, problems}`
+/// (look-parts.js readModLooks). `mods[]` says for each mod whether the game loads it (`enabled`: not only in the library),
+/// whether its looks are known (`report`) and, when not, whether it has looks Kiln has not read yet (`pending`: start the
+/// game once with it on).
 pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
     let mut items = Vec::new();
     let mut colors = Vec::new();
     let mut presets = Vec::new();
+    let mut listed = Vec::new();
     let mut problems: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
     let mut folders = HashSet::new();
@@ -449,25 +595,32 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
             problems.push(format!("{mid}: another mod's looks have the folder {folder}; its looks are skipped"));
             continue;
         }
+        let enabled = m.origin != "library";
         let report = report_path(game, mid);
-        let text = match read_capped(&report, MAX_REPORT) {
-            Ok(t) => t,
+        let doc = match read_capped(&report, MAX_REPORT) {
+            Ok(t) => match serde_json::from_slice::<Value>(&t) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    problems.push(format!("{}: {e}", report.display()));
+                    None
+                }
+            },
             Err(e) if report.exists() => {
                 problems.push(format!("{}: {e}", report.display()));
-                continue;
+                None
             }
-            Err(_) => continue,
+            Err(_) => None,
         };
-        let doc: Value = match serde_json::from_slice(&text) {
-            Ok(v) => v,
-            Err(e) => {
-                problems.push(format!("{}: {e}", report.display()));
-                continue;
-            }
-        };
-        let Some(blocks) = doc.get("blocks").and_then(Value::as_object) else { continue };
+        let blocks = doc.as_ref().and_then(|d| d.get("blocks")).and_then(Value::as_object);
+        // what the mod's files name: the colours' and presets' names; an enabled mod without a report that has looks is
+        // one the game has not loaded yet (its DLL is only looked into then)
+        let files = ModFiles::read(&m.dir, enabled && blocks.is_none());
+        listed.push(json!({ "id": mid, "name": mod_name(&m.dir, mid), "enabled": enabled, "report": blocks.is_some(),
+            "pending": enabled && blocks.is_none() && files.has_looks }));
+        let Some(blocks) = blocks else { continue };
         let blocks: BTreeMap<&String, &Value> = blocks.iter().collect();
         let mut models: Option<Models> = None;
+        let named = |name: &str| files.names.get(name).map(|n| json!(n)).unwrap_or(Value::Null);
         for (name, b) in blocks {
             let key = format!("{mid}:{name}");
             let look = match (b.get("bodyLook").and_then(Value::as_str), b.get("bodyPart").and_then(Value::as_str)) {
@@ -491,6 +644,8 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
                     let e = ms.entry(v.get("model"), &format!("{name}.visualModels[{i}]"), &mut problems);
                     variants.push(json!({ "mask": names(v.get("mask")).unwrap_or(json!([])), "model": e }));
                 }
+                let layer = b.get("lookLayer");
+                let like = worn.get("like").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null);
                 let mut o = Map::new();
                 o.insert("id".into(), json!(format!("{id:08x}")));
                 o.insert("key".into(), json!(key));
@@ -498,9 +653,19 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
                 o.insert("kind".into(), json!(kind));
                 o.insert("slot".into(), b.get("bodyPart").cloned().unwrap_or(Value::Null));
                 o.insert("name".into(), item.and_then(|i| i.get("name")).cloned().unwrap_or(Value::Null));
-                o.insert("like".into(), worn.get("like").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null));
+                // what pickers call it: the block's display name, else the name its blocks file gives it
+                let display = item.and_then(|i| i.get("displayName")).filter(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()));
+                o.insert("displayName".into(), display.cloned().unwrap_or_else(|| named(name)));
+                o.insert("enabled".into(), json!(enabled));
+                // a style's base: the game style it is like (what the game's bytes keep under it)
+                let base = like.as_str().filter(|_| kind != "part").and_then(|l| game_styles().get(&l.to_ascii_lowercase()));
+                o.insert("base".into(), base.map(|b| json!(format!("{b:08x}"))).unwrap_or(Value::Null));
+                o.insert("like".into(), like);
                 o.insert("model".into(), model);
                 o.insert("visualModels".into(), Value::Array(variants));
+                o.insert("colors".into(), names(layer.and_then(|l| l.get("colors"))).unwrap_or(json!([])));
+                o.insert("unlock".into(), unlock_of(layer.and_then(|l| l.get("unlock"))));
+                o.insert("preview".into(), ms.picture(layer.and_then(|l| l.get("preview")), &mut problems));
                 // left out when the block leaves them out: a look `Like` an item takes that item's
                 if let Some(h) = names(worn.get("hides")) {
                     o.insert("hides".into(), h);
@@ -512,15 +677,21 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
             }
             if let Some(c) = b.get("characterColor").filter(|c| c.is_object()) {
                 colors.push(json!({ "id": c.get("id"), "key": key, "mod": mid, "kind": c.get("kind"), "color": c.get("color"),
-                    "tips": c.get("tips"), "base": c.get("base") }));
+                    "tips": c.get("tips"), "base": c.get("base"), "name": named(name), "unlock": unlock_of(c.get("unlock")),
+                    "enabled": enabled }));
             }
             if let Some(p) = b.get("characterPreset").filter(|p| p.is_object()) {
-                presets.push(json!({ "id": p.get("id"), "key": key, "mod": mid, "base": p.get("base"), "parts": p.get("parts") }));
+                let ms = models.get_or_insert_with(|| Models::new(m, mid, &folder, out));
+                let preview = ms.picture(p.get("preview"), &mut problems);
+                presets.push(json!({ "id": p.get("id"), "key": key, "mod": mid, "base": p.get("base"), "parts": p.get("parts"),
+                    "name": named(name), "group": p.get("group").filter(|g| g.as_str().is_some_and(|s| !s.trim().is_empty())),
+                    "look": p.get("look").filter(|l| l.is_string()), "unlock": unlock_of(p.get("unlock")), "preview": preview,
+                    "enabled": enabled }));
             }
         }
     }
     problems.truncate(50);
-    json!({ "format": 1, "items": items, "colors": colors, "presets": presets, "problems": problems })
+    json!({ "format": 1, "mods": listed, "items": items, "colors": colors, "presets": presets, "problems": problems })
 }
 
 /// Writes `<out>/looks.json` (and the models under `<out>/looks/`): `out` is the new `modded/` folder being made.
@@ -530,9 +701,21 @@ pub fn write(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Result<Valu
     Ok(v)
 }
 
-/// What `modded/` depends on for the looks: each mod's block report (rewritten when the game loads the mods).
+/// What `modded/` depends on for the looks: each mod's block report (rewritten when the game loads the mods), the
+/// `blocks/*.json` its names come from, and for a mod without a report its DLLs (whether it has looks to read).
 pub fn fingerprint_lines(mods: &[ModSource], game: Option<&Path>) -> Vec<PathBuf> {
-    game.map(|g| mods.iter().map(|m| m.id.trim()).filter(|id| safe_id(id)).map(|id| report_path(g, id)).collect()).unwrap_or_default()
+    let Some(g) = game else { return Vec::new() };
+    let mut v = Vec::new();
+    for m in mods.iter().filter(|m| safe_id(m.id.trim())) {
+        let report = report_path(g, m.id.trim());
+        let has = report.is_file();
+        v.push(report);
+        v.extend(block_files(&m.dir));
+        if !has && m.origin != "library" {
+            v.extend(root_dlls(&m.dir));
+        }
+    }
+    v
 }
 
 #[cfg(test)]
@@ -841,12 +1024,96 @@ mod tests {
         // an item that is not a look is not here
         assert_eq!(v["items"].as_array().unwrap().len(), 5);
         assert_eq!(v["colors"], json!([{ "id": "0x7f00c002", "key": "character-looks:frost", "mod": id, "kind": "Hair", "color": "#a0d8ff",
-            "tips": "#ffffff", "base": "0x234d55c1" }]));
+            "tips": "#ffffff", "base": "0x234d55c1", "name": null, "unlock": null, "enabled": true }]));
         assert_eq!(v["presets"], json!([{ "id": "0x7f00d001", "key": "character-looks:tiefling", "mod": id, "base": "0x8dda1c5c",
-            "parts": { "Head": "VC_Head_Male_11" } }]));
+            "parts": { "Head": "VC_Head_Male_11" }, "name": null, "group": "x", "look": null, "unlock": null, "preview": null, "enabled": true }]));
+        assert_eq!(v["mods"], json!([{ "id": id, "name": id, "enabled": true, "report": true, "pending": false }]));
         // no game (or no report): no looks, no error
         assert_eq!(build(&mods, None, &root.join("out2"))["items"], json!([]));
         assert_eq!(fingerprint_lines(&mods, Some(&game)), vec![report_path(&game, id)]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_pickers_get_names_pictures_bases_and_the_mods_not_read_yet() {
+        let root = tmp("pickers");
+        let game = root.join("game");
+        let png = |tag: &[u8]| [b"\x89PNG\r\n\x1a\n".as_slice(), tag].concat();
+        // a race pack: its blocks file names the colours and presets (the report does not), pictures beside it
+        let races = root.join("mods/races");
+        put(&races.join("kiln.mod.json"), br#"{ "id": "races", // a comment
+            "name": "Race Pack", }"#);
+        put(&races.join("blocks/races.json"), br##"{ "format": 1,
+            "characterColors": { "ember": { "name": "Ember", "kind": "skin", "color": "#b8452c" }, "night": { "name": "Night", "kind": "hair",
+                "color": "#1d1b26", "unlock": "mods" } },
+            "hair": { "braid": { "name": "Elven Braid", "look": { "like": "VC_Hair_04_01_pixie" } } },
+            "characterPresets": { "elf": { "name": "Elf", "group": "Race", "base": "Preset 06" } }, }"##);
+        put(&races.join("pics/elf.png"), &png(b"elf"));
+        put(&races.join("pics/braid.png"), &png(b"braid"));
+        put(&races.join("pics/fake.png"), b"not a png");
+        let elf_look = "0".repeat(76);
+        put(&report_path(&game, "races"), serde_json::to_vec(&json!({ "format": 1, "mod": "races", "blocks": {
+            "ember": { "characterColor": { "id": "0x7f00c001", "kind": "Skin", "color": "#b8452c", "tips": "#b8452c", "base": null, "unlock": "Always" } },
+            "night": { "characterColor": { "id": "0x7f00c002", "kind": "Hair", "color": "#1d1b26", "tips": "#3c3a5a", "base": null, "unlock": "Mods only" } },
+            "braid": { "items": [{ "guid": "41111111-2222-3333-4444-555555555555", "name": "Kiln_Braid", "displayName": "Elven Braid" }],
+                "bodyLook": "hair", "worn": { "like": "VC_Hair_04_01_pixie", "model": "item:VC_Hair_04_01_pixie" },
+                "lookLayer": { "colors": ["0x7f00c002"], "unlock": "Knowledge: braids", "preview": "pics/braid.png" } },
+            "elf": { "characterPreset": { "id": "0x7f00d001", "group": "Race", "base": "0x8dda1c5c", "look": elf_look, "parts": {},
+                "preview": "pics/elf.png", "unlock": "Always" } },
+            "half": { "characterPreset": { "id": "0x7f00d002", "group": " ", "base": "0x8dda1c5c", "look": elf_look, "parts": {},
+                "preview": "pics/fake.png", "unlock": "Always" } } } })).unwrap().as_slice());
+        // enabled, never loaded: looks in a blocks file, looks in the DLL's code, none at all
+        let json_mod = root.join("mods/json-looks");
+        put(&json_mod.join("kiln.mod.json"), br#"{ "id": "json-looks", "name": "Json Looks" }"#);
+        put(&json_mod.join("blocks/looks.json"), br#"{ "bodyParts": { "claws": { "name": "Claws" } } }"#);
+        let dll_mod = root.join("mods/dll-looks");
+        put(&dll_mod.join("kiln.mod.json"), br#"{ "id": "dll-looks" }"#);
+        put(&dll_mod.join("DllLooks.dll"), b"MZ\0\0<Module>\0BodyPartBlock\0Kiln.Blocks\0");
+        let plain = root.join("mods/plain");
+        put(&plain.join("kiln.mod.json"), br#"{ "id": "plain" }"#);
+        put(&plain.join("Plain.dll"), b"MZ\0\0<Module>\0MyBodyPartBlock\0ItemBlock\0");
+        // in the library only: its looks are listed (a character may carry them), not enabled
+        let lib = root.join("lib/old");
+        put(&report_path(&game, "old"), serde_json::to_vec(&json!({ "format": 1, "blocks": {
+            "gold": { "characterColor": { "id": "0x7f00c009", "kind": "Eyes", "color": "#f2b632", "tips": "#f2b632", "base": null } } } }))
+            .unwrap().as_slice());
+        let src = |id: &str, dir: &Path, origin: &str| ModSource { id: id.into(), dir: dir.to_path_buf(), origin: origin.into() };
+        let mods = [src("races", &races, "game"), src("json-looks", &json_mod, "profile"), src("dll-looks", &dll_mod, "profile"),
+            src("plain", &plain, "game"), src("old", &lib, "library")];
+        let out = root.join("out/modded");
+        let v = build(&mods, Some(&game), &out);
+        assert_eq!(v["mods"], json!([
+            { "id": "races", "name": "Race Pack", "enabled": true, "report": true, "pending": false },
+            { "id": "json-looks", "name": "Json Looks", "enabled": true, "report": false, "pending": true },
+            { "id": "dll-looks", "name": "dll-looks", "enabled": true, "report": false, "pending": true },
+            { "id": "plain", "name": "plain", "enabled": true, "report": false, "pending": false },
+            { "id": "old", "name": "old", "enabled": false, "report": true, "pending": false }]), "{v}");
+        let color = |id: &str| v["colors"].as_array().unwrap().iter().find(|c| c["id"] == id).cloned().unwrap();
+        assert_eq!((color("0x7f00c001")["name"].clone(), color("0x7f00c001")["unlock"].clone()), (json!("Ember"), Value::Null));
+        assert_eq!((color("0x7f00c002")["name"].clone(), color("0x7f00c002")["unlock"].clone()), (json!("Night"), json!("Mods only")));
+        assert_eq!((color("0x7f00c009")["name"].clone(), color("0x7f00c009")["enabled"].clone()), (Value::Null, json!(false)));
+        let braid = v["items"][0].clone();
+        assert_eq!(braid["displayName"], "Elven Braid");
+        // the game's pixie cut (hairstyle 22, d26218b3) is what the bytes keep under it
+        assert_eq!(braid["base"], "d26218b3");
+        assert_eq!((braid["colors"].clone(), braid["unlock"].clone()), (json!(["0x7f00c002"]), json!("Knowledge: braids")));
+        assert_eq!(braid["preview"], "modded/looks/races/pics/braid.png");
+        assert_eq!(std::fs::read(out.join("looks/races/pics/braid.png")).unwrap(), png(b"braid"));
+        let preset = |id: &str| v["presets"].as_array().unwrap().iter().find(|c| c["id"] == id).cloned().unwrap();
+        let elf = preset("0x7f00d001");
+        assert_eq!((elf["name"].clone(), elf["group"].clone(), elf["look"].clone()), (json!("Elf"), json!("Race"), json!(elf_look)));
+        assert_eq!((elf["preview"].clone(), elf["unlock"].clone(), elf["enabled"].clone()), (json!("modded/looks/races/pics/elf.png"), Value::Null, json!(true)));
+        // not a PNG: no picture, said; a blank group is none
+        let half = preset("0x7f00d002");
+        assert_eq!((half["preview"].clone(), half["group"].clone(), half["name"].clone()), (Value::Null, Value::Null, Value::Null));
+        assert!(!out.join("looks/races/pics/fake.png").exists());
+        assert!(v["problems"].as_array().unwrap().iter().any(|p| p.as_str().unwrap().contains("pics/fake.png: not a PNG picture")), "{v}");
+        // the fingerprint follows each mod's report, blocks files, and the DLLs of an enabled mod without a report
+        let lines = fingerprint_lines(&mods, Some(&game));
+        for f in [report_path(&game, "races"), races.join("blocks/races.json"), json_mod.join("blocks/looks.json"), dll_mod.join("DllLooks.dll"),
+            report_path(&game, "plain"), plain.join("Plain.dll"), report_path(&game, "old")] {
+            assert!(lines.contains(&f), "{f:?} {lines:?}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }
