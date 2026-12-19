@@ -604,7 +604,7 @@ pub fn is_game_folder_name(name: &str) -> bool {
 /// the `mods` folder that holds it (library::package_native_dll: Auto Loot Plus's dinput8.dll reads and writes
 /// `mods/auto-loot-plus/config.txt` and needs the EML part there; World Edit's xinput1_4.dll looks for Rusty Core in
 /// `mods/rusty_core`). Such a mod is placed there at activation ([`place`]), and kiln-eml runs that copy, so the DLL and
-/// the Lua read the same files.
+/// the Lua read the same files (ShroudForge, when it runs the EML mods from a folder elsewhere, gets its own copy too).
 ///
 /// The folder is named as the package names it, without a browser's or an unpacker's copy suffix ("XHL-Auto-Loot (1)"
 /// dropped on its own); a mod at an archive's root (no folder name of its own) takes its manifest's id. A folder the
@@ -3619,7 +3619,8 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
         let sf_reads = |dst: &Path| sf_root.as_ref().is_some_and(|r| dst.parent().is_some_and(|p| sf_reads_parent(p, r, cfg!(windows))));
         let server = game_dir.join(crate::game::SERVER_EXE).is_file();
         // Where each enabled mod goes: `<game>/mods/<folder>` for an EML mod a native DLL reads there (always, with or
-        // without EML's own loader), else the own loader's folder while that loader is installed.
+        // without EML's own loader; when ShroudForge runs the EML mods from a folder elsewhere, its own copy there too),
+        // else the own loader's folder while that loader is installed.
         let mut targets: Vec<(&crate::profile::ProfileMod, PathBuf, PathBuf, bool)> = Vec::new();
         for m in list.iter().filter(|m| m.enabled) {
             let src = crate::library::path_of(dirs, &crate::library::LibraryRef {
@@ -3657,7 +3658,15 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                 continue;
             }
             match (game_folder_of(dirs, kind, m), root.as_ref().or(lua.as_ref())) {
-                (Some(folder), _) => targets.push((m, src, game_dir.join(EML_GAME_MODS).join(folder), true)),
+                (Some(folder), _) => {
+                    let dst = game_dir.join(EML_GAME_MODS).join(folder);
+                    // ShroudForge reads a mods folder configured elsewhere: it runs the Lua only from a copy there, so the
+                    // mod gets that copy too (with its switch), and the DLL keeps reading the game-folder copy. Settings
+                    // the DLL writes into its copy reach the Lua only when ShroudForge reads `<game>/mods`.
+                    let sf_copy = sf_root.as_ref().filter(|_| !sf_reads(&dst)).map(|r| r.join(&m.id));
+                    targets.push((m, src.clone(), dst, true));
+                    if let Some(sf_copy) = sf_copy { targets.push((m, src, sf_copy, false)); }
+                }
                 (None, Some(root)) => targets.push((m, src, root.join(&m.id), false)),
                 (None, None) => {}
             }
