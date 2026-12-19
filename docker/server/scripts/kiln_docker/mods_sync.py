@@ -677,6 +677,16 @@ def mods_signature(mods_dir: Path, protected: set[str] | None = None) -> str:
         dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
         rel = Path(dirpath).relative_to(mods_dir).as_posix()
         h.update(f"dir:{rel}\n".encode("utf-8", "surrogateescape"))
+        # a link to a folder is listed with the folders and never walked: it counts by its name and target (the sync
+        # refuses it, so it is a change all the same)
+        for name in dirnames:
+            link = os.path.join(dirpath, name)
+            if os.path.islink(link):
+                try:
+                    target = os.readlink(link)
+                except OSError:
+                    target = ""
+                h.update(f"link:{rel}/{name}:{target}\n".encode("utf-8", "surrogateescape"))
         for name in sorted(filenames):
             if name.startswith("."):
                 continue

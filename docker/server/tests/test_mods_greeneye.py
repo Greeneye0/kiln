@@ -411,6 +411,12 @@ class QuickSyncTests(unittest.TestCase):
             self.assertTrue(m.in_sync())
             m.protected = {"kiln/mods/kilnwarden.kiln"}
             self.assertFalse(m.in_sync(), "what the sync must not touch changed")
+            m.protected = set()
+            m.sync()
+            self.assertTrue(m.in_sync())
+            # a link to a folder (os.walk lists it with the folders and never walks it): the sync refuses it, a change
+            (m.mods / "linked").symlink_to(m.server)
+            self.assertFalse(m.in_sync(), "a link to a folder added by hand")
 
 
 class ManagerModsSyncTests(unittest.TestCase):
