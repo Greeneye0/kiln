@@ -567,7 +567,7 @@
         "docs/re/character-editor-body.md:259"
       ],
       "confidence": "checked",
-      "note": "body-width-attach (0.2.0-dev.33): observe tap with memory writes (visuals.slotAttachment.slotWorld) on the success branch after the client slot attachment step's SlotToWorld, linked only while the client program kiln_visuals_body_attach_scan (every 20 client steps; 60 while linked) finds a holder drawn with unequal scale axes (World.SetTransformScale, BodyShape Width != Height, a rider on such a mount). Static proof on six client builds (body_attach_sigdb_test.py) and host tests of the rebuilt chain (body_attach_test.cpp); not seen in a real client."
+      "note": "body-width-attach (0.2.0-dev.33.18): observe tap with memory writes (visuals.slotAttachment.slotWorld) on the success branch after the client slot attachment step's SlotToWorld, linked only while the client program kiln_visuals_body_attach_scan (every 20 client steps; 60 while linked) finds a holder drawn with unequal scale axes (World.SetTransformScale, BodyShape Width != Height, a rider on such a mount). Static proof on six client builds (body_attach_sigdb_test.py) and host tests of the rebuilt chain (body_attach_test.cpp); not seen in a real client."
     },
     "kiln.internal.body_physics": {
       "kind": "service",

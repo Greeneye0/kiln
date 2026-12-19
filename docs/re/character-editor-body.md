@@ -318,7 +318,7 @@ the game's own math the grip point stays on the hand bone; "the fist just above 
 5° out of the fist's line. If a real client shows the item's origin itself below the hand, that is a second cause this read
 did not find.
 
-**A second cause for the grip point: searched, none found [read, C 27410447; review 0.2.0-dev.33, 2026-12-19].** Every
+**A second cause for the grip point: searched, none found [read, C 27410447; review 0.2.0-dev.33.18, 2026-12-19].** Every
 place that could move the item's origin off the drawn hand, checked in the bytes:
 - The position: `SlotToWorld` writes origin + the slot's translation times 2^32 (C 0xfa446d, 0xfa4489, 0xfa4496) and
   nothing else; the split's orientation and scale never feed it.
