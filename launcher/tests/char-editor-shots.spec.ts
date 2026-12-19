@@ -217,10 +217,11 @@ for (const look of LOOKS) {
   });
 }
 
-// ---------------------------------------------------------------- 200% zoom: a 1280x720 window at 640x360 CSS px
+// ---------------------------------------------------------------- 200% zoom: the smallest layout the launcher draws
+// (theme/base.css .k-app: 1024x640 CSS px, a 2048x1280 window at 200%; below it the whole launcher keeps that size)
 
 test.describe("200% zoom", () => {
-  test.use({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 2 });
+  test.use({ viewport: { width: 1024, height: 640 }, deviceScaleFactor: 2 });
   for (const look of LOOKS) {
     test(`zoom ${look}: the save editor and a profile's look`, async ({ page }) => {
       await openEditor(page, look);
