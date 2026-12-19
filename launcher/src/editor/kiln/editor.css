@@ -264,7 +264,8 @@
 .ke-le-play svg { width: 18px; height: 18px; fill: currentColor; margin-left: 2px; }
 .ke-le-play:hover:not(:disabled) { background: color-mix(in srgb, var(--k-ember-400) 42%, var(--k-well)); }
 .ke-le-play:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
-.ke-le-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 6px; margin: -6px; scroll-padding: 8px; }
+/* as tall as its tiles (the help line follows them), shrinking to scroll when they are taller than the panel */
+.ke-le-scroll { flex: 0 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 6px; margin: -6px; scroll-padding: 8px; }
 .ke-le-line { flex: none; margin: 0; font-size: 14px; line-height: 1.35; color: var(--k-text-2); text-wrap: pretty; }
 .ke-le-empty { display: flex; align-items: center; gap: 14px; padding: 18px 4px; color: var(--k-text-2); }
 .ke-le-empty .ke-glyph { width: 40px; height: 40px; color: var(--k-gold-300); opacity: .45; }
