@@ -36,13 +36,16 @@ internal sealed class ModListSort(ModsSort initial)
         return true;
     }
 
+    private void Words()
+    {
+        if (_generation == KilnText.Generation) return;
+        _labels = Labels();
+        _generation = KilnText.Generation;
+    }
+
     internal float Width(UiDraw ui, float scale, float available)
     {
-        if (_generation != KilnText.Generation)
-        {
-            _labels = Labels();
-            _generation = KilnText.Generation;
-        }
+        Words();
         var width = PageMods.SelectMinW * scale;
         foreach (var label in _labels)
             width = Math.Max(width, ui.MeasureStyledText(label, GameTextStyle.UiControl).Width + PageMods.SelectChrome * scale);
@@ -52,6 +55,7 @@ internal sealed class ModListSort(ModsSort initial)
     // True when the order or the underlying metadata changed. Only a choice by the player resets scroll.
     internal bool Draw(UiDraw ui, ShellPageContext ctx, string id, string focus, float left, float top, float right, float bottom)
     {
+        Words();
         var index = (int)Mode;
         if (ctx.WantsFocus(focus)) ui.FocusKeyboardHere();
         ui.PlaceNextWidget(left, top, right, bottom);
