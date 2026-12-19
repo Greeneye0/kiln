@@ -9,7 +9,8 @@
 // held item (GameInputSample.HeldItem, GameInput.HeldItem) is the sample's held_item, null for 0 and wherever reads are false.
 // v3 (0.2.0-dev.33.18, kiln#351): GameAction.Special, the sample's gate, OnSample with GameInputOptions (subscribe2), and
 // GameInputPlayer: each step reaches play_step byte for byte, its answer completes its task (queued, refused at once, the
-// native errors), and Dispose or the mod's unload ends the play and answers what is still open; a v2 table has no plays.
+// native errors), and Dispose, the mod's unload or the finalizer of a player dropped without Dispose ends the play and
+// answers what is still open; a v2 table has no plays.
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -652,6 +653,31 @@ public sealed unsafe class GameInputTests : IDisposable
         mine.Dispose();
         Assert.Equal(GameInputRefusal.Ended, Done(kept).Refusal);
     }
+
+    [Fact]
+    public void A_player_dropped_without_Dispose_is_ended_by_its_finalizer()
+    {
+        // nothing Kiln.Client keeps (its list of players for the mod's unload, the steps waiting for their answer) holds
+        // the player: the garbage collector finalizes it and the hold goes up, as Dispose does
+        var hold = DroppedPlayersHold();
+        for (var i = 0; i < 10 && !hold.IsCompleted; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.Equal([FakeGameInputTable.HandleOf(0)], FakeGameInputTable.Unsubscribed);
+        Assert.Equal(GameInputRefusal.Ended, Done(hold).Refusal);
+        // a disposed player ends once: a collection after Dispose unsubscribes nothing again
+        var kept = GameInput.Play();
+        kept.Dispose();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        Assert.Equal([FakeGameInputTable.HandleOf(0), FakeGameInputTable.HandleOf(1)], FakeGameInputTable.Unsubscribed);
+    }
+
+    // the player lives only in here: once this returns, only its step's answer is left
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Task<GameInputResult> DroppedPlayersHold() => GameInput.Play().Hold(GameAction.Block);
 
     [Fact]
     public void Play_refuses_as_OnSample_does()

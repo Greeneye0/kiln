@@ -196,7 +196,7 @@ await player.SelectSlot(2);
 | `SelectSlot(slot)` | the action bar's selection input for one sample: an absolute slot (0 the first, as a slot key) |
 | `StepSlot(step)` | the same as a relative step (+1 next, -1 previous, as a wheel notch); the game wraps it |
 | `Options` | what the player was made with |
-| `Dispose()` | ends the player: what it holds goes up at once, its open steps answer `Ended`; also when the mod unloads |
+| `Dispose()` | ends the player: what it holds goes up at once, its open steps answer `Ended`; also when the mod unloads, and when the garbage collector finalizes a player dropped without it |
 
 **What the game sees.** Exactly what its input mapper gives a real key held that long ([the game side](../../re/game-input.md#holds-taps-and-releases-the-engines-input-mapper-since-020-dev3318)):
 while down, the action's down bits, and its hold bit once it has been down longer than the game's hold time
@@ -220,8 +220,9 @@ as a player holding the stick that way does. Its row is `client.game_input_stick
 27054636 and later); where it is off, a step with a direction answers `Unsupported` and the rest still works.
 
 **Nothing stays pressed.** A closed gate (a game menu, Kiln's UI, focus without `WhileUnfocused`, no world), the end of
-the client world, a new local player, `Dispose` and the mod's unload end every step of a player: an action it holds goes up
-at once (Kiln stops writing it) and the open steps answer refused with the reason.
+the client world, a new local player, `Dispose`, the mod's unload and a player dropped without `Dispose` (when the garbage
+collector finalizes it) end every step of a player: an action it holds goes up at once (Kiln stops writing it) and the
+open steps answer refused with the reason. Keep a reference to a player (a field) for as long as its steps should run.
 
 **The answer.** `GameInputResult` (`IKilnResult`): `Ok` when every sample of the step was written and the game's input
 message sent what Kiln wrote (`Unchecked`: `Ok`, but the message of its last sample was not seen because the next sample
@@ -235,7 +236,7 @@ Kiln wrote for it).
 | `Changed` | the game's input message did not send what Kiln wrote |
 | `NoPlayer` | no local player in a live client world (answered at once), or it changed |
 | `WorldEnded` | the client world ended |
-| `Ended` | the player was disposed, or its mod unloaded, first |
+| `Ended` | the player was disposed (or finalized), or its mod unloaded, first |
 | `Unsupported` | not on this build: `Special`'s names, the stick (`client.game_input_stick`) or the action bar (`client.actionbar_hold`); answered at once |
 | `Blocked` | a Kiln.ToolInput hold releases that action, or holds the action bar |
 | `Down` | `Press` or `Hold` of an action this player holds down: `Release` it first |

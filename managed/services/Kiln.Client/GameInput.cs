@@ -104,7 +104,7 @@ public enum GameInputRefusal
     NoPlayer = 4,
     /// <summary>The client world ended.</summary>
     WorldEnded = 5,
-    /// <summary>The player was disposed, or its mod unloaded, first.</summary>
+    /// <summary>The player was disposed (or finalized: dropped without disposing it), or its mod unloaded, first.</summary>
     Ended = 6,
     /// <summary>Not on this game build: the action's names (<see cref="GameAction.Special"/>), the movement stick (row
     /// <c>client.game_input_stick</c>) or the action bar's selection input (row <c>client.actionbar_hold</c>).</summary>
@@ -336,7 +336,7 @@ public static unsafe class GameInput
                     $"GameInput is unavailable here (kiln.client.game_input answered unavailable: {Capabilities.Get(Capability).ReasonText})"),
                 _ => new InvalidOperationException($"kiln.client.game_input's play answered {rc}"),
             };
-        player.Bind(native);
+        player.Core.Native = native;
         lock (Gate)
         {
             if (!Watched.Contains(mod))
@@ -344,7 +344,7 @@ public static unsafe class GameInput
                 Watched.Add(mod);
                 mod.Retiring += () => Forget(mod);
             }
-            Players.Add(player);
+            Players.Add(player.Core);
         }
         if (!mod.Alive) player.Dispose();  // retired meanwhile: its Retiring may have run before this was in the list
         return player;
@@ -362,7 +362,7 @@ public static unsafe class GameInput
             throw new InvalidOperationException("kiln.client.game_input has no plays (a Kiln before 0.2.0-dev.33.18)");
     }
 
-    internal static void Ended(GameInputPlayer player)
+    internal static void Ended(GameInputPlayer.Life player)
     {
         lock (Gate) Players.Remove(player);
     }
@@ -491,12 +491,13 @@ public static unsafe class GameInput
     private static readonly object Gate = new();
     private static readonly HashSet<Registration> LiveSet = new(ReferenceEqualityComparer.Instance);
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
-    private static readonly HashSet<GameInputPlayer> Players = new(ReferenceEqualityComparer.Instance);
+    // a player's life, not the player: a player the mod drops without Dispose is collected, and its finalizer ends it
+    private static readonly HashSet<GameInputPlayer.Life> Players = new(ReferenceEqualityComparer.Instance);
 
     private static void Forget(ModContext mod)
     {
         Registration[] mine;
-        GameInputPlayer[] players;
+        GameInputPlayer.Life[] players;
         lock (Gate)
         {
             mine = LiveSet.Where(r => ReferenceEquals(r.Mod, mod)).ToArray();
@@ -504,7 +505,7 @@ public static unsafe class GameInput
             Watched.Remove(mod);
         }
         foreach (var r in mine) r.Dispose();
-        foreach (var p in players) p.Dispose();
+        foreach (var p in players) p.End();
     }
 
     // A player's step is decided: on the game's main thread, under kiln.client.game_input's list lock. Completes the step's
@@ -804,10 +805,11 @@ public static unsafe class GameInput
 /// of different actions run side by side. At each sample Kiln writes the <see cref="GameInput.OnSample(GameInputHandler)"/>
 /// handlers and repeats first, then the players, then Kiln.ToolInput's holds (a hold wins:
 /// <see cref="GameInputRefusal.Blocked"/>).</para>
-/// <para>Nothing stays pressed: a closed gate, the end of the client world, a new local player, <see cref="Dispose"/> and the
-/// mod's unload end every step (an action that was down goes up at once) and answer the open ones refused. When the game
-/// skips its input writer for a step, Kiln takes its down inputs, direction and slot back out of that step's message and
-/// answers the steps that were down <see cref="GameInputRefusal.Skipped"/>.</para>
+/// <para>Nothing stays pressed: a closed gate, the end of the client world, a new local player, <see cref="Dispose"/>, the
+/// mod's unload and a player dropped without Dispose (when the garbage collector finalizes it) end every step (an action
+/// that was down goes up at once) and answer the open ones refused. Keep a reference to a player for as long as its steps
+/// should run. When the game skips its input writer for a step, Kiln takes its down inputs, direction and slot back out of
+/// that step's message and answers the steps that were down <see cref="GameInputRefusal.Skipped"/>.</para>
 /// <para>The answers (each step's task) complete off the game's main thread; a player keeps up to 16 unfinished steps. Any
 /// thread, also from inside an <see cref="GameInput.OnSample(GameInputHandler)"/> handler (the step starts at the next
 /// sample).</para>
@@ -821,19 +823,57 @@ public sealed unsafe class GameInputPlayer : IDisposable
     private static readonly ConcurrentDictionary<long, Waiting> Open = new();
     private static long _nextStep;
 
-    private readonly record struct Waiting(GameInputPlayer Player, TaskCompletionSource<GameInputResult> Task);
+    private readonly record struct Waiting(Life Player, TaskCompletionSource<GameInputResult> Task);
 
-    internal readonly ModContext Mod;
-    private ulong _native;
-    private int _disposed;
+    // The native play and what ends it. GameInput's list (for the mod's unload) and the steps waiting for an answer hold
+    // this, never the player itself: a player the mod drops without Dispose is collected, and its finalizer ends the play.
+    internal sealed class Life(ModContext mod)
+    {
+        internal readonly ModContext Mod = mod;
+        internal ulong Native;
+        private int _ended;
+
+        internal bool Ended => Volatile.Read(ref _ended) != 0;
+
+        // Every action the play holds goes up at once, its unfinished steps answer Ended. Any thread, once.
+        internal void End()
+        {
+            if (Interlocked.Exchange(ref _ended, 1) != 0) return;
+            var native = Interlocked.Exchange(ref Native, 0);
+            var t = GameInputNative.Members;
+            // native answers the unfinished steps ENDED before unsubscribe returns (from inside a callback: at the end of
+            // the sample); a revoked owner's play ended without answers (NOT_FOUND here). What is still open is answered here.
+            if (t != null && native != 0) t->Unsubscribe(native);
+            foreach (var (id, w) in Open)
+                if (ReferenceEquals(w.Player, this) && Open.TryRemove(id, out _))
+                    w.Task.TrySetResult(GameInputResult.Ending);
+            GameInput.Ended(this);
+        }
+    }
+
+    internal readonly Life Core;
 
     internal GameInputPlayer(ModContext mod, GameInputOptions options)
     {
-        Mod = mod;
+        Core = new Life(mod);
         Options = options;
     }
 
-    internal void Bind(ulong native) => _native = native;
+    /// <summary>A player the mod dropped without <see cref="Dispose"/>: ended as Dispose does, on the finalizer
+    /// thread.</summary>
+    ~GameInputPlayer()
+    {
+        try
+        {
+            Core.End();
+        }
+        catch
+        {
+            // nothing unwinds into the finalizer thread
+        }
+    }
+
+    internal ModContext Mod => Core.Mod;
 
     /// <summary>What this player asked for beyond the default (<see cref="GameInput.Play"/>).</summary>
     public GameInputOptions Options { get; }
@@ -947,19 +987,15 @@ public sealed unsafe class GameInputPlayer : IDisposable
     }
 
     /// <summary>Ends the player: every action it holds goes up at once, and its unfinished steps answer
-    /// <see cref="GameInputRefusal.Ended"/>. Also when the mod unloads. Any thread; a second call does nothing.</summary>
+    /// <see cref="GameInputRefusal.Ended"/>. Also when the mod unloads, and when the garbage collector finalizes a player
+    /// the mod dropped without disposing it. Any thread; a second call does nothing.</summary>
+    /// <remarks>The steps' answers come before it returns, on the thread that calls it (their continuations run
+    /// elsewhere). From inside an <see cref="GameInput.OnSample(GameInputHandler)"/> handler they come at the end of that
+    /// sample.</remarks>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        var native = Interlocked.Exchange(ref _native, 0);
-        var t = GameInputNative.Members;
-        // native answers the unfinished steps ENDED before unsubscribe returns (from inside a callback: at the end of the
-        // sample); a revoked owner's play ended without answers (NOT_FOUND here). What is still open is answered here.
-        if (t != null && native != 0) t->Unsubscribe(native);
-        foreach (var (id, w) in Open)
-            if (ReferenceEquals(w.Player, this) && Open.TryRemove(id, out _))
-                w.Task.TrySetResult(GameInputResult.Ending);
-        GameInput.Ended(this);
+        Core.End();
+        GC.SuppressFinalize(this);
     }
 
     internal static void Decided(long id, in GameInputNative.Result r)
@@ -994,13 +1030,13 @@ public sealed unsafe class GameInputPlayer : IDisposable
 
     private Task<GameInputResult> Queue(GameInputNative.Step step)
     {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ObjectDisposedException.ThrowIf(Core.Ended, this);
         var t = GameInputNative.Members;
-        var native = Volatile.Read(ref _native);
+        var native = Volatile.Read(ref Core.Native);
         if (t == null || !GameInputNative.HasPlay(t) || native == 0) return Task.FromResult(GameInputResult.Ending);
         var id = Interlocked.Increment(ref _nextStep);
         var task = new TaskCompletionSource<GameInputResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Open[id] = new Waiting(this, task);
+        Open[id] = new Waiting(Core, task);
         var now = new GameInputNative.Result { Size = (uint)sizeof(GameInputNative.Result) };
         int rc;
         try
@@ -1011,6 +1047,10 @@ public sealed unsafe class GameInputPlayer : IDisposable
         {
             Open.TryRemove(id, out _);
             throw;
+        }
+        finally
+        {
+            GC.KeepAlive(this);  // not finalized while its step is queued (GameInput.Play().Press(...))
         }
         // QUEUED: native answers it once through OnDoneNative (maybe already). Anything else: no answer comes for it.
         if (rc == GameInputNative.Ok && now.Status == GameInputNative.ResultQueued) return task.Task;
