@@ -6,6 +6,10 @@
 // texture against the same picture in RGBA8, after a first untimed draw of each (shader compile and upload out of the
 // count): on a GPU both take well under a millisecond; on llvmpipe the BC draw is many times slower.
 //
+// A slow first reading is read again (up to 3 in all, the fastest of each kind kept): a hitch (a busy CPU, a GC pause,
+// the GPU waking up) slows one reading, llvmpipe slows every one, so a real GPU is never taken for software by one
+// hitch. On a GPU the first reading is quick and the only one (~1 ms in all).
+//
 // softwareGl(gl, probed) -> {software: boolean, why: 'name' | 'timing' | null, bcMs, rgbaMs}
 // Known by name (probeGpu: SwiftShader, llvmpipe ...) needs no timing. A GPU without BPTC takes the pictures anyway, so
 // the probe only runs where it can matter. The answer is kept for the page's life (one probe per launcher start).
@@ -23,6 +27,18 @@ const VS = '#version 300 es\nin vec2 p; out vec2 uv; void main() { uv = p * 0.5 
 const FS = '#version 300 es\nprecision highp float; uniform sampler2D t; in vec2 uv; out vec4 o; void main() {'
   + ' vec4 s = vec4(0.0); for (int i = 0; i < 16; i++) { float f = float(i) / 16.0; s += texture(t, fract(uv * 3.0 + vec2(f, f * 0.7))); }'
   + ' o = s / 16.0; }';
+
+/** The timing the rule reads: `sample()` -> {bcMs, rgbaMs} | null, taken again while it reads as slow BC (at most
+ *  `tries` in all); the fastest BC and RGBA8 times kept. Null when the first sample fails. */
+export function settleTiming(sample, tries = 3) {
+  let best = sample();
+  for (let i = 1; best && i < tries && slowBc(best.bcMs, best.rgbaMs); i++) {
+    const t = sample();
+    if (!t) break;
+    best = { bcMs: Math.min(best.bcMs, t.bcMs), rgbaMs: Math.min(best.rgbaMs, t.rgbaMs) };
+  }
+  return best;
+}
 
 function timeDraw(gl, draw) {
   const px = new Uint8Array(4);
@@ -85,10 +101,9 @@ export function timeBc(gl) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     const draw = (tex) => () => { gl.bindTexture(gl.TEXTURE_2D, tex); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-    const rgbaMs = timeDraw(gl, draw(rgbaTex));
-    const bcMs = timeDraw(gl, draw(bc));
+    const t = settleTiming(() => ({ rgbaMs: timeDraw(gl, draw(rgbaTex)), bcMs: timeDraw(gl, draw(bc)) }));
     // a GL error (the BC upload refused, a lost context) leaves the timings meaningless
-    return gl.getError() === gl.NO_ERROR ? { bcMs, rgbaMs } : null;
+    return gl.getError() === gl.NO_ERROR ? t : null;
   } catch {
     return null;
   } finally {

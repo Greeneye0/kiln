@@ -16,7 +16,7 @@ import { ArtGroup } from "../src/pages/settings/sections/Advanced";
 // @ts-ignore: browser module
 import { FAIL_LINES, PREVIEW_LINES, failLine, modFallback, previewState } from "../src/editor/kiln/char3d/preview-state.js";
 // @ts-ignore: browser module
-import { slowBc } from "../src/editor/kiln/char3d/glprobe.js";
+import { settleTiming, slowBc } from "../src/editor/kiln/char3d/glprobe.js";
 // @ts-ignore: browser module
 import { viewOf } from "../src/editor/kiln/looks.js";
 
@@ -97,6 +97,29 @@ test("software GL: BC textures far slower than plain RGBA8 to sample (llvmpipe d
   expect(slowBc(14, 6)).toBe(false);    // slow machine, but BC isn't the reason
   expect(slowBc(10, 0.1)).toBe(false);  // under the floor: never software for a fast draw
   expect(slowBc(null, 1)).toBe(false);
+});
+
+test("software GL: one slow reading (a hitch) on a real GPU is read again and never decides; llvmpipe stays slow every time", () => {
+  const from = (list: ({ bcMs: number; rgbaMs: number } | null)[]) => { let i = 0; const f = () => list[i++] ?? null; return Object.assign(f, { calls: () => i }); };
+  // a GPU: one quick reading, no more
+  const gpu = from([{ bcMs: 0.6, rgbaMs: 0.5 }]);
+  expect(settleTiming(gpu)).toEqual({ bcMs: 0.6, rgbaMs: 0.5 });
+  expect(gpu.calls()).toBe(1);
+  // a GPU whose first BC reading caught a hitch: read again, the quick one kept, not software
+  const hitch = from([{ bcMs: 40, rgbaMs: 0.5 }, { bcMs: 0.7, rgbaMs: 0.6 }]);
+  const h = settleTiming(hitch)!;
+  expect(h).toEqual({ bcMs: 0.7, rgbaMs: 0.5 });
+  expect(slowBc(h.bcMs, h.rgbaMs)).toBe(false);
+  expect(hitch.calls()).toBe(2);
+  // llvmpipe: slow at every reading (three in all), software
+  const soft = from([{ bcMs: 44, rgbaMs: 1 }, { bcMs: 41, rgbaMs: 1.2 }, { bcMs: 47, rgbaMs: 0.9 }, { bcMs: 1, rgbaMs: 1 }]);
+  const s3 = settleTiming(soft)!;
+  expect(s3).toEqual({ bcMs: 41, rgbaMs: 0.9 });
+  expect(slowBc(s3.bcMs, s3.rgbaMs)).toBe(true);
+  expect(soft.calls()).toBe(3);
+  // no reading (a GL error): no answer; a later reading failing keeps the first
+  expect(settleTiming(from([null]))).toBeNull();
+  expect(settleTiming(from([{ bcMs: 44, rgbaMs: 1 }, null]))).toEqual({ bcMs: 44, rgbaMs: 1 });
 });
 
 test("the automatic Game art makes the character art when it is missing or from another game build, after the editor's and the map's", () => {
