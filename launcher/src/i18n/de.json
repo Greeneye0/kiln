@@ -4373,7 +4373,12 @@
       "fromLocalFolder": "Aus einem lokalen Ordner kopiert",
       "markers": "{count:N0} Markierungen aus deinem Spiel",
       "markersLocal": "Markierungen aus einer lokalen Kopie",
-      "noMarkers": "keine Markierungsdaten"
+      "noMarkers": "keine Markierungsdaten",
+      "character": "3D-Charakter",
+      "models": "{count:N0} Modelle",
+      "textures": "{count:N0} Texturen",
+      "problems": "Nicht lesbare Teile: {count:N0}",
+      "macNoClient": "Braucht das Spiel auf diesem Computer (es gibt keine Mac-Version)"
     },
     "typeToConfirm": "Zum Entfernen den Namen einer Mod eintippen",
     "typeToConfirmHint": "Aus: Eine Mod zu entfernen ist ein Klick auf Entfernen. Deinstallieren, Profile, Server und Sicherungen fragen immer nach.",
@@ -4559,7 +4564,9 @@
   },
   "gameArt": {
     "editorFailed": "Spielgrafiken konnten nicht vorbereitet werden",
-    "mapFailed": "Kartengrafiken konnten nicht vorbereitet werden"
+    "mapFailed": "Kartengrafiken konnten nicht vorbereitet werden",
+    "characterFailed": "Charaktergrafiken konnten nicht vorbereitet werden",
+    "gameRunning": "Schließe zuerst das Spiel."
   },
   "librarySettings": {
     "title": "Bibliothek",
@@ -7588,6 +7595,26 @@
       "turn": "Drehen",
       "camera": "Kamera",
       "dragToTurn": "Ziehen zum Drehen",
+      "preview": {
+        "game": "Die 3D-Ansicht ist aus, solange das Spiel läuft, damit sie dein Spiel nicht belastet.",
+        "noWebgl": "Dieses Fenster kann kein 3D zeichnen, daher steht hier eine gezeichnete Figur.",
+        "software": "Der Launcher zeichnet ohne deine Grafikkarte, daher gibt es keine 3D-Ansicht.",
+        "extracting": "Der 3D-Charakter wird aus deinem Spiel erstellt…",
+        "updating": "Der 3D-Charakter wird für die neue Spielversion aktualisiert…",
+        "remaking": "Der 3D-Charakter wird neu aus deinem Spiel erstellt…",
+        "mac": "Die 3D-Ansicht braucht das Spiel auf diesem Computer, und Enshrouded gibt es nicht für Mac.",
+        "noClient": "Die 3D-Ansicht braucht das Spiel auf diesem Computer. Füge es in den Einstellungen hinzu.",
+        "failed": "Der 3D-Charakter konnte nicht aus deinem Spiel erstellt werden.",
+        "missing": "Der 3D-Charakter ist noch nicht aus deinem Spiel erstellt.",
+        "outdated": "Der 3D-Charakter stammt aus einer älteren Version des Spiels.",
+        "contextLost": "Die 3D-Ansicht wurde beendet, weil der Grafiktreiber sie zurückgesetzt hat.",
+        "undrawable": "Dieses Aussehen kann noch nicht in 3D gezeigt werden.",
+        "loadFailed": "Die 3D-Ansicht konnte nicht starten.",
+        "modPart": "Manches Mod-Aussehen kann noch nicht in 3D gezeigt werden; das Aussehen des Spiels ersetzt es.",
+        "restoring": "Die 3D-Ansicht kehrt zurück…",
+        "noStatus": "Der Launcher konnte die Dateien des 3D-Charakters nicht prüfen.",
+        "actions": {"prepare": "Jetzt erstellen", "update": "Aktualisieren", "retry": "Erneut versuchen", "cancel": "Abbrechen", "games": "Einstellungen öffnen", "render": "Einstellungen öffnen", "again": "Erneut versuchen", "refresh": "Erneut versuchen"}
+      },
       "views": {"body": "Ganzer Körper", "head": "Kopf", "eyes": "Augen"},
       "tabs": {"shape": "Körpergröße", "parts": "Körperteile"},
       "takeOff": "Abnehmen",

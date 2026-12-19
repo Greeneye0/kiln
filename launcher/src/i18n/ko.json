@@ -4313,7 +4313,12 @@
       "fromLocalFolder": "로컬 폴더에서 복사함",
       "markers": "내 게임의 마커 {count:N0}개",
       "markersLocal": "로컬 사본의 마커",
-      "noMarkers": "마커 데이터 없음"
+      "noMarkers": "마커 데이터 없음",
+      "character": "3D 캐릭터",
+      "models": "모델 {count:N0}개",
+      "textures": "텍스처 {count:N0}개",
+      "problems": "읽지 못한 부분 {count:N0}개",
+      "macNoClient": "이 컴퓨터에 게임이 필요합니다(Mac 버전 없음)"
     },
     "typeToConfirm": "모드 이름을 입력해서 제거",
     "typeToConfirmHint": "꺼짐: 제거를 한 번 누르면 모드가 제거됩니다. 제거(Kiln), 프로필, 서버, 백업은 항상 확인을 묻습니다.",
@@ -4669,7 +4674,9 @@
   },
   "gameArt": {
     "editorFailed": "게임 아트를 준비하지 못했습니다",
-    "mapFailed": "지도 아트를 준비하지 못했습니다"
+    "mapFailed": "지도 아트를 준비하지 못했습니다",
+    "characterFailed": "캐릭터 아트를 준비하지 못했습니다",
+    "gameRunning": "먼저 게임을 닫으세요."
   },
   "librarySettings": {
     "title": "라이브러리",
@@ -7674,6 +7681,26 @@
       "turn": "돌리기",
       "camera": "카메라",
       "dragToTurn": "끌어서 돌리기",
+      "preview": {
+        "game": "게임이 실행 중일 때는 3D 보기를 꺼서 게임에 부담을 주지 않습니다.",
+        "noWebgl": "이 창은 3D로 그릴 수 없어 그림으로 대신 표시합니다.",
+        "software": "런처가 그래픽 카드 없이 그리고 있어 3D 보기를 쓸 수 없습니다.",
+        "extracting": "내 게임에서 3D 캐릭터를 만드는 중…",
+        "updating": "새 게임 버전에 맞게 3D 캐릭터를 업데이트하는 중…",
+        "remaking": "내 게임에서 3D 캐릭터를 다시 만드는 중…",
+        "mac": "3D 보기에는 이 컴퓨터의 게임이 필요하지만, Enshrouded는 Mac 버전이 없습니다.",
+        "noClient": "3D 보기에는 이 컴퓨터의 게임이 필요합니다. 설정에서 추가하세요.",
+        "failed": "내 게임에서 3D 캐릭터를 만들지 못했습니다.",
+        "missing": "아직 내 게임에서 3D 캐릭터를 만들지 않았습니다.",
+        "outdated": "3D 캐릭터가 이전 버전의 게임에서 만들어졌습니다.",
+        "contextLost": "그래픽 드라이버가 재설정하여 3D 보기가 멈췄습니다.",
+        "undrawable": "이 외형은 아직 3D로 그릴 수 없습니다.",
+        "loadFailed": "3D 보기를 시작하지 못했습니다.",
+        "modPart": "일부 모드 외형은 아직 3D로 표시할 수 없어 게임 외형으로 대신합니다.",
+        "restoring": "3D 보기를 복구하는 중…",
+        "noStatus": "런처가 3D 캐릭터 파일을 확인하지 못했습니다.",
+        "actions": {"prepare": "지금 만들기", "update": "업데이트", "retry": "다시 시도", "cancel": "취소", "games": "설정 열기", "render": "설정 열기", "again": "다시 시도", "refresh": "다시 시도"}
+      },
       "views": {"body": "전신", "head": "머리", "eyes": "눈"},
       "tabs": {"shape": "체격 크기", "parts": "신체 부위"},
       "takeOff": "벗기기",

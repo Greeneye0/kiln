@@ -4373,7 +4373,12 @@
       "fromLocalFolder": "Copiado de uma pasta local",
       "markers": "{count:N0} marcadores do seu jogo",
       "markersLocal": "marcadores de uma cópia local",
-      "noMarkers": "sem dados de marcadores"
+      "noMarkers": "sem dados de marcadores",
+      "character": "Personagem 3D",
+      "models": "{count:N0} modelos",
+      "textures": "{count:N0} texturas",
+      "problems": "Partes ilegíveis: {count:N0}",
+      "macNoClient": "Precisa do jogo neste computador (não há versão para Mac)"
     },
     "typeToConfirm": "Digitar o nome de um mod para removê-lo",
     "typeToConfirmHint": "Desativado: remover um mod é um clique em Remover. Desinstalar, perfis, servidores e backups sempre perguntam.",
@@ -4559,7 +4564,9 @@
   },
   "gameArt": {
     "editorFailed": "Não foi possível preparar a arte do jogo",
-    "mapFailed": "Não foi possível preparar a arte do mapa"
+    "mapFailed": "Não foi possível preparar a arte do mapa",
+    "characterFailed": "Não foi possível preparar a arte do personagem",
+    "gameRunning": "Feche o jogo primeiro."
   },
   "librarySettings": {
     "title": "Biblioteca",
@@ -7588,6 +7595,26 @@
       "turn": "Girar",
       "camera": "Câmera",
       "dragToTurn": "Arraste para girar",
+      "preview": {
+        "game": "A visualização 3D fica desligada enquanto o jogo roda, assim não pesa nada no seu jogo.",
+        "noWebgl": "Esta janela não desenha em 3D, então uma figura desenhada fica no lugar.",
+        "software": "O launcher está desenhando sem a sua placa de vídeo, então não há visualização 3D.",
+        "extracting": "Criando o personagem 3D a partir do seu jogo…",
+        "updating": "Atualizando o personagem 3D para a nova versão do jogo…",
+        "remaking": "Criando de novo o personagem 3D a partir do seu jogo…",
+        "mac": "A visualização 3D precisa do jogo neste computador, e o Enshrouded não tem versão para Mac.",
+        "noClient": "A visualização 3D precisa do jogo neste computador. Adicione-o em Configurações.",
+        "failed": "Não foi possível criar o personagem 3D a partir do seu jogo.",
+        "missing": "O personagem 3D ainda não foi criado a partir do seu jogo.",
+        "outdated": "O personagem 3D é de uma versão anterior do jogo.",
+        "contextLost": "A visualização 3D parou porque o driver de vídeo a reiniciou.",
+        "undrawable": "Esta aparência ainda não pode ser desenhada em 3D.",
+        "loadFailed": "A visualização 3D não pôde iniciar.",
+        "modPart": "Algumas aparências de mods ainda não aparecem em 3D; a aparência do jogo fica no lugar.",
+        "restoring": "Recuperando a visualização 3D…",
+        "noStatus": "O launcher não conseguiu verificar os arquivos do personagem 3D.",
+        "actions": {"prepare": "Criar agora", "update": "Atualizar", "retry": "Tentar de novo", "cancel": "Cancelar", "games": "Abrir Configurações", "render": "Abrir Configurações", "again": "Tentar de novo", "refresh": "Tentar de novo"}
+      },
       "views": {"body": "Corpo inteiro", "head": "Cabeça", "eyes": "Olhos"},
       "tabs": {"shape": "Tamanho do corpo", "parts": "Partes do corpo"},
       "takeOff": "Tirar",

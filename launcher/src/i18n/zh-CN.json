@@ -4602,7 +4602,12 @@
       "fromLocalFolder": "从本地文件夹复制",
       "markers": "从本机游戏提取 {count:N0} 个标记",
       "markersLocal": "来自本地副本的标记",
-      "noMarkers": "无标记数据"
+      "noMarkers": "无标记数据",
+      "character": "3D 角色",
+      "models": "{count:N0} 个模型",
+      "textures": "{count:N0} 张贴图",
+      "problems": "{count:N0} 个部件无法读取",
+      "macNoClient": "需要本机安装游戏（没有 Mac 版）"
     },
     "typeToConfirm": "移除模组时输入名称确认",
     "typeToConfirmHint": "关闭后点击「移除」即会移除模组。卸载 Kiln、移除配置方案、服务器或备份仍需确认。",
@@ -4953,7 +4958,9 @@
   },
   "gameArt": {
     "editorFailed": "游戏素材准备失败",
-    "mapFailed": "地图素材准备失败"
+    "mapFailed": "地图素材准备失败",
+    "characterFailed": "角色素材准备失败",
+    "gameRunning": "请先关闭游戏。"
   },
   "librarySettings": {
     "title": "模组库",
@@ -7958,6 +7965,26 @@
       "turn": "旋转",
       "camera": "镜头",
       "dragToTurn": "拖动以旋转",
+      "preview": {
+        "game": "游戏运行时 3D 视图会关闭，不占用游戏资源。",
+        "noWebgl": "此窗口无法绘制 3D，改为显示平面人形图。",
+        "software": "启动器当前未使用显卡绘制，因此没有 3D 视图。",
+        "extracting": "正在从本机游戏生成 3D 角色…",
+        "updating": "正在为新游戏版本更新 3D 角色…",
+        "remaking": "正在从本机游戏重新生成 3D 角色…",
+        "mac": "3D 视图需要本机安装游戏，而 Enshrouded 没有 Mac 版。",
+        "noClient": "3D 视图需要本机安装游戏。请在设置中添加。",
+        "failed": "无法从本机游戏生成 3D 角色。",
+        "missing": "尚未从本机游戏生成 3D 角色。",
+        "outdated": "3D 角色来自旧版本的游戏。",
+        "contextLost": "显卡驱动重置了 3D 视图，视图已停止。",
+        "undrawable": "此外观暂时无法以 3D 显示。",
+        "loadFailed": "3D 视图无法启动。",
+        "modPart": "部分模组外观暂时无法以 3D 显示，改用游戏外观代替。",
+        "restoring": "正在恢复 3D 视图…",
+        "noStatus": "启动器无法检查 3D 角色的文件。",
+        "actions": {"prepare": "立即生成", "update": "更新", "retry": "重试", "cancel": "取消", "games": "打开设置", "render": "打开设置", "again": "重试", "refresh": "重试"}
+      },
       "views": {"body": "全身", "head": "头部", "eyes": "眼睛"},
       "tabs": {"shape": "体型大小", "parts": "身体部位"},
       "takeOff": "取下",
