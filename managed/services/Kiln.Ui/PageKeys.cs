@@ -592,7 +592,7 @@ internal sealed class PageKeys : IKilnPage
         var ctx = d.Ctx;
         var sortLeft = x1 - _sort.Width(ui, d.S, x1 - x0);
         if (ctx.WantsFocus(SearchFocus)) ui.FocusKeyboardHere();
-        ui.PlaceNextWidget(x0, top, sortLeft - d.U(14), top + d.U(SearchH));
+        ui.PlaceNextWidget(x0, top, sortLeft - d.U(ModListSort.Gap), top + d.U(SearchH));
         var term = _search;
         if (ui.SearchField("##kiln.keys.search", ref term, KilnText.T("keyspage.search")))
         {

@@ -586,7 +586,7 @@ internal sealed partial class PageSettings : IKilnPage
             var sortLeft = pr - 31 * s - _sort.Width(ui, s, pr - px - 62 * s);
             var wantSearch = ctx.WantsFocus("search");
             if (wantSearch) ui.FocusKeyboardHere();
-            ui.PlaceNextWidget(px + 31 * s, py + 108 * s, sortLeft - 14 * s, py + 155 * s);
+            ui.PlaceNextWidget(px + 31 * s, py + 108 * s, sortLeft - ModListSort.Gap * s, py + 155 * s);
             if (ui.SearchField("##kiln.settings.search", ref _query, KilnText.T("settingspage.search"))) _list.ScrollToTop();
             var search = ui.LastWidget;
             if (search.Active) ctx.HoldKeys();

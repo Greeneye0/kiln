@@ -78,12 +78,14 @@ internal sealed partial class PageMods : IKilnPage
     // .listwindow's box (10 under the tabs, 24 / 21 in from the sides, down to the foot's rule): the scroll list adds
     // #modrows' own padding (2 / 5) and the rail column inside it (B2's kListPadX / kListPadY, kRailGap)
     internal const float Gutter = 22, ListShare = 1.18f / 2.18f;
-    private const float HeadPadX = 33, HeadPadTop = 31, LineX = 30, SearchTop = 108, ControlH = 47, SelectGap = 12,
+    private const float HeadPadX = 33, HeadPadTop = 31, LineX = 30, SearchTop = 108, ControlH = 47,
         TabsX = 31, TabsTop = 168, TabsH = 47, ListTop = 225, ListLeft = 24, ListRight = 21, FootH = 60,
-        SelectMinW = 152, CounterSize = 19, FootSize = 17;
-    // a selector's box beside its words (kiln.ui.widgets' dropdown: 13 units before them, the chevron's 26 after, and rounding),
-    // and the least width the search is left with on the selectors' line (times the player's text scale above 1)
-    private const float SelectChrome = 42, SearchMinW = 220;
+        CounterSize = 19, FootSize = 17;
+    // a selector: the room before it, its least width, and its box beside its words (kiln.ui.widgets' dropdown: 13 units
+    // before them, the chevron's 26 after, and rounding); the Settings and Keys pages' sort selector too (ModListSort)
+    internal const float SelectGap = 12, SelectMinW = 152, SelectChrome = 42;
+    // the least width the search is left with on the selectors' line (times the player's text scale above 1)
+    private const float SearchMinW = 220;
 
     /// <summary>Where the search, the two selectors, the state tabs and the list's top are, in units from the panel's corner.</summary>
     internal readonly record struct FilterPlaces(PageRect Search, PageRect Sort, PageRect Engine, PageRect Tabs, float List);

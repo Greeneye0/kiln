@@ -10,6 +10,9 @@ internal sealed class ModListSort(ModsSort initial)
             KilnText.T("modspage.sort.author_az"), KilnText.T("modspage.sort.author_za"), KilnText.T("modspage.sort.added_new"),
             KilnText.T("modspage.sort.added_old")];  // ModsSort's order
 
+    /// <summary>The room between the search and the selector, in UI units (the Installed Mods page's).</summary>
+    internal const float Gap = PageMods.SelectGap;
+
     private int _generation = int.MinValue;
     private string[] _labels = [];
     private long _catalog = long.MinValue, _about = long.MinValue;
@@ -40,9 +43,9 @@ internal sealed class ModListSort(ModsSort initial)
             _labels = Labels();
             _generation = KilnText.Generation;
         }
-        var width = 170 * scale;
+        var width = PageMods.SelectMinW * scale;
         foreach (var label in _labels)
-            width = Math.Max(width, ui.MeasureStyledText(label, GameTextStyle.UiControl).Width + 52 * scale);
+            width = Math.Max(width, ui.MeasureStyledText(label, GameTextStyle.UiControl).Width + PageMods.SelectChrome * scale);
         return Math.Min(width, available * 0.48f);
     }
 
