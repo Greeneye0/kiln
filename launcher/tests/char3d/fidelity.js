@@ -268,5 +268,8 @@ export function overLimits(rows, t = THRESHOLDS) {
 /** The fidelity test's thresholds: tests/char3d-real.spec.ts asserts them on a full run of stage.js's LOOK. Measured with
  *  lane 6's look (12-19, SwiftShader on the PC): colour 15.28 mean, 18.67 worst; SSIM 0.418 mean, 0.316 worst; IoU 0.80
  *  worst. The margins absorb renderer noise, not a worse look (before lane 6's lights: colour 16.94 / 20.47, SSIM
- *  0.404 / 0.304, which fail them). */
+ *  0.404 / 0.304, which fail them). Checked (review, 12-19): SwiftShader gives the same scores run after run; WebKitGTK
+ *  on the PC's NVIDIA and AMD GPUs and on llvmpipe, KTX2 and WebP each, scores colour 15.280-15.302 / 18.68-18.75, SSIM
+ *  0.418-0.430 / 0.3156-0.3224, IoU worst 0.7998-0.8000: every one passes, and the spread between renderers is under
+ *  every margin. */
 export const THRESHOLDS = { colourMean: 15.6, colourWorst: 19.2, ssimMean: 0.41, ssimWorst: 0.31, iouWorst: 0.79 };
