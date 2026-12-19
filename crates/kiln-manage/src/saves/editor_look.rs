@@ -621,6 +621,13 @@ pub fn write_for_install(install: &GameInstall, r: &LookWriteRequest) -> Result<
     let expected = r.expected_sidecar.as_deref();
     let sidecar = build_sidecar(expected, &id, layer.as_ref())?;
     let side = sidecar_path(install, &id)?;
+    // Kiln.Saves reads `<id>.json.prev` when `<id>.json` is missing (CharacterSidecar.Read): a character whose carried
+    // data is only there would lose it to a new sidecar that holds nothing but the look layer (Kiln reads the new file,
+    // and its next write copies that over the .prev)
+    if expected.is_none() && sidecar.is_some() && std::fs::symlink_metadata(side.with_extension("json.prev")).is_ok() {
+        return Err(Error::new(ErrorCode::Refused,
+            "Kiln's data for this character is only in its older copy (.json.prev); play the character once with Kiln, then edit its look"));
+    }
     if let (None, Some(_), Some(dir)) = (expected, &sidecar, side.parent()) {
         // the first Kiln data of this character: Kiln makes the folder too
         std::fs::create_dir_all(dir)?;
@@ -1053,6 +1060,17 @@ mod tests {
         let f = Fixture::with(|_| None);
         f.write().unwrap();
         assert!(!f.side.exists());
+        // Kiln's data only in the older copy (Kiln reads <id>.json.prev when <id>.json is missing): no new sidecar over it,
+        // nothing written
+        let mut f = Fixture::with(|_| None);
+        f.request.look = Some(ADD.into());
+        std::fs::create_dir_all(f.side.parent().unwrap()).unwrap();
+        let prev = f.side.with_extension("json.prev");
+        std::fs::write(&prev, format!("{{\"format\": 1, \"revision\": 9, \"mods\": {{ {OTHER} }}}}")).unwrap();
+        assert_eq!(f.write().unwrap_err().code, ErrorCode::Refused);
+        assert!(!f.side.exists());
+        assert!(std::fs::read_to_string(&prev).unwrap().contains(OTHER));
+        assert_eq!(std::fs::read(&f.target).unwrap(), f.request.expected_save, "the save is not written either");
         // a sidecar that appeared since the editor read none is a refusal
         let mut f = Fixture::with(|_| None);
         f.request.look = Some(ADD.into());

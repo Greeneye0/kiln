@@ -329,7 +329,9 @@ game preset tile sets the game's look beneath and keeps every mod look and body 
 way to the picked one): unlike `WithPreset` at the barber, the editor never takes off a mod's look the player didn't
 take off. The layer is written with the save (`editor_look_write`: the game closed, the save and the sidecar compared
 with what was read (a character with no sidecar yet: none there), both backed up, the layer first, its sidecar's
-`revision` one higher so a server takes the copy; a new sidecar starts at revision 1). A read-only save stays as it is.
+`revision` one higher so a server takes the copy; a new sidecar starts at revision 1, and none is made while the
+character's Kiln data is only in its older `<id>.json.prev`, which Kiln reads when `<id>.json` is missing). A read-only
+save stays as it is.
 
 ## The byte forms
 
