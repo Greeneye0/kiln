@@ -23,7 +23,10 @@ import { artFile, drawableArt } from "./char3d/drawable";
 
 const DIR = process.env.KILN_LOOK_SHOTS;
 const ART = process.env.KILN_LOOK_ART;
-const CHAR = process.env.KILN_LOOK_CHAR_ART;
+// read only where it is (the PC): a folder that isn't on this runner skips the real-art tests instead of 404ing every read
+const CHAR_ENV = process.env.KILN_LOOK_CHAR_ART;
+const CHAR = CHAR_ENV && existsSync(CHAR_ENV) ? CHAR_ENV : undefined;
+const NO_CHAR = CHAR_ENV ? `KILN_LOOK_CHAR_ART is not on this runner (${CHAR_ENV}): real character art is PC only` : "real character art only (KILN_LOOK_CHAR_ART)";
 test.skip(!DIR, "a capture run only: set KILN_LOOK_SHOTS to a folder");
 test.describe.configure({ mode: "parallel", retries: 1, timeout: CHAR ? 600_000 : 180_000 });
 // WebGL in headless Chromium (SwiftShader), as the char3d specs draw
@@ -396,7 +399,7 @@ for (const look of [...LOOKS, "deck"] as const) {
 const PRESETS = [1, 2, 3, 7, 12, 19, 21, 23];
 for (const look of [...LOOKS, "deck"] as const) {
   test(`real art ${look}: creator presets`, async ({ page }) => {
-    test.skip(!CHAR, "real character art only (KILN_LOOK_CHAR_ART)");
+    test.skip(!CHAR, NO_CHAR);
     await openStates(page, look, "");
     for (const n of PRESETS) {
       const nn = String(n).padStart(2, "0");
