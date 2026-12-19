@@ -108,7 +108,9 @@ export function syntheticIndex(opts: { jaw?: (n: number, female: boolean) => num
   return {
     format: 1, recipe: 1, game: { build: "1326332", kfcVersion: "1326332|synthetic", steamBuild: String(table.build) }, yawSign: -1,
     texCap: 1024, fallbackCap: 512, blendShapes: P.BLEND_FLAGS,
-    partSlots: P.SLOTS.filter((s) => s !== "eyeBrow").map((s) => ({ part: s, hide: s.startsWith("armour") ? null : P.HIDE_NAME[s], mask: P.slotMask(s) })),
+    // FORMAT.md's form: the masks without Shield, `shield: true` on the upper body and the arms
+    partSlots: P.SLOTS.filter((s) => s !== "eyeBrow").map((s) => ({ part: s, hide: s.startsWith("armour") ? null : P.HIDE_NAME[s],
+      mask: P.slotMask(s, ["Shield"]), shield: s === "armourUpperBody" || s === "armourArms" })),
     views: { pregame: { fullBody: view(148.5), head: view(160) }, ingame: {} },
     presets, lists, colors, items, itemNames, models, materials: {}, textures: {}, skeletons: {}, poses: {}, problems: [],
   };

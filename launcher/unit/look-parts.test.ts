@@ -34,6 +34,37 @@ test("ids: a GUID's game id is FNV-1a-32 of its .NET bytes; ids read as numbers,
   expect(P.idOf(-1)).toBeNull();
 });
 
+test("the slot masks and hide names are the index's partSlots when it has them (FORMAT.md rule 3), the client's otherwise", () => {
+  const ix = P.readIndex({ format: 1, partSlots: [
+    { part: "armourArms", hide: null, mask: ["Female"], shield: true },
+    { part: "armourUpperBody", hide: null, mask: ["Female", "Tight"], shield: false },
+    { part: "chest", hide: "BodyPart_Chest", mask: ["Female", "Hat"] },
+    { part: "nonsense", mask: ["Female"] }, { part: "head", mask: "Female" }, null] });
+  expect([...ix.slots.keys()]).toEqual(["armourArms", "armourUpperBody", "chest"]);
+  // shield: true adds Shield unless the item hides it
+  expect(P.slotMask("armourArms", [], ix.slots)).toEqual(["Female", "Shield"]);
+  expect(P.slotMask("armourArms", ["Shield"], ix.slots)).toEqual(["Female"]);
+  // the table, not the slot's name, says so: no shield flag, no Shield (the client's own table would add it)
+  expect(P.slotMask("armourUpperBody", [], ix.slots)).toEqual(["Female", "Tight"]);
+  expect(P.slotMask("armourUpperBody", [])).toEqual(["Female", "Tight", "ArmsTight01", "Shield"]);
+  // a slot the table leaves out: the client's
+  expect(P.slotMask("hair", [], ix.slots)).toEqual(["Female", "Hat", "Hood"]);
+  const chest = { visualModel: "c", visualModels: [{ mask: ["Hat"], model: "c-hat" }], hideMask: [] };
+  expect(P.chooseModel(chest, "chest", new Set(["Hat"]), ix.slots)).toBe("c-hat");
+  expect(P.chooseModel(chest, "chest", new Set(["Hat"]))).toBe("c");
+  expect(P.morphsOf(["Hat", "Female"], "chest", new Set(["Female", "Hat"]), [], ix.slots)).toEqual(["Female", "Hat"]);
+  // the spike's index has no table
+  expect(P.readIndex({ format: 1 }).slots.size).toBe(0);
+  // resolveModel reads it: a starter chest hides BodyPart_Chest; a table whose chest has no hide name draws the chest
+  const raw = syntheticIndex();
+  const look = lookOf(1);
+  expect(P.resolveModel({ look }, P.readIndex(raw)).hidden).toContain("chest");
+  raw.partSlots = raw.partSlots.map((e) => (e.part === "chest" ? { ...e, hide: null } : e));
+  const shown = P.resolveModel({ look }, P.readIndex(raw));
+  expect(shown.hidden).not.toContain("chest");
+  expect(shown.parts.some((p) => p.slot === "chest")).toBe(true);
+});
+
 test("the game's model choice: exact mask match, slot masks, the shield rule, morphs in flag order and at most four", () => {
   const hair = { visualModel: "plain", visualModels: [{ mask: ["Hood"], model: "hood" }, { mask: ["Female", "Hood"], model: "hood-f" }], hideMask: [] };
   expect(P.chooseModel(hair, "hair", new Set(["Hood"]))).toBe("hood");

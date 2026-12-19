@@ -12,9 +12,11 @@
 //  - Masks: the blend mask is Female for a female body plus the OR of every worn item's `blendShapeMask` (the head raises
 //    its jaw, JawNN); the hide mask is the OR of every worn item's `hideMask`: a hidden slot is not drawn.
 //  - Model (client 0xe8fe00): the first `visualModels` entry whose mask equals (blend mask & the slot's mask), else
-//    `visualModel`; an entry or item without a model draws nothing there, as in the game. Slot masks: hair Female|Hat|Hood,
-//    beard Female|Jaw01..16, upper body Female|Tight|ArmsTight01 (+Shield unless the item hides the shield), arms Female
-//    (+Shield likewise), lower body Female|NoArmor|LegsBeltTight|LegsFeetTight|LegsFeetTight01, every other slot Female.
+//    `visualModel`; an entry or item without a model draws nothing there, as in the game. Slot masks: the index's
+//    `partSlots` (`mask`, plus Shield when the entry has `shield: true` and the item does not hide the shield; `hide`, the
+//    hide name that skips the slot, null for never), else the client's table: hair Female|Hat|Hood, beard Female|Jaw01..16,
+//    upper body Female|Tight|ArmsTight01 (+Shield), arms Female (+Shield), lower body Female|NoArmor|LegsBeltTight|
+//    LegsFeetTight|LegsFeetTight01, every other slot Female.
 //  - Morphs: the raised flags of the slot's mask the model has a blend shape for, in BlendShapeFlags order, weight 1, at
 //    most 4 (0x383700, 0x1161ae). Kiln's cook warns about a morph target outside its slot's mask for the same reason.
 //  - Colours (docs/re/character-editor-body.md R3, client 0x38e520): ONE set of skin, eyebrow and eye colours per
@@ -56,9 +58,12 @@ export const isBodySlot = (slot) => SLOTS.includes(slot) && !slot.startsWith('ar
 export const TINTS = ['skin', 'eyeBrows', 'eyes'];
 export const GRADIENTS = { hair: 'hairColor', beard: 'beardColor' };
 
-/** The slot's mask (docs/re/building.md 3.2 step 3). `hides`: the item's own hide names. */
-export function slotMask(slot, hides = []) {
-  const shield = hides.includes('Shield') ? [] : ['Shield'];
+/** The slot's mask (docs/re/building.md 3.2 step 3). `hides`: the item's own hide names. `table`: the index's `partSlots`
+ *  (readIndex `slots`: part -> {mask, shield, hide}); a slot it does not list (or no table) takes the client's own. */
+export function slotMask(slot, hides = [], table = null) {
+  const shield = (hides ?? []).includes('Shield') ? [] : ['Shield'];
+  const t = table?.get(slot);
+  if (t) return t.shield ? [...t.mask, ...shield] : [...t.mask];
   switch (slot) {
     case 'hair': return ['Female', 'Hat', 'Hood'];
     case 'beard': return ['Female', ...JAWS];
@@ -74,16 +79,16 @@ const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x))
 
 /** The model a slot draws: the first `visualModels` entry whose mask is (blend mask & slot mask), else `visualModel`;
  *  null when that entry or the item has none (the game draws nothing there: the entry still wins over `visualModel`). */
-export function chooseModel(item, slot, blend) {
-  const have = slotMask(slot, item.hideMask).filter((f) => blend.has(f));
+export function chooseModel(item, slot, blend, table = null) {
+  const have = slotMask(slot, item.hideMask, table).filter((f) => blend.has(f));
   for (const e of item.visualModels ?? []) if (sameSet(have, e.mask ?? [])) return e.model ?? null;
   return item.visualModel ?? null;
 }
 
 /** The blend shapes a slot's model takes: the raised flags of its slot's mask it has a shape for, at most four. */
-export function morphsOf(shapes, slot, blend, hides = []) {
+export function morphsOf(shapes, slot, blend, hides = [], table = null) {
   const has = new Set(shapes ?? []);
-  return slotMask(slot, hides).filter((f) => blend.has(f) && has.has(f)).sort(byFlag).slice(0, MAX_MORPHS);
+  return slotMask(slot, hides, table).filter((f) => blend.has(f) && has.has(f)).sort(byFlag).slice(0, MAX_MORPHS);
 }
 
 // ---- ids ----
@@ -138,6 +143,8 @@ const clamp01 = (x) => Math.min(1, Math.max(0, Number(x) || 0));
  *   colors   {colorId: {kinds: [list], tint: [r,g,b] bytes, color: [r,g,b] floats | {red, green, blue, intensity}, ui:
  *             [r,g,b] (0..1, sRGB) | swatch: '#rrggbb', gradient: {file} | file | colorGradient (a GUID, the study's) | null}}
  *   lists    {skin, hair, eyes, eyebrows, hairstyles, beards: [id]}: the creator's lists in its order
+ *   partSlots [{part, hide: name | null, mask: [flag], shield: bool}]: the slots' masks (FORMAT.md rule 3); the spike's
+ *             index has none (the client's table then)
  */
 export function readIndex(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -205,9 +212,15 @@ export function readIndex(raw) {
   for (const [k, v] of Object.entries(raw.lists && typeof raw.lists === 'object' ? raw.lists : {})) {
     if (Array.isArray(v)) lists[k] = v.map(idOf).filter((x) => x);
   }
+  // the model-choice table: only a known slot with a mask; `hide` null = no hide name skips it
+  const slots = new Map();
+  for (const e of Array.isArray(raw.partSlots) ? raw.partSlots : []) {
+    if (!e || !SLOTS.includes(e.part) || !Array.isArray(e.mask) || slots.has(e.part)) continue;
+    slots.set(e.part, { mask: names(e.mask), shield: e.shield === true, hide: typeof e.hide === 'string' && e.hide ? e.hide : null });
+  }
   const build = raw.game?.build ?? raw.build ?? raw.gameBuild ?? null;
   return { format: raw.format ?? null, build: build == null ? null : String(build), items, byName, models, colors, presets,
-    lists, views: raw.views ?? null, urls: null, raw };
+    lists, slots, views: raw.views ?? null, urls: null, raw };
 }
 
 // ---- mods' looks (installed mods; `kiln blocks` reports read by kiln-manage modded looks) ----
@@ -285,6 +298,8 @@ export function colorDistance(a, b) {
 export function resolveModel(input, index, modLooks = NO_MODS) {
   if (!index) return null;
   const mods = modLooks ?? NO_MODS;
+  // the index's model-choice table (FORMAT.md partSlots); the client's own for a slot it does not list
+  const table = index.slots?.size ? index.slots : null;
   const look = input?.look ?? {};
   const base = input?.base ?? look;
   const over = input?.mods ?? {};
@@ -397,21 +412,21 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
   const drawOf = (w, slot, blend) => {
     if (w.gltf) {
       // a mod's own model: its variant for the raised fits (the same rule as the game's), else the plain file
-      const have = slotMask(slot, w.it.hideMask).filter((f) => blend.has(f));
+      const have = slotMask(slot, w.it.hideMask, table).filter((f) => blend.has(f));
       const v = (w.variants ?? []).find((e) => sameSet(have, e.mask));
       const file = v ? v.model : w.gltf;
-      if (file?.gltf) return { model: { kind: 'gltf', url: file.gltf, attach: file.attach ?? null }, morphs: morphsOf(file.morphs, slot, blend, w.it.hideMask) };
+      if (file?.gltf) return { model: { kind: 'gltf', url: file.gltf, attach: file.attach ?? null }, morphs: morphsOf(file.morphs, slot, blend, w.it.hideMask, table) };
       const viaItem = file?.item ? gameItemNamed(file.item) : null;
-      const key = viaItem ? chooseModel(viaItem, slot, blend) : null;
+      const key = viaItem ? chooseModel(viaItem, slot, blend, table) : null;
       const m = key ? index.models.get(key) : null;
-      if (m) return { source: 'like', model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, w.it.hideMask) };
+      if (m) return { source: 'like', model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, w.it.hideMask, table) };
       if (viaItem && !key) return { model: null };
       return { why: 'mod-undrawable', detail: w.it.name ?? hex8(w.it.id) };
     }
-    const key = chooseModel(w.it, slot, blend);
+    const key = chooseModel(w.it, slot, blend, table);
     if (!key) return { model: null };
     const m = index.models.get(key);
-    return m ? { model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, w.it.hideMask) } : { why: 'model-missing', detail: key };
+    return m ? { model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, w.it.hideMask, table) } : { why: 'model-missing', detail: key };
   };
 
   // ---- masks and models: again while a part gave way (its fallback may raise or hide other flags) ----
@@ -429,7 +444,8 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     for (const slot of SLOTS) {
       const list = chain[slot];
       if (!list) continue;
-      if (hide.has(HIDE_NAME[slot])) { hidden.push(slot); continue; }
+      const hideName = table?.has(slot) ? table.get(slot).hide : HIDE_NAME[slot];
+      if (hideName && hide.has(hideName)) { hidden.push(slot); continue; }
       const w = list[0];
       const r = drawOf(w, slot, blend);
       if (r.why) {
