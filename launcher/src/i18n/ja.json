@@ -8945,5 +8945,29 @@
       "controls": "操作",
       "moreMods": "すべてのモッド（{count} 個）…"
     }
+  },
+  "playWidgets": {
+    "label": "Kilnのお知らせと前回のプレイ",
+    "roledescription": "カルーセル",
+    "slide": "スライド",
+    "position": "{n} / {total}",
+    "pick": "スライドを選ぶ",
+    "show": "スライド {n} / {total} を表示",
+    "news": {
+      "kicker": "Kilnのお知らせ",
+      "title": "Kiln {version}",
+      "whatsNew": "新機能"
+    },
+    "last": {
+      "kicker": "前回のプレイ",
+      "world": "ワールド {n}",
+      "played": "プレイ: {ago}",
+      "joined": "参加: {ago}",
+      "joinedServer": "{server} に参加: {ago}",
+      "saves": "セーブ"
+    },
+    "sponsored": {
+      "label": "スポンサー"
+    }
   }
 }

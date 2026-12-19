@@ -316,6 +316,7 @@ pub fn run() {
             commands::admin::admin_subscribe,
             commands::admin::admin_unsubscribe,
             commands::modpack::modpack_pending,
+            commands::modpack::last_server_get,
             commands::modpack::modpack_inspect,
             commands::modpack::modpack_install,
             commands::modpack::modpack_dismiss,

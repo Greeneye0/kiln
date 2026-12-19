@@ -11,7 +11,7 @@ const READ_ONLY = new Set([
   "logs_crash_reports", "saves_list", "saves_backups", "saves_slots", "saves_archives", "saves_archive_slots", "saves_profile_status",
   "editor_list_saves", "editor_game_running", "editor_list_backups",
   "server_list", "server_get", "server_status", "server_settings_get", "server_mods", "server_backups", "server_query",
-  "server_modpack_status", "modpack_pending", "admin_sessions",
+  "server_modpack_status", "modpack_pending", "last_server_get", "admin_sessions",
 ]);
 
 export function fallbackEnabled(): boolean {

@@ -40,6 +40,7 @@ export const qk = {
   voxelEnvelope: (g: GameId) => ["saves_voxel_envelope", g] as const,
   backups: (g: GameId) => ["saves_backups", g] as const,
   pending: (g: GameId) => ["modpack_pending", g] as const,
+  lastServer: (g: GameId) => ["last_server_get", g] as const,
   dataFolder: ["data_folder_get"] as const,
   dataFolderSize: ["data_folder_size"] as const,
 };
@@ -313,7 +314,10 @@ export function useBackendEvents() {
         invalidateGame(qc, e.gameId, { skipStatus: statusIsTaken });
       }
     }));
-    add(api.onKilnEvent("kiln://last-server", (e) => qc.invalidateQueries({ queryKey: qk.pending(e.gameId) })));
+    add(api.onKilnEvent("kiln://last-server", (e) => {
+      qc.invalidateQueries({ queryKey: qk.pending(e.gameId) });
+      qc.invalidateQueries({ queryKey: qk.lastServer(e.gameId) });
+    }));
     // a profile written again after an edit, a change outside the launcher or at start-up: what it kept in the game
     // folder waits in the backend until taken here, so a re-apply before this listener existed is shown too, once
     const take = () => api.activationNotices().then((list) => list.forEach((a) => { notifyActivation(a); invalidateGame(qc, a.gameId); })).catch(() => {});

@@ -9206,5 +9206,29 @@
       "controls": "조작",
       "moreMods": "모든 모드 {count}개…"
     }
+  },
+  "playWidgets": {
+    "label": "Kiln 소식과 마지막 플레이",
+    "roledescription": "캐러셀",
+    "slide": "슬라이드",
+    "position": "{n}/{total}",
+    "pick": "슬라이드 선택",
+    "show": "슬라이드 {n}/{total} 보기",
+    "news": {
+      "kicker": "Kiln 소식",
+      "title": "Kiln {version}",
+      "whatsNew": "새로운 기능"
+    },
+    "last": {
+      "kicker": "마지막 플레이",
+      "world": "월드 {n}",
+      "played": "플레이: {ago}",
+      "joined": "접속: {ago}",
+      "joinedServer": "{server} 접속: {ago}",
+      "saves": "세이브"
+    },
+    "sponsored": {
+      "label": "스폰서"
+    }
   }
 }

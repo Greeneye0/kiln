@@ -1,0 +1,201 @@
+/* (0.2.0-dev.33.17) Play's widget carousel above the arch (shell/PlayWidgets.tsx): a quiet Hearth Dusk plaque at the top
+   of the command card. Absolute, so the hearth's flow never knows it is there (the arch keeps its size and place);
+   PlayWidgets measures the room above the arch's crown and picks full (kicker, title, one line: 80 px), compact (kicker
+   and title: 54 px) or none. Every slide has the size's fixed height and the slides share one cell, so a change shifts nothing. */
+
+.k-pw {
+  position: absolute;
+  top: 10px;
+  left: var(--inset, 20px);
+  right: var(--inset, 20px);
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 9px 14px 8px;
+  border: 1px solid rgba(255, 213, 177, 0.13);
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(37, 29, 24, 0.86), rgba(22, 18, 15, 0.82));
+  box-shadow: inset 0 1px rgba(255, 204, 156, 0.1), 0 8px 22px rgba(0, 0, 0, 0.28);
+  color: var(--k-text-0);
+  text-align: start;
+}
+.k-pw[hidden] { display: none; }
+.k-pw[data-size="full"] { height: 80px; padding-block: 8px 7px; }
+.k-pw[data-size="compact"] { height: 54px; padding-block: 7px 6px; }
+
+.k-pw-track {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+.k-pw-slide {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.18s ease, visibility 0s linear 0.18s;
+}
+.k-pw-slide[data-on] {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.32s ease 0.06s, visibility 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-pw-slide, .k-pw-slide[data-on] { transition: none; }
+}
+:is(.k-app, .deck):is([data-render="software"], [data-render="flat"]) .k-pw-slide { transition: none; }
+
+.k-pw-kicker {
+  margin: 0;
+  padding-inline-end: 64px; /* the dots sit on the kicker's line */
+  font-family: var(--k-font-label);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  line-height: 15px;
+  text-transform: uppercase;
+  color: var(--k-gold-400);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k-pw-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.k-pw-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--k-font-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: 0.005em;
+  color: var(--k-text-0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k-pw-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 17px;
+  color: var(--k-text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k-pw[data-size="compact"] .k-pw-body { display: none; }
+
+.k-pw-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 45%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--k-ember-300);
+  font: 500 13px/18px var(--k-font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.k-pw-action > span { overflow: hidden; text-overflow: ellipsis; }
+.k-pw-action:hover { color: var(--k-gold-300); text-decoration: underline; text-underline-offset: 3px; }
+.k-pw-action:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; border-radius: 3px; }
+
+.k-pw-dots {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 10px;
+  display: flex;
+  gap: 2px;
+}
+.k-pw-dot {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.k-pw-dot::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: rgba(255, 222, 188, 0.28);
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+.k-pw-dot:hover::before { background: rgba(255, 222, 188, 0.5); }
+.k-pw-dot[aria-current]::before { background: var(--k-gold-400); transform: scale(1.15); }
+.k-pw-dot:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: -1px; border-radius: 50%; }
+@media (prefers-reduced-motion: reduce) {
+  .k-pw-dot::before { transition: none; }
+}
+
+/* (33.17, owner) A sponsored slide: the launcher's own "Sponsored" pill and the link's domain on the kicker line, a cooler,
+   quieter plaque than Kiln's own warm slides while it shows, and an optional picture at the slide's fixed size (so a
+   picture that loads late or fails shifts nothing). */
+.k-pw { transition: border-color 0.3s ease, background-color 0.3s ease; }
+.k-pw[data-current="sponsored"] {
+  border-color: rgba(222, 210, 192, 0.2);
+  background: linear-gradient(160deg, rgba(31, 29, 27, 0.9), rgba(19, 18, 17, 0.86));
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-pw { transition: none; }
+}
+.k-pw-slide[data-kind="sponsored"] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.k-pw-sp-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.k-pw-sp-img {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 213, 177, 0.16);
+  background: rgba(0, 0, 0, 0.25);
+}
+.k-pw[data-size="compact"] .k-pw-sp-img { width: 36px; height: 36px; border-radius: 7px; }
+.k-pw-sp-label {
+  display: inline-block;
+  margin-inline-end: 7px;
+  padding: 0 6px;
+  border: 1px solid rgba(222, 210, 192, 0.34);
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 13px;
+  letter-spacing: 0.08em;
+  color: var(--k-text-1);
+  vertical-align: 1px;
+}
+.k-pw-sp-domain {
+  font-family: var(--k-font-ui);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--k-text-2);
+}

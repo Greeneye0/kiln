@@ -6,8 +6,10 @@ import type {
   FeedAnnouncement,
   NoticeSeverity,
   ReleaseEntry,
+  StatusFeed,
   StatusFeedSnapshot,
   UpdateStatus,
+  WidgetSlide,
 } from "./commands";
 import { NEXUS_PAGE } from "./distribution";
 
@@ -154,34 +156,52 @@ function parseTimestampMs(iso: string | null | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/** Who and when a live notice or a Play widget is for (empty lists: everyone; dates: [startsAt, expiresAt)). */
+export interface FeedTarget {
+  channels?: string[] | null;
+  distributions?: string[] | null;
+  minVersion?: string | null;
+  maxVersion?: string | null;
+  startsAt?: string | null;
+  expiresAt?: string | null;
+}
+export type TargetContext = Pick<AnnouncementFilterContext, "nowMs" | "channel" | "distribution" | "version">;
+
+/** Whether `target` is for this player now: their channel, distribution and version, between its dates. A date or
+ *  version that does not parse never matches (a notice is never shown forever by mistake). */
+export function matchesTarget(target: FeedTarget, ctx: TargetContext): boolean {
+  if (target.startsAt) {
+    const startMs = parseTimestampMs(target.startsAt);
+    if (startMs === null || ctx.nowMs < startMs) return false;
+  }
+  if (target.expiresAt) {
+    const expMs = parseTimestampMs(target.expiresAt);
+    if (expMs === null || ctx.nowMs >= expMs) return false;
+  }
+  if (target.channels && target.channels.length > 0 && !target.channels.includes(ctx.channel)) {
+    return false;
+  }
+  if (target.distributions && target.distributions.length > 0 && (!ctx.distribution || !target.distributions.includes(ctx.distribution))) {
+    return false;
+  }
+  if (target.minVersion) {
+    if (!parseKilnVersion(ctx.version) || !parseKilnVersion(target.minVersion)) return false;
+    if (compareKilnVersions(ctx.version, target.minVersion) < 0) return false;
+  }
+  if (target.maxVersion) {
+    if (!parseKilnVersion(ctx.version) || !parseKilnVersion(target.maxVersion)) return false;
+    if (compareKilnVersions(ctx.version, target.maxVersion) > 0) return false;
+  }
+  return true;
+}
+
 export function filterAnnouncements(
   announcements: readonly FeedAnnouncement[],
   ctx: AnnouncementFilterContext,
 ): FeedAnnouncement[] {
   const active = announcements.filter((ann) => {
     if (!ann.id || !ann.title) return false;
-    if (ann.startsAt) {
-      const startMs = parseTimestampMs(ann.startsAt);
-      if (startMs === null || ctx.nowMs < startMs) return false;
-    }
-    if (ann.expiresAt) {
-      const expMs = parseTimestampMs(ann.expiresAt);
-      if (expMs === null || ctx.nowMs >= expMs) return false;
-    }
-    if (ann.channels && ann.channels.length > 0 && !ann.channels.includes(ctx.channel)) {
-      return false;
-    }
-    if (ann.distributions && ann.distributions.length > 0 && (!ctx.distribution || !ann.distributions.includes(ctx.distribution))) {
-      return false;
-    }
-    if (ann.minVersion) {
-      if (!parseKilnVersion(ctx.version) || !parseKilnVersion(ann.minVersion)) return false;
-      if (compareKilnVersions(ctx.version, ann.minVersion) < 0) return false;
-    }
-    if (ann.maxVersion) {
-      if (!parseKilnVersion(ctx.version) || !parseKilnVersion(ann.maxVersion)) return false;
-      if (compareKilnVersions(ctx.version, ann.maxVersion) > 0) return false;
-    }
+    if (!matchesTarget(ann, ctx)) return false;
     if (ann.dismissible !== false && ctx.dismissedIds.has(ann.id)) {
       return false;
     }
@@ -204,6 +224,74 @@ export function partitionAnnouncements(sorted: readonly FeedAnnouncement[]): {
 } {
   if (sorted.length === 0) return { primary: null, overflow: [] };
   return { primary: sorted[0], overflow: sorted.slice(1) };
+}
+
+// ---------------------------------------------------------------- Play widgets (0.2.0-dev.33.17)
+
+/** Without a `widgets` key (every feed before 33.17), offline, or before the first fetch: the latest release on the
+ *  player's channel, then the world they last played (each slide hides itself while it has nothing to say). */
+export const DEFAULT_WIDGET_SLIDES: readonly WidgetSlide[] = [
+  { id: "news", type: "news" },
+  { id: "lastPlayed", type: "lastPlayed" },
+];
+export const WIDGET_ROTATE = { default: 8, min: 4, max: 60 } as const;
+const WIDGET_KINDS = new Set<string>(["news", "lastPlayed", "card", "sponsored"]);
+/** The only hosts a sponsored slide's picture may come from (status_feed.rs SPONSORED_IMAGE_HOSTS; tauri.conf.json's CSP
+ *  img-src lists the same two): Frostdev's own, so showing it contacts no third party. */
+export const SPONSORED_IMAGE_HOSTS: readonly string[] = ["frostdev.io", "cdn.frostdev.io"];
+
+/** A sponsored slide's picture URL: safe https on exactly one of SPONSORED_IMAGE_HOSTS, no port. */
+export function isSponsoredImageUrl(url: string | null | undefined): url is string {
+  if (!isSafeHttpsUrl(url)) return false;
+  try {
+    const u = new URL(url);
+    return u.port === "" && SPONSORED_IMAGE_HOSTS.includes(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export interface ResolvedWidgets {
+  rotateSeconds: number;
+  slides: WidgetSlide[];
+  source: "feed" | "default";
+}
+
+/** The slides Play's carousel may show now, in the feed's order: the feed's own list (status_feed.rs already dropped
+ *  invalid ones; checked again here: an unknown type, a card without a title) filtered by the player's channel,
+ *  distribution, version and the slides' dates, or the defaults when the feed has no widgets. At most one sponsored
+ *  slide: the `reserved` one when it is for this player now, else the first that is (in its own place in the order). An
+ *  empty list (the feed turned the slot off, or nothing is for this player) collapses the slot. */
+export function resolveWidgets(feed: StatusFeed | null | undefined, ctx: TargetContext): ResolvedWidgets {
+  const w = feed?.widgets;
+  if (!w || !Array.isArray(w.slides)) {
+    return { rotateSeconds: WIDGET_ROTATE.default, slides: [...DEFAULT_WIDGET_SLIDES], source: "default" };
+  }
+  const n = Number(w.rotateSeconds);
+  const rotateSeconds = Number.isFinite(n) ? Math.min(WIDGET_ROTATE.max, Math.max(WIDGET_ROTATE.min, Math.round(n))) : WIDGET_ROTATE.default;
+  const seen = new Set<string>();
+  const slides = w.slides.filter((s) => {
+    if (!s || typeof s.id !== "string" || !s.id || seen.has(s.id) || !WIDGET_KINDS.has(s.type)) return false;
+    if ((s.type === "card" || s.type === "sponsored") && !s.title?.trim()) return false;
+    if (!matchesTarget(s, ctx)) return false;
+    seen.add(s.id);
+    return true;
+  });
+  const sponsored = slides.filter((s) => s.type === "sponsored");
+  const keep = sponsored.find((s) => s.reserved === true) ?? sponsored[0];
+  return { rotateSeconds, slides: slides.filter((s) => s.type !== "sponsored" || s === keep), source: "feed" };
+}
+
+/** A slide's dates that are still ahead (a start, an end): the carousel re-checks at the nearest one. */
+export function nextWidgetChangeMs(feed: StatusFeed | null | undefined, nowMs: number): number | null {
+  let next: number | null = null;
+  for (const s of feed?.widgets?.slides ?? []) {
+    for (const at of [s.startsAt, s.expiresAt]) {
+      const ms = parseTimestampMs(at);
+      if (ms !== null && ms > nowMs && (next === null || ms < next)) next = ms;
+    }
+  }
+  return next;
 }
 
 export type ResolvedUpdateStrip =

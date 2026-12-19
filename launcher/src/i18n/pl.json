@@ -11027,5 +11027,29 @@
       "controls": "Sterowanie",
       "moreMods": "Wszystkie mody ({count})…"
     }
+  },
+  "playWidgets": {
+    "label": "Wiadomości Kiln i twoja ostatnia gra",
+    "roledescription": "karuzela",
+    "slide": "slajd",
+    "position": "{n} z {total}",
+    "pick": "Wybierz slajd",
+    "show": "Pokaż slajd {n} z {total}",
+    "news": {
+      "kicker": "Wiadomości Kiln",
+      "title": "Kiln {version}",
+      "whatsNew": "Co nowego"
+    },
+    "last": {
+      "kicker": "Ostatnio grane",
+      "world": "Świat {n}",
+      "played": "Grano: {ago}",
+      "joined": "Dołączono: {ago}",
+      "joinedServer": "Dołączono do {server}: {ago}",
+      "saves": "Zapisy"
+    },
+    "sponsored": {
+      "label": "Sponsorowane"
+    }
   }
 }

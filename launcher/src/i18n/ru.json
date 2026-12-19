@@ -9600,5 +9600,29 @@
       "controls": "Управление",
       "moreMods": "Все моды ({count})…"
     }
+  },
+  "playWidgets": {
+    "label": "Новости Kiln и ваша последняя игра",
+    "roledescription": "карусель",
+    "slide": "слайд",
+    "position": "{n} из {total}",
+    "pick": "Выбрать слайд",
+    "show": "Показать слайд {n} из {total}",
+    "news": {
+      "kicker": "Новости Kiln",
+      "title": "Kiln {version}",
+      "whatsNew": "Что нового"
+    },
+    "last": {
+      "kicker": "Последняя игра",
+      "world": "Мир {n}",
+      "played": "Играли: {ago}",
+      "joined": "Подключение: {ago}",
+      "joinedServer": "Подключение к {server}: {ago}",
+      "saves": "Сохранения"
+    },
+    "sponsored": {
+      "label": "Реклама"
+    }
   }
 }

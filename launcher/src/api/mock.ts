@@ -3616,6 +3616,7 @@ const handlers: Record<string, Handler> = {
 
   // modpack (the refusal banner on Play); servers: the server mock handlers below override these
   modpack_pending: () => pendingLastServer(),
+  last_server_get: () => lastServer,
   server_list: () => [...mockServers.values()].map((r) => r.inst),
   server_get: (a) => srvOf(a).inst,
   server_status: (a) => srvOf(a).status,

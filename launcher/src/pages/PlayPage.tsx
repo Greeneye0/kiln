@@ -41,6 +41,7 @@ import type { Heat } from "../shell/Stage";
 import { MainList } from "./mods/MainList";
 import { StartProgress } from "../shell/StartPanel";
 import { ForgeHearth } from "../shell/ForgeHearth";
+import { PlayWidgets } from "../shell/PlayWidgets";
 import { preStartLine } from "../shell/startProgress";
 import { buildLine, buildTip, currentBuild } from "../shell/gameBuild";
 import { channelNotice } from "../api/channel";
@@ -380,6 +381,9 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
 
           <div className={card ? "k-d6-grid setup" : "k-d6-grid"}>
             <section className="k-d6-card k-d6-command" aria-label={t("play.label")}>
+              {/* (33.17, owner request) the widget slot over the arch: news, last played and the feed's cards
+                  (shell/PlayWidgets.tsx; out of the hearth's flow, shown only where the arch leaves it room) */}
+              <PlayWidgets gameId={game.id} />
               <div className="k-d6-hero">
                 {clients.length > 1 && (
                   <div className="k-d6-install-pick">

@@ -10796,5 +10796,29 @@
       "controls": "Controls",
       "moreMods": "All {count} mods…"
     }
+  },
+  "playWidgets": {
+    "label": "Kiln news and your last game",
+    "roledescription": "carousel",
+    "slide": "slide",
+    "position": "{n} of {total}",
+    "pick": "Choose a slide",
+    "show": "Show slide {n} of {total}",
+    "news": {
+      "kicker": "Kiln news",
+      "title": "Kiln {version}",
+      "whatsNew": "What's new"
+    },
+    "last": {
+      "kicker": "Last played",
+      "world": "World {n}",
+      "played": "Played {ago}",
+      "joined": "Joined {ago}",
+      "joinedServer": "Joined {server} {ago}",
+      "saves": "Saves"
+    },
+    "sponsored": {
+      "label": "Sponsored"
+    }
   }
 }

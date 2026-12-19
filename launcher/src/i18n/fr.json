@@ -9158,5 +9158,29 @@
       "controls": "Commandes",
       "moreMods": "Les {count} mods…"
     }
+  },
+  "playWidgets": {
+    "label": "Actualités de Kiln et ta dernière partie",
+    "roledescription": "carrousel",
+    "slide": "diapositive",
+    "position": "{n} sur {total}",
+    "pick": "Choisir une diapositive",
+    "show": "Afficher la diapositive {n} sur {total}",
+    "news": {
+      "kicker": "Actualités Kiln",
+      "title": "Kiln {version}",
+      "whatsNew": "Nouveautés"
+    },
+    "last": {
+      "kicker": "Dernière partie",
+      "world": "Monde {n}",
+      "played": "Joué : {ago}",
+      "joined": "Rejoint : {ago}",
+      "joinedServer": "{server} rejoint : {ago}",
+      "saves": "Sauvegardes"
+    },
+    "sponsored": {
+      "label": "Sponsorisé"
+    }
   }
 }

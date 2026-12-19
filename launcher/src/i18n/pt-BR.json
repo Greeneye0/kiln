@@ -9158,5 +9158,29 @@
       "controls": "Controles",
       "moreMods": "Todos os {count} mods…"
     }
+  },
+  "playWidgets": {
+    "label": "Novidades do Kiln e seu último jogo",
+    "roledescription": "carrossel",
+    "slide": "slide",
+    "position": "{n} de {total}",
+    "pick": "Escolher um slide",
+    "show": "Mostrar slide {n} de {total}",
+    "news": {
+      "kicker": "Novidades do Kiln",
+      "title": "Kiln {version}",
+      "whatsNew": "Novidades"
+    },
+    "last": {
+      "kicker": "Jogado por último",
+      "world": "Mundo {n}",
+      "played": "Jogado: {ago}",
+      "joined": "Entrou: {ago}",
+      "joinedServer": "Entrou em {server}: {ago}",
+      "saves": "Saves"
+    },
+    "sponsored": {
+      "label": "Patrocinado"
+    }
   }
 }

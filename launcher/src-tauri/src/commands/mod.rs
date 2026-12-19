@@ -241,6 +241,7 @@ pub const NAMES: &[&str] = &[
     "admin_subscribe",
     "admin_unsubscribe",
     "modpack_pending",
+    "last_server_get",
     "modpack_inspect",
     "modpack_install",
     "modpack_dismiss",

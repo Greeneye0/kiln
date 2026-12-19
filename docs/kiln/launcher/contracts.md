@@ -1635,6 +1635,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | admin | `admin_subscribe` | session: string, topic: string | null (pushes in `kiln://admin`) |
 | admin | `admin_unsubscribe` | session: string, topic: string | null |
 | modpack | `modpack_pending` | gameId | `LastServer \| null` |
+| modpack | `last_server_get` | gameId | `LastServer \| null` (unfiltered: Play's last-played widget, 0.2.0-dev.33.17) |
 | modpack | `modpack_inspect` | gameId, source: ModpackSource \| null (null: from last-server.json) | `ModpackPreview` |
 | modpack | `modpack_install` | gameId, request: ModpackInstallRequest {source, consent: true, allowHttp?, activate?} | `TaskId` -> `ModpackInstallResult` |
 | modpack | `modpack_dismiss` | gameId, serverId | null |
