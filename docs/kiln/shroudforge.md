@@ -38,6 +38,17 @@ Kiln can also run ShroudForge mods itself, without a ShroudForge runtime: see
    - `hosted` (with `source` bundled or installed);
    - `self-hosted`: ShroudForge started itself through its own `dbghelp.dll`, next to Kiln;
    - `off`, `not-installed`, or `failed` with a `reason`. The game and Kiln run on in every case.
+   - When ShroudForge's mods loop stops mid-game (`failed`, `runtime` `stopped`), `failure` says which call stopped it
+     (`KfcRuntimeTick` or `shroudforge_update`), how (a fault, with its exception code and `module+offset`, or
+     `returned false`: a Rust panic, which ShroudForge's log names on an `[E] [runtime]` line), what ShroudForge's
+     update was in (`step`), the turn and the time; kiln.log's error line says the same (0.2.0-dev.33.18).
+   - A crash in one mod's own native code (a DLL function its Lua code calls, or the DLL's init) does not stop the
+     loop: ShroudForge ends that call, turns off only that mod's native functions until the next start and writes one
+     `[E]` line under the mod's id naming the function, the exception, the DLL and the offset. The mod's Lua code gets
+     nil and that error from `shroudforge.native.call`; the other mods run on. A crash inside ShroudForge's own code
+     still stops the loop as above (0.2.0-dev.33.18).
+   - The support report keeps ShroudForge's own `[E]`/`[W]` lines from any time of the session, and the lines from 20 s
+     before to 5 s after a stopped loop, next to its startup lines.
 
 Notes:
 - **Shortcut:** when Kiln hosts SF without a running Modloader helper, SF's menu key (**F9**, `SDL:66`, by default)
