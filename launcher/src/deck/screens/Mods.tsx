@@ -663,18 +663,6 @@ function ModDetailsDialog({
             onClick={() => void api.appOpenUrl(safeHome).catch((e) => toast.error(e))}
           />
         )}
-        {[row, comp].map((target) => {
-          if (!target) return null;
-          const detail = duplicateDetails(target);
-          if (!detail) return null;
-          return <div key={target.key}>
-            <Word tone="warn">{t("shell.mods.duplicate")} · {target.name}</Word>
-            <p className="deck-note">{detail.status} {detail.active?.folder}</p>
-            {detail.copies.map((c) => <p className="deck-note" key={c.path}>{c.version} · {c.path}</p>)}
-            {loaded && detail.removable && <Row id={"remove-copy-" + target.key} title={t("shell.mods.removeCopy")}
-              disabled={running} a={t("common.remove")} onClick={() => onRemove({ row: target, version: detail.version, companion: null })} />}
-          </div>;
-        })}
         {!row.found && loaded && (
           <Row
             id="detail-remove"
@@ -686,6 +674,30 @@ function ModDetailsDialog({
           />
         )}
       </div>
+
+      {/* (kiln#352) a mod also in the game folder: both copies, which one runs, and "Remove Library copy" */}
+      {[row, comp].map((target) => {
+        if (!target) return null;
+        const detail = duplicateDetails(target);
+        if (!detail) return null;
+        return (
+          <section key={target.key} data-testid="duplicate-installations">
+            <h3 className="deck-sec-head"><Word tone="warn">{t("shell.mods.duplicate")}</Word> {target.name}</h3>
+            <p className="deck-note">{detail.status}</p>
+            <p className="deck-note">{[t("shell.mods.managedCopy"), detail.version].filter(Boolean).join(" · ")}<br />{detail.active?.folder}</p>
+            {detail.copies.map((c) => (
+              <p className="deck-note" key={c.path}>{[t("mods.order.gameFolder"), c.version].filter(Boolean).join(" · ")}<br />{c.path}</p>
+            ))}
+            {loaded && detail.removable && (
+              <div className="deck-list" role="group" aria-label={t("shell.mods.duplicate")}>
+                <Row id={"remove-copy-" + target.key} title={t("shell.mods.removeCopy")}
+                  sub={running ? t("deck.shared.closeGameFirst") : undefined} disabled={running} a={t("common.remove")}
+                  onClick={() => onRemove({ row: target, version: detail.version, companion: null })} />
+              </div>
+            )}
+          </section>
+        );
+      })}
 
       {versions.length > 0 && (
         <>

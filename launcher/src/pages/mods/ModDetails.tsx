@@ -231,9 +231,9 @@ export function ModDetails({
           <section key={target.key} className="k-mod-duplicates" data-testid="duplicate-installations">
             <strong className="k-tone-warn">{t("shell.mods.duplicate")} · {target.name}</strong>
             <p>{detail.status}</p>
-            <p>{t("shell.mods.managedCopy")} · {detail.version}<br />{detail.active?.folder}</p>
+            <p>{[t("shell.mods.managedCopy"), detail.version].filter(Boolean).join(" · ")}<br />{detail.active?.folder}</p>
             {detail.copies.map((copy) => (
-              <p key={copy.path}>{t("mods.order.gameFolder")} · {copy.version}<br />{copy.path}{" "}
+              <p key={copy.path}>{[t("mods.order.gameFolder"), copy.version].filter(Boolean).join(" · ")}<br />{copy.path}{" "}
                 {actions?.openCopy && <Button size="s" variant="secondary" onClick={() => actions.openCopy?.(copy.path)}>
                   {t("mods.list.openFolder")}
                 </Button>}
