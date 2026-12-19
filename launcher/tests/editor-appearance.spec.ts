@@ -226,6 +226,18 @@ test("a preset sets the game's look beneath and keeps the mod looks", async ({ p
   expect((await lookOnDisk(page, "character1.ksd")).preset).toBe(after.look.preset);
 });
 
+test("a picked tile keeps its ember ring while the mouse is still on it (right after the click)", async ({ page }) => {
+  await open(page);
+  await tab(page).click();
+  const picked = tile(page, "preset", "Preset 05");
+  await picked.click();
+  await expect(picked).toHaveAttribute("aria-pressed", "true");
+  await picked.hover();
+  // the 2px ember ring on the tile and over its picture (::after), not hover's 1px line
+  const rings = () => picked.evaluate((el) => [getComputedStyle(el).boxShadow, getComputedStyle(el, "::after").boxShadow]);
+  await expect.poll(async () => (await rings()).every((s) => s.includes("0px 0px 0px 2px inset"))).toBe(true);
+});
+
 test("the viewport's renderer interface: mount, update, resize, ready, fail and dispose", async ({ page }) => {
   await open(page);
   type L = { log: unknown[][]; ctx: { ready: () => void; fail: (e: Error) => void; compact: boolean } | null; off?: () => void };
