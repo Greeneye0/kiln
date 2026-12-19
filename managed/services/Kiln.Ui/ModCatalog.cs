@@ -61,6 +61,9 @@ internal sealed record CatalogMod
     public string Side { get; init; } = "";
     /// <summary>Where Kiln found it: profile, folder (the engine's own folder), dropin, chain...</summary>
     public string Source { get; init; } = "";
+    // Only a host-reported skipped loose Kiln folder can be backed up from the game.
+    internal bool SkippedDropIn { get; init; }
+    internal string? ExtraGameFolder { get; init; }
     /// <summary>The profile lists it but its folder is not there.</summary>
     public bool Missing { get; init; }
     /// <summary>Kiln mods: position in the load order, -1 when not loaded.</summary>
@@ -792,6 +795,19 @@ internal static class ModCatalog
             });
             all.AddRange(mods);
         }
+        // Greeneye may report only the selected package. Check the standard loose folder on the
+        // catalog worker, only for a matching profile entry and never on the draw thread. Kiln's own copy there (its
+        // marker: activation placed it for the profile) is that entry, not a second installation.
+        foreach (var entry in profile.Of("greeneye"))
+        {
+            if (entry.Id is not { Length: > 0 } id || id is "." or ".." || id.IndexOfAny(['/', '\\', ':']) >= 0) continue;
+            var folder = Path.Combine(src.GameDir, "greeneye", id);
+            if (SamePath(entry.Path, folder) || all.Any(m => m.Engine == "greeneye" && m.Id == id &&
+                m.Folder is { } path && SamePath(path, folder)) || !DirExists(folder) || DuplicateInstalls.KilnMarked(folder)) continue;
+            var index = all.FindIndex(m => m.Engine == "greeneye" && m.Id == id && m.Folder is { } path && SamePath(path, entry.Path));
+            if (index >= 0 && ReadJson(Path.Combine(folder, "mod.json"), out _) is { ValueKind: JsonValueKind.Object } manifest &&
+                Str(manifest, "id") == id) all[index] = all[index] with { ExtraGameFolder = folder };
+        }
         UniqueKeys(all);
         for (var i = 0; i < all.Count; i++)
             all[i] = all[i] with { Icon = IconOf(all[i]), Imported = ModImported.Of(all[i].Folder, src.ConfigDir) };
@@ -866,6 +882,15 @@ internal static class ModCatalog
                 ModState.Unloaded => (ModRunState.NotLoaded, KilnText.T("catalog.kiln.unloaded")),
                 _ => (ModRunState.NotLoaded, (string?)null),
             };
+            // a kiln/mods drop-in the host skipped because the profile lists its id (kiln#352): the profile's copy loads
+            var skipped = m.State == ModState.Skipped && m.Error == DropinReasons.ProfileWins(m.Id) &&
+                ParentOf(m.Directory) is { } parent && SamePath(parent, Path.Combine(b.Src.KilnRoot, "mods"));
+            // A host record can outlive a removed drop-in until restart.
+            if (skipped && !DirExists(m.Directory)) continue;
+            // Kiln's own copies (a runtime part's folder from the install receipt, a folder with Kiln's marker) are never
+            // offered to move: the launcher's found scan leaves them out the same way (kiln_manage::found)
+            if (skipped && (DuplicateInstalls.RuntimeOwned(b.Src.KilnRoot, m.Directory) || DuplicateInstalls.KilnMarked(m.Directory)))
+                skipped = false;
             var reason = m.Error;
             // a client's server mod in the menu (or in someone else's world) waits for the player's own world: Kiln.Host
             // loads it when that world starts (ModManager.StartHosting). Not a failure, and not "server only".
@@ -878,7 +903,7 @@ internal static class ModCatalog
             {
                 Engine = "kiln", Id = m.Id, Name = string.IsNullOrWhiteSpace(m.Name) ? m.Id : m.Name, Version = m.Version, State = state,
                 Word = m.State.ToString().ToLowerInvariant(), Reason = reason, Help = help, Folder = m.Directory, Side = side,
-                Source = "kiln", LoadIndex = m.LoadIndex, Dependencies = m.Dependencies, Changelog = m.Changelog,
+                Source = "kiln", SkippedDropIn = skipped, LoadIndex = m.LoadIndex, Dependencies = m.Dependencies, Changelog = m.Changelog,
             });
         }
         var known = new HashSet<string>(mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);

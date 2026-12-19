@@ -141,7 +141,10 @@ internal interface IModsFacts
 /// <summary>One row of the library: its mod and what the row shows (<paramref name="Version"/>: the manifest's version as
 /// one plain bounded line).</summary>
 internal sealed record ModsRow(CatalogMod Mod, string Key, ModPackageState State, string Title, string Subtitle, string Badge,
-    UiTone Tone, SfiWarning? DoNotSave, string Version);
+    UiTone Tone, SfiWarning? DoNotSave, string Version)
+{
+    internal IReadOnlyList<CatalogMod> Duplicates { get; init; } = [];
+}
 
 /// <summary>The Mods page's rules as plain functions.</summary>
 internal static class ModsRules
@@ -473,7 +476,8 @@ internal sealed class ModsLibrary
         _snapVersion = snap.Version;
         _factsStamp = stamp;
         _generation = generation;
-        Total = snap.Mods.Count;
+        var duplicates = DuplicateInstalls.Group(snap.Mods);
+        Total = snap.Mods.Count - duplicates.Values.Count(v => v.Count == 0);
         var kiln = new HashSet<string>(StringComparer.Ordinal);
         foreach (var m in snap.Mods)
             if (m.Engine == "kiln") kiln.Add(m.Name);
@@ -483,6 +487,7 @@ internal sealed class ModsLibrary
         Dictionary<ModsRow, string>? authors = Sort is ModsSort.AuthorAz or ModsSort.AuthorZa ? new(ReferenceEqualityComparer.Instance) : null;
         foreach (var m in snap.Mods)
         {
+            if (duplicates.TryGetValue(m, out var copies) && copies.Count == 0) continue;
             if (Engine != ModsEngine.All && ModsRules.GroupOf(m.Engine) != Engine) continue;
             var state = ModsRules.StateOf(m, facts.NeedsRestart(m));
             if (!ModsRules.InTab(state, Tab)) continue;
@@ -490,8 +495,11 @@ internal sealed class ModsLibrary
             if (!ModsRules.Matches(m, about, Search)) continue;
             var dns = facts.DoNotSave(m);
             var (badge, tone) = ModsRules.Badge(state, dns);
-            rows.Add(new ModsRow(m, ModManagerLogic.KeyOf(m), state, ModsRules.DisplayName(m), ModsRules.Subtitle(m, about), badge, tone, dns,
-                ModsRules.VersionText(m)));
+            var subtitle = ModsRules.Subtitle(m, about);
+            if (copies is not null || m.ExtraGameFolder is not null)
+                subtitle = KilnText.T("modspage.detail.duplicate") + " · " + subtitle;
+            rows.Add(new ModsRow(m, ModManagerLogic.KeyOf(m), state, ModsRules.DisplayName(m), subtitle, badge, tone, dns,
+                ModsRules.VersionText(m)) { Duplicates = copies ?? [] });
             authors?.Add(rows[^1], about?.Authors ?? "");
         }
         if (Sort != ModsSort.LoadOrder) rows = ModsRules.Sorted(rows, Sort, authors);

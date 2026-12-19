@@ -350,6 +350,8 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-mod-note > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .k-mod-note .k-tone-idle { color: var(--k-text-2); }
 .k-mod-note .k-link { font-size: 14.5px; flex: none; }
+.k-mod-duplicates { margin-block: 12px; padding: 12px; border: 1px solid var(--k-gold-400); border-radius: 8px; overflow-wrap: anywhere; }
+.k-mod-duplicates p { margin: 6px 0; }
 .k-mod-companion-pill { flex: none; display: inline-flex; align-items: center; padding: 0 7px; height: 20px; border-radius: 4px;
   border: 1px solid rgba(255, 190, 90, .34); background: rgba(255, 170, 60, .12); color: var(--k-gold-300);
   font-family: var(--k-font-label); font-weight: 500; font-size: 12.5px; letter-spacing: .012em; line-height: 1; cursor: pointer;

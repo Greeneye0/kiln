@@ -34,7 +34,7 @@ import { useAddMods } from "../../shell/drop";
 import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
 import {
-  bulkPlan, changeKey, companionIssueNote, crossEngineNames, displayRows, engineIdLabel, filterRows,
+  bulkPlan, changeKey, companionIssueNote, crossEngineNames, displayRows, duplicateRemovalNote, engineIdLabel, filterRows,
   isCrossEngineSameName, kindsOf, modSetsOf, restorePlan, rowBaseLabel, rowKind, rowLabel, rowSide as modRowSide, sideCounts,
   sideNow as sideAsShown, sidesOf, switchOffCompanionMessage, type BulkPlan, type ModRow, type RowSide,
 } from "../../shell/mods";
@@ -44,7 +44,7 @@ import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSou
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
   notRemovableText, removable, removalCompanionNotes, removalCompanionsForTarget, removalSameNameNote,
-  removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget,
+  keepsSettings, removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget,
 } from "../../shell/removeMod";
 import { canReplaceDll, replacementLabel } from "../../shell/replaceDll";
 import { otherVersions, rollBack, rollbackTargets } from "../../shell/rollback";
@@ -760,6 +760,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   /** The details panel's own Turn off / Remove (the row's switch and More menu stay as they were). A mod found in the
    *  game folder has neither: its fixes are on its row. */
   const detailActions = (r: ModRow): ModDetailsActions | undefined => r.found ? undefined : {
+    openCopy: (path) => openThis(path, game.path)(),
+    removeCopy: running || busy || !loaded ? undefined : (target) => {
+      if (removable(target) && target.entry) setRm({ row: target, version: target.entry.version, companion: null, copyOnly: true });
+    },
     toggle: loaded && (r.entry || r.lib) ? { on: r.on, onClick: () => { mods.toggle(r, !r.on); if (!r.on) noteModsLit(1); } } : undefined,
     remove: { disabled: running, title: running ? t("mods.list.closeGameFirst") : undefined, onClick: () => setRm(removeTargetFor(r, null)) },
   };
@@ -994,7 +998,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const compUpdate = comp?.lib ? updateOf(comp.kind, comp.id) : undefined;
     const rowHasUpdate = !!(r.lib && noticeable(rowUpdate, r.entry?.version));
     const compUpdateNoticeable = !!(comp?.lib && noticeable(compUpdate, comp.entry?.version));
-    const hasNoteLine = !!(r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable);
+    const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable);
     const verTitle = comp?.version
       ? t("companions.pairedVersion", { version: r.version ?? "", companionVersion: comp.version })
       : (r.lib?.versions.length ?? 0) > 1
@@ -1084,6 +1088,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               {comp && compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version}
                 onUse={loaded ? (ref) => mods.setVersion(comp, ref.version, ref.hash) : undefined} />}
               {!newLook && r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
+              {(r.duplicates || comp?.duplicates) && (
+                <button type="button" className="k-mod-companion-pill tone-warn" onClick={() => openDetails(r.key)}>
+                  {t("shell.mods.duplicate")}
+                </button>
+              )}
               {r.note && <span className={`k-tone-${r.note.tone}`} title={r.note.title}>{r.note.text}</span>}
               {r.age && r.age !== r.note && <span className={`k-tone-${r.age.tone}`} title={r.age.title}>{r.age.text}</span>}
               {compIssue && <span className={`k-tone-${compIssue.tone}`} title={compIssue.title} data-testid="paired-companion-issue">{compIssue.text}</span>}
@@ -1459,7 +1468,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                 </div>
               )}
               {rmSameName && <p className="k-remove-note" data-testid="remove-same-name-note">{rmSameName}</p>}
-              {wholeMod(rm) && <SettingsCheck checked={rmSettings} onChange={setRmSettings} />}
+              {rm.copyOnly && duplicateRemovalNote(rm.row, mods.profile).map((line, i) => (
+                <p key={`copy-${i}`} className="k-remove-note" data-testid="remove-copy-note">{line}</p>
+              ))}
+              {wholeMod(rm) && !keepsSettings(rm) && <SettingsCheck checked={rmSettings} onChange={setRmSettings} />}
             </>
           );
         })()}

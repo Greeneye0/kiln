@@ -303,6 +303,7 @@ internal sealed partial class PageMods
             if (d.Homepage is not null) HomepageLine(ui, ctx, d, w);
             if (d.DoNotSave is { } warning) Safety(ui, ctx, warning, w);
             if (d.Problem is not null) Problem(ui, d);
+            DuplicateWarning(ui, ctx, row, w);
             if (d.MetadataError is not null) MetadataWarning(ui, d.MetadataError);
             // the description
             c = ui.Cursor;

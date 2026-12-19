@@ -45,6 +45,68 @@ public sealed class ModCatalogTests : IDisposable
         KilnRoot = Kiln, Pid = Pid, ProcessStartUtc = Start, KilnMods = () => kiln, Side = "client",
     });
 
+    // Kiln.Host's own words for a drop-in the profile wins over (Kiln.Api DropinReasons.ProfileWins, written with the id):
+    // spelled out here, so the page keeps reading what the host really writes
+    private const string HostSkippedMap = "the profile lists map too (the profile wins over kiln/mods)";
+
+    [Fact]
+    public void Only_host_skipped_direct_children_offer_backup_and_removed_copies_disappear()
+    {
+        var library = Dir("library", "map");
+        var folder = Dir("kiln", "mods", "map");
+        var active = new KilnModInput("map", "Map", "1", library, ModSide.Client, ModState.Loaded, null, [], 0);
+        var skipped = active with { Directory = folder, State = ModState.Skipped, Error = HostSkippedMap };
+        Assert.Single(Read(active, skipped).Mods, m => m.SkippedDropIn);
+        Assert.DoesNotContain(Read(active, skipped with { Error = "other" }).Mods, m => m.SkippedDropIn);
+        Assert.DoesNotContain(Read(active, skipped with { Error = "the profile lists the id too (the profile wins over kiln/mods)" }).Mods,
+            m => m.SkippedDropIn);
+        Assert.DoesNotContain(Read(active, skipped with { Error = "the profile lists other too (the profile wins over kiln/mods)" }).Mods,
+            m => m.SkippedDropIn);
+        Assert.DoesNotContain(Read(active, skipped with { Directory = Dir("elsewhere") }).Mods, m => m.SkippedDropIn);
+        Assert.DoesNotContain(Read(active, skipped with { Directory = Dir("kiln", "mods", "pack", "map") }).Mods, m => m.SkippedDropIn);
+        Directory.Delete(folder);
+        Assert.Equal(library, Assert.Single(Read(active, skipped).Mods).Folder);
+    }
+
+    [Fact]
+    public void Kilns_own_kiln_mods_folders_are_never_offered_to_move()
+    {
+        var library = Dir("library", "kiln-admin");
+        var folder = Dir("kiln", "mods", "kiln-admin");
+        var active = new KilnModInput("kiln-admin", "Admin", "1", library, ModSide.Client, ModState.Loaded, null, [], 0);
+        var skipped = active with
+        {
+            Directory = folder, State = ModState.Skipped, Error = "the profile lists kiln-admin too (the profile wins over kiln/mods)",
+        };
+        Assert.Single(Read(active, skipped).Mods, m => m.SkippedDropIn);
+        // a runtime part's folder: Kiln's install receipt lists it
+        File.WriteAllText(Path.Combine(Kiln, ".install.json"), """{"files":[{"path":"kiln/mods/kiln-admin/kiln.mod.json"}]}""");
+        Assert.DoesNotContain(Read(active, skipped).Mods, m => m.SkippedDropIn);
+        File.Delete(Path.Combine(Kiln, ".install.json"));
+        // a folder Kiln placed (its marker)
+        File.WriteAllText(Path.Combine(folder, ".kiln-library.json"), "{}");
+        Assert.DoesNotContain(Read(active, skipped).Mods, m => m.SkippedDropIn);
+    }
+
+    [Fact]
+    public void Greeneye_profile_and_loose_copy_match_only_by_manifest_id()
+    {
+        var library = Dir("library", "greeneye", "hd-map");
+        Profile(new() { ["greeneye"] = [new { id = "hd-map", path = library }] });
+        var folder = Dir("greeneye", "hd-map");
+        var manifest = Path.Combine(folder, "mod.json");
+        File.WriteAllText(manifest, """{"id":"different","name":"HD Map"}""");
+        Assert.Null(Mod(Read(), "greeneye", "hd-map").ExtraGameFolder);
+        File.WriteAllText(manifest, """{"id":"hd-map","name":"HD Map"}""");
+        Assert.Equal(folder, Mod(Read(), "greeneye", "hd-map").ExtraGameFolder);
+        Profile(new() { ["greeneye"] = [new { id = "hd-map", path = folder }] });
+        Assert.Null(Mod(Read(), "greeneye", "hd-map").ExtraGameFolder);
+        // Kiln's own copy in greeneye/<id> (activation's marker) is the profile entry's copy, not a second installation
+        Profile(new() { ["greeneye"] = [new { id = "hd-map", path = library }] });
+        File.WriteAllText(Path.Combine(folder, ".kiln-library.json"), """{"format":1,"kind":"greeneye","id":"hd-map"}""");
+        Assert.Null(Mod(Read(), "greeneye", "hd-map").ExtraGameFolder);
+    }
+
     private static CatalogMod Mod(CatalogSnapshot s, string engine, string id) => Assert.Single(s.Mods, m => m.Engine == engine && m.Id == id);
 
     /// <summary>shroudlink reports one line per mod DLL. 0.2.0-dev.22 imported its zip as one Library entry named after

@@ -8,7 +8,7 @@ import { expect, test } from "bun:test";
 import type { FoundMod, LibraryEntry, LibraryVersion, ModKind, Profile, ProfileMod } from "../src/api/commands";
 import { emptyMods } from "../src/api/kinds";
 import { t } from "../src/i18n";
-import { buildRows, bulkPlan, companionIssueNote, countLine, displayRows, filterRows, foundNote, restoreOptOuts, restorePlan, type ModInputs, type ModRow } from "../src/shell/mods";
+import { buildRows, bulkPlan, companionIssueNote, countLine, displayRows, duplicateDetails, filterRows, foundNote, restoreOptOuts, restorePlan, type ModInputs, type ModRow } from "../src/shell/mods";
 
 const hash = (s: string) => `kdh1:${s.padEnd(64, "0").slice(0, 64)}`;
 const ver = (id: string, extra: Partial<LibraryVersion> = {}): LibraryVersion => ({
@@ -179,7 +179,31 @@ test("Kiln-managed pair + found duplicate: the Library pair and the profile's pr
     expect([r.pairedCompanion, r.pairedInto]).toEqual([undefined, undefined]);
     expect(r.note?.text).toBe(t("shell.mods.foundInProfile"));
   }
-  expect(keys(displayRows(rows))).toEqual(["greeneye/air-time", "found:greeneye/air-time", "found:kiln/mods/air-time-settings"]);
+  expect(keys(displayRows(rows))).toEqual(["greeneye/air-time"]);
+  const [owner] = displayRows(rows);
+  expect(owner.duplicates).toEqual([dupGame]);
+  expect(duplicateDetails(owner)?.removable).toBe(true);
+  expect(duplicateDetails({ ...owner, on: false })?.status).toBe(t("shell.mods.profileInactive"));
+  expect(duplicateDetails({ ...owner, lib: null })?.removable).toBe(false);
+  const conflict = { ...library[0], versions: [ver("air-time"), ver("other")] };
+  expect(duplicateDetails({ ...owner, lib: conflict })?.removable).toBe(false);
+  expect(owner.pairedCompanion?.duplicates).toEqual([dupComp]);
+  const stamp = { pid: 42, written: "2026-12-19T10:00:00Z", bootId: "current" };
+  const launch = { stale: false, boot: stamp, native: null, mods: { ...stamp, mods: [
+    { id: "air-time-settings", version: "1.0.0", source: "profile", state: "loaded" },
+    { id: "air-time-settings", version: "1.0.0", source: "dropin", state: "skipped" },
+  ] } } as ModInputs["launch"];
+  const live = (stale: boolean) => displayRows(buildRows(inputs({ library, profile: p, found: [dupGame, dupComp],
+    launch: { ...launch!, stale } })))[0].pairedCompanion?.liveCopy;
+  expect(live(false)).toBe("profile");
+  expect(live(true)).toBeUndefined();
+  expect(displayRows(rows.filter((r) => r.found))).toHaveLength(2);
+  const second = { ...dupGame, path: "greeneye/another" };
+  const copies = buildRows(inputs({ library, profile: p, found: [dupGame, second] }));
+  expect(displayRows(copies)).toHaveLength(1);
+  expect(displayRows(copies)[0].duplicates).toEqual([dupGame, second]);
+  const unmatched = buildRows(inputs({ library, profile: p, found: [{ ...dupGame, profileMod: "other" }] }));
+  expect(displayRows(unmatched)).toHaveLength(2);
 
   // a found companion beside a Library companion for the same mod: two candidates, so the found one is not paired and
   // the Library pair is untouched
