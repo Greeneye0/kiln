@@ -43,7 +43,7 @@ constexpr uint8_t kWeaponBow = 0;           // keen::ranged_weapon::WeaponType B
 
 // The build's PlayerInputType bit numbers (by name from its reflection: resolve_bits), 0..63 each; kNoBit: an optional name
 // this build does not have (only the action it belongs to has no bits).
-constexpr uint8_t kNoBit = 0xff;
+constexpr uint8_t kNoBit = 0xff;  // kiln-game-value: not a game value: Kiln's marker for "this build has no such bit" (real bits are 0..63)
 struct Bits {
     uint8_t mainhand, mainhand_tap, mainhand_hold, mainhand_release;
     uint8_t contextual, contextual_tap, contextual_hold;
