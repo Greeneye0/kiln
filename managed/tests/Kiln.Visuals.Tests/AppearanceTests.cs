@@ -721,6 +721,87 @@ public sealed class AppearanceTests : IDisposable
     }
 
     [Fact]
+    public void A_profile_saves_the_named_looks_then_the_shape_and_neither_drops_the_other()
+    {
+        // the profile codec's two post-mod-data writes (CharacterBuild.LookCommit): the named looks, then the shape, each a
+        // fresh read of the carried overlay, so one keeps what the other wrote
+        var (load, save) = (ProfileLooks.LoadOverlay, ProfileLooks.SaveOverlay);
+        ProfileLooks.LoadOverlay = k => _host.LoadOverlay(k);
+        ProfileLooks.SaveOverlay = (k, v) => _host.SaveOverlay(k, v);
+        try
+        {
+            _host.Store[Key] = new LookOverlayValue { Hair = ModHair, Shape = LookShapeValue.From(new BodyShape { Height = 1.3f }) };
+            var preset = Preset();
+            var bridge = new ProfileLooks();
+            bridge.Apply(Key, new AppearanceNames(Skin: preset.Look.Skin.DisplayName), preset.Look.Encode(), out var looks);
+            var shape = bridge.CommitShape(Key, new ShapeFactors(1.1f));
+            looks!();
+            Assert.Equal(ModHair, _host.Store[Key].Hair);                  // only the named field changes
+            Assert.Equal(1.3f, _host.Store[Key].Shape!.Height);            // and the stored shape stays
+            shape();
+            Assert.Equal(1.1f, _host.Store[Key].Shape!.Height);
+            Assert.Equal(ModHair, _host.Store[Key].Hair);                  // the shape keeps the named looks
+
+            // a preset names every field: the mod hairstyle goes, the shape stays
+            bridge.Apply(Key, new AppearanceNames(Preset: preset.DisplayName), preset.Look.Encode(), out looks);
+            looks!();
+            Assert.Equal(0u, _host.Store[Key].Hair);
+            Assert.Equal(1.1f, _host.Store[Key].Shape!.Height);
+
+            // raw data without names clears the looks, not the shape; a reset clears the whole layer
+            _host.Store[Key].Hair = ModHair;
+            bridge.ClearOverlay(Key, keepShape: true)!();
+            Assert.Equal(0u, _host.Store[Key].Hair);
+            Assert.Equal(1.1f, _host.Store[Key].Shape!.Height);
+            bridge.ClearOverlay(Key, keepShape: false)!();
+            Assert.False(_host.Store.ContainsKey(Key));
+        }
+        finally
+        {
+            (ProfileLooks.LoadOverlay, ProfileLooks.SaveOverlay) = (load, save);
+        }
+    }
+
+    [Fact]
+    public void The_look_layer_writes_a_shape_and_parts_only_when_it_has_them()
+    {
+        // an overlay without either saves exactly as 0.2.0-dev.33.17's did (the launcher's codec reads it as before)
+        var plain = System.Text.Json.JsonSerializer.Serialize(new LookOverlayValue { Hair = ModHair });
+        Assert.DoesNotContain("Shape", plain);
+        Assert.DoesNotContain("Parts", plain);
+        var full = new LookOverlayValue
+        {
+            Hair = ModHair,
+            Shape = LookShapeValue.From(new BodyShape { Height = 1.2f }),
+            Parts = new(StringComparer.OrdinalIgnoreCase) { ["Chest"] = 5u },
+        };
+        var json = System.Text.Json.JsonSerializer.Serialize(full);
+        Assert.Contains("\"Shape\":{\"Height\":1.2", json);
+        Assert.Contains("\"Parts\":{\"Chest\":5}", json);
+        var back = System.Text.Json.JsonSerializer.Deserialize<LookOverlayValue>(json)!;
+        Assert.True(back.SameAs(full));
+        Assert.Equal(1.2f, back.ShapeOf().Height);
+    }
+
+    [Fact]
+    public void A_look_that_differs_only_in_its_shape_is_another_look()
+    {
+        var look = Preset().Look;
+        var tall = look with { Shape = new BodyShape { Height = 1.2f } };
+        Assert.NotEqual(look, tall);
+        Assert.False(look.Equals(tall));
+        Assert.NotEqual(look.GetHashCode(), tall.GetHashCode());
+        Assert.Equal(tall, look with { Shape = new BodyShape { Height = 1.2f } });
+        Assert.Equal(tall.GetHashCode(), (look with { Shape = new BodyShape { Height = 1.2f } }).GetHashCode());
+        // so a shape-only change at Set or a handler's edit is a change: it is written and raises the events
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        _changed.Clear();
+        Assert.True(Appearance.Set(P, Appearance.Of(P)! with { Shape = new BodyShape { Height = 1.2f } }));
+        Assert.Equal(1.2f, Assert.Single(_changed).Look.Shape.Height);
+    }
+
+    [Fact]
     public void Body_physics_follows_every_draw_shape_and_clear_path()
     {
         var look = Preset().Look;

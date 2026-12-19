@@ -286,6 +286,64 @@ public sealed class ServerCharacterCodecTests
         Assert.DoesNotContain("preset", codec.Capture(Key, bytes, 37)[CharacterPart.Appearance].Value!.Value.ToString());
     }
 
+    // Records the order of the look layer's writes.
+    private sealed class OrderLooks(List<string> log) : IServerCharacterLooks
+    {
+        public void Validate(AppearanceNames names) { }
+        public byte[] Apply(AppearanceNames names, byte[] current) => (byte[])current.Clone();
+        public byte[] Apply(CharacterKey key, AppearanceNames names, byte[] current, out Action? overlay)
+        {
+            overlay = () => log.Add("looks");
+            return (byte[])current.Clone();
+        }
+        public Action? ClearOverlay(CharacterKey key, bool keepShape) => () => log.Add(keepShape ? "clear-looks" : "clear-all");
+        public Action CommitShape(CharacterKey key, ShapeFactors shape) => () => log.Add("shape " + shape.Height.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void TheLookLayerIsWrittenAfterTheJournalNamedLooksFirstThenTheShape()
+    {
+        var bytes = Progressed().Write();
+        var log = new List<string>();
+        var codec = new ServerCharacterCodec
+        {
+            JournalOverride = new Books(), LooksOverride = new OrderLooks(log), LevelInfo = _ => (1000, 50),
+            PointsPerLevel = () => 2, SkillTree = () => [], SkillName = _ => "", SkillCost = _ => 0, SpawnPoints = () => [],
+            Catalog = () => [], PerkNames = _ => [], SlotName = _ => null,
+        };
+        CharacterBuild Build(PartRule rule)
+        {
+            if (rule.Mode == PartMode.Set) codec.Validate(CharacterPart.Appearance, rule);
+            var built = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = rule });
+            Assert.All(built.Parts, p => Assert.True(p.Status == CharacterPartStatus.Applied, p.Reason));
+            return built;
+        }
+
+        // names and a shape: nothing before the upload commits, and nothing in the journal's commit (it runs before the
+        // profile's mod data replaces the carried data); LookCommit (after mod data) writes the looks, then the shape
+        var built = Build(Set("""{"preset":"Preset 07","shape":{"height":1.2}}"""));
+        Assert.Empty(log);
+        built.Commit?.Invoke();
+        Assert.Empty(log);
+        built.LookCommit!();
+        Assert.Equal(new[] { "looks", "shape 1.2" }, log);
+
+        // a shape alone: only the shape
+        log.Clear();
+        Build(Set("""{"shape":{"height":0.9}}""")).LookCommit!();
+        Assert.Equal(new[] { "shape 0.9" }, log);
+
+        // raw data and a shape: the data's fields go from the layer (the shape stays), then the new shape
+        log.Clear();
+        Build(Set($$"""{"data":"{{Convert.ToBase64String(new byte[38])}}","shape":{"height":1.1}}""")).LookCommit!();
+        Assert.Equal(new[] { "clear-looks", "shape 1.1" }, log);
+
+        // reset: the whole layer
+        log.Clear();
+        Build(Reset).LookCommit!();
+        Assert.Equal(new[] { "clear-all" }, log);
+    }
+
     [Fact]
     public void NamedAppearancePartsValidateAndCommitLookOverlayWithoutDirtyingGameBytes()
     {
@@ -327,10 +385,10 @@ public sealed class ServerCharacterCodecTests
         var builtData = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = dataOnly });
         Assert.Empty(cleared);
         builtData.LookCommit!();
-        Assert.Equal([true], cleared);
+        Assert.Equal(new[] { true }, cleared);
         var builtReset = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = new(PartMode.Reset) });
         builtReset.LookCommit!();
-        Assert.Equal([true, false], cleared);
+        Assert.Equal(new[] { true, false }, cleared);
         var builtKeep = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = new(PartMode.Keep) });
         Assert.Null(builtKeep.LookCommit);
 

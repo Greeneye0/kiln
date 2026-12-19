@@ -39,7 +39,9 @@ internal sealed class LookOverlayValue
     public uint Skin { get; set; }
     public uint EyeBrows { get; set; }
     public uint Eyes { get; set; }
-    /// <summary>The body shape (char-1b-body); null: the game's size.</summary>
+    /// <summary>The body shape; null: the game's size, and then not written, so an overlay without a shape saves exactly as
+    /// before (as <see cref="Parts"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LookShapeValue? Shape { get; set; }
 
     /// <summary>Custom body-part overrides for the 13 non-Hair/non-Beard slots keyed by <see cref="BodyPartSlot"/> name
