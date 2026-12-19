@@ -2,7 +2,7 @@
   "name": "kiln-asset-api",
   "private": true,
   "version": "1.0.0",
-  "description": "Kiln's public asset API on assets.kiln.nexus: a Cloudflare Worker in front of the kiln-gameart R2 bucket (item icons, creature portraits, the game's names). The packs come from tools/gameart-cdn.",
+  "description": "Kiln's public asset API on assets.kiln.nexus: a Cloudflare Worker in front of the kiln-gameart R2 bucket (item icons, creature portraits, the game's names, admin map finder data). The packs come from tools/gameart-cdn.",
   "license": "MIT",
   "type": "module",
   "scripts": {

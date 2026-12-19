@@ -63,6 +63,17 @@ export const KINDS: Readonly<Record<string, KindSpec>> = {
     sizes: [],
     maxManifestBytes: 1 << 20,
   },
+  "map-finder": {
+    title: "Admin map 'Find & filter' data: creature spawns, gatherables, ore volumes, chest loot and packed positions",
+    id: /^[a-z][a-z0-9-]{0,31}$/,
+    build: DATA_BUILD,
+    formats: {
+      json: "application/json; charset=utf-8",
+      bin: "application/octet-stream",
+    },
+    sizes: [],
+    maxManifestBytes: 1 << 20,
+  },
 };
 
 /** A kind's public description (the index and `/v1/<kind>`). */

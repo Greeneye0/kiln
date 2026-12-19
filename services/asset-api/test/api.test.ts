@@ -25,6 +25,15 @@ beforeEach(() => {
     { build: "1287369", entries: { Weapon_Sword_T1: { data: "SWORD96", variants: { "48": "SWORD48" } }, "kiln-storage-terminal.flame-relay": { data: "RELAY" } } },
   ]);
   publish(bucket, "names", [{ build: "1287369", entries: { "en-us": { data: '{"items":{"1":"Sword"}}', ext: "json" } } }]);
+  publish(bucket, "map-finder", [{
+    build: "1287369",
+    entries: {
+      find: { data: '{"spawns":{"wolf":{"n":"Wolf","c":1,"o":[0,1]}},"gather":{},"ore":{},"chests":{},"drops":{}}', ext: "json" },
+      chests: { data: '{"chests":[],"items":{}}', ext: "json" },
+      ore: { data: '{"copper-ore":[[10.5,20.5,100,1,0]]}', ext: "json" },
+      pts: { data: new Uint8Array([0x00, 0xff, 0x80, 0xfe]), ext: "bin" },
+    },
+  }]);
 });
 
 describe("assets", () => {
@@ -90,6 +99,60 @@ describe("assets", () => {
     expect(r.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
     expect((await r.json()).items["1"]).toBe("Sword");
   });
+
+  test("map-finder serves both JSON and binary assets in one build, with strict extension matching", async () => {
+    const find = await get("/v1/map-finder/1287369/find.json");
+    expect(find.status).toBe(200);
+    expect(find.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
+    expect(find.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(find.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(find.headers.get("Kiln-Asset-Build")).toBe("1287369");
+    expect((await find.json()).spawns.wolf.n).toBe("Wolf");
+
+    const ptsBytes = new Uint8Array([0x00, 0xff, 0x80, 0xfe]);
+    const pts = await get("/v1/map-finder/1287369/pts.bin");
+    expect(pts.status).toBe(200);
+    expect(pts.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(pts.headers.get("Content-Length")).toBe("4");
+    expect(pts.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(pts.headers.get("ETag")).toBe(`"${sha256(ptsBytes)}"`);
+    expect(pts.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(new Uint8Array(await pts.arrayBuffer())).toEqual(ptsBytes);
+
+    const head = await get("/v1/map-finder/1287369/pts.bin", { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(head.headers.get("Content-Length")).toBe("4");
+    expect(await head.text()).toBe("");
+
+    const notMod = await get("/v1/map-finder/1287369/pts.bin", { headers: { "If-None-Match": `"${sha256(ptsBytes)}"` } });
+    expect(notMod.status).toBe(304);
+
+    // wrong extension for an existing id in a multi-extension kind must 404
+    expect((await get("/v1/map-finder/1287369/find.bin")).status).toBe(404);
+    expect((await get("/v1/map-finder/1287369/pts.json")).status).toBe(404);
+  });
+
+  test("map-finder latest and unknown-build redirects work for manifest, json and bin", async () => {
+    const rBin = await get("/v1/map-finder/latest/pts.bin");
+    expect(rBin.status).toBe(302);
+    expect(rBin.headers.get("Location")).toBe("/v1/map-finder/1287369/pts.bin");
+    expect(rBin.headers.get("Cache-Control")).toBe("public, max-age=60");
+    expect(rBin.headers.get("Kiln-Asset-Build")).toBe("1287369");
+
+    const rJson = await get("/v1/map-finder/latest/find.json");
+    expect(rJson.status).toBe(302);
+    expect(rJson.headers.get("Location")).toBe("/v1/map-finder/1287369/find.json");
+
+    const rMan = await get("/v1/map-finder/latest/manifest.json");
+    expect(rMan.status).toBe(302);
+    expect(rMan.headers.get("Location")).toBe("/v1/map-finder/1287369/manifest.json");
+
+    const rFallback = await get("/v1/map-finder/1290000/ore.json");
+    expect(rFallback.status).toBe(302);
+    expect(rFallback.headers.get("Location")).toBe("/v1/map-finder/1287369/ore.json");
+    expect(rFallback.headers.get("Kiln-Asset-Fallback")).toBe("latest");
+  });
 });
 
 describe("builds", () => {
@@ -137,7 +200,11 @@ describe("the service", () => {
   test("the index names every kind and that kiln.nexus is not Nexus Mods", async () => {
     const r = await get("/");
     const d = await r.json();
-    expect(d.kinds.map((k: { kind: string }) => k.kind)).toEqual(["items", "creatures", "names"]);
+    expect(d.kinds.map((k: { kind: string }) => k.kind)).toEqual(["items", "creatures", "names", "map-finder"]);
+    const mf = d.kinds.find((k: { kind: string }) => k.kind === "map-finder");
+    expect(mf.formats).toEqual(["json", "bin"]);
+    expect(mf.sizes).toEqual([]);
+    expect(mf.paths.variant).toBeUndefined();
     expect(d.notice).toContain("no affiliation with Nexus Mods");
     expect(r.headers.get("Content-Type")).toContain("application/json");
   });
@@ -186,7 +253,9 @@ describe("the service", () => {
   test("health: the bucket's answer, never cached", async () => {
     const ok = await get("/v1/health");
     expect(ok.status).toBe(200);
-    expect((await ok.json()).storage).toBe("ok");
+    const body = await ok.json();
+    expect(body.storage).toBe("ok");
+    expect(body.kinds).toEqual(["items", "creatures", "names", "map-finder"]);
     expect(ok.headers.get("Cache-Control")).toBe("no-store");
     bucket.fail = true;
     // a new isolate (or 10 s later): the bucket is asked again

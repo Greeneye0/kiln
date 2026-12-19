@@ -18,6 +18,9 @@ describe("paths", () => {
     expect(t("/v1/items")).toBe("builds");
     expect(t("/v1/items/1287369/manifest.json")).toBe("manifest");
     expect(t("/v1/items/latest/manifest.json")).toBe("manifest");
+    expect(t("/v1/map-finder")).toBe("builds");
+    expect(t("/v1/map-finder/1287369/manifest.json")).toBe("manifest");
+    expect(t("/v1/map-finder/latest/manifest.json")).toBe("manifest");
   });
 
   test("an asset at its full size, a variant, the admin pages' alias", () => {
@@ -27,6 +30,11 @@ describe("paths", () => {
     expect(t("/v1/items/1287369/icons/Weapon_Sword_T1_icon.webp")).toBe("items/1287369/Weapon_Sword_T1.webp");
     expect(t("/v1/creatures/1287369/Enemy_Fogger_Ranger@128.webp")).toBe("creatures/1287369/Enemy_Fogger_Ranger@128.webp");
     expect(t("/v1/names/1287369/en-us.json")).toBe("names/1287369/en-us.json");
+    expect(t("/v1/map-finder/1287369/find.json")).toBe("map-finder/1287369/find.json");
+    expect(t("/v1/map-finder/1287369/chests.json")).toBe("map-finder/1287369/chests.json");
+    expect(t("/v1/map-finder/1287369/ore.json")).toBe("map-finder/1287369/ore.json");
+    expect(t("/v1/map-finder/1287369/pts.bin")).toBe("map-finder/1287369/pts.bin");
+    expect(t("/v1/map-finder/latest/pts.bin")).toBe("map-finder/latest/pts.bin");
   });
 
   test("one URL per picture: the full size has no suffix, unknown sizes and formats are nothing", () => {
@@ -39,6 +47,11 @@ describe("paths", () => {
       "/v1/names/1287369/en-us@48.json",
       "/v1/names/1287369/EN-US.json",
       "/v1/names/1287369/en-us.webp",
+      "/v1/map-finder/1287369/find@48.json",
+      "/v1/map-finder/1287369/Find.json",
+      "/v1/map-finder/1287369/find.webp",
+      "/v1/map-finder/1287369/a.b.json",
+      "/v1/map-finder/1287369/a/b.json",
     ]) expect(t(p)).toBe("none");
   });
 
@@ -73,6 +86,7 @@ describe("paths", () => {
   test("the same request at another build", () => {
     expect(pathAtBuild("/v1/items/latest/icons/X_icon.webp", "items", "1287369")).toBe("/v1/items/1287369/icons/X_icon.webp");
     expect(pathAtBuild("/v1/names/999/en-us.json", "names", "1287369")).toBe("/v1/names/1287369/en-us.json");
+    expect(pathAtBuild("/v1/map-finder/latest/pts.bin", "map-finder", "1287369")).toBe("/v1/map-finder/1287369/pts.bin");
   });
 });
 
