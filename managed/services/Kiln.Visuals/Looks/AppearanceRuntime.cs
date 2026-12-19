@@ -138,6 +138,12 @@ internal interface IAppearanceHost
     /// <summary>A new server world (or none): every drawn shape goes.</summary>
     void ClearShapes();
 
+    /// <summary>Applies or clears the entity's server-world body physics factors (colliders and step height).</summary>
+    void ApplyPhysics(EntityId entity, BodyShape? shape);
+
+    /// <summary>A new server world (or none): every server-world body physics row goes.</summary>
+    void ClearPhysics();
+
     void Log(LogLevel level, string text);
 }
 
@@ -285,6 +291,24 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
     private bool _shapeFaultLogged;
 
     public void ClearShapes() => BodyShapeSync.ClearAll();
+
+    public void ApplyPhysics(EntityId entity, BodyShape? shape)
+    {
+        try
+        {
+            BodyShapeSync.SetServerPhysics(entity, shape);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            if (_physicsFaultLogged) return;
+            _physicsFaultLogged = true;
+            Log(LogLevel.Warn, $"body colliders/step can't be applied on the server ({e.Message}); characters keep the game's physics");
+        }
+    }
+
+    private bool _physicsFaultLogged;
+
+    public void ClearPhysics() => BodyShapeSync.ClearServerPhysics();
 
     public void Log(LogLevel level, string text) => Backend.Current.Log(0, level, "looks: " + text);
 }
@@ -646,7 +670,11 @@ internal static class AppearanceRuntime
             var shape = overlay.ShapeOf();
             if (was.Hair != hair) _host.Draw(entity, VisualSlot.Hair, hair);
             if (was.Beard != beard) _host.Draw(entity, VisualSlot.Beard, beard);
-            if ((known ? was.Shape : BodyShape.Normal) != shape) _host.DrawShape(entity, shape);
+            if ((known ? was.Shape : BodyShape.Normal) != shape)
+            {
+                _host.DrawShape(entity, shape);
+                _host.ApplyPhysics(entity, shape);
+            }
             if (overlay.IsEmpty) Others.Remove(entity.Value);
             else Others[entity.Value] = (overlay, hair, beard, shape);
         }
@@ -660,7 +688,12 @@ internal static class AppearanceRuntime
         var shape = s.Overlay?.ShapeOf() ?? BodyShape.Normal;
         if (s.DrawnHair != hair) { _host.Draw(entity, VisualSlot.Hair, hair); s.DrawnHair = hair; }
         if (s.DrawnBeard != beard) { _host.Draw(entity, VisualSlot.Beard, beard); s.DrawnBeard = beard; }
-        if (s.DrawnShape != shape) { _host.DrawShape(entity, shape); s.DrawnShape = shape; }
+        if (s.DrawnShape != shape)
+        {
+            _host.DrawShape(entity, shape);
+            _host.ApplyPhysics(entity, shape);
+            s.DrawnShape = shape;
+        }
     }
 
     private static void Changed(EntityId entity, LookChangeSource source, CharacterLook? old, CharacterLook look)
@@ -685,6 +718,7 @@ internal static class AppearanceRuntime
                 Writing.Clear();
                 _session = serverSession;
                 _host.ClearShapes();   // the shapes drawn for the last world's characters
+                _host.ClearPhysics();  // and the server-world collider/step rows for the last world
             }
         }
         if (serverSession == 0) return;
@@ -706,7 +740,12 @@ internal static class AppearanceRuntime
                 {
                     // a player who left takes their drawn shape along (Kiln clients drop it); kiln.visuals drops the
                     // entity's hair and beard entries itself
-                    if (SeenPlayers.Remove(id, out var left) && !left.DrawnShape.IsNormal) _host.DrawShape(new EntityId(id), null);
+                    if (SeenPlayers.Remove(id, out var left) && !left.DrawnShape.IsNormal)
+                    {
+                        var goneId = new EntityId(id);
+                        _host.DrawShape(goneId, null);
+                        _host.ApplyPhysics(goneId, null);
+                    }
                     Writing.Remove(id);
                 }
             if (Others.Count > 0) others = [.. Others.Keys];
@@ -720,7 +759,12 @@ internal static class AppearanceRuntime
                 if (_host.Exists(new EntityId(id))) continue;
                 lock (Gate)
                 {
-                    if (Others.Remove(id, out var went) && !went.Shape.IsNormal) _host.DrawShape(new EntityId(id), null);
+                    if (Others.Remove(id, out var went) && !went.Shape.IsNormal)
+                    {
+                        var goneId = new EntityId(id);
+                        _host.DrawShape(goneId, null);
+                        _host.ApplyPhysics(goneId, null);
+                    }
                     Writing.Remove(id);
                 }
             }

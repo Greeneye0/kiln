@@ -1,30 +1,32 @@
 // SPDX-License-Identifier: MIT
-// BodyShape and CharacterBody (character editor phase 1B, part 1; experimental KILNX037): a character's size, kept in Kiln's
-// look layer beside the rest of its look (owner pick 2026-12-18), never in the game's bytes. The server keeps it with the
-// look (CharacterLook.Shape, carried with a player's character), raises the look events for it and sends it to Kiln
-// clients on kiln:bodies (BodyShapeSync.cs); each Kiln client draws it (native kiln.visuals, body_scale.cpp: the drawn body,
-// its worn gear and held items, and the nameplate, health bar and prompt heights). Players without Kiln see the normal size.
-// Part 2 (colliders, step height, camera and eye height) plugs into the same fields: they are kept, saved and sent now, and
-// nothing applies them yet (docs/kiln/services/appearance.md, "Body shape").
+// BodyShape and CharacterBody (character editor phase 1B; experimental KILNX037): a character's size, kept in Kiln's look
+// layer beside the rest of its look (owner pick 2026-12-18), never in the game's bytes. The server keeps it with the look
+// (CharacterLook.Shape, carried with a player's character), raises the look events for it, applies server colliders and
+// step height through kiln.internal.body_physics without writing CurrentTransform.scale, and sends all six factors to Kiln
+// clients on kiln:bodies (BodyShapeSync.cs). Each Kiln client draws the size and labels (body_scale.cpp) and applies client
+// prediction step height and local 3C camera scaling (body_physics.cpp). Players without Kiln see the normal size.
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace Kiln;
 
 /// <summary>
-/// A character's body shape: the factors it is drawn and (later) moves with. 1 is the game's size. Immutable; change it with
+/// A character's body shape: the factors it is drawn and moves with. 1 is the game's size. Immutable; change it with
 /// <c>with</c> (<c>shape with { Height = 1.2f }</c>) and apply it with <see cref="CharacterBody.Set"/> or
 /// <see cref="Appearance.Set"/> (it is <see cref="CharacterLook.Shape"/>). Since 0.2.0-dev.33 (experimental).
 /// </summary>
 /// <remarks>
 /// <para>Every factor is finite and above 0; Kiln refuses nothing else (mechanism, not policy): a mod picks its own range.
 /// A factor left null follows <see cref="Height"/>.</para>
-/// <para>What applies today (part 1): <see cref="Height"/> and <see cref="Width"/> (the drawn body, with its worn gear and
-/// held items) and <see cref="Labels"/> (the heights of the nameplate, health bar and interaction prompt), on every Kiln
-/// client (capability rows <see cref="CharacterBody.DrawnCapability"/> and <see cref="CharacterBody.LabelsCapability"/>).
-/// <see cref="Colliders"/>, <see cref="Step"/> and <see cref="Camera"/> are kept, saved with the character and sent to Kiln
-/// clients, but nothing applies them yet: collision, step height and the camera stay the game's size until a later Kiln
-/// (part 2), which reads these same fields. A mod that wants a drawn-only giant sets them to 1 now.</para>
+/// <para><see cref="Height"/> and <see cref="Width"/> scale the drawn body (with its worn gear and held items) and
+/// <see cref="Labels"/> scales the nameplate, health bar and interaction prompt heights on Kiln clients
+/// (<see cref="CharacterBody.DrawnCapability"/>, <see cref="CharacterBody.LabelsCapability"/>). <see cref="Colliders"/>
+/// scales server hit/push colliders and movement collider width/height (<c>visuals.body_colliders</c>,
+/// <c>visuals.body_step</c>) without writing the game's transform scale so vanilla clients still draw the game's size.
+/// <see cref="Step"/> scales step-up height on the server and Kiln client prediction (<c>visuals.body_step</c>), and
+/// <see cref="Camera"/> scales the local Kiln client's 3C camera height, shoulder offset and distance
+/// (<c>visuals.body_camera</c>). A mod that wants a drawn-only giant sets <see cref="Colliders"/>, <see cref="Step"/> and
+/// <see cref="Camera"/> to 1.</para>
 /// </remarks>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BodyShape
@@ -68,8 +70,9 @@ public sealed record BodyShape
         init => _labels = CheckOpt(value, nameof(Labels));
     }
 
-    /// <summary>The factor of the character's collision and hit shapes; null follows <see cref="Height"/>. Kept, saved and
-    /// sent, not applied yet (part 2): collision stays the game's size.</summary>
+    /// <summary>The factor of the character's server hit/push colliders and movement collider width/height; null follows
+    /// <see cref="Height"/>. Applied on the server (and client movement prediction) without writing the game's transform
+    /// scale.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a value that is not finite or not above 0.</exception>
     public float? Colliders
     {
@@ -77,8 +80,8 @@ public sealed record BodyShape
         init => _colliders = CheckOpt(value, nameof(Colliders));
     }
 
-    /// <summary>The factor of the height the character steps up; null follows <see cref="Height"/>. Kept, saved and sent,
-    /// not applied yet (part 2).</summary>
+    /// <summary>The factor of the height the character steps up over voxels and props; null follows <see cref="Height"/>.
+    /// Applied on the server and Kiln client prediction.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a value that is not finite or not above 0.</exception>
     public float? Step
     {
@@ -86,8 +89,8 @@ public sealed record BodyShape
         init => _step = CheckOpt(value, nameof(Step));
     }
 
-    /// <summary>The factor of the player's own camera and eye height; null follows <see cref="Height"/>. Kept, saved and
-    /// sent, not applied yet (part 2).</summary>
+    /// <summary>The factor of the local player's 3C camera pivot height, local shoulder offset and distance; null follows
+    /// <see cref="Height"/>. Applied on the local Kiln client.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a value that is not finite or not above 0.</exception>
     public float? Camera
     {
@@ -124,6 +127,15 @@ public sealed record BodyShape
 
     /// <summary>The label factor: <see cref="Labels"/>, else <see cref="Height"/>.</summary>
     internal float LabelFactor => _labels ?? _height;
+
+    /// <summary>The collider factor: <see cref="Colliders"/>, else <see cref="Height"/>.</summary>
+    internal float ColliderFactor => _colliders ?? _height;
+
+    /// <summary>The step-up factor: <see cref="Step"/>, else <see cref="Height"/>.</summary>
+    internal float StepFactor => _step ?? _height;
+
+    /// <summary>The camera factor: <see cref="Camera"/>, else <see cref="Height"/>.</summary>
+    internal float CameraFactor => _camera ?? _height;
 
     private static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
