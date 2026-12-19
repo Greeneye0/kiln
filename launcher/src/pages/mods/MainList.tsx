@@ -34,7 +34,7 @@ import { useAddMods } from "../../shell/drop";
 import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
 import {
-  bulkPlan, changeKey, companionIssueNote, crossEngineNames, displayRows, engineIdLabel, filterRows,
+  bulkPlan, changeKey, companionIssueNote, crossEngineNames, displayRows, duplicateRemovalNote, engineIdLabel, filterRows,
   isCrossEngineSameName, kindsOf, modSetsOf, restorePlan, rowBaseLabel, rowKind, rowLabel, rowSide as modRowSide, sideCounts,
   sideNow as sideAsShown, sidesOf, switchOffCompanionMessage, type BulkPlan, type ModRow, type RowSide,
 } from "../../shell/mods";
@@ -44,7 +44,7 @@ import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSou
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
   notRemovableText, removable, removalCompanionNotes, removalCompanionsForTarget, removalSameNameNote,
-  removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget,
+  keepsSettings, removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget,
 } from "../../shell/removeMod";
 import { canReplaceDll, replacementLabel } from "../../shell/replaceDll";
 import { otherVersions, rollBack, rollbackTargets } from "../../shell/rollback";
@@ -762,7 +762,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const detailActions = (r: ModRow): ModDetailsActions | undefined => r.found ? undefined : {
     openCopy: (path) => openThis(path, game.path)(),
     removeCopy: running || busy || !loaded ? undefined : (target) => {
-      if (removable(target) && target.entry) setRm({ row: target, version: target.entry.version, companion: null });
+      if (removable(target) && target.entry) setRm({ row: target, version: target.entry.version, companion: null, copyOnly: true });
     },
     toggle: loaded && (r.entry || r.lib) ? { on: r.on, onClick: () => { mods.toggle(r, !r.on); if (!r.on) noteModsLit(1); } } : undefined,
     remove: { disabled: running, title: running ? t("mods.list.closeGameFirst") : undefined, onClick: () => setRm(removeTargetFor(r, null)) },
@@ -1468,7 +1468,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                 </div>
               )}
               {rmSameName && <p className="k-remove-note" data-testid="remove-same-name-note">{rmSameName}</p>}
-              {wholeMod(rm) && <SettingsCheck checked={rmSettings} onChange={setRmSettings} />}
+              {rm.copyOnly && duplicateRemovalNote(rm.row, mods.profile).map((line, i) => (
+                <p key={`copy-${i}`} className="k-remove-note" data-testid="remove-copy-note">{line}</p>
+              ))}
+              {wholeMod(rm) && !keepsSettings(rm) && <SettingsCheck checked={rmSettings} onChange={setRmSettings} />}
             </>
           );
         })()}

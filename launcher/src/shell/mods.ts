@@ -8,6 +8,7 @@ import type { GreeneyeIssue, LibraryReport } from "../api/commands";
 import type { BootState, EmfDepProblem, FoundMod, Json, LibraryEntry, LibraryRef, LibraryVersion, ModAge, ModAgeView, ModKind, ModSet, NativePlanEntry, OwnLoader, Profile, ProfileMod, ResolvePreview, RetainedPlacement, Side } from "../api/commands";
 import { KIND_SHORT, MOD_KINDS, NOT_RUNNING_KINDS } from "../api/kinds";
 import { formatLocale, t } from "../i18n";
+import { DROPIN_KINDS as DROPIN_SWITCH_KINDS, dropinKinds } from "../pages/profiles/dropins";
 
 export type NoteTone = "info" | "warn" | "err" | "idle";
 export interface ModNote {
@@ -784,6 +785,24 @@ export function duplicateDetails(row: ModRow) {
       : next.by === "engine" ? t("shell.mods.engineDecides")
       : row.on && active && !row.wontRun ? t("shell.mods.profileWins") : t("shell.mods.profileInactive"),
   };
+}
+
+/** The remove dialog's words for "Remove Library copy" (kiln#352): only the Library version goes and the profile stops
+ *  listing it; the game-folder copy stays, and (one copy, a rule Kiln knows) whether it then loads: by its kind's drop-in
+ *  switch in the profile as it is after the removal, or always under the engine's own loader. `profile`: the loaded profile. */
+export function duplicateRemovalNote(row: ModRow, profile: Profile | null): string[] {
+  const copies = row.duplicates ?? [];
+  if (!copies.length) return [];
+  const lines = [t("shell.mods.removeCopyKeeps", { paths: names(copies.map((c) => c.path)), count: copies.length })];
+  if (copies.length !== 1 || !row.kind) return lines;
+  const kind = row.kind;
+  const next = row.duplicateNext ?? { by: "profile" };
+  // the engine's own loader reads its folder whatever the profile says; an engine that picks its copy itself: no promise
+  if (next.by === "loader") return [...lines, t("shell.mods.removeCopyLoads")];
+  if (next.by !== "profile" || !DROPIN_SWITCH_KINDS.includes(kind) || !profile) return lines;
+  // the profile as it is after the removal (a profile from before dev.22 reads some engines' folders while it lists none)
+  const after = { ...profile, mods: { ...profile.mods, [kind]: (profile.mods[kind] ?? []).filter((m) => m.id !== row.id) } };
+  return [...lines, dropinKinds(after).includes(kind) ? t("shell.mods.removeCopyLoads") : t("shell.mods.removeCopyDropinsOff", { kind: KIND_SHORT[kind] })];
 }
 
 /** Player-facing mod list: paired settings companions are folded into their gameplay rows; standalone/orphan companions
