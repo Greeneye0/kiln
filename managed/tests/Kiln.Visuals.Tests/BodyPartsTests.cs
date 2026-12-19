@@ -517,6 +517,76 @@ public sealed class BodyPartsTests : IDisposable
         Assert.Contains((villager.Value, VisualSlot.BodyChest, LookPartDraw.None), _lookHost.PartDraws);
     }
 
+    [Fact]
+    public void Barber_draft_on_the_host_lays_its_fields_over_the_stored_look_and_keeps_what_it_does_not_name()
+    {
+        const uint ModHairColor = 0x51a0c0f1, ModSkin = 0x51a0c0f2, ModPreset = 0x51a0c0f3;
+        var baseLook = Preset(0).Look;
+        Spawn(P, baseLook);
+        AppearanceRuntime.Pump(1);
+        var size = BodyShape.Uniform(1.2f);
+        Assert.True(Appearance.Set(P, (baseLook with { Hair = new(ModHair), Shape = size }).WithPart(BodyPartSlot.Chest, new LookItemRef(ModChest))));
+        Assert.Equal(baseLook, _lookHost.GameLook(P.Value));
+
+        // The player picked a game skin at the barber and a mod's tab drafted a mod hair colour (the editor's look has no
+        // stored mod content: the draft's overlay holds the colour alone). The game's bytes landed and were seen first.
+        var newSkin = CharacterCatalog.SkinColors.First(c => c.Id != baseLook.Skin).Id;
+        var finalGame = baseLook with { Skin = newSkin };
+        _lookHost.Setups[P.Value] = Component(finalGame);
+        AppearanceRuntime.Pump(1);
+        _changing.Clear();
+        Assert.True(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { HairColor = ModHairColor }, finalGame));
+        var look = Appearance.Of(P)!;
+        Assert.Equal(new LookItemRef(ModHair), look.Hair);
+        Assert.Equal(new CharacterColorRef(ModHairColor), look.HairColor);
+        Assert.Equal(newSkin, look.Skin);
+        Assert.Equal(size, look.Shape);
+        Assert.Equal(new LookItemRef(ModChest), look.Part(BodyPartSlot.Chest));
+        Assert.Equal(LookChangeSource.Mod, Assert.Single(_changing).Source);
+        Assert.True(_lookHost.Store[Key].TryGetPart(BodyPartSlot.Chest, out var chest) && chest == ModChest);
+        Assert.Equal(size, _lookHost.Store[Key].ShapeOf());
+
+        // Before the pump saw the barber's bytes: a game hairstyle the player picked replaces the stored mod one; the
+        // draft's mod skin goes on; the parts and the size stay.
+        var gameHair = CharacterCatalog.HairStyles.First(h => h.Id != baseLook.Hair && CharacterCatalog.IsGameStyle(h.Id)).Id;
+        var finalGame2 = _lookHost.GameLook(P.Value) with { Hair = gameHair };
+        Assert.True(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { Skin = ModSkin }, finalGame2));
+        look = Appearance.Of(P)!;
+        Assert.Equal(gameHair, look.Hair);
+        Assert.Equal(gameHair, _lookHost.GameLook(P.Value).Hair);
+        Assert.Equal(new CharacterColorRef(ModSkin), look.Skin);
+        Assert.Equal(new CharacterColorRef(ModHairColor), look.HairColor);
+        Assert.Equal(size, look.Shape);
+        Assert.Equal(new LookItemRef(ModChest), look.Part(BodyPartSlot.Chest));
+
+        // A drafted mod preset replaces the stored looks and parts (as a profile's preset does); the size stays. A drafted
+        // part merges into the parts it has.
+        Assert.True(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { Preset = ModPreset }, _lookHost.GameLook(P.Value)));
+        look = Appearance.Of(P)!;
+        Assert.Equal(new CharacterPresetRef(ModPreset), look.Preset);
+        Assert.Equal(_lookHost.GameLook(P.Value).HairColor, look.HairColor);
+        Assert.Empty(look.Parts);
+        Assert.Equal(size, look.Shape);
+        var brow = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase) { ["eyebrow"] = ModBrow };
+        Assert.True(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { Parts = brow }, _lookHost.GameLook(P.Value)));
+        Assert.Equal(new LookItemRef(ModBrow), Appearance.Of(P)!.Part(BodyPartSlot.EyeBrow));
+        Assert.Equal(new CharacterPresetRef(ModPreset), Appearance.Of(P)!.Preset);
+    }
+
+    [Fact]
+    public void Barber_draft_for_a_player_the_pump_has_not_seen_uses_the_carried_look()
+    {
+        var baseLook = Preset(0).Look;
+        Spawn(P, baseLook);
+        _lookHost.Store[Key] = new LookOverlayValue { Hair = ModHair, Shape = LookShapeValue.From(BodyShape.Uniform(0.9f)) };
+        Assert.True(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { Beard = ModHair + 1 }, baseLook));
+        var saved = _lookHost.Store[Key];
+        Assert.Equal(ModHair, saved.Hair);
+        Assert.Equal(ModHair + 1, saved.Beard);
+        Assert.Equal(BodyShape.Uniform(0.9f), saved.ShapeOf());
+        Assert.Equal(baseLook, _lookHost.GameLook(P.Value));
+    }
+
     // ---- ProfileLooks "parts" & carried overlay commit ----
 
     [Fact]

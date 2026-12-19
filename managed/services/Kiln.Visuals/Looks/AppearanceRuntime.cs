@@ -756,6 +756,83 @@ internal static class AppearanceRuntime
         return SetCore(entity, look);
     }
 
+    /// <summary>The character editor's barber draft on the host's own player (CharacterEditor.SetDraft, then Finish): the
+    /// draft's overlay laid over the look Kiln holds for the character field by field (<see cref="BarberDraftLook"/>), then
+    /// <see cref="Set"/>. The editor's look a mod drafts from has the game's bytes and what SetDraft staged, none of the
+    /// character's stored mod content, so a whole-look write would drop a mod hairstyle, colour, custom parts or size the
+    /// draft doesn't name. False as <see cref="Set"/>.</summary>
+    internal static bool ApplyBarberDraft(EntityId entity, LookOverlayValue draft, CharacterLook finalGame)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(finalGame);
+        const string api = "CharacterEditor.SetDraft";
+        VisualsRuntime.RequireServerTick(api);
+        if (entity.IsNone) return false;
+        LookOverlayValue? held = null;
+        CharacterLook? heldGame = null;
+        lock (Gate)
+        {
+            if (SeenPlayers.TryGetValue(entity.Value, out var s))
+            {
+                held = s.Overlay?.Copy();
+                heldGame = s.Game;
+            }
+        }
+        if (heldGame is null)
+        {
+            var key = _host.KeyOf(entity);
+            held = key.IsNone ? null : _host.LoadOverlay(key);
+        }
+        return Set(entity, BarberDraftLook(held, heldGame ?? finalGame, draft, finalGame), api);
+    }
+
+    /// <summary>A barber draft's look: <paramref name="held"/> (the overlay Kiln holds, over <paramref name="heldGame"/>)
+    /// without each field the barber picked anew in the game's bytes (as <see cref="Barber"/>: a new preset also drops the
+    /// custom parts), then each field <paramref name="draft"/> sets: a preset other than the held one replaces the held
+    /// looks and parts (the size stays, as in a profile), parts merge slot by slot, a size replaces the held one. All of it
+    /// over <paramref name="finalGame"/>, the draft's game bytes.</summary>
+    internal static CharacterLook BarberDraftLook(LookOverlayValue? held, CharacterLook heldGame, LookOverlayValue draft,
+        CharacterLook finalGame)
+    {
+        var o = held?.Copy() ?? new LookOverlayValue();
+        if (finalGame.Body != heldGame.Body) o.Body = null;
+        if (finalGame.Preset != heldGame.Preset)
+        {
+            o.Preset = 0;
+            o.Parts = null;
+        }
+        if (finalGame.Voice != heldGame.Voice) o.Voice = 0;
+        if (finalGame.Hair != heldGame.Hair) o.Hair = 0;
+        if (finalGame.Beard != heldGame.Beard) o.Beard = 0;
+        if (finalGame.HairColor != heldGame.HairColor) o.HairColor = 0;
+        if (finalGame.BeardColor != heldGame.BeardColor) o.BeardColor = 0;
+        if (finalGame.Skin != heldGame.Skin) o.Skin = 0;
+        if (finalGame.EyeBrows != heldGame.EyeBrows) o.EyeBrows = 0;
+        if (finalGame.Eyes != heldGame.Eyes) o.Eyes = 0;
+
+        if (draft.Preset != 0 && draft.Preset != o.Preset)
+        {
+            o = new LookOverlayValue { Preset = draft.Preset, Shape = o.Shape };
+        }
+        if (draft.Body is { } body) o.Body = body;
+        if (draft.Voice != 0) o.Voice = draft.Voice;
+        if (draft.Hair != 0) o.Hair = draft.Hair;
+        if (draft.Beard != 0) o.Beard = draft.Beard;
+        if (draft.HairColor != 0) o.HairColor = draft.HairColor;
+        if (draft.BeardColor != 0) o.BeardColor = draft.BeardColor;
+        if (draft.Skin != 0) o.Skin = draft.Skin;
+        if (draft.EyeBrows != 0) o.EyeBrows = draft.EyeBrows;
+        if (draft.Eyes != 0) o.Eyes = draft.Eyes;
+        if (draft.Parts is { Count: > 0 } parts)
+        {
+            o.Parts ??= new Dictionary<string, uint>(parts.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in parts)
+                if (LookOverlayValue.TryParsePartKey(k, out var slot)) o.Parts[slot.ToString()] = v;
+        }
+        if (draft.Shape is { } shape) o.Shape = shape.Copy();
+        return o.Over(finalGame);
+    }
+
     /// <summary>Barber.Wear's way in (D2): the hairstyle or beard of the character's look; a mod's goes into the overlay.
     /// False off the server world (a joined client), with no character setup, or when a handler canceled. From a handler of
     /// the character's own CharacterLookChanging: an edit of that change's hairstyle or beard.</summary>

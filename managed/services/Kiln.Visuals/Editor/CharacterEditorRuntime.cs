@@ -331,9 +331,10 @@ internal static unsafe class CharacterEditorRuntime
         public void ApplyBarberOverlay(LookOverlayValue overlay, CharacterLook finalGameLook)
         {
             if (overlay.IsEmpty || !IsHosting) return;
-            var targetLook = overlay.Over(finalGameLook);
+            // the draft, not a whole look: the service tick lays it over the look the character has (AppearanceRuntime)
+            var draft = overlay.Copy();
             lock (Gate)
-                _pendingBarberLook = targetLook;
+                _pendingBarberDraft = (draft, finalGameLook);
         }
 
         public void Log(LogLevel level, string text) => Backend.Current.Log(0, level, "character_editor: " + text);
@@ -403,7 +404,7 @@ internal static unsafe class CharacterEditorRuntime
     // events are pumped later, so a SetDraft for the next character can land before the last one's FINISHED is read.
     private static uint _stagedMode;
     private static Guid _stagedCharacter;
-    private static CharacterLook? _pendingBarberLook;
+    private static (LookOverlayValue Draft, CharacterLook Game)? _pendingBarberDraft;
 
     // Test seams (matched to VisualsRuntime).
     internal static Func<ulong>? CallerOwnerOverride;
@@ -435,7 +436,7 @@ internal static unsafe class CharacterEditorRuntime
             _cachedName = "";
             _cachedLook = null;
             ClearStagedLocked();
-            _pendingBarberLook = null;
+            _pendingBarberDraft = null;
             CallerOwnerOverride = null;
             CharacterEditorNative.ResetCache();
         }
@@ -486,18 +487,18 @@ internal static unsafe class CharacterEditorRuntime
     private static void OnServiceTick(in TickInfo _)
     {
         Pump();
-        CharacterLook? pending;
+        (LookOverlayValue Draft, CharacterLook Game)? pending;
         lock (Gate)
         {
-            pending = _pendingBarberLook;
-            _pendingBarberLook = null;
+            pending = _pendingBarberDraft;
+            _pendingBarberDraft = null;
         }
-        if (pending is not null && _host.IsHosting)
+        if (pending is { } draft && _host.IsHosting)
         {
             var local = _host.LocalPlayer;
             if (!local.IsNone)
             {
-                try { Appearance.Set(local, pending); }
+                try { AppearanceRuntime.ApplyBarberDraft(local, draft.Draft, draft.Game); }
                 catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
                 {
                     _host.Log(LogLevel.Warn, $"could not apply barber look overlay on host: {e.Message}");
