@@ -242,6 +242,8 @@
     "tamings": { "type": "object", "description": "Tamings (Kiln.Taming, docs/kiln/modding/taming.md): which creatures, the steps in order (feed, weaken, use a tool, the game's own step), timeouts, the refund policy and the pet a tame makes. Items, creatures and pets are named as every block names them (a game item, an item block of this mod or another). Its id is <mod id>:<name>; Taming.Begin takes it. Server; asks nothing of players' games.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/taming" } },
     "rarityUpgrades": {"type": "object", "description": "Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, \"name\") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityUpgrade"}},
     "rarityRolls": {"type": "object", "description": "Rarity at creation: which item types roll which rarity (Common to Legendary, by weight) when the game crafts them, loot makes them or a Kiln give asks for none. The game then makes the item at that rarity. Server; asks nothing of players' games. A later definition wins an item type an earlier one also names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityRoll"}},
+    "characterColors": {"type": "object", "description": "Named character colours of the mod (CharacterColorBlock, experimental KILNX037): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterColor"}},
+    "characterPresets": {"type": "object", "description": "Character presets of the mod (CharacterPresetBlock, experimental KILNX037): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group (\"Race\" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterPreset"}},
     "resourcePatches": {
       "type": "object",
       "description": "Changes to the game's own resources, made before the game reads them: fields, a template's components, a list's length (a mod with \"boot\": true; docs/kiln/modding/resource-patches.md). Not blocks: kiln.content applies them.",
@@ -2674,6 +2676,13 @@
         "look": {
           "$ref": "#/$defs/wornLookRef"
         },
+        "colors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/lookRef" },
+          "description": "The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037)."
+        },
+        "unlock": { "$ref": "#/$defs/lookUnlock" },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037)." },
         "was": {
           "$ref": "#/$defs/name"
         }
@@ -2701,6 +2710,13 @@
         "look": {
           "$ref": "#/$defs/wornLookRef"
         },
+        "colors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/lookRef" },
+          "description": "The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037)."
+        },
+        "unlock": { "$ref": "#/$defs/lookUnlock" },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037)." },
         "was": {
           "$ref": "#/$defs/name"
         }
@@ -5526,6 +5542,54 @@
         "onFail": { "enum": ["keepItemLoseCost", "keepItemKeepCost", "downgrade"], "description": "What a failed roll costs (default keepItemLoseCost: the item stays, the cost is spent; downgrade: the cost is spent and the item drops one rarity)." },
         "levelScale": { "type": "number", "minimum": 0, "maximum": 1000, "description": "The cost grows with the item's level: count x (1 + levelScale x (level - 1)), rounded up (default 0)." },
         "unlock": { "type": "boolean", "description": "The new enhancement slot comes unlocked (one level, one more perk acting) instead of waiting for the workbench (default false)." }
+      },
+      "additionalProperties": false
+    },
+    "lookUnlock": { "type": "string", "pattern": "^(always|mods|knowledge:\\S.*)$", "x-kiln-message": "\"always\", \"mods\" or \"knowledge:<name>\"", "description": "Who may pick it in the barber and Kiln's pickers: always (anyone, the default), mods (only a mod gives it: a barber pick of it is put back), or knowledge:<name> (when that knowledge holds for the player). Mods always may." },
+    "lookRef": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "A look: one of the game's (\"Preset 07\", \"Hair Colour 12\", \"Pony Bun\", \"VC_Hair_04_01_pixie\"), or a block of this mod by name, or \"other-mod:name\"." },
+    "lookColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "x-kiln-message": "a colour: \"#rrggbb\"", "description": "A colour, \"#rrggbb\"." },
+    "characterColor": {
+      "type": "object",
+      "required": ["name", "kind", "color"],
+      "description": "A named character colour (CharacterColorBlock, experimental KILNX037).",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "The colour's name on every picker." },
+        "kind": { "enum": ["skin", "hair", "beard", "eyes", "eyeBrows"], "description": "Its list: skin, hair (hair and beards), beard (beards only), eyes or eyeBrows." },
+        "color": { "$ref": "#/$defs/lookColor" },
+        "tips": { "$ref": "#/$defs/lookColor", "description": "Hair and beard: the colour at the tips (default: color all along)." },
+        "base": { "type": "string", "minLength": 1, "description": "The game's colour of the same list the game's bytes keep (\"Skin 03\", \"Hair Colour 12\", its number or id); default: the game's colour closest to color." },
+        "unlock": { "$ref": "#/$defs/lookUnlock" },
+        "was": { "$ref": "#/$defs/name" }
+      },
+      "additionalProperties": false
+    },
+    "characterPreset": {
+      "type": "object",
+      "required": ["name", "base"],
+      "description": "A character preset (CharacterPresetBlock, experimental KILNX037). Every field left out is its base's.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "The preset's name on every picker." },
+        "group": { "type": "string", "minLength": 1, "description": "The mod's grouping of its presets (\"Race\", \"Class\"): pickers show presets by group." },
+        "base": { "type": "string", "minLength": 1, "description": "The game's preset it starts from (\"Preset 07\", its number or id); the game's bytes keep it." },
+        "body": { "enum": ["female", "male"], "description": "The body type (default: the base's)." },
+        "voice": { "type": "string", "minLength": 1, "description": "One of the game's voices (\"Voice 04\", its number or id)." },
+        "hair": { "$ref": "#/$defs/lookRef", "description": "A hair block, one of the game's hairstyles, or \"none\"." },
+        "beard": { "$ref": "#/$defs/lookRef", "description": "A beard block, one of the game's beards, or \"none\"." },
+        "hairColor": { "$ref": "#/$defs/lookRef", "description": "A hair colour block or one of the game's hair colours." },
+        "beardColor": { "$ref": "#/$defs/lookRef", "description": "A hair or beard colour block or one of the game's hair colours." },
+        "skin": { "$ref": "#/$defs/lookRef", "description": "A skin colour block or one of the game's skin colours." },
+        "eyeBrows": { "$ref": "#/$defs/lookRef", "description": "An eyebrow colour block or one of the game's eyebrow colours." },
+        "eyes": { "$ref": "#/$defs/lookRef", "description": "An eye colour block or one of the game's eye colours." },
+        "parts": {
+          "type": "object",
+          "description": "Body part items by part (head, and neck to feet), kept for the lane that draws body parts: nothing draws them yet.",
+          "propertyNames": { "enum": ["head", "neck", "collar", "chest", "waist", "crotch", "upperArms", "lowerArms", "hands", "upperLegs", "lowerLegs", "feet"] },
+          "additionalProperties": { "$ref": "#/$defs/itemRef" }
+        },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "The preset's picture for pickers: a PNG in the mod's folder." },
+        "unlock": { "$ref": "#/$defs/lookUnlock" },
+        "data": { "description": "The mod's own data of the preset (any JSON value), handed back as CharacterPresetInfo.Data." },
+        "was": { "$ref": "#/$defs/name" }
       },
       "additionalProperties": false
     },

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Appearance (KILNX037, char-1a-look): a character's look on the server world. The game's CharacterSetup component (44
 // bytes, replicated by the game) always holds a look every game can draw: the game's own presets, colours and styles. What it
-// cannot hold (a mod's hairstyle or beard, an id no game list has) lives in Kiln's look overlay, carried with the character
-// (CharacterData.Carried of Kiln's own owner "kiln-looks", key "look"; a villager's for the session) and drawn for Kiln
-// clients through kiln.visuals base-layer Hair and Beard entries of Kiln's owner (players without Kiln see the game's
-// bytes: the base style). Appearance.Set splits a look between the two by itself (owner pick D1, D2 of 2026-12-18).
+// cannot hold (a mod's preset, colour, hairstyle or beard, an id no game list has) lives in Kiln's look overlay, carried with
+// the character (CharacterData.Carried of Kiln's own owner "kiln-looks", key "look"; a villager's for the session) and drawn
+// for Kiln clients through kiln.visuals base-layer entries of Kiln's owner: Hair and Beard (a mod's style, a mod's colour),
+// Skin, EyeBrows and Eyes (a mod's colour). Players without Kiln see the game's bytes, where a mod's content is its Base (a
+// colour's nearest game colour unless it names one; char-3-looks). Appearance.Set splits a look between the two by itself
+// (owner pick D1, D2 of 2026-12-18). A barber pick of a mod's hairstyle (Kiln clients list them) is split the same way, and
+// put back when the style's LookUnlock refuses the player.
 // The body shape (CharacterLook.Shape, char-1b-body) is overlay only: the game's bytes have no place for it. Kiln clients
 // draw it through kiln:bodies (BodyShapeSync.cs); the barber never changes it.
 //
@@ -128,8 +131,9 @@ internal interface IAppearanceHost
     /// <summary>Stores the character's carried overlay (null: removes it).</summary>
     void SaveOverlay(CharacterKey character, LookOverlayValue? value);
 
-    /// <summary>Draws <paramref name="item"/> as the entity's hair or beard on Kiln clients (0: Kiln draws nothing there).</summary>
-    void Draw(EntityId entity, VisualSlot slot, uint item);
+    /// <summary>Draws <paramref name="entry"/> in one of the entity's body slots (Hair, Beard, Skin, EyeBrows, Eyes) on Kiln
+    /// clients, under every mod's entries (null: Kiln draws nothing there).</summary>
+    void Draw(EntityId entity, VisualSlot slot, VisualOverride? entry);
 
     /// <summary>Sends the entity's body shape to Kiln clients, which draw it (null or normal: the game's size; also when
     /// the entity went).</summary>
@@ -256,21 +260,19 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         }
     }
 
-    public void Draw(EntityId entity, VisualSlot slot, uint item)
+    public void Draw(EntityId entity, VisualSlot slot, VisualOverride? entry)
     {
         try
         {
             if (_owner == 0) _owner = Backend.Current.OwnerCreate("kiln.looks");
-            if (item == 0) VisualsRuntime.ClearOwned(_owner, entity, slot, Api);
-            // ApplyWhenEmpty: a bald character or one without a beard has no item in that slot, and gets the mod's style too
-            else VisualsRuntime.SetOwned(_owner, entity,
-                VisualOverride.Show(slot, new ItemId(item), flags: VisualOverrideFlags.ApplyWhenEmpty), VisualsNative.FlagBaseLayer, Api);
+            if (entry is not { } e) VisualsRuntime.ClearOwned(_owner, entity, slot, Api);
+            else VisualsRuntime.SetOwned(_owner, entity, e, VisualsNative.FlagBaseLayer, Api);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
             if (_drawFaultLogged) return;
             _drawFaultLogged = true;
-            Log(LogLevel.Warn, $"a mod hairstyle or beard can't be drawn for Kiln clients ({e.Message}); players see the base style");
+            Log(LogLevel.Warn, $"a mod's look can't be drawn for Kiln clients ({e.Message}); players see its base");
         }
     }
 
@@ -322,9 +324,20 @@ internal static class AppearanceRuntime
         public required CharacterLook Game;
         public LookOverlayValue? Overlay;
         public CharacterKey Key;
-        public uint DrawnHair, DrawnBeard;
+        public readonly VisualOverride?[] Drawn = new VisualOverride?[DrawnSlots.Length];
         public BodyShape DrawnShape = BodyShape.Normal;
     }
+
+    /// <summary>A character that is not a player (a villager): its session overlay and what Kiln draws for it.</summary>
+    private sealed class Other
+    {
+        public required LookOverlayValue Overlay;
+        public readonly VisualOverride?[] Drawn = new VisualOverride?[DrawnSlots.Length];
+        public BodyShape DrawnShape = BodyShape.Normal;
+    }
+
+    /// <summary>The body slots Kiln draws the overlay in.</summary>
+    private static readonly VisualSlot[] DrawnSlots = [VisualSlot.Hair, VisualSlot.Beard, VisualSlot.Skin, VisualSlot.EyeBrows, VisualSlot.Eyes];
 
     /// <summary>A character whose <see cref="CharacterLookChangingEvent"/> is being raised: the event (a Set or Barber.Wear
     /// of that character edits its Look) and the component before the change (what Of and GameLook read meanwhile; null:
@@ -338,13 +351,14 @@ internal static class AppearanceRuntime
     private static readonly object Gate = new();
     private static IAppearanceHost _host = LiveAppearanceHost.Instance;
     private static readonly Dictionary<uint, Seen> SeenPlayers = new();
-    private static readonly Dictionary<uint, (LookOverlayValue Overlay, uint Hair, uint Beard, BodyShape Shape)> Others = new();
+    private static readonly Dictionary<uint, Other> Others = new();
     private static readonly HashSet<CharacterKey> Reload = [];
     /// <summary>Kiln's writes in flight, by entity: the bytes they write.</summary>
     private static readonly Dictionary<uint, (byte[] Bytes, Task<bool> Done)> Writing = new();
     /// <summary>Characters whose CharacterLookChanging is being raised, by entity.</summary>
     private static readonly Dictionary<uint, Decision> Deciding = new();
     private static uint _session;
+    private static int _drawnVersion;
     private static IDisposable? _importedSub;
 
     internal static void Reset(IAppearanceHost? host = null)
@@ -474,9 +488,10 @@ internal static class AppearanceRuntime
 
     /// <summary>Splits <paramref name="look"/> into what the game's bytes hold and the overlay: every field whose id a game
     /// list has goes into the bytes; one no game list has (a mod's, a body type other than Female or Male) goes into the
-    /// overlay, and the bytes keep a value every game draws (the current one when the game knows it, else the preset's, for
-    /// hair and beard). A preset of <see cref="CharacterPresetRef.None"/> keeps the current one: without a preset the game
-    /// draws no body. The body shape always goes into the overlay (the bytes have no place for it).</summary>
+    /// overlay, and the bytes keep a value every game draws: a mod's content's Base (a preset's Base, a colour's Base or the
+    /// game colour of the field's kind closest to it, a style's like-style), else the current one when the game knows it,
+    /// else the preset's (hair and beard). A preset of <see cref="CharacterPresetRef.None"/> keeps the current one: without a
+    /// preset the game draws no body. The body shape always goes into the overlay (the bytes have no place for it).</summary>
     internal static (CharacterLook Game, LookOverlayValue Overlay) Split(CharacterLook look, CharacterLook current)
     {
         var o = new LookOverlayValue { Shape = LookShapeValue.From(look.Shape) };
@@ -490,12 +505,13 @@ internal static class AppearanceRuntime
         {
             g = g with { Preset = current.Preset };
         }
-        else if (CharacterCatalog.Preset(look.Preset) is null)
+        else if (!CharacterCatalog.IsGamePreset(look.Preset))
         {
             o.Preset = look.Preset.Value;
-            g = g with { Preset = current.Preset };
+            var b = ModLooks.Preset(look.Preset.Value)?.Base ?? CharacterPresetRef.None;
+            g = g with { Preset = CharacterCatalog.IsGamePreset(b) ? b : current.Preset };
         }
-        if (!look.Voice.IsNone && CharacterCatalog.Voice(look.Voice) is null)
+        if (!look.Voice.IsNone && !CharacterCatalog.IsGameVoice(look.Voice))
         {
             o.Voice = look.Voice.Value;
             g = g with { Voice = current.Voice };
@@ -504,34 +520,91 @@ internal static class AppearanceRuntime
         if (!CharacterCatalog.IsGameStyle(look.Hair))
         {
             o.Hair = look.Hair.Value;
-            g = g with { Hair = BaseStyle(current.Hair, preset?.Hair) };
+            g = g with { Hair = BaseStyle(look.Hair, current.Hair, preset?.Hair) };
         }
         if (!CharacterCatalog.IsGameStyle(look.Beard))
         {
             o.Beard = look.Beard.Value;
-            g = g with { Beard = BaseStyle(current.Beard, preset?.Beard) };
+            g = g with { Beard = BaseStyle(look.Beard, current.Beard, preset?.Beard) };
         }
         g = g with
         {
-            HairColor = Color(look.HairColor, current.HairColor, v => o.HairColor = v),
-            BeardColor = Color(look.BeardColor, current.BeardColor, v => o.BeardColor = v),
-            Skin = Color(look.Skin, current.Skin, v => o.Skin = v),
-            EyeBrows = Color(look.EyeBrows, current.EyeBrows, v => o.EyeBrows = v),
-            Eyes = Color(look.Eyes, current.Eyes, v => o.Eyes = v),
+            HairColor = Color(look.HairColor, current.HairColor, CharacterColorKind.Hair, v => o.HairColor = v),
+            BeardColor = Color(look.BeardColor, current.BeardColor, CharacterColorKind.Hair, v => o.BeardColor = v),
+            Skin = Color(look.Skin, current.Skin, CharacterColorKind.Skin, v => o.Skin = v),
+            EyeBrows = Color(look.EyeBrows, current.EyeBrows, CharacterColorKind.EyeBrows, v => o.EyeBrows = v),
+            Eyes = Color(look.Eyes, current.Eyes, CharacterColorKind.Eyes, v => o.Eyes = v),
         };
         return (g, o);
 
-        static LookItemRef BaseStyle(LookItemRef current, LookItemRef? preset) =>
-            CharacterCatalog.IsGameStyle(current) ? current
+        static LookItemRef BaseStyle(LookItemRef style, LookItemRef current, LookItemRef? preset) =>
+            ModLooks.Style(style.Value) is { Base: not 0 } m && CharacterCatalog.IsGameStyle(new LookItemRef(m.Base)) ? new LookItemRef(m.Base)
+            : CharacterCatalog.IsGameStyle(current) ? current
             : preset is { } p && CharacterCatalog.IsGameStyle(p) ? p
             : LookItemRef.None;
 
-        static CharacterColorRef Color(CharacterColorRef want, CharacterColorRef current, Action<uint> overlay)
+        static CharacterColorRef Color(CharacterColorRef want, CharacterColorRef current, CharacterColorKind field, Action<uint> overlay)
         {
-            if (want.IsNone || CharacterCatalog.Color(want) is not null) return want;
+            if (want.IsNone || CharacterCatalog.IsGameColor(want)) return want;
             overlay(want.Value);
-            return current;
+            if (ModLooks.Color(want.Value) is not { } m) return current;
+            // a mod's colour: its Base when it is one of the field's kind, else the field's game colour closest to it
+            var same = field == CharacterColorKind.Hair ? m.Kind is CharacterColorKind.Hair or CharacterColorKind.Beard : m.Kind == field;
+            var b = same ? ModLooks.BaseOf(m) : CharacterCatalog.Nearest(field, m.Color)?.Id ?? CharacterColorRef.None;
+            return CharacterCatalog.IsGameColor(b) ? b : current;
         }
+    }
+
+    // ---- drawing the overlay ----
+
+    /// <summary>What Kiln draws in <paramref name="slot"/> for an overlay: a mod's hairstyle or beard (with its mod colour),
+    /// a mod's hair or beard colour alone, or a mod's skin, eyebrow or eye colour. Null: nothing (the game's bytes show).</summary>
+    internal static VisualOverride? EntryFor(VisualSlot slot, LookOverlayValue? o)
+    {
+        if (o is null) return null;
+        return slot switch
+        {
+            VisualSlot.Hair => Style(VisualSlot.Hair, o.Hair, o.HairColor),
+            VisualSlot.Beard => Style(VisualSlot.Beard, o.Beard, o.BeardColor),
+            VisualSlot.Skin => Tint(VisualSlot.Skin, o.Skin),
+            VisualSlot.EyeBrows => Tint(VisualSlot.EyeBrows, o.EyeBrows),
+            VisualSlot.Eyes => Tint(VisualSlot.Eyes, o.Eyes),
+            _ => null,
+        };
+
+        static VisualOverride? Style(VisualSlot slot, uint item, uint color)
+        {
+            var m = ModLooks.Color(color);
+            VisualColors? colors = m is null ? null : new VisualColors(m.Color, m.Color, m.Tips);
+            var fallback = m is null ? CharacterColorRef.None
+                : m.Kind is CharacterColorKind.Hair or CharacterColorKind.Beard ? ModLooks.BaseOf(m)
+                : CharacterCatalog.Nearest(CharacterColorKind.Hair, m.Color)?.Id ?? CharacterColorRef.None;
+            // ApplyWhenEmpty: a bald character or one without a beard has no item in that slot, and gets the mod's style too
+            if (item != 0)
+                return VisualOverride.Show(slot, new ItemId(item), flags: VisualOverrideFlags.ApplyWhenEmpty) with { Colors = colors, Fallback = fallback };
+            return colors is { } c ? VisualOverride.Recolor(slot, c) with { Fallback = fallback } : null;
+        }
+
+        static VisualOverride? Tint(VisualSlot slot, uint color) =>
+            ModLooks.Color(color) is { } m ? VisualOverride.Recolor(slot, VisualColors.All(m.Color)) : null;
+    }
+
+    /// <summary>Draws what differs from what Kiln drew for the character (under <see cref="Gate"/>): the body slots, and the
+    /// body shape (sent to Kiln clients and applied to the server's colliders and step height).</summary>
+    private static void DrawLocked(EntityId entity, LookOverlayValue? overlay, VisualOverride?[] drawn, ref BodyShape drawnShape)
+    {
+        for (var i = 0; i < DrawnSlots.Length; i++)
+        {
+            var want = EntryFor(DrawnSlots[i], overlay);
+            if (Nullable.Equals(want, drawn[i])) continue;
+            _host.Draw(entity, DrawnSlots[i], want);
+            drawn[i] = want;
+        }
+        var shape = overlay?.ShapeOf() ?? BodyShape.Normal;
+        if (shape == drawnShape) return;
+        _host.DrawShape(entity, shape);
+        _host.ApplyPhysics(entity, shape);
+        drawnShape = shape;
     }
 
     // ---- writing ----
@@ -664,37 +737,19 @@ internal static class AppearanceRuntime
         }
         lock (Gate)
         {
-            var known = Others.TryGetValue(entity.Value, out var was);
-            var hair = overlay.Hair;
-            var beard = overlay.Beard;
-            var shape = overlay.ShapeOf();
-            if (was.Hair != hair) _host.Draw(entity, VisualSlot.Hair, hair);
-            if (was.Beard != beard) _host.Draw(entity, VisualSlot.Beard, beard);
-            if ((known ? was.Shape : BodyShape.Normal) != shape)
-            {
-                _host.DrawShape(entity, shape);
-                _host.ApplyPhysics(entity, shape);
-            }
+            if (!Others.TryGetValue(entity.Value, out var other)) other = new Other { Overlay = overlay };
+            other.Overlay = overlay;
+            DrawLocked(entity, overlay.IsEmpty ? null : overlay, other);
             if (overlay.IsEmpty) Others.Remove(entity.Value);
-            else Others[entity.Value] = (overlay, hair, beard, shape);
+            else Others[entity.Value] = other;
         }
         return true;
     }
 
-    private static void DrawLocked(EntityId entity, Seen s)
-    {
-        var hair = s.Overlay?.Hair ?? 0;
-        var beard = s.Overlay?.Beard ?? 0;
-        var shape = s.Overlay?.ShapeOf() ?? BodyShape.Normal;
-        if (s.DrawnHair != hair) { _host.Draw(entity, VisualSlot.Hair, hair); s.DrawnHair = hair; }
-        if (s.DrawnBeard != beard) { _host.Draw(entity, VisualSlot.Beard, beard); s.DrawnBeard = beard; }
-        if (s.DrawnShape != shape)
-        {
-            _host.DrawShape(entity, shape);
-            _host.ApplyPhysics(entity, shape);
-            s.DrawnShape = shape;
-        }
-    }
+    private static void DrawLocked(EntityId entity, Seen s) => DrawLocked(entity, s.Overlay, s.Drawn, ref s.DrawnShape);
+
+    private static void DrawLocked(EntityId entity, LookOverlayValue? overlay, Other o) =>
+        DrawLocked(entity, overlay, o.Drawn, ref o.DrawnShape);
 
     private static void Changed(EntityId entity, LookChangeSource source, CharacterLook? old, CharacterLook look)
     {
@@ -722,6 +777,18 @@ internal static class AppearanceRuntime
             }
         }
         if (serverSession == 0) return;
+
+        // mods' look content changed (a mod reloaded): what Kiln draws follows it
+        var version = ModLooks.Version;
+        if (version != Volatile.Read(ref _drawnVersion))
+        {
+            lock (Gate)
+            {
+                _drawnVersion = version;
+                foreach (var (id, seen) in SeenPlayers) DrawLocked(new EntityId(id), seen);
+                foreach (var (id, other) in Others) DrawLocked(new EntityId(id), other.Overlay, other);
+            }
+        }
 
         var players = _host.Players;
         List<uint>? gone = null;
@@ -759,7 +826,7 @@ internal static class AppearanceRuntime
                 if (_host.Exists(new EntityId(id))) continue;
                 lock (Gate)
                 {
-                    if (Others.Remove(id, out var went) && !went.Shape.IsNormal)
+                    if (Others.Remove(id, out var went) && !went.DrawnShape.IsNormal)
                     {
                         var goneId = new EntityId(id);
                         _host.DrawShape(goneId, null);
@@ -831,13 +898,43 @@ internal static class AppearanceRuntime
             DrawLocked(p, s);
         }
         var look = overlay is { } o ? o.Over(game) : game;
-        // canceling a join keeps the look the character came with
-        if (RaiseChanging(p, LookChangeSource.Join, null, look, null) is { Canceled: false } ev && ev.Look != look &&
-            Write(p, key, bytes, game, ev.Look, out var edited))
+        // A mod's content in the game's bytes (a Kiln client's creator and barber list mods' hairstyles and beards; older Kiln
+        // kept a barber's pick there): its unlock rule first (a refused one becomes the base the bytes keep for it), then the
+        // split (the overlay takes it, the bytes its base), so players without Kiln never get a mod's id.
+        var wanted = JoinUnlocked(p, game, overlay, look);
+        var write = wanted != look || HoldsModContent(game);
+        if (RaiseChanging(p, LookChangeSource.Join, null, wanted, null) is { } ev)
         {
-            look = edited;
+            // canceling a join keeps the look the character came with (a mod's content in it still moves to the overlay)
+            if (ev.Canceled) wanted = look;
+            else if (ev.Look != wanted)
+            {
+                wanted = ev.Look;
+                write = true;
+            }
         }
+        if (write && Write(p, key, bytes, game, wanted, out var edited)) look = edited;
         Changed(p, LookChangeSource.Join, null, look);
+    }
+
+    /// <summary><paramref name="look"/> with each mod content the joining character's game bytes name (the carried overlay's
+    /// fields are Kiln's: a mod or an earlier pick put them there) that its <see cref="LookUnlock"/> refuses the player
+    /// replaced by the base the bytes keep for it.</summary>
+    private static CharacterLook JoinUnlocked(EntityId p, CharacterLook game, LookOverlayValue? overlay, CharacterLook look)
+    {
+        if (!HoldsModContent(game)) return look;
+        var (b, _) = Split(look, game);
+        var o = overlay ?? new LookOverlayValue();
+        const string what = "a joining character's look";
+        if (o.Preset == 0 && Refuses(p, ModLooks.Preset(game.Preset.Value)?.Unlock, what)) look = look with { Preset = b.Preset };
+        if (o.Hair == 0 && Refuses(p, ModLooks.Style(game.Hair.Value)?.Unlock, what)) look = look with { Hair = b.Hair };
+        if (o.Beard == 0 && Refuses(p, ModLooks.Style(game.Beard.Value)?.Unlock, what)) look = look with { Beard = b.Beard };
+        if (o.HairColor == 0 && Refuses(p, ModLooks.Color(game.HairColor.Value)?.Unlock, what)) look = look with { HairColor = b.HairColor };
+        if (o.BeardColor == 0 && Refuses(p, ModLooks.Color(game.BeardColor.Value)?.Unlock, what)) look = look with { BeardColor = b.BeardColor };
+        if (o.Skin == 0 && Refuses(p, ModLooks.Color(game.Skin.Value)?.Unlock, what)) look = look with { Skin = b.Skin };
+        if (o.EyeBrows == 0 && Refuses(p, ModLooks.Color(game.EyeBrows.Value)?.Unlock, what)) look = look with { EyeBrows = b.EyeBrows };
+        if (o.Eyes == 0 && Refuses(p, ModLooks.Color(game.Eyes.Value)?.Unlock, what)) look = look with { Eyes = b.Eyes };
+        return look;
     }
 
     /// <summary>The player's carried overlay arrived (or changed) after the look: a Join change from the overlay Kiln held to
@@ -894,29 +991,42 @@ internal static class AppearanceRuntime
             if (overlay.IsEmpty) overlay = null;
         }
         var look = overlay is { } o ? o.Over(game) : game;
+        // A mod's content the barber put in the game's bytes (Kiln clients list mods' hairstyles and beards): its unlock rule
+        // first (a refused pick goes back to what the character had), then the split (the overlay takes it, the bytes its base).
+        var (wanted, splitOver) = Unlocked(p, old, s.Game, look, game);
+        var refused = wanted != look;
+        var write = refused || HoldsModContent(game);
         // while handlers decide, Of and GameLook read the look before the change (s.Bytes and the overlay Kiln holds)
-        if (RaiseChanging(p, LookChangeSource.Barber, old, look, s.Bytes) is { } ev)
+        if (RaiseChanging(p, LookChangeSource.Barber, old, wanted, s.Bytes) is { } ev)
         {
             if (ev.Canceled)
             {
                 // the old bytes go back (the overlay never changed)
                 if (WriteSetup(p, s.Bytes)) return;
                 _host.Log(LogLevel.Warn, $"player {p.Value}: a canceled look change couldn't be undone");
+                write = false;
             }
-            else if (ev.Look != look)
+            else if (ev.Look != wanted)
             {
-                // s.Overlay stays the stored one, so the write saves whatever differs from it
-                lock (Gate)
-                {
-                    s.Bytes = bytes;
-                    s.Game = game;
-                }
-                if (Write(p, s.Key, bytes, game, ev.Look, out var edited))
-                {
-                    Changed(p, LookChangeSource.Barber, old, edited);
-                    return;
-                }
+                wanted = ev.Look;
+                write = true;
             }
+        }
+        if (write)
+        {
+            // s.Overlay stays the stored one, so the write saves whatever differs from it; a field put back is split over
+            // the bytes it had (splitOver), so players without Kiln see what they saw before too
+            lock (Gate)
+            {
+                s.Bytes = bytes;
+                s.Game = game;
+            }
+            if (Write(p, s.Key, bytes, splitOver, wanted, out var edited))
+            {
+                Changed(p, LookChangeSource.Barber, old, edited);
+                return;
+            }
+            if (refused) _host.Log(LogLevel.Warn, $"player {p.Value}: a refused barber pick couldn't be put back (the look can't be written)");
         }
         lock (Gate)
         {
@@ -928,5 +1038,50 @@ internal static class AppearanceRuntime
             DrawLocked(p, s);
         }
         Changed(p, LookChangeSource.Barber, old, look);
+    }
+    /// <summary>The game's bytes name a mod's content (a mod's preset, colour, hairstyle or beard) that belongs in the overlay.</summary>
+    private static bool HoldsModContent(CharacterLook game) =>
+        ModLooks.Preset(game.Preset.Value) is not null || ModLooks.Style(game.Hair.Value) is not null || ModLooks.Style(game.Beard.Value) is not null ||
+        ModLooks.Color(game.HairColor.Value) is not null || ModLooks.Color(game.BeardColor.Value) is not null || ModLooks.Color(game.Skin.Value) is not null ||
+        ModLooks.Color(game.EyeBrows.Value) is not null || ModLooks.Color(game.Eyes.Value) is not null;
+
+    /// <summary><paramref name="look"/> with every newly picked mod content its <see cref="LookUnlock"/> refuses the player
+    /// put back to <paramref name="old"/>'s, and the game's look to split it over: <paramref name="game"/> with each field put
+    /// back as it was in <paramref name="oldGame"/> (the bytes before the pick), so the bytes get their old value back too.</summary>
+    private static (CharacterLook Look, CharacterLook SplitOver) Unlocked(EntityId p, CharacterLook old, CharacterLook oldGame,
+        CharacterLook look, CharacterLook game)
+    {
+        if (look.Preset != old.Preset && Refuses(ModLooks.Preset(look.Preset.Value)?.Unlock))
+            (look, game) = (look with { Preset = old.Preset }, game with { Preset = oldGame.Preset });
+        if (look.Hair != old.Hair && Refuses(ModLooks.Style(look.Hair.Value)?.Unlock))
+            (look, game) = (look with { Hair = old.Hair }, game with { Hair = oldGame.Hair });
+        if (look.Beard != old.Beard && Refuses(ModLooks.Style(look.Beard.Value)?.Unlock))
+            (look, game) = (look with { Beard = old.Beard }, game with { Beard = oldGame.Beard });
+        if (look.HairColor != old.HairColor && Refuses(ModLooks.Color(look.HairColor.Value)?.Unlock))
+            (look, game) = (look with { HairColor = old.HairColor }, game with { HairColor = oldGame.HairColor });
+        if (look.BeardColor != old.BeardColor && Refuses(ModLooks.Color(look.BeardColor.Value)?.Unlock))
+            (look, game) = (look with { BeardColor = old.BeardColor }, game with { BeardColor = oldGame.BeardColor });
+        if (look.Skin != old.Skin && Refuses(ModLooks.Color(look.Skin.Value)?.Unlock))
+            (look, game) = (look with { Skin = old.Skin }, game with { Skin = oldGame.Skin });
+        if (look.EyeBrows != old.EyeBrows && Refuses(ModLooks.Color(look.EyeBrows.Value)?.Unlock))
+            (look, game) = (look with { EyeBrows = old.EyeBrows }, game with { EyeBrows = oldGame.EyeBrows });
+        if (look.Eyes != old.Eyes && Refuses(ModLooks.Color(look.Eyes.Value)?.Unlock))
+            (look, game) = (look with { Eyes = old.Eyes }, game with { Eyes = oldGame.Eyes });
+        return (look, game);
+
+        bool Refuses(LookUnlock? rule)
+        {
+            if (rule is null || rule.Allows(p)) return false;
+            _host.Log(LogLevel.Info, $"player {p.Value}: a barber pick was put back ({rule.DisplayName})");
+            return true;
+        }
+    }
+
+    /// <summary>True (and logged) when <paramref name="rule"/> refuses the player <paramref name="what"/>.</summary>
+    private static bool Refuses(EntityId p, LookUnlock? rule, string what)
+    {
+        if (rule is null || rule.Allows(p)) return false;
+        _host.Log(LogLevel.Info, $"player {p.Value}: {what} had a mod's look the player may not pick; it gets its base ({rule.DisplayName})");
+        return true;
     }
 }

@@ -116,6 +116,11 @@ public sealed class DataClientsTests
         { "interactions", """{ "name": "Lever" }""", "kiln" },
         { "hair", """{ "name": "Braid", "look": { "model": "item:Hair_Braid" } }""", "kiln" },
         { "hair", """{ "name": "Braid", "look": { "icon": "braid.png" } }""", "mod" },
+        // a hairstyle's colour list, unlock rule and picker preview ask nothing more (the preview shows where the mod's files are)
+        { "hair", """{ "name": "Braid", "look": { "model": "item:Hair_Braid" }, "colors": ["ash"], "unlock": "mods", "preview": "braid.png" }""", "kiln" },
+        // a mod's character colours and presets: Kiln's look layer on the server
+        { "characterColors", """{ "name": "Ember", "kind": "skin", "color": "#b8452c" }""", null },
+        { "characterPresets", """{ "name": "Tiefling", "base": "Preset 08", "skin": "ember", "preview": "tiefling.png" }""", null },
         { "beards", """{ "name": "Full", "look": { "model": "item:Beard_Full" } }""", "kiln" },
         { "recipes", """{ "output": "Material_T1_Charcoal", "needs": { "Material_T1_Wood_Logs": 2 } }""", "kiln" },
         // nothing more than none, unless a field asks

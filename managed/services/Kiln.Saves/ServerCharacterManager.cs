@@ -209,6 +209,7 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
         {
             build.Commit?.Invoke();
             if (data != null) ServerModData.Apply(key, data);
+            build.LookCommit?.Invoke();   // after the carried mod data, which replaces every carried value
             if (rules.ContainsKey(CharacterPart.Inventory))
                 SavesRuntime.Store.Storage.ResetServerCharacter(key);
             SavesRuntime.Store.Instances.EnterServerCharacter(key, origins);

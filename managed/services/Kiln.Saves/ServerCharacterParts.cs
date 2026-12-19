@@ -76,7 +76,10 @@ public sealed record WorldQuestResetResult(bool Ok, int Cleared, string? Reason 
 
 // Tick-thread bridge. The codec stages all non-upload effects until every requested rule has succeeded.
 // current and original are complete, uncompressed game uploads. On a selective reset, absent rules retain current.
-internal sealed record CharacterBuild(byte[]? Upload, IReadOnlyList<CharacterPartResult> Parts, Action? Commit = null, uint? Spawn = null);
+// Commit: the journal (quests, knowledge), run before the profile's modData. LookCommit: Kiln's carried look overlay (the
+// named looks, then the body shape), run after the character's carried mod data, which replaces every carried value.
+internal sealed record CharacterBuild(byte[]? Upload, IReadOnlyList<CharacterPartResult> Parts, Action? Commit = null, uint? Spawn = null,
+    Action? LookCommit = null);
 
 internal interface IServerCharacterCodec
 {

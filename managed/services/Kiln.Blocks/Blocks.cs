@@ -482,6 +482,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         AffixRuntime.Forget(Id);
         RoutineRegistry.Forget(Id);
         RarityRollRuntime.Forget(Id);
+        ModLooks.Forget(Id);
         ItemUpgrades.Forget(Id);
         MoveApplications.Forget(Id);
         ToolWearRuntime.Forget(this);

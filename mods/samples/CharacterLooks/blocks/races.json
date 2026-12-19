@@ -1,0 +1,32 @@
+{
+  // A small race pack (docs/kiln/services/appearance.md "Mod looks"): two presets the mod groups as "Race", the colours they
+  // name and a hairstyle. Colours and presets are server data: Kiln players see the colours themselves, players without Kiln
+  // each one's base (the game's colour closest to it, or the one it names). The hairstyle is a new item: Kiln players get it
+  // from the server. Try it with /look races, /look preset tiefling, or a server character profile naming
+  // "character-looks:elf".
+  "format": 1,
+  "characterColors": {
+    "ember-skin": { "name": "Ember", "kind": "skin", "color": "#b8452c" },
+    "gold-eyes": { "name": "Gold", "kind": "eyes", "color": "#f2b632" },
+    "moon-eyes": { "name": "Moonlight", "kind": "eyes", "color": "#cfe8ff", "base": "Eye Colour 02" },
+    "ash-blond": { "name": "Ash Blond", "kind": "hair", "color": "#cbb991", "tips": "#efe6cf" },
+    // only a mod gives it: the barber and Kiln's pickers don't offer it
+    "night-hair": { "name": "Night", "kind": "hair", "color": "#1d1b26", "tips": "#3c3a5a", "unlock": "mods" }
+  },
+  "hair": {
+    // the game's pixie cut under a name of its own, offered with three colours
+    "elf-braid": { "name": "Elven Braid", "look": { "like": "VC_Hair_04_01_pixie" }, "colors": [ "ash-blond", "night-hair", "Hair Colour 01" ] }
+  },
+  "characterPresets": {
+    "tiefling": {
+      "name": "Tiefling", "group": "Race", "base": "Preset 08",
+      "skin": "ember-skin", "eyes": "gold-eyes", "hairColor": "night-hair", "beardColor": "night-hair",
+      "data": { "darkvision": 18 }
+    },
+    "elf": {
+      "name": "Elf", "group": "Race", "base": "Preset 06",
+      "hair": "elf-braid", "hairColor": "ash-blond", "eyes": "moon-eyes",
+      "data": { "darkvision": 12 }
+    }
+  }
+}

@@ -37,6 +37,9 @@ internal static class DataClients
         ["tamings"] = None,
         // rarity at creation and rarity upgrades: the server's rules (kiln.items); the rarity they give is the game's own item state
         ["rarityRolls"] = None, ["rarityUpgrades"] = None,
+        // a mod's named character colours and presets: Kiln's look layer on the server; a Kiln client draws a mod colour from the colour
+        // sent with the look, and players without Kiln see each one's vanilla base
+        ["characterColors"] = None, ["characterPresets"] = None,
         // built by every player's game from the mod's own files
         ["vfx"] = Mod, ["windows"] = Mod, ["hudLines"] = Mod, ["keyBindings"] = Mod, ["sounds"] = Mod, ["materials"] = Mod, ["talents"] = Mod, ["talentTrees"] = Mod, ["buildingMaterialPools"] = Mod, ["buildingMaterials"] = Mod, ["blueprints"] = Mod, ["scaledShapes"] = Mod, ["npcs"] = Mod, ["terrainMaterials"] = Mod,
         ["buildingTools"] = Mod, ["terrainBrushes"] = Mod, ["toolMaterialPools"] = Mod,

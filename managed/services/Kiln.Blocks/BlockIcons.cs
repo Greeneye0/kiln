@@ -54,11 +54,24 @@ internal static class BlockIcons
         }
     }
 
-    private static void Refused(BlockContext ctx, string path, string file, string problem)
+    /// <summary>An optional PNG of a block for pickers (a hairstyle's, a character preset's preview): <see cref="CheckPng"/>'s full
+    /// path, or null with the mod's error when it is missing or refused. A bad picture never takes the block with it (a
+    /// hairstyle is an item in players' saves).</summary>
+    public static string? OptionalPng(BlockContext ctx, string png, string path)
+    {
+        try { return CheckPng(ctx, png, path); }
+        catch (Exception e) when (e is BlockError or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Refused(ctx, path, png, e is BlockError b ? b.Problem : e.Message, "the preview is left out");
+            return null;
+        }
+    }
+
+    private static void Refused(BlockContext ctx, string path, string file, string problem, string stays = "the base icon stays")
     {
         // Retain a boot refusal on the scratch ledger for LowerOwner's issues, even if runtime activation never happens.
         // Activation defines it again into the runtime ledger and logs the usual message once.
-        var text = $"block {ctx.Block}, {path}: {file}: {problem}; the base icon stays";
+        var text = $"block {ctx.Block}, {path}: {file}: {problem}; {stays}";
         lock (ctx.Mod.Errors) ctx.Mod.Errors.Add(text);
         ctx.Mod.ReportDirty = true;
         if (Lowered._bootLowering) return; // retained in the boot report even if runtime activation never happens

@@ -32,3 +32,36 @@
 [KILNX037]static Kiln.CharacterBody.Of(Kiln.EntityId character) -> Kiln.BodyShape?
 [KILNX037]static Kiln.CharacterBody.Reset(Kiln.EntityId character) -> bool
 [KILNX037]static Kiln.CharacterBody.Set(Kiln.EntityId character, Kiln.BodyShape! shape) -> bool
+[KILNX037]Kiln.CharacterColorInfo.Base.get -> Kiln.CharacterColorRef
+[KILNX037]Kiln.CharacterColorInfo.Block.get -> string?
+[KILNX037]Kiln.CharacterColorInfo.IsMod.get -> bool
+[KILNX037]Kiln.CharacterColorInfo.Mod.get -> string?
+[KILNX037]Kiln.CharacterColorInfo.Tips.get -> Kiln.Color
+[KILNX037]Kiln.CharacterColorInfo.Unlock.get -> Kiln.LookUnlock?
+[KILNX037]Kiln.CharacterColorKind.Beard = 5 -> Kiln.CharacterColorKind
+[KILNX037]Kiln.CharacterPresetInfo.Base.get -> Kiln.CharacterPresetRef
+[KILNX037]Kiln.CharacterPresetInfo.Block.get -> string?
+[KILNX037]Kiln.CharacterPresetInfo.Data.get -> System.Text.Json.JsonElement?
+[KILNX037]Kiln.CharacterPresetInfo.Group.get -> string?
+[KILNX037]Kiln.CharacterPresetInfo.IsMod.get -> bool
+[KILNX037]Kiln.CharacterPresetInfo.Mod.get -> string?
+[KILNX037]Kiln.CharacterPresetInfo.Preview.get -> string?
+[KILNX037]Kiln.CharacterPresetInfo.Unlock.get -> Kiln.LookUnlock?
+[KILNX037]Kiln.LookItemInfo.Base.get -> Kiln.LookItemRef
+[KILNX037]Kiln.LookItemInfo.Block.get -> string?
+[KILNX037]Kiln.LookItemInfo.Colors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorRef>!
+[KILNX037]Kiln.LookItemInfo.IsMod.get -> bool
+[KILNX037]Kiln.LookItemInfo.Mod.get -> string?
+[KILNX037]Kiln.LookItemInfo.Preview.get -> string?
+[KILNX037]Kiln.LookItemInfo.Unlock.get -> Kiln.LookUnlock?
+[KILNX037]Kiln.LookUnlock
+[KILNX037]Kiln.LookUnlock.Allows(Kiln.EntityId character) -> bool
+[KILNX037]Kiln.LookUnlock.DisplayName.get -> string!
+[KILNX037]Kiln.LookUnlock.IsModOnly.get -> bool
+[KILNX037]Kiln.LookUnlock.KnowledgeName.get -> string?
+[KILNX037]override Kiln.LookUnlock.ToString() -> string!
+[KILNX037]static Kiln.CharacterCatalog.BeardColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!
+[KILNX037]static Kiln.LookUnlock.Always.get -> Kiln.LookUnlock!
+[KILNX037]static Kiln.LookUnlock.Knowledge(string! name) -> Kiln.LookUnlock!
+[KILNX037]static Kiln.LookUnlock.ModOnly.get -> Kiln.LookUnlock!
+[KILNX037]static Kiln.LookUnlock.When(System.Func<Kiln.EntityId, bool>! test, string? displayName = null) -> Kiln.LookUnlock!
