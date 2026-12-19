@@ -71,6 +71,307 @@ EXPLICIT_KIND_SUBDIRS = {
     "ember": "ember/mods",
 }
 
+# The DLL exports that tell a mod.json's engine (the launcher's Library goes by the same: crates/kiln-manage engines.rs
+# GREENEYE_MOD_EXPORT, pe.rs EMF_MOD_EXPORT): a Greeneye Loader mod's DLL exports GreeneyeModStart, an EMF mod's
+# emf_mod_load, a Kiln plugin's kiln_plugin_main. Both engines' mod.json may name a "dll"; only the DLL tells them apart.
+GREENEYE_MOD_EXPORT = "GreeneyeModStart"
+EMF_MOD_EXPORT = "emf_mod_load"
+KILN_PLUGIN_EXPORT = "kiln_plugin_main"
+# The entry points of the mods and plugins Kiln hosts (the launcher's engines.rs `detect_dll` takes a DLL with one for that
+# engine's mod, never for a loader): a DLL that exports one is a mod, whatever text it carries (an EMF or shroudlink mod
+# built by Greeneye's author names Greeneye too).
+MOD_ENTRY_EXPORTS = frozenset({
+    GREENEYE_MOD_EXPORT,
+    EMF_MOD_EXPORT,
+    KILN_PLUGIN_EXPORT,
+    "enshwick_mod_abi", "enshwick_mod_query", "enshwick_mod_init",  # Enshwick
+    "FlameStartRuntime",  # Flame
+    "CreateModInstance",  # Shroudtopia
+    "shroudlink_mod_v2", "shroudlink_mod_v1",  # shroudlink
+})
+MAX_DLL_READ = 64 * 1024 * 1024  # a mod DLL larger than this is not read for its exports
+MAX_MANIFEST_READ = 1024 * 1024
+# The manifests that make a folder a mod of its own (a package root with one of these is never a game-folder layout).
+MOD_MANIFESTS = (
+    "kiln.mod.json",
+    "kiln.native.json",
+    "native.json",
+    "pack.toml",
+    "mod.json",
+    "init.lua",
+    "flame.json",
+    "shroudtopia.json",
+)
+# The manifests of engines whose folders may also hold a mod.json (Shrouded Engine Tweaks, Flame, Shroudtopia): such a
+# folder's `main` is that engine's, never an EMF Lua mod's.
+OTHER_ENGINE_MANIFESTS = ("init.lua", "flame.json", "shroudtopia.json")
+# A game-folder package's parts: the server's own mod folders, as ALLOWED_MOD_ROOTS (where the sync may write).
+LAYOUT_ROOTS = ALLOWED_MOD_ROOTS
+GREENEYE_LOADER_WHY = "Greeneye Loader, Greeneye's own loader: not installed, Kiln runs Greeneye mods itself (kiln-greeneye)"
+CLIENT_ONLY_WHY = "made for the game client only: a dedicated server does not run it"
+
+
+def pe_exports(data: bytes) -> set[str] | None:
+    """The names a PE image (a DLL) exports, read from its export directory. None: `data` is no PE image, or one whose
+    export directory cannot be read. Nothing is loaded or run."""
+
+    def u16(o: int) -> int:
+        if o < 0 or o + 2 > len(data):
+            raise ValueError("outside the file")
+        return int.from_bytes(data[o:o + 2], "little")
+
+    def u32(o: int) -> int:
+        if o < 0 or o + 4 > len(data):
+            raise ValueError("outside the file")
+        return int.from_bytes(data[o:o + 4], "little")
+
+    try:
+        if data[:2] != b"MZ":
+            return None
+        pe = u32(0x3C)
+        if data[pe:pe + 4] != b"PE\0\0":
+            return None
+        coff = pe + 4
+        n_sections, opt_size = u16(coff + 2), u16(coff + 16)
+        opt = coff + 20
+        magic = u16(opt)
+        if magic == 0x20B:  # PE32+
+            count_at, dirs = opt + 108, opt + 112
+        elif magic == 0x10B:  # PE32
+            count_at, dirs = opt + 92, opt + 96
+        else:
+            return None
+        if u32(count_at) < 1:
+            return set()
+        export_rva = u32(dirs)
+        if not export_rva:
+            return set()
+        spans = []
+        for i in range(min(n_sections, 96)):
+            s = opt + opt_size + 40 * i
+            spans.append((u32(s + 12), max(u32(s + 8), u32(s + 16)), u32(s + 20)))
+
+        def at(rva: int) -> int:
+            for va, size, raw in spans:
+                if va <= rva < va + size:
+                    return raw + (rva - va)
+            raise ValueError("an address outside the sections")
+
+        d = at(export_rva)
+        count = min(u32(d + 24), 65536)
+        names = at(u32(d + 32)) if count else 0
+        out: set[str] = set()
+        for i in range(count):
+            p = at(u32(names + 4 * i))
+            end = data.find(b"\0", p, p + 1024)
+            if p >= len(data) or end < 0:
+                raise ValueError("an export name without its end")
+            out.add(data[p:end].decode("ascii", "replace"))
+        return out
+    except ValueError:
+        return None
+
+
+def is_greeneye_loader(data: bytes) -> bool:
+    """Greeneye Loader itself (dbgcore.dll, or its other proxy names: umpdc.dll, cfgmgr32.dll, dinput8.dll on Linux): a
+    DLL naming Greeneye that exports no mod's or plugin's entry point (MOD_ENTRY_EXPORTS: not a Greeneye mod, not
+    kiln-greeneye, which exports kiln_plugin_main, not another engine's mod). The launcher tells it by the same text
+    (engines.rs, Greeneye's row: "greeneye"). Kiln runs Greeneye mods itself, and its core loads every DLL in
+    kiln/plugins before it looks for kiln_plugin_main, so the sync never places this one there: it would start a second
+    loader in the server."""
+    exports = pe_exports(data)
+    if exports is None or exports & MOD_ENTRY_EXPORTS:
+        return False
+    return b"greeneye" in data.lower()
+
+
+def _json_doc(data: bytes | None) -> dict[str, Any] | None:
+    if data is None:
+        return None
+    try:
+        doc = json.loads(data.decode("utf-8-sig"))
+    except Exception:
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def mod_json_dll(doc: dict[str, Any]) -> str | None:
+    """The DLL a mod.json names, relative to its folder: its "dll", else "<id>.dll" (Greeneye Loader's and EMF's own
+    default). None: no safe relative name."""
+    dll = doc.get("dll")
+    if isinstance(dll, str) and dll.strip():
+        name = dll.strip().replace("\\", "/")
+    else:
+        mod_id = doc.get("id")
+        if not isinstance(mod_id, str) or not mod_id.strip():
+            return None
+        name = f"{mod_id.strip()}.dll"
+    try:
+        return safe_rel_path(name)
+    except ValueError:
+        return None
+
+
+def _read_capped(path: Path, cap: int) -> bytes | None:
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > cap:
+            return None
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _zip_reader(zip_path: Path) -> Any:
+    """`read(rel, cap)` -> the bytes of one entry of a checked zip (None: no such file, or larger than `cap`). A name no
+    entry has exactly is matched whatever its case, as Windows, Wine and the loaders find a mod.json's DLL (the check
+    refuses two entries that differ only in case)."""
+    sizes = {rel: info.file_size for info, rel in inspect_zip_entries(zip_path)}
+    folded = {rel.casefold(): rel for rel in sizes}
+
+    def read(rel: str, cap: int) -> bytes | None:
+        real = rel if rel in sizes else folded.get(rel.casefold())
+        if real is None or sizes[real] > cap:
+            return None
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            return zf.read(real)
+
+    return read
+
+
+def _folder_reader(folder: Path) -> Any:
+    """`read(rel, cap)` -> the bytes of a file of a folder source (None: none, a link, or larger than `cap`), each part of
+    `rel` matched whatever its case when no file has it exactly, as `_zip_reader`."""
+
+    def read(rel: str, cap: int) -> bytes | None:
+        at = folder
+        for part in rel.split("/"):
+            if not (at / part).exists():
+                try:
+                    same = sorted(n for n in os.listdir(at) if n.casefold() == part.casefold())
+                except OSError:
+                    return None
+                if not same:
+                    return None
+                part = same[0]
+            at = at / part
+            if at.is_symlink():
+                return None
+        return _read_capped(at, cap)
+
+    return read
+
+
+def _folder_files(folder: Path) -> list[str]:
+    """The files of a folder source as the sync copies them (dot names left out), relative and with `/`."""
+    out: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        rel = Path(dirpath).relative_to(folder).as_posix()
+        for name in sorted(filenames):
+            if name.startswith(".") or name in ("Thumbs.db", "desktop.ini"):
+                continue
+            out.append(name if rel == "." else f"{rel}/{name}")
+    return out
+
+
+def _client_only(root: str, top: set[str], read: Any, inner: str) -> bool:
+    """Whether a part of a game-folder package says it is for the game client only, by its own manifest: a Kiln mod's
+    kiln.mod.json or a native mod's native.json `"side": "client"`, a Greeneye mod's mod.json `side` other than "both"
+    or "server" (Greeneye Loader's default is "client"; kiln-greeneye skips such a mod on a server)."""
+    names = {
+        "kiln/mods/": ("kiln.mod.json",),
+        "kiln/native/": ("kiln.native.json", "native.json"),
+        "greeneye/": ("mod.json",),
+    }.get(root, ())
+    for name in names:
+        if name not in top:
+            continue
+        doc = _json_doc(read(f"{inner}/{name}", MAX_MANIFEST_READ))
+        if doc is None:
+            return False
+        side = str(doc.get("side") or "").strip().lower()
+        return side not in ("both", "server") if root == "greeneye/" else side == "client"
+    return False
+
+
+def game_layout(rels: list[str], read: Any) -> tuple[str, list[tuple[str, str, str]], list[str], str | None] | None:
+    """A package laid out as the game folder (Greeneye's "Universal" zips: `dbgcore.dll`, `greeneye/<id>/`,
+    `kiln/mods/<id>-controls/`, readmes): one with a Greeneye mod folder (`greeneye/<folder>/mod.json`) at its root or
+    below its one top folder, and no mod manifest of its own there. Its parts go where its paths say, each a unit of its
+    own: every mod folder in the server's mod folders (LAYOUT_ROOTS; a folder with a mod manifest or a DLL at its top),
+    and Kiln packages (`kiln/mods/*.kiln`) and plugin DLLs (`kiln/plugins/*.dll`). Left out: parts made for the game
+    client only (`_client_only`), Greeneye Loader (`is_greeneye_loader`: Kiln runs Greeneye mods itself, so no second
+    loader goes on the server) and every other file (readmes, examples), which stay in the source.
+
+    `rels`: the package's files; `read(rel, cap)` their bytes. Returns (the package folder that stands for the game
+    folder, "" or "<top>/"; [(unit, its path in the package, "tree" | "file")]; what is left out, for the log; why
+    nothing is installed when no unit is left, else None). None: no game-folder package."""
+    bases = [""]
+    tops = {r.split("/", 1)[0] for r in rels}
+    if len(tops) == 1 and all("/" in r for r in rels):
+        bases.append(f"{next(iter(tops))}/")
+    for base in bases:
+        sub = [r[len(base):] for r in rels if r.startswith(base)]
+        if any(r in MOD_MANIFESTS for r in sub):
+            continue  # a mod of its own at this level
+        if not any(r.startswith("greeneye/") and r.count("/") == 2 and r.endswith("/mod.json") for r in sub):
+            continue
+        present = set(sub)
+        units: list[tuple[str, str, str]] = []
+        left_out: list[str] = []
+        covered: set[str] = set()
+        client_only: list[str] = []
+        for root in LAYOUT_ROOTS:
+            names = sorted({r[len(root):].split("/", 1)[0] for r in sub if r.startswith(root) and len(r) > len(root)})
+            for name in names:
+                inner = f"{root}{name}"
+                files = [r for r in sub if r.startswith(f"{inner}/")]
+                if files:
+                    top = {f[len(inner) + 1:] for f in files if "/" not in f[len(inner) + 1:]}
+                    if not (top & set(MOD_MANIFESTS)) and not any(t.lower().endswith(".dll") for t in top):
+                        continue  # not a mod folder: one of the "other files"
+                    covered.update(files)
+                    if _client_only(root, top, lambda rel, cap: read(base + rel, cap), inner):
+                        client_only.append(inner)
+                        continue
+                    units.append((safe_rel_path(inner), base + inner, "tree"))
+                elif inner in present:
+                    low = name.lower()
+                    if not ((root == "kiln/mods/" and low.endswith(".kiln"))
+                            or (root in ("kiln/plugins/", "shroudlink_mods/") and low.endswith(".dll"))):
+                        continue
+                    covered.add(inner)
+                    if low.endswith(".dll") and is_greeneye_loader(read(base + inner, MAX_DLL_READ) or b""):
+                        left_out.append(f"{inner} ({GREENEYE_LOADER_WHY})")
+                        continue
+                    units.append((safe_rel_path(inner), base + inner, "file"))
+        if client_only:
+            left_out.append(f"{', '.join(client_only)} ({CLIENT_ONLY_WHY})")
+        others: list[str] = []
+        for r in sub:
+            if r in covered:
+                continue
+            if "/" not in r and r.lower().endswith(".dll") and is_greeneye_loader(read(base + r, MAX_DLL_READ) or b""):
+                left_out.append(f"{r} ({GREENEYE_LOADER_WHY})")
+            else:
+                others.append(r)
+        if others:
+            shown = ", ".join(others[:4]) + (", ..." if len(others) > 4 else "")
+            left_out.append(f"{len(others)} other file{'s' if len(others) != 1 else ''} ({shown}), kept in the source only")
+        none_why = None
+        if not units:
+            none_why = f"{CLIENT_ONLY_WHY} ({', '.join(client_only)})" if client_only else "no mod folder in its game-folder layout"
+        return base, units, left_out, none_why
+    return None
+
+
+def _zip_game_layout(zip_path: Path) -> tuple[str, list[tuple[str, str, str]], list[str], str | None] | None:
+    return game_layout([rel for _, rel in inspect_zip_entries(zip_path)], _zip_reader(zip_path))
+
+
+def _folder_game_layout(folder: Path) -> tuple[str, list[tuple[str, str, str]], list[str], str | None] | None:
+    return game_layout(_folder_files(folder), _folder_reader(folder))
+
 CRUCIBLE_API = "https://frostdev.io/kiln/crucible/api/v1"
 CRUCIBLE_CDN = "https://cdn.frostdev.io"
 CRUCIBLE_KEYS_B64 = ("3wedy1u9hKuyGh6UcRGBe1X8YvAiPyeALoIpVaBXK/s=",)
@@ -167,36 +468,45 @@ def extract_zip_safely(zip_path: Path, dest_dir: Path, strip_prefix: str = "") -
     return written
 
 
-def _classify_mod_json(mod_json_bytes: bytes, has_native_plugin_ini: bool = False) -> str:
-    """Return destination root ('emf/mods', 'kiln/eml/mods', or 'mods') from a mod.json."""
-    try:
-        doc = json.loads(mod_json_bytes.decode("utf-8-sig"))
-    except Exception:
+def _classify_mod_json(
+    mod_json_bytes: bytes,
+    has_native_plugin_ini: bool = False,
+    read: Any = None,
+    other_manifest: bool = False,
+) -> str:
+    """Return destination root ('greeneye', 'emf/mods', 'kiln/eml/mods', or 'mods') from a mod.json. `read(rel, cap)`
+    reads a file of the mod's folder: the DLL the mod.json names decides first (GreeneyeModStart: Greeneye Loader's,
+    whose plugin reads `greeneye/`; emf_mod_load: EMF's, `emf/mods/`), as in the launcher's Library. `other_manifest`:
+    the folder also has another engine's manifest (init.lua, flame.json, shroudtopia.json), so a `main` names no EMF
+    Lua mod."""
+    doc = _json_doc(mod_json_bytes)
+    if doc is None:
         return "mods"
-    if not isinstance(doc, dict):
-        return "mods"
+    dll = mod_json_dll(doc) if read is not None else None
+    exports = pe_exports(read(dll, MAX_DLL_READ) or b"") if dll is not None else None
+    if exports and GREENEYE_MOD_EXPORT in exports:
+        return "greeneye"
+    if exports and EMF_MOD_EXPORT in exports:
+        return "emf/mods"
     loader = str(doc.get("loader") or doc.get("engine") or "").strip().lower()
-    if loader == "emf" or "emfVersion" in doc:
+    if loader == "greeneye":
+        return "greeneye"
+    emf = doc.get("emf")
+    # EMF's own manifest key is "emf", the lowest EMF API version the mod needs (EMF src/core/manifest.cpp)
+    if loader == "emf" or "emfVersion" in doc or (isinstance(emf, int) and not isinstance(emf, bool)):
         return "emf/mods"
     if loader == "eml" or has_native_plugin_ini or "entryAssembly" in doc:
         return "kiln/eml/mods"
+    # an EMF Lua mod: "main" a .lua file and no "dll" (EMF refuses both); EMF's lua mod runs it from emf/mods (the
+    # launcher's emf_lua_manifest). A folder with another engine's manifest stays that engine's.
+    main = doc.get("main")
+    if isinstance(main, str) and main.strip().lower().endswith(".lua") and "dll" not in doc and not other_manifest:
+        return "emf/mods"
     return "mods"
 
 
 def _has_mod_manifest(folder: Path) -> bool:
-    return any(
-        (folder / name).is_file()
-        for name in (
-            "kiln.mod.json",
-            "kiln.native.json",
-            "native.json",
-            "pack.toml",
-            "mod.json",
-            "init.lua",
-            "flame.json",
-            "shroudtopia.json",
-        )
-    )
+    return any((folder / name).is_file() for name in MOD_MANIFESTS)
 
 
 def _classify_folder(folder: Path, explicit_root: str | None = None) -> str | None:
@@ -212,6 +522,8 @@ def _classify_folder(folder: Path, explicit_root: str | None = None) -> str | No
         return _classify_mod_json(
             (folder / "mod.json").read_bytes(),
             has_native_plugin_ini=(folder / "native-plugin.ini").is_file(),
+            read=_folder_reader(folder),
+            other_manifest=any((folder / n).is_file() for n in OTHER_ENGINE_MANIFESTS),
         )
     if (folder / "init.lua").is_file():
         return "shrouded_engine_tweaks/mods"
@@ -279,7 +591,13 @@ def _detect_zip_layout(zip_path: Path, explicit_root: str | None = None) -> tupl
         mod_rel = f"{strip_prefix}/mod.json" if strip_prefix else "mod.json"
         with zipfile.ZipFile(zip_path, "r") as zf:
             mod_bytes = zf.read(mod_rel)
-        root = _classify_mod_json(mod_bytes, has_native_plugin_ini=("native-plugin.ini" in norm_set))
+        zread = _zip_reader(zip_path)
+        root = _classify_mod_json(
+            mod_bytes,
+            has_native_plugin_ini=("native-plugin.ini" in norm_set),
+            read=lambda rel, cap: zread(f"{strip_prefix}/{rel}" if strip_prefix else rel, cap),
+            other_manifest=any(n in norm_set for n in OTHER_ENGINE_MANIFESTS),
+        )
         return (root, strip_prefix, dest_name)
     if "init.lua" in norm_set:
         return ("shrouded_engine_tweaks/mods", strip_prefix, dest_name)
@@ -295,175 +613,343 @@ def _detect_zip_layout(zip_path: Path, explicit_root: str | None = None) -> tupl
     raise ValueError(f"{zip_path.name}: could not identify mod type (no kiln.mod.json, mod.json, pack.toml, or .kiln)")
 
 
+# Game paths a kind folder in /data/mods may hold as the game folder has them (a game-folder package unpacked into
+# /data/mods: kiln/mods/<name>, kiln/native/<name>, kiln/plugins/<name>, emf/mods/<name>, ember/mods/<name>): each
+# names the kind of what is in it, as its own kind folder does.
+NESTED_KIND_ROOTS = frozenset(
+    r for r in ALLOWED_MOD_ROOTS if r.count("/") == 2 and r.split("/", 1)[0] in EXPLICIT_KIND_SUBDIRS
+)
+# Bump when the sync places a source somewhere else than before: `mods_in_sync` is then false until the next sync,
+# which moves what an older image placed.
+SYNC_RULES = 2
+
+
+def mod_sources(base: Path, strict: bool = True) -> list[tuple[str, Path, str | None]]:
+    """The sources in /data/mods (or in its .kiln-disabled): (path relative to `base`, path, explicit root). A source
+    is `<name>`, `<kind folder>/<name>`, or in a kind folder the game folder's own mod folder (`kiln/mods/<name>` and
+    the other NESTED_KIND_ROOTS). Dot names are left out. `strict`: a name safe_rel_path refuses raises (the sync);
+    else such names and links are left out."""
+    out: list[tuple[str, Path, str | None]] = []
+
+    def take(rel: str, path: Path, root: str | None) -> None:
+        if not strict:
+            if path.is_symlink():
+                return
+            try:
+                safe_rel_path(rel)
+            except ValueError:
+                return
+        else:
+            safe_rel_path(rel)
+        out.append((rel, path, root))
+
+    for item in sorted(base.iterdir(), key=lambda p: p.name):
+        if item.name.startswith(".") or (not strict and item.is_symlink()):
+            continue
+        kind = item.name.lower()
+        if not (item.is_dir() and kind in EXPLICIT_KIND_SUBDIRS and not _has_mod_manifest(item)):
+            take(item.name, item, None)
+            continue
+        for sub in sorted(item.iterdir(), key=lambda p: p.name):
+            if sub.name.startswith(".") or (not strict and sub.is_symlink()):
+                continue
+            nested = f"{kind}/{sub.name.lower()}"
+            if sub.is_dir() and f"{nested}/" in NESTED_KIND_ROOTS and not _has_mod_manifest(sub):
+                for leaf in sorted(sub.iterdir(), key=lambda p: p.name):
+                    if not leaf.name.startswith("."):
+                        take(f"{item.name}/{sub.name}/{leaf.name}", leaf, nested)
+                continue
+            take(f"{item.name}/{sub.name}", sub, EXPLICIT_KIND_SUBDIRS[kind])
+    return out
+
+
+def mods_signature(mods_dir: Path, protected: set[str] | None = None) -> str:
+    """What the sync of /data/mods depends on, cheaply: every name, size and change time under it (dot names left out,
+    as the sync skips them), the units it must not touch and SYNC_RULES. Files are not read."""
+    h = hashlib.sha256()
+    h.update(f"rules:{SYNC_RULES}\n".encode("utf-8"))
+    for dest in sorted(protected or ()):
+        h.update(f"protected:{dest}\n".encode("utf-8"))
+    if not mods_dir.is_dir():
+        h.update(b"none\n")
+        return h.hexdigest()
+    for dirpath, dirnames, filenames in os.walk(mods_dir, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        rel = Path(dirpath).relative_to(mods_dir).as_posix()
+        h.update(f"dir:{rel}\n".encode("utf-8", "surrogateescape"))
+        # a link to a folder is listed with the folders and never walked: it counts by its name and target (the sync
+        # refuses it, so it is a change all the same)
+        for name in dirnames:
+            link = os.path.join(dirpath, name)
+            if os.path.islink(link):
+                try:
+                    target = os.readlink(link)
+                except OSError:
+                    target = ""
+                h.update(f"link:{rel}/{name}:{target}\n".encode("utf-8", "surrogateescape"))
+        for name in sorted(filenames):
+            if name.startswith("."):
+                continue
+            try:
+                st = os.lstat(os.path.join(dirpath, name))
+            except OSError:
+                continue
+            h.update(f"{rel}/{name}:{st.st_size}:{st.st_mtime_ns}:{stat.S_IFMT(st.st_mode)}\n".encode("utf-8", "surrogateescape"))
+    return h.hexdigest()
+
+
+def _entry_dests(entry: Any) -> list[str]:
+    """The units a manifest entry placed: its `destRels` (a game-folder package's parts), else its `destRel`."""
+    if not isinstance(entry, dict):
+        return []
+    many = entry.get("destRels")
+    if isinstance(many, list) and many and all(isinstance(d, str) and d for d in many):
+        return [str(d) for d in many]
+    one = entry.get("destRel")
+    return [one] if isinstance(one, str) and one else []
+
+
+def _manifest_entry(fp: str, dests: list[str]) -> dict[str, Any]:
+    entry: dict[str, Any] = {"fingerprint": fp, "destRel": dests[0]}
+    if len(dests) > 1:
+        entry["destRels"] = list(dests)
+    return entry
+
+
+def _placed(server_dir: Path, prev: Any, fp: str, dests: list[tuple[str, bool]]) -> bool:
+    """Whether the manifest's entry for a source placed these units (rel, is a folder) from this fingerprint, and they
+    are all still there."""
+    if not isinstance(prev, dict) or prev.get("fingerprint") != fp or _entry_dests(prev) != [d for d, _ in dests]:
+        return False
+    return all((server_dir / d).is_dir() if tree else (server_dir / d).is_file() for d, tree in dests)
+
+
+def _write_package_file(dst_path: Path, data: bytes) -> None:
+    """Writes a file the sync took out of a package; a `.kiln` is checked as an archive first."""
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    if dst_path.name.lower().endswith(".kiln"):
+        with tempfile.NamedTemporaryFile(suffix=".kiln", dir=str(dst_path.parent)) as tmp_kiln:
+            tmp_kiln.write(data)
+            tmp_kiln.flush()
+            inspect_zip_entries(Path(tmp_kiln.name))
+    write_bytes_atomic(dst_path, data, mode=0o644)
+
+
+def _place_layout(
+    server_dir: Path,
+    src_path: Path,
+    units: list[tuple[str, str, str]],
+) -> None:
+    """Places a game-folder package's units (`game_layout`) in the server, each where its path in the package says."""
+    is_zip = src_path.is_file()
+    for unit, path, how in units:
+        dst_path = server_dir / _assert_allowed_mod_dest(unit)
+        if how == "tree":
+            if is_zip:
+                extract_zip_safely(src_path, dst_path, strip_prefix=path)
+            else:
+                copy_tree_no_links(src_path / path, dst_path)
+        elif is_zip:
+            with zipfile.ZipFile(src_path, "r") as zf:
+                _write_package_file(dst_path, zf.read(path))
+        else:
+            _write_package_file(dst_path, (src_path / path).read_bytes())
+
+
+def _source_plan(src_path: Path, explicit_root: str | None) -> tuple[str, Any]:
+    """How the sync places one /data/mods source:
+    - ("layout", (units, left_out)): a game-folder package (`game_layout`), units [(unit, path, "tree" | "file")];
+    - ("file", (unit, path in the zip or None)): one file (a .kiln, a .dll, or one taken out of a zip);
+    - ("zip", (unit, strip_prefix)): a zip extracted into a folder;
+    - ("dir", unit): a folder copied;
+    - ("skip", why): not placed.
+    Raises ValueError for an archive the sync refuses."""
+    name = src_path.name
+    low = name.lower()
+    if src_path.is_file():
+        if low.endswith(".kiln"):
+            inspect_zip_entries(src_path)
+            return ("file", (_assert_allowed_mod_dest(f"{explicit_root or 'kiln/mods'}/{name}"), None))
+        if low.endswith(".dll"):
+            if src_path.stat().st_size <= MAX_DLL_READ and is_greeneye_loader(src_path.read_bytes()):
+                return ("skip", GREENEYE_LOADER_WHY)
+            return ("file", (_assert_allowed_mod_dest(f"{explicit_root or 'kiln/plugins'}/{name}"), None))
+        if low.endswith(".zip"):
+            layout = _zip_game_layout(src_path)
+            if layout is not None:
+                _base, units, left_out, none_why = layout
+                if none_why is not None:
+                    return ("skip", none_why)
+                return ("layout", (units, left_out))
+            mode, strip_prefix, dest_name = _detect_zip_layout(src_path, explicit_root)
+            if mode == "kiln_pkg":
+                return ("file", (_assert_allowed_mod_dest(f"kiln/mods/{dest_name}"), strip_prefix))
+            if mode == "dll_plugin":
+                data = _zip_reader(src_path)(strip_prefix, MAX_DLL_READ)
+                if data is not None and is_greeneye_loader(data):
+                    return ("skip", GREENEYE_LOADER_WHY)
+                return ("file", (_assert_allowed_mod_dest(f"kiln/plugins/{dest_name}"), strip_prefix))
+            return ("zip", (_assert_allowed_mod_dest(f"{mode}/{dest_name}"), strip_prefix))
+        return ("skip", "unsupported file extension")
+    if src_path.is_dir():
+        layout = _folder_game_layout(src_path)
+        if layout is not None:
+            _base, units, left_out, none_why = layout
+            if none_why is not None:
+                return ("skip", none_why)
+            return ("layout", (units, left_out))
+        root = _classify_folder(src_path, explicit_root)
+        if root is None:
+            return ("skip", "no recognized mod manifest")
+        return ("dir", _assert_allowed_mod_dest(f"{root}/{name}"))
+    return ("skip", "not a file or folder")
+
+
+def _plan_units(plan: tuple[str, Any]) -> list[str]:
+    kind, what = plan
+    if kind == "layout":
+        return [u for u, _p, _h in what[0]]
+    if kind in ("file", "zip"):
+        return [what[0]]
+    if kind == "dir":
+        return [what]
+    return []
+
+
 def sync_mods_directory(
     server_dir: Path,
     mods_dir: Path,
     state_dir: Path,
     protected_dests: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Sync /data/mods/ entries safely into /data/server/, tracking removals via manifest."""
+    """Sync /data/mods/ entries safely into /data/server/, tracking removals via manifest.
+
+    A source becomes one unit in the server, or several: a game-folder package (`game_layout`, Greeneye's "Universal"
+    zips) places each of its mod folders where its path says (its manifest entry lists them in `destRels`). The
+    manifest also keeps `sourcesSig` (`mods_signature`, taken before the sources are read) for `mods_in_sync`."""
     manifest_path = state_dir / "mods-sync-manifest.json"
     prev_doc = read_json_optional(manifest_path) or {}
     prev_entries: dict[str, dict[str, Any]] = prev_doc.get("entries", {}) if isinstance(prev_doc, dict) else {}
+    if not isinstance(prev_entries, dict):
+        prev_entries = {}
     protected = protected_dests or set()
+    sources_sig = mods_signature(mods_dir, protected)
+
+    def remove_unit(rel_dst: str, why: str) -> bool:
+        try:
+            _assert_allowed_mod_dest(rel_dst)
+        except ValueError:
+            return False
+        target = server_dir / rel_dst
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        elif target.is_file() or target.is_symlink():
+            target.unlink()
+        else:
+            return False
+        log_info(f"Removed {rel_dst} ({why})")
+        return True
 
     if not mods_dir.exists():
         removed: list[str] = []
         for entry in prev_entries.values():
-            rel_dst = entry.get("destRel")
-            if not rel_dst or rel_dst in protected:
-                continue
-            try:
-                _assert_allowed_mod_dest(rel_dst)
-            except ValueError:
-                continue
-            target = server_dir / rel_dst
-            if target.is_dir():
-                shutil.rmtree(target)
-                removed.append(rel_dst)
-            elif target.is_file() or target.is_symlink():
-                target.unlink()
-                removed.append(rel_dst)
-        if prev_entries:
-            write_json_atomic(manifest_path, {"format": 1, "entries": {}})
-        return {"synced": [], "removed": removed, "skipped": []}
+            for rel_dst in _entry_dests(entry):
+                if rel_dst not in protected and remove_unit(rel_dst, f"{mods_dir} is gone"):
+                    removed.append(rel_dst)
+        write_json_atomic(manifest_path, {"format": 1, "entries": {}, "sourcesSig": sources_sig})
+        return {"synced": [], "removed": removed, "skipped": [], "leftOut": []}
 
     refuse_symlinks_tree(mods_dir)
-
-    candidates: list[tuple[str, Path, str | None]] = []
-    for item in sorted(mods_dir.iterdir(), key=lambda p: p.name):
-        if item.name.startswith("."):
-            continue
-        safe_rel_path(item.name)
-        if item.is_dir() and item.name.lower() in EXPLICIT_KIND_SUBDIRS and not _has_mod_manifest(item):
-            explicit_root = EXPLICIT_KIND_SUBDIRS[item.name.lower()]
-            for sub in sorted(item.iterdir(), key=lambda p: p.name):
-                if sub.name.startswith("."):
-                    continue
-                rel_src = f"{item.name}/{sub.name}"
-                safe_rel_path(rel_src)
-                candidates.append((rel_src, sub, explicit_root))
-        else:
-            candidates.append((item.name, item, None))
 
     new_entries: dict[str, dict[str, Any]] = {}
     synced: list[str] = []
     skipped: list[str] = []
+    left_out_all: list[str] = []
 
-    for rel_src, src_path, explicit_root in candidates:
+    for rel_src, src_path, explicit_root in mod_sources(mods_dir):
         try:
-            if src_path.is_file():
-                low = src_path.name.lower()
-                fp = sha256_file(src_path)
-                if low.endswith(".kiln"):
-                    inspect_zip_entries(src_path)
-                    dst_root = explicit_root or "kiln/mods"
-                    rel_dst = _assert_allowed_mod_dest(f"{dst_root}/{src_path.name}")
-                    dst_path = server_dir / rel_dst
-                    prev = prev_entries.get(rel_src)
-                    if prev and prev.get("fingerprint") == fp and prev.get("destRel") == rel_dst and dst_path.is_file():
-                        new_entries[rel_src] = prev
-                        continue
-                    dst_path.parent.mkdir(parents=True, exist_ok=True)
-                    write_bytes_atomic(dst_path, src_path.read_bytes(), mode=0o644)
-                    new_entries[rel_src] = {"fingerprint": fp, "destRel": rel_dst}
-                    synced.append(rel_dst)
-                elif low.endswith(".dll"):
-                    dst_root = explicit_root or "kiln/plugins"
-                    rel_dst = _assert_allowed_mod_dest(f"{dst_root}/{src_path.name}")
-                    dst_path = server_dir / rel_dst
-                    prev = prev_entries.get(rel_src)
-                    if prev and prev.get("fingerprint") == fp and prev.get("destRel") == rel_dst and dst_path.is_file():
-                        new_entries[rel_src] = prev
-                        continue
-                    dst_path.parent.mkdir(parents=True, exist_ok=True)
-                    write_bytes_atomic(dst_path, src_path.read_bytes(), mode=0o644)
-                    new_entries[rel_src] = {"fingerprint": fp, "destRel": rel_dst}
-                    synced.append(rel_dst)
-                elif low.endswith(".zip"):
-                    mode, strip_prefix, dest_name = _detect_zip_layout(src_path, explicit_root)
-                    if mode == "kiln_pkg":
-                        rel_dst = _assert_allowed_mod_dest(f"kiln/mods/{dest_name}")
-                        dst_path = server_dir / rel_dst
-                        prev = prev_entries.get(rel_src)
-                        if prev and prev.get("fingerprint") == fp and prev.get("destRel") == rel_dst and dst_path.is_file():
-                            new_entries[rel_src] = prev
-                            continue
-                        with zipfile.ZipFile(src_path, "r") as zf:
-                            data = zf.read(strip_prefix)
-                        dst_path.parent.mkdir(parents=True, exist_ok=True)
-                        with tempfile.NamedTemporaryFile(suffix=".kiln", dir=str(dst_path.parent)) as tmp_kiln:
-                            tmp_kiln.write(data)
-                            tmp_kiln.flush()
-                            inspect_zip_entries(Path(tmp_kiln.name))
-                        write_bytes_atomic(dst_path, data, mode=0o644)
-                        new_entries[rel_src] = {"fingerprint": fp, "destRel": rel_dst}
-                        synced.append(rel_dst)
-                    elif mode == "dll_plugin":
-                        rel_dst = _assert_allowed_mod_dest(f"kiln/plugins/{dest_name}")
-                        dst_path = server_dir / rel_dst
-                        prev = prev_entries.get(rel_src)
-                        if prev and prev.get("fingerprint") == fp and prev.get("destRel") == rel_dst and dst_path.is_file():
-                            new_entries[rel_src] = prev
-                            continue
-                        with zipfile.ZipFile(src_path, "r") as zf:
-                            data = zf.read(strip_prefix)
-                        write_bytes_atomic(dst_path, data, mode=0o644)
-                        new_entries[rel_src] = {"fingerprint": fp, "destRel": rel_dst}
-                        synced.append(rel_dst)
-                    else:
-                        rel_dst = _assert_allowed_mod_dest(f"{mode}/{dest_name}")
-                        dst_path = server_dir / rel_dst
-                        prev = prev_entries.get(rel_src)
-                        if prev and prev.get("fingerprint") == fp and prev.get("destRel") == rel_dst and dst_path.is_dir():
-                            new_entries[rel_src] = prev
-                            continue
-                        extract_zip_safely(src_path, dst_path, strip_prefix=strip_prefix)
-                        new_entries[rel_src] = {"fingerprint": fp, "destRel": rel_dst}
-                        synced.append(rel_dst)
-                else:
-                    skipped.append(f"{rel_src}: unsupported file extension")
-            elif src_path.is_dir():
-                dst_root = _classify_folder(src_path, explicit_root)
-                if dst_root is None:
-                    skipped.append(f"{rel_src}: no recognized mod manifest")
-                    continue
-                fp = _folder_fingerprint(src_path)
-                rel_dst = _assert_allowed_mod_dest(f"{dst_root}/{src_path.name}")
-                dst_path = server_dir / rel_dst
-                prev = prev_entries.get(rel_src)
-                if prev and prev.get("fingerprint") == fp and prev.get("destRel") == rel_dst and dst_path.is_dir():
+            plan = _source_plan(src_path, explicit_root)
+            kind, what = plan
+            if kind == "skip":
+                skipped.append(f"{rel_src}: {what}")
+                if what == GREENEYE_LOADER_WHY or what.startswith(CLIENT_ONLY_WHY):
+                    log_info(f"Not installing {rel_src}: {what}")
+                continue
+            fp = _folder_fingerprint(src_path) if src_path.is_dir() else sha256_file(src_path)
+            prev = prev_entries.get(rel_src)
+            if kind == "layout":
+                units, left_out = what
+                dests = [(u, how == "tree") for u, _p, how in units]
+                if _placed(server_dir, prev, fp, dests):
                     new_entries[rel_src] = prev
                     continue
+                _place_layout(server_dir, src_path, units)
+                placed = [u for u, _t in dests]
+                log_info(f"{rel_src}: a package laid out as the game folder; installed {', '.join(placed)}")
+                for note in left_out:
+                    log_info(f"{rel_src}: left out {note}")
+                left_out_all.extend(f"{rel_src}: {note}" for note in left_out)
+                new_entries[rel_src] = _manifest_entry(fp, placed)
+                synced.extend(placed)
+                continue
+            unit = _plan_units(plan)[0]
+            tree = kind in ("zip", "dir")
+            if _placed(server_dir, prev, fp, [(unit, tree)]):
+                new_entries[rel_src] = prev
+                continue
+            dst_path = server_dir / unit
+            if kind == "file":
+                inner = what[1]
+                if inner is None:  # a .kiln checked already (_source_plan), or a .dll
+                    write_bytes_atomic(dst_path, src_path.read_bytes(), mode=0o644)
+                else:
+                    with zipfile.ZipFile(src_path, "r") as zf:
+                        _write_package_file(dst_path, zf.read(inner))
+            elif kind == "zip":
+                extract_zip_safely(src_path, dst_path, strip_prefix=what[1])
+            else:
                 copy_tree_no_links(src_path, dst_path)
-                new_entries[rel_src] = {"fingerprint": fp, "destRel": rel_dst}
-                synced.append(rel_dst)
+            new_entries[rel_src] = _manifest_entry(fp, [unit])
+            synced.append(unit)
         except Exception as exc:
             log_warn(f"Skipping mod {rel_src!r}: {exc}")
             skipped.append(f"{rel_src}: {exc}")
 
-    active_dests = {v["destRel"] for v in new_entries.values()}
-    removed: list[str] = []
-    for old_src, old_entry in prev_entries.items():
-        old_dst = old_entry.get("destRel")
-        if not old_dst or old_dst in active_dests or old_dst in protected:
-            continue
-        try:
-            _assert_allowed_mod_dest(old_dst)
-        except ValueError:
-            continue
-        target = server_dir / old_dst
-        if target.is_dir():
-            shutil.rmtree(target)
-            removed.append(old_dst)
-            log_info(f"Removed deleted mod {old_dst} (no longer in {mods_dir})")
-        elif target.is_file() or target.is_symlink():
-            target.unlink()
-            removed.append(old_dst)
-            log_info(f"Removed deleted mod {old_dst} (no longer in {mods_dir})")
+    active_dests = {d for v in new_entries.values() for d in _entry_dests(v)}
+    removed = []
+    for old_entry in prev_entries.values():
+        for old_dst in _entry_dests(old_entry):
+            if old_dst in active_dests or old_dst in protected or old_dst in removed:
+                continue
+            if remove_unit(old_dst, f"no longer from {mods_dir}"):
+                removed.append(old_dst)
 
-    write_json_atomic(manifest_path, {"format": 1, "entries": new_entries})
-    return {"synced": synced, "removed": removed, "skipped": skipped}
+    write_json_atomic(manifest_path, {"format": 1, "entries": new_entries, "sourcesSig": sources_sig})
+    return {"synced": synced, "removed": removed, "skipped": skipped, "leftOut": left_out_all}
+
+
+def mods_in_sync(
+    server_dir: Path,
+    mods_dir: Path,
+    state_dir: Path,
+    protected_dests: set[str] | None = None,
+) -> bool:
+    """Whether the last mods sync is still current, cheaply: /data/mods unchanged since (`mods_signature`, as the
+    manifest keeps it) and every unit the manifest lists still in the server. Nothing is read but names and sizes."""
+    protected = protected_dests or set()
+    doc = read_json_optional(state_dir / "mods-sync-manifest.json") or {}
+    entries = doc.get("entries") if isinstance(doc, dict) else None
+    return (
+        isinstance(doc, dict)
+        and isinstance(entries, dict)
+        and doc.get("sourcesSig") == mods_signature(mods_dir, protected)
+        and all(
+            (server_dir / d).exists()
+            for entry in entries.values()
+            for d in _entry_dests(entry)
+            if d not in protected
+        )
+    )
 
 
 def parse_crucible_target(text: str) -> tuple[str, str] | None:
@@ -841,45 +1327,41 @@ def server_receipt_units(server_dir: Path) -> list[str]:
     return sorted(set(out))
 
 
+def source_dests(src_path: Path, explicit_root: str | None = None) -> list[str]:
+    """The units (relative to the server folder) a /data/mods source is synced to, as `sync_mods_directory` places
+    them: one, or a game-folder package's parts. Raises ValueError with the reason when the sync skips or refuses it
+    (also an archive it refuses); [] for what is not a mod at all (a readme)."""
+    plan = _source_plan(src_path, explicit_root)
+    if plan[0] == "skip":
+        if plan[1] in ("unsupported file extension", "not a file or folder", "no recognized mod manifest"):
+            return []
+        raise ValueError(plan[1])
+    return _plan_units(plan)
+
+
 def source_dest(src_path: Path, explicit_root: str | None = None) -> str | None:
-    """The unit (relative to the server folder) a /data/mods source is synced to, as `sync_mods_directory` places it.
-    None: the sync skips it (not a mod). Raises ValueError for an archive the sync refuses."""
-    name = src_path.name
-    low = name.lower()
-    if src_path.is_file():
-        if low.endswith(".kiln"):
-            inspect_zip_entries(src_path)
-            return _assert_allowed_mod_dest(f"{explicit_root or 'kiln/mods'}/{name}")
-        if low.endswith(".dll"):
-            return _assert_allowed_mod_dest(f"{explicit_root or 'kiln/plugins'}/{name}")
-        if low.endswith(".zip"):
-            mode, _strip, dest_name = _detect_zip_layout(src_path, explicit_root)
-            if mode == "kiln_pkg":
-                return _assert_allowed_mod_dest(f"kiln/mods/{dest_name}")
-            if mode == "dll_plugin":
-                return _assert_allowed_mod_dest(f"kiln/plugins/{dest_name}")
-            return _assert_allowed_mod_dest(f"{mode}/{dest_name}")
-        return None
-    if src_path.is_dir():
-        root = _classify_folder(src_path, explicit_root)
-        return _assert_allowed_mod_dest(f"{root}/{name}") if root is not None else None
-    return None
+    """The first unit `source_dests` names (None: none). Raises ValueError as it does."""
+    dests = source_dests(src_path, explicit_root)
+    return dests[0] if dests else None
 
 
 def _explicit_root_of(src_rel: str) -> str | None:
     parts = src_rel.split("/")
     if len(parts) == 2 and parts[0].lower() in EXPLICIT_KIND_SUBDIRS:
         return EXPLICIT_KIND_SUBDIRS[parts[0].lower()]
+    if len(parts) == 3 and f"{parts[0].lower()}/{parts[1].lower()}/" in NESTED_KIND_ROOTS:
+        return f"{parts[0].lower()}/{parts[1].lower()}"
     return None
 
 
 def _check_source_rel(src_rel: str) -> str:
-    """A source in /data/mods: `<name>` or `<kind folder>/<name>`, no dot names (the sync skips them)."""
+    """A source in /data/mods: `<name>`, `<kind folder>/<name>` or `<kind folder>/<game folder>/<name>`
+    (`mod_sources`), no dot names (the sync skips them)."""
     rel = safe_rel_path(src_rel)
     parts = rel.split("/")
     if any(p.startswith(".") for p in parts):
         raise ModChangeRefused("invalid", f"{rel}: a name starting with a dot is not a mod source")
-    if len(parts) > 2 or (len(parts) == 2 and parts[0].lower() not in EXPLICIT_KIND_SUBDIRS):
+    if len(parts) > 1 and _explicit_root_of(rel) is None:
         raise ModChangeRefused("invalid", f"{rel}: not a source the mods sync reads")
     return rel
 
@@ -939,49 +1421,42 @@ def kilnwarden_unit(state_dir: Path) -> str | None:
     return str(rel) if isinstance(rel, str) and rel else None
 
 
-def _manifest_entries(state_dir: Path) -> dict[str, str]:
-    """{source in /data/mods: unit} from the sync's manifest."""
+def _manifest_entries(state_dir: Path) -> dict[str, list[str]]:
+    """{source in /data/mods: its units} from the sync's manifest (a game-folder package has several)."""
     doc = read_json_optional(state_dir / "mods-sync-manifest.json") or {}
     entries = doc.get("entries", {}) if isinstance(doc, dict) else {}
-    out: dict[str, str] = {}
+    out: dict[str, list[str]] = {}
     if isinstance(entries, dict):
         for src, entry in sorted(entries.items()):
-            if isinstance(entry, dict) and isinstance(entry.get("destRel"), str):
-                out[str(src)] = entry["destRel"]
+            dests = _entry_dests(entry)
+            if dests:
+                out[str(src)] = dests
     return out
 
 
 def folder_units(state_dir: Path) -> dict[str, str]:
     """{unit: source in /data/mods} from the sync's manifest."""
     out: dict[str, str] = {}
-    for src, dest in _manifest_entries(state_dir).items():
-        out.setdefault(dest, src)
+    for src, dests in _manifest_entries(state_dir).items():
+        for dest in dests:
+            out.setdefault(dest, src)
     return out
 
 
 def disabled_units(mods_dir: Path) -> dict[str, str]:
     """{unit: source relative to /data/mods/.kiln-disabled}: the `folder` units switched off, laid out as in /data/mods
-    (`<name>` or `<kind folder>/<name>`). Links and what the sync would refuse are left out."""
+    (`mod_sources`); a game-folder package's units all name the same source. Links and what the sync would refuse are
+    left out."""
     base = mods_dir / DISABLED_DIR
     if base.is_symlink() or not base.is_dir():
         return {}
-    found: list[tuple[str, Path, str | None]] = []
-    for item in sorted(base.iterdir(), key=lambda p: p.name):
-        if item.name.startswith(".") or item.is_symlink():
-            continue
-        if item.is_dir() and item.name.lower() in EXPLICIT_KIND_SUBDIRS and not _has_mod_manifest(item):
-            for sub in sorted(item.iterdir(), key=lambda p: p.name):
-                if not sub.name.startswith(".") and not sub.is_symlink():
-                    found.append((f"{item.name}/{sub.name}", sub, EXPLICIT_KIND_SUBDIRS[item.name.lower()]))
-        else:
-            found.append((item.name, item, None))
     out: dict[str, str] = {}
-    for rel, path, root in found:
+    for rel, path, root in mod_sources(base, strict=False):
         try:
-            dest = source_dest(path, root)
+            dests = source_dests(path, root)
         except (ValueError, OSError, zipfile.BadZipFile):
             continue
-        if dest is not None:
+        for dest in dests:
             out.setdefault(dest, rel)
     return out
 
@@ -1029,30 +1504,36 @@ def _check_comes_back(
     kept: Path,
     src_rel: str,
     environ: dict[str, str] | None,
-) -> str | None:
-    """The unit a source moved back into /data/mods (`enable`, `put_back`) makes. Refused when that unit has another
-    owner: the sync would copy over a `modpack`, `kilnwarden` or `kiln` unit, a `server` unit (lane B's, never the
-    manager's), or the unit another /data/mods source makes already."""
+) -> list[str]:
+    """The units a source moved back into /data/mods (`enable`, `put_back`) makes. Refused when one of them has
+    another owner: the sync would copy over a `modpack`, `kilnwarden` or `kiln` unit, a `server` unit (lane B's, never
+    the manager's), or the unit another /data/mods source makes already."""
     try:
-        dest = source_dest(kept, _explicit_root_of(src_rel))
+        dests = source_dests(kept, _explicit_root_of(src_rel))
     except (ValueError, OSError, zipfile.BadZipFile):
-        return None  # the sync skips it: nothing in the server changes
-    if dest is None:
-        return None
-    owner = mod_owner(server_dir, mods_dir, state_dir, dest, environ)
-    origin = owner["origin"]
-    if origin in (ORIGIN_MODPACK, ORIGIN_KILNWARDEN, ORIGIN_KILN):
-        raise ModChangeRefused(origin, f"{dest} belongs to the {origin} now; {src_rel} stays where it is")
-    if origin == ORIGIN_SERVER and owner["exists"]:
-        raise ModChangeRefused(ORIGIN_SERVER, f"{dest} is in the server folder now (not from /data/mods); {src_rel} stays where it is")
-    if (
-        origin == ORIGIN_FOLDER
-        and not owner["disabled"]
-        and owner["srcRel"] != src_rel
-        and ((mods_dir / str(owner["srcRel"])).exists() or (mods_dir / str(owner["srcRel"])).is_symlink())
-    ):
-        raise ModChangeRefused("exists", f"{dest} comes from /data/mods/{owner['srcRel']} now; {src_rel} stays where it is")
-    return dest
+        return []  # the sync skips it: nothing in the server changes
+    for dest in dests:
+        owner = mod_owner(server_dir, mods_dir, state_dir, dest, environ)
+        origin = owner["origin"]
+        if origin in (ORIGIN_MODPACK, ORIGIN_KILNWARDEN, ORIGIN_KILN):
+            raise ModChangeRefused(origin, f"{dest} belongs to the {origin} now; {src_rel} stays where it is")
+        if origin == ORIGIN_SERVER and owner["exists"]:
+            raise ModChangeRefused(ORIGIN_SERVER, f"{dest} is in the server folder now (not from /data/mods); {src_rel} stays where it is")
+        if (
+            origin == ORIGIN_FOLDER
+            and not owner["disabled"]
+            and owner["srcRel"] != src_rel
+            and ((mods_dir / str(owner["srcRel"])).exists() or (mods_dir / str(owner["srcRel"])).is_symlink())
+        ):
+            raise ModChangeRefused("exists", f"{dest} comes from /data/mods/{owner['srcRel']} now; {src_rel} stays where it is")
+    return dests
+
+
+def _set_dests(result: dict[str, Any], dests: list[str]) -> None:
+    """A change's units: `dest` the first (or None), `dests` all of them when a game-folder package has several."""
+    result["dest"] = dests[0] if dests else None
+    if len(dests) > 1:
+        result["dests"] = list(dests)
 
 
 def _clean_stale_tmp(mods_dir: Path, older_than_s: float = 3600.0) -> None:
@@ -1201,13 +1682,13 @@ def change_mods(
                 result["dest"] = owner["dest"]
             else:
                 src_rel = _check_source_rel(str(req.get("src") or ""))
-                unit = _manifest_entries(state_dir).get(src_rel)
-                if unit is not None:
-                    # the same owners as by `dest`: removing this source makes the sync delete its unit's copy
+                units = _manifest_entries(state_dir).get(src_rel, [])
+                for unit in units:
+                    # the same owners as by `dest`: removing this source makes the sync delete its units' copies
                     owner = mod_owner(server_dir, mods_dir, state_dir, unit, environ)
                     if owner["origin"] != ORIGIN_FOLDER:
                         raise ModChangeRefused(owner["why"] or owner["origin"], f"{unit} is not from the host's mods folder ({owner['origin']})")
-                result["dest"] = unit
+                _set_dests(result, units)
             src = mods_dir / src_rel
             if src.exists() or src.is_symlink():
                 if action == "remove":
@@ -1237,7 +1718,7 @@ def change_mods(
             held = mods_dir / DISABLED_DIR / src_rel
             if not (held.exists() or held.is_symlink()):
                 raise ModChangeRefused("not-found", f"{src_rel} is not switched off")
-            result["dest"] = _check_comes_back(server_dir, mods_dir, state_dir, held, src_rel, environ)
+            _set_dests(result, _check_comes_back(server_dir, mods_dir, state_dir, held, src_rel, environ))
             _move(held, mods_dir / src_rel)
             _prune_empty(held.parent, mods_dir / DISABLED_DIR)
             result["changed"] = True
@@ -1252,7 +1733,7 @@ def change_mods(
             kept = mods_dir / REMOVED_DIR / name
             if not (kept.exists() or kept.is_symlink()):
                 raise ModChangeRefused("not-found", f"{name} is not in {REMOVED_DIR}")
-            result["dest"] = _check_comes_back(server_dir, mods_dir, state_dir, kept, src_rel, environ)
+            _set_dests(result, _check_comes_back(server_dir, mods_dir, state_dir, kept, src_rel, environ))
             _move(kept, mods_dir / src_rel)
             _prune_empty(kept.parent, mods_dir / REMOVED_DIR)
             result["changed"] = True
@@ -1281,27 +1762,33 @@ def change_mods(
             staged = tmp_dir / name
             _copy_upload(upload, uploads_dir, staged)
             try:
-                dest = source_dest(staged)
+                dests = source_dests(staged)
             except (ValueError, zipfile.BadZipFile) as exc:
                 raise ModChangeRefused("invalid", f"{name}: {exc}") from exc
-            if dest is None:
+            if not dests:
                 raise ModChangeRefused("invalid", f"{name}: not a mod the server takes")
-            result["dest"] = dest
-            owner = mod_owner(server_dir, mods_dir, state_dir, dest, environ)
-            if owner["origin"] in (ORIGIN_MODPACK, ORIGIN_KILNWARDEN, ORIGIN_KILN):
-                raise ModChangeRefused(owner["origin"], f"{dest} belongs to the {owner['origin']}; it cannot be replaced")
-            if owner["origin"] == ORIGIN_SERVER and owner["exists"]:
-                # control-port.md section 8: a `server` unit with the same destination is replaced in place (the daemon)
-                raise ModChangeRefused(ORIGIN_SERVER, f"{dest} is in the server folder, not from /data/mods; it is replaced there")
+            _set_dests(result, dests)
+            dest = dests[0]
+            owners = [mod_owner(server_dir, mods_dir, state_dir, d, environ) for d in dests]
+            for owner in owners:
+                if owner["origin"] in (ORIGIN_MODPACK, ORIGIN_KILNWARDEN, ORIGIN_KILN):
+                    raise ModChangeRefused(owner["origin"], f"{owner['dest']} belongs to the {owner['origin']}; it cannot be replaced")
+            for owner in owners:
+                if owner["origin"] == ORIGIN_SERVER and owner["exists"]:
+                    # control-port.md section 8: a `server` unit with the same destination is replaced in place (the
+                    # daemon; `dest` names it)
+                    result["dest"] = owner["dest"]
+                    raise ModChangeRefused(ORIGIN_SERVER, f"{owner['dest']} is in the server folder, not from /data/mods; it is replaced there")
             # what this replaces moves aside first: (where it is, where it goes in .kiln-removed/<stamp>/)
             away: list[tuple[Path, str]] = []
             if (mods_dir / name).exists() or (mods_dir / name).is_symlink():
                 away.append((mods_dir / name, name))
-            if owner["origin"] == ORIGIN_FOLDER and owner["srcRel"]:
-                s = _check_source_rel(str(owner["srcRel"]))
-                p = mods_dir / DISABLED_DIR / s if owner["disabled"] else mods_dir / s
-                if (p.exists() or p.is_symlink()) and all(q != p for q, _ in away):
-                    away.append((p, s))
+            for owner in owners:
+                if owner["origin"] == ORIGIN_FOLDER and owner["srcRel"]:
+                    s = _check_source_rel(str(owner["srcRel"]))
+                    p = mods_dir / DISABLED_DIR / s if owner["disabled"] else mods_dir / s
+                    if (p.exists() or p.is_symlink()) and all(q != p for q, _ in away):
+                        away.append((p, s))
             asked = req.get("dest")
             if isinstance(asked, str) and asked and asked != dest:
                 other = mod_owner(server_dir, mods_dir, state_dir, asked, environ)

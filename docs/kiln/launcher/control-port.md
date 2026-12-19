@@ -804,6 +804,7 @@ folder unreadable by the game's.
   - `state`;
   - `start {by}`, `stop {by, hold}`, `restore {name, by}`;
   - `mods_owner {dest}` and `mods_change {action, ...}`;
+  - `mods_sync` (since 33.18);
   - `config_owner {file}` and `settings_locks`.
 
   Section 16 has them as built.
@@ -818,7 +819,9 @@ folder unreadable by the game's.
 **`/data/mods` follows the control port** (the trap from the SSH lane's report). `mods_sync.py` copies `/data/mods`
 into the server at every start and on `kiln-sync`. It removes a copy whose source is gone, and copies again a source
 whose copy is missing. So every unit in the server has an **origin**, from the image's own records:
-- **`folder`**: `mods-sync-manifest.json` lists a source whose `destRel` is the unit.
+- **`folder`**: `mods-sync-manifest.json` lists a source whose `destRel` is the unit (or one of its `destRels`: a
+  package laid out as the game folder, a Greeneye "Universal" zip, places each of its mod folders as a unit of its own,
+  since 33.18; a change to any of them changes the source, so all of them).
 - **`modpack`**: the modpack sync's record lists it.
 - **`kilnwarden`**: the Kilnwarden install's protected folder.
 - **`kiln`**: a folder Kiln's receipt lists.
@@ -843,6 +846,14 @@ As built (lane B):
   backups. A name with a `/` goes back through the manager, any other through kiln-manage's undo.
 - The mod backups of `server` units live in `/data/state/kiln-data` (kiln-manage's data root for the daemon), not in
   the server folder.
+- **Hand changes (since 33.18).** Before `host.mods` reads the server folder, the daemon sends `mods_sync` when
+  `manager-state.json` says the manager is idle (running, stopped or held, no task): the manager syncs `/data/mods`
+  if it changed since the last sync (`sourcesSig` in the manifest: names, sizes and times, the protected units and
+  the sync's rules version) or a unit the manifest lists is gone from the server. A busy manager is not asked (the
+  list would wait); an idle one gets 5 s, then the list is read (a longer sync finishes on its own). An image
+  without the command answers "unknown command", which the daemon ignores. The launcher reads the list when the
+  card opens, on its refresh button and when the window comes back to the front. What the sync copies still takes
+  effect at the next start.
 - Uploads are the daemon's. `put` gets the staged file's absolute path, and the staged file is deleted when the op
   ends (answered, refused, failed or cancelled). The daemon removes leftovers when it starts.
 - The manager's refusal codes map to the wire's:
@@ -1176,7 +1187,7 @@ Test vector: `schema/fixtures/control/scram.json`, made by an independent implem
 |---|---|
 | `control.py` | `KILN_CONTROL_*` → `ControlSettings` (errors never quote a secret); the daemon's command and environment; the game's environment; the pin (SHA-256 of the SPKI); the loopback `GET /v1/health` probe (TLS 1.3); `ControlDaemon`: started before the game, 1 s backoff doubling to 60 s (back to 1 s after a minute up), restarted for a new kilnctl or new settings, stopped after the game, the banner. A new kilnctl from an update asked over the socket restarts it 5 s after the answer, not under it (lane E review) |
 | `manager.py` | The hold, `manager-state.json`, the socket commands, restore, `mods_change`, `manager.log`, `kiln-cmd start`, `stop` and `state`. The socket takes a thread per connection (at most 32); `state`, `mods_owner`, `config_owner` and `settings_locks` answer at once, also during an update; the others wait their turn on the main loop (up to 6 h) |
-| `mods_sync.py` | `mod_owner` (origins), `change_mods`, `source_dest`; the modpack sync records its `units` |
+| `mods_sync.py` | `mod_owner` (origins), `change_mods`, `source_dests`, `mods_in_sync`; packages laid out as the game folder (`game_layout`); the modpack sync records its `units` |
 | `config_sync.py` | `config_owner`, `settings_locks` |
 | `healthcheck.py` | Held is healthy; with the port on, the daemon must answer |
 | `updater.py` | Stages for `manager-state.json`: `check`, `stop`, `backup`, `steamcmd`, `kiln`, `packs`, `start`. An update that fails after it stopped a running server (the stop included) starts it again (stage `start`) on what it had, and still fails with its error (found end to end, lane E). The start after an update, failed or not, is skipped while the container stops or a hold is set |
@@ -1226,6 +1237,7 @@ daemon, `kiln-cmd`, and the game: the account is the boundary, section 8) and ro
 | `restore {name, by}` | `name`: an archive in `/data/backups` with the image's backup name. A safety backup (`pre-restore`; pruning waits until after), stop, restore, start unless held: `{ok, restored, safety, started, error?}` |
 | `mods_owner {dest}` | `{ok, dest, origin, src, srcRel, writable, why, exists, disabled}`. `dest` is relative to the server folder. `src` is absolute in the container and `srcRel` relative to `/data/mods` (`folder` units only). A `folder` unit switched off (no copy in the server, its source in `.kiln-disabled`) answers `disabled: true`, and its `srcRel` is relative to `.kiln-disabled` (what `enable` takes). The wire's `changeable` is `writable` |
 | `mods_change {action, src?, dest?, upload?, name?, by}` | `{ok, action, changed, synced, why, ...}` (below) |
+| `mods_sync` | Since 33.18. Waits its turn on the main loop. The mods sync when `/data/mods` changed since the last one (or a unit it placed is gone): `{ok, changed, synced, removed, skipped, leftOut}`; `changed: false` when nothing was read or written. A sync that failed (a link in `/data/mods`, a name the sync refuses) is not run again until the folder changes: `{ok: false, changed: false, error}` meanwhile |
 | `config_owner {file}` | `{ok, file, origin, src, srcRel, writable, why, exists}`. `origin` is `config` or `server`, and `file` is relative to the server folder. For `config`, the daemon writes `src` and the server's copy |
 | `settings_locks` | `{ok, mode, locked}` with dotted paths: `name`, `gameSettings.playerHealthFactor`, `userGroups.1.password`, or `userGroups` when `USER_GROUPS` sets all of them |
 
@@ -1254,7 +1266,8 @@ daemon, `kiln-cmd`, and the game: the account is the boundary, section 8) and ro
     of the unit the upload makes (also a switched-off one in `.kiln-disabled`), and the source of `dest` when that is
     a `folder` unit.
   - If something fails half way (a full disk), what moved aside moves back, and the answer says why.
-  - The answer has `dest`, `src` and `replaced`.
+  - The answer has `dest`, `src` and `replaced`; `dests` too when the upload makes several units (a package laid out
+    as the game folder; also in the answers of `remove`/`disable` by `src`, `enable` and `put_back`).
   - The disk guard is section 6's: twice the upload, plus 2 GiB, plus the save folder.
   - A `.kiln-tmp-*` folder older than an hour (a put the manager did not finish) is deleted at the next put.
 - **`why` codes:** `host-folder-read-only`, `modpack`, `kilnwarden`, `kiln`, `server`, `invalid`, `not-found`,
@@ -1284,7 +1297,7 @@ Tests: `python3 -m unittest discover -s docker/server/tests` (`test_control.py`,
 | `tasks` | `Tasks`: long host ops (`start(kind, by, exclusive, f)`, one exclusive task at a time, else 503 `busy`), `TaskHandle::stage`, the `host.tasks` topic; the running tasks and the newest 100 finished ones are kept |
 | `logs` | `tail` (the last lines, at most 5000), `Followers`: `host.log.<file>` pushes, following a log across restarts (a truncated or replaced file is read from its start) |
 | `host` | `Backend` (one trait per host kind), `Host<B>`: `HostOps` for lane A, the poll loop behind `host.state`, every `host.*` op, the stop countdown over KAP `broadcast`, restart through `server_restart` |
-| `host::docker` | `Docker`: the image's folders (`DockerPaths::from_env`), the manager socket (`state`, `start`, `stop`, `restore`, `update`, `mods_owner`, `mods_change`, `config_owner`, `settings_locks`), the refusal map, backups (list, import, delete); the archive checks both backends share (`check_archive`, `check_backup_upload`: the tar listing read strictly, the allowlisted layout, the caps, the unpacked size) |
+| `host::docker` | `Docker`: the image's folders (`DockerPaths::from_env`), the manager socket (`state`, `start`, `stop`, `restore`, `update`, `mods_owner`, `mods_change`, `mods_sync`, `config_owner`, `settings_locks`), the refusal map, backups (list, import, delete); the archive checks both backends share (`check_archive`, `check_backup_upload`: the tar listing read strictly, the allowlisted layout, the caps, the unpacked size) |
 | `host::kilnctl` | `Kilnctl`: systemd user units or `kilnctl start/stop/update`, `held.json`, kilnctl backups, mods through `host::local` |
 | `host::local` | kiln-manage's server mod code (`manage::remove/switch/undo/backups`, `add::add_with`) behind the backends, `Consent` |
 | `ops` | the settings and config ops shared by both backends (`settings_get` with redaction, `settings_set`, `config_files`, `config_get`, `config_put`) |

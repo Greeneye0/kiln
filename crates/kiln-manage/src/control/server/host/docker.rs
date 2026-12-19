@@ -37,6 +37,8 @@ pub fn held_update(a: &Value) -> Option<String> {
 pub const QUICK: Duration = Duration::from_secs(10);
 /// A command that runs the server or copies the world (start, stop, update, backup, restore).
 pub const LONG: Duration = Duration::from_secs(2 * 60 * 60);
+/// `mods_sync` before the mod list: the manager compares names and sizes only, unless `/data/mods` changed.
+const MODS_SYNC: Duration = Duration::from_secs(5);
 /// `manager-state.json` is small; a larger one is not read.
 const MAX_STATE_FILE: u64 = 64 * 1024;
 
@@ -163,6 +165,23 @@ impl Docker {
     async fn change(&self, req: Value) -> OpResult {
         self.manager(req, LONG).await
     }
+
+    /// Before the mod list: the manager's `mods_sync`, so what the host changed in `/data/mods` by hand (while the
+    /// server runs) shows now, not at the next start. Asked only of an idle manager (no task, not starting or
+    /// stopping): a busy one would hold the list up. A failure (an image older than the command, no answer in time)
+    /// leaves the list as the server folder has it.
+    async fn sync_mods_folder(&self) {
+        let file = self.paths.state_file();
+        let idle = match blocking(move || read_small(&file)).await {
+            Ok(Some(v)) => info_of(&v).is_some_and(|i| {
+                i.task.is_none() && matches!(i.snapshot.state, HostState::Running | HostState::Stopped | HostState::Held)
+            }),
+            _ => false,
+        };
+        if idle {
+            let _ = self.manager(json!({"cmd": "mods_sync"}), MODS_SYNC).await;
+        }
+    }
 }
 
 /// A manager answer as an op result. A refusal is `{ok: false, error, why, detail?}` (lane C's `why` codes: `invalid`,
@@ -206,6 +225,17 @@ pub fn answer(cmd: &str, a: Value) -> OpResult {
 /// at its top, or one in these.
 pub const KIND_SUBDIRS: &[&str] = &["kiln", "native", "plugins", "eml", "emf", "shroudforge", "flame", "shroudtopia", "enshwick", "set", "greeneye", "shroudlink", "ember"];
 
+/// The game folder's own mod folders a kind folder may hold, as a package laid out as the game folder has them
+/// unpacked into `/data/mods` (`mods_sync.py` `NESTED_KIND_ROOTS`): a source in one is `<kind>/<folder>/<name>`.
+const NESTED_KIND_SUBDIRS: &[&str] = &["kiln/mods", "kiln/native", "kiln/plugins", "emf/mods", "ember/mods"];
+
+/// The files that make a folder a mod of its own (`mods_sync.py` `MOD_MANIFESTS`): a kind folder with one is a source.
+const MOD_MANIFESTS: &[&str] = &["kiln.mod.json", "kiln.native.json", "native.json", "pack.toml", "mod.json", "init.lua", "flame.json", "shroudtopia.json"];
+
+fn has_mod_manifest(dir: &Path) -> bool {
+    MOD_MANIFESTS.iter().any(|m| dir.join(m).is_file())
+}
+
 /// The sources below a folder of `/data/mods` (`.kiln-disabled`, `.kiln-removed/<stamp>`), as `srcRel`s (blocking).
 pub fn sources_in(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
@@ -224,10 +254,18 @@ pub fn sources_in(dir: &Path) -> Vec<String> {
         v
     };
     for (n, is_dir) in names(dir) {
-        if is_dir && KIND_SUBDIRS.contains(&n.to_ascii_lowercase().as_str()) {
-            out.extend(names(&dir.join(&n)).into_iter().map(|(m, _)| format!("{n}/{m}")));
-        } else {
+        let kind = n.to_ascii_lowercase();
+        if !(is_dir && KIND_SUBDIRS.contains(&kind.as_str()) && !has_mod_manifest(&dir.join(&n))) {
             out.push(n);
+            continue;
+        }
+        for (m, sub_dir) in names(&dir.join(&n)) {
+            let nested = format!("{kind}/{}", m.to_ascii_lowercase());
+            if sub_dir && NESTED_KIND_SUBDIRS.contains(&nested.as_str()) && !has_mod_manifest(&dir.join(&n).join(&m)) {
+                out.extend(names(&dir.join(&n).join(&m)).into_iter().map(|(leaf, _)| format!("{n}/{m}/{leaf}")));
+            } else {
+                out.push(format!("{n}/{m}"));
+            }
         }
     }
     out
@@ -785,6 +823,7 @@ impl Backend for Docker {
 
     fn mods(&self) -> BoxFut<'_, OpResult> {
         Box::pin(async move {
+            self.sync_mods_folder().await;
             let inst = self.instance.clone();
             let list = blocking(move || local::list(&inst)).await??;
             let mut out = Vec::with_capacity(list.len());

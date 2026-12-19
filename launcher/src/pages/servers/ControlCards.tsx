@@ -5,7 +5,7 @@
 // host's environment sets are locked), and Access for the owner (logins with their roles, passwords made on this PC
 // and never sent, tokens for scripts shown once, the audit log). Roles are picked, never typed.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Lock, MoreHorizontal } from "lucide-react";
+import { Copy, Lock, MoreHorizontal, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { LibraryEntry, LibraryRef } from "../../api/commands";
 import { useLibrary } from "../../api/hooks";
@@ -112,7 +112,9 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   const t = useT();
   const qc = useQueryClient();
   const may = can(status.control.role);
-  const mods = useQuery({ queryKey: ck.mods(id), queryFn: () => hostMods(id), ...whenFull });
+  // read again when the launcher comes back to the front: the host may have changed the server's mods folder by hand
+  // (the image syncs it when the list is read)
+  const mods = useQuery({ queryKey: ck.mods(id), queryFn: () => hostMods(id), ...whenFull, refetchOnWindowFocus: true });
   const removed = useQuery({ queryKey: ck.removed(id), queryFn: () => hostRemoved(id), ...whenFull, enabled: may.operate });
   const [busy, setBusy] = useState<string | null>(null);
   const [removing, setRemoving] = useState<HostMod | null>(null);
@@ -144,11 +146,15 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   const have = new Set(list.map((m) => m.id));
   return (
     <Card title={t("servers.control.mods.title")} data-testid="control-mods" sub={mods.data ? t("servers.control.mods.sub", { count: list.length }) : undefined}
-      actions={may.operate ? <div className="k-row" style={{ gap: 8 }}>
-        <Button onClick={() => setLibrary(true)} data-testid="control-mods-library">{t("servers.control.mods.fromLibrary")}</Button>
-        <Button onClick={() => void addFile()} data-testid="control-mods-file">{t("servers.control.mods.addFile")}</Button>
-        {!!removed.data?.length && <Button variant="ghost" onClick={() => setPutBack(true)} data-testid="control-mods-putback">{t("servers.control.mods.putBack", { count: removed.data.length })}</Button>}
-      </div> : undefined}>
+      actions={<div className="k-row" style={{ gap: 8 }}>
+        <IconButton size="s" label={t("common.refresh")} icon={<RefreshCw />} disabled={mods.isFetching} data-testid="control-mods-refresh"
+          onClick={() => { void mods.refetch(); if (may.operate) void removed.refetch(); }} />
+        {may.operate && <>
+          <Button onClick={() => setLibrary(true)} data-testid="control-mods-library">{t("servers.control.mods.fromLibrary")}</Button>
+          <Button onClick={() => void addFile()} data-testid="control-mods-file">{t("servers.control.mods.addFile")}</Button>
+          {!!removed.data?.length && <Button variant="ghost" onClick={() => setPutBack(true)} data-testid="control-mods-putback">{t("servers.control.mods.putBack", { count: removed.data.length })}</Button>}
+        </>}
+      </div>}>
       {mods.isLoading ? <Loading q={mods} /> : mods.error ? <Banner tone="err" title={t("servers.control.mods.readFailed")}>{(mods.error as { message?: string }).message}</Banner> : !list.length ? (
         <EmptyState title={t("servers.control.mods.none")} />
       ) : (

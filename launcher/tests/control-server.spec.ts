@@ -135,6 +135,11 @@ test("mods: the host's own are locked and say why; one switched off, removed and
   await expect(mods.getByTestId("control-mod-better-chests")).toBeVisible();
   const ops = (await mock<Call[]>(page, "calls")).map((x) => x.op);
   expect(ops).toEqual(expect.arrayContaining(["host.mods_set_enabled", "host.mods_remove", "host.mods_put_back"]));
+  // refresh reads the list again (a Docker image syncs what the host changed in its mods folder by hand first)
+  const reads = async () => (await mock<Call[]>(page, "calls")).filter((x) => x.op === "host.mods").length;
+  const before = await reads();
+  await mods.getByTestId("control-mods-refresh").click();
+  await expect.poll(reads).toBeGreaterThan(before);
 });
 
 test("settings: the host's locked keys cannot be changed; a change is one path each", async ({ page }) => {
@@ -234,6 +239,7 @@ test("a viewer sees the state and logs, and nothing to change", async ({ page })
   await expect(page.getByTestId("control-viewer-note")).toBeVisible();
   for (const id of ["control-stop", "control-restart", "control-start", "control-update", "control-access", "control-mods-library", "control-backup-create"]) await expect(page.getByTestId(id)).toHaveCount(0);
   await expect(page.getByTestId("control-mod-better-chests").getByRole("switch")).toHaveCount(0);
+  await expect(page.getByTestId("control-mods-refresh")).toBeVisible();
   const logs = page.getByTestId("control-logs");
   await expect(logs.getByRole("radio", { name: "Manager" })).toHaveCount(0);
   await logs.getByRole("radio", { name: "Kiln" }).click();
