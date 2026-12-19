@@ -391,7 +391,8 @@
   color: var(--k-text-0); background: color-mix(in srgb, var(--k-ember-400) 30%, transparent); box-shadow: inset 0 0 0 1px var(--k-ember-400); }
 .ke-lv-note-act:hover { background: color-mix(in srgb, var(--k-ember-400) 42%, transparent); }
 .ke-lv-note-act:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
-.ke-lv-note-bar { flex: 1 0 100%; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--k-line) 80%, transparent); }
+/* the progress bar goes last (order), on its own row under the sentence and its button: three rows covered the character's head */
+.ke-lv-note-bar { order: 1; flex: 1 0 100%; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--k-line) 80%, transparent); }
 .ke-lv-note-bar > span { display: block; height: 100%; background: var(--k-ember-400); transition: width .3s linear; }
 .ke-lv-note.compact { top: auto; bottom: 6px; left: 6px; right: 6px; padding: 4px 6px; font-size: 11px; line-height: 1.25; border-radius: 7px; }
 @media (prefers-reduced-motion: reduce) {
