@@ -39,12 +39,17 @@ _Static_assert(offsetof(KilnVisualColors, color0) == 0, "color0");
 _Static_assert(offsetof(KilnVisualColors, color1) == 4, "color1");
 _Static_assert(offsetof(KilnVisualColors, color2) == 8, "color2");
 _Static_assert(offsetof(KilnVisualColors, reserved) == 12, "reserved");
-_Static_assert(sizeof(KilnVisualsApi) == 128 && offsetof(KilnVisualsApi, creature_drawables) == 96 &&
+_Static_assert(sizeof(KilnVisualsApi) == 136 && offsetof(KilnVisualsApi, creature_drawables) == 96 &&
                offsetof(KilnVisualsApi, attachment_current) == 104 && offsetof(KilnVisualsApi, hide_attachments) == 112,
                "v2 with the independent visibility tail");
 _Static_assert(offsetof(KilnVisualsApi, model_bounds) == 120 && sizeof(KilnVisualsModelBox) == 24 &&
                offsetof(KilnVisualsModelBox, local_max) == 12, "portable model box");
 _Static_assert(sizeof(KilnVisualsAttachmentHide) == 240, "attachment plus expiry");
+_Static_assert(offsetof(KilnVisualsApi, body_shapes) == 128, "body_shapes slot (char-1b-body)");
+_Static_assert(sizeof(KilnVisualsBodyShape) == 16 && offsetof(KilnVisualsBodyShape, height) == 4 &&
+               offsetof(KilnVisualsBodyShape, width) == 8 && offsetof(KilnVisualsBodyShape, labels) == 12,
+               "KilnVisualsBodyShape layout");
+_Static_assert(KILN_VISUALS_BODY_REPLACE == 1u, "BODY_REPLACE flag");
 _Static_assert(offsetof(KilnVisualsApi, creature_attachments) == 88, "creature_attachments slot (33.x)");
 _Static_assert(sizeof(KilnVisualsAttachment) == 232, "KilnVisualsAttachment size == 232");
 _Static_assert(offsetof(KilnVisualsAttachment, child) == 4, "child");

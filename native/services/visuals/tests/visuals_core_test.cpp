@@ -1880,6 +1880,179 @@ uint32_t host_gradient_lookup(const void* registry, uint32_t color_id, void*) {
     return it != g_fake_gradients.end() ? it->second : 0u;
 }
 
+// ---- preview body tints (char-1b-body): the body records 0..14 take the skin, eyebrow and eye colours the world draws ----
+void test_preview_body_tints() {
+    kvis::VisualLayout layout = make_preview_layout();
+    layout.preview_body_count = 15;
+    kvis::Store store;
+    store.color_copies().set_clock(&test_clock);
+    g_test_now_ms = 1000;
+    FakeWorld world;
+    kvis::VisualMemOps mem{host_copy_in, host_copy_out, host_current_entity_id, host_item_registry_find, &world};
+
+    FakeColorItem helm{};
+    helm.base.item_id = 10;
+    world.items[helm.base.item_id] = &helm.base;
+    world.base_slots[15].item_id = helm.base.item_id;
+    world.base_slots[15].item_info = &helm.base;
+
+    int ctx_a = 1, ctx_b = 2, ctx_c = 3, reg = 5;
+    const uint32_t ent_a = 51, ent_b = 52, ent_c = 53;
+    world.ctx_entities[&ctx_a] = ent_a;
+    world.ctx_entities[&ctx_b] = ent_b;
+    world.ctx_entities[&ctx_c] = ent_c;
+
+    const KilnOwner owner = 9;
+    // Entity A: skin and eye only (the eyebrows stay the game's), no equipment override at all.
+    KilnVisualOverride skin = make_ov(ent_a, KILN_VISUAL_SKIN, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS);
+    KilnVisualOverride eye = make_ov(ent_a, KILN_VISUAL_EYES, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS);
+    const KilnVisualColors skin_c = make_colors(0xff7090c0u, 0xdeadbeefu, 0xdeadbeefu);
+    const KilnVisualColors eye_c = make_colors(0xff20a020u, 0xdeadbeefu, 0xdeadbeefu);
+    CHECK_EQ(store.set_ex(owner, &skin, &skin_c), KILN_OK);
+    CHECK_EQ(store.set_ex(owner, &eye, &eye_c), KILN_OK);
+    // Entity B: an eyebrow colour and a coloured helmet (the equipment path stashes both).
+    KilnVisualOverride brow = make_ov(ent_b, KILN_VISUAL_EYEBROWS, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS);
+    const KilnVisualColors brow_c = make_colors(0xff101010u, 0, 0);
+    KilnVisualOverride head = make_ov(ent_b, KILN_VISUAL_HEAD, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS);
+    const KilnVisualColors helm_c = make_colors(0xff00ff00u, 0xff010203u, 0x80405060u);
+    CHECK_EQ(store.set_ex(owner, &brow, &brow_c), KILN_OK);
+    CHECK_EQ(store.set_ex(owner, &head, &helm_c), KILN_OK);
+    // Entity C: eyebrows KEEP without colours (changes nothing).
+    KilnVisualOverride plain = make_ov(ent_c, KILN_VISUAL_EYEBROWS, KILN_VISUAL_KEEP);
+    CHECK_EQ(store.set(owner, &plain), KILN_OK);
+
+    kvis::GameVisualSlot out[24]{};
+    kvis::GameVisualSpan span{out, 24};
+    kvis::GameVisualSlot before[24]{};
+    auto resolve = [&](const void* ctx, const kvis::VisualLayout& l) {
+        FakeResolveParams params{ctx, &reg};
+        uint32_t hide = 0, blend = 0;
+        std::memset(out, 0, sizeof(out));
+        store.apply_equipment_visuals(l, mem, &span, &hide, &blend, &params, fake_orig_resolve, &world);
+    };
+    // What AppearancePrefix leaves for a character with a CharacterSetup: body records with a model and the game's colours
+    // (flag set) except `no_model`, and `no_flag` drawing a model without colours.
+    FakeRecord records[24];
+    const uint32_t no_model = 2, no_flag = 7;
+    auto fill_body = [&] {
+        fill_records(records, 99);
+        for (uint32_t j = 0; j < 15; ++j) {
+            if (j != no_model) records[j].guid[5] = static_cast<uint8_t>(0x10 + j);
+            records[j].has_colors = j == no_flag ? 0 : 1;
+        }
+    };
+    auto game_colours = [&](uint32_t j) {
+        return records[j].color0 == kSentinel + j && records[j].color1 == kSentinel + 0x100u + j &&
+               records[j].color2 == kSentinel + 0x200u + j;
+    };
+
+    // A: no equipment override, so the slots stay exactly the game's, yet the body records take skin and eye.
+    fill_body();
+    resolve(&ctx_a, layout);
+    std::memset(before, 0, sizeof(before));
+    {
+        FakeResolveParams params{&ctx_a, &reg};
+        uint32_t hide = 0, blend = 0;
+        kvis::GameVisualSpan sb{before, 24};
+        fake_orig_resolve(&sb, &hide, &blend, &params, &world);
+    }
+    CHECK(std::memcmp(out, before, sizeof(out)) == 0);
+    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 13u);
+    for (uint32_t j = 0; j < 15; ++j) {
+        if (j == no_model || j == no_flag) {
+            CHECK(game_colours(j));
+            continue;
+        }
+        CHECK_EQ(records[j].color0, skin_c.color0);
+        CHECK_EQ(records[j].color1, kSentinel + 0x100u + j);  // the eyebrows were not set: the game's stay
+        CHECK_EQ(records[j].color2, eye_c.color0);
+        CHECK(records[j].has_colors == 1);
+    }
+    CHECK(record_untouched(records[no_flag], no_flag));
+    for (uint32_t j = 15; j < 24; ++j) CHECK(record_untouched(records[j], j));
+    // Used once.
+    fill_body();
+    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    CHECK(game_colours(0));
+
+    // B: the equipment path stashes the body tints too; the helmet record takes its own colours.
+    fill_body();
+    records[15].guid[3] = 0x4f;
+    resolve(&ctx_b, layout);
+    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 14u);
+    CHECK(record_has(records[15], helm_c));
+    CHECK_EQ(records[0].color1, brow_c.color0);
+    CHECK_EQ(records[0].color0, kSentinel + 0u);
+    CHECK_EQ(records[0].color2, kSentinel + 0x200u);
+    CHECK(game_colours(no_model));
+
+    // C: KEEP without colours leaves nothing for the preview; neither does a later resolve of an untouched entity.
+    fill_body();
+    resolve(&ctx_c, layout);
+    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    resolve(&ctx_a, layout);
+    resolve(&ctx_c, layout);
+    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    for (uint32_t j = 0; j < 15; ++j) CHECK(game_colours(j));
+
+    // Another array is not ours; discard drops the tints; another thread cannot take them.
+    kvis::GameVisualSlot other[24]{};
+    resolve(&ctx_a, layout);
+    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), other), 0u);
+    resolve(&ctx_a, layout);
+    kvis::discard_preview_colors();
+    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    resolve(&ctx_a, layout);
+    uint32_t other_thread = 99;
+    std::thread th([&] {
+        other_thread = kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out);
+    });
+    th.join();
+    CHECK_EQ(other_thread, 0u);
+    for (uint32_t j = 0; j < 15; ++j) CHECK(game_colours(j));
+    kvis::discard_preview_colors();
+
+    // Off: no body range (a build without body/slot.body_last, or visuals.body_colors off) or no preview layout: an entity
+    // with only body tints is not even taken by the resolve hook, and the records stay the game's.
+    kvis::VisualLayout no_body = layout;
+    no_body.preview_body_count = 0;
+    resolve(&ctx_a, no_body);
+    CHECK_EQ(kvis::apply_preview_colors(no_body, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    kvis::VisualLayout no_preview = layout;
+    no_preview.preview_valid = false;
+    resolve(&ctx_a, no_preview);
+    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    for (uint32_t j = 0; j < 15; ++j) CHECK(game_colours(j));
+    // A body range past the record count is clamped to it: records 0..9 only (minus the one without a model and the one
+    // without colours).
+    kvis::VisualLayout wide = layout;
+    wide.preview_body_count = 40;
+    wide.preview_record_count = 10;
+    fill_body();
+    resolve(&ctx_a, wide);
+    CHECK_EQ(kvis::apply_preview_colors(wide, mem, reinterpret_cast<uintptr_t>(records), out), 8u);
+    CHECK_EQ(records[9].color0, skin_c.color0);
+    for (uint32_t j = 10; j < 15; ++j) CHECK(game_colours(j));
+
+    // Unreadable memory writes nothing.
+    fill_body();
+    resolve(&ctx_a, layout);
+    world.fail_mem = true;
+    CHECK_EQ(kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out), 0u);
+    world.fail_mem = false;
+    for (uint32_t j = 0; j < 15; ++j) CHECK(game_colours(j));
+
+    // No allocation per frame for a tints-only entity.
+    resolve(&ctx_a, layout);
+    kvis::discard_preview_colors();
+    g_alloc_count.store(0);
+    g_count_allocs.store(true);
+    resolve(&ctx_a, layout);
+    (void)kvis::apply_preview_colors(layout, mem, reinterpret_cast<uintptr_t>(records), out);
+    g_count_allocs.store(false);
+    CHECK_EQ(g_alloc_count.load(), 0u);
+}
+
 void test_body_slots() {
     kvis::Store store;
     const KilnOwner owner = 11;
@@ -2175,6 +2348,7 @@ int main(int argc, char** argv) {
         test_color_copy_cap();
         test_color_copy_reclaim_clock_order();
         test_preview_colors();
+        test_preview_body_tints();
         test_body_slots();
         test_body_style_and_colour_layering();
     }

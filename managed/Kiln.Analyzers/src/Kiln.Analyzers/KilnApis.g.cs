@@ -261,6 +261,9 @@ internal static partial class KilnApis
         "M:Kiln.Camera.Set(Kiln.EntityId,Kiln.CameraOverride)", // Camera.Set(EntityId, CameraOverride): Services.RequireTickThread
         "M:Kiln.Camera.SetMode(Kiln.EntityId,Kiln.CameraMode,System.TimeSpan,Kiln.CameraTransitionOverride,System.Int32)", // Camera.SetMode(EntityId, CameraMode, TimeSpan, CameraTransitionOverride, int): Services.RequireTickThread
         "M:Kiln.Camera.Update(Kiln.CameraLease,Kiln.CameraOverride,Kiln.CameraUpdateTiming)", // Camera.Update(CameraLease, CameraOverride, CameraUpdateTiming): via Camera.RequireLeaseThread(CameraLease, string)
+        "M:Kiln.CharacterBody.Of(Kiln.EntityId)", // CharacterBody.Of(EntityId): via Appearance.Of(EntityId)
+        "M:Kiln.CharacterBody.Reset(Kiln.EntityId)", // CharacterBody.Reset(EntityId): via CharacterBody.Set(EntityId, BodyShape)
+        "M:Kiln.CharacterBody.Set(Kiln.EntityId,Kiln.BodyShape)", // CharacterBody.Set(EntityId, BodyShape): via AppearanceRuntime.SetShape(EntityId, BodyShape)
         "M:Kiln.CharacterData.Carried.Contains(Kiln.CharacterKey,System.String)", // CharacterData.Carried.Contains(CharacterKey, string): via CharacterStore.Contains(string, CharacterKey, string, string)
         "M:Kiln.CharacterData.Carried.Get``1(Kiln.CharacterKey,System.String)", // CharacterData.Carried.Get<T>(CharacterKey, string): via CharacterStore.Get<T>(string, CharacterKey, string, string)
         "M:Kiln.CharacterData.Carried.Get``1(Kiln.EntityId,System.String)", // CharacterData.Carried.Get<T>(EntityId, string): via CharacterData.Carried.Get<T>(CharacterKey, string)

@@ -428,7 +428,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_villager_guard.h `KilnVillagerGuardApi.status` @32 `0.2.30` — any thread.
 
 ## services/kiln_visuals.h — service `kiln.visuals`
-### KilnVisualsApi — 128 bytes
+### KilnVisualsApi — 136 bytes
 - kiln_visuals.h `KilnVisualsApi.set` @8 `0.2.51`
 - kiln_visuals.h `KilnVisualsApi.set_batch` @16 `0.2.51`
 - kiln_visuals.h `KilnVisualsApi.clear_slot` @24 `0.2.51`
@@ -444,6 +444,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_visuals.h `KilnVisualsApi.attachment_current` @104 `0.2.63` — Server tick.
 - kiln_visuals.h `KilnVisualsApi.hide_attachments` @112 `0.2.63` — Client presentation only.
 - kiln_visuals.h `KilnVisualsApi.model_bounds` @120 `0.2.63` — Tick thread.
+- kiln_visuals.h `KilnVisualsApi.body_shapes` @128 `upcoming` — Appended at 128 (char-1b-body; check header.size >= 136).
 
 ## services/kiln_window_clock.h — service `kiln.window_clock`
 ### KilnWindowClockApiV1 — 16 bytes

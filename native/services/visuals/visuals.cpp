@@ -24,6 +24,7 @@
 #include "services/kiln_world.h"
 
 #include "attachment_visibility.h"
+#include "body_scale.h"
 #include "creature_attachments.h"
 #include "model_ref.h"
 #include "seh.h"
@@ -898,6 +899,7 @@ KilnResult KILN_CALL api_hide_attachments(KilnOwner owner, uint32_t client, cons
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
     (void)api_hide_attachments(owner, 0, nullptr, 0);
+    kbs::body_retire(owner);
     g_store.retire_owner(owner);
     sync_visual_hooks();
 }
@@ -930,6 +932,7 @@ KilnResult KILN_CALL api_clear_entity(KilnOwner owner, uint32_t entity_id, uint3
 
 KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
     (void)api_hide_attachments(owner, 0, nullptr, 0);
+    kbs::body_retire(owner);
     const KilnResult rc = g_store.clear_owner(owner);
     if (rc == KILN_OK) sync_visual_hooks();
     return rc;
@@ -978,6 +981,7 @@ const KilnVisualsApi kVisualsTable = {
     &kav::attachment_current,
     &api_hide_attachments,
     &kmr::model_bounds,
+    &kbs::body_shapes,  // char-1b-body: body_scale.cpp
 };
 
 void KILN_CALL on_unload(void*) {
@@ -1008,6 +1012,7 @@ void KILN_CALL on_unload(void*) {
     g_entity_tracker.reset();
     kmr::model_ref_unload();
     kav::attachments_unload();
+    kbs::body_unload();
     kiln::retire::shut_down();
 }
 
@@ -1031,6 +1036,7 @@ void KILN_CALL on_ready(void*) {
     kav::attachments_ready(g_caps);
     g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     declare_look_writes();
+    kbs::body_ready(g_caps, g_world);  // char-1b-body: drawn body sizes (client only)
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
@@ -1276,6 +1282,13 @@ void KILN_CALL on_ready(void*) {
                 preview_installed = true;
                 logf(KILN_LOG_INFO, "visuals: AppearancePrefix ready at 0x%llx (preview colours, lazy subscribe)",
                      static_cast<unsigned long long>(gf::preview::appearancePrefix::address()));
+                // Body tints in previews (char-1b-body): the body records take the skin, eyebrow and eye colours the world
+                // draws, so only with visuals.body_colors, and only where sigdb pins the body slot range (body/slot.body_last).
+                uint32_t body_last = 0;
+                if (body_colors_ok && cst("body/slot.body_last", &body_last) && body_last < g_layout.preview_record_count) {
+                    g_layout.preview_body_count = body_last + 1;
+                    logf(KILN_LOG_INFO, "visuals: previews show body tints (records 0..%u)", body_last);
+                }
             }
         }
     } else {
@@ -1441,6 +1454,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_api = api;
     g_owner = owner;
     kav::attachments_init(api, owner);
+    kbs::body_init(api, owner);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);
     info->version = ks("2");

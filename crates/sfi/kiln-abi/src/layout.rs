@@ -10854,7 +10854,13 @@ const _: () = {
     assert!(core::mem::align_of::<crate::services::kiln_visuals::KilnVisualsModelBox>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsModelBox, local_min) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsModelBox, local_max) == 12);
-    assert!(core::mem::size_of::<crate::services::kiln_visuals::KilnVisualsApi>() == 128);
+    assert!(core::mem::size_of::<crate::services::kiln_visuals::KilnVisualsBodyShape>() == 16);
+    assert!(core::mem::align_of::<crate::services::kiln_visuals::KilnVisualsBodyShape>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsBodyShape, entity_id) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsBodyShape, height) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsBodyShape, width) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsBodyShape, labels) == 12);
+    assert!(core::mem::size_of::<crate::services::kiln_visuals::KilnVisualsApi>() == 136);
     assert!(core::mem::align_of::<crate::services::kiln_visuals::KilnVisualsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, set) == 8);
@@ -10872,6 +10878,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, attachment_current) == 104);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, hide_attachments) == 112);
     assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, model_bounds) == 120);
+    assert!(core::mem::offset_of!(crate::services::kiln_visuals::KilnVisualsApi, body_shapes) == 128);
     assert!(core::mem::size_of::<crate::services::kiln_window_clock::KilnWindowStateV1>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_window_clock::KilnWindowStateV1>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_window_clock::KilnWindowStateV1, size) == 0);

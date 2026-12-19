@@ -235,6 +235,44 @@ internal static unsafe class VisualsNative
         static bool Ordered(float lo, float hi) => float.IsFinite(lo) && float.IsFinite(hi) && lo <= hi;
     }
 
+    /// <summary>KilnVisualsBodyShape: one entity's drawn body factors (char-1b-body). All 1: the entity is removed.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BodyRow
+    {
+        public uint Entity;
+        public float Height;
+        public float Width;
+        public float Labels;
+
+        /// <summary>The drawn factors of a sent shape (part 1: height, width, labels; part 2 adds its own).</summary>
+        public static BodyRow Of(BodyShapeRow r) => new()
+        {
+            Entity = r.Entity, Height = r.Shape.Height, Width = r.Shape.DrawnWidth, Labels = r.Shape.LabelFactor,
+        };
+    }
+
+    /// <summary>body_shapes' flag: the caller's rows become exactly the rows given (KILN_VISUALS_BODY_REPLACE).</summary>
+    public const uint BodyReplace = 1;
+
+    /// <summary>The table with body shapes (appended at 128 in 0.2.0-dev.33, char-1b-body; the version stays 2).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableBodies
+    {
+        public TableModels Models;
+        public delegate* unmanaged[Cdecl]<ulong, BodyRow*, uint, uint, uint, int> BodyShapes;
+    }
+
+    /// <summary>The table with body shapes, or null when kiln.visuals is missing or older.</summary>
+    public static TableBodies* TBodies
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(TableBodies) &&
+                   ((TableBodies*)t)->BodyShapes != null ? (TableBodies*)t : null;
+        }
+    }
+
     public static TableVisibility* TVisibility
     {
         get

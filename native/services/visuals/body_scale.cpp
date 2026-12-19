@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: MIT
+// gate: binder visuals (body shapes: client-world RenderTransform scale and UiOffsets copies only)
+// kiln.visuals body shapes (char-1b-body; native/core/abi/services/kiln_visuals.h body_shapes):
+//  - Drawn size: an After stage on the client world's render_transform_with_teleport (players) and render_transform
+//    (everything else) sets the entity's RenderTransform scale to its CurrentTransform scale times the shape's width
+//    and height. Everything drawn from RenderTransform follows: the body, the animation graph's slot matrices and so
+//    held items and worn equipment (docs/re/character-editor-body.md 3.1, 3.6). The stages are made when the first
+//    row comes and iterate only while there are rows.
+//  - Labels: the client program kiln_visuals_body_labels writes each scaled entity's own UiOffsets copy (no game
+//    program writes it, docs/re 3.5): the nameplate, health bar and prompt offsets times the labels factor, and the
+//    game's values again when the factor returns to 1.
+// Client presentation only: the game's CurrentTransform, colliders, step height, camera, saves and network stay as
+// they are. A vanilla client, a dedicated server and the server world never see any of it.
+#include <atomic>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+
+#include "body_scale.h"
+#include "body_scale_core.h"
+#include "kiln_api.h"
+#include "kiln_game_enum.hpp"
+#include "services/kiln_caps.h"
+#include "services/kiln_types.h"
+#include "services/kiln_visuals.h"
+#include "services/kiln_world.h"
+
+namespace kbs {
+namespace {
+
+constexpr char kScaleRow[] = "visuals.body_scale";
+constexpr char kLabelRow[] = "visuals.body_labels";
+constexpr char kLabelProgram[] = "kiln_visuals_body_labels";
+// kiln-game-value: not a game value: client steps between label passes while anything is scaled (entities that come
+// into view get their labels then), and between wrap checks
+constexpr uint64_t kLabelEvery = 20, kCheckEvery = 30;
+// kiln-game-value: not a game value: the qwords of the label program's iterator (ctx + one six-qword write record)
+constexpr uint32_t kIterQwords = 16;
+
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 0;
+const KilnCapsApi* g_caps = nullptr;
+const KilnWorldApi* g_world = nullptr;  // set once in body_ready, before the Pre and the label program exist
+
+// Heap-allocated for the process: the stages read them on game workers, never after static destruction.
+kbody::Table& g_table = *new kbody::Table();
+kbody::Owners& g_owners = *new kbody::Owners(g_table);
+
+struct Stage {
+    const char* program;
+    KilnHandle handle = 0;
+    std::atomic<int32_t> cur_slot{-1}, rt_slot{-1};  // READ CurrentTransform, WRITE RenderTransform in its descriptor
+    bool off = false;                                // main thread: this program is not as Kiln knows it (said once)
+    uint32_t tries = 0;
+};
+Stage g_players{"render_transform_with_teleport"}, g_others{"render_transform"};
+
+// kiln.types' layouts (Pre, main thread; the stages read the atomics)
+std::atomic<uint32_t> g_cur_scale{0}, g_rt_scale{0};  // the scale float3 inside CurrentTransform / RenderTransform
+std::atomic<bool> g_scale_ok{false};
+kbody::LabelLayout g_labels_layout;  // written once in the Pre before g_labels_ok
+std::atomic<bool> g_labels_ok{false};
+
+enum Phase : int { kOff = 0, kWaiting = 1, kOn = 2, kFailed = 3 };
+std::atomic<int> g_scale_phase{kOff}, g_label_phase{kOff};
+bool g_layouts_tried = false;
+uint64_t g_session = 0, g_pre = 0;
+KilnHandle g_pre_sub = 0;
+
+// The label program: its handle, its write slot and the passes the Pre plans.
+KilnHandle g_label_prog = 0;
+std::atomic<int32_t> g_label_slot{-1};
+std::mutex g_memo_mu;
+kbody::LabelMemos& g_memos = *new kbody::LabelMemos();
+kbody::PassPlan g_plan;                    // Pre only
+std::atomic<uint64_t> g_pass{0};           // the pass this step runs (0: none)
+std::atomic<uint64_t> g_pass_ran{0};       // the last pass an update ran in
+std::atomic<uint64_t> g_label_writes{0};
+bool g_said_scale = false, g_said_labels = false;
+
+KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
+
+void logf(int level, const char* fmt, ...) {
+    if (!g_api || !g_api->log) return;
+    char buf[384];
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (n > 0) g_api->log(g_owner, level, KilnStr{buf, static_cast<size_t>(n) < sizeof buf ? static_cast<size_t>(n) : sizeof buf - 1});
+}
+
+void report(const char* row, uint32_t state, uint32_t reason, const std::string& text) {
+    if (g_caps && g_caps->report) g_caps->report(g_owner, ks(row), state, reason, KilnStr{text.data(), text.size()});
+}
+
+bool held(const char* row) { return g_caps && kiln_caps_held(g_caps, ks(row)); }
+
+void fail_scale(const std::string& why) {
+    if (g_scale_phase.exchange(kFailed) == kFailed) return;
+    for (Stage* s : {&g_players, &g_others}) {
+        if (s->handle && g_world) (void)g_world->game_program_unwrap(s->handle);
+        s->handle = 0;
+    }
+    logf(KILN_LOG_WARN, "visuals: body shapes are drawn at the game's size here: %s", why.c_str());
+    report(kScaleRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+}
+
+void fail_labels(const std::string& why) {
+    if (g_label_phase.exchange(kFailed) == kFailed) return;
+    g_labels_ok.store(false);
+    logf(KILN_LOG_WARN, "visuals: body shapes leave nameplates and prompts where the game puts them here: %s", why.c_str());
+    report(kLabelRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+}
+
+// ---- the drawn size: After stages on the render transform programs (client world slices: its thread or workers) ----
+struct ScaleRun {
+    KilnGameSlice* slice;
+    const Stage* stage;
+};
+
+uint32_t KILN_CALL scale_one(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
+    kbody::Factors f;
+    // may_hold first: most drawn entities are props and creatures while most shapes are players'
+    if (!g_table.may_hold(e) || !g_table.find(e, &f) || kbody::unit_drawn(f)) return 0;
+    auto* run = static_cast<ScaleRun*>(user);
+    uint32_t csize = 0, rsize = 0;
+    uint8_t cw = 0, rw = 0;
+    const auto* cur = static_cast<const uint8_t*>(
+        g_world->game_slice_slot(run->slice, iter, KILN_GAME_LIST_READ, run->stage->cur_slot.load(), &csize, &cw));
+    auto* rt = static_cast<uint8_t*>(
+        g_world->game_slice_slot(run->slice, iter, KILN_GAME_LIST_WRITE, run->stage->rt_slot.load(), &rsize, &rw));
+    const uint32_t ca = g_cur_scale.load(), ra = g_rt_scale.load();
+    if (!cur || !rt || !rw || ca + 12 > csize || ra + 12 > rsize) return 0;
+    float c[3], out[3];
+    std::memcpy(c, cur + ca, sizeof c);
+    kbody::drawn_scale(c, f, out);
+    std::memcpy(rt + ra, out, sizeof out);  // the client world's own copy: never saved or sent
+    return 0;
+}
+
+void KILN_CALL stage_scale(KilnGameSlice* slice, void* user) {
+    if (!slice || slice->world_kind != KILN_WORLD_CLIENT || !slice->count || !g_table.live() ||
+        !g_scale_ok.load(std::memory_order_relaxed))
+        return;
+    ScaleRun run{slice, static_cast<const Stage*>(user)};
+    if (run.stage->cur_slot.load() < 0 || run.stage->rt_slot.load() < 0) return;
+    g_world->game_slice_iterate(slice, &scale_one, &run);
+}
+
+// ---- labels: the client program (client world workers) ----
+void KILN_CALL labels_update(KilnProgramCtx* ctx, void*) {
+    const uint64_t pass = g_pass.load();
+    const int32_t slot = g_label_slot.load();
+    if (!pass || slot < 0 || !g_labels_ok.load()) return;  // no iteration at all (allowed in raw mode)
+    alignas(16) uint64_t iter[kIterQwords] = {};
+    if (g_world->iter_begin(ctx, iter, sizeof iter) != KILN_OK) return;
+    const kbody::LabelLayout& l = g_labels_layout;
+    uint64_t wrote = 0;
+    {
+        std::lock_guard lock(g_memo_mu);
+        while (g_world->iter_next(ctx, iter, sizeof iter)) {
+            auto* data = reinterpret_cast<uint8_t*>(iter[slot]);
+            if (!data) continue;
+            const KilnEntity e = g_world->current_entity(ctx);
+            kbody::Factors f;
+            const float factor = g_table.find(e, &f) ? f.labels : 1.f;
+            if (g_memos.visit(e, data, l, factor, pass) != kbody::LabelDone::None) ++wrote;
+        }
+    }
+    g_pass_ran.store(pass);
+    if (wrote) g_label_writes.fetch_add(wrote, std::memory_order_relaxed);
+}
+
+// ---- the client world's Pre (main thread) ----
+int32_t slot_of(int32_t program, int32_t list, const char* name) {
+    KilnStr names[32];
+    const int32_t n = g_world->game_program_list(KILN_WORLD_CLIENT, program, list, names, 32);
+    const size_t len = std::strlen(name);
+    for (int32_t i = 0; i < n && i < 32; ++i)
+        if (names[i].len == len && std::memcmp(names[i].ptr, name, len) == 0) return i;
+    return -1;
+}
+
+// kiln.types' layouts, once kiln.types is there. Each half fails on its own.
+void resolve_layouts() {
+    if (g_layouts_tried) return;
+    const KilnTypesApi* t = kiln::game_enum::types(g_api);
+    if (!t) return;  // kiln.types loads after some services: asked again next step
+    g_layouts_tried = true;
+    uint64_t ct = 0, rt = 0, sc = 0;
+    uint32_t cts = 0, rts = 0, scs = 0;
+    const bool scale = kiln::game_enum::field(t, "keen::ecs::CurrentTransform", "transform", &ct, &cts) &&
+                       kiln::game_enum::field(t, "keen::ecs::RenderTransform", "transform", &rt, &rts) &&
+                       kiln::game_enum::field(t, "keen::WorldTransform", "scale", &sc, &scs) && scs == 12 &&
+                       sc + scs <= cts && sc + scs <= rts;
+    if (scale) {
+        g_cur_scale.store(static_cast<uint32_t>(ct + sc));
+        g_rt_scale.store(static_cast<uint32_t>(rt + sc));
+        g_scale_ok.store(true);
+    } else if (g_scale_phase.load() != kOff) {
+        fail_scale("the game's reflection does not have CurrentTransform.transform, RenderTransform.transform and "
+                   "WorldTransform.scale (float3) as Kiln knows them on this build");
+    }
+    uint64_t hb = 0, ip = 0, lo = 0, wo = 0;
+    uint32_t hbs = 0, ips = 0, los = 0, wos = 0;
+    const uint32_t size = kiln::game_enum::type_size(t, "keen::ecs::UiOffsets");
+    kbody::LabelLayout layout;
+    bool labels = kiln::game_enum::field(t, "keen::ecs::UiOffsets", "healthBarOffset", &hb, &hbs) &&
+                  kiln::game_enum::field(t, "keen::ecs::UiOffsets", "interactionPromptOffset", &ip, &ips) &&
+                  kiln::game_enum::field(t, "keen::ecs::Offset", "localOffset", &lo, &los) &&
+                  kiln::game_enum::field(t, "keen::ecs::Offset", "worldOffset", &wo, &wos) && los == 12 && wos == 12 &&
+                  lo + 12 <= hbs && wo + 12 <= hbs && lo + 12 <= ips && wo + 12 <= ips;
+    if (labels) {
+        const uint32_t vec[4] = {static_cast<uint32_t>(hb + lo), static_cast<uint32_t>(hb + wo),
+                                 static_cast<uint32_t>(ip + lo), static_cast<uint32_t>(ip + wo)};
+        labels = kbody::label_layout(size, vec, &layout);
+    }
+    if (labels) {
+        g_labels_layout = layout;
+        g_labels_ok.store(true);
+    } else if (g_label_phase.load() != kOff) {
+        fail_labels("the game's reflection does not have UiOffsets (healthBarOffset, interactionPromptOffset) and "
+                    "Offset (localOffset, worldOffset) as Kiln knows them on this build");
+    }
+}
+
+// Wraps one render transform program once its client directory is there. False while it is not (asked again).
+bool wrap(Stage& s) {
+    if (s.handle) return true;
+    if (s.off) return false;
+    const int32_t idx = g_world->game_program_find(KILN_WORLD_CLIENT, ks(s.program));
+    if (idx < 0) return false;  // the client world's directory is not read yet
+    const int32_t c = slot_of(idx, KILN_GAME_LIST_READ, "CurrentTransform");
+    const int32_t r = slot_of(idx, KILN_GAME_LIST_WRITE, "RenderTransform");
+    if (c < 0 || r < 0) {
+        s.off = true;
+        logf(KILN_LOG_INFO, "visuals: %s no longer reads CurrentTransform and writes RenderTransform on this build: "
+                            "body shapes of the entities it draws keep the game's size", s.program);
+        return false;
+    }
+    s.cur_slot.store(c);
+    s.rt_slot.store(r);
+    const KilnResult rc =
+        g_world->game_program_wrap(g_owner, KILN_WORLD_CLIENT, idx, KILN_WRAP_AFTER, 0, &stage_scale, &s, &s.handle);
+    if (rc == KILN_ERR_UNAVAILABLE) {
+        s.handle = 0;
+        fail_scale("kiln.world cannot wrap the client world's programs here (systems.wraps.client off, or native SET is "
+                   "loaded)");
+        return false;
+    }
+    if (rc != KILN_OK) {
+        s.handle = 0;
+        if (++s.tries >= 5) fail_scale(std::string("kiln.world refused the stage on ") + s.program + " (" +
+                                       std::to_string(static_cast<int>(rc)) + ")");
+        return false;
+    }
+    s.tries = 0;
+    return true;
+}
+
+void check_stage(const Stage& s) {
+    if (!s.handle) return;
+    KilnGameWrapInfo w{};
+    w.size = sizeof w;
+    if (g_world->game_wrap_info(s.handle, &w) != KILN_OK) return;
+    if (w.state == KILN_WRAP_REFUSED || w.state == KILN_WRAP_REMOVED || w.disabled != KILN_WRAP_OK)
+        fail_scale(std::string("the stage on ") + s.program + " stopped: " + (w.detail[0] ? w.detail : "refused or disabled"));
+}
+
+void check_label_program() {
+    if (!g_label_prog || g_label_phase.load() == kFailed) return;
+    int32_t state = 0;
+    KilnStr why{};
+    if (g_world->program_world_state(g_label_prog, KILN_WORLD_CLIENT, &state, &why) != KILN_OK) return;
+    if (state == KILN_PROGRAM_REFUSED || state == KILN_PROGRAM_FAULTED)
+        fail_labels(std::string("the label program ") + (state == KILN_PROGRAM_FAULTED ? "faulted" : "was refused") +
+                    (why.len ? ": " + std::string(why.ptr, why.len) : std::string()));
+}
+
+void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
+    if (!tick) return;
+    ++g_pre;
+    resolve_layouts();
+    const uint64_t session = g_world->game_world_session(KILN_WORLD_CLIENT);
+    if (session != g_session) {  // another world: its entities are new (the stages follow by program name)
+        g_session = session;
+        std::lock_guard lock(g_memo_mu);
+        g_memos.clear();
+        g_plan.reset();
+        g_pass.store(0);
+    }
+    // The drawn size: stages from the first row on, idle (no iteration) while there are none.
+    if (g_scale_phase.load() == kWaiting && g_scale_ok.load() && g_table.live()) {
+        const bool a = wrap(g_players), b = wrap(g_others);
+        if (g_scale_phase.load() == kWaiting && (a || b)) {
+            g_scale_phase.store(kOn);
+            if (!g_said_scale) {
+                g_said_scale = true;
+                logf(KILN_LOG_INFO, "visuals: body shapes drawn here (%u entities)", g_table.live());
+            }
+        }
+    } else if (g_scale_phase.load() == kOn) {
+        (void)wrap(g_players);  // the other one, if its directory came later
+        (void)wrap(g_others);
+    }
+    // Labels: a pass when the table changed, and now and then while anything is scaled.
+    if (g_label_phase.load() == kWaiting || g_label_phase.load() == kOn) {
+        const uint64_t done = g_plan.pending();
+        const bool ran = done && g_pass_ran.load() == done;
+        if (ran) {
+            std::lock_guard lock(g_memo_mu);
+            g_memos.prune(done);
+        }
+        size_t memos = 0;
+        {
+            std::lock_guard lock(g_memo_mu);
+            memos = g_memos.size();
+        }
+        const uint64_t pass =
+            g_labels_ok.load() ? g_plan.next(tick->step, g_table.version(), g_table.live() || memos, ran, kLabelEvery) : 0;
+        g_pass.store(pass);
+        if (!g_said_labels && g_label_writes.load(std::memory_order_relaxed)) {
+            g_said_labels = true;
+            g_label_phase.store(kOn);
+            logf(KILN_LOG_INFO, "visuals: body shapes move nameplates and prompts here");
+        }
+    }
+    if (g_pre % kCheckEvery == 0) {
+        check_stage(g_players);
+        check_stage(g_others);
+        check_label_program();
+    }
+}
+
+}  // namespace
+
+void body_init(const KilnApi* api, KilnOwner owner) {
+    g_api = api;
+    g_owner = owner;
+}
+
+void body_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
+    g_caps = caps;
+    if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
+        report(kScaleRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
+        report(kLabelRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
+        return;
+    }
+    const bool scale_held = held(kScaleRow), labels_held = held(kLabelRow);
+    if (scale_held) report(kScaleRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "held by the client gate");
+    if (labels_held) report(kLabelRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "held by the client gate");
+    if (scale_held && labels_held) return;
+    const char* missing = nullptr;
+    if (!world || world->header.size < offsetof(KilnWorldApi, game_world_session) + sizeof(void*) ||
+        world->header.size < offsetof(KilnWorldApi, unbind_program_world) + sizeof(void*))
+        missing = "kiln.world is missing or older than the client-world programs and wraps";
+    if (missing) {
+        if (!scale_held) report(kScaleRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, missing);
+        if (!labels_held) report(kLabelRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, missing);
+        return;
+    }
+    g_world = world;
+    if (g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &g_pre_sub) !=
+        KILN_OK) {
+        const std::string why = "the client world's tick could not be subscribed";
+        if (!scale_held) report(kScaleRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
+        if (!labels_held) report(kLabelRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, why);
+        return;
+    }
+    if (!scale_held) {
+        g_scale_phase.store(kWaiting);
+        report(kScaleRow, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    }
+    if (!labels_held) {
+        // Registered now: a client program joins the next client world (one that runs already does not get it).
+        const KilnStr write[] = {{"UiOffsets", 9}};
+        KilnProgramDesc d{};
+        d.size = sizeof d;
+        d.name = ks(kLabelProgram);
+        d.update = &labels_update;
+        d.write = KilnNames{write, 1, 0};
+        const KilnResult rc = world->register_program_world(g_owner, KILN_WORLD_CLIENT, &d, &g_label_prog);
+        const int32_t slot = rc == KILN_OK ? world->program_slot(g_label_prog, KILN_SLOT_WRITE, ks("UiOffsets")) : -1;
+        if (rc != KILN_OK || slot < 0) {
+            const std::string why = rc == KILN_ERR_UNAVAILABLE
+                                        ? "world.programs.client is not available here"
+                                        : "kiln.world refused the label program (" + std::to_string(static_cast<int>(rc)) + ")";
+            g_label_prog = 0;
+            report(kLabelRow, KILN_CAP_UNAVAILABLE, rc == KILN_ERR_UNAVAILABLE ? KILN_CAP_REASON_SERVICE_MISSING
+                                                                                : KILN_CAP_REASON_FAULTED, why);
+            g_label_phase.store(kFailed);
+        } else {
+            g_label_slot.store(slot);
+            g_label_phase.store(kWaiting);
+            report(kLabelRow, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+        }
+    }
+}
+
+void body_unload() {
+    g_scale_ok.store(false);
+    g_labels_ok.store(false);
+    g_pass.store(0);
+    if (g_world) {
+        for (Stage* s : {&g_players, &g_others}) {
+            if (s->handle) (void)g_world->game_program_unwrap(s->handle);
+            s->handle = 0;
+        }
+        if (g_label_prog) (void)g_world->unbind_program_world(g_label_prog);
+    }
+    g_label_prog = 0;
+    if (g_pre_sub && g_api && g_api->unsubscribe) (void)g_api->unsubscribe(g_pre_sub);
+    g_pre_sub = 0;
+    g_owners.clear_all();
+}
+
+void body_retire(KilnOwner owner) { g_owners.clear_owner(owner); }
+
+KilnResult KILN_CALL body_shapes(KilnOwner owner, const KilnVisualsBodyShape* rows, uint32_t count, uint32_t row_size,
+                                 uint32_t flags) {
+    if (!g_api) return KILN_ERR_UNAVAILABLE;
+    return g_owners.apply(owner, rows, count, row_size, flags);
+}
+
+}  // namespace kbs

@@ -27,6 +27,23 @@ internal interface IServerCharacterLooks
 
     // The 38 creator bytes: current (38 bytes) with the named preset, then each named part, applied.
     byte[] Apply(AppearanceNames names, byte[] current);
+
+    // The body shape (char-1b-body) lives in the look overlay Kiln carries with the character, not in the 38 bytes: the
+    // returned commit saves it there once the upload is committed. Called after validation.
+    Action CommitShape(CharacterKey key, ShapeFactors shape) =>
+        throw new NotSupportedException("Kiln.Visuals is unavailable for a server character's body shape.");
+
+    // The character's carried body shape for a captured profile (null: the game's size, or none known).
+    ShapeFactors? CaptureShape(CharacterKey key) => null;
+}
+
+// A typed body shape (char-1b-body, Kiln's BodyShape): "appearance": {"set": {"shape": {"height": 1.2, "width": 1.1}}}.
+// Every factor finite and above 0; a factor left out follows the height.
+internal sealed record ShapeFactors(float Height = 1f, float? Width = null, float? Labels = null, float? Colliders = null,
+    float? Step = null, float? Camera = null)
+{
+    internal IEnumerable<float> All() => new float?[] { Height, Width, Labels, Colliders, Step, Camera }.OfType<float>();
+    internal bool IsNormal => All().All(f => f == 1f);
 }
 
 // A typed appearance: names from the look catalog; null leaves that part as it is.
@@ -84,7 +101,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
 
     private sealed record AppearanceValue(byte[]? Data = null, string? Body = null, string? Preset = null, string? Voice = null,
         string? Hair = null, string? Beard = null, string? HairColor = null, string? BeardColor = null, string? Skin = null,
-        string? EyeBrows = null, string? Eyes = null)
+        string? EyeBrows = null, string? Eyes = null, ShapeFactors? Shape = null)
     {
         internal AppearanceNames? Names()
         {
@@ -111,10 +128,16 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
             && !uint.TryParse(name, out _), "Use a non-empty name instead of a numeric id.");
     }
 
-    // Names apply over the data, or over the character's own appearance (what keep would keep) when there is no data.
+    // Names apply over the data, or over the character's own appearance (what keep would keep) when there is no data. A
+    // shape alone keeps the character's own appearance too (the shape is not in the 38 bytes: CommitShape saves it).
     private byte[] AppearanceOf(AppearanceValue value, byte[] original) => value.Names() is { } names
         ? LookCatalog.Apply(names, value.Data ?? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance)
-        : value.Data ?? throw new InvalidDataException("Appearance needs data or at least one name.");
+        : value.Data ?? (value.Shape is not null
+            ? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance
+            : throw new InvalidDataException("Appearance needs data, a shape or at least one name."));
+
+    private static void CheckShape(ShapeFactors shape) =>
+        Require(shape.All().All(f => float.IsFinite(f) && f > 0f), "Every body shape factor must be finite and above 0.");
 
     private static long Hunger(BuffValue value) => long.Parse(value.Hunger, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
 
@@ -159,12 +182,13 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
             case CharacterPart.Appearance:
                 var look = Read<AppearanceValue>(rule);
                 Require(look.Data is null || look.Data.Length == 38, "Appearance data must be the 38 creator bytes.");
+                if (look.Shape is { } shape) CheckShape(shape);
                 if (look.Names() is { } named)
                 {
                     foreach (var name in named.All()) CheckName(name);
                     LookCatalog.Validate(named);
                 }
-                else Require(look.Data != null, "Appearance needs data or at least one name.");
+                else Require(look.Data != null || look.Shape != null, "Appearance needs data, a shape or at least one name.");
                 break;
             case CharacterPart.Buffs:
                 var buffs = Read<BuffValue>(rule);
@@ -215,7 +239,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         }
         catch (Exception e) { return new(null, rules.Keys.Select(part => Error(part, e)).ToList()); }
 
-        Action? commit = null;
+        Action? commit = null, shapeCommit = null;
         uint? scene = null;
         ItemNames? items = null;
         foreach (var (part, rule) in rules)
@@ -244,7 +268,13 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                         target.Equipment = set ? EquipmentOf(Read<EquipmentValue>(rule), items ??= new(Catalog())) : input.Equipment;
                         break;
                     case CharacterPart.Appearance:
-                        target.Appearance = set ? AppearanceOf(Read<AppearanceValue>(rule), original) : input.Appearance;
+                        if (set)
+                        {
+                            var look = Read<AppearanceValue>(rule);
+                            target.Appearance = AppearanceOf(look, original);
+                            if (look.Shape is { } shape) shapeCommit = LookCatalog.CommitShape(key, shape);
+                        }
+                        else target.Appearance = input.Appearance;
                         break;
                     case CharacterPart.Buffs:
                         if (set)
@@ -299,6 +329,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                 catch (Exception e) { foreach (var part in budget) results[part] = Error(part, e); }
             }
         }
+        if (shapeCommit is { } saveShape) commit = commit is { } books ? () => { books(); saveShape(); } : saveShape;
         return results.Values.Any(r => r.Status != CharacterPartStatus.Applied)
             ? new(null, [.. results.Values])
             : new(target.Write(), [.. results.Values], commit, scene);
@@ -355,7 +386,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
             [CharacterPart.Skills] = Set(CaptureSkills(c)),
             [CharacterPart.Inventory] = Set(inventory),
             [CharacterPart.Equipment] = Set(equipment),
-            [CharacterPart.Appearance] = Set(new AppearanceValue(c.Appearance)),
+            [CharacterPart.Appearance] = Set(new AppearanceValue(c.Appearance, Shape: (LooksOverride ?? Looks ?? LoadLooks())?.CaptureShape(key))),
             [CharacterPart.Buffs] = Set(new BuffValue(c.Buffs, c.Hunger.ToString(CultureInfo.InvariantCulture), c.Attributes)),
             [CharacterPart.Spawn] = Set(spawn),
         };

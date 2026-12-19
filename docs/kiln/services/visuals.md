@@ -282,8 +282,12 @@ if (Visuals.Available && Visuals.BodyAvailable)
 - **Kiln's look overlay** draws a character's mod hairstyle or beard ([Appearance](appearance.md)) as a base-layer entry of
   Kiln's own, on a bald or beardless character too (`ApplyWhenEmpty`): any mod's `Hair` or `Beard` item or hiding wins
   over it, and any mod's recolour colours it.
-- **Not drawn yet**: the inventory and character creator previews still show the saved look's colours; body slots are
-  drawn in the world only.
+- **Previews**: the equipment screen's paper doll and `Ui.CreateCharacterPreview` show the local player's skin, eyebrow
+  and eye colours too (with `visuals.colors_preview` and `visuals.body_colors`; char-1b-body): the AppearancePrefix hook
+  that writes item colours into the preview's records also writes the body records the game gave the character's colours
+  (records 0..`body/slot.body_last`), each colour the entity sets and no other. Each preview keeps its own copy. A hair
+  colour's gradient is not shown there yet (the preview binds it in `preview/Update`), and the creator's and the
+  character select screen's previews (other `AppearancePrefix` callers with no resolve) show the saved look.
 - **Players without Kiln** see the character's saved look.
 
 How it works: `visuals.bodyEquipmentWorker` (the client job that draws a character's body) has two Kiln taps. `bodyColors`
@@ -291,6 +295,30 @@ How it works: `visuals.bodyEquipmentWorker` (the client job that draws a charact
 `hairGradient` (after `visuals.gradientLookup` for the hair or beard slot) returns the gradient texture of the colour
 preset the winning entry names. Hairstyle and beard items go through the equipment hook as armour does. RE:
 [character-editor-body.md](../../re/character-editor-body.md) section 2.
+
+## Body shapes (since 0.2.0-dev.33, experimental KILNX037)
+
+A character's size ([Appearance, body shape](appearance.md#body-shape)): mods set it with `CharacterBody.Set` or
+`Appearance.Set` on the server; this section is how it is drawn.
+
+- **Sync**: the server sends each entity's shape to Kiln clients on `Network.Channel("kiln:bodies", "1", required: false)`:
+  a snapshot when a client becomes ready (chunked to the channel's limit), then a `Set` or `Clear` per change. Frames go
+  server to client only and are checked (version, direction, sizes, ids, factors finite and above 0) before anything is
+  applied. A host draws its own world's shapes directly; a session change clears them.
+- **Drawn size** (`visuals.body_scale`, client): kiln.visuals wraps the client world's `render_transform` and
+  `render_transform_with_teleport` programs (AFTER, `systems.wraps.client`) once the first shape arrives, and sets a shaped
+  entity's `RenderTransform` scale to its `CurrentTransform` scale times (width, height, width). Only the client world's
+  draw copy changes: the game's transform, the save and the server are untouched. Worn equipment, held items and other slot
+  attachments follow, because the animation's slot matrices read that transform (RE: character-editor-body.md R4).
+- **Labels** (`visuals.body_labels`, client): a Kiln client program (`kiln_visuals_body_labels`, writes `UiOffsets`)
+  scales a shaped entity's health bar and interaction prompt offsets by `Labels`, from a copy of the game's values; factor
+  1 puts the game's back. It runs only when a shape changed and every 20 steps while anything is shaped. It joins the next
+  client world after kiln.visuals is ready.
+- **Native**: `KilnVisualsApi.body_shapes` (v2 table, 136 bytes) takes an owner's rows (`KilnVisualsBodyShape`: entity,
+  height, width, labels); the newest row across owners wins; up to 1024 shaped entities. Managed code uses
+  `CharacterBody`, not the table.
+- **Not changed** (part 1): collision, step height, camera and eye height; previews (drawn at the game's size); players
+  without Kiln. A client whose kiln.visuals has no `body_shapes` (an older native core) logs that it does not draw shapes.
 
 ## Held-weapon mesh glow (since 0.2.0-dev.33.10)
 
@@ -314,6 +342,8 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 - Since 0.2.0-dev.33.17 `Network.Channel("kiln:visuals3", "1", required: false)` carries format 3: format 2 with the body
   slots and a 16-bit slot mask in snapshots. A peer gets every frame in the newest format it has; a peer without
   `kiln:visuals3` gets format 2 or 1 frames without the body slots.
+- Since 0.2.0-dev.33 `Network.Channel("kiln:bodies", "1", required: false)` carries body shapes, apart from the slot
+  frames ([Body shapes](#body-shapes-since-020-dev33-experimental-kilnx037)).
 - When a Kiln client becomes ready, the server pushes a compact binary full snapshot (chunked when large; a static 4-byte reset frame when empty).
 - Subsequent winning changes broadcast compact binary deltas (or `ClearEntity` when an entity has no active overrides left).
 - In hosted single-player or co-op games (`Client.IsHosting`), the host client shares the same native `kiln.visuals` table as the server and is skipped during broadcasts so sync entries are never duplicated.
@@ -332,4 +362,6 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 | `visuals.body` | `Visuals.BodyCapability` | Client and server | Character looks (KILNX037): hairstyle and beard items and hiding (`VisualSlot.Hair`, `Beard`; `Visuals.BodyAvailable`) |
 | `visuals.body_colors` | `Visuals.BodyColorsCapability` | Client | Character looks (KILNX037): skin, eyebrow and eye colours drawn (`bodyColors` tap). Off on a server (wrong side): the colours are kept and sent |
 | `visuals.hair_colors` | `Visuals.HairColorsCapability` | Client | Character looks (KILNX037): hair and beard colours drawn (`hairGradient` tap, `visuals.gradientLookup`). Off on a server, as `visuals.body_colors` |
+| `visuals.body_scale` | `CharacterBody.DrawnCapability` | Client | Body shapes (KILNX037): a shaped entity drawn at its size (`render_transform` wraps). Off on a server (wrong side): the shapes are kept and sent |
+| `visuals.body_labels` | `CharacterBody.LabelsCapability` | Client | Body shapes (KILNX037): nameplate, health bar and prompt heights follow `Labels` (client program on `UiOffsets`). Off on a server, as `visuals.body_scale` |
 | `visuals.held_glow` | `Visuals.HeldGlowCapability` | Client and server | Since 0.2.0-dev.33.10: held-weapon mesh glows (`Visuals.HeldGlowAvailable`). Active on dedicated servers (replication over `kiln:visuals_glow` v1) and on Kiln clients when `ui.mesh_glow` is active |

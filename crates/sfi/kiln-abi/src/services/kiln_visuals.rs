@@ -13,6 +13,7 @@ pub const KILN_VISUALS_ATTACH_OK: i32 = 0;
 pub const KILN_VISUALS_ATTACH_RIGID: i32 = 4;
 pub const KILN_VISUALS_ATTACH_SERVER_SLOT: i32 = 16;
 pub const KILN_VISUALS_ATTACH_SERVICES: i32 = 4;
+pub const KILN_VISUALS_BODY_REPLACE: u32 = 1;
 pub const KILN_VISUALS_SERVICE: &[u8] = b"kiln.visuals\0";
 pub const KILN_VISUALS_VERSION: u32 = 2;
 pub const KILN_VISUAL_ARMS: i32 = 2;
@@ -121,6 +122,15 @@ pub struct KilnVisualsModelBox {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnVisualsBodyShape {
+    pub entity_id: u32,
+    pub height: f32,
+    pub width: f32,
+    pub labels: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnVisualsApi {
     pub header: KilnServiceHeader,
     pub set: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualOverride) -> KilnResult>,
@@ -138,4 +148,5 @@ pub struct KilnVisualsApi {
     pub attachment_current: Option<unsafe extern "C" fn(*const KilnVisualsAttachment) -> KilnResult>,
     pub hide_attachments: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnVisualsAttachmentHide, u32) -> KilnResult>,
     pub model_bounds: Option<unsafe extern "C" fn(u32, KilnStr, *mut KilnVisualsModelBox) -> KilnResult>,
+    pub body_shapes: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsBodyShape, u32, u32, u32) -> KilnResult>,
 }

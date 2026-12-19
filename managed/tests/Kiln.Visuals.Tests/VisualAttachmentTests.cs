@@ -231,7 +231,7 @@ public sealed unsafe class VisualAttachmentTests : IDisposable
         var repo = typeof(VisualAttachmentTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "KilnRepository").Value!;
         var header = File.ReadAllText(Path.Combine(repo, "native", "core", "abi", "services", "kiln_visuals.h"));
         Assert.Contains("offsetof(KilnVisualsApi, creature_attachments) == 88", header);
-        Assert.Contains("sizeof(KilnVisualsApi) == 128", header);
+        Assert.Contains("sizeof(KilnVisualsApi) == 136", header);  // the body shapes tail follows model_bounds
         Assert.Equal(128, sizeof(VisualsNative.TableModels));
         Assert.Equal(120, (int)Marshal.OffsetOf<VisualsNative.TableModels>(nameof(VisualsNative.TableModels.ModelBounds)));
         Assert.Equal(24, sizeof(VisualsNative.ModelBox));

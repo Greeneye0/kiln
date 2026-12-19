@@ -199,8 +199,12 @@ Events.On<EntityScaleChangedEvent>(e => Log.Info(e.ToString()));
 | `Scale3(X, Y, Z)` | any | three sequential float32 (12 bytes); `One`, `Uniform(f)`, `IsValid`; JSON `{"x":…,"y":…,"z":…}` ([schema](../../../schema/scale3.schema.json)) |
 | `EntityScaleChangedEvent` | tick thread | a committed write that changed the vector: `Entity`, `Before`, `Now`, `ModId`, `Result` |
 
-- **What it is not.** The rendered transform only: colliders, attachments and `ScaleComponent` keep their size, and
-  nothing is promised about physics. A creature's uniform size is `CreatureRef.Scale` (unchanged). What a player sees,
+- **What it is not.** A promise about physics. The game's own code reads this scale in more places than the drawing
+  (read in the bytes, not tested: [character-editor-body.md](../../re/character-editor-body.md) R4): collider shapes
+  follow its uniform part (`scale.x`) at creation and on every move, and on a client held items and slot attachments draw
+  at the holder's scale; `ScaleComponent`, step height and the camera do not follow it. A creature's uniform size is
+  `CreatureRef.Scale` (unchanged). For a character size that only Kiln clients draw, and that leaves the game's
+  transform alone, see the [body shape](appearance.md#body-shape). What a player sees,
   and what a vanilla player sees, is check `13-world.transform-scale` of the guided game test; until it has run the docs
   claim the tracked write and its readback only. `world.transform_scale` is on on both sides since 0.2.0-dev.29;
   that check still has not confirmed what a player sees.
