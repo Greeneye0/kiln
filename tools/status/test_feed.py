@@ -445,7 +445,7 @@ class WidgetsCliTests(unittest.TestCase):
         f = str(self.feed_path)
         self.ok("set-release", f, "--channel", "dev", "--version", "0.2.0-dev.33.17", "--headline", "  Widgets\nabove the arch ")
         self.assertEqual(self.read_doc()["latest"]["dev"]["headline"], "Widgets above the arch")
-        self.ok("set-release", f, "--channel", "dev", "--version", "0.2.0-dev.33.18")
+        self.ok("set-release", f, "--channel", "dev", "--version", "0.2.0-dev.34")
         self.assertNotIn("headline", self.read_doc()["latest"]["dev"])
         # too long is cut at a word, never refused: the release flow passes a derived line and must not fail on it
         self.ok("set-release", f, "--channel", "dev", "--version", "v", "--headline", "word " * 60)

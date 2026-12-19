@@ -95,7 +95,7 @@ describe("resolveWidgets", () => {
       { id: "stable", type: "card", title: "Stable", channels: ["stable"] },
       { id: "dev", type: "card", title: "Dev", channels: ["dev", "beta"] },
       { id: "nexus", type: "card", title: "Nexus", distributions: ["nexus"] },
-      { id: "newer", type: "card", title: "Needs 33.18", minVersion: "0.2.0-dev.33.18" },
+      { id: "newer", type: "card", title: "Needs dev.34", minVersion: "0.2.0-dev.34" },
       { id: "older", type: "card", title: "Up to 33.16", maxVersion: "0.2.0-dev.33.16" },
       { id: "range", type: "card", title: "33.17 only", minVersion: "0.2.0-dev.33.17", maxVersion: "0.2.0-dev.33.17" },
       { id: "badver", type: "card", title: "Bad version", minVersion: "soon" },
