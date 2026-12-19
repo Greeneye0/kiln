@@ -1,0 +1,579 @@
+// SPDX-License-Identifier: MIT
+// CharacterView: the look editor's 3D character (route A of dev33/out/char-preview-study/REPORT.md), a renderer for
+// LookViewport.jsx's interface (registerLookRenderer; this file's `mountCharacterView` is what index.js's mount loads).
+// It draws the game's own meshes, textures and colours from the player's character art (Game art kind `character`) with
+// the game's material rules (material.js), in the creator's still pose, from the creator's cameras, on the creator's
+// stage (stage.js). Performance floor: a frame is drawn only when something changed (a pick, a turn, a resize, a camera
+// glide); nothing runs while idle or hidden; every GPU object is freed on dispose.
+//
+// mountCharacterView(host, scene, ctx, options) -> {update(scene), resize(w, h, dpr), active(on), dispose(), debug}
+//   options.art      {index(): object | Promise<object>, bytes(path, base?): Promise<ArrayBuffer>}: the art (index.js
+//                    artSource); `base` is the look's files prefix (scene.model.urls.art) when it gives one
+//   options.resolve  (scene, art, index) -> a look to draw (format.js normaliseDraw reads it) | undefined | a Promise;
+//                    default: scene.model (lane char3d-parts; null while scene.modelState is 'loading': the stand-in
+//                    stays; 'none': no art, ctx.fail), else scene.draw, else the spike's own look (its scene.json)
+//   options.look     overrides of stage.js LOOK; options.tintPacking 'linear' | 'srgb' | 'decode' (maths.js tintBytes)
+//   options.debug    null | 'albedo' | 'normal' | 'tint' | 'params' | 'uv' | 'alpha' (material.js DEBUG_MODES)
+//   options.centre   false keeps the creator's lookAt x/z (its character left of centre on a 16:9 screen)
+//   options.maxPixelRatio (2), options.maxPixels (2.4 M): the drawing buffer's cap (the Deck's APU)
+import * as THREE from 'three';
+import { drawOfSpike, jointCountOf, materialDesc, normaliseArt, normaliseDraw, parseGeometry, parseGroup, parseIndex, partsToDraw, poseOf, textureSource } from './format.js';
+import { clampZoom, creatorCamera, mixCamera, skinMatrices, tintBytes, VIEW_NAMES } from './maths.js';
+import { createMaterial, DEBUG_MODES, disposeMaterial, passesOf, sharedUniforms } from './material.js';
+import { buildStage, LOOK } from './stage.js';
+import { compressedTexture, disposeTexture, gpuTakes, gradientTexture, imageTexture, parseKtx2, pickSource, probeGpu, whiteTexture } from './textures.js';
+
+// a front camera for art without the creator's views (the synthetic fixtures): generic numbers, not the game's
+const PLAIN_VIEWS = {
+  fullBody: { lookAt: { x: 0, y: 0.9, z: 0 }, distance: 4.4, pitch: 0, yaw: 180, fov: 30 },
+  head: { lookAt: { x: 0, y: 1.6, z: 0 }, distance: 2.4, pitch: 0, yaw: 180, fov: 14 },
+  eyeColorView: { lookAt: { x: 0, y: 1.65, z: 0 }, distance: 1.4, pitch: 0, yaw: 180, fov: 12 },
+};
+
+let tick = 0;
+/** Reference-counted GPU resources with a short idle list (a player flicking between two hairstyles reloads nothing). */
+class Pool {
+  constructor(free, keep) { this.m = new Map(); this.free = free; this.keep = keep; }
+  get(key, make) {
+    let e = this.m.get(key);
+    if (!e) {
+      e = { v: null, done: null, refs: 0, t: 0 };
+      e.v = Promise.resolve().then(make).then((v) => { e.done = v; return v; }, (err) => { if (this.m.get(key) === e) this.m.delete(key); throw err; });
+      this.m.set(key, e);
+    }
+    e.refs++; e.t = ++tick;
+    return e.v;
+  }
+  release(key) { const e = this.m.get(key); if (e) { e.refs = Math.max(0, e.refs - 1); e.t = ++tick; } }
+  trim() {
+    const idle = [...this.m].filter(([, e]) => e.refs === 0).sort((a, b) => a[1].t - b[1].t);
+    for (const [k, e] of idle.slice(0, Math.max(0, idle.length - this.keep))) this.drop(k, e);
+  }
+  drop(k, e) { this.m.delete(k); if (e.done) this.free(e.done); else e.v.then(this.free, () => {}); }
+  clear() { for (const [k, e] of [...this.m]) this.drop(k, e); }
+  get size() { return this.m.size; }
+}
+
+const lin = (c) => (Array.isArray(c) ? c : c?.linear ?? null);
+const WAIT = Symbol('wait');  // the look isn't resolved yet (its art loads): keep the stand-in, no failure
+const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const reducedMotionNow = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** A BufferGeometry from parsed streams (format.js parseGeometry). */
+export function toBufferGeometry(g) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(g.position instanceof Float32Array ? g.position : Float32Array.from(g.position), 3));
+  if (g.normal) geo.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(g.normal), 3));
+  if (g.tangent) geo.setAttribute('tangent', new THREE.BufferAttribute(Float32Array.from(g.tangent), 4));
+  if (g.uv) geo.setAttribute('uv', new THREE.BufferAttribute(g.uv instanceof Float32Array ? g.uv : Float32Array.from(g.uv), 2));
+  if (g.color) geo.setAttribute('color', new THREE.BufferAttribute(g.color instanceof Float32Array ? g.color : Float32Array.from(g.color), 4));
+  if (g.joints && g.weights) {
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(g.joints instanceof Uint16Array ? g.joints : Uint16Array.from(g.joints), 4));
+    geo.setAttribute('skinWeight', new THREE.BufferAttribute(g.weights instanceof Float32Array ? g.weights : Float32Array.from(g.weights), 4));
+  }
+  if (g.index) geo.setIndex(new THREE.BufferAttribute(g.index instanceof Uint32Array || g.index instanceof Uint16Array ? g.index : Uint32Array.from(g.index), 1));
+  const names = Object.keys(g.morphs ?? {});
+  if (names.length) {
+    geo.morphAttributes.position = names.map((n) => { const a = new THREE.BufferAttribute(g.morphs[n], 3); a.name = n; return a; });
+    geo.morphTargetsRelative = true;
+  }
+  return geo;
+}
+
+/** A submesh of a vertex group: the group's attributes (one upload, shared) and the submesh's own index. */
+function submeshGeometry(group, index) {
+  const geo = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(group.attributes)) geo.setAttribute(name, a);
+  if (group.morphAttributes.position) { geo.morphAttributes.position = group.morphAttributes.position; geo.morphTargetsRelative = true; }
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
+  return geo;
+}
+
+export function mountCharacterView(host, scene0, ctx, options = {}) {
+  if (typeof WebGL2RenderingContext === 'undefined') throw new Error("can't draw here: this window has no WebGL2");
+  const look = { ...LOOK, ...(options.look ?? {}) };
+  const art = options.art;
+  if (!art?.index || !art?.bytes) throw new Error('character view: no character art source');
+  const canvas = document.createElement('canvas');
+  canvas.className = 'ke-c3d';
+  canvas.style.cssText = 'display:block;width:100%;height:100%';
+  canvas.dataset.frames = '0';
+  const gl = canvas.getContext('webgl2', { antialias: options.antialias ?? true, alpha: false, depth: true, stencil: false, powerPreference: 'low-power', preserveDrawingBuffer: false });
+  if (!gl) throw new Error("can't draw here: WebGL2 is off or blocked in this window");
+  const gpu = probeGpu(gl);
+  let renderer = null, stage = null;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, context: gl, powerPreference: 'low-power' });
+    renderer.setClearColor(0x000000, 1);
+    renderer.info.autoReset = true;
+    const scene3 = new THREE.Scene();
+    stage = buildStage(renderer, scene3, look);
+    return makeView({ host, canvas, gl, gpu, renderer, scene3, stage, ctx, options, look, art, scene0 });
+  } catch (e) {
+    try { stage?.dispose(); renderer?.dispose(); renderer?.forceContextLoss(); } catch { /* freeing what we made */ }
+    canvas.remove();
+    throw e;
+  }
+}
+
+function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, look, art }) {
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
+  const turn = new THREE.Group(); turn.name = 'turn';
+  const body = new THREE.Group(); body.name = 'body';
+  turn.add(body); scene3.add(turn);
+  const U = sharedUniforms();
+  U.kDebug.value = DEBUG_MODES[options.debug] ?? 0;
+  const white = whiteTexture();
+  const reduced = ctx.reducedMotion ?? reducedMotionNow();
+  const s = {
+    active: true, dirty: true, raf: 0, frames: 0, disposed: false, ready: false, readyPending: false,
+    width: 0, height: 0, view: null, yaw: 0, zoom: 1, shape: null, cam: null, tween: null,
+    gen: 0, artRaw: null, artGen: 0, art: null, draw: null, parts: new Map(), grads: { hair: null, beard: null }, skeletonId: null,
+    stats: { bc: 0, image: 0, fallbacks: 0, builds: 0 },
+  };
+  let skeleton = null, bones = [];
+  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  host.appendChild(canvas);
+
+  // ---- resources ----
+  const files = new Map();  // path -> Promise<ArrayBuffer>, only while models of one draw build
+  const bytes = (path) => {
+    if (!files.has(path)) files.set(path, Promise.resolve(art.bytes(path, s.draw?.base ?? undefined)));
+    return files.get(path);
+  };
+  const texPool = new Pool(disposeTexture, 24);
+  // a model's geometries (one per submesh), freed together: submeshes of one vertex group share its attributes
+  const geoPool = new Pool((gs) => { for (const g of gs) g.dispose(); }, 24);
+  const matPool = new Pool(disposeMaterial, 32);
+
+  async function loadTexture(ref, srgb, clampEdge = false) {
+    const src = textureSource(ref, s.art);
+    const pick = pickSource(src, gpu);
+    if (!pick) throw new Error(`character art: texture ${JSON.stringify(ref)} has no file`);
+    const opts = { srgb: src.srgb ?? srgb, clampEdge, maxAnisotropy: maxAniso };
+    if (pick.kind === 'bc') {
+      try {
+        const buf = await bytes(pick.path);
+        const k = parseKtx2(buf);
+        if (!gpuTakes(gpu, k.vkFormat)) throw new Error(`this GPU can't sample ${k.format.name}`);
+        const t = compressedTexture(buf, opts);
+        s.stats.bc++;
+        return t;
+      } catch (e) {
+        if (!pick.fallback) throw e;
+        s.stats.fallbacks++;
+        const t = await imageTexture(await bytes(pick.fallback), opts);
+        s.stats.image++;
+        return t;
+      }
+    }
+    const t = await imageTexture(await bytes(pick.path), opts);
+    s.stats.image++;
+    return t;
+  }
+  // keys carry the art's generation: a new extraction never reuses a file of the old one
+  const texKey = (ref, srgb, clampEdge) => `${s.artGen}:${typeof ref === 'string' ? ref : JSON.stringify(ref)}|${srgb ? 's' : 'l'}${clampEdge ? 'c' : ''}`;
+  const texture = (ref, srgb, clampEdge) => texPool.get(texKey(ref, srgb, clampEdge), () => loadTexture(ref, srgb, clampEdge));
+
+  /** A submesh's material record: the index's (by id, with the submesh's render flags) or the spike's inline one. */
+  const materialOf = (sm) => materialDesc(typeof sm.material === 'string' ? s.art.materials[sm.material] : sm.material, sm.flags ?? null);
+  const MAP_ROLES = ['albedo', 'normal', 'params', 'tint0', 'tint1', 'tint2'];
+
+  /** A material and the textures it holds for as long as it lives (released when the pool frees it). */
+  async function makeMaterial(desc, pass, slot, hasColor) {
+    const maps = {}, held = [];
+    try {
+      await Promise.all(MAP_ROLES.filter((r) => desc.maps?.[r]).map(async (role) => {
+        const srgb = role === 'albedo';
+        held.push(['tex', texKey(desc.maps[role], srgb, false)]);
+        maps[role] = await texture(desc.maps[role], srgb, false);
+      }));
+      const mat = createMaterial(desc, { maps, shared: U, slot, pass, look, white, hasColor });
+      mat.userData.kilnTextures = held;
+      return mat;
+    } catch (e) {
+      release(held);
+      throw e;
+    }
+  }
+
+  /** A model's geometries, one per submesh: FORMAT.md's file of vertex groups, or the spike's file per submesh. */
+  async function modelGeometries(model, jointCount) {
+    if (model.file) {
+      const buf = await bytes(model.file);
+      if (model.bytes != null && buf.byteLength !== model.bytes) throw new Error(`character art: ${model.file} has ${buf.byteLength} bytes, the index says ${model.bytes}`);
+      const groups = (model.groups ?? []).map((g) => ({ g, made: null }));
+      const geos = [];
+      try {
+        for (const sm of model.submeshes ?? []) {
+          const grp = groups[sm.group];
+          if (!grp) throw new Error(`character art: ${model.file}: a submesh names vertex group ${sm.group} of ${groups.length}`);
+          if (!grp.made) { const g = parseGroup(buf, grp.g, { jointCount }); grp.made = toBufferGeometry(g); grp.count = g.vertexCount; }
+          geos.push(submeshGeometry(grp.made, parseIndex(buf, sm.index, grp.count)));
+        }
+      } catch (e) {
+        for (const g of geos) g.dispose();
+        throw e;
+      }
+      return geos;
+    }
+    return Promise.all((model.submeshes ?? []).map(async (sm) => toBufferGeometry(parseGeometry(await bytes(sm.bin ?? sm.file), sm.streams, { jointCount }))));
+  }
+
+  /** Builds one part's meshes; returns {meshes, held: [[pool, key]]} (the caller releases `held` when the part goes). */
+  async function buildPart(part, jointCount) {
+    const model = s.art.models[part.model];
+    const held = [];
+    const meshes = [];
+    try {
+      const gk = `${s.artGen}:${part.model}`;
+      held.push(['geo', gk]);
+      const geos = await geoPool.get(gk, () => modelGeometries(model, jointCount));
+      // a model of another skeleton than the pose's (none today: every VC_ model is the player's) is drawn unposed
+      const ownSkeleton = !model.skeleton || !s.skeletonId || model.skeleton === s.skeletonId;
+      const gslot = part.gradient === 'beard' ? 'beard' : 'hair';
+      for (let i = 0; i < geos.length; i++) {
+        const sm = model.submeshes[i], geo = geos[i];
+        const desc = materialOf(sm);
+        const hasColor = !!geo.getAttribute('color');
+        const id = typeof sm.material === 'string' ? sm.material : desc.guid ?? desc.name ?? `${part.model}#${i}`;
+        const flags = [...(sm.flags ?? [])].sort().join(',');
+        for (const pass of passesOf(desc)) {
+          const mk = `${s.artGen}:${id}|${flags}|${pass}|${gslot}|${hasColor ? 'c' : ''}`;
+          held.push(['mat', mk]);
+          const mat = await matPool.get(mk, () => makeMaterial(desc, pass, gslot, hasColor));
+          const skinned = !!geo.getAttribute('skinIndex') && !!skeleton && ownSkeleton && !s.art.posed && !s.draw?.posed;
+          const mesh = skinned ? new THREE.SkinnedMesh(geo, mat) : new THREE.Mesh(geo, mat);
+          if (skinned) mesh.bind(skeleton, new THREE.Matrix4());
+          mesh.frustumCulled = false;
+          mesh.name = `${part.slot}:${desc.name ?? i}:${pass}`;
+          if (pass === 'blend') mesh.renderOrder = 1;
+          setMorphs(mesh, part.morphs);
+          meshes.push(mesh);
+        }
+      }
+      return { meshes, held };
+    } catch (e) {
+      release(held);
+      throw e;
+    }
+  }
+  function release(held) {
+    for (const [pool, key] of held) (pool === 'geo' ? geoPool : pool === 'mat' ? matPool : texPool).release(key);
+  }
+  // when a material is freed, the textures it held go back too
+  matPool.free = (mat) => { const h = mat.userData.kilnTextures; disposeMaterial(mat); if (h) { release(h); texPool.trim(); } };
+
+  function setMorphs(mesh, morphs) {
+    const dict = mesh.morphTargetDictionary;
+    if (!dict || !mesh.morphTargetInfluences) return;
+    mesh.morphTargetInfluences.fill(0);
+    for (const [name, w] of Object.entries(morphs ?? {})) if (name in dict) mesh.morphTargetInfluences[dict[name]] = Math.min(1, Math.max(0, Number(w) || 0));
+  }
+
+  // ---- the skeleton in the still pose ----
+  function ensureSkeleton(gender) {
+    const { pose, skeleton: sk, skeletonId } = poseOf(s.art, gender);
+    if (!sk) return null;
+    if (skeleton && skeletonId !== s.skeletonId) return skeleton;  // one skeleton per view (the player's)
+    s.skeletonId = skeletonId;
+    const skin = skinMatrices(sk, pose);
+    if (!skeleton) {
+      bones = skin.map((_, i) => { const b = new THREE.Bone(); b.name = `j${i}`; b.matrixAutoUpdate = false; body.add(b); return b; });
+      skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+    }
+    skin.forEach((m, i) => { if (bones[i]) { bones[i].matrix.fromArray(m); bones[i].matrixWorldNeedsUpdate = true; } });
+    return skeleton;
+  }
+
+  // ---- colours ----
+  const setVec = (u, v) => u.value.set(v[0], v[1], v[2]);
+  async function colourState(c) {
+    const pack = options.tintPacking ?? 'linear';
+    // the instance's bytes as the game has them (FORMAT.md `tint`), else a linear colour packed like them
+    const tint = (x) => (Array.isArray(x?.bytes) ? x.bytes.slice(0, 3).map((b) => b / 255) : tintBytes(lin(x), pack));
+    const out = { tints: [tint(c?.skin), tint(c?.eyebrows), tint(c?.eyes)], grads: {} };
+    for (const slot of ['hair', 'beard']) {
+      const v = c?.[slot];
+      if (v?.gradient) {
+        const key = texKey(v.gradient, true, true);
+        out.grads[slot] = { mode: 1, key, tex: await texture(v.gradient, true, true) };
+      } else if (v?.stops) {
+        const key = `stops:${JSON.stringify(v.stops)}`;
+        out.grads[slot] = { mode: 1, key, tex: await texPool.get(key, () => gradientTexture(v.stops)) };
+      } else if (lin(v) || v?.bytes) out.grads[slot] = { mode: 2, flat: tint(v) };
+      else out.grads[slot] = { mode: 0 };
+    }
+    return out;
+  }
+  function applyColours(cs) {
+    setVec(U.kTintColor0, cs.tints[0]); setVec(U.kTintColor1, cs.tints[1]); setVec(U.kTintColor2, cs.tints[2]);
+    for (const slot of ['hair', 'beard']) {
+      const g = cs.grads[slot], cap = slot === 'hair' ? 'Hair' : 'Beard';
+      U[`kGradMode${cap}`].value = g.mode;
+      U[`kGrad${cap}`].value = g.tex ?? null;
+      if (g.flat) setVec(U[`kFlat${cap}`], g.flat);
+      // the new gradient is held already (colourState); the old one goes back (the same key: net one hold)
+      if (s.grads[slot]) texPool.release(s.grads[slot]);
+      s.grads[slot] = g.key ?? null;
+    }
+  }
+
+  // ---- the camera ----
+  function viewOf(name) {
+    const n = VIEW_NAMES[name] ?? name;
+    const v = s.art?.views ?? {};
+    return v[n] ?? PLAIN_VIEWS[n] ?? v.fullBody ?? PLAIN_VIEWS.fullBody;
+  }
+  const targetCamera = () => creatorCamera(viewOf(s.view ?? 'body'), { centre: options.centre ?? true, zoom: s.zoom, height: s.shape?.height ?? 1, yawSign: s.art?.yawSign ?? -1 });
+  function applyCamera(c) {
+    camera.position.set(...c.position);
+    camera.fov = c.fov;
+    camera.lookAt(...c.target);
+    camera.updateProjectionMatrix();
+  }
+  function retarget(glide) {
+    const to = targetCamera();
+    if (glide && s.cam && !reduced) s.tween = { from: s.cam, to, t0: performance.now(), ms: 320 };
+    else { s.tween = null; s.cam = to; applyCamera(to); }
+  }
+
+  // ---- drawing ----
+  function frame(now) {
+    s.raf = 0;
+    if (s.disposed || !s.active || !s.width || !s.height) return;
+    if (!s.ready && !s.readyPending) return;  // the stand-in shows until the whole character is there
+    let more = false;
+    if (s.tween) {
+      const t = Math.min(1, ((now ?? performance.now()) - s.tween.t0) / s.tween.ms);
+      s.cam = mixCamera(s.tween.from, s.tween.to, t);
+      applyCamera(s.cam);
+      if (t >= 1) s.tween = null; else more = true;
+    }
+    renderer.render(scene3, camera);
+    s.frames++;
+    canvas.dataset.frames = String(s.frames);
+    s.dirty = more;
+    if (more) s.raf = requestAnimationFrame(frame);
+    if (s.readyPending) { s.readyPending = false; s.ready = true; ctx.ready?.(); }
+  }
+  function invalidate() {
+    s.dirty = true;
+    if (s.active && s.width && s.height && !s.raf && !s.disposed) s.raf = requestAnimationFrame(frame);
+  }
+  const fail = (e) => { if (!s.disposed) ctx.fail?.(e instanceof Error ? e : new Error(String(e))); };
+
+  /** The art's index: read again at every look (art.index() is the loaded one, no fetch), normalised once per index. */
+  async function ensureArt() {
+    const raw = await art.index();
+    if (!raw) throw new Error("can't draw here: there is no character art on this PC");
+    if (raw !== s.artRaw) { s.art = normaliseArt(raw); s.artRaw = raw; s.artGen++; }
+    return s.art;
+  }
+
+  async function resolveDraw(scene) {
+    if (!options.resolve && scene?.model == null && scene?.modelState === 'loading') return WAIT;
+    if (!options.resolve && scene?.model == null && scene?.modelState === 'none') throw new Error("can't draw here: there is no character art on this PC");
+    await ensureArt();
+    const d = options.resolve ? await options.resolve(scene, s.art, s.artRaw) : undefined;
+    if (d !== undefined) return normaliseDraw(d);
+    if (scene?.model) return normaliseDraw(scene.model);
+    if (scene?.draw) return normaliseDraw(scene.draw);
+    return Array.isArray(s.artRaw?.parts) ? drawOfSpike(s.artRaw) : null;
+  }
+
+  /** Applies a draw: builds the parts that changed, then swaps them in at once (no half-dressed frames). */
+  async function applyDraw(scene, gen) {
+    const draw = await resolveDraw(scene);
+    if (gen !== s.gen || s.disposed || draw === WAIT) return;
+    if (!draw) throw new Error("can't draw here: there is no character art for this look");
+    const { ok, missing } = partsToDraw(draw, s.art);
+    if (missing.length) console.warn(`Character view: no art for ${missing.map((p) => `${p.slot} ${p.model}`).join(', ')}; drawing the rest.`);
+    if (draw.gltf.length) console.warn(`Character view: mod models (glTF) are not drawn yet: ${draw.gltf.map((p) => p.slot).join(', ')}.`);
+    if (!ok.length) throw new Error("can't draw here: none of this look's parts are in the character art");
+    s.draw = draw;
+    if (!s.art.posed && !draw.posed) ensureSkeleton(draw.gender);
+    const jointCount = jointCountOf(poseOf(s.art, draw.gender).skeleton) || Infinity;
+    const want = new Map(ok.map((p) => [p.slot, p]));
+    const built = new Map(), toRelease = [];
+    try {
+      const [cs] = await Promise.all([
+        colourState(draw.colours),
+        ...[...want].map(async ([slot, p]) => {
+          const cur = s.parts.get(slot);
+          if (cur && cur.model === p.model && cur.artGen === s.artGen && cur.gradient === p.gradient) return;
+          built.set(slot, { model: p.model, artGen: s.artGen, gradient: p.gradient, ...(await buildPart(p, jointCount)) });
+          s.stats.builds++;
+        }),
+      ]);
+      if (gen !== s.gen || s.disposed) {
+        for (const b of built.values()) toRelease.push(...b.held);
+        for (const g of Object.values(cs.grads)) if (g.key) toRelease.push(['tex', g.key]);
+        return;
+      }
+      // swap: new parts in, old parts out, morphs and colours set, one frame
+      for (const [slot, cur] of s.parts) {
+        if (want.has(slot) && !built.has(slot)) continue;
+        for (const m of cur.meshes) body.remove(m);
+        toRelease.push(...cur.held);
+        s.parts.delete(slot);
+      }
+      for (const [slot, b] of built) { for (const m of b.meshes) body.add(m); s.parts.set(slot, b); }
+      for (const [slot, p] of want) for (const m of s.parts.get(slot)?.meshes ?? []) setMorphs(m, p.morphs);
+      applyColours(cs);
+      const shape = draw.shape ?? scene.shape ?? null;  // lane 3's model carries the look's Shape as {height, width}
+      setShape(shape);
+      if (!s.cam) retarget(false);
+      if (!s.ready) { s.readyPending = true; await precompile(); }
+      if (gen !== s.gen || s.disposed) return;
+      invalidate();
+    } catch (e) {
+      for (const b of built.values()) toRelease.push(...b.held);
+      throw e;
+    } finally {
+      release(toRelease);
+      files.clear();
+      geoPool.trim(); matPool.trim(); texPool.trim();
+    }
+  }
+  async function precompile() {
+    try { if (typeof renderer.compileAsync === 'function') await renderer.compileAsync(scene3, camera); } catch { /* compiled at the first frame */ }
+  }
+  function setShape(shape) {
+    const h = Number(shape?.height) > 0 ? Number(shape.height) : 1, w = Number(shape?.width) > 0 ? Number(shape.width) : h;
+    if (sameJson(s.shape, { height: h, width: w })) return;
+    s.shape = { height: h, width: w };
+    body.scale.set(w, h, w);
+    retarget(false);
+  }
+
+  // the scene fields a draw depends on (the editor keeps them as the same objects while only the view or the turn changes)
+  const DRAW_FIELDS = ['model', 'modelState', 'look', 'mods', 'colors', 'styles', 'parts', 'shape', 'draw'];
+  let lastDrawScene = null;
+  function update(scene) {
+    if (s.disposed) return;
+    const first = s.view == null;
+    if (scene.view !== s.view) { s.view = scene.view ?? 'body'; s.zoom = 1; if (s.cam) retarget(!first); }
+    const yaw = Number(scene.yaw) || 0;
+    if (yaw !== s.yaw) { s.yaw = yaw; turn.rotation.y = yaw; }
+    invalidate();
+    // a turn or a camera change draws one frame; only a changed look builds again
+    if (lastDrawScene && DRAW_FIELDS.every((k) => scene[k] === lastDrawScene[k])) return;
+    lastDrawScene = scene;
+    const gen = ++s.gen;
+    applyDraw(scene, gen).then(() => {}, (e) => {
+      if (gen !== s.gen || s.disposed) return;
+      if (!s.ready) fail(e);
+      else console.warn('Character view: this look could not be drawn; keeping the last one.', e);
+    });
+  }
+
+  function resize(w, h, dpr = 1) {
+    if (s.disposed) return;
+    s.width = Math.max(0, Math.floor(w)); s.height = Math.max(0, Math.floor(h));
+    if (!s.width || !s.height) return;
+    let pr = Math.min(dpr || 1, gpu.software ? 1 : (options.maxPixelRatio ?? 2));
+    const cap = options.maxPixels ?? 2.4e6;
+    if (s.width * s.height * pr * pr > cap) pr = Math.sqrt(cap / (s.width * s.height));
+    renderer.setPixelRatio(pr);
+    renderer.setSize(s.width, s.height, false);
+    camera.aspect = s.width / s.height;
+    camera.updateProjectionMatrix();
+    stage.update(camera.aspect);
+    invalidate();
+  }
+
+  function active(on) {
+    if (s.disposed) return;
+    s.active = !!on;
+    if (!s.active) { if (s.raf) cancelAnimationFrame(s.raf); s.raf = 0; return; }
+    if (s.dirty) invalidate();
+  }
+
+  const onWheel = (e) => {
+    if (ctx.compact || !s.ready) return;
+    const z = clampZoom(s.zoom * Math.exp(e.deltaY * 0.0015));
+    if (Math.abs(z - s.zoom) < 1e-6) return;  // at a limit: the page scrolls
+    e.preventDefault();
+    s.zoom = z;
+    retarget(false);
+    invalidate();
+  };
+  host.addEventListener('wheel', onWheel, { passive: false });
+  const onLost = (e) => { e.preventDefault(); fail(new Error('the WebGL context was lost')); };
+  canvas.addEventListener('webglcontextlost', onLost);
+
+  /** three r187's DFG lookup table: one module-wide texture every physical material samples. Each renderer that uploads it
+   *  hangs a 'dispose' listener on it that only its dispose removes, so a view that left it would keep its renderer alive
+   *  (a leak per editor visit). Disposing it frees ours; another live view uploads the 16x16 again at its next frame. */
+  function sharedLut() {
+    for (const cur of s.parts.values()) for (const m of cur.meshes) {
+      const lut = renderer.properties.get(m.material)?.uniforms?.dfgLUT?.value;
+      if (lut?.isTexture) return lut;
+    }
+    return null;
+  }
+
+  function dispose() {
+    if (s.disposed) return;
+    s.disposed = true;
+    s.gen++;
+    if (s.raf) cancelAnimationFrame(s.raf);
+    host.removeEventListener('wheel', onWheel);
+    canvas.removeEventListener('webglcontextlost', onLost);
+    const lut = sharedLut();
+    for (const cur of s.parts.values()) for (const m of cur.meshes) body.remove(m);
+    s.parts.clear();
+    matPool.clear(); geoPool.clear(); texPool.clear();
+    skeleton?.dispose();
+    for (const b of bones) body.remove(b);
+    white.dispose();
+    stage.dispose();
+    lut?.dispose();
+    // what is still allocated after the view freed its own (tests expect none: three's info counts live objects)
+    debug.leftover = { ...renderer.info.memory };
+    renderer.renderLists.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+    canvas.remove();
+  }
+
+  const debug = {
+    stats: () => ({
+      frames: s.frames, ready: s.ready, active: s.active, gpu, view: s.view, zoom: s.zoom, yaw: s.yaw, shape: s.shape,
+      memory: { ...renderer.info.memory }, programs: renderer.info.programs?.length ?? 0, textures: { ...s.stats },
+      pools: { geometries: geoPool.size, materials: matPool.size, textures: texPool.size },
+      parts: [...s.parts].map(([slot, p]) => ({ slot, model: p.model, meshes: p.meshes.map((m) => m.name) })),
+      camera: s.cam, uniforms: { skin: U.kTintColor0.value.toArray(), eyebrows: U.kTintColor1.value.toArray(), eyes: U.kTintColor2.value.toArray(), hairMode: U.kGradModeHair.value, beardMode: U.kGradModeBeard.value },
+    }),
+    setDebug(mode) { U.kDebug.value = DEBUG_MODES[mode] ?? 0; invalidate(); },
+    /** Draws now and reads the drawing buffer (bottom-left origin, device pixels), for tests and the PC's seam check. */
+    readPixels(x, y, w = 1, h = 1) {
+      renderer.render(scene3, camera);
+      const out = new Uint8Array(w * h * 4);
+      const g = renderer.getContext();
+      g.readPixels(x, y, w, h, g.RGBA, g.UNSIGNED_BYTE, out);
+      return Array.from(out);
+    },
+    size: () => { const v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); return [v.x, v.y]; },
+    skinnedPoint(slot, vertex) {
+      const m = s.parts.get(slot)?.meshes[0];
+      if (!m) return null;
+      const v = new THREE.Vector3().fromBufferAttribute(m.geometry.getAttribute('position'), vertex);
+      if (m.isSkinnedMesh) { scene3.updateMatrixWorld(true); m.skeleton.update(); m.applyBoneTransform(vertex, v); }
+      return v.toArray();
+    },
+    /** A point of the character (its model space: before the turn and the body size) -> drawing-buffer pixels (bottom-left origin). */
+    project(p) {
+      scene3.updateMatrixWorld(true);
+      const v = new THREE.Vector3(...p).applyMatrix4(body.matrixWorld).project(camera);
+      const [w, h] = debug.size();
+      return [Math.round((v.x * 0.5 + 0.5) * w), Math.round((v.y * 0.5 + 0.5) * h)];
+    },
+    morphs: (slot) => (s.parts.get(slot)?.meshes ?? []).map((m) => (m.morphTargetDictionary
+      ? Object.fromEntries(Object.entries(m.morphTargetDictionary).map(([k, i]) => [k, m.morphTargetInfluences[i]])) : {})),
+    renderer, scene: scene3, camera,
+  };
+
+  return { update, resize, active, dispose, debug };
+}

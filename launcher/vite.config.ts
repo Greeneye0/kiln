@@ -25,7 +25,7 @@ export default defineConfig({
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   // pre-bundle what lazy routes import (the save editor), so a first visit does not trigger a dep re-optimization
-  optimizeDeps: { include: ["buffer", "hash-wasm", "@tauri-apps/plugin-dialog", "@tauri-apps/api/webview"] },
+  optimizeDeps: { include: ["buffer", "hash-wasm", "@tauri-apps/plugin-dialog", "@tauri-apps/api/webview", "three"] },
   build: {
     target: "es2022",
     // Keep production Tauri frontendDist lean by default; set KILN_SOURCEMAP=1 when debugging prod bundles.
