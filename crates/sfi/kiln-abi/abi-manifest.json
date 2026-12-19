@@ -1144,7 +1144,7 @@
           "size": 16
         }
       },
-      "sha256": "8a17ea2850aacd385762c6f5479c7b61ad0f4cfc6ea601f1a9844f16f37a6216"
+      "sha256": "8d1f741492e28fb21b5e85bc657f19cd5b93746ff453a30f4f3a47d62bf1f9c8"
     },
     "native/core/abi/services/kiln_boot.h": {
       "function_macros": [],
@@ -1985,7 +1985,7 @@
           "size": 88
         }
       },
-      "sha256": "6b5d334d58a374225fc7f4dbbc39b983434cdcdea95ded18cb7b4a0adeb9c0f9"
+      "sha256": "469c2c99c7e6cba7724df17605351b14b14f331447f9744e45fbb5417e0c3afb"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],
@@ -15638,7 +15638,7 @@
           "size": 148
         }
       },
-      "sha256": "90eadf9e543f2e7ce30df96ec5d7f72d483f280844b52cd7d911bdb33ae18920"
+      "sha256": "b1f6a0319bc8ef19327c3beb0f5b447434d7a5df6a5b8491314ff41876824dbf"
     },
     "native/core/abi/services/kiln_window_clock.h": {
       "function_macros": [],
