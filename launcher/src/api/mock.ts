@@ -4275,7 +4275,8 @@ Object.assign(handlers, chainMockHandlers({ profiles, library, reject }));
 Object.assign(handlers, dataFolderMockHandlers(startTask, (id) => tasks.get(id)));
 // Crucible packs (./mockCrucible.ts, `?crucible=` flags): a fake Crucible, an instance with an update waiting
 Object.assign(handlers, crucibleMockHandlers({ handlers, emit: mockEmit, startTask, profiles, library, activations, activate, importPaths, makeBackup, slug,
-  isRunning: (g) => !!live(g), emitGame: (g) => emitGame(g, "status"), seeded: !FRESH }));
+  isRunning: (g) => !!live(g), emitGame: (g) => emitGame(g, "status"), seeded: !FRESH,
+  rentedMods: (sid) => rentedMock.get(sid)?.mods.map((m) => ({ ...m })) ?? null }));
 // Pack Studio (./mockStudio.ts, `?studio=` flags): a pack source "Ember run" from the profile of that name
 Object.assign(handlers, studioMockHandlers({ handlers, startTask, profiles, library, slug, activate, seeded: !FRESH }));
 // the save editor: synthetic character saves in memory, or a local fixture with ?editor=fixture (mockEditor.ts). Loaded
@@ -4715,6 +4716,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     changeKey: (on = true) => { rentedKeyChanged = on; },
     written: () => rentedWritten.map((w) => ({ ...w })),
     spec: (id: string) => rentedMock.get(id)?.spec ?? null,
+    /** (0.2.0-dev.33.18) The mods on a rented server's host (as rented_status reads them), e.g. ones put there by hand. */
+    setMods: (id: string, list: Record<string, unknown>[]) => { const r = rentedMock.get(id); if (r) r.mods = list.map((m) => ({ ...m })); },
   },
   /** Control-port servers (0.2.0-dev.33.2): forget a server's password, change its key, the ops called, its state. */
   control: {

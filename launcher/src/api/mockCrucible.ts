@@ -41,6 +41,8 @@ export interface CrucibleMockDeps {
   emitGame: (gameId: string) => void;
   /** The seeded launcher (not ?mock=fresh). */
   seeded: boolean;
+  /** (0.2.0-dev.33.18) A rented server's mods as its host has them (the launcher's copy of its folder); null for others. */
+  rentedMods?: (serverId: string) => Record<string, unknown>[] | null;
 }
 
 const q = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -429,7 +431,8 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
    *  mods from the Library, the picked client-only mods, a settings file per Kiln mod, the lock rules to servers only. */
   /** A rented server of the mock (rented_get answers for it). */
   const isRented = (sid: string) => { try { return !!d.handlers.rented_get?.({ serverId: sid }); } catch { return false; } };
-  const serverRows = (sid: string) => { try { return d.handlers.server_mods?.({ serverId: sid }); } catch { return undefined; } };
+  // a rented server's pack: its own mods (what the launcher's copy of its folder has), not the lab server's
+  const serverRows = (sid: string) => { try { return d.rentedMods?.(sid) ?? d.handlers.server_mods?.({ serverId: sid }); } catch { return undefined; } };
   const serverPack = (sid: string): PlayersPackPlan => {
     const rows = (serverRows(sid) as { id: string; kind?: ModKind; name?: string; version?: string; enabled: boolean; clients?: string; source?: LibraryRef | null }[] | undefined) ?? [];
     const mods: PlayersPackPlan["mods"] = [];
