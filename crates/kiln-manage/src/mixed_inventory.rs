@@ -972,6 +972,24 @@ pub(crate) fn chained_companion_bundle(dir: &Path) -> Option<(PathBuf, BTreeSet<
     None
 }
 
+/// Is `path` a mod's own DLL under a name the game loads by itself ([`crate::engines::PROXY_NAMES`]), as opposed to a
+/// loader, a tool, Kiln's loader or the game's own DLL ([`classify_dll`]'s `NativeProxy`), or a copy of the system's own
+/// DLL of that name (Windows' `xinput1_4.dll`, by its version resource, or Wine's builtin one)?
+pub(crate) fn is_mod_proxy_dll(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return false };
+    read_bounded(path, MAX_DLL_FULL).is_some_and(|bytes| {
+        classify_dll(name, &bytes, false).role == ComponentRole::NativeProxy && !is_system_dll_copy(&bytes)
+    })
+}
+
+/// One of the system's own DLLs, never a mod's: Wine's builtin one (its marker at 0x40), or one whose version resource
+/// names Windows itself as its product ("Microsoft® Windows® Operating System", as UTF-16 text).
+fn is_system_dll_copy(bytes: &[u8]) -> bool {
+    let wine = pe::WINE_BUILTIN_MARKER.as_bytes();
+    let product: Vec<u8> = "Microsoft\u{ae} Windows\u{ae} Operating System".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+    bytes.get(0x40..0x40 + wine.len()) == Some(wine) || pe::contains(bytes, &product).is_some()
+}
+
 /// Primary DLL path of a clean chained-companion native package ([`chained_companion_bundle`]).
 pub(crate) fn chained_companion_primary(dir: &Path) -> Option<PathBuf> {
     chained_companion_bundle(dir).map(|(p, _)| p)
@@ -2494,6 +2512,27 @@ mod tests {
                 "proxy-interceptable DLL {proxy} must stay out of is_windows_system_dll so proxy/standard-import handling stays intact"
             );
         }
+    }
+
+    /// A package's own DLL under a name the game loads by itself reads its EML mods in the game folder
+    /// (library::package_native_dll): a mod's DLL counts, a loader or a copy of the system's own DLL of that name never.
+    #[test]
+    fn only_a_mods_own_proxy_named_dll_counts_never_a_loader_or_the_systems_own() {
+        let t = tmp("mod-proxy");
+        let file = |name: &str, bytes: &[u8]| { put(&t.0, name, bytes); t.0.join(name) };
+        assert!(is_mod_proxy_dll(&file("xinput1_4.dll", &build_test_dll(&["XInputGetState"], b"rusty_runtime.log"))));
+        // Windows' own, by its version resource's product name (UTF-16)
+        let product: Vec<u8> = "Microsoft\u{ae} Windows\u{ae} Operating System".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+        assert!(!is_mod_proxy_dll(&file("ms/xinput1_4.dll", &build_test_dll(&["XInputGetState"], &product))));
+        // Wine's builtin one (its marker at 0x40, before the PE header this test DLL has at 0x80)
+        let mut wine = build_test_dll(&["XInputGetState"], b"");
+        wine[0x40..0x40 + pe::WINE_BUILTIN_MARKER.len()].copy_from_slice(pe::WINE_BUILTIN_MARKER.as_bytes());
+        assert!(!is_mod_proxy_dll(&file("wine/xinput1_4.dll", &wine)));
+        // loaders under those names: EML's, ShroudForge's bootstrap
+        assert!(!is_mod_proxy_dll(&file("eml/dbghelp.dll", &build_test_dll(&[], b"EML_LOG_FILE_PATH"))));
+        assert!(!is_mod_proxy_dll(&file("sf/winmm.dll", &build_test_dll(&["timeGetTime", "ShroudforgeStop"], b"shroudforge.log"))));
+        // a mod DLL under a name the game does not load by itself is no proxy
+        assert!(!is_mod_proxy_dll(&file("rusty_boot.dll", &build_test_dll(&["RustyBootStart"], b""))));
     }
 
     #[test]

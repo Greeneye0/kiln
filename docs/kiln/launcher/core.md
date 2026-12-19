@@ -98,8 +98,16 @@ clashes), `get`, `list` (`ProfileSummary.active` = installs whose profile.json n
 - `activate(pid, install)`: refuses while running and without `kiln/`; path mode (Z when `pfx/dosdevices/z:` -> `/`,
   else copy; an untranslatable path also means copy); copy mode syncs verified copies into
   `<game>/kiln/profiles/<pid>/<kind>/<id>/` (unchanged copies stay, stale ones go) and copies the game-side config
-  back first; XHL companions and EML mods a native DLL reads are placed in `<game>/mods/<original folder>/`, and
-  their profile.json entries name that copy (in copy mode `../mods/<original folder>`, and `../greeneye/<id>` for a
+  back first; XHL companions and EML mods a native DLL reads are placed in `<game>/mods/<original folder>/` (the
+  DLL: one in the mod's own folder, or its package's own DLL beside the package's `mods` folder: a `dinput8.dll` proxy,
+  the DLL its `dinput8-chain.ini` names, or its one mod DLL under another name the game loads by itself, such as an
+  `xinput1_4.dll` of its own, never a loader, a tool or a copy of the system's own DLL, `library::package_native_dll`;
+  an entry imported before 0.2.0-dev.33.18 learns its folder at
+  activation from the native entry Kiln made of that DLL, `library::learned_game_folder`; while ShroudForge's loader
+  decides where the EML mods go (not EML's own proxy, listed first) and runs them from a mods folder elsewhere, such an
+  EML mod also gets ShroudForge's own copy there, switched on, and the DLL keeps reading the game-folder copy; settings
+  the DLL writes there reach the Lua only when ShroudForge reads `<game>/mods`), and their profile.json entries name that
+  copy (in copy mode `../mods/<original folder>`, and `../greeneye/<id>` for a
   placed Greeneye mod, only for a runtime that declares `profileReader` 2 and under the folder name rule, else the
   `kiln/profiles` copy; contracts.md 5.1 and 6); XHL-Core whose Library file is called `dinput8.dll` (as downloaded)
   runs from Kiln's copy `<game>/kiln/chain/<library id>/xhl-core.dll` (with a native.json naming it; profile.json,
