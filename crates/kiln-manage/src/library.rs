@@ -1565,6 +1565,39 @@ pub(crate) fn package_native_dll(dir: &Path) -> Option<PathBuf> {
     own.next().is_none().then_some(p)
 }
 
+/// The game folder an EML entry learns at activation when it was imported before Kiln knew its package's DLL reads it
+/// there ([`package_native_dll`]; the record has no `gameFolder`): the Library has the native entry Kiln made of that
+/// package's DLL, which [`package_dll_identity`] named after the package's `mods/<folder>` names (its id made of them,
+/// its name "<package> (<file>.dll)"), and one of them is this entry's folder. The record stays as it is (the archive
+/// dropped again writes it: import's re-drop learning).
+pub(crate) fn learned_game_folder(dirs: &DataDirs, rec: &ImportRecord) -> Option<String> {
+    if rec.kind != ModKind::Eml || rec.game_folder.is_some() || rec.addon_for.is_some() {
+        return None;
+    }
+    let folder = rec.manifest_id.as_deref().unwrap_or(&rec.id);
+    if !crate::engine_mods::is_game_folder_name(folder) {
+        return None;
+    }
+    // one of the '-'-joined folder names of the native entry's id
+    let part = id_from_name(folder);
+    let names = |id: &str| id == part || id.starts_with(&format!("{part}-")) || id.ends_with(&format!("-{part}"))
+        || id.contains(&format!("-{part}-"));
+    let found = std::fs::read_dir(kind_dir(dirs, ModKind::Native)).ok()?.flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(names))
+        .flat_map(|e| std::fs::read_dir(e.path()).into_iter().flatten().flatten())
+        .filter(|f| f.path().extension().is_some_and(|x| x == "json") && f.path().with_extension("").is_dir())
+        .filter_map(|f| crate::util::read_json::<ImportRecord>(&f.path()).ok().flatten())
+        .any(|n| n.kind == ModKind::Native && names(&n.id) && n.name.as_deref().is_some_and(named_after_package_dll));
+    found.then(|| folder.to_string())
+}
+
+/// "<package> (<file>.dll)": the name [`package_dll_identity`] gives a package's DLL it names after the package's
+/// `mods` folders.
+fn named_after_package_dll(name: &str) -> bool {
+    name.strip_suffix(')').and_then(|n| n.rsplit_once(" (")).is_some_and(|(package, dll)| !package.trim().is_empty()
+        && dll.len() > 4 && dll.to_ascii_lowercase().ends_with(".dll") && !dll.contains(['(', ')', '/', '\\']))
+}
+
 /// The DLLs of a mod folder made for CharosDX's dinput8.dll loader (engines::Engine::NativeFolders: Sparkworks
 /// Enhanced, Cross-Base Storage, Craft From Stations), '/'-separated below `dir` in the loader's order; None for any
 /// other folder. Such a folder is a mod.json that only names the mod ("EML does not run anything here") beside

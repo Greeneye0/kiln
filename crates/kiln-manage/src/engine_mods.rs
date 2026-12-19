@@ -4201,11 +4201,14 @@ fn remove_run_folder_copy(game_dir: &Path, receipts: &mut Vec<Placement>, rep: &
 /// The folder those EML mods are placed in, relative to the game.
 pub const EML_GAME_MODS: &str = "mods";
 
-/// The original `<game>/mods/` folder name of a native-related EML mod or external XHL companion, from its import record.
+/// The original `<game>/mods/` folder name of a native-related EML mod or external XHL companion, from its import record;
+/// for an EML mod imported before Kiln knew its package's DLL reads it there, from the native entry Kiln made of that DLL
+/// (library::learned_game_folder), so it is placed there at the next activation without being added again.
 pub fn game_folder_of(dirs: &DataDirs, kind: ModKind, m: &crate::profile::ProfileMod) -> Option<String> {
     if !matches!(kind, ModKind::Eml | ModKind::Xhl) { return None; }
     let r = crate::library::LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-    crate::library::record(dirs, &r).ok()?.game_folder.filter(|f| is_game_folder_name(f))
+    let rec = crate::library::record(dirs, &r).ok()?;
+    rec.game_folder.clone().or_else(|| crate::library::learned_game_folder(dirs, &rec)).filter(|f| is_game_folder_name(f))
 }
 
 /// The actual folder the profile runs: a pre-existing hand installation of the same mod wins over creating a duplicate.
