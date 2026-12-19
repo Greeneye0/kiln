@@ -532,6 +532,12 @@ fn webgl_block_chain(levels: &[(u32, u32, &[u8])]) -> bool {
     levels.iter().enumerate().all(|(i, (w, h, _))| ok(*w, i == 0) && ok(*h, i == 0))
 }
 
+/// Whether a block-compressed level is one colour: every block the same bytes, and that block's 16 texels equal.
+fn one_colour(fmt: Format, block: usize, data: &[u8]) -> bool {
+    let Some(b0) = data.get(..block) else { return false };
+    data.chunks_exact(block).all(|b| b == b0) && texture::decode(fmt, 4, 4, b0).is_ok_and(|img| img.px.chunks_exact(4).all(|p| p == &img.px[..4]))
+}
+
 fn texture_files(kfc: &Kfc, t: &TexInfo, o: &CharacterOptions) -> Result<(Map<String, Json>, Option<Vec<u8>>, Option<(Vec<u8>, [u32; 2], &'static str)>)> {
     let fmt = Format::from_name(&t.format);
     let vk = ktx2::vk_format(&t.format);
@@ -559,12 +565,15 @@ fn texture_files(kfc: &Kfc, t: &TexInfo, o: &CharacterOptions) -> Result<(Map<St
         let (w, h, _) = levels[levels.len() - 1];
         unsupported(format!("texture {}: no level at or under {} ({}x{} {}, smallest held {w}x{h})", t.id, o.tex_cap, t.w, t.h, t.format))
     })?;
+    // one colour all over (eyelash and hair params): the game's own levels from 4x4 down draw the same, mips and all
+    let flat = fmt.block_bytes().is_some_and(|bb| one_colour(fmt, bb, levels[top].2));
+    let top = if flat { first(4).unwrap_or(top).max(top) } else { top };
     // a block-compressed chain WebGL refuses to upload gets no KTX2 (the fallback stands in, at the cap)
     let ktx = vk.filter(|_| fmt.block_bytes().is_none() || webgl_block_chain(&levels[top..])).and_then(|vk| {
         let ls: Vec<&[u8]> = levels[top..].iter().map(|l| l.2).collect();
         ktx2::write(vk, levels[top].0, levels[top].1, &ls)
     });
-    let fb = first(if ktx.is_some() { o.fallback_cap } else { o.tex_cap }).unwrap_or(top);
+    let fb = first(if ktx.is_some() { o.fallback_cap } else { o.tex_cap }).unwrap_or(top).max(top);
     let (fw, fh, data) = levels[fb];
     let webp = texture::decode(fmt, fw, fh, data).ok().and_then(|img| {
         let (bytes, color) = match fmt {
@@ -591,6 +600,9 @@ fn texture_files(kfc: &Kfc, t: &TexInfo, o: &CharacterOptions) -> Result<(Map<St
     e.insert("channels".into(), json!(match fmt { Format::Bc4 | Format::R8 | Format::R16 => 1, Format::Bc5 | Format::Rg8 => 2, _ => 4 }));
     e.insert("gameSize".into(), json!([t.w, t.h]));
     e.insert("gameLevels".into(), json!(t.levels));
+    if flat {
+        e.insert("flat".into(), json!(true));
+    }
     if ktx.is_some() {
         e.insert("size".into(), json!([levels[top].0, levels[top].1]));
         e.insert("levels".into(), json!(levels.len() - top));

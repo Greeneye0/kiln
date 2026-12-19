@@ -278,6 +278,9 @@ give every offset. No header. `index.models[id].bytes` is the file's length (che
   Those extensions take level 0 only with both sides a multiple of 4 and every smaller level only at 0, 1, 2 or a
   multiple of 4 (else INVALID_OPERATION); a chain that breaks this gets no KTX2. Client 27410447 has one: the 1084²
   params of `char_player_hairstyle_04_08` (capped: 542, 271, 135 ...).
+  A texture of one colour all over (every block of its first level ≤ texCap the same, and that block's 16 texels equal:
+  eyelash and hair params) keeps only the game's own levels from 4x4 down, mips and fallback included: it draws the
+  same. Its entry has `"flat": true`; `size` and `levels` describe what was written, `gameSize` the game's.
 - **`tex/<texId>.webp`**: the fallback when an extension is missing: the same texture decoded (bcdec) to 8 bits, top
   mip ≤ 512 (fallbackCap; the GPU makes the mips), lossless WebP. A texture without a KTX2 has its fallback at
   texCap instead (≤ 1024: it is all there is of it). `color`: `l` (BC4: grey = r), `rgb` (BC5: r, g, b = 0;

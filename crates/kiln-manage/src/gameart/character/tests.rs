@@ -481,14 +481,21 @@ fn pbr(db: &TypeDb, flag_names: &[&str], tint_bits: u64) -> Value {
     Value::Bytes(enc(db, T_PBR, &block))
 }
 
-/// The 2048x8 BC4 tint mask: 12 levels, each filled with its level number (passthrough check).
+/// The 2048x8 BC4 tint mask: 12 levels, each filled with 0x30 + its level number (passthrough check). Bits 4 and 5
+/// make index codes 6 and 7 (black and white), so no level is one colour.
 fn bc4_chain() -> Vec<u8> {
     let mut b = Vec::new();
     for l in 0..12u32 {
         let n = Format::Bc4.level_size(2048 >> l, (8 >> l).max(1));
-        b.extend(std::iter::repeat_n(l as u8, n));
+        b.extend(std::iter::repeat_n(0x30 + l as u8, n));
     }
     b
+}
+
+/// A 16x16 BC1 chain of one red block (both endpoints 0xf800): every level one colour.
+fn flat_bc1_chain() -> Vec<u8> {
+    let block = [0x00, 0xf8, 0x00, 0xf8, 0, 0, 0, 0];
+    (0..5u32).flat_map(|l| std::iter::repeat_n(block, Format::Bc1.level_size(16 >> l, 16 >> l) / 8).flatten()).collect()
 }
 
 struct Fixture {
@@ -509,7 +516,7 @@ fn fixture(db: &TypeDb) -> Fixture {
     let card_h = ch(card.len(), 3);
     let broken = card_blob([0, 1, 5]);
     let broken_h = ch(broken.len(), 4);
-    let albedo = vec![0u8; 80];
+    let albedo: Vec<u8> = (0..80).collect();
     let albedo_h = ch(80, 10);
     let normal = vec![0u8; 16];
     let normal_h = ch(16, 11);
@@ -517,8 +524,8 @@ fn fixture(db: &TypeDb) -> Fixture {
     let tint_h = ch(tint.len(), 12);
     let bc6 = vec![0u8; 16];
     let bc6_h = ch(16, 13);
-    let hair = vec![0u8; 8];
-    let hair_h = ch(8, 14);
+    let hair = flat_bc1_chain();
+    let hair_h = ch(hair.len(), 14);
     let grad = vec![255u8, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255];
     let grad_h = ch(16, 15);
     contents.extend([(head_h, head.clone()), (head_f_h, head), (card_h, card), (broken_h, broken), (albedo_h, albedo), (normal_h, normal), (tint_h, tint), (bc6_h, bc6), (hair_h, hair), (grad_h, grad)]);
@@ -603,7 +610,7 @@ fn fixture(db: &TypeDb) -> Fixture {
         image(0x2c, 4, 4, 1, "BC6H_ufloat_block", bc6_h),
     ];
     add(T_MATERIAL, guid(SKIN_MAT), &mat("char_skin_tint", PBR_LAYOUT as u64, pbr(db, &["SampleAo"], 3), skin_images), &mut res);
-    add(T_MATERIAL, guid(HAIR_MAT), &mat("char_hairstyle", PBR_LAYOUT as u64, pbr(db, &["EnableHashedAlpha", "EnableGradientMap"], 0), vec![image(0x14, 4, 4, 1, "BC1_RGB_unorm_block", hair_h)]), &mut res);
+    add(T_MATERIAL, guid(HAIR_MAT), &mat("char_hairstyle", PBR_LAYOUT as u64, pbr(db, &["EnableHashedAlpha", "EnableGradientMap"], 0), vec![image(0x14, 16, 16, 5, "BC1_RGB_unorm_block", hair_h)]), &mut res);
     add(T_MATERIAL, guid(ODD_MAT), &mat("char_future", 0xdead_beef, pbr(db, &[], 0), vec![image(0x14, 4, 4, 1, "BC1_RGB_unorm_block", hair_h)]), &mut res);
     add(T_TEXTURE, guid(GRADIENT), &s(vec![("width", u(4)), ("height", u(1)), ("format", e("R8G8B8A8_srgb")), ("content", rcr(grad_h))]), &mut res);
 
@@ -799,7 +806,7 @@ fn extracts_the_tiny_creator_into_the_contract() {
     let k = std::fs::read(dest.join(t["ktx2"].as_str().unwrap())).unwrap();
     let (vk, w, h, levels) = ktx2::read(&k).unwrap();
     assert_eq!((vk, w, h, levels.len()), (139, 1024, 4, 11));
-    assert!(levels.iter().enumerate().all(|(i, l)| l.iter().all(|&b| b as usize == i + 1)), "the game's blocks, unchanged, from level 1");
+    assert!(levels.iter().enumerate().all(|(i, l)| l.iter().all(|&b| b as usize == 0x30 + i + 1)), "the game's blocks, unchanged, from level 1");
     assert_eq!((t["fallback"]["size"].clone(), t["fallback"]["color"].as_str()), (serde_json::json!([512, 2]), Some("l")));
     let fb = crate::gameart::image::decode_webp(&std::fs::read(dest.join(t["fallback"]["file"].as_str().unwrap())).unwrap()).unwrap();
     assert_eq!((fb.w, fb.h), (512, 2));
@@ -808,6 +815,14 @@ fn extracts_the_tiny_creator_into_the_contract() {
     let nrm = &ix["textures"][maps["normal"].as_str().unwrap()];
     assert_eq!((nrm["channels"].as_u64(), nrm["fallback"]["color"].as_str()), (Some(2), Some("rgb")));
     assert_eq!(ix["textures"].as_object().unwrap().len(), 4);
+    // one colour all over: the game's own levels from 4x4 down, mips kept
+    let hair_t = &ix["textures"][ix["materials"][id8(&guid(HAIR_MAT))]["maps"]["albedo"].as_str().unwrap()];
+    assert_eq!((hair_t["gameSize"].clone(), hair_t["size"].clone(), hair_t["levels"].as_u64(), hair_t["flat"].as_bool()), (serde_json::json!([16, 16]), serde_json::json!([4, 4]), Some(3), Some(true)));
+    let hk = std::fs::read(dest.join(hair_t["ktx2"].as_str().unwrap())).unwrap();
+    let (_, _, _, hl) = ktx2::read(&hk).unwrap();
+    assert!(hl.iter().all(|l| *l == [0x00u8, 0xf8, 0x00, 0xf8, 0, 0, 0, 0]), "the game's own small levels");
+    assert_eq!(hair_t["fallback"]["size"], serde_json::json!([4, 4]));
+    assert!(alb.get("flat").is_none() && t.get("flat").is_none());
 
     // skeleton and the still pose (the male clip); the female clip is missing: a problem, no pose
     let sk = &ix["skeletons"][id8(&guid(SKELETON))];
