@@ -6,7 +6,7 @@
 // backdrop's exposure read back (chain.cpp). Each swapchain image has kSlotsPerImage of them: image i's are i, i + images, i + 2 * images...
 // The swapchain's semaphore that the present waits on stays one per image.
 //
-// Why more than one: with one slot per image (until 0.2.0-dev.33.18), a present whose image's last frame was still on the GPU waited at most 2 ms
+// Why more than one: with one slot per image (0.2.0-dev.33.18 and earlier), a present whose image's last frame was still on the GPU waited at most 2 ms
 // and then left the frame alone. Such a frame shows the game's own picture: with the backdrop behind Kiln's menu that is the sharp, undimmed
 // world for one frame, between blurred ones, a flicker of the whole screen (Mercelin, RTX 5070 Ti, 3 images, FIFO). It happens whenever the
 // game queues as many frames ahead of the GPU as the swapchain has images, or the driver hands an image back out of order. With a second

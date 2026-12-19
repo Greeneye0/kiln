@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.screen's frames in flight on their own (frames.h): which frame slot a present records into, and the order the busy ones are looked at.
-// tests/run.sh builds it with sanitizers. The same choice on a GPU, with fences that do not signal: test_gpu.py "failure stuck fence" and
-// "backdrop gpu behind".
+// tests/run.sh builds it with sanitizers. The same choice on a GPU: test_gpu.py "failure stuck fence" and "failure gpu behind backdrop" (fences
+// that only read as not signalled) and "backdrop gpu held" (frames the GPU really has not run yet).
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -18,7 +18,7 @@ static void check(bool ok, const char* what) {
 
 // The presents of a swapchain of `images` images handed out in `order` (repeated), the GPU finishing each frame `lag` presents after its own
 // (a frame submitted at present t is done from present t + lag on), as pass.cpp's present chooses: how many presents found no free slot,
-// so showed the game's own picture (with a backdrop: the sharp world between blurred frames). per_image 1 is the pass until 0.2.0-dev.33.18
+// so showed the game's own picture (with a backdrop: the sharp world between blurred frames). per_image 1 is the pass of 0.2.0-dev.33.18 and earlier
 // (one slot per image), kSlotsPerImage the pass now.
 static int skipped(const std::vector<uint32_t>& order, uint32_t images, int lag, uint32_t per_image, int presents) {
     const uint32_t n = slot_count(images);
