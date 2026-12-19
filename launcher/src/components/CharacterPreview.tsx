@@ -14,11 +14,11 @@ import type { KilnError } from "../api/commands";
 import { useAppInfo } from "../api/hooks";
 import { t } from "../i18n";
 // @ts-ignore The editor's JavaScript.
-import { artSource, registerCharacterView } from "../editor/kiln/char3d/index.js";
+import { artSource, fetchBounded, registerCharacterView } from "../editor/kiln/char3d/index.js";
 // @ts-ignore The editor's JavaScript.
 import { previewState } from "../editor/kiln/char3d/preview-state.js";
 // @ts-ignore The editor's JavaScript.
-import { lookData, resetLookData } from "../editor/kiln/look-parts.js";
+import { lookData, lookDataUrl, resetLookData } from "../editor/kiln/look-parts.js";
 import { useGameActive } from "../shell/gameActive";
 import { toast } from "../ui";
 import { ASSETS_KEY, startArt, useArtFailed, useAssetsStatus, useExtractTask } from "./GameArt";
@@ -54,7 +54,9 @@ let unregister: (() => void) | null = null;
 function hold() {
   if (users++ === 0) {
     unregister = registerCharacterView({
-      art: artSource({ index: () => lookData().index?.raw }),
+      // the index look-parts.js loaded; every file it names asked past the webview's cache once the art or the mods
+      // changed (new art keeps the old file names), as look-parts.js asks for the index itself
+      art: artSource({ index: () => lookData().index?.raw, fetchBytes: (url: string, max?: number) => fetchBounded(lookDataUrl(url), max) }),
       status: previewStatus,
       // the launcher's own software mode never gets here (no WebGL: the 'software' state); a GPU-mode window on a
       // software GL (llvmpipe) is found by the view's probe and draws the 8-bit pictures

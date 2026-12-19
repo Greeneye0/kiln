@@ -587,6 +587,11 @@ export function lookBases(editorBase) {
 let data = { index: null, mods: NO_MODS, state: 'idle' };
 /** How many times the data was forgotten: the next load asks past any cache (`?v=`). */
 let generation = 0;
+/** `url` asked past any cache once the data was forgotten (new character art, the mods changed): the kiln-asset protocol
+ *  lets the webview keep a file an hour, and new art keeps the old file names. The index and the mods' looks are read
+ *  through it here; the character view reads every file the index names through it too (components/CharacterPreview.tsx),
+ *  so new art never meets an old file. */
+export const lookDataUrl = (url) => (generation ? `${url}${String(url).includes('?') ? '&' : '?'}v=${generation}` : url);
 /** The load whose answer counts: a load the data was forgotten or set during never lands over a newer one. */
 let current = 0;
 const subs = new Set();
@@ -618,9 +623,8 @@ export function loadLookData(base) {
   if (data.state !== 'idle' || loading) return loading;
   data = { ...data, state: 'loading' };
   const urls = lookBases(base);
-  const v = generation ? `?v=${generation}` : '';
   const me = ++current;
-  loading = Promise.all([fetchJson(`${urls.art}${INDEX_PATH}${v}`), fetchJson(`${urls.editor}${MOD_LOOKS_PATH}${v}`)]).then(([index, mods]) => {
+  loading = Promise.all([fetchJson(lookDataUrl(`${urls.art}${INDEX_PATH}`)), fetchJson(lookDataUrl(`${urls.editor}${MOD_LOOKS_PATH}`))]).then(([index, mods]) => {
     if (me !== current) return;
     // a different major format is refused (FORMAT.md section 7): the stand-in stays
     const ok = index && (index.format == null || Math.trunc(Number(index.format)) === 1);

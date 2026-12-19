@@ -524,6 +524,17 @@ test("the shared data: a load the data was forgotten during never lands over the
   }
 });
 
+test("new art or new mods: every file read after asks past the webview's cache (the index's and the view's own)", () => {
+  P.resetLookData();
+  const g = Number(P.lookDataUrl("/assets-local/character/geo/a.bin").match(/\?v=(\d+)$/)?.[1]);
+  expect(g).toBeGreaterThan(0);
+  P.resetLookData();
+  // the same file names in the new art: another address, so a kept copy of the old one is never read
+  expect(P.lookDataUrl("/assets-local/character/geo/a.bin")).toBe(`/assets-local/character/geo/a.bin?v=${g + 1}`);
+  expect(P.lookDataUrl("kiln-asset://localhost/character/tex/b.ktx2")).toBe(`kiln-asset://localhost/character/tex/b.ktx2?v=${g + 1}`);
+  expect(P.lookDataUrl("/assets-local/editor/modded/looks/x.gltf?y=1")).toBe(`/assets-local/editor/modded/looks/x.gltf?y=1&v=${g + 1}`);
+});
+
 test("FORMAT.md's index: maps by id, the creator's numbers, preset colours by FORMAT's keys, tint bytes, gradient files", () => {
   expect(index.build).toBe("1326332");
   expect(index.presets.size).toBe(RAW.presets.length);

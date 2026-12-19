@@ -19,12 +19,14 @@ const SHOTS = "test-results/char3d-editor-shots";
 type Host = HTMLElement & { __char3d?: { debug: any } };
 type Mock = { externalStart: (id: string) => void; stopGame: (id?: string) => void; holdTasks: (kind: string, hold: { gate: string; fail?: string } | null) => void; openGate: (name: string) => void };
 
-/** Serves the synthetic art at the mock's character art address; returns the paths asked for. */
-async function serveArt(page: Page, art: DrawableArt = drawableArt(), mods: unknown = null) {
+/** Serves the synthetic art at the mock's character art address; returns the paths asked for (`asked`: with their query). */
+async function serveArt(page: Page, art: DrawableArt = drawableArt(), mods: unknown = null, asked: string[] = []) {
   const seen: string[] = [];
   await page.route("**/assets-local/character/**", (route) => {
-    const path = decodeURIComponent(new URL(route.request().url()).pathname).replace(/^.*\/assets-local\/character\//, "");
+    const url = new URL(route.request().url());
+    const path = decodeURIComponent(url.pathname).replace(/^.*\/assets-local\/character\//, "");
     seen.push(path);
+    asked.push(path + url.search);
     const f = artFile(art, path);
     return f ? route.fulfill({ status: 200, body: f.body, contentType: f.type }) : route.fulfill({ status: 404, body: "" });
   });
@@ -251,7 +253,8 @@ test("the automatic Game art makes the character art on its own (the desktop app
 });
 
 test("no client, the Mac, outdated art, no WebGL, the launcher drawing without the GPU: each says one sentence", async ({ page }) => {
-  const seen = await serveArt(page);
+  const asked: string[] = [];
+  const seen = await serveArt(page, drawableArt(), null, asked);
   await openEditor(page, "charArt=none");
   await appearance(page).click();
   await standIn(page, "no-client", "The 3D view needs the game on this computer. Add it in Settings.", "Open Settings");
@@ -285,9 +288,16 @@ test("no client, the Mac, outdated art, no WebGL, the launcher drawing without t
   await expect(view(page)).toHaveAttribute("data-preview", "updating");
   // the old art keeps drawing while the new is made
   await expect(view(page).locator("canvas.ke-c3d")).toHaveCount(1);
+  const before = asked.length;
+  expect(asked.filter((a) => /^geo\//.test(a)).every((a) => !a.includes("?"))).toBe(true);
   await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("update"); });
   await expect(view(page)).toHaveAttribute("data-preview", "ready", { timeout: 15000 });
   await expect(note(page)).toHaveCount(0);
+  // the new art (same file names) is read past the webview's cache: the index and every model file the view reads again
+  await expect.poll(() => asked.slice(before).filter((a) => /^index\.json\?v=\d+$/.test(a)).length, { timeout: 15000 }).toBe(1);
+  await expect.poll(() => asked.slice(before).filter((a) => /^geo\/[^?]+\?v=\d+$/.test(a)).length, { timeout: 15000 }).toBeGreaterThan(0);
+  expect(asked.slice(before).filter((a) => /^geo\//.test(a) && !a.includes("?v="))).toEqual([]);
+  await drawing(page);
 });
 
 test("the game running: the view drops its WebGL context and says why; it comes back after the game", async ({ page }) => {
