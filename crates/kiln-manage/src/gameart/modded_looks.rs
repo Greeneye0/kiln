@@ -30,6 +30,12 @@ pub const DIR: &str = "looks";
 const NS: [u8; 16] = [0x6f, 0x6d, 0x2a, 0x44, 0x53, 0xc1, 0x5c, 0x52, 0x9d, 0x51, 0x0a, 0x3c, 0x6e, 0x1f, 0x2b, 0x77];
 /// The largest file copied (a model or one of a .gltf's buffers or images).
 const MAX_FILE: u64 = 64 << 20;
+/// The most one mod copies in all, and the most files one model names (its buffers and images).
+const MAX_MOD_BYTES: u64 = 256 << 20;
+const MAX_DEPS: usize = 256;
+/// The largest block report and cooked sidecar read (both JSON Kiln writes; a bigger one is not Kiln's).
+const MAX_REPORT: u64 = 32 << 20;
+const MAX_SIDECAR: u64 = 1 << 20;
 /// How many folder entries the search for a mod's glTF files looks at, and how deep.
 const MAX_WALK: usize = 4000;
 const MAX_DEPTH: usize = 6;
@@ -96,6 +102,22 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A file's bytes when it is a file of at most `max` bytes (read through `take`, so a file that grows meanwhile is
+/// still cut off); `Err` says why not.
+fn read_capped(path: &Path, max: u64) -> std::result::Result<Vec<u8>, String> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    if !f.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Err("not a file".into());
+    }
+    let mut b = Vec::new();
+    f.take(max + 1).read_to_end(&mut b).map_err(|e| e.to_string())?;
+    if b.len() as u64 > max {
+        return Err(format!("larger than {} MB", (max >> 20).max(1)));
+    }
+    Ok(b)
 }
 
 /// A glTF `uri` a url parser can only resolve against the model's own url: no scheme or drive (`:`), not absolute or a
@@ -204,6 +226,8 @@ struct Models<'a> {
     done: HashMap<String, Value>,
     copied: HashSet<String>,
     files: usize,
+    /// What it has copied, in bytes (at most MAX_MOD_BYTES).
+    bytes: u64,
 }
 
 impl<'a> Models<'a> {
@@ -217,7 +241,7 @@ impl<'a> Models<'a> {
             if !p.to_string_lossy().ends_with(".model.json") {
                 continue;
             }
-            let Some(v) = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
+            let Some(v) = read_capped(&p, MAX_SIDECAR).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
             let (Some(guid), Some(name)) = (v.get("guid").and_then(Value::as_str), v.get("name").and_then(Value::as_str)) else { continue };
             let Some(file) = lower.get(&name.replace('\\', "/").to_ascii_lowercase()) else { continue };
             let attach = v.get("attach").and_then(Value::as_str).map(str::to_string);
@@ -237,6 +261,7 @@ impl<'a> Models<'a> {
             done: HashMap::new(),
             copied: HashSet::new(),
             files: 0,
+            bytes: 0,
         }
     }
 
@@ -268,16 +293,11 @@ impl<'a> Models<'a> {
     /// mod's folder: a symlink or a junction anywhere on its way that leads out of the folder refuses it.
     fn read(&self, rel: &str, problems: &mut Vec<String>) -> Option<Vec<u8>> {
         let real = std::fs::canonicalize(self.dir.join(rel)).ok().filter(|r| self.root.as_ref().is_some_and(|root| r.starts_with(root)));
-        let meta = real.as_ref().and_then(|r| std::fs::metadata(r).ok()).filter(|m| m.is_file());
-        let (Some(p), Some(meta)) = (real, meta) else {
+        let Some(p) = real.filter(|r| r.is_file()) else {
             problems.push(format!("{}: {rel}: not a file in the mod's folder", self.mod_id));
             return None;
         };
-        if meta.len() > MAX_FILE {
-            problems.push(format!("{}: {rel}: larger than {} MB", self.mod_id, MAX_FILE >> 20));
-            return None;
-        }
-        match std::fs::read(&p) {
+        match read_capped(&p, MAX_FILE) {
             Ok(b) => Some(b),
             Err(e) => {
                 problems.push(format!("{}: {rel}: {e}", self.mod_id));
@@ -287,12 +307,18 @@ impl<'a> Models<'a> {
     }
 
     fn put(&mut self, rel: &str, bytes: &[u8], problems: &mut Vec<String>) -> bool {
-        if !self.copied.insert(rel.to_string()) {
+        if self.copied.contains(rel) {
             return true;
         }
+        if self.bytes + bytes.len() as u64 > MAX_MOD_BYTES {
+            problems.push(format!("{}: {rel}: the mod's looks are over {} MB; not copied", self.mod_id, MAX_MOD_BYTES >> 20));
+            return false;
+        }
+        self.copied.insert(rel.to_string());
         match write_file(&self.dest.join(rel), bytes) {
             Ok(_) => {
                 self.files += 1;
+                self.bytes += bytes.len() as u64;
                 true
             }
             Err(e) => {
@@ -329,6 +355,11 @@ impl<'a> Models<'a> {
                     }
                     let joined = if parent.is_empty() { percent_decode(uri) } else { format!("{parent}/{}", percent_decode(uri)) };
                     match inside(&joined).filter(|_| plain_uri(uri)) {
+                        Some(d) if deps.contains(&d) => {}
+                        Some(_) if deps.len() >= MAX_DEPS => {
+                            problems.push(format!("{}: {rel}: names more than {MAX_DEPS} files", self.mod_id));
+                            return None;
+                        }
                         Some(d) => deps.push(d),
                         None => {
                             problems.push(format!("{}: {rel}: {uri} is outside the mod's folder", self.mod_id));
@@ -337,9 +368,18 @@ impl<'a> Models<'a> {
                     }
                 }
             }
+            // each read once (a file another model already copied is not read again), all before any is written, and
+            // never more in memory than the mod may still copy
             let mut got = Vec::new();
-            for d in deps {
-                got.push((self.read(&d, problems)?, d));
+            let mut sum = bytes.len() as u64;
+            for d in deps.into_iter().filter(|d| !self.copied.contains(d)) {
+                let b = self.read(&d, problems)?;
+                sum += b.len() as u64;
+                if self.bytes + sum > MAX_MOD_BYTES {
+                    problems.push(format!("{}: {rel}: the mod's looks are over {} MB; not copied", self.mod_id, MAX_MOD_BYTES >> 20));
+                    return None;
+                }
+                got.push((b, d));
             }
             for (b, d) in got {
                 if !self.put(&d, &b, problems) {
@@ -372,7 +412,14 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
         }
         let Some(game) = game else { break };
         let report = report_path(game, &m.id);
-        let Ok(text) = std::fs::read(&report) else { continue };
+        let text = match read_capped(&report, MAX_REPORT) {
+            Ok(t) => t,
+            Err(e) if report.exists() => {
+                problems.push(format!("{}: {e}", report.display()));
+                continue;
+            }
+            Err(_) => continue,
+        };
         let doc: Value = match serde_json::from_slice(&text) {
             Ok(v) => v,
             Err(e) => {
@@ -562,6 +609,30 @@ mod tests {
         }
         assert!(!root.join("out/outside.png").exists() && !out.join("looks/outside.png").exists() && !out.join("looks/glbs/outside.png").exists());
         assert_eq!(v["problems"].as_array().unwrap().iter().filter(|p| p.as_str().unwrap().contains("is outside the mod's folder")).count(), uris.len() - 1, "{v}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copies_are_bounded() {
+        let root = tmp("bounds");
+        // the same buffer named three ways: read and copied once, the model kept
+        let dir = root.join("mods/dupes");
+        put(&dir.join("models/a.bin"), b"bin");
+        let v = one_gltf(&root, "dupes", &dir, &json!({ "asset": { "version": "2.0" },
+            "buffers": [{ "uri": "a.bin" }, { "uri": "./a.bin" }, { "uri": "../models/a.bin" }], "images": [{ "uri": "a%2Ebin" }] }));
+        assert_eq!(v["items"][0]["model"]["gltf"], "modded/looks/dupes/models/hair.gltf", "{v}");
+        assert_eq!(std::fs::read(root.join("out/modded/looks/dupes/models/a.bin")).unwrap(), b"bin");
+        // more files than a model may name: refused before any is read
+        let many: Vec<Value> = (0..=MAX_DEPS).map(|i| json!({ "uri": format!("t{i}.png") })).collect();
+        let dir = root.join("mods/many");
+        let v = one_gltf(&root, "many", &dir, &json!({ "asset": { "version": "2.0" }, "images": many }));
+        assert_eq!(v["items"][0]["model"], Value::Null, "{v}");
+        assert!(v["problems"][0].as_str().unwrap().contains(&format!("names more than {MAX_DEPS} files")), "{v}");
+        // a capped read stops at the cap, a folder is not a file
+        put(&root.join("big.bin"), &[7u8; 10]);
+        assert_eq!(read_capped(&root.join("big.bin"), 10).unwrap().len(), 10);
+        assert!(read_capped(&root.join("big.bin"), 9).unwrap_err().contains("larger than"));
+        assert!(read_capped(&root, 9).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
