@@ -1593,10 +1593,11 @@ pub(crate) fn learned_game_folder(dirs: &DataDirs, rec: &ImportRecord) -> Option
 }
 
 /// "<package> (<file>.dll)": the name [`package_dll_identity`] gives a package's DLL it names after the package's
-/// `mods` folders.
+/// `mods` folders. It does so only for a DLL under a name the game loads by itself (its callers), so another file name
+/// in brackets is a name the player or a package chose.
 fn named_after_package_dll(name: &str) -> bool {
     name.strip_suffix(')').and_then(|n| n.rsplit_once(" (")).is_some_and(|(package, dll)| !package.trim().is_empty()
-        && dll.len() > 4 && dll.to_ascii_lowercase().ends_with(".dll") && !dll.contains(['(', ')', '/', '\\']))
+        && crate::engines::is_proxy_name(dll))
 }
 
 /// The DLLs of a mod folder made for CharosDX's dinput8.dll loader (engines::Engine::NativeFolders: Sparkworks
@@ -4917,6 +4918,17 @@ mod helper_folder_tests {
         let p = root.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, data).unwrap();
+    }
+
+    /// learned_game_folder trusts a native entry only under the name package_dll_identity gives a package's DLL, which it
+    /// gives only to a DLL under a name the game loads by itself.
+    #[test]
+    fn only_a_package_dlls_own_name_tells_an_eml_entry_its_game_folder() {
+        assert!(named_after_package_dll("World Edit - Alpha (for Kiln and EMF) (xinput1_4.dll)"));
+        assert!(named_after_package_dll("AutoLootPlus (DINPUT8.DLL)"));
+        for no in ["Pack (helper.dll)", "Pack (rusty_boot.dll)", " (xinput1_4.dll)", "XHL-Core", "xinput1_4.dll", "Pack (xinput1_4.dll) extra"] {
+            assert!(!named_after_package_dll(no), "{no}");
+        }
     }
 
     #[test]
