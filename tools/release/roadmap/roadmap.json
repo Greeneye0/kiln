@@ -8250,6 +8250,13 @@
           "kind": "fix"
         },
         {
+          "title": "Mods whose own DLL reads their EML mods from the game folder",
+          "text": "A mod package whose own DLL (under any name the game loads by itself) reads its EML mods from the game's mods folder gets them there, and ShroudForge gets its own copy when it keeps its mods elsewhere, so the mod runs once. Mods already added get this at the next Play. Thanks to MrIngramm.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Sort on the Kiln menu's Settings and Keys (#350)",
           "text": "A selector beside the search with the Installed Mods orders; Kiln's own stay first. Thanks to Greeneye0.",
           "area": "content",
