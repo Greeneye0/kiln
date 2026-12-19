@@ -20,8 +20,12 @@ test("three choices, hosted the default; ShroudForge 1.8 is never one", () => {
   expect(JSON.stringify(SF_CHOICES)).not.toMatch(/sf18|1\.8/);
   const rows = choiceRows(card(), false);
   expect(rows.map((r) => [r.backend, r.checked, r.isDefault])).toEqual([["hosted", true, true], ["installed", false, false], ["kiln", false, false]]);
-  // the card's words never offer 1.8 either
-  expect(JSON.stringify((en as Record<string, unknown>)["sfBackend"])).not.toMatch(/sf18|1\.8/);
+  // the card's words never offer 1.8 either: no sf18 anywhere, and no choice's name says 1.8. Since 33.17 the
+  // "installed" row's note may name the versions it covers ("1.8.4 or older"; 1.8.5+ runs Kiln's bundled one).
+  const words = (en as Record<string, any>)["sfBackend"];
+  expect(JSON.stringify(words)).not.toMatch(/sf18/);
+  expect(JSON.stringify(words.backend.choice)).not.toMatch(/1\.8/);
+  expect(words.backend.about.installed).toMatch(/1\.8\.4 or older/);
 });
 
 test("default, inherited and explicit mark their backend; an invalid value marks none", () => {
