@@ -73,6 +73,32 @@ fn safe_dir(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' { c } else { '_' }).collect::<String>().trim_start_matches('.').to_string()
 }
 
+/// Whether a mod id can name its block report (`<id>.json` beside the others): one plain file name on every system.
+/// A mod's `kiln.mod.json` id is the mod author's text; any other is skipped (never a path out of the folder).
+fn safe_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id != "."
+        && id != ".."
+        && !id.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+}
+
+/// The folder of a mod's copied models under `looks/`: the id when it is a plain portable name already, else the id made
+/// plain (no dots: `con.txt` stays a device name on Windows) plus a hash of it, so two ids never share one and none is
+/// empty, hidden or a Windows device name (`con`, `nul`, `com1` ...).
+fn look_dir(id: &str) -> String {
+    let plain = safe_dir(id);
+    let stem = plain.split('.').next().unwrap_or("").to_ascii_lowercase();
+    let device = matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || (stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem.as_bytes()[3].is_ascii_digit());
+    if plain == id && !device && !plain.is_empty() && !plain.ends_with('.') {
+        return plain;
+    }
+    let h = Sha1::digest(id.as_bytes());
+    let stem: String = plain.replace('.', "_").chars().take(64).collect();
+    format!("{stem}{}{:02x}{:02x}{:02x}{:02x}", if stem.is_empty() { "" } else { "-" }, h[0], h[1], h[2], h[3])
+}
+
 /// A relative path as a url path: each segment percent-encoded but the unreserved characters.
 fn url_path(rel: &str) -> String {
     rel.split('/')
@@ -231,7 +257,7 @@ struct Models<'a> {
 }
 
 impl<'a> Models<'a> {
-    fn new(m: &'a ModSource, out: &Path) -> Self {
+    fn new(m: &'a ModSource, mod_id: &'a str, folder: &str, out: &Path) -> Self {
         let files = gltf_files(&m.dir);
         let mut by_guid: HashMap<String, (String, Option<String>)> = HashMap::new();
         let lower: HashMap<String, String> = files.iter().map(|f| (model_name(f).to_ascii_lowercase(), f.clone())).collect();
@@ -248,15 +274,14 @@ impl<'a> Models<'a> {
             by_guid.insert(guid.to_ascii_lowercase(), (file.clone(), attach));
         }
         for f in &files {
-            by_guid.entry(derive_guid(&m.id, "model", &model_name(f))).or_insert_with(|| (f.clone(), None));
+            by_guid.entry(derive_guid(mod_id, "model", &model_name(f))).or_insert_with(|| (f.clone(), None));
         }
-        let safe = safe_dir(&m.id);
         Models {
-            mod_id: &m.id,
+            mod_id,
             dir: &m.dir,
             root: std::fs::canonicalize(&m.dir).ok(),
-            dest: out.join(DIR).join(&safe),
-            url: format!("{}/{DIR}/{}", super::modded::DIR, url_path(&safe)),
+            dest: out.join(DIR).join(folder),
+            url: format!("{}/{DIR}/{}", super::modded::DIR, url_path(folder)),
             by_guid,
             done: HashMap::new(),
             copied: HashSet::new(),
@@ -398,7 +423,8 @@ fn names(v: Option<&Value>) -> Option<Value> {
     v.and_then(Value::as_array).map(|a| Value::Array(a.iter().filter(|x| x.is_string()).cloned().collect()))
 }
 
-/// The looks of the installed mods (first of an id wins), their models copied into `<out>/looks/`. Returns
+/// The looks of the installed mods (the first of an id wins, any case; an id that is not a plain file name is skipped
+/// with a problem), their models copied into `<out>/looks/<folder>/` ([`look_dir`]). Returns
 /// `looks.json`'s content: `{format: 1, items, colors, presets, problems}` (look-parts.js readModLooks).
 pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
     let mut items = Vec::new();
@@ -406,12 +432,24 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
     let mut presets = Vec::new();
     let mut problems: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
+    let mut folders = HashSet::new();
     for m in mods {
-        if !seen.insert(m.id.clone()) {
+        // the first of an id wins, any case (as the launcher's mod list: unique_mod_ids)
+        let mid = m.id.trim();
+        if mid.is_empty() || !seen.insert(mid.to_lowercase()) {
             continue;
         }
         let Some(game) = game else { break };
-        let report = report_path(game, &m.id);
+        if !safe_id(mid) {
+            problems.push(format!("{mid:?}: the mod's id is not a plain file name; its looks are skipped"));
+            continue;
+        }
+        let folder = look_dir(mid);
+        if !folders.insert(folder.to_lowercase()) {
+            problems.push(format!("{mid}: another mod's looks have the folder {folder}; its looks are skipped"));
+            continue;
+        }
+        let report = report_path(game, mid);
         let text = match read_capped(&report, MAX_REPORT) {
             Ok(t) => t,
             Err(e) if report.exists() => {
@@ -431,7 +469,7 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
         let blocks: BTreeMap<&String, &Value> = blocks.iter().collect();
         let mut models: Option<Models> = None;
         for (name, b) in blocks {
-            let key = format!("{}:{name}", m.id);
+            let key = format!("{mid}:{name}");
             let look = match (b.get("bodyLook").and_then(Value::as_str), b.get("bodyPart").and_then(Value::as_str)) {
                 (Some(k @ ("hair" | "beard")), _) => Some(k),
                 (_, Some(_)) => Some("part"),
@@ -444,7 +482,7 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
                     continue;
                 };
                 let worn = b.get("worn").cloned().unwrap_or(Value::Null);
-                let ms = models.get_or_insert_with(|| Models::new(m, out));
+                let ms = models.get_or_insert_with(|| Models::new(m, mid, &folder, out));
                 let model = ms.entry(worn.get("model"), &format!("{name}.model"), &mut problems);
                 let mut variants = Vec::new();
                 for (i, v) in worn.get("visualModels").and_then(Value::as_array).into_iter().flatten().enumerate() {
@@ -456,7 +494,7 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
                 let mut o = Map::new();
                 o.insert("id".into(), json!(format!("{id:08x}")));
                 o.insert("key".into(), json!(key));
-                o.insert("mod".into(), json!(m.id));
+                o.insert("mod".into(), json!(mid));
                 o.insert("kind".into(), json!(kind));
                 o.insert("slot".into(), b.get("bodyPart").cloned().unwrap_or(Value::Null));
                 o.insert("name".into(), item.and_then(|i| i.get("name")).cloned().unwrap_or(Value::Null));
@@ -473,11 +511,11 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
                 items.push(Value::Object(o));
             }
             if let Some(c) = b.get("characterColor").filter(|c| c.is_object()) {
-                colors.push(json!({ "id": c.get("id"), "key": key, "mod": m.id, "kind": c.get("kind"), "color": c.get("color"),
+                colors.push(json!({ "id": c.get("id"), "key": key, "mod": mid, "kind": c.get("kind"), "color": c.get("color"),
                     "tips": c.get("tips"), "base": c.get("base") }));
             }
             if let Some(p) = b.get("characterPreset").filter(|p| p.is_object()) {
-                presets.push(json!({ "id": p.get("id"), "key": key, "mod": m.id, "base": p.get("base"), "parts": p.get("parts") }));
+                presets.push(json!({ "id": p.get("id"), "key": key, "mod": mid, "base": p.get("base"), "parts": p.get("parts") }));
             }
         }
     }
@@ -494,7 +532,7 @@ pub fn write(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Result<Valu
 
 /// What `modded/` depends on for the looks: each mod's block report (rewritten when the game loads the mods).
 pub fn fingerprint_lines(mods: &[ModSource], game: Option<&Path>) -> Vec<PathBuf> {
-    game.map(|g| mods.iter().map(|m| report_path(g, &m.id)).collect()).unwrap_or_default()
+    game.map(|g| mods.iter().map(|m| m.id.trim()).filter(|id| safe_id(id)).map(|id| report_path(g, id)).collect()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -633,6 +671,69 @@ mod tests {
         assert_eq!(read_capped(&root.join("big.bin"), 10).unwrap().len(), 10);
         assert!(read_capped(&root.join("big.bin"), 9).unwrap_err().contains("larger than"));
         assert!(read_capped(&root, 9).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mod_ids_are_plain_file_names() {
+        assert!(safe_id("character-looks") && safe_id("Kiln.Auto Loot") && safe_id("..x"));
+        for bad in ["", ".", "..", "../x", "a/b", "a\\b", "C:x", "a\0b", "a*b", "a?b", "a|b"] {
+            assert!(!safe_id(bad), "{bad:?}");
+        }
+        assert_eq!(look_dir("character-looks"), "character-looks");
+        assert_eq!(look_dir("Kiln.Looks_2"), "Kiln.Looks_2");
+        let hashed = |id: &str, stem: &str| {
+            let d = look_dir(id);
+            assert!(d.starts_with(stem) && d.len() == stem.len() + 8 + usize::from(!stem.is_empty()), "{id:?} -> {d}");
+            assert!(d[d.len() - 8..].bytes().all(|b| b.is_ascii_hexdigit()), "{d}");
+            d
+        };
+        // made plain, so a hash keeps it apart from the id it now looks like
+        assert_ne!(hashed("a b", "a_b"), look_dir("a_b"));
+        // Windows device names, with or without an extension, any case; hidden; trailing dots
+        hashed("con", "con");
+        hashed("NUL", "NUL");
+        hashed("CON.txt", "CON_txt");
+        hashed("com1", "com1");
+        hashed("lpt9.looks", "lpt9_looks");
+        hashed(".hidden", "hidden");
+        hashed("..x", "x");
+        hashed("looks.", "looks_");
+        hashed("\u{e9}t\u{e9}", "_t_");
+        assert_eq!(look_dir("comet"), "comet");
+
+        let root = tmp("ids");
+        let game = root.join("game");
+        let report = |id: &str| json!({ "format": 1, "blocks": { "hair": { "items": [{ "guid": "41111111-2222-3333-4444-555555555555",
+            "name": "Kiln_Hair" }], "bodyLook": "hair", "worn": { "model": derive_guid(id, "model", "models/hair") } } } });
+        let glb_bytes = glb(&json!({ "asset": { "version": "2.0" } }));
+        let mut mods = Vec::new();
+        // a device name only off Windows: there the game could not write `con.json` (and this test could not either)
+        let device = if cfg!(windows) { None } else { Some(("con", "device")) };
+        for (id, dir) in [Some(("../escape", "escape")), device, Some(("a b", "ab")), Some(("A B", "ab2")), Some((" spaced ", "spaced"))].into_iter().flatten() {
+            put(&root.join("mods").join(dir).join("models/hair.glb"), &glb_bytes);
+            mods.push(ModSource { id: id.into(), dir: root.join("mods").join(dir), origin: "profile".into() });
+        }
+        // a report where "../escape" would point: never read
+        put(&game.join("kiln/data/escape.json"), serde_json::to_vec(&report("../escape")).unwrap().as_slice());
+        let ids: Vec<&str> = ["con", "a b", "spaced"].into_iter().filter(|id| device.is_some() || *id != "con").collect();
+        for id in &ids {
+            put(&report_path(&game, id), serde_json::to_vec(&report(id)).unwrap().as_slice());
+        }
+        let out = root.join("out/modded");
+        let v = build(&mods, Some(&game), &out);
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.iter().map(|i| i["mod"].as_str().unwrap()).collect::<Vec<_>>(), ids, "{v}");
+        for i in items {
+            let id = i["mod"].as_str().unwrap();
+            let url = format!("modded/looks/{}/models/hair.glb", url_path(&look_dir(id)));
+            assert_eq!(i["model"]["gltf"], json!(url), "{v}");
+            assert!(out.join(DIR).join(look_dir(id)).join("models/hair.glb").is_file());
+        }
+        assert!(!out.join("escape").exists() && !root.join("out/escape").exists());
+        assert!(v["problems"].as_array().unwrap().iter().any(|p| p.as_str().unwrap().contains("\"../escape\": the mod's id is not a plain file name")), "{v}");
+        let mut expected: Vec<&str> = ["con", "a b", "A B", "spaced"].into_iter().filter(|id| device.is_some() || *id != "con").collect();
+        assert_eq!(fingerprint_lines(&mods, Some(&game)), expected.drain(..).map(|id| report_path(&game, id)).collect::<Vec<_>>());
         let _ = std::fs::remove_dir_all(&root);
     }
 
