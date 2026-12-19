@@ -273,6 +273,19 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_caps.h `KilnCapsApi.unsubscribe` @48 `0.2.1`
 - kiln_caps.h `KilnCapsApi.generation` @56 `0.2.1` — Counts the changes a reader can see, from 1.
 
+## services/kiln_character_editor.h — service `kiln.character_editor`
+### KilnCharacterEditorApi
+- kiln_character_editor.h `KilnCharacterEditorApi.status` `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.state` `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_tab` `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.remove_tab` `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.clear_owner` `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_preview` `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_draft` `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.supply_image` `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.release_image` `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.poll_events` `upcoming`
+
 ## services/kiln_chat.h — service `kiln.chat`
 ### KilnChatApi — 112 bytes
 - kiln_chat.h `KilnChatApi.subscribe` @8 — Players' typed lines.

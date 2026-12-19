@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Character looks: a character's look read, changed by name, tinted, customized with body parts and watched
-// (docs/kiln/services/appearance.md).
+// Character looks: a character's look read, changed by name, tinted, customized with body parts, watched, and previewed
+// in a native creator/barber tab (docs/kiln/services/appearance.md, docs/kiln/services/character-editor.md).
 //   /look                    your look by name: preset, body, skin, hairstyle, custom parts and the colours
 //   /look preset <name>      a preset: the game's ("Preset 07" or "7") or a mod's ("tiefling", "character-looks:elf"),
 //                            applied as the creator's preset tile applies it
@@ -12,6 +12,8 @@
 //   /look lock               the barber's changes to your look are undone until /look lock again
 //   /look height 1.2         your body 1.2 times as tall (width, labels, colliders, step and camera follow unless set);
 //                            /look width|labels|colliders|step|camera <factor|off> changes one part, /look size off resets all
+// Client creator & barber: adds a native "Looks" tab with colour swatches, quick preset tiles, a tint strength slider,
+// a new-proportions toggle, and a reset button driving 3D draft preview and live draft edits.
 // What to take from it: Appearance.Of and Appearance.Set read and write the look every player sees, and CharacterCatalog
 // turns names into the game's and mods' ids. A tint of any colour is not part of the look: it is a visual override
 // (VisualSlot.Skin, VisualSlot.Hair) that lasts while the mod holds it, here until the player leaves or the server stops.
@@ -24,6 +26,8 @@
 // A body shape (CharacterBody, BodyShape) is part of the look too, kept in Kiln's look layer: Kiln clients draw it with
 // worn gear, held items, labels and the local 3C camera following; the server scales colliders and step height without
 // writing the game's transform scale, so players without Kiln still draw the game's size.
+// In the creator and barber, CharacterEditor.SetPreview only shows a look on the model, while CharacterEditor.SetDraft
+// changes the draft the player will apply; the tab is set again after each callback to show the new selection.
 using System.Globalization;
 using Kiln;
 
@@ -31,8 +35,29 @@ namespace CharacterLooks;
 
 public sealed class CharacterLooksMod : Mod
 {
+    private const string EditorTabId = "character-looks.studio";
+
+    private static readonly (string Name, Color Color)[] SkinTints =
+    [
+        ("Ember", Color.FromRgba(0xd96b43ff)),
+        ("Frost", Color.FromRgba(0x7cb8d9ff)),
+        ("Moss", Color.FromRgba(0x7ca66cff)),
+        ("Moon", Color.FromRgba(0xc8bed9ff)),
+        ("Gold", Color.FromRgba(0xe6b45eff)),
+        ("Ash", Color.FromRgba(0x8a8a92ff)),
+    ];
+
     // Players who asked for their look to be locked. Kept for the session: a lock of the mod's, not saved.
     private readonly HashSet<EntityId> _locked = [];
+
+    // Client-side UI state for the native creator/barber tab.
+    private int _selectedTint = -1;
+    private int _selectedHair = -1;
+    private int _selectedPreset = -1;
+    private float _tintStrength = 100f;
+    private bool _newProportions = true;
+    private EditorImage? _tabIcon;
+    private IDisposable? _tabHandle;
 
     public override void OnLoad()
     {
@@ -53,7 +78,166 @@ public sealed class CharacterLooksMod : Mod
         });
         Log.Info($"character-looks: tints {(Visuals.ColorsAvailable ? "available" : $"not available ({Capabilities.Why(Visuals.ColorsCapability)})")}, " +
                  $"body parts {(Visuals.BodyPartsAvailable ? "available" : $"not available ({Capabilities.Why(Visuals.BodyPartsCapability)})")}");
+        if (CharacterEditor.NativeTabsAvailable)
+        {
+            _tabIcon = EditorImage.FromSolid(24, 24, Color.FromRgba(0xe6b45eff));
+            PublishEditorTab();
+            Log.Info("character-looks: registered native creator/barber tab");
+        }
     }
+
+    public override void OnUnload()
+    {
+        _tabHandle?.Dispose();
+        _tabHandle = null;
+    }
+
+    // ---- Native creator & barber tab (client) ----
+
+    [Subscribe]
+    private void OnEditorOpened(CharacterEditorOpenedEvent e)
+    {
+        _selectedTint = -1;
+        _selectedHair = -1;
+        _selectedPreset = -1;
+        _tintStrength = 100f;
+        _newProportions = e.Look.NewProportions;
+        if (CharacterEditor.NativeTabsAvailable) PublishEditorTab();
+        Log.Info($"character-looks: {e.Mode} opened ({e.Look.DisplayName})");
+    }
+
+    [Subscribe]
+    private void OnEditorFinished(CharacterEditorFinishedEvent e) =>
+        Log.Info($"character-looks: {e.Mode} {(e.Applied ? "finished" : "cancelled")} ({e.Look.DisplayName})");
+
+    private void PublishEditorTab()
+    {
+        var hairSwatches = CharacterCatalog.HairColors.Take(8)
+            .Select(c => new EditorSwatch(c.Swatch, c.DisplayName))
+            .ToArray();
+        var presetTiles = CharacterCatalog.Presets.Where(p => p.Offered).Take(4)
+            .Select(p => new EditorTile(p.DisplayName, CharacterCatalog.Color(p.Skin)?.Swatch ?? Color.Gray))
+            .ToArray();
+
+        var tab = new EditorTab(
+            Id: EditorTabId,
+            Title: "Looks",
+            Modes: CharacterEditorShow.Both,
+            Order: 10,
+            Icon: CharacterEditorTabIcon.HairColor,
+            IconImage: _tabIcon,
+            Camera: CharacterEditorCamera.Head,
+            Rows:
+            [
+                new EditorLabelRow("header", "Character Looks Studio"),
+                new EditorSwatchesRow(
+                    Id: "skin-tints",
+                    Label: "Preview Skin Tint",
+                    Swatches: SkinTints.Select(t => new EditorSwatch(t.Color, t.Name)).ToArray(),
+                    SelectedIndex: _selectedTint,
+                    Columns: 6,
+                    OnSelect: OnSelectSkinTint),
+                new EditorSliderRow(
+                    Id: "tint-strength",
+                    Label: "Tint Strength (%)",
+                    Min: 10f,
+                    Max: 100f,
+                    Value: _tintStrength,
+                    Step: 10f,
+                    Color: Color.Orange,
+                    OnChange: OnTintStrengthChanged),
+                new EditorSwatchesRow(
+                    Id: "hair-colors",
+                    Label: "Hair Colour",
+                    Swatches: hairSwatches,
+                    SelectedIndex: _selectedHair,
+                    Columns: 8,
+                    OnSelect: OnSelectHairColor),
+                new EditorTilesRow(
+                    Id: "quick-presets",
+                    Label: "Quick Presets",
+                    Tiles: presetTiles,
+                    SelectedIndex: _selectedPreset,
+                    Columns: 4,
+                    TileAspect: 1.0f,
+                    OnSelect: OnSelectPreset),
+                new EditorToggleRow(
+                    Id: "new-proportions",
+                    Label: "New Proportions",
+                    Checked: _newProportions,
+                    OnToggle: OnToggleProportions),
+                new EditorButtonRow(
+                    Id: "reset-preview",
+                    Label: "Clear 3D Preview",
+                    OnClick: OnResetPreview),
+            ]);
+
+        _tabHandle = CharacterEditor.SetTab(tab);
+    }
+
+    private void OnSelectSkinTint(int index)
+    {
+        if (index < 0 || index >= SkinTints.Length) return;
+        _selectedTint = index;
+        ApplySkinTintPreview();
+        PublishEditorTab();
+    }
+
+    private void OnTintStrengthChanged(float value)
+    {
+        _tintStrength = value;
+        if (_selectedTint >= 0) ApplySkinTintPreview();
+        PublishEditorTab();
+    }
+
+    private void ApplySkinTintPreview()
+    {
+        if (!CharacterEditor.PreviewAvailable || _selectedTint < 0 || _selectedTint >= SkinTints.Length) return;
+        var baseColor = SkinTints[_selectedTint].Color;
+        var t = Math.Clamp(_tintStrength / 100f, 0f, 1f);
+        var blended = new Color(
+            (byte)Math.Clamp(255 - (int)((255 - baseColor.R) * t), 0, 255),
+            (byte)Math.Clamp(255 - (int)((255 - baseColor.G) * t), 0, 255),
+            (byte)Math.Clamp(255 - (int)((255 - baseColor.B) * t), 0, 255));
+        CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(blended)));
+    }
+
+    private void OnSelectHairColor(int index)
+    {
+        var list = CharacterCatalog.HairColors;
+        if (index < 0 || index >= list.Count) return;
+        _selectedHair = index;
+        if (CharacterEditor.CurrentLook is { } cur)
+            CharacterEditor.SetDraft(cur with { HairColor = list[index].Id, BeardColor = list[index].Id });
+        PublishEditorTab();
+    }
+
+    private void OnSelectPreset(int index)
+    {
+        var presets = CharacterCatalog.Presets.Where(p => p.Offered).Take(4).ToArray();
+        if (index < 0 || index >= presets.Length) return;
+        _selectedPreset = index;
+        if (CharacterEditor.CurrentLook is { } cur)
+            CharacterEditor.SetDraft(cur.WithPreset(presets[index].Id));
+        PublishEditorTab();
+    }
+
+    private void OnToggleProportions(bool enabled)
+    {
+        _newProportions = enabled;
+        if (CharacterEditor.CurrentLook is { } cur)
+            CharacterEditor.SetDraft(cur with { NewProportions = enabled });
+        PublishEditorTab();
+    }
+
+    private void OnResetPreview()
+    {
+        _selectedTint = -1;
+        CharacterEditor.ClearPreview();
+        PublishEditorTab();
+    }
+
+    // ---- Server chat commands & barber look events ----
 
     [Command("look", Description = "your look: no argument shows it; preset <name>, races, part [slot] [name|none|default], " +
                                    "skin <#rrggbb|off>, hair <#rrggbb|off>, height|width|labels|colliders|step|camera <factor|off>, " +

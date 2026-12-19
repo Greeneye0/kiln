@@ -11,7 +11,16 @@ python3 -I "$here/server_characters_sigdb_test.py"
 python3 -I "$here/character_body_sigdb_test.py"
 # The character creator, barber and barber change anchors (every measured build present on the host; offline records always).
 python3 -I "$here/character_editor_sigdb_test.py"
+# The character editor native UI & draft preview anchors (char-2-creator; offline always, archived clients when present).
+python3 -I "$here/character_editor_ui_sigdb_test.py"
 flags=(-std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all)
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/server_transport_test.cpp" "$here/../server_transport.cpp" -o "$out/transport"
 # kiln::RawHook intentionally retains each continuation until process exit (kiln_hook.hpp).
 ASAN_OPTIONS=detect_leaks=0 "$out/transport"
+# Character editor C11 ABI & host core tests (ASan/UBSan + TSan).
+gcc -std=c11 -Wall -Wextra -Werror -I"$here/../../../core/abi" "$here/character_editor_abi_test.c" -o "$out/char_editor_abi"
+"$out/char_editor_abi"
+g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/character_editor_core_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_core"
+ASAN_OPTIONS=detect_leaks=0 "$out/char_editor_core"
+g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread -fno-sanitize-recover=all -I"$here/../../../core/abi" "$here/character_editor_core_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_core_tsan"
+"$out/char_editor_core_tsan"

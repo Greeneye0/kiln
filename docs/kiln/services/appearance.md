@@ -18,8 +18,9 @@ experimental (`KILNX037`): opt in with
 | `BodyShape`, `CharacterBody` | `Looks/BodyShape.cs`, `Looks/BodyShapeSync.cs`, `Looks/BodyPhysicsNative.cs` | A character's size: `Height`, `Width`, `Labels`, `Colliders`, `Step`, `Camera`; `CharacterBody.Of`, `Set`, `Reset`; `CharacterLook.Shape` ([below](#body-shape)) |
 | Body slots | [visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`, and `VisualSlot.BodyHead`..`VisualSlot.BodyFeet`: tints of any colour and drawn styles or body parts that don't change the look |
 | Custom body parts | [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev33-experimental-kilnx037) | `BodyPartBlock` (`"bodyParts"` in `blocks/*.json`) and `BodyParts.Wear` / `BodyParts.Clear` for custom meshes or game models across the 15 humanoid body slots on the existing player rig |
+| Creator & barber | [character-editor.md](character-editor.md) | `CharacterEditor`, `EditorTab`, `EditorRow`, `CharacterEditorOpenedEvent` / `FinishedEvent`: native creator/barber tabs, 3D draft preview and live draft edits |
 | Server characters | [server-characters.md](server-characters.md) | A profile's `appearance` by name, including `parts` and mod styles |
-| Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, custom body parts (`/look part`), skin and hair tints, `/look height 1.2` and the other size commands, a lock against the barber; a race pack in `blocks/races.json` (`/look races`) |
+| Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, custom body parts (`/look part`), skin and hair tints, `/look height 1.2` and the other size commands, a lock against the barber, a native creator/barber "Looks" tab; a race pack in `blocks/races.json` (`/look races`) |
 
 ## Reading a look
 
@@ -308,15 +309,17 @@ save editor that shows a character's look puts the layer's set fields over the b
   its own copy; a mod hairstyle or beard should show there too, as the preview takes the same resolved slots the world
   draws. They do not show the body shape (the
   preview has no size of its own yet) or a free hair colour's gradient (the preview binds its gradient in `preview/Update`,
-  not hooked). Not seen in a real client.
-- Native creator tabs, preset preview tiles drawn from a look, and body shape in presets are later phases.
+  not hooked). Not seen in a real client. The character creator's and barber's 3D preview draws a draft's mod hairstyles,
+  beards and body tints through [CharacterEditor](character-editor.md).
+- Preset preview tiles drawn from a look, body shape in presets and body shape sliders in the creator are later phases;
+  creator and barber tabs are mods' own ([CharacterEditor](character-editor.md), `EditorTab`).
 - A free hair colour (a tint, or a mod's hair colour) is drawn with a game hair colour's gradient (its `Base`, else the
   nearest); exact colours need Kiln-made gradient images.
 - The game's barber and character screen lists show a mod hairstyle with its base style's preview and offer it to
   everyone: its `Preview` and `Unlock` are for Kiln's pickers, and the server puts back a refused barber pick (a refused
   one a character joins with gets its base).
-- No picker of Kiln's shows `Preview`s or asks `Unlock` yet (the creator tabs are a later phase): today only mods read
-  them, through `CharacterCatalog`.
+- No picker of Kiln's shows `Preview`s or asks `Unlock` yet: today only mods read them, through `CharacterCatalog` (a
+  mod's `EditorTab` can show them).
 - A preset's `Parts` are kept, not drawn.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
 
