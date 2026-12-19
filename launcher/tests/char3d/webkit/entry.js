@@ -148,19 +148,21 @@ async function scoreTile(view, d) {
   return { n: d.n, id: d.id, gender: d.gender, ...score };
 }
 
-/** One draw's time: draw, then read 1 px (the read waits for the GPU to finish); `n` of them after 5 to warm up. */
-function timeDraws(view, n) {
+/** One draw's time: draw, then read 1 px (the read waits for the GPU to finish); `n` of them after 5 to warm up, or as
+ *  many as fit in `budgetMs` (at least 5: a software GL takes a second or more per draw, and the harness has 900 s). */
+function timeDraws(view, n, budgetMs = 3000) {
   const { renderer, scene, camera } = view.debug;
   const gl = renderer.getContext(), px = new Uint8Array(4);
   const one = () => { renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
   for (let i = 0; i < 5; i++) one();
   const t = [];
   const start = performance.now();
-  for (let i = 0; i < n; i++) { const t0 = performance.now(); one(); t.push(performance.now() - t0); }
-  const mean = (performance.now() - start) / n;  // WebKit's clock is coarse (1 ms): the mean of the run is the fine number
+  while (t.length < n && (t.length < 5 || performance.now() - start < budgetMs)) { const t0 = performance.now(); one(); t.push(performance.now() - t0); }
+  const k = t.length;
+  const mean = (performance.now() - start) / k;  // WebKit's clock is coarse (1 ms): the mean of the run is the fine number
   t.sort((a, b) => a - b);
   const r = (v) => Math.round(v * 100) / 100;
-  return { mean: r(mean), median: r(t[n >> 1]), p90: r(t[Math.floor(n * 0.9)]), min: r(t[0]), max: r(t[n - 1]) };
+  return { draws: k, mean: r(mean), median: r(t[k >> 1]), p90: r(t[Math.floor(k * 0.9)]), min: r(t[0]), max: r(t[k - 1]) };
 }
 
 async function main() {
