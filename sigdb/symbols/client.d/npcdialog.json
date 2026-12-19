@@ -351,7 +351,7 @@
         "npcspeech/bubble.show",
         "npcspeech/bubble.reset"
       ],
-      "comment": "A Kiln topic that closes the talk (a quest dialogue option's or a talk page's \"close\") ends the dialogue at the pick, the way the player's own leave does, and its reply shows in the NPC's speech bubble (since 0.2.0-dev.32.3, Living Legends #49). Client build 26430625 only (kiln.npcspeech's measured-build gate)."
+      "comment": "A Kiln topic that closes the talk (a quest dialogue option's or a talk page's \"close\") ends the dialogue at the pick, the way the player's own leave does, and its reply shows in the NPC's speech bubble (since 0.2.0-dev.32.3, Living Legends #49). Client builds whose record qualifies npcspeech.close only (26430625 and 27410447; kiln.npcspeech's measured-build gate)."
     }
   }
 }
