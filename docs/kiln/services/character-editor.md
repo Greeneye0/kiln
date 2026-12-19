@@ -132,11 +132,12 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     sidecar (`kiln/data/characters/<id>.json`, owner `kiln-looks`, key `look`) so it travels with the character into any
     Kiln world.
   - When the **barber** applies on a hosted world, Kiln lays the staged overlay over the character's look on the server
-    tick and writes it as `Appearance.Set` does (`CharacterLookChanging` sees it with Source `Mod`). Only the fields
-    the draft sets change: the character's mod hairstyle, colours, custom body parts and size that the draft doesn't
-    name stay, and a mod preset replaces the stored looks and parts but keeps the size. If the player subsequently
-    clicked a vanilla option for that same field before clicking Apply, the player's newer vanilla pick wins. On a
-    server this client only joined, the barber applies the vanilla fields alone: the non-vanilla ones are dropped.
+    tick and writes it as `Appearance.Set` does, with Source `Barber` (a handler that refuses barber changes refuses it
+    too). Only the fields the draft sets change: the character's mod hairstyle, colours, custom body parts and size
+    that the draft doesn't name stay, and a mod preset replaces the stored looks and parts but keeps the size. If the
+    player subsequently clicked a vanilla option for that same field before clicking Apply, the player's newer vanilla
+    pick wins. On a server this client only joined, the barber applies the vanilla fields alone: the non-vanilla ones
+    are dropped.
 
 ## Not proven yet
 

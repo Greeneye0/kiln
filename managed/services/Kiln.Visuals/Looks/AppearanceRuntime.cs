@@ -753,14 +753,15 @@ internal static class AppearanceRuntime
             pending.Look = look;
             return !pending.Canceled;
         }
-        return SetCore(entity, look);
+        return SetCore(entity, look, LookChangeSource.Mod);
     }
 
     /// <summary>The character editor's barber draft on the host's own player (CharacterEditor.SetDraft, then Finish): the
     /// draft's overlay laid over the look Kiln holds for the character field by field (<see cref="BarberDraftLook"/>), then
-    /// <see cref="Set"/>. The editor's look a mod drafts from has the game's bytes and what SetDraft staged, none of the
-    /// character's stored mod content, so a whole-look write would drop a mod hairstyle, colour, custom parts or size the
-    /// draft doesn't name. False as <see cref="Set"/>.</summary>
+    /// written as <see cref="Set"/> writes, with Source Barber (the player's barber pick: a handler that refuses barber
+    /// changes refuses it too). The editor's look a mod drafts from has the game's bytes and what SetDraft staged, none of
+    /// the character's stored mod content, so a whole-look write would drop a mod hairstyle, colour, custom parts or size
+    /// the draft doesn't name. False: no character setup, or canceled.</summary>
     internal static bool ApplyBarberDraft(EntityId entity, LookOverlayValue draft, CharacterLook finalGame)
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -783,7 +784,7 @@ internal static class AppearanceRuntime
             var key = _host.KeyOf(entity);
             held = key.IsNone ? null : _host.LoadOverlay(key);
         }
-        return Set(entity, BarberDraftLook(held, heldGame ?? finalGame, draft, finalGame), api);
+        return SetCore(entity, BarberDraftLook(held, heldGame ?? finalGame, draft, finalGame), LookChangeSource.Barber);
     }
 
     /// <summary>A barber draft's look: <paramref name="held"/> (the overlay Kiln holds, over <paramref name="heldGame"/>)
@@ -848,7 +849,7 @@ internal static class AppearanceRuntime
             return !pending.Canceled;
         }
         if (Of(entity) is not { } current) return false;
-        return SetCore(entity, beard ? current with { Beard = style } : current with { Hair = style });
+        return SetCore(entity, beard ? current with { Beard = style } : current with { Hair = style }, LookChangeSource.Mod);
     }
 
     /// <summary>CharacterBody.Set: the look with <paramref name="shape"/>, through <see cref="SetCore"/>. From a handler of
@@ -864,7 +865,7 @@ internal static class AppearanceRuntime
             return !pending.Canceled;
         }
         if (Of(entity) is not { } current) return false;
-        return SetCore(entity, current with { Shape = shape });
+        return SetCore(entity, current with { Shape = shape }, LookChangeSource.Mod);
     }
 
     /// <summary>BodyParts.Wear / Clear's way in: sets or clears one humanoid body slot on the character's look.</summary>
@@ -879,10 +880,10 @@ internal static class AppearanceRuntime
             return !pending.Canceled;
         }
         if (Of(entity) is not { } current) return false;
-        return SetCore(entity, item is { } i ? current.WithPart(part, i) : current.WithoutPart(part));
+        return SetCore(entity, item is { } i ? current.WithPart(part, i) : current.WithoutPart(part), LookChangeSource.Mod);
     }
 
-    private static bool SetCore(EntityId entity, CharacterLook look)
+    private static bool SetCore(EntityId entity, CharacterLook look, LookChangeSource source)
     {
         var bytes = ReadSetup(entity);
         if (GameOf(bytes) is not { } game) return false;
@@ -890,13 +891,13 @@ internal static class AppearanceRuntime
         var overlay = OverlayOf(entity, key);
         var old = overlay is { } o ? o.Over(game) : game;
 
-        if (RaiseChanging(entity, LookChangeSource.Mod, old, look, null) is { } ev)
+        if (RaiseChanging(entity, source, old, look, null) is { } ev)
         {
             if (ev.Canceled) return false;
             look = ev.Look;
         }
         if (!Write(entity, key, bytes!, game, look, out var effective)) return false;
-        Changed(entity, LookChangeSource.Mod, old, effective);
+        Changed(entity, source, old, effective);
         return true;
     }
 

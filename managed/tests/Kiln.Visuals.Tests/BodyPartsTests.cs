@@ -542,7 +542,7 @@ public sealed class BodyPartsTests : IDisposable
         Assert.Equal(newSkin, look.Skin);
         Assert.Equal(size, look.Shape);
         Assert.Equal(new LookItemRef(ModChest), look.Part(BodyPartSlot.Chest));
-        Assert.Equal(LookChangeSource.Mod, Assert.Single(_changing).Source);
+        Assert.Equal(LookChangeSource.Barber, Assert.Single(_changing).Source);
         Assert.True(_lookHost.Store[Key].TryGetPart(BodyPartSlot.Chest, out var chest) && chest == ModChest);
         Assert.Equal(size, _lookHost.Store[Key].ShapeOf());
 
@@ -571,6 +571,26 @@ public sealed class BodyPartsTests : IDisposable
         Assert.True(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { Parts = brow }, _lookHost.GameLook(P.Value)));
         Assert.Equal(new LookItemRef(ModBrow), Appearance.Of(P)!.Part(BodyPartSlot.EyeBrow));
         Assert.Equal(new CharacterPresetRef(ModPreset), Appearance.Of(P)!.Preset);
+    }
+
+    [Fact]
+    public void Barber_draft_is_a_barber_change_so_a_handler_that_refuses_barber_changes_refuses_it()
+    {
+        var baseLook = Preset(0).Look;
+        Spawn(P, baseLook);
+        AppearanceRuntime.Pump(1);
+        var before = Appearance.Of(P)!;
+        var gameHair = CharacterCatalog.HairStyles.First(h => h.Id != baseLook.Hair && CharacterCatalog.IsGameStyle(h.Id)).Id;
+        _handler = e =>
+        {
+            if (e.Source == LookChangeSource.Barber) e.Cancel();   // a look lock (the sample's /look lock)
+        };
+        // The draft lands before the pump saw the barber's bytes: its game hairstyle and its mod skin are both refused.
+        Assert.False(AppearanceRuntime.ApplyBarberDraft(P, new LookOverlayValue { Skin = 0x51a0c0f2 }, baseLook with { Hair = gameHair }));
+        Assert.Equal(before, Appearance.Of(P));
+        Assert.Equal(baseLook, _lookHost.GameLook(P.Value));
+        Assert.False(_lookHost.Store.ContainsKey(Key));
+        Assert.Empty(_changed.Where(e => e.Source == LookChangeSource.Barber));
     }
 
     [Fact]
