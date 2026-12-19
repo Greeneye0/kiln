@@ -53,6 +53,10 @@ test("the game's model choice: exact mask match, slot masks, the shield rule, mo
   expect(P.morphsOf(["Tight", "Female", "ArmsTight01", "Shield"], "armourUpperBody", new Set(["Female", "Tight", "ArmsTight01", "Shield", "Hood"])))
     .toEqual(["Female", "Shield", "Tight", "ArmsTight01"]);
   expect(P.morphsOf(["Female", "Hat", "Hood"], "hair", new Set(["Female", "Hat", "Hood", "Jaw01"])).length).toBe(3);
+  // an entry without a model still wins (the game draws nothing in the slot), it is not skipped for visualModel
+  const capped = { visualModel: "plain", visualModels: [{ mask: ["Hat"], model: null }], hideMask: [] };
+  expect(P.chooseModel(capped, "hair", new Set(["Hat"]))).toBeNull();
+  expect(P.chooseModel(capped, "hair", new Set())).toBe("plain");
   expect(P.HIDE_NAME.upperArms).toBe("BodyPart_UpperArms");
   expect(P.HIDE_NAME.armourUpperBody).toBe("Armour_UpperBody");
   expect(P.HIDE_NAME.eyeBrow).toBe("BodyPart_EyeBrow");
@@ -309,6 +313,13 @@ test("the index reader takes the spike's forms: GUID references, equipment block
   const m2 = P.resolveModel({ look: { body: 1, preset: 0x8dda1c5c } }, P.readIndex(raw));
   expect(slots(m2)).toEqual(["chest"]);
   expect(m2.fallbacks).toEqual([{ what: "head", why: "model-missing", detail: "aaaa0000-0000-0000-0000-000000000001" }]);
+  // a visualModels entry with a zero model is kept: on a female body the chest draws nothing, as in the game, and that
+  // is the game's look, not a fallback
+  (raw.items[1] as any).equipment.visualModels[0].model = "00000000-0000-0000-0000-000000000000";
+  const m3 = P.resolveModel({ look: { body: 0, preset: 0x8dda1c5c } }, P.readIndex(raw));
+  expect(slots(m3)).toEqual([]);
+  expect(m3.fallbacks).toEqual([{ what: "head", why: "model-missing", detail: "aaaa0000-0000-0000-0000-000000000001" }]);
+  expect(P.resolveModel({ look: { body: 1, preset: 0x8dda1c5c } }, P.readIndex(raw)).parts.map((p: any) => p.slot)).toEqual(["chest"]);
   expect(P.readIndex(null)).toBeNull();
 });
 

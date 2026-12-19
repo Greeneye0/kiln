@@ -12,9 +12,9 @@
 //  - Masks: the blend mask is Female for a female body plus the OR of every worn item's `blendShapeMask` (the head raises
 //    its jaw, JawNN); the hide mask is the OR of every worn item's `hideMask`: a hidden slot is not drawn.
 //  - Model (client 0xe8fe00): the first `visualModels` entry whose mask equals (blend mask & the slot's mask), else
-//    `visualModel`. Slot masks: hair Female|Hat|Hood, beard Female|Jaw01..16, upper body Female|Tight|ArmsTight01 (+Shield
-//    unless the item hides the shield), arms Female (+Shield likewise), lower body Female|NoArmor|LegsBeltTight|
-//    LegsFeetTight|LegsFeetTight01, every other slot Female.
+//    `visualModel`; an entry or item without a model draws nothing there, as in the game. Slot masks: hair Female|Hat|Hood,
+//    beard Female|Jaw01..16, upper body Female|Tight|ArmsTight01 (+Shield unless the item hides the shield), arms Female
+//    (+Shield likewise), lower body Female|NoArmor|LegsBeltTight|LegsFeetTight|LegsFeetTight01, every other slot Female.
 //  - Morphs: the raised flags of the slot's mask the model has a blend shape for, in BlendShapeFlags order, weight 1, at
 //    most 4 (0x383700, 0x1161ae). Kiln's cook warns about a morph target outside its slot's mask for the same reason.
 //  - Colours: skin, eyebrow and eye colour take the look's colour, or the preset's when the look's is 0
@@ -66,10 +66,11 @@ export function slotMask(slot, hides = []) {
 const byFlag = (a, b) => (FLAG_ORDER.get(a) ?? 1e3) - (FLAG_ORDER.get(b) ?? 1e3) || (a < b ? -1 : a > b ? 1 : 0);
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 
-/** The model a slot draws: the first `visualModels` entry whose mask is (blend mask & slot mask), else `visualModel`. */
+/** The model a slot draws: the first `visualModels` entry whose mask is (blend mask & slot mask), else `visualModel`;
+ *  null when that entry or the item has none (the game draws nothing there: the entry still wins over `visualModel`). */
 export function chooseModel(item, slot, blend) {
   const have = slotMask(slot, item.hideMask).filter((f) => blend.has(f));
-  for (const e of item.visualModels ?? []) if (sameSet(have, e.mask ?? [])) return e.model;
+  for (const e of item.visualModels ?? []) if (sameSet(have, e.mask ?? [])) return e.model ?? null;
   return item.visualModel ?? null;
 }
 
@@ -148,7 +149,8 @@ export function readIndex(raw) {
     if (!id) continue;
     const eq = r.equipment ?? r;
     const it = { id, name: r.name ?? r.debugName ?? null, slot: r.slot ?? eq.slot ?? null, visualModel: modelKey(eq.visualModel),
-      visualModels: list(eq.visualModels).map((e) => ({ mask: names(e.mask), model: modelKey(e.model) })).filter((e) => e.model),
+      // an entry without a model (null, a zero GUID) stays: when its mask matches, the game draws nothing in the slot
+      visualModels: list(eq.visualModels).map((e) => ({ mask: names(e.mask), model: modelKey(e.model) })),
       hideMask: names(eq.hideMask), blendShapeMask: names(eq.blendShapeMask) };
     items.set(id, it);
     if (it.name) byName.set(it.name.toLowerCase(), it);
@@ -408,9 +410,11 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       continue;
     }
     const key = chooseModel(w.it, slot, blend);
-    const m = key ? index.models.get(key) : null;
+    // no model for this mask: the game draws nothing there either (not a fallback)
+    if (!key) continue;
+    const m = index.models.get(key);
     if (!m) {
-      note(slot, key ? 'model-missing' : 'no-model', key ?? (w.it.name ?? hex8(w.it.id)));
+      note(slot, 'model-missing', key);
       continue;
     }
     parts.push({ ...common, model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, w.it.hideMask) });
