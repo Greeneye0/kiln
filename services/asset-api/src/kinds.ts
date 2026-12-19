@@ -64,7 +64,7 @@ export const KINDS: Readonly<Record<string, KindSpec>> = {
     maxManifestBytes: 1 << 20,
   },
   "map-finder": {
-    title: "Admin map 'Find & filter' data: creature spawns, gatherables, ore volumes, chest loot and packed positions",
+    title: "Admin map 'Find & filter' data: creature spawns, gatherables, ore volumes, chest loot and packed positions (from the Enshrouded Interactive Map's data, MIT, Nicolas Ferreira)",
     id: /^[a-z][a-z0-9-]{0,31}$/,
     build: DATA_BUILD,
     formats: {
@@ -75,13 +75,12 @@ export const KINDS: Readonly<Record<string, KindSpec>> = {
     maxManifestBytes: 1 << 20,
   },
   "map-finder-icons": {
-    title: "Admin map 'Find & filter' icons, by the map's icon name (e.g. p-chest-gold, i-copper-ore)",
+    title: "Admin map 'Find & filter' icons, by the icon name map-finder's find.json gives (e.g. p-chest-gold, i-copper-ore; from the Enshrouded Interactive Map's data, MIT, Nicolas Ferreira)",
     id: GAME_ID,
     build: DATA_BUILD,
     formats: { webp: "image/webp" },
+    // one URL per picture: the admin map asks `<AdminHost.mapFinderIconsRoot><name>.webp` (launcher/src/admin/map/finder.ts)
     sizes: [],
-    // admin map (launcher/src/admin/map/{engine.ts,MapView.tsx}) asks `<mapRoot>i/<name>.webp`
-    aliases: [{ pattern: /^i\/(.+)\.webp$/, idGroup: 1, ext: "webp" }],
     maxManifestBytes: 8 << 20,
   },
 };

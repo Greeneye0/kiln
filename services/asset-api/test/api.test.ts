@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Worker end to end over the in-memory bindings (test/mock.ts): what a browser gets, what reaches the bucket.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { handle, resetMemo, type Env } from "../src/api";
+import { handle, keptManifests, resetMemo, type Env } from "../src/api";
 import { Limiter, MemBucket, MemCache, Points, WaitCtx, env, publish, sha256 } from "./mock";
 
 const HOST = "https://assets.kiln.nexus";
@@ -161,7 +161,7 @@ describe("assets", () => {
     expect(rFallback.headers.get("Kiln-Asset-Fallback")).toBe("latest");
   });
 
-  test("map-finder-icons serves canonical and i/ alias webp URLs and latest redirects", async () => {
+  test("map-finder-icons serves one URL per icon (no i/ alias) and latest redirects", async () => {
     const direct = await get("/v1/map-finder-icons/1287369/p-chest-gold.webp");
     expect(direct.status).toBe(200);
     expect(await direct.text()).toBe("CHESTGOLD");
@@ -171,19 +171,13 @@ describe("assets", () => {
     expect(direct.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(direct.headers.get("Kiln-Asset-Build")).toBe("1287369");
 
-    const aliased = await get("/v1/map-finder-icons/1287369/i/p-chest-gold.webp");
-    expect(aliased.status).toBe(200);
-    expect(await aliased.text()).toBe("CHESTGOLD");
-    expect(aliased.headers.get("Content-Type")).toBe("image/webp");
-    expect(aliased.headers.get("ETag")).toBe(`"${sha256("CHESTGOLD")}"`);
+    expect((await get("/v1/map-finder-icons/1287369/i/p-chest-gold.webp")).status).toBe(404);
 
     const latestDirect = await get("/v1/map-finder-icons/latest/i-copper-ore.webp");
     expect(latestDirect.status).toBe(302);
     expect(latestDirect.headers.get("Location")).toBe("/v1/map-finder-icons/1287369/i-copper-ore.webp");
 
-    const latestAlias = await get("/v1/map-finder-icons/latest/i/i-copper-ore.webp");
-    expect(latestAlias.status).toBe(302);
-    expect(latestAlias.headers.get("Location")).toBe("/v1/map-finder-icons/1287369/i/i-copper-ore.webp");
+    expect((await get("/v1/map-finder-icons/latest/i/i-copper-ore.webp")).status).toBe(404);
   });
 });
 
@@ -344,5 +338,24 @@ describe("the service", () => {
     expect(m.points[0]!.blobs!.slice(0, 5)).toEqual(["asset", "items", "1287369", "200", "miss"]);
     expect(m.points[1]!.blobs![4]).toBe("hit");
     expect(JSON.stringify(m.points)).not.toContain("203.0.113.7");
+  });
+});
+
+describe("isolate memory", () => {
+  test("manifests kept: the eight last asked, and never more bytes than the budget (16 MiB)", async () => {
+    const builds = Array.from({ length: 9 }, (_, i) => ({ build: String(1300000 + i), entries: { X: { data: `x${i}` } } }));
+    publish(bucket, "items", builds);
+    for (const b of builds) expect((await get(`/v1/items/${b.build}/manifest.json`)).status).toBe(200);
+    expect(keptManifests()).toEqual(builds.slice(1).map((b) => `v1/items/${b.build}/manifest.json`));
+    // three manifests of 6 MiB (a kind may have up to 8): 18 MiB is over the budget, so the oldest goes
+    resetMemo();
+    cache = new MemCache();
+    const big = builds.slice(0, 3).map((b) => b.build);
+    for (const b of big) {
+      const text = JSON.stringify({ format: 1, kind: "items", build: b, generated: "2026-11-29T00:00:00Z", entries: {}, pad: "x".repeat(6 << 20) });
+      bucket.put(`v1/items/${b}/manifest.json`, text, { sha256: sha256(text) });
+    }
+    for (const b of big) expect((await get(`/v1/items/${b}/manifest.json`)).status).toBe(200);
+    expect(keptManifests()).toEqual(big.slice(1).map((b) => `v1/items/${b}/manifest.json`));
   });
 });

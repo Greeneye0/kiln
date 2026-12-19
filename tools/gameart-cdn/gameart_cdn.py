@@ -240,7 +240,8 @@ def pack_names(pack: Pack, names: dict, generated: str, game: dict) -> dict:
 # ---------------------------------------------------------------------------------------------------------- map-finder
 
 
-# Chest pin icons hardcoded by launcher/src/admin/map/engine.ts (CHEST_IMG) for Find & filter chest markers.
+# The chests' pins the admin map asks for where the game art has no g-icon_chest-* (launcher/src/admin/map/finder.ts
+# chestIconUrls).
 MAP_FINDER_EXTRA_ICONS = ("et/pins/chest-gold.png", "et/pins/chest-silver.png", "et/pins/chest-wood.png")
 
 
@@ -403,7 +404,10 @@ def pack_map_finder(pack: Pack, src: Path, generated: str, game: dict) -> dict:
         }
 
     for name, dd in sorted((drops.get("items") or {}).items()):
-        out["drops"][en(name.strip())] = {"by": dd["by"], "img": map_finder_icon(dd.get("img"))}
+        key = en(name.strip())
+        if key in out["drops"]:
+            raise ValueError(f"two dropped items are both named {key!r} in English")
+        out["drops"][key] = {"by": dd["by"], "img": map_finder_icon(dd.get("img"))}
 
     packed = [
         ("chests", "json", canon_json({"chests": table, "items": chest_items})),
@@ -613,6 +617,9 @@ def read_skip(path: str | None) -> set[str]:
     return {ln.split("#", 1)[0].strip() for ln in lines} - {""}
 
 
+MAP_KINDS = {"map-finder", "map-finder-icons"}
+
+
 def cmd_pack(a) -> int:
     kinds = set(a.kinds.split(","))
     unknown = kinds - {"items", "names", "creatures", "map-finder", "map-finder-icons"}
@@ -624,7 +631,15 @@ def cmd_pack(a) -> int:
         print("items and names are packed from a game-art folder: give --art", file=sys.stderr)
         return 2
     map_data = Path(a.map_data).expanduser() if a.map_data else None
-    if kinds & {"map-finder", "map-finder-icons"}:
+    # the finder's kinds are the Interactive Map's data, not this game's: packed on their own, under the build --build
+    # names, with their own source and time (never the art's or the game's)
+    if kinds & MAP_KINDS and kinds - MAP_KINDS:
+        print("map-finder kinds are packed on their own: pack the game's kinds apart", file=sys.stderr)
+        return 2
+    if a.build and not kinds <= MAP_KINDS:
+        print("--build is for the map-finder kinds only: the game's kinds take the data build from the art or the game", file=sys.stderr)
+        return 2
+    if kinds & MAP_KINDS:
         req = ("find/index.json", "drops.json", "lang/en.json") if "map-finder" in kinds else ("find/index.json", "drops.json")
         if map_data is None or not all((map_data / r).is_file() for r in req):
             print(f"map-finder kinds are packed from Enshrouded-Interactive-Map's app/public: give --map-data with {', '.join(req)}", file=sys.stderr)

@@ -190,7 +190,8 @@ class PackTests(unittest.TestCase):
         self.assertIn(f"sizes: [{', '.join(map(str, g.CREATURE_SIZES))}]", kinds)
         self.assertIn(f'bin: "{g.CONTENT_TYPES["bin"]}"', kinds)
         self.assertIn('"map-finder-icons":', kinds)
-        self.assertIn(r"/^i\/(.+)\.webp$/", kinds)
+        # one URL per icon: no second path (the admin map asks <mapFinderIconsRoot><name>.webp)
+        self.assertNotIn(r"/^i\/(.+)\.webp$/", kinds)
 
 
 Z = "00000000-0000-0000-0000-000000000000"
@@ -569,9 +570,23 @@ class MapFinderTests(unittest.TestCase):
         code, _, err = run(["pack", "--kinds", "map-finder", "--map-data", str(self.map_data), "--build", "abc", "--out", str(self.out)])
         self.assertEqual(code, 2)
         art = make_art(self.tmp, build="1285601")
-        code, _, err = run(["pack", "--kinds", "items,map-finder", "--art", str(art), "--map-data", str(self.map_data), "--build", "1287369", "--out", str(self.out)])
+        # the finder's kinds never ride along with the game's (their build, source and time are their own)
+        code, _, err = run(["pack", "--kinds", "items,map-finder", "--art", str(art), "--map-data", str(self.map_data), "--build", "1285601", "--out", str(self.out)])
         self.assertEqual(code, 2)
-        self.assertIn("does not match", err)
+        self.assertIn("packed on their own", err)
+        # --build never names the build of the game's own art
+        code, _, err = run(["pack", "--kinds", "items", "--art", str(art), "--build", "1287369", "--out", str(self.out)])
+        self.assertEqual(code, 2)
+        self.assertIn("--build is for the map-finder kinds only", err)
+        self.assertFalse(self.out.exists() and any(self.out.iterdir()))
+
+    def test_two_drops_with_one_english_name_are_refused(self):
+        drops = json.loads((self.map_data / "drops.json").read_text(encoding="utf-8"))
+        first = next(iter(drops["items"]))
+        drops["items"][first + " "] = drops["items"][first]
+        (self.map_data / "drops.json").write_text(json.dumps(drops), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            g.pack_map_finder(g.Pack(self.tmp / "p" / "1287369", "1287369"), self.map_data, "2026-01-01T00:00:00Z", {})
 
     def test_map_finder_pack_uploads_both_json_and_bin_and_verifies(self):
         self.assertEqual(self.pack()[0], 0)

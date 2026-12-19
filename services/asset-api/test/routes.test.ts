@@ -40,8 +40,6 @@ describe("paths", () => {
     expect(t("/v1/map-finder/latest/pts.bin")).toBe("map-finder/latest/pts.bin");
     expect(t("/v1/map-finder-icons/1287369/p-chest-gold.webp")).toBe("map-finder-icons/1287369/p-chest-gold.webp");
     expect(t("/v1/map-finder-icons/1287369/i-copper-ore.webp")).toBe("map-finder-icons/1287369/i-copper-ore.webp");
-    expect(t("/v1/map-finder-icons/1287369/i/p-chest-gold.webp")).toBe("map-finder-icons/1287369/p-chest-gold.webp");
-    expect(t("/v1/map-finder-icons/latest/i/x-fog.webp")).toBe("map-finder-icons/latest/x-fog.webp");
   });
 
   test("one URL per picture: the full size has no suffix, unknown sizes and formats are nothing", () => {
@@ -60,6 +58,8 @@ describe("paths", () => {
       "/v1/map-finder/1287369/a.b.json",
       "/v1/map-finder/1287369/a/b.json",
       "/v1/map-finder-icons/1287369/p-chest-gold@48.webp",
+      "/v1/map-finder-icons/1287369/i/p-chest-gold.webp",
+      "/v1/map-finder-icons/latest/i/x-fog.webp",
       "/v1/map-finder-icons/1287369/i/p-chest-gold@48.webp",
       "/v1/map-finder-icons/1287369/p-chest-gold.png",
       "/v1/map-finder-icons/1287369/i/a/b.webp",
@@ -99,7 +99,7 @@ describe("paths", () => {
     expect(pathAtBuild("/v1/items/latest/icons/X_icon.webp", "items", "1287369")).toBe("/v1/items/1287369/icons/X_icon.webp");
     expect(pathAtBuild("/v1/names/999/en-us.json", "names", "1287369")).toBe("/v1/names/1287369/en-us.json");
     expect(pathAtBuild("/v1/map-finder/latest/pts.bin", "map-finder", "1287369")).toBe("/v1/map-finder/1287369/pts.bin");
-    expect(pathAtBuild("/v1/map-finder-icons/latest/i/p-chest-gold.webp", "map-finder-icons", "1287369")).toBe("/v1/map-finder-icons/1287369/i/p-chest-gold.webp");
+    expect(pathAtBuild("/v1/map-finder-icons/latest/p-chest-gold.webp", "map-finder-icons", "1287369")).toBe("/v1/map-finder-icons/1287369/p-chest-gold.webp");
   });
 });
 
