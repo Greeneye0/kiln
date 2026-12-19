@@ -97,16 +97,46 @@
     },
     "gameNode": {
       "type": "object",
-      "description": "A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links or an entry flag. The game's SKILLS page holds 256 nodes across the game and all mods (with 243 game nodes, 13 additions fit); Kiln's skills.page_overflow shows up to 4096 on the client builds it is qualified for. Without it, larger trees can hide game nodes.",
+      "description": "A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links, an entry flag or \"type\": \"Root\" (a mod section's own start, since 0.2.0-dev.33.19). The game's SKILLS page holds 256 nodes across the game and all mods (with 243 game nodes, 13 additions fit); Kiln's skills.page_overflow shows up to 4096 on the client builds it is qualified for. Without it, larger trees can hide game nodes.",
       "required": ["guid", "name"],
       "allOf": [
         {
           "anyOf": [
             { "required": ["from"], "properties": { "from": { "not": { "type": "array", "maxItems": 0 }, "x-kiln-message": "an empty list: a node needs a link, \"from\" (the nodes that lead to it) or \"to\"" } } },
             { "required": ["to"], "properties": { "to": { "not": { "type": "array", "maxItems": 0 }, "x-kiln-message": "an empty list: a node needs a link, \"from\" (the nodes that lead to it) or \"to\"" } } },
-            { "required": ["entry"], "properties": { "entry": { "const": true } } }
+            { "required": ["entry"], "properties": { "entry": { "const": true } } },
+            { "required": ["type"], "properties": { "type": { "const": "Root" } } }
           ],
-          "x-kiln-message": "a node needs a link: \"from\" (the nodes that lead to it) or \"to\", or \"entry\": true (a mod section's start)"
+          "x-kiln-message": "a node needs a link: \"from\" (the nodes that lead to it) or \"to\", or \"entry\": true (a mod section's start), or \"type\": \"Root\" (a section's own start)"
+        },
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "Root" } } },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  { "required": ["position"] },
+                  { "required": ["near"] },
+                  { "required": ["from"], "properties": { "from": { "not": { "type": "array", "maxItems": 0 } } } },
+                  { "required": ["to"], "properties": { "to": { "not": { "type": "array", "maxItems": 0 } } } }
+                ],
+                "x-kiln-message": "a root with no link needs a \"position\" (or \"near\" + \"offset\")"
+              }
+            ],
+            "properties": {
+              "entry": { "not": { "const": true }, "x-kiln-message": "a root starts its section itself: \"entry\" is for a section's first node next to a game root" },
+              "cost": { "const": 0, "x-kiln-message": "a root is never taken, so it costs nothing: leave \"cost\" out (the game's roots cost 0)" },
+              "maxLevel": { "const": 0, "x-kiln-message": "a root is never taken, so it has no levels: leave \"maxLevel\" out" },
+              "unlocksAbility": { "not": {}, "x-kiln-message": "a root is never taken, so it unlocks nothing: leave \"unlocksAbility\" out" },
+              "program": { "not": {}, "x-kiln-message": "a root is never taken, so its effect never runs: leave \"program\" out (\"like\" still gives it another node's icon and texts)" },
+              "configs": { "not": {}, "x-kiln-message": "a root is never taken, so its effect never runs: leave \"configs\" out (\"like\" still gives it another node's icon and texts)" },
+              "scales": { "not": {}, "x-kiln-message": "a root is never taken, so its effect never runs: leave \"scales\" out (\"like\" still gives it another node's icon and texts)" },
+              "refs": { "not": {}, "x-kiln-message": "a root is never taken, so its effect never runs: leave \"refs\" out (\"like\" still gives it another node's icon and texts)" },
+              "attribute": { "not": {}, "x-kiln-message": "a root is never taken, so its effect never runs: leave \"attribute\" out (\"like\" still gives it another node's icon and texts)" },
+              "amount": { "not": {}, "x-kiln-message": "a root is never taken, so its effect never runs: leave \"amount\" out (\"like\" still gives it another node's icon and texts)" },
+              "tooltipValues": { "not": {}, "x-kiln-message": "a root is never taken, so its effect never runs: leave \"tooltipValues\" out (\"like\" still gives it another node's icon and texts)" }
+            }
+          }
         }
       ],
       "properties": {
@@ -116,7 +146,7 @@
           "x-kiln-def": "skills"
         },
         "name": { "type": "string", "minLength": 1, "maxLength": 96, "x-kiln-def-name": "skillNodes" },
-        "type": { "enum": ["PassiveSkill", "Passive", "Attribute", "ActiveSkill", "Active"], "x-kiln-message": "\"type\" must be PassiveSkill, Attribute or ActiveSkill (new roots are not allowed: a section starts at an \"entry\" node)" },
+        "type": { "enum": ["PassiveSkill", "Passive", "Attribute", "ActiveSkill", "Active", "Root"], "x-kiln-message": "\"type\" must be PassiveSkill, Attribute, ActiveSkill or Root (a mod section's own start)", "description": "Root (since 0.2.0-dev.33.19): a mod section's own start at the inner ring, like the game's twelve roots. It is never taken: no cost, levels or effect; its section is shadow nodes. docs/kiln/services/skills.md, \"A mod's own root\"." },
         "class": { "enum": ["Warrior", "Mage", "Ranger", "Neutral", "None"], "description": "The screen's colour; None is Neutral." },
         "cost": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Skill points (per level for nodes with levels)." },
         "maxLevel": { "type": "integer", "minimum": 0, "maximum": 7, "description": "0: one unlock; 1..7 (the game keeps a level in 3 bits)." },
