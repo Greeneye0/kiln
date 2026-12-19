@@ -130,6 +130,9 @@
 .deck-editor .ke-lv-view { width: 2.75rem; height: 2.75rem; }
 .deck-editor .ke-lv-view svg { width: 1.5rem; height: 1.5rem; }
 .deck-editor .ke-lv-turn { font-size: 1rem; }
+/* the 3D view's sentence and its button at the Deck's size (at the desktop's 13 px it was smaller than "Drag to turn") */
+.deck-editor .ke-lv-note:not(.compact) { font-size: 1rem; }
+.deck-editor .ke-lv-note-act { min-height: 2.75rem; padding: .25rem 1rem; }
 .deck-editor .ke-mc-name { font-size: 1.125rem; }
 .deck-editor .ke-mc-mod { font-size: 1rem; }
 /* the Deck's focus ring keeps a chosen tile or tab's ember edge; the stage's ring sits inside its rounded clip */

@@ -416,8 +416,16 @@
 .ke-lv-note-bar { order: 1; flex: 1 0 100%; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--k-line) 80%, transparent); }
 .ke-lv-note-bar > span { display: block; height: 100%; background: var(--k-ember-400); transition: width .3s linear; }
 .ke-lv-note.compact { top: auto; bottom: 6px; left: 6px; right: 6px; padding: 4px 6px; font-size: 11px; line-height: 1.25; border-radius: 7px; }
-/* the stand-in stands below the sentence: a two-line one (the profile dialog, 200% zoom) covered the top of its head */
-.ke-lv:has(> .ke-lv-note:not(.compact)) .ke-lv-svg { top: 56px; height: calc(100% - 56px); }
+/* a full view's sentence stands above the stage, in the flow (order: the stage comes first in the markup): the stage, so
+   the 3D view and the stand-in, starts under it, however many lines it takes. Over the stage it covered the top of the
+   character's head (Classic's "outdated", a two-line one in the profile dialog and at 200% zoom). Without a sentence the
+   stage, and so the 3D framing, is as before */
+.ke-lv-note:not(.compact) { position: relative; inset: auto; order: -1; flex: none; margin: 12px 12px 0; }
+/* ... and while the 3D character is drawn (no stand-in), the strip behind the sentence continues the 3D view's backdrop
+   (char3d/stage.js LOOK.backdrop: its top row, navy with the mist's faint centre), not the view's warm gradient: a hard
+   edge between the two ran under the sentence. No frame line either, as when the canvas fills the whole view */
+.ke-lv[data-renderer="character-3d"]:has(> .ke-lv-note:not(.compact)):not(:has(.ke-lv-svg)) {
+  background: linear-gradient(90deg, rgb(19 19 44), rgb(21 21 48) 25%, rgb(22 24 53) 50%, rgb(21 21 48) 75%, rgb(19 19 44)); box-shadow: none; }
 @media (prefers-reduced-motion: reduce) {
   .ke-lv-cam, .ke-lt, .ke-lt::after, .ke-le-tab, .ke-lv-note-bar > span { transition: none; }
 }

@@ -65,6 +65,11 @@ const hairModel = async (page: Page) => (await stats(page)).parts.find((p: { slo
 const pick = (page: Page, field: string, id: number) =>
   page.locator(`.ke-lg[data-look-field="${field}"] [data-deck-id="look-${field}-${(id >>> 0).toString(16).padStart(8, "0")}"]`).first().click();
 
+/** The canvas's drawing buffer has its element's shape (the view resized it to its stage). */
+const canvasFits = (page: Page) => page.evaluate(() => {
+  const c = document.querySelector("canvas.ke-c3d") as HTMLCanvasElement | null;
+  return !!c && c.clientHeight > 0 && Math.abs(c.height / c.width - c.clientHeight / c.clientWidth) < 0.02;
+});
 /** The 3D view is up: its canvas, no stand-in, no sentence. */
 async function drawing(page: Page) {
   await expect(view(page)).toHaveAttribute("data-renderer", "character-3d", { timeout: 20000 });
@@ -335,6 +340,15 @@ test("no client, the Mac, outdated art, no WebGL, the launcher drawing without t
   await drawing(page);
   await expect(note(page)).toContainText("The 3D character is from an older version of the game.");
   await expect(note(page).getByRole("button")).toHaveText("Update it");
+  // the sentence stands above the 3D view, never over it (over the stage it covered the top of the character's head)
+  const line = (await note(page).boundingBox())!;
+  const host = (await view(page).locator(".ke-lv-host").boundingBox())!;
+  expect(line.y + line.height).toBeLessThanOrEqual(host.y + 0.5);
+  // the shorter stage: the canvas drawn at its size, and still nothing drawn while idle (a resize is one frame, no loop)
+  await expect.poll(() => canvasFits(page)).toBe(true);
+  const idle = (await stats(page)).frames;
+  await page.waitForTimeout(1200);
+  expect((await stats(page)).frames).toBe(idle);
   await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "update" }));
   await note(page).getByRole("button", { name: "Update it" }).click();
   await expect(view(page)).toHaveAttribute("data-preview", "updating");
@@ -350,6 +364,15 @@ test("no client, the Mac, outdated art, no WebGL, the launcher drawing without t
   await expect.poll(() => asked.slice(before).filter((a) => /^geo\/[^?]+\?v=\d+$/.test(a)).length, { timeout: 15000 }).toBeGreaterThan(0);
   expect(asked.slice(before).filter((a) => /^geo\//.test(a) && !a.includes("?v="))).toEqual([]);
   await drawing(page);
+  // the sentence gone: the stage is the whole view again (the framing as without one), the canvas at that size, idle
+  const whole = (await view(page).boundingBox())!;
+  const back = (await view(page).locator(".ke-lv-host").boundingBox())!;
+  expect(Math.abs(back.y - whole.y)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(back.height - whole.height)).toBeLessThanOrEqual(0.5);
+  await expect.poll(() => canvasFits(page)).toBe(true);
+  const rest = (await stats(page)).frames;
+  await page.waitForTimeout(1200);
+  expect((await stats(page)).frames).toBe(rest);
 });
 
 test("the art's status can't be read: the stand-in says so, and Try again reads it again", async ({ page }) => {
