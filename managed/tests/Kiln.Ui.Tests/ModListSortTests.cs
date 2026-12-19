@@ -40,6 +40,59 @@ public sealed class ModListSortTests
         Assert.Equal("ABC", string.Concat(groups.Select(g => g.Name)));
     }
 
+    // Rows equal in the order go by their owner's id, in both directions. An owner the catalog does not list as a Kiln or an EMF
+    // mod (a ShroudForge mod of the same id, or no mod at all) has no facts: after the known ones in load order, as it came,
+    // and last by author or by date (then by name).
+    [Theory]
+    [InlineData((int)ModsSort.LoadOrder, "k,e,s,n")]
+    [InlineData((int)ModsSort.NameAz, "n,k,s,e")]
+    [InlineData((int)ModsSort.NameZa, "e,k,s,n")]
+    [InlineData((int)ModsSort.AuthorAz, "e,k,n,s")]
+    [InlineData((int)ModsSort.AuthorZa, "k,e,n,s")]
+    [InlineData((int)ModsSort.AddedNew, "k,e,n,s")]
+    [InlineData((int)ModsSort.AddedOld, "e,k,n,s")]
+    public void Ties_go_by_the_owner_and_owners_the_catalog_does_not_list_come_after_the_known_ones(int mode, string expected)
+    {
+        var day = DateTimeOffset.UnixEpoch;
+        var sort = new ModListSort((ModsSort)mode);
+        sort.Update([
+            new CatalogMod { Engine = "kiln", Id = "k", Name = "Same", Imported = day },
+            new CatalogMod { Engine = "emf", Id = "e", Name = "Zed", Imported = day.AddDays(-1) },
+            new CatalogMod { Engine = "shroudforge", Id = "s", Name = "Same", Imported = day.AddDays(1) },
+        ], m => m.Id switch { "k" => "Kay", "e" => "Eve", _ => "Sam" });
+        // in the directory's order
+        SettingsOwner[] owners =
+        [
+            new("s", "Same", SettingsOwnerKind.Mod, [], ModId: "s"), new("k", "Same", SettingsOwnerKind.Mod, [], ModId: "k"),
+            new("n", "Alpha", SettingsOwnerKind.Mod, [], ModId: "n"), new("e", "Zed", SettingsOwnerKind.Mod, [], ModId: "e"),
+        ];
+        Assert.Equal(expected, string.Join(",", sort.Sort(owners, o => o.Name, o => o.ModId).Select(o => o.ModId)));
+    }
+
+    // A Keys group is a category: one may hold Kiln's own actions and a mod's. It goes at the place of the first mod that
+    // registered one of its actions, whole and in its own order; Kiln's group (the menu's key) stays first in every order.
+    [Theory]
+    [InlineData((int)ModsSort.LoadOrder, "Alpha,Combat")]
+    [InlineData((int)ModsSort.AddedOld, "Combat,Alpha")]
+    [InlineData((int)ModsSort.NameZa, "Combat,Alpha")]
+    public void A_group_of_several_owners_goes_by_its_first_mod_and_Kilns_group_stays_first(int mode, string expected)
+    {
+        var sort = new ModListSort((ModsSort)mode);
+        sort.Update([
+            new CatalogMod { Engine = "kiln", Id = "k", Name = "Alpha", Imported = DateTimeOffset.UnixEpoch },
+            new CatalogMod { Engine = "emf", Id = "e", Name = "Combat", Imported = DateTimeOffset.UnixEpoch.AddDays(-1) },
+        ], _ => "");
+        KeyAction Action(string id, string? owner, bool menu = false) =>
+            new(id, id, "Group", KeyChord.None, KeyChord.None, menu, true) { OwnerId = owner };
+        var kiln = new KeyGroup("Kiln", [Action("menu", null, menu: true), Action("kiln.own", null)]);
+        var combat = new KeyGroup("Combat", [Action("kiln.dodge", null), Action("e.block", "e")]);
+        var alpha = new KeyGroup("Alpha", [Action("k.a", "k")]);
+        var sorted = PageKeys.SortGroups([kiln, combat, alpha], sort);
+        Assert.Same(kiln, sorted[0]);
+        Assert.Equal(expected, string.Join(",", sorted.Skip(1).Select(g => g.Name)));
+        Assert.Same(combat, sorted.Single(g => g.Name == "Combat"));
+    }
+
     // The Settings directory is built anew each frame (new instances of the same owners): the last order is taken for the
     // same rows, and worked out again when the catalog, a name or the choice changed.
     [Fact]

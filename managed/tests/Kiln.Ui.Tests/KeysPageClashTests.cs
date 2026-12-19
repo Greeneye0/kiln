@@ -23,8 +23,6 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private readonly record struct DrawnText(uint Style, float X, float Y, string Text, UiToken ColorToken);
 
     private static readonly List<DrawnRect> Rects = [];
-    private static ModsSort? _chooseSort;
-    private static bool _sortOpen;
     private static readonly List<DrawnText> Texts = [];
     private static readonly List<(float X0, float Y0, float X1, float Y1)> FocusRings = [];
     private static readonly Stack<UiToken?> PushedTextColor = new();
@@ -38,6 +36,9 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static bool _recording;
     private static string? _focusButton, _lastButton;
     private static bool _lastSelectableFocused, _lastSelectableHovered;
+    // the sort selector: a choice its next draw makes (then null), and its list open
+    private static ModsSort? _chooseSort;
+    private static bool _sortOpen;
 
     private static readonly Color Ember = UiGameLook.Tokens[UiToken.Ember];
     private static readonly Color Keycap = UiGameLook.Tokens[UiToken.Keycap];
@@ -679,8 +680,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
     }
 
-    // A controller combination is "hold the first, press the last" (Steam Deck report: RT + RB): Pad:RT+RB fires when RB is
-    // pressed with RT held, not the other way round, so the side panel says which one to hold.
+    // The sort selector (#350): a choice reorders the groups the search leaves, at once, and stays.
     [Fact]
     public void Changing_sort_reorders_the_filtered_groups_and_keeps_the_choice()
     {
@@ -694,7 +694,9 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             Assert.Equal(new[] { "ALPHA SORT DEMO", "ZULU SORT DEMO" }, Captions());
             _chooseSort = ModsSort.NameZa;
             Assert.Equal(new[] { "ZULU SORT DEMO", "ALPHA SORT DEMO" }, Captions());
-            Assert.Equal(new[] { "ZULU SORT DEMO", "ALPHA SORT DEMO" }, Captions());
+            Assert.Equal(new[] { "ZULU SORT DEMO", "ALPHA SORT DEMO" }, Captions());  // the choice stays
+            // the search stays: only its two groups are shown (no Kiln group, no other mod's)
+            Assert.Equal(new[] { "Alpha Sort Demo", "Zulu Sort Demo" }, page.ShownForTests.Select(g => g.Name).Order().ToArray());
         }
         finally { _chooseSort = null; }
     }
@@ -726,6 +728,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         }
     }
 
+    // A controller combination is "hold the first, press the last" (Steam Deck report: RT + RB): Pad:RT+RB fires when RB is
+    // pressed with RT held, not the other way round, so the side panel says which one to hold.
     [Fact]
     public void The_side_panel_says_which_button_of_a_combination_to_hold()
     {
