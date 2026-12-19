@@ -319,3 +319,208 @@ fn identification_order_and_flags() {
     assert_eq!((c[3].match_kind.as_str(), c[3].confidence.as_str(), c[3].nexus_mod_id), ("manual", "creator", Some(42)));
     assert_eq!((c[4].match_kind.as_str(), c[4].confidence.as_str(), c[4].author.clone()), ("manual", "none", None));
 }
+
+// ------------------------------------------------------------------------------------- packages inside a pack's mods
+
+fn managed_dll() -> Vec<u8> {
+    crate::pe::build_test_import_dll(&[("mscoree.dll", &["_CorDllMain"])], true)
+}
+
+/// A `.kiln` package of `m`'s files (zipped as `kiln pack` does: deflate, the files at the root).
+fn package(m: &Mod, scratch: &Path) -> Vec<u8> {
+    let at = scratch.join(format!("{}.kiln.tmp", m.id));
+    zip_of(&at, &m.files);
+    let b = std::fs::read(&at).unwrap();
+    std::fs::remove_file(&at).ok();
+    b
+}
+
+/// Crucible's packaged mod: the Library wrapper mod_package::stage makes (the package's kiln.mod.json, its
+/// mod-icon.png if it has one, `<id>.kiln`) and the package's logical kdh1 (the index's contentHash).
+fn wrapped(pkg: &Mod, bytes: Vec<u8>) -> (Mod, String) {
+    let mut files: Vec<(String, Vec<u8>)> = pkg.files.iter().filter(|(n, _)| n == "kiln.mod.json" || n == "mod-icon.png").cloned().collect();
+    files.push((format!("{}.kiln", pkg.id), bytes));
+    (Mod { kind: "kiln", id: pkg.id.clone(), files }, hash_of(pkg))
+}
+
+/// Crucible's stored form of `mods` (each archive by its sha256 in `files`); `content` gives mods[i].contentHash.
+fn stored(d: &Path, mods: &[&Mod], layer: Option<&Mod>, content: &[(usize, &str)]) -> (PathBuf, PathBuf) {
+    let files = d.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let store = |m: &Mod| -> Value {
+        let tmpz = files.join("tmp.zip");
+        zip_of(&tmpz, &m.files);
+        let (sha, size) = crate::hash::sha256_file(&tmpz).unwrap();
+        std::fs::rename(&tmpz, files.join(&sha)).unwrap();
+        json!({"sha256": sha, "size": size})
+    };
+    let mut ix = index(mods, layer, json!({}));
+    for (i, m) in mods.iter().enumerate() {
+        ix["mods"][i]["file"] = store(m);
+    }
+    for (i, h) in content {
+        ix["mods"][*i]["contentHash"] = json!(h);
+    }
+    if let Some(l) = layer {
+        ix["layer"]["file"] = store(l);
+    }
+    let ixp = d.join("index.json");
+    std::fs::write(&ixp, serde_json::to_vec(&ix).unwrap()).unwrap();
+    (ixp, files)
+}
+
+fn mod_of<'a>(r: &'a CheckReport, id: &str) -> &'a ModReport {
+    r.mods.iter().find(|m| m.id == id).unwrap()
+}
+
+fn package_findings(r: &CheckReport) -> Vec<&Finding> {
+    r.findings.iter().filter(|f| f.code == "package").collect()
+}
+
+/// The three ways a mod's code reaches a pack: a folder mod, a bare `.kiln` uploaded as the mod (Crucible stores its
+/// entries as the mod's archive), and Crucible's packaged mod (kiln.mod.json, mod-icon.png and a nested `<id>.kiln`).
+/// The nested package is read through the launcher's reader and checked as Kiln.Host loads it: its code, its data
+/// (conflicts with the layer), any other `.kiln` a folder mod carries.
+#[test]
+fn code_is_found_in_a_folder_mod_a_bare_package_and_a_nested_package() {
+    let d = tmp("nested");
+    let folder = kiln("folder-mod", &[("FolderMod.dll", &managed_dll())], json!({"entryAssembly": "FolderMod.dll"}));
+    // a .kiln uploaded as the mod: Crucible stores the package's own entries as the mod's archive
+    let bare = kiln("bare-mod", &[("BareMod.dll", &managed_dll())], json!({"entryAssembly": "BareMod.dll"}));
+    let net_dll = crate::pe::build_test_import_dll(&[("WS2_32.dll", &["connect"])], false);
+    let altars = kiln("altars", &[("Altars.dll", &managed_dll()), ("native/helper.dll", &net_dll), ("mod-icon.png", b"\x89PNG icon"),
+        ("content/items.json", &content(json!({"items": {"X": {"weight": 1}}})))], json!({"entryAssembly": "Altars.dll"}));
+    let (altars_w, altars_h) = wrapped(&altars, package(&altars, &d));
+    let scripts = kiln("scripted", &[("scripts/main.lua", b"print(1)"), ("web/app.js", b"1")], json!({}));
+    let (scripts_w, scripts_h) = wrapped(&scripts, package(&scripts, &d));
+    // a folder mod that carries a package of its own (no contentHash: installed as a folder, its code is still code)
+    let tool = kiln("tool", &[("Tool.dll", &managed_dll())], json!({}));
+    let carrier = kiln("carrier", &[("extra/tool.kiln", &package(&tool, &d))], json!({}));
+    let layer = kiln("pack.test-pack", &[("content/y.json", &content(json!({"items": {"X": {"weight": 2}}})))], json!({"loadAfter": ["altars"]}));
+    let mods = [&folder, &bare, &altars_w, &scripts_w, &carrier];
+    let content_hashes = [(2, altars_h.as_str()), (3, scripts_h.as_str())];
+    let (ixp, files) = stored(&d, &mods, Some(&layer), &content_hashes);
+    let check_stored = check(Input::Stored { index: &ixp, files: &files }, &opts(&d)).unwrap();
+    // the same pack as one .kilnpack
+    let mut ix = index(&mods, Some(&layer), json!({}));
+    for (i, h) in content_hashes {
+        ix["mods"][i]["contentHash"] = json!(h);
+    }
+    let p = d.join("p.kilnpack");
+    whole(&p, &ix, &mods, Some(&layer), &[]);
+    let check_whole = check(Input::Pack(&p), &opts(&d)).unwrap();
+    for (what, r) in [("stored", &check_stored), ("whole", &check_whole)] {
+        assert!(r.ok && r.complete, "{what}: {:#?}", r.findings);
+        assert!(package_findings(r).is_empty(), "{what}: {:#?}", r.findings);
+        assert_eq!(mod_of(r, "folder-mod").code.managed, ["FolderMod.dll"], "{what}");
+        assert_eq!(mod_of(r, "bare-mod").code.managed, ["BareMod.dll"], "{what}");
+        let a = mod_of(r, "altars");
+        assert_eq!(a.code.managed, ["altars.kiln/Altars.dll"], "{what}");
+        assert_eq!(a.code.native, ["altars.kiln/native/helper.dll"], "{what}");
+        assert!(a.code.touches.contains("network"), "{what}: {:?}", a.code);
+        assert!(r.findings.iter().any(|f| f.code == "code-network" && f.mod_id.as_deref() == Some("altars")), "{what}");
+        let s = mod_of(r, "scripted");
+        assert!(s.code.managed.is_empty() && s.code.native.is_empty(), "{what}: {:?}", s.code);
+        assert_eq!(s.code.scripts, ["scripted.kiln/scripts/main.lua", "scripted.kiln/web/app.js"], "{what}");
+        assert_eq!(mod_of(r, "carrier").code.managed, ["extra/tool.kiln/Tool.dll"], "{what}");
+        // the package's data is the mod's: the layer's change of it is a conflict
+        assert_eq!(r.conflicts.len(), 1, "{what}: {:?}", r.conflicts);
+        assert_eq!((r.conflicts[0].earlier.mod_id.as_str(), r.conflicts[0].later.mod_id.as_str()), ("altars", "pack.test-pack"), "{what}");
+        // the credits and the manifest facts come from the package's own manifest
+        assert_eq!(a.authors, ["Someone"], "{what}");
+    }
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// A package that cannot be read, a hostile one and one inside a package are findings: nothing panics, nothing past the
+/// pack's limits is inflated, and the rest of the pack is still checked.
+#[test]
+fn a_nested_package_that_cannot_be_read_is_a_finding_not_a_crash() {
+    let d = tmp("nested-bad");
+    let good = kiln("good", &[("Good.dll", &managed_dll())], json!({}));
+    // garbage, a package whose bytes were damaged (its CRC fails) and one whose central directory declares 2 GiB entries
+    let junk = kiln("junk", &[], json!({}));
+    let (junk_w, junk_h) = wrapped(&junk, b"not a zip at all".to_vec());
+    let cut = kiln("cut", &[("Cut.dll", &managed_dll())], json!({}));
+    let mut cut_bytes = package(&cut, &d);
+    // a byte of Cut.dll's compressed data (after its local header: 30 bytes, the name, the extra field)
+    let lh = (0..cut_bytes.len() - 4).find(|&i| cut_bytes[i..i + 4] == *b"PK\x03\x04" && cut_bytes[i + 30..].starts_with(b"Cut.dll")).unwrap();
+    let field = |at: usize| u16::from_le_bytes([cut_bytes[at], cut_bytes[at + 1]]) as usize;
+    let data = lh + 30 + field(lh + 26) + field(lh + 28);
+    cut_bytes[data + 5] ^= 0x5a;
+    let (cut_w, cut_h) = wrapped(&cut, cut_bytes);
+    let huge = kiln("huge", &[("Huge.dll", &managed_dll())], json!({}));
+    let mut huge_bytes = package(&huge, &d);
+    let cd = (0..huge_bytes.len() - 4).filter(|&i| huge_bytes[i..i + 4] == *b"PK\x01\x02").collect::<Vec<_>>();
+    assert!(!cd.is_empty());
+    for at in cd {
+        huge_bytes[at + 24..at + 28].copy_from_slice(&0x7fff_ffffu32.to_le_bytes());
+    }
+    let (huge_w, huge_h) = wrapped(&huge, huge_bytes);
+    // a package inside a package: listed, never opened
+    let inner = kiln("inner", &[("Inner.dll", &managed_dll())], json!({}));
+    let outer = kiln("outer", &[("Outer.dll", &managed_dll()), ("inner.kiln", &package(&inner, &d))], json!({}));
+    let (outer_w, outer_h) = wrapped(&outer, package(&outer, &d));
+    // a folder mod's own .kiln file that is not a package: its code (if any) unchecked, a warning
+    let blob = kiln("blob", &[("data/blob.kiln", b"opaque")], json!({}));
+    let mods = [&good, &junk_w, &cut_w, &huge_w, &outer_w, &blob];
+    let (ixp, files) = stored(&d, &mods, None, &[(1, junk_h.as_str()), (2, cut_h.as_str()), (3, huge_h.as_str()), (4, outer_h.as_str())]);
+    let r = check(Input::Stored { index: &ixp, files: &files }, &opts(&d)).unwrap();
+    assert!(r.complete, "the pack itself reads: {:#?}", r.findings);
+    assert!(!r.ok);
+    let finding = |id: &str| package_findings(&r).into_iter().filter(|f| f.mod_id.as_deref() == Some(id)).cloned().collect::<Vec<_>>();
+    for id in ["junk", "cut", "huge"] {
+        let f = finding(id);
+        assert_eq!(f.len(), 1, "{id}: one finding: {:#?}", r.findings);
+        assert_eq!((f[0].level, f[0].file.clone()), (Level::Error, Some(format!("{id}.kiln"))), "{id}: {:?}", f[0]);
+        assert!(mod_of(&r, id).code.managed.is_empty(), "{id}");
+    }
+    assert!(finding("huge")[0].message.contains("512 MiB"), "refused from its central directory: {:?}", finding("huge"));
+    let o = finding("outer");
+    assert_eq!((o.len(), o[0].level, o[0].file.as_deref()), (1, Level::Note, Some("outer.kiln/inner.kiln")), "{o:?}");
+    assert_eq!(mod_of(&r, "outer").code.managed, ["outer.kiln/Outer.dll"]);
+    let b = finding("blob");
+    assert_eq!((b.len(), b[0].level), (1, Level::Warning), "{b:?}");
+    assert_eq!(mod_of(&r, "good").code.managed, ["Good.dll"], "the rest of the pack is still checked");
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// The launcher installs a packaged mod only when its wrapper is the package's own and the package is the contentHash's
+/// (mod_package::pack_import_path): a wrapper whose kiln.mod.json says something else (a side, an API version, an entry
+/// assembly) than the package Kiln.Host loads, a package of other content, or no package at all are errors.
+#[test]
+fn a_packaged_mod_the_launcher_would_refuse_is_an_error() {
+    let d = tmp("nested-wrapper");
+    let pkg = kiln("altars", &[("Altars.dll", &managed_dll())], json!({"entryAssembly": "Altars.dll"}));
+    let bytes = package(&pkg, &d);
+    let (good_w, good_h) = wrapped(&pkg, bytes.clone());
+    // the wrapper's manifest claims another side and API version than the package's
+    let mut lying = good_w.files.clone();
+    lying[0].1 = serde_json::to_vec(&json!({"id": "altars", "name": "altars", "version": "1.0.0", "apiVersion": "0.1", "side": "client", "clients": "mod",
+        "authors": ["Someone"], "entryAssembly": "Altars.dll"})).unwrap();
+    let lying = Mod { kind: "kiln", id: "altars".into(), files: lying };
+    let other = hash_of(&kiln("altars", &[("Other.dll", &managed_dll())], json!({})));
+    let no_package = Mod { kind: "kiln", id: "altars".into(), files: vec![good_w.files[0].clone()] };
+    for (tag, m, h, says) in [
+        ("lying", &lying, good_h.as_str(), "kiln.mod.json"),
+        ("other-content", &good_w, other.as_str(), "contentHash says"),
+        ("no-package", &no_package, good_h.as_str(), "holds no altars.kiln"),
+    ] {
+        let dd = d.join(tag);
+        std::fs::create_dir_all(&dd).unwrap();
+        let (ixp, files) = stored(&dd, &[m], None, &[(0, h)]);
+        let r = check(Input::Stored { index: &ixp, files: &files }, &opts(&dd)).unwrap();
+        assert!(r.complete && !r.ok, "{tag}: {:#?}", r.findings);
+        let f = package_findings(&r);
+        assert!(f.iter().any(|f| f.level == Level::Error && f.message.contains(says)), "{tag}: {:#?}", r.findings);
+        if tag != "no-package" {
+            // its code is still shown (from the package, as it is)
+            assert_eq!(mod_of(&r, "altars").code.managed, ["altars.kiln/Altars.dll"], "{tag}");
+        }
+    }
+    // the wrapper as stage makes it is fine
+    let (ixp, files) = stored(&d, &[&good_w], None, &[(0, good_h.as_str())]);
+    let r = check(Input::Stored { index: &ixp, files: &files }, &opts(&d)).unwrap();
+    assert!(r.ok && package_findings(&r).is_empty(), "{:#?}", r.findings);
+    std::fs::remove_dir_all(&d).ok();
+}

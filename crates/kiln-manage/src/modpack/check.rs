@@ -13,7 +13,7 @@
 //! Output: [`CheckReport`], stable JSON (kind `kiln.pack-check`, format 1). `ok` is false when any finding is an
 //! error; warnings and notes never block (code that touches the network, conflicts between data packs, ...).
 
-use super::pack::{self, MAX_ENTRIES, MAX_FILE, MAX_OVERRIDE, PackIndex, PackMod, ReadPack};
+use super::pack::{self, MAX_ENTRIES, MAX_EXPANDED, MAX_FILE, MAX_OVERRIDE, PackIndex, PackMod, ReadPack};
 use crate::lint::conflicts::{self, DataConflict};
 use crate::manifest::{ModKind, UpdatesSpec};
 use crate::{Error, ErrorCode, Result};
@@ -387,10 +387,12 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
         if ix.game.as_ref().is_none_or(|g| g.builds.is_empty()) {
             out.add(Level::Note, "game", "no game build is named: players get no \"made for your game\" check", None, None);
         }
-        // per mod
+        // per mod (a packaged mod's package is unpacked in its place first: everything after sees what Kiln.Host loads)
+        let mut nested = Nested::new(work.path().join("nested"));
         for m in &ix.mods {
             let dir = root.map(|r| r.join(&m.path));
-            let mut mr = mod_report(m, dir.as_deref(), &mut out);
+            let packaged = dir.as_deref().and_then(|d| unpack_packaged(m, d, &mut nested, &mut out));
+            let mut mr = mod_report(m, dir.as_deref(), packaged.as_deref(), &mut nested, &mut out);
             mr.blocked = blocked_ids.contains(&m.id);
             report.mods.push(mr);
         }
@@ -603,7 +605,125 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
     Some(ix)
 }
 
-fn mod_report(m: &PackMod, dir: Option<&Path>, out: &mut Out) -> ModReport {
+/// The `.kiln` packages of a pack's mods, each unpacked once into the check's work folder by the launcher's own reader
+/// (`mod_package::content` and `Content::unpack`: its rules for names, links, sizes and CRCs). The reader is bounded
+/// only by the sizes a package declares, so the pack's limits apply first, to all of a pack's packages together, read
+/// from each central directory before anything is inflated: [`MAX_FILE`] an entry, [`MAX_EXPANDED`] and
+/// [`MAX_ENTRIES`] in all. Depth one: a package inside a package is never opened.
+struct Nested {
+    dir: PathBuf,
+    made: usize,
+    expanded: u64,
+    entries: u64,
+    /// Each package opened so far: the folder it is unpacked in, or why it cannot be read.
+    opened: BTreeMap<PathBuf, std::result::Result<PathBuf, String>>,
+}
+
+impl Nested {
+    fn new(dir: PathBuf) -> Self {
+        Nested { dir, made: 0, expanded: 0, entries: 0, opened: BTreeMap::new() }
+    }
+
+    fn next_dir(&mut self, tag: &str) -> PathBuf {
+        self.made += 1;
+        self.dir.join(format!("{tag}-{}", self.made))
+    }
+
+    /// The folder `pkg` is unpacked in (once), or why it cannot be read.
+    fn open(&mut self, pkg: &Path) -> std::result::Result<PathBuf, String> {
+        if let Some(r) = self.opened.get(pkg) {
+            return r.clone();
+        }
+        let r = self.unpack(pkg);
+        self.opened.insert(pkg.to_path_buf(), r.clone());
+        r
+    }
+
+    fn unpack(&mut self, pkg: &Path) -> std::result::Result<PathBuf, String> {
+        self.admit(pkg)?;
+        let c = crate::mod_package::content(pkg).map_err(|e| e.message)?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let to = self.next_dir("package");
+        c.unpack(pkg, &to).map_err(|e| e.message)?;
+        // the host's copy is read-only; the check's goes with its work folder on every system
+        let _ = crate::util::make_tree_writable(&to);
+        Ok(to)
+    }
+
+    fn admit(&mut self, pkg: &Path) -> std::result::Result<(), String> {
+        let limits = "a pack's limits (512 MiB a file, 4 GiB in all)";
+        let claimed = claimed_entries(pkg).ok_or("not a zip archive")?;
+        if self.entries.saturating_add(claimed) > MAX_ENTRIES as u64 {
+            return Err(format!("the pack's packages hold more than {MAX_ENTRIES} entries"));
+        }
+        let f = std::fs::File::open(pkg).map_err(|e| e.to_string())?;
+        let mut a = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
+        let mut total = 0u64;
+        for i in 0..a.len() {
+            let size = a.by_index_raw(i).map_err(|e| e.to_string())?.size();
+            if size > MAX_FILE {
+                return Err(format!("it unpacks to more than {limits}"));
+            }
+            total = total.saturating_add(size);
+        }
+        if self.expanded.saturating_add(total) > MAX_EXPANDED {
+            return Err(format!("the pack's packages unpack to more than {limits}"));
+        }
+        self.entries += a.len() as u64;
+        self.expanded += total;
+        Ok(())
+    }
+}
+
+/// A packaged Kiln mod (its index entry has a contentHash): Crucible stores its Library wrapper (kiln.mod.json, its
+/// icons and `<id>.kiln`), and the launcher installs it only when the wrapper is that package's own and the package is
+/// the contentHash's (`mod_package::pack_import_path`). The check asks the same, then puts the package, unpacked, in
+/// the wrapper's place: the code scan, the resolver, the data conflicts and lint see the mod as Kiln.Host loads it
+/// (the package's manifest, entry assembly, side and API version). Returns the package's file name.
+fn unpack_packaged(m: &PackMod, dir: &Path, nested: &mut Nested, out: &mut Out) -> Option<String> {
+    let expected = m.content_hash.as_deref().filter(|_| m.kind == ModKind::Kiln && dir.is_dir())?;
+    let file = crate::mod_package::filename(&m.id);
+    let id = Some(m.id.as_str());
+    let what = format!("{} {}", m.id, m.version);
+    let pkg = dir.join(&file);
+    if !std::fs::symlink_metadata(&pkg).is_ok_and(|x| x.is_file()) {
+        out.add(Level::Error, "package", format!("{what}: the index names a packaged mod (contentHash), but its archive holds no {file}"), id, Some(&file));
+        return None;
+    }
+    // a package that cannot be read: the code scan says so (it opens every .kiln of a mod)
+    let unpacked = nested.open(&pkg).ok()?;
+    // the install's own rule, to the letter (mod_package::pack_import_path)
+    match crate::hash::mod_identity(dir).and_then(|wrapper| crate::mod_package::wrapper_content_hash(dir, &file, &wrapper)) {
+        Ok(have) if have.eq_ignore_ascii_case(expected) => {}
+        Ok(have) => {
+            out.add(Level::Error, "package", format!("{what}: {file} is {have}, the index's contentHash says {expected}"), id, Some(&file));
+            return None;
+        }
+        Err(e) if e.code == ErrorCode::HashMismatch => {
+            out.add(Level::Error, "package", format!("{what}: its kiln.mod.json or icon is not the one in {file} (the launcher refuses it)"), id, Some(&file));
+            return None;
+        }
+        Err(e) => {
+            out.add(Level::Error, "package", format!("{what}: the launcher would not install {file}: {}", e.message), id, Some(&file));
+            return None;
+        }
+    }
+    let aside = nested.next_dir("wrapper");
+    if let Err(e) = std::fs::rename(dir, &aside) {
+        out.add(Level::Error, "read", format!("{what}: {e}"), id, None);
+        return None;
+    }
+    if let Err(e) = std::fs::rename(&unpacked, dir) {
+        let _ = std::fs::rename(&aside, dir);
+        out.add(Level::Error, "read", format!("{what}: {e}"), id, None);
+        return None;
+    }
+    nested.opened.remove(&pkg);
+    Some(file)
+}
+
+/// `packaged`: the mod's folder holds its package, unpacked by [`unpack_packaged`] (that file's name).
+fn mod_report(m: &PackMod, dir: Option<&Path>, packaged: Option<&str>, nested: &mut Nested, out: &mut Out) -> ModReport {
     let mut r = ModReport {
         kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone(), name: m.name.clone(), authors: vec![], url: None,
         license: None, updates: None, code: CodeScan::default(), capabilities: Capabilities::default(), blocked: false,
@@ -649,7 +769,7 @@ fn mod_report(m: &PackMod, dir: Option<&Path>, out: &mut Out) -> ModReport {
             }
         }
     }
-    r.code = scan_code(m, dir);
+    r.code = scan_code(m, dir, packaged, nested, out);
     let id = Some(m.id.as_str());
     let c = &r.code;
     let count = c.managed.len() + c.native.len() + c.scripts.len();
@@ -695,8 +815,14 @@ fn ext(rel: &str) -> String {
     rel.rsplit('/').next().and_then(|n| n.rsplit_once('.')).map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default()
 }
 
-fn scan_code(m: &PackMod, root: &Path) -> CodeScan {
+/// The code a mod carries: its own files, and those of each `.kiln` package in it ([`Nested`], depth one). `packaged`:
+/// its folder holds its package, unpacked by [`unpack_packaged`] (paths are shown inside that file, as for any package).
+fn scan_code(m: &PackMod, root: &Path, packaged: Option<&str>, nested: &mut Nested, out: &mut Out) -> CodeScan {
     let mut c = CodeScan::default();
+    let id = Some(m.id.as_str());
+    let deeper = |rel: &str, out: &mut Out| {
+        out.add(Level::Note, "package", format!("{}: {rel} is a package inside a package, not opened (Kiln never loads one)", m.id), id, Some(rel));
+    };
     let mut files = Vec::new();
     if root.is_file() {
         files.push((root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), root.to_path_buf()));
@@ -704,53 +830,79 @@ fn scan_code(m: &PackMod, root: &Path) -> CodeScan {
         walk(root, "", &mut files, 0);
     }
     for (rel, p) in files {
-        let x = ext(&rel);
-        match x.as_str() {
-            "dll" | "exe" | "asi" | "sys" => {
-                let small = std::fs::metadata(&p).is_ok_and(|m| m.len() <= MAX_SCAN);
-                let bytes = if small { std::fs::read(&p).ok() } else { None };
-                let facts = bytes.as_deref().and_then(|b| crate::pe::code_facts(b).ok());
-                match (&facts, &bytes) {
-                    (Some(f), Some(b)) if f.managed => {
-                        c.managed.push(rel.clone());
-                        for (marker, what) in MANAGED_MARKERS {
-                            if crate::pe::contains_text(b, marker) {
-                                c.touches.insert(what.to_string());
-                                c.evidence.push(format!("{rel} references {marker} [{what}]"));
-                            }
-                        }
+        let rel = match packaged { Some(pkg) => format!("{pkg}/{rel}"), None => rel };
+        if ext(&rel) != crate::mod_package::EXTENSION {
+            scan_file(&mut c, rel, &p);
+        } else if packaged.is_some() {
+            deeper(&rel, out);
+        } else {
+            match nested.open(&p) {
+                Ok(dir) => {
+                    let mut inner = Vec::new();
+                    walk(&dir, "", &mut inner, 0);
+                    for (r, ip) in inner {
+                        let r = format!("{rel}/{r}");
+                        if ext(&r) == crate::mod_package::EXTENSION { deeper(&r, out) } else { scan_file(&mut c, r, &ip) }
                     }
-                    (Some(f), _) => {
-                        c.native.push(rel.clone());
-                        for (dll, fns) in &f.imports {
-                            if NET_DLLS.contains(&dll.as_str()) {
-                                c.touches.insert("network".into());
-                                c.evidence.push(format!("{rel} imports {dll} ({}) [network]", fns.iter().take(4).cloned().collect::<Vec<_>>().join(", ")));
-                            }
-                            let pf: Vec<&str> = fns.iter().map(String::as_str).filter(|f| PROCESS_FNS.contains(f)).collect();
-                            if !pf.is_empty() {
-                                c.touches.insert("process".into());
-                                c.evidence.push(format!("{rel} imports {} [process]", pf.join(", ")));
-                            }
-                            let reg: Vec<&str> = fns.iter().map(String::as_str)
-                                .filter(|f| f.starts_with("Reg") && (dll == "advapi32.dll" || dll == "kernelbase.dll" || dll.starts_with("api-ms-win-core-registry"))).collect();
-                            if !reg.is_empty() {
-                                c.touches.insert("registry".into());
-                                c.evidence.push(format!("{rel} imports {} [registry]", reg.iter().take(4).cloned().collect::<Vec<_>>().join(", ")));
-                            }
-                        }
-                    }
-                    _ => c.native.push(rel.clone()), // too large, or not a PE we read: listed as native code
+                }
+                Err(e) => {
+                    // a packaged mod's own package does not install; any other is a file the mod's code may read
+                    let own = m.content_hash.is_some() && rel == crate::mod_package::filename(&m.id);
+                    let level = if own { Level::Error } else { Level::Warning };
+                    out.add(level, "package", format!("{}: {rel} is no .kiln package Kiln can read, so the code in it was not checked ({e})", m.id), id, Some(&rel));
                 }
             }
-            "so" | "dylib" => c.native.push(rel),
-            "lua" | "js" | "mjs" | "py" | "ps1" | "psm1" | "bat" | "cmd" | "sh" | "vbs" => c.scripts.push(rel),
-            _ => {}
         }
     }
-    let _ = m;
     c.evidence.truncate(50);
     c
+}
+
+/// One file of a mod by its path there: a PE (managed or native, what it imports), a native library, a script.
+fn scan_file(c: &mut CodeScan, rel: String, p: &Path) {
+    let x = ext(&rel);
+    match x.as_str() {
+        "dll" | "exe" | "asi" | "sys" => {
+            let small = std::fs::metadata(p).is_ok_and(|m| m.len() <= MAX_SCAN);
+            let bytes = if small { std::fs::read(p).ok() } else { None };
+            let facts = bytes.as_deref().and_then(|b| crate::pe::code_facts(b).ok());
+            match (&facts, &bytes) {
+                (Some(f), Some(b)) if f.managed => {
+                    c.managed.push(rel.clone());
+                    for (marker, what) in MANAGED_MARKERS {
+                        if crate::pe::contains_text(b, marker) {
+                            c.touches.insert(what.to_string());
+                            c.evidence.push(format!("{rel} references {marker} [{what}]"));
+                        }
+                    }
+                }
+                (Some(f), _) => {
+                    c.native.push(rel.clone());
+                    for (dll, fns) in &f.imports {
+                        if NET_DLLS.contains(&dll.as_str()) {
+                            c.touches.insert("network".into());
+                            c.evidence.push(format!("{rel} imports {dll} ({}) [network]", fns.iter().take(4).cloned().collect::<Vec<_>>().join(", ")));
+                        }
+                        let pf: Vec<&str> = fns.iter().map(String::as_str).filter(|f| PROCESS_FNS.contains(f)).collect();
+                        if !pf.is_empty() {
+                            c.touches.insert("process".into());
+                            c.evidence.push(format!("{rel} imports {} [process]", pf.join(", ")));
+                        }
+                        let reg: Vec<&str> = fns.iter().map(String::as_str)
+                            .filter(|f| f.starts_with("Reg") && (dll == "advapi32.dll" || dll == "kernelbase.dll" || dll.starts_with("api-ms-win-core-registry"))).collect();
+                        if !reg.is_empty() {
+                            c.touches.insert("registry".into());
+                            c.evidence.push(format!("{rel} imports {} [registry]", reg.iter().take(4).cloned().collect::<Vec<_>>().join(", ")));
+                        }
+                    }
+                }
+                _ => c.native.push(rel.clone()), // too large, or not a PE we read: listed as native code
+            }
+        }
+        "so" | "dylib" => c.native.push(rel),
+        "lua" | "js" | "mjs" | "py" | "ps1" | "psm1" | "bat" | "cmd" | "sh" | "vbs" => c.scripts.push(rel),
+        _ => {}
+    }
 }
 
 fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>, depth: usize) {
