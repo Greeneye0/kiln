@@ -159,6 +159,8 @@ public sealed class EditorImage
 }
 
 /// <summary>One colour swatch inside an <see cref="EditorSwatchesRow"/>. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <param name="Color">The swatch's colour.</param>
+/// <param name="Label">An optional caption; null for none.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorSwatch(Color Color, string? Label = null)
 {
@@ -169,6 +171,9 @@ public sealed record EditorSwatch(Color Color, string? Label = null)
 /// <summary>One visual tile inside an <see cref="EditorTilesRow"/>. Draws <see cref="Image"/> when supplied and ready,
 /// otherwise fills with <see cref="Color"/> (or a neutral tile plate), with optional <see cref="Label"/>. Since
 /// 0.2.0-dev.33.18 (experimental).</summary>
+/// <param name="Label">The caption under the tile; empty for none.</param>
+/// <param name="Color">The fill colour while no image is drawn; null for the neutral tile plate.</param>
+/// <param name="Image">The picture drawn on the tile once uploaded; null for none.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorTile(string Label, Color? Color = null, EditorImage? Image = null)
 {
@@ -177,6 +182,9 @@ public sealed record EditorTile(string Label, Color? Color = null, EditorImage? 
 }
 
 /// <summary>Base class for native rows drawn inside an <see cref="EditorTab"/>. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
+/// <param name="Label">The text beside or above the row's control.</param>
+/// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public abstract record EditorRow(string Id, string Label, bool Disabled = false)
 {
@@ -185,12 +193,23 @@ public abstract record EditorRow(string Id, string Label, bool Disabled = false)
 }
 
 /// <summary>A native text header or informational label row. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
+/// <param name="Text">The text drawn (also the row's <see cref="EditorRow.Label"/>).</param>
+/// <param name="Color">The text colour; null for the game's white.</param>
+/// <param name="Small">Draws the text in the smaller font.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorLabelRow(string Id, string Text, Color? Color = null, bool Small = false)
     : EditorRow(Id, Text, Disabled: false);
 
 /// <summary>A grid of clickable colour swatches drawn with native UI rectangles; <c>Columns</c> is clamped to 1..16. Since
 /// 0.2.0-dev.33.18 (experimental).</summary>
+/// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
+/// <param name="Label">The text above the grid.</param>
+/// <param name="Swatches">The swatches, in grid order.</param>
+/// <param name="SelectedIndex">The highlighted swatch (zero-based), or -1 for none.</param>
+/// <param name="Columns">Swatches per line (1..16).</param>
+/// <param name="OnSelect">Called with the index of the swatch the player clicks; null for none.</param>
+/// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorSwatchesRow(
     string Id,
@@ -203,6 +222,14 @@ public sealed record EditorSwatchesRow(
 
 /// <summary>A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption); <c>Columns</c> is
 /// clamped to 1..10 and <c>TileAspect</c> (tile height, 1 = 72 px) to 0.4..2.5. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
+/// <param name="Label">The text above the grid.</param>
+/// <param name="Tiles">The tiles, in grid order.</param>
+/// <param name="SelectedIndex">The highlighted tile (zero-based), or -1 for none.</param>
+/// <param name="Columns">Tiles per line (1..10).</param>
+/// <param name="TileAspect">The tile height, 1 = 72 px (0.4..2.5).</param>
+/// <param name="OnSelect">Called with the index of the tile the player clicks; null for none.</param>
+/// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorTilesRow(
     string Id,
@@ -216,6 +243,15 @@ public sealed record EditorTilesRow(
 
 /// <summary>A native stepped/segmented slider row with decrement/increment buttons and clickable track segments. Since
 /// 0.2.0-dev.33.18 (experimental).</summary>
+/// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
+/// <param name="Label">The text beside the slider.</param>
+/// <param name="Min">The lowest value.</param>
+/// <param name="Max">The highest value.</param>
+/// <param name="Value">The value drawn, between <paramref name="Min"/> and <paramref name="Max"/>.</param>
+/// <param name="Step">How far the - and + buttons move the value; 0 moves it a tenth of the range.</param>
+/// <param name="Color">The colour of the filled track; null for the game's gold.</param>
+/// <param name="OnChange">Called with the new value when the player moves the slider; null for none.</param>
+/// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorSliderRow(
     string Id,
@@ -229,6 +265,11 @@ public sealed record EditorSliderRow(
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
 /// <summary>A native boolean toggle row (ON/OFF button beside its label). Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
+/// <param name="Label">The text beside the toggle.</param>
+/// <param name="Checked">Whether the toggle is drawn ON.</param>
+/// <param name="OnToggle">Called with the new state when the player clicks the toggle; null for none.</param>
+/// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorToggleRow(
     string Id,
@@ -238,6 +279,11 @@ public sealed record EditorToggleRow(
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
 /// <summary>A clickable native action button row. Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
+/// <param name="Label">The button's text.</param>
+/// <param name="OnClick">Called when the player clicks the button; null for none.</param>
+/// <param name="Color">The button's background colour; null for the game's own.</param>
+/// <param name="Disabled">Draws the row greyed out and ignores clicks on it.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorButtonRow(
     string Id,
@@ -248,6 +294,15 @@ public sealed record EditorButtonRow(
 
 /// <summary>A native customization tab added to the game's character creator and/or barber tab bar. Since 0.2.0-dev.33.18
 /// (experimental).</summary>
+/// <param name="Id">The tab's id, unique within the mod: <see cref="CharacterEditor.SetTab"/> with the same id updates the tab in
+/// place.</param>
+/// <param name="Title">The tab's title.</param>
+/// <param name="Rows">The rows drawn in the tab, top to bottom.</param>
+/// <param name="Modes">Which screens show the tab.</param>
+/// <param name="Order">Where the tab sorts among the mod tabs: lower first.</param>
+/// <param name="Icon">The game's tab icon shown on the tab button (also while <paramref name="IconImage"/> uploads).</param>
+/// <param name="IconImage">A picture of the mod's own for the tab button; null for <paramref name="Icon"/>.</param>
+/// <param name="Camera">How the preview is framed while the tab is selected.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorTab(
     string Id,
