@@ -1,6 +1,123 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.18",
+      "date": "2026-12-19",
+      "title": "The Character Editor in the launcher, a framework for character editor mods, the admin map without map art, install links",
+      "summary": "The launcher's new Character Editor shows your character in 3D as the game draws it, for your saves and for server character profiles, and puts mod looks, body parts and size on; Kiln now provides the framework for mods to give characters their own sizes, body parts, colours, presets and character-creator tabs; the admin map shows map art and Find & filter on a rented server or a PC without the game; mods can come from install links with a review first; and mods can play the local player's combat inputs from code. Also fixes one ShroudForge mod's crash stopping every ShroudForge mod, tool wear, SET's combat XP and closing talk topics on the current Steam game, Greeneye mods on dedicated servers, held items on stockier or slimmer bodies, the rented-server page, a server's Mods page and Library names. Mod API 0.2.68, no breaking changes.",
+      "patch": true,
+      "features": [
+        {
+          "title": "The Character Editor in the launcher, with your character in 3D",
+          "text": "The Save Editor's new Appearance tab is laid out like the game's character creator, with your character drawn in 3D as the game draws it: presets, skin, hair, beard, eyes, eyebrows and voice as picture tiles and swatches, and it puts a mod's races, colours, hairstyles, beards, body parts and size on, with the save kept playable without mods. Server character profiles pick looks the same way. The game must be closed to save, and every save is backed up first.",
+          "area": "launcher",
+          "gamePending": true
+        },
+        {
+          "title": "A framework for character editor mods",
+          "text": "Mods can give characters their own size, body parts, colours and presets (for example a race), and add their own tabs to the game's character creator and barber with a draft on the 3D preview. Players without the mod see the game's look. Experimental.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can play the local player's combat inputs (#351)",
+          "text": "A mod can press, hold and release the local player's attacks, block, dodge (with a direction), special and hotbar slot from its own code, the way a real player does, and every step says whether the game took it. Nothing stays pressed when the world ends or the mod lets go. Thanks to cykel-far.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "No abilities error when a hosted world loads (#353)",
+          "text": "With a mod that listens for action sequences, kiln.log no longer shows a one-time \"service tick threw\" error as a hosted or single-player world loads: the abilities service's per-step work runs only on the game's tick thread. Thanks to cykel-far.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Tool wear, SET's combat XP and closing talk topics on the current Steam game",
+          "text": "Tool wear, Shrouded Engine Tweaks' combat XP and game build, and closing talk topics work again on client 27410447, in single-player and hosted worlds.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Held items stay in the hand on stockier or slimmer bodies",
+          "text": "On a character a mod draws wider than tall (or taller than wide), held weapons, shields, torches and back items stay in the hand instead of tilting out of it. Players without Kiln still see the tilt. Thanks to requiredfield.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The admin map without map art of your own",
+          "text": "A server without map art shows the real map, and Find & filter gets its spawns, plants, ore and chest loot, from Kiln's asset API: a Kilnwarden panel on a rented server and the launcher on a PC without the game. Find & filter's data comes from the Enshrouded Interactive Map by Nicolas Ferreira (MIT). Markers with a missing icon show as dots, and chests use the chest icons.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
+          "title": "Install links for mods",
+          "text": "A kiln://mod link on a mod author's page opens Kiln with a review of that one mod: every site the file came through, whether it runs code, and what it would replace. Nothing downloads or installs until you choose it.",
+          "area": "launcher"
+        },
+        {
+          "title": "Greeneye mods on dedicated servers",
+          "text": "Greeneye mods install and load on a dedicated server, from the launcher or a Docker server's mods folder, including the whole \"Universal\" release zip. Thanks to sneh0nja.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "One ShroudForge mod's crash no longer stops every ShroudForge mod",
+          "text": "If one ShroudForge mod's native code crashes, ShroudForge switches off just that mod's native functions until the next start and the other mods keep running. Kiln's log and support reports say what stopped ShroudForge.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A rented server's page scrolls to the end, with tidy mod rows",
+          "text": "The pack code, the \"not in the pack\" note and Reset world can be reached again, also on servers linked through their control port, and each mod is one row like the Library's. Thanks to peter.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "A server's Mods page picks up hand changes and fits short windows",
+          "text": "Mods added to or deleted from a Docker server's mods folder by hand show on the page and with its new refresh button, the Library's list scrolls in a short window, and EMF Lua mods dropped into a Docker server's mods folder go where EMF loads them.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Library entries named after their archive",
+          "text": "A mod at the top of a zip, 7z or rar without an id of its own is named after the archive instead of kiln-unpack-..., so adding the same download twice no longer gives two Library entries.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Mods whose own DLL reads their EML mods from the game folder",
+          "text": "A mod package whose own DLL (under any name the game loads by itself) reads its EML mods from the game's mods folder gets them there, and ShroudForge gets its own copy when it keeps its mods elsewhere, so the mod runs once. Mods already added get this at the next Play. Thanks to MrIngramm.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A mod installed twice shows as one row (#352)",
+          "text": "When a mod is in your profile and also in the game folder, the launcher and the in-game Mods page show one row that names every copy and says which one loads; the launcher can remove just the Library copy, and the in-game page can move a skipped copy into kiln/backups. Thanks to Greeneye0.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Sort on the Kiln menu's Settings and Keys (#350)",
+          "text": "A selector beside the search with the Installed Mods orders; Kiln's own stay first. Thanks to Greeneye0.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "\"Mods\" instead of \"Active Loadout\", and Play centred",
+          "text": "The list of your mods on Play, the Mods page and the Deck home is called \"Mods\" in every language, and the Play button sits centred under the arch with the ... menu at the end of its bar.",
+          "area": "launcher",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.17",
       "date": "2026-12-18",
       "title": "Character looks for mods, ShroudForge 1.8.5, smoother sliders, map add-on APIs, every Flame Altar counted",
@@ -8159,125 +8276,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.18",
-      "status": "next",
-      "title": "The Character Editor in the launcher, a framework for character editor mods, the admin map without map art, install links",
-      "summary": "The launcher's new Character Editor shows your character in 3D as the game draws it, for your saves and for server character profiles, and puts mod looks, body parts and size on; Kiln now provides the framework for mods to give characters their own sizes, body parts, colours, presets and character-creator tabs; the admin map shows map art and Find & filter on a rented server or a PC without the game; mods can come from install links with a review first; and mods can play the local player's combat inputs from code. Also fixes one ShroudForge mod's crash stopping every ShroudForge mod, tool wear, SET's combat XP and closing talk topics on the current Steam game, Greeneye mods on dedicated servers, held items on stockier or slimmer bodies, the rented-server page, a server's Mods page and Library names. Mod API 0.2.68, no breaking changes.",
-      "patch": true,
-      "features": [
-        {
-          "title": "The Character Editor in the launcher, with your character in 3D",
-          "text": "The Save Editor's new Appearance tab is laid out like the game's character creator, with your character drawn in 3D as the game draws it: presets, skin, hair, beard, eyes, eyebrows and voice as picture tiles and swatches, and it puts a mod's races, colours, hairstyles, beards, body parts and size on, with the save kept playable without mods. Server character profiles pick looks the same way. The game must be closed to save, and every save is backed up first.",
-          "area": "launcher",
-          "gamePending": true
-        },
-        {
-          "title": "A framework for character editor mods",
-          "text": "Mods can give characters their own size, body parts, colours and presets (for example a race), and add their own tabs to the game's character creator and barber with a draft on the 3D preview. Players without the mod see the game's look. Experimental.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Mods can play the local player's combat inputs (#351)",
-          "text": "A mod can press, hold and release the local player's attacks, block, dodge (with a direction), special and hotbar slot from its own code, the way a real player does, and every step says whether the game took it. Nothing stays pressed when the world ends or the mod lets go. Thanks to cykel-far.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "No abilities error when a hosted world loads (#353)",
-          "text": "With a mod that listens for action sequences, kiln.log no longer shows a one-time \"service tick threw\" error as a hosted or single-player world loads: the abilities service's per-step work runs only on the game's tick thread. Thanks to cykel-far.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Tool wear, SET's combat XP and closing talk topics on the current Steam game",
-          "text": "Tool wear, Shrouded Engine Tweaks' combat XP and game build, and closing talk topics work again on client 27410447, in single-player and hosted worlds.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Held items stay in the hand on stockier or slimmer bodies",
-          "text": "On a character a mod draws wider than tall (or taller than wide), held weapons, shields, torches and back items stay in the hand instead of tilting out of it. Players without Kiln still see the tilt. Thanks to requiredfield.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "The admin map without map art of your own",
-          "text": "A server without map art shows the real map, and Find & filter gets its spawns, plants, ore and chest loot, from Kiln's asset API: a Kilnwarden panel on a rented server and the launcher on a PC without the game. Find & filter's data comes from the Enshrouded Interactive Map by Nicolas Ferreira (MIT). Markers with a missing icon show as dots, and chests use the chest icons.",
-          "area": "servers",
-          "kind": "improved"
-        },
-        {
-          "title": "Install links for mods",
-          "text": "A kiln://mod link on a mod author's page opens Kiln with a review of that one mod: every site the file came through, whether it runs code, and what it would replace. Nothing downloads or installs until you choose it.",
-          "area": "launcher"
-        },
-        {
-          "title": "Greeneye mods on dedicated servers",
-          "text": "Greeneye mods install and load on a dedicated server, from the launcher or a Docker server's mods folder, including the whole \"Universal\" release zip. Thanks to sneh0nja.",
-          "area": "compat",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "One ShroudForge mod's crash no longer stops every ShroudForge mod",
-          "text": "If one ShroudForge mod's native code crashes, ShroudForge switches off just that mod's native functions until the next start and the other mods keep running. Kiln's log and support reports say what stopped ShroudForge.",
-          "area": "compat",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "A rented server's page scrolls to the end, with tidy mod rows",
-          "text": "The pack code, the \"not in the pack\" note and Reset world can be reached again, also on servers linked through their control port, and each mod is one row like the Library's. Thanks to peter.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "A server's Mods page picks up hand changes and fits short windows",
-          "text": "Mods added to or deleted from a Docker server's mods folder by hand show on the page and with its new refresh button, the Library's list scrolls in a short window, and EMF Lua mods dropped into a Docker server's mods folder go where EMF loads them.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Library entries named after their archive",
-          "text": "A mod at the top of a zip, 7z or rar without an id of its own is named after the archive instead of kiln-unpack-..., so adding the same download twice no longer gives two Library entries.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Mods whose own DLL reads their EML mods from the game folder",
-          "text": "A mod package whose own DLL (under any name the game loads by itself) reads its EML mods from the game's mods folder gets them there, and ShroudForge gets its own copy when it keeps its mods elsewhere, so the mod runs once. Mods already added get this at the next Play. Thanks to MrIngramm.",
-          "area": "compat",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "A mod installed twice shows as one row (#352)",
-          "text": "When a mod is in your profile and also in the game folder, the launcher and the in-game Mods page show one row that names every copy and says which one loads; the launcher can remove just the Library copy, and the in-game page can move a skipped copy into kiln/backups. Thanks to Greeneye0.",
-          "area": "launcher",
-          "kind": "improved"
-        },
-        {
-          "title": "Sort on the Kiln menu's Settings and Keys (#350)",
-          "text": "A selector beside the search with the Installed Mods orders; Kiln's own stay first. Thanks to Greeneye0.",
-          "area": "content",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "\"Mods\" instead of \"Active Loadout\", and Play centred",
-          "text": "The list of your mods on Play, the Mods page and the Deck home is called \"Mods\" in every language, and the Play button sits centred under the arch with the ... menu at the end of its bar.",
-          "area": "launcher",
-          "kind": "improved"
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "Nexus catalog back",
