@@ -163,6 +163,9 @@ public sealed class TablesTests
         ["P:Kiln.CreatureAttackSpeed.PresentationAvailable"] = "a native status read (kiln.combat.speed's creature parts: authority, ledger and presentation), no row lookup",
         ["P:Kiln.Map.CanvasesAvailable"] = "kiln.map v5's map canvas status read (its state and reason, MapCanvasRuntime.Available), no row lookup",
         ["P:Kiln.Map.PanLimitsAvailable"] = "kiln.map v5's pan limit status read (its state and reason, MapPanRuntime.Available), no row lookup",
+        // 0.2.0-dev.33.17's map add-ons (#329, #330): each reads its own state; the APIs carry no capability row
+        ["P:Kiln.LocalJournal.Available"] = "kiln.knowledge's local-read table is present (KnowledgeNative.Local, 0.2.0-dev.33.17 or later); a watch's Status says whether this process can answer, no row lookup",
+        ["P:Kiln.MapTerrain.Available"] = "a managed read of the game's map data (MapTerrainRuntime.Model: a client with the map textures in the expected form), no row lookup",
     };
 
     [Fact]
