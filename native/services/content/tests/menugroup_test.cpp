@@ -453,10 +453,11 @@ void menu_order() {
     check(vanilla() && fake::writes == writes, "running again (the listed map rehashed) rewrites nothing and moves nothing");
     // a new version of a recipe (as a reload registers it again) keeps its place; a recipe first registered later goes last
     std::string report;
-    check(kc::nc_define(9, KILN_CONTENT_RECIPES, definition(6, "Scroll_6_v2").dump(), false, "", &report) == KILN_OK &&
-              report.find("\"redefined\"") != std::string::npos,
-          "Scroll_6 registered again with a change: " + report);
-    check(kc::nc_define(9, KILN_CONTENT_RECIPES, definition(30, "Scroll_30").dump(), false, "", &report) == KILN_OK, report);
+    const bool redefined = kc::nc_define(9, KILN_CONTENT_RECIPES, definition(6, "Scroll_6_v2").dump(), false, "", &report) == KILN_OK &&
+                           report.find("\"redefined\"") != std::string::npos;
+    check(redefined, redefined ? "Scroll_6 registered again with a change: redefined" : "Scroll_6 registered again: " + report);
+    const bool later = kc::nc_define(9, KILN_CONTENT_RECIPES, definition(30, "Scroll_30").dump(), false, "", &report) == KILN_OK;
+    check(later, later ? "Scroll_30 registered after the others" : "Scroll_30: " + report);
     ws.listed[ids[30]] = recipe_info;
     kc::menu_sync(ws);
     check(vanilla(), "a redefined recipe keeps its place; one registered later goes after the others");
