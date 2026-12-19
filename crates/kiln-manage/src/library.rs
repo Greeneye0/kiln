@@ -3279,9 +3279,15 @@ fn import_native_folder(dirs: &DataDirs, d: &Detected, src: &Path, dlls: Vec<Str
     if crate::hash::dirhash(&work)? != crate::hash::dirhash(src)? {
         return Err(Error::new(ErrorCode::HashMismatch, "It changed while it was imported."));
     }
-    // the folder as the drop names it: an archive's top is the archive (`src` is then Kiln's unpack folder, whose name
-    // would change the generated native.json, and with it the entry's hash, on every import)
-    let shown = file_name(Path::new(&d.path));
+    // the folder as the drop names it: an archive's top is the archive without its extension and version, as its id
+    // ([`own_name`]). Never Kiln's unpack folder (`src`), whose name would change the generated native.json, and with it
+    // the entry's hash, on every import; nor the archive's file name, by which the same download saved twice
+    // (`Name 1.0 (1).zip`) or as a .7z would be a second entry of the same id and version.
+    let label = Path::new(&d.path);
+    let shown = match archive_name(label).filter(|_| label.is_file() && is_archive(label)) {
+        Some(n) => package_stem(&n).to_string(),
+        None => file_name(label),
+    };
     let id = d.id.clone().unwrap_or_else(|| id_from_name(&shown));
     let name = d.name.clone().unwrap_or_else(|| shown.clone());
     let version = d.version.clone().filter(|v| semverish(v)).unwrap_or_else(|| "0.0.0".into());
