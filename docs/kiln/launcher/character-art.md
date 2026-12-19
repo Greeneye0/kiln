@@ -20,8 +20,8 @@ look), morphs NOT baked (the renderer applies them), the mesh NOT posed (the pos
   `current`, `canExtract`, `task`, `counts`, `extracted`, plus `problems`: the first 50 problem lines). Rust:
   `kiln_manage::gameart::extract_character`. TS: `AssetsStatus.character` (optional), `appAssetsImport("character")`.
 - Never in the repo, never downloaded, never written into the game folder. A dedicated server has no client art: no 3D.
-- Size on the real client (data 1326332 / Steam 27410447): 25 creator + 29 NPC presets, 61 colours, 216 items,
-  141 models, 58 materials, 238 textures, 23 gradients; 292 MB (KTX2 217 MB with mips, WebP 29 MB, geometry 44 MB);
+- Size on the real client (data 1326332 / Steam 27410447): 25 creator + 29 NPC presets, 61 colours, 118 items,
+  141 models, 58 materials, 238 textures, 23 gradients; 275 MB (KTX2 215 MB with mips, WebP 30 MB, geometry 29 MB);
   under 3 s on the PC.
 
 ```
@@ -134,7 +134,7 @@ does today). Skin, eyes and eyebrows use `tint`.
 Which items are in the set: every non-Dummy `VC_*` item (body parts, hairstyles, beards, haircaps) and every item a
 CREATOR preset (`number` ≥ 1) names (the starter clothes; owner decision 4). An NPC preset (`number` 0) is listed with
 all its parts, but only its `VC_*` items are extracted: its own clothes are not in `items` (with them the art is
-614 MB of KTX2 instead of 217). Nothing else: a mod's `Like` naming another game item is not in the set. The preview
+614 MB of KTX2 instead of 215). Nothing else: a mod's `Like` naming another game item is not in the set. The preview
 then draws the game's own part for that slot (the look bytes' item, else the preset's) and lists it as
 `mod-undrawable`; it does not draw the stand-in figure for it.
 A `visualModel` / `visualModels[].model` id may be missing from `models` when that model could not be extracted (it
