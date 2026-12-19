@@ -5,14 +5,22 @@ import { blockedFile, fewPaths, fileProblems, gamePath } from "../src/shell/runt
 
 test("missing files come out of the changed ones; a DLL among them is said", () => {
   const p = fileProblems({ modified: ["kiln/kiln-core.dll", "kiln/plugins/kiln-greeneye.dll"], missingFiles: ["kiln/plugins/kiln-greeneye.dll"] });
-  expect(p).toEqual({ missing: ["kiln/plugins/kiln-greeneye.dll"], changed: ["kiln/kiln-core.dll"], dll: true });
+  expect(p).toEqual({ missing: ["kiln/plugins/kiln-greeneye.dll"], changed: ["kiln/kiln-core.dll"], dll: true, sfUpdater: false, otherDll: true });
   expect(fileProblems({ modified: ["kiln/sigdb/client.json"], missingFiles: ["kiln/sigdb/client.json"] }).dll).toBe(false);
-  expect(fileProblems({ modified: ["DINPUT8.DLL"], missingFiles: ["DINPUT8.DLL"] }).dll).toBe(true);
+  expect(fileProblems({ modified: ["DINPUT8.DLL"], missingFiles: ["DINPUT8.DLL"] })).toMatchObject({ dll: true, sfUpdater: false, otherDll: false });
+});
+
+// (33.17, Kiln Doctor) ShroudForge's Updater recycled Kiln's dinput8.dll: said only when that DLL is the one missing.
+test("a dinput8.dll ShroudForge's Updater recycled is said apart from other missing DLLs", () => {
+  const recycled = { modified: ["dinput8.dll"], missingFiles: ["dinput8.dll"], dinput8RecycledByShroudforge: true };
+  expect(fileProblems(recycled)).toMatchObject({ dll: true, sfUpdater: true, otherDll: false });
+  expect(fileProblems({ ...recycled, missingFiles: ["dinput8.dll", "kiln/kiln-core.dll"] })).toMatchObject({ sfUpdater: true, otherDll: true });
+  expect(fileProblems({ ...recycled, missingFiles: ["kiln/kiln-core.dll"] })).toMatchObject({ sfUpdater: false, otherDll: true });
 });
 
 test("an older backend without missingFiles: everything stays changed, as before", () => {
-  expect(fileProblems({ modified: ["kiln/plugins/kiln-greeneye.dll"] })).toEqual({ missing: [], changed: ["kiln/plugins/kiln-greeneye.dll"], dll: false });
-  expect(fileProblems(null)).toEqual({ missing: [], changed: [], dll: false });
+  expect(fileProblems({ modified: ["kiln/plugins/kiln-greeneye.dll"] })).toEqual({ missing: [], changed: ["kiln/plugins/kiln-greeneye.dll"], dll: false, sfUpdater: false, otherDll: false });
+  expect(fileProblems(null)).toEqual({ missing: [], changed: [], dll: false, sfUpdater: false, otherDll: false });
 });
 
 test("paths are said the way the player's system writes them, three at most", () => {
