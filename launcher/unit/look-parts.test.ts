@@ -430,6 +430,39 @@ test("the shared data: set directly (tests, the mock), read back, forgotten; the
   P.resetLookData();
 });
 
+test("the shared data: a load the data was forgotten during never lands over the newer one", async () => {
+  const realFetch = globalThis.fetch;
+  const pending: { url: string; answer: (body: unknown) => void }[] = [];
+  globalThis.fetch = ((url: string) => new Promise<Response>((resolve) => {
+    pending.push({ url: String(url), answer: (body) => resolve(new Response(JSON.stringify(body), { status: 200 })) });
+  })) as unknown as typeof fetch;
+  try {
+    P.resetLookData();
+    const first = P.loadLookData("/assets-local/editor/");
+    expect(P.lookData().state).toBe("loading");
+    // new character art while the first load runs: forgotten, and a viewport loads again
+    P.resetLookData();
+    const second = P.loadLookData("/assets-local/editor/");
+    expect(pending.length).toBe(4);
+    expect(pending[2].url).toMatch(/^\/assets-local\/character\/index\.json\?v=\d+$/);
+    expect(pending[2].url).not.toBe(pending[0].url);
+    // the old answer comes first: dropped
+    pending[0].answer({ format: 1, presets: [] });
+    pending[1].answer({});
+    await first;
+    expect(P.lookData().state).toBe("loading");
+    pending[2].answer(syntheticIndex());
+    pending[3].answer(syntheticModLooks());
+    await second;
+    expect(P.lookData().state).toBe("ready");
+    expect(P.lookData().index.presets.size).toBe(54);
+    expect(P.lookData().mods.items.size).toBe(5);
+  } finally {
+    globalThis.fetch = realFetch;
+    P.resetLookData();
+  }
+});
+
 test("FORMAT.md's index: maps by id, the creator's numbers, preset colours by FORMAT's keys, tint bytes, gradient files", () => {
   expect(index.build).toBe("1326332");
   expect(index.presets.size).toBe(RAW.presets.length);

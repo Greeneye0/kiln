@@ -561,6 +561,8 @@ export function lookBases(editorBase) {
 let data = { index: null, mods: NO_MODS, state: 'idle' };
 /** How many times the data was forgotten: the next load asks past any cache (`?v=`). */
 let generation = 0;
+/** The load whose answer counts: a load the data was forgotten or set during never lands over a newer one. */
+let current = 0;
 const subs = new Set();
 const emit = () => subs.forEach((f) => f());
 let loading = null;
@@ -570,6 +572,7 @@ const withUrls = (index, urls) => (index ? { ...index, urls } : null);
 /** Sets the data directly (tests, and the mock): `index` raw (readIndex) or null, `mods` raw (readModLooks), `base` the
  * editor art's address the urls are made from. */
 export function setLookData({ index = null, mods = null, base = '' } = {}) {
+  current++;
   loading = null;
   data = { index: withUrls(readIndex(index), lookBases(base)), mods: readModLooks(mods), state: index ? 'ready' : 'none' };
   emit();
@@ -590,8 +593,9 @@ export function loadLookData(base) {
   data = { ...data, state: 'loading' };
   const urls = lookBases(base);
   const v = generation ? `?v=${generation}` : '';
+  const me = ++current;
   loading = Promise.all([fetchJson(`${urls.art}${INDEX_PATH}${v}`), fetchJson(`${urls.editor}${MOD_LOOKS_PATH}${v}`)]).then(([index, mods]) => {
-    if (data.state !== 'loading') return;
+    if (me !== current) return;
     // a different major format is refused (FORMAT.md section 7): the stand-in stays
     const ok = index && (index.format == null || Math.trunc(Number(index.format)) === 1);
     data = { index: ok ? withUrls(readIndex(index), urls) : null, mods: readModLooks(mods), state: ok ? 'ready' : 'none' };
@@ -604,6 +608,7 @@ export function loadLookData(base) {
 /** Forgets the loaded data (new Game art, or the mods changed): the next viewport that draws loads it again. */
 export function resetLookData() {
   generation++;
+  current++;
   loading = null;
   data = { index: null, mods: NO_MODS, state: 'idle' };
   emit();
