@@ -71,6 +71,23 @@ test("Kiln's look layer reads in any case, writes as Kiln does and only ever los
   expect(L.sameLayer(null, { body: null, hair: 0 })).toBe(true);
   expect(L.sameLayer(layer, less)).toBe(false);
   expect(L.readLayer({ Body: 7 })).toMatchObject({ body: 7 });
+  // custom body parts (Kiln.Visuals LookOverlayValue.Parts): read, written back, kept when a field is taken out, gone
+  // when the whole layer goes; a body shape is not read here (the save write keeps it byte for byte)
+  const parted = L.readLayer({ Hair: 0x7f00beef, Parts: { Chest: 7, Hands: 0 }, Shape: { Height: 1.2 } });
+  expect(L.layerParts(parted)).toEqual([["Chest", 7], ["Hands", 0]]);
+  expect(L.layerJson(parted)).toMatchObject({ Hair: 0x7f00beef, Parts: { Chest: 7, Hands: 0 } });
+  expect(L.layerJson(parted)).not.toHaveProperty("Shape");
+  expect(L.layerJson(layer)).not.toHaveProperty("Parts");
+  expect(L.readLayer(L.layerJson(parted))).toEqual(parted);
+  expect(L.readLayer({ Parts: { Chest: 7 } })).not.toBeNull();
+  expect(L.readLayer({ Parts: {} })).toBeNull();
+  expect(L.readLayer({ Shape: { Height: 1.2 } })).toBeNull();
+  expect(() => L.readLayer({ Parts: { Chest: -1 } })).toThrow();
+  expect(() => L.readLayer({ Parts: [7] })).toThrow();
+  expect(L.layerParts(L.clearLayer(parted, ["hair"]))).toEqual([["Chest", 7], ["Hands", 0]]);
+  expect(L.sameLayer(parted, L.clearLayer(parted, ["hair"]))).toBe(false);
+  expect(L.sameLayer(parted, { ...parted, parts: { Chest: 7 } })).toBe(false);
+  expect(L.sameLayer(parted, L.readLayer(L.layerJson(parted)))).toBe(true);
 });
 
 test("the game's lists: what a new look may name, and what a preset sets", () => {

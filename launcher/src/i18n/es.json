@@ -7572,6 +7572,7 @@
       "layerUnreadable": "No se pueden leer los aspectos de mods de Kiln para este personaje ({reason}). Se quedan como están.",
       "layerTitle": "Aspectos de mods",
       "layerBody": "Kiln muestra el aspecto de estos mods sobre el del juego. Al elegir un aspecto del juego para una parte, se quita el del mod.",
+      "layerParts": "Partes del cuerpo personalizadas: {parts}. Un preajuste nuevo las quita.",
       "layerClear": "Quitar aspectos de mods",
       "backupNote": "Antes de cada guardado se hace una copia del personaje, y también de sus datos de Kiln cuando se quitan aspectos de mods.",
       "female": "Femenino",

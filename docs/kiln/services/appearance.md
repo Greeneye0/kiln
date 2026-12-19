@@ -279,7 +279,8 @@ leaves the field to the capture, the preset or the player. It writes the names a
 Pony Bun"). Kiln's style names repeat for five hairstyles and four beards (four "Pony Bun"s) and `FindStyle` takes the
 first of a name, so the editor names each later one by its item id in hex without `0x` ("910b2b2d"), which `FindStyle`
 also reads: every style can be picked. (A repeated style whose id is all digits would have no name a server takes; no
-such style exists today.)
+such style exists today.) A profile's `parts` and `shape` have no tiles there: the editor keeps them as they are, and a
+preset tile takes the `parts` out with the other names (the shape stays).
 
 ## In the launcher's save editor
 
@@ -289,7 +290,9 @@ Kiln.Visuals' table of the selected install's game build (`launcher/src/editor/d
 an edited save always holds a look the game draws without mods: the editor and the launcher's `editor_write_save` both
 refuse a changed part whose id no list has (`kiln_manage::saves::editor_look`). Parts the save already had stay as they
 are. A mod's look in Kiln's layer (below) shows beside its part; picking a game look for that part takes it out of the
-layer, as `Appearance.Set` does, and "Remove mod looks" takes them all out. The layer is written with the save
+layer, as `Appearance.Set` does, and "Remove mod looks" takes them all out. The layer's custom body parts are listed
+there too; a new preset or "Remove mod looks" takes them out (a new preset replaces the body, as at the barber). The body
+shape stays: the editor doesn't change a character's size. The layer is written with the save
 (`editor_look_write`: the game closed, both files compared with what was read, both backed up, the layer first, its
 sidecar's `revision` one higher so a server takes the copy). The editor never adds a mod's look.
 

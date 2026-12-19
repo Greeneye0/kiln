@@ -7572,6 +7572,7 @@
       "layerUnreadable": "Les apparences de mods de Kiln pour ce personnage sont illisibles ({reason}). Elles restent telles quelles.",
       "layerTitle": "Apparences de mods",
       "layerBody": "Kiln affiche l'apparence de ces mods par-dessus celle du jeu. Choisir une apparence du jeu pour une partie y retire celle du mod.",
+      "layerParts": "Parties du corps personnalisées : {parts}. Un nouveau préréglage les retire.",
       "layerClear": "Retirer les apparences de mods",
       "backupNote": "Chaque enregistrement sauvegarde d'abord le personnage, et aussi ses données Kiln quand des apparences de mods sont retirées.",
       "female": "Féminin",

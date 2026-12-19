@@ -9182,6 +9182,7 @@
       "layerUnreadable": "Kiln's mod looks for this character can't be read ({reason}). They stay as they are.",
       "layerTitle": "Mod looks",
       "layerBody": "Kiln draws these mods' looks over the game's. Picking a game look for a part takes the mod's look off it.",
+      "layerParts": "Custom body parts: {parts}. A new preset takes them off.",
       "layerClear": "Remove mod looks",
       "backupNote": "Each save backs up the character first, and Kiln's data for it when mod looks are removed.",
       "female": "Female",

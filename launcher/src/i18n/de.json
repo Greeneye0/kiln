@@ -7572,6 +7572,7 @@
       "layerUnreadable": "Kilns Mod-Aussehen für diesen Charakter ist nicht lesbar ({reason}). Es bleibt, wie es ist.",
       "layerTitle": "Mod-Aussehen",
       "layerBody": "Kiln zeigt das Aussehen dieser Mods über dem des Spiels. Wählst du für einen Teil ein Aussehen des Spiels, fällt das des Mods dort weg.",
+      "layerParts": "Eigene Körperteile: {parts}. Ein neues Preset nimmt sie ab.",
       "layerClear": "Mod-Aussehen entfernen",
       "backupNote": "Vor jedem Speichern wird der Charakter gesichert, beim Entfernen von Mod-Aussehen auch Kilns Daten dazu.",
       "female": "Weiblich",

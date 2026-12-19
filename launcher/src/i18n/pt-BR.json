@@ -7572,6 +7572,7 @@
       "layerUnreadable": "Não foi possível ler as aparências de mods do Kiln deste personagem ({reason}). Elas ficam como estão.",
       "layerTitle": "Aparências de mods",
       "layerBody": "O Kiln mostra a aparência destes mods sobre a do jogo. Escolher uma aparência do jogo para uma parte tira a do mod dela.",
+      "layerParts": "Partes do corpo personalizadas: {parts}. Uma nova predefinição as remove.",
       "layerClear": "Remover aparências de mods",
       "backupNote": "Cada salvamento primeiro faz backup do personagem, e também dos dados do Kiln dele quando aparências de mods são removidas.",
       "female": "Feminino",

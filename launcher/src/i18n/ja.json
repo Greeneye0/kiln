@@ -7397,6 +7397,7 @@
       "layerUnreadable": "このキャラクターのKilnのMOD外見を読み取れません ({reason})。そのまま残ります。",
       "layerTitle": "MODの外見",
       "layerBody": "KilnはこれらのMODの外見をゲームの外見の上に表示します。部分にゲームの外見を選ぶと、そこからMODの外見が外れます。",
+      "layerParts": "カスタムの体のパーツ: {parts}。新しいプリセットを選ぶと外れます。",
       "layerClear": "MODの外見を外す",
       "backupNote": "保存のたびに先にキャラクターをバックアップします。MODの外見を外すときは、そのKilnデータもバックアップします。",
       "female": "女性",

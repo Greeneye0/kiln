@@ -362,6 +362,31 @@ test("appearance: the creator's tiles write names a server reads, over a capture
   expect(again).toEqual({ preset: "Preset 02" });
 });
 
+test("appearance: a profile's body parts and shape load, stay with a picked name, and a preset takes the parts out", async ({ page }) => {
+  const look = (field: string) => dialog(page).locator(`.ke-look-section[data-look-field="${field}"]`);
+  await open(page);
+  await seed(page, starter, { name: "starter-1", revision: 1, displayName: "Elders", parts: { appearance: { set: {
+    preset: "Preset 07", parts: { chest: "character-looks:elder-chest", hands: "none" }, shape: { height: 1.2, width: 1.1 } } } } });
+  await select(page, "Starting profiles").selectOption("starter-1");
+  await button(page, "Edit profile").click();
+  await dialog(page).getByRole("button", { name: "Appearance", exact: true }).click();
+  await expect(look("preset").getByRole("button", { name: "Preset 07", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // a name picked keeps the rest of the file's appearance
+  await look("skin").getByRole("button").nth(3).click();
+  await upload(page).click();
+  await expect.poll(() => file(page, starter)).toMatchObject({ revision: 2, parts: { appearance: { set: { preset: "Preset 07",
+    skin: "Skin 03", parts: { chest: "character-looks:elder-chest", hands: "none" }, shape: { height: 1.2, width: 1.1 } } } } });
+  // a preset resets the other names and the body parts; the body shape stays
+  await select(page, "Default profile").selectOption("starter-1");
+  await button(page, "Edit profile").click();
+  await dialog(page).getByRole("button", { name: "Appearance", exact: true }).click();
+  await look("preset").getByRole("button", { name: "Preset 02", exact: true }).click();
+  await upload(page).click();
+  await expect.poll(() => file(page, starter)).toMatchObject({ revision: 3 });
+  const set = ((await file(page, starter)) as { parts: { appearance: { set: Record<string, unknown> } } }).parts.appearance.set;
+  expect(set).toEqual({ preset: "Preset 02", shape: { height: 1.2, width: 1.1 } });
+});
+
 test("appearance over a capture keeps the captured bytes and adds only the picked names", async ({ page }) => {
   const look = (field: string) => dialog(page).locator(`.ke-look-section[data-look-field="${field}"]`);
   await open(page);

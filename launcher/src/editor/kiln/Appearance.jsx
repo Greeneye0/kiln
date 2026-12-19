@@ -15,7 +15,7 @@ import { tex } from '../src/ui.js';
 import { gridKey, useEditorEnv } from './env.jsx';
 import { readOnly, useSession } from './session.js';
 import { COLOR_FIELDS, PROFILE_FIELDS, hexId, layerLabel, lookCatalog, lookLabel, profileName, resolveProfileName, setLookBuild, swatch, withPreset } from './looks.js';
-import { clearLayer, decodeLook, layerFields, overLook } from '../shared/character-look.mjs';
+import { clearLayer, decodeLook, layerFields, layerParts, overLook } from '../shared/character-look.mjs';
 import { gameName } from './game-names.js';
 import { useGame, useGameStatus } from '../../api/hooks';
 import { currentBuild } from '../../shell/gameBuild';
@@ -161,8 +161,9 @@ export default function Appearance({ model, setModel }) {
   const inGame = layerLabels(catalog, layer);
   const pick = (field, value) => {
     if (disabled || value == null) return;
-    // a preset sets every field, as the creator's preset tile does; the layer goes with it (a mod's hair would hide the
-    // preset's): Kiln's Appearance.Set writes a look of game ids with an empty layer
+    // a preset sets every field, as the creator's preset tile does; the layer goes with it, its custom body parts too (a
+    // mod's hair would hide the preset's, a new preset replaces the body): Kiln's Appearance.Set writes a look of game ids
+    // with an empty layer
     const next = field === 'preset' ? withPreset(look, value, catalog) : { ...look, [field]: value };
     const lookLayer = field === 'preset' ? null : clearLayer(layer, [field]);
     setModel({ ...model, look: next, lookLayer });
@@ -196,6 +197,11 @@ export default function Appearance({ model, setModel }) {
           <section className="ke-look-layer" aria-label={t('editor.look.layerTitle')}>
             <h3 className="k-sub">{t('editor.look.layerTitle')}</h3>
             <p className="ke-note">{t('editor.look.layerBody')}</p>
+            {layerParts(layer).length > 0 && (
+              <p className="ke-note" data-testid="look-layer-parts">
+                {t('editor.look.layerParts', { parts: layerParts(layer).map(([slot]) => slot).join(', ') })}
+              </p>
+            )}
             <Button size="s" disabled={disabled} data-deck-id="look-layer-clear" onClick={() => setModel({ ...model, lookLayer: null })}>
               {t('editor.look.layerClear')}
             </Button>
@@ -208,10 +214,11 @@ export default function Appearance({ model, setModel }) {
 }
 
 /** The look a server character profile sets (pages/servers/characters/ProfileEditor.tsx): `value` is the profile's
- *  `appearance.set` ({data?: base64 of the captured 38 bytes, body?, preset?, ... : CharacterCatalog names}). A picked
- *  tile names that field; the "as it is" tile takes the name out, so the field stays as the capture has it (or as the
- *  joining player has it, without a capture), or as the named preset sets it. A preset tile takes the other names out, as
- *  the creator's preset tile resets the rest. */
+ *  `appearance.set` ({data?: base64 of the captured 38 bytes, body?, preset?, ... : CharacterCatalog names; parts?,
+ *  shape?: kept as they are, no tiles here}). A picked tile names that field; the "as it is" tile takes the name out, so
+ *  the field stays as the capture has it (or as the joining player has it, without a capture), or as the named preset
+ *  sets it. A preset tile takes the other names out, the body parts too, as the creator's preset tile resets the rest;
+ *  the body shape stays. */
 export function ProfileLook({ value, onChange, disabled = false }) {
   useLanguage();
   // the newest table: a profile names the creator's choices by number, and the launcher can't tell which build a server
@@ -235,12 +242,15 @@ export function ProfileLook({ value, onChange, disabled = false }) {
     : captured ? t('servers.characters.lookCaptured') : t('servers.characters.lookOwn'));
   const pick = (field, id) => {
     let next = { ...v };
-    if (field === 'preset' && id != null) next = typeof v.data === 'string' ? { data: v.data } : {};
+    if (field === 'preset' && id != null) {
+      next = typeof v.data === 'string' ? { data: v.data } : {};
+      if (v.shape != null) next.shape = v.shape;
+    }
     const name = id == null ? null : profileName(catalog, field, id);
     if (name == null) delete next[field]; else next[field] = name;
     onChange(next);
   };
-  const named = PROFILE_FIELDS.some((f) => v[f] != null);
+  const named = PROFILE_FIELDS.some((f) => v[f] != null) || v.parts != null || v.shape != null;
   return (
     <div className="ke-look ke-look-profile">
       <p className="k-hint" role="note">{t(captured ? 'servers.characters.lookHintCaptured' : 'servers.characters.lookHintOwn')}</p>

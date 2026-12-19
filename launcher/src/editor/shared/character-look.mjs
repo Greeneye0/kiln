@@ -5,8 +5,10 @@
 // colour, eye colour (little-endian ids, 0: none), then u8 new proportions: 38 bytes, 37 before character revision 5
 // (no proportions byte). Kiln's look layer (mods' looks the game's bytes cannot hold) is not in the save: it is the
 // character's carried data, `mods["kiln-looks"].look` of kiln/data/characters/<id>.json, an object of the unsigned
-// fields Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes (0: the game's field shows) and Body (a
-// body type other than 0 and 1; null: the game's). crates/kiln-manage/src/saves/editor_look.rs is the same codec.
+// fields Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes (0: the game's field shows), Body (a
+// body type other than 0 and 1; null: the game's) and Parts (custom body parts, written only when there are some: a
+// BodyPartSlot name -> its item, 0 hides the slot). A field this editor doesn't know (Shape, the body size Kiln keeps
+// there too) stays as it is. crates/kiln-manage/src/saves/editor_look.rs is the same codec.
 import { Buffer } from 'buffer';
 
 export const LOOK_SIZE = 38;
@@ -80,7 +82,7 @@ export function readLayer(value) {
   if (value == null) return null;
   if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Kiln look layer');
   const by = new Map(Object.entries(value).map(([k, v]) => [k.toLowerCase(), v]));
-  const layer = { body: null };
+  const layer = { body: null, parts: readParts(by.get('parts')) };
   const body = by.get('body');
   if (body != null) {
     if (!Number.isInteger(body) || body < 0 || body > 255) throw new Error('Invalid Kiln look layer');
@@ -94,8 +96,23 @@ export function readLayer(value) {
   return layerEmpty(layer) ? null : layer;
 }
 
+/** The layer's custom body parts ({slot: item}, 0 hides the slot); null when it has none. */
+function readParts(value) {
+  if (value == null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Kiln look layer');
+  const parts = {};
+  for (const [slot, item] of Object.entries(value)) {
+    if (layerNumber(item) === null) throw new Error('Invalid Kiln look layer');
+    parts[slot] = item;
+  }
+  return Object.keys(parts).length ? parts : null;
+}
+
+/** The custom body parts the layer sets: [slot, item] (item 0: the slot is hidden). */
+export const layerParts = (layer) => Object.entries(layer?.parts ?? {});
+
 /** Nothing set: the game's look shows whole. */
-export const layerEmpty = (layer) => !layer || (layer.body == null && ID_FIELDS.every((f) => !layer[f]));
+export const layerEmpty = (layer) => !layer || (layer.body == null && ID_FIELDS.every((f) => !layer[f]) && layerParts(layer).length === 0);
 
 /** The fields the layer sets (shown over the game's bytes in game). */
 export const layerFields = (layer) => (layer ? LOOK_FIELDS.filter((f) => (f === 'body' ? layer.body != null : !!layer[f])) : []);
@@ -104,6 +121,7 @@ export const layerFields = (layer) => (layer ? LOOK_FIELDS.filter((f) => (f === 
 export function layerJson(layer) {
   const out = { [LAYER_NAMES.body]: layer?.body ?? null };
   for (const f of ID_FIELDS) out[LAYER_NAMES[f]] = layer?.[f] ?? 0;
+  if (layerParts(layer).length) out.Parts = { ...layer.parts };
   return out;
 }
 
@@ -129,5 +147,6 @@ export function clearLayer(layer, fields) {
 
 export function sameLayer(a, b) {
   if (layerEmpty(a) || layerEmpty(b)) return layerEmpty(a) === layerEmpty(b);
-  return LOOK_FIELDS.every((f) => (a[f] ?? null) === (b[f] ?? null));
+  const pa = layerParts(a), pb = new Map(layerParts(b));
+  return LOOK_FIELDS.every((f) => (a[f] ?? null) === (b[f] ?? null)) && pa.length === pb.size && pa.every(([s, v]) => pb.get(s) === v);
 }

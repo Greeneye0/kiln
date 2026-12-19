@@ -7942,6 +7942,7 @@
       "layerUnreadable": "无法读取此角色的 Kiln 模组外观（{reason}）。它们保持原样。",
       "layerTitle": "模组外观",
       "layerBody": "Kiln 会在游戏外观之上显示这些模组的外观。为某个部分选择游戏外观后，该部分的模组外观会被移除。",
+      "layerParts": "自定义身体部位：{parts}。选择新预设会移除它们。",
       "layerClear": "移除模组外观",
       "backupNote": "每次保存前都会先备份角色；移除模组外观时，也会备份其 Kiln 数据。",
       "female": "女性",

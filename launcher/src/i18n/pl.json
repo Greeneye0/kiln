@@ -9363,6 +9363,7 @@
       "layerUnreadable": "Nie można odczytać wyglądu z modów Kiln dla tej postaci ({reason}). Zostaje bez zmian.",
       "layerTitle": "Wygląd z modów",
       "layerBody": "Kiln pokazuje wygląd tych modów nad wyglądem gry. Wybranie wyglądu z gry dla części usuwa z niej wygląd moda.",
+      "layerParts": "Własne części ciała: {parts}. Nowy preset je zdejmuje.",
       "layerClear": "Usuń wygląd z modów",
       "backupNote": "Każdy zapis najpierw tworzy kopię postaci, a przy usuwaniu wyglądu z modów także jej danych Kiln.",
       "female": "Kobieta",
