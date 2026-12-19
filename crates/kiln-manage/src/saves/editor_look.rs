@@ -553,7 +553,7 @@ mod tests {
         out[12..28].fill(guid);
         let mut entries = Vec::new();
         for (name, raw) in blocks { entries.push((out.len() as u32, raw.len() as u32, name.as_bytes().to_vec())); out.extend_from_slice(raw); }
-        while out.len() % 8 != 0 { out.push(0); }
+        while !out.len().is_multiple_of(8) { out.push(0); }
         let dir = out.len();
         let mut names = Vec::new();
         for (i, (off, size, name)) in entries.iter().enumerate() {
