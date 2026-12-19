@@ -9,11 +9,13 @@
 //! guard: a look the editor changes must stay one the game draws without a mod (owner pick D1, 2026-12-18), so a
 //! changed field must be an id of the game's own lists (Kiln.Visuals' table, Data/character-looks.tsv).
 //!
-//! Kiln's look layer (a mod's hairstyle, colour or body that the game's bytes cannot hold, and custom body parts) is the
-//! character's carried data, `mods["kiln-looks"].look` of `<game>/kiln/data/characters/<id>.json` (the sidecar
-//! editor_storage reads). The editor only ever takes fields out of it (a player who picks a game look for a field no longer wants the mod's), so
-//! [`write_for_install`] writes the save and a smaller layer together: both files compared with what the editor read,
-//! both backed up, the sidecar's own bytes kept (only its `revision` and that one value change), sidecar first.
+//! Kiln's look layer (a mod's hairstyle, colour, preset or body that the game's bytes cannot hold, the body size and
+//! custom body parts) is the character's carried data, `mods["kiln-looks"].look` of
+//! `<game>/kiln/data/characters/<id>.json` (the sidecar editor_storage reads). The editor puts mod looks in and takes
+//! them out as Kiln's `Appearance.Set` does (the layer holds what the bytes can't; the bytes keep a game look under it),
+//! so [`write_for_install`] writes the save and the layer together: both files compared with what the editor read, both
+//! backed up, the sidecar's own bytes kept (only its `revision` and the layer change; a character without Kiln data gets
+//! a new sidecar), sidecar first.
 
 use crate::game::GameInstall;
 use crate::{Error, ErrorCode, Result};
@@ -211,18 +213,83 @@ pub fn check_write(old: &[u8], new: &[u8]) -> Result<()> {
 
 // ---- the look layer ----
 
-/// Kiln's look layer: a body type other than 0 and 1 (None: the game's), [`Field::IDS`] (0: the game's field) and the
-/// custom body parts (`Parts`, Kiln.Visuals LookOverlayValue: a BodyPartSlot name -> its item, 0 hides the slot; None:
-/// none). The body shape (`Shape`) and any field a newer Kiln adds are not read: they stay as they are, byte for byte.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LookLayer { pub body: Option<u8>, pub ids: [u32; 9], pub parts: Option<BTreeMap<String, u32>> }
+/// Kiln's body size in the layer (Kiln.Visuals LookShapeValue, BodyShape): `Height` (1: the game's), and the other
+/// factors, each following the height when unset (None). Members a newer Kiln adds are kept as they are (`rest`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LookShape {
+    pub height: f64,
+    /// Width, Labels, Colliders, Step, Camera ([`SHAPE_FACTORS`] after Height).
+    pub factors: [Option<f64>; 5],
+    /// Members of the shape this launcher doesn't know, as read.
+    pub rest: serde_json::Map<String, Value>,
+}
 
-/// The layer's member that holds the custom body parts.
+/// LookShapeValue's members, in order.
+pub const SHAPE_FACTORS: [&str; 6] = ["Height", "Width", "Labels", "Colliders", "Step", "Camera"];
+/// The factors the editor writes: the profile editor's and Kiln's range is any factor above 0; this keeps a written one
+/// a float every runtime reads.
+const SHAPE_MIN: f64 = 0.01;
+const SHAPE_MAX: f64 = 100.0;
+
+impl LookShape {
+    fn read(value: &Value) -> Result<Option<Self>> {
+        let bad = || Error::invalid("invalid Kiln body size");
+        let obj = match value {
+            Value::Null => return Ok(None),
+            Value::Object(o) => o,
+            _ => return Err(bad()),
+        };
+        let num = |v: Option<&Value>| -> Result<Option<f64>> {
+            match v {
+                None | Some(Value::Null) => Ok(None),
+                Some(v) => v.as_f64().map(Some).ok_or_else(bad),
+            }
+        };
+        let get = |name: &str| obj.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v);
+        let mut factors = [None; 5];
+        for (i, f) in factors.iter_mut().enumerate() {
+            *f = num(get(SHAPE_FACTORS[i + 1]))?;
+        }
+        let rest = obj.iter().filter(|(k, _)| !SHAPE_FACTORS.iter().any(|f| k.eq_ignore_ascii_case(f))).map(|(k, v)| (k.clone(), v.clone())).collect();
+        Ok(Some(LookShape { height: num(get("Height"))?.unwrap_or(1.0), factors, rest }))
+    }
+
+    /// Every factor finite and in the range a runtime reads.
+    fn valid(&self) -> bool {
+        std::iter::once(Some(self.height)).chain(self.factors).flatten().all(|v| v.is_finite() && (SHAPE_MIN..=SHAPE_MAX).contains(&v))
+    }
+
+    /// The JSON Kiln writes (every factor, null when unset), then the members this launcher doesn't know.
+    fn to_json(&self) -> String {
+        let n = |v: Option<f64>| v.map_or("null".to_owned(), |f| serde_json::Number::from_f64(f).map_or("null".to_owned(), |n| n.to_string()));
+        let mut out = format!("{{\"Height\":{}", n(Some(self.height)));
+        for (i, f) in self.factors.iter().enumerate() {
+            out.push_str(&format!(",\"{}\":{}", SHAPE_FACTORS[i + 1], n(*f)));
+        }
+        for (k, v) in &self.rest {
+            out.push_str(&format!(",{}:{}", serde_json::to_string(k).unwrap_or_default(), v));
+        }
+        out.push('}');
+        out
+    }
+}
+
+/// Kiln's look layer: a body type other than 0 and 1 (None: the game's), [`Field::IDS`] (0: the game's field), the body
+/// size (`Shape`, None: the game's) and the custom body parts (`Parts`, Kiln.Visuals LookOverlayValue: a BodyPartSlot name
+/// -> its item, 0 hides the slot; None: none). Any field a newer Kiln adds is not read: it stays as it is, byte for byte.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LookLayer { pub body: Option<u8>, pub ids: [u32; 9], pub shape: Option<LookShape>, pub parts: Option<BTreeMap<String, u32>> }
+
+/// The layer's members that hold the custom body parts and the body size.
 const PARTS: &str = "Parts";
+const SHAPE: &str = "Shape";
+/// The body part slots a layer's `Parts` names (Kiln.Visuals BodyPartSlot; hair and beard have fields of their own).
+pub const PART_SLOTS: [&str; 13] =
+    ["Head", "EyeBrow", "Neck", "Collar", "Chest", "Waist", "Crotch", "UpperArms", "LowerArms", "Hands", "UpperLegs", "LowerLegs", "Feet"];
 
 impl LookLayer {
     pub fn is_empty(&self) -> bool {
-        self.body.is_none() && self.ids.iter().all(|v| *v == 0) && self.parts.as_ref().is_none_or(BTreeMap::is_empty)
+        self.body.is_none() && self.ids.iter().all(|v| *v == 0) && self.shape.is_none() && self.parts.as_ref().is_none_or(BTreeMap::is_empty)
     }
 
     /// The layer in `value` (an object of LookOverlayValue's fields, names in any case; missing: 0 / null).
@@ -241,6 +308,9 @@ impl LookLayer {
                 Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(bad)?,
             };
         }
+        if let Some(s) = get(SHAPE) {
+            layer.shape = LookShape::read(s)?;
+        }
         match get(PARTS) {
             None | Some(Value::Null) => {}
             Some(Value::Object(m)) => {
@@ -255,13 +325,19 @@ impl LookLayer {
         Ok(layer)
     }
 
-    /// Every field the layer sets is set to the same value in `other` (a body part slot too, its name in any case).
-    pub fn within(&self, other: &LookLayer) -> bool {
-        let part_in = |slot: &String, item: &u32| {
-            other.parts.as_ref().is_some_and(|o| o.iter().any(|(s, i)| s.eq_ignore_ascii_case(slot) && i == item))
-        };
-        (self.body.is_none() || self.body == other.body) && self.ids.iter().zip(other.ids).all(|(a, b)| *a == 0 || *a == b)
-            && self.parts.as_ref().is_none_or(|p| p.iter().all(|(s, i)| part_in(s, i)))
+    /// What a runtime reads of a layer the editor writes: a changed body size has every factor in range, and every body
+    /// part slot it adds or changes is one Kiln knows (a slot `before` has, as it is, stays whatever its name).
+    fn check_new(&self, before: &LookLayer) -> Result<()> {
+        if self.shape.as_ref().is_some_and(|s| before.shape.as_ref() != Some(s) && !s.valid()) {
+            return Err(Error::invalid(format!("a body size factor is between {SHAPE_MIN} and {SHAPE_MAX}")));
+        }
+        for (slot, item) in self.parts.iter().flatten() {
+            let kept = before.parts.iter().flatten().any(|(s, i)| s.eq_ignore_ascii_case(slot) && i == item);
+            if !kept && !PART_SLOTS.iter().any(|s| s.eq_ignore_ascii_case(slot)) {
+                return Err(Error::invalid(format!("\"{slot}\" is no body part slot Kiln's look layer has")));
+            }
+        }
+        Ok(())
     }
 
     /// The `Parts` member's JSON (None: no parts, the member is not written).
@@ -277,28 +353,31 @@ impl LookLayer {
         }
     }
 
-    /// The JSON Kiln writes: every field, `Body` null when unset, `Parts` only when there are some.
+    /// The JSON Kiln writes: every field, `Body` null when unset, `Shape` and `Parts` only when set.
     pub fn to_json(&self) -> String {
         let mut out = format!("{{\"Body\":{}", self.body.map_or("null".to_owned(), |b| b.to_string()));
         for (i, f) in Field::IDS.iter().enumerate() { out.push_str(&format!(",\"{}\":{}", f.layer_name(), self.ids[i])); }
+        if let Some(shape) = &self.shape { out.push_str(&format!(",\"{SHAPE}\":{}", shape.to_json())); }
         if let Some(parts) = self.parts_json() { out.push_str(&format!(",\"{PARTS}\":{parts}")); }
         out.push('}');
         out
     }
 }
 
-/// The save and the smaller look layer, as the editor sends them.
+/// The save and the new look layer, as the editor sends them.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LookWriteRequest {
     pub path: String,
     pub game_id: String,
-    /// The save and the sidecar as the editor read them: either one changed since is a refusal (read it again).
+    /// The save and the sidecar as the editor read them (None: the character had no Kiln data): either one changed since
+    /// is a refusal (read it again).
     pub expected_save: Vec<u8>,
-    pub expected_sidecar: String,
+    #[serde(default)]
+    pub expected_sidecar: Option<String>,
     pub data: Vec<u8>,
-    /// The layer's new value (LookOverlayValue JSON), only fields the old layer sets; None takes the layer out (Kiln
-    /// removes the key when it is empty).
+    /// The layer's new value (LookOverlayValue JSON); None or empty takes the layer out (Kiln removes the key when it is
+    /// empty).
     pub look: Option<String>,
 }
 
@@ -322,6 +401,24 @@ fn members(text: &str, at: usize) -> Result<Vec<(String, usize, usize, usize)>> 
     Ok(out)
 }
 
+/// The value span of the member `key` of the object at `at`, if it has one (a repeated key is refused, as [`member`]).
+fn find_member(text: &str, at: usize, key: &str) -> Result<Option<(usize, usize)>> {
+    let found: Vec<_> = members(text, at)?.into_iter().filter(|m| m.0 == key).collect();
+    match found.as_slice() {
+        [] => Ok(None),
+        [m] => Ok(Some((m.2, m.3))),
+        _ => Err(Error::invalid(format!("sidecar has no single \"{key}\" member"))),
+    }
+}
+
+/// An object's value span, or an error naming it: the sidecar's `mods` and `kiln-looks` are objects.
+fn object_at(text: &str, at: Option<(usize, usize)>, what: &str) -> Result<Option<(usize, usize)>> {
+    match at {
+        Some(s) if text.as_bytes()[s.0] != b'{' => Err(Error::invalid(format!("sidecar: {what} is not an object"))),
+        s => Ok(s),
+    }
+}
+
 /// The span to cut to take the member `key` out of the object at `at` (with one of its commas).
 fn cut_member(text: &str, at: usize, key: &str) -> Result<(usize, usize)> {
     let list = members(text, at)?;
@@ -329,71 +426,132 @@ fn cut_member(text: &str, at: usize, key: &str) -> Result<(usize, usize)> {
     Ok(if k + 1 < list.len() { (list[k].1, list[k + 1].1) } else if k > 0 { (list[k - 1].3, list[k].3) } else { (list[k].1, list[k].3) })
 }
 
+/// The edit that adds the member `key: value` at the end of the object at `at`.
+fn add_member(text: &str, at: usize, key: &str, value: &str) -> Result<(usize, usize, String)> {
+    let key = serde_json::to_string(key)?;
+    Ok(match members(text, at)?.last() {
+        Some(last) => (last.3, last.3, format!(", {key}: {value}")),
+        None => (at + 1, at + 1, format!("{key}: {value}")),
+    })
+}
+
 /// The layer field a member name is (Kiln reads them in any case), or None for a field this launcher doesn't know.
 fn layer_field(key: &str) -> Option<Field> { Field::ALL.into_iter().find(|f| key.eq_ignore_ascii_case(f.layer_name())) }
 
-/// A layer member this launcher reads and writes: a look field or the body parts.
-fn known_member(key: &str) -> bool { layer_field(key).is_some() || key.eq_ignore_ascii_case(PARTS) }
+/// A layer member this launcher reads and writes: a look field, the body size or the body parts.
+fn known_member(key: &str) -> bool { layer_field(key).is_some() || key.eq_ignore_ascii_case(PARTS) || key.eq_ignore_ascii_case(SHAPE) }
 
-/// The new sidecar: the original bytes with the top-level `revision` one higher and `mods["kiln-looks"].look` replaced
-/// by `layer` (taken out when None or empty; `kiln-looks` with it when nothing else is left in it). A layer that holds a
-/// field this launcher doesn't know (a newer Kiln's) keeps it, byte for byte: then only the known fields' values change
-/// in place and the layer stays, as only Kiln can tell whether the rest is empty.
-fn build_sidecar(text: &str, old: &Value, id: &str, layer: Option<&LookLayer>) -> Result<String> {
+/// A new sidecar for a character that has none: CharacterSync's envelope with only the look layer.
+fn new_sidecar(id: &str, layer: &LookLayer) -> String {
+    format!("{{\n  \"format\": 1,\n  \"character\": \"{id}\",\n  \"revision\": 1,\n  \"mods\": {{\"kiln-looks\": {{\"look\": {}}}}}\n}}\n", layer.to_json())
+}
+
+/// The new sidecar (None: nothing to change): the original bytes (`text`; None: the character has none yet, a new one is
+/// made) with the top-level `revision` one higher and `mods["kiln-looks"].look` set to `layer` (taken out when None or
+/// empty; `kiln-looks` with it when nothing else is left in it; `mods`, `kiln-looks` and `look` added when missing). A
+/// layer that holds a field this launcher doesn't know (a newer Kiln's) keeps it, byte for byte: then only the known
+/// fields change in place (added at its end, taken out) and the layer stays, as only Kiln can tell whether the rest is
+/// empty.
+fn build_sidecar(text: Option<&str>, id: &str, layer: Option<&LookLayer>) -> Result<Option<String>> {
+    let layer = layer.filter(|l| !l.is_empty());
+    let Some(text) = text else {
+        let Some(l) = layer else { return Ok(None) };
+        l.check_new(&LookLayer::default())?;
+        let out = new_sidecar(id, l);
+        let next: Value = serde_json::from_str(&out)?;
+        if LookLayer::read(&next["mods"]["kiln-looks"]["look"])? != *l {
+            return Err(Error::new(ErrorCode::Internal, "the new look layer reads back otherwise"));
+        }
+        return Ok(Some(out));
+    };
+    let old: Value = serde_json::from_str(text)?;
     if old["format"] != 1 || !same_guid(&old["character"], id) {
         return Err(Error::invalid("sidecar character or format does not match"));
     }
-    let before = LookLayer::read(&old["mods"]["kiln-looks"]["look"])
-        .map_err(|_| Error::new(ErrorCode::Refused, "this character has no Kiln look layer; read it again"))?;
-    let layer = layer.filter(|l| !l.is_empty());
-    if let Some(l) = layer
-        && !l.within(&before)
-    {
-        return Err(Error::invalid("the editor only takes fields out of Kiln's look layer"));
+    let root = span::ws(text.as_bytes(), 0);
+    let mods = object_at(text, find_member(text, root, "mods")?, "mods")?;
+    let looks = match mods { Some(m) => object_at(text, find_member(text, m.0, "kiln-looks")?, "kiln-looks")?, None => None };
+    let look = match looks { Some(k) => find_member(text, k.0, "look")?, None => None };
+    // the layer as it is: an object (a null or missing one is none)
+    let look = look.filter(|l| text.as_bytes()[l.0] != b'n');
+    let before = match look {
+        Some(l) => LookLayer::read(&serde_json::from_str(&text[l.0..l.1])?)
+            .map_err(|_| Error::new(ErrorCode::Refused, "this character's Kiln look layer can't be read; read it again"))?,
+        None => LookLayer::default(),
+    };
+    if let Some(l) = layer {
+        l.check_new(&before)?;
+    }
+    if layer.is_none() && look.is_none() {
+        return Ok(None);
     }
     // CharacterSync's own counter: a server takes a carried copy whose revision is higher than its own.
     let envelope = rev(&old["revision"])? + 1;
     rev(&envelope.into())?;
-    let root = span::ws(text.as_bytes(), 0);
-    let mods = member(text, root, "mods")?;
-    let looks = member(text, mods.0, "kiln-looks")?;
-    let look = member(text, looks.0, "look")?;
-    let fields = members(text, look.0)?;
-    let edit = if fields.iter().any(|m| !known_member(&m.0)) {
-        let new = layer.cloned().unwrap_or_default();
-        // each known member's value in place; the body parts' member taken out when none are left
-        let mut edits = Vec::with_capacity(fields.len());
-        for (key, _, start, end) in &fields {
-            if let Some(f) = layer_field(key) {
-                edits.push((*start, *end, new.value_json(f)));
-            } else if key.eq_ignore_ascii_case(PARTS) {
-                match new.parts_json() {
-                    Some(parts) => edits.push((*start, *end, parts)),
-                    None => { let (a, b) = cut_member(text, look.0, key)?; edits.push((a, b, String::new())); }
+    let mut edits: Vec<(usize, usize, String)> = vec![{
+        let r = member(text, root, "revision")?;
+        (r.0, r.1, envelope.to_string())
+    }];
+    match (look, layer) {
+        (Some(look), _) if members(text, look.0)?.iter().any(|m| !known_member(&m.0)) => {
+            let new = layer.cloned().unwrap_or_default();
+            // each known member's value in place, the body size and parts taken out when unset and added when new
+            let fields = members(text, look.0)?;
+            let has = |name: &str| fields.iter().any(|m| m.0.eq_ignore_ascii_case(name));
+            for (key, _, start, end) in &fields {
+                if let Some(f) = layer_field(key) {
+                    edits.push((*start, *end, new.value_json(f)));
+                } else if key.eq_ignore_ascii_case(PARTS) || key.eq_ignore_ascii_case(SHAPE) {
+                    let value = if key.eq_ignore_ascii_case(PARTS) { new.parts_json() } else { new.shape.as_ref().map(LookShape::to_json) };
+                    match value {
+                        Some(v) => edits.push((*start, *end, v)),
+                        None => { let (a, b) = cut_member(text, look.0, key)?; edits.push((a, b, String::new())); }
+                    }
                 }
             }
+            let mut added = String::new();
+            for f in Field::ALL {
+                let unset = if f == Field::Body { new.body.is_none() } else { new.ids[f.index()] == 0 };
+                if !has(f.layer_name()) && !unset {
+                    added.push_str(&format!(", \"{}\": {}", f.layer_name(), new.value_json(f)));
+                }
+            }
+            if let (false, Some(s)) = (has(SHAPE), &new.shape) {
+                added.push_str(&format!(", \"{SHAPE}\": {}", s.to_json()));
+            }
+            if let (false, Some(p)) = (has(PARTS), new.parts_json()) {
+                added.push_str(&format!(", \"{PARTS}\": {p}"));
+            }
+            if !added.is_empty() {
+                // after the last member (the layer has one: an unknown one)
+                let end = fields.last().map(|m| m.3).unwrap_or(look.0 + 1);
+                edits.push((end, end, added));
+            }
         }
-        edits.sort_by_key(|e| e.0);
-        let (mut value, mut at) = (String::with_capacity(look.1 - look.0), look.0);
-        for (start, end, v) in edits {
-            value.push_str(&text[at..start]);
-            value.push_str(&v);
-            at = end;
+        (Some(look), Some(l)) => edits.push((look.0, look.1, l.to_json())),
+        (Some(_), None) => {
+            let (m, k) = (mods.unwrap_or_default(), looks.unwrap_or_default());
+            let (a, b) = if members(text, k.0)?.len() == 1 { cut_member(text, m.0, "kiln-looks")? } else { cut_member(text, k.0, "look")? };
+            edits.push((a, b, String::new()));
         }
-        value.push_str(&text[at..look.1]);
-        (look, value)
-    } else {
-        match layer {
-            Some(l) => (look, l.to_json()),
-            None if members(text, looks.0)?.len() == 1 => (cut_member(text, mods.0, "kiln-looks")?, String::new()),
-            None => (cut_member(text, looks.0, "look")?, String::new()),
+        (None, Some(l)) => {
+            let value = l.to_json();
+            edits.push(match (mods, looks) {
+                (_, Some(k)) => match find_member(text, k.0, "look")? {
+                    // a null layer: replaced
+                    Some(n) => (n.0, n.1, value),
+                    None => add_member(text, k.0, "look", &value)?,
+                },
+                (Some(m), None) => add_member(text, m.0, "kiln-looks", &format!("{{\"look\": {value}}}"))?,
+                (None, _) => add_member(text, root, "mods", &format!("{{\"kiln-looks\": {{\"look\": {value}}}}}"))?,
+            });
         }
-    };
-    let mut parts = [(member(text, root, "revision")?, envelope.to_string()), edit];
-    parts.sort_by_key(|((start, _), _)| *start);
+        (None, None) => unreachable!(),
+    }
+    edits.sort_by_key(|e| e.0);
     let mut out = String::with_capacity(text.len() + 256);
     let mut at = 0;
-    for ((start, end), value) in parts {
+    for (start, end, value) in edits {
         out.push_str(&text[at..start]);
         out.push_str(&value);
         at = end;
@@ -403,28 +561,41 @@ fn build_sidecar(text: &str, old: &Value, id: &str, layer: Option<&LookLayer>) -
     let next: Value = serde_json::from_str(&out)?;
     let rest = |v: &Value| -> Value {
         let mut v = v.clone();
-        if let Some(o) = v.as_object_mut() { o.remove("revision"); }
-        if let Some(o) = v["mods"].as_object_mut() {
-            let empty = o.get_mut("kiln-looks").and_then(Value::as_object_mut).map(|l| {
-                let unknown = l.get_mut("look").and_then(Value::as_object_mut).map(|look| {
-                    look.retain(|k, _| !known_member(k));
-                    !look.is_empty()
+        if let Some(o) = v.as_object_mut() {
+            o.remove("revision");
+            let mods_empty = o.get_mut("mods").and_then(Value::as_object_mut).map(|mods| {
+                let empty = mods.get_mut("kiln-looks").and_then(Value::as_object_mut).map(|l| {
+                    let unknown = l.get_mut("look").and_then(Value::as_object_mut).map(|look| {
+                        look.retain(|k, _| !known_member(k));
+                        !look.is_empty()
+                    });
+                    if unknown != Some(true) { l.remove("look"); }
+                    l.is_empty()
                 });
-                if unknown != Some(true) { l.remove("look"); }
-                l.is_empty()
+                if empty == Some(true) { mods.remove("kiln-looks"); }
+                mods.is_empty()
             });
-            if empty == Some(true) { o.remove("kiln-looks"); }
+            if mods_empty == Some(true) { o.remove("mods"); }
         }
         v
     };
     let written = match &next["mods"]["kiln-looks"]["look"] { Value::Null => LookLayer::default(), v => LookLayer::read(v)? };
-    if rest(old) != rest(&next) || rev(&next["revision"])? != envelope || written != layer.cloned().unwrap_or_default() {
+    if rest(&old) != rest(&next) || rev(&next["revision"])? != envelope || written != layer.cloned().unwrap_or_default() {
         return Err(Error::new(ErrorCode::Internal, "the look layer edit changed other data"));
     }
-    Ok(out)
+    Ok(Some(out))
 }
 
-/// Writes the edited save and the smaller look layer of `install`'s sidecar (see the module doc). Refuses while the game
+/// A file's bytes, or None when there is none.
+fn read_if_there(p: &Path) -> Result<Option<Vec<u8>>> {
+    match std::fs::read(p) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Writes the edited save and the new look layer of `install`'s sidecar (see the module doc). Refuses while the game
 /// runs, when either file changed since the editor read it, or when the save's look is one the game cannot draw.
 pub fn write_for_install(install: &GameInstall, r: &LookWriteRequest) -> Result<LookWriteResult> {
     let running = || -> Result<()> {
@@ -443,33 +614,46 @@ pub fn write_for_install(install: &GameInstall, r: &LookWriteRequest) -> Result<
     let id = character_id(&actual)?;
     if character_id(&r.data)? != id { return Err(Error::invalid("the new save is another character")); }
     check_write(&actual, &r.data)?;
-    let side = sidecar_path(install, &id)?;
-    let _side_lock = editor::lock_target(&side)?;
-    if std::fs::read(&side)? != r.expected_sidecar.as_bytes() {
-        return Err(Error::new(ErrorCode::Refused, "Kiln's data for this character changed; read it again"));
-    }
-    let old: Value = serde_json::from_str(&r.expected_sidecar)?;
     let layer = match &r.look {
         Some(text) => Some(LookLayer::read(&serde_json::from_str(text)?)?),
         None => None,
     };
-    let sidecar = build_sidecar(&r.expected_sidecar, &old, &id, layer.as_ref())?;
+    let expected = r.expected_sidecar.as_deref();
+    let sidecar = build_sidecar(expected, &id, layer.as_ref())?;
+    let side = sidecar_path(install, &id)?;
+    if let (None, Some(_), Some(dir)) = (expected, &sidecar, side.parent()) {
+        // the first Kiln data of this character: Kiln makes the folder too
+        std::fs::create_dir_all(dir)?;
+    }
+    let _side_lock = if side.parent().is_some_and(Path::is_dir) { Some(editor::lock_target(&side)?) } else { None };
+    let expected_bytes = expected.map(str::as_bytes);
+    if read_if_there(&side)?.as_deref() != expected_bytes {
+        return Err(Error::new(ErrorCode::Refused, "Kiln's data for this character changed; read it again"));
+    }
     let backup = editor::make_backup(&p)?;
-    crate::durable::replace(&backup.join("look-sidecar.json"), r.expected_sidecar.as_bytes())?;
+    if let Some(old) = expected_bytes {
+        crate::durable::replace(&backup.join("look-sidecar.json"), old)?;
+    }
     running()?;
     // Compared again after the backup (cloud sync, another editor).
-    if std::fs::read(&p)? != actual || std::fs::read(&side)? != r.expected_sidecar.as_bytes() {
+    if std::fs::read(&p)? != actual || read_if_there(&side)?.as_deref() != expected_bytes {
         return Err(Error::new(ErrorCode::Refused, "character or Kiln's data changed during the backup; read it again"));
     }
-    crate::durable::replace(&side.with_extension("json.prev"), r.expected_sidecar.as_bytes())?;
-    crate::durable::replace(&side, sidecar.as_bytes())?;
+    if let Some(new) = &sidecar {
+        if let Some(old) = expected_bytes {
+            crate::durable::replace(&side.with_extension("json.prev"), old)?;
+        }
+        crate::durable::replace(&side, new.as_bytes())?;
+    }
     #[cfg(test)]
     tests::after_sidecar();
-    // The layer goes first: a save write that fails or is refused after it leaves the game's look showing whole, which
-    // every game draws. As the storage return does, the game and both files are checked again before the save is
-    // replaced: a game started, or a save written by the game or a cloud sync meanwhile, keeps its own save.
+    // The layer goes first: a save write that fails or is refused after it leaves the layer over a look every game draws
+    // (the bytes only ever hold the game's own looks). As the storage return does, the game and both files are checked
+    // again before the save is replaced: a game started, or a save written by the game or a cloud sync meanwhile, keeps
+    // its own save.
     running()?;
-    if std::fs::read(&p)? != actual || std::fs::read(&side)? != sidecar.as_bytes() {
+    let now = sidecar.as_deref().map(str::as_bytes).or(expected_bytes);
+    if std::fs::read(&p)? != actual || read_if_there(&side)?.as_deref() != now {
         return Err(Error::new(ErrorCode::Refused, "character or Kiln's data changed while saving; read it again"));
     }
     editor::replace_save(&p, &r.data, None)?;
@@ -643,8 +827,36 @@ mod tests {
         assert!(LookLayer::read(&serde_json::json!({"Hair": -1})).is_err());
         assert!(LookLayer::read(&serde_json::json!({"Hair": 4294967296u64})).is_err());
         assert!(LookLayer::read(&serde_json::json!([1])).is_err());
-        assert!(LookLayer::read(&serde_json::json!({"Body": 2})).unwrap().within(&LookLayer::read(&serde_json::json!({"Body": 2, "Eyes": 1})).unwrap()));
-        assert!(!LookLayer::read(&serde_json::json!({"Eyes": 2})).unwrap().within(&LookLayer::read(&serde_json::json!({"Eyes": 1})).unwrap()));
+    }
+
+    #[test]
+    fn the_body_size_reads_writes_and_keeps_what_it_does_not_know() {
+        let l = LookLayer::read(&serde_json::json!({"Shape": {"height": 1.1, "Width": 0.85, "Step": null, "Tilt": [1, 2]}})).unwrap();
+        let s = l.shape.clone().unwrap();
+        assert_eq!((s.height, s.factors), (1.1, [Some(0.85), None, None, None, None]));
+        assert_eq!(l.to_json(), r#"{"Body":null,"Voice":0,"Preset":0,"Hair":0,"Beard":0,"HairColor":0,"BeardColor":0,"Skin":0,"EyeBrows":0,"Eyes":0,"Shape":{"Height":1.1,"Width":0.85,"Labels":null,"Colliders":null,"Step":null,"Camera":null,"Tilt":[1,2]}}"#);
+        assert_eq!(LookLayer::read(&serde_json::from_str(&l.to_json()).unwrap()).unwrap(), l);
+        assert!(!l.is_empty());
+        // Kiln's default height; a null shape is none
+        assert_eq!(LookLayer::read(&serde_json::json!({"Shape": {"Width": 2}})).unwrap().shape.unwrap().height, 1.0);
+        assert!(LookLayer::read(&serde_json::json!({"Shape": null})).unwrap().is_empty());
+        assert!(LookLayer::read(&serde_json::json!({"Shape": 1})).is_err());
+        assert!(LookLayer::read(&serde_json::json!({"Shape": {"Height": "tall"}})).is_err());
+        // a new or changed size is in range; one the layer had stays whatever it is
+        let none = LookLayer::default();
+        let shaped = |h: f64| LookLayer { shape: Some(LookShape { height: h, factors: [None; 5], rest: Default::default() }), ..Default::default() };
+        shaped(1.25).check_new(&none).unwrap();
+        for bad in [0.0, -1.0, 1000.0] {
+            assert!(shaped(bad).check_new(&none).is_err(), "{bad}");
+        }
+        shaped(1000.0).check_new(&shaped(1000.0)).unwrap();
+        // a new part names a slot Kiln has; hair and beard have fields of their own
+        let parts = |slot: &str| LookLayer { parts: Some([(slot.to_string(), 7)].into()), ..Default::default() };
+        parts("Chest").check_new(&none).unwrap();
+        parts("upperArms").check_new(&none).unwrap();
+        assert!(parts("Hair").check_new(&none).is_err());
+        assert!(parts("Tail").check_new(&none).is_err());
+        parts("Tail").check_new(&parts("Tail")).unwrap();
     }
 
     struct Fixture { root: std::path::PathBuf, install: GameInstall, target: std::path::PathBuf, side: std::path::PathBuf, request: LookWriteRequest }
@@ -653,6 +865,10 @@ mod tests {
     const OTHER: &str = r#""other": {"big": 18446744073709551615, "f": 1.0}"#;
     impl Fixture {
         fn new(looks: &str) -> Self {
+            Self::with(|id| Some(format!("{{\n  \"format\": 1,\n  \"character\": \"{id}\",\n  \"revision\": 41,\n  \"mods\": {{ {OTHER}, \"kiln-looks\": {looks} }}\n}}\n")))
+        }
+        /// A character whose sidecar is `sidecar(id)` (None: it has none).
+        fn with(sidecar: impl Fn(&str) -> Option<String>) -> Self {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             let root = std::env::temp_dir().join(format!("kiln-look-write-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
             let install = GameInstall { id: "look-test".into(), kind: GameKind::Client, path: root.join("game"), exe: "enshrouded.exe".into(),
@@ -666,9 +882,11 @@ mod tests {
             let data = character(1, &next, 7);
             let id = character_id(&old).unwrap();
             let side = sidecar_path(&install, &id).unwrap();
-            std::fs::create_dir_all(side.parent().unwrap()).unwrap();
-            let text = format!("{{\n  \"format\": 1,\n  \"character\": \"{id}\",\n  \"revision\": 41,\n  \"mods\": {{ {OTHER}, \"kiln-looks\": {looks} }}\n}}\n");
-            std::fs::write(&side, &text).unwrap();
+            let text = sidecar(&id);
+            if let Some(t) = &text {
+                std::fs::create_dir_all(side.parent().unwrap()).unwrap();
+                std::fs::write(&side, t).unwrap();
+            }
             std::fs::write(&target, &old).unwrap();
             super::super::editor::tests::set_io(root.join("backups/editor"));
             let request = LookWriteRequest { path: target.display().to_string(), game_id: install.id.clone(), expected_save: old,
@@ -677,6 +895,7 @@ mod tests {
         }
         fn write(&self) -> Result<LookWriteResult> { write_for_install(&self.install, &self.request) }
         fn sidecar(&self) -> String { std::fs::read_to_string(&self.side).unwrap() }
+        fn expected(&self) -> &str { self.request.expected_sidecar.as_deref().unwrap() }
     }
 
     const LAYER: &str = r#"{"look": {"Body":null,"Voice":0,"Preset":0,"Hair":3735928559,"Beard":0,"HairColor":0,"BeardColor":0,"Skin":4660,"EyeBrows":0,"Eyes":0}}"#;
@@ -693,10 +912,10 @@ mod tests {
         let l = LookLayer::read(&v["mods"]["kiln-looks"]["look"]).unwrap();
         assert_eq!((l.ids[Field::Hair.index()], l.ids[Field::Skin.index()]), (0xdeadbeef, 0));
         assert_eq!(std::fs::read(&f.target).unwrap(), f.request.data);
-        assert_eq!(std::fs::read_to_string(f.side.with_extension("json.prev")).unwrap(), f.request.expected_sidecar);
+        assert_eq!(std::fs::read_to_string(f.side.with_extension("json.prev")).unwrap(), f.expected());
         let backup = Path::new(&r.backup);
         assert_eq!(std::fs::read(backup.join("character0.ksd")).unwrap(), f.request.expected_save);
-        assert_eq!(std::fs::read_to_string(backup.join("look-sidecar.json")).unwrap(), f.request.expected_sidecar);
+        assert_eq!(std::fs::read_to_string(backup.join("look-sidecar.json")).unwrap(), f.expected());
     }
 
     #[test]
@@ -732,11 +951,11 @@ mod tests {
         let f = Fixture::new(NEWER);
         f.write().unwrap();
         assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Hair": 0, "Scale":  1.25, "Skin": 0, "Tints": {"Hair": 7, "Eyes": [1, 2.0]}, "Body": null}}"#), "{}", f.sidecar());
-        // and still nothing is added or changed
+        // a field added or changed: in place, a new one after the rest, and the layer stays
         let mut f = Fixture::new(NEWER);
-        f.request.look = Some(r#"{"Eyes": 3}"#.into());
-        assert!(f.write().is_err());
-        assert_eq!(f.sidecar(), f.request.expected_sidecar);
+        f.request.look = Some(r#"{"Hair": 1, "Eyes": 3, "Shape": {"Height": 1.1}, "Parts": {"Chest": 7}}"#.into());
+        f.write().unwrap();
+        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Hair": 1, "Scale":  1.25, "Skin": 0, "Tints": {"Hair": 7, "Eyes": [1, 2.0]}, "Body": null, "Eyes": 3, "Shape": {"Height":1.1,"Width":null,"Labels":null,"Colliders":null,"Step":null,"Camera":null}, "Parts": {"Chest":7}}}"#), "{}", f.sidecar());
     }
 
     #[test]
@@ -750,45 +969,108 @@ mod tests {
         assert!(LookLayer::read(&serde_json::json!({"Parts": {}})).unwrap().is_empty());
         assert!(LookLayer::read(&serde_json::json!({"Parts": {"Chest": -1}})).is_err());
         assert!(LookLayer::read(&serde_json::json!({"Parts": [7]})).is_err());
-        // the editor keeps or takes out parts, never adds or changes one
-        let keep = LookLayer::read(&serde_json::json!({"Parts": {"chest": 7}})).unwrap();
-        assert!(keep.within(&l));
-        assert!(!LookLayer::read(&serde_json::json!({"Parts": {"Chest": 8}})).unwrap().within(&l));
-        assert!(!LookLayer::read(&serde_json::json!({"Parts": {"Feet": 7}})).unwrap().within(&l));
-
-        // a layer with parts and a shape (Kiln's body size, unknown here): "Remove mod looks" takes the parts out with
-        // the looks, and the shape stays byte for byte
+        // a layer with parts and a size: "Remove mod looks" takes the parts out with the looks and keeps the size (the
+        // editor sends it), written as Kiln writes the layer
         const SHAPED: &str = r#"{"look": {"Hair": 3735928559, "Shape": {"Height": 1.2, "Width": null}, "Parts": {"Chest": 7, "Hands": 0}, "Skin": 4660}}"#;
+        let mut f = Fixture::new(SHAPED);
+        f.request.look = Some(r#"{"Shape":{"Height":1.2,"Width":null}}"#.into());
+        f.write().unwrap();
+        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Body":null,"Voice":0,"Preset":0,"Hair":0,"Beard":0,"HairColor":0,"BeardColor":0,"Skin":0,"EyeBrows":0,"Eyes":0,"Shape":{"Height":1.2,"Width":null,"Labels":null,"Colliders":null,"Step":null,"Camera":null}}}"#), "{}", f.sidecar());
+        // the size reset (the game's normal size) with everything else: the whole layer goes
         let f = Fixture::new(SHAPED);
         f.write().unwrap();
-        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Hair": 0, "Shape": {"Height": 1.2, "Width": null}, "Skin": 0}}"#), "{}", f.sidecar());
-        // a field taken out keeps the parts
-        let mut f = Fixture::new(SHAPED);
-        f.request.look = Some(r#"{"Hair":3735928559,"Parts":{"Chest":7,"Hands":0}}"#.into());
-        f.write().unwrap();
-        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Hair": 3735928559, "Shape": {"Height": 1.2, "Width": null}, "Parts": {"Chest":7,"Hands":0}, "Skin": 0}}"#), "{}", f.sidecar());
-        // the parts as the last member go too
-        let f = Fixture::new(r#"{"look": {"Shape": {"Height": 0.9}, "Parts": {"Chest": 7}}}"#);
-        f.write().unwrap();
-        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Shape": {"Height": 0.9}}}"#), "{}", f.sidecar());
-        // parts alone (nothing unknown): the whole layer goes
-        let f = Fixture::new(r#"{"look": {"Body": null, "Hair": 0, "Parts": {"Chest": 7}}}"#);
-        f.write().unwrap();
         assert!(!f.sidecar().contains("kiln-looks"), "{}", f.sidecar());
-        // and a part can't be added
+        // with a member this launcher doesn't know: the parts as the last member go, the size in place
+        let mut f = Fixture::new(r#"{"look": {"Scale": 2, "Shape": {"Height": 0.9}, "Parts": {"Chest": 7}}}"#);
+        f.request.look = Some(r#"{"Shape":{"Height":0.9,"Width":1.15}}"#.into());
+        f.write().unwrap();
+        assert!(f.sidecar().contains(r#""kiln-looks": {"look": {"Scale": 2, "Shape": {"Height":0.9,"Width":1.15,"Labels":null,"Colliders":null,"Step":null,"Camera":null}}}"#), "{}", f.sidecar());
+        // a part added, one changed, one hidden
+        let mut f = Fixture::new(r#"{"look": {"Parts": {"Chest": 7}}}"#);
+        f.request.look = Some(r#"{"Parts":{"Chest":8,"Feet":9,"Head":0}}"#.into());
+        f.write().unwrap();
+        let v: Value = serde_json::from_str(&f.sidecar()).unwrap();
+        assert_eq!(v["mods"]["kiln-looks"]["look"]["Parts"], serde_json::json!({"Chest": 8, "Feet": 9, "Head": 0}));
+        // a slot Kiln has no part for is refused, and nothing is written
         let mut f = Fixture::new(LAYER);
-        f.request.look = Some(r#"{"Hair":3735928559,"Parts":{"Chest":7}}"#.into());
+        f.request.look = Some(r#"{"Hair":3735928559,"Parts":{"Beard":7}}"#.into());
         assert!(f.write().is_err());
-        assert_eq!(f.sidecar(), f.request.expected_sidecar);
+        assert_eq!(f.sidecar(), f.expected());
     }
 
     #[test]
-    fn the_layer_write_refuses_new_fields_changes_and_undrawable_looks() {
+    fn mod_looks_are_added_where_there_were_none() {
+        const ADD: &str = r#"{"Hair":2130755311,"Skin":2130755585,"Preset":2130759681,"Body":null,"Shape":{"Height":1.1,"Width":null},"Parts":{"Chest":2130755330}}"#;
+        let want = LookLayer::read(&serde_json::from_str(ADD).unwrap()).unwrap();
+        let layer_of = |f: &Fixture| {
+            let v: Value = serde_json::from_str(&f.sidecar()).unwrap();
+            (LookLayer::read(&v["mods"]["kiln-looks"]["look"]).unwrap(), v)
+        };
+        // into a layer that had other looks: replaced as Kiln writes it
         let mut f = Fixture::new(LAYER);
-        f.request.look = Some(r#"{"Eyes": 9}"#.into());
-        assert!(f.write().is_err(), "the editor cannot add a mod look");
-        f.request.look = Some(r#"{"Hair": 1}"#.into());
-        assert!(f.write().is_err(), "nor change one");
+        f.request.look = Some(ADD.into());
+        f.write().unwrap();
+        let (got, v) = layer_of(&f);
+        assert_eq!(got, want);
+        assert_eq!(v["revision"], 42);
+        assert!(f.sidecar().contains(OTHER), "{}", f.sidecar());
+        assert_eq!(std::fs::read(&f.target).unwrap(), f.request.data, "the save is written too");
+        // no layer yet, kiln-looks with other data
+        let mut f = Fixture::new(r#"{"keep": 1}"#);
+        f.request.look = Some(ADD.into());
+        f.write().unwrap();
+        assert!(f.sidecar().contains(r#""kiln-looks": {"keep": 1, "look": {"Body":null,"#), "{}", f.sidecar());
+        assert_eq!(layer_of(&f).0, want);
+        // a null layer
+        let mut f = Fixture::new(r#"{"look": null}"#);
+        f.request.look = Some(ADD.into());
+        f.write().unwrap();
+        assert_eq!(layer_of(&f).0, want);
+        // no kiln-looks, no mods
+        for mods in [Some(format!("{{ {OTHER} }}")), Some("{}".into()), None] {
+            let mut f = Fixture::with(|id| Some(match &mods {
+                Some(m) => format!("{{\"format\": 1, \"character\": \"{id}\", \"revision\": 3, \"mods\": {m}}}"),
+                None => format!("{{\"format\": 1, \"character\": \"{id}\", \"revision\": 3}}"),
+            }));
+            f.request.look = Some(ADD.into());
+            f.write().unwrap();
+            let (got, v) = layer_of(&f);
+            assert_eq!((got, v["revision"].clone()), (want.clone(), serde_json::json!(4)), "{}", f.sidecar());
+            if mods.as_deref().is_some_and(|m| m.contains("other")) {
+                assert!(f.sidecar().contains(OTHER), "{}", f.sidecar());
+            }
+        }
+        // no sidecar at all: a new one, revision 1, no backup of a sidecar that wasn't there
+        let mut f = Fixture::with(|_| None);
+        f.request.look = Some(ADD.into());
+        let r = f.write().unwrap();
+        let (got, v) = layer_of(&f);
+        assert_eq!((got, v["revision"].clone(), v["format"].clone()), (want.clone(), serde_json::json!(1), serde_json::json!(1)));
+        assert!(same_guid(&v["character"], &character_id(&f.request.expected_save).unwrap()));
+        assert!(!Path::new(&r.backup).join("look-sidecar.json").exists());
+        assert!(!f.side.with_extension("json.prev").exists());
+        // ... and with nothing to add, none is made
+        let f = Fixture::with(|_| None);
+        f.write().unwrap();
+        assert!(!f.side.exists());
+        // a sidecar that appeared since the editor read none is a refusal
+        let mut f = Fixture::with(|_| None);
+        f.request.look = Some(ADD.into());
+        std::fs::create_dir_all(f.side.parent().unwrap()).unwrap();
+        std::fs::write(&f.side, "{}").unwrap();
+        assert_eq!(f.write().unwrap_err().code, ErrorCode::Refused);
+        assert_eq!(f.sidecar(), "{}");
+    }
+
+    #[test]
+    fn the_layer_write_refuses_bad_sizes_slots_and_undrawable_looks() {
+        let mut f = Fixture::new(LAYER);
+        f.request.look = Some(r#"{"Shape": {"Height": 0}}"#.into());
+        assert!(f.write().is_err(), "a size no runtime draws");
+        f.request.look = Some(r#"{"Parts": {"Tail": 1}}"#.into());
+        assert!(f.write().is_err(), "a slot Kiln has no part for");
+        f.request.look = Some(r#"{"Hair": -1}"#.into());
+        assert!(f.write().is_err(), "not a layer");
         f.request.look = None;
         let mut modded = look();
         modded.ids[Field::Beard.index()] = 0xfeedface;
@@ -797,9 +1079,12 @@ mod tests {
         f.request.data = character(2, &look(), 7);
         assert!(f.write().is_err(), "another character's save");
         f.request.data = keep;
-        f.request.expected_sidecar.push(' ');
+        f.request.expected_sidecar.as_mut().unwrap().push(' ');
         assert_eq!(f.write().unwrap_err().code, ErrorCode::Refused, "sidecar changed since it was read");
-        f.request.expected_sidecar.pop();
+        f.request.expected_sidecar.as_mut().unwrap().pop();
+        let keep_sidecar = f.request.expected_sidecar.take();
+        assert_eq!(f.write().unwrap_err().code, ErrorCode::Refused, "the editor read no sidecar, there is one");
+        f.request.expected_sidecar = keep_sidecar;
         f.request.expected_save[40] ^= 1;
         assert_eq!(f.write().unwrap_err().code, ErrorCode::Refused, "save changed since it was read");
         f.request.expected_save[40] ^= 1;
@@ -807,10 +1092,17 @@ mod tests {
         assert!(f.write().is_err());
         f.request.game_id = f.install.id.clone();
         // nothing was written by the refusals
-        assert_eq!(f.sidecar(), f.request.expected_sidecar);
+        assert_eq!(f.sidecar(), f.expected());
         assert_eq!(std::fs::read(&f.target).unwrap(), f.request.expected_save);
+        // no layer and none asked for: the sidecar stays as it is, the save is written
         let f = Fixture::new(r#"{"keep": 1}"#);
-        assert_eq!(f.write().unwrap_err().code, ErrorCode::Refused, "no layer to take fields out of");
+        f.write().unwrap();
+        assert_eq!(f.sidecar(), f.expected());
+        assert_eq!(std::fs::read(&f.target).unwrap(), f.request.data);
+        // a layer the launcher can't read is not overwritten
+        let mut f = Fixture::new(r#"{"look": {"Hair": "x"}}"#);
+        f.request.look = Some(r#"{"Hair": 1}"#.into());
+        assert_eq!(f.write().unwrap_err().code, ErrorCode::Refused);
     }
 
     #[test]
@@ -824,6 +1116,6 @@ mod tests {
         assert_eq!(std::fs::read(&f.target).unwrap(), theirs, "the other writer's save stays");
         // the layer was already smaller: the game's look shows whole, which every game draws
         assert!(!f.sidecar().contains("kiln-looks"), "{}", f.sidecar());
-        assert_eq!(std::fs::read_to_string(f.side.with_extension("json.prev")).unwrap(), f.request.expected_sidecar);
+        assert_eq!(std::fs::read_to_string(f.side.with_extension("json.prev")).unwrap(), f.expected());
     }
 }
