@@ -3568,6 +3568,11 @@ export interface EditorStorageSnapshot { character: string; gameId: string; text
 export interface EditorStorageReturn { path: string; gameId: string; expectedSave: number[]; expectedSidecar: string; data: number[]; storage: string; oldWitness: string; newWitness: string }
 export const editorStorageRead = (path: string, gameId: string | null = null) => call<EditorStorageSnapshot | null>("editor_storage_read", { path, gameId });
 export const editorReturnStorage = (request: EditorStorageReturn) => call<{ backup: string }>("editor_return_storage", { request });
+/** The Appearance tab's write: the edited save and a smaller Kiln look layer together. `look` is the layer's new
+ *  `mods["kiln-looks"].look` value (only fields the old layer sets; null takes it out); the backend splices it into the
+ *  sidecar's exact bytes and raises its revision. Refused when the save's look is one the game cannot draw. */
+export interface EditorLookWrite { path: string; gameId: string; expectedSave: number[]; expectedSidecar: string; data: number[]; look: string | null }
+export const editorLookWrite = (request: EditorLookWrite) => call<{ backup: string }>("editor_look_write", { request });
 
 // server.rs
 export const serverList = () => call<ServerInstance[]>("server_list");
@@ -3885,7 +3890,7 @@ export const COMMANDS = [
   "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",
   "editor_game_running", "editor_backup_file", "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups",
-  "editor_storage_read", "editor_return_storage",
+  "editor_storage_read", "editor_return_storage", "editor_look_write",
   "server_list", "server_get", "server_create", "server_import", "server_remove", "server_status", "server_start", "server_stop",
   "server_keep_running", "server_restart", "server_update", "server_deploy", "server_settings_get", "server_settings_set", "server_mods",
   "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mods_check", "server_mods_remove", "server_mods_undo", "server_mods_backups", "server_mods_match", "server_mod_enable", "rented_test", "rented_add", "rented_update", "rented_get", "rented_secret", "rented_trust", "rented_status", "rented_plan", "rented_kiln_plan", "rented_drop_plan", "rented_apply", "rented_discard", "rented_backups", "rented_players_settings", "rented_players_settings_last", "control_probe", "control_add", "control_update", "control_get", "control_secret", "control_trust", "control_call", "control_task", "control_upload_op", "control_mods_add_library", "control_download", "control_set_password", "control_user_add", "server_backups", "server_backup_create", "server_backup_restore", "server_world_reset", "server_query",

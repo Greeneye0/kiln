@@ -3619,6 +3619,15 @@
         "conflict": "Das passt nicht zum aktuellen Stand des Servers (ein Name ist schon vergeben oder eine Änderung läuft bereits). Aktualisiere und versuche es erneut.",
         "signedOut": "Der Server hat diesen Launcher abgemeldet. Melde dich erneut an."
       }
+    },
+    "characters": {
+      "lookFromPreset": "Aus der Vorlage",
+      "lookCaptured": "Wie erfasst",
+      "lookOwn": "Eigenes des Spielers",
+      "lookHintCaptured": "Gewählte Teile ersetzen beim Beitritt das erfasste Aussehen; der Rest bleibt wie erfasst. Eine Vorlage setzt alle Teile.",
+      "lookHintOwn": "Gewählte Teile ersetzen beim Beitritt das eigene Aussehen des Spielers; der Rest bleibt seins. Eine Vorlage setzt alle Teile.",
+      "lookUnknown": "Namen, die dieser Launcher nicht kennt (aus einem neueren Spiel?): {names}. Der Server prüft sie.",
+      "lookEmpty": "Wähle mindestens einen Teil oder erfasse zuerst einen Charakter."
     }
   },
   "play": {
@@ -7496,7 +7505,8 @@
         "removeItems": "Gegenstände entfernen ({count})",
         "addItems": "Gegenstände hinzufügen ({count})",
         "removeKnowledge": "Wissen entfernen ({count})",
-        "changeKnowledge": "Wissen ändern"
+        "changeKnowledge": "Wissen ändern",
+        "changeLook": "Aussehen ändern"
       },
       "discard": "Verwerfen",
       "backups": "Sicherungen",
@@ -7535,7 +7545,49 @@
       "equipment": "Ausrüstung",
       "inventory": "Rucksack",
       "skills": "Talente",
-      "knowledge": "Wissen"
+      "knowledge": "Wissen",
+      "appearance": "Aussehen"
+    },
+    "look": {
+      "body": "Körpertyp",
+      "preset": "Vorlage",
+      "skin": "Hautfarbe",
+      "hair": "Frisur",
+      "hairColor": "Haarfarbe",
+      "beard": "Bart",
+      "beardColor": "Bartfarbe",
+      "eyeBrows": "Augenbrauenfarbe",
+      "eyes": "Augenfarbe",
+      "voice": "Stimme",
+      "locked": "Im Spiel durch Wissen freigeschaltet",
+      "foreign": "Nicht in den Listen des Spiels",
+      "layerFieldHint": "Im Spiel liegt hier das Aussehen eines Mods darüber",
+      "inGame": "Im Spiel: {value}",
+      "unreadable": "Das Aussehen in diesem Spielstand ist nicht lesbar.",
+      "hint": "Alles hier stammt aus dem Spiel selbst: Das Spiel zeigt es ohne Mods. Eine Vorlage setzt alle Teile.",
+      "summary": "Aussehen im Überblick",
+      "closeGame": "Zum Speichern Enshrouded schließen",
+      "closeGameBody": "Enshrouded muss beim Speichern geschlossen sein: Das Spiel würde die Änderung überschreiben.",
+      "fromMod": "Mod",
+      "layerUnreadable": "Kilns Mod-Aussehen für diesen Charakter ist nicht lesbar ({reason}). Es bleibt, wie es ist.",
+      "layerTitle": "Mod-Aussehen",
+      "layerBody": "Kiln zeigt das Aussehen dieser Mods über dem des Spiels. Wählst du für einen Teil ein Aussehen des Spiels, fällt das des Mods dort weg.",
+      "layerClear": "Mod-Aussehen entfernen",
+      "backupNote": "Vor jedem Speichern wird der Charakter gesichert, beim Entfernen von Mod-Aussehen auch Kilns Daten dazu.",
+      "female": "Weiblich",
+      "male": "Männlich",
+      "bodyN": "Körper {n}",
+      "none": "Keine",
+      "noColour": "Keine Farbe",
+      "npcPreset": "Dorfbewohner-Vorlage ({id})",
+      "unknown": "Unbekannt ({id})",
+      "modValue": "Mod-Aussehen ({id})",
+      "presetN": "Vorlage {n}",
+      "voiceN": "Stimme {n}",
+      "styleN": "Stil {n}",
+      "colourN": "Farbe {n}",
+      "cannotDraw": "Dieses Aussehen kann das Spiel ohne Mod nicht zeigen ({fields}). Wähle aus dem Aussehen des Spiels.",
+      "layerGone": "Kilns Daten zu diesem Charakter haben sich geändert. Lies den Spielstand neu ein."
     },
     "backups": {
       "title": "Sicherungen von {nome}",

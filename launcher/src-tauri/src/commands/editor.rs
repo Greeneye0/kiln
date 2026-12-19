@@ -74,6 +74,13 @@ pub async fn editor_return_storage(request: kiln_manage::saves::editor_storage::
     blocking(move || kiln_manage::saves::editor_storage::return_for_install(&crate::state::game(&request.game_id)?, &request)).await
 }
 
+/// The save editor's Appearance tab: the edited save and a smaller Kiln look layer, written together
+/// (kiln_manage::saves::editor_look).
+#[tauri::command]
+pub async fn editor_look_write(request: kiln_manage::saves::editor_look::LookWriteRequest) -> Result<kiln_manage::saves::editor_look::LookWriteResult, Error> {
+    blocking(move || kiln_manage::saves::editor_look::write_for_install(&crate::state::game(&request.game_id)?, &request)).await
+}
+
 #[tauri::command]
 pub async fn editor_open_backups() -> Result<(), Error> {
     blocking(|| {

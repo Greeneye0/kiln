@@ -241,9 +241,20 @@ test.describe("the save editor in Deck mode", () => {
     // walk to an unlit node next to a lit one, A raises it, Y lowers it again
     const used = page.locator(".ke-tree-points b");
     const was = Number(await used.textContent());
-    // Available is the game's own count (level 25: 48, plus the mock's skill-point knowledge), not a total to type
-    await expect(page.locator(".ke-tree-from-game")).toContainText("Total 65");
-    await expect(page.locator(".ke-tree-points .ke-tree-avail")).toHaveText(String(65 - was));
+    // Available is the game's own count, not a total to type: 2 a level above 1 (level 25: 48), plus the skill-point
+    // knowledge the mock's character holds. That is every fourth entry of the editor's knowledge map, so its sum moves
+    // when the map gains entries (Patch #2's, 2026-12-01: 17 became 25); it is read from the map, not written here.
+    const known = await page.evaluate(async () => {
+      const load = (p: string) => import(/* @vite-ignore */ p);
+      const [session, points] = await Promise.all([load("/src/editor/kiln/session.js"), load("/src/editor/data/skill-points.json")]);
+      const m = session.useSession.getState().model;
+      return { level: m.level, extra: m.knowledge.reduce((n: number, k: { id: number; value: number }) => n + (k.value ? points.default.knowledge[k.id] ?? 0 : 0), 0) };
+    });
+    expect(known.level).toBe(25);
+    expect(known.extra).toBeGreaterThan(0);
+    const total = 48 + known.extra;
+    await expect(page.locator(".ke-tree-from-game")).toContainText(`Total ${total}`);
+    await expect(page.locator(".ke-tree-points .ke-tree-avail")).toHaveText(String(total - was));
     let raised = false;
     for (let i = 0; i < 24 && !raised; i++) {
       const a = await page.evaluate(() => (document.activeElement as HTMLElement).dataset.deckA);

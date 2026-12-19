@@ -40,14 +40,14 @@ pub struct ReturnRequest {
 #[derive(Debug, Serialize)]
 pub struct ReturnResult { pub backup: String }
 
-fn character_id(bytes: &[u8]) -> Result<String> {
+pub(super) fn character_id(bytes: &[u8]) -> Result<String> {
     if bytes.len() < 48 || &bytes[..4] != b"SV2C" { return Err(Error::invalid("not a character save")); }
     let b = &bytes[12..28];
     Ok(format!("{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{}-{}",
         b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6], crate::hash::hex(&b[8..10]), crate::hash::hex(&b[10..16])))
 }
 
-fn sidecar_path(install: &GameInstall, id: &str) -> Result<PathBuf> {
+pub(super) fn sidecar_path(install: &GameInstall, id: &str) -> Result<PathBuf> {
     let base = install.path.join("kiln");
     let path = base.join("data/characters").join(format!("{}.json", id.replace('-', "")));
     crate::engine_mods::refuse_symlink_path(&install.path, &path)?;
@@ -80,11 +80,11 @@ pub fn read_for_install(install: &GameInstall, path: &str) -> Result<StorageSnap
     Ok(StorageSnapshot { character: id, game_id: install.id.clone(), text, local: local_target(install, &p) })
 }
 
-fn same_guid(value: &Value, id: &str) -> bool {
+pub(super) fn same_guid(value: &Value, id: &str) -> bool {
     value.as_str().is_some_and(|s| s.replace('-', "").eq_ignore_ascii_case(&id.replace('-', "")))
 }
 fn storage(value: &Value) -> &Value { &value["mods"]["kiln-items"]["storage"] }
-fn rev(value: &Value) -> Result<u64> {
+pub(super) fn rev(value: &Value) -> Result<u64> {
     value.as_u64().filter(|n| *n < 9_007_199_254_740_991).ok_or_else(|| Error::invalid("invalid storage revision"))
 }
 fn valid_witness(w: &str) -> bool {
@@ -126,17 +126,17 @@ fn bounded_returns(list: Vec<Value>) -> Vec<Value> {
 
 /// Byte spans inside JSON text that serde_json has already accepted, so only valid syntax reaches the scanner.
 /// Structural bytes are ASCII and never occur inside a multi-byte UTF-8 sequence.
-mod span {
-    pub(super) fn ws(b: &[u8], mut i: usize) -> usize {
+pub(super) mod span {
+    pub(in crate::saves) fn ws(b: &[u8], mut i: usize) -> usize {
         while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\n' | b'\r') { i += 1; }
         i
     }
-    pub(super) fn string_end(b: &[u8], mut i: usize) -> usize {
+    pub(in crate::saves) fn string_end(b: &[u8], mut i: usize) -> usize {
         i += 1;
         while b[i] != b'"' { i += if b[i] == b'\\' { 2 } else { 1 }; }
         i + 1
     }
-    pub(super) fn value_end(b: &[u8], mut i: usize) -> usize {
+    pub(in crate::saves) fn value_end(b: &[u8], mut i: usize) -> usize {
         match b[i] {
             b'"' => string_end(b, i),
             b'{' | b'[' => {
@@ -161,7 +161,7 @@ mod span {
 
 /// The value span of the one `key` member of the object starting at `at`. A repeated key is refused: which copy
 /// counts would depend on the reader.
-fn member(text: &str, at: usize, key: &str) -> Result<(usize, usize)> {
+pub(super) fn member(text: &str, at: usize, key: &str) -> Result<(usize, usize)> {
     let b = text.as_bytes();
     let missing = || Error::invalid(format!("sidecar has no single \"{key}\" member"));
     if b.get(at) != Some(&b'{') { return Err(missing()); }

@@ -4734,6 +4734,15 @@
       "open": "Otwórz serwer",
       "failedAt": "Zatrzymało się na: {step}.",
       "halfMadeRetry": "Launcher pokazuje teraz {id}, utworzony w połowie. „Spróbuj ponownie” dokończy go w tym samym folderze; albo usuń go z jego menu ··· (pliki zostaną) i zainstaluj ponownie."
+    },
+    "characters": {
+      "lookFromPreset": "Z szablonu",
+      "lookCaptured": "Jak przechwycono",
+      "lookOwn": "Własny gracza",
+      "lookHintCaptured": "Wybrane części zastępują przechwycony wygląd, gdy gracz dołącza; reszta zostaje jak przechwycono. Szablon ustawia wszystkie części.",
+      "lookHintOwn": "Wybrane części zastępują własny wygląd gracza, gdy dołącza; reszta zostaje jego. Szablon ustawia wszystkie części.",
+      "lookUnknown": "Nazwy, których ten launcher nie zna (z nowszej gry?): {names}. Serwer je sprawdzi.",
+      "lookEmpty": "Wybierz co najmniej jedną część albo najpierw przechwyć postać."
     }
   },
   "play": {
@@ -9285,7 +9294,8 @@
         "removeItems": "Usuń przedmioty ({count})",
         "addItems": "Dodaj przedmioty ({count})",
         "removeKnowledge": "Usuń wiedzę ({count})",
-        "changeKnowledge": "Zmień wiedzę"
+        "changeKnowledge": "Zmień wiedzę",
+        "changeLook": "Zmień wygląd"
       },
       "discard": "Odrzuć",
       "backups": "Kopie zapasowe",
@@ -9326,7 +9336,49 @@
       "equipment": "Wyposażenie",
       "inventory": "Plecak",
       "skills": "Umiejętności",
-      "knowledge": "Wiedza"
+      "knowledge": "Wiedza",
+      "appearance": "Wygląd"
+    },
+    "look": {
+      "body": "Typ sylwetki",
+      "preset": "Szablon",
+      "skin": "Kolor skóry",
+      "hair": "Fryzura",
+      "hairColor": "Kolor włosów",
+      "beard": "Broda",
+      "beardColor": "Kolor brody",
+      "eyeBrows": "Kolor brwi",
+      "eyes": "Kolor oczu",
+      "voice": "Głos",
+      "locked": "Odblokowywane wiedzą w grze",
+      "foreign": "Nie ma go na listach gry",
+      "layerFieldHint": "W grze na tej części widać wygląd z moda",
+      "inGame": "W grze: {value}",
+      "unreadable": "Nie można odczytać wyglądu z tego zapisu.",
+      "hint": "Wszystko tutaj pochodzi z samej gry: gra pokazuje to bez modów. Szablon ustawia wszystkie części.",
+      "summary": "Podsumowanie wyglądu",
+      "closeGame": "Zamknij Enshrouded, aby zapisać",
+      "closeGameBody": "Przy zapisie Enshrouded musi być zamknięte: gra nadpisałaby zmianę.",
+      "fromMod": "mod",
+      "layerUnreadable": "Nie można odczytać wyglądu z modów Kiln dla tej postaci ({reason}). Zostaje bez zmian.",
+      "layerTitle": "Wygląd z modów",
+      "layerBody": "Kiln pokazuje wygląd tych modów nad wyglądem gry. Wybranie wyglądu z gry dla części usuwa z niej wygląd moda.",
+      "layerClear": "Usuń wygląd z modów",
+      "backupNote": "Każdy zapis najpierw tworzy kopię postaci, a przy usuwaniu wyglądu z modów także jej danych Kiln.",
+      "female": "Kobieta",
+      "male": "Mężczyzna",
+      "bodyN": "Sylwetka {n}",
+      "none": "Brak",
+      "noColour": "Bez koloru",
+      "npcPreset": "Szablon mieszkańca ({id})",
+      "unknown": "Nieznane ({id})",
+      "modValue": "Wygląd z moda ({id})",
+      "presetN": "Szablon {n}",
+      "voiceN": "Głos {n}",
+      "styleN": "Styl {n}",
+      "colourN": "Kolor {n}",
+      "cannotDraw": "Gra nie pokaże tego wyglądu bez moda ({fields}). Wybierz spośród wyglądów z gry.",
+      "layerGone": "Dane Kiln tej postaci się zmieniły. Wczytaj zapis ponownie."
     },
     "backups": {
       "title": "Kopie zapasowe: {nome}",

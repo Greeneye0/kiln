@@ -3564,6 +3564,15 @@
         "conflict": "サーバーの現在の状態と食い違っています（名前が使用中、または変更がすでに進行中）。更新してからもう一度試してください。",
         "signedOut": "サーバーがこのランチャーをサインアウトしました。もう一度サインインしてください。"
       }
+    },
+    "characters": {
+      "lookFromPreset": "プリセットどおり",
+      "lookCaptured": "取り込んだまま",
+      "lookOwn": "プレイヤー本人のもの",
+      "lookHintCaptured": "選んだ部分は、プレイヤーの参加時に取り込んだ外見を置き換えます。残りは取り込んだままです。プリセットはすべての部分を設定します。",
+      "lookHintOwn": "選んだ部分は、参加時にプレイヤー本人の外見を置き換えます。残りは本人のままです。プリセットはすべての部分を設定します。",
+      "lookUnknown": "このランチャーが知らない名前です (新しいゲームのもの?): {names}。サーバーが確認します。",
+      "lookEmpty": "少なくとも1つの部分を選ぶか、先にキャラクターを取り込んでください。"
     }
   },
   "play": {
@@ -7322,7 +7331,8 @@
         "removeItems": "アイテムを削除（{count}）",
         "addItems": "アイテムを追加（{count}）",
         "removeKnowledge": "知識を削除（{count}）",
-        "changeKnowledge": "知識を変更"
+        "changeKnowledge": "知識を変更",
+        "changeLook": "外見を変更"
       },
       "discard": "破棄",
       "backups": "バックアップ",
@@ -7360,7 +7370,49 @@
       "equipment": "装備",
       "inventory": "バックパック",
       "skills": "スキル",
-      "knowledge": "知識"
+      "knowledge": "知識",
+      "appearance": "外見"
+    },
+    "look": {
+      "body": "体型",
+      "preset": "プリセット",
+      "skin": "肌の色",
+      "hair": "髪型",
+      "hairColor": "髪の色",
+      "beard": "ひげ",
+      "beardColor": "ひげの色",
+      "eyeBrows": "眉の色",
+      "eyes": "目の色",
+      "voice": "声",
+      "locked": "ゲーム内で知識により解放",
+      "foreign": "ゲームのリストにありません",
+      "layerFieldHint": "ゲーム内ではこの部分にMODの外見が重なります",
+      "inGame": "ゲーム内: {value}",
+      "unreadable": "このセーブの外見を読み取れません。",
+      "hint": "ここにあるものはすべてゲーム本来のもので、MODなしで表示されます。プリセットはすべての部分を設定します。",
+      "summary": "外見の概要",
+      "closeGame": "保存するにはEnshroudedを閉じてください",
+      "closeGameBody": "保存時はEnshroudedを閉じておく必要があります。ゲームが変更を上書きしてしまいます。",
+      "fromMod": "MOD",
+      "layerUnreadable": "このキャラクターのKilnのMOD外見を読み取れません ({reason})。そのまま残ります。",
+      "layerTitle": "MODの外見",
+      "layerBody": "KilnはこれらのMODの外見をゲームの外見の上に表示します。部分にゲームの外見を選ぶと、そこからMODの外見が外れます。",
+      "layerClear": "MODの外見を外す",
+      "backupNote": "保存のたびに先にキャラクターをバックアップします。MODの外見を外すときは、そのKilnデータもバックアップします。",
+      "female": "女性",
+      "male": "男性",
+      "bodyN": "体型 {n}",
+      "none": "なし",
+      "noColour": "色なし",
+      "npcPreset": "村人のプリセット ({id})",
+      "unknown": "不明 ({id})",
+      "modValue": "MODの外見 ({id})",
+      "presetN": "プリセット {n}",
+      "voiceN": "声 {n}",
+      "styleN": "スタイル {n}",
+      "colourN": "色 {n}",
+      "cannotDraw": "この外見はMODなしではゲームで表示できません ({fields})。ゲーム本来の外見から選んでください。",
+      "layerGone": "このキャラクターのKilnデータが変わりました。セーブを読み込み直してください。"
     },
     "backups": {
       "title": "{nome} のバックアップ",

@@ -17,6 +17,10 @@ import capacities from "../editor/data/backpack-capacities.json";
 import { readExactCharacter, writeItemRecord } from "../editor/shared/character-exact.mjs";
 // @ts-ignore
 import { inventoryWitness } from "../editor/shared/storage-witness.mjs";
+// @ts-ignore
+import { encodeLook } from "../editor/shared/character-look.mjs";
+// @ts-ignore
+import { lookCatalog, lookFromPreset } from "../editor/kiln/looks.js";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 type Reject = (code: KilnError["code"], message: string) => never;
@@ -50,6 +54,15 @@ interface Character {
   /** Worn pieces, by their bit in the equipment mask (0-4 appearance, 5-9 armour, 10-15 rings, shield, hook, glider, backpack). */
   worn: [number, Omit<Entry, "slot">][];
   main: Entry[]; extra: Entry[]; knowledge: [number, number][];
+  /** The creator's preset (its number) the character was made from: the block's first 38 bytes (shared/character-look.mjs). */
+  preset?: number;
+}
+
+/** The look bytes of a character made from the creator's preset `n` (data/character-looks.json). */
+function lookBytes(n: number | undefined): Buffer {
+  const catalog = lookCatalog();
+  const preset = catalog.creatorPresets.find((p: { n: number }) => p.n === n);
+  return preset ? Buffer.from(encodeLook(lookFromPreset(preset.id, catalog))) : Buffer.alloc(38);
 }
 
 /** The player_character block: the layout parseCharacter reads (opaque parts are zeros; 11 free equipment places). */
@@ -68,7 +81,7 @@ function characterBlock(c: Character): Buffer {
   const extraPages = Math.ceil(((capacities as Record<string, number>)[backpack?.debug ?? ""] ?? 0) / 8);
   const between = Buffer.from([0, 0, 1, 0, 0x05, c.main.length, extraPages, c.extra.length]);
   return Buffer.concat([
-    Buffer.alloc(0x3a), top, skills, mid,
+    lookBytes(c.preset), Buffer.alloc(0x3a - 38), top, skills, mid,
     ...worn.map(([, e], i) => entry({ ...e, slot: i })), between,
     ...[...c.main].sort((a, b) => a.slot - b.slot).map(entry), ...c.extra.map(entry),
     Buffer.alloc(22),
@@ -143,12 +156,14 @@ const ITEM = {
 };
 /** An item id no table has (a stack of a Kiln mod that is gone). */
 export const UNKNOWN_ITEM = 0x7f00abcd;
+/** A mod's hairstyle (no game list has it): Brienne's look layer. */
+export const MOD_HAIR = 0x7f00beef;
 const socket = (gem: number, level: number) => Buffer.from([gem & 0xff, (gem >>> 8) & 0xff, (gem >>> 16) & 0xff, (gem >>> 24) & 0xff, level]).toString("hex");
 const armour = (itemId: number, level: number, rarity: number, upgrades = 0) => ({ itemId, count: 1, level: level + upgrades, maxUpgrades: rarity, upgrades });
 
 function aldric(know: string[]): Character {
   return {
-    name: "Aldric", level: 25, xp: 1200,
+    name: "Aldric", level: 25, xp: 1200, preset: 1,
     // connected to the root (Spark): Spirit, Giant Slayer Hook, Mage Apprentice 2/3, Intelligence, Bone to Ash
     skills: [[31613866, 1], [29426941, 1], [3166875476, 2], [2378964554, 1], [1407590399, 1]],
     worn: [
@@ -185,7 +200,7 @@ function aldric(know: string[]): Character {
 
 function brienne(know: string[]): Character {
   return {
-    name: "Brienne", level: 3, xp: 40, skills: [],
+    name: "Brienne", level: 3, xp: 40, skills: [], preset: 2,
     worn: [[14, { itemId: ITEM.glider1, count: 1 }], [15, { itemId: ITEM.tinyBackpack, count: 1 }]],
     main: [{ slot: 0, itemId: ITEM.metalScraps, count: 5 }, { slot: 1, itemId: ITEM.wetBoot, count: 1 }],
     extra: [],
@@ -195,7 +210,7 @@ function brienne(know: string[]): Character {
 
 function mordred(know: string[]): Character {
   const c = aldric(know);
-  return { ...c, name: "Mordred", level: 20, main: [...c.main.filter((e) => e.slot !== 9), { slot: 9, itemId: UNKNOWN_ITEM, count: 12 }], knowledge: c.knowledge.slice(0, 200) };
+  return { ...c, name: "Mordred", preset: 3, level: 20, main: [...c.main.filter((e) => e.slot !== 9), { slot: 9, itemId: UNKNOWN_ITEM, count: 12 }], knowledge: c.knowledge.slice(0, 200) };
 }
 
 // ---------------------------------------------------------------- the commands
@@ -238,6 +253,11 @@ export function editorMockHandlers(reject: Reject, gameRunning: () => boolean): 
         mods: { "kiln-items": { storage: { v: 1, character, revision: 5, current, history: [], quarantine: [] } } } }));
     }
     await make("character1.ksd", brienne(know), 3600_000);
+    // Brienne wears a mod's hairstyle: Kiln's look layer in her carried data (kiln/data/characters/<id>.json)
+    const character = "01010101-0101-0101-0101-010101010101";
+    storageTexts.set(`${saveDir}/character1.ksd`, JSON.stringify({ format: 1, character, revision: 4, mods: {
+      "other-mod": { keep: 1 },
+      "kiln-looks": { look: { Body: null, Voice: 0, Preset: 0, Hair: MOD_HAIR, Beard: 0, HairColor: 0, BeardColor: 0, Skin: 0, EyeBrows: 0, Eyes: 0 } } } }));
     await make("character2.ksd", mordred(know), 7200_000);
     await make("character3.ksd", null, 9000_000, "Cedric");
   })());
@@ -254,6 +274,9 @@ export function editorMockHandlers(reject: Reject, gameRunning: () => boolean): 
   // tests: the game writes a save the editor has open (`file` gets the bytes of `from`, and the time of now)
   if (typeof window !== "undefined") (window as unknown as { __kilnMockEditor?: unknown }).__kilnMockEditor = {
     gameWrote: async (name: string, from: string) => { await prepare(); files.set(`${saveDir}/${name}`, { bytes: file(`${saveDir}/${from}`).bytes, modified: Date.now() }); },
+    /** Kiln's carried data for a save (the sidecar's text), and the save's bytes. */
+    sidecar: (name: string) => storageTexts.get(`${saveDir}/${name}`) ?? null,
+    save: (name: string) => Array.from(files.get(`${saveDir}/${name}`)?.bytes ?? []),
   };
   return {
     editor_list_saves: async () => {
@@ -316,6 +339,23 @@ export function editorMockHandlers(reject: Reject, gameRunning: () => boolean): 
       const sidecar = JSON.parse(r.expectedSidecar), storage = JSON.parse(r.storage);
       sidecar.revision = Math.max(sidecar.revision, storage.revision) + 1;
       sidecar.mods["kiln-items"].storage = storage;
+      storageTexts.set(r.path, JSON.stringify(sidecar));
+      files.set(r.path, { bytes: Uint8Array.from(r.data), modified: Date.now() });
+      return { backup };
+    },
+    editor_look_write: (a) => {
+      if (gameRunning()) reject("game_running", "quit Enshrouded before saving");
+      const r = a.request as { path: string; expectedSave: number[]; expectedSidecar: string; data: number[]; look: string | null };
+      if (Buffer.compare(Buffer.from(file(r.path).bytes), Buffer.from(r.expectedSave)) || storageTexts.get(r.path) !== r.expectedSidecar) reject("refused", "character or Kiln's data changed; read it again");
+      const sidecar = JSON.parse(r.expectedSidecar);
+      const old = sidecar.mods?.["kiln-looks"]?.look ?? reject("refused", "this character has no Kiln look layer; read it again");
+      const look = r.look ? JSON.parse(r.look) : null;
+      // the editor only takes fields out of the layer (the real backend checks the same)
+      if (look && Object.entries(look).some(([k, v]) => v != null && v !== 0 && old[k] !== v)) reject("invalid_argument", "the editor only takes fields out of Kiln's look layer");
+      const backup = backupNow(r.path);
+      sidecar.revision += 1;
+      if (look && Object.values(look).some((v) => v != null && v !== 0)) sidecar.mods["kiln-looks"].look = look;
+      else { delete sidecar.mods["kiln-looks"].look; if (!Object.keys(sidecar.mods["kiln-looks"]).length) delete sidecar.mods["kiln-looks"]; }
       storageTexts.set(r.path, JSON.stringify(sidecar));
       files.set(r.path, { bytes: Uint8Array.from(r.data), modified: Date.now() });
       return { backup };

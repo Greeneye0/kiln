@@ -56,6 +56,8 @@ export function describeChange(before, next) {
   const action = (key, group = null, count) => ({ label: { key, ...(count === undefined ? {} : { count }) }, group });
   if (before.level !== next.level) return action('changeLevel', 'level');
   if (before.xp !== next.xp) return action('changeXp', 'xp');
+  // Kiln: the Appearance tab (one pick each; a preset sets every field at once)
+  if (!equal(before.look, next.look) || !equal(before.lookLayer, next.lookLayer)) return action('changeLook');
   if (!equal(before.knowledge, next.knowledge)) {
     const removed = (before.knowledge?.length ?? 0) - (next.knowledge?.length ?? 0);
     return removed > 0 ? action('removeKnowledge', null, removed) : action('changeKnowledge');

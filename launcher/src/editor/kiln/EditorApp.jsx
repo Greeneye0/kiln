@@ -16,12 +16,13 @@ import Inventory from './Inventory.jsx';
 import Storage, { StorageRestoreWarning } from './Storage.jsx';
 import Skills from './Skills.jsx';
 import Knowledge from './Knowledge.jsx';
+import Appearance from './Appearance.jsx';
 
 // The editor's UI words are the launcher's. Names resolve from the locally extracted game translations;
 // keep upstream's English mode as the legacy fallback when no extraction is available.
 definirIdioma('en');
 
-export const TABS = [['char', 'editor.tabs.equipment'], ['inv', 'editor.tabs.inventory'], ['skills', 'editor.tabs.skills'], ['know', 'editor.tabs.knowledge'], ['storage', 'playerStorage.tab']];
+export const TABS = [['char', 'editor.tabs.equipment'], ['inv', 'editor.tabs.inventory'], ['skills', 'editor.tabs.skills'], ['know', 'editor.tabs.knowledge'], ['storage', 'playerStorage.tab'], ['look', 'editor.tabs.appearance']];
 
 /** The page's one live sentence (the Deck screen says the same). */
 export function sayOf(s) {
@@ -160,6 +161,7 @@ export default function EditorApp() {
             {tab === 'skills' && <Skills model={model} setModel={setModel} />}
             {tab === 'know' && <Knowledge model={model} setModel={setModel} />}
             {tab === 'storage' && <Storage model={model} />}
+            {tab === 'look' && <Appearance model={model} setModel={setModel} />}
           </div>
         </>
       )}

@@ -3867,6 +3867,15 @@
         "conflict": "这与服务器当前的状态冲突（名称已被使用，或已有更改正在进行）。请刷新后再试。",
         "signedOut": "服务器已将此启动器登出。请重新登录。"
       }
+    },
+    "characters": {
+      "lookFromPreset": "按预设",
+      "lookCaptured": "保持捕获时的样子",
+      "lookOwn": "玩家自己的",
+      "lookHintCaptured": "玩家加入时，所选部分会替换捕获的外观；其余部分保持捕获时的样子。预设会设置所有部分。",
+      "lookHintOwn": "玩家加入时，所选部分会替换其自己的外观；其余部分保持不变。预设会设置所有部分。",
+      "lookUnknown": "此启动器不认识这些名称（来自更新的游戏？）：{names}。服务器会检查它们。",
+      "lookEmpty": "请至少选择一个部分，或先捕获一个角色。"
     }
   },
   "play": {
@@ -7867,7 +7876,8 @@
         "removeItems": "移除物品（{count}）",
         "addItems": "添加物品（{count}）",
         "removeKnowledge": "移除知识（{count}）",
-        "changeKnowledge": "更改知识"
+        "changeKnowledge": "更改知识",
+        "changeLook": "更改外观"
       },
       "discard": "放弃更改",
       "backups": "备份",
@@ -7905,7 +7915,49 @@
       "equipment": "装备",
       "inventory": "背包",
       "skills": "技能",
-      "knowledge": "知识"
+      "knowledge": "知识",
+      "appearance": "外观"
+    },
+    "look": {
+      "body": "体型",
+      "preset": "预设",
+      "skin": "肤色",
+      "hair": "发型",
+      "hairColor": "发色",
+      "beard": "胡须",
+      "beardColor": "胡须颜色",
+      "eyeBrows": "眉毛颜色",
+      "eyes": "眼睛颜色",
+      "voice": "声音",
+      "locked": "在游戏中通过知识解锁",
+      "foreign": "不在游戏的列表中",
+      "layerFieldHint": "游戏中此部分上会显示模组外观",
+      "inGame": "游戏中：{value}",
+      "unreadable": "无法读取此存档的外观。",
+      "hint": "这里的一切都来自游戏本身：游戏无需模组即可显示。预设会设置所有部分。",
+      "summary": "外观概要",
+      "closeGame": "关闭 Enshrouded 后再保存",
+      "closeGameBody": "保存时必须关闭 Enshrouded：游戏会覆盖这次更改。",
+      "fromMod": "模组",
+      "layerUnreadable": "无法读取此角色的 Kiln 模组外观（{reason}）。它们保持原样。",
+      "layerTitle": "模组外观",
+      "layerBody": "Kiln 会在游戏外观之上显示这些模组的外观。为某个部分选择游戏外观后，该部分的模组外观会被移除。",
+      "layerClear": "移除模组外观",
+      "backupNote": "每次保存前都会先备份角色；移除模组外观时，也会备份其 Kiln 数据。",
+      "female": "女性",
+      "male": "男性",
+      "bodyN": "体型 {n}",
+      "none": "无",
+      "noColour": "无颜色",
+      "npcPreset": "村民预设（{id}）",
+      "unknown": "未知（{id}）",
+      "modValue": "模组外观（{id}）",
+      "presetN": "预设 {n}",
+      "voiceN": "声音 {n}",
+      "styleN": "样式 {n}",
+      "colourN": "颜色 {n}",
+      "cannotDraw": "没有模组时游戏无法显示此外观（{fields}）。请从游戏自带的外观中选择。",
+      "layerGone": "此角色的 Kiln 数据已更改。请重新读取存档。"
     },
     "backups": {
       "title": "{nome} 的备份",

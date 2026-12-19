@@ -244,6 +244,7 @@ pub fn run() {
             commands::editor::editor_open_backups,
             commands::editor::editor_storage_read,
             commands::editor::editor_return_storage,
+            commands::editor::editor_look_write,
             commands::server::server_list,
             commands::server::server_get,
             commands::server::server_create,

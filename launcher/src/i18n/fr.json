@@ -3619,6 +3619,15 @@
         "conflict": "Cela entre en conflit avec l'état actuel du serveur (un nom déjà pris, ou un changement déjà en cours). Actualisez et réessayez.",
         "signedOut": "Le serveur a déconnecté ce launcher. Reconnectez-vous."
       }
+    },
+    "characters": {
+      "lookFromPreset": "Selon le préréglage",
+      "lookCaptured": "Comme capturé",
+      "lookOwn": "Celle du joueur",
+      "lookHintCaptured": "Les parties choisies remplacent l'apparence capturée quand un joueur rejoint ; le reste reste tel que capturé. Un préréglage change toutes les parties.",
+      "lookHintOwn": "Les parties choisies remplacent l'apparence du joueur quand il rejoint ; le reste reste la sienne. Un préréglage change toutes les parties.",
+      "lookUnknown": "Noms inconnus de ce launcher (d'un jeu plus récent ?) : {names}. Le serveur les vérifie.",
+      "lookEmpty": "Choisissez au moins une partie, ou capturez d'abord un personnage."
     }
   },
   "play": {
@@ -7496,7 +7505,8 @@
         "removeItems": "Retirer des objets ({count})",
         "addItems": "Ajouter des objets ({count})",
         "removeKnowledge": "Retirer des connaissances ({count})",
-        "changeKnowledge": "Modifier les connaissances"
+        "changeKnowledge": "Modifier les connaissances",
+        "changeLook": "Modifier l'apparence"
       },
       "discard": "Abandonner",
       "backups": "Copies de secours",
@@ -7535,7 +7545,49 @@
       "equipment": "Équipement",
       "inventory": "Sac à dos",
       "skills": "Compétences",
-      "knowledge": "Connaissances"
+      "knowledge": "Connaissances",
+      "appearance": "Apparence"
+    },
+    "look": {
+      "body": "Morphologie",
+      "preset": "Préréglage",
+      "skin": "Couleur de peau",
+      "hair": "Coiffure",
+      "hairColor": "Couleur des cheveux",
+      "beard": "Barbe",
+      "beardColor": "Couleur de la barbe",
+      "eyeBrows": "Couleur des sourcils",
+      "eyes": "Couleur des yeux",
+      "voice": "Voix",
+      "locked": "Débloqué par la connaissance en jeu",
+      "foreign": "Absent des listes du jeu",
+      "layerFieldHint": "En jeu, l'apparence d'un mod s'affiche par-dessus cette partie",
+      "inGame": "En jeu : {value}",
+      "unreadable": "L'apparence de cette sauvegarde est illisible.",
+      "hint": "Tout ce qui est ici vient du jeu : il l'affiche sans mod. Un préréglage change toutes les parties.",
+      "summary": "Résumé de l'apparence",
+      "closeGame": "Fermez Enshrouded pour enregistrer",
+      "closeGameBody": "Enshrouded doit être fermé pendant l'enregistrement : le jeu écraserait la modification.",
+      "fromMod": "mod",
+      "layerUnreadable": "Les apparences de mods de Kiln pour ce personnage sont illisibles ({reason}). Elles restent telles quelles.",
+      "layerTitle": "Apparences de mods",
+      "layerBody": "Kiln affiche l'apparence de ces mods par-dessus celle du jeu. Choisir une apparence du jeu pour une partie y retire celle du mod.",
+      "layerClear": "Retirer les apparences de mods",
+      "backupNote": "Chaque enregistrement sauvegarde d'abord le personnage, et aussi ses données Kiln quand des apparences de mods sont retirées.",
+      "female": "Féminin",
+      "male": "Masculin",
+      "bodyN": "Corps {n}",
+      "none": "Aucune",
+      "noColour": "Aucune couleur",
+      "npcPreset": "Préréglage de villageois ({id})",
+      "unknown": "Inconnu ({id})",
+      "modValue": "Apparence de mod ({id})",
+      "presetN": "Préréglage {n}",
+      "voiceN": "Voix {n}",
+      "styleN": "Style {n}",
+      "colourN": "Couleur {n}",
+      "cannotDraw": "Le jeu ne peut pas afficher cette apparence sans mod ({fields}). Choisissez parmi les apparences du jeu.",
+      "layerGone": "Les données Kiln de ce personnage ont changé. Relisez la sauvegarde."
     },
     "backups": {
       "title": "Copies de secours de {nome}",

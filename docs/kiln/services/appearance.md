@@ -273,6 +273,26 @@ follows `height`), each finite and above 0. A shape alone keeps the character's 
 character's look layer when the upload is committed, after the named looks; without a `shape` the character keeps the
 one it has. A captured profile carries the character's shape.
 
+The launcher's server character profile editor sets these by tiles (Servers > Characters > a profile > Appearance >
+Set): a preset tile, colour swatches, hairstyle and beard tiles, body type and voice, each with an "as it is" tile that
+leaves the field to the capture, the preset or the player. It writes the names above (styles by their full name, "Hair:
+Pony Bun"). Kiln's style names repeat for five hairstyles and four beards (four "Pony Bun"s) and `FindStyle` takes the
+first of a name, so the editor names each later one by its item id in hex without `0x` ("910b2b2d"), which `FindStyle`
+also reads: every style can be picked. (A repeated style whose id is all digits would have no name a server takes; no
+such style exists today.)
+
+## In the launcher's save editor
+
+The save editor (the launcher's Editor page, and the Deck's) has an Appearance tab: the creator's choices as tiles, from
+Kiln.Visuals' table of the selected install's game build (`launcher/src/editor/data/character-looks.json`, made offline by
+`launcher/scripts/gen-character-looks.ts`; never from a running game). Every tile is a look of the game's own lists, so
+an edited save always holds a look the game draws without mods: the editor and the launcher's `editor_write_save` both
+refuse a changed part whose id no list has (`kiln_manage::saves::editor_look`). Parts the save already had stay as they
+are. A mod's look in Kiln's layer (below) shows beside its part; picking a game look for that part takes it out of the
+layer, as `Appearance.Set` does, and "Remove mod looks" takes them all out. The layer is written with the save
+(`editor_look_write`: the game closed, both files compared with what was read, both backed up, the layer first, its
+sidecar's `revision` one higher so a server takes the copy). The editor never adds a mod's look.
+
 ## The byte forms
 
 For tools that read saves (the launcher's save editor, `crates/kiln-manage/src/saves.rs`): `CharacterLook.Decode` and
