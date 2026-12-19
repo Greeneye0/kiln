@@ -11,9 +11,10 @@
 // stop: data-deck-id). The lists are the game's (looks.js, data/character-looks.json); a pick only ever writes an id the
 // game's own lists have (owner pick D1: a game without a mod must still draw the body). In the save editor Kiln's look
 // layer (a mod's look the game's bytes cannot hold, carried in kiln/data/characters/<id>.json) is shown with its mod's
-// name and icon and is only ever taken off: picking a game look for a field the layer sets takes that field out of the
-// layer, as Kiln's Appearance.Set does; a preset sets the game's look beneath and keeps the mod looks (each comes off by
-// its own Take off); the layer's body size (Shape) is shown and kept as it is.
+// name and icon. Kiln's tabs put mod looks on (mod-looks.js: the enabled mods' races, colours, hairstyles and beards, as
+// Kiln's Appearance.Set does: the bytes keep a game look under each), body parts (a mod's, the game's, or none) and a
+// body size; each comes off by its own Take off. Picking a game look for a field the layer sets takes that field out of
+// the layer, as Kiln does; a game preset sets the game's look beneath and keeps the mod looks.
 import React from 'react';
 import { Banner, Button } from '../../ui';
 import { currentLocale, t, useLanguage } from '../../i18n';
@@ -22,15 +23,18 @@ import { ASSET_BASE } from '../src/platform.js';
 import { items as gameItems } from '../src/gamedata.js';
 import { gridKey, useEditorEnv } from './env.jsx';
 import { readOnly, useSession } from './session.js';
-import { COLOR_FIELDS, PROFILE_FIELDS, gameKnows, lookCatalog, lookLabel, profileName, resolveProfileName, setLookBuild, styleName,
+import { COLOR_FIELDS, PROFILE_FIELDS, gameKnows, gameParts, lookCatalog, lookLabel, profileName, resolveProfileName, setLookBuild, styleName,
   swatch, viewOf, voiceBody, withPreset, hexId } from './looks.js';
-import { clearLayer, decodeLook, layerEmpty, layerFields, layerParts, overLook } from '../shared/character-look.mjs';
+import { ID_FIELDS, clearLayer, decodeLook, layerEmpty, layerFields, layerParts, overLook, shapeOf, withPart, withShape } from '../shared/character-look.mjs';
+import { MIN_KILN, modGroups, pendingMods, pickModField, pickRace, presetLook, runtimeReads, useModLooks } from './mod-looks.js';
 import { gameName } from './game-names.js';
 import { lookArt } from './look-art.js';
+import { lookDataUrl } from './look-parts.js';
 import { FigureIcon, LookViewport } from './LookViewport.jsx';
 import { useGame, useGameStatus, useLibrary } from '../../api/hooks';
 import { useCharacterPreview } from '../../components/CharacterPreview';
 import { currentBuild } from '../../shell/gameBuild';
+import { useNavigate } from 'react-router-dom';
 import { EMBLEMS, ModIcon, iconRef } from '../../shell/modIcons';
 
 const two = (n) => String(n).padStart(2, '0');
@@ -165,6 +169,16 @@ export function sceneOf(catalog, look) {
   return {
     colors: { skin: swatch(catalog, 'skin', look?.skin), hair: swatch(catalog, 'hairColor', look?.hairColor), beard: swatch(catalog, 'beardColor', look?.beardColor),
       eyeBrows: swatch(catalog, 'eyeBrows', look?.eyeBrows), eyes: swatch(catalog, 'eyes', look?.eyes) },
+    styles: { hair: drawnStyle(catalog, 'hair', look?.hair), beard: drawnStyle(catalog, 'beard', look?.beard) },
+  };
+}
+
+/** sceneOf with a mod's colours too (their own colour, from looks.json). */
+export function sceneWith(catalog, look, mods) {
+  const sw = (f, v) => swatch(catalog, f, v) ?? mods?.colors.get(v >>> 0)?.hex ?? null;
+  return {
+    colors: { skin: sw('skin', look?.skin), hair: sw('hairColor', look?.hairColor), beard: sw('beardColor', look?.beardColor),
+      eyeBrows: sw('eyeBrows', look?.eyeBrows), eyes: sw('eyes', look?.eyes) },
     styles: { hair: drawnStyle(catalog, 'hair', look?.hair), beard: drawnStyle(catalog, 'beard', look?.beard) },
   };
 }
@@ -344,28 +358,45 @@ export function ModCard({ pic, name, mod, onTakeOff, disabled, deckId, field }) 
   );
 }
 
-/** The picture of a field's value on a mod card: the swatch or style picture when the game knows it, a mod item's icon,
- *  else the tab's picture. */
-function modPic(catalog, field, value) {
+/** The picture of a field's value on a mod card: the swatch or style picture when the game knows it, a mod's own (its
+ *  colour, its picture, the game style it is like, its item's icon), else the tab's picture. `ml`: the mod's look in
+ *  looks.json, when Kiln has read it. */
+function modPic(catalog, field, value, ml = null) {
   if (COLOR_FIELDS.includes(field) && swatch(catalog, field, value)) return <span className="ke-mc-sw" style={{ '--sw': swatch(catalog, field, value) }} />;
   if ((field === 'hair' || field === 'beard') && gameKnows(catalog, field, value) && value) return <Art src={lookArt(field, value)}><Glyph id={field} /></Art>;
+  const glyph = <Glyph id={field === 'preset' ? 'body' : field} />;
+  if (ml?.hex) return <span className="ke-mc-sw" style={{ '--sw': ml.hex }} />;
+  if (ml?.preview) return <Art src={artUrl(ml.preview)}>{glyph}</Art>;
+  if (ml?.base && catalog.entry(field, ml.base)) return <Art src={lookArt(field, ml.base)}>{glyph}</Art>;
   const it = gameItems[String(value >>> 0)];
-  if (it?.modded && it.icon) return <Art src={`${ASSET_BASE}${it.icon}`}><Glyph id={field === 'preset' ? 'body' : field} /></Art>;
-  return <Glyph id={field === 'preset' ? 'body' : field} />;
+  if (it?.modded && it.icon) return <Art src={`${ASSET_BASE}${it.icon}`}>{glyph}</Art>;
+  return glyph;
 }
 
-/** Kiln's look layer on a save as cards: {field: {pic, name, mod}}. A value the game knows by its own name; a mod's
- *  hairstyle or beard (an item of the mod overlay) by the item's name and mod; else what it is ("A mod's skin colour"). */
-function layerCards(catalog, layer, modInfo) {
+/** A mod's look of a field in looks.json (a race, a colour, a hairstyle or beard), or null. */
+function modLookOf(modLooks, field, value) {
+  if (!modLooks || !value) return null;
+  if (field === 'preset') return modLooks.presets.get(value >>> 0) ?? null;
+  if (COLOR_FIELDS.includes(field)) return modLooks.colors.get(value >>> 0) ?? null;
+  if (field === 'hair' || field === 'beard') return modLooks.items.get(value >>> 0) ?? null;
+  return null;
+}
+
+/** Kiln's look layer on a save as cards: {field: {pic, name, mod}}. A value the game knows by its own name; a mod's look
+ *  Kiln has read (looks.json) by its name and mod; a mod's hairstyle or beard of the mod overlay by the item's name and
+ *  mod; else what it is ("A mod's skin colour"). */
+function layerCards(catalog, layer, modInfo, modLooks = null) {
   const out = {};
   for (const f of layerFields(layer)) {
     const v = f === 'body' ? layer.body : layer[f];
     const it = gameItems[String(v >>> 0)];
+    const ml = modLookOf(modLooks, f, v);
     let name, mod = null;
     if (gameKnows(catalog, f, v)) name = f === 'hair' || f === 'beard' ? styleName(t, catalog, f, v, gameItem) : COLOR_FIELDS.includes(f) ? t(`editor.look.${f}`) : lookLabel(t, catalog, f, v);
+    else if (ml) { name = lookName(ml); mod = ml.mod ? modInfo(ml.mod) : null; }
     else if (it?.modded) { name = gameItem(v) || it.en; mod = modInfo(it.mod); }
     else name = t(`editor.look.modKinds.${f}`);
-    out[f] = { pic: modPic(catalog, f, v), name, mod };
+    out[f] = { pic: modPic(catalog, f, v, ml), name, mod };
   }
   return out;
 }
@@ -412,28 +443,11 @@ function Empty({ tab, line }) {
 
 const pct = (f) => `${Math.round(f * 100)}%`;
 
-/** The body size beside the game's: two figures on one floor, the game's dashed. */
-function SizeView({ look, scene, shape }) {
-  const h = shape?.height ?? 1, w = shape?.width ?? h;
-  return (
-    <div className="ke-size" data-testid="look-size">
-      <figure className="ke-size-fig">
-        <span className="ke-size-pic"><FigureIcon view="tall" look={look} ghost /></span>
-        <figcaption>{t('editor.look.gameSize')}</figcaption>
-      </figure>
-      <figure className="ke-size-fig on">
-        <span className="ke-size-pic"><FigureIcon view="tall" look={look} colors={scene.colors} styles={scene.styles} shape={shape} /></span>
-        <figcaption><b>{pct(h)}</b>{w !== h && <span>{t('editor.look.widthN', { n: pct(w) })}</span>}</figcaption>
-      </figure>
-    </div>
-  );
-}
-
 const HEIGHTS = [0.8, 0.9, 1, 1.1, 1.25];
 const WIDTHS = [0.85, 1, 1.15];
 
 /** A profile's body size as figure tiles: height, then width (a width left out follows the height). */
-function SizeTiles({ value, onChange, disabled, look, scene, keepWord, labelledBy }) {
+function SizeTiles({ value, onChange, disabled, look, scene, keepWord, labelledBy, id = 'profile-look' }) {
   const shape = value ?? null;
   // a size without a height has the game's (Kiln reads 1); a width left out follows the height
   const h = shape ? shape.height ?? 1 : undefined, w = shape?.width;
@@ -452,7 +466,7 @@ function SizeTiles({ value, onChange, disabled, look, scene, keepWord, labelledB
           const label = `${t(k === 'height' ? 'editor.look.height' : 'editor.look.width')} ${pct(x)}`;
           return (
             <button key={x} type="button" className={'ke-lt size' + (now === x ? ' on' : '')} aria-pressed={now === x} aria-label={label} title={label}
-              data-editor-cell="" data-deck-id={`profile-look-${k}-${Math.round(x * 100)}`} disabled={disabled} onKeyDown={gridKey} onClick={() => set(k, x)}>
+              data-editor-cell="" data-deck-id={`${id}-${k}-${Math.round(x * 100)}`} disabled={disabled} onKeyDown={gridKey} onClick={() => set(k, x)}>
               <span className="ke-lt-pic"><FigureIcon view="tall" look={look} colors={scene.colors} styles={scene.styles} shape={s} /></span>
               <span className="ke-lt-word">{pct(x)}</span>
             </button>
@@ -463,7 +477,7 @@ function SizeTiles({ value, onChange, disabled, look, scene, keepWord, labelledB
   };
   const keepTile = (k, word, on, onClick) => (
     <button type="button" className={'ke-lt size keep' + (on ? ' on' : '')} aria-pressed={on} aria-label={word} title={word}
-      data-editor-cell="" data-deck-id={`profile-look-${k}-keep`} disabled={disabled} onKeyDown={gridKey} onClick={onClick}>
+      data-editor-cell="" data-deck-id={`${id}-${k}-keep`} disabled={disabled} onKeyDown={gridKey} onClick={onClick}>
       <Keep /><span className="ke-lt-word">{word}</span>
     </button>
   );
@@ -475,6 +489,160 @@ function SizeTiles({ value, onChange, disabled, look, scene, keepWord, labelledB
       {tiles('width', WIDTHS, w, keepTile('width', t('editor.look.widthFollows'), w == null, () => set('width', null)))}
     </>
   );
+}
+
+// ---- putting mod looks on (the save editor) ----
+
+/** The body part slots of Kiln's look layer (Kiln.Visuals BodyPartSlot; hair and beard have tabs of their own). */
+const PART_SLOTS = ['Head', 'EyeBrow', 'Neck', 'Collar', 'Chest', 'Waist', 'Crotch', 'UpperArms', 'LowerArms', 'Hands', 'UpperLegs', 'LowerLegs', 'Feet'];
+const sameSlot = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+const COLOR_ORDER = ['skin', 'hairColor', 'beardColor', 'eyes', 'eyeBrows'];
+/** A look's name: its own, else its block's made readable ("character-looks:ember-skin" -> "Ember skin"). */
+const lookName = (e) => e.displayName || e.name || readable(String(e.key ?? '').split(':').slice(1).join(':')) || hexId(e.id);
+/** A game body part's name: the game's own text for its item, else the table's without its slot ("Head: Old" -> "Old"). */
+const partWord = (p) => gameItem(p.id) || String(p.name ?? '').replace(/^[^:]+:\s*/, '');
+/** A mod look's picture url (looks.json's are the editor art's; asked past the cache once new art came). */
+const artUrl = (rel) => lookDataUrl(`${ASSET_BASE}${rel}`);
+
+/** A tile that puts a mod's look (or a body part) on: its picture and name, `on` while the character wears it. */
+function AddTile({ kind, name, on, locked, disabled, deckId, dataKey, onPick, sw, children }) {
+  const title = [name, locked && t('editor.look.locked')].filter(Boolean).join(' · ');
+  return (
+    <button type="button" className={`ke-lt ${kind} add` + (on ? ' on' : '')} aria-pressed={!!on} aria-label={title} title={title} data-editor-cell=""
+      data-deck-id={deckId} data-look-add={dataKey} disabled={disabled} onKeyDown={gridKey} onClick={onPick} style={sw ? { '--sw': sw } : undefined}>
+      {children}
+      {locked && <Lock />}
+    </button>
+  );
+}
+
+/** One row of tiles under its title. */
+function AddRow({ title, kind, children }) {
+  const uid = React.useId();
+  return <>
+    <h5 className="ke-lg-title" id={uid}>{title}</h5>
+    <div className={'ke-lg ' + kind} data-editor-grid="" role="group" aria-labelledby={uid}>{children}</div>
+  </>;
+}
+
+/** One sentence: the game's Kiln runtime is older than one that reads these looks; the Runtime page updates it. */
+function RuntimeLine({ need }) {
+  const navigate = useNavigate();
+  return (
+    <div className="ke-add-line warn" role="note" data-testid="look-runtime-old">
+      <p>{t('editor.look.runtimeOld', { version: need })}</p>
+      <Button size="s" data-deck-id="look-open-runtime" onClick={() => navigate('/runtime')}>{t('common.openRuntime')}</Button>
+    </div>
+  );
+}
+
+/** One sentence naming the enabled mods whose looks Kiln has not read yet. */
+function PendingLine({ mods, modInfo }) {
+  if (!mods.length) return null;
+  return <p className="ke-add-line" role="note" data-testid="look-pending">{t('editor.look.pending', { mods: mods.map((m) => modInfo(m.id).name).join(', ') })}</p>;
+}
+
+/** The enabled mods' races, colours, hairstyles and beards as tiles, grouped by mod with its name and icon. */
+function ModLookPicker({ groups, catalog, layer, mods, modInfo, scene, can, disabled, onRace, onField }) {
+  return groups.map((g) => {
+    const mod = modInfo(g.mod.id);
+    const styleTile = (field, it) => {
+      const head = <FigureIcon view="head" look={{ body: field === 'beard' ? 1 : scene.body }} colors={scene.colors}
+        styles={{ hair: field === 'hair' ? lookName(it) : scene.styles.hair, beard: field === 'beard' ? lookName(it) : null }} />;
+      const like = it.base && catalog.entry(field, it.base) ? <Art src={lookArt(field, it.base)}>{head}</Art> : head;
+      return (
+        <AddTile key={it.id} kind="style" name={lookName(it)} on={layer?.[field] === it.id} locked={!!it.unlock} dataKey={it.key}
+          deckId={`look-add-${field}-${hexId(it.id)}`} disabled={disabled || !can(field)} onPick={() => onField(field, it.id)}>
+          <span className="ke-lt-pic">{it.preview ? <Art src={artUrl(it.preview)}>{like}</Art> : like}</span>
+          <span className="ke-lt-n">{lookName(it)}</span>
+        </AddTile>
+      );
+    };
+    return (
+      <section key={g.mod.id} className="ke-add" data-look-mod-group={g.mod.id}>
+        <h4 className="ke-add-head"><ModMark mod={mod} /><span>{mod.name}</span></h4>
+        {g.presets.length > 0 && <AddRow title={t('editor.look.races')} kind="portrait">
+          {g.presets.map((p) => {
+            const pl = presetLook(p);
+            const own = pl ? sceneWith(catalog, pl, mods) : null;
+            const fig = <FigureIcon look={{ body: pl?.body }} colors={own?.colors} styles={own?.styles} ghost={!pl} />;
+            return (
+              <AddTile key={p.id} kind="portrait" name={[lookName(p), p.group].filter(Boolean).join(' · ')} on={layer?.preset === p.id} locked={!!p.unlock}
+                dataKey={p.key} deckId={`look-add-preset-${hexId(p.id)}`} disabled={disabled || !pl || !can('preset')} onPick={() => onRace(p)}>
+                <span className="ke-lt-pic">{p.preview ? <Art src={artUrl(p.preview)}>{fig}</Art> : fig}</span>
+                <span className="ke-lt-n">{lookName(p)}</span>
+              </AddTile>
+            );
+          })}
+        </AddRow>}
+        {COLOR_ORDER.filter((f) => g.colors[f]?.length).map((f) => (
+          <AddRow key={f} title={t(`editor.look.${f}`)} kind="swatch">
+            {g.colors[f].map((c) => (
+              <AddTile key={c.id} kind="swatch" name={lookName(c)} on={layer?.[f] === c.id} locked={!!c.unlock} dataKey={`${f}:${c.key}`} sw={c.hex}
+                deckId={`look-add-${f}-${hexId(c.id)}`} disabled={disabled || !can(f)} onPick={() => onField(f, c.id)}>
+                <span className="ke-lt-sw" aria-hidden="true" />
+              </AddTile>
+            ))}
+          </AddRow>
+        ))}
+        {['hair', 'beard'].filter((f) => g[f].length).map((f) => (
+          <AddRow key={f} title={t(`editor.look.${f}`)} kind="style">{g[f].map((it) => styleTile(f, it))}</AddRow>
+        ))}
+      </section>
+    );
+  });
+}
+
+/** The body parts: a slot strip (each slot's place on a small figure), then the slot's choices: the game's part (none
+ *  set), none (the slot hidden), the mods' parts and the game's own. */
+function PartPicker({ layer, modParts, modInfo, can, disabled, onPick }) {
+  const slots = PART_SLOTS.filter((s) => gameParts(s).length || modParts.some((p) => sameSlot(p.slot, s)));
+  const [slot, setSlot] = React.useState(slots[0] ?? 'Head');
+  const uid = React.useId();
+  const now = (s) => layerParts(layer).find(([x]) => sameSlot(x, s))?.[1] ?? null;
+  const value = now(slot);
+  const off = disabled || !can('parts');
+  const word = partName(slot);
+  return <>
+    <div className="ke-lg slots" data-editor-grid="" role="group" aria-label={t('editor.look.tabs.parts')} data-testid="look-part-slots">
+      {slots.map((s) => (
+        <button key={s} type="button" className={'ke-lt slot' + (s === slot ? ' on' : '')} aria-pressed={s === slot} aria-label={partName(s)} title={partName(s)}
+          data-editor-cell="" data-deck-id={`look-slot-${s}`} data-look-slot={s} onKeyDown={gridKey} onClick={() => setSlot(s)}>
+          <span className="ke-lt-pic"><SlotFigure slot={s} /></span>
+          <span className="ke-lt-word">{partName(s)}</span>
+          {now(s) != null && <span className="ke-le-mark" aria-hidden="true" />}
+        </button>
+      ))}
+    </div>
+    <h4 className="ke-lg-title" id={uid}>{word}</h4>
+    <div className="ke-lg part" data-editor-grid="" role="group" aria-labelledby={uid} data-look-field={`part-${slot}`}>
+      <AddTile kind="part keep" name={t('editor.look.partGame')} on={value == null} deckId={`look-part-${slot}-game`} dataKey="game"
+        disabled={off} onPick={() => onPick(slot, null)}>
+        <Keep /><span className="ke-lt-word">{t('editor.look.partGame')}</span>
+      </AddTile>
+      <AddTile kind="part hide" name={t('editor.look.partHidden')} on={value === 0} deckId={`look-part-${slot}-none`} dataKey="none"
+        disabled={off} onPick={() => onPick(slot, 0)}>
+        <span className="ke-lt-pic"><SlotFigure slot={slot} /></span><span className="ke-lt-word">{t('editor.look.partHidden')}</span>
+      </AddTile>
+      {modParts.filter((p) => sameSlot(p.slot, slot)).map((p) => {
+        const mod = modInfo(p.mod);
+        return (
+          <AddTile key={p.id} kind="part" name={`${lookName(p)} · ${mod.name}`} on={value === p.id} locked={!!p.unlock} dataKey={p.key}
+            deckId={`look-part-${slot}-${hexId(p.id)}`} disabled={off} onPick={() => onPick(slot, p.id)}>
+            <span className="ke-lt-pic">{p.preview ? <Art src={artUrl(p.preview)}><SlotFigure slot={slot} /></Art> : <SlotFigure slot={slot} />}</span>
+            <span className="ke-lt-mod"><ModMark mod={mod} /></span>
+            <span className="ke-lt-word">{lookName(p)}</span>
+          </AddTile>
+        );
+      })}
+      {gameParts(slot).map((p) => (
+        <AddTile key={p.id} kind="part" name={partWord(p) || `${word} ${two(p.n)}`} on={value === p.id} deckId={`look-part-${slot}-${hexId(p.id)}`}
+          dataKey={`game:${hexId(p.id)}`} disabled={off} onPick={() => onPick(slot, p.id)}>
+          <span className="ke-lt-pic"><SlotFigure slot={slot} /></span><span className="ke-lt-n">{partWord(p) || two(p.n)}</span>
+        </AddTile>
+      ))}
+    </div>
+  </>;
 }
 
 // ---- the editor ----
@@ -492,7 +660,7 @@ function SizeTiles({ value, onChange, disabled, look, scene, keepWord, labelledB
  */
 export function LookEditor({ catalog, look, shown, onPick, disabled = false, keep = null, keepWord = '', base = null, filter = null,
   id = 'look', mods = {}, kiln = {}, marks = {}, shape = null, parts = null, sceneMods = undefined, gameLook = null, top = null, line = null,
-  modded = false }) {
+  modded = false, modLooks = null }) {
   useLanguage();
   useCharacterPreview();
   const env = useEditorEnv();
@@ -500,7 +668,7 @@ export function LookEditor({ catalog, look, shown, onPick, disabled = false, kee
   const [tab, setTab] = React.useState('body');
   const [view, setView] = React.useState('body');
   const drawn = shown ?? look ?? {};
-  const scene = React.useMemo(() => ({ ...sceneOf(catalog, drawn), body: drawn.body }), [catalog, drawn]);
+  const scene = React.useMemo(() => ({ ...sceneWith(catalog, drawn, modLooks), body: drawn.body }), [catalog, drawn, modLooks]);
   const voice = useVoice(catalog.listOf('voice')[0]?.id ?? null);
   // the Voice tab's clips ahead of a click
   const loadVoice = voice.load;
@@ -584,13 +752,6 @@ export function LookEditor({ catalog, look, shown, onPick, disabled = false, kee
   );
 }
 
-/** The layer without its body parts, or without the one in `slot` (null when nothing is left). */
-function withoutParts(layer, slot = null) {
-  const rest = slot == null ? {} : Object.fromEntries(Object.entries(layer?.parts ?? {}).filter(([s]) => s !== slot));
-  const out = { ...layer, parts: Object.keys(rest).length ? rest : null };
-  return layerEmpty(out) ? null : out;
-}
-
 /** The save editor's Appearance tab. */
 export default function Appearance({ model, setModel }) {
   useLanguage();
@@ -602,7 +763,8 @@ export default function Appearance({ model, setModel }) {
   const running = useSession((s) => s.running);
   const disabled = readOnly(model);
   const catalog = lookCatalog(build);
-  const modInfo = useModInfo();
+  const { looks: modLooks } = useModLooks(ASSET_BASE);
+  const modInfo = useModInfo(modLooks.mods);
   // the save checks a new look against the table these pickers show (tauri-api.js writeSave)
   React.useEffect(() => { setLookBuild(build); }, [build]);
   const look = model.look;
@@ -610,7 +772,15 @@ export default function Appearance({ model, setModel }) {
     return <div className="ke-main"><Banner tone="warn" title={t('editor.look.unreadable')} /></div>;
   }
   const layer = model.lookLayer;
-  const setLayer = (lookLayer) => { if (!disabled) setModel({ ...model, lookLayer }); };
+  // a layer Kiln's data has but this launcher can't read is never written over
+  const editable = !disabled && !model.lookLayerError;
+  const setLayer = (lookLayer) => { if (editable) setModel({ ...model, lookLayer }); };
+  const apply = (r) => { if (editable && r) setModel({ ...model, look: r.look, lookLayer: r.layer }); };
+  // the selected game's Kiln runtime: an older one than a pick needs would drop it (mod-looks.js MIN_KILN); unknown while
+  // the game's status loads
+  const runtime = status.data?.runtime?.receipt?.runtime?.version ?? null;
+  const runtimeKnown = !!status.data;
+  const can = (what) => runtimeReads(runtime, what);
   const pick = (field, value) => {
     if (disabled || value == null) return;
     // a preset sets every field of the game's look, as the creator's preset tile does; the mod looks over it stay (a mod
@@ -620,40 +790,67 @@ export default function Appearance({ model, setModel }) {
     setModel({ ...model, look: next, lookLayer });
   };
   const shown = overLook(look, layer);
-  const scene = sceneOf(catalog, shown);
-  const cards = layerCards(catalog, layer, modInfo);
-  const fieldCard = (f) => <ModCard key={f} field={f} {...cards[f]} disabled={disabled} deckId={`look-mod-${f}`} onTakeOff={() => setLayer(clearLayer(layer, [f]))} />;
+  const scene = { ...sceneWith(catalog, shown, modLooks), body: shown.body };
+  const shape = layer ? shapeOf(layer.shape) : model.lookShape ?? null;
+  const cards = layerCards(catalog, layer, modInfo, modLooks);
+  const fieldCard = (f) => <ModCard key={f} field={f} {...cards[f]} disabled={!editable} deckId={`look-mod-${f}`} onTakeOff={() => setLayer(clearLayer(layer, [f]))} />;
   const mods = Object.fromEntries(Object.keys(cards).map((f) => [f, fieldCard(f)]));
   const parts = layerParts(layer);
   const partCards = parts.map(([slot, item]) => {
     const it = gameItems[String(item >>> 0)];
-    return <PartCard key={slot} slot={slot} name={item === 0 ? t('editor.look.partHidden') : it?.modded ? gameItem(item) || it.en : t('editor.look.modPart')}
-      mod={it?.modded ? modInfo(it.mod) : null} disabled={disabled} deckId={`look-part-${slot}`} onTakeOff={() => setLayer(withoutParts(layer, slot))} />;
+    const m = modLooks.items.get(item >>> 0);
+    const name = item === 0 ? t('editor.look.partHidden') : m ? lookName(m) : it?.modded ? gameItem(item) || it.en
+      : partWord(gameParts(PART_SLOTS.find((s) => sameSlot(s, slot)) ?? slot).find((p) => p.id === item) ?? {}) || t('editor.look.modPart');
+    return <PartCard key={slot} slot={slot} name={name} mod={m ? modInfo(m.mod) : it?.modded ? modInfo(it.mod) : null} disabled={!editable}
+      deckId={`look-part-${slot}`} onTakeOff={() => setLayer(withPart(layer, slot, null))} />;
   });
+  const groups = modGroups(modLooks);
+  const pending = pendingMods(modLooks);
+  const modParts = [...modLooks.items.values()].filter((it) => it.kind === 'part' && it.slot && it.enabled !== false && it.unlock !== 'Mods only');
+  const sizeValue = layer?.shape ? { height: layer.shape.Height ?? 1, ...(layer.shape.Width != null ? { width: layer.shape.Width } : {}) } : null;
+  const old = (what) => runtimeKnown && !can(what);
+  // the runtime the offered mod looks need, when the game's is older: a race or colour needs the newer one
+  const modsNeed = groups.some((g) => g.presets.length || Object.keys(g.colors).length) && old('preset') ? MIN_KILN.layer
+    : groups.some((g) => g.hair.length || g.beard.length) && old('hair') ? MIN_KILN.style : null;
   const kiln = {
     shape: <>
-      <SizeView look={shown} scene={scene} shape={model.lookShape} />
-      <p className="ke-le-line" role="note">{t(model.lookShape ? 'editor.look.shapeKept' : 'editor.look.shapeNone')}</p>
+      {old('shape') && <RuntimeLine need={MIN_KILN.layer} />}
+      <SizeTiles id="look-size" value={sizeValue} disabled={!editable || !can('shape')} look={shown} scene={scene} keepWord={t('editor.look.gameSize')}
+        onChange={(v) => setLayer(withShape(layer, v ? { height: v.height ?? 1, width: v.width ?? null } : null))} />
     </>,
-    parts: parts.length ? <>
-      <div className="ke-mcs" data-testid="look-layer-parts">{partCards}</div>
-      <Button size="s" disabled={disabled} data-deck-id="look-parts-clear" onClick={() => setLayer(withoutParts(layer))}>{t('editor.look.takeOffParts')}</Button>
-    </> : <Empty tab="parts" line={t('editor.look.partsNone')} />,
+    parts: <>
+      {old('parts') && <RuntimeLine need={MIN_KILN.layer} />}
+      <PendingLine mods={pending} modInfo={modInfo} />
+      {parts.length > 0 && <div className="ke-mcs" data-testid="look-layer-parts">{partCards}</div>}
+      <PartPicker layer={layer} modParts={modParts} modInfo={modInfo} can={can} disabled={!editable} onPick={(slot, item) => setLayer(withPart(layer, slot, item))} />
+      {parts.length > 0 && (
+        <Button size="s" disabled={!editable} data-deck-id="look-parts-clear" onClick={() => setLayer(clearLayer(layer, ['parts']))}>{t('editor.look.takeOffParts')}</Button>
+      )}
+    </>,
     mods: <>
       {model.lookLayerError && <p className="ke-note warn" role="note">{t('editor.look.layerUnreadable', { reason: model.lookLayerError })}</p>}
-      {layer ? <>
-        <div className="ke-mcs">{Object.keys(cards).map(fieldCard)}{partCards}</div>
-        <Button size="s" disabled={disabled} data-deck-id="look-layer-clear" onClick={() => setLayer(null)}>{t('editor.look.layerClear')}</Button>
-      </> : !model.lookLayerError && <Empty tab="mods" line={t('editor.look.modsNone')} />}
+      {modsNeed && <RuntimeLine need={modsNeed} />}
+      <PendingLine mods={pending} modInfo={modInfo} />
+      {!layerEmpty(layer) && layerFields(layer).length + parts.length > 0 && <>
+        <div className="ke-mcs" data-testid="look-layer-cards">{Object.keys(cards).map(fieldCard)}{partCards}</div>
+        <Button size="s" disabled={!editable} data-deck-id="look-layer-clear" onClick={() => setLayer(clearLayer(layer, ['body', ...ID_FIELDS, 'parts']))}>
+          {t('editor.look.layerClear')}
+        </Button>
+      </>}
+      {groups.length > 0 && (
+        <ModLookPicker groups={groups} catalog={catalog} layer={layer} mods={modLooks} modInfo={modInfo} scene={scene} can={can} disabled={!editable}
+          onRace={(p) => apply(pickRace(look, layer, p, catalog, modLooks))} onField={(f, id) => apply(pickModField(look, layer, f, id, catalog, modLooks))} />
+      )}
+      {groups.length === 0 && layerFields(layer).length + parts.length === 0 && !model.lookLayerError && <Empty tab="mods" line={t('editor.look.modsNone')} />}
     </>,
   };
-  const marks = { shape: !!model.lookShape, parts: parts.length > 0, mods: !layerEmpty(layer) };
+  const marks = { shape: !!shape, parts: parts.length > 0, mods: layerFields(layer).length > 0 || parts.length > 0 };
   for (const x of TABS) if (x.fields.some((f) => cards[f])) marks[x.id] = true;
   const sceneMods = Object.fromEntries(layerFields(layer).map((f) => [f, layer[f]]));
   return (
     <div className="ke-look">
       <LookEditor catalog={catalog} look={look} shown={shown} onPick={pick} disabled={disabled} id="look" mods={mods} kiln={kiln} marks={marks}
-        shape={model.lookShape} parts={layer?.parts ?? null} sceneMods={sceneMods} gameLook={look} modded={!layerEmpty(layer)}
+        shape={shape} parts={layer?.parts ?? null} sceneMods={sceneMods} gameLook={look} modded={layerFields(layer).length > 0 || parts.length > 0} modLooks={modLooks}
         top={running ? <Banner tone="warn" title={t('editor.look.closeGame')}>{t('editor.look.closeGameBody')}</Banner> : null} />
     </div>
   );

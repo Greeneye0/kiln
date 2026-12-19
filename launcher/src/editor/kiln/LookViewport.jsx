@@ -23,7 +23,8 @@
 //     mods    {field: value} the mod looks drawn over the game's, so a renderer finds their meshes and colours (a mod
 //             hairstyle's glTF, a mod colour's Color and Tips) in the mods: in a save Kiln's look layer ids (the modded
 //             overlay, editor/src/gamedata.js, names the items), in a profile the "mod:block" names; {} for none
-//     colors  {skin, hair, beard, eyeBrows, eyes}: '#rrggbb' of the game's swatch, or null (a mod's colour, or unknown)
+//     colors  {skin, hair, beard, eyeBrows, eyes}: '#rrggbb' of the game's swatch or of a mod's colour Kiln has read
+//             (modded/looks.json, the save editor), or null (unknown)
 //     styles  {hair, beard}: Kiln's style names in English ("Pony Bun"), 'mod' for a mod's, null for none
 //     parts   custom body parts {slot: item} or null: in a save the layer's item ids (0 hides the slot), in a profile the
 //             names ("mod:block", "none"); shape {height, width, ...} factors or null (the game's size)
