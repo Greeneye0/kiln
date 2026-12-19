@@ -85,20 +85,27 @@ export class WaitCtx implements Ctx {
 export const sha256 = (b: string | Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 /** A published build: blobs, the manifest, builds.json (latest = the last build given). */
-export function publish(b: MemBucket, kind: string, builds: { build: string; entries: Record<string, { data: string; ext?: string; variants?: Record<string, string> }> }[]) {
+export function publish(
+  b: MemBucket,
+  kind: string,
+  builds: { build: string; entries: Record<string, { data: string | Uint8Array<ArrayBuffer>; ext?: string; variants?: Record<string, string | Uint8Array<ArrayBuffer>> }> }[],
+) {
+  const bytes = (d: string | Uint8Array<ArrayBuffer>) => (typeof d === "string" ? new TextEncoder().encode(d) : d);
   for (const { build, entries } of builds) {
     const m: Record<string, unknown> = {};
     for (const [id, e] of Object.entries(entries)) {
       const ext = e.ext ?? "webp";
-      const h = sha256(e.data);
-      b.put(`blobs/${h}.${ext}`, e.data, { sha256: h });
+      const raw = bytes(e.data);
+      const h = sha256(raw);
+      b.put(`blobs/${h}.${ext}`, raw, { sha256: h });
       const variants: Record<string, unknown> = {};
       for (const [size, data] of Object.entries(e.variants ?? {})) {
-        const vh = sha256(data);
-        b.put(`blobs/${vh}.${ext}`, data, { sha256: vh });
-        variants[size] = { file: `${id}@${size}.${ext}`, sha256: vh, size: data.length };
+        const vraw = bytes(data);
+        const vh = sha256(vraw);
+        b.put(`blobs/${vh}.${ext}`, vraw, { sha256: vh });
+        variants[size] = { file: `${id}@${size}.${ext}`, sha256: vh, size: vraw.byteLength };
       }
-      m[id] = { file: `${id}.${ext}`, sha256: h, size: e.data.length, ...(e.variants ? { variants } : {}) };
+      m[id] = { file: `${id}.${ext}`, sha256: h, size: raw.byteLength, ...(e.variants ? { variants } : {}) };
     }
     const text = JSON.stringify({ format: 1, kind, build, generated: "2026-11-29T00:00:00Z", entries: m });
     b.put(`v1/${kind}/${build}/manifest.json`, text, { sha256: sha256(text) });

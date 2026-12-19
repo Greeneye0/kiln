@@ -110,16 +110,22 @@ export function blobKey(sha256: string, ext: string): string {
 // ------------------------------------------------------------------------------------- per-isolate memory (memo)
 
 const BUILDS_TTL_MS = 60_000;
-const MANIFESTS_KEPT = 4;
+// every kind's latest build stays read (five kinds); the bytes kept are capped too, since a kind's manifest may be up to
+// its maxManifestBytes (8 MiB) and the parsed copy is a few times its text: eight of the largest would not fit an isolate
+const MANIFESTS_KEPT = 8;
+const MANIFEST_BYTES_KEPT = 16 << 20;
 const HEALTH_TTL_MS = 10_000;
 const buildsMemo = new Map<string, { at: number; v: Promise<BuildsDoc | null> }>();
 const manifestMemo = new Map<string, Promise<{ text: string; m: Manifest; etag: string } | null>>();
+/** the text size of each manifest kept (known once read) */
+const manifestBytes = new Map<string, number>();
 let healthMemo: { at: number; v: Promise<boolean> } | null = null;
 
 /** Tests: forget what this isolate has read. */
 export function resetMemo(): void {
   buildsMemo.clear();
   manifestMemo.clear();
+  manifestBytes.clear();
   healthMemo = null;
 }
 
@@ -175,11 +181,35 @@ function loadManifest(env: Env, kind: string, build: string): Promise<{ text: st
   manifestMemo.set(key, v);
   // a failure or a manifest not there (yet) is never kept: the next request asks the bucket again
   const forget = () => {
-    if (manifestMemo.get(key) === v) manifestMemo.delete(key);
+    if (manifestMemo.get(key) === v) { manifestMemo.delete(key); manifestBytes.delete(key); }
   };
-  v.then((m) => m ?? forget(), forget);
-  while (manifestMemo.size > MANIFESTS_KEPT) manifestMemo.delete(manifestMemo.keys().next().value!);
+  v.then((m) => {
+    if (!m) return forget();
+    if (manifestMemo.get(key) !== v) return;
+    manifestBytes.set(key, m.text.length);
+    trimManifests(key);
+  }, forget);
+  trimManifests(key);
   return v;
+}
+
+/** The oldest manifests go while more than MANIFESTS_KEPT or MANIFEST_BYTES_KEPT are kept; `keep` (the one just
+ *  asked for) always stays. */
+function trimManifests(keep: string): void {
+  let bytes = 0;
+  for (const n of manifestBytes.values()) bytes += n;
+  for (const k of [...manifestMemo.keys()]) {
+    if (manifestMemo.size <= MANIFESTS_KEPT && bytes <= MANIFEST_BYTES_KEPT) break;
+    if (k === keep) continue;
+    manifestMemo.delete(k);
+    bytes -= manifestBytes.get(k) ?? 0;
+    manifestBytes.delete(k);
+  }
+}
+
+/** Tests: the manifests this isolate keeps, oldest first. */
+export function keptManifests(): string[] {
+  return [...manifestMemo.keys()];
 }
 
 // ------------------------------------------------------------------------------------------------- responses
