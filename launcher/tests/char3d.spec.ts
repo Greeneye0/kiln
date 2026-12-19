@@ -640,6 +640,9 @@ test("a part that can't be drawn gives way to the game's part and is reported; t
   expect(why["hair material cube_hairstyle"]).toMatch(/albedo map/);
   expect(st.uniforms.beardMode).toBe(0);
   expect(st.ready).toBe(true);
+  // a fallback always says where its part came from (the look, the game's own item or the preset); no look was dropped
+  for (const r of st.reports) if (/^(mod )?model /.test(r.part) && r.drawn) expect(r.drawn, `${r.slot} ${r.part}`).toMatch(/^model \S+ \((look|game|preset)\b/);
+  expect(msgs.join("\n")).not.toMatch(/could not be drawn; keeping the last one/);
   await shot(page, "cubeman-fallbacks");
 });
 
