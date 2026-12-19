@@ -316,3 +316,8 @@ Nothing here needs to change for it.
   tags differ. It is asked before the backup is read. `game.unpatched` says which was read.
 - A model, texture or material that fails is left out and named in `problems`; the index never names a file that was
   not written.
+- Every size and count the archive states is checked before anything is allocated for it: a texture or gradient side
+  ≤ 8192 and no level past 1×1, a model's render data ≤ 256 MiB, a zstd chunk ≤ 256 MiB, a content blob ≤ 1 GiB and
+  inside its `.dat`, a resource inside the resource stream, a reflected decode at most 8 values per blob byte, a clip's
+  segments no more bytes than the clip holds. A damaged or hostile archive gives an error or a problem line, never a
+  crash or a huge allocation.

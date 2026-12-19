@@ -269,6 +269,13 @@ fn kfc_reads_resources_across_chunks_and_contents() {
     assert_eq!(k.content_location(&contents[1].0).unwrap().container, 1);
     assert!(k.read_content(&ch(1, 99)).is_err());
     assert_eq!(kfc::read_version(&t.0.join("test.kfc")).unwrap(), "1|^/test|2026-11-04");
+    // sizes the archive states are checked before anything is allocated for them
+    let e = k.read_stream(0, u32::MAX).unwrap_err();
+    assert!(e.message.contains("past the resource stream"), "{}", e.message);
+    let huge = vec![(ch(0xF000_0000, 7), b"small".to_vec())];
+    build_kfc(&t.0, "huge", "1|^/test|2026-11-04", &res, &huge, &[]);
+    let e = Kfc::open(&t.0.join("huge.kfc")).unwrap().read_content(&huge[0].0).unwrap_err();
+    assert!(e.message.contains("4026531840 bytes"), "a 3.75 GiB blob in a 4 KiB file: {}", e.message);
     assert_eq!(build_of("1287369|^/game38/branches/release_1.0|2026"), "1287369");
     assert_eq!(fnv1a32(b"keen::UiTextureResource"), TEX);
     assert_eq!(kfc::guid_text(&guid(1)), "00000001-0000-0000-0000-0000000000a5");

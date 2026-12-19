@@ -519,17 +519,24 @@ fn pose(g: &Game, clip_guid: &str, skels: &[Skel]) -> std::result::Result<Json, 
 
 /// The two files of a material texture: (entry, KTX2 bytes, WebP bytes). A part that cannot be made is None; both None
 /// is an error.
+/// The largest texture or gradient side read from the archive (the client's largest character texture is 4096).
+const MAX_SIDE: u32 = 8192;
+/// The most render data one model may take (the client's whole character set has 30 MB: char-preview-study 3.4).
+const MAX_RENDER_DATA: u32 = 256 << 20;
+
 fn texture_files(kfc: &Kfc, t: &TexInfo, o: &CharacterOptions) -> Result<(Map<String, Json>, Option<Vec<u8>>, Option<(Vec<u8>, [u32; 2], &'static str)>)> {
     let fmt = Format::from_name(&t.format);
     let vk = ktx2::vk_format(&t.format);
     let Some(fmt) = fmt else { return Err(unsupported(format!("texture {}: format {}", t.id, t.format))) };
-    if t.w == 0 || t.h == 0 {
-        return Err(unsupported(format!("texture {}: size 0", t.id)));
+    if t.w == 0 || t.h == 0 || t.w > MAX_SIDE || t.h > MAX_SIDE {
+        return Err(unsupported(format!("texture {}: size {}x{} (at most {MAX_SIDE})", t.id, t.w, t.h)));
     }
-    let blob = kfc.read_content(&t.content)?;
+    // no level past 1x1 (the archive's count is any byte); read only the bytes those levels take
+    let count = t.levels.min(32 - t.w.max(t.h).leading_zeros());
+    let blob = kfc.read_content_prefix(&t.content, Some(fmt.level_offset(t.w, t.h, count).0))?;
     // the levels present in the blob (the mip chain, largest first, tightly packed)
     let mut levels: Vec<(u32, u32, &[u8])> = Vec::new();
-    for l in 0..t.levels {
+    for l in 0..count {
         let (off, w, h) = fmt.level_offset(t.w, t.h, l);
         match blob.get(off..off + fmt.level_size(w, h)) {
             Some(b) => levels.push((w, h, b)),
@@ -816,6 +823,9 @@ fn build(kfc: &Kfc, types: &TypeDb, staging: &Path, o: &CharacterOptions, game: 
         |(guid, _)| {
             let v = g.get(T_MODEL, guid)?.ok_or_else(|| Error::not_found("not in this game's data"))?;
             let ch = content_hash(v.at("renderData.hash")).ok_or_else(|| Error::new(ErrorCode::Parse, "no renderData"))?;
+            if ch.size > MAX_RENDER_DATA {
+                return Err(unsupported(format!("render data of {} bytes (at most {MAX_RENDER_DATA})", ch.size)));
+            }
             let data = kfc.read_content(&ch)?;
             let geo = mesh::geometry(&v, &data, &|g| id8(g))?;
             let id = id8(guid);
@@ -918,6 +928,9 @@ fn build(kfc: &Kfc, types: &TypeDb, staging: &Path, o: &CharacterOptions, game: 
                 let name = v.get("format").name().unwrap_or("").to_string();
                 let fmt = Format::from_name(&name).ok_or_else(|| unsupported(format!("gradient format {name}")))?;
                 let (w, h) = (v.get("width").u32().unwrap_or(0), v.get("height").u32().unwrap_or(0));
+                if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+                    return Err(unsupported(format!("gradient size {w}x{h}")));
+                }
                 let ch = content_hash(v.at("content.hash")).ok_or_else(|| Error::new(ErrorCode::Parse, "no content"))?;
                 let data = kfc.read_content_prefix(&ch, Some(fmt.level_size(w, h)))?;
                 let img = texture::decode(fmt, w, h, &data)?;

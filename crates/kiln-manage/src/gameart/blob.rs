@@ -167,6 +167,14 @@ fn err(what: impl Into<String>) -> Error {
     Error::new(ErrorCode::Parse, what.into())
 }
 
+/// How many values one decode may make of a blob of `b` bytes. Every value takes at least one byte of its own except a
+/// struct, a typedef or an array and the first thing inside it (a few levels at one offset), so real data stays far
+/// below this; out-of-line offsets that point at the same bytes again and again (an archive built to blow up the
+/// decoder) stop here instead of growing without bound.
+fn budget(b: &[u8]) -> usize {
+    b.len().saturating_mul(8).saturating_add(1 << 16)
+}
+
 /// Reads values of reflected types out of resource bytes.
 pub struct Decoder<'a> {
     pub types: &'a TypeDb,
@@ -181,18 +189,18 @@ impl<'a> Decoder<'a> {
     /// The whole resource of type `ty`.
     pub fn decode(&self, ty: &str, b: &[u8]) -> Result<Value> {
         let t = self.types.get(ty).ok_or_else(|| Error::new(ErrorCode::Unsupported, format!("no reflection for {ty}")))?;
-        self.value(t, b, 0, 0)
+        self.value(t, b, 0, 0, &mut budget(b))
     }
 
     /// One field path of a resource of type `ty` (`characterCustomizationOptions`), without decoding the rest.
     pub fn decode_path(&self, ty: &str, path: &str, b: &[u8]) -> Result<Value> {
         let (off, ft) = self.types.path(ty, path).ok_or_else(|| Error::new(ErrorCode::Unsupported, format!("no field {ty}.{path}")))?;
         let ft = ft.ok_or_else(|| Error::new(ErrorCode::Unsupported, format!("{ty}.{path}: type not reflected")))?;
-        self.value(ft, b, off as usize, 0)
+        self.value(ft, b, off as usize, 0, &mut budget(b))
     }
 
     pub fn value_of(&self, t: &TypeRec, b: &[u8], o: usize) -> Result<Value> {
-        self.value(t, b, o, 0)
+        self.value(t, b, o, 0, &mut budget(b))
     }
 
     fn inner(&self, t: &TypeRec) -> Option<&'a TypeRec> {
@@ -219,10 +227,14 @@ impl<'a> Decoder<'a> {
         })
     }
 
-    fn value(&self, t: &TypeRec, b: &[u8], o: usize, depth: usize) -> Result<Value> {
+    fn value(&self, t: &TypeRec, b: &[u8], o: usize, depth: usize, left: &mut usize) -> Result<Value> {
         if depth > 64 {
             return Err(err(format!("{}: nesting too deep", t.name)));
         }
+        if *left == 0 {
+            return Err(err(format!("{}: more values than the blob holds (out-of-line data read over and over)", t.name)));
+        }
+        *left -= 1;
         let name = t.name.as_str();
         Ok(match t.kind {
             K_BOOL => Value::Bool(Self::bytes(b, o, 1, name)?[0] != 0),
@@ -239,7 +251,7 @@ impl<'a> Decoder<'a> {
             K_F32 => Value::Float(f32::from_le_bytes(Self::bytes(b, o, 4, name)?.try_into().unwrap()) as f64),
             K_F64 => Value::Float(f64::from_le_bytes(Self::bytes(b, o, 8, name)?.try_into().unwrap())),
             K_TYPEDEF => match self.inner(t) {
-                Some(i) => self.value(i, b, o, depth + 1)?,
+                Some(i) => self.value(i, b, o, depth + 1, left)?,
                 None => Value::Raw(t.kind),
             },
             K_ENUM => {
@@ -269,7 +281,7 @@ impl<'a> Decoder<'a> {
                 for c in chain.iter().rev() {
                     for f in &c.fields {
                         let v = match f.type_name.as_deref().and_then(|n| self.types.get(n)) {
-                            Some(ft) => self.value(ft, b, o + f.offset as usize, depth + 1)?,
+                            Some(ft) => self.value(ft, b, o + f.offset as usize, depth + 1, left)?,
                             None => Value::Null,
                         };
                         out.push((f.name.clone(), v));
@@ -281,7 +293,7 @@ impl<'a> Decoder<'a> {
                 let el = self.inner(t).ok_or_else(|| err(format!("{name}: element type not reflected")))?;
                 let n = t.count as usize;
                 let es = if el.size > 0 { el.size as usize } else if n > 0 { t.size as usize / n } else { 0 };
-                (0..n).map(|i| self.value(el, b, o + i * es, depth + 1)).collect::<Result<Vec<_>>>().map(Value::Array)?
+                (0..n).map(|i| self.value(el, b, o + i * es, depth + 1, left)).collect::<Result<Vec<_>>>().map(Value::Array)?
             }
             K_OBJECT_REF | K_GUID => Value::Guid(Self::bytes(b, o, 16, name)?.try_into().unwrap()),
             K_BLOB_ARRAY => {
@@ -299,7 +311,7 @@ impl<'a> Decoder<'a> {
                 if self.types.resolve(el).kind == K_U8 {
                     return Ok(Value::Bytes(b[base..base + n].to_vec()));
                 }
-                (0..n).map(|i| self.value(el, b, base + i * es, depth + 1)).collect::<Result<Vec<_>>>().map(Value::Array)?
+                (0..n).map(|i| self.value(el, b, base + i * es, depth + 1, left)).collect::<Result<Vec<_>>>().map(Value::Array)?
             }
             K_BLOB_STRING => {
                 let n = Self::uint(b, o + 4, 4, name)? as usize;
@@ -315,7 +327,7 @@ impl<'a> Decoder<'a> {
                     return Ok(Value::Null);
                 }
                 let el = self.inner(t).ok_or_else(|| err(format!("{name}: inner type not reflected")))?;
-                self.value(el, b, Self::rel(b, o, o, name)?, depth + 1)?
+                self.value(el, b, Self::rel(b, o, o, name)?, depth + 1, left)?
             }
             K_BLOB_VARIANT => {
                 let h = Self::uint(b, o, 4, name)? as u32;
@@ -323,7 +335,7 @@ impl<'a> Decoder<'a> {
                     return Ok(Value::Null);
                 }
                 match self.types.by_hash(h) {
-                    Some(vt) => Value::Variant(vt.name.clone(), Box::new(self.value(vt, b, Self::rel(b, o + 4, o + 4, name)?, depth + 1)?)),
+                    Some(vt) => Value::Variant(vt.name.clone(), Box::new(self.value(vt, b, Self::rel(b, o + 4, o + 4, name)?, depth + 1, left)?)),
                     None => Value::Variant(format!("0x{h:08x}"), Box::new(Value::Null)),
                 }
             }
@@ -408,5 +420,40 @@ mod tests {
         // a path decodes one field only
         assert_eq!(d.decode_path("S", "x", &b).unwrap().f32(), Some(1.5));
         assert!(d.decode_path("S", "nope", &b).is_err());
+    }
+
+    /// Out-of-line data shared by many elements decodes once per element: an archive built so would make n x m values
+    /// out of n + m. The decode stops at its budget instead.
+    #[test]
+    fn shared_out_of_line_data_stops_at_the_budget() {
+        let mut v = vec![rec("u32", K_U32, 4)];
+        let mut words = rec("Words", K_BLOB_ARRAY, 8);
+        words.inner = Some("u32".into());
+        let mut inner = rec("Inner", K_STRUCT, 8);
+        inner.fields = vec![field("words", "Words", 0)];
+        let mut inners = rec("Inners", K_BLOB_ARRAY, 8);
+        inners.inner = Some("Inner".into());
+        let mut outer = rec("Outer", K_STRUCT, 8);
+        outer.fields = vec![field("inners", "Inners", 0)];
+        v.extend([words, inner, inners, outer]);
+        let db = TypeDb::from_records(v);
+        // Outer at 0: n Inner at 8; every Inner's words -> the same m u32 after them
+        let blob = |n: usize, m: usize| {
+            let words_at = 8 + 8 * n;
+            let mut b = vec![0u8; words_at + 4 * m];
+            b[0..4].copy_from_slice(&8i32.to_le_bytes());
+            b[4..8].copy_from_slice(&(n as u32).to_le_bytes());
+            for i in 0..n {
+                let o = 8 + 8 * i;
+                b[o..o + 4].copy_from_slice(&((words_at - o) as i32).to_le_bytes());
+                b[o + 4..o + 8].copy_from_slice(&(m as u32).to_le_bytes());
+            }
+            b
+        };
+        let d = Decoder::new(&db);
+        let small = d.decode("Outer", &blob(3, 4)).unwrap();
+        assert_eq!(small.get("inners").items().len(), 3, "sharing itself is fine");
+        let e = d.decode("Outer", &blob(4000, 4000)).unwrap_err();
+        assert!(e.message.contains("more values than the blob holds"), "{}", e.message);
     }
 }

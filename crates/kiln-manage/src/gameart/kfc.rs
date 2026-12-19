@@ -167,6 +167,12 @@ pub struct Kfc {
 }
 
 const CHUNK_CACHE: usize = 4;
+/// The most one zstd chunk of the resource stream may hold, packed or not (client 27410447: 8.7 MB at most). Every size
+/// read from the archive is checked before anything is allocated for it: a damaged or hostile archive is an error, not
+/// a 4 GiB allocation.
+const MAX_CHUNK: u32 = 256 << 20;
+/// The most one content blob read may take (client 27410447: 45 MB at most); it must also lie inside its `.dat` file.
+const MAX_CONTENT: usize = 1 << 30;
 
 /// The version string at 0x10 of a `.kfc` without reading the whole directory (the status check runs often).
 pub fn read_version(path: &Path) -> Result<String> {
@@ -377,6 +383,9 @@ impl Kfc {
         }
         let ch = self.chunks[i];
         let res = &self.resources;
+        if ch.packed > MAX_CHUNK || ch.stream_size > MAX_CHUNK {
+            return Err(bad(res, format!("chunk {i}: {} bytes packed, {} unpacked (at most {MAX_CHUNK})", ch.packed, ch.stream_size)));
+        }
         let mut packed = vec![0u8; ch.packed as usize];
         {
             let mut f = self.res_file.lock().unwrap();
@@ -401,8 +410,12 @@ impl Kfc {
 
     /// Bytes `[offset, offset+size)` of the decompressed resource stream (may span chunks).
     pub fn read_stream(&self, offset: u32, size: u32) -> Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(size as usize);
         let (mut pos, end) = (offset as u64, offset as u64 + size as u64);
+        let stream_end = self.chunks.iter().map(|c| c.stream_offset as u64 + c.stream_size as u64).max().unwrap_or(0);
+        if end > stream_end {
+            return Err(bad(&self.path, format!("resource [{offset}, +{size}) past the resource stream ({stream_end} bytes)")));
+        }
+        let mut out = Vec::with_capacity(size as usize);
         // chunks are contiguous and sorted by stream offset
         let mut i = self.chunks.partition_point(|c| (c.stream_offset as u64) <= pos).saturating_sub(1);
         while pos < end {
@@ -458,8 +471,12 @@ impl Kfc {
             .content_location(h)
             .ok_or_else(|| Error::not_found(format!("content {:08x}-{:08x} not in the directory", h.size, h.h[0])))?;
         let n = len.map_or(h.size as usize, |l| l.min(h.size as usize));
-        let mut buf = vec![0u8; n];
         let f = self.dat(loc.container)?;
+        let file_len = f.metadata().map_err(crate::util::io_at(&self.dat_path(loc.container), "reading"))?.len();
+        if n > MAX_CONTENT || loc.offset as u64 + n as u64 > file_len {
+            return Err(bad(&self.dat_path(loc.container), format!("content {:08x}-{:08x}: {n} bytes at {} (file {file_len} bytes)", h.size, h.h[0], loc.offset)));
+        }
+        let mut buf = vec![0u8; n];
         read_exact_at(&f, &mut buf, loc.offset as u64).map_err(crate::util::io_at(&self.dat_path(loc.container), "reading"))?;
         Ok(buf)
     }

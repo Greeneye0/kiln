@@ -117,14 +117,22 @@ pub fn parse(raw: &[u8]) -> Option<Clip> {
         return None;
     }
     let mut segments = Vec::with_capacity(hn);
+    // every segment reads its own run of the data: all of them together read no more than the resource holds (segments
+    // pointed at the same bytes again would decode them over and over)
+    let mut read = 0usize;
     for i in 0..hn {
         let h = hbase + i * 20;
         let off = u32_at(raw, h)? as usize;
         let v: Vec<u16> = (0..8).map(|k| u16_at(raw, h + 4 + 2 * k)).collect::<Option<_>>()?;
         let mut r = Rd { b: raw, o: dbase.checked_add(off)? };
+        let start = r.o;
         let orientation = read_channel(&mut r, dbase, v[2] as usize, v[3] as usize, 4)?;
         let position = read_channel(&mut r, dbase, v[4] as usize, v[5] as usize, 3)?;
         let scale = read_channel(&mut r, dbase, v[6] as usize, v[7] as usize, 3)?;
+        read = read.checked_add(r.o.checked_sub(start)?)?;
+        if read > raw.len() {
+            return None;
+        }
         segments.push(Segment { start: v[0], end: v[1], orientation, position, scale });
     }
     if segments.is_empty() || fps == 0 {
@@ -373,6 +381,23 @@ pub(crate) mod tests {
         let p2 = sample_frame(&c, 2.0, &d).unwrap();
         assert!(p2.rot[0][2] > 0.1 && p2.rot[0][2] < 0.6);
         assert!(parse(&raw[..40]).is_none(), "a short clip is refused");
+    }
+
+    #[test]
+    fn segments_that_read_the_same_bytes_again_are_refused() {
+        let raw = tiny_clip(1);
+        // the segment table moved to the end, the one segment listed n times (all over the same data)
+        let with = |n: usize| {
+            let mut r = raw.clone();
+            let at = r.len();
+            let first = r[48..68].to_vec();
+            (0..n).for_each(|_| r.extend_from_slice(&first));
+            r[0x14..0x18].copy_from_slice(&((at - 0x14) as i32).to_le_bytes());
+            r[0x18..0x1c].copy_from_slice(&(n as u32).to_le_bytes());
+            r
+        };
+        assert_eq!(parse(&with(1)).unwrap().segments.len(), 1);
+        assert!(parse(&with(64)).is_none(), "64 segments over one run of data");
     }
 
     #[test]
