@@ -69,6 +69,26 @@ public sealed class ModCatalogTests : IDisposable
     }
 
     [Fact]
+    public void Kilns_own_kiln_mods_folders_are_never_offered_to_move()
+    {
+        var library = Dir("library", "kiln-admin");
+        var folder = Dir("kiln", "mods", "kiln-admin");
+        var active = new KilnModInput("kiln-admin", "Admin", "1", library, ModSide.Client, ModState.Loaded, null, [], 0);
+        var skipped = active with
+        {
+            Directory = folder, State = ModState.Skipped, Error = "the profile lists kiln-admin too (the profile wins over kiln/mods)",
+        };
+        Assert.Single(Read(active, skipped).Mods, m => m.SkippedDropIn);
+        // a runtime part's folder: Kiln's install receipt lists it
+        File.WriteAllText(Path.Combine(Kiln, ".install.json"), """{"files":[{"path":"kiln/mods/kiln-admin/kiln.mod.json"}]}""");
+        Assert.DoesNotContain(Read(active, skipped).Mods, m => m.SkippedDropIn);
+        File.Delete(Path.Combine(Kiln, ".install.json"));
+        // a folder Kiln placed (its marker)
+        File.WriteAllText(Path.Combine(folder, ".kiln-library.json"), "{}");
+        Assert.DoesNotContain(Read(active, skipped).Mods, m => m.SkippedDropIn);
+    }
+
+    [Fact]
     public void Greeneye_profile_and_loose_copy_match_only_by_manifest_id()
     {
         var library = Dir("library", "greeneye", "hd-map");

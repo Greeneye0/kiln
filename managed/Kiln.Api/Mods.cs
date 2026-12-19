@@ -53,6 +53,41 @@ internal static class DropinReasons
     public static string ProfileWins(string id) => $"the profile lists {id} too (the profile wins over kiln/mods)";
 }
 
+/// <summary>Kiln's install receipt (<c>kiln/.install.json</c>) as Kiln.Host and the in-game Mods page read it: the
+/// <c>kiln/mods</c> folders a runtime part installed (kiln-admin). They are Kiln's, never a player's drop-in (the launcher's
+/// found scan leaves them out the same way: kiln_manage::found, owned_mods).</summary>
+internal static class RuntimeReceipt
+{
+    /// <summary>The <c>kiln/mods/&lt;folder&gt;/kiln.mod.json</c> paths of the receipt's files, as folder names (case
+    /// ignored); empty without a readable receipt.</summary>
+    public static HashSet<string> ModFolders(string receipt)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (!File.Exists(receipt)) return set;
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(receipt));
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("files", out var files) || files.ValueKind != System.Text.Json.JsonValueKind.Array) return set;
+            foreach (var f in files.EnumerateArray())
+            {
+                if (f.ValueKind != System.Text.Json.JsonValueKind.Object || !f.TryGetProperty("path", out var p)
+                    || p.ValueKind != System.Text.Json.JsonValueKind.String) continue;
+                var parts = p.GetString()!.Replace('\\', '/').Split('/');
+                const StringComparison ic = StringComparison.OrdinalIgnoreCase;
+                if (parts.Length == 4 && parts[0].Equals("kiln", ic) && parts[1].Equals("mods", ic) && parts[2].Length > 0
+                    && parts[3].Equals("kiln.mod.json", ic))
+                    set.Add(parts[2]);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            // no receipt Kiln can read: no runtime mod folders (the drop-in switch alone decides, as before)
+        }
+        return set;
+    }
+}
+
 /// <summary>A dependency declared in <c>kiln.mod.json</c>.</summary>
 /// <param name="Id">The mod id depended on (<c>kiln</c> means Kiln itself).</param>
 /// <param name="VersionRange">Accepted versions, e.g. <c>^1.2</c>, <c>&gt;=1.0 &lt;2</c>, <c>[1.0,2.0)</c>; <c>*</c> = any.</param>

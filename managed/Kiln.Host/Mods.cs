@@ -335,33 +335,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_modsDirectory)) ?? _modsDirectory, ".install.json"));
 
     /// <summary>The <c>kiln/mods/&lt;folder&gt;/kiln.mod.json</c> paths of a receipt's files, as folder names; empty
-    /// without a readable receipt.</summary>
-    internal static HashSet<string> ReadRuntimeModFolders(string receipt)
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            if (!File.Exists(receipt)) return set;
-            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(receipt));
-            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object ||
-                !doc.RootElement.TryGetProperty("files", out var files) || files.ValueKind != System.Text.Json.JsonValueKind.Array) return set;
-            foreach (var f in files.EnumerateArray())
-            {
-                if (f.ValueKind != System.Text.Json.JsonValueKind.Object || !f.TryGetProperty("path", out var p)
-                    || p.ValueKind != System.Text.Json.JsonValueKind.String) continue;
-                var parts = p.GetString()!.Replace('\\', '/').Split('/');
-                const StringComparison ic = StringComparison.OrdinalIgnoreCase;
-                if (parts.Length == 4 && parts[0].Equals("kiln", ic) && parts[1].Equals("mods", ic) && parts[2].Length > 0
-                    && parts[3].Equals(Manifest.FileName, ic))
-                    set.Add(parts[2]);
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            // no receipt Kiln can read: no runtime mod folders (the drop-in switch alone decides, as before)
-        }
-        return set;
-    }
+    /// without a readable receipt (<see cref="RuntimeReceipt.ModFolders"/>, which the in-game Mods page reads too).</summary>
+    internal static HashSet<string> ReadRuntimeModFolders(string receipt) => RuntimeReceipt.ModFolders(receipt);
 
     /// <summary>Drop-in folders and .kiln packages only (.kilnpack belongs to Crucible modpacks).</summary>
     private IEnumerable<string> DropinSources() => DropinFolders().Concat(

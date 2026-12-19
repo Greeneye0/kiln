@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// Duplicate installations on the in-game Mods page (kiln#352): copies of one mod (the same engine and id) in different
+// folders, exactly one of them loaded, show as one row that names every copy. A loose kiln/mods copy that the host
+// skipped because the profile lists the same id can be moved, intact, into kiln/backups.
 using System.Text.Json;
 
 #pragma warning disable KILNX033
@@ -6,6 +9,9 @@ namespace Kiln;
 
 internal static class DuplicateInstalls
 {
+    /// <summary>Kiln's markers in a folder Kiln put there itself (kiln_manage::found::kiln_owned): never a player's copy.</summary>
+    private static readonly string[] KilnMarkers = [".kiln-library.json", ".kiln-source.json", ".kiln-managed"];
+
     // Keep the raw catalog for diagnostics. Only fold distinct paths with one known winner.
     // Empty lists mark the rows folded under the winner. Never hide a failure or another active instance.
     internal static Dictionary<CatalogMod, List<CatalogMod>> Group(IReadOnlyList<CatalogMod> mods)
@@ -25,25 +31,68 @@ internal static class DuplicateInstalls
         return result;
     }
 
-    // Only a direct child of kiln/mods, still skipped by this host, with the same manifest.
-    // Never move a Library package, an engine-reported path, or a link. No recursive deletion.
-    internal static string? Archive(string root, CatalogMod copy, Func<bool> stillSkipped)
+    /// <summary>Whether <paramref name="dir"/> holds one of Kiln's markers: a copy Kiln placed (a profile mod's copy for
+    /// an engine's own loader) or deployed there. Kiln manages those; the player is never offered to move them.</summary>
+    internal static bool KilnMarked(string dir)
+    {
+        foreach (var marker in KilnMarkers)
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(dir, marker)) || Directory.Exists(Path.Combine(dir, marker))) return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return true;  // cannot tell: treat it as Kiln's, so nothing is offered
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="folder"/> is one of the runtime's own kiln/mods folders (a runtime part's, such as
+    /// kiln-admin), listed in Kiln's install receipt next to the mods folder.</summary>
+    internal static bool RuntimeOwned(string kilnRoot, string folder) =>
+        RuntimeReceipt.ModFolders(Path.Combine(kilnRoot, ".install.json")).Contains(Path.GetFileName(folder.TrimEnd('\\', '/')));
+
+    /// <summary>Moves a skipped kiln/mods copy, whole, to <c>kiln/backups/duplicate-&lt;folder&gt;-&lt;time&gt;</c> and
+    /// returns that path; null when it refuses or the move fails (nothing then changed). Refuses: anything but a Kiln
+    /// copy the host skipped for the profile (<see cref="CatalogMod.SkippedDropIn"/>); a path with "." or ".."; a folder
+    /// that is not a direct child of <c>kiln/mods</c>; a link or junction (the folder, kiln/mods, kiln or kiln/backups);
+    /// the runtime's own folders and folders with Kiln's marker; a manifest that is not the copy's id and version; the
+    /// loaded copy, or a loaded copy that is gone (never the only copy); and, last, a host that no longer reports it
+    /// skipped beside the loaded copy (<paramref name="stillSkipped"/>). One rename on one volume: the folder moves
+    /// intact or not at all; nothing is deleted or copied. A folder swapped for a link after the checks is renamed as the
+    /// link itself, never followed.</summary>
+    internal static string? Archive(string root, CatalogMod copy, string? loadedFolder, Func<bool> stillSkipped)
     {
         try
         {
             if (!copy.SkippedDropIn || copy.Engine != "kiln" || copy.State != ModRunState.NotLoaded ||
-                copy.Folder is not { } folder || !Path.IsPathFullyQualified(folder)) return null;
+                copy.Folder is not { } folder || !Path.IsPathFullyQualified(folder) ||
+                folder.Split('/', '\\').Any(part => part is "." or "..")) return null;
+            if (loadedFolder is null || ModCatalog.SamePath(loadedFolder, folder) ||
+                !(Directory.Exists(loadedFolder) || File.Exists(loadedFolder))) return null;
             var source = new DirectoryInfo(folder);
-            var mods = new DirectoryInfo(Path.Combine(root, "mods"));
-            if (source.Parent?.FullName != mods.FullName || !Plain(source) || !Plain(mods) ||
-                !Plain(new DirectoryInfo(root))) return null;
+            var kiln = new DirectoryInfo(root);
+            var mods = new DirectoryInfo(Path.Combine(kiln.FullName, "mods"));
+            if (source.Parent is not { } parent || !ModCatalog.SamePath(parent.FullName, mods.FullName) || !Plain(source) ||
+                !Plain(mods) || !Plain(kiln)) return null;
+            if (KilnMarked(source.FullName) || RuntimeOwned(kiln.FullName, source.FullName)) return null;
             var file = new FileInfo(Path.Combine(source.FullName, "kiln.mod.json"));
             if (!Plain(file) || ModCatalog.ReadJson(file.FullName, out _) is not { ValueKind: JsonValueKind.Object } doc ||
-                !doc.TryGetProperty("id", out var id) || id.GetString() != copy.Id ||
-                !doc.TryGetProperty("version", out var version) || version.GetString() != copy.Version || !stillSkipped()) return null;
-            var backup = Path.Combine(root, "duplicate-backup-" + Guid.NewGuid().ToString("N"));
-            Directory.Move(source.FullName, backup);
-            return backup;
+                !doc.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != copy.Id ||
+                !doc.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.String ||
+                version.GetString() != copy.Version) return null;
+            var backups = new DirectoryInfo(Path.Combine(kiln.FullName, "backups"));
+            if (backups.Exists ? !Plain(backups) : File.Exists(backups.FullName)) return null;
+            if (!stillSkipped()) return null;
+            backups.Create();
+            var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+            var target = Path.Combine(backups.FullName, $"duplicate-{source.Name}-{stamp}");
+            for (var n = 2; Directory.Exists(target) || File.Exists(target); n++)
+                target = Path.Combine(backups.FullName, $"duplicate-{source.Name}-{stamp}-{n}");
+            Directory.Move(source.FullName, target);
+            return target;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
@@ -82,29 +131,34 @@ internal sealed partial class PageMods
         lines.Add((KilnText.T("modspage.detail.review_duplicate"), GameTextStyle.UiSecondary, 18, UiToken.Sub));
         Box(ui, width, UiToken.Warn, lines, 0);
         if (_archiving is { IsCompleted: false }) return;
-        foreach (var copy in row.Duplicates.Where(m => m.SkippedDropIn))
+        foreach (var copy in row.Duplicates)
         {
+            if (!copy.SkippedDropIn) continue;
             if (ui.ActionButton(KilnText.T("modspage.detail.remove_duplicate") + "##kiln.mods.archive." + copy.Key,
                 UiButtonKind.Secondary, new UiWidgetOptions { Compact = true }))
             {
                 var ask = new ConfirmQuestion(KilnText.T("modspage.detail.remove_duplicate"),
                     KilnText.T("modspage.detail.archive_question", ("path", copy.Folder!)),
                     KilnText.T("shell.confirm.remove.safe"), KilnText.T("modspage.detail.archive"));
+                var loadedFolder = row.Mod.State == ModRunState.Loaded ? row.Mod.Folder : null;
                 ConfirmPanel.Ask(ask, yes =>
                 {
                     if (!yes || _archiving is { IsCompleted: false }) return;
                     _archiveKey = row.Key;
+                    // the checks read files and the move renames a folder: a worker, never the frame
                     _archiving = Task.Run(() =>
                     {
-                        var path = DuplicateInstalls.Archive(KilnPaths.Root, copy, () =>
+                        try
                         {
-                            var current = Mods.All;
-                            return current.Any(m => m.Id == copy.Id && m.Directory == copy.Folder && m.State == ModState.Skipped &&
-                                m.Error == DropinReasons.ProfileWins(copy.Id)) && current.Any(m => m.Id == copy.Id && m.State == ModState.Loaded &&
-                                m.Directory == row.Mod.Folder);
-                        });
-                        ModCatalog.Invalidate();
-                        return path;
+                            return DuplicateInstalls.Archive(KilnPaths.Root, copy, loadedFolder, () =>
+                            {
+                                var current = Mods.All;  // the host's published snapshot: safe off the game thread
+                                return current.Any(m => m.Id == copy.Id && m.Directory == copy.Folder && m.State == ModState.Skipped &&
+                                    m.Error == DropinReasons.ProfileWins(copy.Id)) && current.Any(m => m.Id == copy.Id &&
+                                    m.State == ModState.Loaded && m.Directory == loadedFolder);
+                            });
+                        }
+                        finally { ModCatalog.Invalidate(); }
                     });
                 });
             }

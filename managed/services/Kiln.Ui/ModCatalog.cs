@@ -886,6 +886,10 @@ internal static class ModCatalog
                 ParentOf(m.Directory) is { } parent && SamePath(parent, Path.Combine(b.Src.KilnRoot, "mods"));
             // A host record can outlive a removed drop-in until restart.
             if (skipped && !DirExists(m.Directory)) continue;
+            // Kiln's own copies (a runtime part's folder from the install receipt, a folder with Kiln's marker) are never
+            // offered to move: the launcher's found scan leaves them out the same way (kiln_manage::found)
+            if (skipped && (DuplicateInstalls.RuntimeOwned(b.Src.KilnRoot, m.Directory) || DuplicateInstalls.KilnMarked(m.Directory)))
+                skipped = false;
             var reason = m.Error;
             // a client's server mod in the menu (or in someone else's world) waits for the player's own world: Kiln.Host
             // loads it when that world starts (ModManager.StartHosting). Not a failure, and not "server only".
