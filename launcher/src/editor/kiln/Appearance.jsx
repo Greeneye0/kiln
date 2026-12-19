@@ -642,9 +642,12 @@ export function ProfileLookSummary({ value, onEdit, disabled = false }) {
   const s = profileState(catalog, value ?? {});
   const scene = sceneOf(catalog, s.shown);
   const named = PROFILE_FIELDS.some((f) => value?.[f] != null) || value?.parts != null || value?.shape != null;
+  // the profile's mod looks and body parts, as the full editor (ProfileLook) draws them
+  const sceneMods = Object.fromEntries(PROFILE_FIELDS.filter((f) => isModName(value?.[f])).map((f) => [f, value[f]]));
   return (
     <div className="ke-look-sum" data-testid="profile-look-summary">
-      <LookViewport compact look={s.shown} colors={scene.colors} styles={scene.styles} shape={value?.shape ? { height: value.shape.height ?? 1, width: value.shape.width ?? value.shape.height ?? 1 } : null}
+      <LookViewport compact look={s.shown} mods={sceneMods} parts={value?.parts ?? null} colors={scene.colors} styles={scene.styles}
+        shape={value?.shape ? { height: value.shape.height ?? 1, width: value.shape.width ?? value.shape.height ?? 1 } : null}
         view="body" label={t('editor.look.viewport')} />
       <div className="ke-look-sum-side">
         <p className="k-hint" role="note">{t(s.captured ? 'servers.characters.lookLineCaptured' : 'servers.characters.lookLineOwn')}</p>
