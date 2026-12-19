@@ -422,7 +422,7 @@ inline bool plan_collider(uint8_t* record, const float pose[8], const ColliderLa
 
 // kiln-game-value: not a game value: upper bound for reflected keen::ecs::MovementColliderConfig size (32 on 27410447)
 constexpr uint32_t kMoveCfgMax = 128;
-// kiln-game-value: mathematical safety floors strictly above the sweep margin (0.005 m) and height divisor so extreme
+// kiln-game-value: not a game value: mathematical safety floors strictly above the sweep margin (0.005 m) and height divisor so extreme
 // factors never divide by zero or pass a non-positive capsule radius to Jolt
 constexpr float kMinMoveWidth = 0.01f;
 constexpr float kMinMoveHeight = 0.02f;

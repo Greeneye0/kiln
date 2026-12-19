@@ -391,6 +391,7 @@ void try_resolve_move_layout_locked() {
     uint64_t ow = 0, oh = 0, osv = 0, osp = 0;
     uint32_t sw = 0, sh = 0, ssv = 0, ssp = 0;
     kbody_phys::MoveColliderLayout layout;
+    // kiln-game-value: kiln.types keen::ecs::MovementColliderConfig.width / .height (each must reflect as a 4-byte float)
     const bool ok = kiln::game_enum::field(t, "keen::ecs::MovementColliderConfig", "width", &ow, &sw) && sw == 4 &&
                     kiln::game_enum::field(t, "keen::ecs::MovementColliderConfig", "height", &oh, &sh) && sh == 4 &&
                     kiln::game_enum::field(t, "keen::ecs::MovementColliderConfig", "maxStepHeightVoxels", &osv, &ssv) &&

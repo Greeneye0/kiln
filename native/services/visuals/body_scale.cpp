@@ -193,6 +193,7 @@ void resolve_layouts() {
     g_layouts_tried = true;
     uint64_t ct = 0, rt = 0, sc = 0;
     uint32_t cts = 0, rts = 0, scs = 0;
+    // kiln-game-value: kiln.types keen::WorldTransform.scale (must reflect as a 12-byte float3)
     const bool scale = kiln::game_enum::field(t, "keen::ecs::CurrentTransform", "transform", &ct, &cts) &&
                        kiln::game_enum::field(t, "keen::ecs::RenderTransform", "transform", &rt, &rts) &&
                        kiln::game_enum::field(t, "keen::WorldTransform", "scale", &sc, &scs) && scs == 12 &&
@@ -209,6 +210,7 @@ void resolve_layouts() {
     uint32_t hbs = 0, ips = 0, los = 0, wos = 0;
     const uint32_t size = kiln::game_enum::type_size(t, "keen::ecs::UiOffsets");
     kbody::LabelLayout layout;
+    // kiln-game-value: kiln.types keen::ecs::Offset.localOffset / .worldOffset (each must reflect as a 12-byte float3)
     bool labels = kiln::game_enum::field(t, "keen::ecs::UiOffsets", "healthBarOffset", &hb, &hbs) &&
                   kiln::game_enum::field(t, "keen::ecs::UiOffsets", "interactionPromptOffset", &ip, &ips) &&
                   kiln::game_enum::field(t, "keen::ecs::Offset", "localOffset", &lo, &los) &&

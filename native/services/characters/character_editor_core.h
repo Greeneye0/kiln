@@ -81,7 +81,7 @@ struct GameTextView {
     uint64_t len = 0;
     uint64_t hash = 0;
 };
-static_assert(sizeof(GameTextView) == 24);
+static_assert(sizeof(GameTextView) == 24);  // kiln-game-value: kept: keen GameText {ptr, len, hash} is 24 bytes (kTabLabelOff's GameText, sigdb ui/BuildCustomizationTabs); 33.18 integration
 
 struct TabBarEntryRaw {
     uint8_t tab_index = 0;

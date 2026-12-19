@@ -38,10 +38,10 @@ constexpr const char* kCapNative = "ui.character_editor.native";
 constexpr const char* kCapPreview = "ui.character_editor.preview";
 
 constexpr uintptr_t kMinUserAddr = 0x10000;  // kiln-game-value: not a game value: Win64 null-guard page floor
-constexpr size_t kFrameBufCap = 0x80;        // kiln-game-value: checked against sigdb ui/frame.lastByte at ready
-constexpr size_t kTextBufCap = 0x180;        // kiln-game-value: checked against sigdb ui/text.lastDword at ready
-constexpr size_t kSelectionRecordBytes = 0x30;  // kiln-game-value: checked against sigdb preview/selection.stride at ready
-constexpr size_t kMaxSelectionSlots = 24;    // kiln-game-value: checked against sigdb preview/selection.count at ready
+constexpr size_t kFrameBufCap = 0x80;        // kiln-game-value: sigdb ui/frame.lastByte (checked at ready: the frame must fit)
+constexpr size_t kTextBufCap = 0x180;        // kiln-game-value: sigdb ui/text.lastDword (checked at ready: the text object must fit)
+constexpr size_t kSelectionRecordBytes = 0x30;  // kiln-game-value: sigdb preview/selection.stride (checked equal at ready)
+constexpr size_t kMaxSelectionSlots = 24;    // kiln-game-value: sigdb preview/selection.count (checked at ready: at most this many)
 
 // Layout offsets inside CustomizationPage's TabEntry (0xe50 B, docs/re/character-editor-creator.md §3, pinned by ui/BuildCustomizationTabs & @ui/CustomizationPage.tabs)
 constexpr size_t kTabTypeOff = 0x00;         // kiln-game-value: sigdb ui/BuildCustomizationTabs & @ui/CustomizationPage.tabs
@@ -260,6 +260,7 @@ std::string read_name_span(const void* span) {
     const auto base = reinterpret_cast<uintptr_t>(span);
     uintptr_t ptr = 0;
     uint64_t len = 0;
+    // kiln-game-value: kept: a keen string span is {ptr, len}, len the second 8-byte word (GameText adds a hash; kTabLabelOff's GameText, sigdb ui/BuildCustomizationTabs); 33.18 integration
     if (!rd(base, ptr) || !rd(base + 8, len) || !ptr || len == 0) return {};
     if (len > kMaxTextLen) len = kMaxTextLen;
     char buf[kMaxTextLen + 1]{};
@@ -274,6 +275,7 @@ std::string read_record_name(uintptr_t rec) {
     const uintptr_t field = rec + static_cast<uintptr_t>(g_l.rec_name);
     uintptr_t ptr = 0;
     uint64_t len = 0;
+    // kiln-game-value: kept: the record's name is a keen string span {ptr, len}, len the second 8-byte word (as read_name_span); 33.18 integration
     if (rd(field, ptr) && rd(field + 8, len) && ptr >= kMinUserAddr && len > 0 && len <= kMaxTextLen) {
         char buf[kMaxTextLen + 1]{};
         if (seh_read(buf, ptr, static_cast<size_t>(len))) return std::string(buf, static_cast<size_t>(len));
@@ -773,6 +775,7 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
     }
 
     const uint64_t new_count = hdr.count + add_n;
+    // kiln-game-value: sigdb @ui/CustomizationPage.tabs (a SmallDynamicArray: its count is the header's second word, SmallArrayHeader.count)
     if (wr(tabs_addr + 8, new_count)) t_page.tab_count = new_count;
 }
 
@@ -903,6 +906,7 @@ void hk_begin_char_after(gf::save::beginNewCharacter::AfterEvent& ev) {
     uint16_t slot = 0xffffu;
     const auto res_addr = reinterpret_cast<uintptr_t>(ev.resultOut);
     if (!rd(res_addr, status) || status != 0) return;
+    // kiln-game-value: kept: save/BeginNewCharacter's result is {status byte, .., slot at +8} (the Character Editor lanes' read of it); an unreadable slot falls back to the event's; 33.18 integration
     if (!rd(res_addr + 8, slot)) slot = ev.slot;
 
     void* rec = resolve_active_slot_record(ev.saveSystem, slot, &slot);
