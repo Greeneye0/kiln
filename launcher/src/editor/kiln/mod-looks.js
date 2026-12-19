@@ -81,9 +81,9 @@ export const COLOR_KIND_FIELDS = { skin: ['skin'], hair: ['hairColor', 'beardCol
 // ---- the runtime that reads a pick ----
 
 /** The first Kiln runtime that reads each layer field: a mod's hairstyle and beard since 33.17 (HairBlocks); a mod's
- *  colours and races (ModLooks, CharacterLookBlocks), body parts (Parts) and the body size (Shape) since 33.17.1. An older
+ *  colours and races (ModLooks, CharacterLookBlocks), body parts (Parts) and the body size (Shape) since 33.18. An older
  *  runtime drops what it doesn't know when it writes the layer again, so the editor doesn't write it. */
-export const MIN_KILN = { style: '0.2.0-dev.33.17', layer: '0.2.0-dev.33.17.1' };
+export const MIN_KILN = { style: '0.2.0-dev.33.17', layer: '0.2.0-dev.33.18' };
 /** What a pick writes: 'style' (a mod's hairstyle or beard) or 'layer' (anything else). */
 export const pickNeeds = (what) => (what === 'hair' || what === 'beard' ? MIN_KILN.style : MIN_KILN.layer);
 /** Whether the game's Kiln runtime (`version`: its receipt's; null: none) reads a pick of `what`. */

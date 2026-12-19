@@ -573,7 +573,7 @@ test("the 3D view's scene: an editor re-render that changes no look gives the re
 // The mods' looks come from the editor art's modded/looks.json (here a SYNTHETIC one: unit/char-index-fixture.ts
 // pickerModLooks); `?kilnRuntime=` makes the game's Kiln new enough for every pick (the mock's own is older).
 
-const NEW_KILN = "kilnRuntime=0.2.0-dev.33.17.1";
+const NEW_KILN = "kilnRuntime=0.2.0-dev.33.18";
 const TABLE = looksData.tables[0];
 const gameId = (h: string) => parseInt(h, 16) >>> 0;
 const P07 = TABLE.presets.filter((p) => p.n > 0)[6];
@@ -738,7 +738,7 @@ test("an older Kiln on the game: the pickers stay off and one sentence opens the
   await lookTab(page, "mods").click();
   const line = page.getByTestId("look-runtime-old");
   await expect(line).toHaveCount(1);
-  await expect(line).toContainText("This game's Kiln is too old for these looks; Kiln 0.2.0-dev.33.17.1 or newer puts them on.");
+  await expect(line).toContainText("This game's Kiln is too old for these looks; Kiln 0.2.0-dev.33.18 or newer puts them on.");
   await expect(page.locator("[data-look-add]:enabled")).toHaveCount(0);
   await expect(page.locator("[data-look-add]").first()).toBeVisible();
   for (const id of ["parts", "shape"]) {
@@ -765,7 +765,7 @@ test("a mod Kiln has not read yet on a game Kiln too old for its looks: the Runt
   await tab(page).click();
   await lookTab(page, "mods").click();
   const line = page.getByTestId("look-runtime-old");
-  await expect(line).toContainText("This game's Kiln is too old for these looks; Kiln 0.2.0-dev.33.17.1 or newer puts them on.");
+  await expect(line).toContainText("This game's Kiln is too old for these looks; Kiln 0.2.0-dev.33.18 or newer puts them on.");
   await expect(page.getByTestId("look-pending")).toHaveText("Start the game once so Kiln can read the looks of Character looks sample.");
   // the Runtime sentence first, then the one naming the mod
   expect(await page.locator('[data-testid="look-runtime-old"], [data-testid="look-pending"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid"))))
@@ -799,7 +799,7 @@ test("no Kiln in the game: the sentence says so (not 'too old') and the pickers 
   await tab(page).click();
   for (const id of ["mods", "parts", "shape"]) {
     await lookTab(page, id).click();
-    await expect(page.getByTestId("look-runtime-old")).toContainText("Kiln isn't installed in this game; Kiln 0.2.0-dev.33.17.1 or newer puts these looks on.");
+    await expect(page.getByTestId("look-runtime-old")).toContainText("Kiln isn't installed in this game; Kiln 0.2.0-dev.33.18 or newer puts these looks on.");
     await expect(page.locator(".ke-le-panel [data-look-add]:enabled, .ke-le-panel .ke-lg[data-look-field] button:enabled")).toHaveCount(0);
   }
 });

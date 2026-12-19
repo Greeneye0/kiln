@@ -442,7 +442,7 @@ test("a mod look the view can't draw: the game's look stands in, and the view sa
 
 test("putting mod looks on: a race and a body size reach the 3D view at once", async ({ page }) => {
   await serveArt(page, drawableArt(), pickerModLooks());
-  await openEditor(page, "charArt=ready&kilnRuntime=0.2.0-dev.33.17.1");
+  await openEditor(page, "charArt=ready&kilnRuntime=0.2.0-dev.33.18");
   await appearance(page).click();
   await drawing(page);
   const skin0 = (await stats(page)).uniforms.skin;

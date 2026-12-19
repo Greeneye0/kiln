@@ -322,9 +322,9 @@ size tab has the profile editor's height and width figure tiles; a pick writes t
 keeps every other factor and any member the launcher doesn't know; "Normal size" takes `Shape` out. The 3D view shows
 each pick at once. An enabled mod Kiln has not read yet is named in one sentence ("Start the game once so Kiln can read
 the looks of ..."). Each layer field needs a game Kiln that reads it (a mod hairstyle or beard 0.2.0-dev.33.17; colours,
-races, body parts and size 0.2.0-dev.33.17.1, which keeps them when it writes the layer again): with an older one the
+races, body parts and size 0.2.0-dev.33.18, which keeps them when it writes the layer again): with an older one the
 tiles stay off and one sentence opens the Runtime page (on the Mod looks tab also while a mod Kiln has not read yet
-waits, before the sentence naming it: a game Kiln older than 0.2.0-dev.33.17.1 never reports a mod's races, colours or
+waits, before the sentence naming it: a game Kiln older than 0.2.0-dev.33.18 never reports a mod's races, colours or
 parts, so starting the game alone would not bring them); "Take off" still works. The layer's custom body parts are cards
 on the Body parts tab, each with "Take off", and "Take off body parts" takes them all out ("Remove mod looks" too). A
 game preset tile sets the game's look beneath and keeps every mod look and body part (a mod's preset in the layer gives

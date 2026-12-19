@@ -187,7 +187,7 @@ test("each pick needs a Kiln runtime that reads it; an older one would drop it",
   expect(M.runtimeReads("0.2.0-dev.33.17", "beard")).toBe(true);
   for (const what of ["preset", "skin", "parts", "shape"]) {
     expect(M.runtimeReads("0.2.0-dev.33.17", what)).toBe(false);
-    expect(M.runtimeReads("0.2.0-dev.33.17.1", what)).toBe(true);
+    expect(M.runtimeReads("0.2.0-dev.33.18", what)).toBe(true);
     expect(M.runtimeReads("0.2.0-dev.33.18+20261219.abc1234", what)).toBe(true);
     expect(M.runtimeReads("0.2.0", what)).toBe(true);
   }

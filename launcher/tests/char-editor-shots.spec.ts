@@ -119,7 +119,7 @@ async function hero(page: Page, name: string) {
 }
 // the mods' looks the save editor's Mod looks, Body parts and Body size tabs offer (SYNTHETIC: unit/char-index-fixture.ts
 // pickerModLooks), and a game Kiln new enough for every pick (the mock's own is older: the one-sentence state)
-const NEW_KILN = "kilnRuntime=0.2.0-dev.33.17.1";
+const NEW_KILN = "kilnRuntime=0.2.0-dev.33.18";
 async function modLooks(page: Page, looks: unknown) {
   // any query: new Game art asks past the cache (look-parts.js lookDataUrl `?v=`)
   await page.route(/\/assets-local\/editor\/modded\/looks\.json(\?.*)?$/, (route) => route.fulfill({ status: 200, json: looks }));
