@@ -34,6 +34,38 @@ pub fn is_package(path: &Path) -> bool {
 
 #[cfg(feature = "zip")]
 fn archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
+    archive_until(path, &|| false)
+}
+
+/// Reads exactly what an entry holds to its end (which checks its CRC) and counts it, asking `stop` between pieces: a
+/// package whose entries inflate to far more than its own size (a hostile download) can be given up on. `limit` is the
+/// declared size plus one byte, so a dishonest size shows without inflating an unbounded stream.
+#[cfg(feature = "zip")]
+fn drain_until(entry: &mut impl std::io::Read, limit: u64, stop: &dyn Fn() -> bool) -> Result<u64> {
+    use std::io::Read;
+    let mut buf = vec![0u8; 64 * 1024];
+    let (mut total, mut since) = (0u64, 0u64);
+    let mut reader = entry.take(limit);
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(0) => return Ok(total),
+            Ok(n) => n as u64,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        };
+        total += n;
+        since += n;
+        if since >= 4 << 20 {
+            since = 0;
+            if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
+        }
+    }
+}
+
+/// [`archive`], asking `stop` before each entry and while it inflates ([`drain_until`]); a true answer ends it with
+/// `ErrorCode::Canceled`. The checks are the same.
+#[cfg(feature = "zip")]
+fn archive_until(path: &Path, stop: &dyn Fn() -> bool) -> Result<zip::ZipArchive<std::fs::File>> {
     use std::io::{Read, Seek, SeekFrom};
     let mut headers = std::fs::File::open(path)?;
     let mut zip = zip::ZipArchive::new(headers.try_clone()?).map_err(zip_error)?;
@@ -44,6 +76,7 @@ fn archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
     let mut total = 0u64;
     let zip_len = zip.len();
     for i in 0..zip_len {
+        if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
         let mut entry = zip.by_index(i).map_err(zip_error)?; // encrypted / unsupported entries refuse here
         let name = entry.name().map_err(zip_error)?.into_owned();
         let rel = name.strip_suffix('/').unwrap_or(&name);
@@ -59,7 +92,7 @@ fn archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
         total = total.checked_add(declared).ok_or_else(|| Error::invalid(".kiln declared size overflow"))?;
         // No policy caps: the declared size is the bound, not an arbitrary byte/entry limit. Reading through EOF also
         // checks the CRC. One extra byte detects dishonest sizes without inflating an unbounded stream.
-        let actual = std::io::copy(&mut entry.by_ref().take(declared.saturating_add(1)), &mut std::io::sink())?;
+        let actual = drain_until(&mut entry, declared.saturating_add(1), stop)?;
         if actual != declared { return Err(Error::invalid(format!(".kiln entry size mismatch: {name}"))); }
 
         // ZipArchive indexes central names and flags. A streaming reader sees the local ones instead. Check
@@ -116,8 +149,15 @@ pub fn validate(_: &Path) -> Result<()> { Err(Error::new(ErrorCode::Unsupported,
 /// Read the same manifest (including its encoding) that the host reads. No extraction for an inventory scan.
 #[cfg(feature = "zip")]
 pub(crate) fn manifest(path: &Path) -> Result<crate::manifest::KilnManifest> {
+    manifest_until(path, &|| false)
+}
+
+/// [`validate`] and [`manifest`] in one pass over the entries, asking `stop` as it goes ([`archive_until`]): for a
+/// download the player may give up on while it is checked (crate::install_link).
+#[cfg(feature = "zip")]
+pub(crate) fn manifest_until(path: &Path, stop: &dyn Fn() -> bool) -> Result<crate::manifest::KilnManifest> {
     use std::io::Read;
-    let mut zip = archive(path)?;
+    let mut zip = archive_until(path, stop)?;
     let entry = zip.by_name(crate::manifest::KILN_MANIFEST).map_err(zip_error)?;
     let size = entry.size();
     let mut bytes = Vec::new();
