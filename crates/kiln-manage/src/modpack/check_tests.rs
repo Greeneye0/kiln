@@ -625,11 +625,12 @@ fn package_limits_hold_exactly_and_refuse_one_more() {
     std::fs::remove_dir_all(&d).ok();
 }
 
-/// Packages a stranger may upload, each as a packaged mod's own `.kiln`: a path out of the package (`..`, absolute),
-/// a link, two entries of one name (exactly, or as Windows sees it), a size that lies, a cut-off file and a name that is
-/// no UTF-8 under the UTF-8 flag. Each is a finding (an error: Kiln's reader refuses it, so it does not install either),
-/// nothing is written outside the check's work folder, that folder is gone after the check, and the rest of the pack is
-/// still checked. A file 40 folders deep in a good package is still seen.
+/// Packages a stranger may upload, each as a packaged mod's own `.kiln`: a path out of the package (`..`, absolute, a
+/// drive), a link, two entries of one name (exactly, or as Windows sees it), a size that lies and a cut-off file. Each is
+/// a finding (an error: Kiln's reader refuses it, so it does not install either), nothing is written outside the check's
+/// work folder, that folder is gone after the check, and the rest of the pack is still checked. A name that is no UTF-8
+/// under the UTF-8 flag is decoded by Kiln's reader, not refused (it installs): it is checked like any other. A file 40
+/// folders deep in a good package is still seen.
 #[test]
 fn hostile_packages_are_findings_and_nothing_leaves_the_work_folder() {
     let d = tmp("nested-hostile");
@@ -682,6 +683,11 @@ fn hostile_packages_are_findings_and_nothing_leaves_the_work_folder() {
     hostile.push(("utf8", b));
     let mut mods: Vec<Mod> = hostile.into_iter().map(|(id, bytes)| wrapped(&kiln(id, &[], json!({})), bytes).0).collect();
     let mut content_hashes: Vec<String> = mods.iter().map(|m| hash_of(&kiln(&m.id, &[], json!({})))).collect();
+    // Kiln's reader takes the bad name (as Kiln.Host does: decoded, not refused), so that one installs: its real contentHash
+    let utf8 = mods.iter().position(|m| m.id == "utf8").unwrap();
+    let at = src.join("utf8.kiln");
+    std::fs::write(&at, &mods[utf8].files.iter().find(|(n, _)| n == "utf8.kiln").unwrap().1).unwrap();
+    content_hashes[utf8] = crate::mod_package::logical_hash(&at).unwrap();
     // a good package with its code 40 folders down, and a good folder mod
     let deep_name = format!("{}Deep.dll", "a/".repeat(40));
     let deep = kiln("deep", &[(deep_name.as_str(), &dll)], json!({}));
@@ -696,14 +702,17 @@ fn hostile_packages_are_findings_and_nothing_leaves_the_work_folder() {
     let r = check(Input::Stored { index: &ixp, files: &files }, &opts(&work)).unwrap();
     assert!(r.complete && !r.ok, "{:#?}", r.findings);
     let finding = |id: &str| package_findings(&r).into_iter().filter(|f| f.mod_id.as_deref() == Some(id)).cloned().collect::<Vec<_>>();
-    for id in ["slip", "absolute", "drive", "case", "link", "dupe", "lying", "cut", "utf8"] {
+    for id in ["slip", "absolute", "drive", "case", "link", "dupe", "lying", "cut"] {
         let f = finding(id);
         assert_eq!(f.len(), 1, "{id}: {:#?}", r.findings);
         assert_eq!((f[0].level, f[0].file.clone()), (Level::Error, Some(format!("{id}.kiln"))), "{id}");
         assert!(f[0].message.contains("is no .kiln package Kiln can read"), "{id}: {}", f[0].message);
         assert!(mod_of(&r, id).code.managed.is_empty(), "{id}");
     }
-    assert!(finding("deep").is_empty() && finding("good").is_empty(), "{:#?}", r.findings);
+    assert!(finding("deep").is_empty() && finding("good").is_empty() && finding("utf8").is_empty(), "{:#?}", r.findings);
+    // the name as the reader decodes it; its code is still found
+    let u = &mod_of(&r, "utf8").code.managed;
+    assert!(u.len() == 1 && u[0].starts_with("utf8.kiln/bad-") && u[0].ends_with(".dll"), "{u:?}");
     assert_eq!(mod_of(&r, "deep").code.managed, [format!("deep.kiln/{deep_name}")]);
     assert_eq!(mod_of(&r, "good").code.managed, ["Good.dll"]);
     // nothing escaped, and the work folder is gone
