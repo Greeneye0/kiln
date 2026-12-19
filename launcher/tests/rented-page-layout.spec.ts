@@ -17,9 +17,12 @@ const BY_HAND = [
   { id: "kilnwarden", version: "0.3.3", folder: "kilnwarden", enabled: true, source: null, clients: null, state: null, kind: "kiln" },
   { id: "kiln-admin", version: "0.2.0", folder: "kiln-admin", enabled: true, source: null, clients: null, state: null, kind: "kiln" },
 ];
+/** (review) A mod put there by hand whose id and version are longer than its row. */
+const LONG = { id: "kiln-an-extremely-long-mod-identifier-that-keeps-going-and-going-and-going-v2", version: "12.345.6789-beta.42+build.20261218",
+  folder: "kiln-long", enabled: false, source: null, clients: null, state: null, kind: "kiln" };
 
-/** A rented server linked as "Mycelia" (its certificate trusted), with peter's two mods put there by hand. */
-async function mycelia(page: Page) {
+/** A rented server linked as "Mycelia" (its certificate trusted), with peter's two mods put there by hand (or `mods`). */
+async function mycelia(page: Page, mods: Record<string, unknown>[] = BY_HAND) {
   await page.goto("/?look=new#/servers");
   await page.locator(".k-splash").waitFor({ state: "detached" });
   await page.getByTestId("rented-open").click();
@@ -34,7 +37,7 @@ async function mycelia(page: Page) {
   await d.getByTestId("rented-trust").click();
   await d.getByTestId("rented-link").click();
   await expect(page.getByTestId("rented-server")).toBeVisible();
-  await page.evaluate((mods) => (window as unknown as { __kilnMock: { rented: { setMods: (id: string, m: unknown[]) => void } } }).__kilnMock.rented.setMods("mycelia", mods), BY_HAND);
+  await page.evaluate((m) => (window as unknown as { __kilnMock: { rented: { setMods: (id: string, m: unknown[]) => void } } }).__kilnMock.rented.setMods("mycelia", m), mods);
   await page.getByTestId("rented-refresh").click();
   await expect(page.locator("li[data-folder=kilnwarden]")).toBeVisible();
   await expect(page.locator("li[data-folder=kiln-admin]")).toBeVisible();
@@ -104,8 +107,32 @@ test("a rented server's mods are card rows: no bullets, the pick box, grip and s
       expect(pick.x + pick.width).toBeLessThanOrEqual(sw.x);
     }
   }
-  // the backups list is laid out the same way (no bullets)
-  await expect(page.getByText("Backups of changes")).toBeVisible();
+  // the backups list: card rows too, "Put back" on its row's line (a change keeps a backup: switch Kilnwarden off)
+  await list.getByRole("switch", { name: "kilnwarden on or off" }).click({ force: true });
+  await page.getByTestId("rented-write").click();
+  const putBack = page.getByRole("button", { name: "Put back" }).first();
+  await expect(putBack).toBeVisible();
+  const backup = page.locator("li.k-list-item", { has: page.getByRole("button", { name: "Put back" }) }).first();
+  expect(await backup.evaluate((el) => [getComputedStyle(el).display, getComputedStyle(el.parentElement!).listStyleType])).toEqual(["flex", "none"]);
+  const [title, put] = [await box(backup.locator("strong")), await box(putBack)];
+  expect(Math.abs((put.y + put.height / 2) - (title.y + title.height / 2)), "Put back is on the backup's line").toBeLessThan(12);
+});
+
+test("a long mod id ends in \u2026 on its row: one line, its grip beside it, clear of Remove (1280 x 720)", async ({ page }) => {
+  await page.setViewportSize(SMALL);
+  await mycelia(page, [...BY_HAND, LONG]);
+  const row = page.locator("li[data-folder=kiln-long]");
+  const name = row.locator("strong");
+  await expect(name).toHaveAttribute("title", LONG.id);
+  expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth), "the id is cut, not wrapped").toBe(true);
+  const [n, grip, remove] = [await box(name), await box(row.locator(".k-drag-grip")), await box(row.getByTestId("rented-remove-kiln-long"))];
+  expect(n.height, "the id is one line").toBeLessThan(30);
+  expect(Math.abs((grip.y + grip.height / 2) - (n.y + n.height / 2)), "the grip is on the id's line (it was alone above it)").toBeLessThan(6);
+  expect(n.x + n.width, "the id stops before Remove").toBeLessThanOrEqual(remove.x);
+  // the switch keeps its size beside the name block (a long name squeezed it, the grip and version over its end)
+  const [track, block] = [await box(row.locator(".k-toggle-track")), await box(row.locator(".k-rented-mod-name"))];
+  expect(track.width, "the switch keeps its width").toBeGreaterThanOrEqual(35.5);
+  expect(track.x + track.width, "the name block starts after the switch").toBeLessThanOrEqual(block.x);
 });
 
 for (const [label, size] of [["a small window (1280 x 720)", SMALL], ["peter's window (2560 x 1369)", PETER]] as const) {

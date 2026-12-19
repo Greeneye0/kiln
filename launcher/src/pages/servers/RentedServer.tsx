@@ -457,8 +457,11 @@ function RentedServerPage({ id }: { id: string }) {
                               <Toggle checked={m.enabled} disabled={busy || (admin && m.enabled)} aria-label={t("servers.rented.mods.switch", { name: m.id })}
                                 onChange={(on) => void switchOne(m, on)} />
                               <span className="k-rented-mod-name">
-                                {!admin && canWrite && <span className="k-drag-grip" aria-hidden><GripVertical size={14} /></span>}
-                                <strong>{m.id}</strong>
+                                {/* the grip and the id stay on one line; a long id ends in "…" (its whole id in the title) */}
+                                <span className="k-rented-mod-id">
+                                  {!admin && canWrite && <span className="k-drag-grip" aria-hidden><GripVertical size={14} /></span>}
+                                  <strong title={m.id}>{m.id}</strong>
+                                </span>
                                 {m.version && <span className="k-mono k-muted k-srv-mod-ver">{m.version}</span>}
                                 {up && <ServerUpdateMark mark={up.mark} name={modName(m)} server={name} block={null} disabled={!canWrite}
                                   onUpdate={(v) => void addRows([{ entry: up.entry, version: v, onServer: [m], state: "newer" }])} />}
