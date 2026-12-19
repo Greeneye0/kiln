@@ -1,11 +1,12 @@
 // Where the admin map's own art comes from (src/admin/map/artSource.ts, 0.2.0-dev.33.18): the host's own copy always
 // first; the hosted copy (AdminHost.mapArtRoot, Kiln's asset API) only where the host makes none itself, pinned to the
 // build its redirect lands on, and the build the host asked for kept when the API had another (the page's short line);
-// a host that makes its own art is waited for; no cookies or referrer to the API; a probe that hangs gives up.
+// a host that makes its own art is waited for; no cookies or referrer to the API; a probe that hangs gives up, and an
+// API that does not answer is "unreachable" (the page's Retry), not "no hosted art".
 // The map itself (hosted relief and tiles, the line, local art winning): tests/admin-map-art.spec.ts.
 //   bun test unit/admin-map-art.test.ts
 import { describe, expect, test } from "bun:test";
-import { ART_PROBE, buildOfRoot, findMapArt, sameArt } from "../src/admin/map/artSource";
+import { ART_PROBE, buildOfRoot, findMapArt, hostedInit, mapArtShown, sameArt, setMapArtShown } from "../src/admin/map/artSource";
 
 const API = "https://assets.kiln.nexus/v1/";
 const LOCAL = "/assets-local/map/";
@@ -81,15 +82,53 @@ describe("the map art's source", () => {
     expect(calls.map((c) => c.url)).toEqual([`${LOCAL}${ART_PROBE}`]);
   });
 
-  test("no hosted root, an API without the art, offline, or a probe that hangs: no art (a plain background)", async () => {
+  test("no hosted root, an API without the art (404), or an answer that is not a picture: no art (a plain background)", async () => {
     expect(await findMapArt(LOCAL, undefined, false, fakeFetch({}).get)).toBe(false);
     expect(await findMapArt(LOCAL, `${API}map-art/latest/`, false, fakeFetch({}).get)).toBe(false);
-    const offline = (async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
-    expect(await findMapArt(LOCAL, `${API}map-art/latest/`, false, offline)).toBe(false);
+    const hosted = `${API}map-art/1326332/`;
+    const html = fakeFetch({ [`${hosted}${ART_PROBE}`]: () => res(200, "text/html", `${hosted}${ART_PROBE}`) });
+    expect(await findMapArt(LOCAL, hosted, false, html.get)).toBe(false);
+  });
+
+  test("offline, a probe that hangs, a server error or a rate limit: unreachable (the page's Retry), never a wait", async () => {
+    const offline = (async (url: string) => {
+      if (url.startsWith(LOCAL)) return res(404, "text/plain", url);
+      throw new TypeError("Failed to fetch");
+    }) as unknown as typeof fetch;
+    expect(await findMapArt(LOCAL, `${API}map-art/latest/`, false, offline)).toBe("unreachable");
     const hosted = `${API}map-art/1326332/`;
     const t0 = Date.now();
-    expect(await findMapArt(LOCAL, hosted, false, fakeFetch({}, [`${hosted}${ART_PROBE}`]).get, 50)).toBe(false);
+    expect(await findMapArt(LOCAL, hosted, false, fakeFetch({}, [`${hosted}${ART_PROBE}`]).get, 50)).toBe("unreachable");
     expect(Date.now() - t0).toBeLessThan(2000);
+    for (const status of [500, 502, 503, 429]) {
+      const { get } = fakeFetch({ [`${hosted}${ART_PROBE}`]: () => res(status, "application/json", `${hosted}${ART_PROBE}`) });
+      expect([status, await findMapArt(LOCAL, hosted, false, get)]).toEqual([status, "unreachable"]);
+    }
+    // a host that makes its own art never asks the API, so it is never unreachable either
+    expect(await findMapArt(LOCAL, hosted, true, offline)).toBe(false);
+  });
+
+  test("the build said by the API is a build number, else the one in the URL", async () => {
+    const asked = `${API}map-art/latest/`, landed = `${API}map-art/1326332/`;
+    const { get } = fakeFetch({ [`${asked}${ART_PROBE}`]: image(`${landed}${ART_PROBE}`, { "Kiln-Asset-Build": "<b>1</b>" }) });
+    expect(await findMapArt(LOCAL, asked, false, get)).toEqual({ root: landed, remote: true, build: "1326332", wanted: null });
+  });
+
+  test("hosted files: no cookies, no referrer, a time limit", () => {
+    const init = hostedInit(1000);
+    expect(init).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  test("what the Map page draws, for a host's own notices (useMapArtShown)", () => {
+    expect(mapArtShown.getState().src).toBeNull();
+    const a = { root: `${API}map-art/1326332/`, remote: true, build: "1326332", wanted: null };
+    setMapArtShown(a);
+    expect(mapArtShown.getState().src).toEqual(a);
+    setMapArtShown(false);
+    expect(mapArtShown.getState().src).toBe(false);
+    setMapArtShown(null);
+    expect(mapArtShown.getState().src).toBeNull();
   });
 
   test("a root without its last slash is asked as a folder", async () => {

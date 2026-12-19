@@ -92,8 +92,14 @@ function buildZonePyramid(gl: WebGL2RenderingContext, tex: WebGLTexture | null, 
   gl.deleteProgram(prog);
 }
 
-async function bitmap(url: string, init?: RequestInit) {
-  const r = await fetch(url, init);
+/** `init` for one request: with a fresh time limit where one is set (hosted art: a connection that hangs gives up). */
+function withTimeout(init: RequestInit | undefined, ms: number | undefined): RequestInit | undefined {
+  const timeout = (AbortSignal as { timeout?: (ms: number) => AbortSignal }).timeout;
+  return init && ms && typeof timeout === "function" ? { ...init, signal: timeout.call(AbortSignal, ms) } : init;
+}
+
+async function bitmap(url: string, init?: RequestInit, timeoutMs?: number) {
+  const r = await fetch(url, withTimeout(init, timeoutMs));
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return createImageBitmap(await r.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
 }
@@ -105,8 +111,9 @@ export const Height = {
   base: null as Float32Array | null,
   tiles: new Map<string, Tile>(),
   root: "",
-  /** how the root's files are fetched (hosted art: no cookies, no referrer) */
+  /** how the root's files are fetched (hosted art: no cookies, no referrer, a time limit per file) */
   init: undefined as RequestInit | undefined,
+  timeoutMs: undefined as number | undefined,
   tileKey(x: number, z: number) {
     const u = x / WORLD, v = (WORLD - z) / WORLD;
     const tx = Math.min(N - 1, Math.max(0, Math.floor(u * N))), ty = Math.min(N - 1, Math.max(0, Math.floor(v * N)));
@@ -137,7 +144,7 @@ export const Height = {
       // eslint-disable-next-line prefer-const
       let tile!: Tile;
       tile = (async () => {
-        const img = await bitmap(`${this.root}gpu/d/${t.key}.webp`, this.init);
+        const img = await bitmap(`${this.root}gpu/d/${t.key}.webp`, this.init, this.timeoutMs);
         const cv = new OffscreenCanvas(1024, 1024), cx = cv.getContext("2d", { willReadFrequently: true })!;
         cx.drawImage(img, 0, 0);
         const px = cx.getImageData(0, 0, 1024, 1024).data, out = new Uint8Array(1024 * 1024);
@@ -160,8 +167,9 @@ export const Height = {
 
 export interface GameMapOptions extends L.LayerOptions {
   root: string;
-  /** the fetches' options (hosted art: REMOTE_INIT) */
+  /** the fetches' options (hosted art: REMOTE_INIT) and each file's time limit (hosted art: ART_FILE_TIMEOUT_MS) */
   init?: RequestInit;
+  timeoutMs?: number;
   isolineSpacing: number;
   playerFogLevel: number;
   showFog: boolean;
@@ -222,10 +230,12 @@ export class GameMapLayer extends L.Layer {
       if (!uc.has(n)) uc.set(n, gl.getUniformLocation(prog, n));
       return uc.get(n)!;
     };
-    // heights decoded from another root (the hosted art of another build, the local copy) are not this map's
-    if (Height.root !== this.options.root) Height.tiles.clear();
+    // heights read from another root (the hosted art of another build, the local copy) are not this map's: neither its
+    // decoded tiles nor its base (which would answer the read-out until this one's base is in, or for good if it fails)
+    if (Height.root !== this.options.root) { Height.tiles.clear(); Height.base = null; }
     Height.root = this.options.root;
     Height.init = this.options.init;
+    Height.timeoutMs = this.options.timeoutMs;
     this.load()
       .then(() => {
         this.ready = true;
@@ -283,20 +293,21 @@ export class GameMapLayer extends L.Layer {
   }
 
   private async load() {
-    const gl = this.gl, root = this.options.root, init = this.options.init;
+    const gl = this.gl, root = this.options.root, init = this.options.init, ms = this.options.timeoutMs;
     let done = 0;
     const total = 2 + N * N * 2 + 2;
     const tick = () => this.options.onProgress?.(++done, total);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    const r = await fetch(`${root}gpu/base.bin`, init);
+    const r = await fetch(`${root}gpu/base.bin`, withTimeout(init, ms));
     if (!r.ok || !r.body) throw new Error(`gpu/base.bin: ${r.status}`);
     tick();
     const raw = new Uint16Array(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
     const f = new Float32Array(raw.length);
     for (let i = 0; i < raw.length; i++) f[i] = raw[i] / 65535;
-    Height.base = f;
+    // a map replaced while this one loaded (another root) keeps its own base
+    if (Height.root === root) Height.base = f;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 1280, 1280, 0, gl.RED, gl.FLOAT, f);
@@ -320,7 +331,7 @@ export class GameMapLayer extends L.Layer {
       const worker = async () => {
         while (next < jobs.length) {
           const [x, y] = jobs[next++];
-          const img = await bitmap(`${root}gpu/${dir}/${x}_${y}.webp`, init);
+          const img = await bitmap(`${root}gpu/${dir}/${x}_${y}.webp`, init, ms);
           gl.activeTexture(gl.TEXTURE0 + unit);
           gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
           gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, (N - 1 - y) * N + x, size, size, 1, fmt, gl.UNSIGNED_BYTE, img);

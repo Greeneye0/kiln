@@ -6,13 +6,16 @@
 //   - the host's own art always wins: the hosted art is never asked;
 //   - a build the API has no art for goes to the one it has: the page draws that and says so in one short line;
 //   - a host that makes its own art (the launcher with the game) is waited for ("Preparing map art…"), nothing hosted
-//     is downloaded.
+//     is downloaded;
+//   - the API not answering: one short line with "Retry", which draws the hosted art once the API answers again;
+//   - hosted pictures (tiles, panel icons) go without cookies (anonymous CORS) and without a referrer.
 // Synthetic art only (flat PNG and SVG pictures, a gzip of zero heights, made here): no game art, no game fonts. The
 // asset API is the test's own (page.route), never the network: every request to it is answered here. Playwright does
 // not route the request a fulfilled redirect leads to, so the API's redirect to another build is played by the page's
 // fetch (an init script asks the build the API would redirect to, as the browser does after a 302); the redirect itself
 // is services/asset-api's test, the pinning unit/admin-map-art.test.ts's.
-// SHOTS_DIR set: a screenshot before (no art, no host root) and after (the hosted art) goes there.
+// SHOTS_DIR set: a screenshot before (no art, a host that makes none and has no hosted root: what such a host showed
+// until now) and after (the hosted art) goes there.
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -150,11 +153,11 @@ test("no map art: the hosted relief, tiles, markers and icons at the server's bu
   await localArt(page, false);
   await assetApi(page, asked);
   if (shots) {
-    // before: what such a host showed until now (no art, no hosted root): a plain background
+    // before: what such a host showed until now (no art, makes none, no hosted root): a plain background
     mkdirSync(shots, { recursive: true });
     const before = await page.context().newPage();
     await localArt(before, false);
-    await open(before, null);
+    await open(before, { canExtract: false });
     await expect(before.locator(".ka-map-area .k-banner")).toBeVisible(LOAD);
     await before.waitForTimeout(500);
     await before.screenshot({ path: join(shots, "map-art-before-no-art.png") });
@@ -168,7 +171,11 @@ test("no map art: the hosted relief, tiles, markers and icons at the server's bu
   await expect(line).toHaveAttribute("data-art-source", "api", LOAD);
   await expect(line).toHaveText(`Map art and markers from Kiln's asset API (game build ${BUILD}).`);
   await expect(page.locator(".ka-map-panel")).toContainText("Gold Chests");
-  await expect(page.locator(".ka-map-panel img[src$='/i/g-icon_chest-gold.webp']").first()).toHaveAttribute("src", `${API}map-art/${BUILD}/i/g-icon_chest-gold.webp`);
+  const icon = page.locator(".ka-map-panel img[src$='/i/g-icon_chest-gold.webp']").first();
+  await expect(icon).toHaveAttribute("src", `${API}map-art/${BUILD}/i/g-icon_chest-gold.webp`);
+  // without cookies or a referrer
+  await expect(icon).toHaveAttribute("crossorigin", "anonymous");
+  await expect(icon).toHaveAttribute("referrerpolicy", "no-referrer");
   await expect(page.locator(".ka-place.t1")).toHaveText("Hosted highlands");
   // no banner over the map: it has its art; no fallback line: the build asked is hosted
   await expect(page.locator(".ka-map-area .k-banner")).toHaveCount(0);
@@ -232,6 +239,10 @@ test("a build the API has no art for: the build it has, said in one short line",
   await expect(note).toHaveText(`No map art for this server's game build (1330000) yet: showing build ${BUILD}.`);
   await expect(page.locator("[data-art-source]")).toHaveText(`Map art and markers from Kiln's asset API (game build ${BUILD}).`);
   await expect.poll(async () => (await loadedTiles(page)).length, LOAD).toBeGreaterThan(0);
+  // hosted tiles without cookies (anonymous CORS) or a referrer
+  const tile = page.locator(".ka-map img.leaflet-tile").first();
+  await expect(tile).toHaveAttribute("crossorigin", "anonymous");
+  await expect(tile).toHaveAttribute("referrerpolicy", "no-referrer");
   // the probe was the only request at the build asked (once per mount: React's StrictMode mounts twice in a dev build);
   // everything after went to the build it landed on
   const redirected = await page.evaluate(() => (window as unknown as { __redirected: string[] }).__redirected);
@@ -255,14 +266,30 @@ test("a host that makes its own art is waited for: nothing hosted is downloaded"
   await expect(page.locator("[data-art-source]")).toHaveCount(0);
 });
 
-test("the hosted art unreachable: a plain background, as before", async ({ page }) => {
+test("the hosted art unreachable: a plain background and one line with Retry, which draws the art once the API answers", async ({ page }) => {
   await localArt(page, false);
-  await page.route(`${API}**`, (route) => route.abort("internetdisconnected"));
+  const asked: string[] = [];
+  const failed: string[] = [];
+  await page.route(`${API}**`, (route) => { failed.push(route.request().url()); return route.abort("internetdisconnected"); });
   await open(page, { root: `${API}map-art/${BUILD}/`, canExtract: false });
   await page.getByRole("tab", { name: "Markers", exact: true }).click();
   await expect(page.locator(".ka-map-panel")).toContainText("No map data yet", LOAD);
   await expect(page.locator("[data-art-fallback]")).toHaveCount(0);
   await expect(page.locator(".ka-map")).not.toHaveAttribute("data-relief", /.+/);
+  const line = page.locator("[data-art-problem='unreachable']");
+  await expect(line).toHaveText(/The map art did not come from Kiln's asset API\. Check the connection, then try again\./);
+  // only the probe was tried (once per mount: StrictMode mounts twice in a dev build), and nothing asks again on its own
+  const tried = failed.length;
+  expect([...new Set(failed)]).toEqual([`${API}map-art/${BUILD}/gpu/d/0_0.webp`]);
+  await page.waitForTimeout(800);
+  expect(failed.length).toBe(tried);
+  // the API answers again (this route is the newer one: it answers from now on): Retry probes once more and draws the
+  // hosted art
+  await assetApi(page, asked);
+  await line.getByRole("button", { name: "Retry" }).click();
+  await expect(page.locator("[data-art-source]")).toHaveText(`Map art and markers from Kiln's asset API (game build ${BUILD}).`, LOAD);
+  await expect(line).toHaveCount(0);
+  expect(asked).toContain(`HEAD /v1/map-art/${BUILD}/gpu/d/0_0.webp`);
 });
 
 // Live, after the upload and the worker's deploy (skipped otherwise: MAP_ART_LIVE=1 and SHOTS_DIR): the real hosted art
@@ -275,10 +302,10 @@ test("live: the hosted art from assets.kiln.nexus, before and after, and a build
   const asked: string[] = [];
   page.context().on("request", (r) => { if (r.url().startsWith(API)) asked.push(`${r.method()} ${new URL(r.url()).pathname}`); });
   await localArt(page, false);
-  // before: no art, no hosted root (what such a host showed until now)
+  // before: no art, a host that makes none and has no hosted root (what such a host showed until now)
   const before = await page.context().newPage();
   await localArt(before, false);
-  await open(before, null, { webgl: true });
+  await open(before, { canExtract: false }, { webgl: true });
   await expect(before.locator(".ka-map-area .k-banner")).toBeVisible(LOAD);
   await before.waitForTimeout(1000);
   await before.screenshot({ path: join(shots!, "map-art-live-before.png") });

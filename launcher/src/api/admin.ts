@@ -405,9 +405,11 @@ export interface AdminHost {
    *  relief, the tiles, the markers and their icons from it. The host's own copy always wins, and a host that makes its
    *  own (the launcher with the game) is waited for. `latest`, or a build the API has no art for, is followed to the
    *  build the API has (its latest), which the page keeps for every file after; where the host named a build and got
-   *  another, the page says so in one short line. Never the game's fonts: the labels use the pages' own. Read at each
-   *  render of the Map page (a host that learns it later may answer undefined first). Absent or undefined: as before, no
-   *  map art means a plain background. Since 0.2.0-dev.33.18; a host must not rely on it with an older @kiln/admin-ui. */
+   *  another, the page says so in one short line. Where the API does not answer (offline, a timeout), the page says that
+   *  with "Retry" and asks again only then. Never the game's fonts: the labels use the pages' own. Read at each render of
+   *  the Map page (a host that learns it later may answer undefined first). A host's own "no map art" notice can follow
+   *  what the page draws with `useMapArtShown()` (hide it once that is `remote`). Absent or undefined: as before, no map
+   *  art means a plain background. Since 0.2.0-dev.33.18; a host must not rely on it with an older @kiln/admin-ui. */
   mapArtRoot?: () => string | undefined;
   /** A hook: the map art's state, to probe again when the host made it. */
   useArtStatus: () => AdminArtStatus | undefined;

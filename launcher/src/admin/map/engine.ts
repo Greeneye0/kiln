@@ -8,7 +8,8 @@
 // none of whose URLs answers is drawn as its entry's dot or a neutral pin (0.2.0-dev.33.18; ./finder.ts says where the
 // finder's data and icons come from: the map art, else the host's asset API). The map art itself (relief, tiles, marker
 // icons, markers) is the host's own copy, else its hosted copy (0.2.0-dev.33.18, ./artSource.ts): the same layout under
-// another root, read without cookies or referrer, its raster tiles only until the relief is drawn.
+// another root, read without cookies or referrer (the tiles too: asked with CORS, which the API allows), its raster tiles
+// only until the relief is drawn, each file given up after a while (a connection that hangs).
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { AdminPlayer, AdminPos } from "../../api/admin";
@@ -19,6 +20,7 @@ import { draggedRadius, type AltarShape, type MapBox } from "./altars";
 import { dragGrip, gripAt, planBox, type Grip, type Plan } from "./zonebox";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
 import { DEFAULT_READABILITY, SIZE_SCALE, markerRadius, type MapReadability, type MapSize } from "./readability";
+import { ART_FILE_TIMEOUT_MS, ART_JSON_TIMEOUT_MS, hostedInit } from "./artSource";
 import { NEUTRAL_PIN, REMOTE_INIT, chestIconUrls, deadIcon, finderIconUrls, iconUrls, isRemoteUrl, liveIconUrls, loadFindData, type FindSource } from "./finder";
 
 const NATIVE = 5;
@@ -365,9 +367,10 @@ export class MapEngine {
     }));
     const bounds = this.bounds();
     map.setMaxBounds(bounds.pad(0.15));
-    // Leaflet asks only the tiles in view (and keepBuffer around it); hosted tiles go without a referrer
+    // Leaflet asks only the tiles in view (and keepBuffer around it); hosted tiles go without a referrer and without
+    // cookies (an anonymous CORS request: the API answers Access-Control-Allow-Origin: *)
     const tileOpts: L.TileLayerOptions & { referrerPolicy?: ReferrerPolicy } = { tileSize: 256, minNativeZoom: 0, maxNativeZoom: 3, noWrap: true, bounds, keepBuffer: 4 };
-    if (this.remote) tileOpts.referrerPolicy = "no-referrer";
+    if (this.remote) { tileOpts.referrerPolicy = "no-referrer"; tileOpts.crossOrigin = "anonymous"; }
     this.tiles = L.tileLayer(`${root}tiles/{z}/{x}_{y}.webp`, tileOpts).addTo(map);
     // the world's outline, so the plane reads as a map even without tiles
     L.rectangle(bounds, { color: "#4d413a", weight: 1, fill: false, interactive: false }).addTo(map);
@@ -377,6 +380,7 @@ export class MapEngine {
       this.game = new GameMapLayer({
         root, isolineSpacing: opts.look.spacing, playerFogLevel: opts.look.flame, showFog: opts.look.fog, animate: opts.look.animate,
         init: this.remote ? REMOTE_INIT : undefined,
+        timeoutMs: this.remote ? ART_FILE_TIMEOUT_MS : undefined,
         onProgress: (a, b) => cb.loading(tr("admin.map.loadingReliefPct", { pct: Math.round((a / b) * 100) })),
         // hosted art: the relief covers the tiles, so they stop loading once it is drawn (each pan and zoom would ask
         // more); they come back if the relief is lost
@@ -541,12 +545,14 @@ export class MapEngine {
     return this.img(iconUrls([`${this.root}i/`], name));
   }
 
-  /** A JSON file of the map art (`base`: the art's root; the host's own root for its local copies). */
+  /** A JSON file of the map art (`base`: the art's root; the host's own root for its local copies). A hosted file that
+   *  does not come within ART_JSON_TIMEOUT_MS (a connection that hangs) is none. */
   private async getJson<T>(path: string, base = this.root): Promise<T | null> {
     const hosted = base === this.root && this.remote;
-    const r = await fetch(base + path, hosted ? REMOTE_INIT : undefined).catch(() => null);
+    const r = await fetch(base + path, hosted ? hostedInit(ART_JSON_TIMEOUT_MS) : undefined).catch(() => null);
     if (!r || !r.ok || !(r.headers.get("content-type") ?? "").includes("json")) return null;
-    return (await r.json()) as T;
+    if (!hosted) return (await r.json()) as T;
+    return (await r.json().catch(() => null)) as T | null;
   }
 
   /** The markers: the game's own (`game/markers.json`, extracted by the launcher, or hosted with the art) when there,

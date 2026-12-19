@@ -63,8 +63,10 @@ export const launcherAdminHost: AdminHost = {
   mapFinderIconsRoot: () => (isTauri() ? `${ASSET_API}map-finder-icons/latest/` : undefined),
   /** the map's own art (relief, tiles, marker icons, markers), hosted: only for a launcher without the game (its Game
    *  art says canExtract: false), which makes none itself; with the game the launcher makes its own and the Map page
-   *  waits for it (0.2.0-dev.33.18). `latest`: the launcher does not know a remote server's data build. Only in the app,
-   *  as above. */
+   *  waits for it (0.2.0-dev.33.18). `latest`: the launcher does not know a server's game data build (the session's
+   *  hello names Kiln and the server, server_stats only Steam's build id, and Kilnwarden-only), so the page shows the
+   *  newest hosted build without the "another build" line; Kilnwarden, which reads its server's .kfc, passes the exact
+   *  build. Only in the app, as above. */
   mapArtRoot: () => (isTauri() ? `${ASSET_API}map-art/latest/` : undefined),
   useArtStatus: () => useAssetsStatus().data?.admin,
   /** the launcher's own words for a map without art (its Game art prepares it) */

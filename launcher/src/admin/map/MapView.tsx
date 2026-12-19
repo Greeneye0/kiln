@@ -34,8 +34,8 @@ import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOv
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import { SIZE_SCALE, loadReadability, saveReadability, type MapFont, type MapReadability, type MapSize } from "./readability";
 import { hostSpotEntries } from "./hostSpot";
-import { findMapArt, sameArt, type MapArtSource } from "./artSource";
-import { FindError, NEUTRAL_PIN, deadIcon, finderIconUrls, forgetDeadIcons, iconUrls, liveIconUrls, rootOf, type FindProblem, type FindSource } from "./finder";
+import { findMapArt, sameArt, setMapArtShown, type MapArtSource } from "./artSource";
+import { FindError, NEUTRAL_PIN, deadIcon, finderIconUrls, forgetDeadIcons, iconUrls, isRemoteUrl, liveIconUrls, rootOf, type FindProblem, type FindSource } from "./finder";
 import "./map.css";
 
 /** The map art's base URL (read when used: the host may set it after this module loaded). */
@@ -45,14 +45,15 @@ const artIcon = (root: string, name: string | null | undefined) => iconUrls([`${
 
 /** A map icon in the side panel and the search: the first of its URLs that loads; where none does (no map art, a name
  *  neither the art nor the asset API has) or there is none, the entry's dot (its colour, else a neutral pin). Never a
- *  broken picture. */
+ *  broken picture. An icon of the asset API (hosted map art, the finder's icons) goes without cookies or a referrer, as
+ *  the map's own pictures do (engine.ts img). */
 function MapIcon({ urls, color, ...img }: { urls: readonly string[]; color?: string | null } & Omit<ImgHTMLAttributes<HTMLImageElement>, "src">) {
   // a URL that failed anywhere on the page (another row, the map, an earlier mount of this one) is not asked again
   // for a while (finder.ts deadIcon): rows that mount again and the search's results at each key ask nothing twice
   const [, failed] = useState(0);
   const url = liveIconUrls(urls)[0];
   if (!url) return <i className="ka-dot" style={{ background: color ?? NEUTRAL_PIN }} data-icon-fallback="" />;
-  return <img {...img} src={url} alt="" referrerPolicy="no-referrer" onError={() => { deadIcon(url); failed((n) => n + 1); }} />;
+  return <img {...img} src={url} alt="" referrerPolicy="no-referrer" crossOrigin={isRemoteUrl(url) ? "anonymous" : undefined} onError={() => { deadIcon(url); failed((n) => n + 1); }} />;
 }
 const STORE = "kiln.admin.map.v1";
 
@@ -224,6 +225,10 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   // background); null: not known yet. `assets`: whether there is art; `artRoot`: where it is read (the host's own root
   // while there is none)
   const [art, setArt] = useState<MapArtSource | false | null>(null);
+  // the hosted art did not answer (offline, a timeout, the API failing): one short line with "Retry", which probes again
+  // (nothing retries on its own)
+  const [artOff, setArtOff] = useState(false);
+  const [artTry, setArtTry] = useState(0);
   const assets = art === null ? null : art !== false;
   const artRoot = art ? art.root : mapRoot();
   // the launcher makes the map art from the game on its own (components/GameArt.tsx, the host's useArtStatus): probe
@@ -310,11 +315,21 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     let alive = true;
     // the same source again (another probe, the host's root read anew) keeps the map as it is
     findMapArt(mapRoot(), hostedArt || null, makesArt).then(
-      (a) => { if (alive) setArt((was) => (sameArt(was, a) ? was : a)); },
-      () => { if (alive) setArt((was) => (was === false ? was : false)); },
+      (a) => {
+        if (!alive) return;
+        const found = a === "unreachable" ? false : a;
+        setArtOff(a === "unreachable");
+        setArt((was) => (sameArt(was, found) ? was : found));
+      },
+      () => { if (alive) { setArtOff(false); setArt((was) => (was === false ? was : false)); } },
     );
     return () => { alive = false; };
-  }, [probe, hostedArt, makesArt]);
+  }, [probe, hostedArt, makesArt, artTry]);
+  // what the page draws, for the host's own notices (useMapArtShown: Kilnwarden hides its "no map art" notice once the
+  // hosted art is drawn); nothing once the page is gone
+  useEffect(() => { setMapArtShown(art); }, [art]);
+  useEffect(() => () => setMapArtShown(null), []);
+  const retryArt = useCallback(() => { setArtOff(false); setArtTry((n) => n + 1); }, []);
   const menuRef = useRef<(mt: MenuTarget, p: { x: number; y: number }) => void>(() => undefined);
   useEffect(() => {
     if (art === null || !box.current) return;
@@ -741,6 +756,12 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
         {art && art.wanted ? (
           <div className="ka-map-artnote" role="status" data-art-fallback={art.wanted} data-art-build={art.build ?? ""}>
             {t("admin.map.artFallback", { wanted: art.wanted, build: art.build ?? "?" })}
+          </div>
+        ) : null}
+        {/* the hosted art did not answer: the same corner, with "Retry" (as the Find tab's line) */}
+        {art === false && artOff ? (
+          <div className="ka-map-artnote retry" role="status" data-art-problem="unreachable">
+            {t("admin.map.artUnreachable")} <Button size="s" variant="ghost" onClick={retryArt}>{t("common.retry")}</Button>
           </div>
         ) : null}
         {/* map.css places it (above the route panel, in the map area's top column); its z-index stays inline: Kilnwarden

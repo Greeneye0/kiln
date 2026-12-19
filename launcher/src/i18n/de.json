@@ -816,6 +816,7 @@
       "sourceGameBuild": "Marker aus den Daten deines Spiels (Build {build}).",
       "sourceApiBuild": "Kartenbild und Marker aus Kilns Asset-API (Spiel-Build {build}).",
       "artFallback": "Für den Spiel-Build dieses Servers ({wanted}) gibt es noch kein Kartenbild: Build {build} wird gezeigt.",
+      "artUnreachable": "Das Kartenbild kam nicht von Kilns Asset-API. Prüfe die Verbindung und versuche es dann erneut.",
       "sourceCopy": "Marker aus einer lokalen Kopie (die des Spiels entstehen, wenn der Launcher die Kartengrafik vorbereitet).",
       "finderMissing": "Die Suchdaten (Kreatur-Spawns, Pflanzen, Erz, Truhenbeute) sind noch nicht aus dem Spiel ausgelesen; ohne eine lokale Kopie davon bleibt der Tab Suchen leer.",
       "finderUnreachable": "Die Suchdaten (Kreatur-Spawns, Pflanzen, Erz, Truhenbeute) kamen nicht von Kilns Asset-API. Prüfe die Verbindung und versuche es dann erneut.",

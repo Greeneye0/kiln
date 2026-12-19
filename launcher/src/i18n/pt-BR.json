@@ -816,6 +816,7 @@
       "sourceGameBuild": "Marcadores dos dados do seu jogo (build {build}).",
       "sourceApiBuild": "Imagem do mapa e marcadores da API de recursos do Kiln (build do jogo {build}).",
       "artFallback": "Ainda não há imagem do mapa para o build do jogo deste servidor ({wanted}): mostrando o build {build}.",
+      "artUnreachable": "A imagem do mapa não veio da API de recursos do Kiln. Verifique a conexão e tente de novo.",
       "sourceCopy": "Marcadores de uma cópia local (os do próprio jogo são gerados quando o launcher prepara a arte do mapa).",
       "finderMissing": "Os dados da busca (pontos de criaturas, plantas, minério, saque de baús) ainda não foram extraídos do jogo; sem uma cópia local deles, a aba Buscar fica vazia.",
       "finderUnreachable": "Os dados da busca (pontos de criaturas, plantas, minério, saque de baús) não vieram da API de recursos do Kiln. Verifique a conexão e tente de novo.",
