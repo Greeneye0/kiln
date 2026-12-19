@@ -264,7 +264,8 @@ Since 0.2.0-dev.33.18 (v3, a 72-byte table: check `header.size >= 72` before the
 out)` (`KILN_GAME_INPUT_WHILE_UNFOCUSED` or 0), `play(owner, flags, done, out)` and `play_step(play, step, user, out_now)`
 with a `KilnGameInputStep` {size, kind (`KILN_GAME_STEP_PRESS`, `_HOLD`, `_RELEASE`, `_SELECT`), action, samples, flags
 (`KILN_GAME_STEP_STICK`, `KILN_GAME_STEP_RELATIVE`), slot, stick_x, stick_y}. `out_now->status` is `KILN_GAME_RESULT_QUEUED`
-(then `done(result, user)` comes once, on the game's main thread) or `KILN_GAME_RESULT_REFUSED` at once (`NO_PLAYER`,
+(then `done(result, user)` comes once: on the game's main thread, except an `ENDED` from `unsubscribe(play)`, which comes
+on the thread that calls it) or `KILN_GAME_RESULT_REFUSED` at once (`NO_PLAYER`,
 `UNSUPPORTED`; no `done`). `KilnGameInputResult` {size, status, reason (`KILN_GAME_REFUSED_*`), gate, flags
 (`KILN_GAME_RESULT_UNCHECKED`), samples, first_step, last_step, first_sequence, last_sequence}. `unsubscribe(play)`
 answers the open steps `ENDED` through `done` before it returns; a revoked owner's play ends without calls. The header

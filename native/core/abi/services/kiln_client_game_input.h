@@ -85,8 +85,9 @@
  * handler bound to a real key. Any mod may ask; it is the mod's own presses that run, never the keyboard's.
  *
  * Plays (v3, since 0.2.0-dev.33.18). play(owner, flags, done, out) gives a handle; play_step(handle, step, user, out_now)
- * queues one step, and its result comes once, to done(result, user) on the game's main thread (the same rules as a
- * subscriber: decide at once, no waiting). The steps:
+ * queues one step, and its result comes once, to done(result, user): on the game's main thread (the same rules as a
+ * subscriber: decide at once, no waiting), except the ENDED results of unsubscribe(play), which come on the thread that
+ * called it, before it returns. The steps:
  *  - PRESS: the action down for step->samples samples (0 = 1), then up at the next sample. Completes at that up sample.
  *  - HOLD: the action down from the next open sample until a RELEASE step of this play (or until something ends it: then
  *    its result is REFUSED with the reason). Completes when the hold ends.
