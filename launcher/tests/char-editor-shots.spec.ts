@@ -116,7 +116,9 @@ async function hero(page: Page, name: string) {
   await page.setViewportSize(SIZE);
   await settle(page);
 }
-const lookParam = (look: Look) => `look=${look === "hd" ? "new" : "classic"}${CHAR ? "&charArt=ready" : ""}`;
+/** The real art's runs say the art is ready, unless the query sets the art's state itself (the mock reads the first `charArt`). */
+const charParam = (query = "") => (CHAR && !/(^|&)charArt=/.test(query) ? "&charArt=ready" : "");
+const lookParam = (look: Look, query = "") => `look=${look === "hd" ? "new" : "classic"}${charParam(query)}`;
 const lookTab = (page: Page, id: string) => page.locator(`[data-look-tab="${id}"]`).first();
 
 // ---------------------------------------------------------------- the save editor
@@ -235,9 +237,9 @@ const useRule = (page: Page, part: string, mode: string) =>
   dialog(page).getByRole("radiogroup", { name: part, exact: true }).getByRole("radio", { name: mode, exact: true }).click();
 const select = (page: Page, name: string) => page.getByRole("combobox", { name, exact: true });
 
-async function openServer(page: Page, look: Look) {
+async function openServer(page: Page, look: Look, query = "") {
   await art(page);
-  await page.goto(`/?${lookParam(look)}#/servers/lab/overview`);
+  await page.goto(`/?${lookParam(look, query)}${query ? `&${query}` : ""}#/servers/lab/overview`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
   await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
   await page.evaluate(() => {
@@ -284,6 +286,18 @@ for (const look of LOOKS) {
   });
 }
 
+/** A seeded server profile's look in the dialog's whole editor. */
+async function openProfileLook(page: Page, look: Look, query = "") {
+  await openServer(page, look, query);
+  await seed(page, { name: "starter-1", revision: 1, displayName: "Tieflings", parts: { appearance: { set: {
+    preset: "Preset 07", skin: "character-looks:ember-skin", parts: { chest: "character-looks:elder-chest" }, shape: { height: 1.1 } } } } });
+  await select(page, "Starting profiles").selectOption("starter-1");
+  await button(page, "Edit profile").click();
+  await dialog(page).getByRole("button", { name: "Appearance", exact: true }).click();
+  await button(page, "Edit look").click();
+  await expect(dialog(page).getByTestId("look-viewport")).toBeVisible();
+}
+
 // ---------------------------------------------------------------- 200% zoom: the smallest layout the launcher draws
 // (theme/base.css .k-app: 1024x640 CSS px, a 2048x1280 window at 200%; below it the whole launcher keeps that size)
 
@@ -300,14 +314,7 @@ test.describe("200% zoom", () => {
       await shot(page, `zoom-${look}-editor-hair-scrolled`);
     });
     test(`zoom ${look}: a profile's look in the dialog`, async ({ page }) => {
-      await openServer(page, look);
-      await seed(page, { name: "starter-1", revision: 1, displayName: "Tieflings", parts: { appearance: { set: {
-        preset: "Preset 07", skin: "character-looks:ember-skin", parts: { chest: "character-looks:elder-chest" }, shape: { height: 1.1 } } } } });
-      await select(page, "Starting profiles").selectOption("starter-1");
-      await button(page, "Edit profile").click();
-      await dialog(page).getByRole("button", { name: "Appearance", exact: true }).click();
-      await button(page, "Edit look").click();
-      await expect(dialog(page).getByTestId("look-viewport")).toBeVisible();
+      await openProfileLook(page, look);
       await shot(page, `zoom-${look}-profile-body`);
       await lookTab(page, "mods").click();
       await shot(page, `zoom-${look}-profile-mods`);
@@ -323,6 +330,16 @@ test.describe("200% zoom", () => {
       await expect(note(page).getByRole("progressbar")).toBeVisible();
       await shot(page, `zoom-${look}-editor-extracting`);
     });
+    test(`zoom ${look}: outdated art, the sentence above the drawn 3D character (the editor and a profile's look)`, async ({ page }) => {
+      test.skip(!!CHAR, "mock states only (the real art's run shoots its own outdated state)");
+      await synthetic(page);
+      await openStates(page, look, "charArt=outdated");
+      await state(page, "outdated");
+      await shot(page, `zoom-${look}-editor-outdated`);
+      await openProfileLook(page, look, "charArt=outdated");
+      await expect(dialog(page).getByTestId("look-viewport")).toHaveAttribute("data-preview", "outdated", { timeout: 30_000 });
+      await shot(page, `zoom-${look}-profile-outdated`);
+    });
   }
 });
 
@@ -336,12 +353,12 @@ async function openStates(page: Page, look: Look | "deck", query: string) {
   await art(page);
   if (look === "deck") {
     await page.setViewportSize(DECK);
-    await page.goto(`/?ui=deck${CHAR ? "&charArt=ready" : ""}&${query}#/deck/editor`);
+    await page.goto(`/?ui=deck${charParam(query)}&${query}#/deck/editor`);
     await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 20_000 });
     await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
     await page.locator('[data-deck-id="ed-tab-look"]').click();
   } else {
-    await page.goto(`/?${lookParam(look)}&${query}#/editor`);
+    await page.goto(`/?${lookParam(look, query)}&${query}#/editor`);
     await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 20_000 });
     await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
     await tab(page).click();
@@ -388,6 +405,8 @@ for (const look of [...LOOKS, "deck"] as const) {
     // the game running: the view is off
     await mock(page, (m) => m.externalStart("client-steam"));
     await state(page, "game");
+    // the editor's own banner comes from the session's 3 s poll, not the view's state: wait for it too
+    await expect(page.getByText("Close Enshrouded to save").first()).toBeVisible({ timeout: 15_000 });
     await shot(page, `states-${look}-game`);
     await mock(page, (m) => m.stopGame());
     // no client, the launcher drawing without the GPU, a window without WebGL
@@ -424,39 +443,63 @@ for (const look of [...LOOKS, "deck"] as const) {
         await lookTab(page, "body").click();
       }
     }
+    // outdated art over the real character: the sentence and Update it stand above it, never over its head
+    await openStates(page, look, "charArt=outdated");
+    await state(page, "outdated");
+    await shot(page, `real-${look}-outdated`);
+    await viewport(page).screenshot({ path: join(DIR!, `real-${look}-outdated-crop.png`) });
+    if (look !== "deck") {
+      await openProfileLook(page, look, "charArt=outdated");
+      await expect(dialog(page).getByTestId("look-viewport")).toHaveAttribute("data-preview", "outdated", { timeout: 30_000 });
+      await shot(page, `real-${look}-profile-outdated`);
+    }
   });
 }
 
 // ---------------------------------------------------------------- the new texts in German and Japanese (mock)
 
-async function pageIn(browser: Browser, tag: string, viewport = SIZE) {
-  const context = await browser.newContext({ locale: tag, viewport });
+async function pageIn(browser: Browser, tag: string, viewport = SIZE, deviceScaleFactor = 1) {
+  const context = await browser.newContext({ locale: tag, viewport, deviceScaleFactor });
   const page = await context.newPage();
   await page.addInitScript((l) => Object.defineProperty(navigator, "languages", { get: () => [l] }), tag);
   return page;
 }
 const APPEARANCE: Record<string, string> = { de: "Aussehen", ja: "外見" };  // editor.tabs.appearance
+const CLOSE_GAME: Record<string, string> = { de: "Zum Speichern Enshrouded schließen", ja: "保存するにはEnshroudedを閉じてください" };  // editor.look.closeGame
+const ZOOM = { width: 1024, height: 640 };
+/** The editor's Appearance tab in `tag` (`deck`: the Deck's editor). A fresh context's first load can take a while on a
+ *  busy runner (the dev server's first transforms): 45 s for the page. */
+async function openIn(page: Page, tag: string, query: string, deck = false, size = SIZE) {
+  if (deck) {
+    await page.setViewportSize(DECK);
+    await page.goto(`/?ui=deck&look=new&${query}#/deck/editor`);
+    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 45_000 });
+    await page.locator('[data-deck-id="ed-tab-look"]').click();
+  } else {
+    await page.setViewportSize(size);
+    await page.goto(`/?look=new&${query}#/editor`);
+    await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 45_000 });
+    await page.getByRole("tab", { name: APPEARANCE[tag], exact: true }).click();
+  }
+  await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
+  await expect(viewport(page)).toBeVisible({ timeout: 20_000 });
+}
+/** A failure and its Try again (the mock's make task fails at its gate). */
+async function makeFail(page: Page) {
+  await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "fail", fail: "The game's archive could not be read." }));
+  await note(page).getByRole("button").click();
+  await state(page, "extracting");
+  await mock(page, (m) => m.openGate("fail"));
+  await state(page, "failed");
+}
 for (const tag of ["de", "ja"]) {
   test(`language ${tag}: the 3D view's sentences and buttons`, async ({ browser }) => {
     test.skip(!!CHAR, "mock only");
+    test.setTimeout(300_000);  // eight states
     const page = await pageIn(browser, tag);
     await synthetic(page);
     await art(page);
-    const open = async (query: string, deck = false) => {
-      if (deck) {
-        await page.setViewportSize(DECK);
-        await page.goto(`/?ui=deck&look=new&${query}#/deck/editor`);
-        await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 20_000 });
-        await page.locator('[data-deck-id="ed-tab-look"]').click();
-      } else {
-        await page.setViewportSize(SIZE);
-        await page.goto(`/?look=new&${query}#/editor`);
-        await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 20_000 });
-        await page.getByRole("tab", { name: APPEARANCE[tag], exact: true }).click();
-      }
-      await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
-      await expect(viewport(page)).toBeVisible({ timeout: 20_000 });
-    };
+    const open = (query: string, deck = false) => openIn(page, tag, query, deck);
     await open("charArt=missing");
     await state(page, "missing");
     await shot(page, `lang-${tag}-missing`);
@@ -470,9 +513,43 @@ for (const tag of ["de", "ja"]) {
     await open("charArt=ready&render=software");
     await state(page, "software");
     await shot(page, `lang-${tag}-software`);
+    // the other sentences with a button or over the drawn character: failed, no client, the game running
+    await open("charArt=missing");
+    await state(page, "missing");
+    await makeFail(page);
+    await shot(page, `lang-${tag}-failed`);
+    await open("charArt=none");
+    await state(page, "no-client");
+    await shot(page, `lang-${tag}-noclient`);
+    await open("charArt=ready");
+    await state(page, "ready");
+    await mock(page, (m) => m.externalStart("client-steam"));
+    await state(page, "game");
+    await expect(page.getByText(CLOSE_GAME[tag]).first()).toBeVisible({ timeout: 15_000 });
+    await shot(page, `lang-${tag}-game`);
+    await mock(page, (m) => m.stopGame());
     await open("charArt=missing", true);
     await state(page, "missing");
     await shot(page, `lang-${tag}-deck-missing`);
+    await page.context().close();
+  });
+  // 200% zoom (the launcher's smallest layout): the longest sentence with its button, a failure, outdated over the character
+  test(`language ${tag} at 200% zoom: the longest sentences in the smallest layout`, async ({ browser }) => {
+    test.skip(!!CHAR, "mock only");
+    const page = await pageIn(browser, tag, ZOOM, 2);
+    await synthetic(page);
+    await art(page);
+    const open = (query: string) => openIn(page, tag, query, false, ZOOM);
+    await open("charArt=none");
+    await state(page, "no-client");
+    await shot(page, `lang-${tag}-zoom-noclient`);
+    await open("charArt=missing");
+    await state(page, "missing");
+    await makeFail(page);
+    await shot(page, `lang-${tag}-zoom-failed`);
+    await open("charArt=outdated");
+    await state(page, "outdated");
+    await shot(page, `lang-${tag}-zoom-outdated`);
     await page.context().close();
   });
 }
