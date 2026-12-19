@@ -60,7 +60,7 @@ work under the same API.
   Each swapchain image has two frame slots (a command buffer, its fence and what one frame records): a frame whose image's last frame is
   still on the GPU records into the other one, without waiting. Only with both on the GPU (over two swapchains of frames behind) is the frame
   left alone after at most 2 ms: it shows the game's own picture, counted as skipped in the status; with a backdrop kiln.log says so once
-  (`screen: a frame went out without the backdrop behind Kiln's menu: ...`). Until 0.2.0-dev.33.18 there was one slot per image, and a GPU a
+  (`screen: a frame went out without the backdrop behind Kiln's menu: ...`). 0.2.0-dev.33.18 and earlier had one slot per image, and a GPU a
   swapchain of frames behind (or images handed back out of order) made the backdrop flicker: those frames showed the sharp, undimmed world.
 - Any failure (a pipeline or memory that can't be made, a lost device, a submit that fails, 600 frames in a row with the GPU not done, a swapchain format
   it can't read) turns it off with one line, `screen: off, the game carries on: <why>`, and the frame goes on as the game asked. Nothing retries.
@@ -214,7 +214,9 @@ python3 native/services/screen/tests/test_gpu.py --device RADV --validate
 synchronization validation: every effect and combination against a reference written in Python on five swapchain formats, the fades reaching the pixels, a
 real swapchain on `VK_EXT_headless_surface` where the driver offers one (with a resize), failures made by a wrapped `vkGetDeviceProcAddr` (each turns it off
 and every later frame is the game's, byte for byte), fences that read as not signalled (each image's next frame drawn on its other frame slot, blurred
-with a backdrop, then frames left alone and counted), and the cost; `tests/test_frames.cpp` (in `run.sh`) checks the slot choice on its own, with a
+with a backdrop, then frames left alone and counted, no wait over 2 ms), the GPU really held behind an event the host sets later (each image's next two
+frames drawn with no wait and its third left alone after one wait of 2 ms, also with images handed out of order, with no slot reused while the GPU
+has it), and the cost; `tests/test_frames.cpp` (in `run.sh`) checks the slot choice on its own, with a
 model of the GPU running behind that skips frames with one slot per image and none with two. The backdrop: blurred and dimmed against the Python reference of every step on the five
 formats (also at an odd size), the smoothing (a one-frame flash blended in by `1 - exp(-dt / 0.6)`, 0.3 s of a change at 20, 60 and 144 fps leaving
 the same share of the old picture, a 2 s gap, a new showing, a dimmed frame, the device going away and a new size each starting from their own frame,
