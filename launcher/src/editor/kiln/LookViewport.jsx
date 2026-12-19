@@ -7,10 +7,11 @@
 //   registerLookRenderer({ name, mount(host, scene, ctx) => instance }) -> unregister()
 //   instance = { update(scene), resize?(width, height, dpr), active?(on), dispose() }
 //   ctx      = { compact, reducedMotion, ready(), fail(error) }
-//   scene    = { look, mods, colors, styles, parts, shape, view, yaw }
+//   scene    = { look, base, mods, colors, styles, parts, shape, view, yaw, model, modelState }
 //     look    the look a Kiln client draws: the game's ids {body, preset, voice, hair, beard, hairColor, beardColor, skin,
 //             eyeBrows, eyes, newProportions} with Kiln's look layer over them (a mod's id where the layer sets one); in a
 //             server profile, the ids its names resolve to over the capture's (or the preset's) look
+//     base    the game's own bytes under the layer (what a client without the mods draws; `look` when nothing is under)
 //     mods    {field: value} the mod looks drawn over the game's, so a renderer finds their meshes and colours (a mod
 //             hairstyle's glTF, a mod colour's Color and Tips) in the mods: in a save Kiln's look layer ids (the modded
 //             overlay, editor/src/gamedata.js, names the items), in a profile the "mod:block" names; {} for none
@@ -24,6 +25,19 @@
 //     yaw     the player's turn on top of the view, radians, 0 = as the creator's camera shows it; dragging right adds
 //             (90 px a radian, arrows 0.35, the Deck's A 45°; Home back to 0). Turn the character's root, not the camera
 //             (three.js root.rotation.y = yaw), so that its front follows the pointer
+//     model   what to draw, resolved from the above by look-parts.js `resolveModel` against the character art's index
+//             (Game art kind `character`, dev33/out/char3d-art/FORMAT.md: `character/index.json`) and the installed
+//             mods' looks (kiln-manage gameart::modded_looks: `editor/modded/looks.json`): {gender, body, preset, mask,
+//             hidden, parts: [{slot, item, name, source, mod, model: {kind: 'game', key: the index's modelId} |
+//             {kind: 'gltf', url, attach}, morphs, gradient}], colors: {skin, eyeBrows, eyes: {bytes (the instance's
+//             RGBA8 rgb, FORMAT.md `tint`), linear, hex}; hair, beard: {gradient: 'grad/<id>.webp', hex, mod}}, shape,
+//             scale: [x, y, z], newProportions, urls: {art, editor}, fallbacks}. Files: a model's `index.models[key]`
+//             and a gradient are relative to `urls.art`, a mod's glTF url to `urls.editor`; the loaded index itself is
+//             look-parts.js `lookData().index.raw` (no second fetch). It is the creator look (bare body, the preset's
+//             starter clothes), the game's model choice, morphs and colours; a mod look it can't draw falls back to the
+//             game's own (listed in `fallbacks`). null while the art loads (modelState 'loading') or when there is none
+//             ('none': no character art or another major format; keep the stand-in, ctx.fail is fine). Only computed
+//             while a renderer draws.
 //   mount(host, scene, ctx): `host` is an empty element filling the stage; the stand-in stays drawn beneath it until the
 //     renderer calls ctx.ready() (its first frame drawn), so loading meshes never shows an empty stage. A renderer that
 //     throws in mount must free what it made before it throws.
@@ -39,6 +53,8 @@
 // Events out (props): onView(view) from the view buttons, onYaw(yaw) while turning, onRenderer(name | 'placeholder').
 import React from 'react';
 import { t, useLanguage } from '../../i18n';
+import { ASSET_BASE } from '../src/platform.js';
+import { loadLookData, lookData, resolveModel, subscribeLookData } from './look-parts.js';
 
 let renderer = null;
 const listeners = new Set();
@@ -262,12 +278,19 @@ const ICONS = {
 const NO_MODS = Object.freeze({});
 const degrees = (yaw) => Math.round((yaw * 180) / Math.PI);
 
+/** The character art and the mods' looks, loaded once the first time a renderer draws (never for the stand-in). */
+function useLookData(want) {
+  const d = React.useSyncExternalStore(subscribeLookData, lookData);
+  React.useEffect(() => { if (want && d.state === 'idle') loadLookData(ASSET_BASE); }, [want, d.state]);
+  return d;
+}
+
 /**
- * The viewport. Props: `look`, `mods`, `colors`, `styles`, `parts`, `shape` (the scene, above), `view`, `onView(view)`;
- * `yaw` and `onYaw(yaw)` (uncontrolled when `yaw` is left out); `compact` (a small view: no buttons, no turning);
- * `label`; `onRenderer(name | 'placeholder')`.
+ * The viewport. Props: `look`, `base`, `mods`, `colors`, `styles`, `parts`, `shape` (the scene, above), `view`,
+ * `onView(view)`; `yaw` and `onYaw(yaw)` (uncontrolled when `yaw` is left out); `compact` (a small view: no buttons, no
+ * turning); `label`; `onRenderer(name | 'placeholder')`.
  */
-export function LookViewport({ look, mods = NO_MODS, colors, styles = null, parts = null, shape = null, view = 'body', onView, yaw: yawProp, onYaw, onRenderer, compact = false, label, deckId = 'look-view' }) {
+export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles = null, parts = null, shape = null, view = 'body', onView, yaw: yawProp, onYaw, onRenderer, compact = false, label, deckId = 'look-view' }) {
   useLanguage();
   const uid = React.useId().replace(/:/g, '');
   const r = useRenderer();
@@ -279,7 +302,14 @@ export function LookViewport({ look, mods = NO_MODS, colors, styles = null, part
   const drag = React.useRef(null);
   const live = r && failed !== r ? r : null;
   React.useEffect(() => { onRenderer?.(live ? live.name : 'placeholder'); }, [live, onRenderer]);
-  const scene = React.useMemo(() => ({ look, mods, colors, styles, parts, shape, view, yaw }), [look, mods, colors, styles, parts, shape, view, yaw]);
+  const data = useLookData(!!live);
+  const under = base ?? look;
+  // what the renderer draws (look-parts.js): only while one draws, again only when the look or the data change
+  const model = React.useMemo(() => (live && data.index ? resolveModel({ look, base: under, mods, parts, shape }, data.index, data.mods) : null),
+    [live, data, look, under, mods, parts, shape]);
+  const modelState = data.state === 'ready' ? 'ready' : data.state === 'none' ? 'none' : 'loading';
+  const scene = React.useMemo(() => ({ look, base: under, mods, colors, styles, parts, shape, view, yaw, model, modelState }),
+    [look, under, mods, colors, styles, parts, shape, view, yaw, model, modelState]);
   const fail = React.useCallback((e) => {
     // eslint-disable-next-line no-console
     console.warn(`Character preview "${r?.name}" failed; showing the drawn figure.`, e);

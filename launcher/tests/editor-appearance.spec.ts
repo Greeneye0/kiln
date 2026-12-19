@@ -2,6 +2,7 @@
 // creator's Preset 01, Brienne from Preset 02 and wears a mod's hairstyle (Kiln's look layer in her carried data), Mordred
 // is read-only. Nothing here starts the game or touches a real save. Screenshots: tests/char-editor-shots.spec.ts.
 import { expect, test, type Page } from "@playwright/test";
+import { MOD, gradientFile, syntheticIndex, syntheticModLooks } from "../unit/char-index-fixture";
 
 type W = Window & { editorSession: any; editorCommands: any; __kilnMockEditor: { sidecar: (f: string) => string | null; save: (f: string) => number[];
   setSidecar: (f: string, text: string) => Promise<void> } };
@@ -340,4 +341,90 @@ test("Deck: the Appearance tab's tabs and tiles are focus stops and a pick works
   await page.keyboard.press("Enter");
   await expect(skin).toHaveAttribute("aria-pressed", "true");
   expect((await model(page)).look.skin).not.toBe(0);
+});
+
+/** A SYNTHETIC character art index and mod looks (unit/char-index-fixture.ts), and a renderer that keeps every scene. */
+async function sceneRig(page: Page) {
+  await page.evaluate(async ({ index, mods }) => {
+    const parts = await import(/* @vite-ignore */ "/src/editor/kiln/look-parts.js");
+    parts.setLookData({ index, mods });
+    const m = await import(/* @vite-ignore */ "/src/editor/kiln/LookViewport.jsx");
+    const w = window as unknown as { __scenes: unknown[]; __off: () => void };
+    w.__scenes = [];
+    w.__off = m.registerLookRenderer({
+      name: "scene",
+      mount(_host: HTMLElement, scene: unknown, ctx: { ready: () => void }) {
+        w.__scenes.push(scene);
+        ctx.ready();
+        return { update: (s: unknown) => w.__scenes.push(s), dispose() {} };
+      },
+    });
+  }, { index: syntheticIndex(), mods: syntheticModLooks() });
+  type Part = { slot: string; item: number; source: string; model: { kind: string; key?: string; url?: string }; morphs: string[] };
+  type M = { gender: string; preset: { n: number }; mask: string[]; parts: Part[]; colors: Record<string, { id: number; gradient?: string; source: string }> };
+  const scene = () => page.evaluate(() => {
+    const s = (window as unknown as { __scenes: { model: unknown; modelState: string; view: string }[] }).__scenes.at(-1);
+    return s ? { model: s.model as M | null, state: s.modelState, view: s.view } : null;
+  });
+  const drawn = async () => (await scene())?.model as M;
+  const partOf = async (slot: string) => (await drawn()).parts.find((p) => p.slot === slot);
+  const pick = (field: string, id: number) => page.locator(`.ke-lg[data-look-field="${field}"] [data-deck-id="look-${field}-${(id >>> 0).toString(16).padStart(8, "0")}"]`).click();
+  const off = () => page.evaluate(() => (window as unknown as { __off: () => void }).__off());
+  return { scene, drawn, partOf, pick, off };
+}
+
+test("the 3D view's scene: each pick changes the parts, colours and morphs the renderer is given (synthetic character art)", async ({ page }) => {
+  await open(page);
+  const { scene, drawn, partOf, pick, off } = await sceneRig(page);
+  await tab(page).click();
+  await expect(page.getByTestId("look-viewport")).toHaveAttribute("data-renderer", "scene");
+  await expect.poll(async () => (await scene())?.state).toBe("ready");
+  // Aldric: Preset 01, male, the creator look (bare body and the starter clothes), the head's jaw
+  let m = await drawn();
+  expect(m.preset.n).toBe(1);
+  expect(m.gender).toBe("male");
+  expect(m.mask).toEqual(["Jaw01"]);
+  expect(m.parts.map((p) => p.slot)).toEqual(expect.arrayContaining(["head", "hair", "armourUpperBody", "armourLowerBody", "armourFeet"]));
+  // a hairstyle tile: the hair part follows
+  await show(page, "hair");
+  await pick("hair", 0x01d5f450);
+  await expect.poll(async () => (await partOf("hair"))?.item).toBe(0x01d5f450);
+  expect((await partOf("hair"))!.model).toEqual({ kind: "game", key: "m:hair:2" });
+  expect((await scene())!.view).toBe("head");
+  // a hair colour: the gradient follows
+  await show(page, "hairColor");
+  await pick("hairColor", 0x8f99f3a8);
+  await expect.poll(async () => (await drawn()).colors.hair.gradient).toBe(gradientFile("8f99f3a8"));
+  // a skin colour
+  await show(page, "skin");
+  await pick("skin", 0x1e70734c);
+  await expect.poll(async () => (await drawn()).colors.skin.id).toBe(0x1e70734c);
+  // a preset: its body parts, its beard on its head's jaw (Preset 05: Jaw05)
+  await show(page, "preset");
+  await pick("preset", 0x2054739d);
+  await expect.poll(async () => (await drawn()).preset.n).toBe(5);
+  expect((await partOf("beard"))!.morphs).toEqual(["Jaw05"]);
+  // the female body: Female raised, the female body parts and the beard's Female morph
+  await pick("body", 0);
+  await expect.poll(async () => (await drawn()).gender).toBe("female");
+  expect((await drawn()).mask).toEqual(["Female", "Jaw05"]);
+  expect((await partOf("beard"))!.morphs).toEqual(["Female", "Jaw05"]);
+  expect((await partOf("neck"))!.model.key).toBe("m:neck:female");
+  await off();
+});
+
+test("the 3D view's scene: a mod's hairstyle from Kiln's layer is its glTF; taken off, the game's style (synthetic character art)", async ({ page }) => {
+  await open(page);
+  const { scene, partOf, off } = await sceneRig(page);
+  // Brienne wears a mod's hairstyle (Kiln's look layer): its glTF, with the Female morph; taken off, the game's style
+  await switchTo(page, "Brienne");
+  await tab(page).click();
+  await expect.poll(async () => (await scene())?.state).toBe("ready");
+  await expect.poll(async () => (await partOf("hair"))?.item).toBe(MOD.hairGltf);
+  expect(await partOf("hair")).toMatchObject({ source: "mod", model: { kind: "gltf", url: "modded/looks/character-looks/models/braids.glb" }, morphs: ["Female"] });
+  await show(page, "hair");
+  await page.locator('.ke-le-panel [data-look-mod="hair"]').getByRole("button", { name: "Take off" }).click();
+  await expect.poll(async () => (await partOf("hair"))?.source).toBe("look");
+  expect((await partOf("hair"))!.model.kind).toBe("game");
+  await off();
 });
