@@ -46,6 +46,10 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
     /// <summary>Optional help text for the inspector, resolved in the game's current text language; null when absent or blank.</summary>
     public string? Help { get; init; }
 
+    /// <summary>The id of the mod that registered the action (an EMF row's mod id), null for Kiln's own actions and plain test
+    /// rows: the Keys page's sort orders a group by its first owner's mod (<see cref="PageKeys.SortGroups"/>).</summary>
+    internal string? OwnerId { get; init; }
+
     /// <summary>The <see cref="KeyBinding"/> instance this action came from (0 for menu, EMF, or plain test rows), without retaining the binding.</summary>
     internal long BindingToken { get; init; }
 
@@ -104,7 +108,7 @@ internal static partial class KeysModel
     internal static IReadOnlyList<KeyGroup> Build(IReadOnlyList<KeyBinding> bindings, IReadOnlyList<string?> helps, KeyChord menuKey,
         string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
         BuildCore(bindings.Select((b, i) => (b.Id, b.Description, b.Category, b.Keys, b.Default, b.Enabled,
-            b.WindowOnly ? b.Owner?.Info.Id ?? "kiln" : null, helps[i], b.Token, b.Scope, b.ClickModifier, b.AnyModifiers)), menuKey, kiln, menuName, emf);
+            b.WindowOnly ? b.Owner?.Info.Id ?? "kiln" : null, helps[i], b.Token, b.Scope, b.ClickModifier, b.AnyModifiers, b.Owner?.Info.Id)), menuKey, kiln, menuName, emf);
 
     /// <summary>Build the same groups from plain rows for the tests: each row's one key on its device (the other column
     /// Unbound).</summary>
@@ -115,11 +119,11 @@ internal static partial class KeysModel
     /// <summary>Build the groups from plain rows with both columns' keys.</summary>
     public static IReadOnlyList<KeyGroup> Build(IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null) =>
-        BuildCore(rows.Select(r => (r.Id, r.Description, r.Category, r.Keys, r.Default, r.Enabled, (string?)null, (string?)null, 0L, (KeyScope?)null, false, false)),
+        BuildCore(rows.Select(r => (r.Id, r.Description, r.Category, r.Keys, r.Default, r.Enabled, (string?)null, (string?)null, 0L, (KeyScope?)null, false, false, (string?)null)),
             menuKey, kiln, menuName, emf);
 
     private static IReadOnlyList<KeyGroup> BuildCore(
-        IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled, string? Window, string? Help, long Token, KeyScope? Scope, bool ClickModifier, bool AnyModifiers)> rows,
+        IEnumerable<(string Id, string Description, string Category, KeySlots Keys, KeyChord Default, bool Enabled, string? Window, string? Help, long Token, KeyScope? Scope, bool ClickModifier, bool AnyModifiers, string? OwnerId)> rows,
         KeyChord menuKey, string kiln, string menuName, IEnumerable<EmfKeyRow>? emf = null)
     {
         var groups = new List<(string Name, List<KeyAction> Actions)>();
@@ -140,6 +144,7 @@ internal static partial class KeysModel
                 OneKey = KeyBindings.OneKey(r.Id),
                 Help = r.Help,
                 BindingToken = r.Token,
+                OwnerId = r.OwnerId,
                 Scope = r.Scope,
                 ClickModifier = r.ClickModifier,
                 AnyModifiers = r.AnyModifiers,
@@ -161,7 +166,7 @@ internal static partial class KeysModel
             var id = r.Id;
             while (!ids.Add(id)) id = "@" + id;
             groups[at].Actions.Add(new KeyAction(id, NameOf(r.Id, r.Label), groups[at].Name, r.Chord ?? KeyChord.None, r.DefaultChord ?? KeyChord.None,
-                false, true, Emf: r));
+                false, true, Emf: r) { OwnerId = r.ModId });
         }
         var first = groups[0];
         var rest = groups.Skip(1).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase);

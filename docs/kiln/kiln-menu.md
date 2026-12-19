@@ -121,6 +121,11 @@ its settings is "Hide world chests", and its row says which settings matched ("S
 chests"). The name of a setting, the heading it sits under and its raw name in the mod's file count; its description does
 not. When only the raw name has what you typed, the row shows it: "Longest route (route.maxDist)".
 
+**Sort** (since 0.2.0-dev.33.18): the selector beside the search orders your mods with the Mods page's choices: **Load
+order** (as the Mods page lists them; the list starts in it), **Name**, **Author** or the day a mod was **added**, each both
+ways. **Kiln** and **Graphics** stay first. It works together with the search, lasts until you close the game, and changes
+only the list.
+
 Open one to change its settings:
 
 - **Changes apply as you make them.** There is no Apply button. **Undo** takes back your last change there.
@@ -219,6 +224,10 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
 - Actions that share a key glow ember and say who they share it with (**Shared with <owner>: <action>**, with how many more
   when there are several); the side panel lists them all, and the Keys tab shows a dot while any key clashes.
 - The menu's own key is a keyboard key or a mouse button and cannot be unbound.
+- **Sort** (since 0.2.0-dev.33.18): the selector beside the search orders the groups with the Mods page's choices: **Name**
+  (the list starts in it), **Load order**, **Author** or the day a mod was **added**, each both ways. Kiln's group stays
+  first. A group with several mods' actions goes by the first of those mods and stays whole. It works together with the
+  search and lasts until you close the game. Choosing an order while a cell waits for a key stops the wait.
 - **EMF mods' keys**: each `keybind` setting of an EMF mod that kiln-emf has loaded in this game session is a row in a
   group named after the mod, keyboard only (the Controller column says so). It is one plain key: **Ctrl**, **Shift** and
   **Alt** with it, a mouse button and a controller button are refused with a note, and it cannot be unbound (the mod

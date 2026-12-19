@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The Kiln shell's Keys page (lane C4, plate 03): every key binding grouped by its owner (Kiln first, with the menu's own
-// key), a Keyboard and a Controller column, the actions that share a key naming who they clash with and pulsing warm ember
-// (listed in full in the inspector too), rebinding by press (the column says which device it listens for), reset per
+// key; the others in the sort selector's order, names A to Z at first: ModListSort), a Keyboard and a Controller column,
+// the actions that share a key naming who they clash with and pulsing warm ember (listed in full in the inspector too),
+// rebinding by press (the column says which device it listens for), reset per
 // slot and per owner (asked first), unbind. PageKeysModel handles capture and KeyBindings owns keybinds.json.
 // Without kiln.ui.widgets the legacy Keys tab shows instead. Render thread only (the capture's
 // presses arrive on the window thread through UiEngine's capture box). An EMF mod's key setting is a row of its own
@@ -43,6 +44,9 @@ internal sealed class PageKeys : IKilnPage
     internal KeyCapture Capture { get; private set; } = new();
     private IReadOnlyList<KeyGroup> _groups = [];
     private IReadOnlyList<KeyGroup> _shown = [];  // the groups the search leaves (all of them when it is empty)
+    private readonly ModListSort _sort = new(ModsSort.NameAz);  // the groups' order (for the session)
+    private IReadOnlyList<KeyGroup>? _sortedFrom;  // the shown groups _sorted was made of (null: make it again)
+    private IReadOnlyList<KeyGroup> _sorted = [];  // the shown groups in the sort's order (the body draws these)
     private string _search = "";
     private bool _searchTyping, _toTop;           // the search box has the keyboard; the list starts at its top (a new search)
     private IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> _clashes = new Dictionary<KeyChord, IReadOnlyList<KeyAction>>();
@@ -583,12 +587,15 @@ internal sealed class PageKeys : IKilnPage
     // Esc in the box clears a term and then leaves the box (kiln.ui's search field), and while it has the keyboard the shell's
     // keys wait (Draw): what is typed is text, never a binding's key (UiEngine.Key lets no press through to bindings or a
     // capture while a text field has the keyboard), and a capture that was listening ends instead of taking the first letter.
+    // Beside it, the sort selector (the Installed Mods page's choices): the groups the search leaves in its order, sorted again
+    // when they, the choice or what is known of the mods changed (a choice starts the list at its top).
     private void Search(SystemDraw d, float x0, float x1, float top)
     {
         var ui = d.Ui;
         var ctx = d.Ctx;
+        var sortLeft = x1 - _sort.Width(ui, d.S, x1 - x0);
         if (ctx.WantsFocus(SearchFocus)) ui.FocusKeyboardHere();
-        ui.PlaceNextWidget(x0, top, x1, top + d.U(SearchH));
+        ui.PlaceNextWidget(x0, top, sortLeft - d.U(ModListSort.Gap), top + d.U(SearchH));
         var term = _search;
         if (ui.SearchField("##kiln.keys.search", ref term, KilnText.T("keyspage.search")))
         {
@@ -600,6 +607,33 @@ internal sealed class PageKeys : IKilnPage
         if (st.Focused || st.Active) ctx.Focused(SearchFocus);
         _searchTyping = st.Active;
         if (_searchTyping && Capture.Armed) StopCapture(restoreCell: false);
+        var previous = _sort.Mode;
+        if (_sort.Draw(ui, ctx, "##kiln.keys.sort", "keys.sort", sortLeft, top, x1, top + d.U(SearchH)))
+        {
+            _sortedFrom = null;
+            if (previous != _sort.Mode) _toTop = true;
+        }
+        // the open list's keys are its own: a capture that was listening ends (the box is no text field, so its arrows and
+        // Enter would reach the capture as the action's new key), and the focus stays on the selector
+        if (_sort.Open && Capture.Armed) StopCapture(restoreCell: false);
+        if (!ReferenceEquals(_sortedFrom, _shown))
+        {
+            _sortedFrom = _shown;
+            _sorted = SortGroups(_shown, _sort);
+        }
+    }
+
+    /// <summary>The groups in <paramref name="sort"/>'s order. Kiln's group (the one with the menu's key) stays first; a group
+    /// is a category, which may hold several mods' actions: it stays whole, in its own order, at the place of the first mod that
+    /// registered one of its actions (a group of Kiln's own actions only has no mod: after the known ones in load order, last
+    /// by author or by date).</summary>
+    internal static IReadOnlyList<KeyGroup> SortGroups(IReadOnlyList<KeyGroup> groups, ModListSort sort)
+    {
+        if (groups.Count < 2) return groups;
+        var pinned = groups[0].Actions.Any(a => a.Menu);
+        var rest = sort.Sort(pinned ? groups.Skip(1).ToArray() : groups, g => g.Name,
+            g => g.Actions.FirstOrDefault(a => a.OwnerId is not null)?.OwnerId);
+        return pinned ? [groups[0], .. rest] : rest;
     }
 
     // The scrolled body: the caption, the column heads, each owner's caption and its rows.
@@ -633,7 +667,7 @@ internal sealed class PageKeys : IKilnPage
                 d.Text(x0 + d.U(10), y, d.Fit(KilnText.T("keyspage.no_match"), GameTextStyle.UiBody, 22, x1 - x0 - d.U(10)), GameTextStyle.UiBody, 22, UiToken.Muted);
                 y += d.Line(GameTextStyle.UiBody, 22);
             }
-            foreach (var g in _shown)
+            foreach (var g in _sorted)
             {
                 // the owner's caption, close over its rows (CaptionOver, CaptionUnder)
                 y += d.U(CaptionOver);

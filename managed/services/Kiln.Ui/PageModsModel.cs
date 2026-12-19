@@ -154,19 +154,25 @@ internal static class ModsRules
     /// happened to list them.</summary>
     public static List<ModsRow> Sorted(List<ModsRow> rows, ModsSort sort, IReadOnlyDictionary<ModsRow, string>? authors)
     {
-        var text = StringComparer.OrdinalIgnoreCase;
         string AuthorOf(ModsRow r) => authors is not null && authors.TryGetValue(r, out var a) ? a : "";
-        var ordered = sort switch
+        var ordered = Order(rows, sort, r => r.Title, AuthorOf, r => r.Mod.Imported);
+        return ordered is null ? rows : [.. ordered.ThenBy(r => r.Mod.Id, StringComparer.Ordinal).ThenBy(r => r.Key, StringComparer.Ordinal)];
+    }
+
+    internal static IOrderedEnumerable<T>? Order<T>(IEnumerable<T> rows, ModsSort sort, Func<T, string> title,
+        Func<T, string> author, Func<T, DateTimeOffset?> added)
+    {
+        var text = StringComparer.OrdinalIgnoreCase;
+        return sort switch
         {
-            ModsSort.NameAz => rows.OrderBy(r => r.Title, text),
-            ModsSort.NameZa => rows.OrderByDescending(r => r.Title, text),
-            ModsSort.AuthorAz => rows.OrderBy(r => AuthorOf(r).Length == 0).ThenBy(AuthorOf, text).ThenBy(r => r.Title, text),
-            ModsSort.AuthorZa => rows.OrderBy(r => AuthorOf(r).Length == 0).ThenByDescending(AuthorOf, text).ThenBy(r => r.Title, text),
-            ModsSort.AddedNew => rows.OrderBy(r => r.Mod.Imported is null).ThenByDescending(r => r.Mod.Imported).ThenBy(r => r.Title, text),
-            ModsSort.AddedOld => rows.OrderBy(r => r.Mod.Imported is null).ThenBy(r => r.Mod.Imported).ThenBy(r => r.Title, text),
+            ModsSort.NameAz => rows.OrderBy(title, text),
+            ModsSort.NameZa => rows.OrderByDescending(title, text),
+            ModsSort.AuthorAz => rows.OrderBy(r => author(r).Length == 0).ThenBy(author, text).ThenBy(title, text),
+            ModsSort.AuthorZa => rows.OrderBy(r => author(r).Length == 0).ThenByDescending(author, text).ThenBy(title, text),
+            ModsSort.AddedNew => rows.OrderBy(r => added(r) is null).ThenByDescending(added).ThenBy(title, text),
+            ModsSort.AddedOld => rows.OrderBy(r => added(r) is null).ThenBy(added).ThenBy(title, text),
             _ => null,
         };
-        return ordered is null ? rows : [.. ordered.ThenBy(r => r.Mod.Id, StringComparer.Ordinal).ThenBy(r => r.Key, StringComparer.Ordinal)];
     }
 
     /// <summary>The engine selector's choice a catalog engine kind is listed under: its mod-icon emblem family.</summary>
