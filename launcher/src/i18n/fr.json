@@ -7628,6 +7628,7 @@
       "pending": "Lancez le jeu une fois pour que Kiln lise les apparences de {mods}.",
       "runtimeOld": "Le Kiln de ce jeu est trop ancien pour ces apparences ; Kiln {version} ou plus récent les applique.",
       "runtimeNone": "Kiln n'est pas installé dans ce jeu ; Kiln {version} ou plus récent applique ces apparences.",
+      "lockedMod": "Son mod décide qui peut la porter",
       "slots": {"head": "Tête", "hair": "Cheveux", "eyebrow": "Sourcils", "beard": "Barbe", "neck": "Cou", "collar": "Épaules", "chest": "Torse", "waist": "Taille", "crotch": "Hanches", "upperarms": "Bras", "lowerarms": "Avant-bras", "hands": "Mains", "upperlegs": "Cuisses", "lowerlegs": "Jambes", "feet": "Pieds"},
       "partsNone": "Aucune partie du corps de mod.",
       "modsNone": "Aucune apparence de mod.",

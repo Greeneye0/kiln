@@ -9238,6 +9238,7 @@
       "pending": "Start the game once so Kiln can read the looks of {mods}.",
       "runtimeOld": "This game's Kiln is too old for these looks; Kiln {version} or newer puts them on.",
       "runtimeNone": "Kiln isn't installed in this game; Kiln {version} or newer puts these looks on.",
+      "lockedMod": "Its mod decides who may wear it",
       "slots": {"head": "Head", "hair": "Hair", "eyebrow": "Eyebrows", "beard": "Beard", "neck": "Neck", "collar": "Shoulders", "chest": "Chest", "waist": "Waist", "crotch": "Hips", "upperarms": "Upper arms", "lowerarms": "Forearms", "hands": "Hands", "upperlegs": "Thighs", "lowerlegs": "Lower legs", "feet": "Feet"},
       "partsNone": "No mod body parts.",
       "modsNone": "No mod looks.",

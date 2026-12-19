@@ -504,9 +504,14 @@ const partWord = (p) => gameItem(p.id) || String(p.name ?? '').replace(/^[^:]+:\
 /** A mod look's picture url (looks.json's are the editor art's; asked past the cache once new art came). */
 const artUrl = (rel) => lookDataUrl(`${ASSET_BASE}${rel}`);
 
-/** A tile that puts a mod's look (or a body part) on: its picture and name, `on` while the character wears it. */
+/** What a mod look's unlock rule (looks.json `unlock`: null for anyone) says on its tile: a knowledge one is the game's
+ *  knowledge, any other the mod's own rule (LookUnlock.When). */
+const lockWord = (unlock) => (!unlock ? null : /^knowledge:/i.test(unlock) ? t('editor.look.locked') : t('editor.look.lockedMod'));
+
+/** A tile that puts a mod's look (or a body part) on: its picture and name, `on` while the character wears it, `locked`
+ *  its unlock rule (null: anyone may wear it). */
 function AddTile({ kind, name, on, locked, disabled, deckId, dataKey, onPick, sw, children }) {
-  const title = [name, locked && t('editor.look.locked')].filter(Boolean).join(' · ');
+  const title = [name, lockWord(locked)].filter(Boolean).join(' · ');
   return (
     <button type="button" className={`ke-lt ${kind} add` + (on ? ' on' : '')} aria-pressed={!!on} aria-label={title} title={title} data-editor-cell=""
       data-deck-id={deckId} data-look-add={dataKey} disabled={disabled} onKeyDown={gridKey} onClick={onPick} style={sw ? { '--sw': sw } : undefined}>
@@ -552,7 +557,7 @@ function ModLookPicker({ groups, catalog, layer, mods, modInfo, scene, can, disa
         styles={{ hair: field === 'hair' ? lookName(it) : scene.styles.hair, beard: field === 'beard' ? lookName(it) : null }} />;
       const like = it.base && catalog.entry(field, it.base) ? <Art src={lookArt(field, it.base)}>{head}</Art> : head;
       return (
-        <AddTile key={it.id} kind="style" name={lookName(it)} on={layer?.[field] === it.id} locked={!!it.unlock} dataKey={it.key}
+        <AddTile key={it.id} kind="style" name={lookName(it)} on={layer?.[field] === it.id} locked={it.unlock} dataKey={it.key}
           deckId={`look-add-${field}-${hexId(it.id)}`} disabled={disabled || !can(field)} onPick={() => onField(field, it.id)}>
           <span className="ke-lt-pic">{it.preview ? <Art src={artUrl(it.preview)}>{like}</Art> : like}</span>
           <span className="ke-lt-n">{lookName(it)}</span>
@@ -568,7 +573,7 @@ function ModLookPicker({ groups, catalog, layer, mods, modInfo, scene, can, disa
             const own = pl ? sceneWith(catalog, pl, mods) : null;
             const fig = <FigureIcon look={{ body: pl?.body }} colors={own?.colors} styles={own?.styles} ghost={!pl} />;
             return (
-              <AddTile key={p.id} kind="portrait" name={[lookName(p), p.group].filter(Boolean).join(' · ')} on={layer?.preset === p.id} locked={!!p.unlock}
+              <AddTile key={p.id} kind="portrait" name={[lookName(p), p.group].filter(Boolean).join(' · ')} on={layer?.preset === p.id} locked={p.unlock}
                 dataKey={p.key} deckId={`look-add-preset-${hexId(p.id)}`} disabled={disabled || !pl || !can('preset')} onPick={() => onRace(p)}>
                 <span className="ke-lt-pic">{p.preview ? <Art src={artUrl(p.preview)}>{fig}</Art> : fig}</span>
                 <span className="ke-lt-n">{lookName(p)}</span>
@@ -579,7 +584,7 @@ function ModLookPicker({ groups, catalog, layer, mods, modInfo, scene, can, disa
         {COLOR_ORDER.filter((f) => g.colors[f]?.length).map((f) => (
           <AddRow key={f} title={t(`editor.look.${f}`)} kind="swatch">
             {g.colors[f].map((c) => (
-              <AddTile key={c.id} kind="swatch" name={lookName(c)} on={layer?.[f] === c.id} locked={!!c.unlock} dataKey={`${f}:${c.key}`} sw={c.hex}
+              <AddTile key={c.id} kind="swatch" name={lookName(c)} on={layer?.[f] === c.id} locked={c.unlock} dataKey={`${f}:${c.key}`} sw={c.hex}
                 deckId={`look-add-${f}-${hexId(c.id)}`} disabled={disabled || !can(f)} onPick={() => onField(f, c.id)}>
                 <span className="ke-lt-sw" aria-hidden="true" />
               </AddTile>
@@ -628,7 +633,7 @@ function PartPicker({ layer, modParts, modInfo, can, disabled, onPick }) {
       {modParts.filter((p) => sameSlot(p.slot, slot)).map((p) => {
         const mod = modInfo(p.mod);
         return (
-          <AddTile key={p.id} kind="part" name={`${lookName(p)} · ${mod.name}`} on={value === p.id} locked={!!p.unlock} dataKey={p.key}
+          <AddTile key={p.id} kind="part" name={`${lookName(p)} · ${mod.name}`} on={value === p.id} locked={p.unlock} dataKey={p.key}
             deckId={`look-part-${slot}-${hexId(p.id)}`} disabled={off} onPick={() => onPick(slot, p.id)}>
             <span className="ke-lt-pic">{p.preview ? <Art src={artUrl(p.preview)}><SlotFigure slot={slot} /></Art> : <SlotFigure slot={slot} />}</span>
             <span className="ke-lt-mod"><ModMark mod={mod} /></span>

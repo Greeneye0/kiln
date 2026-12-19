@@ -778,6 +778,21 @@ test("a mod Kiln has not read yet on a game Kiln too old for its looks: the Runt
   await expect(page.getByTestId("look-runtime-old")).toHaveCount(0);
 });
 
+test("a locked look's tile says what unlocks it: the game's knowledge, or the mod's own rule", async ({ page }) => {
+  const looks = pickerModLooks();
+  // LookUnlock.When(test, "VIP"): the mod decides, not a knowledge
+  looks.colors.push({ id: "0x7f00c0ee", key: "character-looks:vip", mod: "character-looks", kind: "Skin", color: "#3060c0", base: null, name: "Royal",
+    unlock: "VIP", enabled: true });
+  await withModLooks(page, looks);
+  await open(page, false, NEW_KILN);
+  await tab(page).click();
+  await lookTab(page, "mods").click();
+  await expect(addTile(page, "skin:character-looks:gold")).toHaveAttribute("title", "Gold · Unlocked by knowledge in the game");
+  await expect(addTile(page, "skin:character-looks:vip")).toHaveAttribute("title", "Royal · Its mod decides who may wear it");
+  await expect(addTile(page, "skin:character-looks:vip").locator(".ke-lt-lock")).toHaveCount(1);
+  await expect(addTile(page, "skin:character-looks:ember")).toHaveAttribute("title", "Ember");
+});
+
 test("no Kiln in the game: the sentence says so (not 'too old') and the pickers stay off", async ({ page }) => {
   await withModLooks(page);
   await open(page, false, "kilnRuntime=none");

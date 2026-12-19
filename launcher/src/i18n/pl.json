@@ -9419,6 +9419,7 @@
       "pending": "Uruchom grę raz, żeby Kiln odczytał wygląd z {mods}.",
       "runtimeOld": "Kiln w tej grze jest za stary na ten wygląd; nakłada go Kiln {version} lub nowszy.",
       "runtimeNone": "Kiln nie jest zainstalowany w tej grze; ten wygląd nakłada Kiln {version} lub nowszy.",
+      "lockedMod": "Kto może go nosić, decyduje jego mod",
       "slots": {"head": "Głowa", "hair": "Włosy", "eyebrow": "Brwi", "beard": "Broda", "neck": "Szyja", "collar": "Barki", "chest": "Klatka piersiowa", "waist": "Talia", "crotch": "Biodra", "upperarms": "Ramiona", "lowerarms": "Przedramiona", "hands": "Dłonie", "upperlegs": "Uda", "lowerlegs": "Łydki", "feet": "Stopy"},
       "partsNone": "Brak części ciała z modów.",
       "modsNone": "Brak wyglądu z modów.",

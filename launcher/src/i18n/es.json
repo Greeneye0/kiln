@@ -7628,6 +7628,7 @@
       "pending": "Inicia el juego una vez para que Kiln lea los aspectos de {mods}.",
       "runtimeOld": "El Kiln de este juego es demasiado antiguo para estos aspectos; Kiln {version} o más reciente los aplica.",
       "runtimeNone": "Kiln no está instalado en este juego; Kiln {version} o más reciente aplica estos aspectos.",
+      "lockedMod": "Su mod decide quién puede llevarlo",
       "slots": {"head": "Cabeza", "hair": "Pelo", "eyebrow": "Cejas", "beard": "Barba", "neck": "Cuello", "collar": "Hombros", "chest": "Pecho", "waist": "Cintura", "crotch": "Caderas", "upperarms": "Brazos", "lowerarms": "Antebrazos", "hands": "Manos", "upperlegs": "Muslos", "lowerlegs": "Piernas", "feet": "Pies"},
       "partsNone": "Sin partes del cuerpo de mods.",
       "modsNone": "Sin aspectos de mods.",
