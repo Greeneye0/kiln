@@ -413,6 +413,9 @@ test("a mod look the view can't draw: the game's look stands in, and the view sa
 });
 
 test("cost: three.js and the art load on the first mount only; leaving the tab frees the view; repeated mounts leak nothing", async ({ page }) => {
+  // seven mounts and draws in SwiftShader: 52-58 s on mac1 under a full worker set, so the default 60 s failed it twice
+  // there by a few seconds (alone it takes ~14 s)
+  test.setTimeout(180_000);
   const seen = await serveArt(page);
   const chunks: string[] = [];
   page.on("request", (r) => { if (/CharacterView|\/three(\.module)?|node_modules\/\.vite\/deps\/three/.test(r.url())) chunks.push(r.url()); });
