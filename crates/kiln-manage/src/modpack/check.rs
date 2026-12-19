@@ -259,31 +259,63 @@ fn is_sha256(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// The entry count a zip's end record claims (zip64 too), read before the zip crate builds its table of every entry:
-/// a few MB of central directory can claim millions of entries. None when the end record is not found.
+/// How many entries a zip reader may list, read before the zip crate builds its table of every entry: a few MB of
+/// central directory can claim millions of entries. The zip crate tries each end record in reach of the file's end (one
+/// that does not parse gives way to an earlier one), so this is the largest claim of them all, not the last one's. Where
+/// an end record has a field at its limit, the crate may count from a zip64 record instead (wherever its locator
+/// points), so then every central directory header in the file is counted: no reader lists more. None when no end
+/// record is found.
 pub fn claimed_entries(path: &Path) -> Option<u64> {
     use std::io::{Read, Seek, SeekFrom};
+    const END: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
-    let tail = len.min(65_535 + 22);
+    // the zip crate looks back a 64 KiB comment and an end record from the end (a little more here)
+    let tail = len.min(65_536 + 22 + 64);
     f.seek(SeekFrom::Start(len - tail)).ok()?;
     let mut b = vec![0u8; tail as usize];
     f.read_exact(&mut b).ok()?;
-    let at = (0..b.len().saturating_sub(21)).rev().find(|&i| b[i..i + 4] == [0x50, 0x4b, 0x05, 0x06])?;
-    let n = u16::from_le_bytes([b[at + 10], b[at + 11]]) as u64;
-    if n != 0xffff {
-        return Some(n);
+    let word = |i: usize| u64::from(u16::from_le_bytes([b[i], b[i + 1]]));
+    let dword = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    let (mut found, mut most, mut zip64) = (false, 0u64, false);
+    for at in (0..b.len().saturating_sub(21)).filter(|&i| b[i..i + 4] == END) {
+        let (on_disk, n) = (word(at + 8), word(at + 10));
+        found = true;
+        if on_disk == 0xffff || n == 0xffff || dword(at + 12) == u32::MAX || dword(at + 16) == u32::MAX {
+            zip64 = true; // its counts may be placeholders: the headers count below
+        } else {
+            most = most.max(on_disk).max(n);
+        }
     }
-    // zip64: the locator sits right before the end record
-    let loc = at.checked_sub(20)?;
-    if b[loc..loc + 4] != [0x50, 0x4b, 0x06, 0x07] {
-        return Some(n);
+    if !found {
+        return None;
     }
-    let off = u64::from_le_bytes(b[loc + 8..loc + 16].try_into().ok()?);
-    f.seek(SeekFrom::Start(off)).ok()?;
-    let mut r = [0u8; 56];
-    f.read_exact(&mut r).ok()?;
-    (r[0..4] == [0x50, 0x4b, 0x06, 0x06]).then(|| u64::from_le_bytes(r[32..40].try_into().unwrap()))
+    if zip64 {
+        most = most.max(central_headers(&mut f)?);
+    }
+    Some(most)
+}
+
+/// The central directory file headers (their signature) anywhere in a file: more entries no zip reader can list.
+fn central_headers(f: &mut std::fs::File) -> Option<u64> {
+    use std::io::{Read, Seek, SeekFrom};
+    const HEADER: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
+    f.seek(SeekFrom::Start(0)).ok()?;
+    let mut buf = vec![0u8; 1 << 20];
+    let (mut n, mut kept) = (0u64, 0usize);
+    loop {
+        let got = match f.read(&mut buf[kept..]) {
+            Ok(0) => return Some(n),
+            Ok(got) => got,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
+        let end = kept + got;
+        n += buf[..end].windows(4).filter(|w| *w == HEADER).count() as u64;
+        // the last three bytes may begin a header the next read ends (counted then, never twice)
+        kept = end.min(3);
+        buf.copy_within(end - kept..end, 0);
+    }
 }
 
 /// Runs every check and the identification. Problems of the pack are findings; Err only when the analysis itself
@@ -388,7 +420,7 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
             out.add(Level::Note, "game", "no game build is named: players get no \"made for your game\" check", None, None);
         }
         // per mod (a packaged mod's package is unpacked in its place first: everything after sees what Kiln.Host loads)
-        let mut nested = Nested::new(work.path().join("nested"));
+        let mut nested = Nested::new(work.path().join("nested"), Limits::PACK);
         for m in &ix.mods {
             let dir = root.map(|r| r.join(&m.path));
             let packaged = dir.as_deref().and_then(|d| unpack_packaged(m, d, &mut nested, &mut out));
@@ -613,15 +645,37 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
 struct Nested {
     dir: PathBuf,
     made: usize,
+    limits: Limits,
     expanded: u64,
     entries: u64,
-    /// Each package opened so far: the folder it is unpacked in, or why it cannot be read.
-    opened: BTreeMap<PathBuf, std::result::Result<PathBuf, String>>,
+    /// Each package opened so far: the folder it is unpacked in, or why it is not.
+    opened: BTreeMap<PathBuf, std::result::Result<PathBuf, Shut>>,
+}
+
+/// What a pack's packages may hold together ([`Nested`]): the pack's own limits.
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    file: u64,
+    expanded: u64,
+    entries: u64,
+}
+
+impl Limits {
+    const PACK: Limits = Limits { file: MAX_FILE, expanded: MAX_EXPANDED, entries: MAX_ENTRIES as u64 };
+}
+
+/// Why a package was not opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Shut {
+    /// Over the pack's limits, as its central directory says: Kiln may well read it, the check does not.
+    Limits(String),
+    /// Not a package Kiln's reader takes (it would not install either).
+    Unreadable(String),
 }
 
 impl Nested {
-    fn new(dir: PathBuf) -> Self {
-        Nested { dir, made: 0, expanded: 0, entries: 0, opened: BTreeMap::new() }
+    fn new(dir: PathBuf, limits: Limits) -> Self {
+        Nested { dir, made: 0, limits, expanded: 0, entries: 0, opened: BTreeMap::new() }
     }
 
     fn next_dir(&mut self, tag: &str) -> PathBuf {
@@ -629,8 +683,8 @@ impl Nested {
         self.dir.join(format!("{tag}-{}", self.made))
     }
 
-    /// The folder `pkg` is unpacked in (once), or why it cannot be read.
-    fn open(&mut self, pkg: &Path) -> std::result::Result<PathBuf, String> {
+    /// The folder `pkg` is unpacked in (once), or why it is not.
+    fn open(&mut self, pkg: &Path) -> std::result::Result<PathBuf, Shut> {
         if let Some(r) = self.opened.get(pkg) {
             return r.clone();
         }
@@ -639,39 +693,64 @@ impl Nested {
         r
     }
 
-    fn unpack(&mut self, pkg: &Path) -> std::result::Result<PathBuf, String> {
+    fn unpack(&mut self, pkg: &Path) -> std::result::Result<PathBuf, Shut> {
         self.admit(pkg)?;
-        let c = crate::mod_package::content(pkg).map_err(|e| e.message)?;
-        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let unreadable = |e: Error| Shut::Unreadable(e.message);
+        let c = crate::mod_package::content(pkg).map_err(unreadable)?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| Shut::Unreadable(e.to_string()))?;
         let to = self.next_dir("package");
-        c.unpack(pkg, &to).map_err(|e| e.message)?;
+        c.unpack(pkg, &to).map_err(unreadable)?;
         // the host's copy is read-only; the check's goes with its work folder on every system
         let _ = crate::util::make_tree_writable(&to);
         Ok(to)
     }
 
-    fn admit(&mut self, pkg: &Path) -> std::result::Result<(), String> {
-        let limits = "a pack's limits (512 MiB a file, 4 GiB in all)";
-        let claimed = claimed_entries(pkg).ok_or("not a zip archive")?;
-        if self.entries.saturating_add(claimed) > MAX_ENTRIES as u64 {
-            return Err(format!("the pack's packages hold more than {MAX_ENTRIES} entries"));
+    /// The pack's limits, from the package's central directory alone (nothing is inflated): every entry, the sizes they
+    /// declare (the reader then holds each to its size), and the count, with this pack's packages before it.
+    fn admit(&mut self, pkg: &Path) -> std::result::Result<(), Shut> {
+        let Limits { file, expanded, entries } = self.limits;
+        let unreadable = |e: zip::result::ZipError| Shut::Unreadable(e.to_string());
+        let too_many = || Shut::Limits(format!("the pack's packages hold more than {entries} entries"));
+        let claimed = claimed_entries(pkg).ok_or_else(|| Shut::Unreadable("not a zip archive".into()))?;
+        if self.entries.saturating_add(claimed) > entries {
+            return Err(too_many());
         }
-        let f = std::fs::File::open(pkg).map_err(|e| e.to_string())?;
-        let mut a = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
+        let f = std::fs::File::open(pkg).map_err(|e| Shut::Unreadable(e.to_string()))?;
+        let mut a = zip::ZipArchive::new(f).map_err(unreadable)?;
+        // the count the table holds, whatever the end record said
+        if self.entries.saturating_add(a.len() as u64) > entries {
+            return Err(too_many());
+        }
         let mut total = 0u64;
         for i in 0..a.len() {
-            let size = a.by_index_raw(i).map_err(|e| e.to_string())?.size();
-            if size > MAX_FILE {
-                return Err(format!("it unpacks to more than {limits}"));
+            let size = a.by_index_raw(i).map_err(unreadable)?.size();
+            if size > file {
+                return Err(Shut::Limits(format!("an entry declares {size} bytes, more than {} a file", mib(file))));
             }
             total = total.saturating_add(size);
         }
-        if self.expanded.saturating_add(total) > MAX_EXPANDED {
-            return Err(format!("the pack's packages unpack to more than {limits}"));
+        if self.expanded.saturating_add(total) > expanded {
+            return Err(Shut::Limits(format!("the pack's packages unpack to more than {} together", mib(expanded))));
         }
         self.entries += a.len() as u64;
         self.expanded += total;
         Ok(())
+    }
+}
+
+/// Bytes as people read a limit: "512 MiB", "4 GiB" (a test's small limits in bytes).
+fn mib(n: u64) -> String {
+    match n {
+        n if n >= 1 << 30 && n % (1 << 30) == 0 => format!("{} GiB", n >> 30),
+        n if n >= 1 << 20 && n % (1 << 20) == 0 => format!("{} MiB", n >> 20),
+        n => format!("{n} bytes"),
+    }
+}
+
+impl Drop for Nested {
+    /// A package the reader gave up on half way may leave read-only files behind; the work folder goes whole.
+    fn drop(&mut self) {
+        let _ = crate::util::make_tree_writable(&self.dir);
     }
 }
 
@@ -694,7 +773,7 @@ fn unpack_packaged(m: &PackMod, dir: &Path, nested: &mut Nested, out: &mut Out) 
     let unpacked = nested.open(&pkg).ok()?;
     // the install's own rule, to the letter (mod_package::pack_import_path)
     match crate::hash::mod_identity(dir).and_then(|wrapper| crate::mod_package::wrapper_content_hash(dir, &file, &wrapper)) {
-        Ok(have) if have.eq_ignore_ascii_case(expected) => {}
+        Ok(have) if have == expected => {}
         Ok(have) => {
             out.add(Level::Error, "package", format!("{what}: {file} is {have}, the index's contentHash says {expected}"), id, Some(&file));
             return None;
@@ -827,7 +906,7 @@ fn scan_code(m: &PackMod, root: &Path, packaged: Option<&str>, nested: &mut Nest
     if root.is_file() {
         files.push((root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), root.to_path_buf()));
     } else {
-        walk(root, "", &mut files, 0);
+        walk(root, &mut files);
     }
     for (rel, p) in files {
         let rel = match packaged { Some(pkg) => format!("{pkg}/{rel}"), None => rel };
@@ -839,17 +918,22 @@ fn scan_code(m: &PackMod, root: &Path, packaged: Option<&str>, nested: &mut Nest
             match nested.open(&p) {
                 Ok(dir) => {
                     let mut inner = Vec::new();
-                    walk(&dir, "", &mut inner, 0);
+                    walk(&dir, &mut inner);
                     for (r, ip) in inner {
                         let r = format!("{rel}/{r}");
                         if ext(&r) == crate::mod_package::EXTENSION { deeper(&r, out) } else { scan_file(&mut c, r, &ip) }
                     }
                 }
                 Err(e) => {
-                    // a packaged mod's own package does not install; any other is a file the mod's code may read
+                    // a packaged mod's own package: what Kiln.Host loads goes unchecked (and an unreadable one does not
+                    // install); any other is a file the mod's code may read
                     let own = m.content_hash.is_some() && rel == crate::mod_package::filename(&m.id);
                     let level = if own { Level::Error } else { Level::Warning };
-                    out.add(level, "package", format!("{}: {rel} is no .kiln package Kiln can read, so the code in it was not checked ({e})", m.id), id, Some(&rel));
+                    let why = match e {
+                        Shut::Limits(why) => format!("is over the limits the check opens packages to ({why})"),
+                        Shut::Unreadable(why) => format!("is no .kiln package Kiln can read ({why})"),
+                    };
+                    out.add(level, "package", format!("{}: {rel} {why}, so the code in it was not checked", m.id), id, Some(&rel));
                 }
             }
         }
@@ -905,19 +989,31 @@ fn scan_file(c: &mut CodeScan, rel: String, p: &Path) {
     }
 }
 
-fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>, depth: usize) {
-    if depth > 32 || out.len() > MAX_ENTRIES {
-        return;
-    }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut v: Vec<_> = rd.flatten().collect();
-    v.sort_by_key(|e| e.file_name());
-    for e in v {
+/// Every file below `root` by its path there ('/' between folders), in name order, folders where they sort. Links are
+/// never followed. No depth limit (a file deep down is still seen: a pack's folders are as deep as its zip says), and at
+/// most [`MAX_ENTRIES`] + 1 files (no pack, and none of its packages together, holds more).
+fn walk(root: &Path, out: &mut Vec<(String, PathBuf)>) {
+    let sorted = |dir: &Path| {
+        let mut v: Vec<_> = std::fs::read_dir(dir).map(|rd| rd.flatten().collect()).unwrap_or_default();
+        v.sort_by_key(|e| e.file_name());
+        v.into_iter()
+    };
+    let mut stack = vec![(sorted(root), String::new())];
+    while let Some((entries, rel)) = stack.last_mut() {
+        let Some(e) = entries.next() else {
+            stack.pop();
+            continue;
+        };
         let name = e.file_name().to_string_lossy().into_owned();
         let r = if rel.is_empty() { name } else { format!("{rel}/{name}") };
         match e.file_type() {
-            Ok(t) if t.is_dir() => walk(&e.path(), &r, out, depth + 1),
-            Ok(t) if t.is_file() => out.push((r, e.path())),
+            Ok(t) if t.is_dir() => stack.push((sorted(&e.path()), r)),
+            Ok(t) if t.is_file() => {
+                out.push((r, e.path()));
+                if out.len() > MAX_ENTRIES {
+                    return;
+                }
+            }
             _ => {}
         }
     }
@@ -937,7 +1033,7 @@ fn secrets(r: &ReadPack, root: &Path, out: &mut Out) {
     }
     if let Some(l) = &r.index.layer {
         let mut files = Vec::new();
-        walk(&root.join(&l.path), "", &mut files, 0);
+        walk(&root.join(&l.path), &mut files);
         for (rel, p) in files {
             if crate::settings_files::is_settings_extension(&rel) && std::fs::metadata(&p).is_ok_and(|m| m.len() <= 4 << 20)
                 && let Ok(b) = std::fs::read(&p)

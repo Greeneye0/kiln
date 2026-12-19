@@ -524,3 +524,228 @@ fn a_packaged_mod_the_launcher_would_refuse_is_an_error() {
     assert!(r.ok && package_findings(&r).is_empty(), "{:#?}", r.findings);
     std::fs::remove_dir_all(&d).ok();
 }
+
+/// `bytes` with every `from` (same length) made `to`: a zip's local and central headers both name an entry.
+fn patched(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    assert_eq!(from.len(), to.len());
+    let mut b = bytes.to_vec();
+    let at: Vec<usize> = (0..b.len().saturating_sub(from.len() - 1)).filter(|&i| b[i..].starts_with(from)).collect();
+    assert!(!at.is_empty(), "{:?} not found", String::from_utf8_lossy(from));
+    for i in at {
+        b[i..i + to.len()].copy_from_slice(to);
+    }
+    b
+}
+
+/// The header offsets (local `PK\3\4`, central `PK\1\2`) of the entry called `name`.
+fn headers_of(b: &[u8], name: &[u8]) -> (Vec<usize>, Vec<usize>) {
+    let at = |sig: &[u8; 4], name_at: usize| (0..b.len().saturating_sub(name_at + name.len())).filter(|&i| b[i..].starts_with(sig) && b[i + name_at..].starts_with(name)).collect();
+    (at(b"PK\x03\x04", 30), at(b"PK\x01\x02", 46))
+}
+
+fn zip_bytes(scratch: &Path, entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let at = scratch.join("raw.zip.tmp");
+    zip_of(&at, &entries.iter().map(|(n, b)| (n.to_string(), b.to_vec())).collect::<Vec<_>>());
+    let b = std::fs::read(&at).unwrap();
+    std::fs::remove_file(&at).ok();
+    b
+}
+
+/// Every file below `dir` (for "nothing was written there").
+fn all_files(dir: &Path) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    walk(dir, &mut v);
+    v.into_iter().map(|(_, p)| p).collect()
+}
+
+/// The pack's limits on its packages (small ones here), from the central directories alone: exactly at a limit is in,
+/// one more is out, before anything is inflated. A stray end record after the real one, or an end record marked for
+/// zip64, cannot hide entries from the count (the zip crate falls back to an earlier end record, or reads a zip64 one).
+#[test]
+fn package_limits_hold_exactly_and_refuse_one_more() {
+    let d = tmp("nested-limits");
+    let pkg = |name: &str, files: &[(&str, &[u8])]| -> PathBuf {
+        let p = d.join(name);
+        std::fs::write(&p, zip_bytes(&d, files)).unwrap();
+        p
+    };
+    let a = pkg("a.kiln", &[("one", &[1u8; 10]), ("two", &[2u8; 100])]); // 2 entries, 110 bytes, 100 the largest
+    let b = pkg("b.kiln", &[("three", &[3u8; 50]), ("four", &[4u8; 40])]); // 2 entries, 90 bytes
+    let c = pkg("c.kiln", &[("five", &[5u8; 1])]);
+    let any = u64::MAX;
+    let limits = |file, expanded, entries| Nested::new(d.join("unused"), Limits { file, expanded, entries });
+    let limited = |r: std::result::Result<(), Shut>| matches!(r, Err(Shut::Limits(_)));
+    // a file
+    assert_eq!(limits(100, any, any).admit(&a), Ok(()));
+    assert!(limited(limits(99, any, any).admit(&a)));
+    // entries in all
+    let mut n = limits(any, any, 4);
+    assert_eq!((n.admit(&a), n.admit(&b)), (Ok(()), Ok(())));
+    assert!(limited(n.admit(&c)), "a fifth entry");
+    let mut n = limits(any, any, 3);
+    assert_eq!(n.admit(&a), Ok(()));
+    assert!(limited(n.admit(&b)));
+    // bytes in all
+    let mut n = limits(any, 200, any);
+    assert_eq!((n.admit(&a), n.admit(&b)), (Ok(()), Ok(())));
+    assert!(limited(n.admit(&c)), "a 201st byte");
+    let mut n = limits(any, 199, any);
+    assert_eq!(n.admit(&a), Ok(()));
+    assert!(limited(n.admit(&b)));
+    // a huge compression ratio: 1 MiB of zeros in a few KiB, refused by its declared size before it is inflated
+    let bomb = pkg("bomb.kiln", &[("zeros", &vec![0u8; 1 << 20])]);
+    assert!(std::fs::metadata(&bomb).unwrap().len() < 16 << 10);
+    let mut n = limits(64 << 10, any, any);
+    match n.admit(&bomb) {
+        Err(Shut::Limits(why)) => assert!(why.contains("1048576 bytes") && why.contains("65536 bytes"), "{why}"),
+        r => panic!("{r:?}"),
+    }
+    // not a zip
+    std::fs::write(d.join("junk.kiln"), b"no zip here").unwrap();
+    assert!(matches!(limits(any, any, any).admit(&d.join("junk.kiln")), Err(Shut::Unreadable(_))));
+    // a stray end record after the real one claims 1 entry; the zip crate gives up on it and lists all 5
+    let five: Vec<(String, Vec<u8>)> = (0..5).map(|i| (format!("f{i}"), vec![i as u8; 3])).collect();
+    let stray = d.join("stray.kiln");
+    zip_of(&stray, &five);
+    let mut bytes = std::fs::read(&stray).unwrap();
+    bytes.extend_from_slice(b"PK\x05\x06\0\0\0\0\x01\0\x01\0\0\0\0\0\0\0\0\0\xff\xff");
+    std::fs::write(&stray, &bytes).unwrap();
+    assert_eq!(zip::ZipArchive::new(std::fs::File::open(&stray).unwrap()).unwrap().len(), 5, "the zip crate reads past it");
+    assert_eq!(claimed_entries(&stray), Some(5));
+    assert!(limited(limits(any, any, 3).admit(&stray)));
+    // an end record marked for zip64 (its counts at 0xffff): every central header in the file is counted
+    let marked = d.join("marked.kiln");
+    zip_of(&marked, &five[..3]);
+    let mut bytes = std::fs::read(&marked).unwrap();
+    let end = bytes.len() - 22;
+    assert_eq!(&bytes[end..end + 4], b"PK\x05\x06");
+    bytes[end + 8..end + 12].copy_from_slice(&[0xff; 4]);
+    std::fs::write(&marked, &bytes).unwrap();
+    assert_eq!(claimed_entries(&marked), Some(3));
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// Packages a stranger may upload, each as a packaged mod's own `.kiln`: a path out of the package (`..`, absolute),
+/// a link, two entries of one name (exactly, or as Windows sees it), a size that lies, a cut-off file and a name that is
+/// no UTF-8 under the UTF-8 flag. Each is a finding (an error: Kiln's reader refuses it, so it does not install either),
+/// nothing is written outside the check's work folder, that folder is gone after the check, and the rest of the pack is
+/// still checked. A file 40 folders deep in a good package is still seen.
+#[test]
+fn hostile_packages_are_findings_and_nothing_leaves_the_work_folder() {
+    let d = tmp("nested-hostile");
+    let src = d.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let dll = managed_dll();
+    let manifest = |id: &str| serde_json::to_vec(&json!({"id": id, "name": id, "version": "1.0.0", "apiVersion": "0.2", "side": "both", "clients": "mod", "authors": ["Someone"]})).unwrap();
+    let mut hostile: Vec<(&str, Vec<u8>)> = Vec::new();
+    for (id, name) in [("slip", "../escape.dll"), ("absolute", "/abs.dll"), ("drive", "C:/drive.dll"), ("case", "MOD.dll")] {
+        let m = manifest(id);
+        let mut e: Vec<(&str, &[u8])> = vec![("kiln.mod.json", &m), (name, &dll)];
+        if id == "case" {
+            e.push(("mod.dll", &dll));
+        }
+        hostile.push((id, zip_bytes(&src, &e)));
+    }
+    // a link entry
+    {
+        let at = src.join("link.tmp");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&at).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        w.start_file("kiln.mod.json", o).unwrap();
+        w.write_all(&manifest("link")).unwrap();
+        w.add_symlink("evil.dll", "/etc/passwd", o).unwrap();
+        w.finish().unwrap();
+        hostile.push(("link", std::fs::read(&at).unwrap()));
+    }
+    // two entries of one name: written as dupa/dupb, then both headers of the second renamed
+    let m = manifest("dupe");
+    hostile.push(("dupe", patched(&zip_bytes(&src, &[("kiln.mod.json", &m), ("dupa.dll", &dll), ("dupb.dll", b"other")]), b"dupb.dll", b"dupa.dll")));
+    // a size that lies (one byte less than the entry holds, in both headers)
+    let m = manifest("lying");
+    let mut b = zip_bytes(&src, &[("kiln.mod.json", &m), ("lie.bin", &[9u8; 1000])]);
+    let (local, central) = headers_of(&b, b"lie.bin");
+    for at in local.iter().map(|l| l + 22).chain(central.iter().map(|c| c + 24)) {
+        b[at..at + 4].copy_from_slice(&999u32.to_le_bytes());
+    }
+    hostile.push(("lying", b));
+    // cut off half way
+    let m = manifest("cut");
+    let b = zip_bytes(&src, &[("kiln.mod.json", &m), ("Cut.dll", &dll)]);
+    hostile.push(("cut", b[..b.len() / 2].to_vec()));
+    // a name that is no UTF-8 although its flag says so
+    let m = manifest("utf8");
+    let mut b = patched(&zip_bytes(&src, &[("kiln.mod.json", &m), ("bad-X.dll", &dll)]), b"bad-X.dll", b"bad-\xff.dll");
+    let (local, central) = headers_of(&b, b"bad-\xff.dll");
+    for at in local.iter().map(|l| l + 6).chain(central.iter().map(|c| c + 8)) {
+        b[at + 1] |= 0x08; // general purpose bit 11: the name is UTF-8
+    }
+    hostile.push(("utf8", b));
+    let mut mods: Vec<Mod> = hostile.into_iter().map(|(id, bytes)| wrapped(&kiln(id, &[], json!({})), bytes).0).collect();
+    let mut content_hashes: Vec<String> = mods.iter().map(|m| hash_of(&kiln(&m.id, &[], json!({})))).collect();
+    // a good package with its code 40 folders down, and a good folder mod
+    let deep_name = format!("{}Deep.dll", "a/".repeat(40));
+    let deep = kiln("deep", &[(deep_name.as_str(), &dll)], json!({}));
+    let (deep_w, deep_h) = wrapped(&deep, package(&deep, &src));
+    mods.push(deep_w);
+    content_hashes.push(deep_h);
+    mods.push(kiln("good", &[("Good.dll", &dll)], json!({})));
+    let refs: Vec<&Mod> = mods.iter().collect();
+    let packaged: Vec<(usize, &str)> = content_hashes.iter().enumerate().map(|(i, h)| (i, h.as_str())).collect();
+    let (ixp, files) = stored(&d, &refs, None, &packaged);
+    let work = d.join("work");
+    let r = check(Input::Stored { index: &ixp, files: &files }, &opts(&work)).unwrap();
+    assert!(r.complete && !r.ok, "{:#?}", r.findings);
+    let finding = |id: &str| package_findings(&r).into_iter().filter(|f| f.mod_id.as_deref() == Some(id)).cloned().collect::<Vec<_>>();
+    for id in ["slip", "absolute", "drive", "case", "link", "dupe", "lying", "cut", "utf8"] {
+        let f = finding(id);
+        assert_eq!(f.len(), 1, "{id}: {:#?}", r.findings);
+        assert_eq!((f[0].level, f[0].file.clone()), (Level::Error, Some(format!("{id}.kiln"))), "{id}");
+        assert!(f[0].message.contains("is no .kiln package Kiln can read"), "{id}: {}", f[0].message);
+        assert!(mod_of(&r, id).code.managed.is_empty(), "{id}");
+    }
+    assert!(finding("deep").is_empty() && finding("good").is_empty(), "{:#?}", r.findings);
+    assert_eq!(mod_of(&r, "deep").code.managed, [format!("deep.kiln/{deep_name}")]);
+    assert_eq!(mod_of(&r, "good").code.managed, ["Good.dll"]);
+    // nothing escaped, and the work folder is gone
+    let names: Vec<String> = all_files(&d).iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+    for escaped in ["escape.dll", "abs.dll", "drive.dll", "evil.dll"] {
+        assert!(!names.iter().any(|n| n == escaped), "{escaped} was written: {names:?}");
+    }
+    assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0, "the work folder is removed");
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// The install preview's "this pack runs code" (pack::inspect): a packaged mod counts when its package names code
+/// (managed, scripts) or cannot be read; a data-only package does not, and the wrapper's own files never count.
+#[test]
+fn the_install_preview_counts_packaged_mods_by_what_their_package_holds() {
+    let d = tmp("nested-preview");
+    let coded = kiln("coded", &[("Coded.dll", &managed_dll())], json!({"entryAssembly": "Coded.dll"}));
+    let scripted = kiln("scripted", &[("scripts/main.lua", b"print(1)")], json!({}));
+    let data = kiln("data-only", &[("content/items.json", &content(json!({"items": {}}))), ("mod-icon.png", b"\x89PNG icon")], json!({}));
+    let mut mods = Vec::new();
+    let mut hashes = Vec::new();
+    for m in [&coded, &scripted, &data] {
+        let (w, h) = wrapped(m, package(m, &d));
+        mods.push(w);
+        hashes.push(h);
+    }
+    let (junk, junk_h) = wrapped(&kiln("junk", &[], json!({})), b"not a zip".to_vec());
+    mods.push(junk);
+    hashes.push(junk_h);
+    mods.push(kiln("folder", &[("Folder.dll", &managed_dll())], json!({})));
+    mods.push(kiln("plain-data", &[("content/x.json", &content(json!({"items": {}})))], json!({})));
+    let refs: Vec<&Mod> = mods.iter().collect();
+    let mut ix = index(&refs, None, json!({}));
+    for (i, h) in hashes.iter().enumerate() {
+        ix["mods"][i]["contentHash"] = json!(h);
+    }
+    let p = d.join("p.kilnpack");
+    whole(&p, &ix, &refs, None, &[]);
+    let dirs = crate::paths::DataDirs::at(d.join("data"));
+    let preview = super::pack::inspect(&dirs, &p, None).unwrap();
+    assert_eq!(preview.code, ["coded", "folder", "junk", "scripted"]);
+    let left: Vec<_> = std::fs::read_dir(dirs.root.join("modpacks")).map(|rd| rd.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
+    assert!(left.iter().all(|n| !n.to_string_lossy().starts_with(".preview")), "the scratch folder is removed: {left:?}");
+    std::fs::remove_dir_all(&d).ok();
+}
