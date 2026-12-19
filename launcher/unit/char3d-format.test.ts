@@ -289,7 +289,7 @@ test("gamePartFor: the part a look names, else the game's own hair or beard, els
   expect(F.gamePartFor(raw, draw, { ...hair, slot: "armourHead" })).toBeNull();
   // an item part takes the item's own colours
   const raw4 = { ...raw, items: { ...raw.items, "000000c4": { ...raw.items["000000c4"], tints: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] } } };
-  expect(F.gamePartFor(raw4, draw, { slot: "lowerLegs", kind: "gltf", tint: "item", gradient: null })).toMatchObject({ model: "legs", tint: "item", tints: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] });
+  expect(F.gamePartFor(raw4, draw, { slot: "lowerLegs", kind: "gltf", tint: "item", gradient: null })).toMatchObject({ model: "legs", source: "preset", tint: "item", tints: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] });
   expect(F.gamePartFor(raw4, draw, { slot: "lowerLegs", kind: "gltf", tint: "body", gradient: null }).tints).toBeUndefined();
 });
 

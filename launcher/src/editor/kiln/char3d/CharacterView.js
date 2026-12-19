@@ -147,7 +147,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     active: true, dirty: true, raf: 0, frames: 0, disposed: false, ready: false, readyPending: false,
     width: 0, height: 0, view: null, yaw: 0, zoom: 1, shape: null, cam: null, tween: null,
     gen: 0, artRaw: null, artGen: 0, art: null, draw: null, parts: new Map(), grads: { hair: null, beard: null }, skeletonId: null,
-    scene: null, reports: [], lost: false, lostTimer: 0, restored: 0,
+    scene: null, reports: [], lost: false, lostTimer: 0, restored: 0, drawing: null,
     stats: { bc: 0, image: 0, fallbacks: 0, missing: 0, builds: 0 },
   };
   let skeleton = null, bones = [];
@@ -590,7 +590,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     if (lastDrawScene && DRAW_FIELDS.every((k) => scene[k] === lastDrawScene[k])) return;
     lastDrawScene = scene;
     const gen = ++s.gen;
-    applyDraw(scene, gen).then(() => {}, (e) => {
+    s.drawing = applyDraw(scene, gen).then(() => {}, (e) => {
       if (gen !== s.gen || s.disposed) return;
       if (!s.ready) fail(e);
       else console.warn('Character view: this look could not be drawn; keeping the last one.', e);
@@ -710,8 +710,12 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       pools: { geometries: geoPool.size, materials: matPool.size, textures: texPool.size, mods: modPool.size },
       parts: [...s.parts].map(([slot, p]) => ({ slot, model: p.part.model, kind: p.part.kind, source: p.part.source ?? null, meshes: p.meshes.map((m) => m.name) })),
       reports: s.reports.map((r) => ({ ...r })), lost: s.lost, restored: s.restored,
-      camera: s.cam, uniforms: { skin: U.kTintColor0.value.toArray(), eyebrows: U.kTintColor1.value.toArray(), eyes: U.kTintColor2.value.toArray(), hairMode: U.kGradModeHair.value, beardMode: U.kGradModeBeard.value },
+      camera: s.cam, glide: s.tween ? { to: s.tween.to, ms: s.tween.ms } : null, uniforms: { skin: U.kTintColor0.value.toArray(), eyebrows: U.kTintColor1.value.toArray(), eyes: U.kTintColor2.value.toArray(), hairMode: U.kGradModeHair.value, beardMode: U.kGradModeBeard.value },
     }),
+    /** Resolves once the last look given to update() is settled on the stage: drawn (its parts, fallbacks and reports in
+     *  stats()), kept from before because it could not be drawn, or handed to the stand-in. A look that comes while one is
+     *  being built is waited for too. Tests read the view after this, never after a fixed wait (a slow fetch outlasts it). */
+    async drawn() { let p; do { p = s.drawing; await p; } while (p !== s.drawing); },
     setDebug(mode) { U.kDebug.value = DEBUG_MODES[mode] ?? 0; invalidate(); },
     /** An explicit camera {position, target, fov} (maths.js tileCamera's, a close-up) until the next view change. */
     setCamera(c) { s.tween = null; s.cam = c; applyCamera(c); invalidate(); },
