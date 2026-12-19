@@ -210,8 +210,11 @@ game's own fill, as `GameInputSample.Press` does.
 **Order.** Steps of one action run in the order they were queued, each when the one before it has completed; steps of
 different actions run side by side (a block held while the stick turns, a jump during a hold). At each sample Kiln writes
 the handlers and repeats first, then the players, then Kiln.ToolInput's holds: a hold wins, and a play's step of an action
-a hold releases (or a `SelectSlot` while a hold keeps the action bar) answers `Blocked`. A player keeps up to 16 unfinished
-steps (`InvalidOperationException` past that).
+a hold releases (or a `SelectSlot` while a hold keeps the action bar) answers `Blocked`. Two players of one action (two
+mods, or one mod's two) are two keys bound to it, as the game's mapper sees them: down while either holds it down (each
+adds its own hold bit), so a release or press-up of one while the other keeps it down sends nothing and answers
+`Changed`; of two slot selections at one sample the later player's is sent, the other answers `Changed`. A player keeps up
+to 16 unfinished steps (`InvalidOperationException` past that).
 
 **A direction.** `direction` is the game's movement stick (`ClientPlayerInputData.movementStick`) from the camera: X right
 (-1 left .. 1 right), Y forward (-1 back .. 1 forward). Kiln writes it in place of the keys' own while the step keeps its
@@ -233,7 +236,7 @@ Kiln wrote for it).
 |---|---|
 | `Gate` | a gate is closed (`Gate` says which); a step that was down ends there |
 | `Skipped` | the game skipped its input writer for a sample of it (blocked input): Kiln took its input back out of that message |
-| `Changed` | the game's input message did not send what Kiln wrote |
+| `Changed` | the game did not get what the step asked for: the record changed before the input message sent it, or another player kept the action down (or chose another slot) at that sample |
 | `NoPlayer` | no local player in a live client world (answered at once), or it changed |
 | `WorldEnded` | the client world ended |
 | `Ended` | the player was disposed (or finalized), or its mod unloaded, first |

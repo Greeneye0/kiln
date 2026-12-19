@@ -98,7 +98,9 @@ public enum GameInputRefusal
     /// <summary>A sample of it was not written: the game skipped its input writer for a step (blocked input) while the step
     /// was down, so Kiln took its input back out of that step's message.</summary>
     Skipped = 2,
-    /// <summary>The game's input message did not send what Kiln wrote: the record changed under it.</summary>
+    /// <summary>The game did not get what the step asked for: the record changed under it before the game's input message
+    /// sent it, or another <see cref="GameInputPlayer"/> kept the action down at that sample (two players of one action are
+    /// two keys bound to it: down wins over the other's release) or selected another slot at it.</summary>
     Changed = 3,
     /// <summary>No local player in a live client world, or it changed (a respawn as a new entity).</summary>
     NoPlayer = 4,
@@ -804,7 +806,10 @@ public static unsafe class GameInput
 /// <para>Order: steps of one action run in the order they were queued, each when the one before it has completed; steps
 /// of different actions run side by side. At each sample Kiln writes the <see cref="GameInput.OnSample(GameInputHandler)"/>
 /// handlers and repeats first, then the players, then Kiln.ToolInput's holds (a hold wins:
-/// <see cref="GameInputRefusal.Blocked"/>).</para>
+/// <see cref="GameInputRefusal.Blocked"/>). Two players of one action (two mods, or one mod's two players) are two keys
+/// bound to it: it is down while either holds it down, and a release or press-up of one while the other keeps it down
+/// sends nothing and answers <see cref="GameInputRefusal.Changed"/>; of two slot selections at one sample the later
+/// player's is sent.</para>
 /// <para>Nothing stays pressed: a closed gate, the end of the client world, a new local player, <see cref="Dispose"/>, the
 /// mod's unload and a player dropped without Dispose (when the garbage collector finalizes it) end every step (an action
 /// that was down goes up at once) and answer the open ones refused. Keep a reference to a player for as long as its steps
@@ -1122,7 +1127,7 @@ public sealed record GameInputResult : IKilnResult
             _ => "the game's screen state is not known here",
         },
         GameInputRefusal.Skipped => "the game skipped its input writer for a sample of it",
-        GameInputRefusal.Changed => "the game's input message did not send what Kiln wrote",
+        GameInputRefusal.Changed => "the game did not get what the step asked for (the record changed, or another player kept the action down)",
         GameInputRefusal.NoPlayer => "no local player in a live client world",
         GameInputRefusal.WorldEnded => "the client world ended",
         GameInputRefusal.Ended => "the player ended first",
