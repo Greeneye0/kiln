@@ -13,7 +13,9 @@
 //   /look height 1.2         your body 1.2 times as tall (width, labels, colliders, step and camera follow unless set);
 //                            /look width|labels|colliders|step|camera <factor|off> changes one part, /look size off resets all
 // Client creator & barber: adds a native "Looks" tab with colour swatches, quick preset tiles, a tint strength slider,
-// a new-proportions toggle, and a reset button driving 3D draft preview and live draft edits.
+// a new-proportions toggle, and a reset button driving 3D draft preview and live draft edits. The swatches and tiles list a
+// few of the game's, then the mods' (blocks/races.json's hair colours and races): a mod's colour or race picked there goes
+// into Kiln's look overlay when the player applies it, and the character keeps the rest of its look (parts, size).
 // What to take from it: Appearance.Of and Appearance.Set read and write the look every player sees, and CharacterCatalog
 // turns names into the game's and mods' ids. A tint of any colour is not part of the look: it is a visual override
 // (VisualSlot.Skin, VisualSlot.Hair) that lasts while the mod holds it, here until the player leaves or the server stops.
@@ -112,10 +114,10 @@ public sealed class CharacterLooksMod : Mod
 
     private void PublishEditorTab()
     {
-        var hairSwatches = CharacterCatalog.HairColors.Take(8)
+        var hairSwatches = TabHairColors()
             .Select(c => new EditorSwatch(c.Swatch, c.DisplayName))
             .ToArray();
-        var presetTiles = CharacterCatalog.Presets.Where(p => p.Offered).Take(4)
+        var presetTiles = TabPresets()
             .Select(p => new EditorTile(p.DisplayName, CharacterCatalog.Color(p.Skin)?.Swatch ?? Color.Gray))
             .ToArray();
 
@@ -175,6 +177,20 @@ public sealed class CharacterLooksMod : Mod
         _tabHandle = CharacterEditor.SetTab(tab);
     }
 
+    // The tab's hair swatches and preset tiles: a few of the game's, then the mods' (the sample's ash-blond, tiefling and
+    // elf). A colour only mods may give (night-hair: unlock "mods") is left out, as Kiln's own pickers leave it out.
+    private static CharacterColorInfo[] TabHairColors() =>
+    [
+        .. CharacterCatalog.HairColors.Where(c => !c.IsMod).Take(6),
+        .. CharacterCatalog.HairColors.Where(c => c.IsMod && c.Unlock is not { IsModOnly: true }).Take(2),
+    ];
+
+    private static CharacterPresetInfo[] TabPresets() =>
+    [
+        .. CharacterCatalog.Presets.Where(p => p.Offered).Take(2),
+        .. CharacterCatalog.Presets.Where(p => p.IsMod).Take(2),
+    ];
+
     private void OnSelectSkinTint(int index)
     {
         if (index < 0 || index >= SkinTints.Length) return;
@@ -204,8 +220,8 @@ public sealed class CharacterLooksMod : Mod
 
     private void OnSelectHairColor(int index)
     {
-        var list = CharacterCatalog.HairColors;
-        if (index < 0 || index >= list.Count) return;
+        var list = TabHairColors();
+        if (index < 0 || index >= list.Length) return;
         _selectedHair = index;
         if (CharacterEditor.CurrentLook is { } cur)
             CharacterEditor.SetDraft(cur with { HairColor = list[index].Id, BeardColor = list[index].Id });
@@ -214,7 +230,7 @@ public sealed class CharacterLooksMod : Mod
 
     private void OnSelectPreset(int index)
     {
-        var presets = CharacterCatalog.Presets.Where(p => p.Offered).Take(4).ToArray();
+        var presets = TabPresets();
         if (index < 0 || index >= presets.Length) return;
         _selectedPreset = index;
         if (CharacterEditor.CurrentLook is { } cur)
