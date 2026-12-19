@@ -241,9 +241,11 @@ params x/y/z/w, normal z rebuild, alpha thresholds).
   "ktx2": "tex/<texId>.ktx2", "bytes": n,
   "fallback": { "file": "tex/<texId>.webp", "size": [512, 512], "color": "rgba" | "rgb" | "l" } }
 ```
-`ktx2`, `size`, `levels` and `bytes` are absent when the format has no KTX2 mapping (then only `fallback`), and
-`fallback` is absent when the texture could not be decoded; a texture with neither is not in the index (a problem
-line), and a material's `maps` never names a texture that is not in `textures`.
+`ktx2`, `size`, `levels` and `bytes` are absent when the format has no KTX2 mapping or the block-compressed chain
+breaks WebGL's size rule (section 5; then only `fallback`), and `fallback` is absent when the texture could not be
+decoded; a texture with neither is not in the index (a problem line), and a material's `maps` never names a texture
+that is not in `textures`. A texture with no level at or under texCap (one big level only) is a problem line too: it
+is never shipped above the cap.
 
 **Skeleton** (`ModelHierarchyResource`):
 ```jsonc
@@ -268,8 +270,12 @@ give every offset. No header. `index.models[id].bytes` is the file's length (che
   level index (header +80: per level `u64 byteOffset, u64 byteLength, u64 uncompressedByteLength`, level 0 first) and
   upload each level with `compressedTexImage2D` (three.js `CompressedTexture` with `mipmaps[]`). WebGL extensions:
   BC1 `WEBGL_compressed_texture_s3tc(_srgb)`, BC4/BC5 `EXT_texture_compression_rgtc`, BC7 `EXT_texture_compression_bptc`.
+  Those extensions take level 0 only with both sides a multiple of 4 and every smaller level only at 0, 1, 2 or a
+  multiple of 4 (else INVALID_OPERATION); a chain that breaks this gets no KTX2. Client 27410447 has one: the 1084²
+  params of `char_player_hairstyle_04_08` (capped: 542, 271, 135 ...).
 - **`tex/<texId>.webp`**: the fallback when an extension is missing: the same texture decoded (bcdec) to 8 bits, top
-  mip ≤ 512 (fallbackCap; the GPU makes the mips), lossless WebP. `color`: `l` (BC4: grey = r), `rgb` (BC5: r, g, b = 0;
+  mip ≤ 512 (fallbackCap; the GPU makes the mips), lossless WebP. A texture without a KTX2 has its fallback at
+  texCap instead (≤ 1024: it is all there is of it). `color`: `l` (BC4: grey = r), `rgb` (BC5: r, g, b = 0;
   BC1 and opaque images), `rgba`. sRGB-ness as `srgb` says.
 - **`grad/<colorId>.webp`**: a `CustomizationColorResource.colorGradient` (`RenderTextureResource`, 256x1
   `R8G8B8A8_srgb`), lossless, alpha kept. The shader samples it at `(albedo.r, 0.5)` (study 3.6 rule 3).

@@ -932,13 +932,20 @@ fn caps_follow_the_options_and_odd_textures_stay_problems() {
     let dest = data.0.join("character-assets");
     write_client(&game.0, &fixture(&db));
     let k = Kfc::open(&game.0.join("enshrouded.kfc")).unwrap();
-    let o = CharacterOptions { tex_cap: 256, fallback_cap: 4, threads: Some(1) };
+    let o = CharacterOptions { tex_cap: 1024, fallback_cap: 4, threads: Some(1) };
     extract_from(&k, &db, game_source(&k), &dest, &o, std::time::Instant::now(), &mut crate::task::NoProgress).unwrap();
     let ix = read_index(&dest);
     let tint = ix["materials"][id8(&guid(SKIN_MAT))]["maps"]["tint0"].as_str().unwrap().to_string();
     let t = &ix["textures"][&tint];
-    assert_eq!((t["size"].clone(), t["levels"].as_u64()), (serde_json::json!([256, 1]), Some(9)));
+    assert_eq!((t["size"].clone(), t["levels"].as_u64()), (serde_json::json!([1024, 4]), Some(11)));
     assert_eq!(t["fallback"]["size"], serde_json::json!([4, 1]));
+    // capped to 256 the 2048x8 chain starts at 256x1, which WebGL cannot upload: no KTX2, the fallback at the cap
+    let capped = data.0.join("capped");
+    let o256 = CharacterOptions { tex_cap: 256, ..o.clone() };
+    extract_from(&k, &db, game_source(&k), &capped, &o256, std::time::Instant::now(), &mut crate::task::NoProgress).unwrap();
+    let t = &read_index(&capped)["textures"][&tint];
+    assert!(t.get("ktx2").is_none() && t.get("levels").is_none(), "{t}");
+    assert_eq!(t["fallback"]["size"], serde_json::json!([256, 1]));
     // a texture whose blob is shorter than its first level is a problem, not a file
     let short = TexInfo { id: "x".into(), format: "BC7_srgb_block".into(), w: 64, h: 64, levels: 7, content: ch(16, 11) };
     assert!(texture_files(&k, &short, &o).is_err());
@@ -1026,4 +1033,15 @@ fn pbr_flags_by_the_exe_names_or_the_bit_table() {
     assert!(pbr_flags(&Value::Null).is_empty());
     assert_eq!(layer0(&Value::Array(vec![Value::Float(0.5), Value::Float(0.0)])).f64(), Some(0.5));
     assert_eq!(layer0(&Value::Float(0.25)).f64(), Some(0.25));
+}
+
+#[test]
+fn only_chains_webgl_uploads_get_a_ktx2() {
+    let chain = |s: &[(u32, u32)]| s.iter().map(|&(w, h)| (w, h, &[][..])).collect::<Vec<(u32, u32, &[u8])>>();
+    let ok = |s: &[(u32, u32)]| super::webgl_block_chain(&chain(s));
+    assert!(ok(&[(1024, 1024), (512, 512), (256, 256), (4, 4), (2, 2), (1, 1)]));
+    assert!(ok(&[(256, 1024), (128, 512), (2, 8), (1, 4)]), "a side of 1 or 2 is fine below level 0");
+    assert!(!ok(&[(542, 542), (271, 271), (135, 135)]), "the client's 1084 hairstyle params, capped to 542");
+    assert!(!ok(&[(1024, 1024), (512, 512), (6, 6)]));
+    assert!(!ok(&[(2, 2), (1, 1)]), "level 0 is a multiple of 4");
 }

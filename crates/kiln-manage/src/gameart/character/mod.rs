@@ -524,6 +524,14 @@ const MAX_SIDE: u32 = 8192;
 /// The most render data one model may take (the client's whole character set has 30 MB: char-preview-study 3.4).
 const MAX_RENDER_DATA: u32 = 256 << 20;
 
+/// Whether WebGL uploads this block-compressed chain (WEBGL_compressed_texture_s3tc, EXT_texture_compression_rgtc and
+/// _bptc): the first level a multiple of 4 on both sides, every smaller one 0, 1, 2 or a multiple of 4. Any other
+/// size is INVALID_OPERATION (a 1084 texture capped to 542: 542, 271, 135 ...).
+fn webgl_block_chain(levels: &[(u32, u32, &[u8])]) -> bool {
+    let ok = |x: u32, first: bool| x % 4 == 0 || (!first && x <= 2);
+    levels.iter().enumerate().all(|(i, (w, h, _))| ok(*w, i == 0) && ok(*h, i == 0))
+}
+
 fn texture_files(kfc: &Kfc, t: &TexInfo, o: &CharacterOptions) -> Result<(Map<String, Json>, Option<Vec<u8>>, Option<(Vec<u8>, [u32; 2], &'static str)>)> {
     let fmt = Format::from_name(&t.format);
     let vk = ktx2::vk_format(&t.format);
@@ -546,13 +554,17 @@ fn texture_files(kfc: &Kfc, t: &TexInfo, o: &CharacterOptions) -> Result<(Map<St
     if levels.is_empty() {
         return Err(Error::new(ErrorCode::Parse, format!("texture {}: {} bytes hold no level of {}x{} {}", t.id, blob.len(), t.w, t.h, t.format)));
     }
-    let first = |cap: u32| levels.iter().position(|(w, h, _)| (*w).max(*h) <= cap).unwrap_or(levels.len() - 1);
-    let top = first(o.tex_cap);
-    let ktx = vk.and_then(|vk| {
+    let first = |cap: u32| levels.iter().position(|(w, h, _)| (*w).max(*h) <= cap);
+    let top = first(o.tex_cap).ok_or_else(|| {
+        let (w, h, _) = levels[levels.len() - 1];
+        unsupported(format!("texture {}: no level at or under {} ({}x{} {}, smallest held {w}x{h})", t.id, o.tex_cap, t.w, t.h, t.format))
+    })?;
+    // a block-compressed chain WebGL refuses to upload gets no KTX2 (the fallback stands in, at the cap)
+    let ktx = vk.filter(|_| fmt.block_bytes().is_none() || webgl_block_chain(&levels[top..])).and_then(|vk| {
         let ls: Vec<&[u8]> = levels[top..].iter().map(|l| l.2).collect();
         ktx2::write(vk, levels[top].0, levels[top].1, &ls)
     });
-    let fb = first(o.fallback_cap);
+    let fb = first(if ktx.is_some() { o.fallback_cap } else { o.tex_cap }).unwrap_or(top);
     let (fw, fh, data) = levels[fb];
     let webp = texture::decode(fmt, fw, fh, data).ok().and_then(|img| {
         let (bytes, color) = match fmt {
