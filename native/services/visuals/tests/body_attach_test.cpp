@@ -283,6 +283,36 @@ void quaternion_round_trip() {
     }
 }
 
+// The convention Kiln writes in is the game's draw: rows_from_quat against C 27410447 0x449f0's stores, as literals (row 0
+// at +0, row 1 at +0x10, row 2 at +0x20; e.g. +4 = 2(xy + wz), +0x10 = 2(xy - wz), +0x24 = 2(yz - wx)). The round trip
+// above cannot see a transposed convention; these values can.
+void game_quaternion_convention() {
+    const float h = std::sqrt(0.5f);
+    struct Case {
+        float q[4];
+        float rows[9];
+    };
+    const Case cases[] = {
+        {{0, h, 0, h}, {0, 0, -1, 0, 1, 0, 1, 0, 0}},   // a quarter turn about +y: x goes to -z
+        {{h, 0, 0, h}, {1, 0, 0, 0, 0, 1, 0, -1, 0}},   // about +x: y goes to +z
+        {{0, 0, h, h}, {0, 1, 0, -1, 0, 0, 0, 0, 1}},   // about +z: x goes to +y
+        {{0.1f, 0.2f, 0.3f, 0.92736185f},
+         {0.74f, 0.5964171f, -0.3109447f, -0.5164171f, 0.8f, 0.3054724f, 0.4309447f, -0.0654724f, 0.9f}},
+    };
+    for (const Case& c : cases) {
+        V3 b[3];
+        kattach::rows_from_quat(c.q, b);
+        float err = 0;
+        for (int k = 0; k < 3; ++k)
+            err = std::fmax(err, kattach::len(sub(b[k], V3{c.rows[3 * k], c.rows[3 * k + 1], c.rows[3 * k + 2]})));
+        check(err < 1e-5f, "rows_from_quat is the game's quaternion-to-rows (C 0x449f0)");
+        float r[4];
+        kattach::quat_from_rows(b, r);
+        const float d = std::fabs(r[0] * c.q[0] + r[1] * c.q[1] + r[2] * c.q[2] + r[3] * c.q[3]);
+        check(std::fabs(d - 1.f) < 1e-5f, "quat_from_rows gives the game's quaternion back (either sign)");
+    }
+}
+
 void game_split_on_similar() {
     // the rebuilt split is exact on a similarity (the game's own uniform case)
     float qb[4], qh[4];
@@ -378,6 +408,7 @@ int main() {
     drift_before_and_after();
     measured_cases();
     quaternion_round_trip();
+    game_quaternion_convention();
     game_split_on_similar();
     refusals();
     uneven_scales();
