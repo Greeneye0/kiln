@@ -155,7 +155,64 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     case('installed-bad-abi', installed='bad-abi')
     case('bundled-corrupt', bundled='corrupt')
     case('early-reservation', installed='corrupt', early=True)
-    case('faulted-update', installed='corrupt', fault=True)
+    # ---- KR-4HAR (dev.33.17): when the mods loop stops, kiln.log and shroudforge.json say which call failed and how ----
+    # KfcRuntimeTick or shroudforge_update; a fault (code, access, module+offset) or a false return (a Rust panic the
+    # runtime caught); the step the runtime's update was in (the fork's optional export); the turn. One error line.
+    stop_line = "ShroudForge's runtime update failed: its Lua runtime stops (Kiln runs on): "
+    def update_failure(call, how, words, step=None, where=None):
+        def verify(status, calls, out):
+            assert status['mode'] == 'failed' and status['runtime'] == 'stopped', status
+            failure = status.get('failure') or {}
+            assert failure.get('call') == call and failure.get('how') == how, status
+            assert isinstance(failure.get('turn'), int) and failure['turn'] >= 1, failure
+            assert isinstance(failure.get('time'), int) and failure['time'] > 0, failure
+            assert status['turns'] == failure['turn'] - 1, status
+            assert failure.get('step') == step, failure
+            lines = [l for l in out.splitlines() if stop_line in l]
+            assert len(lines) == 1, out
+            assert all(w in lines[0] for w in words), (words, lines[0])
+            assert status['reason'].startswith(f"{call} {'faulted: exception 0xC0000005' if how == 'fault' else 'returned false'}"), status
+            if where:
+                assert where in status['reason'], status
+            if how == 'fault':
+                assert failure.get('code') == '0xC0000005' and failure.get('exception') == 'access violation', failure
+                if where:
+                    assert failure.get('where', '').startswith(where), failure
+            else:
+                assert 'code' not in failure and 'where' not in failure, failure
+            if step:
+                assert f'its update was in: {step}' in lines[0] and f'(in: {step})' in status['reason'], (lines[0], status)
+            assert 'shroudforge_update' not in lines[0] if call == 'KfcRuntimeTick' else 'KfcRuntimeTick' not in lines[0], lines[0]
+            if call == 'KfcRuntimeTick':  # the third tick faulted: two whole turns before it, and no update after it
+                assert failure['turn'] == 3 and calls.count('tick') == 3 and calls.count('update') == 2, (failure, calls)
+                assert calls.index('tick-fault') > max(i for i, c in enumerate(calls) if c == 'update'), calls
+        return verify
+    case('faulted-update', installed='corrupt', fault=True,
+         verify=update_failure('shroudforge_update', 'fault', ['shroudforge_update (ShroudForge\'s runtime, shroudforge-runtime.dll) faulted: exception 0xC0000005 (access violation) at ']))
+    # a real write to 0x10 inside the runtime: the access and the runtime's own module and offset
+    case('faulted-update-write', installed='corrupt', extra_env={'KILN_SF_FAULT_UPDATE': 'write'},
+         verify=update_failure('shroudforge_update', 'fault', ['(access violation: write of 0x10) at shroudforge-runtime.dll+0x'],
+                               where='shroudforge-runtime.dll+0x'))
+    # the native runtime's tick faults (a read of 0x20 in kfc-runtime.dll): Kiln names the tick, not the update
+    case('faulted-tick', installed='corrupt', extra_env={'KILN_SF_FAULT_TICK': '3'},
+         verify=update_failure('KfcRuntimeTick', 'fault', ['KfcRuntimeTick (ShroudForge\'s native runtime, kfc-runtime.dll) faulted',
+                                                          '(access violation: read of 0x20) at kfc-runtime.dll+0x'],
+                               where='kfc-runtime.dll+0x'))
+    # update returns false (the runtime caught a Rust panic): ShroudForge's own line about it reaches kiln.log first,
+    # and the step from the runtime's export comes cleaned (a tab is a space)
+    def false_return(status, calls, out):
+        update_failure('shroudforge_update', 'returned false',
+                       ['shroudforge_update (ShroudForge\'s runtime, shroudforge-runtime.dll) returned false', 'Rust panic'],
+                       step='mod demo: on_update')(status, calls, out)
+        sf = out.index('[sf] [E 2026-12-19 16:46:44,580 UTC] [runtime] Runtime update stopped on a Rust panic')
+        assert sf < out.index(stop_line), out
+        assert 'exception 0x' not in status['reason'], status
+    case('update-returns-false', installed='corrupt',
+         extra_env={'KILN_SF_UPDATE_FALSE': '1', 'KILN_SF_UPDATE_STEP': 'mod demo:\ton_update'}, verify=false_return)
+    # a step that is not UTF-8 (the export's text is the runtime's): shroudforge.json is still written, with U+FFFD for
+    # the byte, and the worker does not end on the JSON writer's exception
+    case('update-step-not-utf8', installed='corrupt', extra_env={'KILN_SF_UPDATE_FALSE': '1', 'KILN_SF_UPDATE_STEP': 'not-utf8'},
+         verify=update_failure('shroudforge_update', 'returned false', ['returned false'], step='mod caf\ufffd: on_update'))
     case('linked-layout', installed='corrupt', linked_layout=True)
     case('linked-game-folder', installed='corrupt', linked_game=True)
     case('standalone-busy-install', busy=True)

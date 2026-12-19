@@ -71,7 +71,8 @@ pub const STARTUP_GRAPHICS_MAX: usize = 16 * 1024;
 const STARTUP_GRAPHICS_LINE_MAX: usize = 1000;
 /// Where those lines are in the zip: not a file of the game folder, but what the game's log starts with.
 pub const STARTUP_GRAPHICS_FILE: &str = "game/enshrouded-startup-graphics.txt";
-/// Bounded, redacted startup evidence from ShroudForge's client log at its fixed in-root path
+/// Bounded, redacted evidence (startup lines, errors and warnings, the lines around a stopped runtime) from ShroudForge's
+/// client log at its fixed in-root path
 /// (`<game>/shroudforge/logs/shroudforge-client.log`, client only, excludable under [`FileGroup::Mods`]).
 pub const SF_CLIENT_LOG_FILE: &str = "game/shroudforge/logs/shroudforge-client.log";
 /// Maximum tail bytes scanned from `shroudforge/logs/shroudforge-client.log` through one pinned handle.
@@ -82,6 +83,22 @@ pub const SF_STARTUP_MAX_LINES: usize = 160;
 pub const SF_STARTUP_MAX_BYTES: usize = 32 * 1024;
 /// A single ShroudForge client log line longer than this is left out whole (a cut line could split a path or secret).
 const SF_STARTUP_LINE_MAX: usize = 1000;
+/// Maximum error and warning lines (`[E …]`, `[W …]`) kept from `shroudforge/logs/shroudforge-client.log`, from any
+/// time of the session (startup-relevant or not).
+pub const SF_ISSUE_MAX_LINES: usize = 60;
+/// Maximum bytes of those error and warning lines.
+pub const SF_ISSUE_MAX_BYTES: usize = 12 * 1024;
+/// When Kiln's state file says ShroudForge's runtime stopped (KR-4HAR), every line of
+/// `shroudforge/logs/shroudforge-client.log` written from this many seconds before the stop ...
+pub const SF_STOP_BEFORE_SECS: i64 = 20;
+/// ... to this many seconds after it ...
+pub const SF_STOP_AFTER_SECS: i64 = 5;
+/// ... and at least this many lines written before that (a runtime that went quiet well before it stopped).
+pub const SF_STOP_LAST_LINES: usize = 10;
+/// Maximum lines kept around a stopped runtime.
+pub const SF_STOP_MAX_LINES: usize = 60;
+/// Maximum bytes of the lines kept around a stopped runtime.
+pub const SF_STOP_MAX_BYTES: usize = 12 * 1024;
 /// While the game is running with a current `proxy.log` and no fresh `kiln.log`/`boot.json` yet, stay informational
 /// below this elapsed time so a healthy slow startup is never diagnosed as stalled or failed.
 const EARLY_PROXY_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -2134,14 +2151,33 @@ fn startup_graphics(head: &str) -> StartupGraphics {
     out
 }
 
-/// Filtered startup lines from `<game>/shroudforge/logs/shroudforge-client.log`.
+/// Why a line of `shroudforge/logs/shroudforge-client.log` is in the report (a line can have more than one reason).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct SfKeep {
+    /// startup, loader, asset-prep or mod-discovery evidence ([`sf_line_startup_relevant`])
+    startup: bool,
+    /// an error or a warning ([`sf_line_issue`]), from any time of the session
+    issue: bool,
+    /// written around when ShroudForge's runtime stopped ([`SF_STOP_BEFORE_SECS`], [`SF_STOP_AFTER_SECS`],
+    /// [`SF_STOP_LAST_LINES`])
+    stop: bool,
+}
+
+impl SfKeep {
+    fn any(self) -> bool {
+        self.startup || self.issue || self.stop
+    }
+}
+
+/// Filtered lines from `<game>/shroudforge/logs/shroudforge-client.log`, in file order, each with why it is kept.
 #[derive(Debug, Default)]
-struct SfClientStartupLog {
-    text: String,
-    kept: usize,
+struct SfClientLog {
+    lines: Vec<(String, SfKeep)>,
     omitted: usize,
     truncated_read: bool,
     modified: Option<SystemTime>,
+    /// When Kiln's state file says ShroudForge's runtime stopped ([`sf_runtime_stopped_at`]), unix seconds.
+    stopped_at: Option<i64>,
 }
 
 /// Finds a unique case-insensitive child name directly on an already-pinned directory file descriptor
@@ -2410,72 +2446,219 @@ fn sf_line_notable(low: &str) -> bool {
     NOTABLE.iter().any(|k| low.contains(k))
 }
 
-/// Keeps a contiguous newest suffix of lines within [`SF_STARTUP_MAX_LINES`] and [`SF_STARTUP_MAX_BYTES`],
-/// returning `(joined_text, kept_count, dropped_count)`.
-fn bound_newest_lines(lines: &[&str]) -> (String, usize, usize) {
-    let mut kept_rev: Vec<&str> = Vec::new();
-    let mut bytes = 0usize;
-    for &line in lines.iter().rev() {
-        let add = line.len() + 1;
-        if kept_rev.len() >= SF_STARTUP_MAX_LINES || bytes + add > SF_STARTUP_MAX_BYTES {
-            break;
-        }
-        bytes += add;
-        kept_rev.push(line);
+/// An error or a warning line of `shroudforge/logs/shroudforge-client.log`: ShroudForge's own `[E <time> UTC]` and
+/// `[W <time> UTC]` (shroudforge_logging, also `[F …]`), or the older `[ERROR]`, `[WARN]`, `[WARNING]` and `[FATAL]`.
+fn sf_line_issue(line: &str) -> bool {
+    let b = line.trim_start().as_bytes();
+    if b.len() >= 4 && b[0] == b'[' && matches!(b[1], b'E' | b'W' | b'F') && b[2] == b' ' && b[3].is_ascii_digit() {
+        return true;
     }
-    let dropped = lines.len().saturating_sub(kept_rev.len());
-    kept_rev.reverse();
-    let mut text = String::with_capacity(bytes);
-    for l in &kept_rev {
-        text.push_str(l);
-        text.push('\n');
-    }
-    (text, kept_rev.len(), dropped)
+    ["[ERROR]", "[WARN]", "[WARNING]", "[FATAL]"]
+        .iter()
+        .any(|p| b.get(..p.len()).is_some_and(|head| head.eq_ignore_ascii_case(p.as_bytes())))
 }
 
-/// Distills complete lines of `shroudforge/logs/shroudforge-client.log` down to bounded startup evidence:
-/// drops chat/credential/private chatter first, retains only startup-relevant lines, and keeps the newest
-/// contiguous lines within [`SF_STARTUP_MAX_LINES`] and [`SF_STARTUP_MAX_BYTES`].
-fn distill_sf_startup_log(raw: &str, truncated_read: bool, modified: Option<SystemTime>) -> SfClientStartupLog {
+/// The time of a line of `shroudforge/logs/shroudforge-client.log` (`[L YYYY-MM-DD HH:MM:SS,mmm UTC] [source] …`,
+/// shroudforge_logging), in unix seconds; `None` for a line without one (an older format or a continued line).
+fn sf_line_time(line: &str) -> Option<i64> {
+    let b = line.trim_start().as_bytes();
+    // [L YYYY-MM-DD HH:MM:SS
+    // 0123456789012345678901
+    let at = |i: usize, c: u8| b.get(i) == Some(&c);
+    if !(at(0, b'[') && at(2, b' ') && at(7, b'-') && at(10, b'-') && at(13, b' ') && at(16, b':') && at(19, b':')) {
+        return None;
+    }
+    // the time is UTC: "... UTC]" closes its bracket
+    let close = b.iter().take(40).position(|&c| c == b']')?;
+    if close < 26 || !b[..close].ends_with(b" UTC") {
+        return None;
+    }
+    let num = |from: usize, n: usize| -> Option<i64> {
+        let part = b.get(from..from + n)?;
+        part.iter().all(u8::is_ascii_digit).then(|| part.iter().fold(0i64, |a, c| a * 10 + i64::from(c - b'0')))
+    };
+    let (y, mo, d, h, mi, s) = (num(3, 4)?, num(8, 2)?, num(11, 2)?, num(14, 2)?, num(17, 2)?, num(20, 2)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 60 {
+        return None;
+    }
+    Some(crate::util::days_from_civil(y, mo as u32, d as u32) * 86_400 + h * 3_600 + mi * 60 + s)
+}
+
+/// When ShroudForge's runtime stopped, from Kiln's state file (`kiln/state/shroudforge.json`, kiln-shroudforge's
+/// `finish("failed")`): its `failure.time` (0.2.0-dev.33.18 on), else the file's `updated` while it says `failed` with
+/// the runtime `stopped` (that write is the stop's own in older Kiln: KR-4HAR's file, 19 Dec 2026).
+fn sf_runtime_stopped_at(state: &serde_json::Value) -> Option<i64> {
+    if jstr(state.get("mode")).as_deref() != Some("failed") {
+        return None;
+    }
+    state.pointer("/failure/time").and_then(|v| v.as_i64()).or_else(|| {
+        (jstr(state.get("runtime")).as_deref() == Some("stopped")).then(|| state.get("updated")?.as_i64()).flatten()
+    })
+}
+
+/// [`sf_runtime_stopped_at`] of `<game>/kiln/state/shroudforge.json` (a regular file, never a link, at most 1 MB).
+fn read_sf_stopped_at(game: &Path) -> Option<i64> {
+    let path = rel(game, "kiln/state/shroudforge.json");
+    let m = std::fs::symlink_metadata(&path).ok()?;
+    if !m.is_file() || crate::quick::import_is_link(&m) || m.len() > 1024 * 1024 {
+        return None;
+    }
+    sf_runtime_stopped_at(&serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?)
+}
+
+/// Which lines each reason keeps: for each reason, the newest lines with it, a contiguous run of them, within its
+/// own line and byte caps ([`SF_STARTUP_MAX_LINES`]/[`SF_STARTUP_MAX_BYTES`], [`SF_ISSUE_MAX_LINES`]/
+/// [`SF_ISSUE_MAX_BYTES`], [`SF_STOP_MAX_LINES`]/[`SF_STOP_MAX_BYTES`]). A line stays when any of its reasons keeps it.
+fn bound_sf_lines<S: AsRef<str>>(lines: &[(S, SfKeep)]) -> Vec<bool> {
+    let mut keep = vec![false; lines.len()];
+    let reasons: [(fn(SfKeep) -> bool, usize, usize); 3] = [
+        (|k| k.startup, SF_STARTUP_MAX_LINES, SF_STARTUP_MAX_BYTES),
+        (|k| k.issue, SF_ISSUE_MAX_LINES, SF_ISSUE_MAX_BYTES),
+        (|k| k.stop, SF_STOP_MAX_LINES, SF_STOP_MAX_BYTES),
+    ];
+    for (has, max_lines, max_bytes) in reasons {
+        let (mut n, mut bytes) = (0usize, 0usize);
+        for (i, (line, why)) in lines.iter().enumerate().rev() {
+            if !has(*why) {
+                continue;
+            }
+            let add = line.as_ref().len() + 1;
+            if n >= max_lines || bytes + add > max_bytes {
+                break;
+            }
+            n += 1;
+            bytes += add;
+            keep[i] = true;
+        }
+    }
+    keep
+}
+
+/// Distills complete lines of `shroudforge/logs/shroudforge-client.log` down to bounded evidence: drops
+/// chat/credential/private chatter first, then keeps startup-relevant lines, errors and warnings from any time, and
+/// the lines written around a stopped runtime (`stopped_at`, KR-4HAR: the runtime stopped mid-game and the report kept
+/// none of its last lines), each reason within its own caps ([`bound_sf_lines`]).
+fn distill_sf_client_log(raw: &str, truncated_read: bool, modified: Option<SystemTime>, stopped_at: Option<i64>) -> SfClientLog {
     let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
-    let mut matching: Vec<&str> = Vec::new();
+    let mut candidates: Vec<(&str, SfKeep, Option<i64>)> = Vec::new();
     let mut omitted = 0usize;
+    // a line without its own time (a message's later lines) is of the time of the line before it
+    let mut time: Option<i64> = None;
     for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        if line.trim().is_empty() {
             continue;
+        }
+        if let Some(t) = sf_line_time(line) {
+            time = Some(t);
         }
         if line.len() > SF_STARTUP_LINE_MAX {
             omitted += 1;
             continue;
         }
         let low = line.to_ascii_lowercase();
-        if sf_line_private(&low) || !sf_line_startup_relevant(&low) {
+        if sf_line_private(&low) {
             omitted += 1;
             continue;
         }
-        matching.push(line);
+        let stop = stopped_at
+            .zip(time)
+            .is_some_and(|(at, t)| (at - SF_STOP_BEFORE_SECS..=at + SF_STOP_AFTER_SECS).contains(&t));
+        candidates.push((line, SfKeep { startup: sf_line_startup_relevant(&low), issue: sf_line_issue(line), stop }, time));
     }
-    let (text, kept, dropped) = bound_newest_lines(&matching);
-    SfClientStartupLog { text, kept, omitted: omitted + dropped, truncated_read, modified }
+    // and at least the last SF_STOP_LAST_LINES lines written before the window closed, however long before the stop
+    if let Some(at) = stopped_at {
+        candidates
+            .iter_mut()
+            .rev()
+            .filter(|(_, _, t)| t.is_some_and(|t| t <= at + SF_STOP_AFTER_SECS))
+            .take(SF_STOP_LAST_LINES)
+            .for_each(|(_, why, _)| why.stop = true);
+    }
+    let reasons: Vec<(&str, SfKeep)> = candidates
+        .into_iter()
+        .filter_map(|(line, why, _)| {
+            if why.any() {
+                Some((line, why))
+            } else {
+                omitted += 1;
+                None
+            }
+        })
+        .collect();
+    let keep = bound_sf_lines(&reasons);
+    let lines: Vec<(String, SfKeep)> =
+        reasons.iter().zip(&keep).filter(|(_, k)| **k).map(|((l, why), _)| (l.to_string(), *why)).collect();
+    let omitted = omitted + reasons.len() - lines.len();
+    SfClientLog { lines, omitted, truncated_read, modified, stopped_at }
 }
 
-/// Redacts a distilled ShroudForge startup log and re-enforces [`SF_STARTUP_MAX_LINES`] and [`SF_STARTUP_MAX_BYTES`]
-/// after redaction expansion, returning `(redacted_body, kept, total_omitted, notable_redacted_line)`.
-fn finalize_sf_startup_log(sf: &SfClientStartupLog, red: &Redactor) -> (String, usize, usize, Option<String>) {
-    let redacted = redact(&sf.text, red);
+/// A distilled ShroudForge log, redacted and within its caps again ([`finalize_sf_client_log`]).
+#[derive(Debug)]
+struct SfLogBody {
+    body: String,
+    /// lines in `body`, and of them those kept for each reason (a line can count for more than one)
+    kept: usize,
+    startup: usize,
+    issues: usize,
+    stop: usize,
+    omitted: usize,
+    /// the newest error, warning or other notable line, else the last line
+    notable: Option<String>,
+}
+
+/// Redacts a distilled ShroudForge log line by line and re-enforces each reason's caps after redaction expansion
+/// ([`bound_sf_lines`]).
+fn finalize_sf_client_log(sf: &SfClientLog, red: &Redactor) -> SfLogBody {
+    let count = |f: fn(SfKeep) -> bool| sf.lines.iter().filter(|(_, why)| f(*why)).count();
     if red.players_overflow {
-        return (redacted.clone(), sf.kept, sf.omitted, Some(redacted));
+        let text: String = sf.lines.iter().map(|(l, _)| format!("{l}\n")).collect();
+        let withheld = redact(&text, red);
+        return SfLogBody {
+            body: withheld.clone(),
+            kept: sf.lines.len(),
+            startup: count(|k| k.startup),
+            issues: count(|k| k.issue),
+            stop: count(|k| k.stop),
+            omitted: sf.omitted,
+            notable: Some(withheld),
+        };
     }
-    let lines: Vec<&str> = redacted.lines().filter(|l| !l.trim().is_empty()).collect();
-    let (body, kept, dropped) = bound_newest_lines(&lines);
-    let notable = body
-        .lines()
+    let redacted: Vec<(String, SfKeep)> = sf
+        .lines
+        .iter()
+        .map(|(line, why)| (redact(line, red).replace(['\r', '\n'], " "), *why))
+        .filter(|(line, _)| !line.trim().is_empty())
+        .collect();
+    let keep = bound_sf_lines(&redacted);
+    let kept: Vec<&(String, SfKeep)> = redacted.iter().zip(&keep).filter(|(_, k)| **k).map(|(l, _)| l).collect();
+    let mut body = String::new();
+    for (line, _) in &kept {
+        body.push_str(line);
+        body.push('\n');
+    }
+    let notable = kept
+        .iter()
         .rev()
-        .find(|l| sf_line_notable(&l.to_ascii_lowercase()))
-        .or_else(|| body.lines().last())
-        .map(|l| l.trim().to_string());
-    (body, kept, sf.omitted + dropped, notable)
+        .find(|(l, _)| sf_line_issue(l) || sf_line_notable(&l.to_ascii_lowercase()))
+        .or_else(|| kept.last())
+        .map(|(l, _)| l.trim().to_string());
+    let of = |f: fn(SfKeep) -> bool| kept.iter().filter(|(_, why)| f(*why)).count();
+    SfLogBody {
+        kept: kept.len(),
+        startup: of(|k| k.startup),
+        issues: of(|k| k.issue),
+        stop: of(|k| k.stop),
+        omitted: sf.omitted + sf.lines.len() - kept.len(),
+        notable,
+        body,
+    }
+}
+
+/// `YYYY-MM-DD HH:MM:SS UTC` of a unix time, for the notes on a stopped runtime.
+fn utc_time(t: i64) -> String {
+    let s = t.rem_euclid(86_400);
+    let (y, m, d) = crate::util::civil_from_days(t.div_euclid(86_400));
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} UTC", s / 3_600, s / 60 % 60, s % 60)
 }
 
 /// Regular non-symlink file mtime (never follows symlinks or junctions).
@@ -2484,10 +2667,10 @@ fn regular_mtime(path: &Path) -> Option<SystemTime> {
     (m.is_file() && !crate::quick::import_is_link(&m)).then(|| m.modified().ok()).flatten()
 }
 
-/// Reads bounded, filtered startup evidence from `<game>/shroudforge/logs/shroudforge-client.log` through one
-/// pinned, non-following handle (refusing links and hard links). Returns `Ok(None)` when absent or when no
-/// startup-relevant lines survive filtering.
-fn read_sf_client_startup_log(game: &Path) -> std::result::Result<Option<SfClientStartupLog>, String> {
+/// Reads bounded, filtered evidence from `<game>/shroudforge/logs/shroudforge-client.log` through one pinned,
+/// non-following handle (refusing links and hard links): startup lines, errors and warnings, and the lines around a
+/// stopped runtime ([`distill_sf_client_log`]). Returns `Ok(None)` when absent or when no line survives filtering.
+fn read_sf_client_log(game: &Path) -> std::result::Result<Option<SfClientLog>, String> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = match open_sf_client_log(game) {
         Ok(f) => f,
@@ -2509,8 +2692,8 @@ fn read_sf_client_startup_log(game: &Path) -> std::result::Result<Option<SfClien
     let mut bytes = Vec::new();
     f.take(len - start).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     let raw = game_log_text(&bytes, start > 0);
-    let distilled = distill_sf_startup_log(&raw, start > 0, m.modified().ok());
-    Ok((distilled.kept > 0).then_some(distilled))
+    let distilled = distill_sf_client_log(&raw, start > 0, m.modified().ok(), read_sf_stopped_at(game));
+    Ok((!distilled.lines.is_empty()).then_some(distilled))
 }
 
 /// The first `max` bytes of a file; (bytes, cut).
@@ -3253,7 +3436,7 @@ pub fn build(input: &ReportInput) -> Report {
                 |i| i.kind != GameKind::Server,
             )
         })
-        .map(read_sf_client_startup_log);
+        .map(read_sf_client_log);
     // other people's names: the players the logs in the report name (a co-op host's friends, a server's players)
     for read in [&kiln_log_read, &shroudlink_log_read].into_iter().flatten() {
         if let Ok(Some((t, _))) = read {
@@ -3263,7 +3446,8 @@ pub fn build(input: &ReportInput) -> Report {
     if !sf_log_excluded
         && let Some(Ok(Some(sf))) = &sf_client_log_read
     {
-        red.add_players_from(&sf.text);
+        let text: String = sf.lines.iter().map(|(line, _)| format!("{line}\n")).collect();
+        red.add_players_from(&text);
     }
     for log in game_logs.iter().flatten() {
         if let Ok(Some(t)) = &log.content {
@@ -4366,12 +4550,12 @@ pub fn build(input: &ReportInput) -> Report {
                 .as_ref()
                 .and_then(|r| r.as_ref().ok())
                 .and_then(|o| o.as_ref())
-                .map(|sf| (sf, finalize_sf_startup_log(sf, cx.red)))
+                .map(|sf| (sf, finalize_sf_client_log(sf, cx.red)))
         })
         .flatten();
     let sf_client_log_included = !sf_log_excluded && sf_finalized.is_some();
     if sf_client_log_included
-        && let Some((sf, (_, kept, _, notable))) = &sf_finalized
+        && let Some((sf, out)) = &sf_finalized
     {
         let start_ref = [facts.running_started, proxy_started_at.or(proxy_time), boot_time]
             .into_iter()
@@ -4383,7 +4567,8 @@ pub fn build(input: &ReportInput) -> Report {
             }
             _ => String::new(),
         };
-        let preview = notable
+        let preview = out
+            .notable
             .as_deref()
             .map(|r| {
                 let flat: String = r.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -4397,10 +4582,18 @@ pub fn build(input: &ReportInput) -> Report {
             .filter(|p| !p.is_empty())
             .map(|p| format!("; last notable: {p}"))
             .unwrap_or_default();
+        // errors and warnings from any time, and the lines around a stopped runtime (KR-4HAR), after the startup lines
+        let mut also = String::new();
+        if out.issues > 0 {
+            let _ = write!(also, "; {}", plural(out.issues, "error or warning line", "error or warning lines"));
+        }
+        if let Some(at) = sf.stopped_at {
+            let _ = write!(also, "; {} from around when its runtime stopped ({})", plural(out.stop, "line", "lines"), utc_time(at));
+        }
         let _ = writeln!(
             ls,
-            "ShroudForge log: {} in {SF_CLIENT_LOG_FILE}{stale_tag}{preview}",
-            plural(*kept, "startup line", "startup lines")
+            "ShroudForge log: {} in {SF_CLIENT_LOG_FILE}{also}{stale_tag}{preview}",
+            plural(out.startup, "startup line", "startup lines")
         );
     }
     cx.add_tail("kiln/logs/eml.log", SMALL_LOG_MAX);
@@ -4460,18 +4653,27 @@ pub fn build(input: &ReportInput) -> Report {
     }
     folder_mod_logs(&mut cx, game);
     if facts.side != Some("server") {
-        if let Some((sf, (body, kept, omitted, _))) = sf_finalized {
+        if let Some((sf, out)) = sf_finalized {
             let scope = if sf.truncated_read {
                 format!("the last {}", crate::util::human_size(SF_CLIENT_LOG_SCAN_MAX))
             } else {
                 "the file".into()
             };
+            let stop = sf
+                .stopped_at
+                .map(|at| {
+                    format!(
+                        ", and the lines from {SF_STOP_BEFORE_SECS} s before to {SF_STOP_AFTER_SECS} s after its runtime stopped at {}",
+                        utc_time(at)
+                    )
+                })
+                .unwrap_or_default();
             let note = format!(
-                "Filtered startup lines from shroudforge/logs/shroudforge-client.log ({} kept from {scope}; {} non-startup or filtered lines omitted).",
-                plural(kept, "line", "lines"),
-                omitted,
+                "Filtered lines from shroudforge/logs/shroudforge-client.log: startup lines, errors and warnings{stop} ({} kept from {scope}; {} other or filtered lines omitted).",
+                plural(out.kept, "line", "lines"),
+                out.omitted,
             );
-            cx.add_redacted(SF_CLIENT_LOG_FILE, body, Some(&note), true);
+            cx.add_redacted(SF_CLIENT_LOG_FILE, out.body, Some(&note), true);
         } else if let Some(Err(e)) = &sf_client_log_read {
             cx.err(SF_CLIENT_LOG_FILE, format!("could not read: {e}"));
         }

@@ -50,6 +50,9 @@
 #include <ctime>
 #include <cstring>
 #include <chrono>
+#include <cmath>
+#include <iterator>
+#include <malloc.h>
 #include <cstdarg>
 #include <cstdio>
 #include <fstream>
@@ -68,6 +71,7 @@
 #include "profile_gate.h"
 #include "sf_internal.h"
 #include "startup_pass.h"
+#include "update_failure.h"
 #include "contract.h"
 #include "kfc_host.h"
 #include "services/kiln_eml.h"
@@ -92,6 +96,8 @@ using KfcAbi = uint32_t(__cdecl*)();
 using KfcBool = bool(__cdecl*)();
 using KfcVoid = void(__cdecl*)();
 using KfcStatusFn = void(__cdecl*)(char*, size_t);
+// the fork's optional step export (kiln/abi/update_step.h): what its update was doing, read after a failed turn
+using UpdateStep = size_t(__cdecl*)(char*, size_t);
 // the fork's restore-only entry (kiln/abi/restore_clean.h)
 using RestoreClean = int32_t(__cdecl*)(const wchar_t* game, char* reason, size_t reason_size);
 static_assert(play_once::kWarn == KILN_LOG_WARN && play_once::kInfo == KILN_LOG_INFO);
@@ -100,6 +106,7 @@ HMODULE g_runtime = nullptr, g_kfc = nullptr;
 CreateRuntime g_create = nullptr;
 UpdateRuntime g_update = nullptr;
 DestroyRuntime g_destroy = nullptr;
+UpdateStep g_update_step = nullptr;
 KfcVoid g_kfc_tick = nullptr, g_kfc_shutdown = nullptr;
 KfcStatusFn g_kfc_status = nullptr;
 
@@ -119,6 +126,36 @@ template<class F, class R, class... A> bool invoke(F fn, R* result, A... args) {
 template<class F, class... A> bool invoke_void(F fn, A... args) {
     __try { fn(args...); return true; }
     __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+// The mods loop's two calls keep what the fault was (update_failure.h): the filter copies the record's code, address
+// and first two words before the handler runs. It only reads the record, so the guard still catches everything,
+// including what ShroudForge's own guard of a mod's native call leaves to it (a fault in ShroudForge's code, a stack
+// overflow; fork kiln_guarded_call.c). After a stack overflow the handler puts the thread's guard page back, so an
+// overflow in the runtime's teardown on this thread is caught again instead of ending the game.
+int fault_filter(const EXCEPTION_POINTERS* ep, update_failure::Fault* out) {
+    if (ep && ep->ExceptionRecord && out) {
+        const EXCEPTION_RECORD& r = *ep->ExceptionRecord;
+        out->code = r.ExceptionCode;
+        out->address = reinterpret_cast<uint64_t>(r.ExceptionAddress);
+        out->params = r.NumberParameters;
+        for (DWORD i = 0; i < 2 && i < r.NumberParameters; ++i) out->info[i] = r.ExceptionInformation[i];
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+template<class F, class R, class... A> bool invoke_caught(update_failure::Fault* fault, F fn, R* result, A... args) {
+    __try { *result = fn(args...); return true; }
+    __except(fault_filter(GetExceptionInformation(), fault)) {
+        if (fault->code == EXCEPTION_STACK_OVERFLOW) _resetstkoflw();
+        return false;
+    }
+}
+template<class F, class... A> bool invoke_void_caught(update_failure::Fault* fault, F fn, A... args) {
+    __try { fn(args...); return true; }
+    __except(fault_filter(GetExceptionInformation(), fault)) {
+        if (fault->code == EXCEPTION_STACK_OVERFLOW) _resetstkoflw();
+        return false;
+    }
 }
 
 bool inside_root(const std::filesystem::path& p, const std::filesystem::path& root) {
@@ -212,7 +249,9 @@ void write_status() {
             g_status["keys"] = {{"source", "none"}, {"reason", "ShroudForge's host key feed faulted on the window thread: "
                                                             "Kiln stopped passing records; mod shortcuts do not fire for the rest of this session"}};
         g_status["updated"] = static_cast<int64_t>(std::time(nullptr));
-        text = g_status.dump(2);
+        // text from a runtime (failure.step, from its update step export) need not be UTF-8: replaced, never a throw
+        // that ends the worker (and the game) in finish()
+        text = g_status.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
     }
     std::error_code ec;
     std::filesystem::create_directories(g_state, ec);
@@ -509,6 +548,51 @@ void stop_key_feed() {
     if (waited || key_feed_faulted()) write_status();
 }
 
+// The module holding a faulting address, as "file name + offset" (no folder: report text never carries the game path).
+update_failure::Where where_of(uint64_t address) {
+    update_failure::Where where;
+    HMODULE module = nullptr;
+    if (!address || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                        reinterpret_cast<LPCWSTR>(static_cast<uintptr_t>(address)), &module) ||
+        !module)
+        return where;
+    wchar_t path[1024] = {};
+    const DWORD n = GetModuleFileNameW(module, path, static_cast<DWORD>(std::size(path)));
+    if (!n || n >= std::size(path)) return where;
+    where.module = to_utf8(std::filesystem::path(std::wstring(path, n)).filename().wstring());
+    where.offset = address - reinterpret_cast<uint64_t>(module);
+    return where;
+}
+
+// What the runtime's update was in, from the fork's optional export (kiln/abi/update_step.h); "" without one. Called on
+// the worker, the thread whose update failed (the step is that thread's), and guarded like every runtime call.
+std::string update_step() {
+    if (!g_update_step) return {};
+    char text[512] = {};
+    size_t n = 0;
+    if (!invoke(g_update_step, &n, text, sizeof text)) return {};
+    text[sizeof text - 1] = 0;  // the export writes a NUL-terminated, possibly cut, text; n is its full length
+    return update_failure::clean_step(text);
+}
+
+// A failed turn of the mods loop, in kiln.log and shroudforge.json: which call, how, where, and when (update_failure.h).
+void report_update_failure(const update_failure::Failure& f) {
+    namespace uf = update_failure;
+    logf(KILN_LOG_ERROR, "ShroudForge's runtime update failed: its Lua runtime stops (Kiln runs on): %s", uf::explain(f).c_str());
+    nlohmann::json failure = {{"call", uf::call_name(f.call)}, {"how", uf::how_name(f.how)}, {"turn", f.turn},
+                              {"seconds", std::round(f.seconds * 10) / 10}, {"time", static_cast<int64_t>(std::time(nullptr))}};
+    if (f.how == uf::How::fault) {
+        failure["code"] = uf::code_hex(f.fault.code);
+        if (const char* name = uf::exception_name(f.fault.code)) failure["exception"] = name;
+        failure["where"] = uf::where_text(f.fault, f.where);
+        if (const std::string a = uf::access(f.fault); !a.empty()) failure["access"] = a;
+    }
+    if (!f.step.empty()) failure["step"] = f.step;
+    set_status("failure", std::move(failure));
+    set_status("turns", f.turn > 0 ? f.turn - 1 : 0);  // the turns that completed
+    finish("failed", uf::reason(f));
+}
+
 std::string kfc_status() {
     if (!g_kfc_status) return {};
     char text[2048] = {};
@@ -570,6 +654,7 @@ void run_loop() {
         return;
     }
     logf(KILN_LOG_INFO, "ShroudForge runtime ready (%.0f ms): its mods loop runs every 16 ms", create_ms);
+    const auto ready = std::chrono::steady_clock::now();
     set_status("runtime", "running");  // start_worker wrote mode "hosted"; the writer's first turn writes this
     // ShroudForge's own keyboard helper has started, or failed, by now: with the plugin step done too, Kiln feeds the
     // keys when the helper is not running (key_feed.cpp, "standby")
@@ -585,11 +670,31 @@ void run_loop() {
         previous = now;
         cleanup.heartbeat.turn();
         bool updated = false;
-        const bool tick_ok = !g_initialized || !g_kfc_tick || invoke_void(g_kfc_tick);
-        if (!tick_ok || !invoke(g_update, &updated, handle, dt) || !updated) {
-            logf(KILN_LOG_ERROR, "ShroudForge's runtime update failed: its Lua runtime stops (Kiln runs on)");
-            set_status("runtime", "stopped");
-            finish("failed", "shroudforge_update failed (see ShroudForge's log)");
+        update_failure::Failure failed;
+        const bool tick_ok = !g_initialized || !g_kfc_tick || invoke_void_caught(&failed.fault, g_kfc_tick);
+        bool update_ok = false;
+        if (!tick_ok) {
+            failed.call = update_failure::Call::tick;
+            failed.how = update_failure::How::fault;
+        } else if (!invoke_caught(&failed.fault, g_update, &updated, handle, dt)) {
+            failed.call = update_failure::Call::update;
+            failed.how = update_failure::How::fault;
+        } else if (!updated) {
+            failed.call = update_failure::Call::update;
+            failed.how = update_failure::How::returned_false;
+        } else {
+            update_ok = true;
+        }
+        if (!update_ok) {
+            // the writer thread stops first, so ShroudForge's own last lines (a runtime that logs its panic) reach
+            // kiln.log before this one; then which call failed, how and where
+            cleanup.heartbeat.stop();
+            g_tail.poll();
+            if (failed.how == update_failure::How::fault) failed.where = where_of(failed.fault.address);
+            failed.step = update_step();
+            failed.turn = turns + 1;
+            failed.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - ready).count();
+            report_update_failure(failed);
             break;
         }
         ++turns;
@@ -1337,6 +1442,7 @@ void KILN_CALL on_ready(void*) {
         g_create = cr;
         g_update = up;
         g_destroy = de;
+        g_update_step = reinterpret_cast<UpdateStep>(GetProcAddress(h, "shroudforge_kiln_update_step"));  // optional
         chosen = c;
         break;
     }

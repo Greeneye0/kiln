@@ -274,11 +274,14 @@ class ForkBuildTests(unittest.TestCase):
                 'shroudforge_update(handle: *mut RuntimeHandle, delta_seconds: f64,) -> bool',
                 'shroudforge_destroy(handle: *mut RuntimeHandle)',
             ]
-            # The host's skip list and the restore-only entry (fork pins since 0.2.0-dev.31.12 and 32.25): check-contract.py
-            # compares them with kiln/abi/host_skip.h and restore_clean.h when the fork layer has those headers.
+            # The host's skip list, the restore-only entry and the step of a failed update (fork pins since
+            # 0.2.0-dev.31.12, 32.25 and 33.18): check-contract.py compares them with kiln/abi/host_skip.h,
+            # restore_clean.h and update_step.h when the fork layer has those headers.
             for name, declaration in (('host_skip.h', 'shroudforge_host_skip_packages(ids: *const u16) -> bool'),
                                       ('restore_clean.h', 'shroudforge_restore_clean(game: *const u16, reason: *mut '
-                                                          'std::ffi::c_char, reason_size: usize) -> i32')):
+                                                          'std::ffi::c_char, reason_size: usize) -> i32'),
+                                      ('update_step.h', 'shroudforge_kiln_update_step(out: *mut std::ffi::c_char, '
+                                                        'size: usize) -> usize')):
                 if (FORK_LAYER / 'kiln/abi' / name).exists():
                     (root / 'kiln/abi').mkdir(exist_ok=True)
                     shutil.copyfile(FORK_LAYER / 'kiln/abi' / name, root / 'kiln/abi' / name)
@@ -339,9 +342,11 @@ mkdir -p "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release"
 printf runtime > "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/shroudforge_modloader.dll"
 ''', True)
             # the export table checks of build.sh (since the 112d939 pin; kfc-runtime.dll's since the 1.8.5 pin, which
-            # builds it from upstream's static parts): one list answers for both DLLs. SF_TEST_FAIL=export drops one.
+            # builds it from upstream's static parts; the update step's since the 33.18 pin): one list answers for both
+            # DLLs. SF_TEST_FAIL=export drops one.
             exports = ['shroudforge_prepare_startup', 'shroudforge_create', 'shroudforge_update', 'shroudforge_destroy'] + \
                 [name for name, _, _ in FEED_EXPORTS] + ['shroudforge_host_skip_packages', 'shroudforge_restore_clean'] + \
+                ['shroudforge_kiln_update_step'] * (FORK_LAYER / 'kiln/abi/update_step.h').exists() + \
                 ['KfcRuntime' + name for name in ('Abi', 'Initialize', 'Tick', 'Shutdown', 'Status', 'SetHost', 'EcsConfigure',
                                                   'Diagnostics')]
             write(bins / 'llvm-readobj', '#!/bin/sh\n' + ''.join(
