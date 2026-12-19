@@ -564,7 +564,8 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     s.scene = scene;
     if (s.lost) return;  // drawn again from the art when the context comes back
     const first = s.view == null;
-    if (scene.view !== s.view) { s.view = scene.view ?? 'body'; s.zoom = 1; if (s.cam) retarget(!first); }
+    const view = scene.view ?? 'body';
+    if (view !== s.view) { s.view = view; s.zoom = 1; if (s.cam) retarget(!first); }
     const yaw = Number(scene.yaw) || 0;
     if (yaw !== s.yaw) { s.yaw = yaw; turn.rotation.y = yaw; }
     invalidate();
