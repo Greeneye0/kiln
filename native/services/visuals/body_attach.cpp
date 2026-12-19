@@ -166,14 +166,17 @@ void resolve_layouts() {
     const KilnTypesApi* t = kiln::game_enum::types(g_api);
     if (!t) return;  // kiln.types loads after some services: asked again next step
     g_layout_tried = true;
+    // kiln-game-value: not a game value: the bytes Kiln writes (a float4 quaternion, a float3 scale), held to kiln.types
+    constexpr uint32_t kQuatBytes = 16, kScaleBytes = 12;
     uint64_t ori = 0, sc = 0, rt = 0;
     uint32_t oris = 0, scs = 0, rts = 0;
     const uint32_t wt_size = kiln::game_enum::type_size(t, "keen::WorldTransform");
     const uint32_t rt_size = kiln::game_enum::type_size(t, "keen::ecs::RenderTransform");
-    const bool ok = kiln::game_enum::field(t, "keen::WorldTransform", "orientation", &ori, &oris) && oris == 16 &&
-                    kiln::game_enum::field(t, "keen::WorldTransform", "scale", &sc, &scs) && scs == 12 &&
+    const bool ok = kiln::game_enum::field(t, "keen::WorldTransform", "orientation", &ori, &oris) &&
+                    kiln::game_enum::field(t, "keen::WorldTransform", "scale", &sc, &scs) &&
                     kiln::game_enum::field(t, "keen::ecs::RenderTransform", "transform", &rt, &rts) &&
-                    rts == wt_size && wt_size && ori + 16 <= wt_size && sc + 12 <= wt_size && rt + wt_size <= rt_size;
+                    oris == kQuatBytes && scs == kScaleBytes && rts == wt_size && wt_size &&
+                    ori + kQuatBytes <= wt_size && sc + kScaleBytes <= wt_size && rt + wt_size <= rt_size;
     if (!ok) {
         fail("the game's reflection does not have WorldTransform (orientation, scale) and RenderTransform.transform as "
              "Kiln knows them on this build");

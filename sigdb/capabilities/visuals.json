@@ -535,7 +535,7 @@
         {
           "symbol": "attach/SlotWorldTap",
           "mode": "steer",
-          "at": "native/services/visuals/body_attach.cpp:209"
+          "at": "native/services/visuals/body_attach.cpp:212"
         }
       ],
       "writes": [
@@ -563,7 +563,7 @@
       "evidence": [
         "sigdb/symbols/client.d/body-attach.json:1",
         "native/services/visuals/body_attach.cpp:143",
-        "native/services/visuals/body_attach.cpp:285",
+        "native/services/visuals/body_attach.cpp:288",
         "docs/re/character-editor-body.md:259"
       ],
       "confidence": "checked",
