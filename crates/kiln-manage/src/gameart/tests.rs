@@ -34,9 +34,9 @@ fn failed_names_swap_rolls_back_the_whole_editor_generation() {
 
 // ---------------------------------------------------------------- fixtures
 
-struct Tmp(PathBuf);
+pub(crate) struct Tmp(pub(crate) PathBuf);
 impl Tmp {
-    fn new(tag: &str) -> Tmp {
+    pub(crate) fn new(tag: &str) -> Tmp {
         static N: AtomicUsize = AtomicUsize::new(0);
         let p = std::env::temp_dir().join(format!("kiln-gameart-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&p);
@@ -50,14 +50,14 @@ impl Drop for Tmp {
     }
 }
 
-struct Res {
-    guid: [u8; 16],
-    type_hash: u32,
-    part: u32,
-    data: Vec<u8>,
+pub(crate) struct Res {
+    pub(crate) guid: [u8; 16],
+    pub(crate) type_hash: u32,
+    pub(crate) part: u32,
+    pub(crate) data: Vec<u8>,
 }
 
-fn guid(n: u8) -> [u8; 16] {
+pub(crate) fn guid(n: u8) -> [u8; 16] {
     let mut g = [0u8; 16];
     g[0] = n;
     g[15] = 0xA5;
@@ -66,7 +66,7 @@ fn guid(n: u8) -> [u8; 16] {
 
 /// Writes `<dir>/<stem>.kfc`, `.kfc_resources`, `<stem>_000.dat`, `_001.dat` (layout in kfc.rs; same builder as
 /// tools/kfc/tests). `layouts`: bundle layout hash per type. Small chunks so resources span chunk borders.
-fn build_kfc(dir: &Path, stem: &str, version: &str, res: &[Res], contents: &[(ContentHash, Vec<u8>)], layouts: &[(u32, u32)]) {
+pub(crate) fn build_kfc(dir: &Path, stem: &str, version: &str, res: &[Res], contents: &[(ContentHash, Vec<u8>)], layouts: &[(u32, u32)]) {
     let chunk_size = 64;
     let mut stream = Vec::new();
     let mut rvals = Vec::new();
@@ -153,7 +153,7 @@ fn build_kfc(dir: &Path, stem: &str, version: &str, res: &[Res], contents: &[(Co
     std::fs::write(dir.join(format!("{stem}.kfc")), out).unwrap();
 }
 
-fn ch(size: usize, n: u32) -> ContentHash {
+pub(crate) fn ch(size: usize, n: u32) -> ContentHash {
     ContentHash { size: size as u32, h: [0x1000 + n, 0x2000 + n, 0x3000 + n] }
 }
 
@@ -619,7 +619,7 @@ fn follows_reflection_when_the_layout_hash_changes() {
     assert_eq!(e.code, ErrorCode::Conflict);
 }
 
-struct CancelAfter(usize);
+pub(crate) struct CancelAfter(pub(crate) usize);
 impl crate::task::Progress for CancelAfter {
     fn report(&mut self, _f: Option<f32>, _m: &str) {
         self.0 = self.0.saturating_sub(1);

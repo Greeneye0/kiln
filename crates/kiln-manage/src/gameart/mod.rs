@@ -8,12 +8,15 @@
 //! (resize, tint, lossless WebP), [`work`] (threads, progress, cancel), [`editor`] (what the save editor needs and how
 //! each file is made), [`looks`] (the character creator's preset, hairstyle and beard pictures and voice samples), [`map`]
 //! (the admin map's relief, tiles, marker icons and fonts), [`modded`] (items added by Kiln mods, as an overlay for the
-//! save editor).
+//! save editor), [`blob`] (reflected resources decoded by field name), [`character`] (every creator look's meshes,
+//! textures, colours, cameras and still pose for the launcher's 3D character preview, `<data>/character-assets/`).
 //!
 //! Every extraction writes `.source.json` ([`SourceInfo`]): the game build it came from (the `.kfc` version string,
 //! Steam build, exe sha256), counts and time. [`status`] compares it with the installed game, so the launcher can
 //! offer to re-extract after a game update.
 
+pub mod blob;
+pub mod character;
 pub mod editor;
 pub mod image;
 pub mod kfc;
@@ -34,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+pub use character::{CharacterOptions, extract_character};
 pub use editor::EditorOptions;
 pub use map::{MapOptions, extract_map};
 pub use res::LayoutSource;
@@ -166,9 +170,13 @@ pub struct ArtStatus {
     pub extracted: Option<String>,
 }
 
-/// The current recipe version of a kind ("editor" | "admin").
+/// The current recipe version of a kind ("editor" | "admin" | "character").
 pub fn recipe_of(kind: &str) -> u32 {
-    if kind == "admin" { map::MAP_RECIPE } else { editor::RECIPE }
+    match kind {
+        "admin" => map::MAP_RECIPE,
+        "character" => character::RECIPE,
+        _ => editor::RECIPE,
+    }
 }
 
 pub fn status(dest: &Path, game_dir: Option<&Path>) -> ArtStatus {

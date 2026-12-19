@@ -151,6 +151,8 @@ pub(crate) fn read_exact_at(f: &File, buf: &mut [u8], offset: u64) -> std::io::R
 pub struct Kfc {
     pub path: PathBuf,
     stem: PathBuf,
+    /// The resource stream file (`<stem>.kfc_resources`, or the `.bak` a mod loader kept: [`Kfc::unpatched`]).
+    resources: PathBuf,
     pub version: String,
     pub containers: usize,
     keys: Vec<ResourceKey>,
@@ -195,10 +197,47 @@ impl Kfc {
     pub fn open(path: &Path) -> Result<Kfc> {
         let p = if path.is_dir() { find_kfc(path)? } else { path.to_path_buf() };
         let b = std::fs::read(&p).map_err(crate::util::io_at(&p, "reading"))?;
-        Self::parse(&p, &b)
+        let stem = p.with_extension("");
+        Self::parse(&p, &b, stem.clone(), stem.with_extension("kfc_resources"))
     }
 
-    fn parse(p: &Path, b: &[u8]) -> Result<Kfc> {
+    /// The game's own archive in a folder (or beside a `.kfc`) whose archive a mod loader patched, or None when it is as
+    /// the game shipped it (tools/kfc `Kfc.unpatched`): EML rewrites `<name>.kfc` and `<name>.kfc_resources` for its
+    /// mods and keeps the originals beside them as `<name>.kfc.bak` and `<name>.kfc_resources.bak`; the `.dat` files
+    /// only grow, so the originals' entries still read. Half a backup is no backup.
+    pub fn unpatched(path: &Path) -> Result<Option<Kfc>> {
+        let p = if path.is_dir() {
+            match find_kfc(path) {
+                Ok(p) => p,
+                Err(_) => return Ok(None),
+            }
+        } else {
+            path.to_path_buf()
+        };
+        let stem = p.with_extension("");
+        let index = PathBuf::from(format!("{}.bak", p.display()));
+        let resources = PathBuf::from(format!("{}.kfc_resources.bak", stem.display()));
+        if !(index.is_file() && resources.is_file()) {
+            return Ok(None);
+        }
+        let b = std::fs::read(&index).map_err(crate::util::io_at(&index, "reading"))?;
+        Self::parse(&index, &b, stem, resources).map(Some)
+    }
+
+    /// [`Kfc::unpatched`] when a mod loader patched the archive, else [`Kfc::open`].
+    pub fn open_unpatched(path: &Path) -> Result<Kfc> {
+        match Self::unpatched(path)? {
+            Some(k) => Ok(k),
+            None => Self::open(path),
+        }
+    }
+
+    /// true: read from the originals a mod loader kept aside.
+    pub fn is_backup(&self) -> bool {
+        self.path.extension().is_some_and(|x| x == "bak")
+    }
+
+    fn parse(p: &Path, b: &[u8], stem: PathBuf, resources: PathBuf) -> Result<Kfc> {
         if b.get(..4) != Some(&MAGIC[..]) {
             return Err(bad(p, format!("magic {:?}, expected KFC4", b.get(..4).unwrap_or(&[]))));
         }
@@ -279,7 +318,8 @@ impl Kfc {
         }
         Ok(Kfc {
             path: p.to_path_buf(),
-            stem: p.with_extension(""),
+            stem,
+            resources,
             version,
             containers,
             keys,
@@ -326,19 +366,19 @@ impl Kfc {
             }
         }
         let ch = self.chunks[i];
-        let res = self.stem.with_extension("kfc_resources");
+        let res = &self.resources;
         let mut packed = vec![0u8; ch.packed as usize];
         {
             let mut f = self.res_file.lock().unwrap();
             if f.is_none() {
-                *f = Some(File::open(&res).map_err(crate::util::io_at(&res, "reading"))?);
+                *f = Some(File::open(res).map_err(crate::util::io_at(res, "reading"))?);
             }
-            read_exact_at(f.as_ref().unwrap(), &mut packed, ch.file_offset as u64).map_err(crate::util::io_at(&res, "reading"))?;
+            read_exact_at(f.as_ref().unwrap(), &mut packed, ch.file_offset as u64).map_err(crate::util::io_at(res, "reading"))?;
         }
         let data = zstd::bulk::decompress(&packed, ch.stream_size as usize)
-            .map_err(|e| bad(&res, format!("chunk {i}: zstd: {e}")))?;
+            .map_err(|e| bad(res, format!("chunk {i}: zstd: {e}")))?;
         if data.len() != ch.stream_size as usize {
-            return Err(bad(&res, format!("chunk {i}: {} bytes, expected {}", data.len(), ch.stream_size)));
+            return Err(bad(res, format!("chunk {i}: {} bytes, expected {}", data.len(), ch.stream_size)));
         }
         let data = std::sync::Arc::new(data);
         let mut c = self.cache.lock().unwrap();
