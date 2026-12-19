@@ -126,6 +126,11 @@ const rgbBytes = (c) => {
   return null;
 };
 const toHex = (b) => (b ? `#${b.map((v) => v.toString(16).padStart(2, '0')).join('')}` : null);
+const byte = (x) => Number.isInteger(x) && x >= 0 && x <= 255;
+/** An item's own colours (FORMAT.md `items[].tints`: three [r, g, b] byte triples, slot colours 0..2), or null when the
+ *  item sets none (or they are unreadable: drawn untinted, as the game draws an item without colours). */
+export const itemTints = (v) => (Array.isArray(v) && v.length === 3 && v.every((c) => Array.isArray(c) && c.length >= 3 && c.slice(0, 3).every(byte))
+  ? v.map((c) => c.slice(0, 3)) : null);
 const clamp01 = (x) => Math.min(1, Math.max(0, Number(x) || 0));
 
 // ---- the character art's index (char3d-art FORMAT.md, format 1: dev33/out/char3d-art/FORMAT.md section 3) ----
@@ -138,7 +143,8 @@ const clamp01 = (x) => Math.min(1, Math.max(0, Number(x) || 0));
  *             beard, neck .. feet, armourHead .. armourFeet: itemId}, colors: {skin, hair, beard, eyes, eyebrows: colorId}
  *             | <x>ColorPresetId}]
  *   items    {itemId: {guid, name, slot, visualModel, visualModels: [{mask: [flag], model}], hideMask: [name],
- *             blendShapeMask: [flag]}}  (or a list with `id`, or each item's fields under `equipment`)
+ *             blendShapeMask: [flag], tints: [[r, g, b] x 3] | null}}  (or a list with `id`, or each item's fields under
+ *             `equipment`)
  *   models   {modelId: {guid, name, file, blendShapes: [flag name], ...}}: the renderer reads the rest itself
  *   colors   {colorId: {kinds: [list], tint: [r,g,b] bytes, color: [r,g,b] floats | {red, green, blue, intensity}, ui:
  *             [r,g,b] (0..1, sRGB) | swatch: '#rrggbb', gradient: {file} | file | colorGradient (a GUID, the study's) | null}}
@@ -165,7 +171,7 @@ export function readIndex(raw) {
     const it = { id, name: r.name ?? r.debugName ?? null, slot: r.slot ?? eq.slot ?? null, visualModel: modelKey(eq.visualModel),
       // an entry without a model (null, a zero GUID) stays: when its mask matches, the game draws nothing in the slot
       visualModels: list(eq.visualModels).map((e) => ({ mask: names(e.mask), model: modelKey(e.model) })),
-      hideMask: names(eq.hideMask), blendShapeMask: names(eq.blendShapeMask) };
+      hideMask: names(eq.hideMask), blendShapeMask: names(eq.blendShapeMask), tints: itemTints(r.tints ?? eq.tints) };
     items.set(id, it);
     if (it.name) byName.set(it.name.toLowerCase(), it);
   }
@@ -292,7 +298,7 @@ export function colorDistance(a, b) {
  *   parts  {BodyPartSlot: item id | "mod:block" | game item name | 0 | "none"} or null
  *   shape  {height, width} or null
  * Returns {format, build, urls, gender, body, preset, mask, hidden, parts: [{slot, item, name, source, mod, gradient, tint,
- * model, morphs}], colors: {skin, eyeBrows, eyes: {id, source, bytes, linear, hex}; hair, beard: {id, source, gradient,
+ * tints? (a `tint: 'item'` part's own colours, three RGB byte triples; absent: untinted), model, morphs}], colors: {skin, eyeBrows, eyes: {id, source, bytes, linear, hex}; hair, beard: {id, source, gradient,
  * hex, mod}}, scale, shape, newProportions, fallbacks}; null without an index.
  */
 export function resolveModel(input, index, modLooks = NO_MODS) {
@@ -457,9 +463,13 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
         continue;
       }
       if (!r.model) continue;
+      const body = isBodySlot(slot);
+      // a worn item (the starter clothes) takes its own colours (FORMAT.md items[].tints); a mod's look like a game item
+      // takes that item's (CosmeticCompiler.ApplyWorn keeps the item's colour setup); none: untinted
+      const tints = body ? null : itemTints(w.it.tints) ?? (w.like ? itemTints(w.like.tints) : null);
       parts.push({ slot, item: w.it.id, name: w.it.name ?? null, source: r.source ?? w.source, mod: w.mod ?? null,
-        gradient: slot === 'hair' ? 'hair' : slot === 'beard' ? 'beard' : null, tint: isBodySlot(slot) ? 'body' : 'item',
-        model: r.model, morphs: r.morphs });
+        gradient: slot === 'hair' ? 'hair' : slot === 'beard' ? 'beard' : null, tint: body ? 'body' : 'item',
+        ...(tints ? { tints } : {}), model: r.model, morphs: r.morphs });
     }
   }
 
@@ -577,6 +587,11 @@ export function lookBases(editorBase) {
 let data = { index: null, mods: NO_MODS, state: 'idle' };
 /** How many times the data was forgotten: the next load asks past any cache (`?v=`). */
 let generation = 0;
+/** `url` asked past any cache once the data was forgotten (new character art, the mods changed): the kiln-asset protocol
+ *  lets the webview keep a file an hour, and new art keeps the old file names. The index and the mods' looks are read
+ *  through it here; the character view reads every file the index names through it too (components/CharacterPreview.tsx),
+ *  so new art never meets an old file. */
+export const lookDataUrl = (url) => (generation ? `${url}${String(url).includes('?') ? '&' : '?'}v=${generation}` : url);
 /** The load whose answer counts: a load the data was forgotten or set during never lands over a newer one. */
 let current = 0;
 const subs = new Set();
@@ -608,9 +623,8 @@ export function loadLookData(base) {
   if (data.state !== 'idle' || loading) return loading;
   data = { ...data, state: 'loading' };
   const urls = lookBases(base);
-  const v = generation ? `?v=${generation}` : '';
   const me = ++current;
-  loading = Promise.all([fetchJson(`${urls.art}${INDEX_PATH}${v}`), fetchJson(`${urls.editor}${MOD_LOOKS_PATH}${v}`)]).then(([index, mods]) => {
+  loading = Promise.all([fetchJson(lookDataUrl(`${urls.art}${INDEX_PATH}`)), fetchJson(lookDataUrl(`${urls.editor}${MOD_LOOKS_PATH}`))]).then(([index, mods]) => {
     if (me !== current) return;
     // a different major format is refused (FORMAT.md section 7): the stand-in stays
     const ok = index && (index.format == null || Math.trunc(Number(index.format)) === 1);

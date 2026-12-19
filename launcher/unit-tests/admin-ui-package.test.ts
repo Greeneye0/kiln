@@ -124,6 +124,9 @@ describe("@kiln/admin-ui", () => {
       expect(g.files.filter((f) => LAUNCHER_ONLY.some((r) => r.test(f)))).toEqual([]);
       // what it is made of: the admin pages, the hub, the WebSocket transport, the design system, the texts
       for (const f of ["src/admin/index.tsx", "src/api/admin.ts", "src/api/adminWs.ts", "src/ui/Modal.tsx", "src/i18n/index.ts"]) expect(g.files).toContain(f);
+      // the look editor's 3D character stays in the launcher (owner decision 5 of dev33 char3d: Kilnwarden draws no 3D)
+      expect(g.bare.filter((b) => b === "three" || b.startsWith("three/"))).toEqual([]);
+      expect(g.files.filter((f) => /^src\/editor\/kiln\/(char3d\/|LookViewport)/.test(f))).toEqual([]);
     });
   }
 

@@ -182,6 +182,36 @@ test("the creator look: the preset's starter clothes, a preset without clothes f
   for (const x of m.parts) expect(["preset", "look"]).toContain(x.source);
 });
 
+test("item colours: a starter item's own `tints` go to its part (tint 'item'), none for an item without them or a body part", () => {
+  const raw = syntheticIndex();
+  const legs = raw.itemNames["Armor_T0_Starter_Legs"], chest = raw.itemNames["Armor_T0_Starter_Chest"];
+  const head = raw.presets.find((p) => p.number === 1)!.parts.head;
+  raw.items[legs].tints = [[200, 30, 10], [0, 128, 255], [255, 255, 255]];
+  raw.items[chest].tints = null;
+  // a body part's own colours are never read (the character's skin, eyebrow and eye colours draw it), nor bad triples
+  raw.items[head].tints = [[1, 2, 3], [4, 5, 6], [7, 8, 9]];
+  const feet = raw.itemNames["Armor_T0_Starter_Feet"];
+  raw.items[feet].tints = [[300, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const ix = P.readIndex(raw);
+  expect(ix.items.get(parseInt(legs, 16)).tints).toEqual([[200, 30, 10], [0, 128, 255], [255, 255, 255]]);
+  expect(ix.items.get(parseInt(feet, 16)).tints).toBeNull();
+  const m = P.resolveModel({ look: lookOf(1) }, ix, mods);
+  expect(part(m, "armourLowerBody")).toMatchObject({ tint: "item", tints: [[200, 30, 10], [0, 128, 255], [255, 255, 255]] });
+  expect(part(m, "armourUpperBody").tint).toBe("item");
+  expect(part(m, "armourUpperBody")).not.toHaveProperty("tints");
+  expect(part(m, "armourFeet")).not.toHaveProperty("tints");
+  expect(part(m, "head")).toMatchObject({ tint: "body" });
+  expect(part(m, "head")).not.toHaveProperty("tints");
+  // a body part given by Kiln's layer (an item in an armour-free slot) stays a body part
+  const withHands = P.resolveModel({ look: lookOf(1), parts: { Hands: "VC_Body_hands_01" } }, ix, mods);
+  expect(part(withHands, "hands")).not.toHaveProperty("tints");
+  // the index without the field (lane 1's older art): untinted, as before
+  const old = syntheticIndex();
+  expect(part(P.resolveModel({ look: lookOf(1) }, P.readIndex(old), mods), "armourLowerBody")).not.toHaveProperty("tints");
+  expect(P.itemTints([[1, 2, 3], [4, 5, 6]])).toBeNull();
+  expect(P.itemTints([[1, 2, 3, 99], [4, 5, 6], [7, 8, 9]])).toEqual([[1, 2, 3], [4, 5, 6], [7, 8, 9]]);
+});
+
 test("colours: 0 takes the preset's (skin, eyebrows, eyes); a hair colour of 0 draws no gradient; unknown ids fall back", () => {
   const look = { ...lookOf(2), skin: 0, eyes: 0, eyeBrows: 0, hairColor: 0 };
   const m = P.resolveModel({ look }, index, mods);
@@ -492,6 +522,17 @@ test("the shared data: a load the data was forgotten during never lands over the
     globalThis.fetch = realFetch;
     P.resetLookData();
   }
+});
+
+test("new art or new mods: every file read after asks past the webview's cache (the index's and the view's own)", () => {
+  P.resetLookData();
+  const g = Number(P.lookDataUrl("/assets-local/character/geo/a.bin").match(/\?v=(\d+)$/)?.[1]);
+  expect(g).toBeGreaterThan(0);
+  P.resetLookData();
+  // the same file names in the new art: another address, so a kept copy of the old one is never read
+  expect(P.lookDataUrl("/assets-local/character/geo/a.bin")).toBe(`/assets-local/character/geo/a.bin?v=${g + 1}`);
+  expect(P.lookDataUrl("kiln-asset://localhost/character/tex/b.ktx2")).toBe(`kiln-asset://localhost/character/tex/b.ktx2?v=${g + 1}`);
+  expect(P.lookDataUrl("/assets-local/editor/modded/looks/x.gltf?y=1")).toBe(`/assets-local/editor/modded/looks/x.gltf?y=1&v=${g + 1}`);
 });
 
 test("FORMAT.md's index: maps by id, the creator's numbers, preset colours by FORMAT's keys, tint bytes, gradient files", () => {
