@@ -144,3 +144,20 @@ test("picture helpers: flipRows, downsample, downsampleMask, padTo", () => {
   expect(p[(2 * 2 + 1) * 4 + 1]).toBe(51);   // the new last row repeats row 1
   expect(F.padTo(tile, 2, 2, 2, 2)).toBe(tile);
 });
+
+test("overLimits: every preset and mean past a limit, named with its score; none when the run passes", () => {
+  const T = { colourMean: 15, colourWorst: 18, ssimMean: 0.4, ssimWorst: 0.3, iouWorst: 0.8 };
+  const ok = [{ n: 1, gender: "male", colour: 14, ssim: 0.45, iou: 0.9 }, { n: 2, gender: "female", colour: 15.5, ssim: 0.39, iou: 0.85 }];
+  expect(F.overLimits(ok, T)).toEqual([]);
+  const bad = [{ n: 1, gender: "male", colour: 14, ssim: 0.45, iou: 0.9 }, { n: 25, gender: "female", colour: 18.5, ssim: 0.29, iou: 0.79 }];
+  expect(F.overLimits(bad, T)).toEqual([
+    "preset 25 (female): colour 18.50 is over the limit 18",
+    "preset 25 (female): SSIM 0.290 is under the limit 0.3",
+    "preset 25 (female): outline IoU 0.790 is under the limit 0.8",
+    "colour mean over 2 presets 16.250 is over the limit 15 (worst preset 25 (female): 18.50)",
+    "SSIM mean over 2 presets 0.3700 is under the limit 0.4 (worst preset 25 (female): 0.290)",
+  ]);
+  expect(F.overLimits([], T)).toEqual([]);
+  // the shipped limits are the default
+  expect(F.overLimits([{ n: 3, colour: F.THRESHOLDS.colourWorst + 0.01, ssim: 1, iou: 1 }])[0]).toBe(`preset 03: colour ${(F.THRESHOLDS.colourWorst + 0.01).toFixed(2)} is over the limit ${F.THRESHOLDS.colourWorst}`);
+});

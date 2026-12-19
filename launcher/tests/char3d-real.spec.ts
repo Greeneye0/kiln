@@ -548,14 +548,9 @@ test.describe("fidelity (PC only)", () => {
     console.log(`fidelity: colour mean ${summary.colour.mean} worst ${summary.colour.worst}; ssim mean ${summary.ssim.mean} worst ${summary.ssim.worst}; iou mean ${summary.iou.mean} worst ${summary.iou.worst}`);
     expect(rows.length).toBe(FIDELITY_ONLY.length || 25);
     if (!FIDELITY_ONLY.length && !LOOK) {  // the shipped look, all 25: the thresholds it was tuned to
-      const T = FID.THRESHOLDS;
-      for (const r of rows) {
-        expect(r.colour as number, `preset ${r.n} colour`).toBeLessThanOrEqual(T.colourWorst);
-        expect(r.ssim as number, `preset ${r.n} ssim`).toBeGreaterThanOrEqual(T.ssimWorst);
-        expect(r.iou as number, `preset ${r.n} iou`).toBeGreaterThanOrEqual(T.iouWorst);
-      }
-      expect(summary.colour.mean).toBeLessThanOrEqual(T.colourMean);
-      expect(summary.ssim.mean).toBeGreaterThanOrEqual(T.ssimMean);
+      // every preset and score past its limit, in one message (fidelity.js overLimits)
+      const over: string[] = FID.overLimits(rows);
+      expect(over, `the look is further from the game's tiles than the limits (side-by-side/ has the pictures):\n${over.join("\n")}`).toEqual([]);
     }
   });
 });

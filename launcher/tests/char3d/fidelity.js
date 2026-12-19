@@ -206,6 +206,27 @@ export function padTo(px, w, h, W, H) {
   return out;
 }
 
+/**
+ * Every score of a full run that is past its limit, as plain lines naming the preset and the score: rows {n, gender?,
+ * colour, ssim, iou}. Empty when the run passes. The means name their worst preset too.
+ */
+export function overLimits(rows, t = THRESHOLDS) {
+  const out = [];
+  const who = (r) => `preset ${String(r.n).padStart(2, '0')}${r.gender ? ` (${r.gender})` : ''}`;
+  for (const r of rows) {
+    if (r.colour > t.colourWorst) out.push(`${who(r)}: colour ${r.colour.toFixed(2)} is over the limit ${t.colourWorst}`);
+    if (r.ssim < t.ssimWorst) out.push(`${who(r)}: SSIM ${r.ssim.toFixed(3)} is under the limit ${t.ssimWorst}`);
+    if (r.iou < t.iouWorst) out.push(`${who(r)}: outline IoU ${r.iou.toFixed(3)} is under the limit ${t.iouWorst}`);
+  }
+  if (!rows.length) return out;
+  const mean = (k) => rows.reduce((s, r) => s + r[k], 0) / rows.length;
+  const worst = (k, sign) => rows.reduce((a, r) => (sign * r[k] > sign * a[k] ? r : a));
+  const c = mean('colour'), s = mean('ssim');
+  if (c > t.colourMean) { const w = worst('colour', 1); out.push(`colour mean over ${rows.length} presets ${c.toFixed(3)} is over the limit ${t.colourMean} (worst ${who(w)}: ${w.colour.toFixed(2)})`); }
+  if (s < t.ssimMean) { const w = worst('ssim', -1); out.push(`SSIM mean over ${rows.length} presets ${s.toFixed(4)} is under the limit ${t.ssimMean} (worst ${who(w)}: ${w.ssim.toFixed(3)})`); }
+  return out;
+}
+
 /** The fidelity test's thresholds: tests/char3d-real.spec.ts asserts them on a full run of stage.js's LOOK. Measured with
  *  lane 6's look (12-19, SwiftShader on the PC): colour 15.28 mean, 18.67 worst; SSIM 0.418 mean, 0.316 worst; IoU 0.80
  *  worst. The margins absorb renderer noise, not a worse look (before lane 6's lights: colour 16.94 / 20.47, SSIM
