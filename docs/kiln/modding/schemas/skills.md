@@ -95,7 +95,7 @@ A spec label of the SKILLS page (kiln#283), drawn by the game in its own font, s
 
 ## gameNode
 
-A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links or an entry flag. The game's SKILLS page holds 256 nodes across the game and all mods (with 243 game nodes, 13 additions fit); Kiln's skills.page_overflow shows up to 4096 on the client builds it is qualified for. Without it, larger trees can hide game nodes.
+A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of the 16 bytes), a unique name and links, an entry flag or "type": "Root" (a mod section's own start, since 0.2.0-dev.33.19). The game's SKILLS page holds 256 nodes across the game and all mods (with 243 game nodes, 13 additions fit); Kiln's skills.page_overflow shows up to 4096 on the client builds it is qualified for. Without it, larger trees can hide game nodes.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -127,7 +127,7 @@ A node added to the game's skill tree. Give it a fixed GUID (its id is FNV-1a of
 | `texts` | [nodeTexts](#nodetexts) |  |  |
 | `to` | [nodeRefs](#noderefs) |  |  |
 | `tooltipValues` | array of [tooltipValue](#tooltipvalue) |  | One value per %k in the node's own description or perLevel text, in order. With `{"description": "Gain %k.", "perLevel": "%k per level", "tooltipValues": [{"perLevel": 0.04, "format": "percent"}]}`, levels 1, 2 and 3 show 4%, 8% and 12%. Adds no effect or configs. min items 1 |
-| `type` | `"PassiveSkill"` \| `"Passive"` \| `"Attribute"` \| `"ActiveSkill"` \| `"Active"` |  | "type" must be PassiveSkill, Attribute or ActiveSkill (new roots are not allowed: a section starts at an "entry" node) |
+| `type` | `"PassiveSkill"` \| `"Passive"` \| `"Attribute"` \| `"ActiveSkill"` \| `"Active"` \| `"Root"` |  | Root (since 0.2.0-dev.33.19): a mod section's own start at the inner ring, like the game's twelve roots. It is never taken: no cost, levels or effect; its section is shadow nodes. docs/kiln/services/skills.md, "A mod's own root". |
 | `unlocksAbility` | [guid](#guid) |  | The ability item's GUID (its ItemId is FNV-1a of it). Names a **items** entry (checked against the catalog). |
 
 ## guid
