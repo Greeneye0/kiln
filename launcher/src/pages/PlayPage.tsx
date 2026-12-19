@@ -424,7 +424,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                 </div>
               )}
 
-              <div className="k-d6-launch">
+              <div className="k-d6-launch segmented">
                 <button
                   type="button"
                   className={"k-d6-play" + (ctl.running ? " running" : "") + (ctl.starting ? " starting" : "") + (isPlainPlay ? " plain" : "")}

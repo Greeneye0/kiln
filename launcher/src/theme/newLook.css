@@ -838,14 +838,18 @@
    place"). (33.18, owner: "the play button isn't centered") One bar, the row's whole width like the profile row under
    it, with ⋯ as its right-hand segment (.k-d6-launch-seg): a seam in the bar's own casting, inside its rim. Play's word
    is centred on the whole bar, so on the arch's centre line, and its padding keeps it clear of the segment on both
-   sides (a long word is cut before ⋯). Pressed, the whole instrument sinks (newLook-motion.css, the bellows). */
+   sides (a long word is cut before ⋯). Pressed, the whole instrument sinks (newLook-motion.css, the bellows). The setup
+   page's lone "Add a game folder" bar has no ⋯ (no .segmented) and keeps its plain padding. */
 .k-d6-launch {
-  --seg: 52px;
   position: relative;
   z-index: 2;
   display: flex;
   align-items: center;
   flex: none;
+}
+.k-d6-launch.segmented {
+  --seg: 52px;
+  --seg-gap: 12px;
 }
 
 /* Play: burnished molten copper with warm ivory words and a gilded rim. Every stop of the fill keeps 6.6:1 or more with
@@ -859,7 +863,7 @@
   flex: 1;
   min-width: 0;
   height: 52px;
-  padding: 0 calc(var(--seg) + 12px);
+  padding: 0 22px;
   border-radius: 12px;
   border: 1px solid var(--play-rim);
   background: linear-gradient(#9a3a13, #7c2c0e 52%, #5e1f0a);
@@ -879,6 +883,8 @@
     0 -14px 44px rgba(214, 92, 28, 0.1);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.14s var(--k-out);
 }
+/* beside ⋯: the same room on both sides, so the word stands on the whole bar's centre and clear of the segment */
+.k-d6-launch.segmented > .k-d6-play { padding-inline: calc(var(--seg) + var(--seg-gap)); }
 /* the hearth's light on the bar: a warm bloom at the top centre */
 .k-d6-play::before {
   content: "";
@@ -982,15 +988,17 @@
   transform: translateX(-110%);
 }
 
-/* ⋯: the bar's right-hand segment, inside its rim (the bar's border and top lip run round it). A smoked shade over the
-   bar's own metal (copper, the running bronze or the unlit soot show through it), set off by a cast seam: a dark groove
-   with a warm edge. Hovered or open it warms; its focus ring sits inside the bar. */
+/* ⋯: the bar's right-hand segment. A smoked shade over the bar's own metal (copper, the running bronze or the unlit soot
+   show through it), set off by a cast seam: a dark groove with a warm edge. Hovered or open it warms; its focus ring sits
+   inside the bar. The button covers the bar's whole right end, its rim too (a transparent border: the bar's rim and top
+   lip show through, unbroken), so a click on ⋯'s very edge opens the menu and never reaches Play, and the menu opens
+   from the bar's own edge. The shade and the seam are drawn inside that border (padding-box, inset shadows). */
 .k-d6-launch-seg {
   position: absolute;
-  top: 1px;
-  right: 1px;
-  bottom: 1px;
-  width: var(--seg);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: calc(var(--seg) + 1px);
   z-index: 1;
 }
 .k-d6-launch-seg > [data-k-menu] { height: 100%; }
@@ -998,27 +1006,29 @@
   width: 100%;
   height: 100%;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  border-left: 1px solid rgba(20, 7, 2, 0.55);
-  border-radius: 0 11px 11px 0;
-  background: linear-gradient(rgba(14, 5, 1, 0.14), rgba(14, 5, 1, 0.32));
+  min-height: 0;
+  /* the seam's 1 px: ⋯ centres on the segment's face */
+  padding: 0 0 0 1px;
+  border: 1px solid transparent;
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
+  background: linear-gradient(rgba(14, 5, 1, 0.14), rgba(14, 5, 1, 0.32)) padding-box;
   color: #f3dcc0;
-  box-shadow: inset 1px 0 rgba(255, 228, 184, 0.16);
+  box-shadow: inset 1px 0 rgba(20, 7, 2, 0.55), inset 2px 0 rgba(255, 228, 184, 0.16);
 }
 :root[data-look="new"] .k-btn.k-d6-launch-more:hover:not(:disabled),
 :root[data-look="new"] .k-btn.k-d6-launch-more[aria-expanded="true"] {
-  border-left-color: rgba(20, 7, 2, 0.55);
-  background: linear-gradient(rgba(255, 214, 152, 0.16), rgba(255, 190, 120, 0.06));
+  border-color: transparent;
+  background: linear-gradient(rgba(255, 214, 152, 0.16), rgba(255, 190, 120, 0.06)) padding-box;
   color: #fff7eb;
-  box-shadow: inset 1px 0 rgba(255, 234, 198, 0.28);
+  box-shadow: inset 1px 0 rgba(20, 7, 2, 0.55), inset 2px 0 rgba(255, 234, 198, 0.28);
 }
 /* pressed: it sinks into the metal in place (a segment does not step down out of the bar's rim) */
 :root[data-look="new"] .k-btn.k-d6-launch-more:active:not(:disabled) {
   transform: none;
-  background: linear-gradient(rgba(14, 5, 1, 0.3), rgba(14, 5, 1, 0.42));
+  background: linear-gradient(rgba(14, 5, 1, 0.3), rgba(14, 5, 1, 0.42)) padding-box;
 }
-:root[data-look="new"] .k-btn.k-d6-launch-more:focus-visible { outline-offset: -4px; border-radius: 0 11px 11px 0; }
+:root[data-look="new"] .k-btn.k-d6-launch-more:focus-visible { outline-offset: -5px; }
 
 /* Segmented Profile Track (no glow, no hanging diamond) */
 .k-d6-profiles {
@@ -1233,6 +1243,10 @@
   .k-d6-profile-seg { padding: 0 3px; }
   .k-d6-dot { margin-inline: 6px; }
   .k-d6-crucible-mark { width: 20px; height: 20px; }
+  /* the narrow card (the smallest window): a slimmer ⋯ and a closer word, so Play's word keeps the room it had beside
+     the old separate ⋯ button (the row less 106 px), and a long running word ("Veille de sécurité · 05:00") is not cut
+     any sooner than before */
+  .k-d6-launch.segmented { --seg: 44px; --seg-gap: 8px; }
 }
 @container command (max-height: 540px) {
   .k-d6-play { height: 48px; }
