@@ -264,3 +264,41 @@ test("the hosted art unreachable: a plain background, as before", async ({ page 
   await expect(page.locator("[data-art-fallback]")).toHaveCount(0);
   await expect(page.locator(".ka-map")).not.toHaveAttribute("data-relief", /.+/);
 });
+
+// Live, after the upload and the worker's deploy (skipped otherwise: MAP_ART_LIVE=1 and SHOTS_DIR): the real hosted art
+// of build 1326332 from assets.kiln.nexus, nothing mocked but the host's own (missing) art. Its pictures are the lane's
+// before/after, taken on the PC (its fonts); the fallback is the worker's own redirect of a build it has no pack for.
+test("live: the hosted art from assets.kiln.nexus, before and after, and a build without a pack", async ({ page }) => {
+  test.skip(!process.env.MAP_ART_LIVE || !shots, "live check: MAP_ART_LIVE=1 and SHOTS_DIR, after the upload and the deploy");
+  test.setTimeout(180_000);
+  mkdirSync(shots!, { recursive: true });
+  const asked: string[] = [];
+  page.context().on("request", (r) => { if (r.url().startsWith(API)) asked.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+  await localArt(page, false);
+  // before: no art, no hosted root (what such a host showed until now)
+  const before = await page.context().newPage();
+  await localArt(before, false);
+  await open(before, null, { webgl: true });
+  await expect(before.locator(".ka-map-area .k-banner")).toBeVisible(LOAD);
+  await before.waitForTimeout(1000);
+  await before.screenshot({ path: join(shots!, "map-art-live-before.png") });
+  await before.close();
+  // after: the hosted art at the build
+  await open(page, { root: `${API}map-art/${BUILD}/`, canExtract: false }, { webgl: true });
+  await expect(page.locator("[data-art-source]")).toHaveText(`Map art and markers from Kiln's asset API (game build ${BUILD}).`, LOAD);
+  await expect(page.locator(".ka-map")).toHaveAttribute("data-relief", "ready", { timeout: 120_000 });
+  await expect(page.locator("[data-art-fallback]")).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: join(shots!, "map-art-live-after.png") });
+  // a build the API has no pack for: the worker redirects to its newest, the map says so
+  const fallback = await page.context().newPage();
+  await localArt(fallback, false);
+  await open(fallback, { root: `${API}map-art/1330000/`, canExtract: false }, { webgl: true });
+  await expect(fallback.locator("[data-art-fallback]")).toHaveText(`No map art for this server's game build (1330000) yet: showing build ${BUILD}.`, LOAD);
+  await expect(fallback.locator(".ka-map")).toHaveAttribute("data-relief", "ready", { timeout: 120_000 });
+  await fallback.waitForTimeout(1500);
+  await fallback.screenshot({ path: join(shots!, "map-art-live-fallback.png") });
+  // never a font; after the probe (once per mount: StrictMode mounts twice in a dev build) every file at the build's URL
+  expect(asked.some(isFont)).toBe(false);
+  expect([...new Set(asked.filter((a) => !a.includes(`/v1/map-art/${BUILD}/`)))]).toEqual(["HEAD /v1/map-art/1330000/gpu/d/0_0.webp"]);
+});
