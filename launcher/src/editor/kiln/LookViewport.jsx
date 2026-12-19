@@ -41,7 +41,9 @@
 //             starter clothes), the game's model choice, morphs and colours; a mod look it can't draw falls back to the
 //             game's own (listed in `fallbacks`). null while the art loads (modelState 'loading') or when there is none
 //             ('none': no character art or another major format; keep the stand-in, ctx.fail is fine). Only computed
-//             while a renderer draws.
+//             while a renderer draws, and only again when the look's content or the data change: the scene's fields keep
+//             their objects while their content stays the same (an editor drawing again with the same look sends no
+//             update), so `model` can be compared with ===.
 //   mount(host, scene, ctx): `host` is an empty element filling the stage; the stand-in stays drawn beneath it until the
 //     renderer calls ctx.ready() (its first frame drawn), so loading meshes never shows an empty stage. A renderer that
 //     throws in mount must free what it made before it throws.
@@ -282,6 +284,14 @@ const ICONS = {
 const NO_MODS = Object.freeze({});
 const degrees = (yaw) => Math.round((yaw * 180) / Math.PI);
 
+/** `value` (plain data), kept as the same object while its content stays the same: the editors build their looks again on
+ *  every render, and the renderer (its update) and the resolved model should only work again when the look changes. */
+function useSteady(value) {
+  const key = JSON.stringify(value);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return React.useMemo(() => value, [key]);
+}
+
 /** The character art and the mods' looks, loaded once the first time a renderer draws (never for the stand-in). */
 function useLookData(want) {
   const d = React.useSyncExternalStore(subscribeLookData, lookData);
@@ -307,13 +317,13 @@ export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles
   const live = r && failed !== r ? r : null;
   React.useEffect(() => { onRenderer?.(live ? live.name : 'placeholder'); }, [live, onRenderer]);
   const data = useLookData(!!live);
-  const under = base ?? look;
-  // what the renderer draws (look-parts.js): only while one draws, again only when the look or the data change
-  const model = React.useMemo(() => (live && data.index ? resolveModel({ look, base: under, mods, parts, shape }, data.index, data.mods) : null),
-    [live, data, look, under, mods, parts, shape]);
+  const steady = useSteady({ look, base: base ?? look, mods, colors, styles, parts, shape });
+  // what the renderer draws (look-parts.js): only while one draws, again only when the look's content or the data change
+  const model = React.useMemo(() => (live && data.index
+    ? resolveModel({ look: steady.look, base: steady.base, mods: steady.mods, parts: steady.parts, shape: steady.shape }, data.index, data.mods)
+    : null), [live, data, steady]);
   const modelState = data.state === 'ready' ? 'ready' : data.state === 'none' ? 'none' : 'loading';
-  const scene = React.useMemo(() => ({ look, base: under, mods, colors, styles, parts, shape, view, yaw, model, modelState }),
-    [look, under, mods, colors, styles, parts, shape, view, yaw, model, modelState]);
+  const scene = React.useMemo(() => ({ ...steady, view, yaw, model, modelState }), [steady, view, yaw, model, modelState]);
   const fail = React.useCallback((e) => {
     // eslint-disable-next-line no-console
     console.warn(`Character preview "${r?.name}" failed; showing the drawn figure.`, e);

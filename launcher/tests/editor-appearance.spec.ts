@@ -428,3 +428,20 @@ test("the 3D view's scene: a mod's hairstyle from Kiln's layer is its glTF; take
   expect((await partOf("hair"))!.model.kind).toBe("game");
   await off();
 });
+
+test("the 3D view's scene: an editor re-render that changes no look gives the renderer nothing new (synthetic character art)", async ({ page }) => {
+  await open(page);
+  const { scene, off } = await sceneRig(page);
+  await tab(page).click();
+  await expect.poll(async () => (await scene())?.state).toBe("ready");
+  type S = { __scenes: { model: unknown }[]; __m0: unknown };
+  const before = await page.evaluate(() => { const w = window as unknown as S; w.__m0 = w.__scenes.at(-1)!.model; return w.__scenes.length; });
+  // the editor draws again (the game-running banner comes and goes) and builds its look objects anew, with the same content
+  await page.evaluate(() => (window as unknown as W).editorSession.useSession.setState({ running: true }));
+  await expect(page.locator(".ke-le-side")).toContainText("Close Enshrouded to save");
+  await page.evaluate(() => (window as unknown as W).editorSession.useSession.setState({ running: false }));
+  await expect(page.locator(".ke-le-side")).not.toContainText("Close Enshrouded to save");
+  expect(await page.evaluate(() => (window as unknown as S).__scenes.length)).toBe(before);
+  expect(await page.evaluate(() => { const w = window as unknown as S; return w.__scenes.at(-1)!.model === w.__m0; })).toBe(true);
+  await off();
+});
