@@ -1117,11 +1117,13 @@ pub fn assets_status() -> Result<AssetsStatus, Error> {
     let admin_dir = d.root.join("admin-assets");
     let char_dir = d.root.join("character-assets");
     let game = art_game();
-    let st = kiln_manage::gameart::status(&editor_dir, game.as_ref().map(|g| g.path.as_path()));
-    let sa = kiln_manage::gameart::status(&admin_dir, game.as_ref().map(|g| g.path.as_path()));
+    // the client's build, read once for the three kinds
+    let gb = game.as_ref().and_then(|g| kiln_manage::gameart::game_build(&g.path).ok());
+    let st = kiln_manage::gameart::status_with(&editor_dir, gb.as_ref());
+    let sa = kiln_manage::gameart::status_with(&admin_dir, gb.as_ref());
     let es = kiln_manage::gameart::read_source(&editor_dir);
     let asrc = kiln_manage::gameart::read_source(&admin_dir);
-    let sc = kiln_manage::gameart::status(&char_dir, game.as_ref().map(|g| g.path.as_path()));
+    let sc = kiln_manage::gameart::status_with(&char_dir, gb.as_ref());
     let csrc = kiln_manage::gameart::read_source(&char_dir);
     // extracted art records its size; walk only copies
     let bytes_of = |src: &Option<kiln_manage::gameart::SourceInfo>, dir: &std::path::Path| match src {

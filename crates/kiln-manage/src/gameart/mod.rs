@@ -180,9 +180,14 @@ pub fn recipe_of(kind: &str) -> u32 {
 }
 
 pub fn status(dest: &Path, game_dir: Option<&Path>) -> ArtStatus {
+    status_with(dest, game_dir.and_then(|g| game_build(g).ok()).as_ref())
+}
+
+/// [`status`] with the installed client's build already read ([`game_build`]), so one status call for several kinds
+/// reads the archive once.
+pub fn status_with(dest: &Path, game: Option<&GameBuild>) -> ArtStatus {
     let src = read_source(dest);
-    let game = game_dir.and_then(|g| game_build(g).ok());
-    let current = match (&src, &game) {
+    let current = match (&src, game) {
         (Some(s), Some(g)) if s.source == "game" => Some(
             s.game.as_ref().is_some_and(|x| x.kfc_version == g.kfc_version)
                 && s.recipe == Some(recipe_of(&s.kind)),
@@ -192,7 +197,7 @@ pub fn status(dest: &Path, game_dir: Option<&Path>) -> ArtStatus {
     ArtStatus {
         source: src.as_ref().map(|s| s.source.clone()),
         build: src.as_ref().and_then(|s| s.game.as_ref().map(|g| g.build.clone())),
-        game_build: game.map(|g| g.build),
+        game_build: game.map(|g| g.build.clone()),
         current,
         extracted: src.map(|s| s.extracted).filter(|e| !e.is_empty()),
     }
