@@ -2324,13 +2324,22 @@ impl Drop for TempDir {
     }
 }
 
+/// The tag of the folder [`unpack_to_temp`] unpacks into: `.kiln-unpack-<random>`.
+const UNPACK_TAG: &str = "kiln-unpack";
+
+/// Is `name` the name of a folder [`unpack_to_temp`] made (`.kiln-unpack-<random>`)? Never a name the player gave: an
+/// archive's top folder goes by the archive's name ([`own_name`]).
+pub(crate) fn is_unpack_folder_name(name: &str) -> bool {
+    name.strip_prefix('.').and_then(|n| n.strip_prefix(UNPACK_TAG)).is_some_and(|n| n.starts_with('-'))
+}
+
 /// Unpacks a package (a zip; a 7z; a rar through a tool the PC already has: [`crate::archive`]) into a temp folder
 /// below `parent`: zip-slip guarded, links refused, the import limits kept.
 pub fn unpack_to_temp(zip: &Path, parent: &Path) -> Result<TempDir> {
     // This is shared by direct Library callers and modpack installation, which do not necessarily go
     // through quick::add. Bound the central directory and expanded bytes before creating any output.
     crate::quick::validate_import_path(zip)?;
-    let tmp = TempDir::new(parent, "kiln-unpack")?;
+    let tmp = TempDir::new(parent, UNPACK_TAG)?;
     match archive_kind(zip) {
         Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path())?,
         Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent)?,
@@ -5027,5 +5036,24 @@ mod helper_folder_tests {
         std::fs::write(bad_file_root.join("LINUX.txt"), b"guide").unwrap();
         std::fs::write(bad_file_root.join(OsStr::from_bytes(b"\xff.txt")), b"guide").unwrap();
         assert!(!is_helper_only_dir(&bad_file_root), "non-UTF-8 file name must fail closed");
+    }
+}
+
+#[cfg(test)]
+mod unpack_folder_name_tests {
+    use super::*;
+
+    /// The folders that read as Kiln's unpack folder (engine_mods' Enshwick found-check and EML game folder) are exactly
+    /// the ones `unpack_to_temp` makes: one tag for both, so the two cannot drift apart.
+    #[test]
+    fn only_the_folder_unpack_to_temp_makes_reads_as_the_unpack_folder() {
+        let parent = std::env::temp_dir().join(format!("km-lib-unpack-name-{}", std::process::id()));
+        let made = TempDir::new(&parent, UNPACK_TAG).unwrap();
+        assert!(is_unpack_folder_name(&file_name(made.path())), "{}", made.path().display());
+        drop(made);
+        let _ = std::fs::remove_dir_all(&parent);
+        for name in ["kiln-unpack-0a1b2c3d4e5f", ".kiln-unpacked", ".kiln-import-0a1b2c3d4e5f", "Glow Tweaks", ""] {
+            assert!(!is_unpack_folder_name(name), "{name}");
+        }
     }
 }
