@@ -8164,7 +8164,7 @@
       "version": "0.2.0-dev.33.18",
       "status": "next",
       "title": "The Character Editor in the launcher, a framework for character editor mods, the admin map without map art, install links",
-      "summary": "The launcher's new Character Editor shows your character in 3D as the game draws it, for your saves and for server character profiles, and puts mod looks, body parts and size on; Kiln now provides the framework for mods to give characters their own sizes, body parts, colours, presets and character-creator tabs; the admin map shows map art and Find & filter on a rented server or a PC without the game; and mods can come from install links with a review first. Also fixes tool wear, SET's combat XP and closing talk topics on the current Steam game, Greeneye mods on dedicated servers, held items on stockier or slimmer bodies, the rented-server page, a server's Mods page and Library names. Mod API 0.2.68, no breaking changes.",
+      "summary": "The launcher's new Character Editor shows your character in 3D as the game draws it, for your saves and for server character profiles, and puts mod looks, body parts and size on; Kiln now provides the framework for mods to give characters their own sizes, body parts, colours, presets and character-creator tabs; the admin map shows map art and Find & filter on a rented server or a PC without the game; mods can come from install links with a review first; and mods can play the local player's combat inputs from code. Also fixes tool wear, SET's combat XP and closing talk topics on the current Steam game, Greeneye mods on dedicated servers, held items on stockier or slimmer bodies, the rented-server page, a server's Mods page and Library names. Mod API 0.2.68, no breaking changes.",
       "patch": true,
       "features": [
         {
@@ -8176,6 +8176,12 @@
         {
           "title": "A framework for character editor mods",
           "text": "Mods can give characters their own size, body parts, colours and presets (for example a race), and add their own tabs to the game's character creator and barber with a draft on the 3D preview. Players without the mod see the game's look. Experimental.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can play the local player's combat inputs (#351)",
+          "text": "A mod can press, hold and release the local player's attacks, block, dodge (with a direction), special and hotbar slot from its own code, the way a real player does, and every step says whether the game took it. Nothing stays pressed when the world ends or the mod lets go. Thanks to cykel-far.",
           "area": "api",
           "gamePending": true
         },
