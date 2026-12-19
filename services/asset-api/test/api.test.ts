@@ -235,6 +235,13 @@ describe("the service", () => {
     expect(mfi.formats).toEqual(["webp"]);
     expect(mfi.sizes).toEqual([]);
     expect(mfi.paths.variant).toBeUndefined();
+    // the Interactive Map's data goes out with its MIT notice in full (the repo's copy of its licence), the game's own
+    // kinds have none
+    const licence = await Bun.file(`${import.meta.dir}/../../../licenses/Enshrouded-Interactive-Map-LICENSE.txt`).text();
+    for (const k of [mf, mfi]) expect(k.credits).toEqual([{ source: "Enshrouded Interactive Map, by Nicolas Ferreira", url: "https://github.com/nicolasferreiraxn/Enshrouded-Interactive-Map", licence: "MIT", notice: licence }]);
+    expect(d.kinds.find((k: { kind: string }) => k.kind === "items").credits).toBeUndefined();
+    const builds = await (await get("/v1/map-finder-icons")).json();
+    expect(builds.credits[0].notice).toContain("Copyright (c) 2026 Nicolas Ferreira");
     expect(d.notice).toContain("no affiliation with Nexus Mods");
     expect(r.headers.get("Content-Type")).toContain("application/json");
   });

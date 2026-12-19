@@ -11,6 +11,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import os
 import re
 import shutil
 import sys
@@ -578,7 +579,35 @@ class MapFinderTests(unittest.TestCase):
         code, _, err = run(["pack", "--kinds", "items", "--art", str(art), "--build", "1287369", "--out", str(self.out)])
         self.assertEqual(code, 2)
         self.assertIn("--build is for the map-finder kinds only", err)
+        # nor does the game's art or folder give the finder its build, time or game info
+        code, _, err = run(["pack", "--kinds", "map-finder", "--art", str(art), "--map-data", str(self.map_data), "--out", str(self.out)])
+        self.assertEqual(code, 2)
+        self.assertIn("leave out --art", err)
+        code, _, err = run(["pack", "--kinds", "map-finder-icons", "--game", str(self.tmp), "--map-data", str(self.map_data), "--build", "1287369", "--out", str(self.out)])
+        self.assertEqual(code, 2)
+        self.assertIn("leave out --game", err)
         self.assertFalse(self.out.exists() and any(self.out.iterdir()))
+
+    def test_map_finder_time_from_source_date_epoch(self):
+        # the same data in two checkouts (different mtimes) packs to the same manifest with SOURCE_DATE_EPOCH
+        old = os.environ.get("SOURCE_DATE_EPOCH")
+        os.environ["SOURCE_DATE_EPOCH"] = "1792955918"
+        try:
+            self.assertEqual(self.pack()[0], 0)
+            os.utime(self.map_data / "find" / "index.json", (0, 0))
+            self.assertEqual(self.pack(self.tmp / "again")[0], 0)
+            os.environ["SOURCE_DATE_EPOCH"] = "soon"
+            code, _, err = self.pack(self.tmp / "bad")
+            self.assertEqual(code, 2)
+            self.assertIn("SOURCE_DATE_EPOCH", err)
+        finally:
+            if old is None:
+                os.environ.pop("SOURCE_DATE_EPOCH", None)
+            else:
+                os.environ["SOURCE_DATE_EPOCH"] = old
+        man = lambda root: (root / "1287369/bucket/v1/map-finder/1287369/manifest.json").read_bytes()
+        self.assertEqual(man(self.out), man(self.tmp / "again"))
+        self.assertEqual(json.loads(man(self.out))["generated"], "2026-10-25T19:18:38Z")
 
     def test_two_drops_with_one_english_name_are_refused(self):
         drops = json.loads((self.map_data / "drops.json").read_text(encoding="utf-8"))

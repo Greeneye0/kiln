@@ -404,10 +404,10 @@ def pack_map_finder(pack: Pack, src: Path, generated: str, game: dict) -> dict:
         }
 
     for name, dd in sorted((drops.get("items") or {}).items()):
-        key = en(name.strip())
-        if key in out["drops"]:
-            raise ValueError(f"two dropped items are both named {key!r} in English")
-        out["drops"][key] = {"by": dd["by"], "img": map_finder_icon(dd.get("img"))}
+        name_en = en(name.strip())
+        if name_en in out["drops"]:
+            raise ValueError(f"two dropped items are both named {name_en!r} in English")
+        out["drops"][name_en] = {"by": dd["by"], "img": map_finder_icon(dd.get("img"))}
 
     packed = [
         ("chests", "json", canon_json({"chests": table, "items": chest_items})),
@@ -640,6 +640,15 @@ def cmd_pack(a) -> int:
         print("--build is for the map-finder kinds only: the game's kinds take the data build from the art or the game", file=sys.stderr)
         return 2
     if kinds & MAP_KINDS:
+        # nothing of the game's: its art or folder would give the pack the game's build, time and game info
+        game_args = [n for n, v in (("--art", a.art), ("--game", a.game), ("--catalog", a.catalog), ("--portraits", a.portraits)) if v]
+        if game_args:
+            print(f"map-finder kinds are the Interactive Map's data, not the game's: leave out {', '.join(game_args)}", file=sys.stderr)
+            return 2
+        if not a.build:
+            print("map-finder kinds need --build: the Interactive Map data's build (e.g. --build 1287369)", file=sys.stderr)
+            return 2
+    if kinds & MAP_KINDS:
         req = ("find/index.json", "drops.json", "lang/en.json") if "map-finder" in kinds else ("find/index.json", "drops.json")
         if map_data is None or not all((map_data / r).is_file() for r in req):
             print(f"map-finder kinds are packed from Enshrouded-Interactive-Map's app/public: give --map-data with {', '.join(req)}", file=sys.stderr)
@@ -693,9 +702,14 @@ def cmd_pack(a) -> int:
         generated = f"{m.group(1)}Z" if m else dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         game_info = game_of({"game": {"kfcVersion": kfc, "steamBuild": steam_build(game_dir)}}, a.server_steam_build)
     else:
-        # a re-pack of the same map-data is the same bytes: index.json's own mtime, not the clock's
-        mtime = (map_data / "find" / "index.json").stat().st_mtime
-        generated = dt.datetime.fromtimestamp(mtime, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # a re-pack of the same map-data is the same bytes: SOURCE_DATE_EPOCH where it is set (the data's commit time:
+        # the same in every checkout), else index.json's own mtime, never the clock's
+        epoch = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
+        if epoch and not epoch.isdigit():
+            print(f"SOURCE_DATE_EPOCH is not a whole number of seconds: {epoch!r}", file=sys.stderr)
+            return 2
+        stamp = int(epoch) if epoch else (map_data / "find" / "index.json").stat().st_mtime
+        generated = dt.datetime.fromtimestamp(stamp, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         game_info = {"source": "Enshrouded-Interactive-Map"}
     report = {"format": 1, "build": build, "generated": generated, "game": game_info, "kinds": {}}
     if "items" in kinds:
@@ -1085,7 +1099,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--skip", help="creatures: a file of template names (one a line, # comments) to leave out; they keep their glyph")
     p.add_argument("--jobs", type=int, default=4, help="WebP encodes at a time (creatures default 4; map-finder-icons capped at 2)")
     p.add_argument("--map-data", help="map-finder / map-finder-icons: Enshrouded-Interactive-Map app/public folder (read only)")
-    p.add_argument("--build", help="data build (e.g. 1287369) when packing map-finder kinds without --art or --game")
+    p.add_argument("--build", help="map-finder kinds (required there, and only there): the Interactive Map data's build (e.g. 1287369); "
+                   "the manifest's time is $SOURCE_DATE_EPOCH where set, else find/index.json's mtime")
     sh = sub.add_parser("sheet", help="a contact sheet (HTML) of a pack's creature portraits, for the owner's look")
     sh.add_argument("pack", help="<out>/<build>")
     sh.add_argument("--out", required=True, help="the HTML file to write (its pictures are the pack's blobs, linked relatively)")
