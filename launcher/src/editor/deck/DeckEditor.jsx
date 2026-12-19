@@ -28,6 +28,9 @@ import Appearance from '../kiln/Appearance.jsx';
 import '../kiln/editor.css';
 import './deck-editor.css';
 
+// the Deck's save editor makes the editor's art and the 3D character's, never the admin map's
+const DECK_ART = ['editor', 'character'];
+
 export default function DeckEditor() {
   const root = useRef(null);
   useLanguage();
@@ -104,7 +107,7 @@ export default function DeckEditor() {
 
   return (
     <EditorEnv.Provider value={env}>
-      <GameArtAuto only="editor" />
+      <GameArtAuto only={DECK_ART} />
       <Screen name="editor" className="deck-editor" actions={actions} back={back?.run} backLabel={back?.label}>
         <div ref={root} className="kiln-editor-deck">
           <header className="dke-head">

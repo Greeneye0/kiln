@@ -1418,13 +1418,30 @@ fn extract_editor_task(app: &AppHandle) -> Result<super::TaskId, Error> {
 }
 
 /// The 3D character preview's art from the client ("Prepare character art"; FORMAT: docs/kiln/launcher/character-art.md).
+/// Refused while Steam updates the game, while the game runs or a start of it is under way (Play pressed, Steam asked,
+/// its process not there yet). It reads the whole archive, so nothing of that while playing: a game that starts after
+/// this check stops it too ([`UntilGameStarts`]), whoever starts it (this launcher, Steam, the Deck's UI with the editor
+/// closed). Stopped, it keeps the old art and ends as canceled; the launcher's GameArtAuto starts it again after the game.
 fn extract_character_task(app: &AppHandle, game: kiln_manage::game::GameInstall) -> Result<super::TaskId, Error> {
     refuse_steam_updating(&game)?;
+    crate::state::refuse_running(&game)?;
+    if super::launch::refuse_pending(&game.id, super::launch::now_ms()).is_err() {
+        return Err(Error::new(ErrorCode::GameRunning, "The game is starting. Character art is made after the game."));
+    }
     let dest = crate::state::dirs()?.root.join("character-assets");
     Ok(spawn_task(app, "app_assets_import", "Prepare character art".into(), move |p| {
-        let info = kiln_manage::gameart::extract_character(&game.path, &dest, &Default::default(), game.build_id.clone(), p)
+        let pending = || super::launch::refuse_pending(&game.id, super::launch::now_ms()).is_err();
+        // a scan error here is no news (the check above read the process list), not a start
+        let running = || matches!(kiln_manage::proc::find_game(&game), Ok(Some(_)));
+        let mut watch = UntilGameStarts::new(p, &pending, &running);
+        let r = kiln_manage::gameart::extract_character(&game.path, &dest, &Default::default(), game.build_id.clone(), &mut watch);
+        let stopped = watch.game_started();
+        let info = r
+            .map_err(|e| if stopped && e.code == ErrorCode::Canceled { Error::new(ErrorCode::Canceled, GAME_STARTED) } else { e })
             .inspect_err(|e| {
-                if e.code != ErrorCode::Canceled {
+                if stopped {
+                    art_log("character art stopped: the game started (made again after the game)");
+                } else if e.code != ErrorCode::Canceled {
                     art_log(&format!("character art failed: {} {}", e.message, e.detail.as_ref().map(|d| d.to_string()).unwrap_or_default()))
                 }
             })?;
@@ -1433,6 +1450,61 @@ fn extract_character_task(app: &AppHandle, game: kiln_manage::game::GameInstall)
         }
         to_value(assets_status()?)
     }))
+}
+
+/// What a character extraction the game's start stopped ends with (canceled: the old art stays, it is made again later).
+const GAME_STARTED: &str = "Stopped because the game started. Character art is made after the game.";
+/// How often [`UntilGameStarts`] looks at the process list (a start this launcher makes is seen at once).
+const GAME_SCAN_EVERY: Duration = Duration::from_secs(2);
+
+/// A task's progress that also reads as canceled once the game starts: a start of it under way in this launcher
+/// (`pending`, asked at every poll: a map look-up) or its process seen (`running`, a process-list scan, at most every
+/// [`GAME_SCAN_EVERY`]). It stays so (a start never un-happens for the task). The extraction polls `canceled` between
+/// its steps and every 100 ms in its parallel parts, so it stops within about that once a start is seen.
+struct UntilGameStarts<'a> {
+    inner: &'a mut dyn Progress,
+    pending: &'a dyn Fn() -> bool,
+    running: &'a dyn Fn() -> bool,
+    next_scan: std::cell::Cell<Instant>,
+    started: std::cell::Cell<bool>,
+}
+
+impl<'a> UntilGameStarts<'a> {
+    fn new(inner: &'a mut dyn Progress, pending: &'a dyn Fn() -> bool, running: &'a dyn Fn() -> bool) -> Self {
+        UntilGameStarts { inner, pending, running, next_scan: std::cell::Cell::new(Instant::now()), started: std::cell::Cell::new(false) }
+    }
+
+    /// Whether the game's start was seen (and so the work was told to stop).
+    fn game_started(&self) -> bool {
+        self.started.get()
+    }
+}
+
+impl Progress for UntilGameStarts<'_> {
+    fn report(&mut self, fraction: Option<f32>, message: &str) {
+        self.inner.report(fraction, message)
+    }
+
+    fn stage(&mut self, id: &str) {
+        self.inner.stage(id)
+    }
+
+    fn canceled(&self) -> bool {
+        if self.inner.canceled() {
+            return true;
+        }
+        if !self.started.get() {
+            let now = Instant::now();
+            let scan = now >= self.next_scan.get();
+            if scan {
+                self.next_scan.set(now + GAME_SCAN_EVERY);
+            }
+            if (self.pending)() || (scan && (self.running)()) {
+                self.started.set(true);
+            }
+        }
+        self.started.get()
+    }
 }
 
 pub(crate) fn refuse_steam_updating(game: &kiln_manage::game::GameInstall) -> Result<(), Error> {
@@ -1730,5 +1802,56 @@ mod locale_tests {
         // WebGL off (or absent) leaves Animated hearth to its default
         let off: LauncherSettings = serde_json::from_str(r#"{"newLookWebgl": false}"#).unwrap();
         assert_eq!(off.migrate_look().hearth_motion, None);
+    }
+}
+
+#[cfg(test)]
+mod character_task_tests {
+    use super::{Progress, UntilGameStarts};
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    struct Inner(bool);
+    impl Progress for Inner {
+        fn report(&mut self, _fraction: Option<f32>, _message: &str) {}
+        fn canceled(&self) -> bool {
+            self.0
+        }
+    }
+
+    /// The character extraction stops when the game starts after its own check: a start under way in this launcher at
+    /// once, the game's process at the next scan (at most every 2 s); either stays seen. The player's Cancel still works
+    /// and is not taken for a start.
+    #[test]
+    fn the_character_extraction_stops_when_the_game_starts() {
+        let (pending, running, scans) = (Cell::new(false), Cell::new(false), Cell::new(0));
+        let is_pending = || pending.get();
+        let is_running = || { scans.set(scans.get() + 1); running.get() };
+        let mut inner = Inner(false);
+        let w = UntilGameStarts::new(&mut inner, &is_pending, &is_running);
+        assert!(!w.canceled());
+        assert!(!w.canceled());
+        assert_eq!(scans.get(), 1, "one process scan per interval, however often the work polls");
+        // the game's process: seen at the next scan, not before
+        running.set(true);
+        assert!(!w.canceled());
+        w.next_scan.set(Instant::now());
+        assert!(w.canceled() && w.game_started());
+        running.set(false);
+        assert!(w.canceled(), "a start seen stays seen");
+
+        // a start under way in this launcher (Play pressed, the process not there yet): at once, no scan needed
+        let mut inner = Inner(false);
+        let w = UntilGameStarts::new(&mut inner, &is_pending, &is_running);
+        assert!(!w.canceled());
+        pending.set(true);
+        assert!(w.canceled() && w.game_started());
+        pending.set(false);
+        assert!(w.canceled());
+
+        // the player's Cancel: canceled, but no game start
+        let mut inner = Inner(true);
+        let w = UntilGameStarts::new(&mut inner, &is_pending, &is_running);
+        assert!(w.canceled() && !w.game_started());
     }
 }

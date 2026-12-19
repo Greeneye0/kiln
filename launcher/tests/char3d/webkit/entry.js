@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The character view in WebKitGTK (the launcher's Linux webview), driven by harness.py: bundled by run.sh with bun, served
 // with the art by harness.py's own server. PC only: the art is the real extracted client art, which never leaves the PC.
-//   ?mode=auto|fallback   the view's texture choice (fallback: options.textures, the 8-bit pictures everywhere)
+//   ?mode=auto|fallback|probe   the view's texture choice (fallback: options.textures, the 8-bit pictures everywhere;
+//                         probe: options.software 'probe', glprobe.js finds a software GL by timing and picks the pictures)
 //   &presets=1-25         the creator presets of draws.json (lane char3d-parts' look, real/draws.ts)
 //   &tag=<name>           prefix of what it writes back (POST /result, /png, /mark, /done)
 // It writes: <tag>-probe.json (WebGL 1 and 2: renderer, version, every extension, limits), per preset art-NN-<tag>.png
@@ -13,7 +14,7 @@ import { viewOf } from '../../../src/editor/kiln/char3d/format.js';
 import { tileCamera } from '../../../src/editor/kiln/char3d/maths.js';
 
 const q = new URLSearchParams(location.search);
-const MODE = q.get('mode') === 'fallback' ? 'fallback' : 'auto';
+const MODE = ['fallback', 'probe'].includes(q.get('mode')) ? q.get('mode') : 'auto';
 const TAG = q.get('tag') ?? MODE;
 const [P0, P1] = (q.get('presets') ?? '1-25').split('-').map(Number);
 const TILE = [256, 368];
@@ -97,7 +98,7 @@ function mount(scene, ctxLog) {
   const ready = new Promise((res, rej) => { done = { res, rej }; });
   const ctx = { compact: false, reducedMotion: true, ready: () => done.res(true), fail: (e) => { ctxLog.push(`fail: ${e?.message ?? e}`); done.rej(e); } };
   const host = hostOf(TILE[0] * 2, TILE[1] * 2);
-  const view = mountCharacterView(host, scene, ctx, { art, textures: MODE });
+  const view = mountCharacterView(host, scene, ctx, MODE === 'probe' ? { art, software: 'probe' } : { art, textures: MODE });
   view.resize(TILE[0] * 2, TILE[1] * 2, 1);
   view.update(scene);
   return { view, ready };
@@ -142,7 +143,7 @@ async function main() {
       await picture(view, `art-${nn}-${TAG}-body`);
     }
     const st = view.debug.stats();
-    rows.push({ n, id: d.id, ok, firstFrameMs, textureBytes: textureBytes(), textures: st.textures, gpu: { bc: st.gpu.bc, forced: st.gpu.forced ?? null, renderer: st.gpu.renderer },
+    rows.push({ n, id: d.id, ok, firstFrameMs, textureBytes: textureBytes(), textures: st.textures, gpu: { bc: st.gpu.bc, forced: st.gpu.forced ?? null, renderer: st.gpu.renderer, software: st.gpu.software ?? false, softwareWhy: st.gpu.softwareWhy ?? null, timing: st.gpu.timing ?? null },
       parts: st.parts.map((p) => `${p.slot}:${p.meshes.length}`), reports: st.reports, memory: st.memory, programs: st.programs, warnings });
     view.dispose();
     console.warn = keep;

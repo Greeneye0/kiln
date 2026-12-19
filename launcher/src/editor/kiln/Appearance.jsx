@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Appearance: a character's look laid out as the game's own character creator. A large view of the character
-// (LookViewport.jsx: the study lane's renderer once one is registered, else a stand-in figure) and beside it the creator's
+// (LookViewport.jsx: the 3D character view of components/CharacterPreview.tsx where the launcher has the character art
+// and WebGL, else a stand-in figure with one line saying why) and beside it the creator's
 // tabs in its order (body type with the presets, skin, hair, hair colour, beard, beard colour, eyes, eyebrows, voice) and
 // Kiln's own (body size, body parts, mod looks). Every choice is a picture (owner rule: visual pickers, no text inputs,
 // no number lists): the creator's preset, hairstyle and beard pictures and voice clips (Game art looks/: look-art.js,
@@ -28,6 +29,7 @@ import { gameName } from './game-names.js';
 import { lookArt } from './look-art.js';
 import { FigureIcon, LookViewport } from './LookViewport.jsx';
 import { useGame, useGameStatus, useLibrary } from '../../api/hooks';
+import { useCharacterPreview } from '../../components/CharacterPreview';
 import { currentBuild } from '../../shell/gameBuild';
 import { EMBLEMS, ModIcon, iconRef } from '../../shell/modIcons';
 
@@ -492,6 +494,7 @@ export function LookEditor({ catalog, look, shown, onPick, disabled = false, kee
   id = 'look', mods = {}, kiln = {}, marks = {}, shape = null, parts = null, sceneMods = undefined, gameLook = null, top = null, line = null,
   modded = false }) {
   useLanguage();
+  useCharacterPreview();
   const env = useEditorEnv();
   const uid = React.useId();
   const [tab, setTab] = React.useState('body');
@@ -680,6 +683,7 @@ function profileState(catalog, v) {
 /** A small view of a profile's look for the profile editor's parts list: the figure and an "Edit look" button. */
 export function ProfileLookSummary({ value, onEdit, disabled = false }) {
   useLanguage();
+  useCharacterPreview();
   const catalog = lookCatalog(null);
   const s = profileState(catalog, value ?? {});
   const scene = sceneOf(catalog, s.shown);

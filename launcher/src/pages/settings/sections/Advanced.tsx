@@ -220,17 +220,20 @@ export function ArtGroup() {
   const st = useAssetsStatus();
   const editorTask = useExtractTask(st.data, "editor");
   const adminTask = useExtractTask(st.data, "admin");
+  const characterTask = useExtractTask(st.data, "character");
+  const info = useAppInfo().data;
   const d = st.data;
   const e = d?.editor;
   const a = d?.admin;
+  const c = d?.character;
   if (!shown) return null;
   const moddedMods = e?.modded ? uniqueModNames(e.modded.mods) : [];
   const when = (at?: string | null) => (at ? fmtAgo(at) : null);
   // a count from the art's counts, in words ("1,234 icons"); null when there is none
-  const n = (c: Record<string, number> | undefined, k: "icons" | "ui" | "tiles") => {
-    const count = c?.[k];
+  const n = (counts: Record<string, number> | undefined, k: "icons" | "ui" | "tiles" | "models" | "textures") => {
+    const count = counts?.[k];
     if (!count) return null;
-    return k === "icons" ? t("settings.art.icons", { count }) : k === "ui" ? t("settings.art.ui", { count }) : t("settings.art.tiles", { count });
+    return t(`settings.art.${k}`, { count });
   };
   const join = (...xs: (string | null | false | undefined)[]) => xs.filter(Boolean).join(" · ");
   const badge = (present: boolean, current: boolean | null | undefined, task: unknown) =>
@@ -260,6 +263,12 @@ export function ArtGroup() {
               a.source === "game" ? t("settings.art.reliefFromGame", { build: a.build ?? "?" }) : a.map ? t("settings.art.fromLocalFolder") : null,
               n(a.counts, "tiles"), a.counts?.markers ? t("settings.art.markers", { count: a.counts.markers }) : a.markers ? t("settings.art.markersLocal") : a.map ? t("settings.art.noMarkers") : null,
               a.bytes ? fmtBytes(a.bytes) : null, when(a.extracted)),
+          ])}
+          {c && row(t("settings.art.character"), badge(c.present, c.current, characterTask), [
+            !c.canExtract && !c.present ? (info?.platform === "macos" ? t("settings.art.macNoClient") : t("settings.art.noClient")) : join(
+              c.source === "game" ? t("settings.art.fromGame", { build: c.build ?? "?" }) : null,
+              n(c.counts, "models"), n(c.counts, "textures"), c.bytes ? fmtBytes(c.bytes) : null, when(c.extracted)),
+            c.problems?.length ? t("settings.art.problems", { count: c.problems.length }) : "",
           ])}
         </div>
       )}

@@ -5,7 +5,7 @@
 which also serves the art and draws.json and takes what the page writes back (JSON, pictures, process memory marks).
 PC only: the art is the real extracted client art; it and the pictures stay on the PC.
 
-  harness.py --bundle DIR --art DIR --draws FILE --out DIR --tag NAME --mode auto|fallback [--presets 1-25] [--timeout S]
+  harness.py --bundle DIR --art DIR --draws FILE --out DIR --tag NAME --mode auto|fallback|probe [--presets 1-25] [--timeout S]
 """
 import argparse, json, os, struct, sys, threading, time, urllib.parse, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -94,7 +94,7 @@ def main():
     ap = argparse.ArgumentParser()
     for k in ('bundle', 'art', 'draws', 'out', 'tag'):
         ap.add_argument('--' + k, required=True)
-    ap.add_argument('--mode', default='auto', choices=('auto', 'fallback'))
+    ap.add_argument('--mode', default='auto', choices=('auto', 'fallback', 'probe'))
     ap.add_argument('--presets', default='1-25')
     ap.add_argument('--timeout', type=float, default=900)
     a = ap.parse_args()

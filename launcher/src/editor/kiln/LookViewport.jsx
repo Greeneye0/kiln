@@ -4,9 +4,17 @@
 // study lane: `registerLookRenderer`), else a clean stand-in figure drawn here from the look's colours and styles.
 //
 // The interface, for a renderer (the character preview, route A of dev33/out/char-preview-study/REPORT.md):
-//   registerLookRenderer({ name, mount(host, scene, ctx) => instance }) -> unregister()
+//   registerLookRenderer({ name, mount(host, scene, ctx) => instance, status? }, { fallback }?) -> unregister()
+//            the newest wins; unregistering one brings back the one before. `fallback` registers beneath every other
+//            (the launcher's character view, components/CharacterPreview.tsx: a test's or a mod's renderer still wins)
 //   instance = { update(scene), resize?(width, height, dpr), active?(on), dispose() }
-//   ctx      = { compact, reducedMotion, ready(), fail(error) }
+//   ctx      = { compact, reducedMotion, ready(), fail(error), waiting(), report(reports) }
+//   status   (optional) a store {subscribe(f) -> off, get() -> {state, draw, line, action, progress}, act(action)}: when the
+//            renderer may mount at all (draw false: the game is running, no WebGL, no character art yet; the stand-in
+//            stays) and the one short sentence the stage then shows (`line`, an i18n key) with its button (`action`,
+//            label editor.look.preview.actions.<action>; act(action) does it) and a progress bar (0..1). The character
+//            view's comes from components/CharacterPreview.tsx (char3d/preview-state.js); a renderer without one always
+//            mounts
 //   scene    = { look, base, mods, colors, styles, parts, shape, view, yaw, model, modelState }
 //     look    the look a Kiln client draws: the game's ids {body, preset, voice, hair, beard, hairColor, beardColor, skin,
 //             eyeBrows, eyes, newProportions} with Kiln's look layer over them (a mod's id where the layer sets one); in a
@@ -32,7 +40,8 @@
 //             'hair' | 'beard' | null (the colour whose gradient it samples), tint: 'body' (the character's skin,
 //             eyebrow and eye colours: body slots only) | 'item' (the starter clothes: the item's own colours, which the
 //             art does not carry yet; never the skin's), model: {kind: 'game', key: the index's modelId} | {kind:
-//             'gltf', url, attach}, morphs: [flag] (weight 1)}], colors: {skin, eyeBrows, eyes: {bytes (the
+//             'gltf', url, attach}, morphs: [flag] (weight 1), tints?: [[r, g, b] x 3] (an 'item' part's own three colours,
+//             bytes, when the art's `items[].tints` gives them)}], colors: {skin, eyeBrows, eyes: {bytes (the
 //             instance's RGBA8 rgb, FORMAT.md `tint`), linear, hex}; hair, beard: {gradient: 'grad/<id>.webp' | null,
 //             hex, mod}}, shape, scale: [x, y, z], newProportions, urls: {art, editor}, fallbacks: [{what, why,
 //             detail}]}. A part is drawn as given (hidden slots are left out). Files: a model's `index.models[key]`
@@ -55,25 +64,34 @@
 //   dispose() on unmount, when another renderer is registered, and after a failure: free every GPU resource (geometries,
 //     textures, render targets, the context: three's renderer.dispose() and forceContextLoss()).
 //   A throw from any call, or ctx.fail(error) (a load that failed later, a lost WebGL context), disposes the renderer and
-//   brings the stand-in back for that viewport (onRenderer('placeholder')); the error goes to the console.
+//   brings the stand-in back for that viewport (onRenderer('placeholder')); the error goes to the console, and its `code`
+//   picks the sentence under the stand-in (preview-state.js FAIL_LINES), with "Try again" (mount again), or "Make it
+//   now" when the art's own files could not be read (failAction: 'no-art' makes the art again). ctx.waiting()
+//   brings the stand-in back while the renderer can't show a frame for a while (a lost WebGL context it may get back);
+//   the next ctx.ready() hides it again. ctx.report(reports) lists the parts drawn as the game's instead: a mod's part
+//   among them (or a mod look in model.fallbacks) adds the "mod look can't be shown" sentence.
 // Events out (props): onView(view) from the view buttons, onYaw(yaw) while turning, onRenderer(name | 'placeholder').
 import React from 'react';
 import { t, useLanguage } from '../../i18n';
 import { ASSET_BASE } from '../src/platform.js';
 import { loadLookData, lookData, resolveModel, subscribeLookData } from './look-parts.js';
+import { failAction, failLine, modFallback } from './char3d/preview-state.js';
 
-let renderer = null;
+let renderers = [];
 const listeners = new Set();
-/** Registers the renderer the viewports draw with (the newest wins); returns the function that takes it away. */
-export function registerLookRenderer(r) {
-  renderer = r;
+const topRenderer = () => renderers[renderers.length - 1] ?? null;
+/** Registers the renderer the viewports draw with (the newest wins; `fallback`: beneath the others); returns the
+ *  function that takes it away (the one before draws again). */
+export function registerLookRenderer(r, { fallback = false } = {}) {
+  const rest = renderers.filter((x) => x !== r);
+  renderers = fallback ? [r, ...rest] : [...rest, r];
   listeners.forEach((f) => f());
   return () => {
-    if (renderer === r) renderer = null;
+    renderers = renderers.filter((x) => x !== r);
     listeners.forEach((f) => f());
   };
 }
-const useRenderer = () => React.useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => renderer);
+const useRenderer = () => React.useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, topRenderer);
 
 export const VIEWS = ['body', 'head', 'eyes'];
 /** The creator's camera of each view (FbUiCustomizationViews: the save editor and profiles use the pregame set). */
@@ -235,8 +253,15 @@ export function FigureIcon({ look, colors = null, styles = null, shape = null, v
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// a renderer without a status store always mounts
+const ALWAYS = Object.freeze({ state: 'ready', draw: true, line: null, action: null, progress: null });
+const noSub = () => () => {};
+const always = () => ALWAYS;
+/** The renderer's status (the header's `status`), or ALWAYS. */
+const useStatus = (r) => React.useSyncExternalStore(r?.status?.subscribe ?? noSub, r?.status?.get ?? always);
+
 /** A registered renderer's element and instance: mount, update, resize, active and dispose as the header says. */
-function RendererHost({ r, scene, compact, onFail, onReady }) {
+function RendererHost({ r, scene, compact, onFail, onReady, onWaiting, onReport }) {
   const host = React.useRef(null);
   const inst = React.useRef(null);
   const latest = React.useRef(scene);
@@ -245,7 +270,12 @@ function RendererHost({ r, scene, compact, onFail, onReady }) {
     const el = host.current;
     let live = true;
     const fail = (e) => { if (live) { live = false; onFail(e); } };
-    const ctx = { compact, reducedMotion: reducedMotion(), ready: () => { if (live) onReady(); }, fail };
+    const ctx = {
+      compact, reducedMotion: reducedMotion(), fail,
+      ready: () => { if (live) onReady(); },
+      waiting: () => { if (live) onWaiting(); },
+      report: (list) => { if (live) onReport(Array.isArray(list) ? list : []); },
+    };
     try { inst.current = r.mount(el, latest.current, ctx) ?? null; } catch (e) { fail(e); return undefined; }
     const call = (k, ...a) => { if (!live) return; try { inst.current?.[k]?.(...a); } catch (e) { fail(e); } };
     const size = () => call('resize', el.clientWidth, el.clientHeight, window.devicePixelRatio || 1);
@@ -281,6 +311,26 @@ const ICONS = {
   eyes: <path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12zm9.5-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fillRule="evenodd" />,
 };
 
+/** The stage's one short sentence about the 3D view (no art yet, the game running ...) with its button and progress. */
+function Notice({ notice, compact, act, deckId }) {
+  const { line, action, progress } = notice;
+  const label = action ? t(`editor.look.preview.actions.${action}`) : null;
+  return (
+    <div className={'ke-lv-note' + (compact ? ' compact' : '')} role="status" data-testid="look-viewport-note" data-line={line}>
+      <span className="ke-lv-note-line">{t(line)}</span>
+      {!compact && progress != null && (
+        <span className="ke-lv-note-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
+          <span style={{ width: `${Math.round(progress * 100)}%` }} />
+        </span>
+      )}
+      {!compact && action && (
+        <button type="button" className="ke-lv-note-act" data-action={action} data-deck-id={`${deckId}-note`} data-deck-a={label}
+          onClick={() => act(action)}>{label}</button>
+      )}
+    </div>
+  );
+}
+
 const NO_MODS = Object.freeze({});
 const degrees = (yaw) => Math.round((yaw * 180) / Math.PI);
 
@@ -314,7 +364,14 @@ export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles
   const yaw = yawProp ?? ownYaw;
   const setYaw = (v) => { const n = Math.atan2(Math.sin(v), Math.cos(v)); if (yawProp == null) setOwnYaw(n); onYaw?.(n); };
   const drag = React.useRef(null);
-  const live = r && failed !== r ? r : null;
+  const status = useStatus(r);
+  const [reports, setReports] = React.useState(null);
+  // a failure holds for its renderer while the status and the loaded art stay the same (the game closing, new art or
+  // mods: mount again). The art matters on its own: when an extraction ends, its task leaves the feed before the new
+  // status comes, so the view may fail once more over the old art with the status already "ready"
+  const artSeen = React.useSyncExternalStore(subscribeLookData, lookData);
+  const broke = failed && failed.r === r && failed.state === status.state && failed.art === artSeen ? failed : null;
+  const live = r && !broke && status.draw ? r : null;
   React.useEffect(() => { onRenderer?.(live ? live.name : 'placeholder'); }, [live, onRenderer]);
   const data = useLookData(!!live);
   const steady = useSteady({ look, base: base ?? look, mods, colors, styles, parts, shape });
@@ -324,12 +381,31 @@ export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles
     : null), [live, data, steady]);
   const modelState = data.state === 'ready' ? 'ready' : data.state === 'none' ? 'none' : 'loading';
   const scene = React.useMemo(() => ({ ...steady, view, yaw, model, modelState }), [steady, view, yaw, model, modelState]);
+  const stateNow = React.useRef(status.state);
+  stateNow.current = status.state;
+  const artNow = React.useRef(artSeen);
+  artNow.current = artSeen;
+  const [waiting, setWaiting] = React.useState(null);
   const fail = React.useCallback((e) => {
     // eslint-disable-next-line no-console
     console.warn(`Character preview "${r?.name}" failed; showing the drawn figure.`, e);
-    setFailed(r);
+    setFailed({ r, state: stateNow.current, art: artNow.current, error: e });
+    setReady(null);
+    setWaiting(null);
+    setReports(null);
   }, [r]);
-  const onReady = React.useCallback(() => setReady(r), [r]);
+  const onReady = React.useCallback(() => { setReady(r); setWaiting(null); }, [r]);
+  const onWaiting = React.useCallback(() => { setReady(null); setWaiting(r); }, [r]);
+  const onReport = React.useCallback((list) => setReports(list), []);
+  React.useEffect(() => { if (!live) { setReady(null); setWaiting(null); setReports(null); } }, [live]);
+  const shown = !!live && ready === live;
+  // the one sentence: the status's (no art, the game running ...), else the failure's, else a mod look the view can't draw
+  const notice = status.line ? { line: status.line, action: status.action, progress: status.progress }
+    : broke ? { line: failLine(broke.error), action: failAction(broke.error) }
+      : shown && modFallback(model, reports ?? []) ? { line: 'editor.look.preview.modPart', action: null }
+        : live && waiting === live ? { line: 'editor.look.preview.restoring', action: null }
+          : null;
+  const act = (a) => (a === 'again' ? setFailed(null) : r?.status?.act?.(a));
   const down = (e) => {
     if (compact || e.button !== 0) return;
     drag.current = { x: e.clientX, yaw };
@@ -348,13 +424,14 @@ export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles
     'aria-valuenow': degrees(yaw), 'aria-valuetext': `${degrees(yaw)}°`, 'data-deck-id': deckId, 'data-deck-a': t('editor.look.turn'),
   };
   return (
-    <div className={'ke-lv' + (compact ? ' compact' : '')} data-view={view} data-renderer={live ? live.name : 'placeholder'} data-testid="look-viewport">
+    <div className={'ke-lv' + (compact ? ' compact' : '')} data-view={view} data-renderer={live ? live.name : 'placeholder'} data-preview={status.state} data-testid="look-viewport">
       <div className="ke-lv-stage" aria-label={label ?? t('editor.look.viewport')} {...turn}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}
         onClick={compact ? undefined : (e) => { if (e.detail === 0) setYaw(yaw + Math.PI / 4); }}>
-        {(!live || ready !== live) && <StandIn scene={scene} uid={uid} />}
-        {live && <RendererHost r={live} scene={scene} compact={compact} onFail={fail} onReady={onReady} />}
+        {!shown && <StandIn scene={scene} uid={uid} />}
+        {live && <RendererHost r={live} scene={scene} compact={compact} onFail={fail} onReady={onReady} onWaiting={onWaiting} onReport={onReport} />}
       </div>
+      {notice && <Notice notice={notice} compact={compact} act={act} deckId={deckId} />}
       {!compact && (
         <div className="ke-lv-bar">
           <div className="ke-lv-views" role="radiogroup" aria-label={t('editor.look.camera')}>
