@@ -26,7 +26,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Bump when the overlay's format or rules change (2: pruned unused library versions and deduplicated mod summary).
-pub const MODDED_RECIPE: u32 = 2;
+/// 3: `looks.json` and `looks/` (installed mods' character looks for the 3D preview, [`super::modded_looks`]).
+pub const MODDED_RECIPE: u32 = 3;
 pub const DIR: &str = "modded";
 /// guid -> icon file stem (`<debugName>`) of every extracted item icon, written by the editor extraction.
 pub const ICON_INDEX: &str = ".icon-index.json";
@@ -742,6 +743,9 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
     for e in &inp.exports {
         s.push_str(&stat_line(e).unwrap_or_default());
     }
+    for f in super::modded_looks::fingerprint_lines(&inp.mods, inp.game.as_ref().map(|g| g.path.as_path())) {
+        s.push_str(&stat_line(&f).unwrap_or_default());
+    }
     for m in &inp.mods {
         s.push_str(&format!("mod {} {}\n", m.id, m.dir.display()));
         for f in files_of(&m.dir, "content", "json") {
@@ -1132,6 +1136,8 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         let overlay = Overlay { format: 1, generated: generated.clone(), fingerprint: fp.clone(), items, icons: overrides, problems: problems.clone() };
         std::fs::create_dir_all(&tmp).map_err(crate::util::io_at(&tmp, "creating"))?;
         crate::util::write_json_atomic(&tmp.join("items.json"), &overlay)?;
+        p.report(None, "Reading mod character looks");
+        super::modded_looks::write(&inp.mods, inp.game.as_ref().map(|g| g.path.as_path()), &tmp)?;
         let info = ModdedInfo {
             format: 1,
             recipe: MODDED_RECIPE,
