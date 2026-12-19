@@ -101,6 +101,28 @@ inline std::string page_warning(const Layout& l, uint32_t nodes, PageReach reach
            std::to_string(room) + " nodes, or play on a game build where skills.page_overflow is qualified.";
 }
 
+// kiln#355: the note for a tree of `roots` Root nodes (the game's twelve and mods' own), empty when the page keeps them all.
+// The game's TreePageInit copies the first 32 roots it reads into the page's root table and stops there (skills/page.root_cap: it
+// never writes past the table, so a larger tree cannot crash the page). Every node still draws, and the nodes next to every root
+// still open; only the respec walk (skills/TreePageRootWalk) misses a root left out, so the page may refuse to unlearn a node
+// that hangs only on one. The server's own check is unaffected. With skills.page_overflow on, Kiln's copy keeps every root.
+// Advisory only: never used to read the page or to admit nodes to a tree.
+inline std::string page_root_note(uint32_t roots, PageReach reach = PageReach::Game) {
+    // kiln-game-value: sigdb skills/page.root_cap (32 on every measured client); the note's threshold only, never a bound
+    constexpr uint32_t known_root_capacity = 32;
+    if (roots <= known_root_capacity || reach == PageReach::Expanded) return {};
+    const uint32_t n = roots - known_root_capacity;
+    const std::string has = "The skill tree has " + std::to_string(roots) + " roots (the game's and mods' Root nodes). ";
+    const std::string why = ": the others still draw and open the nodes next to them, but its respec check misses " +
+                            std::to_string(n) + (n == 1 ? " root" : " roots") +
+                            ", so it may refuse to unlearn a node that hangs only on a root it misses. The server's own check is unaffected.";
+    if (reach == PageReach::Server)
+        return has + "On clients without skills.page_overflow the SKILLS page keeps " + std::to_string(known_root_capacity) + why +
+               " Clients with it keep every root.";
+    return has + "The SKILLS page keeps " + std::to_string(known_root_capacity) + " (skills.page_overflow is off here)" + why +
+           " Play on a game build where skills.page_overflow is qualified to keep every root.";
+}
+
 // Game memory through the host: false = the read or write failed (faulted, null).
 struct Mem {
     virtual bool read(void* dst, uintptr_t src, size_t n) = 0;

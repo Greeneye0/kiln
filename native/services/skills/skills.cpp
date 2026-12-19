@@ -825,6 +825,7 @@ void rebuild_locked(const char* why) {
         if (!descriptions.empty()) SI("%zu node(s) of the SKILLS page have level-scaled descriptions", descriptions.size());
         look::set_descriptions(std::move(descriptions));
     }
+    const uint32_t roots = b.roots();  // kiln#355: the page's 32-root note (before b.graph moves)
     {
         // kiln#236: the login guard repairs every joining character's list against the tree the worlds load, edits or not: a save made
         // under edits that are gone (a mod removed: its maxLevel, links or hidden nodes) is repaired back to the game's tree, not reset
@@ -841,7 +842,7 @@ void rebuild_locked(const char* why) {
        why, b.nodes, b.vanilla_nodes, b.added_nodes, b.shadow_nodes, b.links, b.vanilla_links, b.added_links,
        b.free_native_slots(), b.free_levels, b.bytes.size(),
        g_served ? " (served as the game's resource)" : " (the game's own)");
-    if (g_served) canvas::warn_if_overfull(b.nodes);
+    if (g_served) canvas::warn_if_overfull(b.nodes, roots);
     g_last = std::move(b);
     g_last.bytes.clear();
     g_last.graph.clear();

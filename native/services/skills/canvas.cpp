@@ -495,13 +495,15 @@ KilnResult init(const KilnApi* api, KilnOwner owner) {
     return api->register_service(owner, str(KILN_SKILLS_CANVAS_SERVICE), &kTable);
 }
 
-void warn_if_overfull(uint32_t nodes) {
+void warn_if_overfull(uint32_t nodes, uint32_t roots) {
     // kiln#274: a server only notes what clients without skills.page_overflow miss; past what any page holds it warns
     const bool server = g_api && g_api->side() == KILN_SIDE_SERVER;
     const auto reach = server ? PageReach::Server : page_overflow::is_on() ? PageReach::Expanded : PageReach::Game;
-    const auto note = page_warning(L, nodes, reach);
-    if (note.empty()) return;
-    logf(server && nodes <= KILN_SKILLS_CANVAS_MAX_NODES ? KILN_LOG_INFO : KILN_LOG_WARN, "skills: %s", note.c_str());
+    if (const auto note = page_warning(L, nodes, reach); !note.empty())
+        logf(server && nodes <= KILN_SKILLS_CANVAS_MAX_NODES ? KILN_LOG_INFO : KILN_LOG_WARN, "skills: %s", note.c_str());
+    // kiln#355: past the page's 32 roots (mods' Root nodes): the game's page keeps 32 and draws the rest; only its respec check misses them
+    if (const auto note = page_root_note(roots, reach); !note.empty())
+        logf(server ? KILN_LOG_INFO : KILN_LOG_WARN, "skills: %s", note.c_str());
 }
 
 void ready() {

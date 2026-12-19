@@ -199,6 +199,15 @@ struct Built {
     std::vector<std::string> problems;  // warnings and per-definition errors (also set on the defs)
     bool ok = false;                     // the vanilla resource parsed
 
+    // kiln#355: the tree's Root nodes, the game's kept ones (`graph`) and mods' (shadow nodes), for the page's 32-root note. Read it
+    // before `graph` is moved out.
+    uint32_t roots() const {
+        uint32_t n = 0;
+        for (const RepairNode& r : graph) n += r.type == kRoot ? 1u : 0u;
+        for (const ShadowNode& s : shadow) n += s.root ? 1u : 0u;
+        return n;
+    }
+
     // Status and the startup log count native unlock slots. Page occupancy uses nodes directly.
     uint32_t free_native_slots() const {
         if (!nodes || shadow_nodes > nodes) return 0;

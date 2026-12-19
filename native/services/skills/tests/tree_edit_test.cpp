@@ -1057,6 +1057,10 @@ int main() {
         check(std::all_of(many.begin(), many.end(), [](const Def& d) { return d.state == kInTree && d.shadow; }) && bm.shadow_nodes == 40 &&
                   verify(v.data(), v.size(), bm.bytes.data(), bm.bytes.size(), &bm.edited).value("ok", false),
               "40 roots of 40 mods build and verify (Kiln sets no limit)");
+        uint32_t vanilla_roots = 0;
+        for (const RepairNode& r : native_graph(v.data(), v.size())) vanilla_roots += r.type == kRoot ? 1u : 0u;
+        check(vanilla_roots > 0 && bm.roots() == vanilla_roots + 40 && b.roots() == vanilla_roots + 1,
+              "the build counts its roots, the game's and mods' (the SKILLS page's 32-root note)");
 
         // a root linked with a game node: a bridge from a node every player has (kiln#323 rules)
         Def rc = node(R"({"guid": "35500000-0000-4000-8000-000000000005", "name": "sb_root2", "type": "Root", "position": [9000, 4200], "to": ["0x40"]})", "spellblade");
