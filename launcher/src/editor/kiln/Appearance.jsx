@@ -484,11 +484,13 @@ function SizeTiles({ value, onChange, disabled, look, scene, keepWord, labelledB
  * `keepWord`: that tile's word, or a function of the field. `filter(field, entry)`: the choices offered. `mods`: {field:
  * card} of mod looks shown over a field; `kiln`: {shape, parts, mods} the panels of Kiln's tabs; `marks`: {tab: true}
  * where a mod changes something; `shape`, `parts`, `sceneMods`: the body size, parts and mod looks the view draws
- * (LookViewport.jsx `scene`). `top`: a banner over the tabs; `line`: the one short help line. `modded`: mod looks or
+ * (LookViewport.jsx `scene`); `gameLook`: the game's own bytes under the mod looks (what the view falls back to for a mod
+ * look it can't draw; default the drawn look). `top`: a banner over the tabs; `line`: the one short help line. `modded`: mod looks or
  * body parts are on, which a preset keeps (the body type tab says so). `id`: the prefix of the Deck's focus ids.
  */
 export function LookEditor({ catalog, look, shown, onPick, disabled = false, keep = null, keepWord = '', base = null, filter = null,
-  id = 'look', mods = {}, kiln = {}, marks = {}, shape = null, parts = null, sceneMods = undefined, top = null, line = null, modded = false }) {
+  id = 'look', mods = {}, kiln = {}, marks = {}, shape = null, parts = null, sceneMods = undefined, gameLook = null, top = null, line = null,
+  modded = false }) {
   useLanguage();
   const env = useEditorEnv();
   const uid = React.useId();
@@ -535,7 +537,8 @@ export function LookEditor({ catalog, look, shown, onPick, disabled = false, kee
   }
   return (
     <div className="ke-le" data-tab={tab}>
-      <LookViewport look={drawn} mods={sceneMods} colors={scene.colors} styles={scene.styles} parts={parts} shape={shape} view={view} onView={setView} deckId={`${id}-view`} />
+      <LookViewport look={drawn} base={gameLook ?? drawn} mods={sceneMods} colors={scene.colors} styles={scene.styles} parts={parts} shape={shape}
+        view={view} onView={setView} deckId={`${id}-view`} />
       <div className="ke-le-side">
         {top}
         <div className="ke-le-tabs" role="tablist" aria-label={t('editor.tabs.appearance')}>
@@ -647,7 +650,7 @@ export default function Appearance({ model, setModel }) {
   return (
     <div className="ke-look">
       <LookEditor catalog={catalog} look={look} shown={shown} onPick={pick} disabled={disabled} id="look" mods={mods} kiln={kiln} marks={marks}
-        shape={model.lookShape} parts={layer?.parts ?? null} sceneMods={sceneMods} modded={!layerEmpty(layer)}
+        shape={model.lookShape} parts={layer?.parts ?? null} sceneMods={sceneMods} gameLook={look} modded={!layerEmpty(layer)}
         top={running ? <Banner tone="warn" title={t('editor.look.closeGame')}>{t('editor.look.closeGameBody')}</Banner> : null} />
     </div>
   );
@@ -681,9 +684,12 @@ export function ProfileLookSummary({ value, onEdit, disabled = false }) {
   const s = profileState(catalog, value ?? {});
   const scene = sceneOf(catalog, s.shown);
   const named = PROFILE_FIELDS.some((f) => value?.[f] != null) || value?.parts != null || value?.shape != null;
+  // the profile's mod looks and body parts, as the full editor (ProfileLook) draws them
+  const sceneMods = Object.fromEntries(PROFILE_FIELDS.filter((f) => isModName(value?.[f])).map((f) => [f, value[f]]));
   return (
     <div className="ke-look-sum" data-testid="profile-look-summary">
-      <LookViewport compact look={s.shown} colors={scene.colors} styles={scene.styles} shape={value?.shape ? { height: value.shape.height ?? 1, width: value.shape.width ?? value.shape.height ?? 1 } : null}
+      <LookViewport compact look={s.shown} mods={sceneMods} parts={value?.parts ?? null} colors={scene.colors} styles={scene.styles}
+        shape={value?.shape ? { height: value.shape.height ?? 1, width: value.shape.width ?? value.shape.height ?? 1 } : null}
         view="body" label={t('editor.look.viewport')} />
       <div className="ke-look-sum-side">
         <p className="k-hint" role="note">{t(s.captured ? 'servers.characters.lookLineCaptured' : 'servers.characters.lookLineOwn')}</p>

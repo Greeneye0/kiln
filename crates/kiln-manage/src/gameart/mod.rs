@@ -23,6 +23,7 @@ pub mod kfc;
 pub mod looks;
 pub mod map;
 pub mod modded;
+pub mod modded_looks;
 pub mod refl;
 pub mod res;
 pub mod texture;

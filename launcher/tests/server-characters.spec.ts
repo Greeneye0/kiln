@@ -1,6 +1,7 @@
 // The launcher's stopped-server file path and its connected Kiln.Admin path. Files are synthetic SV2C
 // containers from mockEditor. No test here starts a game, launches a server or writes a local save.
 import { expect, test, type Page } from "@playwright/test";
+import { syntheticIndex, syntheticModLooks } from "../unit/char-index-fixture";
 
 type Mock = {
   setServer: (opts: { running: boolean }) => void;
@@ -389,6 +390,44 @@ test("appearance: the creator's tiles write names a server reads, over a capture
   await expect.poll(() => file(page, starter)).toMatchObject({ revision: 2, parts: { appearance: { set: { preset: "Preset 02" } } } });
   const again = ((await file(page, starter)) as { parts: { appearance: { set: Record<string, string> } } }).parts.appearance.set;
   expect(again).toEqual({ preset: "Preset 02" });
+});
+
+test("appearance: the profile's small view gives the 3D renderer its mod looks and body parts (synthetic character art)", async ({ page }) => {
+  await open(page);
+  // a SYNTHETIC character art index and mods' looks (unit/char-index-fixture.ts), and a renderer that keeps the small view's scenes
+  await page.evaluate(async ({ index, mods }) => {
+    const parts = await import(/* @vite-ignore */ "/src/editor/kiln/look-parts.js");
+    parts.setLookData({ index, mods });
+    const m = await import(/* @vite-ignore */ "/src/editor/kiln/LookViewport.jsx");
+    const w = window as unknown as { __compact: unknown[]; __off: () => void };
+    w.__compact = [];
+    w.__off = m.registerLookRenderer({
+      name: "scene",
+      mount(_host: HTMLElement, scene: unknown, ctx: { compact: boolean; ready: () => void }) {
+        const keep = (s: unknown) => { if (ctx.compact) w.__compact.push(s); };
+        keep(scene);
+        ctx.ready();
+        return { update: keep, dispose() {} };
+      },
+    });
+  }, { index: syntheticIndex(), mods: syntheticModLooks() });
+  await seed(page, starter, { name: "starter-1", revision: 1, displayName: "Braids", parts: { appearance: { set: {
+    preset: "Preset 07", hair: "character-looks:braids", parts: { hands: "character-looks:claws", neck: "none" } } } } });
+  await select(page, "Starting profiles").selectOption("starter-1");
+  await button(page, "Edit profile").click();
+  await dialog(page).getByRole("button", { name: "Appearance", exact: true }).click();
+  await expect(dialog(page).getByTestId("profile-look-summary")).toBeVisible();
+  type Part = { slot: string; source: string; model: { kind: string; url?: string } };
+  const drawn = () => page.evaluate(() => {
+    const s = (window as unknown as { __compact: { model: unknown }[] }).__compact.at(-1);
+    return (s?.model ?? null) as { parts: Part[]; hidden: string[] } | null;
+  });
+  await expect.poll(async () => (await drawn())?.parts.find((p) => p.slot === "hair")?.source).toBe("mod");
+  const m = (await drawn())!;
+  expect(m.parts.find((p) => p.slot === "hair")!.model).toEqual({ kind: "gltf", url: "modded/looks/character-looks/models/braids.glb", attach: null });
+  expect(m.parts.find((p) => p.slot === "hands")!.model.kind).toBe("gltf");
+  expect(m.hidden).toContain("neck");
+  await page.evaluate(() => (window as unknown as { __off: () => void }).__off());
 });
 
 test("appearance: a profile's body parts and shape load, stay with a picked name, and stay with a preset", async ({ page }) => {
