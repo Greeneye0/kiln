@@ -20,10 +20,10 @@ function files(dir: string): string[] {
 test("every /settings#<anchor> the launcher links to opens its section at its group", () => {
   const anchors = new Set<string>();
   for (const f of files(SRC)) for (const m of readFileSync(f, "utf8").matchAll(/["'`]\/settings#([a-z-]+)/g)) anchors.add(m[1]);
-  expect([...anchors].sort()).toEqual(["nexus", "profiles"]);
+  expect([...anchors].sort()).toEqual(["drawing", "games", "nexus", "profiles"]);
   // and the ones the old page had (Card ids) and the README's map
   for (const [a, section] of [["profiles", "mods"], ["crucible", "mods"], ["library", "mods"], ["nexus", "online"], ["graphics", "graphics"],
-    ["upscalers", "graphics"], ["shroudforge", "game"], ["data-folder", "mods"], ["kiln-json", "advanced"]] as const) {
+    ["upscalers", "graphics"], ["shroudforge", "game"], ["data-folder", "mods"], ["kiln-json", "advanced"], ["games", "game"], ["drawing", "advanced"]] as const) {
     expect(resolveAnchor(a)?.section, a).toBe(section);
     expect(resolveAnchor(a)?.group, a).not.toBeNull();
   }
