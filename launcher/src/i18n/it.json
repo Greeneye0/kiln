@@ -293,6 +293,18 @@
       "powerAura": "Aura curativa"
     }
   },
+  "contextMenu": {
+    "actions": "Azioni",
+    "cut": "Taglia",
+    "paste": "Incolla",
+    "selectAll": "Seleziona tutto",
+    "selectFirst": "Prima seleziona del testo",
+    "browser": "Apri nel browser",
+    "busy": "Attendi la fine dell’operazione in corso",
+    "loaded": "Questo profilo è caricato",
+    "version": "Non sono disponibili altre versioni",
+    "desktop": "Per farlo, apri il launcher desktop"
+  },
   "common": {
     "add": "Aggiungi",
     "back": "Indietro",

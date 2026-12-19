@@ -93,7 +93,7 @@ export default function Catalog() {
       ) : (
         <div className="deck-list deck-scroll" role="list" aria-label={t("deck.app.tabs.catalog")}>
           {p?.mods.map((m) => (
-            <Row key={m.id} id={`cat-${m.id}`} a={t("common.open")} title={m.name} end={end(m)}
+            <Row key={m.id} id={`cat-${m.id}`} menuAction a={t("common.open")} title={m.name} end={end(m)}
               sub={`${m.author}${m.version ? ` · ${m.version}` : ""} · ♥ ${nx.count(m.endorsements)}`} onClick={() => setOpen(m.id)} />
           ))}
           {p && p.total > p.mods.length && <Row id="cat-more" title={t("deck.catalog.more")} dim a={t("deck.dialogs.load")} onClick={() => setPage(page + 1)} />}

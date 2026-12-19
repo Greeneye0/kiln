@@ -206,9 +206,9 @@ function SaveSwitch({ model, saves, open, setOpen, onOpen, disabled }) {
       {open && (
         <div className="k-popover ke-who-pop" role="listbox" aria-label={t('editor.page.characters')}>
           {(saves ?? []).map((s) => (
-            <button key={s.path} type="button" role="option" aria-selected={model?.path === s.path} className="k-menu-item" onClick={() => onOpen(s.path)}>
+            <button key={s.path} type="button" role="option" data-menu-row="" data-menu-action={t('editor.page.open')} aria-selected={model?.path === s.path} className="k-menu-item" onClick={() => onOpen(s.path)}>
               <span style={{ fontWeight: model?.path === s.path ? 700 : 400 }}>{s.name}</span>
-              <span className="k-mono k-muted">{s.file}{s.level !== undefined ? ` · ${t('editor.common.levelN', { n: s.level })}` : ''}</span>
+              <span className="k-mono k-muted" data-menu-copy={s.path}>{s.file}{s.level !== undefined ? ` · ${t('editor.common.levelN', { n: s.level })}` : ''}</span>
               {s.error && <span className="ke-note warn">{s.error}</span>}
             </button>
           ))}
@@ -259,17 +259,17 @@ function Backups({ model, dirty, onClose }) {
           <section key={String(legacy)} data-backup-group={legacy ? 'legacy' : 'matching'}>
             {legacy && <><h3 className="k-sub">{t('editor.backups.legacyTitle')}</h3><p className="k-hint">{t('editor.backups.legacyHint')}</p></>}
             {entries.map((b) => (
-          <div key={b.path} className="ke-bk-row">
+          <div key={b.path} className="ke-bk-row" data-menu-row="">
             <span className="k-sc k-muted">{BACKUP_KIND[b.kind] ? t(BACKUP_KIND[b.kind]) : b.kind}</span>
             <span className="k-num">{dataHora(b.modified)}</span>
-            <span className="k-mono k-ellipsis" title={b.path}>{backupName(b)}</span>
+            <span className="k-mono k-ellipsis" data-menu-copy={b.path} title={b.path}>{backupName(b)}</span>
             {confirm === b.path ? (
               <span className="k-row" style={{ gap: 6, justifyContent: 'flex-end' }}>
                 <Button size="s" variant="ghost" disabled={busy} onClick={() => setConfirm(null)}>{t('editor.page.cancel')}</Button>
                 <Button size="s" variant="danger" disabled={busy} loading={busy} onClick={() => restore(b)}>{busy ? t('editor.backups.restoring') : t('editor.backups.restore')}</Button>
               </span>
             ) : (
-              <span style={{ textAlign: 'right' }}><Button size="s" onClick={() => setConfirm(b.path)} disabled={busy || !!confirm}>{t('editor.backups.restore')}</Button></span>
+              <span style={{ textAlign: 'right' }}><Button size="s" data-menu-action={confirm ? undefined : ""} data-menu-danger="" onClick={() => setConfirm(b.path)} disabled={busy || !!confirm}>{t('editor.backups.restore')}</Button></span>
             )}
           </div>
             ))}

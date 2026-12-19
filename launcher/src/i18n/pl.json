@@ -303,6 +303,18 @@
       "powerAura": "Aura leczenia"
     }
   },
+  "contextMenu": {
+    "actions": "Działania",
+    "cut": "Wytnij",
+    "paste": "Wklej",
+    "selectAll": "Zaznacz wszystko",
+    "selectFirst": "Najpierw zaznacz tekst",
+    "browser": "Otwórz w przeglądarce",
+    "busy": "Poczekaj na zakończenie bieżącego zadania",
+    "loaded": "Ten profil jest wczytany",
+    "version": "Nie ma innej dostępnej wersji",
+    "desktop": "W tym celu otwórz program uruchamiający na komputerze"
+  },
   "common": {
     "add": "Dodaj",
     "back": "Wstecz",

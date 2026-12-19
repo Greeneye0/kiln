@@ -168,7 +168,7 @@ export function ModDetails({
     <aside
       ref={pane}
       id={MOD_DETAILS_ID}
-      className="k-mod-detail"
+      className="k-mod-detail" data-menu-row={inspector ? "" : undefined}
       aria-label={t("mods.details.label", { name: displayTitle })}
       data-testid="mod-details"
       data-mod-key={row.key}>
@@ -461,7 +461,7 @@ export function ModDetails({
                 variant="secondary"
                 data-testid="mod-details-homepage"
                 title={info.homepage}
-                onClick={() => openSafe(info.homepage!)}>
+                data-menu-link={info.homepage} onClick={() => openSafe(info.homepage!)}>
                 {t("mods.details.homepage")}
               </Button>
               <span className="k-mono k-mod-detail-host">{hostOfUrl(info.homepage)}</span>
@@ -474,7 +474,7 @@ export function ModDetails({
                 variant="secondary"
                 data-testid="mod-details-releases"
                 title={info.releases.url}
-                onClick={() => openSafe(info.releases!.url)}>
+                data-menu-link={info.releases.url} onClick={() => openSafe(info.releases!.url)}>
                 {info.releases.provider === "nexus"
                   ? t("mods.details.releasesNexus")
                   : t("mods.details.releasesGithub")}

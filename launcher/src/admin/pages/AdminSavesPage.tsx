@@ -85,7 +85,7 @@ function SavesPage() {
         {s ? (
           <Card title={t("admin.saves.worldSave")}>
             <KeyValue rows={[
-              [t("admin.saves.kvWorld"), <>{rich("admin.saves.worldValue", { world: <span className="k-mono">{String(s.world ?? "-").slice(0, 13)}</span>, revision: <b>{s.revision ?? "-"}</b>, state: s.state ?? "" })}</>],
+              [t("admin.saves.kvWorld"), <>{rich("admin.saves.worldValue", { world: <span className="k-mono" data-menu-copy={s.world ?? undefined}>{String(s.world ?? "-").slice(0, 13)}</span>, revision: <b>{s.revision ?? "-"}</b>, state: s.state ?? "" })}</>],
               [t("admin.saves.kvLastSaved"), <>{fmtAgo(s.lastSaved)} <span className="k-muted">{t("admin.saves.lastSavedDetail", { reason: String(s.lastReason ?? "").toLowerCase(), seconds: Math.round(s.autosaveSeconds ?? 0) })}</span></>],
               [t("admin.saves.kvModData"), <><Badge tone={m[0]}>{s.dataMatch ?? "?"}</Badge> {m[1]} <span className="k-muted">{t("admin.saves.generation", { generation: s.dataGeneration ?? "-" })}</span></>],
               [t("admin.saves.kvSession"), <>{t("admin.saves.written", { written: s.written ?? 0 })}{s.failed ? <b style={{ color: "var(--k-err)" }}>{t("admin.saves.failed", { failed: s.failed })}</b> : null}</>],
@@ -104,7 +104,7 @@ function SavesPage() {
               { key: "n", header: t("admin.saves.colBackup"), render: (b) => <div><Badge tone={b.reason === "Backup" ? "ember" : "idle"}>{b.name}</Badge>{pending === b.folder ? <> <Badge tone="warn">{t("admin.saves.staged")}</Badge></> : null}<div className="k-mono k-muted">{b.folder}</div></div> },
               { key: "r", header: t("admin.saves.colRevision"), width: "90px", align: "right", render: (b) => b.revision ?? "?" },
               { key: "s", header: t("admin.saves.colSize"), width: "150px", align: "right", render: (b) => <span>{b.dataBundles ? t("admin.saves.sizeData", { bytes: fmtBytes(b.bytes), files: b.files, data: b.dataBundles }) : t("admin.saves.size", { bytes: fmtBytes(b.bytes), files: b.files })}</span> },
-              { key: "a", header: "", width: "190px", align: "right", render: (b) => <Button size="s" disabled={pending === b.folder || restore.isPending} onClick={() => stage(b)}>{t("admin.saves.restoreAtNext")}</Button> },
+              { key: "a", header: "", width: "190px", align: "right", render: (b) => <Button size="s" data-menu-action="" data-menu-danger="" title={pending === b.folder ? t("admin.saves.staged") : undefined} disabled={pending === b.folder || restore.isPending} onClick={() => stage(b)}>{t("admin.saves.restoreAtNext")}</Button> },
             ]}
             empty={<EmptyState title={t("admin.saves.empty")} hint={t("admin.saves.emptyHint")} />}
           />

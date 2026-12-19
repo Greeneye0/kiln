@@ -215,7 +215,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
                   { label: t("profilesSettings.folders"), onSelect: () => setFolders(p.id) },
                   { label: t("profilesSettings.savesIsolation"), onSelect: () => setIsolationFor(p) },
                   ...(inst ? packMenu(p.id, inst, upd, game?.id ?? null, qc, p.active.length > 0, () => setUninstall({ id: p.id, instance: inst }), lacking.get(p.id)) : []),
-                  ...(inst ? [] : [{ label: t("common.delete"), danger: true, disabled: p.active.length > 0, onSelect: () => setDel(p) }]),
+                  ...(inst ? [] : [{ label: t("common.delete"), danger: true, disabled: p.active.length > 0, title: p.active.length ? t("contextMenu.loaded") : undefined, onSelect: () => setDel(p) }]),
                 ]} />
               </li>
             );

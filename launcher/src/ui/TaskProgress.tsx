@@ -212,7 +212,7 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
         {running && tk.progress !== null && tk.progress !== undefined && <span className="k-task-pct">{Math.round(tk.progress * 100)}%</span>}
         {running && cancel && <IconButton label={t("ui.taskProgress.cancelTask", { title: tk.title })} size="s" icon={<X />} onClick={() => taskCancel(tk.id).catch((e) => toast.error(e))} />}
       </div>
-      {message && <div className="k-task-msg" title={message}>{message}</div>}
+      {message && <div className="k-task-msg" data-menu-copy={message} title={message}>{message}</div>}
     </div>
   );
 }

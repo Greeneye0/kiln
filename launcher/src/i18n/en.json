@@ -280,6 +280,18 @@
       "powerAura": "Heal aura"
     }
   },
+  "contextMenu": {
+    "actions": "Actions",
+    "cut": "Cut",
+    "paste": "Paste",
+    "selectAll": "Select all",
+    "selectFirst": "Select some text first",
+    "browser": "Open in browser",
+    "busy": "Wait for the current task to finish",
+    "loaded": "This profile is loaded",
+    "version": "No other version is available",
+    "desktop": "Open the desktop launcher to do this"
+  },
   "common": {
     "add": "Add",
     "back": "Back",

@@ -264,6 +264,7 @@ function RentedServerPage({ id }: { id: string }) {
   // built before it: one at a time per server (serverModsModel.ts useModsActing)
   const acting = useModsActing((s) => !!s.ids[id]);
   const canWrite = phase === "ready" && !busy && !plan && !acting;
+  const writeHint = canWrite ? undefined : t("contextMenu.busy");
   // (0.2.0-dev.33.2) update marks from the shared check (read offline until "Check for updates"); Update is one plan
   const checked = useMemo(() => checkTargets(mods, library), [mods, library]);
   const updates = useServerUpdates(checked.entries);
@@ -372,9 +373,9 @@ function RentedServerPage({ id }: { id: string }) {
     const admin = isAdmin(m);
     const e = entryOf(library, m);
     return [
-      { label: m.enabled ? t("servers.mods.menu.off") : t("servers.mods.menu.on"), disabled: !canWrite || (admin && m.enabled), title: admin ? t("servers.mods.adminWhy") : undefined, onSelect: () => void switchOne(m, !m.enabled) },
-      { label: t("servers.mods.menu.updateTo"), disabled: !canWrite || !e || e.versions.length === 0, onSelect: () => updateTo(m) },
-      { label: t("servers.mods.menu.remove"), danger: true, disabled: !canWrite || admin, title: admin ? t("servers.mods.adminWhy") : t("servers.mods.menu.removeHint"), onSelect: () => void removeMods([m]) },
+      { label: m.enabled ? t("servers.mods.menu.off") : t("servers.mods.menu.on"), disabled: !canWrite || (admin && m.enabled), title: admin ? t("servers.mods.adminWhy") : writeHint, onSelect: () => void switchOne(m, !m.enabled) },
+      { label: t("servers.mods.menu.updateTo"), disabled: !canWrite || !e || e.versions.length === 0, title: writeHint ?? (!e?.versions.length ? t("contextMenu.version") : undefined), onSelect: () => updateTo(m) },
+      { label: t("servers.mods.menu.remove"), danger: true, disabled: !canWrite || admin, title: admin ? t("servers.mods.adminWhy") : writeHint ?? t("servers.mods.menu.removeHint"), onSelect: () => void removeMods([m]) },
       { label: t("servers.mods.menu.copyRemote"), sep: true, onSelect: () => void copyText(remotePath(m), t("servers.mods.menu.pathCopied")) },
       { label: t("servers.mods.menu.copyId"), onSelect: () => void copyText(m.id, t("servers.mods.menu.idCopied")) },
     ];
@@ -387,7 +388,7 @@ function RentedServerPage({ id }: { id: string }) {
         <div>
           <h1>{name} <Badge tone="info">{t("servers.runner.rented")}</Badge></h1>
           <p className="k-hint k-row" style={{ gap: 4 }}>
-            <span data-testid="rented-connection">{status?.connection ?? (spec ? `${spec.protocol}://${spec.user}@${spec.host}:${spec.port}${spec.dir}` : "")}</span>
+            <span data-testid="rented-connection" data-menu-copy={spec ? `${spec.host}:${spec.dir}` : status?.connection}>{status?.connection ?? (spec ? `${spec.protocol}://${spec.user}@${spec.host}:${spec.port}${spec.dir}` : "")}</span>
             {spec && <IconButton size="s" label={t("servers.rented.copyFolder")} icon={<Copy />} onClick={() => void copyText(`${spec.host}:${spec.dir}`, t("servers.folder.copied"))} />}
           </p>
         </div>
@@ -400,10 +401,10 @@ function RentedServerPage({ id }: { id: string }) {
       {/* (0.2.0-dev.33.18, peter) the body scrolls under the head (base.css .k-server-body): it was cut off at the window's edge */}
       <div className="k-server-page k-stack k-server-body">
         <Banner tone="info" title={t("servers.rented.hostTitle")}
-          actions={spec?.panelUrl ? <Button size="s" onClick={() => void api.appOpenUrl(spec.panelUrl!)} data-testid="rented-panel">{t("servers.rented.openPanel")}</Button> : undefined}>
+          actions={spec?.panelUrl ? <Button size="s" data-menu-link={spec.panelUrl} onClick={() => void api.appOpenUrl(spec.panelUrl!)} data-testid="rented-panel">{t("servers.rented.openPanel")}</Button> : undefined}>
           {t("servers.rented.hostText")}
           {status?.kilnwarden && <> {status.kilnwardenUrl ? t("servers.rented.kilnwardenAt", { version: status.kilnwarden }) : t("servers.rented.kilnwarden", { version: status.kilnwarden })}
-            {status.kilnwardenUrl && <> <Button size="s" variant="ghost" onClick={() => void api.appOpenUrl(status.kilnwardenUrl!)} data-testid="rented-kilnwarden">{t("servers.rented.openKilnwarden")}</Button></>}</>}
+            {status.kilnwardenUrl && <> <Button size="s" variant="ghost" data-menu-link={status.kilnwardenUrl} onClick={() => void api.appOpenUrl(status.kilnwardenUrl!)} data-testid="rented-kilnwarden">{t("servers.rented.openKilnwarden")}</Button></>}</>}
         </Banner>
         {phase === "reading" && !status && <Skeleton lines={4} />}
         {phase === "failed" && <Banner tone="err" title={failure?.title ?? t("servers.rented.failed")} actions={<Button size="s" onClick={() => void read()}>{t("servers.activity.tryAgain")}</Button>}>{failure?.text}</Banner>}
@@ -492,7 +493,7 @@ function RentedServerPage({ id }: { id: string }) {
                     <li key={b.name} className="k-list-item">
                       <span><strong>{b.title}</strong> <span className="k-hint">{b.created}</span></span>
                       <span className="k-spacer" />
-                      <Button size="s" variant="ghost" disabled={busy} onClick={() => void ask({ kind: "restore", backup: b.name })}>{t("servers.rented.backups.putBack")}</Button>
+                      <Button size="s" variant="ghost" data-menu-action="" data-menu-danger="" disabled={busy} onClick={() => void ask({ kind: "restore", backup: b.name })}>{t("servers.rented.backups.putBack")}</Button>
                     </li>
                   ))}
                 </ul>

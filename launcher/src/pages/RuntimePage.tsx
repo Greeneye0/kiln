@@ -127,7 +127,7 @@ export default function RuntimePage() {
       const repair = !st?.repairBlocked && b.version === current && (missing.length > 0 || damaged);
       const word = repair ? t(damaged ? "runtime.repair" : "runtime.reinstall") : b.version === current ? t("runtime.installed") : !current ? t("common.install") : older ? t("runtime.rollBack") : t("common.update");
       return (
-        <Button size="s" disabled={(b.version === current && !repair) || running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(b) : setPick({ bundle: b, mode: "install" }))}>{word}</Button>
+        <Button size="s" data-menu-action="" title={b.version === current && !repair ? t("runtime.installed") : partsBusyReason} disabled={(b.version === current && !repair) || running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(b) : setPick({ bundle: b, mode: "install" }))}>{word}</Button>
       );
     } },
   ];
@@ -170,7 +170,7 @@ export default function RuntimePage() {
             {!files.sfUpdater && files.dll && <>{t("runtime.filesMissingAntivirus", { count: files.missing.length })} </>}
             {st?.repairBlocked ? null : installedBundle ? t("runtime.filesMissingRepair", { count: files.missing.length }) : t("runtime.filesMissingNoBundle", { count: files.missing.length, version: current ?? "" })}
             {((!files.sfUpdater && files.dll) || (files.sfUpdater && files.otherDll)) && (
-              <> <button type="button" className="k-link" onClick={() => void api.appOpenUrl(ANTIVIRUS_DOCS).catch((e) => toast.error(e))}>{t("runtime.antivirusHelp")}</button></>
+              <> <button type="button" className="k-link" data-menu-link={ANTIVIRUS_DOCS} onClick={() => void api.appOpenUrl(ANTIVIRUS_DOCS).catch((e) => toast.error(e))}>{t("runtime.antivirusHelp")}</button></>
             )}
           </div>
           {/* an antivirus that deletes GreenEye support after every update (Kaspersky): leave the part out instead. Only

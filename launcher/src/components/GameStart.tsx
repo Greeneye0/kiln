@@ -93,7 +93,7 @@ export function StartModal({ game, open, onClose, added }: { game: GameInstall; 
   return (
     <Modal open={open} onClose={onClose} title={added ? t("gameStart.titleAdded") : t("gameStart.title")}
       footer={<>
-        <button type="button" className="k-link" style={{ marginRight: "auto" }} onClick={openStartDocs}>{t("gameStart.docs")}</button>
+        <button type="button" className="k-link" style={{ marginRight: "auto" }} data-menu-link={CUSTOM_FOLDERS_DOCS} onClick={openStartDocs}>{t("gameStart.docs")}</button>
         <Button variant="ghost" onClick={onClose}>{added ? t("gameStart.later") : t("common.cancel")}</Button>
         <Button variant="primary" disabled={!s || (mode === "direct" && runner === CUSTOM && !customRunner.trim()) || (mode === "direct" && !ownPrefix && !prefix.trim())}
           loading={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
@@ -191,12 +191,12 @@ export function UnknownBuild({ build, compact }: { build: BuildCheck | null | un
   if (compact) {
     return (
       <span className="k-item-sub" style={{ color: "var(--k-warn)" }} data-testid="unknown-build" title={tip}>
-        {text} <button type="button" className="k-link" onClick={openStartDocs}>{t("gameStart.readMore")}</button>
+        {text} <button type="button" className="k-link" data-menu-link={CUSTOM_FOLDERS_DOCS} onClick={openStartDocs}>{t("gameStart.readMore")}</button>
       </span>
     );
   }
   return (
-    <Banner tone="warn" title={t("gameStart.unknownBuildTitle")} actions={<Button size="s" onClick={openStartDocs}>{t("gameStart.readMore")}</Button>}>
+    <Banner tone="warn" title={t("gameStart.unknownBuildTitle")} actions={<Button size="s" data-menu-link={CUSTOM_FOLDERS_DOCS} onClick={openStartDocs}>{t("gameStart.readMore")}</Button>}>
       <span data-testid="unknown-build" title={tip}>{text}</span>
     </Banner>
   );

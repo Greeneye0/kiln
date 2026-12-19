@@ -113,7 +113,7 @@ export function useCheckNow() {
 export function NexusVersionsLink() {
   return (
     <button type="button" className="k-link" data-testid="nexus-page" title={NEXUS_PAGE}
-      onClick={() => api.appOpenUrl(NEXUS_PAGE).catch(() => toast.error({ code: "internal", message: t("updateSettings.openFailed") }))}>
+      data-menu-link={NEXUS_PAGE} onClick={() => api.appOpenUrl(NEXUS_PAGE).catch(() => toast.error({ code: "internal", message: t("updateSettings.openFailed") }))}>
       Nexus Mods
     </button>
   );
@@ -124,7 +124,7 @@ export function NexusTestBuildsLink() {
   const t = useT();
   return (
     <button type="button" className="k-link" data-testid="nexus-test-builds" title={DIRECT_DOWNLOAD_PAGE}
-      onClick={() => api.appOpenUrl(DIRECT_DOWNLOAD_PAGE).catch(() => toast.error({ code: "internal", message: t("updateSettings.openFailed") }))}>
+      data-menu-link={DIRECT_DOWNLOAD_PAGE} onClick={() => api.appOpenUrl(DIRECT_DOWNLOAD_PAGE).catch(() => toast.error({ code: "internal", message: t("updateSettings.openFailed") }))}>
       {t("updateSettings.downloadPage")}
     </button>
   );

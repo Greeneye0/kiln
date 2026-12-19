@@ -292,6 +292,9 @@ export function LibraryPane({ server, rows: found, all, total, loading, q, onQ, 
               const name = r.entry.name;
               // Add, or Update when the row's version comes after the server's (0.2.0-dev.33.2: newer, not just other); another
               // version the row's is not newer than goes on only from the menu
+              const blocked = disabled ? t("contextMenu.busy") : r.state === "notNeeded" ? t("servers.mods.lib.notNeeded") : undefined;
+              const addHint = blocked ?? (r.state === "same" ? t("servers.mods.lib.onServer") : !r.version ? t("contextMenu.version") : undefined);
+              const versionsHint = blocked ?? (r.entry.versions.length < 2 ? t("contextMenu.version") : undefined);
               const can = !disabled && r.state !== "notNeeded" && r.state !== "same" && !!r.version;
               const button = can && (r.state === "add" || r.state === "newer");
               // the version of the server's copy that loads, as the comparison read it
@@ -301,8 +304,9 @@ export function LibraryPane({ server, rows: found, all, total, loading, q, onQ, 
               const open = (path: string, base?: string) => () => { void api.appOpenPath(path, base).catch((e) => toast.error(e, t("servers.folder.openFailed"))); };
               const items: MenuItem[] = [
                 { label: r.state === "newer" ? t("servers.mods.lib.updateTo", { version: r.version?.version ?? "" })
-                  : r.state === "other" ? t("servers.mods.version.use", { version: r.version?.version ?? "" }) : t("servers.mods.lib.addTo", { server }), disabled: !can, onSelect: () => onAdd([r]) },
-                { label: t("servers.mods.lib.anotherVersion"), disabled: disabled || r.state === "notNeeded" || r.entry.versions.length < 2, onSelect: () => onVersions(r) },
+                  : r.state === "other" ? t("servers.mods.version.use", { version: r.version?.version ?? "" }) : t("servers.mods.lib.addTo", { server }),
+                  disabled: !can, title: addHint, onSelect: () => onAdd([r]) },
+                { label: t("servers.mods.lib.anotherVersion"), disabled: disabled || r.state === "notNeeded" || r.entry.versions.length < 2, title: versionsHint, onSelect: () => onVersions(r) },
                 { label: t("servers.mods.lib.show"), sep: true, onSelect: () => onShow(r) },
                 // the mod's copy in the server's mods folder, when it is there and on this PC; the Library copy always (its
                 // tooltip says why it is the only one)
@@ -468,7 +472,7 @@ export function VersionDialog({ title, name, choices, onPick, onClose }: {
               onClick={() => setSel(v.hash)}>
               <span className="k-version-num k-mono">{v.version}</span>
               <span className="k-hint">{t("servers.mods.version.imported", { ago: fmtAgo(v.imported) })}{v.side ? `, ${t(`servers.mods.side.${v.side}`)}` : ""}</span>
-              <span className="k-mono k-muted" title={v.hash}>+{shortHash(v.hash)}</span>
+              <span className="k-mono k-muted" data-menu-copy={v.hash} title={v.hash}>+{shortHash(v.hash)}</span>
               {current && <span className="k-word-sm k-tone-ok">{t("servers.mods.version.current")}</span>}
               {v.kept && <span className="k-word-sm k-tone-idle">{t("servers.mods.version.kept")}</span>}
             </button>

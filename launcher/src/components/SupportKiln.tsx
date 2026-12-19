@@ -13,7 +13,7 @@ export function SupportKiln() {
   return (
     <div data-testid="support-kiln" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 14px", marginTop: 12 }}>
       <p className="k-hint" style={{ margin: 0, maxWidth: "52ch" }}>{t("about.supportText")}</p>
-      <Button size="s" data-testid="support-kiln-link" title={KOFI_PAGE} onClick={() => void api.appOpenUrl(KOFI_PAGE).catch((e) => toast.error(e))}>
+      <Button size="s" data-testid="support-kiln-link" title={KOFI_PAGE} data-menu-link={KOFI_PAGE} onClick={() => void api.appOpenUrl(KOFI_PAGE).catch((e) => toast.error(e))}>
         {t("about.supportKiln")}
       </Button>
     </div>

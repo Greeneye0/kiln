@@ -212,14 +212,14 @@ function ServerHead({ id, live }: { id: string; live: boolean }) {
   const canStop = busy === "start" || (!busy && up);
   const items: MenuItem[] = [
     // SteamCMD updates a folder on this PC: not a Steam library install (Steam does), not a remote server
-    ...(s?.runner !== "steam" && !remote ? [{ label: t("servers.head.updateGame"), disabled: !!busy || state === "starting" || state === "stopping", onSelect: updateGame }] : []),
-    ...(!remote ? [{ label: kiln ? t("servers.head.updateKilnMenu") : t("servers.head.installKilnMenu"), disabled: !!busy || state === "starting" || state === "stopping", onSelect: () => setDeploy(true) }] : []),
+    ...(s?.runner !== "steam" && !remote ? [{ label: t("servers.head.updateGame"), disabled: !!busy || state === "starting" || state === "stopping", title: busy || state === "starting" || state === "stopping" ? t("contextMenu.busy") : undefined, onSelect: updateGame }] : []),
+    ...(!remote ? [{ label: kiln ? t("servers.head.updateKilnMenu") : t("servers.head.installKilnMenu"), disabled: !!busy || state === "starting" || state === "stopping", title: busy || state === "starting" || state === "stopping" ? t("contextMenu.busy") : undefined, onSelect: () => setDeploy(true) }] : []),
     ...(s?.dir && !remote ? [{ label: t("servers.folder.open"), onSelect: () => openServerPath(s.dir!) }] : []),
     ...(live ? transportItems(id) : []),
-    { label: t("servers.head.removeMenu"), danger: true, disabled: !!st.data?.pid || !!busy, onSelect: () => setRemoving(true) },
+    { label: t("servers.head.removeMenu"), danger: true, disabled: !!st.data?.pid || !!busy, title: st.data?.pid ? t("servers.mods.stopFirst") : busy ? t("contextMenu.busy") : undefined, onSelect: () => setRemoving(true) },
   ];
   return (
-    <header className="k-page-head k-server-head">
+    <header className="k-page-head k-server-head" data-menu-row="">
       <div className="k-server-name" style={{ minWidth: 0 }}>
         <h1 className="k-page-title k-server-title">
           {s ? (

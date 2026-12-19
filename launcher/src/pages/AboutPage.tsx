@@ -121,7 +121,7 @@ export default function AboutPage() {
             <div className="k-list">
               {rows.map((r) => (
                 <div key={r.project} className="k-list-item" style={{ alignItems: "baseline", flexWrap: "wrap", rowGap: 0, padding: "8px 0" }}>
-                  {r.url ? <button type="button" className="k-link" style={{ fontSize: 17 }} onClick={() => api.appOpenUrl(r.url!).catch(() => {})}>{r.project}</button> : <span className="k-item-title">{r.project}</span>}
+                  {r.url ? <button type="button" className="k-link" style={{ fontSize: 17 }} data-menu-link={r.url} onClick={() => api.appOpenUrl(r.url!).catch(() => {})}>{r.project}</button> : <span className="k-item-title">{r.project}</span>}
                   <span className="k-muted" style={{ fontSize: 15 }}>{r.who}</span>
                   <span className="k-hint" style={{ flexBasis: "100%" }}>{r.what}</span>
                 </div>

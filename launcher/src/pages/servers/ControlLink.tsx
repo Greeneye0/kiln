@@ -32,7 +32,7 @@ export function PinCard({ pin, was, onTrust, onCancel, trustLabel }: { pin: stri
         <Button size="s" variant={was ? "danger" : "primary"} onClick={onTrust} data-testid="control-trust">{trustLabel ?? t("servers.control.pin.trust")}</Button></> : undefined}>
       <div className="k-stack" style={{ gap: 6 }} data-testid="control-pin-card">
         <span>{was ? t("servers.control.pin.changedText") : t("servers.control.pin.text")}</span>
-        <code className="k-mono k-control-pin" data-testid="control-pin" title={pin}>
+        <code className="k-mono k-control-pin" data-testid="control-pin" data-menu-copy={pin} title={pin}>
           <span className="k-muted">sha256//</span>{pinGroups(pin).map((g, i) => <span key={i} className="k-control-pin-group">{g}</span>)}
         </code>
         {was && <span>{t("servers.control.pin.was")} <code className="k-mono" data-testid="control-pin-was">{was}</code></span>}

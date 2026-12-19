@@ -11,7 +11,7 @@ import { Activity, BookOpen, ChevronDown, Compass, FileText, Gamepad2, Info, Lay
 import { useAppInfo, useBackendEvents, useNexusEnabled, useSettings, useWindowActive } from "../api/hooks";
 import { isTauri } from "../api/commands";
 import { mockFallbackActive, useMockFallback } from "../api/fallback";
-import { Lockup, Mark, PlayGlyph, Skeleton, Splash, TaskTray, Toaster, useRowContextMenu, useTaskFeed } from "../ui";
+import { Lockup, Mark, PlayGlyph, Skeleton, Splash, TaskTray, Toaster, useTaskFeed } from "../ui";
 import { EASE_SPRING, animateGated, glimmerProps, staggerStyle, stopMotion, useExitGhost } from "../ui/motion";
 import { GameArtAuto } from "../components/GameArt";
 import { switchUi } from "../deck/mode";
@@ -603,7 +603,6 @@ export function AppShell() {
   useTaskFeed();
   useBackendEvents();
   useAutoDetect();
-  useRowContextMenu();
   const addMods = useAddMods();
   const ctl = usePlayControlSource();
   // browser-mock mode only (never in the app): tests start the game through this control's own start path, the one

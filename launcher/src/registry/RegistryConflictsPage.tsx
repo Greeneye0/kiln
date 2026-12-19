@@ -52,7 +52,7 @@ function RegistryFor({ gameId }: { gameId: string }) {
         {stale && <Banner tone="warn" title={t("registry.stale")}>{t("registry.staleBody", { reason: stale })}</Banner>}
         <Card title={t("registry.snapshot")} sub={t("registry.snapshotSub", { time: new Date(r.written).toLocaleString(language), generation: r.generation, phase: r.phase })}>
           <p>{t("registry.baseOrigin", { origin: r.baseOrigin })}</p><p>{t("registry.archiveWriter", { writer: r.baseWriter })}</p>
-          {r.journal && <p className="registry-journal">{r.journal}</p>}
+          {r.journal && <p className="registry-journal" data-menu-copy={r.journal}>{r.journal}</p>}
           {!r.verified && <Banner tone="warn" title={t("registry.unverified")}>{t("registry.unverifiedBody")}</Banner>}
           <p className="registry-hint">{t("registry.certaintyHint")}</p>
         </Card>
@@ -116,7 +116,7 @@ function Rows<T>({ rows, render, empty }: { rows: T[]; render: (row: T, index: n
 /** An entry as a row shows it (owner 11-29, 10:20 pm): its name, the id only on a hover; the id itself when the report gives
  * no name (an older Kiln) or the page shows ids. Never an id line under the name. */
 function EntryName({ id, name }: { id: string; name: string }) {
-  return name ? <span className="registry-name" title={id} data-testid="registry-name">{name}</span> : <>{id}</>;
+  return name ? <span className="registry-name" data-menu-copy={id} title={id} data-testid="registry-name">{name}</span> : <span data-menu-copy={id}>{id}</span>;
 }
 
 /** A refused edit's place: registry, the entry's name and the field; as the report writes it without a name. */
@@ -290,7 +290,7 @@ function RegistryReplayCard({ gameId, rows }: { gameId: string; rows: RegistryRe
     {opt.error && <Banner tone="warn" title={t("registry.replay.notSaved")}>{errorText(opt.error)}</Banner>}
     {saved && !opt.error && <p className="registry-hint" data-testid="registry-replay-saved">{t("registry.replay.saved")}</p>}
     <Rows rows={rows} empty={t("registry.replay.none")} render={(x, i) => <article key={i} className="registry-line">
-      <p className="registry-journal" data-testid="registry-replay">{x.line}</p>
+      <p className="registry-journal" data-menu-copy={x.line} data-testid="registry-replay">{x.line}</p>
       {x.who && <Toggle checked={chosen[x.who] ?? (file.data ? file.data[x.who] === true : x.optIn)} disabled={!file.data || opt.isPending}
         onChange={on => { setSaved(false); setChosen(c => ({ ...c, [x.who]: on })); opt.mutate({ who: x.who, on }); }} label={t("registry.replay.toggle")}
         aria-label={t("registry.replay.toggleFor", { who: x.who })} />}

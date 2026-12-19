@@ -24,8 +24,8 @@ export function PrivacyDialog() {
   return (
     <Modal open onClose={() => ui.setPrivacy(false)} title={t("community.privacy.title")} width={640}
       footer={<>
-        <button type="button" className="k-link" style={{ marginRight: "auto" }} data-testid="kc-privacy-page" onClick={() => open(PRIVACY_URL)}>{t("community.privacy.page")}</button>
-        <button type="button" className="k-link" style={{ marginRight: 12 }} data-testid="kc-terms" onClick={() => open(TERMS_URL)}>{t("community.privacy.terms")}</button>
+        <button type="button" className="k-link" style={{ marginRight: "auto" }} data-testid="kc-privacy-page" data-menu-link={PRIVACY_URL} onClick={() => open(PRIVACY_URL)}>{t("community.privacy.page")}</button>
+        <button type="button" className="k-link" style={{ marginRight: 12 }} data-testid="kc-terms" data-menu-link={TERMS_URL} onClick={() => open(TERMS_URL)}>{t("community.privacy.terms")}</button>
         <Button variant="primary" onClick={() => ui.setPrivacy(false)}>{t("common.close")}</Button>
       </>}>
       <div className="k-stack kc-privacy" style={{ gap: 14 }} data-testid="kc-privacy">

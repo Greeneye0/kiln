@@ -12,6 +12,7 @@ import { rich, useT } from "../i18n";
 // ---------------------------------------------------------------- buttons and rows
 
 export interface DeckButtonProps {
+  "data-menu-link"?: string | null;
   children: ReactNode;
   onClick?: () => void;
   primary?: boolean;
@@ -33,7 +34,7 @@ export interface DeckButtonProps {
 export function DeckButton({ children, onClick, primary, danger, disabled, a, id, autoFocus, className, pressed, title, ...rest }: DeckButtonProps) {
   return (
     <button type="button" className={"deck-btn" + (primary ? " primary" : "") + (danger ? " danger" : "") + (pressed ? " on" : "") + (className ? ` ${className}` : "")}
-      disabled={disabled} onClick={onClick} data-deck-a={a} data-deck-id={id} data-deck-autofocus={autoFocus ? "" : undefined} aria-label={rest["aria-label"]}
+      disabled={disabled} onClick={onClick} data-deck-a={a} data-deck-id={id} data-deck-autofocus={autoFocus ? "" : undefined} aria-label={rest["aria-label"]} data-menu-link={rest["data-menu-link"]}
       aria-pressed={pressed === undefined ? undefined : pressed} title={title}>
       {children}
     </button>
@@ -41,6 +42,10 @@ export function DeckButton({ children, onClick, primary, danger, disabled, a, id
 }
 
 export interface RowProps {
+  /** Right click can offer this row’s ordinary A action. Never used for a hold. */
+  menuAction?: boolean | "danger";
+  subCopy?: string;
+  "data-menu-link"?: string | null;
   title: ReactNode;
   sub?: ReactNode;
   /** Right side: a state word, a size. */
@@ -62,15 +67,16 @@ export interface RowProps {
 }
 
 /** One line of a list: the whole row is the button. */
-export function Row({ title, sub, end, lit, onClick, onFocus, a, id, path, disabled, dim, icon, autoFocus, ...rest }: RowProps) {
+export function Row({ title, sub, end, lit, onClick, onFocus, a, id, path, disabled, dim, icon, autoFocus, menuAction, subCopy, ...rest }: RowProps) {
   return (
     <button type="button" className={"deck-row" + (dim ? " dim" : "") + (lit === undefined ? "" : lit ? " lit" : " out")} onClick={onClick} onFocus={onFocus}
-      disabled={disabled} data-deck-a={a} data-deck-id={id} data-deck-path={path} data-deck-autofocus={autoFocus ? "" : undefined} aria-label={rest["aria-label"]}>
+      disabled={disabled} data-deck-a={a} data-deck-id={id} data-deck-path={path} data-menu-action={menuAction ? a : undefined} data-menu-row={menuAction ? "" : undefined}
+      data-menu-danger={menuAction === "danger" ? "" : undefined} data-deck-autofocus={autoFocus ? "" : undefined} aria-label={rest["aria-label"]} data-menu-link={rest["data-menu-link"]}>
       {lit !== undefined && <span className="deck-flame" aria-hidden><i /></span>}
       {icon && <span className="deck-row-icon" aria-hidden>{icon}</span>}
       <span className="deck-row-main">
         <span className="deck-row-title">{title}</span>
-        {sub && <span className="deck-row-sub">{sub}</span>}
+        {sub && <span className="deck-row-sub" data-menu-copy={subCopy}>{sub}</span>}
       </span>
       {end && <span className="deck-row-end">{end}</span>}
     </button>
@@ -247,7 +253,7 @@ export function HoldButton({ children, onConfirm, disabled, id }: { children: Re
   return (
     <button ref={ref} type="button" className={"deck-btn danger deck-hold" + (since !== null ? " holding" : "")} disabled={disabled} data-deck-hold="" data-deck-a={t("deck.ui.hold")} data-deck-id={id}
       style={{ ["--hold" as string]: `${HOLD_MS}ms` }}
-      onPointerDown={() => hold(true)} onPointerUp={() => hold(false)} onPointerLeave={() => hold(false)}
+      onPointerDown={e => { if (e.button === 0) hold(true); }} onPointerUp={() => hold(false)} onPointerLeave={() => hold(false)}
       onPointerCancel={() => hold(false)} onBlur={() => hold(false)}
       onClick={(e) => e.preventDefault()}>
       <span className="deck-hold-fill" aria-hidden />

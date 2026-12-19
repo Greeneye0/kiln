@@ -84,7 +84,7 @@ export function LogsFor({ target, folder, embedded, mod, health, tabs: wanted = 
   const openFolder = openPath && <Button onClick={() => api.appOpenPath(openPath).catch((e) => toast.error(e))}>{t("logs.openFolder")}</Button>;
   const body = (
     <>
-      {!embedded && <PageHeader title={t("logs.title")} sub={say} actions={openFolder} />}
+      {!embedded && <PageHeader title={t("logs.title")} sub={file && isFile ? <span data-menu-copy={file.path ?? file.name}>{say}</span> : say} actions={openFolder} />}
       <SupportReport target={target} compact={embedded} />
       {tabs.length > 1 && <Tabs aria-label={t("logs.tabsLabel")} value={tab} onChange={setTab} items={tabs.map((tb) => ({ id: tb, label: tabLabel(t, tb), count: tb === "mods" ? mods.length : undefined }))} />}
       {files.error ? <EmptyState title={t("logs.unreadable")} hint={errorText(files.error)} /> : files.isLoading ? <Skeleton /> : (
@@ -96,7 +96,7 @@ export function LogsFor({ target, folder, embedded, mod, health, tabs: wanted = 
         ) : tab === "crash" ? <Crashes target={target} /> : tab === "ticks" ? <TickStats target={target} fill /> : tab === "kiln" && healthOn ? health!.view : (
           <>
             <div className="k-console-bar">
-              {embedded && <span className="k-mono" style={{ color: "var(--k-text-1)" }} title={file?.path}>{file ? file.name.split("/").pop() : t("logs.noFile")}</span>}
+              {embedded && <span className="k-mono" style={{ color: "var(--k-text-1)" }} data-menu-copy={file?.path} title={file?.path}>{file ? file.name.split("/").pop() : t("logs.noFile")}</span>}
               {tabFiles.length > 1 && <Select aria-label={t("logs.fileLabel")} value={file?.name ?? ""} onChange={(n) => setChosen({ ...chosen, [tab]: n })}
                 options={tabFiles.map((m) => ({ value: m.name, label: m.name.split("/").pop() ?? m.name }))} style={{ height: 32, width: 220 }} />}
               <div className="k-seg">

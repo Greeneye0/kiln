@@ -56,7 +56,7 @@ export default function DeckCommunity() {
               <div className="deck-list">
                 {posts.data!.map((p) => {
                   const w = statusWord(p);
-                  return <Row key={p.id} id={`post-${p.id}`} title={p.title} a={t("common.open")}
+                  return <Row key={p.id} menuAction id={`post-${p.id}`} title={p.title} a={t("common.open")}
                     sub={p.lastReply ? t("community.posts.lastReply", { name: p.lastReply.name, ago: ago(p.lastReply.at) }) : t("community.posts.noReply", { ago: ago(p.created) })}
                     end={<Word tone={w.tone}>{t(`community.posts.status.${w.key}`)}</Word>} onClick={() => setPost(p)} />;
                 })}
@@ -66,7 +66,7 @@ export default function DeckCommunity() {
             <div className="deck-label kdc-head">{t("community.reports.title")}</div>
             {off && <p className="deck-note">{t("community.reports.off")}</p>}
             {!reports.data?.length ? <p className="deck-note">{t("community.reports.empty")}</p> : <div className="deck-list">
-              {reports.data.map((p) => { const w = statusWord(p); return <Row key={p.id} id={`report-${p.id}`} title={<span title={p.reportId}>{p.title}</span>} sub={reportLine(p)}
+              {reports.data.map((p) => { const w = statusWord(p); return <Row key={p.id} menuAction id={`report-${p.id}`} title={<span title={p.reportId}>{p.title}</span>} sub={reportLine(p)}
                 end={<Word tone={p.gone ? "idle" : w.tone}>{t(p.gone ? "community.reports.gone" : `community.posts.status.${w.key}`)}</Word>} a={t("community.reports.read")} onClick={() => useCommunityUi.getState().setReport(p.id)} />; })}
             </div>}
           </>}
@@ -75,7 +75,7 @@ export default function DeckCommunity() {
           <div className="deck-label kdc-head">{t("community.deck.discord")}</div>
           <div className="deck-list">
             <DeckSignInRow />
-            <Row id="join" title={acct?.member ? t("community.openDiscord") : t("community.join")} sub={t("community.deck.joinSub")} a={t("common.open")} onClick={() => setJoin(true)} />
+            <Row id="join" menuAction title={acct?.member ? t("community.openDiscord") : t("community.join")} sub={t("community.deck.joinSub")} a={t("common.open")} onClick={() => setJoin(true)} />
             <DeckPresenceRow />
             <DeckTesterRow />
             <DeckPrivacyRow />

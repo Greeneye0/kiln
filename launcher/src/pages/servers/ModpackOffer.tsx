@@ -132,7 +132,7 @@ export default function ModpackOffer({ gameId, lastServer, open, onClose }: { ga
             [t("servers.modpackOffer.modpack"), `${pack.name ?? "-"} ${pack.version ?? ""}`],
             [t("servers.modpackOffer.from"), <span className="k-mono">{pack.url}</span>],
             [t("servers.modpackOffer.size"), pack.size != null ? fmtBytes(pack.size) : t("servers.modpackOffer.unknown")],
-            ["sha256", <span className="k-mono">{shortHash(pack.sha256)}</span>],
+            ["sha256", <span className="k-mono" data-menu-copy={pack.sha256}>{shortHash(pack.sha256)}</span>],
           ]} />
           {preview.isLoading ? <Skeleton lines={2} /> : preview.error ? <Banner tone="err" title={t("servers.modpackOffer.cannotCheck")}>{errorText(preview.error)}</Banner> : p && (
             <div className="k-hint">

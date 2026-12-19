@@ -177,7 +177,7 @@ export function RentedLinkDialog({ open, onClose, editing }: { open: boolean; on
         <Field label={t("servers.rented.link.limit")} hint={t("servers.rented.link.limitHint")}>
           <NumberInput value={f.limitKib} integer min={0} max={1_000_000} onCommit={(v) => set("limitKib", v)} />
         </Field>
-        {pin && <p className="k-hint" data-testid="rented-pinned">{t("servers.rented.link.pinned", { fingerprint: pin.fingerprint })}</p>}
+        {pin && <p className="k-hint" data-testid="rented-pinned" data-menu-copy={pin.fingerprint}>{t("servers.rented.link.pinned", { fingerprint: pin.fingerprint })}</p>}
         {f.protocol !== "sftp" && f.port === defaultPort("sftp") && <p className="k-hint">{t("servers.rented.link.port22Hint")}</p>}
       </div>
     </Modal>

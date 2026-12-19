@@ -21,6 +21,7 @@ import { startWords } from "../shell/startProgress";
 import { cancelForgeEggs, deckPadPress, quenchMasterwork, useForgeEggs } from "../shell/forgeEggs";
 import { QuitDialog } from "./dialogs";
 import { DeckFire, deckFire, wakeDeckFire } from "./Fire";
+import { menuPress } from "../ui/Menu";
 import { focusable, focusFirst, move } from "./focus";
 import { createFocusRing, KEEP_FOCUS_OBSERVE, ringMode, type FocusRing } from "./focusRing";
 import { flashGlyph, inactive, pillPlace, pressButton, pressDown, refuse, slideFor, tabSlide, type Held, type SlideAsk } from "./deckMotion";
@@ -146,6 +147,7 @@ function useKeepFocus(root: React.RefObject<HTMLDivElement | null>) {
       const a = document.activeElement;
       const scope = topLayer()?.el.current ?? root.current;
       if (!scope || scope.hasAttribute("inert") || scope.closest("[inert]")) return;
+      if (a?.closest(".k-action-menu")) return;
       if (a instanceof HTMLElement && scope.contains(a) && focusable(a)) return;
       focusFirst(scope);
     };
@@ -320,6 +322,9 @@ export default function DeckApp() {
   };
 
   const press = (p: Press) => {
+    // Releases still end held controls. A popup consumes presses before the layer below it.
+    if (p.pressed && menuPress(p.button === "up" ? "ArrowUp" : p.button === "down" ? "ArrowDown"
+      : p.button === "a" ? "Enter" : p.button === "b" ? "Escape" : "")) return;
     const top = topLayer();
     const scope = top?.el.current ?? root.current;
     if (!scope) return;

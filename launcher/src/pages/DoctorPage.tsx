@@ -147,12 +147,12 @@ function DoctorFor({ game }: { game: GameInstall }) {
       return null;
     }
     if (fix.kind !== "doctor") {
-      if (fix.kind === "page") return <Button onClick={() => navigate(fix.page ?? "/")}>{t("doctor.openPlay")}</Button>;
+      if (fix.kind === "page") return <Button data-menu-action="" onClick={() => navigate(fix.page ?? "/")}>{t("doctor.openPlay")}</Button>;
       const to = fix.kind === "runtime-update" ? "/runtime" : `/runtime?repair=1&game=${encodeURIComponent(game.id)}`;
-      return <Button onClick={() => navigate(to)}>{t("doctor.openRuntime")}</Button>;
+      return <Button data-menu-action="" onClick={() => navigate(to)}>{t("doctor.openRuntime")}</Button>;
     }
     return (
-      <Button variant="primary" disabled={!!fix.blocked || busy !== null} onClick={() => setAsking(f)} aria-label={t("doctor.fixAria", { title: words(t, f).title })}>
+      <Button variant="primary" data-menu-action={t("doctor.fix")} title={fix.blocked ?? undefined} disabled={!!fix.blocked || busy !== null} onClick={() => setAsking(f)} aria-label={t("doctor.fixAria", { title: words(t, f).title })}>
         {busy === f.id ? <Spinner /> : t("doctor.fix")}
       </Button>
     );
@@ -183,7 +183,7 @@ function DoctorFor({ game }: { game: GameInstall }) {
           ) : findings.map((f) => {
             const w = words(t, f);
             return (
-              <Card key={f.id} data-finding={f.id} title={<span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}>
+              <Card key={f.id} data-finding={f.id} data-menu-row="" title={<span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}>
                 <StatusPill tone={TONE[f.level]}>{t(`doctor.level.${f.level}`)}</StatusPill>{w.title}</span>} actions={fixButton(f)}>
                 <p style={{ margin: 0, overflowWrap: "anywhere" }}>{w.text}</p>
                 {f.fix?.kind === "advice" && f.fix.steps.length > 0 && (

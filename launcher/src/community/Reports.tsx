@@ -67,7 +67,7 @@ function ReportRow({ p, net }: { p: AnonReport; net: boolean }) {
   useEffect(() => { if (expanded && p.unread) void api.communityReportSeen(p.id).then((r) => qc.setQueryData(cq.reports, r)).catch((e) => toast.error(e)); }, [expanded, p.unread, p.replies.length, p.id, qc]);
   const change = (promise: Promise<AnonReport[]>) => promise.then((r) => { qc.setQueryData(cq.reports, r); }).catch((e) => { toast.error(e); throw e; });
   return <div ref={ref} className={"kc-report" + (p.unread ? " hot" : "")} data-testid="kc-report" data-post={p.id}>
-    <div className="kc-post">
+    <div className="kc-post" data-menu-row="">
       <div className="kc-post-main">
         <div className="kc-post-title" title={p.reportId}>{p.title}</div>
         <div className="kc-post-line k-hint">{reportLine(p)} {p.replies.length > 0 ? t("community.posts.replies", { count: p.replies.length }) + "." : ""}</div>
@@ -77,7 +77,7 @@ function ReportRow({ p, net }: { p: AnonReport; net: boolean }) {
       <Menu label={t("community.posts.more", { title: p.title })} icon={<MoreHorizontal />} size="s" items={[
         { label: t("community.posts.copyLink"), onSelect: () => { navigator.clipboard?.writeText(p.url).then(() => toast.ok(t("community.posts.copied"))).catch(() => {}); } },
         { label: t(p.notify ? "community.reports.notifyOff" : "community.reports.notifyOn"), onSelect: () => { void change(api.communityReportNotify(p.id, !p.notify)).catch(() => {}); } },
-        { label: t("community.posts.delete"), danger: true, disabled: !net || p.gone, onSelect: () => setDel(true) },
+        { label: t("community.posts.delete"), danger: true, disabled: !net || p.gone, title: p.gone ? t("community.reports.gone") : !net ? t("community.say.offlineOut") : undefined, onSelect: () => setDel(true) },
         { label: t("community.reports.remove"), onSelect: () => { void change(api.communityReportForget(p.id)).then(() => toast.info(t("community.reports.removed"))).catch(() => {}); } },
       ]} />
     </div>

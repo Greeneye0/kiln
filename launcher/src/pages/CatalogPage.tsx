@@ -84,7 +84,7 @@ export default function CatalogPage() {
     <Page fill>
       <PageHeader title={t("catalog.title")} sub={say} actions={<>
         <Button icon={<RefreshCw />} loading={list.isFetching && !list.isLoading} onClick={refresh}>{t("common.refresh")}</Button>
-        <Button variant="ghost" icon={<ExternalLink />} onClick={() => void api.appOpenUrl("https://www.nexusmods.com/games/enshrouded/mods").catch((e) => toast.error(e))}>Nexus Mods</Button>
+        <Button variant="ghost" icon={<ExternalLink />} data-menu-link="https://www.nexusmods.com/games/enshrouded/mods" onClick={() => void api.appOpenUrl("https://www.nexusmods.com/games/enshrouded/mods").catch((e) => toast.error(e))}>Nexus Mods</Button>
       </>} />
 
       {acc && !acc.signedIn && (
@@ -96,7 +96,7 @@ export default function CatalogPage() {
       {updates.length > 0 && (
         <Banner tone="warn" title={updates.length === 1 ? t("catalog.updateReady", { name: updates[0].name }) : t("catalog.updatesReady", { count: updates.length })}
           actions={<>
-            {updates.length === 1 && pageOf(updates[0]) && <Button size="s" variant="ghost" icon={<ExternalLink />} onClick={() => openUpdatePage(updates[0])}>{t("catalog.openPage")}</Button>}
+            {updates.length === 1 && pageOf(updates[0]) && <Button size="s" variant="ghost" icon={<ExternalLink />} data-menu-link={pageOf(updates[0])} onClick={() => openUpdatePage(updates[0])}>{t("catalog.openPage")}</Button>}
             <Button size="s" onClick={() => { setFilter("installed"); setPage(1); }}>{t("common.show")}</Button>
           </>}>
           {updates.map((u) => {
@@ -141,7 +141,7 @@ function ModCard({ m, onOpen }: { m: CatalogMod; onOpen: () => void }) {
   const t = useT();
   const s = stateWord(m);
   return (
-    <button type="button" role="listitem" className="k-cat-card" onClick={onOpen} aria-label={m.name} data-mod={m.id}>
+    <button type="button" role="listitem" className="k-cat-card" data-menu-action={t("common.open")} onClick={onOpen} aria-label={m.name} data-mod={m.id}>
       <span className="k-cat-thumb">{m.thumbnail ? <img src={m.thumbnail} alt="" loading="lazy" /> : null}</span>
       <span className="k-cat-body">
         <span className="k-cat-name">{m.name}</span>
@@ -165,6 +165,7 @@ function DetailsModal({ id, onClose }: { id: string; onClose: () => void }) {
   const account = useNexusAccount();
   const d = useQuery({ queryKey: nx.nk.mod(id), queryFn: () => nx.nexusMod(id), retry: false });
   const { add } = useCatalogInstall();
+  const modUrl = d.data?.url ?? `https://www.nexusmods.com/enshrouded/mods/${id}`;
   const showReport = useReportToast();
   const [busy, setBusy] = useState(false);
   const [img, setImg] = useState(0);
@@ -189,7 +190,7 @@ function DetailsModal({ id, onClose }: { id: string; onClose: () => void }) {
 
   return (
     <Modal open onClose={onClose} width={780} locked={busy} title={m?.name ?? t("catalog.mod")} footer={<>
-      <Button variant="ghost" icon={<ExternalLink />} onClick={() => void api.appOpenUrl(m?.url ?? `https://www.nexusmods.com/enshrouded/mods/${id}`).catch((e) => toast.error(e))}>{t("catalog.openOnNexus")}</Button>
+      <Button variant="ghost" icon={<ExternalLink />} data-menu-link={modUrl} onClick={() => void api.appOpenUrl(modUrl).catch((e) => toast.error(e))}>{t("catalog.openOnNexus")}</Button>
       {!isKiln && m && <Button variant="primary" loading={busy} disabled={!acc?.signedIn || (!m.bestFile && !!acc?.premium)} onClick={go}>{label}</Button>}
     </>}>
       {d.isLoading ? <Skeleton lines={8} /> : d.error ? <EmptyState title={t("catalog.notAvailable")} hint={errorText(d.error)} /> : m && (

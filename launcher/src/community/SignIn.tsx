@@ -97,7 +97,7 @@ export function SignInDialog({ resumeSend }: { resumeSend: boolean }) {
           <span><span>{t("community.account.alsoJoin")}</span><br /><span className="k-hint">{t("community.signIn.joinHint")}</span></span></label>
         <div className="kc-links-row">
           <button type="button" className="k-link" onClick={() => ui.setPrivacy(true)}>{t("community.account.whatIsSent")}</button>
-          <button type="button" className="k-link" data-testid="kc-privacy-page" onClick={() => open(PRIVACY_URL)}>{t("community.privacy.page")}</button>
+          <button type="button" className="k-link" data-testid="kc-privacy-page" data-menu-link={PRIVACY_URL} onClick={() => open(PRIVACY_URL)}>{t("community.privacy.page")}</button>
         </div>
       </div>
     </Modal>

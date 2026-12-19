@@ -214,11 +214,11 @@ export default function Settings() {
   ) : null;
   const versionsRow = dist === "nexus" ? (
     <Row id="set-versions" title={t("deck.settings.newVersions")} a={t("common.open")} sub={info.data ? t("deck.settings.launcherVersion", { version: info.data.version }) : undefined}
-      end={<Word tone="info">Nexus Mods</Word>} onClick={() => void api.appOpenUrl(NEXUS_PAGE).catch((e) => toast.error(e))} />
+      end={<Word tone="info">Nexus Mods</Word>} data-menu-link={NEXUS_PAGE} onClick={() => void api.appOpenUrl(NEXUS_PAGE).catch((e) => toast.error(e))} />
   ) : null;
   const testBuildsRow = dist === "nexus" ? (
     <Row id="set-test-builds" title={t("deck.settings.testBuilds")} a={t("common.open")} sub={t("deck.settings.testBuildsSub")}
-      end={<Word tone="info">{t("deck.settings.downloadPage")}</Word>} onClick={() => void api.appOpenUrl(DIRECT_DOWNLOAD_PAGE).catch((e) => toast.error(e))} />
+      end={<Word tone="info">{t("deck.settings.downloadPage")}</Word>} data-menu-link={DIRECT_DOWNLOAD_PAGE} onClick={() => void api.appOpenUrl(DIRECT_DOWNLOAD_PAGE).catch((e) => toast.error(e))} />
   ) : null;
   const nexusRow = nexusEnabled ? (
     <Row id="set-nexus" title="Nexus Mods" a={nexusDisconnect ? t("deck.settings.signOut") : t("deck.settings.signIn")}

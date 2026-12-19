@@ -249,7 +249,7 @@ function PlayWidgetsSlot({ gameId }: { gameId: string }) {
                 kicker={t("playWidgets.news.kicker")}
                 title={t("playWidgets.news.title", { version: s.entry.version })}
                 body={s.entry.headline?.trim() || plainSummary(s.entry.summary)}
-                action={isSafeHttpsUrl(s.entry.notesUrl) ? { label: t("playWidgets.news.whatsNew"), external: true, run: () => open(s.entry.notesUrl) } : null}
+                action={isSafeHttpsUrl(s.entry.notesUrl) ? { label: t("playWidgets.news.whatsNew"), external: true, url: s.entry.notesUrl, run: () => open(s.entry.notesUrl) } : null}
               />
             ) : s.kind === "lastPlayed" ? (
               <SlideBody
@@ -266,7 +266,7 @@ function PlayWidgetsSlot({ gameId }: { gameId: string }) {
                 title={s.slide.title!.trim()}
                 body={s.slide.body?.trim() || null}
                 action={s.slide.actionLabel?.trim() && isSafeHttpsUrl(s.slide.actionUrl)
-                  ? { label: s.slide.actionLabel.trim(), external: true, run: () => open(s.slide.actionUrl) }
+                  ? { label: s.slide.actionLabel.trim(), external: true, url: s.slide.actionUrl, run: () => open(s.slide.actionUrl) }
                   : null}
               />
             )}
@@ -297,7 +297,7 @@ function SlideBody({ kicker, title, body, action }: {
   kicker: ReactNode | null;
   title: string;
   body: ReactNode | null;
-  action: { label: string; run: () => void; external?: boolean; title?: string } | null;
+  action: { label: string; run: () => void; external?: boolean; title?: string; url?: string } | null;
 }) {
   return (
     <>
@@ -305,7 +305,7 @@ function SlideBody({ kicker, title, body, action }: {
       <div className="k-pw-head">
         <p className="k-pw-title" title={title}>{title}</p>
         {action && (
-          <button type="button" className="k-pw-action" title={action.title} onClick={action.run}>
+          <button type="button" className="k-pw-action" data-menu-link={action.url} title={action.title} onClick={action.run}>
             <span>{action.label}</span>
             {action.external && <ExternalLink size={12} aria-hidden />}
           </button>
@@ -339,7 +339,7 @@ function SponsoredSlide({ slide, label, open }: { slide: WidgetSlide; label: str
           kicker={<><span className="k-pw-sp-label">{label}</span>{domain && <span className="k-pw-sp-domain">{domain}</span>}</>}
           title={slide.title?.trim() ?? ""}
           body={slide.body?.trim() || null}
-          action={url ? { label: slide.actionLabel!.trim(), external: true, title: url, run: () => open(url) } : null}
+          action={url ? { label: slide.actionLabel!.trim(), external: true, title: url, url, run: () => open(url) } : null}
         />
       </div>
     </>

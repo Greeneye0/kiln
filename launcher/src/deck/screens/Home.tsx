@@ -496,7 +496,8 @@ export default function Home() {
                             type="button"
                             aria-pressed={r.found ? undefined : r.on}
                             className={"deck-d6-row" + (r.on || r.found ? " on" : " off")}
-                            data-deck-id={`home-mod-${r.key}`}
+                            data-deck-id={`home-mod-${r.key}`} data-menu-row=""
+                            data-menu-action={r.found ? t("common.open") : r.on ? t("deck.mods.turnOff") : t("deck.mods.turnOn")}
                             data-deck-a={r.found ? t("common.open") : t("newLook.deck.toggleMod")}
                             disabled={!r.found && !mods.profile}
                             onFocus={() => setFocusModKey(r.key)}
@@ -662,12 +663,12 @@ function DeckHomeModDetailDialog({ row, title, updateStatus, nexusEnabled, canTo
           </DeckButton>
         )}
         {showUpdate && updateStatus && (
-          <DeckButton onClick={() => openUpdatePage(updateStatus)}>
+          <DeckButton data-menu-link={up.pageOf(updateStatus)} onClick={() => openUpdatePage(updateStatus)}>
             {up.updateWords(updateStatus).word}
           </DeckButton>
         )}
         {homepage && (
-          <DeckButton onClick={() => void api.appOpenUrl(homepage).catch((e) => toast.error(e))}>
+          <DeckButton data-menu-link={homepage} onClick={() => void api.appOpenUrl(homepage).catch((e) => toast.error(e))}>
             {t("mods.details.homepage")}
           </DeckButton>
         )}

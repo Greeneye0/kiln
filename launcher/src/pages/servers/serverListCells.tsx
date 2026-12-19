@@ -137,7 +137,7 @@ export function KilnCell({ row }: { row: ServerRow }) {
   if (!row.kiln) return <span className="k-muted">-</span>;
   return (
     <span className="k-srow-kiln">
-      <span className="k-mono" title={row.kiln}>{shortKiln(row.kiln)}</span>
+      <span className="k-mono" data-menu-copy={row.kiln} title={row.kiln}>{shortKiln(row.kiln)}</span>
       {row.update && <Badge tone="warn" title={t("servers.list.updateTitle", { version: row.update })}>{t("servers.list.updateWord")}</Badge>}
     </span>
   );
@@ -199,17 +199,17 @@ export function ActionsCell({ row, act, target }: { row: ServerRow; act: RowActi
     <Button size="s" variant="ghost" onClick={() => act.console(row)} aria-label={t("servers.list.consoleNamed", { name })}>{t("servers.list.console")}</Button>
   ) : null;
   const items: MenuItem[] = [
-    { label: t("servers.head.restart"), disabled: !!busy || state !== "running", onSelect: () => act.restart(row) },
+    { label: t("servers.head.restart"), disabled: !!busy || state !== "running", title: busy ? t("contextMenu.busy") : state !== "running" ? t("servers.list.stopped") : undefined, onSelect: () => act.restart(row) },
     { label: t("servers.activity.console"), onSelect: () => act.console(row) },
     // (0.2.0-dev.32.25) where its files are
     ...(srv.dir && !row.remote ? [{ label: t("servers.folder.open"), onSelect: () => openServerPath(srv.dir!) }] : []),
-    { label: t("servers.backups.now"), disabled: !!busy || moving, onSelect: () => act.backup(row) },
+    { label: t("servers.backups.now"), disabled: !!busy || moving, title: busy || moving ? t("contextMenu.busy") : undefined, onSelect: () => act.backup(row) },
     ...(!row.remote ? [{
       label: <>{item.kind === "reinstall" ? t("servers.list.reinstallKiln") : item.kind === "update" ? t("servers.head.updateKiln") : t("servers.head.installKiln")}
         {item.enabled && item.version && <span className="k-mono">{shortKiln(item.version)}</span>}</>,
-      sep: true, disabled: !item.enabled, onSelect: () => act.kiln(row),
+      sep: true, disabled: !item.enabled, title: item.enabled ? undefined : busy || moving ? t("contextMenu.busy") : t("contextMenu.version"), onSelect: () => act.kiln(row),
     }] : []),
-    { label: t("servers.head.removeMenu"), danger: true, sep: true, disabled: !!st?.pid || !!busy, onSelect: () => act.remove(row) },
+    { label: t("servers.head.removeMenu"), danger: true, sep: true, disabled: !!st?.pid || !!busy, title: st?.pid ? t("servers.mods.stopFirst") : busy ? t("contextMenu.busy") : undefined, onSelect: () => act.remove(row) },
   ];
   return (
     <span className="k-srow-actions" onClick={(e) => e.stopPropagation()}>

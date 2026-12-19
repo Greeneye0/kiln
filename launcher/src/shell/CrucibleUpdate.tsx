@@ -54,7 +54,7 @@ export function CrucibleUpdateModal({ status, onClose, onUse }: { status: ModUpd
 
   return (
     <Modal open onClose={onClose} width={600} locked={busy} title={t("updates.crucible.title", { name: status.name })} footer={<>
-      {page && <Button variant="ghost" icon={<ExternalLink />} onClick={() => void api.appOpenUrl(page).catch((e) => toast.error(e))}>{t("updates.crucible.openPack")}</Button>}
+      {page && <Button variant="ghost" icon={<ExternalLink />} data-menu-link={page} onClick={() => void api.appOpenUrl(page).catch((e) => toast.error(e))}>{t("updates.crucible.openPack")}</Button>}
       {done
         ? <>
           {onUse && <Button variant="primary" onClick={() => { onUse(done.libraryRef); onClose(); }}>{t("updates.crucible.use", { version: done.libraryRef.version })}</Button>}
@@ -69,7 +69,7 @@ export function CrucibleUpdateModal({ status, onClose, onUse }: { status: ModUpd
           [t("updates.crucible.newVersion"), <span key="v">{version} <Badge tone="warn">{t("updates.crucible.badge")}</Badge></span>],
           [t("updates.crucible.pack"), <span key="p" data-crucible-pack>{c.packName}</span>],
           [t("updates.crucible.creator"), c.creator ?? t("updates.crucible.unknownCreator")],
-          c.credit && [t("updates.crucible.credit"), <span key="c">{c.credit.author}{link && <> · <button type="button" className="k-link" onClick={() => void api.appOpenUrl(link).catch((e) => toast.error(e))}>{t("updates.crucible.creditLink")}</button></>}</span>],
+          c.credit && [t("updates.crucible.credit"), <span key="c">{c.credit.author}{link && <> · <button type="button" className="k-link" data-menu-link={link} onClick={() => void api.appOpenUrl(link).catch((e) => toast.error(e))}>{t("updates.crucible.creditLink")}</button></>}</span>],
           [t("updates.crucible.where"), c.installed ? t("updates.crucible.fromInstalled") : t("updates.crucible.fromSearch")],
           c.size > 0 && [t("updates.crucible.download"), fmtBytes(c.size)],
         ]} />
