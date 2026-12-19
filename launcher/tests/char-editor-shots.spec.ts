@@ -388,6 +388,8 @@ for (const look of [...LOOKS, "deck"] as const) {
     // the game running: the view is off
     await mock(page, (m) => m.externalStart("client-steam"));
     await state(page, "game");
+    // the editor's own banner comes from the session's 3 s poll, not the view's state: wait for it too
+    await expect(page.getByText("Close Enshrouded to save").first()).toBeVisible({ timeout: 15_000 });
     await shot(page, `states-${look}-game`);
     await mock(page, (m) => m.stopGame());
     // no client, the launcher drawing without the GPU, a window without WebGL
