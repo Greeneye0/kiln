@@ -10889,7 +10889,7 @@
       "engines": "Stan innych loaderów modów i silników",
       "profiles": "Przełączaj, kopiuj i udostępniaj profile modów"
     },
-    "modsTitle": "Aktywny zestaw",
+    "modsTitle": "Mody",
     "litCount": "Włączone: {on} z {total}",
     "runtimeLabel": "Środowisko Kiln",
     "runtimeReady": "Gotowe",

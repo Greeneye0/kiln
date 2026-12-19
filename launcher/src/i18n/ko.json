@@ -9083,7 +9083,7 @@
       "engines": "다른 모드 로더와 엔진의 상태",
       "profiles": "모드 프로필 전환, 복사, 공유"
     },
-    "modsTitle": "활성 로드아웃",
+    "modsTitle": "모드",
     "litCount": "{total}개 중 {on}개 켜짐",
     "runtimeLabel": "Kiln 런타임",
     "runtimeReady": "준비됨",

@@ -10683,7 +10683,7 @@
       "engines": "Status of other mod loaders and engines",
       "profiles": "Switch, copy and share mod profiles"
     },
-    "modsTitle": "Active Loadout",
+    "modsTitle": "Mods",
     "litCount": "{on} of {total} on",
     "runtimeLabel": "Kiln Runtime",
     "runtimeReady": "Ready",
