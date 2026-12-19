@@ -518,7 +518,7 @@ test("FORMAT.md's index: maps by id, the creator's numbers, preset colours by FO
   expect(P.hex8(m.colors.beard.id)).not.toBe("0badf00d");
 });
 
-test("hairstyles and beards of the fixture are the catalog's (the editor's picks resolve)", () => {
+test("the fixture's hairstyles and beards are the editor's look lists (every pick resolves)", () => {
   expect(index.items.get((catalog.listOf("hair") as { id: number }[])[1].id)?.name).toBe(hairName(2));
   expect(index.items.get(beards[0].id)?.name).toBe(beardName(2));
 });
