@@ -1762,3 +1762,33 @@ fn an_eml_loader_beside_an_eml_mod_in_its_package_is_no_dll_that_reads_it() {
     let r = library::import(&s.dirs, &[d], &mut NoProgress).unwrap();
     assert_eq!(library::record(&s.dirs, &eml_part(&r, "some-mod")).unwrap().game_folder, None, "{r:?}");
 }
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        if e.path().is_dir() { copy_dir(&e.path(), &to.join(e.file_name())) } else { std::fs::copy(e.path(), to.join(e.file_name())).unwrap(); }
+    }
+}
+
+/// A player who copied World Edit's folders into `<game>\mods` by hand on 33.17 (the steps given to MrIngramm): the DLL
+/// keeps reading their folders, which Kiln leaves alone, ShroudForge's folder elsewhere still gets Kiln's copies, and the
+/// note says both.
+#[test]
+fn a_players_own_folders_for_the_dll_stay_and_shroudforge_still_gets_kilns_copies() {
+    let s = setup("world-edit-hand");
+    let desktop = sf_elsewhere(&s);
+    let pkg = world_edit(&s.t.0, true);
+    let r = library::import(&s.dirs, &[pkg.clone()], &mut NoProgress).unwrap();
+    let (core, city) = (eml_part(&r, "rusty_core"), eml_part(&r, "rusty_city"));
+    for id in ["rusty_core", "rusty_city"] { copy_dir(&pkg.join("mods").join(id), &s.game.join("mods").join(id)); }
+    let p = s.profile(vec![pm(&core, true), pm(&city, true)]);
+    let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    assert!(rep.retained.is_empty() && rep.changed.is_empty(), "{rep:?}");
+    for id in ["rusty_core", "rusty_city"] {
+        assert!(engine_mods::marker(&s.game.join("mods").join(id)).is_none(), "{id}: the player's folder stays theirs");
+        assert!(ext_of(&s.game.join("mods").join(id)).is_none(), "{id}: Kiln never writes into it");
+        assert!(shroudforge::read_mod(&desktop.join(id)).unwrap().enabled, "{id}: {rep:?}");
+        let note = rep.own_notes.iter().find(|n| n.starts_with(&format!("eml:{id}:"))).unwrap_or_else(|| panic!("{rep:?}"));
+        assert!(note.contains("the mod's own DLL reads your own folder") && note.contains(&desktop.display().to_string()), "{note}");
+    }
+}

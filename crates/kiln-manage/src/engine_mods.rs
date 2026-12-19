@@ -3249,6 +3249,15 @@ fn own_eml_folder(rep: &mut PlaceReport, tag: String, path: &Path, sf: bool, ser
     rep.own.push(tag);
 }
 
+/// The player's own folder in `<game>/mods` of an EML mod its DLL reads there, while ShroudForge runs the EML mods from
+/// `sf_mods`, a folder elsewhere: the DLL reads the player's folder, which Kiln leaves alone, and ShroudForge runs
+/// Kiln's copy in its folder (placed as the mod's second target).
+fn own_dll_folder(rep: &mut PlaceReport, tag: String, path: &Path, sf_mods: &Path) {
+    rep.own_notes.push(format!("{tag}: the mod's own DLL reads your own folder {}; Kiln leaves it as it is. ShroudForge runs Kiln's \
+        copy in its mods folder {}.", path.display(), sf_mods.display()));
+    rep.own.push(tag);
+}
+
 /// The ShroudForge setting values of the copy in `dst` ([`crate::shroudforge::read_mod`]), to carry to its next version:
 /// none when it has no settings or ShroudForge cannot read it.
 fn sf_settings(dst: &Path) -> Vec<(String, serde_json::Value)> {
@@ -3709,6 +3718,11 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
             if *game_folder {
                 let key = settings_key(kind, &m.id, &dst);
                 let mods = game_dir.join(EML_GAME_MODS);
+                // the player's own folder there serves the DLL; ShroudForge reading a folder elsewhere runs Kiln's copy there
+                let own = |rep: &mut PlaceReport, path: &Path| match sf_root.as_ref().filter(|_| !sf_reads(path)) {
+                    Some(sf_mods) => own_dll_folder(rep, tag(&m.id), path, sf_mods),
+                    None => own_eml_folder(rep, tag(&m.id), path, sf_reads(path), server),
+                };
                 let kept_at = kept_dir(game_dir, kind, &key);
                 let mut from_stash = false;
                 let (settings, carry) = match settings_changed(game_dir, &receipts, &dst, kind, &m.id) {
@@ -3741,7 +3755,7 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                         Err(e) => { retain_runs(&mut rep, tag(&m.id), &dst, e.message, still_runs(kind, true, marker_at(&receipts, &dst), Some(&want))); continue; }
                     },
                     Ok(Mine::No) => {
-                        own_eml_folder(&mut rep, tag(&m.id), &dst, sf_reads(&dst), server);
+                        own(&mut rep, &dst);
                         continue;
                     }
                     Ok(Mine::Changed(files)) => {
@@ -3750,7 +3764,7 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                     }
                     Ok(Mine::Absent) => {
                         if let Some(theirs) = same_mod_elsewhere(&mods, kind, src, &dst) {
-                            own_eml_folder(&mut rep, tag(&m.id), &theirs, sf_reads(&theirs), server);
+                            own(&mut rep, &theirs);
                             continue;
                         }
                         // what it wrote before it was switched off: its settings in the stash, other files (and those of
