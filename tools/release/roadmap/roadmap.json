@@ -8151,6 +8151,12 @@
           "text": "The first item name a mod asks for starts loading the game's item list and its text table together. Thanks to crypticjunk.",
           "area": "api",
           "kind": "fix"
+        },
+        {
+          "title": "A clearer message when a folder sits where a record file should be",
+          "text": "When Kiln cleaned up replaced mod versions on Windows and found a folder where one of its own record files should be, it said \"Access is denied\"; it now says that path is a folder.",
+          "area": "launcher",
+          "kind": "fix"
         }
       ]
     }
