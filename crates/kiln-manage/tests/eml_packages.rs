@@ -768,8 +768,10 @@ fn with_emls_own_loader_installed_every_mod_is_in_its_folder() {
     assert!(files.contains(&"mods/XHL-Auto-Loot/native-plugin.ini".to_string()) && files.contains(&"mods/auto-loot-plus/mod.json".to_string()));
 }
 
-/// A Library entry imported by an older Kiln (no gameFolder in its record) learns it when the same archive is dropped
-/// again: the player only has to drop it once more after updating.
+/// A Library entry imported by an older Kiln (no gameFolder in its record) is placed in the game folder at the next
+/// activation, from the native entry Kiln made of its package's DLL (named after the package's `mods` folders: since
+/// 0.2.0-dev.33.18, so a player adds nothing again), and its record learns the folder when the same archive is dropped
+/// again.
 #[test]
 fn an_older_import_learns_its_game_folder_from_the_same_archive() {
     let d = drop_on_launcher("alp-full", "AutoLootPlus 1.1.8");
@@ -780,7 +782,9 @@ fn an_older_import_learns_its_game_folder_from_the_same_archive() {
     rec.as_object_mut().unwrap().remove("gameFolder");
     std::fs::write(&rec_path, serde_json::to_vec(&rec).unwrap()).unwrap();
     profile::activate(&d.dirs, "my-mods", &d.g).unwrap();
-    assert_eq!(d.eml_paths()[0].1, "library", "without the record's gameFolder it runs from the Library, as before");
+    assert_eq!(d.eml_paths()[0].1, "mods/auto-loot-plus", "the package's dinput8.dll entry names the folder");
+    let read = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&rec_path).unwrap()).unwrap();
+    assert!(read().get("gameFolder").is_none(), "the record is not rewritten at activation");
     let pkg = d._t.0.join("again");
     layout(&pkg, "alp-full");
     std::fs::create_dir_all(d._t.0.join("again-zip")).unwrap();
@@ -788,6 +792,7 @@ fn an_older_import_learns_its_game_folder_from_the_same_archive() {
     zip_of(&pkg, &z);
     let r = kiln_manage::quick::add_with(&d.dirs, &d.g, &[z], false, &mut NoProgress).unwrap();
     assert_eq!(r.import.existing.len(), 2, "{:?}", r.import);
+    assert_eq!(read()["gameFolder"], "auto-loot-plus");
     profile::activate(&d.dirs, "my-mods", &d.g).unwrap();
     assert_eq!(d.eml_paths()[0].1, "mods/auto-loot-plus");
 }
