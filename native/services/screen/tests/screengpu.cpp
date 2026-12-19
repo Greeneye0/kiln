@@ -108,6 +108,46 @@ PFN_vkAllocateMemory real_alloc;
 PFN_vkCreateShaderModule real_create_module;
 PFN_vkCmdPipelineBarrier real_barrier;
 PFN_vkEndCommandBuffer real_end_cb;
+PFN_vkResetFences real_reset_fences;
+PFN_vkResetCommandBuffer real_reset_cb;
+PFN_vkBeginCommandBuffer real_begin_cb;
+
+// sg_hold: while it is on, every queue submission (the pass's through w_submit, the held frames' own) is kept here in order and goes to the
+// queue only at sg_hold(0). The pass's fences of those frames are really unsignalled until then, as with a GPU that has not run them yet. Its
+// command buffers are not pending, so the validation layer would not see one re-recorded or its fence reset while held: the wrappers below
+// count that (g_held_touched), and sg_hold(0) returns the count. Not a gate on the GPU itself: a host-set event waited on by a pending command
+// buffer breaks VUID-vkSetEvent-event-09543, and a binary semaphore behind a timeline the host signals later breaks
+// VUID-vkQueueSubmit-pWaitSemaphores-03238.
+struct HeldSubmit {
+    std::vector<VkSemaphore> waits, signals;
+    std::vector<VkPipelineStageFlags> stages;
+    std::vector<VkCommandBuffer> commands;
+    VkFence fence = VK_NULL_HANDLE;
+};
+bool g_holding = false;
+std::vector<HeldSubmit> g_held;
+int g_held_touched = 0;
+
+void hold_submit(const VkSubmitInfo& i, VkFence fence) {
+    HeldSubmit h;
+    h.waits.assign(i.pWaitSemaphores, i.pWaitSemaphores + i.waitSemaphoreCount);
+    h.stages.assign(i.pWaitDstStageMask, i.pWaitDstStageMask + i.waitSemaphoreCount);
+    h.commands.assign(i.pCommandBuffers, i.pCommandBuffers + i.commandBufferCount);
+    h.signals.assign(i.pSignalSemaphores, i.pSignalSemaphores + i.signalSemaphoreCount);
+    h.fence = fence;
+    g_held.push_back(std::move(h));
+}
+bool held_fence(VkFence f) {
+    for (const HeldSubmit& h : g_held)
+        if (f && h.fence == f) return true;
+    return false;
+}
+bool held_commands(VkCommandBuffer c) {
+    for (const HeldSubmit& h : g_held)
+        for (VkCommandBuffer x : h.commands)
+            if (x == c) return true;
+    return false;
+}
 
 // timestamps: written into the pass's own command buffer from outside it. The query pool is reset by the frame before the pass records.
 // g_no_stamps: none (a held frame: no frame resets the pool before it).
@@ -128,7 +168,27 @@ VKAPI_ATTR VkResult VKAPI_CALL w_create_pipelines(VkDevice d, VkPipelineCache c,
 VKAPI_ATTR VkResult VKAPI_CALL w_submit(VkQueue q, uint32_t n, const VkSubmitInfo* i, VkFence f) {
     VkResult r;
     if (injected("vkQueueSubmit", &r)) return r;
+    if (g_holding) {
+        for (uint32_t k = 0; k < n; ++k) {
+            if (i[k].pNext) return VK_ERROR_FEATURE_NOT_PRESENT;  // the pass chains nothing; a held copy would lose it
+            hold_submit(i[k], k + 1 == n ? f : VK_NULL_HANDLE);
+        }
+        return VK_SUCCESS;
+    }
     return real_submit(q, n, i, f);
+}
+VKAPI_ATTR VkResult VKAPI_CALL w_reset_fences(VkDevice d, uint32_t n, const VkFence* f) {
+    for (uint32_t k = 0; k < n; ++k)
+        if (held_fence(f[k])) ++g_held_touched;
+    return real_reset_fences(d, n, f);
+}
+VKAPI_ATTR VkResult VKAPI_CALL w_reset_cb(VkCommandBuffer c, VkCommandBufferResetFlags flags) {
+    if (held_commands(c)) ++g_held_touched;
+    return real_reset_cb(c, flags);
+}
+VKAPI_ATTR VkResult VKAPI_CALL w_begin_cb(VkCommandBuffer c, const VkCommandBufferBeginInfo* b) {
+    if (held_commands(c)) ++g_held_touched;
+    return real_begin_cb(c, b);
 }
 VKAPI_ATTR VkResult VKAPI_CALL w_wait(VkDevice d, uint32_t n, const VkFence* f, VkBool32 all, uint64_t t) {
     if (t > 0) {
@@ -184,6 +244,9 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL wrapped_gdpa(VkDevice d, const char* na
     WRAP("vkCreateShaderModule", w_create_module, real_create_module)
     WRAP("vkCmdPipelineBarrier", w_barrier, real_barrier)
     WRAP("vkEndCommandBuffer", w_end_cb, real_end_cb)
+    WRAP("vkResetFences", w_reset_fences, real_reset_fences)
+    WRAP("vkResetCommandBuffer", w_reset_cb, real_reset_cb)
+    WRAP("vkBeginCommandBuffer", w_begin_cb, real_begin_cb)
 #undef WRAP
     return real;
 }
@@ -227,15 +290,6 @@ void* g_download_map = nullptr;
 VkDeviceSize g_stage_size = 0;
 VkCommandBuffer g_cmd_game = VK_NULL_HANDLE, g_cmd_read = VK_NULL_HANDLE;
 VkFence g_fence = VK_NULL_HANDLE;
-// sg_hold: the gate's command buffer waits for an event the host sets at sg_hold(0), then fills a few bytes of g_gate_buffer. Everything
-// submitted after it (each held frame's semaphore, the pass's commands and fences) waits for that fill, so the pass's frames are really still
-// pending on the GPU. An event, not a semaphore the host signals later: a binary semaphore whose signal waits on one would break
-// VUID-vkQueueSubmit-pWaitSemaphores-03238.
-VkEvent g_gate = VK_NULL_HANDLE;
-VkCommandBuffer g_cmd_gate = VK_NULL_HANDLE;
-VkBuffer g_gate_buffer = VK_NULL_HANDLE;
-VkDeviceMemory g_gate_memory = VK_NULL_HANDLE;
-bool g_holding = false;
 
 std::mutex g_log_mu;
 std::string g_log;
@@ -494,28 +548,14 @@ int sg_init(const char* name, int validate, char* info, int cap) {
     pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     pi.queueFamilyIndex = g_family;
     CHECK(vkCreateCommandPool(g_dev, &pi, nullptr, &g_pool), "pool");
-    VkCommandBuffer cbs[3];
+    VkCommandBuffer cbs[2];
     VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
     ai.commandPool = g_pool;
     ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    ai.commandBufferCount = 3;
+    ai.commandBufferCount = 2;
     CHECK(vkAllocateCommandBuffers(g_dev, &ai, cbs), "commands");
     g_cmd_game = cbs[0];
     g_cmd_read = cbs[1];
-    g_cmd_gate = cbs[2];
-    VkEventCreateInfo ei{VK_STRUCTURE_TYPE_EVENT_CREATE_INFO};
-    CHECK(vkCreateEvent(g_dev, &ei, nullptr, &g_gate), "gate");
-    VkBufferCreateInfo gb{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    gb.size = 256;
-    gb.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    CHECK(vkCreateBuffer(g_dev, &gb, nullptr, &g_gate_buffer), "gate buffer");
-    VkMemoryRequirements greq{};
-    vkGetBufferMemoryRequirements(g_dev, g_gate_buffer, &greq);
-    VkMemoryAllocateInfo gm{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    gm.allocationSize = greq.size;
-    gm.memoryTypeIndex = mem_type(greq.memoryTypeBits, 0);
-    CHECK(vkAllocateMemory(g_dev, &gm, nullptr, &g_gate_memory), "gate memory");
-    CHECK(vkBindBufferMemory(g_dev, g_gate_buffer, g_gate_memory, 0), "gate bind");
     VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     CHECK(vkCreateFence(g_dev, &fi, nullptr, &g_fence), "fence");
     VkQueryPoolCreateInfo qp{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
@@ -810,39 +850,41 @@ int sg_frame(const void* pixels, void* out, int bpp, double now, int* drew) {
     return 0;
 }
 
-// on 1: the GPU runs nothing submitted after this (sg_held_frame) until sg_hold(0), which lets it go on and returns once all of it has run, as
-// with a GPU a swapchain or more of frames behind the CPU. Hold briefly (a few frames): a GPU held for seconds may be reset by its driver. Returns 0.
+// on 1: nothing submitted from now on (sg_held_frame, the pass) reaches the queue until sg_hold(0), which submits it all in order and returns
+// once it has run: as with a GPU a swapchain or more of frames behind the CPU. sg_hold(0) returns how many times the pass reset a held frame's
+// fence or re-recorded its command buffer (a slot the GPU still had), or < 0 on an error.
 int sg_hold(int on) {
     ALIVE();
     if (on) {
-        if (g_holding) return 0;
-        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        CHECK(vkBeginCommandBuffer(g_cmd_gate, &begin), "begin gate");
-        vkCmdWaitEvents(g_cmd_gate, 1, &g_gate, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, nullptr, 0, nullptr, 0, nullptr);
-        vkCmdFillBuffer(g_cmd_gate, g_gate_buffer, 0, 256, 0);
-        CHECK(vkEndCommandBuffer(g_cmd_gate), "end gate");
-        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-        si.commandBufferCount = 1;
-        si.pCommandBuffers = &g_cmd_gate;
-        CHECK(vkQueueSubmit(g_queue, 1, &si, VK_NULL_HANDLE), "submit gate");
         g_holding = true;
         return 0;
     }
     if (!g_holding) return 0;
     g_holding = false;
-    CHECK(vkSetEvent(g_dev, g_gate), "open the gate");
+    for (const HeldSubmit& h : g_held) {
+        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        si.waitSemaphoreCount = static_cast<uint32_t>(h.waits.size());
+        si.pWaitSemaphores = h.waits.data();
+        si.pWaitDstStageMask = h.stages.data();
+        si.commandBufferCount = static_cast<uint32_t>(h.commands.size());
+        si.pCommandBuffers = h.commands.data();
+        si.signalSemaphoreCount = static_cast<uint32_t>(h.signals.size());
+        si.pSignalSemaphores = h.signals.data();
+        CHECK(vkQueueSubmit(g_queue, 1, &si, h.fence), "submit a held frame");
+    }
+    g_held.clear();
     CHECK(vkQueueSubmit(g_queue, 0, nullptr, g_fence), "after the held frames");
     const VkResult w = vkWaitForFences(g_dev, 1, &g_fence, VK_TRUE, kWaitNs);
     if (w != VK_SUCCESS) return fail(w, "held frames' fence");
     CHECK(vkResetFences(g_dev, 1, &g_fence), "reset fence");
-    CHECK(vkResetEvent(g_dev, g_gate), "close the gate");
-    return 0;
+    const int touched = g_held_touched;
+    g_held_touched = 0;
+    return touched;
 }
 
-// A frame while sg_hold is on (a plain target): the "game" draws nothing, and its semaphore is signalled only once the gate opens (a signal
-// waits for every command submitted before it), so the pass's frame is pending behind it; nothing is read back. image: the image it presents, in
-// the order a driver might hand them out (-1: the next in turn). drew: the pass took it. Returns 0.
+// A frame while sg_hold is on (a plain target): the "game" draws nothing and signals its semaphore, the pass chains onto it, and the present's
+// wait follows, all held back until sg_hold(0); nothing is read back. image: the image it presents, in the order a driver might hand them out
+// (-1: the next in turn). drew: the pass took it. Returns 0.
 int sg_held_frame(int image, double now, int* drew) {
     ALIVE();
     Target& t = g_target;
@@ -858,19 +900,19 @@ int sg_held_frame(int image, double now, int* drew) {
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.signalSemaphoreCount = 1;
     si.pSignalSemaphores = &t.rendered[index];
-    CHECK(vkQueueSubmit(g_queue, 1, &si, VK_NULL_HANDLE), "submit held game");
+    hold_submit(si, VK_NULL_HANDLE);
     void* out_sem = nullptr;
     g_no_stamps = true;  // no frame resets the timestamps' pool before this one
     const bool took = present_hook(index, now, &out_sem);
     g_no_stamps = false;
     *drew = took ? 1 : 0;
-    // what the present would wait on, waited on the GPU so the semaphore is free for the image's next frame
+    // what the present would wait on, waited on the GPU (once let go) so the semaphore is free for the image's next frame
     VkSemaphore wait = took ? static_cast<VkSemaphore>(out_sem) : t.rendered[index];
     VkSubmitInfo pi{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     pi.waitSemaphoreCount = 1;
     pi.pWaitSemaphores = &wait;
     pi.pWaitDstStageMask = &stage;
-    CHECK(vkQueueSubmit(g_queue, 1, &pi, VK_NULL_HANDLE), "submit held present");
+    hold_submit(pi, VK_NULL_HANDLE);
     return 0;
 }
 
@@ -960,10 +1002,6 @@ void sg_shutdown(void) {
         vkFreeMemory(g_dev, g_download_mem, nullptr);
     }
     vkDestroyQueryPool(g_dev, g_queries, nullptr);
-    vkDestroyEvent(g_dev, g_gate, nullptr);
-    vkDestroyBuffer(g_dev, g_gate_buffer, nullptr);
-    vkFreeMemory(g_dev, g_gate_memory, nullptr);
-    g_gate = VK_NULL_HANDLE;
     vkDestroyFence(g_dev, g_fence, nullptr);
     vkDestroyCommandPool(g_dev, g_pool, nullptr);
     vkDestroyDevice(g_dev, nullptr);

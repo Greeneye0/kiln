@@ -1444,9 +1444,9 @@ let_go(1)
 lib.sg_clear()
 
 tag("backdrop gpu held")
-# The same with the GPU really behind, not a fence that only reads as busy: while held (sg_hold), nothing submitted runs until the host sets an
-# event, so the pass's command buffers and fences are still pending when their image comes round again. A slot used while the GPU still has it
-# (its command buffer re-recorded or resubmitted, its fence reset) is a core validation error, which the last check counts.
+# The same with the GPU really behind, not a fence that only reads as busy: while held (sg_hold), every submission (the frames' and the pass's)
+# waits on the host and reaches the queue in order only when let go, so the pass's fences are really unsignalled when their image comes round
+# again. A slot used while the GPU still has it (its fence reset or its command buffer recorded again) is counted by the harness.
 lib.sg_new_pass()
 s = Screen("B8G8R8A8_UNORM", 32, 32)
 image = test_image(32, 32)
@@ -1459,7 +1459,7 @@ for i in range(4):
 
 def held_frames(order, t0):
     """Presents of the images in `order` with the GPU held until after the last: whether the pass took each, its waits with a timeout
-    and the longest timeout, its CPU time in ms; and how many frames were counted skipped."""
+    and the longest timeout, its CPU time in ms; how many frames were counted skipped; how often a held slot was used again."""
     skipped0 = status()["skipped"]
     lib.sg_fence_waits(None)
     ok(lib.sg_hold(1), "hold the GPU")
@@ -1469,16 +1469,17 @@ def held_frames(order, t0):
         ok(lib.sg_held_frame(img, t0 + k / 60, d), "a held frame")
         waits = lib.sg_fence_waits(longest)
         out.append(dict(drew=bool(d.value), waits=waits, longest=longest.value, ms=lib.sg_cpu_us() / 1000))
-    ok(lib.sg_hold(0), "let the GPU go on")
-    return out, status()["skipped"] - skipped0
+    touched = ok(lib.sg_hold(0), "let the GPU go on")
+    return out, status()["skipped"] - skipped0, touched
 
 
 said = log_text().count("a frame went out without the backdrop")
 n2 = 2 * s.images
-got, skips = held_frames(list(range(s.images)) * 2 + [0], 1.2)
+got, skips, touched = held_frames(list(range(s.images)) * 2 + [0], 1.2)
 check([g["drew"] for g in got[:n2]] == [True] * n2 and not any(g["waits"] for g in got[:n2]),
       f"the GPU really a whole swapchain of frames behind: each image's next frame is drawn on its other frame slot, with no wait "
       f"({[g['drew'] for g in got[:n2]]})")
+check(touched == 0, f"no slot the GPU still had was used again ({touched} fence resets or recordings of a held frame's)")
 last = got[-1]
 check(not last["drew"] and skips == 1 and last["waits"] == 1 and last["longest"] == 2_000_000,
       f"with both of an image's slots pending, the frame is left alone and counted after one wait of at most 2 ms ({skips} skipped; "
@@ -1488,10 +1489,11 @@ check(log_text().count("a frame went out without the backdrop") == said + 1, "ki
 raw, drew = s.raw(image, 1.5)
 check(drew and raw != before and lib.sg_drawn_mode() == BLUR and not status()["off"], "the GPU let go: blurred again, the pass on")
 # images handed back out of order, as a present layer may: image 0 again two presents after its last one
-got, skips = held_frames([0, 1, 0, 1, 2, 0], 1.6)
+got, skips, touched = held_frames([0, 1, 0, 1, 2, 0], 1.6)
 drew = [g["drew"] for g in got]
-check(drew == [True] * 5 + [False] and skips == 1,
-      f"images out of order (0 1 0 1 2 0), the GPU held: an image's first two frames drawn, the third left alone ({drew})")
+check(drew == [True] * 5 + [False] and skips == 1 and touched == 0,
+      f"images out of order (0 1 0 1 2 0), the GPU held: an image's first two frames drawn, the third left alone, no held slot used again "
+      f"({drew}, {touched})")
 check(not any(g["waits"] for g in got[:5]) and max(g["longest"] for g in got) <= 2_000_000, "no wait while a slot was free, none over 2 ms")
 check(log_text().count("a frame went out without the backdrop") == said + 1, "and no second kiln.log line for the same pass")
 raw, drew = s.raw(image, 1.8)
