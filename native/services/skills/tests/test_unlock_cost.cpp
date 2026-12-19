@@ -1525,6 +1525,109 @@ void kiln323_fallback_when_tree_connected_unavailable() {
     set_tree({}, {});
     CHECK(init(&api, 1));
 }
+
+// ---- kiln#355: a mod's own root (a section's start at the inner ring) ----
+namespace mod_root_fixture {
+using namespace bridge_fixture;
+constexpr uint32_t kModRoot = 0x7001u;
+constexpr uint32_t kSec1 = 0x7002u;
+constexpr uint32_t kSec2 = 0x7003u;
+
+// As tree.cpp builds them: root -> sec1 -> sec2, and root -> AfterEvasion (a game node: a bridge from the root)
+std::vector<ShadowNode> nodes() {
+    ShadowNode r{};
+    r.id = kModRoot;
+    r.cost = 0;
+    r.index = 10;
+    r.root = true;
+    r.to = {kSec1, kAfterEvasion};
+
+    ShadowNode s1{};
+    s1.id = kSec1;
+    s1.cost = 1;
+    s1.index = 11;
+    s1.from = {{kModRoot, true}};
+    s1.to = {kSec2};
+
+    ShadowNode s2{};
+    s2.id = kSec2;
+    s2.cost = 1;
+    s2.index = 12;
+    s2.from = {{kSec1, false}};
+    return {r, s1, s2};
+}
+}  // namespace mod_root_fixture
+
+void kiln355_a_mod_root_is_never_taken_and_starts_its_section() {
+    using namespace mod_root_fixture;
+    ScopedOverrides ov;
+    use_side(KILN_SIDE_SERVER);
+    CHECK(init(&api, 1));
+    set_tree(nodes(), native_nodes());
+    CHECK(bridges_enabled());
+
+    BridgePlayer p;
+    map_player(p, kPlayer);
+    CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
+
+    // The root itself: never reachable, NodeSet refuses it, the table never holds it, a save's copy is dropped.
+    CHECK(!hk_reach(kModRoot, p.ui, TREE));
+    CHECK(!hk_set(kModRoot, p.list, true, TREE));
+    const KilnSkillsShadowEntry forged[] = {{kModRoot, 1, {}}};
+    CHECK(t_set(KILN_WORLD_SERVER, kPlayer, forged, 1) == KILN_OK);
+    uint32_t lv = 99;
+    CHECK(t_level(KILN_WORLD_SERVER, kPlayer, kModRoot, &lv, nullptr) == KILN_OK && lv == 0);
+    CHECK(migrate(p.list, kModRoot, 0x20));        // taken out of the save list
+    CHECK(migrate(nullptr, kModRoot, 0x20));       // even before the player is known (no warning)
+    CHECK(t_level(KILN_WORLD_SERVER, kPlayer, kModRoot, &lv, nullptr) == KILN_OK && lv == 0);
+
+    // Its section: the first node is open from the start, like a node next to a game root.
+    CHECK(hk_reach(kSec1, p.ui, TREE));
+    CHECK(!hk_reach(kSec2, p.ui, TREE));
+    CHECK(hk_set(kSec1, p.list, true, TREE));
+    CHECK(hk_reach(kSec2, p.ui, TREE));
+    CHECK(hk_set(kSec2, p.list, true, TREE));
+    CHECK(!hk_set(kSec1, p.list, false, TREE));  // sec2 hangs on it
+    CHECK(hk_set(kSec2, p.list, false, TREE));
+    CHECK(hk_set(kSec1, p.list, false, TREE));   // nothing hangs on it: the root needs no taken node
+    CHECK(t_level(KILN_WORLD_SERVER, kPlayer, kSec1, &lv, nullptr) == KILN_OK && lv == 0);
+
+    // A game node linked with the root is a bridge from a node every player has (bridges on).
+    CHECK(hk_reach(kAfterEvasion, p.ui, TREE));
+    CHECK(hk_set(kAfterEvasion, p.list, true, TREE));
+    p.rebuild();
+    CHECK(!hk_reach(kAfterEvasion, p.ui, TREE));  // taken: never offered again
+    CHECK(hk_connected(p.ui, TREE));               // no shadow node taken: the root's bridge still holds it
+    alignas(8) uint8_t scratch_ui[136];
+    std::memcpy(scratch_ui, p.ui, sizeof scratch_ui);
+    CHECK(!hk_connected(scratch_ui, TREE));        // a scratch copy (no player) stays the game's own check
+
+    // Join: the save keeps AfterEvasion and nothing waits; with the mod gone the repair takes it out.
+    uint32_t ids[256];
+    uint8_t lvs[256];
+    p.read_arrays(ids, lvs);
+    repair::Plan plan;
+    CHECK(repair_plan_for(p.list, ids, lvs, 256, &plan) && plan.strip.empty());
+    CHECK(!shadow_login_waits(p.list, ids, lvs, 256));
+    set_tree({}, native_nodes());
+    CHECK(repair_plan_for(p.list, ids, lvs, 256, &plan) && plan.strip.size() == 1 && ids[plan.strip[0]] == kAfterEvasion);
+    set_tree({}, {});
+
+    // Bridges off (skills/TreeConnected fails to install): the section still opens; the root's bridge stays one-way.
+    gf_fail_func = gf::skills::treeConnected::kStableId;
+    CHECK(init(&api, 1));
+    set_tree(nodes(), native_nodes());
+    CHECK(!bridges_enabled());
+    p.clear();
+    map_player(p, kPlayer);
+    CHECK(hk_reach(kSec1, p.ui, TREE));
+    CHECK(!hk_reach(kAfterEvasion, p.ui, TREE));
+    CHECK(!hk_reach(kModRoot, p.ui, TREE));
+    gf_fail_func = 0;
+    CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
+    set_tree({}, {});
+    CHECK(init(&api, 1));
+}
 }  // namespace
 }  // namespace kiln::skills::shadow
 
@@ -1553,6 +1656,7 @@ int main() {
     kiln323_bidirectional_bridge_unlock_and_unlearn();
     kiln323_login_check_native_only_and_wait();
     kiln323_fallback_when_tree_connected_unavailable();
+    kiln355_a_mod_root_is_never_taken_and_starts_its_section();
     std::printf("test_unlock_cost: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

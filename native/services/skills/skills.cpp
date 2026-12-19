@@ -458,7 +458,8 @@ void push_colors_locked(const Built& b) {
         if (has) own.emplace_back(d->node.id, c);
         look::Paint link;
         if (look::parse_paint(d->node.link_color, &link)) incoming.emplace_back(d->node.id, link);
-        if (d->node.entry && (has || link.set)) entries.push_back(d->node.id);
+        // a section's start: an entry, or a mod's root (kiln#355)
+        if ((d->node.entry || d->node.type == kRoot) && (has || link.set)) entries.push_back(d->node.id);
     }
     std::vector<const EditDef*> es;
     for (auto& e : g_edits)
@@ -476,6 +477,14 @@ void push_colors_locked(const Built& b) {
     if (!entries.empty()) {
         const std::vector<uint8_t>& t = b.bytes.empty() ? g_vanilla : b.bytes;
         for (RepairNode& n : native_graph(t.data(), t.size())) links[n.id] = std::move(n.links);
+        // both ways: a mod's root keeps its own lists empty (kiln#355), so its links are only in its neighbours' lists
+        std::vector<std::pair<uint32_t, uint32_t>> back;
+        for (const auto& [id, ends] : links)
+            for (uint32_t o : ends) back.emplace_back(o, id);
+        for (const auto& [o, id] : back) {
+            auto& l = links[o];
+            if (std::find(l.begin(), l.end(), id) == l.end()) l.push_back(id);
+        }
     }
     auto colors = look::node_colors(own, entries, kiln_ids, links);
     auto link_colors = look::node_colors(incoming, entries, kiln_ids, links);
@@ -1469,6 +1478,7 @@ KilnResult KILN_CALL t_definitions(char* buf, size_t cap, size_t* out_len) {
             if (!d->node.from.empty()) e["from"] = d->node.from;
             if (!d->node.to.empty()) e["to"] = d->node.to;
             if (d->node.entry) e["entry"] = true;
+            if (d->node.type == kRoot) e["root"] = true;  // kiln#355: a mod's root (a section's start)
             if (!d->node.link_color.is_null()) e["linkColor"] = d->node.link_color;
             a.push_back(e);
         }
