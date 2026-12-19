@@ -2,13 +2,14 @@
 // creator's Preset 01, Brienne from Preset 02 and wears a mod's hairstyle (Kiln's look layer in her carried data), Mordred
 // is read-only. Nothing here starts the game or touches a real save. Screenshots: tests/char-editor-shots.spec.ts.
 import { expect, test, type Page } from "@playwright/test";
-import { MOD, gradientFile, syntheticIndex, syntheticModLooks } from "../unit/char-index-fixture";
+import { MOD, gradientFile, pickerModLooks, syntheticIndex, syntheticModLooks } from "../unit/char-index-fixture";
+import looksData from "../src/editor/data/character-looks.json" with { type: "json" };
 
 type W = Window & { editorSession: any; editorCommands: any; __kilnMockEditor: { sidecar: (f: string) => string | null; save: (f: string) => number[];
   setSidecar: (f: string, text: string) => Promise<void> } };
 
-async function open(page: Page, deck = false) {
-  await page.goto(deck ? "/?ui=deck#/deck/editor" : "/#/editor");
+async function open(page: Page, deck = false, query = "") {
+  await page.goto(deck ? `/?ui=deck${query ? `&${query}` : ""}#/deck/editor` : `/${query ? `?${query}` : ""}#/editor`);
   await expect(page.locator(deck ? ".dke-name" : ".k-page-title")).toContainText("Aldric", { timeout: 15000 });
   await page.evaluate(async () => {
     const session = "/src/editor/kiln/session.js", commands = "/src/api/commands.ts";
@@ -60,6 +61,10 @@ function outsideTheLook(before: number[], after: number[]) {
   expect(changed.length).toBeGreaterThan(0);
   return changed.filter((i) => !(i >= look[0] && i < look[1]) && !(i >= hash && i < hash + 4));
 }
+
+/** The body size tab's tile of `field` (height or width) that is on, or the one of `pct` percent. */
+const sizeTile = (page: Page, field: string, on: true | number) =>
+  page.locator(`.ke-lg[data-look-field="${field}"] ${on === true ? '[aria-pressed="true"]' : `[data-deck-id="look-size-${field}-${on}"]`}`);
 
 async function switchTo(page: Page, name: string) {
   await page.locator(".ke-who-btn").click();
@@ -176,8 +181,7 @@ test("Kiln's tabs: a mod race's body parts come off alone, its size shows and st
   await tab(page).click();
   await expect(lookTab(page, "skin").locator(".ke-le-mark")).toBeVisible();
   await lookTab(page, "shape").click();
-  await expect(page.getByTestId("look-size")).toContainText("108%");
-  await expect(page.getByTestId("look-size").locator(".ke-lv-ghost")).toHaveCount(1);
+  await expect(sizeTile(page, "height", true)).toHaveText("108%");
   await lookTab(page, "parts").click();
   const parts = page.getByTestId("look-layer-parts");
   await expect(parts.locator("[data-look-part]")).toHaveCount(2);
@@ -185,7 +189,7 @@ test("Kiln's tabs: a mod race's body parts come off alone, its size shows and st
   await expect(parts.locator('[data-look-part="Chest"]')).toContainText("A mod's body part");
   await expect(parts.locator('[data-look-part="Hands"]')).toContainText("Hidden");
   const sidecar = async () => JSON.parse((await page.evaluate(() => (window as unknown as W).__kilnMockEditor.sidecar("character1.ksd")))!);
-  // one part comes off by its own card; the layer's size (a member the editor doesn't edit) stays byte for byte
+  // one part comes off by its own card; the colour and the size stay
   await parts.locator('[data-look-part="Hands"]').getByRole("button", { name: "Take off" }).click();
   expect((await model(page)).lookLayer).toMatchObject({ skin: 0x7f00a002, parts: { Chest: 0x7f00a010 } });
   await save(page).click();
@@ -199,9 +203,10 @@ test("Kiln's tabs: a mod race's body parts come off alone, its size shows and st
   const after = (await sidecar()).mods["kiln-looks"].look;
   expect(after.Skin).toBe(0x7f00a002);
   expect(after.Parts).toBeUndefined();
-  expect(after.Shape).toEqual({ Height: 1.08, Width: null });
+  // the size as Kiln itself writes it (every factor; the ones left out follow the height): the same size
+  expect(after.Shape).toEqual({ Height: 1.08, Width: null, Labels: null, Colliders: null, Step: null, Camera: null });
   await lookTab(page, "shape").click();
-  await expect(page.getByTestId("look-size")).toContainText("108%");
+  await expect(sizeTile(page, "height", true)).toHaveText("108%");
 });
 
 test("a preset sets the game's look beneath and keeps the mod looks", async ({ page }) => {
@@ -562,4 +567,268 @@ test("the 3D view's scene: an editor re-render that changes no look gives the re
   expect(await page.evaluate(() => (window as unknown as S).__scenes.length)).toBe(before);
   expect(await page.evaluate(() => { const w = window as unknown as S; return w.__scenes.at(-1)!.model === w.__m0; })).toBe(true);
   await off();
+});
+
+// ---------------------------------------------------------------- putting mod looks on (dev33 char-editor-add)
+// The mods' looks come from the editor art's modded/looks.json (here a SYNTHETIC one: unit/char-index-fixture.ts
+// pickerModLooks); `?kilnRuntime=` makes the game's Kiln new enough for every pick (the mock's own is older).
+
+const NEW_KILN = "kilnRuntime=0.2.0-dev.33.17.1";
+const TABLE = looksData.tables[0];
+const gameId = (h: string) => parseInt(h, 16) >>> 0;
+const P07 = TABLE.presets.filter((p) => p.n > 0)[6];
+const P03 = TABLE.presets.filter((p) => p.n > 0)[2];
+async function withModLooks(page: Page, looks: unknown = pickerModLooks()) {
+  // any query: new Game art asks past the cache (look-parts.js lookDataUrl `?v=`)
+  await page.route(/\/assets-local\/editor\/modded\/looks\.json(\?.*)?$/, (route) => route.fulfill({ status: 200, json: looks }));
+}
+const addTile = (page: Page, key: string) => page.locator(`[data-look-add="${key}"]`);
+const sidecarOf = async (page: Page, file: string) => JSON.parse((await page.evaluate((f) => (window as unknown as W).__kilnMockEditor.sidecar(f), file))!);
+
+test("Mod looks: a race, a colour and a hairstyle go on as Kiln puts them; Save writes the carried data, the bytes keep game looks", async ({ page }) => {
+  await withModLooks(page);
+  await open(page, false, NEW_KILN);
+  const { partOf, drawn, off } = await sceneRig(page);
+  // Aldric has no carried data yet
+  expect(await page.evaluate(() => (window as unknown as W).__kilnMockEditor.sidecar("character0.ksd"))).toBeNull();
+  const fileBefore = await fileOnDisk(page, "character0.ksd");
+  await tab(page).click();
+  await lookTab(page, "mods").click();
+  const group = page.locator('[data-look-mod-group="character-looks"]');
+  await expect(group.locator(".ke-add-head")).toHaveText("Character Looks");
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  // a look only mods give is not offered; a knowledge-locked one is, with its lock; a disabled look is not
+  await expect(addTile(page, "skin:character-looks:prize")).toHaveCount(0);
+  await expect(addTile(page, "skin:character-looks:gold").locator(".ke-lt-lock")).toHaveCount(1);
+  await expect(addTile(page, "character-looks:broken")).toHaveCount(0);
+  // a hair colour is offered for the hair and the beard
+  await expect(addTile(page, "hairColor:character-looks:frost")).toHaveCount(1);
+  await expect(addTile(page, "beardColor:character-looks:frost")).toHaveCount(1);
+  // the mod Kiln has not read yet, by name
+  await expect(page.getByTestId("look-pending")).toHaveText("Start the game once so Kiln can read the looks of Waiting Pack.");
+  await expect(page.getByTestId("look-runtime-old")).toHaveCount(0);
+
+  // the race: its game preset in the bytes, then every look it names (Preset 03's hairstyle over Preset 07's); its mod skin
+  // in the layer over the closest game skin
+  await addTile(page, "character-looks:tiefling").click();
+  await expect(addTile(page, "character-looks:tiefling")).toHaveAttribute("aria-pressed", "true");
+  let m = await model(page);
+  expect(m.look).toMatchObject({ preset: gameId(P07.id), hair: gameId(P03.hair), body: 0, voice: gameId(P07.voice), eyes: gameId(P07.eyes) });
+  expect(m.lookLayer).toMatchObject({ preset: MOD.preset, skin: MOD.skin, hair: 0, parts: null, shape: null });
+  // the 3D view draws it at once: the mod skin, the race's hairstyle
+  await expect.poll(async () => (await drawn()).colors.skin.id).toBe(MOD.skin);
+  await expect.poll(async () => (await partOf("hair"))?.item).toBe(gameId(P03.hair));
+  // a mod hair colour (its base in the bytes) and a mod hairstyle (its glTF in the view)
+  await addTile(page, "hairColor:character-looks:frost").click();
+  await addTile(page, "character-looks:braids").click();
+  m = await model(page);
+  expect(m.lookLayer).toMatchObject({ preset: MOD.preset, skin: MOD.skin, hairColor: MOD.hairColor, hair: MOD.hairGltf });
+  expect(m.look.hairColor).toBe(gameId(TABLE.colors.hair[4].id));
+  expect(m.look.hair).toBe(gameId(P03.hair));
+  await expect.poll(async () => (await partOf("hair"))?.item).toBe(MOD.hairGltf);
+  // the creator's tabs show what the layer sets
+  await expect(lookTab(page, "skin").locator(".ke-le-mark")).toBeVisible();
+  await show(page, "hair");
+  await expect(page.locator('.ke-le-panel [data-look-mod="hair"]')).toContainText("Braids");
+  await expect(page.locator('.ke-le-panel [data-look-mod="hair"]')).toContainText("Character Looks");
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).__kilnMock.calls())).toContain("editor_look_write");
+  const sidecar = await sidecarOf(page, "character0.ksd");
+  expect(sidecar).toMatchObject({ format: 1, revision: 1 });
+  expect(sidecar.mods["kiln-looks"].look).toEqual({ Body: null, Voice: 0, Preset: MOD.preset, Hair: MOD.hairGltf, Beard: 0, HairColor: MOD.hairColor,
+    BeardColor: 0, Skin: MOD.skin, EyeBrows: 0, Eyes: 0 });
+  // the game's bytes: only the game's own looks (owner pick D1), nothing else in the file moved
+  const bytes = await lookOnDisk(page, "character0.ksd");
+  expect(bytes).toMatchObject({ preset: gameId(P07.id), hair: gameId(P03.hair), hairColor: gameId(TABLE.colors.hair[4].id), body: 0 });
+  expect(TABLE.colors.skin.some((c) => gameId(c.id) === bytes.skin)).toBe(true);
+  expect(outsideTheLook(fileBefore, await fileOnDisk(page, "character0.ksd"))).toEqual([]);
+  // take off stays: the hairstyle comes off, the rest stays on
+  await page.locator('.ke-le-panel [data-look-mod="hair"]').getByRole("button", { name: "Take off" }).click();
+  expect((await model(page)).lookLayer).toMatchObject({ preset: MOD.preset, skin: MOD.skin, hairColor: MOD.hairColor, hair: 0 });
+  await off();
+});
+
+test("Body parts: a mod's part, the game's own, none and back to the game's, per slot; Save writes Parts", async ({ page }) => {
+  await withModLooks(page);
+  await open(page, false, NEW_KILN);
+  const { partOf, off } = await sceneRig(page);
+  await tab(page).click();
+  await lookTab(page, "parts").click();
+  const slots = page.getByTestId("look-part-slots");
+  await expect(slots.locator("[data-look-slot]")).toHaveCount(12);
+  await slots.locator('[data-look-slot="Hands"]').click();
+  const grid = page.locator('.ke-lg[data-look-field="part-Hands"]');
+  await expect(grid.locator('[data-look-add="game"]')).toHaveAttribute("aria-pressed", "true");
+  // the mod's claws (with its mod's icon), then the slot hidden
+  await grid.locator('[data-look-add="character-looks:claws"]').click();
+  expect((await model(page)).lookLayer).toMatchObject({ parts: { Hands: MOD.handsGltf } });
+  await expect.poll(async () => (await partOf("hands"))?.item).toBe(MOD.handsGltf);
+  await expect(slots.locator('[data-look-slot="Hands"] .ke-le-mark')).toHaveCount(1);
+  await expect(lookTab(page, "parts").locator(".ke-le-mark")).toBeVisible();
+  // a game head from the game's own parts
+  await slots.locator('[data-look-slot="Head"]').click();
+  const heads = page.locator('.ke-lg[data-look-field="part-Head"] [data-look-add^="game:"]');
+  await expect(heads).toHaveCount(26);
+  // the game's second head (data/character-looks.json parts: "Head: Female Young Caucasian")
+  await heads.nth(1).click();
+  await slots.locator('[data-look-slot="Feet"]').click();
+  await page.locator('.ke-lg[data-look-field="part-Feet"] [data-look-add="none"]').click();
+  expect((await model(page)).lookLayer.parts).toEqual({ Hands: MOD.handsGltf, Head: 0x304c550f, Feet: 0 });
+  await expect(page.getByTestId("look-layer-parts").locator("[data-look-part]")).toHaveCount(3);
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  expect((await sidecarOf(page, "character0.ksd")).mods["kiln-looks"].look.Parts).toEqual({ Hands: MOD.handsGltf, Head: 0x304c550f, Feet: 0 });
+  // the game's part again: the slot leaves the layer
+  await page.locator('.ke-lg[data-look-field="part-Feet"] [data-look-add="game"]').click();
+  expect((await model(page)).lookLayer.parts).toEqual({ Hands: MOD.handsGltf, Head: 0x304c550f });
+  await page.getByRole("button", { name: "Take off body parts" }).click();
+  expect((await model(page)).lookLayer).toBeNull();
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  expect((await sidecarOf(page, "character0.ksd")).mods["kiln-looks"]).toBeUndefined();
+  await off();
+});
+
+test("Body size: the height and width tiles write Shape, the factors they don't show stay; the game's normal size resets it", async ({ page }) => {
+  await open(page, false, NEW_KILN);
+  await page.evaluate(() => (window as unknown as W).__kilnMockEditor.setSidecar("character1.ksd", JSON.stringify({ format: 1,
+    character: "01010101-0101-0101-0101-010101010101", revision: 6, mods: { "kiln-looks": { look: { Body: null, Voice: 0, Preset: 0,
+      Hair: 0x7f00beef, Beard: 0, HairColor: 0, BeardColor: 0, Skin: 0, EyeBrows: 0, Eyes: 0, Shape: { Height: 1.08, Width: null, Step: 0.9 } } } } })));
+  await switchTo(page, "Brienne");
+  await tab(page).click();
+  await lookTab(page, "shape").click();
+  await expect(sizeTile(page, "height", true)).toHaveText("108%");
+  await expect(page.locator('[data-deck-id="look-size-height-keep"]')).toHaveAttribute("aria-pressed", "false");
+  await sizeTile(page, "height", 125).click();
+  await sizeTile(page, "width", 115).click();
+  expect((await model(page)).lookLayer.shape).toEqual({ Height: 1.25, Width: 1.15, Labels: null, Colliders: null, Step: 0.9, Camera: null });
+  await expect(sizeTile(page, "width", true)).toHaveText("115%");
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  const look = (await sidecarOf(page, "character1.ksd")).mods["kiln-looks"].look;
+  expect(look.Shape).toEqual({ Height: 1.25, Width: 1.15, Labels: null, Colliders: null, Step: 0.9, Camera: null });
+  expect(look.Hair).toBe(0x7f00beef);
+  // the game's normal size: no Shape; the mod hairstyle stays
+  await page.locator('[data-deck-id="look-size-height-keep"]').click();
+  expect((await model(page)).lookLayer).toMatchObject({ hair: 0x7f00beef, shape: null });
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  const after = (await sidecarOf(page, "character1.ksd")).mods["kiln-looks"].look;
+  expect(after).not.toHaveProperty("Shape");
+  expect(after.Hair).toBe(0x7f00beef);
+  // a new size on a character with no carried data
+  await page.evaluate(() => (window as unknown as W).editorSession.discard?.());
+  await switchTo(page, "Aldric");
+  await tab(page).click();
+  await lookTab(page, "shape").click();
+  await expect(page.locator('[data-deck-id="look-size-height-keep"]')).toHaveAttribute("aria-pressed", "true");
+  await sizeTile(page, "height", 90).click();
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  expect((await sidecarOf(page, "character0.ksd")).mods["kiln-looks"].look.Shape).toEqual({ Height: 0.9, Width: null, Labels: null, Colliders: null,
+    Step: null, Camera: null });
+});
+
+test("an older Kiln on the game: the pickers stay off and one sentence opens the Runtime page; Take off still works", async ({ page }) => {
+  await withModLooks(page);
+  await open(page);
+  await switchTo(page, "Brienne");
+  await tab(page).click();
+  await lookTab(page, "mods").click();
+  const line = page.getByTestId("look-runtime-old");
+  await expect(line).toHaveCount(1);
+  await expect(line).toContainText("This game's Kiln is too old for these looks; Kiln 0.2.0-dev.33.17.1 or newer puts them on.");
+  await expect(page.locator("[data-look-add]:enabled")).toHaveCount(0);
+  await expect(page.locator("[data-look-add]").first()).toBeVisible();
+  for (const id of ["parts", "shape"]) {
+    await lookTab(page, id).click();
+    await expect(page.getByTestId("look-runtime-old")).toHaveCount(1);
+  }
+  await expect(page.locator('.ke-lg[data-look-field="height"] button:enabled')).toHaveCount(0);
+  // the mod hairstyle the save has still comes off
+  await show(page, "hair");
+  await page.locator('.ke-le-panel [data-look-mod="hair"]').getByRole("button", { name: "Take off" }).click();
+  expect((await model(page)).lookLayer).toBeNull();
+  await page.evaluate(() => (window as unknown as W).editorSession.discard?.());
+  await lookTab(page, "mods").click();
+  await page.getByTestId("look-runtime-old").getByRole("button", { name: "Open Runtime" }).click();
+  await expect(page).toHaveURL(/#\/runtime/);
+});
+
+test("a mod Kiln has not read yet on a game Kiln too old for its looks: the Runtime sentence comes before 'start the game once'", async ({ page }) => {
+  // the owner's test build (12-19): the looks sample added, the game not started since, the game's Kiln still 33.17
+  // (which never reports a mod's races, colours or parts): only "start the game once" would not have brought them
+  await withModLooks(page, { format: 1, items: [], colors: [], presets: [], problems: [],
+    mods: [{ id: "character-looks", name: "Character looks sample", enabled: true, report: false, pending: true }] });
+  await open(page, false, "kilnRuntime=0.2.0-dev.33.17");
+  await tab(page).click();
+  await lookTab(page, "mods").click();
+  const line = page.getByTestId("look-runtime-old");
+  await expect(line).toContainText("This game's Kiln is too old for these looks; Kiln 0.2.0-dev.33.17.1 or newer puts them on.");
+  await expect(page.getByTestId("look-pending")).toHaveText("Start the game once so Kiln can read the looks of Character looks sample.");
+  // the Runtime sentence first, then the one naming the mod
+  expect(await page.locator('[data-testid="look-runtime-old"], [data-testid="look-pending"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid"))))
+    .toEqual(["look-runtime-old", "look-pending"]);
+  // a game Kiln that reads them: only the mod's sentence
+  await open(page, false, NEW_KILN);
+  await tab(page).click();
+  await lookTab(page, "mods").click();
+  await expect(page.getByTestId("look-pending")).toBeVisible();
+  await expect(page.getByTestId("look-runtime-old")).toHaveCount(0);
+});
+
+test("a locked look's tile says what unlocks it: the game's knowledge, or the mod's own rule", async ({ page }) => {
+  const looks = pickerModLooks();
+  // LookUnlock.When(test, "VIP"): the mod decides, not a knowledge
+  looks.colors.push({ id: "0x7f00c0ee", key: "character-looks:vip", mod: "character-looks", kind: "Skin", color: "#3060c0", base: null, name: "Royal",
+    unlock: "VIP", enabled: true });
+  await withModLooks(page, looks);
+  await open(page, false, NEW_KILN);
+  await tab(page).click();
+  await lookTab(page, "mods").click();
+  await expect(addTile(page, "skin:character-looks:gold")).toHaveAttribute("title", "Gold · Unlocked by knowledge in the game");
+  await expect(addTile(page, "skin:character-looks:vip")).toHaveAttribute("title", "Royal · Its mod decides who may wear it");
+  await expect(addTile(page, "skin:character-looks:vip").locator(".ke-lt-lock")).toHaveCount(1);
+  await expect(addTile(page, "skin:character-looks:ember")).toHaveAttribute("title", "Ember");
+});
+
+test("no Kiln in the game: the sentence says so (not 'too old') and the pickers stay off", async ({ page }) => {
+  await withModLooks(page);
+  await open(page, false, "kilnRuntime=none");
+  await tab(page).click();
+  for (const id of ["mods", "parts", "shape"]) {
+    await lookTab(page, id).click();
+    await expect(page.getByTestId("look-runtime-old")).toContainText("Kiln isn't installed in this game; Kiln 0.2.0-dev.33.17.1 or newer puts these looks on.");
+    await expect(page.locator(".ke-le-panel [data-look-add]:enabled, .ke-le-panel .ke-lg[data-look-field] button:enabled")).toHaveCount(0);
+  }
+});
+
+test("a read-only save: the pickers stay off", async ({ page }) => {
+  await withModLooks(page);
+  await open(page, false, NEW_KILN);
+  await switchTo(page, "Mordred");
+  await tab(page).click();
+  for (const id of ["mods", "parts", "shape"]) {
+    await lookTab(page, id).click();
+    await expect(page.locator(".ke-le-panel [data-look-add]:enabled, .ke-le-panel .ke-lg[data-look-field] button:enabled")).toHaveCount(0);
+  }
+});
+
+test("Deck: the mod look tiles and the part slots are pad focus stops and a pick works", async ({ page }) => {
+  await withModLooks(page);
+  await open(page, true, NEW_KILN);
+  await page.locator('[data-deck-id="ed-tab-look"]').click();
+  await page.locator('.deck-editor [data-deck-id="look-tab-mods"]').click();
+  const race = page.locator(`.deck-editor [data-deck-id="look-add-preset-${MOD.preset.toString(16)}"]`);
+  await race.focus();
+  await page.keyboard.press("Enter");
+  await expect(race).toHaveAttribute("aria-pressed", "true");
+  await page.locator('.deck-editor [data-deck-id="look-tab-parts"]').click();
+  await page.locator('.deck-editor [data-deck-id="look-slot-Hands"]').click();
+  await page.locator(`.deck-editor [data-deck-id="look-part-Hands-${MOD.handsGltf.toString(16)}"]`).click();
+  await page.locator('.deck-editor [data-deck-id="look-tab-shape"]').click();
+  await page.locator('.deck-editor [data-deck-id="look-size-height-110"]').click();
+  const m = await model(page);
+  expect(m.lookLayer).toMatchObject({ preset: MOD.preset, parts: { Hands: MOD.handsGltf }, shape: { Height: 1.1 } });
 });

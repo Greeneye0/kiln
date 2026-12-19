@@ -12,6 +12,8 @@
 // ids are readable names ("m:hair:2") instead of FNV hex: the resolver treats a model id as an opaque key.
 import looks from "../src/editor/data/character-looks.json" with { type: "json" };
 import * as P from "../src/editor/kiln/look-parts.js";
+// @ts-ignore: shared browser codec
+import { encodeLook } from "../src/editor/shared/character-look.mjs";
 
 export const JAWS = Array.from({ length: 16 }, (_, i) => `Jaw${String(i + 1).padStart(2, "0")}`);
 export const BODY = ["neck", "collar", "chest", "waist", "crotch", "upperArms", "lowerArms", "hands", "upperLegs", "lowerLegs", "feet"];
@@ -120,7 +122,7 @@ export function syntheticIndex(opts: { jaw?: (n: number, female: boolean) => num
  *  (api/mockEditor.ts: Brienne). */
 export const MOD = {
   hairGltf: 0x7f00beef, beardLike: 0x7f00be01, hairItemModel: 0x7f00be02, handsGltf: 0x7f00be03, broken: 0x7f00be04,
-  skin: 0x7f00c001, hairColor: 0x7f00c002, hairColorNoBase: 0x7f00c003, preset: 0x7f00d001,
+  skin: 0x7f00c001, hairColor: 0x7f00c002, hairColorNoBase: 0x7f00c003, preset: 0x7f00d001, gold: 0x7f00c004, prize: 0x7f00c005,
 };
 export function syntheticModLooks() {
   const presets = table.presets.filter((p) => p.n > 0);
@@ -150,5 +152,39 @@ export function syntheticModLooks() {
     ],
     presets: [{ id: hex(MOD.preset), key: "character-looks:tiefling", mod: "character-looks", base: `0x${presets[6].id}`,
       parts: { Head: headName(false, 11) } }],
+  };
+}
+
+/** syntheticModLooks with what the save editor's pickers show (kiln-manage modded_looks: names, unlocks, a race's own look
+ *  as 38 bytes, the mods and whether Kiln has read them): a race "Tiefling" (Preset 07's game looks with the mod skin and
+ *  Preset 03's hairstyle), named colours, the claws a Hands part, a colour only mods give (not offered), a knowledge-locked
+ *  one, a mod the game has not loaded yet and a disabled one. */
+export function pickerModLooks() {
+  const base = syntheticModLooks();
+  const presets = table.presets.filter((p) => p.n > 0);
+  const p7 = presets[6], id = (h: string) => parseInt(h, 16) >>> 0;
+  const race = Buffer.from(encodeLook({ body: 0, voice: id(p7.voice), preset: MOD.preset, hair: id(presets[2].hair), beard: 0, hairColor: id(p7.hairColor),
+    beardColor: id(p7.beardColor), skin: MOD.skin, eyeBrows: id(p7.eyeBrows), eyes: id(p7.eyes), newProportions: true })).toString("hex");
+  const names: Record<string, Record<string, unknown>> = {
+    [hex(MOD.hairGltf)]: { displayName: "Braids" }, [hex(MOD.beardLike)]: { displayName: "Long beard", base: `0x${table.beards[3].id}` },
+    [hex(MOD.hairItemModel)]: { displayName: "Pony", base: `0x${table.hairstyles[5].id}` }, [hex(MOD.handsGltf)]: { displayName: "Claws" },
+    [hex(MOD.broken)]: { enabled: false },
+  };
+  return {
+    ...base,
+    items: base.items.map((it) => ({ ...it, enabled: true, unlock: null, preview: null, ...(names[it.id] ?? {}) })),
+    colors: [
+      ...base.colors.map((c, i) => ({ ...c, name: ["Ember", "Frost", "Ink"][i], unlock: null, enabled: true })),
+      { id: hex(MOD.gold), key: "character-looks:gold", mod: "character-looks", kind: "Skin", color: "#d8b048", base: null, name: "Gold",
+        unlock: "Knowledge: gold", enabled: true },
+      { id: hex(MOD.prize), key: "character-looks:prize", mod: "character-looks", kind: "Skin", color: "#ff00ff", base: null, name: "Prize",
+        unlock: "Mods only", enabled: true },
+    ],
+    presets: base.presets.map((p) => ({ ...p, name: "Tiefling", group: "Infernal", look: race, unlock: null, preview: null, enabled: true })),
+    mods: [
+      { id: "character-looks", name: "Character Looks", enabled: true, report: true, pending: false },
+      { id: "waiting-pack", name: "Waiting Pack", enabled: true, report: false, pending: true },
+      { id: "gone", name: "Gone", enabled: false, report: true, pending: false },
+    ],
   };
 }

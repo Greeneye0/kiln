@@ -220,7 +220,9 @@ export default {
       if (!sameLook(readLook(payload, version), model.look)) throw new Error(launcherT('editor.look.cannotDraw', { fields: '?' }));
     }
     const layerChanged = !sameLayer(model.lookLayer, s.lookLayer);
-    if (layerChanged && !s.storageSnapshot?.text) throw new Error(launcherT('editor.look.layerGone'));
+    // a character without Kiln data yet (no sidecar: text null) gets one; with no answer from Kiln's data at all the
+    // layer can't be written
+    if (layerChanged && !s.storageSnapshot) throw new Error(launcherT('editor.look.layerGone'));
     parseCharacter(payload, isItem, isSkill, ehEquipavel); // confere que o bloco novo é lido de volta
     const pk = mudouConhecimento(s, model) ? know.buildBlock({ ...s.knowledge, entries: model.knowledge }) : null;
     const blocks = s.save.blocks.map((b) => {
@@ -232,10 +234,11 @@ export default {
     await sv2c.parse(data, decompress, []); // valida hashes e estrutura
     // Kiln: write_save copies the save (and the game's own backups) to the editor's backups before it writes; a
     // backup_file call here made a second, identical copy of each. A changed look layer goes with the save in one
-    // step (editor_look_write: both files compared with what was read, both backed up, the carried data first)
+    // step (editor_look_write: both files compared with what was read, both backed up, the carried data first; a mod
+    // look added, changed or taken off, a body part, a body size)
     if (layerChanged) {
       await wrap(kiln.editorLookWrite({ path, gameId: s.storageSnapshot.gameId, expectedSave: Array.from(s.bytes),
-        expectedSidecar: s.storageSnapshot.text, data: Array.from(data),
+        expectedSidecar: s.storageSnapshot.text ?? null, data: Array.from(data),
         // Only the layer's value: the launcher splices it into the sidecar's exact bytes (other mods' data is never
         // re-encoded); null takes the layer out, as Kiln does when it is empty
         look: model.lookLayer ? JSON.stringify(layerJson(model.lookLayer)) : null }));

@@ -71,17 +71,21 @@ test("Kiln's look layer reads in any case, writes as Kiln does and only ever los
   expect(L.sameLayer(null, { body: null, hair: 0 })).toBe(true);
   expect(L.sameLayer(layer, less)).toBe(false);
   expect(L.readLayer({ Body: 7 })).toMatchObject({ body: 7 });
-  // custom body parts (Kiln.Visuals LookOverlayValue.Parts): read, written back, kept when a field is taken out, gone
-  // when the whole layer goes; a body shape is not read here (the save write keeps it byte for byte)
+  // custom body parts (Kiln.Visuals LookOverlayValue.Parts) and the body size (Shape): read, written back (Shape before
+  // Parts, as Kiln's member order), kept when a field is taken out, gone when the whole layer goes
   const parted = L.readLayer({ Hair: 0x7f00beef, Parts: { Chest: 7, Hands: 0 }, Shape: { Height: 1.2 } });
   expect(L.layerParts(parted)).toEqual([["Chest", 7], ["Hands", 0]]);
   expect(L.layerJson(parted)).toMatchObject({ Hair: 0x7f00beef, Parts: { Chest: 7, Hands: 0 } });
-  expect(L.layerJson(parted)).not.toHaveProperty("Shape");
+  expect(L.layerJson(parted).Shape).toEqual({ Height: 1.2, Width: null, Labels: null, Colliders: null, Step: null, Camera: null });
+  expect(Object.keys(L.layerJson(parted)).slice(-2)).toEqual(["Shape", "Parts"]);
   expect(L.layerJson(layer)).not.toHaveProperty("Parts");
+  expect(L.layerJson(layer)).not.toHaveProperty("Shape");
   expect(L.readLayer(L.layerJson(parted))).toEqual(parted);
   expect(L.readLayer({ Parts: { Chest: 7 } })).not.toBeNull();
   expect(L.readLayer({ Parts: {} })).toBeNull();
-  expect(L.readLayer({ Shape: { Height: 1.2 } })).toBeNull();
+  expect(L.readLayer({ Shape: { Height: 1.2 } })).toMatchObject({ shape: { Height: 1.2 }, parts: null });
+  expect(() => L.readLayer({ Shape: { Height: "tall" } })).toThrow();
+  expect(() => L.readLayer({ Shape: [1] })).toThrow();
   expect(() => L.readLayer({ Parts: { Chest: -1 } })).toThrow();
   expect(() => L.readLayer({ Parts: [7] })).toThrow();
   expect(L.layerParts(L.clearLayer(parted, ["hair"]))).toEqual([["Chest", 7], ["Hands", 0]]);
@@ -193,4 +197,44 @@ test("the layer's body size reads as Kiln.Visuals' LookShapeValue.ToShape does",
   expect(L.layerShape({ shape: { height: 1.2, width: 0.9, step: -1, camera: Number.NaN } }))
     .toEqual({ height: 1.2, width: 0.9, labels: 1.2, colliders: 1.2, step: 1.2, camera: 1.2 });
   expect(L.layerShape({ SHAPE: { Height: 0, Width: 1.1 } })).toEqual({ height: 1, width: 1.1, labels: 1, colliders: 1, step: 1, camera: 1 });
+});
+
+test("the body size tab writes the layer's height and width and keeps the factors it does not show", () => {
+  const blank = L.withShape(null, { height: 1.1 });
+  expect(blank.shape).toEqual({ Height: 1.1, Width: null, Labels: null, Colliders: null, Step: null, Camera: null });
+  expect(L.layerFields(blank)).toEqual([]);
+  expect(L.layerEmpty(blank)).toBe(false);
+  expect(L.layerJson(blank)).toMatchObject({ Body: null, Hair: 0, Shape: { Height: 1.1, Width: null } });
+  // another Kiln's factors and members stay; only the height and width change
+  const kept = L.readLayer({ Skin: 9, Shape: { Height: 1.2, Step: 0.8, Future: { a: 1 } } });
+  const wider = L.withShape(kept, { height: 1.25, width: 1.15 });
+  expect(wider.shape).toEqual({ Height: 1.25, Width: 1.15, Labels: null, Colliders: null, Step: 0.8, Camera: null, Future: { a: 1 } });
+  expect(wider.skin).toBe(9);
+  expect(L.sameLayer(kept, wider)).toBe(false);
+  expect(L.sameLayer(wider, L.readLayer(L.layerJson(wider)))).toBe(true);
+  expect(L.shapeOf(wider.shape)).toEqual({ height: 1.25, width: 1.15, labels: 1.25, colliders: 1.25, step: 0.8, camera: 1.25 });
+  // the game's normal size takes the size out; a size that draws as the game's is none; an empty layer is none
+  expect(L.withShape(wider, null)).toEqual({ ...wider, shape: null });
+  expect(L.withShape(blank, null)).toBeNull();
+  expect(L.withShape(null, { height: 1 })).toBeNull();
+  expect(L.withShape(null, { height: 1, width: 1 })).toBeNull();
+  expect(L.clearLayer(wider, ["shape"])).toEqual({ ...wider, shape: null });
+  expect(L.clearLayer(blank, ["shape"])).toBeNull();
+});
+
+test("the body parts tab sets, hides and gives back one slot at a time", () => {
+  const one = L.withPart(null, "Chest", 0x7f00a010);
+  expect(one).toMatchObject({ body: null, hair: 0, shape: null, parts: { Chest: 0x7f00a010 } });
+  expect(L.layerJson(one)).toMatchObject({ Parts: { Chest: 0x7f00a010 } });
+  const two = L.withPart(one, "Hands", 0);
+  expect(L.layerParts(two)).toEqual([["Chest", 0x7f00a010], ["Hands", 0]]);
+  // a slot named in another case is the same slot
+  expect(L.layerParts(L.withPart(two, "chest", 5))).toEqual([["Hands", 0], ["chest", 5]]);
+  // null gives the slot back to the game; the last slot leaves no layer
+  expect(L.layerParts(L.withPart(two, "Hands", null))).toEqual([["Chest", 0x7f00a010]]);
+  expect(L.withPart(one, "Chest", null)).toBeNull();
+  // the rest of the layer stays
+  const mixed = L.withPart(L.readLayer({ Hair: 0x7f00beef, Shape: { Height: 1.1 } }), "Feet", 3);
+  expect(mixed).toMatchObject({ hair: 0x7f00beef, shape: { Height: 1.1 }, parts: { Feet: 3 } });
+  expect(L.clearLayer(mixed, ["parts"])).toMatchObject({ hair: 0x7f00beef, shape: { Height: 1.1 }, parts: null });
 });

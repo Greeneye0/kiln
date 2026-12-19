@@ -77,12 +77,13 @@ export const sameLook = (a, b) => changedFields(a, b).length === 0;
 const layerNumber = (v) => (Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff ? v : null);
 
 /** The layer from the sidecar's `mods["kiln-looks"].look` value: {body: number | null, preset, voice, ...: number (0:
- *  the game's)}, names read in any case. null: no layer (absent, or nothing set). Throws on a value Kiln would not read. */
+ *  the game's), shape: the body size or null, parts: {slot: item} or null}, names read in any case. null: no layer
+ *  (absent, or nothing set). Throws on a value Kiln would not read. */
 export function readLayer(value) {
   if (value == null) return null;
   if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Kiln look layer');
   const by = new Map(Object.entries(value).map(([k, v]) => [k.toLowerCase(), v]));
-  const layer = { body: null, parts: readParts(by.get('parts')) };
+  const layer = { body: null, shape: readShape(by.get('shape')), parts: readParts(by.get('parts')) };
   const body = by.get('body');
   if (body != null) {
     if (!Number.isInteger(body) || body < 0 || body > 255) throw new Error('Invalid Kiln look layer');
@@ -108,14 +109,30 @@ function readParts(value) {
   return Object.keys(parts).length ? parts : null;
 }
 
-/** The body size the layer's `Shape` holds, read only to show it (the editor keeps the member as it is): {height, width,
- *  labels, colliders, step, camera} with each factor Kiln would read, as Kiln.Visuals' LookShapeValue.ToShape does: a
- *  height that isn't finite and above 0 reads as 1, any other factor missing or not finite and above 0 follows `height`;
- *  or null (none, or every factor 1: the game's size). */
-export function layerShape(value) {
-  if (value == null || typeof value !== 'object' || Array.isArray(value)) return null;
-  const by = new Map(Object.entries(value).map(([k, v]) => [k.toLowerCase(), v]));
-  const shape = by.get('shape');
+/** Kiln.Visuals LookShapeValue's members, in order (Height 1 is the game's; the others follow it when null). */
+export const SHAPE_FACTORS = ['Height', 'Width', 'Labels', 'Colliders', 'Step', 'Camera'];
+
+/** The layer's `Shape` as stored: {Height, Width, Labels, Colliders, Step, Camera: number | null, ...members a newer Kiln
+ *  adds, kept}; null when none. Throws on one Kiln would not read (as kiln_manage's LookShape::read). */
+function readShape(value) {
+  if (value == null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Kiln look layer');
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    const known = SHAPE_FACTORS.find((f) => f.toLowerCase() === k.toLowerCase());
+    if (!known) { out[k] = v; continue; }
+    if (v != null && (typeof v !== 'number' || !Number.isFinite(v))) throw new Error('Invalid Kiln look layer');
+    out[known] = v ?? null;
+  }
+  out.Height ??= 1;
+  for (const f of SHAPE_FACTORS) out[f] ??= null;
+  return out;
+}
+
+/** The body size a stored `Shape` draws, as Kiln.Visuals' LookShapeValue.ToShape reads it: {height, width, labels,
+ *  colliders, step, camera}, a height that isn't finite and above 0 read as 1, any other factor missing or not finite and
+ *  above 0 following `height`; null for none or every factor 1 (the game's size). */
+export function shapeOf(shape) {
   if (shape == null || typeof shape !== 'object' || Array.isArray(shape)) return null;
   const f = new Map(Object.entries(shape).map(([k, v]) => [k.toLowerCase(), v]));
   const ok = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -125,19 +142,41 @@ export function layerShape(value) {
   return Object.values(out).every((v) => v === 1) ? null : out;
 }
 
+/** The body size of a sidecar's layer value (`mods["kiln-looks"].look`), as [`shapeOf`]. */
+export function layerShape(value) {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) return null;
+  return shapeOf(Object.entries(value).find(([k]) => k.toLowerCase() === 'shape')?.[1]);
+}
+
+/** The layer with its body size's height and width set (`width` null: it follows the height), the other factors as they
+ *  are; `size` null takes the size out (the game's normal size). A size that draws as the game's is none. null when the
+ *  layer is left empty. */
+export function withShape(layer, size) {
+  const base = layer ?? { body: null, parts: null, shape: null, ...Object.fromEntries(ID_FIELDS.map((f) => [f, 0])) };
+  let shape = null;
+  if (size) {
+    shape = { ...(layer?.shape ?? Object.fromEntries(SHAPE_FACTORS.map((f) => [f, null]))), Height: size.height ?? 1, Width: size.width ?? null };
+    if (!shapeOf(shape)) shape = null;
+  }
+  const out = { ...base, shape };
+  return layerEmpty(out) ? null : out;
+}
+
 /** The custom body parts the layer sets: [slot, item] (item 0: the slot is hidden). */
 export const layerParts = (layer) => Object.entries(layer?.parts ?? {});
 
 /** Nothing set: the game's look shows whole. */
-export const layerEmpty = (layer) => !layer || (layer.body == null && ID_FIELDS.every((f) => !layer[f]) && layerParts(layer).length === 0);
+export const layerEmpty = (layer) => !layer || (layer.body == null && ID_FIELDS.every((f) => !layer[f]) && !layer.shape && layerParts(layer).length === 0);
 
 /** The fields the layer sets (shown over the game's bytes in game). */
 export const layerFields = (layer) => (layer ? LOOK_FIELDS.filter((f) => (f === 'body' ? layer.body != null : !!layer[f])) : []);
 
-/** The layer as Kiln writes it (Kiln.Visuals LookOverlayValue: every field, Body null when unset). */
+/** The layer as Kiln writes it (Kiln.Visuals LookOverlayValue: every field, Body null when unset, Shape and Parts only
+ *  when set). */
 export function layerJson(layer) {
   const out = { [LAYER_NAMES.body]: layer?.body ?? null };
   for (const f of ID_FIELDS) out[LAYER_NAMES[f]] = layer?.[f] ?? 0;
+  if (layer?.shape) out.Shape = { ...layer.shape };
   if (layerParts(layer).length) out.Parts = { ...layer.parts };
   return out;
 }
@@ -151,19 +190,35 @@ export function overLook(look, layer) {
   return out;
 }
 
-/** The layer without `fields` (a field the player picked a game look for no longer comes from a mod); null when empty. */
+/** The layer without `fields` (a field the player picked a game look for no longer comes from a mod; 'shape' and
+ *  'parts' too); null when empty. */
 export function clearLayer(layer, fields) {
   if (!layer) return null;
   const out = { ...layer };
   for (const f of fields) {
     if (f === 'body') out.body = null;
+    else if (f === 'shape') out.shape = null;
+    else if (f === 'parts') out.parts = null;
     else if (ID_FIELDS.includes(f)) out[f] = 0;
   }
   return layerEmpty(out) ? null : out;
 }
 
+/** The layer with the body part in `slot` (Kiln.Visuals BodyPartSlot) set to `item` (0 hides the slot; null takes the
+ *  slot out: the game's part shows); null when the layer is left empty. */
+export function withPart(layer, slot, item) {
+  const parts = Object.fromEntries(layerParts(layer).filter(([s]) => s.toLowerCase() !== String(slot).toLowerCase()));
+  if (item != null) parts[slot] = item >>> 0;
+  const base = layer ?? { body: null, shape: null, ...Object.fromEntries(ID_FIELDS.map((f) => [f, 0])) };
+  const out = { ...base, parts: Object.keys(parts).length ? parts : null };
+  return layerEmpty(out) ? null : out;
+}
+
+const shapeKey = (s) => (s ? JSON.stringify(SHAPE_FACTORS.map((f) => s[f] ?? null).concat(Object.entries(s).filter(([k]) => !SHAPE_FACTORS.includes(k)))) : null);
+
 export function sameLayer(a, b) {
   if (layerEmpty(a) || layerEmpty(b)) return layerEmpty(a) === layerEmpty(b);
   const pa = layerParts(a), pb = new Map(layerParts(b));
-  return LOOK_FIELDS.every((f) => (a[f] ?? null) === (b[f] ?? null)) && pa.length === pb.size && pa.every(([s, v]) => pb.get(s) === v);
+  return LOOK_FIELDS.every((f) => (a[f] ?? null) === (b[f] ?? null)) && shapeKey(a.shape) === shapeKey(b.shape)
+    && pa.length === pb.size && pa.every(([s, v]) => pb.get(s) === v);
 }

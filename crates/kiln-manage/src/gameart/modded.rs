@@ -27,7 +27,9 @@ use std::path::{Path, PathBuf};
 
 /// Bump when the overlay's format or rules change (2: pruned unused library versions and deduplicated mod summary).
 /// 3: `looks.json` and `looks/` (installed mods' character looks for the 3D preview, [`super::modded_looks`]).
-pub const MODDED_RECIPE: u32 = 3;
+/// 4: `looks.json` covers enabled mods without content too ([`ModdedInputs::looks`]) and says what the save editor's pickers
+/// need (names, previews, preset looks, unlock rules, the mods whose looks Kiln has not read yet).
+pub const MODDED_RECIPE: u32 = 4;
 pub const DIR: &str = "modded";
 /// guid -> icon file stem (`<debugName>`) of every extracted item icon, written by the editor extraction.
 pub const ICON_INDEX: &str = ".icon-index.json";
@@ -45,6 +47,10 @@ pub struct ModSource {
 pub struct ModdedInputs {
     pub exports: Vec<PathBuf>,
     pub mods: Vec<ModSource>,
+    /// The enabled mods (profile, `kiln/mods`) without content (no `content/`, no `assets/assets.json`; a code-only
+    /// `.kiln`, as the character looks sample): only their looks are read ([`look_sources`]).
+    #[serde(default)]
+    pub looks: Vec<ModSource>,
     /// For Windows-side paths in exports (`Z:\…` under Proton).
     #[serde(skip)]
     pub game: Option<crate::game::GameInstall>,
@@ -422,6 +428,23 @@ fn summarize_mods(mods: &[ModSource]) -> Vec<String> {
     out
 }
 
+/// An enabled mod without content ([`ModdedInputs::looks`]): one with a `kiln.mod.json`, once per folder.
+fn push_looks(looks: &mut Vec<ModSource>, seen_dirs: &mut HashSet<PathBuf>, dir: &Path, key: PathBuf, origin: &str) -> Option<String> {
+    if has_content(dir) || !dir.join("kiln.mod.json").is_file() || !seen_dirs.insert(key) {
+        return None;
+    }
+    let id = mod_id_of(dir);
+    looks.push(ModSource { id: id.clone(), dir: dir.to_path_buf(), origin: origin.into() });
+    Some(id)
+}
+
+/// The mods whose looks `looks.json` lists, the first of an id winning: the enabled ones (with content, then without),
+/// then the library's (looks a character may still carry from a mod that is off now).
+pub fn look_sources(inp: &ModdedInputs) -> Vec<ModSource> {
+    let (lib, on): (Vec<&ModSource>, Vec<&ModSource>) = inp.mods.iter().partition(|m| m.origin == "library");
+    on.into_iter().chain(inp.looks.iter()).chain(lib).cloned().collect()
+}
+
 fn push_mod_with_key(
     mods: &mut Vec<ModSource>,
     seen_dirs: &mut HashSet<PathBuf>,
@@ -507,6 +530,8 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                             ref_dirs.insert(lib_key.clone());
                             if has_content(host_dir) {
                                 pushed = push_mod_with_key(&mut inp.mods, &mut seen_dirs, host_dir.clone(), lib_key.clone(), "profile");
+                            } else {
+                                pushed = push_looks(&mut inp.looks, &mut seen_dirs, host_dir, lib_key.clone(), "profile");
                             }
                         } else if host_dir.is_dir() {
                             active_exists = true;
@@ -514,6 +539,8 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                             ref_dirs.insert(hk.clone());
                             if has_content(host_dir) {
                                 pushed = push_mod_with_key(&mut inp.mods, &mut seen_dirs, host_dir.clone(), hk, "profile");
+                            } else {
+                                pushed = push_looks(&mut inp.looks, &mut seen_dirs, host_dir, hk, "profile");
                             }
                         }
                     }
@@ -571,6 +598,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                     }
                 } else if d.join("kiln.mod.json").is_file() {
                     ref_mod_ids.insert(mod_id_of(&d).to_ascii_lowercase());
+                    push_looks(&mut inp.looks, &mut seen_dirs, &d, key, "game");
                 }
             }
         }
@@ -743,8 +771,12 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
     for e in &inp.exports {
         s.push_str(&stat_line(e).unwrap_or_default());
     }
-    for f in super::modded_looks::fingerprint_lines(&inp.mods, inp.game.as_ref().map(|g| g.path.as_path())) {
+    for f in super::modded_looks::fingerprint_lines(&look_sources(inp), inp.game.as_ref().map(|g| g.path.as_path())) {
         s.push_str(&stat_line(&f).unwrap_or_default());
+    }
+    for m in &inp.looks {
+        s.push_str(&format!("looks {} {}\n", m.id, m.dir.display()));
+        s.push_str(&stat_line(&m.dir.join("kiln.mod.json")).unwrap_or_default());
     }
     for m in &inp.mods {
         s.push_str(&format!("mod {} {}\n", m.id, m.dir.display()));
@@ -1137,7 +1169,7 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         std::fs::create_dir_all(&tmp).map_err(crate::util::io_at(&tmp, "creating"))?;
         crate::util::write_json_atomic(&tmp.join("items.json"), &overlay)?;
         p.report(None, "Reading mod character looks");
-        let looks = super::modded_looks::write(&inp.mods, inp.game.as_ref().map(|g| g.path.as_path()), &tmp)?;
+        let looks = super::modded_looks::write(&look_sources(inp), inp.game.as_ref().map(|g| g.path.as_path()), &tmp)?;
         // a mod whose looks could not be read or copied is skipped there; say why with the rest
         let mut problems = problems;
         problems.extend(looks["problems"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p| format!("looks: {p}")));
@@ -1270,6 +1302,7 @@ mod tests {
         let inp = ModdedInputs {
             exports: vec![export.clone()],
             mods: vec![ModSource { id: "sample".into(), dir: m.clone(), origin: "library".into() }],
+            looks: vec![],
             game: None,
         };
         assert!(!current(&inp, &art));
@@ -1324,7 +1357,7 @@ mod tests {
             build_id: None, exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
         };
         let inp = ModdedInputs { exports: vec![], mods: vec![ModSource { id: "looks".into(), dir: m.clone(), origin: "library".into() }],
-            game: Some(install) };
+            looks: vec![], game: Some(install) };
         let info = build(&inp, &art, &mut crate::task::NoProgress).unwrap();
         let looks: Value = crate::util::read_json(&art.join("modded/looks.json")).unwrap().unwrap();
         assert_eq!(looks["items"][0]["key"], "looks:braids");
@@ -1341,7 +1374,7 @@ mod tests {
         let src = art.join("modded/source.json");
         let mut old: Value = crate::util::read_json(&src).unwrap().unwrap();
         old["recipe"] = 2.into();
-        old["fingerprint"] = old["fingerprint"].as_str().unwrap().replacen("modded 3\n", "modded 2\n", 1).into();
+        old["fingerprint"] = old["fingerprint"].as_str().unwrap().replacen("modded 4\n", "modded 3\n", 1).into();
         crate::util::write_json_atomic(&src, &old).unwrap();
         assert!(!current(&inp, &art));
         std::fs::remove_dir_all(&root).unwrap();
@@ -1638,6 +1671,50 @@ mod tests {
         assert!(ov.items.iter().any(|i| i.debug == "Active_V2"));
         assert!(!ov.items.iter().any(|i| i.debug == "Active_V5"));
 
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn enabled_mods_without_content_are_read_for_their_looks() {
+        let root = tmp("looks-only");
+        let dirs = crate::paths::DataDirs::at(root.join("data"));
+        let game_dir = root.join("game");
+        let mods = game_dir.join("kiln/mods");
+        // a code-only mod (the character looks sample as a .kiln: a DLL, blocks/ and kiln.mod.json), one switched off,
+        // one with a data pack
+        std::fs::create_dir_all(mods.join("code-only/blocks")).unwrap();
+        std::fs::write(mods.join("code-only/kiln.mod.json"), r#"{"id": "character-looks", "name": "Character looks sample"}"#).unwrap();
+        std::fs::write(mods.join("code-only/blocks/races.json"), r#"{"characterColors": {"ember": {"name": "Ember"}}}"#).unwrap();
+        std::fs::create_dir_all(mods.join("off")).unwrap();
+        std::fs::write(mods.join("off/kiln.mod.json"), r#"{"id": "off"}"#).unwrap();
+        std::fs::write(mods.join("off/.disabled"), "").unwrap();
+        write_pack_mod(&mods.join("pack"), "pack", "1.0.0", serde_json::json!([]));
+        let game = crate::game::GameInstall {
+            id: "test-game".into(), kind: crate::game::GameKind::Client, app_id: 1203620, path: game_dir.clone(), exe: "enshrouded.exe".into(),
+            library: None, build_id: None, exe_sha256: None,
+            platform: if cfg!(windows) { crate::game::Platform::Windows } else { crate::game::Platform::Proton },
+            prefix: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let inp = collect_inputs(&dirs, Some(&game));
+        assert_eq!(inp.mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["pack"]);
+        assert_eq!(inp.looks, vec![ModSource { id: "character-looks".into(), dir: mods.join("code-only"), origin: "game".into() }]);
+        assert_eq!(look_sources(&inp).iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["pack", "character-looks"]);
+        // its looks before the game has read them: pending; the report the game writes changes the fingerprint
+        let art = root.join("editor-assets");
+        std::fs::create_dir_all(&art).unwrap();
+        build(&inp, &art, &mut crate::task::NoProgress).unwrap();
+        let looks: Value = crate::util::read_json(&art.join("modded/looks.json")).unwrap().unwrap();
+        let entry = looks["mods"].as_array().unwrap().iter().find(|m| m["id"] == "character-looks").cloned().unwrap();
+        assert_eq!((entry["pending"].clone(), entry["name"].clone()), (Value::Bool(true), Value::from("Character looks sample")));
+        assert!(current(&inp, &art));
+        let report = super::super::modded_looks::report_path(&game_dir, "character-looks");
+        std::fs::create_dir_all(report.parent().unwrap()).unwrap();
+        std::fs::write(&report, r##"{"format": 1, "blocks": {"ember": {"characterColor": {"id": "0x7f00c001", "kind": "Skin",
+            "color": "#b8452c", "tips": "#b8452c", "base": null, "unlock": "Always"}}}}"##).unwrap();
+        assert!(!current(&inp, &art));
+        build(&inp, &art, &mut crate::task::NoProgress).unwrap();
+        let looks: Value = crate::util::read_json(&art.join("modded/looks.json")).unwrap().unwrap();
+        assert_eq!(looks["colors"][0]["name"], "Ember");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

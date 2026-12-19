@@ -10,7 +10,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import config from "../playwright.config";
-import { syntheticModLooks } from "../unit/char-index-fixture";
+import { pickerModLooks, syntheticModLooks } from "../unit/char-index-fixture";
 import { artFile, drawableArt, type DrawableArt } from "./char3d/drawable";
 
 test.use({ launchOptions: { executablePath: config.use?.launchOptions?.executablePath, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--js-flags=--expose-gc"] } });
@@ -30,7 +30,7 @@ async function serveArt(page: Page, art: DrawableArt = drawableArt(), mods: unkn
     const f = artFile(art, path);
     return f ? route.fulfill({ status: 200, body: f.body, contentType: f.type }) : route.fulfill({ status: 404, body: "" });
   });
-  if (mods) await page.route("**/assets-local/editor/modded/looks.json", (route) => route.fulfill({ status: 200, json: mods }));
+  if (mods) await page.route(/\/assets-local\/editor\/modded\/looks\.json(\?.*)?$/, (route) => route.fulfill({ status: 200, json: mods }));
   return seen;
 }
 
@@ -438,6 +438,26 @@ test("a mod look the view can't draw: the game's look stands in, and the view sa
   await drawing(page);
   await expect(note(page)).toContainText("Some mod looks can't be shown in 3D yet; the game's look stands in.", { timeout: 15000 });
   await expect(view(page).locator("canvas.ke-c3d")).toHaveCount(1);
+});
+
+test("putting mod looks on: a race and a body size reach the 3D view at once", async ({ page }) => {
+  await serveArt(page, drawableArt(), pickerModLooks());
+  await openEditor(page, "charArt=ready&kilnRuntime=0.2.0-dev.33.17.1");
+  await appearance(page).click();
+  await drawing(page);
+  const skin0 = (await stats(page)).uniforms.skin;
+  // the race (its mod skin over Preset 07's look) from the Mod looks tab
+  await lookTab(page, "mods").click();
+  await page.locator('[data-look-add="character-looks:tiefling"]').click();
+  await drawn(page);
+  await expect.poll(async () => (await stats(page)).uniforms.skin).not.toEqual(skin0);
+  // a size from the Body size tab: the body scales, the camera steps back
+  await lookTab(page, "shape").click();
+  await page.locator('[data-deck-id="look-size-height-125"]').click();
+  await drawn(page);
+  await expect.poll(async () => (await stats(page)).shape).toMatchObject({ height: 1.25 });
+  await expect(view(page).locator("canvas.ke-c3d")).toHaveCount(1);
+  await expect(view(page).locator(".ke-lv-svg")).toHaveCount(0);
 });
 
 test("cost: three.js and the art load on the first mount only; leaving the tab frees the view; repeated mounts leak nothing", async ({ page }) => {

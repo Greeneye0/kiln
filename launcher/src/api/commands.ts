@@ -3578,10 +3578,12 @@ export interface EditorStorageSnapshot { character: string; gameId: string; text
 export interface EditorStorageReturn { path: string; gameId: string; expectedSave: number[]; expectedSidecar: string; data: number[]; storage: string; oldWitness: string; newWitness: string }
 export const editorStorageRead = (path: string, gameId: string | null = null) => call<EditorStorageSnapshot | null>("editor_storage_read", { path, gameId });
 export const editorReturnStorage = (request: EditorStorageReturn) => call<{ backup: string }>("editor_return_storage", { request });
-/** The Appearance tab's write: the edited save and a smaller Kiln look layer together. `look` is the layer's new
- *  `mods["kiln-looks"].look` value (only fields the old layer sets; null takes it out); the backend splices it into the
- *  sidecar's exact bytes and raises its revision. Refused when the save's look is one the game cannot draw. */
-export interface EditorLookWrite { path: string; gameId: string; expectedSave: number[]; expectedSidecar: string; data: number[]; look: string | null }
+/** The Appearance tab's write: the edited save and Kiln's look layer together. `look` is the layer's new
+ *  `mods["kiln-looks"].look` value (null takes it out); the backend splices it into the sidecar's exact bytes (adding the
+ *  members it needs; `expectedSidecar` null: the character has no Kiln data yet, a new file is made) and raises its
+ *  revision. Refused when the save's look is one the game cannot draw, a new body size is out of range or a new part names
+ *  a slot Kiln has no part for. */
+export interface EditorLookWrite { path: string; gameId: string; expectedSave: number[]; expectedSidecar: string | null; data: number[]; look: string | null }
 export const editorLookWrite = (request: EditorLookWrite) => call<{ backup: string }>("editor_look_write", { request });
 
 // server.rs

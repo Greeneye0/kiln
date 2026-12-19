@@ -51,6 +51,10 @@ export function lookCatalog(build = null) {
   return catalogs.get(table);
 }
 
+/** The game's own body parts of a slot (Kiln.Visuals BodyPartSlot: "Head", "Chest" ...), in the game's order:
+ *  [{n, id, name}] (data/character-looks.json `parts`, from the parts table Kiln ships). */
+export const gameParts = (slot) => (data.parts?.[slot] ?? []).map((p) => ({ n: p.n, id: id(p.id), name: p.name ?? null }));
+
 let shownBuild = null;
 /** The selected install's build, set by the Appearance tab: the save checks a new look against the table its pickers
  *  showed (src/tauri-api.js writeSave). */

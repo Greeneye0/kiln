@@ -348,35 +348,54 @@ export function editorMockHandlers(reject: Reject, gameRunning: () => boolean): 
     },
     editor_look_write: (a) => {
       if (gameRunning()) reject("game_running", "quit Enshrouded before saving");
-      const r = a.request as { path: string; expectedSave: number[]; expectedSidecar: string; data: number[]; look: string | null };
-      if (Buffer.compare(Buffer.from(file(r.path).bytes), Buffer.from(r.expectedSave)) || storageTexts.get(r.path) !== r.expectedSidecar) reject("refused", "character or Kiln's data changed; read it again");
-      const sidecar = JSON.parse(r.expectedSidecar);
-      const old = sidecar.mods?.["kiln-looks"]?.look ?? reject("refused", "this character has no Kiln look layer; read it again");
+      const r = a.request as { path: string; expectedSave: number[]; expectedSidecar: string | null; data: number[]; look: string | null };
+      if (Buffer.compare(Buffer.from(file(r.path).bytes), Buffer.from(r.expectedSave)) || (storageTexts.get(r.path) ?? null) !== (r.expectedSidecar ?? null)) {
+        reject("refused", "character or Kiln's data changed; read it again");
+      }
+      const sidecar = r.expectedSidecar ? JSON.parse(r.expectedSidecar) : { format: 1, character: "01010101-0101-0101-0101-010101010101", revision: 0 };
+      const old = (sidecar.mods?.["kiln-looks"]?.look ?? null) as Record<string, unknown> | null;
       const look = r.look ? JSON.parse(r.look) as Record<string, unknown> : null;
-      // as kiln_manage::saves::editor_look (LookLayer::within, build_sidecar): member names in any case; the editor only
-      // takes fields out of the layer (a body part too); a member this launcher doesn't know (the body size `Shape`, a
-      // newer Kiln's) stays as it is, and then the known fields change in place
+      // as kiln_manage::saves::editor_look (LookLayer::check_new, build_sidecar): member names in any case; a new or changed
+      // body size is in range, a new part names a slot Kiln has; a member this launcher doesn't know (a newer Kiln's) stays
+      // as it is, and then the known fields change in place (a new one added after it)
       const pick = (o: Record<string, unknown> | null, k: string) => (o ? Object.entries(o).find(([n]) => n.toLowerCase() === k.toLowerCase())?.[1] : undefined);
-      const isParts = (k: string) => k.toLowerCase() === "parts";
-      const known = (k: string) => isParts(k) || ["body", "preset", "voice", "hair", "beard", "haircolor", "beardcolor", "skin", "eyebrows", "eyes"].includes(k.toLowerCase());
+      const isParts = (k: string) => k.toLowerCase() === "parts", isShape = (k: string) => k.toLowerCase() === "shape";
+      const FIELDS = ["body", "preset", "voice", "hair", "beard", "haircolor", "beardcolor", "skin", "eyebrows", "eyes"];
+      const known = (k: string) => isParts(k) || isShape(k) || FIELDS.includes(k.toLowerCase());
       const partsOf = (o: Record<string, unknown> | null) => Object.entries((pick(o, "parts") ?? {}) as Record<string, unknown>);
-      const within = !look || (Object.entries(look).every(([k, v]) => isParts(k) || v == null || v === 0 || pick(old, k) === v)
-        && partsOf(look).every(([slot, item]) => partsOf(old).some(([s, i]) => s.toLowerCase() === slot.toLowerCase() && i === item)));
-      if (!within) reject("invalid_argument", "the editor only takes fields out of Kiln's look layer");
-      const backup = backupNow(r.path);
-      sidecar.revision += 1;
+      const SLOTS = ["head", "eyebrow", "neck", "collar", "chest", "waist", "crotch", "upperarms", "lowerarms", "hands", "upperlegs", "lowerlegs", "feet"];
+      const shape = pick(look, "shape") as Record<string, unknown> | null | undefined;
+      if (shape && JSON.stringify(shape) !== JSON.stringify(pick(old, "shape"))
+        && Object.entries(shape).some(([k, v]) => ["height", "width", "labels", "colliders", "step", "camera"].includes(k.toLowerCase()) && v != null && !(typeof v === "number" && v >= 0.01 && v <= 100))) {
+        reject("invalid_argument", "a body size factor is between 0.01 and 100");
+      }
+      for (const [slot, item] of partsOf(look)) {
+        if (!SLOTS.includes(slot.toLowerCase()) && !partsOf(old).some(([s, i]) => s.toLowerCase() === slot.toLowerCase() && i === item)) reject("invalid_argument", `"${slot}" is no body part slot Kiln's look layer has`);
+      }
       const set = !!look && (Object.entries(look).some(([k, v]) => !isParts(k) && v != null && v !== 0) || partsOf(look).length > 0);
-      if (Object.keys(old).some((k) => !known(k))) {
-        const next: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(old)) {
-          if (!known(k)) next[k] = v;
-          else if (isParts(k)) { if (partsOf(look).length) next[k] = Object.fromEntries(partsOf(look)); }
-          else next[k] = pick(look, k) ?? (k.toLowerCase() === "body" ? null : 0);
+      const backup = backupNow(r.path);
+      if (old || set) {
+        sidecar.revision += 1;
+        sidecar.mods ??= {};
+        if (old && Object.keys(old).some((k) => !known(k))) {
+          const next: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(old)) {
+            if (!known(k)) next[k] = v;
+            else if (isParts(k)) { if (partsOf(look).length) next[k] = Object.fromEntries(partsOf(look)); }
+            else if (isShape(k)) { if (shape) next[k] = shape; }
+            else next[k] = pick(look, k) ?? (k.toLowerCase() === "body" ? null : 0);
+          }
+          for (const [k, v] of Object.entries(look ?? {})) if (pick(next, k) === undefined && v != null && v !== 0) next[k] = v;
+          sidecar.mods["kiln-looks"].look = next;
+        } else if (set) {
+          sidecar.mods["kiln-looks"] ??= {};
+          sidecar.mods["kiln-looks"].look = look;
+        } else {
+          delete sidecar.mods["kiln-looks"].look;
+          if (!Object.keys(sidecar.mods["kiln-looks"]).length) delete sidecar.mods["kiln-looks"];
         }
-        sidecar.mods["kiln-looks"].look = next;
-      } else if (set) sidecar.mods["kiln-looks"].look = look;
-      else { delete sidecar.mods["kiln-looks"].look; if (!Object.keys(sidecar.mods["kiln-looks"]).length) delete sidecar.mods["kiln-looks"]; }
-      storageTexts.set(r.path, JSON.stringify(sidecar));
+        storageTexts.set(r.path, JSON.stringify(sidecar));
+      }
       files.set(r.path, { bytes: Uint8Array.from(r.data), modified: Date.now() });
       return { backup };
     },

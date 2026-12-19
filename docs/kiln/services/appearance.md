@@ -304,14 +304,36 @@ lists, so an edited save always holds a look the game draws without mods: the ed
 already had stay as they are. A mod's look in Kiln's layer (below) shows as a card on its tab (a mod item's name and mod
 when the mod overlay has it, else what it is: "A mod's skin colour"; never a raw id), with a gold mark on the tab;
 "Take off" takes it out of the layer, as does picking a game look for that part, as `Appearance.Set` does; the Mod looks
-tab lists them all with "Remove mod looks". The layer's custom body parts are cards on the Body parts tab, each with
-"Take off", and "Take off body parts" takes them all out ("Remove mod looks" too). A preset tile sets the game's look
-beneath and keeps every mod look and body part (a mod's preset in the layer gives way to the picked one): unlike
-`WithPreset` at the barber, the editor never takes off a mod's look the player didn't take off. The body size shows on
-the Body size tab beside the game's and stays: the editor doesn't change a character's size, and the launcher keeps the
-layer's `Shape` and any member it doesn't know byte for byte. The layer is written with the save (`editor_look_write`: the game closed, both files compared with
-what was read, both backed up, the layer first, its sidecar's `revision` one higher so a server takes the copy). The
-editor never adds a mod's look.
+tab lists them all with "Remove mod looks" (the body size stays: it has its own tab).
+
+Kiln's tabs also put looks on. The Mod looks tab shows every enabled mod's races, colours, hairstyles and beards as
+picture tiles, grouped under the mod's name and icon (a look's own preview picture, else its colour or the game style
+it is like, else a drawn figure); a look only mods may give (`Mods only`) is not offered, a knowledge-locked one shows
+its lock. They come from the Game art's `editor-assets/modded/looks.json` (`kiln_manage::gameart::modded_looks`: what
+`Kiln.Blocks` reported once the game loaded the mod, with each mod's name, its looks' names, unlocks, pictures and a
+race's own look; an enabled mod without content is read for its looks too). A pick is written as `Appearance.Set` does
+it (`launcher/src/editor/kiln/mod-looks.js`, `AppearanceRuntime.Split`): the look Kiln draws with the pick in it, split
+into the game's bytes (only the game's own looks: a mod style's game like-style, a mod colour's base or the game colour
+of the field closest to it, else the bytes' own) and Kiln's layer (the mod's look). A race is `WithPreset`: the race's
+preset, then every look it names, its body parts cleared and the body size kept, then the split. The Body parts tab
+shows each slot on a small figure; a slot offers "The game's" (no part set), "Hidden" (0), the mods' parts and the
+game's own (the parts table Kiln ships, `character-looks.json` `parts`); a pick writes the layer's `Parts`. The Body
+size tab has the profile editor's height and width figure tiles; a pick writes the layer's `Shape` height and width and
+keeps every other factor and any member the launcher doesn't know; "Normal size" takes `Shape` out. The 3D view shows
+each pick at once. An enabled mod Kiln has not read yet is named in one sentence ("Start the game once so Kiln can read
+the looks of ..."). Each layer field needs a game Kiln that reads it (a mod hairstyle or beard 0.2.0-dev.33.17; colours,
+races, body parts and size 0.2.0-dev.33.17.1, which keeps them when it writes the layer again): with an older one the
+tiles stay off and one sentence opens the Runtime page (on the Mod looks tab also while a mod Kiln has not read yet
+waits, before the sentence naming it: a game Kiln older than 0.2.0-dev.33.17.1 never reports a mod's races, colours or
+parts, so starting the game alone would not bring them); "Take off" still works. The layer's custom body parts are cards
+on the Body parts tab, each with "Take off", and "Take off body parts" takes them all out ("Remove mod looks" too). A
+game preset tile sets the game's look beneath and keeps every mod look and body part (a mod's preset in the layer gives
+way to the picked one): unlike `WithPreset` at the barber, the editor never takes off a mod's look the player didn't
+take off. The layer is written with the save (`editor_look_write`: the game closed, the save and the sidecar compared
+with what was read (a character with no sidecar yet: none there), both backed up, the layer first, its sidecar's
+`revision` one higher so a server takes the copy; a new sidecar starts at revision 1, and none is made while the
+character's Kiln data is only in its older `<id>.json.prev`, which Kiln reads when `<id>.json` is missing). A read-only
+save stays as it is.
 
 ## The byte forms
 

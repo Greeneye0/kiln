@@ -319,7 +319,8 @@
 .ke-lt.swatch.keep .ke-lt-keep { width: 20px; height: 20px; }
 .ke-lt-sw { width: 38px; height: 38px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45), inset 0 6px 10px rgba(255, 255, 255, .12), 0 2px 5px rgba(0, 0, 0, .55); }
 .ke-lt.swatch.foreign .ke-lt-sw { background: repeating-linear-gradient(45deg, #3a2c24 0 4px, #1a120e 4px 8px); }
-.ke-lt.swatch .ke-lt-lock { right: 1px; top: 1px; }
+/* the lock inside the round tile's top right (at its 1 px corner the circle's clip cut it to a sliver of its shackle) */
+.ke-lt.swatch .ke-lt-lock { right: 7px; top: 7px; }
 /* voices: a wave each, the creator's number and the body it belongs to */
 .ke-lt.voice { width: 104px; height: 76px; gap: 6px; }
 .ke-lt-wave { width: 58px; height: 30px; fill: var(--k-ember-400); opacity: .85; }
@@ -354,14 +355,36 @@
 .ke-slotfig > .on { fill: var(--k-gold-400); }
 .ke-le-panel > .ke-mc { align-self: flex-start; }
 
-/* the body size of a save: the game's size dashed beside the character's */
-.ke-size { display: flex; align-items: flex-end; gap: 18px; padding: 8px 0; }
-.ke-size-fig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.ke-size-pic { display: block; width: 128px; height: 236px; }
-.ke-size-pic > svg { width: 100%; height: 100%; }
-/* captions of one height, so both figures stand on one floor */
-.ke-size-fig figcaption { height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; font-size: 13.5px; color: var(--k-text-2); }
-.ke-size-fig.on figcaption b { font-family: var(--k-font-display); font-weight: 600; font-size: 26px; line-height: 1; color: var(--k-name, var(--k-text-0)); }
+/* putting mod looks on (the save editor): each mod's looks under its name and icon; a long name on a picture tile ends
+   in an ellipsis (the whole name is the tile's tooltip and label) */
+.ke-add { align-self: stretch; display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--k-line); }
+.ke-add:first-child { padding-top: 0; border-top: 0; }
+.ke-add-head { margin: 0; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px; font-weight: 600; color: var(--k-gold-300); overflow-wrap: anywhere; }
+.ke-add-head .k-mod-icon { width: 24px; height: 24px; flex: none; }
+.ke-add .ke-lg-title { font-size: 13px; }
+.ke-lt.add .ke-lt-n, .ke-lt.part .ke-lt-n { max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
+.ke-lt.style.add { justify-content: flex-end; }
+.ke-lt.style.add .ke-lt-n { position: absolute; left: 6px; bottom: 5px; padding: 2px 5px; border-radius: 5px; background: rgba(8, 5, 4, .72); color: var(--k-text-0); }
+/* one sentence under the tiles: a mod Kiln has not read yet, or a Kiln too old for a look (with its button) */
+.ke-add-line { flex: none; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; line-height: 1.35; color: var(--k-text-2); text-wrap: pretty; }
+.ke-add-line > p { margin: 0; flex: 1 1 24ch; min-width: 0; }
+.ke-add-line.warn { padding: 8px 12px; border-radius: 10px; color: var(--k-text-1, var(--k-text-0)); background: color-mix(in srgb, var(--k-gold-400) 8%, var(--k-well));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k-gold-400) 40%, transparent); }
+.ke-add-line.warn .k-btn { flex: none; }
+/* body parts: the slot strip (each slot's place on a small figure), then the slot's parts */
+.ke-lg.slots { gap: 6px; }
+.ke-lt.slot { width: 76px; height: 84px; padding: 8px 2px 6px; }
+.ke-lt.part { width: 100px; height: 112px; padding: 10px 4px 7px; }
+.ke-lt.slot .ke-lt-pic, .ke-lt.part .ke-lt-pic { display: grid; place-items: center; }
+.ke-lt.slot .ke-lt-pic > svg { position: static; width: 26px; height: 40px; }
+.ke-lt.part .ke-lt-pic > svg { position: static; width: 34px; height: 52px; }
+.ke-lt.part .ke-lt-art { object-fit: contain; }
+/* long one-word names (German "Oberschenkel", Polish "Przedramiona") break at a syllable with a hyphen in the page's
+   language (<html lang>); a word the browser can't hyphenate still breaks anywhere rather than spill out */
+.ke-lt.slot .ke-lt-word, .ke-lt.part .ke-lt-word { max-width: 100%; font-size: 12.5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; -webkit-hyphens: auto; hyphens: auto; overflow-wrap: anywhere; }
+.ke-lt.part.keep { justify-content: center; }
+.ke-lt-mod { position: absolute; left: 5px; top: 5px; display: flex; }
+.ke-lt-mod .k-mod-icon { width: 18px; height: 18px; }
 
 /* the viewport */
 .ke-lv { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden;
