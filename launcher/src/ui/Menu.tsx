@@ -1,5 +1,5 @@
 // A More button and a list shared by every launcher context menu.
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconButton, type ButtonSize, type ButtonVariant } from "./Button";
 import { COVERED } from "./Modal";
@@ -24,6 +24,10 @@ export interface MenuAnchor extends MenuPoint {
   button?: HTMLElement;
   right?: boolean;
 }
+
+// Placed and listening before paint in the window; a plain effect without a DOM (the unit tests' static render, which
+// React would otherwise warn about on every Menu).
+const useClientLayoutEffect = typeof document === "undefined" ? useEffect : useLayoutEffect;
 
 type OpenMenu = { key: (key: string) => void; close: () => void };
 let active: OpenMenu | null = null;
@@ -53,7 +57,7 @@ export function MenuList({ anchor, label, items, close }: {
   const id = useId();
   const field = anchor?.source.matches(fieldSelector) ? anchor.source as HTMLElement : null;
   useExitGhost(list, !!anchor);
-  useLayoutEffect(() => {
+  useClientLayoutEffect(() => {
     const el = list.current;
     if (!anchor || !el) return;
     const { source, button } = anchor;
@@ -155,7 +159,7 @@ export function MenuList({ anchor, label, items, close }: {
 export function Menu({ label, icon, items, align = "right", variant, size, buttonClass }: { label: string; icon: ReactNode; items: MenuItem[] | (() => MenuItem[]); align?: "left" | "right"; variant?: ButtonVariant; size?: ButtonSize; buttonClass?: string }) {
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  useClientLayoutEffect(() => {
     const el = ref.current!;
     const at = (e: Event) => setAnchor((e as CustomEvent<MenuAnchor>).detail);
     el.addEventListener("k-context", at);
@@ -178,7 +182,7 @@ type Context = ReturnType<typeof contextTarget>;
 /** The standalone admin UI can still install just row menus. The launcher supplies its own
  *  field, selection and link actions, keeping Tauri out of the shared admin package. */
 export function useRowContextMenu(show?: (target: Context, anchor: MenuAnchor) => void) {
-  useLayoutEffect(() => {
+  useClientLayoutEffect(() => {
     const open = (el: Element, point?: MenuPoint) => {
       const deck = el.closest("[data-deck-root]");
       const selection = window.getSelection();
