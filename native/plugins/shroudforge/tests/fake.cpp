@@ -232,7 +232,8 @@ extern "C" __declspec(dllexport) bool shroudforge_update(void* h, double dt) {
 extern "C" __declspec(dllexport) size_t shroudforge_kiln_update_step(char* out, size_t size) {
     char step[512] = "";
     const DWORD n = GetEnvironmentVariableA("KILN_SF_UPDATE_STEP", step, sizeof step);
-    if (n < sizeof step && !std::strcmp(step, "not-utf8")) std::strcpy(step, "mod caf\xE9: on_update");
+    static const char not_utf8[] = "mod caf\xE9: on_update";
+    if (n < sizeof step && !std::strcmp(step, "not-utf8")) std::memcpy(step, not_utf8, sizeof not_utf8);
     const size_t length = n < sizeof step ? std::strlen(step) : 0;
     if (out && size) {
         const size_t copy = length < size - 1 ? length : size - 1;
