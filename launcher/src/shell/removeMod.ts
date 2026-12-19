@@ -20,7 +20,13 @@ export interface RemoveTarget {
   version: string | null;
   /** Paired Kiln settings companion eligible to be removed cleanly alongside the gameplay mod. */
   companion?: ModRow | null;
+  /** (kiln#352) "Remove Library copy" of a mod also in the game folder: the game-folder copy stays and keeps using the
+   *  mod's settings, so they never go with it ([`keepsSettings`]). */
+  copyOnly?: boolean;
 }
+
+/** The removal leaves the mod's settings alone whatever the dialog's switch says: only one copy of the mod goes. */
+export const keepsSettings = (target: RemoveTarget | null) => !!target?.copyOnly;
 
 /** The Library versions a removal takes out (primary row only). */
 export function refsOf(target: RemoveTarget | null): LibraryRef[] {
@@ -210,7 +216,7 @@ export async function removeMod(qc: QueryClient, target: RemoveTarget, shown: { 
   dropFromProfile: () => Promise<boolean>, settings = false, includeCompanion = true, profileOptOuts?: readonly string[]): Promise<SettingsRemoval | null> {
   const withCompanion = includeCompanion && hasPairedRemoval(target) && !!target.companion;
   const companion = withCompanion ? target.companion! : null;
-  const withPrimarySettings = settings && wholeMod(target);
+  const withPrimarySettings = settings && wholeMod(target) && !keepsSettings(target);
   const withCompanionSettings = settings && !!companion && wholeMod({ row: companion, version: null });
   let removed: SettingsRemoval | null = null;
   const wholePrimary = target.version === null || (target.row.entry?.version === target.version);

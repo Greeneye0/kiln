@@ -27,7 +27,7 @@ import { modUpdatesQueryOptions, noticeable, openUpdatePage, statusOf } from "..
 import { useNewLook } from "../../shell/newLook";
 import { hiddenClashCount } from "../../shell/foreignClash";
 import {
-  bulkPlan, companionIssueNote, crossEngineNames, displayRows, filterRows, rowLabel, sideCounts,
+  bulkPlan, companionIssueNote, crossEngineNames, displayRows, duplicateDetails, duplicateRemovalNote, filterRows, rowLabel, sideCounts,
   sideNow as sideAsShown, sidesOf, switchOffCompanionMessage, type ModRow, type RowSide,
 } from "../../shell/mods";
 import { extractModDetails, safeExternalUrl } from "../../pages/mods/details";
@@ -36,7 +36,7 @@ import { notifyAdd } from "../../shell/notices";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
   notRemovableText, removable, removalCompanionNotes, removalCompanionsForTarget, removalSameNameNote,
-  removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget,
+  keepsSettings, removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget,
 } from "../../shell/removeMod";
 import { NONE, ownerOf, pick as pickSelected, pruneSelection, setSelection, toggle as toggleSelected, useOwnedSelection } from "../../shell/selection";
 import { useMods } from "../../shell/useMods";
@@ -269,6 +269,7 @@ export default function Mods() {
       !newLook ? (r.found ? t("deck.mods.gameFolder") : r.kind ? KIND_WORD[r.kind] : "") : "",
       r.version,
       newLook && !r.found && !r.on ? t("newLook.disabled") : "",
+      r.duplicates || comp?.duplicates ? t("shell.mods.duplicate") : "",
       compBadge,
       !r.found && r.note ? r.note.text : "",
       compIssue,
@@ -492,7 +493,10 @@ export default function Mods() {
             </div>
           )}
           {rmSameName && <p className="deck-note deck-remove-note" data-testid="remove-same-name-note">{rmSameName}</p>}
-          {wholeMod(removing) && settingsRow(false)}
+          {removing.copyOnly && duplicateRemovalNote(removing.row, mods.profile).map((line, i) => (
+            <p key={`copy-${i}`} className="deck-note deck-remove-note" data-testid="remove-copy-note">{line}</p>
+          ))}
+          {wholeMod(removing) && !keepsSettings(removing) && settingsRow(false)}
         </Dialog>
         );
       })()}
@@ -673,6 +677,30 @@ function ModDetailsDialog({
           />
         )}
       </div>
+
+      {/* (kiln#352) a mod also in the game folder: both copies, which one runs, and "Remove Library copy" */}
+      {[row, comp].map((target) => {
+        if (!target) return null;
+        const detail = duplicateDetails(target);
+        if (!detail) return null;
+        return (
+          <section key={target.key} data-testid="duplicate-installations">
+            <h3 className="deck-sec-head"><Word tone="warn">{t("shell.mods.duplicate")}</Word> {target.name}</h3>
+            <p className="deck-note">{detail.status}</p>
+            <p className="deck-note">{[t("shell.mods.managedCopy"), detail.version].filter(Boolean).join(" · ")}<br />{detail.active?.folder}</p>
+            {detail.copies.map((c) => (
+              <p className="deck-note" key={c.path}>{[t("mods.order.gameFolder"), c.version].filter(Boolean).join(" · ")}<br />{c.path}</p>
+            ))}
+            {loaded && detail.removable && (
+              <div className="deck-list" role="group" aria-label={t("shell.mods.duplicate")}>
+                <Row id={"remove-copy-" + target.key} title={t("shell.mods.removeCopy")}
+                  sub={running ? t("deck.shared.closeGameFirst") : undefined} disabled={running} a={t("common.remove")}
+                  onClick={() => onRemove({ row: target, version: detail.version, companion: null, copyOnly: true })} />
+              </div>
+            )}
+          </section>
+        );
+      })}
 
       {versions.length > 0 && (
         <>

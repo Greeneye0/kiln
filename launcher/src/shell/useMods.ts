@@ -205,7 +205,7 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   const retained = useRetained((s) => (gameId ? s.byGame[gameId] : undefined));
   // an unreadable Library is said as such: never rows that call every mod gone (the profile's entries without it)
   const rows = useMemo(() => lib.error ? [] : buildRows({
-    library: lib.data ?? [], profile, preview: preview.data ?? null, found: found.data?.mods ?? [], foundIcons: icons.data, launch: launch.data ?? null,
+    library: lib.data ?? [], profile, preview: preview.data ?? null, found: found.data?.mods ?? [], loaders: found.data?.loaders, foundIcons: icons.data, launch: launch.data ?? null,
     retained: retained ?? [], xhlHost: xhl ? xhl.available : null, greeneye, greeneyeOff, emfState, age: age.data ?? null,
   }), [lib.error, lib.data, profile, preview.data, found.data, icons.data, launch.data, retained, xhl, greeneye, greeneyeOff, emfState, age.data]);
   const visibleRows = useMemo(() => displayRows(rows), [rows]);

@@ -5,9 +5,10 @@ import type { GreeneyeIssue, LibraryReport } from "../api/commands";
 // folder that the launcher did not place (kiln_manage::found). A row is on when its mod is in the loaded profile and
 // enabled; a game-folder row has no switch (only its state and fix). One short note per row, only when there is
 // something to say. Pure: shell/useMods.ts reads the queries and the edits.
-import type { BootState, EmfDepProblem, FoundMod, Json, LibraryEntry, LibraryRef, LibraryVersion, ModAge, ModAgeView, ModKind, ModSet, NativePlanEntry, Profile, ProfileMod, ResolvePreview, RetainedPlacement, Side } from "../api/commands";
+import type { BootState, EmfDepProblem, FoundMod, Json, LibraryEntry, LibraryRef, LibraryVersion, ModAge, ModAgeView, ModKind, ModSet, NativePlanEntry, OwnLoader, Profile, ProfileMod, ResolvePreview, RetainedPlacement, Side } from "../api/commands";
 import { KIND_SHORT, MOD_KINDS, NOT_RUNNING_KINDS } from "../api/kinds";
 import { formatLocale, t } from "../i18n";
+import { DROPIN_KINDS as DROPIN_SWITCH_KINDS, dropinKinds } from "../pages/profiles/dropins";
 
 export type NoteTone = "info" | "warn" | "err" | "idle";
 export interface ModNote {
@@ -41,6 +42,15 @@ export interface ModRow {
   lib: LibraryEntry | null;
   /** A mod in the game folder that the launcher did not place. */
   found: FoundMod | null;
+  /** (kiln#352) Game-folder copies of this profile entry's mod (found_scan's `inProfile` with this entry's kind and id):
+   *  the row shows them, and the copies' own rows leave the list ([`displayRows`]). */
+  duplicates?: FoundMod[];
+  /** (kiln#352) On a game-folder copy's row: the key of the profile row that shows it. */
+  duplicateOf?: string;
+  /** (kiln#352) Which copy the current run loaded, when the run's own state file says so for certain (Kiln and native). */
+  liveCopy?: "profile" | "dropin";
+  /** (kiln#352) Who picks the copy that loads at the next start ([`nextCopyRule`]). */
+  duplicateNext?: DuplicateNext;
   /** A game-folder mod's own art (found_icons: launcher-icon.png, then its icon), a PNG data URL; absent: none or not read yet. */
   folderIcon?: string;
   note: ModNote | null;
@@ -85,6 +95,8 @@ export interface ModInputs {
   preview: ResolvePreview | null;
   /** found_scan of the loaded profile. */
   found: FoundMod[];
+  /** found_scan's engines' own loaders in the game folder (FoundReport.loaders); absent: none, or not read. */
+  loaders?: OwnLoader[];
   /** found_icons of the loaded profile: PNG data URLs by FoundMod.path (a mod without art is left out). */
   foundIcons?: Record<string, string>;
   /** launch_state: the last start's mods.json and native.json. */
@@ -609,6 +621,21 @@ export function buildRows(x: ModInputs): ModRow[] {
     if (f.kind === "kiln" && f.id && folders.get(f.id) === 1) addLibraryReport(row, libraries.get(`dropin/${f.id}`), librariesLive);
     return row;
   });
+  // The scanner resolves aliases and engine precedence. Never infer identity from a display name.
+  for (const copy of folder) {
+    const f = copy.found;
+    if (f?.state !== "inProfile" || !f.kind || !f.profileMod) continue;
+    const matches = rows.filter((r) => r.entry && r.kind === f.kind && r.id === f.profileMod);
+    if (matches.length !== 1) continue;
+    const owner = matches[0];
+    (owner.duplicates ??= []).push(f);
+    copy.duplicateOf = owner.key;
+  }
+  for (const row of rows) {
+    if (!row.duplicates) continue;
+    row.liveCopy = loadedCopy(row, x.launch, x.profile);
+    row.duplicateNext = nextCopyRule(row.kind, x.loaders ?? [], x.profile);
+  }
   attachFoundPairs(rows, folder);
   folder.sort(byName);
   return [...groupMods(rows).flat(), ...folder];
@@ -705,10 +732,84 @@ function attachFoundPairs(rows: readonly ModRow[], folder: readonly ModRow[]): v
   }
 }
 
+// A scan predicts the next start. Only say "loaded" for a unique result from the current game.
+function loadedCopy(row: ModRow, launch: BootState | null, profile: Profile | null) {
+  const boot = launch?.boot;
+  if (!boot || launch.stale !== false || boot.safeIdle) return;
+  const state = row.kind === "kiln" ? launch.mods : row.kind === "native" ? launch.native : null;
+  if (!state || state.pid !== boot.pid || !(Date.parse(state.written) >= Date.parse(boot.written) - 2000)) return;
+  if (row.kind === "kiln" && (boot.clr?.started === false || launch.mods?.bootId !== boot.bootId ||
+    (launch.mods?.profile?.id && launch.mods.profile.id !== profile?.id))) return;
+  const loaded = state.mods.filter((m) => m.id === row.id && m.state === "loaded");
+  if (loaded.length !== 1) return;
+  const copy = loaded[0];
+  if (copy.source === "profile" && copy.version === row.entry?.version) return copy.source;
+  if (copy.source === "dropin" && row.duplicates?.length === 1 && copy.version === row.duplicates[0].version) return copy.source;
+}
+
+/** Who picks the copy that loads at the next start when a profile entry and a game-folder copy are the same mod:
+ *  - `profile`: Kiln's runner of that kind takes the profile's entries first, switched off ones included, and skips a
+ *    game-folder copy with the same id (Kiln.Host LoadAll, kiln-core native_mods resolve(), kiln-greeneye, kiln-emf
+ *    add_mod, kiln-flame, kiln-shroudtopia, kiln-dllmod, kiln-ember, kiln-eml; docs/kiln/engines/README.md rule 4);
+ *  - `loader`: that engine's own loader is in the game folder: it reads only its folder, so the game-folder copy runs and
+ *    the Library copy does not, whatever the profile says (README "The profile's mods while the own loader runs");
+ *  - `engine`: the engine runs its folder itself and Kiln only places the profile's copy beside a player's folder
+ *    (ShroudForge, SET, Enshwick, EML while ShroudForge runs it, shroudlink): which copy runs is that engine's choice. */
+export type DuplicateNext = { by: "profile" } | { by: "engine" } | { by: "loader"; name: string; file: string };
+const PROFILE_FIRST: readonly ModKind[] = ["kiln", "native", "greeneye", "emf", "flame", "shroudtopia", "dllmod", "ember", "eml"];
+
+export function nextCopyRule(kind: ModKind | null, loaders: readonly OwnLoader[], profile: Profile | null): DuplicateNext {
+  const own = kind ? loaders.find((l) => l.kinds.includes(kind)) : undefined;
+  if (own) return { by: "loader", name: own.name, file: own.file };
+  if (!kind || !PROFILE_FIRST.includes(kind)) return { by: "engine" };
+  // a profile with a ShroudForge mod on makes Kiln host ShroudForge, which runs the EML packages of its own folder
+  if (kind === "eml" && profile?.mods.shroudforge?.some((m) => m.enabled)) return { by: "engine" };
+  return { by: "profile" };
+}
+
+/** The details' "Duplicate installation" block (kiln#352), null without game-folder copies. Only offer version-based
+ *  removal when it identifies exactly the selected Library payload. `status` says which copy runs now (only from the
+ *  current run's own record) or which loads at the next start (only where that is the engine's rule, [`nextCopyRule`]). */
+export function duplicateDetails(row: ModRow) {
+  const entry = row.entry;
+  if (!entry || !row.duplicates?.length) return null;
+  const versions = row.lib?.versions.filter((v) => v.version === entry.version) ?? [];
+  const active = versions.find((v) => v.hash === entry.hash);
+  const next = row.duplicateNext ?? { by: "profile" };
+  return {
+    active, copies: row.duplicates, version: entry.version,
+    removable: !!active && versions.length === 1,
+    status: row.liveCopy === "profile" ? t("shell.mods.liveProfile")
+      : row.liveCopy === "dropin" ? t("shell.mods.liveFolder")
+      : next.by === "loader" ? t("shell.mods.ownLoaderRuns", { loader: next.name, file: next.file })
+      : next.by === "engine" ? t("shell.mods.engineDecides")
+      : row.on && active && !row.wontRun ? t("shell.mods.profileWins") : t("shell.mods.profileInactive"),
+  };
+}
+
+/** The remove dialog's words for "Remove Library copy" (kiln#352): only the Library version goes and the profile stops
+ *  listing it; the game-folder copy stays, and (one copy, a rule Kiln knows) whether it then loads: by its kind's drop-in
+ *  switch in the profile as it is after the removal, or always under the engine's own loader. `profile`: the loaded profile. */
+export function duplicateRemovalNote(row: ModRow, profile: Profile | null): string[] {
+  const copies = row.duplicates ?? [];
+  if (!copies.length) return [];
+  const lines = [t("shell.mods.removeCopyKeeps", { paths: names(copies.map((c) => c.path)), count: copies.length })];
+  if (copies.length !== 1 || !row.kind) return lines;
+  const kind = row.kind;
+  const next = row.duplicateNext ?? { by: "profile" };
+  // the engine's own loader reads its folder whatever the profile says; an engine that picks its copy itself: no promise
+  if (next.by === "loader") return [...lines, t("shell.mods.removeCopyLoads")];
+  if (next.by !== "profile" || !DROPIN_SWITCH_KINDS.includes(kind) || !profile) return lines;
+  // the profile as it is after the removal (a profile from before dev.22 reads some engines' folders while it lists none)
+  const after = { ...profile, mods: { ...profile.mods, [kind]: (profile.mods[kind] ?? []).filter((m) => m.id !== row.id) } };
+  return [...lines, dropinKinds(after).includes(kind) ? t("shell.mods.removeCopyLoads") : t("shell.mods.removeCopyDropinsOff", { kind: KIND_SHORT[kind] })];
+}
+
 /** Player-facing mod list: paired settings companions are folded into their gameplay rows; standalone/orphan companions
  *  and independent mods stay as their own entries. */
 export function displayRows(rows: readonly ModRow[]): ModRow[] {
-  return rows.filter((r) => !r.pairedInto);
+  const keys = new Set(rows.map((r) => r.key));
+  return rows.filter((r) => !r.pairedInto && !(r.duplicateOf && keys.has(r.duplicateOf)));
 }
 
 /** Surfaces independent problems on a paired settings companion (changed files, last-start failure, missing Kiln
