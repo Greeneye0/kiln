@@ -136,8 +136,9 @@ export function mountCharacterView(host, scene0, ctx, options = {}) {
     : options.software === 'probe' ? softwareGl(gl, probed) : null;
   const noBc = (forced) => ({ ...probed, bc: Object.fromEntries(Object.keys(probed.bc).map((k) => [k, false])), forced, probed: probed.bc });
   // the debug switch: a GPU without the BC extensions (the 8-bit pictures everywhere), its real probe kept beside
+  const timing = soft?.bcMs == null ? null : { bc: soft.bcMs, rgba: soft.rgbaMs };  // the probe's measure, GPU or not
   const gpu = options.textures === 'fallback' ? noBc('fallback')
-    : soft?.software ? { ...noBc('software'), software: true, softwareWhy: soft.why, timing: soft.bcMs == null ? null : { bc: soft.bcMs, rgba: soft.rgbaMs } } : probed;
+    : soft?.software ? { ...noBc('software'), software: true, softwareWhy: soft.why, timing } : timing ? { ...probed, timing } : probed;
   let renderer = null, stage = null;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, context: gl, powerPreference: 'low-power' });
