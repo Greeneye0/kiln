@@ -17,7 +17,7 @@ test.use({ launchOptions: { executablePath: config.use?.launchOptions?.executabl
 
 const SHOTS = "test-results/char3d-editor-shots";
 type Host = HTMLElement & { __char3d?: { debug: any } };
-type Mock = { externalStart: (id: string) => void; stopGame: (id?: string) => void; holdTasks: (kind: string, hold: { gate: string; fail?: string } | null) => void; openGate: (name: string) => void };
+type Mock = { externalStart: (id: string) => void; stopGame: (id?: string) => void; holdTasks: (kind: string, hold: { gate: string; fail?: string } | null) => void; openGate: (name: string) => void; assetsReadable: () => void };
 
 /** Serves the synthetic art at the mock's character art address; returns the paths asked for (`asked`: with their query). */
 async function serveArt(page: Page, art: DrawableArt = drawableArt(), mods: unknown = null, asked: string[] = []) {
@@ -344,6 +344,18 @@ test("no client, the Mac, outdated art, no WebGL, the launcher drawing without t
   await expect.poll(() => asked.slice(before).filter((a) => /^geo\/[^?]+\?v=\d+$/.test(a)).length, { timeout: 15000 }).toBeGreaterThan(0);
   expect(asked.slice(before).filter((a) => /^geo\//.test(a) && !a.includes("?v="))).toEqual([]);
   await drawing(page);
+});
+
+test("the art's status can't be read: the stand-in says so, and Try again reads it again", async ({ page }) => {
+  const seen = await serveArt(page);
+  await openEditor(page, "charArt=error");
+  await appearance(page).click();
+  // (react-query's own retries first, then the sentence)
+  await standIn(page, "no-status", "The launcher could not check the 3D character's files.", "Try again");
+  await mock(page, (m) => m.assetsReadable());
+  await note(page).getByRole("button", { name: "Try again" }).click();
+  await standIn(page, "missing", "The 3D character is not made from your game yet.", "Make it now");
+  expect(seen).toEqual([]);
 });
 
 test("the game running: the view drops its WebGL context and says why; it comes back after the game", async ({ page }) => {

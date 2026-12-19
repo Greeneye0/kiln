@@ -47,6 +47,9 @@ test("every state: whether the 3D view may draw, its sentence and its button", (
   expect(st({ noWebgl: true })).toMatchObject({ state: "no-webgl", draw: false, action: null });
   expect(st({ noWebgl: true, software: true })).toMatchObject({ state: "software", draw: false, action: "render" });
   expect(st({ art: undefined })).toMatchObject({ state: "unknown", draw: false, line: null });
+  // the status could not be read (not still loading): said, with a button that reads it again
+  expect(st({ art: undefined, statusFailed: true })).toEqual({ state: "no-status", draw: false, line: "editor.look.preview.noStatus", action: "refresh", progress: null });
+  expect(st({ statusFailed: true })).toMatchObject({ state: "ready" });
   expect(previewState({})).toMatchObject({ state: "unknown", draw: false });
 });
 
@@ -58,7 +61,7 @@ test("the game running wins over everything (no WebGL context while a client gam
 
 test("every sentence and button label is in en.json", () => {
   for (const key of [...Object.values(PREVIEW_LINES), ...Object.values(FAIL_LINES)] as string[]) expect(has(key)).toBe(true);
-  for (const a of ["prepare", "update", "retry", "cancel", "games", "render", "again"]) expect(has(`editor.look.preview.actions.${a}`)).toBe(true);
+  for (const a of ["prepare", "update", "retry", "cancel", "games", "render", "again", "refresh"]) expect(has(`editor.look.preview.actions.${a}`)).toBe(true);
   for (const k of ["modPart", "restoring"]) expect(has(`editor.look.preview.${k}`)).toBe(true);
   for (const k of ["characterFailed", "gameRunning"]) expect(has(`gameArt.${k}`)).toBe(true);
 });

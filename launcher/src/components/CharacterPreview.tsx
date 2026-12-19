@@ -74,7 +74,7 @@ let charKey: string | null = null;
 /** Mount where a LookViewport shows (Appearance.jsx). */
 export function useCharacterPreview() {
   const qc = useQueryClient();
-  const { data: st } = useAssetsStatus();
+  const { data: st, isError: statusFailed } = useAssetsStatus();
   const task = useExtractTask(st, "character");
   const failed = useArtFailed("character");
   const game = useGameActive();
@@ -94,6 +94,7 @@ export function useCharacterPreview() {
     art,
     task: task ? { progress: task.progress ?? null } : null,
     failed,
+    statusFailed,
   });
   // a button only where it can be done here: the Deck has no Settings > Advanced
   const can = (a: string | null) => (a === "games" ? !!navigate : a === "render" ? !!navigate && !deck : true);
@@ -112,6 +113,8 @@ export function useCharacterPreview() {
         navigate?.(deck ? "/deck/settings" : "/settings#games");
       } else if (a === "render") {
         navigate?.("/settings#drawing");
+      } else if (a === "refresh") {
+        void qc.invalidateQueries({ queryKey: ASSETS_KEY });
       }
     };
   });

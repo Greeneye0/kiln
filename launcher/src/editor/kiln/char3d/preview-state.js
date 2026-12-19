@@ -6,14 +6,15 @@
 // previewState(input) -> {state, draw, line, action, progress}
 //   input  {platform: 'linux' | 'windows' | 'macos' | null, gameActive, noWebgl, software (the launcher draws without the
 //           GPU this start), art: AssetsStatus.character | undefined, task: {progress} | null (the running "Prepare
-//           character art"), failed: boolean (the last start of it failed and nothing newer is there)}
+//           character art"), failed: boolean (the last start of it failed and nothing newer is there), statusFailed:
+//           boolean (app_assets_status could not be read: `art` is missing for that reason, not because it is loading)}
 //   state  'game' | 'no-webgl' | 'software' | 'extracting' | 'updating' | 'mac' | 'no-client' | 'failed' | 'missing' |
-//          'outdated' | 'ready' | 'unknown'
+//          'outdated' | 'ready' | 'no-status' | 'unknown' (the status still loading: the stand-in, nothing said yet)
 //   draw   whether the 3D view may mount (false: the stand-in figure, the line under it)
 //   line   the i18n key of the one short sentence (null: nothing to say)
 //   action null | 'prepare' (make the art now) | 'update' (make it again for the new game) | 'retry' | 'cancel' (the
 //          running extraction) | 'games' (Settings > Games) | 'render' (Settings > Advanced > Drawing: the launcher's GPU
-//          drawing); LookViewport.jsx labels it editor.look.preview.actions.<action>
+//          drawing) | 'refresh' (read the status again); LookViewport.jsx labels it editor.look.preview.actions.<action>
 //   progress 0..1 of the running extraction, else null
 // Order: the game running wins (the view holds no WebGL context while a client game starts or runs: shell/gameActive.ts,
 // KR-PQ84), then no WebGL, then the art. Art that is there but outdated still draws (as the editor's own art does while
@@ -30,18 +31,19 @@ export const PREVIEW_LINES = {
   failed: 'editor.look.preview.failed',
   missing: 'editor.look.preview.missing',
   outdated: 'editor.look.preview.outdated',
+  'no-status': 'editor.look.preview.noStatus',
 };
 
 const out = (state, draw, action = null, progress = null) => ({ state, draw, line: PREVIEW_LINES[state] ?? null, action, progress });
 const pct = (task) => (task && Number.isFinite(task.progress) ? Math.min(1, Math.max(0, task.progress)) : null);
 
 export function previewState(input = {}) {
-  const { platform = null, gameActive = false, noWebgl = false, software = false, art, task = null, failed = false } = input;
+  const { platform = null, gameActive = false, noWebgl = false, software = false, art, task = null, failed = false, statusFailed = false } = input;
   if (gameActive) return out('game', false);
   // software drawing (LIBGL_ALWAYS_SOFTWARE, compositing off): WebKitGTK gives no WebGL then; the player can turn it off
   if (software && noWebgl) return out('software', false, 'render');
   if (noWebgl) return out('no-webgl', false);
-  if (!art) return out('unknown', false);
+  if (!art) return statusFailed ? out('no-status', false, 'refresh') : out('unknown', false);
   if (task) return art.present ? out('updating', true, 'cancel', pct(task)) : out('extracting', false, 'cancel', pct(task));
   if (!art.present) {
     if (art.canExtract === false) return platform === 'macos' ? out('mac', false) : out('no-client', false, 'games');

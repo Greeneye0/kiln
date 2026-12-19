@@ -1722,7 +1722,8 @@ const crashes: CrashReport[] = [{ name: "2026-11-03T22-10-04Z-night-sky.txt", cr
 // ---------------------------------------------------------------- settings, servers
 
 // The 3D character's art (AssetsStatus.character). `?charArt=`: missing (the default: a client to make it from),
-// ready, outdated (made from an older game build), none (no client to make it from). `?platform=macos`: the Mac's
+// ready, outdated (made from an older game build), none (no client to make it from), error (app_assets_status fails
+// until `__kilnMock.assetsReadable()`, then missing). `?platform=macos`: the Mac's
 // app_info. `?webgl=0`: a window without WebGL (app_info.noWebgl) while the launcher draws with the GPU.
 const CHAR_Q = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
 const CHAR_BUILD = "1326332";
@@ -1735,6 +1736,7 @@ const charArt = (q: string | null | undefined): NonNullable<AssetsStatus["charac
         : { present: false, bytes: 0, canExtract: true, current: null, gameBuild: CHAR_BUILD, task: null };
 const assets: AssetsStatus = { root: "/home/player/.local/share/kiln", editor: { present: true, bytes: 0 }, admin: { map: false, catalog: false, bytes: 0 },
   character: charArt(CHAR_Q?.get("charArt")) };
+let assetsUnreadable = CHAR_Q?.get("charArt") === "error";
 /** runtime_install's versions (tests: `__kilnMock.installs()`). */
 const runtimeInstalls: string[] = [];
 const runtimeInstallCalls: { version: string; options: Record<string, unknown> }[] = [];
@@ -2510,6 +2512,7 @@ const handlers: Record<string, Handler> = {
     return null;
   },
   app_assets_status: () => {
+    if (assetsUnreadable) reject("io", "The data folder could not be read.");
     // a character task that ended (done, failed, canceled) no longer runs (commands/app.rs running_asset_task)
     const ct = assets.character?.task;
     if (ct && tasks.get(ct)?.state !== "running") assets.character = { ...assets.character!, task: null };
@@ -4855,6 +4858,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   /** Tasks of `kind` started from now on wait before their last step until `openGate(gate)`; with `fail`, they then
    *  fail with that message. null clears it. */
   holdTasks: (kind: string, hold: { gate: string; fail?: string } | null) => { if (hold) taskHolds.set(kind, hold); else taskHolds.delete(kind); },
+  /** app_assets_status answers again (`?charArt=error` made it fail). */
+  assetsReadable: () => { assetsUnreadable = false; },
   /** Start and restart tasks from now on name their stages (Task.stage), or not (`false`: a backend before stages). */
   namedStages: (on: boolean) => { namedStages = on; },
   setOnceBootSnapshot: (profileId: string, s: BootSnapshot | null) => { if (s) onceBootSnapshots.set(profileId, s); else onceBootSnapshots.delete(profileId); },

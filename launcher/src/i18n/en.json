@@ -9221,7 +9221,8 @@
         "loadFailed": "The 3D view could not start.",
         "modPart": "Some mod looks can't be shown in 3D yet; the game's look stands in.",
         "restoring": "Getting the 3D view back…",
-        "actions": {"prepare": "Make it now", "update": "Update it", "retry": "Try again", "cancel": "Cancel", "games": "Open Settings", "render": "Open Settings", "again": "Try again"}
+        "noStatus": "The launcher could not check the 3D character's files.",
+        "actions": {"prepare": "Make it now", "update": "Update it", "retry": "Try again", "cancel": "Cancel", "games": "Open Settings", "render": "Open Settings", "again": "Try again", "refresh": "Try again"}
       },
       "views": {"body": "Whole body", "head": "Head", "eyes": "Eyes"},
       "tabs": {"shape": "Body size", "parts": "Body parts"},
