@@ -622,6 +622,40 @@ for (const tag of ["de", "ja"]) {
     await shot(page, `lang-${tag}-deck-missing`);
     await page.context().close();
   });
+  // putting mod looks on: the Runtime sentence with its button and the one naming a mod not read yet, the mods' tiles, the
+  // slot strip's names (German's are the longest), the size tiles; at 200% zoom the Mod looks tab's two sentences
+  test(`language ${tag}: putting mod looks on (the sentences, the slots, the tiles)`, async ({ browser }) => {
+    test.skip(!!CHAR, "mock only");
+    test.setTimeout(240_000);
+    for (const [size, scale, name] of [[SIZE, 1, ""], [ZOOM, 2, "-zoom"]] as const) {
+      const page = await pageIn(browser, tag, size, scale);
+      await synthetic(page);
+      await art(page);
+      await modLooks(page, pickerModLooks());
+      // a game Kiln too old for the mods' looks
+      await openIn(page, tag, "charArt=ready&kilnRuntime=0.2.0-dev.33.17", false, size);
+      await lookTab(page, "mods").click();
+      await expect(page.getByTestId("look-runtime-old")).toBeVisible();
+      await expect(page.getByTestId("look-pending")).toBeVisible();
+      await shot(page, `lang-${tag}${name}-add-old-mods`);
+      if (!name) {
+        // one new enough: the tiles on, a race and a colour picked, a part, a size
+        await openIn(page, tag, `charArt=ready&${NEW_KILN}`);
+        await lookTab(page, "mods").click();
+        await page.locator('[data-look-add="character-looks:tiefling"]').click();
+        await page.locator('[data-look-add="hairColor:character-looks:frost"]').click();
+        await shot(page, `lang-${tag}-add-mods-on`);
+        await lookTab(page, "parts").click();
+        await page.locator('[data-look-slot="Hands"]').click();
+        await page.locator('[data-look-add="character-looks:claws"]').click();
+        await shot(page, `lang-${tag}-add-parts`);
+        await lookTab(page, "shape").click();
+        await page.locator('[data-deck-id="look-size-height-110"]').click();
+        await shot(page, `lang-${tag}-add-size`);
+      }
+      await page.context().close();
+    }
+  });
   // 200% zoom (the launcher's smallest layout): the longest sentence with its button, a failure, outdated over the character
   test(`language ${tag} at 200% zoom: the longest sentences in the smallest layout`, async ({ browser }) => {
     test.skip(!!CHAR, "mock only");
