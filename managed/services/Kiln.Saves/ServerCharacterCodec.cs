@@ -28,14 +28,21 @@ internal interface IServerCharacterLooks
     // The 38 creator bytes: current (38 bytes) with the named preset, then each named part, applied.
     byte[] Apply(AppearanceNames names, byte[] current);
 
-    // The same for a character: the bytes keep the game's own looks, and a mod's look named (a preset, colour or hairstyle
-    // block) goes into Kiln's look overlay, which `overlay` writes into the character's carried data once that is in place
-    // (after the profile's mod data). Null: nothing to write.
+    // The same for a character: the bytes keep the game's own looks, and a mod's look named (a preset, colour, hairstyle
+    // or body part block) goes into Kiln's look overlay, which `overlay` writes into the character's carried data once that
+    // is in place (after the profile's mod data). Only the named fields change there (a preset names every field and the
+    // body parts). Null: nothing to write.
     byte[] Apply(CharacterKey key, AppearanceNames names, byte[] current, out Action? overlay)
     {
         overlay = null;
         return Apply(names, current);
     }
+
+    // What raw 38-byte data without names, or a reset, does to Kiln's look overlay (run where `overlay` runs). Raw data
+    // sets every field the bytes hold, so the overlay's fields for them and its body parts go; the body shape stays (the
+    // bytes have no place for it: a profile gives it with "shape"). A reset (keepShape false) clears the whole overlay.
+    // Null: nothing to write.
+    Action? ClearOverlay(CharacterKey key, bool keepShape) => null;
 
     // The body shape (char-1b-body) lives in the look overlay Kiln carries with the character, not in the 38 bytes: the
     // returned commit saves it there (a read-modify-write of the overlay) once the upload is committed, after the profile's
@@ -59,10 +66,21 @@ internal sealed record ShapeFactors(float Height = 1f, float? Width = null, floa
 // A typed appearance: names from the look catalog; null leaves that part as it is.
 internal sealed record AppearanceNames(string? Body = null, string? Preset = null, string? Voice = null, string? Hair = null,
     string? Beard = null, string? HairColor = null, string? BeardColor = null, string? Skin = null, string? EyeBrows = null,
-    string? Eyes = null)
+    string? Eyes = null, IReadOnlyDictionary<string, string>? Parts = null)
 {
-    internal IEnumerable<string> All() =>
-        new[] { Body, Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes }.OfType<string>();
+    internal IEnumerable<string> All()
+    {
+        foreach (var s in new[] { Body, Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes })
+            if (s is not null) yield return s;
+        if (Parts is not null)
+        {
+            foreach (var kv in Parts)
+            {
+                yield return kv.Key;
+                yield return kv.Value;
+            }
+        }
+    }
 }
 
 internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
@@ -111,11 +129,13 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
 
     private sealed record AppearanceValue(byte[]? Data = null, string? Body = null, string? Preset = null, string? Voice = null,
         string? Hair = null, string? Beard = null, string? HairColor = null, string? BeardColor = null, string? Skin = null,
-        string? EyeBrows = null, string? Eyes = null, ShapeFactors? Shape = null)
+        string? EyeBrows = null, string? Eyes = null, ShapeFactors? Shape = null, Dictionary<string, string>? Parts = null)
     {
         internal AppearanceNames? Names()
         {
-            var names = new AppearanceNames(Body, Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes);
+            if (Parts is { Count: 0 })
+                throw new InvalidDataException("Appearance parts must not be empty.");
+            var names = new AppearanceNames(Body, Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes, Parts);
             return names.All().Any() ? names : null;
         }
     }
@@ -139,15 +159,21 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
     }
 
     // Names apply over the data, or over the character's own appearance (what keep would keep) when there is no data. A
-    // shape alone keeps the character's own appearance too (the shape is not in the 38 bytes: CommitShape saves it).
+    // shape alone keeps the character's own appearance too (the shape is not in the 38 bytes: CommitShape saves it). Raw
+    // data without names clears the overlay's fields the bytes hold (ClearOverlay).
     private byte[] AppearanceOf(CharacterKey key, AppearanceValue value, byte[] original, out Action? overlay)
     {
         overlay = null;
-        return value.Names() is { } names
-            ? LookCatalog.Apply(key, names, value.Data ?? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance, out overlay)
-            : value.Data ?? (value.Shape is not null
-                ? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance
-                : throw new InvalidDataException("Appearance needs data, a shape or at least one name."));
+        if (value.Names() is { } names)
+            return LookCatalog.Apply(key, names, value.Data ?? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance, out overlay);
+        if (value.Data is { } raw)
+        {
+            overlay = (LooksOverride ?? Looks ?? LoadLooks())?.ClearOverlay(key, keepShape: true);
+            return raw;
+        }
+        return value.Shape is not null
+            ? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance
+            : throw new InvalidDataException("Appearance needs data, a shape or at least one name.");
     }
 
     private static void CheckShape(ShapeFactors shape) =>
@@ -253,7 +279,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         }
         catch (Exception e) { return new(null, rules.Keys.Select(part => Error(part, e)).ToList()); }
 
-        Action? commit = null, lookOverlay = null, shapeCommit = null;
+        Action? commit = null, lookCommit = null, shapeCommit = null;
         uint? scene = null;
         ItemNames? items = null;
         foreach (var (part, rule) in rules)
@@ -285,10 +311,15 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                         if (set)
                         {
                             var look = Read<AppearanceValue>(rule);
-                            target.Appearance = AppearanceOf(key, look, original, out lookOverlay);
+                            target.Appearance = AppearanceOf(key, look, original, out lookCommit);
                             if (look.Shape is { } shape) shapeCommit = LookCatalog.CommitShape(key, shape);
                         }
-                        else target.Appearance = input.Appearance;
+                        else
+                        {
+                            target.Appearance = input.Appearance;
+                            if (rule.Mode == PartMode.Reset)
+                                lookCommit = (LooksOverride ?? Looks ?? LoadLooks())?.ClearOverlay(key, keepShape: false);
+                        }
                         break;
                     case CharacterPart.Buffs:
                         if (set)
@@ -344,11 +375,11 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
             }
         }
         // The look layer is carried data, which the profile's mod data replaces: the named looks' overlay and then the body
-        // shape (each a fresh read of the overlay) run after it, in CharacterBuild.LookOverlay; the journal commit stays first.
-        if (shapeCommit is { } saveShape) lookOverlay = lookOverlay is { } named ? () => { named(); saveShape(); } : saveShape;
+        // shape (each a fresh read of the overlay) run after it, in CharacterBuild.LookCommit; the journal commit stays first.
+        if (shapeCommit is { } saveShape) lookCommit = lookCommit is { } named ? () => { named(); saveShape(); } : saveShape;
         return results.Values.Any(r => r.Status != CharacterPartStatus.Applied)
             ? new(null, [.. results.Values])
-            : new(target.Write(), [.. results.Values], commit, scene, lookOverlay);
+            : new(target.Write(), [.. results.Values], commit, scene, lookCommit);
     }
 
     // The dedicated server may select a spawn before the client is asked for the character body.

@@ -65,7 +65,7 @@ def steps_from_blocks(mod_dir):
         except ValueError:
             continue  # the block loader and kiln lint say what is wrong with it
         looks = list((doc.get("wornLooks") or {}).values())
-        for section in ("cosmetics", "armor", "hair", "beards"):
+        for section in ("cosmetics", "armor", "hair", "beards", "bodyParts"):
             looks += [c["look"] for c in (doc.get(section) or {}).values() if isinstance(c, dict) and isinstance(c.get("look"), dict)]
         looks += [v for st in (doc.get("armorSets") or {}).values() if isinstance(st, dict) for v in st.values() if isinstance(v, dict)]
         for look in looks:

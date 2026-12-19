@@ -1439,6 +1439,7 @@ internal static partial class KilnApis
         "P:Kiln.Villagers.Available=kiln.creatures", // t != null: Services.Get("kiln.creatures")
         "P:Kiln.Visuals.Available=visuals.equipment", // [CapabilityGuard("visuals.equipment")]
         "P:Kiln.Visuals.BodyAvailable=visuals.body", // [CapabilityGuard("visuals.body")]
+        "P:Kiln.Visuals.BodyPartsAvailable=visuals.body_parts", // [CapabilityGuard("visuals.body_parts")]
         "P:Kiln.Visuals.ColorsAvailable=visuals.colors", // [CapabilityGuard("visuals.colors")]
         "P:Kiln.Visuals.GliderAvailable=visuals.glider", // [CapabilityGuard("visuals.glider")]
         "P:Kiln.Visuals.HeldGlowAvailable=visuals.held_glow", // [CapabilityGuard("visuals.held_glow")]

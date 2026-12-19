@@ -42,39 +42,121 @@ internal sealed class LookOverlayValue
     /// <summary>The body shape (char-1b-body); null: the game's size.</summary>
     public LookShapeValue? Shape { get; set; }
 
+    /// <summary>Custom body-part overrides for the 13 non-Hair/non-Beard slots keyed by <see cref="BodyPartSlot"/> name
+    /// (value 0 hides the slot; non-zero draws that item on Kiln clients). Null when empty, and then not written, so an
+    /// overlay without parts saves exactly as before.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, uint>? Parts { get; set; }
+
     internal bool IsEmpty => Body is null && Preset == 0 && Voice == 0 && Hair == 0 && Beard == 0 && HairColor == 0 && BeardColor == 0 &&
-                             Skin == 0 && EyeBrows == 0 && Eyes == 0 && (Shape is null || Shape.ToShape().IsNormal);
+                             Skin == 0 && EyeBrows == 0 && Eyes == 0 && (Parts is null || Parts.Count == 0) &&
+                             (Shape is null || Shape.ToShape().IsNormal);
 
     internal LookOverlayValue Copy()
     {
-        var c = (LookOverlayValue)MemberwiseClone();
-        c.Shape = Shape?.Copy();
-        return c;
+        var copy = (LookOverlayValue)MemberwiseClone();
+        copy.Shape = Shape?.Copy();
+        if (Parts is { Count: > 0 })
+        {
+            var d = new Dictionary<string, uint>(Parts.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in Parts)
+                if (TryParsePartKey(kv.Key, out var slot)) d[slot.ToString()] = kv.Value;
+            copy.Parts = d.Count > 0 ? d : null;
+        }
+        else
+        {
+            copy.Parts = null;
+        }
+        return copy;
     }
 
     internal bool SameAs(LookOverlayValue? o) =>
         o is null ? IsEmpty
         : Body == o.Body && Preset == o.Preset && Voice == o.Voice && Hair == o.Hair && Beard == o.Beard && HairColor == o.HairColor &&
-          BeardColor == o.BeardColor && Skin == o.Skin && EyeBrows == o.EyeBrows && Eyes == o.Eyes && ShapeOf() == o.ShapeOf();
+          BeardColor == o.BeardColor && Skin == o.Skin && EyeBrows == o.EyeBrows && Eyes == o.Eyes && SameParts(Parts, o.Parts) &&
+          ShapeOf() == o.ShapeOf();
 
     /// <summary>The shape the overlay holds (<see cref="BodyShape.Normal"/> without one, or with one that isn't valid).</summary>
     internal BodyShape ShapeOf() => Shape?.ToShape() ?? BodyShape.Normal;
 
-    /// <summary><paramref name="game"/> with every overlay field that is set put over it.</summary>
-    internal CharacterLook Over(CharacterLook game) => IsEmpty ? game : game with
+    internal bool TryGetPart(BodyPartSlot slot, out uint item)
     {
-        Body = Body is { } body ? (BodyType)body : game.Body,
-        Preset = Preset != 0 ? new(Preset) : game.Preset,
-        Voice = Voice != 0 ? new(Voice) : game.Voice,
-        Hair = Hair != 0 ? new(Hair) : game.Hair,
-        Beard = Beard != 0 ? new(Beard) : game.Beard,
-        HairColor = HairColor != 0 ? new(HairColor) : game.HairColor,
-        BeardColor = BeardColor != 0 ? new(BeardColor) : game.BeardColor,
-        Skin = Skin != 0 ? new(Skin) : game.Skin,
-        EyeBrows = EyeBrows != 0 ? new(EyeBrows) : game.EyeBrows,
-        Eyes = Eyes != 0 ? new(Eyes) : game.Eyes,
-        Shape = Shape is not null ? ShapeOf() : game.Shape,
-    };
+        item = 0;
+        if (Parts is null || Parts.Count == 0) return false;
+        var name = slot.ToString();
+        if (Parts.TryGetValue(name, out item)) return true;
+        foreach (var kv in Parts)
+        {
+            if (string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase))
+            {
+                item = kv.Value;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary><paramref name="game"/> with every overlay field that is set put over it.</summary>
+    internal CharacterLook Over(CharacterLook game)
+    {
+        if (IsEmpty) return game;
+        Dictionary<BodyPartSlot, LookItemRef>? parts = null;
+        if (Parts is { Count: > 0 })
+        {
+            parts = new Dictionary<BodyPartSlot, LookItemRef>(Parts.Count);
+            foreach (var kv in Parts)
+                if (TryParsePartKey(kv.Key, out var slot)) parts[slot] = new LookItemRef(kv.Value);
+        }
+        return game with
+        {
+            Body = Body is { } body ? (BodyType)body : game.Body,
+            Preset = Preset != 0 ? new(Preset) : game.Preset,
+            Voice = Voice != 0 ? new(Voice) : game.Voice,
+            Hair = Hair != 0 ? new(Hair) : game.Hair,
+            Beard = Beard != 0 ? new(Beard) : game.Beard,
+            HairColor = HairColor != 0 ? new(HairColor) : game.HairColor,
+            BeardColor = BeardColor != 0 ? new(BeardColor) : game.BeardColor,
+            Skin = Skin != 0 ? new(Skin) : game.Skin,
+            EyeBrows = EyeBrows != 0 ? new(EyeBrows) : game.EyeBrows,
+            Eyes = Eyes != 0 ? new(Eyes) : game.Eyes,
+            Parts = parts is { Count: > 0 } ? parts : game.Parts,
+            Shape = Shape is not null ? ShapeOf() : game.Shape,
+        };
+    }
+
+    internal static bool TryParsePartKey(string key, out BodyPartSlot slot)
+    {
+        if (LookCatalogData.TryParsePartSlot(key, out slot) && slot is not (BodyPartSlot.Hair or BodyPartSlot.Beard))
+            return true;
+        slot = default;
+        return false;
+    }
+
+    private static bool SameParts(Dictionary<string, uint>? a, Dictionary<string, uint>? b)
+    {
+        var aEmpty = a is null || a.Count == 0;
+        var bEmpty = b is null || b.Count == 0;
+        if (aEmpty && bEmpty) return true;
+        if (aEmpty != bEmpty) return false;
+        Dictionary<BodyPartSlot, uint> mapA = new(a!.Count);
+        foreach (var kv in a)
+            if (TryParsePartKey(kv.Key, out var s)) mapA[s] = kv.Value;
+        Dictionary<BodyPartSlot, uint> mapB = new(b!.Count);
+        foreach (var kv in b)
+            if (TryParsePartKey(kv.Key, out var s)) mapB[s] = kv.Value;
+        if (mapA.Count != mapB.Count) return false;
+        foreach (var (s, v) in mapA)
+            if (!mapB.TryGetValue(s, out var bv) || bv != v) return false;
+        return true;
+    }
+}
+
+/// <summary>What Kiln's base layer draws in one body slot for a character's look overlay.</summary>
+internal readonly record struct LookPartDraw(bool Active, bool Hidden, uint ItemId)
+{
+    public static readonly LookPartDraw None = default;
+    public static LookPartDraw Hide => new(true, true, 0);
+    public static LookPartDraw Show(uint itemId) => new(true, false, itemId);
 }
 
 /// <summary>A body shape as the look overlay saves it (<see cref="BodyShape"/>'s factors; null: follows the height).</summary>
@@ -147,6 +229,13 @@ internal interface IAppearanceHost
 
     /// <summary>A new server world (or none): every server-world body physics row goes.</summary>
     void ClearPhysics();
+
+    /// <summary>Draws, hides or clears one of the 13 extra body-part slots on Kiln clients (a base-layer entry of Kiln's own,
+    /// as <see cref="Draw"/>; ApplyWhenEmpty: an empty slot such as <c>BodyPart_EyeBrow</c> still takes the part).</summary>
+    void DrawPart(EntityId entity, VisualSlot slot, LookPartDraw draw) =>
+        Draw(entity, slot, !draw.Active ? null
+            : draw.Hidden ? VisualOverride.Hide(slot)
+            : VisualOverride.Show(slot, new ItemId(draw.ItemId), flags: VisualOverrideFlags.ApplyWhenEmpty));
 
     void Log(LogLevel level, string text);
 }
@@ -272,7 +361,7 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         {
             if (_drawFaultLogged) return;
             _drawFaultLogged = true;
-            Log(LogLevel.Warn, $"a mod's look can't be drawn for Kiln clients ({e.Message}); players see its base");
+            Log(LogLevel.Warn, $"a mod's look or body part can't be drawn for Kiln clients ({e.Message}); players see its base");
         }
     }
 
@@ -326,6 +415,7 @@ internal static class AppearanceRuntime
         public CharacterKey Key;
         public readonly VisualOverride?[] Drawn = new VisualOverride?[DrawnSlots.Length];
         public BodyShape DrawnShape = BodyShape.Normal;
+        public readonly LookPartDraw[] DrawnParts = new LookPartDraw[VisualsNative.BodyPartSlotCount];
     }
 
     /// <summary>A character that is not a player (a villager): its session overlay and what Kiln draws for it.</summary>
@@ -333,6 +423,7 @@ internal static class AppearanceRuntime
     {
         public required LookOverlayValue Overlay;
         public readonly VisualOverride?[] Drawn = new VisualOverride?[DrawnSlots.Length];
+        public readonly LookPartDraw[] DrawnParts = new LookPartDraw[VisualsNative.BodyPartSlotCount];
         public BodyShape DrawnShape = BodyShape.Normal;
     }
 
@@ -535,6 +626,17 @@ internal static class AppearanceRuntime
             EyeBrows = Color(look.EyeBrows, current.EyeBrows, CharacterColorKind.EyeBrows, v => o.EyeBrows = v),
             Eyes = Color(look.Eyes, current.Eyes, CharacterColorKind.Eyes, v => o.Eyes = v),
         };
+        if (look.Parts.Count > 0)
+        {
+            var parts = new Dictionary<string, uint>(look.Parts.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var (slot, item) in look.Parts)
+            {
+                if (slot is BodyPartSlot.Hair or BodyPartSlot.Beard) continue;
+                parts[slot.ToString()] = item.Value;
+            }
+            if (parts.Count > 0) o.Parts = parts;
+        }
+        g = g.WithoutParts();
         return (g, o);
 
         static LookItemRef BaseStyle(LookItemRef style, LookItemRef current, LookItemRef? preset) =>
@@ -589,9 +691,11 @@ internal static class AppearanceRuntime
             ModLooks.Color(color) is { } m ? VisualOverride.Recolor(slot, VisualColors.All(m.Color)) : null;
     }
 
-    /// <summary>Draws what differs from what Kiln drew for the character (under <see cref="Gate"/>): the body slots, and the
-    /// body shape (sent to Kiln clients and applied to the server's colliders and step height).</summary>
-    private static void DrawLocked(EntityId entity, LookOverlayValue? overlay, VisualOverride?[] drawn, ref BodyShape drawnShape)
+    /// <summary>Draws what differs from what Kiln drew for the character (under <see cref="Gate"/>): the body slots (Hair,
+    /// Beard, Skin, EyeBrows, Eyes), the 13 body parts (char-3-parts) and the body shape (sent to Kiln clients and applied to
+    /// the server's colliders and step height).</summary>
+    private static void DrawLocked(EntityId entity, LookOverlayValue? overlay, VisualOverride?[] drawn, LookPartDraw[] drawnParts,
+        ref BodyShape drawnShape)
     {
         for (var i = 0; i < DrawnSlots.Length; i++)
         {
@@ -600,6 +704,7 @@ internal static class AppearanceRuntime
             _host.Draw(entity, DrawnSlots[i], want);
             drawn[i] = want;
         }
+        DrawPartsLocked(entity, overlay, drawnParts);
         var shape = overlay?.ShapeOf() ?? BodyShape.Normal;
         if (shape == drawnShape) return;
         _host.DrawShape(entity, shape);
@@ -683,6 +788,21 @@ internal static class AppearanceRuntime
         return SetCore(entity, current with { Shape = shape });
     }
 
+    /// <summary>BodyParts.Wear / Clear's way in: sets or clears one humanoid body slot on the character's look.</summary>
+    internal static bool WearPart(EntityId entity, BodyPartSlot part, LookItemRef? item, string api)
+    {
+        try { VisualsRuntime.RequireServerTick(api); }
+        catch (InvalidOperationException) { return false; }
+        if (entity.IsNone) return false;
+        if (Pending(entity) is { } pending)
+        {
+            pending.Look = item is { } id ? pending.Look.WithPart(part, id) : pending.Look.WithoutPart(part);
+            return !pending.Canceled;
+        }
+        if (Of(entity) is not { } current) return false;
+        return SetCore(entity, item is { } i ? current.WithPart(part, i) : current.WithoutPart(part));
+    }
+
     private static bool SetCore(EntityId entity, CharacterLook look)
     {
         var bytes = ReadSetup(entity);
@@ -746,10 +866,27 @@ internal static class AppearanceRuntime
         return true;
     }
 
-    private static void DrawLocked(EntityId entity, Seen s) => DrawLocked(entity, s.Overlay, s.Drawn, ref s.DrawnShape);
+    private static void DrawLocked(EntityId entity, Seen s) =>
+        DrawLocked(entity, s.Overlay, s.Drawn, s.DrawnParts, ref s.DrawnShape);
 
     private static void DrawLocked(EntityId entity, LookOverlayValue? overlay, Other o) =>
-        DrawLocked(entity, overlay, o.Drawn, ref o.DrawnShape);
+        DrawLocked(entity, overlay, o.Drawn, o.DrawnParts, ref o.DrawnShape);
+
+    private static void DrawPartsLocked(EntityId entity, LookOverlayValue? overlay, LookPartDraw[] drawn)
+    {
+        for (var k = 0; k < VisualsNative.BodyPartSlotCount; k++)
+        {
+            var slot = VisualsNative.ExtraBodyPartSlots[k];
+            var want = overlay is not null && overlay.TryGetPart(slot, out var item)
+                ? (item == 0 ? LookPartDraw.Hide : LookPartDraw.Show(item))
+                : LookPartDraw.None;
+            if (drawn[k] != want)
+            {
+                _host.DrawPart(entity, VisualSlot.BodyHead + k, want);
+                drawn[k] = want;
+            }
+        }
+    }
 
     private static void Changed(EntityId entity, LookChangeSource source, CharacterLook? old, CharacterLook look)
     {
@@ -979,7 +1116,11 @@ internal static class AppearanceRuntime
         if (overlay is not null)
         {
             if (game.Body != s.Game.Body) overlay.Body = null;
-            if (game.Preset != s.Game.Preset) overlay.Preset = 0;
+            if (game.Preset != s.Game.Preset)
+            {
+                overlay.Preset = 0;
+                overlay.Parts = null;   // a new preset at the barber replaces the character's body
+            }
             if (game.Voice != s.Game.Voice) overlay.Voice = 0;
             if (game.Hair != s.Game.Hair) overlay.Hair = 0;
             if (game.Beard != s.Game.Beard) overlay.Beard = 0;

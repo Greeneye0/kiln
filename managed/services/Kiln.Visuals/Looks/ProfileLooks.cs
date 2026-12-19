@@ -5,14 +5,16 @@ using System.Runtime.CompilerServices;
 namespace Kiln;
 
 // Reads a typed server character appearance for Kiln.Saves' profile codec:
-// "appearance": {"set": {"preset": "Preset 07", "skin": "Skin 03", "hair": "Pony Bun"}}.
-// Names are CharacterCatalog's (FindPreset, FindColor, FindVoice, FindStyle): the game's ("Preset 07") and the mods'
-// blocks ("my-mod:tiefling", or the block name alone; char-3-looks). The preset applies first, as the creator's preset tile
-// does, then each named part. The game's 38 bytes keep the game's own looks; a mod's look named goes into Kiln's look
-// overlay (as Appearance.Set splits a look), written into the character's carried data after the profile's mod data. Only the
-// named parts change in the overlay (a preset names them all): a game look named there clears the overlay's field.
-// The body shape (char-1b-body): "appearance": {"set": {"shape": {"height": 1.2}}} saves BodyShape factors into the carried
-// overlay after the named looks (CommitShape, a fresh read of the overlay), and a captured profile carries the shape.
+// "appearance": {"set": {"preset": "Preset 07", "skin": "Skin 03", "hair": "Pony Bun", "parts": {"chest": "my-mod:elder-chest"}}}.
+// Names are CharacterCatalog's (FindPreset, FindColor, FindVoice, FindStyle, FindPartByName): the game's ("Preset 07") and the
+// mods' blocks ("my-mod:tiefling", or the block name alone). The preset applies first, as the creator's preset tile does, then
+// each named field and body part ("parts": the 13 slots other than Hair and Beard, which "hair" and "beard" name; "none" hides
+// a slot). The game's 38 bytes keep the game's own looks (vanilla-valid: players without Kiln see the game's base look); a mod's
+// look or body part named goes into Kiln's look overlay (as Appearance.Set splits a look), written into the character's carried
+// data after the profile's mod data. Only the named fields change in the overlay (a preset names every field and the body
+// parts): a game look named there clears the overlay's field.
+// The body shape: "appearance": {"set": {"shape": {"height": 1.2}}} saves BodyShape factors into the carried overlay after the
+// named looks (CommitShape, a fresh read of the overlay), and a captured profile carries the shape.
 internal sealed class ProfileLooks : IServerCharacterLooks
 {
     [ModuleInitializer]
@@ -68,8 +70,26 @@ internal sealed class ProfileLooks : IServerCharacterLooks
         if (all || n.Skin != null) o.Skin = split.Skin;
         if (all || n.EyeBrows != null) o.EyeBrows = split.EyeBrows;
         if (all || n.Eyes != null) o.Eyes = split.Eyes;
+        if (all) o.Parts = null;   // the preset's own parts, then the named ones
+        if (n.Parts is { Count: > 0 } parts)
+        {
+            foreach (var slotName in parts.Keys)
+            {
+                if (!LookCatalogData.TryParsePartSlot(slotName, out var slot)) continue;   // Resolve rejected it
+                var key = slot.ToString();
+                if (split.TryGetPart(slot, out var item)) (o.Parts ??= new(StringComparer.OrdinalIgnoreCase))[key] = item;
+                else o.Parts?.Remove(key);   // not split out (Split keeps every named part): the preset's part shows
+            }
+            if (o.Parts is { Count: 0 }) o.Parts = null;
+        }
         return o.IsEmpty ? null : o;
     }
+
+    public Action? ClearOverlay(CharacterKey key, bool keepShape) => key.IsNone ? null : () =>
+    {
+        var shape = keepShape ? LoadOverlay(key)?.Shape : null;
+        SaveOverlay(key, shape is null ? null : new LookOverlayValue { Shape = shape.Copy() });
+    };
 
     private static CharacterLook Start(byte[]? current) => current is { Length: CharacterLook.PackedSize or CharacterLook.OldPackedSize }
         ? CharacterLook.Decode(current)
@@ -105,21 +125,39 @@ internal sealed class ProfileLooks : IServerCharacterLooks
             };
         }
         if (n.Voice is { } voice) look = look with { Voice = (CharacterCatalog.FindVoice(voice) ?? throw Unknown("voice", voice, CharacterCatalog.Voices.Select(v => (false, v.DisplayName)))).Id };
-        if (n.Hair is { } hair) look = look with { Hair = Style(LookItemKind.Hair, "hairstyle", hair) };
-        if (n.Beard is { } beard) look = look with { Beard = Style(LookItemKind.Beard, "beard", beard) };
+        if (n.Hair is { } hair) look = look with { Hair = Style(LookItemKind.Hair, BodyPartSlot.Hair, "hairstyle", hair) };
+        if (n.Beard is { } beard) look = look with { Beard = Style(LookItemKind.Beard, BodyPartSlot.Beard, "beard", beard) };
         if (n.HairColor is { } hairColor) look = look with { HairColor = Color(CharacterColorKind.Hair, "hair colour", hairColor) };
         if (n.BeardColor is { } beardColor) look = look with { BeardColor = Color(CharacterColorKind.Beard, "beard colour", beardColor) };
         if (n.Skin is { } skin) look = look with { Skin = Color(CharacterColorKind.Skin, "skin colour", skin) };
         if (n.EyeBrows is { } eyeBrows) look = look with { EyeBrows = Color(CharacterColorKind.EyeBrows, "eyebrow colour", eyeBrows) };
         if (n.Eyes is { } eyes) look = look with { Eyes = Color(CharacterColorKind.Eyes, "eye colour", eyes) };
+        if (n.Parts is { Count: > 0 } parts)
+        {
+            var seen = new HashSet<BodyPartSlot>();
+            foreach (var (slotName, partName) in parts)
+            {
+                if (!LookCatalogData.TryParsePartSlot(slotName, out var slot))
+                    throw new InvalidDataException($"Unknown body part slot '{slotName}': use a BodyPartSlot name (such as Head, Chest, Hands, Feet).");
+                if (slot is BodyPartSlot.Hair or BodyPartSlot.Beard)
+                    throw new InvalidDataException($"Name the {(slot == BodyPartSlot.Hair ? "hairstyle with \"hair\"" : "beard with \"beard\"")}, not in \"parts\".");
+                if (!seen.Add(slot))
+                    throw new InvalidDataException($"Duplicate body part slot '{slot}'.");
+                var item = partName.Equals("none", StringComparison.OrdinalIgnoreCase)
+                    ? LookItemRef.None
+                    : (CharacterCatalog.FindPartByName(slot, partName, allowHex: false) ?? throw UnknownPart(slot, partName)).Id;
+                look = look.WithPart(slot, item);
+            }
+        }
         return look;
     }
 
-    // "None" (any case) is bald or no beard.
-    private static LookItemRef Style(LookItemKind kind, string what, string name) =>
+    // "None" (any case) is bald or no beard. Accepts game styles and registered mod Hair/Beard parts.
+    private static LookItemRef Style(LookItemKind kind, BodyPartSlot slot, string what, string name) =>
         name.Equals("none", StringComparison.OrdinalIgnoreCase) ? LookItemRef.None
-            : (CharacterCatalog.FindStyle(kind, name) ?? throw Unknown(what, name,
-                (kind == LookItemKind.Hair ? CharacterCatalog.HairStyles : CharacterCatalog.Beards).Select(s => (s.IsMod, s.IsMod ? $"{s.Mod}:{s.Block}" : s.DisplayName)))).Id;
+            : (CharacterCatalog.FindStyle(kind, name)?.Id ?? CharacterCatalog.FindPartByName(slot, name, allowHex: false)?.Id
+               ?? throw Unknown(what, name,
+                   (kind == LookItemKind.Hair ? CharacterCatalog.HairStyles : CharacterCatalog.Beards).Select(s => (s.IsMod, s.IsMod ? $"{s.Mod}:{s.Block}" : s.DisplayName))));
 
     private static CharacterColorRef Color(CharacterColorKind kind, string what, string name) =>
         (CharacterCatalog.FindColor(kind, name) ?? throw Unknown(what, name,
@@ -136,4 +174,7 @@ internal sealed class ProfileLooks : IServerCharacterLooks
         return new($"Unknown {what} '{name}': use a name from CharacterCatalog (the creator's list, as in \"Preset 07\", or a mod's " +
                    $"block, as in \"my-mod:tiefling\"). There are: {string.Join(", ", shown)}.{hint}");
     }
+
+    private static InvalidDataException UnknownPart(BodyPartSlot slot, string name) =>
+        new($"Unknown body part '{name}' for slot {slot}: use a block key, part name from CharacterCatalog, or \"none\".");
 }

@@ -287,6 +287,78 @@ public sealed class ServerCharacterCodecTests
     }
 
     [Fact]
+    public void NamedAppearancePartsValidateAndCommitLookOverlayWithoutDirtyingGameBytes()
+    {
+        var bytes = Progressed().Write();
+        var commits = 0;
+        var cleared = new List<bool>();
+        var looks = new OverlayLooks(() => commits++, keepShape => cleared.Add(keepShape));
+        var codec = new ServerCharacterCodec
+        {
+            JournalOverride = new Books(),
+            LooksOverride = looks,
+            LevelInfo = _ => (1000, 50),
+            PointsPerLevel = () => 2,
+            SkillTree = () => [],
+            SkillName = _ => "",
+            SkillCost = _ => 0,
+            SpawnPoints = () => [],
+            Catalog = () => [],
+            PerkNames = _ => [],
+            SlotName = _ => null,
+        };
+
+        var rule = Set("""{"preset":"Preset 07","parts":{"chest":"demo:elder-chest","hands":"none"}}""");
+        codec.Validate(CharacterPart.Appearance, rule);
+        var built = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = rule });
+        Assert.All(built.Parts, p => Assert.True(p.Status == CharacterPartStatus.Applied, p.Reason));
+        Assert.NotNull(looks.LastParts);
+        Assert.Equal("demo:elder-chest", looks.LastParts!["chest"]);
+        Assert.Equal("none", looks.LastParts["hands"]);
+        Assert.Equal(0, commits);
+        // The look overlay is its own commit (run after the profile's modData), never folded into the journal's.
+        Assert.Null(built.Commit);
+        built.LookCommit!();
+        Assert.Equal(1, commits);
+
+        // Data-only appearance clears the overlay's byte fields and parts on commit but keeps the shape; reset clears it all;
+        // keep leaves it.
+        var dataOnly = Set($$"""{"data":"{{Convert.ToBase64String(new byte[38])}}"}""");
+        var builtData = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = dataOnly });
+        Assert.Empty(cleared);
+        builtData.LookCommit!();
+        Assert.Equal([true], cleared);
+        var builtReset = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = new(PartMode.Reset) });
+        builtReset.LookCommit!();
+        Assert.Equal([true, false], cleared);
+        var builtKeep = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = new(PartMode.Keep) });
+        Assert.Null(builtKeep.LookCommit);
+
+        // Reject invalid parts structures (empty, non-string, blank, raw hex).
+        Assert.ThrowsAny<Exception>(() => codec.Validate(CharacterPart.Appearance, Set("""{"parts":{}}""")));
+        Assert.ThrowsAny<Exception>(() => codec.Validate(CharacterPart.Appearance, Set("""{"parts":{"chest":123}}""")));
+        Assert.ThrowsAny<Exception>(() => codec.Validate(CharacterPart.Appearance, Set("""{"parts":{"chest":"0x12345678"}}""")));
+        Assert.ThrowsAny<Exception>(() => codec.Validate(CharacterPart.Appearance, Set("""{"parts":{"chest":" spaced"}}""")));
+    }
+
+    private sealed class OverlayLooks(Action onCommit, Action<bool> onClear) : IServerCharacterLooks
+    {
+        public IReadOnlyDictionary<string, string>? LastParts;
+        public void Validate(AppearanceNames names)
+        {
+            if (names.Preset is not (null or "Preset 07")) throw new InvalidDataException($"Unknown preset '{names.Preset}'.");
+        }
+        public byte[] Apply(AppearanceNames names, byte[] current) => (byte[])current.Clone();
+        public byte[] Apply(CharacterKey key, AppearanceNames names, byte[] current, out Action? overlay)
+        {
+            LastParts = names.Parts;
+            overlay = onCommit;
+            return (byte[])current.Clone();
+        }
+        public Action? ClearOverlay(CharacterKey key, bool keepShape) => () => onClear(keepShape);
+    }
+
+    [Fact]
     public void CaptureRejectsAnEquipmentSlotThatWouldFailOnRestore()
     {
         var p = Progressed();

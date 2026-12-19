@@ -2034,6 +2034,50 @@
       "forms": [
         "item:"
       ],
+      "pointer": "/bodyParts/*/look/female",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
+      "pointer": "/bodyParts/*/look/icon",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
+      "pointer": "/bodyParts/*/look/model",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
+      "pointer": "/bodyParts/*/look/variants/*",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
       "pointer": "/cosmetics/*/look/female",
       "schema": "kiln-blocks.schema.json",
       "section": "items"

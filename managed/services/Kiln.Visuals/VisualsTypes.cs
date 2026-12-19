@@ -6,7 +6,8 @@ using System.Diagnostics.CodeAnalysis;
 namespace Kiln;
 
 /// <summary>Equipment, glider or body slot targeted by a visual override (<see cref="Visuals"/>). Since 0.2.0-dev.32.30;
-/// the body slots (<see cref="Skin"/> to <see cref="Beard"/>) since 0.2.0-dev.33.17 (experimental).</summary>
+/// the body slots (<see cref="Skin"/> to <see cref="Beard"/>) since 0.2.0-dev.33.17 and the body-part slots
+/// (<see cref="BodyHead"/> to <see cref="BodyFeet"/>) since 0.2.0-dev.33.18 (experimental).</summary>
 public enum VisualSlot
 {
     /// <summary>Head armour slot (<c>Armour_Head</c>).</summary>
@@ -60,6 +61,74 @@ public enum VisualSlot
     /// <summary>The beard, as <see cref="Hair"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     Beard = 12, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's head mesh (<c>BodyPart_Head</c>): <see cref="VisualOverride.Show"/> or
+    /// <see cref="VisualOverride.Hide"/>. Takes the character's <see cref="Skin"/>, <see cref="EyeBrows"/> and
+    /// <see cref="Eyes"/> colours (no per-slot dye or colours). Needs <see cref="Visuals.BodyPartsCapability"/>.
+    /// Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyHead = 13, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's eyebrow mesh (<c>BodyPart_EyeBrow</c>; empty in vanilla presets, so pass
+    /// <see cref="VisualOverrideFlags.ApplyWhenEmpty"/> to add one), as <see cref="BodyHead"/>. Since 0.2.0-dev.33
+    /// (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyEyeBrow = 14, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's neck mesh (<c>BodyPart_Neck</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33
+    /// (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyNeck = 15, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's collar / upper-shoulders mesh (<c>BodyPart_Collar</c>), as <see cref="BodyHead"/>.
+    /// Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyCollar = 16, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's chest mesh (<c>BodyPart_Chest</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33
+    /// (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyChest = 17, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's waist mesh (<c>BodyPart_Waist</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33
+    /// (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyWaist = 18, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's hips / pelvis mesh (<c>BodyPart_Crotch</c>), as <see cref="BodyHead"/>. Since
+    /// 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyCrotch = 19, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's upper-arms mesh (<c>BodyPart_UpperArms</c>), as <see cref="BodyHead"/>. Since
+    /// 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyUpperArms = 20, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's forearms mesh (<c>BodyPart_LowerArms</c>), as <see cref="BodyHead"/>. Since
+    /// 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyLowerArms = 21, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's hands mesh (<c>BodyPart_Hands</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33
+    /// (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyHands = 22, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's thighs / upper-legs mesh (<c>BodyPart_UpperLegs</c>), as <see cref="BodyHead"/>.
+    /// Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyUpperLegs = 23, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's shins / lower-legs mesh (<c>BodyPart_LowerLegs</c>), as <see cref="BodyHead"/>.
+    /// Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyLowerLegs = 24, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The character's feet mesh (<c>BodyPart_Feet</c>), as <see cref="BodyHead"/>. Since 0.2.0-dev.33
+    /// (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    BodyFeet = 25, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 }
 
 /// <summary>Behaviour modifiers for a <see cref="VisualOverride"/>. Since 0.2.0-dev.32.30.</summary>

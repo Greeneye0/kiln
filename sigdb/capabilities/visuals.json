@@ -295,6 +295,76 @@
       "confidence": "checked",
       "note": "VisualSlot.Hair and Beard items and hiding ride the visuals.equipment subscriber (no hook of their own); the indices come from kiln.types and are checked against the client's sigdb body/slot.hair and body/slot.beard where it has them."
     },
+    "visuals.body_parts": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.visuals",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "kiln.types",
+          "visuals.equipment"
+        ],
+        "enums": [
+          "keen::VisualEquippedItems.BodyPart_Head",
+          "keen::VisualEquippedItems.BodyPart_EyeBrow",
+          "keen::VisualEquippedItems.BodyPart_Neck",
+          "keen::VisualEquippedItems.BodyPart_Collar",
+          "keen::VisualEquippedItems.BodyPart_Chest",
+          "keen::VisualEquippedItems.BodyPart_Waist",
+          "keen::VisualEquippedItems.BodyPart_Crotch",
+          "keen::VisualEquippedItems.BodyPart_UpperArms",
+          "keen::VisualEquippedItems.BodyPart_LowerArms",
+          "keen::VisualEquippedItems.BodyPart_Hands",
+          "keen::VisualEquippedItems.BodyPart_UpperLegs",
+          "keen::VisualEquippedItems.BodyPart_LowerLegs",
+          "keen::VisualEquippedItems.BodyPart_Feet"
+        ],
+        "constants": [
+          "body/slot.body_last"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the remaining 13 humanoid body-part ResolvedVisualSlot entries (VisualEquippedItems BodyPart_Head..BodyPart_Feet minus Hair and Beard): another part item or zeroed to hide it, after the real resolve and before the 24-slot hideMask / blendShapeMask recomputation",
+          "via": [
+            "visuals/ResolveEquipmentVisuals"
+          ],
+          "enums": [
+            "keen::VisualEquippedItems.BodyPart_Head",
+            "keen::VisualEquippedItems.BodyPart_EyeBrow",
+            "keen::VisualEquippedItems.BodyPart_Neck",
+            "keen::VisualEquippedItems.BodyPart_Collar",
+            "keen::VisualEquippedItems.BodyPart_Chest",
+            "keen::VisualEquippedItems.BodyPart_Waist",
+            "keen::VisualEquippedItems.BodyPart_Crotch",
+            "keen::VisualEquippedItems.BodyPart_UpperArms",
+            "keen::VisualEquippedItems.BodyPart_LowerArms",
+            "keen::VisualEquippedItems.BodyPart_Hands",
+            "keen::VisualEquippedItems.BodyPart_UpperLegs",
+            "keen::VisualEquippedItems.BodyPart_LowerLegs",
+            "keen::VisualEquippedItems.BodyPart_Feet"
+          ],
+          "at": "native/services/visuals/visuals_core.cpp:840"
+        }
+      ],
+      "api": [
+        "Visuals.BodyPartsCapability",
+        "Visuals.BodyPartsAvailable",
+        "Visuals.Set"
+      ],
+      "evidence": [
+        "native/services/visuals/visuals.cpp:1213",
+        "native/services/visuals/visuals.cpp:1425",
+        "native/services/visuals/visuals_core.cpp:840",
+        "managed/services/Kiln.Visuals/Visuals.cs:93"
+      ],
+      "confidence": "checked",
+      "note": "VisualSlot.BodyHead..BodyFeet items and hiding ride the visuals.equipment subscriber (no hook of their own); the 13 indices come from kiln.types and are bounded against body/slot.body_last on builds that declare it."
+    },
     "visuals.body_colors": {
       "kind": "sigdb-feature",
       "sides": [

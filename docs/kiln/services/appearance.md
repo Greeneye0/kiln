@@ -10,15 +10,16 @@ experimental (`KILNX037`): opt in with
 
 | Part | Where | What |
 |---|---|---|
-| `CharacterLook` | `managed/services/Kiln.Visuals/Looks/CharacterLook.cs` | The look as a record: `Body`, `Voice`, `Preset`, `Hair`, `Beard`, `HairColor`, `BeardColor`, `Skin`, `EyeBrows`, `Eyes`, `NewProportions`; `Decode` / `Encode` of the game's byte forms, `WithPreset`, `FromPreset`, `ToHex` / `FromHex` |
-| Id types | same file | `CharacterPresetRef`, `CharacterColorRef`, `VoicePackRef`, `LookItemRef` (a hairstyle or beard item), `BodyType`; each has a `DisplayName` |
-| `CharacterCatalog` | `Looks/CharacterCatalog.cs`, `Looks/Data/character-looks.tsv` | The creator's lists in its order (`Presets`, `SkinColors`, `HairColors`, `BeardColors`, `EyeColors`, `EyeBrowColors`, `Voices`, `HairStyles`, `Beards`) with mods' entries after the game's, lookups by id, `Find*` by name or block name, `Nearest` game colour |
+| `CharacterLook` | `managed/services/Kiln.Visuals/Looks/CharacterLook.cs` | The look as a record: `Body`, `Voice`, `Preset`, `Hair`, `Beard`, `HairColor`, `BeardColor`, `Skin`, `EyeBrows`, `Eyes`, `NewProportions`, `Parts`; `Decode` / `Encode` of the game's byte forms, `WithPreset`, `FromPreset`, `WithPart`, `WithoutPart`, `WithoutParts`, `Part`, `ToHex` / `FromHex` |
+| Id types | same file | `CharacterPresetRef`, `CharacterColorRef`, `VoicePackRef`, `LookItemRef` (a hairstyle, beard or body-part item), `BodyType`, `BodyPartSlot`; each ref has a `DisplayName` |
+| `CharacterCatalog` | `Looks/CharacterCatalog.cs`, `Data/character-looks.tsv`, `Data/character-parts.tsv` | The creator's lists in its order (`Presets`, `SkinColors`, `HairColors`, `BeardColors`, `EyeColors`, `EyeBrowColors`, `Voices`, `HairStyles`, `Beards`) with mods' entries after the game's, plus `AllParts`, `Parts`, `Part`, `FindPart` covering game humanoid body parts and registered mod parts (`BodyPartBlock`, `HairBlock`, `BeardBlock`), lookups by id, `Find*` by name or block name, `Nearest` game colour |
 | Mod looks | `CharacterColorBlock`, `CharacterPresetBlock` (Kiln.Blocks `Items/CharacterLookBlocks.cs`), `HairBlock` / `BeardBlock` `Colors`, `Unlock`, `Preview`; `Looks/ModLooks.cs` | A mod's named colours, presets ("races") and hairstyles in Kiln's look layer; `LookUnlock` |
 | `Appearance` | `Looks/Appearance.cs`, `Looks/AppearanceRuntime.cs` | `Of`, `GameLook`, `Set`; `CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource` |
 | `BodyShape`, `CharacterBody` | `Looks/BodyShape.cs`, `Looks/BodyShapeSync.cs`, `Looks/BodyPhysicsNative.cs` | A character's size: `Height`, `Width`, `Labels`, `Colliders`, `Step`, `Camera`; `CharacterBody.Of`, `Set`, `Reset`; `CharacterLook.Shape` ([below](#body-shape)) |
-| Body slots | [visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`: tints of any colour and drawn styles that don't change the look |
-| Server characters | [server-characters.md](server-characters.md) | A profile's `appearance` by name |
-| Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, skin and hair tints, `/look height 1.2` and the other size commands, a lock against the barber; a race pack in `blocks/races.json` (`/look races`) |
+| Body slots | [visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`, and `VisualSlot.BodyHead`..`VisualSlot.BodyFeet`: tints of any colour and drawn styles or body parts that don't change the look |
+| Custom body parts | [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev33-experimental-kilnx037) | `BodyPartBlock` (`"bodyParts"` in `blocks/*.json`) and `BodyParts.Wear` / `BodyParts.Clear` for custom meshes or game models across the 15 humanoid body slots on the existing player rig |
+| Server characters | [server-characters.md](server-characters.md) | A profile's `appearance` by name, including `parts` and mod styles |
+| Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, custom body parts (`/look part`), skin and hair tints, `/look height 1.2` and the other size commands, a lock against the barber; a race pack in `blocks/races.json` (`/look races`) |
 
 ## Reading a look
 
@@ -59,20 +60,28 @@ What goes where (owner picks D1 and D2 of 2026-12-18):
   game list has. Kiln writes them through kiln.world's tracked writes (as `kiln.visuals`, declared by the native service),
   so the save and every player's game learn of the change as they do of the barber's. The write lands in the next sim
   step; `Of` reads the new look meanwhile.
-- **Kiln's look layer** gets a field no game list has: a mod's hairstyle or beard, a body type other than female or
-  male, or any other unknown id. The bytes keep a value every game draws there: the character's current one, or the
-  preset's hairstyle or beard when that is a mod's too. Kiln clients draw the layer's hairstyle and beard (a base-layer
-  entry of Kiln's own in the [body slots](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037), drawn on a bald
-  or beardless character too; a mod's `Hair` or `Beard` item or hiding wins over it, and a mod's recolour colours it);
-  players without Kiln, and Kiln players without the mod, see the game's style. A mod's colour is drawn the same way: a
-  skin, eyebrow or eye colour as a tint of its slot, a hair or beard colour on the hair or beard. A mod's preset is kept
-  and returned by `Of`; what it looks like are its fields. A body type other than female or male is kept, but nothing
-  draws it yet.
+- **Kiln's look layer** gets a field no game list has: a mod's hairstyle or beard, custom humanoid body-part overrides in
+  `CharacterLook.Parts` (since 0.2.0-dev.33.18; any of the 13 non-hair/non-beard `BodyPartSlot` slots: replacing a preset
+  part, adding an `EyeBrow` mesh where vanilla presets are empty, or hiding a slot with `LookItemRef.None`), a body type
+  other than female or male, or any other unknown id. The bytes keep a value every game draws there: the character's
+  current one, or the preset's hairstyle or beard when that is a mod's too. Kiln clients draw the layer's hairstyle, beard
+  and body parts through base-layer entries of Kiln's own in the
+  [body slots](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) (using `ApplyWhenEmpty` so empty slots such
+  as `EyeBrow` or a bald head draw too; a mod's `Visuals.Set` override or local preview wins over the base layer, a mod's
+  recolour colours the hair and beard, and equipped armour hides custom body parts by the game's normal `hideMask`
+  rules). Players without Kiln, and Kiln players without the mod, see the game's style; Kiln clients without the mod that
+  owns a custom mesh keep the preset's part instead. A mod's colour is drawn the same way: a skin, eyebrow or eye colour
+  as a tint of its slot, a hair or beard colour on the hair or beard. A mod's preset is kept and returned by `Of`; what it
+  looks like are its fields. A body type other than female or male is kept, but nothing draws it yet.
 - **A player's layer** travels with the character (`CharacterData.Carried` of Kiln's owner `kiln-looks`, key `look`). A
-  villager's lasts for the session.
+  villager's lasts for the session. Changing preset at the barber or via `WithPreset` clears custom body parts in `Parts`;
+  changing other fields at the barber keeps them.
 
-`Barber.Wear` (Kiln.Blocks, unchanged signature) goes through `Appearance` too: a mod's hair or beard block goes into the
-layer, a game style into the bytes.
+`Barber.Wear` and `BodyParts.Wear` / `BodyParts.Clear` (Kiln.Blocks) go through `Appearance` too: a mod's hair, beard or
+body part block goes into the layer, and a game hairstyle or beard goes into the bytes. `CharacterCatalog.AllParts`,
+`CharacterCatalog.Parts(slot)` and `CharacterCatalog.FindPart(...)` list both the game's humanoid body parts
+(`Data/character-parts.tsv`) and every registered `BodyPartBlock`, `HairBlock` and `BeardBlock` with never-null
+`DisplayName` values.
 
 Tints of any colour (a blue skin, pink hair) are not part of the look: they are visual overrides on the
 [body slots](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037), held by the mod that sets them.
@@ -230,25 +239,38 @@ A server character profile can name a look instead of giving its 38 bytes
 ([server-characters.md](server-characters.md#profile-files)):
 
 ```json
-"appearance": {"set": {"preset": "Preset 07", "skin": "Skin 03", "hair": "Pony Bun"}}
+"appearance": {
+  "set": {
+    "preset": "Preset 07",
+    "skin": "Skin 03",
+    "hair": "Pony Bun",
+    "parts": { "chest": "character-looks:elder-chest", "hands": "none" }
+  }
+}
 ```
 
 The fields are `body` (`female` or `male`), `preset`, `voice`, `hair`, `beard` (`none` for none), `hairColor`,
-`beardColor`, `skin`, `eyeBrows` and `eyes`, by `CharacterCatalog` name. The preset applies first, as the creator applies
-it, then each named field. They apply over `data` when it is given, else over the character's own look, so a server can
-choose a race by preset and keep the rest of what the player made.
+`beardColor`, `skin`, `eyeBrows` and `eyes`, by `CharacterCatalog` name, and (since 0.2.0-dev.33.18) `parts`: an object
+mapping a `BodyPartSlot` name such as `head`, `eyeBrow`, `chest`, `hands` or `feet` to a mod block key, a
+`CharacterCatalog` part name, or `"none"` to hide that slot (the hairstyle and beard are named by `hair` and `beard`, not
+in `parts`). The preset applies first, as the creator applies it, then each named field and body part. They apply over
+`data` when it is given, else over the character's own look, so a server can choose a race by preset and keep the rest
+of what the player made. Raw hex ids are refused.
 
 A mod's look is named by its block name, `mod:block` or the block alone (`"preset": "character-looks:tiefling"`,
-`"skin": "ember-skin"`), or by its display name. The game's bytes get each one's base; Kiln's look layer gets the mod's
-ids after the character's carried data is in place (naming a preset sets every field; otherwise only the named ones). An
-unknown name fails the profile with the part, the name and the choices, the mods' by block name, so a mod that isn't
-loaded on the server shows.
+`"skin": "ember-skin"`), or by its display name. The game's bytes get each one's base and stay vanilla-valid; Kiln's look
+layer (the character's carried `kiln-looks` data) gets the mod's ids and the body parts after the character's carried
+data is in place, so `modData: "reset"` does not clear them. Only the named fields change there: naming a preset sets
+every field and the body parts (the stored parts go, the named ones are set); otherwise only the named fields and body
+part slots. Raw `data` without names sets every field the bytes hold, so the layer's looks and body parts go (its shape
+stays); `"appearance": "reset"` clears the whole layer. An unknown name fails the profile with the part, the name and the
+choices, the mods' by block name, so a mod that isn't loaded on the server shows.
 
 `shape` sets the [body shape](#body-shape): `"appearance": {"set": {"preset": "Preset 07", "shape": {"height": 1.2,
 "width": 1.1}}}`. Its fields are `height` (default 1), `width`, `labels`, `colliders`, `step` and `camera` (left out:
 follows `height`), each finite and above 0. A shape alone keeps the character's own 38 bytes. It is saved to the
-character's look layer when the upload is committed; without a `shape` the character keeps the one it has. A captured
-profile carries the character's shape.
+character's look layer when the upload is committed, after the named looks; without a `shape` the character keeps the
+one it has. A captured profile carries the character's shape.
 
 ## The byte forms
 
@@ -274,7 +296,8 @@ the 38 bytes follow the `player_character` header (`ServerCharacterWire`). Kiln'
 is in the character's carried data (`kiln/data/characters/<id>.json`, [character-data.md](character-data.md)), owner
 `kiln-looks`, key `look`, an object with the unsigned fields `Preset`, `Voice`, `Hair`, `Beard`, `HairColor`,
 `BeardColor`, `Skin`, `EyeBrows` and `Eyes` (0: the game's field shows), `Body` (a body type other than 0 and 1; null
-or missing: the game's) and `Shape` (null or missing: the game's size; else an object with `Height` and the optional
+or missing: the game's), and optional `Parts` (an object mapping `BodyPartSlot` names to unsigned item IDs, where 0
+hides the slot) and `Shape` (null or missing: the game's size; else an object with `Height` and the optional
 `Width`, `Labels`, `Colliders`, `Step` and `Camera`, as `BodyShape`; a factor that is not finite and above 0 reads as 1). A
 save editor that shows a character's look puts the layer's set fields over the bytes.
 

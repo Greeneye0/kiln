@@ -306,6 +306,51 @@ public sealed class LookItemInfo
     public override string ToString() => DisplayName;
 }
 
+/// <summary>One humanoid body part on the existing player rig: either one of the game's own body parts (including
+/// hairstyles and beards) or a custom part registered by a mod (<c>BodyPartBlock</c>, <c>HairBlock</c>,
+/// <c>BeardBlock</c>). Since 0.2.0-dev.33 (experimental).</summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public sealed class BodyPartInfo
+{
+    private readonly string? _displayName;
+
+    internal BodyPartInfo(LookItemRef id, BodyPartSlot part, int number, bool isMod, string? blockKey, string? debugName,
+        string? displayName)
+    {
+        Id = id;
+        Part = part;
+        Number = number;
+        IsMod = isMod;
+        BlockKey = blockKey;
+        DebugName = debugName ?? "";
+        _displayName = string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim();
+    }
+
+    /// <summary>The item representing this body part.</summary>
+    public LookItemRef Id { get; }
+
+    /// <summary>Which humanoid body slot this part occupies on the player rig.</summary>
+    public BodyPartSlot Part { get; }
+
+    /// <summary>The 1-based number of this part in its slot's game list (0 for mod parts or unlisted game parts).</summary>
+    public int Number { get; }
+
+    /// <summary>True when a mod registered this part; false for one of the game's own body parts.</summary>
+    public bool IsMod { get; }
+
+    /// <summary>The mod's block key (<c>mod-id:part-name</c>) when <see cref="IsMod"/> is true; null for game parts.</summary>
+    public string? BlockKey { get; }
+
+    /// <summary>The game item's debug name (for example <c>VC_Body_Chest_Male_04_elder</c>), or empty when unknown.</summary>
+    public string DebugName { get; }
+
+    /// <summary>The part's readable name, never null or empty. Any thread.</summary>
+    public string DisplayName => _displayName ?? Id.DisplayName;
+
+    /// <summary><see cref="DisplayName"/>.</summary>
+    public override string ToString() => DisplayName;
+}
+
 /// <summary>
 /// The character look lists, in the creator's order: presets, skin, hair, eye and eyebrow colours, voices, hairstyles and
 /// beards, with their names; after the game's entries, the mods' (<c>CharacterPresetBlock</c>, <c>CharacterColorBlock</c>,
@@ -352,6 +397,136 @@ public static class CharacterCatalog
 
     /// <summary>The creator's beards, in its order, then the mods' (<c>BeardBlock</c>).</summary>
     public static IReadOnlyList<LookItemInfo> Beards => All().Styles(LookItemKind.Beard);
+
+    /// <summary>Every humanoid body part across all 15 slots: the game's body parts (in slot order) followed by any
+    /// custom body parts registered by loaded mods. Any thread. Since 0.2.0-dev.33 (experimental).</summary>
+    public static IReadOnlyList<BodyPartInfo> AllParts
+    {
+        get
+        {
+            var game = Load().GameParts;
+            var styles = All().StyleParts.Values;
+            lock (ModPartsGate)
+            {
+                if (ModParts.Count == 0 && styles.Count == 0) return game;
+                var all = new List<BodyPartInfo>(game.Length + styles.Count + ModParts.Count);
+                all.AddRange(game);
+                all.AddRange(styles);
+                foreach (var e in ModParts) all.Add(e.Info);
+                return all;
+            }
+        }
+    }
+
+    /// <summary>The body parts for <paramref name="part"/>: the game's parts for that slot followed by any custom parts
+    /// registered by loaded mods. Any thread. Since 0.2.0-dev.33 (experimental).</summary>
+    /// <param name="part">The body part slot.</param>
+    /// <returns>The parts for that slot.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not a valid <see cref="BodyPartSlot"/>.</exception>
+    public static IReadOnlyList<BodyPartInfo> Parts(BodyPartSlot part)
+    {
+        if (!Enum.IsDefined(part)) throw new ArgumentOutOfRangeException(nameof(part), part, "not a valid BodyPartSlot");
+        var game = Load().GamePartsFor(part);
+        List<BodyPartInfo>? mod = null;
+        // the mods' hairstyles and beards come from the look catalog (HairBlock, BeardBlock), in its order
+        if (part is BodyPartSlot.Hair or BodyPartSlot.Beard)
+            foreach (var s in All().StyleParts.Values)
+                if (s.Part == part) (mod ??= []).Add(s);
+        lock (ModPartsGate)
+        {
+            foreach (var e in ModParts)
+                if (e.Info.Part == part) (mod ??= []).Add(e.Info);
+            if (mod is null) return game;
+            var combined = new BodyPartInfo[game.Count + mod.Count];
+            for (var i = 0; i < game.Count; i++) combined[i] = game[i];
+            for (var i = 0; i < mod.Count; i++) combined[game.Count + i] = mod[i];
+            return combined;
+        }
+    }
+
+    /// <summary>The body part with this item id (mod part or game part), or null when unknown. Any thread. Since
+    /// 0.2.0-dev.33 (experimental).</summary>
+    /// <param name="id">The item id.</param>
+    public static BodyPartInfo? Part(LookItemRef id)
+    {
+        if (id.IsNone) return null;
+        lock (ModPartsGate)
+            if (ModPartsById.TryGetValue(id.Value, out var mod)) return mod;
+        if (All().StyleParts.TryGetValue(id.Value, out var style)) return style;
+        return Load().GamePartById.GetValueOrDefault(id.Value);
+    }
+
+    /// <summary>Finds a body part for <paramref name="part"/> by mod block key (<c>mod-id:name</c> or short unique
+    /// <c>name</c>), <see cref="BodyPartInfo.DisplayName"/> (full or suffix after <c>": "</c>), game debug name
+    /// (<c>VC_Body_...</c>), 1-based number in the slot, or 8-digit hex id. Null when nothing matches. Any thread.
+    /// Since 0.2.0-dev.33 (experimental).</summary>
+    /// <param name="part">The body part slot.</param>
+    /// <param name="name">The block key, name, debug name, number or id.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not a valid <see cref="BodyPartSlot"/>.</exception>
+    public static BodyPartInfo? FindPart(BodyPartSlot part, string name) =>
+        FindPartIn(Parts(part), name, allowNumber: true, allowHex: true);
+
+    /// <summary>Finds a body part across all 15 slots by mod block key (<c>mod-id:name</c> or short unique <c>name</c>),
+    /// <see cref="BodyPartInfo.DisplayName"/>, game debug name (<c>VC_Body_...</c>), or 8-digit hex id. Null when
+    /// nothing matches. Any thread. Since 0.2.0-dev.33 (experimental).</summary>
+    /// <param name="name">The block key, name, debug name or id.</param>
+    public static BodyPartInfo? FindPart(string name) =>
+        FindPartIn(AllParts, name, allowNumber: false, allowHex: true);
+
+    internal static BodyPartInfo? FindPartByName(BodyPartSlot part, string name, bool allowHex) =>
+        FindPartIn(Parts(part), name, allowNumber: true, allowHex: allowHex);
+
+    private static BodyPartInfo? FindPartIn(IReadOnlyList<BodyPartInfo> list, string? name, bool allowNumber, bool allowHex)
+    {
+        var key = name?.Trim();
+        if (string.IsNullOrEmpty(key)) return null;
+        // 1. Exact block key (mod-id:part-name)
+        foreach (var p in list)
+            if (p.BlockKey is not null && string.Equals(p.BlockKey, key, StringComparison.OrdinalIgnoreCase)) return p;
+        // 2. Unqualified mod block name (part-name after ':') if unambiguous
+        if (key.IndexOf(':') < 0)
+        {
+            BodyPartInfo? shortMatch = null;
+            var ambiguous = false;
+            foreach (var p in list)
+            {
+                if (p.BlockKey is null) continue;
+                var colon = p.BlockKey.IndexOf(':');
+                if (colon >= 0 && string.Equals(p.BlockKey[(colon + 1)..], key, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (shortMatch is not null) { ambiguous = true; break; }
+                    shortMatch = p;
+                }
+            }
+            if (shortMatch is not null && !ambiguous) return shortMatch;
+        }
+        // 3. Exact DisplayName
+        foreach (var p in list)
+            if (string.Equals(p.DisplayName, key, StringComparison.OrdinalIgnoreCase)) return p;
+        // 4. DisplayName suffix after ": " (for example "Male Elder" for "Chest: Male Elder", or "Pony Bun")
+        foreach (var p in list)
+        {
+            var dn = p.DisplayName;
+            var colon = dn.IndexOf(": ", StringComparison.Ordinal);
+            if (colon > 0 && string.Equals(dn[(colon + 2)..], key, StringComparison.OrdinalIgnoreCase)) return p;
+        }
+        // 5. Game debug name (for example "VC_Body_Chest_Male_04_elder")
+        foreach (var p in list)
+            if (p.DebugName.Length > 0 && string.Equals(p.DebugName, key, StringComparison.OrdinalIgnoreCase)) return p;
+        // 6. 1-based slot number
+        if (allowNumber && int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0)
+            foreach (var p in list)
+                if (p.Number == n) return p;
+        // 7. 8-digit hex id
+        if (allowHex)
+        {
+            var hex = key.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? key[2..] : key;
+            if (hex.Length == 8 && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v))
+                foreach (var p in list)
+                    if (p.Id.Value == v) return p;
+        }
+        return null;
+    }
 
     /// <summary>True when the lists were read from the running game; false while they are Kiln's shipped table (before the
     /// game's data can be read, or without kiln.assets).</summary>
@@ -511,7 +686,10 @@ public static class CharacterCatalog
     internal static string NameOf(LookItemRef id)
     {
         if (id.IsNone) return "None";
-        var debugName = Loaded().StyleDebugNames.GetValueOrDefault(id.Value);
+        lock (ModPartsGate)
+            if (ModPartsById.TryGetValue(id.Value, out var mod)) return mod.DisplayName;
+        var loaded = Loaded();
+        var debugName = loaded.PartDebugNames.GetValueOrDefault(id.Value) ?? loaded.StyleDebugNames.GetValueOrDefault(id.Value);
         var name = DisplayNames.Item(id.Value, debugName).Name;
         return string.IsNullOrEmpty(name) ? $"Item {LookApi.Hex(id.Value)}" : name;
     }
@@ -530,6 +708,9 @@ public static class CharacterCatalog
         internal readonly Dictionary<uint, CharacterPresetInfo> ModPresets = [];
         internal readonly Dictionary<uint, CharacterColorInfo> ModColors = [];
         internal readonly Dictionary<uint, LookItemInfo> ModStyles = [];
+        /// <summary>The mods' hairstyles and beards (HairBlock, BeardBlock) as parts of the Hair and Beard slots: one
+        /// registration (ModLooks), read here, never registered a second time as body parts.</summary>
+        internal readonly Dictionary<uint, BodyPartInfo> StyleParts = [];
 
         internal IReadOnlyList<CharacterColorInfo> Colors(CharacterColorKind kind) => ColorLists.GetValueOrDefault(kind) ?? [];
         internal IReadOnlyList<LookItemInfo> Styles(LookItemKind kind) => StyleLists.GetValueOrDefault(kind) ?? [];
@@ -547,6 +728,9 @@ public static class CharacterCatalog
         foreach (var p in presets) c.ModPresets[p.Id] = new CharacterPresetInfo(p);
         foreach (var x in colors) c.ModColors[x.Id] = new CharacterColorInfo(x);
         foreach (var s in styles) c.ModStyles[s.Item] = new LookItemInfo(s);
+        foreach (var s in c.ModStyles.Values)
+            c.StyleParts[s.Id.Value] = new BodyPartInfo(s.Id, s.Kind == LookItemKind.Beard ? BodyPartSlot.Beard : BodyPartSlot.Hair,
+                number: 0, isMod: true, blockKey: $"{s.Mod}:{s.Block}", debugName: "", displayName: s.DisplayName);
         c.Presets = [.. d.Presets, .. c.ModPresets.Values];
         c.AllColors = [.. d.AllColors, .. c.ModColors.Values];
         foreach (var k in new[] { CharacterColorKind.Skin, CharacterColorKind.Hair, CharacterColorKind.Eyes, CharacterColorKind.EyeBrows })
@@ -611,6 +795,56 @@ public static class CharacterCatalog
         return null;
     }
 
+    // ---- mod body part registration (Kiln.Blocks) ----
+
+    private sealed record ModPartEntry(BodyPartInfo Info, string ModId);
+    private static readonly object ModPartsGate = new();
+    private static readonly List<ModPartEntry> ModParts = [];
+    private static readonly Dictionary<uint, BodyPartInfo> ModPartsById = new();
+
+    internal static void RegisterPart(LookItemRef id, BodyPartSlot part, string blockKey, string? displayName, string? modId)
+    {
+        if (id.IsNone || !Enum.IsDefined(part)) return;
+        var cleanKey = string.IsNullOrWhiteSpace(blockKey) ? null : blockKey.Trim();
+        var cleanName = string.IsNullOrWhiteSpace(displayName)
+            ? (cleanKey is not null ? DisplayNames.FromId(cleanKey) : null)
+            : displayName.Trim();
+        // Never leave a mod part without a name of its own: its DisplayName would fall back to the id's, which NameOf
+        // answers from this very part (endless recursion).
+        if (string.IsNullOrWhiteSpace(cleanName)) cleanName = $"Item {LookApi.Hex(id.Value)}";
+        var info = new BodyPartInfo(id, part, number: 0, isMod: true, blockKey: cleanKey, debugName: "", displayName: cleanName);
+        var owner = modId ?? "";
+        lock (ModPartsGate)
+        {
+            for (var i = ModParts.Count - 1; i >= 0; i--)
+            {
+                if (ModParts[i].Info.Id == id ||
+                    (cleanKey is not null && string.Equals(ModParts[i].Info.BlockKey, cleanKey, StringComparison.OrdinalIgnoreCase)))
+                {
+                    ModParts.RemoveAt(i);
+                }
+            }
+            ModParts.Add(new ModPartEntry(info, owner));
+            RebuildModPartsIndexLocked();
+        }
+    }
+
+    internal static void UnregisterModParts(string? modId)
+    {
+        if (string.IsNullOrEmpty(modId)) return;
+        lock (ModPartsGate)
+        {
+            var removed = ModParts.RemoveAll(e => string.Equals(e.ModId, modId, StringComparison.OrdinalIgnoreCase));
+            if (removed > 0) RebuildModPartsIndexLocked();
+        }
+    }
+
+    private static void RebuildModPartsIndexLocked()
+    {
+        ModPartsById.Clear();
+        foreach (var e in ModParts) ModPartsById[e.Info.Id.Value] = e.Info;
+    }
+
     // ---- loading ----
 
     private static readonly object Gate = new();
@@ -623,13 +857,16 @@ public static class CharacterCatalog
     /// <summary>Test seam: the shipped table's text (the embedded Data/character-looks.tsv by default).</summary>
     internal static Func<string> ShippedText = ReadShipped;
 
+    /// <summary>Test seam: the shipped body-parts table's text (the embedded Data/character-parts.tsv by default).</summary>
+    internal static Func<string> ShippedPartsText = ReadShippedParts;
+
     private static LookCatalogData Loaded()
     {
         var d = _data;
         if (d is not null) return d;
         lock (Gate)
         {
-            return _data ??= LookCatalogData.From(LookRows.Parse(ShippedText()), fromGame: false);
+            return _data ??= LookCatalogData.From(LookRows.Parse(ShippedText()), fromGame: false, ShippedPartsText());
         }
     }
 
@@ -651,7 +888,7 @@ public static class CharacterCatalog
             }
             if (live is null) return _data!;   // not readable yet (no kiln.assets, or too early): try again on the next use
             _liveDone = true;
-            _data = LookCatalogData.From(LookRows.Merge(LookRows.Parse(ShippedText()), live), fromGame: true);
+            _data = LookCatalogData.From(LookRows.Merge(LookRows.Parse(ShippedText()), live), fromGame: true, ShippedPartsText());
             return _data;
         }
     }
@@ -659,6 +896,14 @@ public static class CharacterCatalog
     private static string ReadShipped()
     {
         using var s = typeof(CharacterCatalog).Assembly.GetManifestResourceStream("Kiln.character-looks.tsv");
+        if (s is null) return "";
+        using var r = new StreamReader(s);
+        return r.ReadToEnd();
+    }
+
+    private static string ReadShippedParts()
+    {
+        using var s = typeof(CharacterCatalog).Assembly.GetManifestResourceStream("Kiln.character-parts.tsv");
         if (s is null) return "";
         using var r = new StreamReader(s);
         return r.ReadToEnd();
@@ -692,6 +937,12 @@ public static class CharacterCatalog
             _liveDone = false;
             LiveRows = CharacterCatalogLive.Read;
             ShippedText = ReadShipped;
+            ShippedPartsText = ReadShippedParts;
+        }
+        lock (ModPartsGate)
+        {
+            ModParts.Clear();
+            ModPartsById.Clear();
         }
     }
 }

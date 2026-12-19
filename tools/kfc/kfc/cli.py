@@ -27,6 +27,8 @@
                                        Data/game-buff-names.tsv: BuffId.DisplayName on a dedicated server
     character-looks [-o FILE] [--build N]   the creator's presets, colours, voices and styles in its order
                                        (kfc/characterlooks.py), for Kiln.Visuals' Data/character-looks.tsv
+    character-parts [-o FILE] [--build N]   the game's humanoid body part items (VC_Body_*, not Dummy) per slot
+                                       (kfc/characterlooks.py), for Kiln.Visuals' Data/character-parts.tsv
     terrain info|check|column|cook     the baked terrain's tiles: roots, a validator over every tile, one cell-column,
                                        a lab qualification pack (kfc/terraincli.py)
 
@@ -370,6 +372,16 @@ def cmd_character_looks(c):
     print(_json.dumps(L.write(L.build(c.kfc, c.types), out, c.args.build or "", svn), indent=1))
 
 
+def cmd_character_parts(c):
+    """The game's humanoid body part items (kfc/characterlooks.py) -> Kiln.Visuals' Data/character-parts.tsv by default."""
+    import json as _json
+    from . import characterlooks as L
+    out = Path(c.args.o) if c.args.o else Path(__file__).resolve().parents[3] / "managed/services/Kiln.Visuals/Data/character-parts.tsv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    svn = c.kfc.version.split("|")[0].strip()
+    print(_json.dumps(L.write_parts(L.build_parts(c.kfc, c.types), out, c.args.build or "", svn), indent=1))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="kfc.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", default=str(DEFAULT_GAME))
@@ -429,6 +441,9 @@ def main(argv=None):
     p = sub.add_parser("character-looks")
     p.add_argument("-o", help="output TSV (default managed/services/Kiln.Visuals/Data/character-looks.tsv)")
     p.add_argument("--build", help="the client's Steam build, for the header")
+    p = sub.add_parser("character-parts")
+    p.add_argument("-o", help="output TSV (default managed/services/Kiln.Visuals/Data/character-parts.tsv)")
+    p.add_argument("--build", help="the client's Steam build, for the header")
     p = sub.add_parser("vfx-params")
     p.add_argument("-o", help="output TSV (default managed/services/Kiln.Vfx/Data/game-vfx-params.tsv)")
     p.add_argument("--build", help="the client's Steam build to name in the header (the data build, svn=, comes from the .kfc)")
@@ -442,7 +457,7 @@ def main(argv=None):
      "content": cmd_content, "refs": cmd_refs, "model": cmd_model, "find-items": cmd_find_items,
      "find-templates": cmd_find_templates, "map-markers": cmd_map_markers, "clip": cmd_clip, "graph": cmd_graph,
      "vfx-params": cmd_vfx_params, "buff-names": cmd_buff_names,
-     "character-looks": cmd_character_looks}[a.cmd](c)
+     "character-looks": cmd_character_looks, "character-parts": cmd_character_parts}[a.cmd](c)
 
 
 if __name__ == "__main__":

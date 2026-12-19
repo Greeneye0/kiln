@@ -1,20 +1,26 @@
 // SPDX-License-Identifier: MIT
-// Character looks: a character's look read, changed by name, tinted and watched (docs/kiln/services/appearance.md).
-//   /look                    your look by name: preset, body, skin, hairstyle and the colours
+// Character looks: a character's look read, changed by name, tinted, customized with body parts and watched
+// (docs/kiln/services/appearance.md).
+//   /look                    your look by name: preset, body, skin, hairstyle, custom parts and the colours
 //   /look preset <name>      a preset: the game's ("Preset 07" or "7") or a mod's ("tiefling", "character-looks:elf"),
 //                            applied as the creator's preset tile applies it
 //   /look races              the mods' presets by group, with the sample's own data (blocks/races.json)
+//   /look part [slot] [name|none|default]
+//                            list parts, equip a mod or game body part, hide a slot ("none"), or revert ("default")
 //   /look skin <#rrggbb>     a skin tint of any colour, over the game's skin colour; /look skin off ends it
 //   /look hair <#rrggbb>     a hair and beard colour of any colour; /look hair off ends it
 //   /look lock               the barber's changes to your look are undone until /look lock again
 //   /look height 1.2         your body 1.2 times as tall (width, labels, colliders, step and camera follow unless set);
 //                            /look width|labels|colliders|step|camera <factor|off> changes one part, /look size off resets all
 // What to take from it: Appearance.Of and Appearance.Set read and write the look every player sees, and CharacterCatalog
-// turns names into the game's ids. A tint of any colour is not part of the look: it is a visual override (VisualSlot.Skin,
-// VisualSlot.Hair) that lasts while the mod holds it, here until the player leaves or the server stops. Every change of a
-// look comes through CharacterLookChangingEvent first, the barber's too: a handler can edit it or cancel it. A mod's looks in
-// data (blocks/races.json: colours, presets, a hairstyle) are listed by CharacterCatalog after the game's and named like them;
-// Kiln keeps them in its look overlay, and players without Kiln see each one's vanilla base.
+// turns names into the game's and mods' ids. A tint of any colour is not part of the look: it is a visual override
+// (VisualSlot.Skin, VisualSlot.Hair) that lasts while the mod holds it, here until the player leaves or the server stops.
+// Every change of a look comes through CharacterLookChangingEvent first, the barber's too: a handler can edit it or cancel it.
+// A mod's looks in data (blocks/races.json: colours, presets, a hairstyle) are listed by CharacterCatalog after the game's and
+// named like them; Kiln keeps them in its look overlay, and players without Kiln see each one's vanilla base.
+// BodyPartBlock declares custom humanoid body parts on the existing player rig (here reusing game models, no new art) and
+// puts them in CharacterCatalog; Appearance.Set carries them in the same look overlay while the game's 38 bytes stay
+// vanilla-valid for players without Kiln.
 // A body shape (CharacterBody, BodyShape) is part of the look too, kept in Kiln's look layer: Kiln clients draw it with
 // worn gear, held items, labels and the local 3C camera following; the server scales colliders and step height without
 // writing the game's transform scale, so players without Kiln still draw the game's size.
@@ -28,11 +34,30 @@ public sealed class CharacterLooksMod : Mod
     // Players who asked for their look to be locked. Kept for the session: a lock of the mod's, not saved.
     private readonly HashSet<EntityId> _locked = [];
 
-    public override void OnLoad() =>
-        Log.Info($"character-looks: tints {(Visuals.ColorsAvailable ? "available" : $"not available ({Capabilities.Why(Visuals.ColorsCapability)})")}");
+    public override void OnLoad()
+    {
+        // Two sample custom body parts reusing game models (no new art). Registered in CharacterCatalog automatically.
+        Blocks.Define("elder-chest", new BodyPartBlock
+        {
+            Name = "Elder Chest",
+            Description = "Sample custom chest body part reusing the elder torso model.",
+            Part = BodyPartSlot.Chest,
+            Look = new WornLook { Like = "VC_Body_Chest_Male_04_elder" },
+        });
+        Blocks.Define("elder-hands", new BodyPartBlock
+        {
+            Name = "Elder Hands",
+            Description = "Sample custom hands body part reusing the elder hands model.",
+            Part = BodyPartSlot.Hands,
+            Look = new WornLook { Like = "VC_Body_Hands_Male_04_elder" },
+        });
+        Log.Info($"character-looks: tints {(Visuals.ColorsAvailable ? "available" : $"not available ({Capabilities.Why(Visuals.ColorsCapability)})")}, " +
+                 $"body parts {(Visuals.BodyPartsAvailable ? "available" : $"not available ({Capabilities.Why(Visuals.BodyPartsCapability)})")}");
+    }
 
-    [Command("look", Description = "your look: no argument shows it; preset <name>, races, skin <#rrggbb|off>, hair <#rrggbb|off>, " +
-                                   "height|width|labels|colliders|step|camera <factor|off>, size off, or lock")]
+    [Command("look", Description = "your look: no argument shows it; preset <name>, races, part [slot] [name|none|default], " +
+                                   "skin <#rrggbb|off>, hair <#rrggbb|off>, height|width|labels|colliders|step|camera <factor|off>, " +
+                                   "size off, or lock")]
     private void Look(CommandContext c, string? what = null, [Greedy] string? value = null)
     {
         if (!c.Source.IsPlayer) throw new CommandException("/look changes the look of the player who types it");
@@ -46,6 +71,8 @@ public sealed class CharacterLooksMod : Mod
                 c.Reply(look.DisplayName);
                 c.Reply($"  {look.Voice.DisplayName}; beard {look.Beard.DisplayName} ({look.BeardColor.DisplayName}); " +
                         $"{look.Eyes.DisplayName}; {look.EyeBrows.DisplayName}");
+                if (look.Parts.Count > 0)
+                    c.Reply("  parts: " + string.Join(", ", look.Parts.Select(kv => $"{kv.Key}={(kv.Value.IsNone ? "hidden" : kv.Value.DisplayName)}")));
                 break;
             case "preset":
                 // FindPreset takes the name, the creator's number, the id or a mod's block name. An unknown name is answered
@@ -61,6 +88,9 @@ public sealed class CharacterLooksMod : Mod
                 var groups = CharacterCatalog.Presets.Where(p => p.IsMod).GroupBy(p => p.Group ?? "(no group)").ToList();
                 if (groups.Count == 0) c.Reply("no mod presets are loaded");
                 foreach (var g in groups) c.Reply($"{g.Key}: {string.Join(", ", g.Select(p => $"{p.DisplayName} ({p.Block})"))}");
+                break;
+            case "part":
+                Part(c, me, look, value);
                 break;
             case "skin":
                 Tint(c, me, value, VisualSlot.Skin);
@@ -97,7 +127,8 @@ public sealed class CharacterLooksMod : Mod
                 c.Reply(locked ? "your look is locked: the barber's changes are undone" : "your look is unlocked");
                 break;
             default:
-                throw new CommandException("/look, /look preset <name>, /look races, /look skin <#rrggbb|off>, /look hair <#rrggbb|off>, " +
+                throw new CommandException("/look, /look preset <name>, /look races, /look part [slot] [name|none|default], " +
+                                           "/look skin <#rrggbb|off>, /look hair <#rrggbb|off>, " +
                                            "/look height|width|labels|colliders|step|camera <factor|off>, /look size off or /look lock");
         }
     }
@@ -106,6 +137,44 @@ public sealed class CharacterLooksMod : Mod
     private static string Traits(CharacterPresetInfo preset) =>
         preset.Data is { ValueKind: System.Text.Json.JsonValueKind.Object } d && d.TryGetProperty("darkvision", out var dv)
             ? $"; darkvision {dv}" : "";
+
+    private static void Part(CommandContext c, EntityId me, CharacterLook look, string? args)
+    {
+        if (string.IsNullOrWhiteSpace(args))
+        {
+            var mods = CharacterCatalog.AllParts.Where(p => p.IsMod).ToList();
+            c.Reply(mods.Count == 0
+                ? "no mod body parts registered; use /look part <slot> <name|none|default>"
+                : "mod parts: " + string.Join(", ", mods.Select(p => $"{p.Part}:{p.DisplayName} ({p.BlockKey})")));
+            return;
+        }
+        var pieces = args.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        if (!pieces[0].All(char.IsAsciiLetter) || !Enum.TryParse<BodyPartSlot>(pieces[0], ignoreCase: true, out var slot) ||
+            !Enum.IsDefined(slot))
+            throw new CommandException($"unknown body part slot '{pieces[0]}': one of {string.Join(", ", Enum.GetNames<BodyPartSlot>())}");
+        if (pieces.Length == 1)
+        {
+            var list = CharacterCatalog.Parts(slot);
+            c.Reply($"{slot} ({list.Count}): " + string.Join(", ", list.Take(8).Select(p => p.DisplayName)));
+            return;
+        }
+        var target = pieces[1].Trim();
+        if (target.Equals("default", StringComparison.OrdinalIgnoreCase))
+        {
+            c.Reply(BodyParts.Clear(me, slot) ? $"{slot} restored to your preset's default" : "the change was refused");
+            return;
+        }
+        if (target.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            c.Reply(Appearance.Set(me, look.WithPart(slot, LookItemRef.None)) ? $"{slot} hidden" : "the change was refused");
+            return;
+        }
+        var found = CharacterCatalog.FindPart(slot, target)
+            ?? throw new CommandException($"no {slot} part named '{target}': try /look part {slot}");
+        c.Reply(Appearance.Set(me, look.WithPart(slot, found.Id))
+            ? $"{slot} set to {found.DisplayName}"
+            : "the change was refused");
+    }
 
     private static void Tint(CommandContext c, EntityId me, string? value, params VisualSlot[] slots)
     {

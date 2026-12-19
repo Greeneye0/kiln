@@ -795,6 +795,10 @@ void sync_visual_hooks(bool force_disarm = false) {
             report_cap("visuals.equipment", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, err.c_str());
             report_cap("visuals.colors", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
                        "the ResolveEquipmentVisuals hook is not active");
+            report_cap("visuals.body", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                       "the ResolveEquipmentVisuals hook is not active");
+            report_cap("visuals.body_parts", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                       "the ResolveEquipmentVisuals hook is not active");
             logf(KILN_LOG_WARN, "visuals: ResolveEquipmentVisuals hook failed (%s)", err.c_str());
             status_changed = true;
         }
@@ -1188,6 +1192,37 @@ void KILN_CALL on_ready(void*) {
                  "beard overrides inactive", static_cast<long long>(v_hair), static_cast<long long>(v_beard), sig_hair,
                  sig_beard);
         }
+
+        // Remaining 13 humanoid body slots (char-3-parts): VisualEquippedItems BodyPart_Head..BodyPart_Feet minus Hair/Beard,
+        // checked against sigdb body/slot.body_last when present (client builds have it; dedicated server sigdb does not).
+        static constexpr const char* kBodyPartEnumNames[kvis::kBodyPartSlotCount] = {
+            "BodyPart_Head",      "BodyPart_EyeBrow",   "BodyPart_Neck",      "BodyPart_Collar",
+            "BodyPart_Chest",     "BodyPart_Waist",     "BodyPart_Crotch",    "BodyPart_UpperArms",
+            "BodyPart_LowerArms", "BodyPart_Hands",     "BodyPart_UpperLegs", "BodyPart_LowerLegs",
+            "BodyPart_Feet",
+        };
+        uint32_t sig_body_last = 0;
+        const bool have_body_last = cst("body/slot.body_last", &sig_body_last);
+        uint32_t resolved_parts[kvis::kBodyPartSlotCount]{};
+        bool parts_ok = true;
+        for (uint32_t k = 0; k < kvis::kBodyPartSlotCount; ++k) {
+            const int64_t val = kiln::game_enum::value(types, "keen::VisualEquippedItems", kBodyPartEnumNames[k]);
+            if (val < 0 || val >= static_cast<int64_t>(g_layout.slot_count) ||
+                (have_body_last && val > static_cast<int64_t>(sig_body_last))) {
+                logf(KILN_LOG_WARN, "visuals: VisualEquippedItems::%s did not resolve (%lld, slot_count=%u, body_last=%u/%d); "
+                     "body part overrides inactive", kBodyPartEnumNames[k], static_cast<long long>(val), g_layout.slot_count,
+                     sig_body_last, have_body_last ? 1 : 0);
+                parts_ok = false;
+                break;
+            }
+            resolved_parts[k] = static_cast<uint32_t>(val);
+        }
+        if (parts_ok) {
+            for (uint32_t k = 0; k < kvis::kBodyPartSlotCount; ++k) {
+                g_layout.body_part_slot_indices[k] = resolved_parts[k];
+            }
+            g_layout.body_parts_valid = true;
+        }
     }
 
     // Body colours and hair gradients (client): the render worker's two links and the frame offsets sigdb captured.
@@ -1402,6 +1437,16 @@ void KILN_CALL on_ready(void*) {
     } else {
         report_cap("visuals.body", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
                    "keen::VisualEquippedItems BodyPart_Hair/BodyPart_Beard did not resolve");
+    }
+    // visuals.body_parts: the remaining 13 humanoid body slots (Head, EyeBrow, Neck..Feet) ride the equipment hook too.
+    if (eq_installed && g_layout.body_parts_valid) {
+        report_cap("visuals.body_parts", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    } else if (!eq_installed) {
+        report_cap("visuals.body_parts", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                   "the ResolveEquipmentVisuals hook is not active");
+    } else {
+        report_cap("visuals.body_parts", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+                   "keen::VisualEquippedItems BodyPart_* indices did not resolve");
     }
     // visuals.body_colors / visuals.hair_colors: the worker's links, armed while an entity has such an entry.
     if (body_colors_ok) {

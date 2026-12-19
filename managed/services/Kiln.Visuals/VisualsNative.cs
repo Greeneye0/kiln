@@ -12,15 +12,52 @@ internal static unsafe class VisualsNative
     public const string Service = "kiln.visuals";
     public const uint Version = 1;
 
-    public const int SlotCount = 13;
-    /// <summary>The slots a kiln:visuals or kiln:visuals2 frame can carry (Head .. Glider); body slots need kiln:visuals3.</summary>
+    public const int SlotCount = 26;
+    /// <summary>The slots a kiln:visuals3 frame can carry (Head .. Beard); body parts (13..25) need kiln:visuals4.</summary>
+    public const int V3SlotCount = 13;
+    /// <summary>The slots a kiln:visuals or kiln:visuals2 frame can carry (Head .. Glider); body slots need kiln:visuals3+.</summary>
     public const int LegacySlotCount = 8;
+    /// <summary>The 13 humanoid body-part slots beyond Hair and Beard (<see cref="VisualSlot.BodyHead"/> .. <see cref="VisualSlot.BodyFeet"/>).</summary>
+    public const int BodyPartSlotCount = 13;
 
     /// <summary>Skin, eyebrows, eyes: a colour (KEEP + COLORS, color0) and nothing else.</summary>
     public static bool IsBodyColorSlot(uint slot) => slot is >= (uint)VisualSlot.Skin and <= (uint)VisualSlot.Eyes;
 
     /// <summary>Hair, beard: a style item, hiding, or a colour (color0; color1 the colour preset whose gradient draws it).</summary>
     public static bool IsBodyStyleSlot(uint slot) => slot is (uint)VisualSlot.Hair or (uint)VisualSlot.Beard;
+
+    /// <summary>The 13 remaining humanoid body-part slots (Head, EyeBrow, Neck..Feet): item or hiding only.</summary>
+    public static bool IsBodyPartSlot(uint slot) => slot is >= (uint)VisualSlot.BodyHead and <= (uint)VisualSlot.BodyFeet;
+
+    /// <summary>Maps any <see cref="BodyPartSlot"/> (all 15 humanoid slots) to its <see cref="VisualSlot"/>.</summary>
+    public static VisualSlot ToVisualSlot(BodyPartSlot part) => part switch
+    {
+        BodyPartSlot.Head => VisualSlot.BodyHead,
+        BodyPartSlot.Hair => VisualSlot.Hair,
+        BodyPartSlot.EyeBrow => VisualSlot.BodyEyeBrow,
+        BodyPartSlot.Beard => VisualSlot.Beard,
+        BodyPartSlot.Neck => VisualSlot.BodyNeck,
+        BodyPartSlot.Collar => VisualSlot.BodyCollar,
+        BodyPartSlot.Chest => VisualSlot.BodyChest,
+        BodyPartSlot.Waist => VisualSlot.BodyWaist,
+        BodyPartSlot.Crotch => VisualSlot.BodyCrotch,
+        BodyPartSlot.UpperArms => VisualSlot.BodyUpperArms,
+        BodyPartSlot.LowerArms => VisualSlot.BodyLowerArms,
+        BodyPartSlot.Hands => VisualSlot.BodyHands,
+        BodyPartSlot.UpperLegs => VisualSlot.BodyUpperLegs,
+        BodyPartSlot.LowerLegs => VisualSlot.BodyLowerLegs,
+        BodyPartSlot.Feet => VisualSlot.BodyFeet,
+        _ => throw new ArgumentOutOfRangeException(nameof(part), part, "not a valid BodyPartSlot"),
+    };
+
+    /// <summary>Maps one of the 13 extra body-part slots (index 0..12 from <see cref="VisualSlot.BodyHead"/>) back to its
+    /// <see cref="BodyPartSlot"/>.</summary>
+    public static readonly BodyPartSlot[] ExtraBodyPartSlots =
+    [
+        BodyPartSlot.Head, BodyPartSlot.EyeBrow, BodyPartSlot.Neck, BodyPartSlot.Collar, BodyPartSlot.Chest,
+        BodyPartSlot.Waist, BodyPartSlot.Crotch, BodyPartSlot.UpperArms, BodyPartSlot.LowerArms, BodyPartSlot.Hands,
+        BodyPartSlot.UpperLegs, BodyPartSlot.LowerLegs, BodyPartSlot.Feet,
+    ];
 
     public const uint ModeNone = 0;
     public const uint ModeItem = 1;
@@ -382,6 +419,13 @@ internal static unsafe class VisualsNative
         {
             throw new ArgumentException($"{api}: {entry.Slot} takes no dye, ClearDye or PreserveAnimationSets (its colour is " +
                 "VisualOverride.Colors)", nameof(entry));
+        }
+        if (IsBodyPartSlot(slotValue))
+        {
+            if (entry.Colors is not null)
+                throw new ArgumentException($"{api}: {entry.Slot} cannot carry Colors (body parts take the character's skin, eyebrow and eye colours)", nameof(entry));
+            if (entry.Dye is not null || (rawPublicFlags & (FlagClearDye | FlagPreserveAnimSets)) != 0)
+                throw new ArgumentException($"{api}: {entry.Slot} takes no dye, ClearDye or PreserveAnimationSets", nameof(entry));
         }
 
         if (entry.Hidden)

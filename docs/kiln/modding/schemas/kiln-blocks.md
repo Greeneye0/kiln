@@ -29,6 +29,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `behaviours` | object |  | Behaviours: attacks, rules, a brain. |
 | `blueprints` | object |  | New shapes for the game's building materials, half a metre a cell: a table each game merges at its start, so needs "clients": "mod". |
 | `bodies` | object |  | Bodies, for creatures and NPCs to name. |
+| `bodyParts` | object |  | Custom humanoid body parts on the existing player rig (head, chest, hands, eyebrows, etc.). A look with files of the mod's own needs "clients": "mod". |
 | `buffTags` | object |  | What kind of buff a buff is, beside Kiln's table from the game's data (since 0.2.0-dev.32.37): a buff by id (0x<8 hex digits>, game:buff_<8 hex digits> or a GUID) -> its tags. A status of this mod says its own (tags). |
 | `buildingMaterialPools` | object |  |  |
 | `buildingMaterials` | object |  | New building materials: an id and a GUID in the game's tables, and a block item. 49 fit across all mods. Needs "clients": "mod". |
@@ -484,6 +485,23 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 A body part, or what is worn in a slot. Hidden, it is not drawn.
 
 Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"` \| `"chest"` \| `"waist"` \| `"crotch"` \| `"upperArms"` \| `"lowerArms"` \| `"hands"` \| `"upperLegs"` \| `"lowerLegs"` \| `"feet"` \| `"armorHead"` \| `"armorUpperBody"` \| `"armorArms"` \| `"armorLowerBody"` \| `"armorFeet"` \| `"ringLeft"` \| `"ringRight"` \| `"shield"` \| `"mainHand"`
+
+## bodyPartBlock
+
+A custom humanoid body part on the existing player rig: a worn look targeting one of the 15 BodyPartSlot slots.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `description` | string |  |  |
+| `look` | [wornLookRef](#wornlookref) | yes |  |
+| `name` | string | yes | min length 1 |
+| `part` | [bodyPartSlot](#bodypartslot) | yes |  |
+| `tweak` | [tweak](#tweak) |  |  |
+| `was` | [name](#name) |  |  |
+
+## bodyPartSlot
+
+Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"` \| `"chest"` \| `"waist"` \| `"crotch"` \| `"upperArms"` \| `"lowerArms"` \| `"hands"` \| `"upperLegs"` \| `"lowerLegs"` \| `"feet"`
 
 ## bodyPoint
 

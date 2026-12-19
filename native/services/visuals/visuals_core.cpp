@@ -38,6 +38,14 @@ bool validate_override(const KilnVisualOverride* entry, const KilnVisualColors* 
         (entry->flags & (KILN_VISUAL_FLAG_PRESERVE_ANIM_SETS | KILN_VISUAL_FLAG_OVERRIDE_DYE | KILN_VISUAL_FLAG_CLEAR_DYE)) != 0) {
         return false;
     }
+    // Remaining 13 humanoid body parts (char-3-parts): ITEM or HIDE (or NONE) only; no KEEP, dyes, per-slot colours, or
+    // animation-set flags (body slots take the character's single skin/eyebrow/eye colour set).
+    if (is_body_part_slot(entry->slot)) {
+        if (entry->mode == KILN_VISUAL_KEEP) return false;
+        constexpr uint32_t kBodyPartForbidden = KILN_VISUAL_FLAG_OVERRIDE_DYE | KILN_VISUAL_FLAG_CLEAR_DYE |
+                                                KILN_VISUAL_FLAG_PRESERVE_ANIM_SETS | KILN_VISUAL_FLAG_COLORS;
+        if ((entry->flags & kBodyPartForbidden) != 0) return false;
+    }
     return true;
 }
 
@@ -476,6 +484,8 @@ void Store::rebuild_and_publish_locked() {
                     if (colored && mode != KILN_VISUAL_HIDE && arr[s].colors.color1 != 0) eff.has_hair_colors = true;
                 } else if (is_body_color_slot(s)) {
                     if (colored && mode == KILN_VISUAL_KEEP) eff.has_body_colors = true;
+                } else if (is_body_part_slot(s)) {
+                    if (mode == KILN_VISUAL_ITEM || mode == KILN_VISUAL_HIDE) eff.has_any_equipment = true;
                 }
             }
         }
@@ -853,6 +863,26 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
             if (!ov.has_slot[s]) continue;
             const KilnVisualOverride& o = ov.slots[s];
             const uint32_t idx = layout.body_slot_indices[k];
+            if (idx >= layout.slot_count) continue;
+            GameVisualSlot& entry = slots[idx];
+            if (o.mode == KILN_VISUAL_HIDE) {
+                std::memset(&entry, 0, sizeof(entry));
+                touched_slots = true;
+            } else if (o.mode == KILN_VISUAL_ITEM) {
+                (void)apply_item_and_dye(o, item_registry, mem, &entry, &touched_slots);
+            }
+        }
+    }
+
+    // Remaining 13 humanoid body parts (since 0.2.0-dev.33, char-3-parts): replace a preset body part (or add into an empty
+    // slot such as BodyPart_EyeBrow with APPLY_WHEN_EMPTY), or clear it on HIDE. Armour hiding and body-part hide/blend masks
+    // are recomputed across all resolved slots right below.
+    if (layout.body_parts_valid) {
+        for (uint32_t k = 0; k < kBodyPartSlotCount; ++k) {
+            const uint32_t s = KILN_VISUAL_BODY_HEAD + k;
+            if (!ov.has_slot[s]) continue;
+            const KilnVisualOverride& o = ov.slots[s];
+            const uint32_t idx = layout.body_part_slot_indices[k];
             if (idx >= layout.slot_count) continue;
             GameVisualSlot& entry = slots[idx];
             if (o.mode == KILN_VISUAL_HIDE) {

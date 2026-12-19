@@ -2332,6 +2332,141 @@ void test_body_style_and_colour_layering() {
     CHECK_EQ(got.mode, static_cast<uint32_t>(KILN_VISUAL_KEEP));
 }
 
+// Remaining 13 humanoid body part slots (char-3-parts): validation, replacement, adding into an empty EyeBrow slot, hiding,
+// missing-item fallback, armour hideMask + custom body part hideMask/blendShapeMask recomputation, and layer precedence.
+void test_body_part_slots() {
+    kvis::Store store;
+    const KilnOwner looks = 90;
+    const KilnOwner mod = 12;
+    const uint32_t player = 750;
+    const KilnVisualColors col = make_colors(0xff112233u, 0, 0);
+
+    // Validation: KEEP and dye/color/anim flags refused; ITEM (non-zero id) and HIDE accepted.
+    KilnVisualOverride keep_chest = make_ov(player, KILN_VISUAL_BODY_CHEST, KILN_VISUAL_KEEP);
+    CHECK_EQ(store.set(mod, &keep_chest), KILN_ERR_INVALID_ARGUMENT);
+    KilnVisualOverride zero_head = make_ov(player, KILN_VISUAL_BODY_HEAD, KILN_VISUAL_ITEM, 0);
+    CHECK_EQ(store.set(mod, &zero_head), KILN_ERR_INVALID_ARGUMENT);
+    for (uint32_t bad_flag : {static_cast<uint32_t>(KILN_VISUAL_FLAG_OVERRIDE_DYE),
+                              static_cast<uint32_t>(KILN_VISUAL_FLAG_CLEAR_DYE),
+                              static_cast<uint32_t>(KILN_VISUAL_FLAG_PRESERVE_ANIM_SETS),
+                              static_cast<uint32_t>(KILN_VISUAL_FLAG_COLORS)}) {
+        KilnVisualOverride ov = make_ov(player, KILN_VISUAL_BODY_HANDS, KILN_VISUAL_ITEM, 55, 0, bad_flag);
+        CHECK_EQ(store.set_ex(mod, &ov, &col), KILN_ERR_INVALID_ARGUMENT);
+    }
+    KilnVisualOverride past = make_ov(player, KILN_VISUAL_SLOT_COUNT, KILN_VISUAL_HIDE);
+    CHECK_EQ(store.set(mod, &past), KILN_ERR_INVALID_ARGUMENT);
+    uint32_t ents = 9, entries = 9;
+    store.get_counts(&ents, &entries);
+    CHECK_EQ(entries, 0u);
+
+    // Setup layout with all 13 VisualEquippedItems indices (0, 2, 4..14).
+    kvis::VisualLayout layout = make_test_layout();
+    const uint32_t engine_indices[kvis::kBodyPartSlotCount] = {0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
+    for (uint32_t k = 0; k < kvis::kBodyPartSlotCount; ++k) layout.body_part_slot_indices[k] = engine_indices[k];
+
+    FakeWorld world;
+    int ctx_player = 1, reg = 2;
+    world.ctx_entities[&ctx_player] = player;
+    FakeItemInfo vanilla_head{}, custom_head{}, custom_brow{}, vanilla_chest{}, custom_chest{}, vanilla_hands{}, armour_chest{};
+    vanilla_head.item_id = 100; vanilla_head.blend_shape_mask = 0x04u;
+    custom_head.item_id = 101;  custom_head.blend_shape_mask = 0x10u;
+    custom_brow.item_id = 102;
+    vanilla_chest.item_id = 103;
+    custom_chest.item_id = 104; custom_chest.hide_mask = (1u << 7); // hides waist
+    vanilla_hands.item_id = 105;
+    armour_chest.item_id = 200; armour_chest.hide_mask = (1u << 6) | (1u << 9); // hides chest + upper arms
+    for (const FakeItemInfo* p : {&vanilla_head, &custom_head, &custom_brow, &vanilla_chest, &custom_chest, &vanilla_hands, &armour_chest}) {
+        world.items[p->item_id] = p;
+    }
+    world.base_slots[0].item_id = vanilla_head.item_id;   world.base_slots[0].item_info = &vanilla_head;
+    // Slot 2 (BodyPart_EyeBrow) is intentionally empty, matching vanilla presets.
+    world.base_slots[6].item_id = vanilla_chest.item_id;  world.base_slots[6].item_info = &vanilla_chest;
+    world.base_slots[11].item_id = vanilla_hands.item_id; world.base_slots[11].item_info = &vanilla_hands;
+    world.base_slots[16].item_id = armour_chest.item_id;  world.base_slots[16].item_info = &armour_chest;
+
+    kvis::VisualMemOps mem{host_copy_in, host_copy_out, host_current_entity_id, host_item_registry_find, &world};
+    kvis::GameVisualSlot out[24]{};
+    kvis::GameVisualSpan span{out, 24};
+    FakeResolveParams params{&ctx_player, &reg};
+    uint32_t hide_mask = 0, blend_mask = 0;
+
+    auto resolve = [&](const kvis::VisualLayout& l) {
+        hide_mask = 0;
+        blend_mask = 0;
+        std::memset(out, 0, sizeof(out));
+        store.apply_equipment_visuals(l, mem, &span, &hide_mask, &blend_mask, &params, fake_orig_resolve, &world);
+    };
+
+    // Base layer (look overlay): replace Head & Chest, add EyeBrow (with APPLY_WHEN_EMPTY), hide Hands.
+    KilnVisualOverride batch[4] = {
+        make_ov(player, KILN_VISUAL_BODY_HEAD, KILN_VISUAL_ITEM, custom_head.item_id, 0,
+                KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY | KILN_VISUAL_FLAG_BASE_LAYER),
+        make_ov(player, KILN_VISUAL_BODY_EYEBROW, KILN_VISUAL_ITEM, custom_brow.item_id, 0,
+                KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY | KILN_VISUAL_FLAG_BASE_LAYER),
+        make_ov(player, KILN_VISUAL_BODY_CHEST, KILN_VISUAL_ITEM, custom_chest.item_id, 0,
+                KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY | KILN_VISUAL_FLAG_BASE_LAYER),
+        make_ov(player, KILN_VISUAL_BODY_HANDS, KILN_VISUAL_HIDE, 0, 0, KILN_VISUAL_FLAG_BASE_LAYER),
+    };
+    CHECK_EQ(store.set_batch(looks, batch, 4), KILN_OK);
+    CHECK_EQ(store.body_color_entities(), 0u);
+    CHECK_EQ(store.hair_color_entities(), 0u);
+
+    // Not valid yet: vanilla body slots stay intact.
+    resolve(layout);
+    CHECK_EQ(out[0].item_info, &vanilla_head);
+    CHECK_EQ(out[2].item_info, nullptr);
+    CHECK_EQ(out[6].item_info, &vanilla_chest);
+    CHECK_EQ(out[11].item_info, &vanilla_hands);
+
+    // Enable body_parts_valid: replacements, EyeBrow addition, Hands hide, and mask recomputation all apply.
+    layout.body_parts_valid = true;
+    resolve(layout);
+    CHECK_EQ(out[0].item_id, custom_head.item_id);
+    CHECK_EQ(out[0].item_info, &custom_head);
+    CHECK_EQ(out[2].item_id, custom_brow.item_id);
+    CHECK_EQ(out[2].item_info, &custom_brow);
+    CHECK_EQ(out[6].item_id, custom_chest.item_id);
+    CHECK_EQ(out[6].item_info, &custom_chest);
+    CHECK_EQ(out[11].item_id, 0u);
+    CHECK_EQ(out[11].item_info, nullptr);
+    // Armour chest hideMask (bits 6 & 9) hides the custom chest under armour, AND custom chest's hideMask (bit 7) applies.
+    CHECK_EQ(hide_mask, (1u << 6) | (1u << 7) | (1u << 9));
+    // Custom head's blendShapeMask (0x10) replaces vanilla head's (0x04).
+    CHECK_EQ(blend_mask, 0x10u);
+
+    // Hiding the worn armour chest removes armour's hideMask while keeping custom chest's hideMask (bit 7).
+    KilnVisualOverride hide_armour = make_ov(player, KILN_VISUAL_UPPER_BODY, KILN_VISUAL_HIDE);
+    CHECK_EQ(store.set(mod, &hide_armour), KILN_OK);
+    resolve(layout);
+    CHECK_EQ(out[16].item_info, nullptr);
+    CHECK_EQ(out[6].item_info, &custom_chest);
+    CHECK_EQ(hide_mask, (1u << 7));
+    CHECK_EQ(store.clear_slot(mod, player, KILN_VISUAL_UPPER_BODY, 0), KILN_OK);
+
+    // EyeBrow without APPLY_WHEN_EMPTY stays empty.
+    KilnVisualOverride brow_no_empty = make_ov(player, KILN_VISUAL_BODY_EYEBROW, KILN_VISUAL_ITEM, custom_brow.item_id);
+    CHECK_EQ(store.set(mod, &brow_no_empty), KILN_OK);
+    resolve(layout);
+    CHECK_EQ(out[2].item_info, nullptr);
+    CHECK_EQ(store.clear_slot(mod, player, KILN_VISUAL_BODY_EYEBROW, 0), KILN_OK);
+
+    // Unknown item id (e.g. client without the mod): vanilla preset part stays untouched.
+    KilnVisualOverride unknown_head = make_ov(player, KILN_VISUAL_BODY_HEAD, KILN_VISUAL_ITEM, 0xdead9999u, 0,
+                                              KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY);
+    CHECK_EQ(store.set(mod, &unknown_head), KILN_OK);
+    resolve(layout);
+    CHECK_EQ(out[0].item_info, &vanilla_head);
+    CHECK_EQ(blend_mask, 0x04u);
+
+    // Local preview wins over mod override and base layer.
+    KilnVisualOverride preview_head = make_ov(player, KILN_VISUAL_BODY_HEAD, KILN_VISUAL_ITEM, custom_head.item_id, 0,
+                                              KILN_VISUAL_FLAG_LOCAL_PREVIEW | KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY);
+    CHECK_EQ(store.set(mod, &preview_head), KILN_OK);
+    resolve(layout);
+    CHECK_EQ(out[0].item_info, &custom_head);
+    CHECK_EQ(blend_mask, 0x10u);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2351,6 +2486,7 @@ int main(int argc, char** argv) {
         test_preview_body_tints();
         test_body_slots();
         test_body_style_and_colour_layering();
+        test_body_part_slots();
     }
     test_concurrent_rcu_reads_and_writes();
     if (g_failures > 0) {

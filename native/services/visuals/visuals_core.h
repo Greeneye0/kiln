@@ -32,9 +32,12 @@ constexpr uint32_t kMaxPreviewRecordBytes = 256;                  // defensive c
 
 constexpr uint32_t kVisualEqSlotCount = KILN_VISUAL_MAIN_HAND + 1; // 0..6 (Head..MainHand)
 // Body slots (since 0.2.0-dev.33.17): skin, eyebrow and eye colours (KEEP + COLORS only) and hair and beard (ITEM, HIDE, KEEP;
-// colours pick a gradient).
+// colours pick a gradient); since 0.2.0-dev.33.18 the remaining 13 humanoid body parts (ITEM or HIDE; colours come from the
+// character's set).
+constexpr uint32_t kBodyPartSlotCount = KILN_VISUAL_BODY_FEET - KILN_VISUAL_BODY_HEAD + 1; // 13
 constexpr bool is_body_color_slot(uint32_t s) { return s >= KILN_VISUAL_SKIN && s <= KILN_VISUAL_EYES; }
 constexpr bool is_body_style_slot(uint32_t s) { return s == KILN_VISUAL_HAIR || s == KILN_VISUAL_BEARD; }
+constexpr bool is_body_part_slot(uint32_t s) { return s >= KILN_VISUAL_BODY_HEAD && s <= KILN_VISUAL_BODY_FEET; }
 constexpr uint32_t kMaxEngineVisualSlots = 32;                    // defensive cap over engine Count (24)
 
 // Dynamic engine offsets and enum indices resolved from sigdb + kiln.types at on_ready.
@@ -103,6 +106,10 @@ struct VisualLayout {
     // BodyPart_Beard, checked against sigdb body/slot.hair and body/slot.beard).
     bool     body_items_valid = false;
     uint32_t body_slot_indices[2]{};                        // [0] hair, [1] beard -> engine VisualEquippedItems index
+    // Remaining 13 humanoid body part slots (char-3-parts): VisualEquippedItems BodyPart_Head..BodyPart_Feet minus Hair and
+    // Beard, resolved from kiln.types and checked against sigdb body/slot.body_last when present.
+    bool     body_parts_valid = false;
+    uint32_t body_part_slot_indices[kBodyPartSlotCount]{};  // [slot - KILN_VISUAL_BODY_HEAD] -> engine VisualEquippedItems index
     // The render worker's frame (client, body/EquipmentWorker): where its parameter block keeps the CharacterSetup and the
     // gradient registry, and where its frame holds the three body colours and the slot index (sigdb looks/worker.*).
     bool     body_colors_valid = false;
@@ -193,7 +200,7 @@ using ResolveEquipmentOrigFn = void (*)(void* out_slots, uint32_t* in_out_hide_m
 struct EntityEffective {
     uint32_t           entity_id = 0;
     uint8_t            has_slot[KILN_VISUAL_SLOT_COUNT]{};
-    bool               has_any_equipment = false;              // an equipment slot, or a hair or beard ITEM / HIDE
+    bool               has_any_equipment = false;              // an equipment slot, or a body part/hair/beard ITEM or HIDE
     bool               has_body_colors = false;               // skin, eyebrow or eye colours
     bool               has_hair_colors = false;               // a hair or beard gradient
     KilnVisualOverride slots[KILN_VISUAL_SLOT_COUNT]{};

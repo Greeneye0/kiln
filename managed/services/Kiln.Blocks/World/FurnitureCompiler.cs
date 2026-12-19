@@ -30,6 +30,7 @@ internal static partial class Compiler
         ScaledShapeBlock s => DefineScaledShape(ctx, low, name, s),
         HairBlock h => DefineBodyLook(ctx, low, name, h.Name, h.Description, h.Look, h.Was, h, BodyLook.Hair, h.Colors, h.Unlock, h.Preview),
         BeardBlock b => DefineBodyLook(ctx, low, name, b.Name, b.Description, b.Look, b.Was, b, BodyLook.Beard, b.Colors, b.Unlock, b.Preview),
+        BodyPartBlock bp => DefineBodyPart(ctx, low, name, bp),
         _ => null,
     };
 

@@ -45,6 +45,58 @@ public enum BodyType : byte
     Male = 1,
 }
 
+// kiln-game-value: not a game value: Kiln's own BodyPartSlot ordinal (mapped via kiln.types in native)
+/// <summary>One of the 15 humanoid body-part slots on the existing player rig (matching the game's <c>BodyPart_*</c>
+/// visual slots). Since 0.2.0-dev.33 (experimental).</summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public enum BodyPartSlot : byte
+{
+    /// <summary>Head mesh (<c>BodyPart_Head</c>).</summary>
+    Head = 0,
+
+    /// <summary>Hairstyle mesh (<c>BodyPart_Hair</c>).</summary>
+    Hair = 1,
+
+    /// <summary>Eyebrow mesh (<c>BodyPart_EyeBrow</c>; empty in vanilla presets).</summary>
+    EyeBrow = 2,
+
+    /// <summary>Beard mesh (<c>BodyPart_Beard</c>).</summary>
+    Beard = 3,
+
+    /// <summary>Neck mesh (<c>BodyPart_Neck</c>).</summary>
+    Neck = 4,
+
+    /// <summary>Collar / upper-shoulders mesh (<c>BodyPart_Collar</c>).</summary>
+    Collar = 5,
+
+    /// <summary>Chest mesh (<c>BodyPart_Chest</c>).</summary>
+    Chest = 6,
+
+    /// <summary>Waist mesh (<c>BodyPart_Waist</c>).</summary>
+    Waist = 7,
+
+    /// <summary>Hips / pelvis mesh (<c>BodyPart_Crotch</c>).</summary>
+    Crotch = 8,
+
+    /// <summary>Upper-arms mesh (<c>BodyPart_UpperArms</c>).</summary>
+    UpperArms = 9,
+
+    /// <summary>Forearms mesh (<c>BodyPart_LowerArms</c>).</summary>
+    LowerArms = 10,
+
+    /// <summary>Hands mesh (<c>BodyPart_Hands</c>).</summary>
+    Hands = 11,
+
+    /// <summary>Thighs / upper-legs mesh (<c>BodyPart_UpperLegs</c>).</summary>
+    UpperLegs = 12,
+
+    /// <summary>Shins / lower-legs mesh (<c>BodyPart_LowerLegs</c>).</summary>
+    LowerLegs = 13,
+
+    /// <summary>Feet mesh (<c>BodyPart_Feet</c>).</summary>
+    Feet = 14,
+}
+
 /// <summary>A character preset: the game's <c>CharacterPresetId</c>, FNV-1a-32 of the preset's GUID. The creator's preset
 /// tab lists 25 of the game's 54; the rest are NPC presets. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
 /// <param name="Value">The id; 0 is none.</param>
@@ -116,10 +168,10 @@ public readonly record struct VoicePackRef(uint Value)
     public override string ToString() => $"0x{LookApi.Hex(Value)}";
 }
 
-/// <summary>A hairstyle or beard: the item the game draws in the body's hair or beard slot (an <see cref="ItemId"/>; the
-/// game's styles are <c>VC_Hair...</c> and <c>VC_Beard...</c> items, a mod's are its own items). Converts from and to
-/// <see cref="ItemId"/>. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
-/// <param name="Value">The item id; 0 is none (no hair, no beard).</param>
+/// <summary>A hairstyle, beard or body part: the item the game draws in a humanoid body slot (an <see cref="ItemId"/>;
+/// the game's styles and parts are <c>VC_Hair...</c>, <c>VC_Beard...</c> and <c>VC_Body_...</c> items, a mod's are its
+/// own items). Converts from and to <see cref="ItemId"/>. <c>default</c> is <see cref="None"/>. Since 0.2.0-dev.33.</summary>
+/// <param name="Value">The item id; 0 is none (no hair, no beard, or hidden body part).</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public readonly record struct LookItemRef(uint Value)
 {
@@ -198,6 +250,11 @@ public sealed record CharacterLook
     /// <summary>The eyes' colour preset.</summary>
     public CharacterColorRef Eyes { get; init; }
 
+    private static readonly IReadOnlyDictionary<BodyPartSlot, LookItemRef> EmptyParts =
+        new Dictionary<BodyPartSlot, LookItemRef>().AsReadOnly();
+
+    private IReadOnlyDictionary<BodyPartSlot, LookItemRef> _parts = EmptyParts;
+
     /// <summary>The game's <c>useNewProportions</c> flag: the creator sets it for every new character (characters from
     /// before revision 5 have it off).</summary>
     public bool NewProportions { get; init; }
@@ -214,12 +271,135 @@ public sealed record CharacterLook
         init => _shape = value ?? BodyShape.Normal;
     }
 
+    /// <summary>Custom body-part overrides on the existing player rig for the 13 body slots other than
+    /// <see cref="BodyPartSlot.Hair"/> and <see cref="BodyPartSlot.Beard"/> (which are <see cref="Hair"/> and
+    /// <see cref="Beard"/>). Missing slot: the preset's default part draws. <see cref="LookItemRef.None"/>: the slot is
+    /// hidden. Non-zero item id: that part draws on Kiln clients (carried in Kiln's look overlay; the game's 38-byte look
+    /// stays vanilla-valid for players without Kiln). Prefer <see cref="WithPart"/>, <see cref="WithoutPart"/> and
+    /// <see cref="WithoutParts"/> to edit. Since 0.2.0-dev.33 (experimental).</summary>
+    public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts
+    {
+        get => _parts;
+        init => _parts = SnapshotParts(value);
+    }
+
     /// <summary>A short name of the look, never null or empty: its preset, body, skin and hair
-    /// ("Preset 07 (Female), Skin 03, Hair: Pony Bun, Hair Colour 12"), then the shape when it isn't the game's size
-    /// (", Height 1.2"). Any thread.</summary>
+    /// ("Preset 07 (Female), Skin 03, Hair: Pony Bun, Hair Colour 12"), plus the count of custom body parts when any are
+    /// set, then the shape when it isn't the game's size (", Height 1.2"). Any thread.</summary>
     public string DisplayName =>
         $"{Preset.DisplayName} ({Body}), {Skin.DisplayName}, {Hair.DisplayName}, {HairColor.DisplayName}" +
+        (_parts.Count == 0 ? "" : $", {_parts.Count} custom {(_parts.Count == 1 ? "part" : "parts")}") +
         (_shape.IsNormal ? "" : $", {_shape.DisplayName}");
+
+    /// <summary>The item in body slot <paramref name="slot"/>: <see cref="Hair"/> for <see cref="BodyPartSlot.Hair"/>,
+    /// <see cref="Beard"/> for <see cref="BodyPartSlot.Beard"/>, or the override in <see cref="Parts"/> (null when the
+    /// slot uses the preset's default; <see cref="LookItemRef.None"/> when hidden).</summary>
+    /// <param name="slot">The body part slot.</param>
+    /// <returns>The item reference, or null when the preset's default draws.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="slot"/> is not a valid <see cref="BodyPartSlot"/>.</exception>
+    public LookItemRef? Part(BodyPartSlot slot)
+    {
+        if (!Enum.IsDefined(slot)) throw new ArgumentOutOfRangeException(nameof(slot), slot, "not a valid BodyPartSlot");
+        if (slot == BodyPartSlot.Hair) return Hair;
+        if (slot == BodyPartSlot.Beard) return Beard;
+        return _parts.TryGetValue(slot, out var item) ? item : null;
+    }
+
+    /// <summary>The look with <paramref name="item"/> assigned to body slot <paramref name="slot"/> (replaces the preset's
+    /// part, adds into an empty slot such as <see cref="BodyPartSlot.EyeBrow"/>, or hides the slot when
+    /// <paramref name="item"/> is <see cref="LookItemRef.None"/>). For <see cref="BodyPartSlot.Hair"/> and
+    /// <see cref="BodyPartSlot.Beard"/> sets <see cref="Hair"/> or <see cref="Beard"/>.</summary>
+    /// <param name="slot">The body part slot.</param>
+    /// <param name="item">The body part item, or <see cref="LookItemRef.None"/> to hide the slot (or bald / no beard).</param>
+    /// <returns>The new look.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="slot"/> is not a valid <see cref="BodyPartSlot"/>.</exception>
+    public CharacterLook WithPart(BodyPartSlot slot, LookItemRef item)
+    {
+        if (!Enum.IsDefined(slot)) throw new ArgumentOutOfRangeException(nameof(slot), slot, "not a valid BodyPartSlot");
+        if (slot == BodyPartSlot.Hair) return this with { Hair = item };
+        if (slot == BodyPartSlot.Beard) return this with { Beard = item };
+        var next = new Dictionary<BodyPartSlot, LookItemRef>(_parts.Count + 1);
+        foreach (var kv in _parts) next[kv.Key] = kv.Value;
+        next[slot] = item;
+        return this with { Parts = next };
+    }
+
+    /// <summary>The look with the custom override for <paramref name="slot"/> removed so the preset's default part draws.
+    /// For <see cref="BodyPartSlot.Hair"/> and <see cref="BodyPartSlot.Beard"/> restores the preset's style (or
+    /// <see cref="LookItemRef.None"/> when the preset is unknown).</summary>
+    /// <param name="slot">The body part slot.</param>
+    /// <returns>The new look.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="slot"/> is not a valid <see cref="BodyPartSlot"/>.</exception>
+    public CharacterLook WithoutPart(BodyPartSlot slot)
+    {
+        if (!Enum.IsDefined(slot)) throw new ArgumentOutOfRangeException(nameof(slot), slot, "not a valid BodyPartSlot");
+        if (slot == BodyPartSlot.Hair) return this with { Hair = CharacterCatalog.Preset(Preset)?.Hair ?? LookItemRef.None };
+        if (slot == BodyPartSlot.Beard) return this with { Beard = CharacterCatalog.Preset(Preset)?.Beard ?? LookItemRef.None };
+        if (!_parts.ContainsKey(slot)) return this;
+        if (_parts.Count == 1) return this with { Parts = EmptyParts };
+        var next = new Dictionary<BodyPartSlot, LookItemRef>(_parts.Count - 1);
+        foreach (var kv in _parts)
+            if (kv.Key != slot) next[kv.Key] = kv.Value;
+        return this with { Parts = next };
+    }
+
+    /// <summary>The look with all custom overrides in <see cref="Parts"/> cleared so the preset's body parts draw.</summary>
+    /// <returns>The new look.</returns>
+    public CharacterLook WithoutParts() => _parts.Count == 0 ? this : this with { Parts = EmptyParts };
+
+    /// <inheritdoc />
+    public bool Equals(CharacterLook? other)
+    {
+        if (ReferenceEquals(this, other)) return true;
+        if (other is null) return false;
+        if (Body != other.Body || Voice != other.Voice || Preset != other.Preset || Hair != other.Hair ||
+            Beard != other.Beard || HairColor != other.HairColor || BeardColor != other.BeardColor ||
+            Skin != other.Skin || EyeBrows != other.EyeBrows || Eyes != other.Eyes ||
+            NewProportions != other.NewProportions || Shape != other.Shape || _parts.Count != other._parts.Count)
+            return false;
+        foreach (var (slot, item) in _parts)
+            if (!other._parts.TryGetValue(slot, out var o) || o != item) return false;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public override int GetHashCode()
+    {
+        var hc = new HashCode();
+        hc.Add(Body);
+        hc.Add(Voice);
+        hc.Add(Preset);
+        hc.Add(Hair);
+        hc.Add(Beard);
+        hc.Add(HairColor);
+        hc.Add(BeardColor);
+        hc.Add(Skin);
+        hc.Add(EyeBrows);
+        hc.Add(Eyes);
+        hc.Add(NewProportions);
+        hc.Add(Shape);
+        var partsHash = 0;
+        foreach (var (slot, item) in _parts)
+            partsHash ^= HashCode.Combine(slot, item);
+        hc.Add(partsHash);
+        return hc.ToHashCode();
+    }
+
+    private static IReadOnlyDictionary<BodyPartSlot, LookItemRef> SnapshotParts(IReadOnlyDictionary<BodyPartSlot, LookItemRef>? value)
+    {
+        if (value is null || value.Count == 0) return EmptyParts;
+        if (ReferenceEquals(value, EmptyParts)) return EmptyParts;
+        var copy = new Dictionary<BodyPartSlot, LookItemRef>(value.Count);
+        foreach (var (slot, item) in value)
+        {
+            if (!Enum.IsDefined(slot))
+                throw new ArgumentOutOfRangeException(nameof(value), slot, "Parts contains an invalid BodyPartSlot");
+            if (slot is BodyPartSlot.Hair or BodyPartSlot.Beard)
+                throw new ArgumentException($"Use CharacterLook.{slot} or WithPart(BodyPartSlot.{slot}, ...) instead of Parts.", nameof(value));
+            copy[slot] = item;
+        }
+        return copy.AsReadOnly();
+    }
 
     /// <summary>Reads a look from the packed form, told apart by length: 38 bytes, or 37 (before character revision 5:
     /// <see cref="NewProportions"/> false). Little-endian.</summary>
@@ -303,18 +483,18 @@ public sealed record CharacterLook
     }
 
     /// <summary>The look with <paramref name="preset"/> applied the way the game's creator applies a preset tile: the
-    /// preset's body type, voice, hairstyle, beard and five colours, and the preset itself. <see cref="NewProportions"/>
-    /// stays (presets don't carry it). A preset <see cref="CharacterCatalog"/> doesn't know only changes
-    /// <see cref="Preset"/>.</summary>
+    /// preset's body type, voice, hairstyle, beard and five colours, and the preset itself, clearing any custom
+    /// <see cref="Parts"/> overrides. <see cref="NewProportions"/> stays (presets don't carry it). A preset
+    /// <see cref="CharacterCatalog"/> doesn't know only changes <see cref="Preset"/> and clears <see cref="Parts"/>.</summary>
     /// <param name="preset">The preset.</param>
     /// <returns>The new look.</returns>
     public CharacterLook WithPreset(CharacterPresetRef preset)
     {
-        if (CharacterCatalog.Preset(preset) is not { } p) return this with { Preset = preset };
+        if (CharacterCatalog.Preset(preset) is not { } p) return this with { Preset = preset, Parts = EmptyParts };
         return this with
         {
             Preset = preset, Body = p.Body, Voice = p.Voice, Hair = p.Hair, Beard = p.Beard, HairColor = p.HairColor,
-            BeardColor = p.BeardColor, Skin = p.Skin, EyeBrows = p.EyeBrows, Eyes = p.Eyes,
+            BeardColor = p.BeardColor, Skin = p.Skin, EyeBrows = p.EyeBrows, Eyes = p.Eyes, Parts = EmptyParts,
         };
     }
 

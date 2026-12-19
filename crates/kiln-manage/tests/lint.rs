@@ -232,6 +232,7 @@ fn block_generated_items_match_item_producing_kinds() {
         ("blueprints", serde_json::json!({"name":"Blueprint", "cells":[["#"]]})),
         ("hair", serde_json::json!({"name":"Hair", "look":{"like":"Material_Fixture_Logs"}})),
         ("beards", serde_json::json!({"name":"Beard", "look":{"like":"Material_Fixture_Logs"}})),
+        ("bodyParts", serde_json::json!({"name":"Body Part", "part":"chest", "look":{"like":"Material_Fixture_Logs"}})),
         ("buildingMaterials", serde_json::json!({"name":"Building material"})),
         ("terrainMaterials", serde_json::json!({"name":"Terrain material", "placeable":true})),
         ("buildingTools", serde_json::json!({"name":"Tool", "brushes":["brush", "fixture-kinds:qualified-brush"], "primary":{"mode":"remove"}, "secondary":{"mode":"remove"}})),
