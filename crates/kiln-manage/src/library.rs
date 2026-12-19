@@ -1551,7 +1551,8 @@ pub(crate) fn native_bundle_proxy(dir: &Path) -> Option<PathBuf> {
 /// The package's own DLL that runs from the game folder beside the `mods` folder of the EML mods it reads there
 /// (engine_mods::eml_game_folder): its input proxy ([`native_bundle_proxy`]: Auto Loot Plus's dinput8.dll), the first
 /// companion its dinput8-chain.ini names (mixed_inventory::chained_companion_primary), else its one mod DLL under another
-/// name the game loads by itself (World Edit's xinput1_4.dll). A loader, a tool or the game's own DLL is none of these.
+/// name the game loads by itself (World Edit's xinput1_4.dll). A loader, a tool, the game's own DLL or a copy of the
+/// system's own (Windows' or Wine's xinput1_4.dll) is none of these.
 pub(crate) fn package_native_dll(dir: &Path) -> Option<PathBuf> {
     if let Some(p) = native_bundle_proxy(dir).or_else(|| crate::mixed_inventory::chained_companion_primary(dir)) {
         return Some(p);
