@@ -4,7 +4,8 @@
 // Kiln.Host's own Pre marks that thread as the one driving the mods (the main menu's UI frame held it until then). The
 // service tick (AbilitiesDispatch.Tick: sequence polling, cast timers, impact notes, hit causes, spell catalog) needs
 // the tick thread: SequenceWatch threw "World.Find must be called on the tick thread" there once per hosted world.
-// These call the real listener off the tick thread with a SequenceStartedEvent subscriber, then step the harness.
+// These call the real listener off the tick thread with a SequenceStartedEvent subscriber, then step the harness: the
+// skipped call still counts its step (AbilitiesDispatch.Step, SpellEvents' per-step key), the next one runs the tick.
 using System.Reflection;
 using Kiln;
 using Kiln.TestKit;
@@ -73,10 +74,10 @@ public sealed unsafe class ServiceTickThreadTests
 
             Assert.Empty(kiln.FindLogs("service tick threw"));
             lock (calls) Assert.Empty(calls);                // no Tick subscriber ran off the tick thread
-            Assert.Equal(before, AbilitiesDispatch.Step);    // and the step it skipped is not counted
+            Assert.Equal(before + 1, AbilitiesDispatch.Step);  // but the step counts: SpellEvents' per-step checks key on it
 
-            kiln.Step();  // the next real step runs the service tick, once
-            lock (calls) Assert.Equal(new[] { (before + 1, true) }, calls.ToArray());
+            kiln.Step();  // the next real step runs the service tick, once, at a step of its own
+            lock (calls) Assert.Equal(new[] { (before + 2, true) }, calls.ToArray());
             Assert.Empty(kiln.FindLogs("service tick threw"));
         }
         finally
