@@ -3,7 +3,7 @@
 // UsedItem component over a fake game and answers the item's name (the game's text on a client, its English catalog
 // name on a server), null when nothing names it so the caller's next source answers. The read paths (kiln#303,
 // kiln#354): AnimalReads.Target runs it ungated — a bed or feeder is a placed prop by definition — while a tamed
-// animal is named by its own animal item only: GameAnimals.AnimalItemName gates on the item's shipped catalog debug
+// animal is named by its own animal item only: GameAnimals.AnimalItem gates on the item's shipped catalog debug
 // name (Animal_Farming_, Animal_Pet_, Animal_Baby_) and AnimalLayout.ReadAnimal falls back to the readable kind
 // name; a generic placing item (a bow) never names one.
 using Kiln;
@@ -224,9 +224,7 @@ public sealed class PlacedItemNameTests : IDisposable
         var tpl = kiln.Spawned.AddTemplate("Mod_Custom_Pet", TemplateKind.Other, "Custom Pet");
         var entity = kiln.Run(() => Spawn.Entity(tpl, default).GetAwaiter().GetResult());
         kiln.Entities.SetBytes(entity, "UsedItem", BitConverter.GetBytes(1234u));
-        // Even if Spawn.IsPlacedProp would say true for this template (e.g. modded/future family),
-        // GameAnimals.Names must return the template chain: the kiln#354 animal-item gate is
-        // AnimalItemName's (gated on the catalog's debug name), not Names'.
+        // A modded prop family must not bypass the separate animal item check.
         Spawn.TemplateOverride = id => id == tpl
             ? new TemplateInfo(tpl, "Mod_Custom_Pet", "Custom Pet", TemplateKind.Other, true, true, false, false) { Family = "Prop" }
             : null;
