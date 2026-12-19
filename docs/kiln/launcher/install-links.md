@@ -12,11 +12,12 @@ event), `launcher/src/shell/ModLinkHost.tsx` (the review dialog).
 
 | Form | Where it works | Example |
 |---|---|---|
-| `kiln:` link | anywhere a click reaches the system (browsers, Discord, a README) on a PC with Kiln | `kiln://mod?url=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
-| Bridge address | anywhere, including places that only allow https links | `https://kiln.nexus/install/?mod=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
+| `kiln:` link | your own web pages, on a PC with Kiln (GitHub and Discord do not make `kiln:` links clickable) | `kiln://mod?url=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
+| Bridge address | anywhere, including places that only allow https links (GitHub READMEs and releases, Discord) | `https://kiln.nexus/install/?mod=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
 
-The bridge address is a small static page. It tries to open the `kiln:` link; if Kiln is not installed, it says what
-Kiln is and offers **Get Kiln**. It holds no data and loads nothing from other sites.
+The bridge address is a small static page. It tries once to open the `kiln:` link, when the page is first on screen
+(not while its tab is in the background), and always has an **Open in Kiln** button; if Kiln is not installed, it says
+what Kiln is and offers **Get Kiln**. It holds no data and loads nothing from other sites.
 
 ### A mod: `kiln://mod`
 
@@ -53,8 +54,10 @@ Always write it with `https://` and the slash after `install`: the site sends `/
 hop), and its plain-http address goes to the home page, not to this page. `mod` follows the same rules as `url` above.
 `pack` takes a Crucible code or a pack slug. The page builds the matching
 `kiln:` link (`kiln://mod?url=...` or `kiln://crucible/...`) and checks it by the same rules the launcher uses, so a
-malformed address shows an error instead of a link. `kiln_manage::install_link::from_bridge` reads a bridge address
-back into its `kiln:` link (tests keep the two in step).
+malformed address shows an error instead of a link; an address with a `#fragment` is refused too.
+`kiln_manage::install_link::from_bridge` reads a bridge address back into its `kiln:` link: it and the page are held to
+one table of addresses (`crates/kiln-manage/src/install_link/bridge_cases.json`, with two generated families of a few
+thousand addresses each) by the crate's tests and the page's own check.
 
 ## What the player sees
 
@@ -63,22 +66,27 @@ back into its `kiln:` link (tests keep the two in step).
 2. **The first look.** A dialog: "A link asks Kiln to install a mod from `<site>`", the full address, and whether the
    link names a checksum. A site Kiln does not know gets a warning to go on only if the player trusts whoever shared the
    link. Nothing has been downloaded yet. Buttons: **Download and check** and **Cancel**.
-3. **The download.** Only after **Download and check**. It shows progress and can be cancelled. The file goes to
-   `<data>/state/mod-links/<id>/` and nowhere else.
+3. **The download.** Only after **Download and check**. It shows progress and can be cancelled, also while the file is
+   checked. The file goes to `<data>/state/mod-links/<id>/` and nowhere else.
 4. **The review.** The mod's name, version and id, its authors ("as the mod itself says"), its description, the site it
-   came from (and the site that sent the file, after a redirect), size, SHA-256 (and "matches the one in the link" when
-   pinned), whether it contains code, and what it needs. A warning box: Kiln does not check mods for safety; install only
-   if you trust the author and the site. An unticked box: "I trust this mod and `<site>`". **Install** stays off until
-   the box is ticked.
+   came from (and the site that sent the file, after a redirect, with every site the download came through), size,
+   SHA-256 (and "matches the one in the link" when pinned), whether it contains code, and what it needs. A warning for
+   each site Kiln does not know among them. When the Library already has a mod with the package's id, the review says
+   so: the install takes that mod's place, whatever the new one is called. Hidden characters and ones that change the
+   direction of text are left out of the manifest's words, and the review says when there were some. A warning box:
+   Kiln does not check mods for safety; install only if you trust the author and the site (every site, after a
+   redirect). An unticked box: "I trust this mod and `<site>`" (or "... and the sites it came through: `<sites>`").
+   **Install** stays off until the box is ticked.
 5. **The install.** The ordinary `.kiln` add, the same as dropping the file on the launcher: the active profile, the
    launcher's new-mod settings and its profile picker apply. Just before it, the launcher checks the file still has the
    hash the review showed.
 
 Cancel at any step leaves nothing installed and removes the download. A download left behind (the launcher closed
-mid-review) is removed the next time a link downloads, after a day.
+mid-review) is removed when the launcher starts again.
 
-Several links in a row wait their turn (up to 20); the dialog shows one at a time. A link that is not valid is refused
-before it reaches the window: the launcher opens without a dialog, as for any other refused `kiln:` link.
+Several links in a row wait their turn (up to 20); the dialog shows one at a time, and **Skip the other links** drops
+the ones still waiting. A link that is not valid is refused before it reaches the window: the launcher opens without a
+dialog, as for any other refused `kiln:` link.
 
 ## Which sites a link may download from
 
@@ -97,6 +105,10 @@ The default: any public https site, with a warning for sites Kiln does not know.
 Only the sites Kiln knows plus the ones in `allow`. A link to another site shows why it cannot download and how to
 allow it.
 
+The file must say its mode: `{}`, an `allow` list without `"hosts": "listed"`, an entry in `allow` that is not a host
+name (`https://...`, `*.example.org`, an IP address), an unknown key or a file that is not JSON is an error the dialog
+shows, never a silent `any`.
+
 Sites Kiln knows: `github.com` (and `objects.githubusercontent.com` and `release-assets.githubusercontent.com`, only
 when github.com redirects there), `codeberg.org`, `gitlab.com`, `frostdev.io`, `cdn.frostdev.io`, `kiln.nexus`.
 
@@ -105,7 +117,8 @@ The download itself, for every site:
 - https only, port 443, public addresses only (checked after the DNS lookup), no proxy, no cookies, no credentials.
 - At most 3 redirects. Each one must go to an https address (a path on the same host or a full address), and its host
   is checked by the same rules. GitHub's `releases/latest/download/` link takes two.
-- At most 512 MiB. A file that is empty, larger, not a Kiln mod package, or without the pinned hash is refused.
+- At most 512 MiB. A file that is empty, larger, not a Kiln mod package, or without the pinned hash is refused. A
+  server that sends the file compressed anyway is decoded, and the bound holds for the decoded bytes.
 
 ## Making a link (for authors)
 
@@ -120,8 +133,9 @@ The download itself, for every site:
    The bridge page also has a small link maker: open `https://kiln.nexus/install/` with no address.
 3. For a link to one exact version, add `&sha256=<hash>` (`sha256sum my-mod.kiln` on Linux,
    `Get-FileHash my-mod.kiln` in PowerShell).
-4. Use the bridge address where only https links work, and either form elsewhere. Ready-made button and badge
-   snippets (Markdown, HTML, SVG) come with the bridge page.
+4. Use the bridge address in GitHub READMEs and releases, Discord and anywhere else that only makes https links
+   clickable; the `kiln:` link works on your own web pages. Ready-made button and badge snippets (Markdown, HTML, SVG)
+   come with the bridge page.
 
 **Where links belong**: your own site, your GitHub README and releases, your Discord server and posts. Do not put them on
 Nexus Mods pages: that site's rules don't allow links that promote other services.
@@ -145,9 +159,9 @@ link cannot add launcher options.
 
 | Command | What |
 |---|---|
-| `mod_links()` | the links waiting for the window (taken once) |
+| `mod_links()` | the links waiting for the window (taken once); the first call of a run removes downloads an earlier run left |
 | `mod_link_info(link)` | the first look: address, host, known site, pinned hash, site mode, allowed |
-| `mod_link_fetch(link)` | task: download and check; result `ModLinkFetched` |
+| `mod_link_fetch(link)` | task: download and check; result `ModLinkFetched` (also `unknownHosts`, `library`, `mod.hiddenCharacters`) |
 | `mod_link_ready(id, sha256)` | the staged file's path, once it still has that hash |
 | `mod_link_discard(id)` | removes a staged download |
 
