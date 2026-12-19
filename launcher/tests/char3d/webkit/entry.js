@@ -10,11 +10,13 @@
 // <tag>-presets.json (first frame time, textures, GPU texture bytes, parts, warnings), then one view through all the
 // presets (the editor's case: pools and memory over 25 looks, <tag>-cycle.json), then <tag>-frames.json: the time of one
 // draw at the tile's and the body view's size (draw + a 1 px read, which waits for the GPU) and the draws the view makes
-// on its own while idle and while hidden (both must be none).
+// on its own while idle and while hidden (both must be none). Each draw time is taken with stage.js LOOK, then without its
+// back light, then with it again (the third light's own cost).
 //   &tiles=1              harness.py serves the game's preset tiles at /tiles/<id>.webp (--tiles): each tile-camera
 //                         picture is scored against its tile with the fidelity test's code (../fidelity.js), so its
 //                         limits are checked on this GPU too: <tag>-fidelity.json (scores only, no pictures).
 import { mountCharacterView } from '../../../src/editor/kiln/char3d/CharacterView.js';
+import { LOOK } from '../../../src/editor/kiln/char3d/stage.js';
 import * as FID from '../fidelity.js';
 import { viewOf } from '../../../src/editor/kiln/char3d/format.js';
 import { tileCamera } from '../../../src/editor/kiln/char3d/maths.js';
@@ -252,14 +254,19 @@ async function main() {
     const m = mount({ model: d.model, modelState: 'ready', view: 'body', yaw: 0 }, []);
     await m.ready;
     await m.view.debug.drawn();
-    // the body view first (the view's own camera), then the tile camera (kept until the next view change)
-    for (const [label, w, h, cam] of [['body', 480, 640, null], ['tile', TILE[0], TILE[1], tileCam], ['tile2x', TILE[0] * 2, TILE[1] * 2, tileCam]]) {
-      hostOf(w, h);
-      m.view.resize(w, h, 1);
-      if (cam) m.view.debug.setCamera(cam);
-      await m.view.debug.drawn();
-      await sleep(400);
-      frames.push({ n, label, size: [w, h], ...timeDraws(m.view, 60) });
+    // the body view first (the view's own camera), then the tile camera (kept until the next view change); with the
+    // look's three lights, without its back light, then with it again (so a GPU that warms up shows)
+    for (const lights of ['look', 'noBack', 'look']) {
+      if (lights === 'noBack') m.view.debug.setLook({ back: { ...LOOK.back, intensity: 0 } });
+      else m.view.debug.setLook({});
+      for (const [label, w, h, cam] of [['body', 480, 640, null], ['tile', TILE[0], TILE[1], tileCam], ['tile2x', TILE[0] * 2, TILE[1] * 2, tileCam]]) {
+        hostOf(w, h);
+        m.view.resize(w, h, 1);
+        if (cam) m.view.debug.setCamera(cam);
+        await m.view.debug.drawn();
+        await sleep(400);
+        frames.push({ n, label, lights, directional: m.view.debug.scene.children.filter((o) => o.isDirectionalLight).length, size: [w, h], ...timeDraws(m.view, 60) });
+      }
     }
     // idle: no draws of its own once settled; hidden: none at all (the performance floor)
     await sleep(300);
@@ -276,7 +283,7 @@ async function main() {
     m.view.dispose();
   }
   await post(`/result/${TAG}-frames.json`, JSON.stringify(frames, null, 1));
-  log('frames', frames.map((f) => (f.label === 'idle' ? `idle ${f.idleDrawsIn1500ms}/${f.hiddenDrawsIn1000ms}` : `${f.n}:${f.label} ${f.mean}ms`)).join(' '));
+  log('frames', frames.map((f) => (f.label === 'idle' ? `idle ${f.idleDrawsIn1500ms}/${f.hiddenDrawsIn1000ms}` : `${f.n}:${f.label}:${f.lights} ${f.mean}ms`)).join(' '));
   await post('/done', '{}');
 }
 main().catch(async (e) => { log('ERROR', e?.stack ?? e); await post('/done', JSON.stringify({ error: String(e?.stack ?? e) })); });
