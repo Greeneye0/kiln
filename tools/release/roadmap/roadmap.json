@@ -8186,6 +8186,13 @@
           "gamePending": true
         },
         {
+          "title": "No abilities error when a hosted world loads (#353)",
+          "text": "With a mod that listens for action sequences, kiln.log no longer shows a one-time \"service tick threw\" error as a hosted or single-player world loads: the abilities service's per-step work runs only on the game's tick thread. Thanks to cykel-far.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Tool wear, SET's combat XP and closing talk topics on the current Steam game",
           "text": "Tool wear, Shrouded Engine Tweaks' combat XP and game build, and closing talk topics work again on client 27410447, in single-player and hosted worlds.",
           "area": "core",
