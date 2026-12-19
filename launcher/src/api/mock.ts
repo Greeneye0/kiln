@@ -847,7 +847,8 @@ function startTask(kind: string, title: string, steps: readonly TaskStep[], fini
       setTimeout(tick, stepMs);
       return;
     }
-    if (hold && !gateOf(hold.gate).open) { gateOf(hold.gate).waiters.push(() => setTimeout(end, 0)); return; }
+    // held: a cancel asked for meanwhile ends it as canceled when the gate opens (the task feed's Cancel)
+    if (hold && !gateOf(hold.gate).open) { gateOf(hold.gate).waiters.push(() => setTimeout(() => (cancels.has(id) ? tick() : end()), 0)); return; }
     end();
   };
   setTimeout(tick, stepMs);

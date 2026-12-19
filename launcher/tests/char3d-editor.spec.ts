@@ -60,7 +60,7 @@ const pick = (page: Page, field: string, id: number) =>
 /** The 3D view is up: its canvas, no stand-in, no sentence. */
 async function drawing(page: Page) {
   await expect(view(page)).toHaveAttribute("data-renderer", "character-3d", { timeout: 20000 });
-  await expect(view(page).locator("canvas.ke-c3d")).toHaveCount(1);
+  await expect(view(page).locator("canvas.ke-c3d")).toHaveCount(1, { timeout: 30000 });
   await debugReady(page);
   await expect(view(page).locator(".ke-lv-svg")).toHaveCount(0, { timeout: 30000 });
   await drawn(page);
@@ -127,7 +127,7 @@ for (const [look, query] of [["Classic", "charArt=ready"], ["HD", "charArt=ready
 test("Deck: the Deck's save editor draws the character; a drag turns it without a jump", async ({ page }) => {
   await serveArt(page);
   await openEditor(page, "charArt=ready", true);
-  await page.getByRole("tab", { name: "Appearance", exact: true }).click();
+  await page.locator('[data-deck-id="ed-tab-look"]').click();
   await drawing(page);
   mkdirSync(SHOTS, { recursive: true });
   await view(page).screenshot({ path: `${SHOTS}/deck-body.png` });
@@ -187,11 +187,13 @@ test("no art yet: the stand-in says so with Make it now; making it shows progres
   await standIn(page, "missing", "The 3D character is not made from your game yet.", "Make it now");
   // nothing of the art (nor three.js) is read while the stand-in draws
   expect(seen).toEqual([]);
+  await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "make" }));
   await note(page).getByRole("button", { name: "Make it now" }).click();
   await expect(view(page)).toHaveAttribute("data-preview", "extracting");
   await expect(note(page)).toContainText("Making the 3D character from your game");
   await expect(note(page).getByRole("progressbar")).toBeVisible();
   await expect(note(page).getByRole("button")).toHaveText("Cancel");
+  await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("make"); });
   // done: the character draws
   await drawing(page);
   await expect(note(page)).toHaveCount(0);
@@ -203,9 +205,12 @@ test("making the art: Cancel stops it and the stand-in offers it again; a failur
   await openEditor(page, "charArt=missing");
   await appearance(page).click();
   await standIn(page, "missing", "not made from your game yet", "Make it now");
+  // held before its end (the mock's gate), so Cancel is there however slow the runner is
+  await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "cancel" }));
   await note(page).getByRole("button", { name: "Make it now" }).click();
   await expect(view(page)).toHaveAttribute("data-preview", "extracting");
   await note(page).getByRole("button", { name: "Cancel" }).click();
+  await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("cancel"); });
   await standIn(page, "missing", "not made from your game yet", "Make it now");
   // a failure
   await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "char", fail: "The game's archive could not be read." }));
@@ -272,10 +277,12 @@ test("no client, the Mac, outdated art, no WebGL, the launcher drawing without t
   await drawing(page);
   await expect(note(page)).toContainText("The 3D character is from an older version of the game.");
   await expect(note(page).getByRole("button")).toHaveText("Update it");
+  await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "update" }));
   await note(page).getByRole("button", { name: "Update it" }).click();
   await expect(view(page)).toHaveAttribute("data-preview", "updating");
   // the old art keeps drawing while the new is made
   await expect(view(page).locator("canvas.ke-c3d")).toHaveCount(1);
+  await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("update"); });
   await expect(view(page)).toHaveAttribute("data-preview", "ready", { timeout: 15000 });
   await expect(note(page)).toHaveCount(0);
 });
@@ -365,7 +372,7 @@ test("cost: three.js and the art load on the first mount only; leaving the tab f
   const reads = seen.length;
   const heap = () => page.evaluate(() => { (window as unknown as { gc?: () => void }).gc?.(); return (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0; });
   const heap0 = await heap();
-  const inventory = page.getByRole("tab", { name: "Inventory", exact: true });
+  const inventory = page.getByRole("tab", { name: "Backpack", exact: true });
   for (let i = 0; i < 6; i++) {
     const d = await page.evaluateHandle(() => (document.querySelector(".ke-lv-host") as Host).__char3d!.debug);
     await inventory.click();
