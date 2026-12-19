@@ -17,7 +17,7 @@
 //   options.centre   false keeps the creator's lookAt x/z (its character left of centre on a 16:9 screen)
 //   options.maxPixelRatio (2), options.maxPixels (2.4 M): the drawing buffer's cap (the Deck's APU)
 import * as THREE from 'three';
-import { drawOfSpike, jointCountOf, materialDesc, normaliseArt, normaliseDraw, parseGeometry, parseGroup, parseIndex, partsToDraw, poseOf, textureSource } from './format.js';
+import { drawOfSpike, gamePartFor, jointCountOf, materialDesc, normaliseArt, normaliseDraw, parseGeometry, parseGroup, parseIndex, partsToDraw, poseOf, textureSource } from './format.js';
 import { clampZoom, creatorCamera, mixCamera, skinMatrices, tintBytes, VIEW_NAMES } from './maths.js';
 import { createMaterial, DEBUG_MODES, disposeMaterial, passesOf, sharedUniforms } from './material.js';
 import { buildStage, LOOK } from './stage.js';
@@ -129,6 +129,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     active: true, dirty: true, raf: 0, frames: 0, disposed: false, ready: false, readyPending: false,
     width: 0, height: 0, view: null, yaw: 0, zoom: 1, shape: null, cam: null, tween: null,
     gen: 0, artRaw: null, artGen: 0, art: null, draw: null, parts: new Map(), grads: { hair: null, beard: null }, skeletonId: null,
+    reports: [],
     stats: { bc: 0, image: 0, fallbacks: 0, missing: 0, builds: 0 },
   };
   let skeleton = null, bones = [];
@@ -203,6 +204,8 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
       }));
       const mat = createMaterial(desc, { maps, shared: U, slot, pass, look, white, hasColor, tints });
       mat.userData.kilnTextures = held;
+      const lacking = MAP_ROLES.filter((r) => desc.maps?.[r] && !maps[r]);
+      if (lacking.length) mat.userData.kilnLacking = lacking;
       return mat;
     } catch (e) {
       release(held);
@@ -276,8 +279,10 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
       throw e;
     }
   }
+  // a mod's own model (glTF): not drawn yet, so the game's part for its slot is (applyDraw)
+  const buildAny = (part, jointCount) => (part.kind === 'gltf' ? Promise.reject(new Error('mod models (glTF) are not drawn yet')) : buildPart(part, jointCount));
   function release(held) {
-    for (const [pool, key] of held) (pool === 'geo' ? geoPool : pool === 'mat' ? matPool : texPool).release(key);
+    for (const [pool, key] of held) ({ geo: geoPool, mat: matPool, tex: texPool })[pool].release(key);
   }
   // when a material is freed, the textures it held go back too
   matPool.free = (mat) => { const h = mat.userData.kilnTextures; disposeMaterial(mat); if (h) { release(h); texPool.trim(); } };
@@ -306,7 +311,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
 
   // ---- colours ----
   const setVec = (u, v) => u.value.set(v[0], v[1], v[2]);
-  async function colourState(c) {
+  async function colourState(c, reports = []) {
     const pack = options.tintPacking ?? 'linear';
     // the instance's bytes as the game has them (FORMAT.md `tint`), else a linear colour packed like them
     const tint = (x) => (Array.isArray(x?.bytes) ? x.bytes.slice(0, 3).map((b) => b / 255) : tintBytes(lin(x), pack));
@@ -315,7 +320,15 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
       const v = c?.[slot];
       if (v?.gradient) {
         const key = texKey(v.gradient, true, true);
-        out.grads[slot] = { mode: 1, key, tex: await texture(v.gradient, true, true) };
+        try {
+          out.grads[slot] = { mode: 1, key, tex: await texture(v.gradient, true, true) };
+        } catch (e) {
+          // a missing or broken gradient: the strands keep their own grey (as the game draws a colour without one)
+          texPool.release(key);
+          s.stats.missing++;
+          reports.push({ slot, part: `${slot} colour gradient ${v.gradient}`, why: e?.message ?? String(e), drawn: null });
+          out.grads[slot] = { mode: 0 };
+        }
       } else if (v?.stops) {
         const key = `stops:${JSON.stringify(v.stops)}`;
         out.grads[slot] = { mode: 1, key, tex: await texPool.get(key, () => gradientTexture(v.stops)) };
@@ -394,35 +407,58 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     if (!options.resolve && scene?.model == null && scene?.modelState === 'none') throw new Error("can't draw here: there is no character art on this PC");
     await ensureArt();
     const d = options.resolve ? await options.resolve(scene, s.art, s.artRaw) : undefined;
-    if (d !== undefined) return normaliseDraw(d);
-    if (scene?.model) return normaliseDraw(scene.model);
-    if (scene?.draw) return normaliseDraw(scene.draw);
+    if (d !== undefined) return normaliseDraw(d, scene?.base);
+    if (scene?.model) return normaliseDraw(scene.model, scene.base);
+    if (scene?.draw) return normaliseDraw(scene.draw, scene.base);
     return Array.isArray(s.artRaw?.parts) ? drawOfSpike(s.artRaw) : null;
   }
 
-  /** Applies a draw: builds the parts that changed, then swaps them in at once (no half-dressed frames). */
+  /** What a part draws: its model (a mod's: its file and joint) and the colours its materials take. */
+  const identity = (p) => `${s.artGen}|${p.model}|${p.attach ?? ''}|${p.gradient}|${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
+  const label = (p) => (p.kind === 'gltf' ? `mod model ${p.url}` : `model ${p.model}`);
+
+  /** Applies a draw: builds the parts that changed, then swaps them in at once (no half-dressed frames). A part that can't
+   *  be drawn (its model missing from the art, a broken file, a mod model refused or failing) gives way to the game's own
+   *  part for its slot (format.js gamePartFor), else its slot stays empty; each is reported (console, debug.stats().reports)
+   *  and the rest of the character is drawn. */
   async function applyDraw(scene, gen) {
     const draw = await resolveDraw(scene);
     if (gen !== s.gen || s.disposed || draw === WAIT) return;
     if (!draw) throw new Error("can't draw here: there is no character art for this look");
-    const { ok, missing } = partsToDraw(draw, s.art);
-    if (missing.length) console.warn(`Character view: no art for ${missing.map((p) => `${p.slot} ${p.model}`).join(', ')}; drawing the rest.`);
-    if (draw.gltf.length) console.warn(`Character view: mod models (glTF) are not drawn yet: ${draw.gltf.map((p) => p.slot).join(', ')}.`);
-    if (!ok.length) throw new Error("can't draw here: none of this look's parts are in the character art");
     s.draw = draw;
     if (!s.art.posed && !draw.posed) ensureSkeleton(draw.gender);
     const jointCount = jointCountOf(poseOf(s.art, draw.gender).skeleton) || Infinity;
+    const reports = [];
+    const insteadOf = (p, why, tried) => {
+      const next = gamePartFor(s.artRaw, draw, p, tried);
+      reports.push({ slot: p.slot, part: label(p), why, drawn: next ? `model ${next.model} (${next.source}${next.item ? ` ${next.item}` : ''})` : null });
+      return next;
+    };
+    const { ok, missing } = partsToDraw(draw, s.art);
     const want = new Map(ok.map((p) => [p.slot, p]));
-    const built = new Map(), toRelease = [];
+    for (const p of missing) {
+      const next = insteadOf(p, 'its model is not in the character art', new Set([p.model]));
+      if (next && !want.has(p.slot)) want.set(p.slot, next);
+    }
+    const built = new Map(), kept = new Map(), toRelease = [];
     try {
       const [cs] = await Promise.all([
-        colourState(draw.colours),
+        colourState(draw.colours, reports),
         ...[...want].map(async ([slot, p]) => {
-          const cur = s.parts.get(slot);
-          const who = `${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
-          if (cur && cur.model === p.model && cur.artGen === s.artGen && cur.gradient === p.gradient && cur.who === who) return;
-          built.set(slot, { model: p.model, artGen: s.artGen, gradient: p.gradient, who, ...(await buildPart(p, jointCount)) });
-          s.stats.builds++;
+          const tried = new Set();
+          for (let cand = p; cand && !tried.has(cand.model);) {
+            tried.add(cand.model);
+            const id = identity(cand), cur = s.parts.get(slot);
+            if (cur && cur.id === id) { kept.set(slot, cand); return; }
+            try {
+              built.set(slot, { id, part: cand, ...(await buildAny(cand, jointCount)) });
+              s.stats.builds++;
+              return;
+            } catch (e) {
+              if (gen !== s.gen || s.disposed) return;
+              cand = insteadOf(cand, e?.message ?? String(e), tried);
+            }
+          }
         }),
       ]);
       if (gen !== s.gen || s.disposed) {
@@ -430,15 +466,28 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
         for (const g of Object.values(cs.grads)) if (g.key) toRelease.push(['tex', g.key]);
         return;
       }
-      // swap: new parts in, old parts out, morphs and colours set, one frame
+      if (!built.size && !kept.size) {
+        for (const g of Object.values(cs.grads)) if (g.key) toRelease.push(['tex', g.key]);
+        throw new Error(`can't draw here: none of this look's parts could be drawn (${reports.map((r) => `${r.slot}: ${r.why}`).join('; ') || 'it has none'})`);
+      }
+      // swap: new parts in, old parts out (a slot that could not be drawn now too), morphs and colours set, one frame
       for (const [slot, cur] of s.parts) {
-        if (want.has(slot) && !built.has(slot)) continue;
+        if (kept.has(slot)) continue;
         for (const m of cur.meshes) body.remove(m);
         toRelease.push(...cur.held);
         s.parts.delete(slot);
       }
       for (const [slot, b] of built) { for (const m of b.meshes) body.add(m); s.parts.set(slot, b); }
-      for (const [slot, p] of want) for (const m of s.parts.get(slot)?.meshes ?? []) setMorphs(m, p.morphs);
+      for (const [slot, p] of kept) s.parts.get(slot).part = p;
+      for (const cur of s.parts.values()) for (const m of cur.meshes) setMorphs(m, cur.part.morphs);
+      for (const [slot, cur] of s.parts) {
+        for (const mat of new Set(cur.meshes.map((m) => m.material))) {
+          const lacking = mat.userData.kilnLacking;
+          if (lacking) reports.push({ slot, part: `material ${mat.name.replace(/:(opaque|blend)$/, '')}`, why: `its ${lacking.join(', ')} map${lacking.length > 1 ? 's' : ''} could not be read`, drawn: 'the material without them' });
+        }
+      }
+      s.reports = reports;
+      if (reports.length) console.warn(`Character view: ${reports.map((r) => `${r.slot}: ${r.part} not drawn (${r.why}); ${r.drawn ? `drawing the game's ${r.drawn}` : 'nothing drawn there'}`).join(' | ')}`);
       applyColours(cs);
       const shape = draw.shape ?? scene.shape ?? null;  // lane 3's model carries the look's Shape as {height, width}
       setShape(shape);
@@ -467,7 +516,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
   }
 
   // the scene fields a draw depends on (the editor keeps them as the same objects while only the view or the turn changes)
-  const DRAW_FIELDS = ['model', 'modelState', 'look', 'mods', 'colors', 'styles', 'parts', 'shape', 'draw'];
+  const DRAW_FIELDS = ['model', 'modelState', 'look', 'base', 'mods', 'colors', 'styles', 'parts', 'shape', 'draw'];
   let lastDrawScene = null;
   function update(scene) {
     if (s.disposed) return;
@@ -562,7 +611,8 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
       frames: s.frames, ready: s.ready, active: s.active, gpu, view: s.view, zoom: s.zoom, yaw: s.yaw, shape: s.shape,
       memory: { ...renderer.info.memory }, programs: renderer.info.programs?.length ?? 0, textures: { ...s.stats },
       pools: { geometries: geoPool.size, materials: matPool.size, textures: texPool.size },
-      parts: [...s.parts].map(([slot, p]) => ({ slot, model: p.model, meshes: p.meshes.map((m) => m.name) })),
+      parts: [...s.parts].map(([slot, p]) => ({ slot, model: p.part.model, kind: p.part.kind, source: p.part.source ?? null, meshes: p.meshes.map((m) => m.name) })),
+      reports: s.reports.map((r) => ({ ...r })),
       camera: s.cam, uniforms: { skin: U.kTintColor0.value.toArray(), eyebrows: U.kTintColor1.value.toArray(), eyes: U.kTintColor2.value.toArray(), hairMode: U.kGradModeHair.value, beardMode: U.kGradModeBeard.value },
     }),
     setDebug(mode) { U.kDebug.value = DEBUG_MODES[mode] ?? 0; invalidate(); },

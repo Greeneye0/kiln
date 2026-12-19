@@ -183,6 +183,8 @@ export const GRADIENT_ENDS = { dark: [40, 20, 10], light: [230, 150, 90] };
 export const tintOf = (c: number[]) => c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255));
 
 export type DrawOptions = { gender?: string; jaw?: boolean; hair?: string | null; beard?: boolean; gltf?: boolean; clothes?: boolean; legTints?: number[][] | null };
+/** The preset of the test look (its parts are what a part the view can't draw gives way to) and its hair item. */
+export const PRESET = { id: 0xa0000001, hair: "000000c2" };
 export type Cubeman = { files: Map<string, Uint8Array>; index: Record<string, unknown>; draw: (o?: DrawOptions) => Record<string, any> };
 
 export function makeCubeman({ bc = false }: { bc?: boolean } = {}): Cubeman {
@@ -280,7 +282,17 @@ export function makeCubeman({ bc = false }: { bc?: boolean } = {}): Cubeman {
       head: { lookAt: [0, 1.62, 0], distance: 2.2, pitch: 0, yaw: 180, fov: 14, mirrored: true },
       eyeColorView: { lookAt: [0, 1.65, 0], distance: 1.3, pitch: 0, yaw: 180, fov: 12, mirrored: true },
     } },
-    presets: [], lists: {}, colors: {}, items: {}, itemNames: {},
+    // the preset and its items: what a part that can't be drawn gives way to (format.js gamePartFor, FORMAT.md rules 3, 4)
+    presets: [{ id: PRESET.id.toString(16), number: 1, gender: "male", parts: { head: "000000c1", hair: PRESET.hair, upperArms: "000000c3", lowerLegs: "000000c4" }, colors: {} }],
+    lists: {}, colors: {},
+    items: {
+      "000000c1": { name: "VC_Head_Cube", slot: "BodyPart_Head", visualModel: "head", visualModels: [], hideMask: [], blendShapeMask: [], tints: null },
+      [PRESET.hair]: { name: "VC_Hair_Cube", slot: "BodyPart_Hair", visualModel: "hair", visualModels: [], hideMask: [], blendShapeMask: [], tints: null },
+      "000000c3": { name: "VC_Arm_Cube", slot: "BodyPart_UpperArms", visualModel: "arm", visualModels: [], hideMask: [], blendShapeMask: [], tints: null },
+      "000000c4": { name: "VC_Legs_Cube", slot: "BodyPart_LowerLegs", visualModel: "legs", visualModels: [], hideMask: [], blendShapeMask: [], tints: null },
+    },
+    itemNames: {},
+    partSlots: [{ part: "hair", hide: "BodyPart_Hair", mask: ["Female", "Hat", "Hood"], shield: false }],
     models, materials, textures,
     skeletons: { sk01: skeleton },
     poses: {
@@ -297,10 +309,12 @@ export function makeCubeman({ bc = false }: { bc?: boolean } = {}): Cubeman {
       ({ slot, item: `i-${key}`, name: `VC_${key}`, source: "preset", mod: null, gradient, tint, model: { kind: "game", key }, morphs });
     const tint = (c: number[]) => ({ id: 1, source: "preset", bytes: tintOf(c), linear: tintOf(c).map((b) => b / 255), hex: null });
     return {
-      format: 1, build: "synthetic", urls: null, body: gender === "female" ? 1 : 0, gender, preset: null,
+      format: 1, build: "synthetic", urls: null, body: gender === "female" ? 1 : 0, gender, preset: { id: PRESET.id, n: 1 },
       mask: [...(gender === "female" ? ["Female"] : []), ...(jaw ? ["Jaw03"] : [])], hidden: [],
       parts: [
-        part("chest", "chest", gender === "female" ? ["Female"] : []), { ...part("lowerLegs", "legs", [], null, clothes ? "item" : "body"), ...(clothes && legTints ? { tints: legTints } : {}) }, part("upperArms", "arm"), part("head", "head"),
+        part("chest", "chest", gender === "female" ? ["Female"] : []), { ...part("lowerLegs", "legs", [], null, clothes ? "item" : "body"), ...(clothes && legTints ? { tints: legTints } : {}) },
+        part("upperArms", "arm"),
+        part("head", "head"),
         ...(beard ? [part("beard", "beard", jaw ? ["Jaw03"] : [], "beard")] : []),
         ...(hair ? [part("hair", hair, [], "hair")] : []),
         ...(gltf ? [{ slot: "armourHead", item: "i-hat", name: "a mod hat", source: "mod", mod: "hats", gradient: null, tint: "item", model: { kind: "gltf", url: "modded/looks/hats/hat.glb", attach: "Head" }, morphs: [] }] : []),

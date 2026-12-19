@@ -222,42 +222,66 @@ const gradOf = (c) => {
   return null;
 };
 
+/** An item, preset or colour id as the index writes it (8 lower-case hex digits) from a number or hex text; null for none. */
+export function hex8(v) {
+  if (typeof v === 'number') return Number.isInteger(v) && v > 0 && v <= 0xffffffff ? (v >>> 0).toString(16).padStart(8, '0') : null;
+  if (typeof v !== 'string' || !/^(0x)?[0-9a-f]{1,8}$/i.test(v.trim())) return null;
+  const h = v.trim().replace(/^0x/i, '').toLowerCase().padStart(8, '0');
+  return /^0+$/.test(h) ? null : h;
+}
+
+/** An item's own colours (FORMAT.md `items[].tints`: three RGB byte triples), or null when it has none. */
+export function itemTints(t) {
+  const byte = (b) => Number.isInteger(b) && b >= 0 && b <= 255;
+  return Array.isArray(t) && t.length === 3 && t.every((x) => Array.isArray(x) && x.length >= 3 && x.slice(0, 3).every(byte)) ? t.map((x) => x.slice(0, 3)) : null;
+}
+
 /**
- * The look to draw -> "the draw": {gender, parts: [{slot, model: the index's model key, morphs: {shape: weight},
- * gradient: 'hair' | 'beard' | null}], gltf: [the mod parts not drawn yet], colours: {skin, eyebrows, eyes: {bytes} |
+ * The look to draw -> "the draw": {gender, parts: [{slot, kind: 'game', model: the index's model key, morphs: {shape:
+ * weight}, gradient: 'hair' | 'beard' | null, tint, tints?, fallback?} | {slot, kind: 'gltf', model: 'mod:<url>', url,
+ * attach, morphs, gradient, tint, fallback?}], gltf: the mod parts among them, colours: {skin, eyebrows, eyes: {bytes} |
  * {linear}; hair, beard: {gradient} | {stops} | null}, shape: {height, width} | null, base: the files' prefix | null,
- * posed}. Reads lane char3d-parts' `scene.model` (parts' model {kind: 'game', key}, morphs [flag], colours with `bytes`,
- * `eyeBrows`, `urls.art`) and the plain form above.
+ * editor: the mod models' prefix (`urls.editor`) | null, preset: its id (hex) | null, mask: [flag] (the blend mask) |
+ * null, gameItems: {hair, beard} (the game's own bytes under the look's layer, `scene.base`) for a part's fallback,
+ * posed}. Reads lane char3d-parts' `scene.model` (parts' model {kind: 'game', key} | {kind: 'gltf', url, attach},
+ * morphs [flag], colours with `bytes`, `eyeBrows`, `urls`) and the plain form above. `base` is the scene's `base` look.
  */
-export function normaliseDraw(d) {
+export function normaliseDraw(d, base = null) {
   if (!d || typeof d !== 'object') return null;
   const parts = [], gltf = [];
   for (const p of d.parts ?? []) {
     if (!p || p.hidden) continue;
     const m = p.model;
-    if (m && typeof m === 'object' && m.kind === 'gltf') { gltf.push(p); continue; }
-    const key = m && typeof m === 'object' ? m.key : m;
-    if (key == null) continue;
+    const mod = m && typeof m === 'object' && m.kind === 'gltf';
+    const key = mod ? null : m && typeof m === 'object' ? m.key : m;
+    if (mod ? typeof m.url !== 'string' || !m.url : key == null) continue;
     const morphs = Array.isArray(p.morphs) ? Object.fromEntries(p.morphs.map((n) => [n, 1])) : { ...(p.morphs ?? {}) };
     const gradient = p.gradient !== undefined ? p.gradient : p.slot === 'beard' ? 'beard' : p.slot === 'hair' ? 'hair' : null;
     // whose colours the part takes: 'body' (the character's skin, eyebrow and eye) or 'item' (the starter clothes: the
-    // item's own, which the art does not carry yet, so none: never the skin's). A look without it: the armour slots
-    // are clothes.
+    // item's own, `tints`, or none: never the skin's). A look without it: the armour slots are clothes.
     const tint = p.tint === 'item' || p.tint === 'body' ? p.tint : /^armour/i.test(String(p.slot ?? '')) ? 'item' : 'body';
-    // an item's own colours (FORMAT.md `items[].tints`: three RGB byte triples, or null when the item sets none)
-    const byte = (b) => Number.isInteger(b) && b >= 0 && b <= 255;
-    const tints = tint === 'item' && Array.isArray(p.tints) && p.tints.length === 3 && p.tints.every((t) => Array.isArray(t) && t.length >= 3 && t.slice(0, 3).every(byte))
-      ? p.tints.map((t) => t.slice(0, 3)) : null;
-    parts.push({ slot: p.slot, model: String(key), morphs, gradient, tint, ...(tints ? { tints } : {}) });
+    const tints = tint === 'item' ? itemTints(p.tints) : null;
+    // the game's part to draw instead when this one can't be drawn, when the look names it (lane char3d-parts may)
+    const fb = p.fallback && typeof p.fallback === 'object' && p.fallback.key != null ? { key: String(p.fallback.key), morphs: p.fallback.morphs ?? [] } : null;
+    const common = { slot: p.slot, morphs, gradient, tint, ...(tints ? { tints } : {}), ...(fb ? { fallback: fb } : {}) };
+    if (mod) {
+      const g = { ...common, kind: 'gltf', model: `mod:${m.url}`, url: m.url, attach: m.attach ?? null };
+      parts.push(g); gltf.push(g);
+    } else parts.push({ ...common, kind: 'game', model: String(key) });
   }
   const c = d.colors ?? d.colours ?? {};
   const sc = Array.isArray(d.scale) ? d.scale : null;
+  const gender = d.gender === 'female' ? 'female' : 'male';
   return {
-    gender: d.gender === 'female' ? 'female' : 'male',
+    gender,
     parts, gltf,
     colours: { skin: tintOf(c.skin), eyebrows: tintOf(c.eyebrows ?? c.eyeBrows), eyes: tintOf(c.eyes), hair: gradOf(c.hair), beard: gradOf(c.beard) },
     shape: d.shape ?? (sc ? { height: sc[1], width: sc[0] } : null),
     base: d.urls?.art ?? d.base ?? null,
+    editor: d.urls?.editor ?? null,
+    preset: hex8(d.preset?.id ?? d.preset),
+    mask: Array.isArray(d.mask) ? d.mask.map(String) : null,
+    gameItems: { hair: hex8(base?.hair), beard: hex8(base?.beard) },
     posed: !!d.posed,
   };
 }
@@ -273,11 +297,82 @@ export function drawOfSpike(scene) {
   });
 }
 
-/** Checks a draw against the art: the parts whose model the art has, and the ones it hasn't. */
+/** Checks a draw against the art: the parts whose model the art has (and every mod part: its own file), and the ones it
+ *  hasn't. */
 export function partsToDraw(draw, art) {
   const ok = [], missing = [];
-  for (const p of draw?.parts ?? []) (art.models[p.model] ? ok : missing).push(p);
+  for (const p of draw?.parts ?? []) (p.kind === 'gltf' || art.models[p.model] ? ok : missing).push(p);
   return { ok, missing };
+}
+
+// ---- the game's own part for a slot (what a part this view can't draw gives way to) ----
+
+/** keen::BlendShapeFlags in the game's order (FORMAT.md `blendShapes`; look-parts.js BLEND_FLAGS). */
+const JAWS = Array.from({ length: 16 }, (_, i) => `Jaw${String(i + 1).padStart(2, '0')}`);
+export const BLEND_FLAGS = ['Female', 'Hat', 'Hood', ...JAWS, 'NoArmor', 'Shield', 'Tight', 'ArmsTight01', 'LegsBeltTight', 'LegsFeetTight', 'LegsFeetTight01'];
+/** The most blend shapes one model instance takes (FORMAT.md rule 4). */
+export const MAX_MORPHS = 4;
+
+/** A slot's mask (FORMAT.md `partSlots`, rule 3): the index's entry, else the client's own table (look-parts.js slotMask). */
+export function slotMaskOf(raw, slot, hides = []) {
+  const e = Array.isArray(raw?.partSlots) ? raw.partSlots.find((x) => x && x.part === slot && Array.isArray(x.mask)) : null;
+  const shield = (hides ?? []).includes('Shield') ? [] : ['Shield'];
+  if (e) return e.shield === true ? [...e.mask, ...shield] : [...e.mask];
+  switch (slot) {
+    case 'hair': return ['Female', 'Hat', 'Hood'];
+    case 'beard': return ['Female', ...JAWS];
+    case 'armourUpperBody': return ['Female', 'Tight', 'ArmsTight01', ...shield];
+    case 'armourArms': return ['Female', ...shield];
+    case 'armourLowerBody': return ['Female', 'NoArmor', 'LegsBeltTight', 'LegsFeetTight', 'LegsFeetTight01'];
+    default: return ['Female'];
+  }
+}
+
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+
+/** A game item's model in a slot under a blend mask (FORMAT.md rules 3 and 4): {key, morphs}; key null when the game draws
+ *  nothing there or the art lacks the model. */
+export function gameModelOf(raw, item, slot, mask) {
+  const have = slotMaskOf(raw, slot, item?.hideMask).filter((f) => mask.has(f));
+  const e = (item?.visualModels ?? []).find((v) => v && sameSet(have, Array.isArray(v.mask) ? v.mask : []));
+  const key = e ? e.model ?? null : item?.visualModel ?? null;
+  const model = key ? raw.models?.[key] : null;
+  if (!model) return { key: null, morphs: [] };
+  const shapes = new Set(model.blendShapes ?? []);
+  const order = Array.isArray(raw.blendShapes) && raw.blendShapes.length ? raw.blendShapes : BLEND_FLAGS;
+  const at = (f) => { const i = order.indexOf(f); return i < 0 ? 1e3 : i; };
+  return { key: String(key), morphs: have.filter((f) => shapes.has(f)).sort((a, b) => at(a) - at(b)).slice(0, MAX_MORPHS) };
+}
+
+/**
+ * The game's own part for a slot of a draw, for a part this view can't draw (a mod's model that fails, a model file that is
+ * missing or broken): the part's own `fallback` when the look names one, else as lane char3d-parts' resolver falls back
+ * (look-parts.js: the game's bytes' item for the hair and the beard, then the preset's), under the draw's blend mask.
+ * Models in `skip` are passed over (the ones that failed). Returns a draw part with `source` ('look' | 'game' | 'preset')
+ * and `item`, or null when the game has none to give.
+ */
+export function gamePartFor(raw, draw, part, skip = new Set()) {
+  if (!raw?.models || !part?.slot) return null;
+  const slot = part.slot;
+  const make = (key, morphs, source, item = null) => ({
+    slot, kind: 'game', model: key, morphs: Object.fromEntries(morphs.map((n) => [n, 1])), gradient: part.gradient ?? null, tint: part.tint ?? 'body',
+    ...(part.tint === 'item' && itemTints(item?.tints) ? { tints: itemTints(item.tints) } : {}), source, item: item?.name ?? null,
+  });
+  const fb = part.fallback;
+  if (fb && raw.models[fb.key] && !skip.has(fb.key)) return make(fb.key, Array.isArray(fb.morphs) ? fb.morphs : [], 'look');
+  const items = raw.items && typeof raw.items === 'object' ? raw.items : {};
+  const mask = new Set(draw?.mask ?? (draw?.gender === 'female' ? ['Female'] : []));
+  const preset = (Array.isArray(raw.presets) ? raw.presets : []).find((p) => p && draw?.preset && hex8(p.id) === draw.preset);
+  const ids = [];
+  if (slot === 'hair' || slot === 'beard') ids.push(['game', draw?.gameItems?.[slot]]);
+  ids.push(['preset', hex8(preset?.parts?.[slot])]);
+  for (const [source, id] of ids) {
+    const it = id ? items[id] : null;
+    if (!it) continue;
+    const m = gameModelOf(raw, it, slot, mask);
+    if (m.key && !skip.has(m.key)) return make(m.key, m.morphs, source, it);
+  }
+  return null;
 }
 
 /** Which colour's gradient a slot's materials sample (the beard's on the beard, else the hair's). */

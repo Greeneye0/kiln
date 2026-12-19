@@ -199,16 +199,26 @@ test("materialDesc: an empty `flags` and null top-level fields come from the dec
   expect(F.materialDesc({ ...m, flags: ["EnableHashedAlpha"] }).pbrFlags).toEqual(["EnableHashedAlpha"]);
 });
 
-test("normaliseDraw reads lane char3d-parts' scene.model: model keys, morph flags, tint bytes, gradients, glTF parts aside", () => {
+test("normaliseDraw reads lane char3d-parts' scene.model: model keys, morph flags, tint bytes, gradients, glTF parts", () => {
   const cm = makeCubeman();
   const model = cm.draw({ gender: "female", jaw: true, gltf: true });
   model.urls = { art: "kiln-asset://localhost/character/", editor: "kiln-asset://localhost/editor/" };
   model.shape = { height: 1.1, width: 0.95 };
-  const d = F.normaliseDraw(model);
+  const d = F.normaliseDraw(model, { hair: 0xc2, beard: "0x00000000" });
   expect(d.gender).toBe("female");
-  expect(d.parts.map((p: any) => p.slot)).toEqual(["chest", "lowerLegs", "upperArms", "head", "beard", "hair"]);
-  expect(d.parts[0]).toEqual({ slot: "chest", model: "chest", morphs: { Female: 1 }, gradient: null, tint: "body" });
-  expect(d.parts[4]).toEqual({ slot: "beard", model: "beard", morphs: { Jaw03: 1 }, gradient: "beard", tint: "body" });
+  expect(d.parts.map((p: any) => p.slot)).toEqual(["chest", "lowerLegs", "upperArms", "head", "beard", "hair", "armourHead"]);
+  expect(d.parts[0]).toEqual({ slot: "chest", kind: "game", model: "chest", morphs: { Female: 1 }, gradient: null, tint: "body" });
+  expect(d.parts[4]).toEqual({ slot: "beard", kind: "game", model: "beard", morphs: { Jaw03: 1 }, gradient: "beard", tint: "body" });
+  // a mod's glTF part: its own file (its url relative to urls.editor), morphs by flag
+  expect(d.parts[6]).toEqual({ slot: "armourHead", kind: "gltf", model: "mod:modded/looks/hats/hat.glb", url: "modded/looks/hats/hat.glb", attach: "Head", morphs: {}, gradient: null, tint: "item" });
+  expect(d.gltf).toEqual([d.parts[6]]);
+  expect(d.editor).toBe("kiln-asset://localhost/editor/");
+  // what a part that can't be drawn gives way to: the preset (ids as the index writes them), the blend mask, the game's
+  // own hair and beard under the look's layer (scene.base)
+  expect(d.preset).toBe("a0000001");
+  expect(d.mask).toEqual(["Female", "Jaw03"]);
+  expect(d.gameItems).toEqual({ hair: "000000c2", beard: null });
+  expect(F.normaliseDraw({ parts: [] }).gameItems).toEqual({ hair: null, beard: null });
   // whose colours a part takes: lane char3d-parts' `tint` ('item': the starter clothes); without it, armour slots are clothes
   expect(F.normaliseDraw(cm.draw({ clothes: true })).parts.find((p: any) => p.slot === "lowerLegs").tint).toBe("item");
   expect(F.normaliseDraw({ parts: [{ slot: "armourLowerBody", model: "t" }, { slot: "chest", model: "c" }, { slot: "hair", model: "h", tint: "item" }] })
@@ -219,7 +229,6 @@ test("normaliseDraw reads lane char3d-parts' scene.model: model keys, morph flag
   expect(legs({ clothes: true, legTints: [[10, 20, 300], [1, 2, 3], [4, 5, 6]] }).tints).toBeUndefined();
   expect(legs({ clothes: true, legTints: [[10, 20, 30]] }).tints).toBeUndefined();
   expect(legs({ clothes: false, legTints: [[10, 20, 30], [1, 2, 3], [4, 5, 6]] }).tints).toBeUndefined();
-  expect(d.gltf.map((p: any) => p.slot)).toEqual(["armourHead"]);
   expect(d.colours.skin.bytes).toEqual([242, 153, 107]);
   expect(d.colours.eyebrows.bytes).toEqual([51, 26, 13]);
   expect(d.colours.hair).toEqual({ gradient: "grad/c-hair.png" });
@@ -234,6 +243,48 @@ test("normaliseDraw reads lane char3d-parts' scene.model: model keys, morph flag
   expect(F.normaliseDraw(null)).toBeNull();
   const art = F.normaliseArt(cm.index);
   expect(F.partsToDraw({ parts: [...d.parts, { slot: "x", model: "nope" }] }, art).missing).toEqual([{ slot: "x", model: "nope" }]);
+  expect(F.partsToDraw(d, art).ok.map((p: any) => p.slot)).toContain("armourHead");
+  // a part that names its own fallback (lane char3d-parts may) keeps it; a glTF part without a url is left out
+  expect(F.normaliseDraw({ parts: [{ slot: "hair", model: { kind: "gltf", url: "modded/looks/a/h.glb" }, fallback: { key: "hair", morphs: ["Hat"] } }, { slot: "beard", model: { kind: "gltf" } }] }).parts)
+    .toEqual([{ slot: "hair", kind: "gltf", model: "mod:modded/looks/a/h.glb", url: "modded/looks/a/h.glb", attach: null, morphs: {}, gradient: "hair", tint: "body", fallback: { key: "hair", morphs: ["Hat"] } }]);
+});
+
+test("hex8: ids as the index writes them, from numbers or hex text; none for 0 and anything else", () => {
+  expect(F.hex8(0xa0000001)).toBe("a0000001");
+  expect(F.hex8(0xc2)).toBe("000000c2");
+  expect(F.hex8("0xC2")).toBe("000000c2");
+  expect(F.hex8(" 00000c2 ")).toBe("000000c2");
+  for (const bad of [0, -1, 1.5, 2 ** 32, "0", "0x", "xyz", "123456789", null, undefined, {}]) expect(F.hex8(bad as any)).toBeNull();
+});
+
+test("gamePartFor: the part a look names, else the game's own hair or beard, else the preset's, under the blend mask; failed models passed over", () => {
+  const cm = makeCubeman();
+  const raw = cm.index as any;
+  const draw = F.normaliseDraw(cm.draw());
+  const hair = draw.parts.find((p: any) => p.slot === "hair");
+  // the preset's hair (its item VC_Hair_Cube -> model hair), with the part's gradient and tint
+  expect(F.gamePartFor(raw, draw, hair)).toEqual({ slot: "hair", kind: "game", model: "hair", morphs: {}, gradient: "hair", tint: "body", source: "preset", item: "VC_Hair_Cube" });
+  // a model that failed already is passed over: nothing left
+  expect(F.gamePartFor(raw, draw, hair, new Set(["hair"]))).toBeNull();
+  // the game's own hair under the look's layer comes first (here an item drawing hair2)
+  const raw2 = { ...raw, items: { ...raw.items, "000000d1": { name: "VC_Hair_Game", slot: "BodyPart_Hair", visualModel: "hair2", visualModels: [], hideMask: [] } } };
+  expect(F.gamePartFor(raw2, { ...draw, gameItems: { hair: "000000d1", beard: null } }, hair)).toMatchObject({ model: "hair2", source: "game", item: "VC_Hair_Game" });
+  // the part's own fallback wins when the art has it
+  expect(F.gamePartFor(raw, draw, { ...hair, fallback: { key: "hair2", morphs: ["Hat"] } })).toMatchObject({ model: "hair2", morphs: { Hat: 1 }, source: "look" });
+  expect(F.gamePartFor(raw, draw, { ...hair, fallback: { key: "nope", morphs: [] } })).toMatchObject({ model: "hair", source: "preset" });
+  // the blend mask picks the item's model for it (FORMAT.md rules 3 and 4): a female look's hair under its mask, and the
+  // morphs the model has among the slot's mask
+  const raw3 = { ...raw, models: { ...raw.models, hair: { ...raw.models.hair, blendShapes: ["Female"] } },
+    items: { ...raw.items, "000000c2": { ...raw.items["000000c2"], visualModels: [{ mask: ["Female"], model: "hair2" }] } } };
+  expect(F.gamePartFor(raw3, { ...draw, mask: ["Female", "Jaw03"] }, hair)).toMatchObject({ model: "hair2", morphs: {} });
+  expect(F.gamePartFor({ ...raw3, items: raw.items }, { ...draw, mask: ["Female"] }, hair)).toMatchObject({ model: "hair", morphs: { Female: 1 } });
+  // no preset, no game item: none
+  expect(F.gamePartFor(raw, { ...draw, preset: null }, hair)).toBeNull();
+  expect(F.gamePartFor(raw, draw, { ...hair, slot: "armourHead" })).toBeNull();
+  // an item part takes the item's own colours
+  const raw4 = { ...raw, items: { ...raw.items, "000000c4": { ...raw.items["000000c4"], tints: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] } } };
+  expect(F.gamePartFor(raw4, draw, { slot: "lowerLegs", kind: "gltf", tint: "item", gradient: null })).toMatchObject({ model: "legs", tint: "item", tints: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] });
+  expect(F.gamePartFor(raw4, draw, { slot: "lowerLegs", kind: "gltf", tint: "body", gradient: null }).tints).toBeUndefined();
 });
 
 test("normaliseArt reads the spike's single-look scene.json, and drawOfSpike its look", () => {
@@ -251,7 +302,7 @@ test("normaliseArt reads the spike's single-look scene.json, and drawOfSpike its
   expect(art.textures).toEqual({});
   const d = F.drawOfSpike(scene);
   expect(d.gender).toBe("female");
-  expect(d.parts).toEqual([{ slot: "head", model: "g-head", morphs: {}, gradient: null, tint: "body" }]);
+  expect(d.parts).toEqual([{ slot: "head", kind: "game", model: "g-head", morphs: {}, gradient: null, tint: "body" }]);
   expect(d.colours.skin).toEqual({ linear: [0.9, 0.6, 0.4] });
   expect(d.colours.hair).toEqual({ gradient: "tex/gradient-hair.png" });
   expect(d.colours.beard).toBeNull();

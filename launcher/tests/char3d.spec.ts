@@ -420,7 +420,7 @@ test("can't draw here: no WebGL2, broken art or a lost context hand the stage ba
   expect(lost).toContain("fail: the WebGL context was lost");
 });
 
-test("scene.model: the stand-in stays while it loads, 'none' fails, mod glTF parts are skipped and the rest is drawn", async ({ page }) => {
+test("scene.model: the stand-in stays while it loads, 'none' fails", async ({ page }) => {
   const cm = makeCubeman();
   const seen = await serve(page, cm);
   await bare(page);
@@ -453,13 +453,38 @@ test("scene.model: the stand-in stays while it loads, 'none' fails, mod glTF par
     try { await cv.ready; return "ready"; } catch (e) { cv.view.dispose(); return (e as Error).message; }
   });
   expect(none).toMatch(/can't draw here: there is no character art/);
-  // a mod's glTF part: not drawn yet (said in the console); the game's parts are
+  // a mod's glTF part: not drawn yet (said in the console: the game's part for its slot, none here); the game's parts are
   const msgs: string[] = [];
   page.on("console", (m) => msgs.push(m.text()));
   const st = await mount(page, cm.draw({ gltf: true }));
   expect(st.parts.map((p: { slot: string }) => p.slot)).not.toContain("armourHead");
   expect(st.parts.length).toBe(6);
-  expect(msgs.join("\n")).toMatch(/mod models \(glTF\) are not drawn yet: armourHead/);
+  expect(st.reports).toEqual([{ slot: "armourHead", part: "mod model modded/looks/hats/hat.glb", why: "mod models (glTF) are not drawn yet", drawn: null }]);
+  expect(msgs.join("\n")).toMatch(/armourHead: mod model modded\/looks\/hats\/hat\.glb not drawn \(mod models \(glTF\) are not drawn yet\); nothing drawn there/);
+});
+
+test("a part that can't be drawn gives way to the game's part and is reported; the rest of the character is drawn", async ({ page }) => {
+  const cm = makeCubeman();
+  await serve(page, cm);
+  await bare(page);
+  const slotOf = (st: any, slot: string) => st.parts.find((p: { slot: string }) => p.slot === slot);
+  // a game model whose file is missing (404) or broken: the preset's part; a broken picture: the material without it;
+  // a missing gradient: the hair drawn without it; every one reported, the view drawn
+  cm.files.delete("geo/hair2.bin");
+  cm.files.set("geo/arm.bin", new Uint8Array([1, 2, 3]));
+  cm.files.set("tex/hair-albedo.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
+  cm.files.delete("grad/c-ash.png");
+  const st = await mount(page, cm.draw({ hair: "hair2" }));
+  expect(slotOf(st, "hair")).toMatchObject({ kind: "game", model: "hair", source: "preset" });
+  expect(slotOf(st, "upperArms")).toBeUndefined();  // the preset's arm is that same broken file: nothing there
+  expect(st.parts.length).toBe(5);
+  const why = Object.fromEntries(st.reports.map((r: { slot: string; part: string; why: string }) => [`${r.slot} ${r.part}`, r.why]));
+  expect(Object.keys(why).sort()).toEqual(["beard beard colour gradient grad/c-ash.png", "beard material cube_hairstyle", "hair model hair2", "hair material cube_hairstyle", "upperArms model arm"].sort());
+  expect(why["hair model hair2"]).toMatch(/404|answered/);
+  expect(why["hair material cube_hairstyle"]).toMatch(/albedo map/);
+  expect(st.uniforms.beardMode).toBe(0);
+  expect(st.ready).toBe(true);
+  await shot(page, "cubeman-fallbacks");
 });
 
 test("in the look editor: the stand-in until the first frame, then the 3D view; the view buttons and turning; a failure brings the stand-in back", async ({ page }) => {
