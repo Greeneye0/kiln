@@ -105,9 +105,12 @@ export const VIEW_NAMES = { body: 'fullBody', head: 'head', eyes: 'eyeColorView'
  *  the game's tiles show them (study 4.2 item 3, spike job 1219-013507). */
 export const YAW_SIGN = -1;
 
-/** The preset tiles frame the character about 1.28 times larger than `presetView` at its fov (study 4.3); lane 6 fits the
- *  exact numbers against the 25 tiles, this is the starting point. */
-export const TILE_ZOOM = 1.28;
+/** The preset tiles' framing against `presetView` (fov 30, distance 2.2, lookAt y 1.47): fitted on the PC by silhouette
+ *  overlap with the game's tiles (dev33/out/char3d-renderer REPORT.md, tests/char3d-real.spec.ts): the fov narrowed by
+ *  1.03 and the camera 0.10 m lower (the head higher in the frame), IoU 0.83-0.91 on p01/p02/p05 against 0.70-0.78 at
+ *  the study's first guess (1.28, 0). Lane 6 refits them over all 25 tiles. */
+export const TILE_ZOOM = 1.03;
+export const TILE_LIFT = -0.1;
 
 /** How far the player may zoom a view: a factor on the creator's camera distance. */
 export const ZOOM_MIN = 0.55;
@@ -135,8 +138,8 @@ export function creatorCamera(view, { centre = true, zoom = 1, height = 1, fovSc
   return { position: [-pos[0], pos[1], pos[2]], target: [-tx, ty, tz], fov };
 }
 
-/** The tile camera: `presetView` tightened to the tiles' framing (study 4.3; lane 6 tunes `zoom` and `lift`). */
-export const tileCamera = (presetView, { zoom = TILE_ZOOM, lift = 0 } = {}) =>
+/** The tile camera: `presetView` framed as the game's preset tiles (TILE_ZOOM, TILE_LIFT). */
+export const tileCamera = (presetView, { zoom = TILE_ZOOM, lift = TILE_LIFT } = {}) =>
   creatorCamera(presetView, { centre: true, fovScale: 1 / zoom, lift });
 
 /** Linear interpolation of two cameras, eased (the creator glides between its views). */

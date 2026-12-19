@@ -6,18 +6,23 @@ import * as THREE from 'three';
 
 /** The stage's tuning. Colours are sRGB hex; positions are in the view's space (the character at the origin facing +z,
  *  the creator's cameras in front of it towards -x). */
+// First pass (lane 2, 12-19, on the PC): exposure, tone mapping, the key's strength and place, the ambient and the rim
+// searched against the game's tiles of presets 1, 2 and 5 (the colour of 16 px cells where both show the character,
+// plus the cells' brightness spread, so contrast counts): error 30.4 -> 18.1 of 255, spread 23/26/22 against the
+// game's 22/31/23. ACES came out too contrasty (spread 33-39) and the Neutral curve too dark and red.
 export const LOOK = Object.freeze({
-  exposure: 1.0,
-  toneMapping: 'aces',
-  // the key: warm pink, from the front above the camera's side
-  key: { color: '#ffc2ae', intensity: 2.5, position: [-1.4, 2.6, 2.4] },
+  exposure: 1.5,
+  toneMapping: 'agx',
+  // the key: warm pink, low from the camera's side (the tiles' lit side)
+  key: { color: '#ffc2ae', intensity: 3, position: [-2.4, 2.0, 1.2] },
   // a cool rim from behind, to part the hair and shoulders from the backdrop
-  rim: { color: '#a8b4ff', intensity: 1.1, position: [1.2, 2.4, -2.6] },
+  rim: { color: '#a8b4ff', intensity: 0.3, position: [1.2, 2.4, -2.6] },
   // the purple ambient: a sky/ground light and the environment's reflections
-  ambient: { sky: '#8a74c4', ground: '#2a2036', intensity: 0.9 },
+  ambient: { sky: '#8a74c4', ground: '#2a2036', intensity: 0.25 },
   env: { top: '#6f5fae', horizon: '#c99ab8', bottom: '#1c1828', intensity: 0.45 },
-  // the backdrop: dark blue mist, lighter behind the character
-  backdrop: { top: '#232a4a', bottom: '#0a0d1a', mist: '#5a5486', mistStrength: 0.55, mistCentre: [0.5, 0.58], mistRadius: 0.62 },
+  // the backdrop: the tiles' dark navy (top and bottom fitted to six tiles' backdrop pixels, mean error 9.7 of 255: their
+  // misty wisps average out), a faint mist behind the shoulders for depth
+  backdrop: { top: '#121129', bottom: '#070c18', mist: '#3a4a8a', mistStrength: 0.08, mistCentre: [0.5, 0.7], mistRadius: 0.45 },
   floor: { radius: 0.55, opacity: 0.45 },
   // the eyes' wet layer over the iris (no cornea mesh in the art)
   cornea: { strength: 0.8, roughness: 0.04 },
@@ -101,9 +106,11 @@ export function buildStage(renderer, scene, look = LOOK) {
   add(floor(look));
   const key = add(new THREE.DirectionalLight(lin(look.key.color), look.key.intensity));
   key.position.set(...look.key.position);
+  key.name = 'key';
   const rim = add(new THREE.DirectionalLight(lin(look.rim.color), look.rim.intensity));
   rim.position.set(...look.rim.position);
-  add(new THREE.HemisphereLight(lin(look.ambient.sky), lin(look.ambient.ground), look.ambient.intensity));
+  rim.name = 'rim';
+  add(new THREE.HemisphereLight(lin(look.ambient.sky), lin(look.ambient.ground), look.ambient.intensity)).name = 'ambient';
   let env = null;
   if (look.env.intensity > 0) {
     env = environment(renderer, look);

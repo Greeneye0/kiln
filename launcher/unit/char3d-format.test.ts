@@ -168,6 +168,37 @@ test("materialDesc: FORMAT.md's material (PBR flags) with the submesh's render f
   expect(F.materialDesc(undefined, ["DoubleSided"]).renderFlags).toEqual(["DoubleSided"]);
 });
 
+test("materialDesc: an empty `flags` and null top-level fields come from the decoded block (per layer: layer 0)", () => {
+  // the shape lane char3d-art's extractor writes today (synthetic values): flags [], constantReflectance null,
+  // texCoordScaling [null, null]; the block has the PbrMaterialFlags bits and every field per layer
+  const m = {
+    guid: "g", name: "synthetic_face_tint", effect: "Pbr", flags: [], tintBits: 3, constantReflectance: null, texCoordScaling: [null, null],
+    albedoVertexColorSwizzle: 255, maps: { albedo: "a" },
+    block: {
+      flags: (1 << 3) | (1 << 5) | (1 << 2),  // SampleAo, EnableContactShadows, EnableGradientMap
+      constantReflectance: [0.47, 0], texCoordScaling: [{ x: 2, y: 3 }, { x: 0, y: 0 }], anisotropyStrength: [0.25, 0],
+      albedoTintShaderData: [{ enableLayerBitMask: 1 }, { enableLayerBitMask: 0 }], multiplyAlbedoVertexColorChannelSwizzle: 255,
+    },
+  };
+  const d = F.materialDesc(m, ["AlphaTested"]);
+  expect(d.pbrFlags).toEqual(["EnableGradientMap", "SampleAo", "EnableContactShadows"]);
+  expect(d.renderFlags).toEqual(["AlphaTested"]);
+  expect(d.tintBits).toBe(3);  // the index's own field first
+  expect(d.texCoordScaling).toEqual([2, 3]);
+  expect(d.constantReflectance).toBe(0.47);
+  expect(d.anisotropyStrength).toBe(0.25);
+  expect(d.multiplyAlbedoVertexColorChannelSwizzle).toBe(255);
+  expect(F.PBR_FLAGS.length).toBe(15);
+  // the block's tint mask when the index has none; a zero scale is not a scale; nothing at all gives the defaults
+  expect(F.materialDesc({ ...m, tintBits: null }).tintBits).toBe(1);
+  expect(F.materialDesc({ ...m, block: { ...m.block, texCoordScaling: [{ x: 0, y: 0 }] } }).texCoordScaling).toEqual([1, 1]);
+  const bare = F.materialDesc({ name: "bare", flags: [], maps: {} });
+  expect([bare.pbrFlags, bare.tintBits, bare.texCoordScaling, bare.constantReflectance, bare.multiplyAlbedoVertexColorChannelSwizzle, bare.anisotropyStrength])
+    .toEqual([[], 0, [1, 1], 0.5, 255, 0]);
+  // named flags win over the block's bits
+  expect(F.materialDesc({ ...m, flags: ["EnableHashedAlpha"] }).pbrFlags).toEqual(["EnableHashedAlpha"]);
+});
+
 test("normaliseDraw reads lane char3d-parts' scene.model: model keys, morph flags, tint bytes, gradients, glTF parts aside", () => {
   const cm = makeCubeman();
   const model = cm.draw({ gender: "female", jaw: true, gltf: true });
@@ -176,8 +207,18 @@ test("normaliseDraw reads lane char3d-parts' scene.model: model keys, morph flag
   const d = F.normaliseDraw(model);
   expect(d.gender).toBe("female");
   expect(d.parts.map((p: any) => p.slot)).toEqual(["chest", "lowerLegs", "upperArms", "head", "beard", "hair"]);
-  expect(d.parts[0]).toEqual({ slot: "chest", model: "chest", morphs: { Female: 1 }, gradient: null });
-  expect(d.parts[4]).toEqual({ slot: "beard", model: "beard", morphs: { Jaw03: 1 }, gradient: "beard" });
+  expect(d.parts[0]).toEqual({ slot: "chest", model: "chest", morphs: { Female: 1 }, gradient: null, tint: "body" });
+  expect(d.parts[4]).toEqual({ slot: "beard", model: "beard", morphs: { Jaw03: 1 }, gradient: "beard", tint: "body" });
+  // whose colours a part takes: lane char3d-parts' `tint` ('item': the starter clothes); without it, armour slots are clothes
+  expect(F.normaliseDraw(cm.draw({ clothes: true })).parts.find((p: any) => p.slot === "lowerLegs").tint).toBe("item");
+  expect(F.normaliseDraw({ parts: [{ slot: "armourLowerBody", model: "t" }, { slot: "chest", model: "c" }, { slot: "hair", model: "h", tint: "item" }] })
+    .parts.map((p: any) => p.tint)).toEqual(["item", "body", "item"]);
+  // an item's own colours (FORMAT.md items[].tints: three RGB byte triples) pass through; anything else is none
+  const legs = (o: any) => F.normaliseDraw(cm.draw(o)).parts.find((p: any) => p.slot === "lowerLegs");
+  expect(legs({ clothes: true, legTints: [[10, 20, 30, 255], [1, 2, 3], [4, 5, 6]] }).tints).toEqual([[10, 20, 30], [1, 2, 3], [4, 5, 6]]);
+  expect(legs({ clothes: true, legTints: [[10, 20, 300], [1, 2, 3], [4, 5, 6]] }).tints).toBeUndefined();
+  expect(legs({ clothes: true, legTints: [[10, 20, 30]] }).tints).toBeUndefined();
+  expect(legs({ clothes: false, legTints: [[10, 20, 30], [1, 2, 3], [4, 5, 6]] }).tints).toBeUndefined();
   expect(d.gltf.map((p: any) => p.slot)).toEqual(["armourHead"]);
   expect(d.colours.skin.bytes).toEqual([242, 153, 107]);
   expect(d.colours.eyebrows.bytes).toEqual([51, 26, 13]);
@@ -189,7 +230,7 @@ test("normaliseDraw reads lane char3d-parts' scene.model: model keys, morph flag
   // no shape: the scale's; the plain form (model keys as strings, morph weights) reads the same
   expect(F.normaliseDraw({ parts: [], scale: [1.1, 1.2, 1.1] }).shape).toEqual({ height: 1.2, width: 1.1 });
   expect(F.normaliseDraw({ parts: [{ slot: "hair", model: "hair", morphs: { Hat: 0.5 } }, { slot: "x", model: "y", hidden: true }], colours: { skin: [0.5, 0.5, 0.5] } }))
-    .toMatchObject({ gender: "male", parts: [{ slot: "hair", model: "hair", morphs: { Hat: 0.5 }, gradient: "hair" }], colours: { skin: { linear: [0.5, 0.5, 0.5] } } });
+    .toMatchObject({ gender: "male", parts: [{ slot: "hair", model: "hair", morphs: { Hat: 0.5 }, gradient: "hair", tint: "body" }], colours: { skin: { linear: [0.5, 0.5, 0.5] } } });
   expect(F.normaliseDraw(null)).toBeNull();
   const art = F.normaliseArt(cm.index);
   expect(F.partsToDraw({ parts: [...d.parts, { slot: "x", model: "nope" }] }, art).missing).toEqual([{ slot: "x", model: "nope" }]);
@@ -198,7 +239,7 @@ test("normaliseDraw reads lane char3d-parts' scene.model: model keys, morph flag
 test("normaliseArt reads the spike's single-look scene.json, and drawOfSpike its look", () => {
   const scene = {
     format: 1, gender: "female", posed: true,
-    colours: { skin: { linear: [0.9, 0.6, 0.4] }, eyebrows: { linear: [0.1, 0.1, 0.1] }, eyes: { linear: [0.2, 0.3, 0.4] }, hair: { gradientFile: "tex/gradient-hair.png" }, beard: { gradient: null } },
+    colours: { skin: { linear: [0.9, 0.6, 0.4] }, eyebrows: { linear: [0.1, 0.1, 0.1] }, eyes: { linear: [0.2, 0.3, 0.4] }, hair: { gradient: "1418838c-b4cd-4aab-932a-6b219c1a900e", gradientFile: "tex/gradient-hair.png" }, beard: { gradient: "50da1f4b-7bba-475c-98e6-397a244ff3ea" } },
     views: { characterCustomizationPregame: { fullBody: { lookAt: { x: -1.1, y: 1, z: 0 }, distance: 4, pitch: 0, yaw: 150, fov: 30 } } },
     parts: [{ slot: "head", modelGuid: "g-head", blendShapes: ["Jaw01"], submeshes: [{ bin: "geo/head.0.bin", streams: {}, material: { name: "m" } }] }],
     textures: [{ role: "albedo", file: "tex/000-albedo.png" }],
@@ -210,7 +251,7 @@ test("normaliseArt reads the spike's single-look scene.json, and drawOfSpike its
   expect(art.textures).toEqual({});
   const d = F.drawOfSpike(scene);
   expect(d.gender).toBe("female");
-  expect(d.parts).toEqual([{ slot: "head", model: "g-head", morphs: {}, gradient: null }]);
+  expect(d.parts).toEqual([{ slot: "head", model: "g-head", morphs: {}, gradient: null, tint: "body" }]);
   expect(d.colours.skin).toEqual({ linear: [0.9, 0.6, 0.4] });
   expect(d.colours.hair).toEqual({ gradient: "tex/gradient-hair.png" });
   expect(d.colours.beard).toBeNull();

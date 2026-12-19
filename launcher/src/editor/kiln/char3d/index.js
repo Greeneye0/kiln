@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The character view's entry: a LookViewport.jsx renderer whose three.js part (CharacterView.js, ~170 KB gzipped with
+// The character view's entry: a LookViewport.jsx renderer whose three.js part (CharacterView.js, 151 KB gzipped with
 // three) loads on the first mount, so the launcher and the editor's other pages never download it.
 //
 //   registerCharacterView(options?) -> unregister()     the newest registered renderer wins (LookViewport.jsx)

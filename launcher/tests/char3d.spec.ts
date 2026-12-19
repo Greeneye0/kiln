@@ -148,6 +148,24 @@ test("the cube-man is drawn: tints on the body and face, the iris, the pose's ar
   near(pts.hand.map((v: number) => v * 1000), [225, 750, 75], 1);
   expect(pts.shoulder[0]).toBeGreaterThan(pts.middle[0]);
   near((await pixelAt(page, [0.3, 0.9, 0.08]))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1)));
+  // the legs as body (skin-tinted), then as the starter trousers (tint 'item'): their own texture, never the skin colour
+  const legSkin = lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1));
+  expect(Math.abs(legSkin[1] - lin255(skinAlbedo)[1])).toBeGreaterThan(20);
+  near((await pixelAt(page, [0.13, 0.33, 0.1]))!, legSkin);
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ clothes: true }));
+  await settle(page, 600);
+  near((await pixelAt(page, [0.13, 0.33, 0.1]))!, lin255(skinAlbedo));
+  near((await pixelAt(page, [0, 1.0, 0.15]))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1)));
+  const legs = await page.evaluate(() => (window as unknown as Win).__cv.view.debug.stats().parts.find((p: { slot: string }) => p.slot === "lowerLegs"));
+  expect(legs.meshes).toEqual(["lowerLegs:cube_body_tint:opaque"]);
+  // the item's own colours when the look carries them (FORMAT.md items[].tints, bytes/255 like the instance's)
+  const own = [[60, 90, 200], [255, 255, 255], [255, 255, 255]];
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ clothes: true, legTints: own }));
+  await settle(page, 600);
+  near((await pixelAt(page, [0.13, 0.33, 0.1]))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], own.map((t) => t.map((b) => b / 255)), 1)));
+  near((await pixelAt(page, [0, 1.0, 0.15]))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1)));
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw());
+  await settle(page, 600);
   // the normals face the camera on the chest (debug normal: view space, z towards the viewer)
   await page.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug("normal"));
   const n = (await pixelAt(page, [0, 1.0, 0.15]))!;

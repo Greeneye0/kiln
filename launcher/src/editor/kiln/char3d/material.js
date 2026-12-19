@@ -7,7 +7,7 @@ import { materialFlags, gradientSlot } from './format.js';
 import { reflectanceToSpecularIntensity } from './maths.js';
 
 /** The debug outputs (written linear, before lighting): the seam check on the PC uses them ("Waiting for the PC"). */
-export const DEBUG_MODES = { albedo: 1, normal: 2, tint: 3, params: 4, uv: 5, alpha: 6 };
+export const DEBUG_MODES = { albedo: 1, normal: 2, tint: 3, params: 4, uv: 5, alpha: 6, vnormal: 7, nmap: 8 };  // vnormal: the skinned vertex normal; nmap: the map's own
 
 /** Replaces `anchor` in `src`, or throws (three moved a chunk). */
 export function patch(src, anchor, by, what = anchor) {
@@ -109,9 +109,11 @@ const METAL = `float metalnessFactor = metalness;
 `;
 // the game's normal maps are two channels: z = sqrt(1 - x^2 - y^2) (BC5 and the RGBA fallback alike)
 const NORMAL_MAPS = `
+if ( kDebug == 7 ) kDebugOut = normal * 0.5 + 0.5;
 #ifdef USE_NORMALMAP_TANGENTSPACE
 	vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
 	mapN = vec3( mapN.xy, sqrt( clamp( 1.0 - dot( mapN.xy, mapN.xy ), 0.0, 1.0 ) ) );
+	if ( kDebug == 8 ) kDebugOut = mapN * 0.5 + 0.5;
 	mapN.xy *= normalScale;
 	normal = normalize( tbn * mapN );
 #endif
@@ -154,9 +156,10 @@ export function passesOf(desc) {
 /**
  * A character material. `desc` the art's material record; `maps` {albedo, normal, params, tint0, tint1, tint2: Texture};
  * `shared` sharedUniforms(); `slot` the part's slot (hair and beard pick their gradient); `look` the view's tuning
- * (stage.js LOOK: the cornea's clearcoat). Textures are the caller's (their pool frees them).
+ * (stage.js LOOK: the cornea's clearcoat); `tints` an item's own three colours (FORMAT.md `items[].tints`: RGB bytes,
+ * used as bytes/255) for its tint layers instead of the character's. Textures are the caller's (their pool frees them).
  */
-export function createMaterial(desc, { maps = {}, shared, slot = '', pass = 'opaque', look = {}, white = null, hasColor = true }) {
+export function createMaterial(desc, { maps = {}, shared, slot = '', pass = 'opaque', look = {}, white = null, hasColor = true, tints = null }) {
   const f = materialFlags(desc);
   const { defines } = definesOf(desc, pass, maps);
   const mat = new THREE.MeshPhysicalMaterial({ roughness: 1, metalness: 1, ior: 1.5, specularIntensity: 1 });
@@ -193,9 +196,12 @@ export function createMaterial(desc, { maps = {}, shared, slot = '', pass = 'opa
     kTransparency: { value: 0 },
   };
   const g = gradientSlot(slot);
+  const itemTint = (i) => ({ value: new THREE.Vector3(...[0, 1, 2].map((k) => (tints[i]?.[k] ?? 255) / 255)) });
   const uniforms = {
     ...own,
-    kTintColor0: shared.kTintColor0, kTintColor1: shared.kTintColor1, kTintColor2: shared.kTintColor2, kInstance: shared.kInstance,
+    ...(tints ? { kTintColor0: itemTint(0), kTintColor1: itemTint(1), kTintColor2: itemTint(2) }
+      : { kTintColor0: shared.kTintColor0, kTintColor1: shared.kTintColor1, kTintColor2: shared.kTintColor2 }),
+    kInstance: shared.kInstance,
     kGrad: g === 'beard' ? shared.kGradBeard : shared.kGradHair,
     kGradMode: g === 'beard' ? shared.kGradModeBeard : shared.kGradModeHair,
     kFlat: g === 'beard' ? shared.kFlatBeard : shared.kFlatHair,

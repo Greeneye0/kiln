@@ -111,10 +111,23 @@ export function parseGeometry(buf, streams, { jointCount = Infinity } = {}) {
 /** PbrMaterialFlags and the submesh's render flags (RenderMaterialFlagMask) as one set. */
 export const materialFlags = (m) => new Set([...(m?.renderFlags ?? []), ...(m?.pbrFlags ?? [])]);
 
+/** keen::PbrMaterialFlags by bit (the block's `flags`, the spike's extract.py PBR_FLAGS). */
+export const PBR_FLAGS = ['EnableDissolve', 'EnableHashedAlpha', 'EnableGradientMap', 'SampleAo', 'SampleOpacity', 'EnableContactShadows',
+  'EnableAnisotropicSpecular', 'FlipBackfaceNormals', 'MultiplyAlphaByVertexAlpha', 'DisableFrostShader', 'DisableSnowShader',
+  'DisableWetnessShader', 'EnableFrostShaderGlitter', 'LegacyTranslucency', 'FoliageTranslucency'];
+const layer0 = (v) => (Array.isArray(v) ? v[0] : v);  // a block field per layer
+const fin = (...xs) => xs.find((x) => typeof x === 'number' && Number.isFinite(x));
+const pairOf = (v) => {
+  if (Array.isArray(v) && v.length >= 2 && typeof v[0] === 'number' && typeof v[1] === 'number' && Number.isFinite(v[0]) && Number.isFinite(v[1])) return [v[0], v[1]];
+  if (v && typeof v === 'object' && Number.isFinite(v.x) && Number.isFinite(v.y)) return [v.x, v.y];
+  return null;
+};
+
 /**
  * A material record -> the one material.js reads: {guid, name, pbrFlags, renderFlags, tintBits, texCoordScaling,
  * constantReflectance, multiplyAlbedoVertexColorChannelSwizzle, anisotropyStrength, maps}. FORMAT.md keeps the render
- * flags on the submesh (`flags`) and the PBR flags on the material (`flags`); the spike has both on the material.
+ * flags on the submesh (`flags`) and the PBR flags on the material (`flags`); the spike has both on the material. Where
+ * the index's own field is empty or null, the decoded `block` (every field per layer: layer 0 is the one drawn) gives it.
  */
 export function materialDesc(m, submeshFlags = null) {
   if (!m) return { pbrFlags: [], renderFlags: submeshFlags ?? [], maps: {} };
@@ -122,13 +135,16 @@ export function materialDesc(m, submeshFlags = null) {
     return submeshFlags?.length ? { ...m, renderFlags: [...new Set([...(m.renderFlags ?? []), ...submeshFlags])] } : m;
   }
   const b = m.block ?? {};
-  const num = (...xs) => xs.find((x) => typeof x === 'number' && Number.isFinite(x));
+  const bits = typeof b.flags === 'number' ? b.flags : null;
+  const pbrFlags = Array.isArray(m.flags) && m.flags.length ? m.flags : bits != null ? PBR_FLAGS.filter((_, i) => (bits >>> i) & 1) : [];
+  const scale = pairOf(m.texCoordScaling) ?? pairOf(Array.isArray(b.texCoordScaling) ? b.texCoordScaling[0] : b.texCoordScaling);
   return {
-    guid: m.guid, name: m.name, effect: m.effect, pbrFlags: m.flags ?? [], renderFlags: submeshFlags ?? [],
-    tintBits: m.tintBits ?? 0, texCoordScaling: m.texCoordScaling ?? [1, 1], constantReflectance: num(m.constantReflectance, 0.5),
-    multiplyAlbedoVertexColorChannelSwizzle: num(m.albedoVertexColorSwizzle, m.multiplyAlbedoVertexColorChannelSwizzle, 255),
-    // the block's field (offset 0x54, the spike's reading) by the names the extractor may give it
-    anisotropyStrength: num(m.anisotropyStrength, b.anisotropyStrength, b.anisotropy, b.anisotropicStrength, 0),
+    guid: m.guid, name: m.name, effect: m.effect, pbrFlags, renderFlags: submeshFlags ?? [],
+    tintBits: fin(m.tintBits, b.albedoTintShaderData?.[0]?.enableLayerBitMask, 0),
+    texCoordScaling: scale && scale[0] > 0 && scale[1] > 0 ? scale : [1, 1],
+    constantReflectance: fin(m.constantReflectance, layer0(b.constantReflectance), 0.5),
+    multiplyAlbedoVertexColorChannelSwizzle: fin(m.albedoVertexColorSwizzle, m.multiplyAlbedoVertexColorChannelSwizzle, b.multiplyAlbedoVertexColorChannelSwizzle, 255),
+    anisotropyStrength: fin(m.anisotropyStrength, layer0(b.anisotropyStrength), b.anisotropy, 0),
     maps: m.maps ?? {},
   };
 }
@@ -194,10 +210,13 @@ export const jointCountOf = (sk) => (sk ? Number(sk.jointCount ?? sk.parents?.le
 // ---- the draw ----
 
 const tintOf = (c) => (Array.isArray(c) ? { linear: c } : c && typeof c === 'object' ? c : null);
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const gradOf = (c) => {
   if (!c || typeof c !== 'object') return null;
-  if (c.gradient) return { gradient: c.gradient };
-  if (c.gradientFile) return { gradient: c.gradientFile };
+  // a file: lane char3d-parts' 'grad/<id>.webp', FORMAT.md's {file}, the spike's gradientFile (its `gradient` is the
+  // colour's gradient resource GUID, not a file)
+  const file = c.gradientFile ?? (typeof c.gradient === 'string' ? (GUID.test(c.gradient) ? null : c.gradient) : c.gradient?.file ?? null);
+  if (file) return { gradient: file };
   if (c.stops) return { stops: c.stops };
   if (c.bytes || c.linear) return { bytes: c.bytes, linear: c.linear };
   return null;
@@ -221,7 +240,15 @@ export function normaliseDraw(d) {
     if (key == null) continue;
     const morphs = Array.isArray(p.morphs) ? Object.fromEntries(p.morphs.map((n) => [n, 1])) : { ...(p.morphs ?? {}) };
     const gradient = p.gradient !== undefined ? p.gradient : p.slot === 'beard' ? 'beard' : p.slot === 'hair' ? 'hair' : null;
-    parts.push({ slot: p.slot, model: String(key), morphs, gradient });
+    // whose colours the part takes: 'body' (the character's skin, eyebrow and eye) or 'item' (the starter clothes: the
+    // item's own, which the art does not carry yet, so none: never the skin's). A look without it: the armour slots
+    // are clothes.
+    const tint = p.tint === 'item' || p.tint === 'body' ? p.tint : /^armour/i.test(String(p.slot ?? '')) ? 'item' : 'body';
+    // an item's own colours (FORMAT.md `items[].tints`: three RGB byte triples, or null when the item sets none)
+    const byte = (b) => Number.isInteger(b) && b >= 0 && b <= 255;
+    const tints = tint === 'item' && Array.isArray(p.tints) && p.tints.length === 3 && p.tints.every((t) => Array.isArray(t) && t.length >= 3 && t.slice(0, 3).every(byte))
+      ? p.tints.map((t) => t.slice(0, 3)) : null;
+    parts.push({ slot: p.slot, model: String(key), morphs, gradient, tint, ...(tints ? { tints } : {}) });
   }
   const c = d.colors ?? d.colours ?? {};
   const sc = Array.isArray(d.scale) ? d.scale : null;

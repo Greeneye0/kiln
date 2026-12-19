@@ -182,7 +182,7 @@ export const GRADIENT_ENDS = { dark: [40, 20, 10], light: [230, 150, 90] };
 /** FORMAT.md `tint`: round(clamp(colour) x 255), the bytes the game puts in the instance. */
 export const tintOf = (c: number[]) => c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255));
 
-export type DrawOptions = { gender?: string; jaw?: boolean; hair?: string | null; beard?: boolean; gltf?: boolean };
+export type DrawOptions = { gender?: string; jaw?: boolean; hair?: string | null; beard?: boolean; gltf?: boolean; clothes?: boolean; legTints?: number[][] | null };
 export type Cubeman = { files: Map<string, Uint8Array>; index: Record<string, unknown>; draw: (o?: DrawOptions) => Record<string, any> };
 
 export function makeCubeman({ bc = false }: { bc?: boolean } = {}): Cubeman {
@@ -291,18 +291,19 @@ export function makeCubeman({ bc = false }: { bc?: boolean } = {}): Cubeman {
   };
   files.set("index.json", new TextEncoder().encode(JSON.stringify(index)));
   /** The look in lane char3d-parts' `scene.model` shape (look-parts.js resolveModel). */
-  const draw = ({ gender = "male", jaw = false, hair = "hair", beard = true, gltf = false }: DrawOptions = {}) => {
-    const part = (slot: string, key: string, morphs: string[] = [], gradient: string | null = null) =>
-      ({ slot, item: `i-${key}`, name: `VC_${key}`, source: "preset", mod: null, gradient, model: { kind: "game", key }, morphs });
+  const draw = ({ gender = "male", jaw = false, hair = "hair", beard = true, gltf = false, clothes = false, legTints = null }: DrawOptions = {}) => {
+    // clothes: the legs are the preset's starter trousers (`tint: 'item'`, the item's own colours: legTints, or none)
+    const part = (slot: string, key: string, morphs: string[] = [], gradient: string | null = null, tint = "body") =>
+      ({ slot, item: `i-${key}`, name: `VC_${key}`, source: "preset", mod: null, gradient, tint, model: { kind: "game", key }, morphs });
     const tint = (c: number[]) => ({ id: 1, source: "preset", bytes: tintOf(c), linear: tintOf(c).map((b) => b / 255), hex: null });
     return {
       format: 1, build: "synthetic", urls: null, body: gender === "female" ? 1 : 0, gender, preset: null,
       mask: [...(gender === "female" ? ["Female"] : []), ...(jaw ? ["Jaw03"] : [])], hidden: [],
       parts: [
-        part("chest", "chest", gender === "female" ? ["Female"] : []), part("lowerLegs", "legs"), part("upperArms", "arm"), part("head", "head"),
+        part("chest", "chest", gender === "female" ? ["Female"] : []), { ...part("lowerLegs", "legs", [], null, clothes ? "item" : "body"), ...(clothes && legTints ? { tints: legTints } : {}) }, part("upperArms", "arm"), part("head", "head"),
         ...(beard ? [part("beard", "beard", jaw ? ["Jaw03"] : [], "beard")] : []),
         ...(hair ? [part("hair", hair, [], "hair")] : []),
-        ...(gltf ? [{ slot: "armourHead", item: "i-hat", name: "a mod hat", source: "mod", mod: "hats", gradient: null, model: { kind: "gltf", url: "modded/looks/hats/hat.glb", attach: "Head" }, morphs: [] }] : []),
+        ...(gltf ? [{ slot: "armourHead", item: "i-hat", name: "a mod hat", source: "mod", mod: "hats", gradient: null, tint: "item", model: { kind: "gltf", url: "modded/looks/hats/hat.glb", attach: "Head" }, morphs: [] }] : []),
       ],
       colors: {
         skin: tint(COLOURS.skin), eyeBrows: tint(COLOURS.eyebrows), eyes: tint(COLOURS.eyes),

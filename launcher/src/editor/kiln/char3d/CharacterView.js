@@ -13,7 +13,7 @@
 //                    default: scene.model (lane char3d-parts; null while scene.modelState is 'loading': the stand-in
 //                    stays; 'none': no art, ctx.fail), else scene.draw, else the spike's own look (its scene.json)
 //   options.look     overrides of stage.js LOOK; options.tintPacking 'linear' | 'srgb' | 'decode' (maths.js tintBytes)
-//   options.debug    null | 'albedo' | 'normal' | 'tint' | 'params' | 'uv' | 'alpha' (material.js DEBUG_MODES)
+//   options.debug    null | 'albedo' | 'normal' | 'vnormal' | 'nmap' | 'tint' | 'params' | 'uv' | 'alpha' (material.js DEBUG_MODES)
 //   options.centre   false keeps the creator's lookAt x/z (its character left of centre on a 16:9 screen)
 //   options.maxPixelRatio (2), options.maxPixels (2.4 M): the drawing buffer's cap (the Deck's APU)
 import * as THREE from 'three';
@@ -129,7 +129,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     active: true, dirty: true, raf: 0, frames: 0, disposed: false, ready: false, readyPending: false,
     width: 0, height: 0, view: null, yaw: 0, zoom: 1, shape: null, cam: null, tween: null,
     gen: 0, artRaw: null, artGen: 0, art: null, draw: null, parts: new Map(), grads: { hair: null, beard: null }, skeletonId: null,
-    stats: { bc: 0, image: 0, fallbacks: 0, builds: 0 },
+    stats: { bc: 0, image: 0, fallbacks: 0, missing: 0, builds: 0 },
   };
   let skeleton = null, bones = [];
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -178,17 +178,30 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
   /** A submesh's material record: the index's (by id, with the submesh's render flags) or the spike's inline one. */
   const materialOf = (sm) => materialDesc(typeof sm.material === 'string' ? s.art.materials[sm.material] : sm.material, sm.flags ?? null);
   const MAP_ROLES = ['albedo', 'normal', 'params', 'tint0', 'tint1', 'tint2'];
+  /** A material without the character's tint layers (its mask maps are not even loaded). */
+  const untinted = (desc) => {
+    const { tint0, tint1, tint2, ...maps } = desc.maps ?? {};
+    return { ...desc, tintBits: 0, maps };
+  };
 
   /** A material and the textures it holds for as long as it lives (released when the pool frees it). */
-  async function makeMaterial(desc, pass, slot, hasColor) {
+  async function makeMaterial(desc, pass, slot, hasColor, tints = null) {
     const maps = {}, held = [];
     try {
       await Promise.all(MAP_ROLES.filter((r) => desc.maps?.[r]).map(async (role) => {
         const srgb = role === 'albedo';
-        held.push(['tex', texKey(desc.maps[role], srgb, false)]);
-        maps[role] = await texture(desc.maps[role], srgb, false);
+        const key = texKey(desc.maps[role], srgb, false);
+        try {
+          maps[role] = await texture(desc.maps[role], srgb, false);
+          held.push(['tex', key]);
+        } catch (e) {
+          // a texture this GPU can't take and has no picture for, or a missing file: drawn without that map
+          texPool.release(key);
+          s.stats.missing++;
+          console.warn(`Character view: ${desc.name ?? 'a material'} is drawn without its ${role} map.`, e);
+        }
       }));
-      const mat = createMaterial(desc, { maps, shared: U, slot, pass, look, white, hasColor });
+      const mat = createMaterial(desc, { maps, shared: U, slot, pass, look, white, hasColor, tints });
       mat.userData.kilnTextures = held;
       return mat;
     } catch (e) {
@@ -232,16 +245,21 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
       // a model of another skeleton than the pose's (none today: every VC_ model is the player's) is drawn unposed
       const ownSkeleton = !model.skeleton || !s.skeletonId || model.skeleton === s.skeletonId;
       const gslot = part.gradient === 'beard' ? 'beard' : 'hair';
+      const item = part.tint === 'item';
+      const tints = item ? part.tints ?? null : null;
+      const who = item ? (tints ? `item:${tints.flat().join(',')}` : 'item') : 'body';
       for (let i = 0; i < geos.length; i++) {
         const sm = model.submeshes[i], geo = geos[i];
-        const desc = materialOf(sm);
+        // the starter clothes take the item's own colours in the game, never the character's: its `tints` when the
+        // look carries them, else none (the item sets none, or they are not passed): no tint layers, the texture as is
+        const desc = item && !tints ? untinted(materialOf(sm)) : materialOf(sm);
         const hasColor = !!geo.getAttribute('color');
         const id = typeof sm.material === 'string' ? sm.material : desc.guid ?? desc.name ?? `${part.model}#${i}`;
         const flags = [...(sm.flags ?? [])].sort().join(',');
         for (const pass of passesOf(desc)) {
-          const mk = `${s.artGen}:${id}|${flags}|${pass}|${gslot}|${hasColor ? 'c' : ''}`;
+          const mk = `${s.artGen}:${id}|${flags}|${pass}|${gslot}|${hasColor ? 'c' : ''}|${who}`;
           held.push(['mat', mk]);
-          const mat = await matPool.get(mk, () => makeMaterial(desc, pass, gslot, hasColor));
+          const mat = await matPool.get(mk, () => makeMaterial(desc, pass, gslot, hasColor, tints));
           const skinned = !!geo.getAttribute('skinIndex') && !!skeleton && ownSkeleton && !s.art.posed && !s.draw?.posed;
           const mesh = skinned ? new THREE.SkinnedMesh(geo, mat) : new THREE.Mesh(geo, mat);
           if (skinned) mesh.bind(skeleton, new THREE.Matrix4());
@@ -401,8 +419,9 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
         colourState(draw.colours),
         ...[...want].map(async ([slot, p]) => {
           const cur = s.parts.get(slot);
-          if (cur && cur.model === p.model && cur.artGen === s.artGen && cur.gradient === p.gradient) return;
-          built.set(slot, { model: p.model, artGen: s.artGen, gradient: p.gradient, ...(await buildPart(p, jointCount)) });
+          const who = `${p.tint}:${p.tints ? p.tints.flat().join(',') : ''}`;
+          if (cur && cur.model === p.model && cur.artGen === s.artGen && cur.gradient === p.gradient && cur.who === who) return;
+          built.set(slot, { model: p.model, artGen: s.artGen, gradient: p.gradient, who, ...(await buildPart(p, jointCount)) });
           s.stats.builds++;
         }),
       ]);
@@ -547,6 +566,8 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
       camera: s.cam, uniforms: { skin: U.kTintColor0.value.toArray(), eyebrows: U.kTintColor1.value.toArray(), eyes: U.kTintColor2.value.toArray(), hairMode: U.kGradModeHair.value, beardMode: U.kGradModeBeard.value },
     }),
     setDebug(mode) { U.kDebug.value = DEBUG_MODES[mode] ?? 0; invalidate(); },
+    /** An explicit camera {position, target, fov} (maths.js tileCamera's, a close-up) until the next view change. */
+    setCamera(c) { s.tween = null; s.cam = c; applyCamera(c); invalidate(); },
     /** Draws now and reads the drawing buffer (bottom-left origin, device pixels), for tests and the PC's seam check. */
     readPixels(x, y, w = 1, h = 1) {
       renderer.render(scene3, camera);

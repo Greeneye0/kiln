@@ -110,7 +110,7 @@ export function probeMaterial(cases) {
  * set(patch)}. The look goes in as the editor gives it: `scene.model` (lane char3d-parts), `modelState` 'ready'; pass
  * `scene` to start elsewhere (model null and modelState 'loading', say).
  */
-export function mountFixture(host, { base = '/char3d-fixture/', draw, scene = {}, options = {} } = {}) {
+export function mountFixture(host, { base = '/char3d-fixture/', index = 'index.json', draw, scene = {}, options = {} } = {}) {
   const log = [];
   let ready;
   const readyP = new Promise((res, rej) => { ready = { res, rej }; });
@@ -120,7 +120,7 @@ export function mountFixture(host, { base = '/char3d-fixture/', draw, scene = {}
     fail: (e) => { log.push(`fail: ${e?.message ?? e}`); ready.rej(e); },
   };
   let current = { model: draw ?? null, modelState: draw ? 'ready' : 'loading', view: 'body', yaw: 0, ...scene };
-  const view = mountCharacterView(host, current, ctx, { art: artSource({ base }), ...options });
+  const view = mountCharacterView(host, current, ctx, { art: artSource({ base, index }), ...options });
   view.resize(host.clientWidth, host.clientHeight, window.devicePixelRatio || 1);
   view.update(current);
   const set = (patch) => { current = { ...current, ...patch }; view.update(current); return current; };

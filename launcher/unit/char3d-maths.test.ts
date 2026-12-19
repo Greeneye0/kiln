@@ -108,10 +108,12 @@ test("creator cameras: the yaw sign -1, x mirrored, the panel centred, zoom and 
   const head = { lookAt: { x: 0, y: 1.6, z: 0 }, distance: 3.8, pitch: -8.1, yaw: 159.5, fov: 12 };
   expect(M.creatorCamera(head, { height: 1.2 }).target[1]).toBeCloseTo(1.92, 9);
   expect(M.creatorCamera(head, { height: 0.9 }).target[1]).toBeCloseTo(1.44, 9);
-  // the tile camera: fov narrowed by 1.28 (tan of the half angle), same place
+  // the tile camera: fov narrowed by TILE_ZOOM (tan of the half angle), the camera moved by TILE_LIFT (same direction)
   const tile = M.tileCamera(v);
   expect(Math.tan((tile.fov * Math.PI) / 360)).toBeCloseTo(Math.tan((30 * Math.PI) / 360) / M.TILE_ZOOM, 9);
-  close(tile.position, M.creatorCamera(v).position);
+  const plain = M.creatorCamera(v);
+  close(tile.position, plain.position.map((x: number, i: number) => x + (i === 1 ? M.TILE_LIFT : 0)));
+  close(tile.target, plain.target.map((x: number, i: number) => x + (i === 1 ? M.TILE_LIFT : 0)));
 });
 
 test("zoom limits and the camera glide", () => {
