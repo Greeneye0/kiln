@@ -32,7 +32,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// Bump when the output changes: art made by an older recipe shows as outdated.
-pub const RECIPE: u32 = 1;
+pub const RECIPE: u32 = 2;
 /// The data contract's version (`index.json` `format`).
 pub const FORMAT: u32 = 1;
 pub const INDEX: &str = "index.json";

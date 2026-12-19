@@ -192,19 +192,24 @@ implements it):
                    "effect": "Pbr", "flags": ["..."] /* RenderMaterialFlagMask names */ } ] }
 ```
 **Group**: `{ "vertexCount": n, "streams": { name: Stream }, "morphs": { shapeName: Stream } }`.
-**Stream**: `{ "offset": bytes, "count": elements, "type": "f32" | "u16" | "u8", "size": components, "normalized": bool }`
-→ `new BufferAttribute(new Float32Array|Uint16Array|Uint8Array(file, offset, count * size), size, normalized)`.
+**Stream**: `{ "offset": bytes, "count": elements, "type": "f32" | "f16" | "i16" | "u16" | "u8", "size": components,
+"normalized": bool }` → three.js: f32 `new BufferAttribute(new Float32Array(file, offset, count * size), size)`; f16
+`Float16BufferAttribute` over a `Uint16Array` (or turn the halves into f32 on load); i16 normalized
+`new BufferAttribute(new Int16Array(...), size, true)` (value / 32767); u16 and u8 over `Uint16Array` / `Uint8Array`.
+Recipe 2 (the compact encodings below; recipe 1 had every float stream f32 and `joints` u16): nothing the game holds
+is lost. `uv` and the morphs are the game's own half floats; normals and tangents have 10 bits per component in the
+game (steps of 2/1023), and i16 steps of 1/32767 are 64 times finer.
 
 | stream | type × size | notes |
 |---|---|---|
 | `position` | f32 × 3 | metres, mirrored |
-| `normal` | f32 × 3 | unit, mirrored |
-| `tangent` | f32 × 4 | xyz mirrored, w = handedness already negated |
-| `uv` | f32 × 2 | the game's (origin top-left, as the textures are stored: no flip; three.js `flipY = false`) |
+| `normal` | i16 × 3, normalized | unit, mirrored |
+| `tangent` | i16 × 4, normalized | xyz mirrored, w = handedness already negated (±1 exactly) |
+| `uv` | f16 × 2 | the game's halves, bits unchanged (origin top-left, as the textures are stored: no flip; three.js `flipY = false`) |
 | `color` | u8 × 4, normalized | the vertex colour RGBA (hair: rgb × albedo, alpha × alpha with MultiplyAlphaByVertexAlpha) |
-| `joints` | u16 × 4 | skeleton joint indices (already through `skinningMap`) |
+| `joints` | u8 × 4 | skeleton joint indices (already through `skinningMap`); u16 × 4 for a skeleton past 256 joints |
 | `weights` | u8 × 4, normalized | the game's bytes (they sum to 255) |
-| morph `<shape>` | f32 × 3 | position deltas, mirrored; only shapes with data in this group (a missing one = zeros) |
+| morph `<shape>` | f16 × 3 | position deltas, the game's halves, x mirrored by the sign bit; only shapes with data in this group (a missing one = zeros) |
 
 A stream is absent when the model has no such data (rigid models: no `joints`/`weights`). Offsets are 4-byte aligned.
 

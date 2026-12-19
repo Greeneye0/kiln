@@ -132,6 +132,19 @@ impl Bin {
         v.iter().for_each(|x| self.bytes.extend_from_slice(&x.to_le_bytes()));
         Stream { offset, count: v.len() / size, ty: "u16", size, normalized: false }
     }
+    /// Half floats as their bits: the game's own (copied, or with the sign flipped), so nothing is lost.
+    pub fn f16s(&mut self, v: &[u16], size: usize) -> Stream {
+        let offset = self.start();
+        v.iter().for_each(|x| self.bytes.extend_from_slice(&x.to_le_bytes()));
+        Stream { offset, count: v.len() / size, ty: "f16", size, normalized: false }
+    }
+    /// Unit values (normals, tangents) as normalized i16: round(x * 32767), steps of 1/32767, far finer than the
+    /// game's 10 bits per component.
+    pub fn snorm16s(&mut self, v: &[f32], size: usize) -> Stream {
+        let offset = self.start();
+        v.iter().for_each(|x| self.bytes.extend_from_slice(&((x.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes()));
+        Stream { offset, count: v.len() / size, ty: "i16", size, normalized: true }
+    }
     pub fn u8s(&mut self, v: &[u8], size: usize, normalized: bool) -> Stream {
         let offset = self.start();
         self.bytes.extend_from_slice(v);
@@ -275,7 +288,7 @@ pub fn geometry(d: &Value, data: &[u8], id8: &dyn Fn(&[u8; 16]) -> String) -> Re
                                     [-n[0] / l, n[1] / l, n[2] / l]
                                 })
                                 .collect();
-                            js.insert("normal".into(), bin.f32s(&v, 3).json());
+                            js.insert("normal".into(), bin.snorm16s(&v, 3).json());
                         }
                         "tangent" => {
                             let v: Vec<f32> = u32s()
@@ -285,14 +298,14 @@ pub fn geometry(d: &Value, data: &[u8], id8: &dyn Fn(&[u8; 16]) -> String) -> Re
                                     [-t[0] / l, t[1] / l, t[2] / l, if t[3] < 0.0 { 1.0 } else { -1.0 }]
                                 })
                                 .collect();
-                            js.insert("tangent".into(), bin.f32s(&v, 4).json());
+                            js.insert("tangent".into(), bin.snorm16s(&v, 4).json());
                         }
                         "color" => {
                             js.insert("color".into(), bin.u8s(b, 4, true).json());
                         }
                         _ => {
-                            let v: Vec<f32> = b.chunks_exact(4).flat_map(|c| [h16(&c[0..2]), h16(&c[2..4])]).collect();
-                            js.insert("uv".into(), bin.f32s(&v, 2).json());
+                            let v: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                            js.insert("uv".into(), bin.f16s(&v, 2).json());
                         }
                     }
                 }
@@ -305,7 +318,13 @@ pub fn geometry(d: &Value, data: &[u8], id8: &dyn Fn(&[u8; 16]) -> String) -> Re
                         joints.extend(c[..4].iter().map(|&i| smap.get(i as usize).copied().unwrap_or(0)));
                         weights.extend_from_slice(&c[4..8]);
                     }
-                    js.insert("joints".into(), bin.u16s(&joints, 4).json());
+                    // the player skeleton has 104 joints: one byte each (u16 for a skeleton past 256)
+                    let small: Option<Vec<u8>> = joints.iter().map(|&j| u8::try_from(j).ok()).collect();
+                    let js_joints = match small {
+                        Some(j) => bin.u8s(&j, 4, false),
+                        None => bin.u16s(&joints, 4),
+                    };
+                    js.insert("joints".into(), js_joints.json());
                     js.insert("weights".into(), bin.u8s(&weights, 4, true).json());
                 }
                 let mut morphs = Map::new();
@@ -313,14 +332,15 @@ pub fn geometry(d: &Value, data: &[u8], id8: &dyn Fn(&[u8; 16]) -> String) -> Re
                     let bso = m.get("blendShapeByteOffset").usize().unwrap_or(0);
                     for (si, sn) in shape_names.iter().enumerate() {
                         let b = slice(bstart + bso + si * n * 6, n * 6, "blendShapeData")?;
-                        let v: Vec<f32> = b
+                        // the game's half floats, x mirrored by its sign bit
+                        let v: Vec<u16> = b
                             .chunks_exact(6)
                             .flat_map(|c| {
-                                let h = |i: usize| f16(u16::from_le_bytes([c[i], c[i + 1]]));
-                                [-h(0), h(2), h(4)]
+                                let h = |i: usize| u16::from_le_bytes([c[i], c[i + 1]]);
+                                [h(0) ^ 0x8000, h(2), h(4)]
                             })
                             .collect();
-                        morphs.insert(sn.clone(), bin.f32s(&v, 3).json());
+                        morphs.insert(sn.clone(), bin.f16s(&v, 3).json());
                     }
                 }
                 vertices += n;

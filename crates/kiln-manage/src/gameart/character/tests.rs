@@ -642,10 +642,15 @@ fn read_index(dest: &Path) -> Json {
     serde_json::from_slice(&std::fs::read(dest.join(INDEX)).unwrap()).unwrap()
 }
 
+/// A float stream's values as a reader of the contract sees them: f32, f16, or normalized i16.
 fn f32s(bin: &[u8], s: &Json) -> Vec<f32> {
     let (o, n) = (s["offset"].as_u64().unwrap() as usize, (s["count"].as_u64().unwrap() * s["size"].as_u64().unwrap()) as usize);
-    assert_eq!(s["type"], "f32");
-    bin[o..o + 4 * n].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
+    match (s["type"].as_str().unwrap(), s["normalized"].as_bool().unwrap()) {
+        ("f32", false) => bin[o..o + 4 * n].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect(),
+        ("f16", false) => bin[o..o + 2 * n].chunks_exact(2).map(|c| super::mesh::f16(u16::from_le_bytes([c[0], c[1]]))).collect(),
+        ("i16", true) => bin[o..o + 2 * n].chunks_exact(2).map(|c| (i16::from_le_bytes([c[0], c[1]]) as f32 / 32767.0).max(-1.0)).collect(),
+        (t, nm) => panic!("not a float stream: {t} normalized {nm}"),
+    }
 }
 
 fn close(a: &[f32], b: &[f32]) -> bool {
@@ -750,8 +755,16 @@ fn extracts_the_tiny_creator_into_the_contract() {
     assert_eq!((c["type"].as_str(), c["normalized"].as_bool()), (Some("u8"), Some(true)));
     let co = c["offset"].as_u64().unwrap() as usize;
     assert_eq!(&bin[co..co + 4], &[10, 20, 30, 40]);
+    // the compact encodings: the game's halves for uv and morphs, normalized i16 for unit vectors, a byte per joint
+    let ty = |s: &Json| (s["type"].as_str().unwrap().to_string(), s["normalized"].as_bool().unwrap());
+    assert_eq!(ty(&grp["streams"]["position"]), ("f32".into(), false));
+    assert_eq!(ty(&grp["streams"]["normal"]), ("i16".into(), true));
+    assert_eq!(ty(&grp["streams"]["tangent"]), ("i16".into(), true));
+    assert_eq!(ty(&grp["streams"]["uv"]), ("f16".into(), false));
+    assert_eq!(ty(&grp["morphs"]["Female"]), ("f16".into(), false));
+    assert_eq!(ty(&grp["streams"]["joints"]), ("u8".into(), false));
     let jo = grp["streams"]["joints"]["offset"].as_u64().unwrap() as usize;
-    assert_eq!(u16::from_le_bytes([bin[jo], bin[jo + 1]]), 1, "through skinningMap");
+    assert_eq!(bin[jo], 1, "through skinningMap");
     let wo = grp["streams"]["weights"]["offset"].as_u64().unwrap() as usize;
     assert_eq!(&bin[wo..wo + 4], &[255, 0, 0, 0]);
     let sm = &m["submeshes"][0];
