@@ -1609,6 +1609,25 @@ void kiln355_a_mod_root_is_never_taken_and_starts_its_section() {
     repair::Plan plan;
     CHECK(repair_plan_for(p.list, ids, lvs, 256, &plan) && plan.strip.empty());
     CHECK(!shadow_login_waits(p.list, ids, lvs, 256));
+    {
+        // A save that holds the root's id (a node an older version of the mod let players take): the join neither waits on it nor
+        // strips a game node for it; the guard's strip moves it out of the list (a shadow id) and migrate drops it (cost 0: nothing
+        // was paid, and no level is kept anywhere)
+        uint32_t sids[256];
+        uint8_t slv[256];
+        p.read_arrays(sids, slv);
+        int free_slot = -1;
+        for (int i = 0; i < 256 && free_slot < 0; ++i)
+            if (!sids[i]) free_slot = i;
+        CHECK(free_slot >= 0);
+        sids[free_slot] = kModRoot;
+        slv[free_slot] = 0x20;
+        CHECK(!shadow_login_waits(p.list, sids, slv, 256));
+        CHECK(repair_plan_for(p.list, sids, slv, 256, &plan) && plan.strip.empty());
+        CHECK(is_shadow(kModRoot));
+        CHECK(migrate(p.list, kModRoot, slv[free_slot]));
+        CHECK(t_level(KILN_WORLD_SERVER, kPlayer, kModRoot, &lv, nullptr) == KILN_OK && lv == 0);
+    }
     set_tree({}, native_nodes());
     CHECK(repair_plan_for(p.list, ids, lvs, 256, &plan) && plan.strip.size() == 1 && ids[plan.strip[0]] == kAfterEvasion);
     set_tree({}, {});
