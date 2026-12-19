@@ -333,6 +333,7 @@ const HEAD_ITEM: u8 = 10;
 const HAIR_ITEM: u8 = 11;
 const ARMOUR_ITEM: u8 = 13;
 const BROKEN_ITEM: u8 = 15;
+const NPC_ITEM: u8 = 16;
 const HEAD_M: u8 = 20;
 const HEAD_F: u8 = 21;
 const HAIR_MODEL: u8 = 22;
@@ -551,7 +552,7 @@ fn fixture(db: &TypeDb) -> Fixture {
             ("eyeBrowColorPresetId", id(0x444)), ("references", refs(chest)),
         ])
     };
-    let coll = s(vec![("presets", a(vec![preset(id_of(&guid(60)) as u64, "Male", guid(BROKEN_ITEM)), preset(0x1234, "Female", ZERO)]))]);
+    let coll = s(vec![("presets", a(vec![preset(id_of(&guid(60)) as u64, "Male", guid(BROKEN_ITEM)), preset(0x1234, "Female", guid(NPC_ITEM))]))]);
     add(T_COLLECTION, super::guid_of(COLLECTION), &coll, &mut res);
 
     // items
@@ -567,6 +568,8 @@ fn fixture(db: &TypeDb) -> Fixture {
     add(T_ITEM, guid(12), &it("VC_Dummy_Head", "BodyPart_Head", guid(HEAD_M), vec![], &[], &[]), &mut res);
     add(T_ITEM, guid(ARMOUR_ITEM), &it("Armor_T0_Starter_Chest", "Armor_UpperBody", guid(MISSING_MODEL), vec![], &["BodyPart_Chest"], &["NoArmor"]), &mut res);
     add(T_ITEM, guid(BROKEN_ITEM), &it("VC_Body_Broken", "BodyPart_Chest", guid(BROKEN_MODEL), vec![], &[], &[]), &mut res);
+    // an NPC preset's own clothes: not art (only the creator presets' are)
+    add(T_ITEM, guid(NPC_ITEM), &it("Vanity_TX_Npc_Chest", "BodyPart_Chest", guid(98), vec![], &[], &[]), &mut res);
 
     // models
     add(T_MODEL, guid(HEAD_M), &head_model("char_head_male", head_h, SKIN_MAT), &mut res);
@@ -598,7 +601,8 @@ fn fixture(db: &TypeDb) -> Fixture {
         ("skinToJointMatrices", a(vec![m43(0.0), m43(-1.0)])),
         ("jointCount", u(2)),
         ("defaultPose", a(vec![q4(0.0, 0.0, 0.0, 1.0), q4(0.0, 0.0, 0.0, 1.0), q4(0.0, 0.0, 0.0, 0.0), q4(0.0, 1.0, 0.0, 0.0), q4(1.0, 1.0, 1.0, 0.0), q4(1.0, 1.0, 1.0, 0.0)])),
-        ("defaultPoseJoints", a(vec![pose([0.0; 3]), pose([0.0, 1.0, 0.0])])),
+        // padded past the joint count, as the game pads it to a multiple of 4
+        ("defaultPoseJoints", a(vec![pose([0.0; 3]), pose([0.0, 1.0, 0.0]), pose([0.0; 3])])),
     ]);
     add(T_HIERARCHY, guid(SKELETON), &skel, &mut res);
     res.push(Res { guid: super::guid_of(IDLE_MALE), type_hash: th(T_CLIP), part: 0, data: tiny_clip(anim::hierarchy_hash(&[1, 2])) });
@@ -698,8 +702,13 @@ fn extracts_the_tiny_creator_into_the_contract() {
     assert_eq!(ix["items"][id8(&guid(ARMOUR_ITEM))]["hideMask"][0], "BodyPart_Chest");
     assert_eq!(ix["itemNames"]["VC_Hair_Bun"], id8(&guid(HAIR_ITEM)));
     assert!(ix["itemNames"].get("Sword").is_none() && ix["itemNames"].get("VC_Dummy_Head").is_none());
+    assert!(ix["itemNames"].get("Vanity_TX_Npc_Chest").is_none(), "an NPC preset's clothes are not extracted");
+    assert_eq!(presets[1]["parts"]["chest"], id8(&guid(NPC_ITEM)), "but the NPC preset still names them");
     assert_eq!(ix["partSlots"][2]["part"], "beard");
     assert_eq!(ix["partSlots"][2]["mask"].as_array().unwrap().len(), 17);
+    let upper = ix["partSlots"].as_array().unwrap().iter().find(|s| s["part"] == "armourUpperBody").unwrap();
+    assert_eq!((upper["mask"].clone(), upper["shield"].as_bool()), (serde_json::json!(["Female", "Tight", "ArmsTight01"]), Some(true)));
+    assert_eq!(ix["partSlots"][0]["shield"], false);
 
     // models: the head decoded right-handed with skin and morph; the broken and the missing model are problems
     let models = ix["models"].as_object().unwrap();
@@ -770,6 +779,7 @@ fn extracts_the_tiny_creator_into_the_contract() {
     // skeleton and the still pose (the male clip); the female clip is missing: a problem, no pose
     let sk = &ix["skeletons"][id8(&guid(SKELETON))];
     assert_eq!((sk["jointCount"].as_u64(), sk["parents"].clone()), (Some(2), serde_json::json!([-1, 0])));
+    assert_eq!(sk["rest"].as_array().unwrap().len(), 2, "the padding is dropped");
     assert_eq!(sk["hierarchyHash"], format!("{:016x}", anim::hierarchy_hash(&[1, 2])));
     let ib: Vec<f32> = sk["inverseBind"][1].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
     assert!(close(&ib[12..15], &[0.0, -1.0, 0.0]));
@@ -959,9 +969,15 @@ fn real_client_character() {
     let ix = read_index(&out);
     let n = |k: &str| ix[k].as_object().map_or(0, |m| m.len());
     println!("presets {} models {} materials {} textures {} skeletons {} poses {}", ix["presets"].as_array().unwrap().len(), n("models"), n("materials"), n("textures"), n("skeletons"), n("poses"));
+    let c = |k: &str| info.counts.get(k).copied().unwrap_or(0);
+    println!("ktx2 {} MB, webp {} MB, geo {} MB, total {} MB", c("ktx2Bytes") / 1_000_000, c("webpBytes") / 1_000_000, c("geoBytes") / 1_000_000, info.bytes / 1_000_000);
+    for p in ix["problems"].as_array().unwrap() {
+        println!("problem: {}", p.as_str().unwrap_or(""));
+    }
     assert_eq!(ix["presets"].as_array().unwrap().iter().filter(|p| p["number"].as_u64() != Some(0)).count(), 25);
-    assert!(n("models") >= 130, "the study counted 140");
-    assert_eq!(n("poses"), 2);
+    assert!(n("models") >= 140, "the study counted 140 VC_ models");
+    assert_eq!((n("skeletons"), n("poses")), (1, 2), "the player skeleton and both still poses");
+    assert!(info.bytes < 400_000_000, "the VC_ set and the creator's starter clothes: about 300 MB");
 }
 
 use std::path::PathBuf;

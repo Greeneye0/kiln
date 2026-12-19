@@ -79,9 +79,10 @@ impl Default for CharacterOptions {
     }
 }
 
-/// The preset parts and the model choice's slot masks (docs/re/building.md 3.2 step 3; the spike's `SLOT_MASK`):
-/// (part = `CharacterPreset.references` field, the hideMask name that hides it, the slot mask).
 const JAWS: [&str; 16] = ["Jaw01", "Jaw02", "Jaw03", "Jaw04", "Jaw05", "Jaw06", "Jaw07", "Jaw08", "Jaw09", "Jaw10", "Jaw11", "Jaw12", "Jaw13", "Jaw14", "Jaw15", "Jaw16"];
+/// The preset parts and the model choice's slot masks (docs/re/building.md "Per frame" step 3; the spike's `SLOT_MASK`):
+/// (part = `CharacterPreset.references` field, the hideMask name that hides it). The slot mask is [`slot_mask`], plus
+/// `Shield` on the [`SHIELD_PARTS`] unless the worn item's own hideMask names `Shield` (client 0xe8fe00).
 const PARTS: [(&str, Option<&str>); 19] = [
     ("head", Some("BodyPart_Head")),
     ("hair", Some("BodyPart_Hair")),
@@ -104,12 +105,14 @@ const PARTS: [(&str, Option<&str>); 19] = [
     ("armourFeet", None),
 ];
 
+/// The parts whose slot mask also takes `Shield` unless the item hides the shield.
+const SHIELD_PARTS: [&str; 2] = ["armourUpperBody", "armourArms"];
+
 fn slot_mask(part: &str) -> Vec<&'static str> {
     match part {
         "hair" => vec!["Female", "Hat", "Hood"],
         "beard" => std::iter::once("Female").chain(JAWS).collect(),
-        "armourUpperBody" => vec!["Female", "Tight", "ArmsTight01", "Shield"],
-        "armourArms" => vec!["Female", "Shield"],
+        "armourUpperBody" => vec!["Female", "Tight", "ArmsTight01"],
         "armourLowerBody" => vec!["Female", "NoArmor", "LegsBeltTight", "LegsFeetTight", "LegsFeetTight01"],
         _ => vec!["Female"],
     }
@@ -381,6 +384,12 @@ fn skeleton(g: &Game, id: &str, v: &Value, raw: &[u8]) -> Result<Skel> {
         rest.pos.push(v3(j.get("position")).ok_or_else(|| bad("defaultPoseJoints"))?);
         rest.scl.push(v3(j.get("scale")).ok_or_else(|| bad("defaultPoseJoints"))?);
     }
+    // the game pads the default joints to a multiple of 4 (102 joints, 104 entries): the first n are the joints'
+    if rest.rot.len() > n {
+        rest.rot.truncate(n);
+        rest.pos.truncate(n);
+        rest.scl.truncate(n);
+    }
     if parents.len() != n || inverse_bind.len() != n || rest.rot.len() != n {
         return Err(bad(&format!("{n} joints, {} parents, {} inverse binds, {} default joints", parents.len(), inverse_bind.len(), rest.rot.len())));
     }
@@ -626,7 +635,9 @@ fn build(kfc: &Kfc, types: &TypeDb, staging: &Path, o: &CharacterOptions, game: 
         for (part, _) in PARTS {
             if refs.has(part) {
                 let g = refs.get(part).guid().unwrap_or([0; 16]);
-                if g != [0; 16] {
+                // the creator presets' starter clothes are art (owner decision 4: the creator look); an NPC preset's
+                // own clothes are not (its VC_ body parts are, as every VC_ item)
+                if g != [0; 16] && number > 0 {
                     wanted_items.insert(g);
                 }
                 parts.insert(part.into(), json!(id8(&g)));
@@ -920,7 +931,7 @@ fn build(kfc: &Kfc, types: &TypeDb, staging: &Path, o: &CharacterOptions, game: 
         }
         None => mesh::BLEND_SHAPES.iter().map(|x| x.0.to_string()).collect(),
     };
-    let part_slots: Vec<Json> = PARTS.iter().map(|(part, hide)| json!({"part": part, "hide": hide, "mask": slot_mask(part)})).collect();
+    let part_slots: Vec<Json> = PARTS.iter().map(|(part, hide)| json!({"part": part, "hide": hide, "mask": slot_mask(part), "shield": SHIELD_PARTS.contains(part)})).collect();
     counts.insert("colors".into(), colors.len() as u64);
     counts.insert("models".into(), model_index.len() as u64);
     counts.insert("materials".into(), material_index.len() as u64);
