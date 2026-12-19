@@ -184,6 +184,39 @@ test("mod colours: skin drawn exactly; hair through its Base colour's gradient (
   expect(P.colorDistance([255, 0, 0], [0, 0, 0])).toBe((512 + 127) * 255 * 255);
 });
 
+test("mod hair colours take the game colour Kiln.Visuals gives them: a hair kind's Base, any other kind the nearest", () => {
+  const hairs = catalog.lists.hair as { id: number; swatch: string }[];
+  const skins = catalog.lists.skin as { id: number }[];
+  const raw = syntheticModLooks();
+  raw.colors.push(
+    // an eye colour with a Base, used as a hair colour: ModLooks.BaseOf is not asked, the nearest hair colour is
+    { id: "7f00c010", key: "character-looks:sea", mod: "character-looks", kind: "Eyes", color: `#${hairs[7].swatch}`, base: `0x${P.hex8(hairs[4].id)}` } as any,
+    // a hair colour whose Base is a colour without a gradient (a skin colour): that Base, and no gradient, as the game
+    { id: "7f00c011", key: "character-looks:ash", mod: "character-looks", kind: "Hair", color: "#808080", base: `0x${P.hex8(skins[0].id)}` } as any,
+    // a hair colour whose Base the character art lacks: said, and the bytes' colour drawn
+    { id: "7f00c012", key: "character-looks:lost", mod: "character-looks", kind: "Beard", color: "#808080", base: "0x0badc0de" } as any,
+  );
+  const ml = P.readModLooks(raw);
+  const base = lookOf(1);
+  const m = P.resolveModel({ look: { ...base, hairColor: 0x7f00c010, beardColor: 0x7f00c011 }, base, mods: { hairColor: 0x7f00c010, beardColor: 0x7f00c011 } }, index, ml);
+  expect(m.colors.hair).toMatchObject({ id: hairs[7].id, source: "mod", gradient: gradientFile(P.hex8(hairs[7].id)) });
+  expect(m.colors.beard).toMatchObject({ id: skins[0].id, source: "mod", gradient: null, hex: "#808080" });
+  expect(m.fallbacks).toEqual([]);
+  const lost = P.resolveModel({ look: { ...base, beardColor: 0x7f00c012 }, base, mods: { beardColor: 0x7f00c012 } }, index, ml);
+  expect(lost.colors.beard).toMatchObject({ id: base.beardColor, source: base.beardColor ? "fallback" : "none" });
+  expect(lost.fallbacks).toEqual([{ what: "beardColor", why: "mod-base-unknown", detail: "0badc0de" }]);
+  // the nearest is searched in the creator's list order (ties to the earlier), not in the order of the colours' keys: an
+  // all-digit id ("12345678") comes first among an object's keys, and must not win a tie it comes later in the list for
+  const ix = syntheticIndex();
+  const twin = P.hex8(hairs[2].id);
+  ix.colors["12345678"] = { ...ix.colors[twin], kinds: ["hair"], gradient: { file: "grad/12345678.webp", size: [256, 1], srgb: true } };
+  ix.lists.hair.push("12345678");
+  expect(Object.keys(ix.colors)[0]).toBe("12345678");
+  const tie = P.resolveModel({ look: { ...base, hairColor: 0x7f00c003 }, base, mods: { hairColor: 0x7f00c003 } }, P.readIndex(ix),
+    P.readModLooks({ colors: [{ id: "7f00c003", kind: "Hair", color: `#${hairs[2].swatch}`, base: null }] }));
+  expect(tie.colors.hair.id).toBe(hairs[2].id);
+});
+
 test("a mod hairstyle's glTF: the female and hood files by the same rule, its own morphs, the gradient of the hair colour", () => {
   const base = lookOf(4); // female, Preset 04
   const look = { ...base, hair: MOD.hairGltf };

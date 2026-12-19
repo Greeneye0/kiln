@@ -21,10 +21,11 @@
 //    (`AppearancePrefix`); the instance gets the colour registry's RGBA8 (study 3.5: the colour as bytes, linear reading).
 //    Hair and beard: a non-zero colour id draws through that colour's 256x1 gradient (`GradientLookup`); 0 draws none.
 //  - Mod looks (Kiln's look layer; Kiln.Visuals AppearanceRuntime.EntryFor, char-3-looks): a mod skin, eyebrow or eye
-//    colour is drawn exactly (a recolour: its "#rrggbb" bytes); a mod hair or beard colour is drawn AS THE GAME DRAWS IT
-//    TODAY (owner decision 3): through its Base colour's gradient, else the game's hair colour (with a gradient) nearest
-//    to it (CharacterCatalog.Nearest, redmean). A mod hairstyle, beard or body part is its glTF (WornLook.Model, its
-//    female file and fit variants) or the game item it is `Like`. A mod look this launcher can't find (mod not installed,
+//    colour is drawn exactly (a recolour: its "#rrggbb" bytes, ColorsData.Keen); a mod hair or beard colour is drawn AS THE
+//    GAME DRAWS IT TODAY (owner decision 3), through a game colour's gradient: a hair or beard kind colour's Base, else
+//    (and for a colour of any other kind) the game's hair colour with a gradient nearest to it (ModLooks.BaseOf,
+//    CharacterCatalog.Nearest: redmean, ties to the earlier in the creator's list). A mod hairstyle, beard or body part is
+//    its glTF (WornLook.Model, its female file and fit variants) or the game item it is `Like`. A mod look this launcher can't find (mod not installed,
 //    no glTF, unknown id) falls back to what the game's own bytes hold (`base`), then the preset's: never a blank slot.
 //  - Body size (Kiln's look layer `Shape`): the root's scale is (width, height, width) (`visuals.body_scale`).
 /** keen::BlendShapeFlags, in the game's order (tools/kfc/kfc/mesh.py BLEND_SHAPES). */
@@ -131,6 +132,7 @@ const clamp01 = (x) => Math.min(1, Math.max(0, Number(x) || 0));
  *   models   {modelId: {guid, name, file, blendShapes: [flag name], ...}}: the renderer reads the rest itself
  *   colors   {colorId: {kinds: [list], tint: [r,g,b] bytes, color: [r,g,b] floats | {red, green, blue, intensity}, ui:
  *             [r,g,b] (0..1, sRGB) | swatch: '#rrggbb', gradient: {file} | file | colorGradient (a GUID, the study's) | null}}
+ *   lists    {skin, hair, eyes, eyebrows, hairstyles, beards: [id]}: the creator's lists in its order
  */
 export function readIndex(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -194,9 +196,13 @@ export function readIndex(raw) {
     const body = p.body === 0 || p.body === 1 ? p.body : g === 'female' ? 0 : g === 'male' ? 1 : null;
     presets.set(id, { id, n: Number(p.number ?? p.n) || 0, body, parts, colors: cols });
   }
+  const lists = {};
+  for (const [k, v] of Object.entries(raw.lists && typeof raw.lists === 'object' ? raw.lists : {})) {
+    if (Array.isArray(v)) lists[k] = v.map(idOf).filter((x) => x);
+  }
   const build = raw.game?.build ?? raw.build ?? raw.gameBuild ?? null;
   return { format: raw.format ?? null, build: build == null ? null : String(build), items, byName, models, colors, presets,
-    views: raw.views ?? null, urls: null, raw };
+    lists, views: raw.views ?? null, urls: null, raw };
 }
 
 // ---- mods' looks (installed mods; `kiln blocks` reports read by kiln-manage modded looks) ----
@@ -459,12 +465,14 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     if (!got) got = fromGame(presetColor(colorKey[f]), 'preset');
     colors[f] = got ?? { id: 0, source: 'none', bytes: [255, 255, 255], linear: [1, 1, 1], hex: null };
   }
-  // the game's hair colours with a gradient, for a mod colour without a Base (CharacterCatalog.Nearest)
+  // the game's hair colour with a gradient nearest to a mod colour (CharacterCatalog.Nearest): the creator's hair list in
+  // its order (ties go to the earlier), else every colour of the hair kind
   const nearestHair = (rgb) => {
+    const hairList = index.lists?.hair?.length ? index.lists.hair.map((id) => index.colors.get(id)).filter(Boolean)
+      : [...index.colors.values()].filter((c) => !c.kinds || c.kinds.some((k) => /hair/i.test(k)));
     let best = null, d = Infinity;
-    for (const c of index.colors.values()) {
+    for (const c of hairList) {
       if (!c.gradient || !c.swatch) continue;
-      if (c.kinds && !c.kinds.some((k) => /hair/i.test(k))) continue;
       const x = colorDistance(c.swatch, rgb);
       if (x < d) { d = x; best = c; }
     }
@@ -482,11 +490,15 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
     else {
       const m = modBy('color', mods.colors, v);
       if (m?.color) {
-        // owner decision 3: drawn as the game draws it today, its Base colour's gradient (else the nearest)
-        const b = (m.base && index.colors.get(m.base)?.gradient ? index.colors.get(m.base) : null) ?? nearestHair(m.color);
+        // owner decision 3, as Kiln.Visuals draws it today (AppearanceRuntime.EntryFor, ModLooks.BaseOf): a hair or beard
+        // colour's Base, else (and for a colour of another kind) the nearest game hair colour; that colour's gradient (a
+        // Base without one draws none, as GradientLookup misses in the game)
         const mod = { color: toHex(m.color), tips: toHex(m.tips ?? m.color), mod: m.mod };
-        got = b ? { id: b.id, source: 'mod', gradient: b.gradient, hex: toHex(m.color), mod } : null;
-        if (!got) note(f, 'mod-no-base', typeof v === 'string' ? v : hex8(v));
+        const own = m.kind === 'hair' || m.kind === 'beard';
+        const b = own && m.base ? index.colors.get(m.base) ?? null : nearestHair(m.color);
+        if (b) got = { id: b.id, source: 'mod', gradient: b.gradient, hex: toHex(m.color), mod };
+        else if (own && m.base) note(f, 'mod-base-unknown', hex8(m.base));
+        else note(f, 'mod-no-base', typeof v === 'string' ? v : hex8(v));
       } else note(f, m ? 'mod-undrawable' : typeof v === 'string' ? 'mod-missing' : 'unknown', typeof v === 'string' ? v : hex8(v));
       if (!got && base[f]) got = game(base[f], 'fallback');
       if (!got) got = { id: 0, source: 'none', gradient: null, hex: null };
