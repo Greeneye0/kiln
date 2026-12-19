@@ -48,6 +48,8 @@ async function mount(page: Page, draw: unknown, options: Record<string, unknown>
 const stats = (page: Page) => page.evaluate(() => (window as unknown as Win).__cv.view.debug.stats());
 const frames = async (page: Page) => (await stats(page)).frames as number;
 const settle = (page: Page, ms = 400) => page.waitForTimeout(ms);
+/** Waits until the view has the look it was last given on its stage (the view's own signal: a fixed wait loses to a slow fetch). */
+const drawn = (page: Page) => page.evaluate(() => (window as unknown as Win).__cv.view.debug.drawn());
 /** The pixel bytes where a point of the character shows (debug: one synchronous frame, then the read). */
 const pixelAt = (page: Page, p: number[]) => page.evaluate((p) => {
   const d = (window as unknown as Win).__cv.view.debug;
@@ -153,7 +155,7 @@ test("the cube-man is drawn: tints on the body and face, the iris, the pose's ar
   expect(Math.abs(legSkin[1] - lin255(skinAlbedo)[1])).toBeGreaterThan(20);
   near((await pixelAt(page, [0.13, 0.33, 0.1]))!, legSkin);
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ clothes: true }));
-  await settle(page, 600);
+  await drawn(page);
   near((await pixelAt(page, [0.13, 0.33, 0.1]))!, lin255(skinAlbedo));
   near((await pixelAt(page, [0, 1.0, 0.15]))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1)));
   const legs = await page.evaluate(() => (window as unknown as Win).__cv.view.debug.stats().parts.find((p: { slot: string }) => p.slot === "lowerLegs"));
@@ -161,11 +163,11 @@ test("the cube-man is drawn: tints on the body and face, the iris, the pose's ar
   // the item's own colours when the look carries them (FORMAT.md items[].tints, bytes/255 like the instance's)
   const own = [[60, 90, 200], [255, 255, 255], [255, 255, 255]];
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ clothes: true, legTints: own }));
-  await settle(page, 600);
+  await drawn(page);
   near((await pixelAt(page, [0.13, 0.33, 0.1]))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], own.map((t) => t.map((b) => b / 255)), 1)));
   near((await pixelAt(page, [0, 1.0, 0.15]))!, lin255(M.tintAlbedo(skinAlbedo, [1, 0, 0], [skin, brows, eyes], 1)));
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw());
-  await settle(page, 600);
+  await drawn(page);
   // the normals face the camera on the chest (debug normal: view space, z towards the viewer)
   await page.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug("normal"));
   const n = (await pixelAt(page, [0, 1.0, 0.15]))!;
@@ -197,7 +199,7 @@ test("the hair and beard colours come from their gradients; morphs, gender and s
   // morphs: Female on the chest, Jaw03 on the beard; the female still pose
   const before = await stats(page);
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ gender: "female", jaw: true }));
-  await settle(page);
+  await drawn(page);
   const after = await stats(page);
   expect(after.textures.builds).toBe(before.textures.builds);  // nothing rebuilt
   const m = await page.evaluate(() => ({ chest: (window as unknown as Win).__cv.view.debug.morphs("chest"), beard: (window as unknown as Win).__cv.view.debug.morphs("beard"),
@@ -209,7 +211,7 @@ test("the hair and beard colours come from their gradients; morphs, gender and s
   near(m.hand.map((v: number) => v * 1000), [0.3 + 0.6 * Math.cos(ang) - -0.075 * Math.sin(ang), 1.35 + 0.6 * Math.sin(ang) + -0.075 * Math.cos(ang), 0.075].map((v) => v * 1000), 1);
   // a body size: the body scales from the feet; the body view steps back for a taller one
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: { ...d, shape: { height: 1.2, width: 1.1 }, scale: [1.1, 1.2, 1.1] } }), cm.draw());
-  await settle(page);
+  await drawn(page);
   const sized = await stats(page);
   expect(sized.shape).toEqual({ height: 1.2, width: 1.1 });
   const dist = (c: { position: number[]; target: number[] }) => Math.hypot(...c.position.map((v, i) => v - c.target[i]));
@@ -228,7 +230,7 @@ test("a colour pick or a turn draws one frame; a hairstyle builds once and comes
   const d = cm.draw();
   d.colors = { ...d.colors, skin: { ...d.colors.skin, bytes: tintOf([0.4, 0.25, 0.15]) } };
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), d);
-  await settle(page);
+  await drawn(page);
   const st1 = await stats(page);
   expect(st1.frames).toBe(f0 + 1);
   expect(st1.textures.builds).toBe(st0.textures.builds);
@@ -237,18 +239,18 @@ test("a colour pick or a turn draws one frame; a hairstyle builds once and comes
   // a hairstyle: one build and its files; back to the first one: from the pool, no file read again
   const reqs = seen.length;
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ hair: "hair2" }));
-  await settle(page);
+  await drawn(page);
   expect((await stats(page)).textures.builds).toBe(st0.textures.builds + 1);
   expect(seen.slice(reqs)).toEqual(["geo/hair2.bin"]);
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw());
-  await settle(page);
+  await drawn(page);
   const st3 = await stats(page);
   expect(st3.textures.builds).toBe(st0.textures.builds + 2);
   expect(seen.length).toBe(reqs + 1);  // the first hair's geometry, material and textures were still in the pool
   expect(st3.parts.find((p: { slot: string }) => p.slot === "hair").model).toBe("hair");
   // no beard: the slot goes, and nothing else is rebuilt
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ beard: false }));
-  await settle(page);
+  await drawn(page);
   expect((await stats(page)).parts.map((p: { slot: string }) => p.slot)).not.toContain("beard");
   // idle textures within a byte budget (options.idleTextureBytes): with none, the head's own textures go with it (read
   // again when it comes back); within the default, they stay
@@ -258,10 +260,10 @@ test("a colour pick or a turn draws one frame; a hairstyle builds once and comes
     await page.evaluate(() => (window as unknown as Win).__cv.view.dispose());
     await mount(page, cm.draw(), budget === null ? {} : { idleTextureBytes: budget });
     await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), noHead);
-    await settle(page);
+    await drawn(page);
     const n = seen.length;
     await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw());
-    await settle(page);
+    await drawn(page);
     expect(seen.slice(n).filter((p) => p.startsWith("tex/")).sort(), `budget ${budget}`).toEqual(again);
     expect((await stats(page)).parts.map((p: { slot: string }) => p.slot)).toContain("head");
   }
@@ -349,7 +351,7 @@ test("dispose frees every GPU object the view made, and the canvas", async ({ pa
   expect(st.programs).toBeGreaterThan(0);
   // swap a hairstyle and a colour so pooled and released resources exist too
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ hair: "hair2", gender: "female" }));
-  await settle(page);
+  await drawn(page);
   const out = await page.evaluate(() => {
     const w = window as unknown as Win;
     const v = w.__cv.view;
@@ -576,7 +578,7 @@ test("mod models (glTF): a rigid hat on its joint with its morph, a skinned slee
   // the female look: the hat's "female" target (any case) lifts it 0.05 m; nothing is read again
   const n0 = seen.length;
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ gltf: true, modArm: true, gender: "female" }));
-  await settle(page);
+  await drawn(page);
   const after = await page.evaluate(() => ({ hat: (window as unknown as Win).__cv.view.debug.skinnedPoint("armourHead", 0), morphs: (window as unknown as Win).__cv.view.debug.morphs("armourHead") }));
   near(after.hat.map((v: number) => v * 1e4), [hat[0], hat[1] + MOD_HAT.morph, hat[2]].map((v) => v * 1e4), 1);
   expect(after.morphs).toEqual([{ Female: 1 }]);  // the target's name in the game's spelling
@@ -589,6 +591,9 @@ test("mod models (glTF): a rigid hat on its joint with its morph, a skinned slee
 test("a part that can't be drawn gives way to the game's part and is reported; the rest of the character is drawn", async ({ page }) => {
   const cm = makeCubeman();
   const seen = await serve(page, cm);
+  // the mod loader's chunk arrives late (a busy runner's first fetch of it took longer than a fixed wait on win1): what is
+  // read is the look once drawn, however long that takes
+  await page.route("**/char3d/gltf.js*", async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
   const msgs: string[] = [];
@@ -600,7 +605,7 @@ test("a part that can't be drawn gives way to the game's part and is reported; t
   for (let i = 0; i < MOD_EVIL.length; i++) {
     const url = `modded/looks/evil/m${i}.gltf`;
     await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ modHair: url }));
-    await settle(page, 500);
+    await drawn(page);
     const st = await stats(page);
     expect(slotOf(st, "hair"), url).toMatchObject({ kind: "game", model: "hair", source: "preset" });
     expect(st.parts.length).toBe(6);
@@ -614,7 +619,7 @@ test("a part that can't be drawn gives way to the game's part and is reported; t
   expect(msgs.join("\n")).toMatch(/Character view: hair: .* not drawn \(.*refused\); drawing the game's model hair/);
   // a mod sleeve bound to another pose than the skeleton's (the cook refuses it): the preset's arm
   await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ modArm: "off" }));
-  await settle(page, 500);
+  await drawn(page);
   let st = await stats(page);
   expect(slotOf(st, "upperArms")).toMatchObject({ kind: "game", model: "arm", source: "preset" });
   expect(st.reports.find((x: { slot: string }) => x.slot === "upperArms")?.why).toMatch(/not where the character's skeleton has it/);
