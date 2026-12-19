@@ -457,7 +457,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_body_physics.h:59",
-        "native/services/visuals/body_physics.cpp:594",
+        "native/services/visuals/body_physics.cpp:595",
         "native/services/visuals/visuals.cpp:1482",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
@@ -490,7 +490,7 @@
         {
           "symbol": "body/ShapeBuilder",
           "mode": "steer",
-          "at": "native/services/visuals/body_physics.cpp:433"
+          "at": "native/services/visuals/body_physics.cpp:434"
         }
       ],
       "writes": [
@@ -507,7 +507,7 @@
             "body/collider.flags",
             "body/collider.mirror_flag"
           ],
-          "at": "native/services/visuals/body_physics.cpp:325"
+          "at": "native/services/visuals/body_physics.cpp:326"
         }
       ],
       "api": [
@@ -519,7 +519,7 @@
       "evidence": [
         "sigdb/symbols/server.d/body-physics.json:1",
         "native/services/visuals/body_physics.cpp:298",
-        "native/services/visuals/body_physics.cpp:612",
+        "native/services/visuals/body_physics.cpp:613",
         "native/services/visuals/body_physics_core.h:366",
         "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:496"
       ],
@@ -551,7 +551,7 @@
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "steer",
-          "at": "native/services/visuals/body_physics.cpp:465"
+          "at": "native/services/visuals/body_physics.cpp:466"
         }
       ],
       "writes": [
@@ -567,7 +567,7 @@
             "keen::ecs::MovementColliderConfig.maxStepHeightVoxels",
             "keen::ecs::MovementColliderConfig.maxStepHeightProps"
           ],
-          "at": "native/services/visuals/body_physics.cpp:348"
+          "at": "native/services/visuals/body_physics.cpp:349"
         }
       ],
       "api": [
@@ -578,9 +578,9 @@
         "KilnBodyPhysicsApi.set_shapes"
       ],
       "evidence": [
-        "native/services/visuals/body_physics.cpp:333",
-        "native/services/visuals/body_physics.cpp:384",
-        "native/services/visuals/body_physics.cpp:646",
+        "native/services/visuals/body_physics.cpp:334",
+        "native/services/visuals/body_physics.cpp:385",
+        "native/services/visuals/body_physics.cpp:647",
         "native/services/visuals/body_physics_core.h:461"
       ],
       "confidence": "checked",
@@ -609,7 +609,7 @@
         {
           "symbol": "body/CameraEvaluateProfile",
           "mode": "steer",
-          "at": "native/services/visuals/body_physics.cpp:499"
+          "at": "native/services/visuals/body_physics.cpp:500"
         }
       ],
       "writes": [
@@ -624,7 +624,7 @@
             "body/camera.local_z",
             "body/camera.distance"
           ],
-          "at": "native/services/visuals/body_physics.cpp:362"
+          "at": "native/services/visuals/body_physics.cpp:363"
         }
       ],
       "api": [
@@ -635,8 +635,8 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/body-camera.json:1",
-        "native/services/visuals/body_physics.cpp:356",
-        "native/services/visuals/body_physics.cpp:660",
+        "native/services/visuals/body_physics.cpp:357",
+        "native/services/visuals/body_physics.cpp:661",
         "native/services/visuals/body_physics_core.h:507"
       ],
       "confidence": "checked",

@@ -303,11 +303,12 @@ void on_shape_builder_before(gf::visuals::bodyShapeBuilder::BeforeEvent& ev) {
         return;
     if (!g_is_dedicated_server) {
         const uintptr_t w = reinterpret_cast<uintptr_t>(ev.world);
+        const uintptr_t sw = g_server_collider_world.load(std::memory_order_acquire);
         if (t_server_collider_depth > 0) {
-            if (w >= kMinUserAddr) g_server_collider_world.store(w, std::memory_order_release);
-        } else {
-            const uintptr_t sw = g_server_collider_world.load(std::memory_order_acquire);
-            if (!sw || w != sw) return;
+            // every worker runs this: write the shared line only when the server world is new
+            if (w >= kMinUserAddr && w != sw) g_server_collider_world.store(w, std::memory_order_release);
+        } else if (!sw || w != sw) {
+            return;
         }
     }
     uint32_t entity = 0;
