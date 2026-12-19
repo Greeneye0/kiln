@@ -4,7 +4,10 @@ Read and change the local player's game actions at the point where the game clie
 after its key bindings, controller mapping and menu handling, before the simulation and the input message use it. So a
 mod gets rebinding, controllers and the game's own menu rules for free, and nothing polls the keyboard (no
 `GetAsyncKeyState`). A mod can press or release an action for one input sample, or let Kiln repeat a press at an
-interval: hold-to-repeat attacks, a bow that releases itself when fully drawn, in a few lines.
+interval: hold-to-repeat attacks, a bow that releases itself when fully drawn, in a few lines. Since 0.2.0-dev.33.18 a mod
+can also **play** the player's combat inputs from its own code ([Plays](#plays-since-020-dev3318)): presses of any length,
+holds with a real release (a heavy attack, a charged special), a dodge in a direction, the action bar's slot, each with
+its own result, and, when it asks, while the game window is not in front.
 
 **Since Kiln 0.2.0-dev.31.30 (mod API 0.2.28).** Asked for by the Combat And Attack Tweaks author (its "Hold to Light
 Attack" sites 19 and 20 and its user32 polling become Kiln's; [porting note](../modding/catt-porting-input.md)). Bound on
@@ -15,14 +18,19 @@ tests and C# tests over a stand-in table cover it. Tell us what you see.
 Kiln provides the mechanism; which actions to press, when and how often is the mod's choice. Players see nothing new
 without a mod that uses it.
 
+**Plays, unfocused subscriptions and `Special`: since 0.2.0-dev.33.18** (kiln#351, v3 of the table). Bound on clients
+27054636 and later (the movement stick: sigdb `client.movement_input`); plays without a direction also on 26430625. **Not
+checked in a real game yet:** read-only sigdb tests of the six supported clients, host tests of the rules (ASan, UBSan,
+TSan) and C# tests over a stand-in table cover it.
+
 | Layer | Where |
 |---|---|
-| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v2, in-core; v2's `hold` since 0.2.0-dev.32.16) |
+| C table | `native/core/abi/services/kiln_client_game_input.h` (`kiln.client.game_input` v3, in-core; v2's `hold` since 0.2.0-dev.32.16; v3's `subscribe2`, `play` and `play_step` since 0.2.0-dev.33.18) |
 | Native | `native/core/src/services/client_game_input.cpp` (rules), `client_game_input_service.cpp` (hooks, gates, table), `client_input.cpp` / `client.cpp` (the shared observation link) |
-| Managed | `managed/services/Kiln.Client/GameInput.cs`: `GameInput`, `GameAction`, `GameInputSample`, `GameInputHandler` |
-| sigdb | `sigdb/symbols/client.d/client-input.json` (`client.input_observation`), `client-game-input.json` (`client.game_input_sites`), `client-actionbar.json` (`client.actionbar_input`, since 0.2.0-dev.32.16) |
+| Managed | `managed/services/Kiln.Client/GameInput.cs`: `GameInput`, `GameAction`, `GameInputSample`, `GameInputHandler`; since 0.2.0-dev.33.18 `GameInputOptions`, `GameInputGate`, `GameInputPlayer`, `GameInputResult`, `GameInputRefusal` |
+| sigdb | `sigdb/symbols/client.d/client-input.json` (`client.input_observation`), `client-game-input.json` (`client.game_input_sites`), `client-actionbar.json` (`client.actionbar_input`, since 0.2.0-dev.32.16), `client-movement.json` (`client.movement_input`, since 0.2.0-dev.33.18) |
 | Game side | [docs/re/game-input.md](../../re/game-input.md) |
-| Tests | `native/core/tests/test-client-game-input.sh` (asan, tsan), `test-caps.sh`; `tools/sigport/tests/test_client_game_input.py`, `test_client_actionbar_input.py`; `managed/tests/Kiln.Api.Tests/GameInputTests.cs` |
+| Tests | `native/core/tests/test-client-game-input.sh` (asan, tsan), `test-caps.sh`; `tools/sigport/tests/test_client_game_input.py`, `test_client_actionbar_input.py`, `test_client_play_input.py`; `managed/tests/Kiln.Api.Tests/GameInputTests.cs` |
 
 ## C#
 
@@ -57,10 +65,14 @@ var autoRelease = GameInput.OnSample((ref GameInputSample s) =>
 | `GameInputSample.BowFullyDrawn` | a bow draw has reached its effective charge duration (`ActionSpeed` included) |
 | `GameInputSample.IsHeld(action)` | the action as the game sampled it, before any handler |
 | `GameInputSample.Press(action)` / `Release(action)` | down / up for this sample; the later call wins, also across handlers (they run in the order they subscribed); only inside the sample's own handler call |
+| `GameInputSample.Gate` | `GameInputGate` of this sample: `Open`, or `Unfocused` at a sample only `WhileUnfocused` handlers see. Since 0.2.0-dev.33.18 |
+| `GameInput.OnSample(handler, options)` | `OnSample` with `GameInputOptions`: `WhileUnfocused` also runs the handler (and writes its presses) while the game window is not in front; every other gate still closes it. `None` is `OnSample(handler)`. Since 0.2.0-dev.33.18 |
+| `GameInput.Play(options = None)` | a `GameInputPlayer` for this mod ([Plays](#plays-since-020-dev3318)); dispose it to end it. Since 0.2.0-dev.33.18 |
 
-`OnSample` and `Repeat` throw `InvalidOperationException` on a dedicated server, where the row is off, outside mod code,
-when the mod is unloading, or with 64 subscriptions (both kinds together) already; `Repeat` throws
-`ArgumentOutOfRangeException` for a value that is not a `GameAction`.
+`OnSample`, `Repeat` and `Play` throw `InvalidOperationException` on a dedicated server, where the row is off, outside
+mod code, when the mod is unloading, or with 64 subscriptions (all kinds together) already; `Repeat` throws
+`ArgumentOutOfRangeException` for a value that is not a `GameAction`, `OnSample(handler, options)` and `Play` for a value
+that is not a `GameInputOptions`.
 
 ## The actions
 
@@ -78,6 +90,7 @@ clear the family.
 | `Interact` | `ContextualAction` | `ContextualAction_Tap`, `_Hold` | interact (E) |
 | `Sneak` (since 0.2.0-dev.32.37, `KILN_GAME_ACTION_SNEAK` 6) | `Sneak` | - | sneak (the key as held, before the game's own toggle setting; character flight sinks while it is held) |
 | `Sprint` (since 0.2.0-dev.33.4, `KILN_GAME_ACTION_SPRINT` 7) | `Sprint` | - | sprint (the key as held; character flight is faster while it is held) |
+| `Special` (since 0.2.0-dev.33.18, `KILN_GAME_ACTION_SPECIAL` 8) | `SpecialAbility` | `SpecialAbility_Tap`, `_Hold` | the held weapon's special |
 
 A press written for one sample has no `_Hold`: the game's heavy attack comes from holding, so one-sample presses are
 light attacks. The list may grow (append only). `Sneak`'s and `Sprint`'s bits are named, not numbered: `PlayerInputType` bits 55
@@ -100,12 +113,19 @@ local gameplay path, from Kiln's existing input state read at each client world 
 Without kiln.ui's screen state (kiln-ui.dll missing or its feature `ui.screens` off on the build) handlers never run
 (kiln.log says so once). The gates are read one step before the sample.
 
+**While unfocused (since 0.2.0-dev.33.18).** A handler subscribed with `GameInputOptions.WhileUnfocused`, and a player
+made with it, also run when focus is the only closed gate (`GameInputSample.Gate` reads `Unfocused` there; only those
+handlers are asked, repeats are not). The opt-in is per subscription or player and any mod may ask; what runs is the
+mod's own code, never the keyboard's: `Repeat`, holds, subscriptions without the flag and every Kiln key handler bound to
+a real key keep the focus gate.
+
 ## Stale presses
 
 When the game skips its input writer for a step (blocked input), its input message still sends the record as last
 written. Kiln clears the bits it pressed itself before that message copies the record, when the record, the local
 player, the client session and the whole digital word are still as Kiln left them and the message is for a later step.
-Always on; a mod never handles it.
+Always on; a mod never handles it. It covers plays too: a play's down bits, direction and slot are taken back out of
+that message, and its steps that were down answer `Skipped`.
 
 ## Multiplayer
 
@@ -144,6 +164,92 @@ table member is `hold` (below). What a hold can keep:
 Holds count toward the 64 subscriptions. On a closed gate (a game menu, Kiln's UI, no focus) nothing is held. **Not checked
 in a real game yet** (read-only sigdb tests on the four clients and host tests cover it).
 
+## Plays (since 0.2.0-dev.33.18)
+
+A `GameInputPlayer` (`GameInput.Play()`) plays the local player's actions from a mod's own code. Each call queues one
+step and returns a `Task<GameInputResult>` that completes once, off the game's main thread, when the step is decided.
+
+```csharp
+using System.Numerics;
+using Kiln;
+
+using var player = GameInput.Play();
+
+// A heavy attack: hold past the game's hold time (0.25 s for the main hand), then let go.
+var heavy = player.Hold(GameAction.PrimaryAttack);
+await Task.Delay(400);
+await player.Release(GameAction.PrimaryAttack);
+var held = await heavy;                         // the hold's answer comes when it ends
+if (!held.Ok) Log.Info($"heavy attack: {held.Reason}");
+
+// A dodge to the left (the movement stick held left while Evade is down), then the third hotbar slot.
+await player.Press(GameAction.Dodge, new Vector2(-1f, 0f), samples: 2);
+await player.SelectSlot(2);
+```
+
+| Member | Does |
+|---|---|
+| `Press(action, samples = 1)` | down for `samples` samples (1..36000; one sample is one client world step, about 1/60 s), then up at the next one; answered at the up sample |
+| `Press(action, direction, samples = 1)` | the same with the movement stick held toward `direction` while it is down (below) |
+| `Hold(action)` / `Hold(action, direction)` | down from the next sample until this player's `Release(action)`; answered when the hold ends (`Ok` when a `Release` ended it) |
+| `Release(action)` | ends this player's hold of `action`: up at the next sample; answered at that sample (`NotDown` without such a hold, or behind a `Press` of the same action) |
+| `SelectSlot(slot)` | the action bar's selection input for one sample: an absolute slot (0 the first, as a slot key) |
+| `StepSlot(step)` | the same as a relative step (+1 next, -1 previous, as a wheel notch); the game wraps it |
+| `Options` | what the player was made with |
+| `Dispose()` | ends the player: what it holds goes up at once, its open steps answer `Ended`; also when the mod unloads |
+
+**What the game sees.** Exactly what its input mapper gives a real key held that long ([the game side](../../re/game-input.md#holds-taps-and-releases-the-engines-input-mapper-since-020-dev3318)):
+while down, the action's down bits, and its hold bit once it has been down longer than the game's hold time
+(`MainhandAction_Hold` after 0.25 s, `ContextualAction_Hold` and `SpecialAbility_Hold` after 0.6 s); at the up sample its
+release bit (`MainhandAction_Release`) and, after a press no longer than that time, its tap bit (`MainhandAction_Tap`,
+`ContextualAction_Tap`, `SpecialAbility_Tap`). So `Press(PrimaryAttack)` is a light attack, and a hold past 0.25 s a heavy
+attack. The game keeps tap and release up for 0.25 s after a real key goes up unless it uses them; a play keeps them for
+that one up sample. Kiln does not read the game's "consumed" mask (a held jump that already jumped): it writes after the
+game's own fill, as `GameInputSample.Press` does.
+
+**Order.** Steps of one action run in the order they were queued, each when the one before it has completed; steps of
+different actions run side by side (a block held while the stick turns, a jump during a hold). At each sample Kiln writes
+the handlers and repeats first, then the players, then Kiln.ToolInput's holds: a hold wins, and a play's step of an action
+a hold releases (or a `SelectSlot` while a hold keeps the action bar) answers `Blocked`. A player keeps up to 16 unfinished
+steps (`InvalidOperationException` past that).
+
+**A direction.** `direction` is the game's movement stick (`ClientPlayerInputData.movementStick`) from the camera: X right
+(-1 left .. 1 right), Y forward (-1 back .. 1 forward). Kiln writes it in place of the keys' own while the step keeps its
+action down (a later step's direction wins) and gives the game's own back after it. For `Dodge` it is a dodge that way,
+as a player holding the stick that way does. Its row is `client.game_input_stick` (sigdb `client.movement_input`, clients
+27054636 and later); where it is off, a step with a direction answers `Unsupported` and the rest still works.
+
+**Nothing stays pressed.** A closed gate (a game menu, Kiln's UI, focus without `WhileUnfocused`, no world), the end of
+the client world, a new local player, `Dispose` and the mod's unload end every step of a player: an action it holds goes up
+at once (Kiln stops writing it) and the open steps answer refused with the reason.
+
+**The answer.** `GameInputResult` (`IKilnResult`): `Ok` when every sample of the step was written and the game's input
+message sent what Kiln wrote (`Unchecked`: `Ok`, but the message of its last sample was not seen because the next sample
+came first); else `Refusal` and `Reason`, with `Gate` (the gate at the sample that decided it) and `Samples` (the samples
+Kiln wrote for it).
+
+| `GameInputRefusal` | When |
+|---|---|
+| `Gate` | a gate is closed (`Gate` says which); a step that was down ends there |
+| `Skipped` | the game skipped its input writer for a sample of it (blocked input): Kiln took its input back out of that message |
+| `Changed` | the game's input message did not send what Kiln wrote |
+| `NoPlayer` | no local player in a live client world (answered at once), or it changed |
+| `WorldEnded` | the client world ended |
+| `Ended` | the player was disposed, or its mod unloaded, first |
+| `Unsupported` | not on this build: `Special`'s names, the stick (`client.game_input_stick`) or the action bar (`client.actionbar_hold`); answered at once |
+| `Blocked` | a Kiln.ToolInput hold releases that action, or holds the action bar |
+| `Down` | `Press` or `Hold` of an action this player holds down: `Release` it first |
+| `NotDown` | `Release` of an action this player does not hold down |
+| `Fault` | the game's input record could not be read or written |
+
+Tasks complete with `RunContinuationsAsynchronously`: `await` resumes off the game's main thread. Never block on one
+(`.Result`, `.Wait()`) on the game's main thread or in a handler: the answer comes from that thread. All members work from
+any thread, also inside an `OnSample` handler (the step starts at the next sample). Players count toward the 64
+subscriptions.
+
+**Multiplayer.** The steps are the local player's own input, sent to the host or server as the game sends the player's
+own; the host or server still decides what happens. Nothing is synced.
+
 ## C (native plugins)
 
 `kiln.client.game_input` v2 (`kiln_client_game_input.h`): `last(sample, reason)`, `subscribe(owner, fn, user, out)`,
@@ -154,6 +260,16 @@ reserved 0}; `unsubscribe` ends it. A v1 table (an older Kiln) is 40 bytes: chec
 repeat starts again in a new world instead of ending (Kiln.Client ends its own). The sample also has the game's raw
 `digital` word, the step, the gate and the held item id.
 
+Since 0.2.0-dev.33.18 (v3, a 72-byte table: check `header.size >= 72` before these): `subscribe2(owner, flags, fn, user,
+out)` (`KILN_GAME_INPUT_WHILE_UNFOCUSED` or 0), `play(owner, flags, done, out)` and `play_step(play, step, user, out_now)`
+with a `KilnGameInputStep` {size, kind (`KILN_GAME_STEP_PRESS`, `_HOLD`, `_RELEASE`, `_SELECT`), action, samples, flags
+(`KILN_GAME_STEP_STICK`, `KILN_GAME_STEP_RELATIVE`), slot, stick_x, stick_y}. `out_now->status` is `KILN_GAME_RESULT_QUEUED`
+(then `done(result, user)` comes once, on the game's main thread) or `KILN_GAME_RESULT_REFUSED` at once (`NO_PLAYER`,
+`UNSUPPORTED`; no `done`). `KilnGameInputResult` {size, status, reason (`KILN_GAME_REFUSED_*`), gate, flags
+(`KILN_GAME_RESULT_UNCHECKED`), samples, first_step, last_step, first_sequence, last_sequence}. `unsubscribe(play)`
+answers the open steps `ENDED` through `done` before it returns; a revoked owner's play ends without calls. The header
+has the full rules.
+
 ## Capability rows
 
 | Row | When available |
@@ -162,4 +278,6 @@ repeat starts again in a new world instead of ending (Kiln.Client ends its own).
 | `client.game_input_sites` | sigdb feature: the held item at that point (`client/play.held_item`, read for `HeldKind` and, since 0.2.0-dev.32.17, `HeldItem`), the input message's copy, the world clock, the action bits and the `NetworkRangedWeapon` fields |
 | `client.game_input` | a game client with kiln.client.game_input and both features: "ready ... hooked at the first use", then "hooked". Unavailable: `wrong-side`, `policy` (safe idle), `service-missing`, `symbol-missing` (the reason names what is missing), `faulted` (the first use's install failed) |
 | `client.actionbar_input` | sigdb feature (since 0.2.0-dev.32.16): the action bar's selection input in `ClientPlayerInput`, captured from the input sample's fill and the action-bar update's read (both must agree) |
-| `client.actionbar_hold` | `client.game_input` and `client.actionbar_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.32.16): "proven ... checked at the first use", then "checked and held". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only the action-bar hold is refused then |
+| `client.actionbar_hold` | `client.game_input` and `client.actionbar_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.32.16): "proven ... checked at the first use", then "checked and held". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only the action-bar hold is refused then. Since 0.2.0-dev.33.18 a play's `SelectSlot` / `StepSlot` needs it too (`Unsupported` where it is off) |
+| `client.movement_input` | sigdb feature (since 0.2.0-dev.33.18): the movement stick in `ClientPlayerInputData`, captured from the input sample's two stores (clients 27054636 and later; not 26430625) |
+| `client.game_input_stick` | `client.game_input` and `client.movement_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.33.18): "proven ... checked against the reflection at the first use", then "checked and written by plays". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only a play's direction is refused then (`Unsupported`) |
