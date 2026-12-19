@@ -86,8 +86,8 @@ mods/<folder or .zip>/
   window shows that live file, how it differs from the package's, and "Use the package's default" (0.2.0-dev.32.3,
   [engines.md](engines.md), "The live settings file of EML, XHL and ShroudForge mods").
 - Some EML mods come with a DLL of their own that reads them in `<game>/mods/<folder>`: a DLL in the mod's folder (the
-  XHL family), or the package's own DLL beside its `mods` folder (Auto Loot Plus's `dinput8.dll`, World Edit's
-  `xinput1_4.dll`, which looks for Rusty Core in `mods/rusty_core`). The launcher places such a mod there under its
+  XHL family), or the package's own DLL beside its `mods` folder (Auto Loot Plus's `dinput8.dll`, or a mod's own DLL
+  under another name the game loads by itself, such as `xinput1_4.dll`). The launcher places such a mod there under its
   package's folder name (launcher/core.md, `activate`), and kiln-eml runs that copy. When ShroudForge's loader runs the
   EML mods (its own loader, or Kiln hosting it) and reads a mods folder elsewhere (its `paths.mods`, a player's Desktop
   folder), the mod gets ShroudForge's copy there too, switched on: ShroudForge runs that one, nothing runs the game-folder

@@ -602,8 +602,8 @@ pub fn is_game_folder_name(name: &str) -> bool {
 /// archive's entry). Some((folder name, why)) when the mod's own folder holds a DLL or XHL-Core's `native-plugin.ini`
 /// (the XHL mods: XHL-Core loads the plugin from `<game>/mods/<name>/`), or when its package carries its own DLL next to
 /// the `mods` folder that holds it (library::package_native_dll: Auto Loot Plus's dinput8.dll reads and writes
-/// `mods/auto-loot-plus/config.txt` and needs the EML part there; World Edit's xinput1_4.dll looks for Rusty Core in
-/// `mods/rusty_core`). Such a mod is placed there at activation ([`place`]), and kiln-eml runs that copy, so the DLL and
+/// `mods/auto-loot-plus/config.txt` and needs the EML part there; a package's own `xinput1_4.dll` reads its EML mods
+/// the same way). Such a mod is placed there at activation ([`place`]), and kiln-eml runs that copy, so the DLL and
 /// the Lua read the same files (when ShroudForge's loader runs the EML mods from a folder elsewhere, ShroudForge gets its
 /// own copy there too).
 ///
