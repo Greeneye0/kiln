@@ -101,7 +101,8 @@ export function useCharacterPreview() {
     actor = (a) => {
       if (a === "prepare" || a === "update" || a === "retry") {
         startArt("character")
-          .catch((e: KilnError) => { if (e?.code !== "canceled") toast.error(e, t("gameArt.characterFailed")); })
+          // canceled, or the game started meanwhile (the view says so itself; the art is made after the game)
+          .catch((e: KilnError) => { if (e?.code !== "canceled" && e?.code !== "game_running") toast.error(e, t("gameArt.characterFailed")); })
           .finally(() => { void qc.invalidateQueries({ queryKey: ASSETS_KEY }); });
       } else if (a === "cancel") {
         if (task) void api.taskCancel(task.id).catch((e: KilnError) => toast.error(e));

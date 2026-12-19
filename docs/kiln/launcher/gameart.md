@@ -46,7 +46,10 @@ The `kiln-asset` protocol (`launcher/src-tauri/src/assets.rs`) serves the three 
     the client. Without a client: the full copy from that folder.
   - `character`, `from` null: task "Prepare character art": extracts the character art from the client `art_game`
     picks (refused while Steam updates it; `not_found` without a client). `from` a folder is refused: this art comes
-    only from the game.
+    only from the game. Refused (`game_running`) while the game runs or a start of it is under way (Play pressed, Steam
+    asked, no process yet); a game that starts while it runs stops it (a start in this launcher at once, the game's
+    process within 2 s): it ends `canceled`, keeps the old art, and the launcher's `<GameArtAuto/>` starts it again
+    after the game.
   - `from` a folder: copy from that folder (dev fallback; writes `.source.json` with `source: "copy"`).
   - While one runs, a second call for the same kind returns the running task's id (one start at a time). Task titles:
     "Prepare game art", "Extract map art", "Prepare character art"; copies "Import editor art", "Import map assets".
