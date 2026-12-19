@@ -29,7 +29,8 @@ test.use({ viewport: SIZE });
 type W = Window & {
   editorSession: any;
   __kilnMockEditor: { setSidecar: (f: string, text: string) => Promise<void> };
-  __kilnMock: { setServer: (o: { running: boolean }) => void; addSnapshot: (t: { server: string }, s: { file: string; entries: [] }, v: unknown) => void };
+  __kilnMock: { setServer: (o: { running: boolean }) => void; addSnapshot: (t: { server: string }, s: { file: string; entries: [] }, v: unknown) => void;
+    externalStart: (gameId: string) => void; stopGame: () => void };
 };
 
 const TABS = ["body", "skin", "hair", "hairColor", "beard", "beardColor", "eyes", "eyeBrows", "voice", "shape", "parts", "mods"];
@@ -126,10 +127,19 @@ for (const look of LOOKS) {
       await lookTab(page, id).click();
       await shot(page, `editor-${look}-race-${id}`);
     }
-    await page.evaluate(() => (window as unknown as W).editorSession.useSession.setState({ running: true }));
+    // the game running as the mock reports it (the session polls it every 3 s)
+    await page.evaluate(() => {
+      (window as unknown as W).__kilnMock.externalStart("client-steam");
+      (window as unknown as W).editorSession.useSession.setState({ running: true });
+    });
     await lookTab(page, "skin").click();
+    await expect(page.locator(".ke-le-side")).toContainText("Close Enshrouded to save");
     await shot(page, `editor-${look}-running`);
-    await page.evaluate(() => (window as unknown as W).editorSession.useSession.setState({ running: false }));
+    await expect(page.locator(".ke-le-side")).toContainText("Close Enshrouded to save");
+    await page.evaluate(() => {
+      (window as unknown as W).__kilnMock.stopGame();
+      (window as unknown as W).editorSession.useSession.setState({ running: false });
+    });
     await page.evaluate(() => (window as unknown as W).editorSession.discard?.());
     await switchTo(page, "Mordred");
     await tab(page).click();
