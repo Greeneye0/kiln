@@ -83,7 +83,7 @@ internal sealed class LookUnlockConverter : JsonConverter<LookUnlock>
 /// its own, clients draw it with the gradient of <see cref="Base"/>. The game's bytes keep
 /// <see cref="Base"/> (the game's colour of the kind closest to it when none is named): what players without Kiln see, and
 /// what stays when the mod is removed. In <c>blocks/*.json</c> under
-/// <c>"characterColors"</c>. Server data; asks nothing of players' games. Since 0.2.0-dev.33 (experimental).
+/// <c>"characterColors"</c>. Server data; asks nothing of players' games. Since 0.2.0-dev.33.18 (experimental).
 /// <code>
 /// var ember = Blocks.Define("ember", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
 /// Blocks.Define("ash-blond", new CharacterColorBlock { Name = "Ash Blond", Kind = CharacterColorKind.Hair, Color = "#d8c8a0", Tips = "#f2ead6" });
@@ -127,7 +127,7 @@ public sealed record CharacterColorBlock : IBlock
 /// the game's bytes keep that preset (and the game's own looks the preset names), so players without Kiln, and the game
 /// itself, draw the Base. <c>Appearance.Set(character, CharacterLook.FromPreset(handle))</c> applies it; pickers list it
 /// (<see cref="CharacterCatalog.Presets"/>), server character profiles name it by block name. In <c>blocks/*.json</c> under
-/// <c>"characterPresets"</c>. Server data; asks nothing of players' games beyond the looks it names. Since 0.2.0-dev.33
+/// <c>"characterPresets"</c>. Server data; asks nothing of players' games beyond the looks it names. Since 0.2.0-dev.33.18
 /// (experimental).
 /// <code>
 /// Blocks.Define("tiefling", new CharacterPresetBlock

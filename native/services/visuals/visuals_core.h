@@ -97,7 +97,7 @@ struct VisualLayout {
     uint32_t preview_guid_off = 0;                          // record: the model's GUID (16 bytes, zero = no model)
     uint32_t preview_color_off[3]{};                        // record: color0..2
     uint32_t preview_flag_off = 0;                          // record: the 'has colours' byte
-    // Body tints in previews (since 0.2.0-dev.33, char-1b-body): records 0..preview_body_count-1 are the body parts, which
+    // Body tints in previews (since 0.2.0-dev.33.18, char-1b-body): records 0..preview_body_count-1 are the body parts, which
     // the producer gives the character's {skin, eyebrow, eye} as colours 0..2 (body/slot.body_last + 1, docs/re/
     // character-editor-body.md 2.2). Set only with preview_valid and body_colors_valid; 0 = previews keep the game's.
     uint32_t preview_body_count = 0;

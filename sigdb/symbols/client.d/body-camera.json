@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "Body shape part 2 (char-1b2-body, 0.2.0-dev.33): local client 3C camera profile evaluation (docs/re/character-editor-body.md). body/CameraEvaluateProfile(cameraTable rcx, cameraState rdx, outProfile r8, evalCtx r9) evaluates one active CameraId profile into outProfile (0x50 bytes) before Camera3C blends states and runs camera collision. Called solely by the local player's 3C camera blend stack (27410447 0xee1f50 <- 0xee6320 <- 0x2ba7f5 player_camera_control). Static proof on all six measured client builds (26430625..27410447).",
+  "comment": "Body shape part 2 (char-1b2-body, 0.2.0-dev.33.18): local client 3C camera profile evaluation (docs/re/character-editor-body.md). body/CameraEvaluateProfile(cameraTable rcx, cameraState rdx, outProfile r8, evalCtx r9) evaluates one active CameraId profile into outProfile (0x50 bytes) before Camera3C blends states and runs camera collision. Called solely by the local player's 3C camera blend stack (27410447 0xee1f50 <- 0xee6320 <- 0x2ba7f5 player_camera_control). Static proof on all six measured client builds (26430625..27410447).",
   "symbols": {
     "body/CameraEvaluateProfile": {
       "comment": "Evaluates one active CameraId profile into outProfile (r8, 0x50 bytes) before state blending and camera collision (27410447 0xe97270). outProfile holds pivot world Y (+body/camera.pivot_y), local shoulder offset XYZ (+body/camera.local_xy, +body/camera.local_z), and boom arm distance (+body/camera.distance).",

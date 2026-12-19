@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Custom humanoid body parts on the existing 102-joint player rig (0.2.0-dev.33, experimental KILNX037, char-3-parts):
+// Custom humanoid body parts on the existing 102-joint player rig (0.2.0-dev.33.18, experimental KILNX037, char-3-parts):
 // BodyPartBlock compiles a WornLook into a keen::ItemInfo for any of the 15 BodyPartSlot slots (Head, Hair, EyeBrow, Beard,
 // Neck, Collar, Chest, Waist, Crotch, UpperArms, LowerArms, Hands, UpperLegs, LowerLegs, Feet) and registers it with
 // CharacterCatalog so mods, UIs and server character profiles can list and resolve it by name or block key.
@@ -18,7 +18,7 @@ namespace Kiln;
 /// bone with <see cref="WornLook.Attach"/>; needs <c>clients: mod</c>). Assign to a character through
 /// <see cref="Appearance.Set"/> (<see cref="CharacterLook.WithPart"/>), <see cref="BodyParts.Wear(EntityId, BlockHandle)"/>,
 /// or <see cref="Visuals.Set(EntityId, VisualOverride)"/>. Registered automatically in <see cref="CharacterCatalog"/>.
-/// Since 0.2.0-dev.33 (experimental).</summary>
+/// Since 0.2.0-dev.33.18 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BodyPartBlock : IBlock, ITweakable
 {
@@ -45,7 +45,7 @@ public sealed record BodyPartBlock : IBlock, ITweakable
 }
 
 /// <summary>Assigning custom body parts on characters on the server world through <see cref="Appearance"/>.
-/// Since 0.2.0-dev.33 (experimental).</summary>
+/// Since 0.2.0-dev.33.18 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class BodyParts
 {

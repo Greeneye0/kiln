@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Unit tests for CharacterEditor (KILNX037, 0.2.0-dev.33): creator/barber lifecycle events, 3D draft preview
+// Unit tests for CharacterEditor (KILNX037, 0.2.0-dev.33.18): creator/barber lifecycle events, 3D draft preview
 // layering (CharacterEditor.SetPreview over Visuals.SetLocalPreview, auto-clear on close), SetDraft vanilla split
 // + client sidecar / barber overlay handoff, native tab registration/update/dispose/mod-unload cleanup, row action
 // callback dispatch, RGBA image dedup & release, and non-empty DisplayName on every public type.

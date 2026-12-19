@@ -291,7 +291,7 @@ internal static unsafe class VisualsNative
     /// <summary>body_shapes' flag: the caller's rows become exactly the rows given (KILN_VISUALS_BODY_REPLACE).</summary>
     public const uint BodyReplace = 1;
 
-    /// <summary>The table with body shapes (appended at 128 in 0.2.0-dev.33, char-1b-body; the version stays 2).</summary>
+    /// <summary>The table with body shapes (appended at 128 in 0.2.0-dev.33.18, char-1b-body; the version stays 2).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct TableBodies
     {

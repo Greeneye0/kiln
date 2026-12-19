@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.character_editor v1 (client only, 0.2.0-dev.33, experimental KILNX037):
+ * kiln.character_editor v1 (client only, 0.2.0-dev.33.18, experimental KILNX037):
  * Mod hooks, 3D draft preview, and native tabs/controls inside the game's own character creator and barber.
  * Published by kiln-characters.dll on the client; unavailable on dedicated servers.
  *

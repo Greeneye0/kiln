@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Managed runtime for CharacterEditor (KILNX037, 0.2.0-dev.33): wraps native kiln.character_editor v1, dispatches
+// Managed runtime for CharacterEditor (KILNX037, 0.2.0-dev.33.18): wraps native kiln.character_editor v1, dispatches
 // creator/barber lifecycle and native tab row callbacks on UI frames (including main menu), manages custom RGBA image
 // uploads, bridges Visuals.SetLocalPreview on body slots into layer 0, splits non-vanilla SetDraft looks via
 // AppearanceRuntime.Split, and writes newly created characters' look overlays to the client CharacterSidecar.

@@ -62,7 +62,7 @@ enum KilnVisualSlot {
     KILN_VISUAL_EYES        = 10, /* the eye colour (CharacterSetup.eyeColor's) */
     KILN_VISUAL_HAIR            = 11, /* VisualEquippedItems BodyPart_Hair (1) and its gradient */
     KILN_VISUAL_BEARD           = 12, /* VisualEquippedItems BodyPart_Beard (3) and its gradient */
-    /* Since 0.2.0-dev.33 (char-3-parts): the remaining 13 humanoid body slots on the existing player rig
+    /* Since 0.2.0-dev.33.18 (char-3-parts): the remaining 13 humanoid body slots on the existing player rig
      * (VisualEquippedItems 0..14 minus BodyPart_Hair (1) and BodyPart_Beard (3) above). Take ITEM (with optional
      * KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY, needed for BodyPart_EyeBrow which vanilla presets leave empty) and HIDE only;
      * colours come from KILN_VISUAL_SKIN / EYEBROWS / EYES. Check capability visuals.body_parts before using them. */

@@ -308,7 +308,7 @@ public sealed class LookItemInfo
 
 /// <summary>One humanoid body part on the existing player rig: either one of the game's own body parts (including
 /// hairstyles and beards) or a custom part registered by a mod (<c>BodyPartBlock</c>, <c>HairBlock</c>,
-/// <c>BeardBlock</c>). Since 0.2.0-dev.33 (experimental).</summary>
+/// <c>BeardBlock</c>). Since 0.2.0-dev.33.18 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class BodyPartInfo
 {
@@ -399,7 +399,7 @@ public static class CharacterCatalog
     public static IReadOnlyList<LookItemInfo> Beards => All().Styles(LookItemKind.Beard);
 
     /// <summary>Every humanoid body part across all 15 slots: the game's body parts (in slot order) followed by any
-    /// custom body parts registered by loaded mods. Any thread. Since 0.2.0-dev.33 (experimental).</summary>
+    /// custom body parts registered by loaded mods. Any thread. Since 0.2.0-dev.33.18 (experimental).</summary>
     public static IReadOnlyList<BodyPartInfo> AllParts
     {
         get
@@ -419,7 +419,7 @@ public static class CharacterCatalog
     }
 
     /// <summary>The body parts for <paramref name="part"/>: the game's parts for that slot followed by any custom parts
-    /// registered by loaded mods. Any thread. Since 0.2.0-dev.33 (experimental).</summary>
+    /// registered by loaded mods. Any thread. Since 0.2.0-dev.33.18 (experimental).</summary>
     /// <param name="part">The body part slot.</param>
     /// <returns>The parts for that slot.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not a valid <see cref="BodyPartSlot"/>.</exception>
@@ -445,7 +445,7 @@ public static class CharacterCatalog
     }
 
     /// <summary>The body part with this item id (mod part or game part), or null when unknown. Any thread. Since
-    /// 0.2.0-dev.33 (experimental).</summary>
+    /// 0.2.0-dev.33.18 (experimental).</summary>
     /// <param name="id">The item id.</param>
     public static BodyPartInfo? Part(LookItemRef id)
     {
@@ -459,7 +459,7 @@ public static class CharacterCatalog
     /// <summary>Finds a body part for <paramref name="part"/> by mod block key (<c>mod-id:name</c> or short unique
     /// <c>name</c>), <see cref="BodyPartInfo.DisplayName"/> (full or suffix after <c>": "</c>), game debug name
     /// (<c>VC_Body_...</c>), 1-based number in the slot, or 8-digit hex id. Null when nothing matches. Any thread.
-    /// Since 0.2.0-dev.33 (experimental).</summary>
+    /// Since 0.2.0-dev.33.18 (experimental).</summary>
     /// <param name="part">The body part slot.</param>
     /// <param name="name">The block key, name, debug name, number or id.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="part"/> is not a valid <see cref="BodyPartSlot"/>.</exception>
@@ -468,7 +468,7 @@ public static class CharacterCatalog
 
     /// <summary>Finds a body part across all 15 slots by mod block key (<c>mod-id:name</c> or short unique <c>name</c>),
     /// <see cref="BodyPartInfo.DisplayName"/>, game debug name (<c>VC_Body_...</c>), or 8-digit hex id. Null when
-    /// nothing matches. Any thread. Since 0.2.0-dev.33 (experimental).</summary>
+    /// nothing matches. Any thread. Since 0.2.0-dev.33.18 (experimental).</summary>
     /// <param name="name">The block key, name, debug name or id.</param>
     public static BodyPartInfo? FindPart(string name) =>
         FindPartIn(AllParts, name, allowNumber: false, allowHex: true);

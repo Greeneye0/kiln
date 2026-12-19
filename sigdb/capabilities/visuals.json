@@ -506,7 +506,7 @@
         "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:484"
       ],
       "confidence": "checked",
-      "note": "char-1b-body / char-1b2-body (0.2.0-dev.33): AFTER wraps (systems.wraps.client) on the client world's render_transform, render_transform_with_teleport and render_transform_init programs, installed from the first shaped entity on; rows come from kiln:bodies (server to Kiln clients) or a host's own table. The game's CurrentTransform stays untouched. Host tests only (native/services/visuals/tests/body_scale_test.cpp); not seen in a real client."
+      "note": "char-1b-body / char-1b2-body (0.2.0-dev.33.18): AFTER wraps (systems.wraps.client) on the client world's render_transform, render_transform_with_teleport and render_transform_init programs, installed from the first shaped entity on; rows come from kiln:bodies (server to Kiln clients) or a host's own table. The game's CurrentTransform stays untouched. Host tests only (native/services/visuals/tests/body_scale_test.cpp); not seen in a real client."
     },
     "kiln.internal.body_physics": {
       "kind": "service",
@@ -594,7 +594,7 @@
         "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:496"
       ],
       "confidence": "checked",
-      "note": "char-1b2-body (0.2.0-dev.33): lazy BEFORE subscription on visuals.bodyShapeBuilder (kiln.gate.functions) for server-world colliders only (hosted clients isolate KILN_WORLD_SERVER's ColliderWorld* via wraps on collider and move_colliders so collider_client is untouched). Reset-pending entries remain armed until Jolt rebuilds back to scale 1. The game's collider mirror passes the source record's scale, so its records are never multiplied a second time (anchored by @body/ColliderMirror.flags). Static proof on all 11 measured exes and host tests (ASan/UBSan + TSan); not seen in a real game."
+      "note": "char-1b2-body (0.2.0-dev.33.18): lazy BEFORE subscription on visuals.bodyShapeBuilder (kiln.gate.functions) for server-world colliders only (hosted clients isolate KILN_WORLD_SERVER's ColliderWorld* via wraps on collider and move_colliders so collider_client is untouched). Reset-pending entries remain armed until Jolt rebuilds back to scale 1. The game's collider mirror passes the source record's scale, so its records are never multiplied a second time (anchored by @body/ColliderMirror.flags). Static proof on all 11 measured exes and host tests (ASan/UBSan + TSan); not seen in a real game."
     },
     "visuals.body_step": {
       "kind": "service-row",
@@ -654,7 +654,7 @@
         "native/services/visuals/body_physics_core.h:461"
       ],
       "confidence": "checked",
-      "note": "char-1b2-body (0.2.0-dev.33): lazy BEFORE subscription on rules.resolveActorCollider (kiln.gate.functions) on server and Kiln client prediction; composes cleanly with other subscribers such as noclip. Host tests (ASan/UBSan + TSan); not seen in a real game."
+      "note": "char-1b2-body (0.2.0-dev.33.18): lazy BEFORE subscription on rules.resolveActorCollider (kiln.gate.functions) on server and Kiln client prediction; composes cleanly with other subscribers such as noclip. Host tests (ASan/UBSan + TSan); not seen in a real game."
     },
     "visuals.body_camera": {
       "kind": "sigdb-feature",
@@ -710,7 +710,7 @@
         "native/services/visuals/body_physics_core.h:507"
       ],
       "confidence": "checked",
-      "note": "char-1b2-body (0.2.0-dev.33): lazy AFTER subscription on visuals.cameraEvaluateProfile (kiln.gate.functions) for the local player on Kiln clients; off on dedicated servers (wrong side). Static proof on all 6 measured client builds and host tests (ASan/UBSan + TSan); not seen in a real client."
+      "note": "char-1b2-body (0.2.0-dev.33.18): lazy AFTER subscription on visuals.cameraEvaluateProfile (kiln.gate.functions) for the local player on Kiln clients; off on dedicated servers (wrong side). Static proof on all 6 measured client builds and host tests (ASan/UBSan + TSan); not seen in a real client."
     },
     "visuals.body_labels": {
       "kind": "service-row",
@@ -757,7 +757,7 @@
         "docs/re/character-editor-body.md:35"
       ],
       "confidence": "checked",
-      "note": "char-1b-body (0.2.0-dev.33): a Kiln client-world program (kiln_visuals_body_labels, write UiOffsets) that iterates only on a planned pass (a table change, then every 20 steps while anything is scaled). It joins the next client world after kiln.visuals is ready. Host tests only; not seen in a real client."
+      "note": "char-1b-body (0.2.0-dev.33.18): a Kiln client-world program (kiln_visuals_body_labels, write UiOffsets) that iterates only on a planned pass (a table change, then every 20 steps while anything is scaled). It joins the next client world after kiln.visuals is ready. Host tests only; not seen in a real client."
     },
     "kiln.internal.model_ref": {
       "kind": "service",

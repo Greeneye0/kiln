@@ -47,7 +47,7 @@ public enum BodyType : byte
 
 // kiln-game-value: not a game value: Kiln's own BodyPartSlot ordinal (mapped via kiln.types in native)
 /// <summary>One of the 15 humanoid body-part slots on the existing player rig (matching the game's <c>BodyPart_*</c>
-/// visual slots). Since 0.2.0-dev.33 (experimental).</summary>
+/// visual slots). Since 0.2.0-dev.33.18 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum BodyPartSlot : byte
 {
@@ -276,7 +276,7 @@ public sealed record CharacterLook
     /// <see cref="Beard"/>). Missing slot: the preset's default part draws. <see cref="LookItemRef.None"/>: the slot is
     /// hidden. Non-zero item id: that part draws on Kiln clients (carried in Kiln's look overlay; the game's 38-byte look
     /// stays vanilla-valid for players without Kiln). Prefer <see cref="WithPart"/>, <see cref="WithoutPart"/> and
-    /// <see cref="WithoutParts"/> to edit. Since 0.2.0-dev.33 (experimental).</summary>
+    /// <see cref="WithoutParts"/> to edit. Since 0.2.0-dev.33.18 (experimental).</summary>
     public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts
     {
         get => _parts;

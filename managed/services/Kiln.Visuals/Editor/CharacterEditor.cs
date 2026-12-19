@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CharacterEditor (0.2.0-dev.33, experimental KILNX037): client-side hooks, 3D draft preview, and native tabs/controls
+// CharacterEditor (0.2.0-dev.33.18, experimental KILNX037): client-side hooks, 3D draft preview, and native tabs/controls
 // inside the game's character creator and in-game barber. Wraps kiln.character_editor v1.
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
@@ -9,7 +9,7 @@ namespace Kiln;
 
 /// <summary>
 /// Hooks, 3D draft preview, and native UI tabs inside the game's character creator and in-game barber (client-only).
-/// Since 0.2.0-dev.33 (experimental).
+/// Since 0.2.0-dev.33.18 (experimental).
 /// </summary>
 /// <remarks>
 /// <para>Lifecycle events (<see cref="CharacterEditorOpenedEvent"/>, <see cref="CharacterEditorFinishedEvent"/>,

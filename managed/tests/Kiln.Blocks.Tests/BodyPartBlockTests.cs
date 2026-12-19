@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Custom humanoid body parts (0.2.0-dev.33, experimental KILNX037, char-3-parts):
+// Custom humanoid body parts (0.2.0-dev.33.18, experimental KILNX037, char-3-parts):
 // BodyPartBlock C# and blocks/*.json ("bodyParts") lowering for all 15 BodyPartSlot slots, glTF model/attach/lods/
 // female/variants/hides/fits validation, EyeBrow equipment.slot assignment, CharacterCatalog registration on commit
 // and unregistration on mod unload (BodyPartBlock, HairBlock, BeardBlock), and BodyParts.Wear/Clear guards.

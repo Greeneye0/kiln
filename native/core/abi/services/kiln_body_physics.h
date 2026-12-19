@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.internal.body_physics v1 (since 0.2.0-dev.33, char-1b2-body): per-entity body physics and camera factors
+ * kiln.internal.body_physics v1 (since 0.2.0-dev.33.18, char-1b2-body): per-entity body physics and camera factors
  * (colliders, step height, camera), separate from kiln.visuals' drawn-size row (KilnVisualsBodyShape).
  * Registered by the kiln.visuals plugin (native/services/visuals/body_physics.cpp). Kiln-internal: shared only by
  * Kiln services and Kiln.Visuals of the same build; mods use the managed CharacterBody / BodyShape API.

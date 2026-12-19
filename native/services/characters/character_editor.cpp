@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localUi (creator and barber lifecycle, native mod tabs and 3D draft preview on this client; schema/registry/localUi.json; nothing of it reaches another player)
 // gate: raw-function resolves non-function data and return-address anchors ui/UiApp, ui/BarberAppearancePrefixRet, ui/CharSelAppearancePrefixRet via api->symbol; all game function hooks and calls use kiln::gate::functions
-// kiln.character_editor v1 (native/core/abi/services/kiln_character_editor.h, client only, 0.2.0-dev.33, KILNX037).
+// kiln.character_editor v1 (native/core/abi/services/kiln_character_editor.h, client only, 0.2.0-dev.33.18, KILNX037).
 #include <windows.h>
 
 #include <algorithm>

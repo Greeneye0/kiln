@@ -874,7 +874,7 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
         }
     }
 
-    // Remaining 13 humanoid body parts (since 0.2.0-dev.33, char-3-parts): replace a preset body part (or add into an empty
+    // Remaining 13 humanoid body parts (since 0.2.0-dev.33.18, char-3-parts): replace a preset body part (or add into an empty
     // slot such as BodyPart_EyeBrow with APPLY_WHEN_EMPTY), or clear it on HIDE. Armour hiding and body-part hide/blend masks
     // are recomputed across all resolved slots right below.
     if (layout.body_parts_valid) {

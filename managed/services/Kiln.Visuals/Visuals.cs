@@ -88,7 +88,7 @@ public static class Visuals
 
     /// <summary>Capability row for humanoid body-part overrides on the existing player rig (<see cref="VisualSlot.BodyHead"/>
     /// through <see cref="VisualSlot.BodyFeet"/>): the equipment hook is in and the game's type data resolves all 13
-    /// remaining <c>BodyPart_*</c> indices. On servers and clients. Since 0.2.0-dev.33 (experimental).</summary>
+    /// remaining <c>BodyPart_*</c> indices. On servers and clients. Since 0.2.0-dev.33.18 (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public const string BodyPartsCapability = "visuals.body_parts";
 
@@ -125,7 +125,7 @@ public static class Visuals
     public static bool BodyAvailable => VisualsRuntime.IsBodyAvailable();
 
     /// <summary>True when humanoid body-part overrides (<see cref="BodyPartsCapability"/>, <see cref="VisualSlot.BodyHead"/>
-    /// through <see cref="VisualSlot.BodyFeet"/>) are available in this process. Any thread. Since 0.2.0-dev.33
+    /// through <see cref="VisualSlot.BodyFeet"/>) are available in this process. Any thread. Since 0.2.0-dev.33.18
     /// (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     [AnyThread, CapabilityGuard(BodyPartsCapability)]

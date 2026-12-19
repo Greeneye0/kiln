@@ -13,7 +13,7 @@ namespace Kiln;
 /// <summary>
 /// A character's body shape: the factors it is drawn and moves with. 1 is the game's size. Immutable; change it with
 /// <c>with</c> (<c>shape with { Height = 1.2f }</c>) and apply it with <see cref="CharacterBody.Set"/> or
-/// <see cref="Appearance.Set"/> (it is <see cref="CharacterLook.Shape"/>). Since 0.2.0-dev.33 (experimental).
+/// <see cref="Appearance.Set"/> (it is <see cref="CharacterLook.Shape"/>). Since 0.2.0-dev.33.18 (experimental).
 /// </summary>
 /// <remarks>
 /// <para>Every factor is finite and above 0; Kiln refuses nothing else (mechanism, not policy): a mod picks its own range.
@@ -153,7 +153,7 @@ public sealed record BodyShape
 /// the session), a change goes through <see cref="CharacterLookChangingEvent"/> (cancel or edit it there) and
 /// <see cref="CharacterLookChangedEvent"/>, and server character profiles can set it (<c>"appearance": {"set": {"shape":
 /// {"height": 1.2}}}</c>). Kiln clients draw it; players without Kiln see the game's size (nothing is in the game's bytes).
-/// Server or host, tick thread. Since 0.2.0-dev.33 (experimental).
+/// Server or host, tick thread. Since 0.2.0-dev.33.18 (experimental).
 /// </summary>
 /// <example><code>
 /// CharacterBody.Set(player.Entity, BodyShape.Uniform(1.2f));                         // 20% taller, drawn on Kiln clients

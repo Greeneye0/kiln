@@ -26,7 +26,7 @@
     <InternalsVisibleTo Include="Kiln.Saves.Tests" />
     <!-- since 0.2.0-dev.33.17: Barber.Wear puts a mod hairstyle or beard in the look overlay (AppearanceRuntime.WearStyle) -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
-    <!-- since 0.2.0-dev.33: the look blocks' tests read what the blocks registered (ModLooks) -->
+    <!-- since 0.2.0-dev.33.18: the look blocks' tests read what the blocks registered (ModLooks) -->
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
   </ItemGroup>
 </Project>
