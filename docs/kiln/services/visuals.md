@@ -305,7 +305,7 @@ preset the winning entry names. Hairstyle, beard, and the 13 humanoid body-part 
 (`ResolveEquipmentVisuals`) as armour does. RE:
 [character-editor-body.md](../../re/character-editor-body.md) section 2.
 
-## Body shapes (since 0.2.0-dev.33, experimental KILNX037)
+## Body shapes (since 0.2.0-dev.33.18, experimental KILNX037)
 
 A character's size ([Appearance, body shape](appearance.md#body-shape)): mods set it with `CharacterBody.Set` or
 `Appearance.Set` on the server; this section is how it is drawn.
@@ -374,8 +374,8 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
   16-bit slot mask), and `Network.Channel("kiln:visuals4", "1", required: false)` carries format 4 (all 26 slots
   including `VisualSlot.BodyHead`..`VisualSlot.BodyFeet` with a 32-bit slot mask). A peer gets every frame in the newest
   format it negotiates; peers on older formats receive downgraded frames with unsupported slots omitted.
-- Since 0.2.0-dev.33 `Network.Channel("kiln:bodies", "1", required: false)` carries body shapes, apart from the slot
-  frames ([Body shapes](#body-shapes-since-020-dev33-experimental-kilnx037)).
+- Since 0.2.0-dev.33.18 `Network.Channel("kiln:bodies", "1", required: false)` carries body shapes, apart from the slot
+  frames ([Body shapes](#body-shapes-since-020-dev3318-experimental-kilnx037)).
 - When a Kiln client becomes ready, the server pushes a compact binary full snapshot (chunked when large; a static 4-byte reset frame when empty).
 - Subsequent winning changes broadcast compact binary deltas (or `ClearEntity` when an entity has no active overrides left).
 - In hosted single-player or co-op games (`Client.IsHosting`), the host client shares the same native `kiln.visuals` table as the server and is skipped during broadcasts so sync entries are never duplicated.

@@ -1,6 +1,6 @@
 # Character editor: native tabs, 3D draft preview and lifecycle hooks
 
-Since 0.2.0-dev.33, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets client mods hook into the game's
+Since 0.2.0-dev.33.18, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets client mods hook into the game's
 main-menu character creator and in-game barber: watch when they open and finish, preview looks or body-slot overrides on
 the 3D model before committing, update the live draft, and add native tabs and controls inside the game's own
 customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn>$(NoWarn);KILNX037</NoWarn>`

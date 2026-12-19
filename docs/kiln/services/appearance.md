@@ -17,7 +17,7 @@ experimental (`KILNX037`): opt in with
 | `Appearance` | `Looks/Appearance.cs`, `Looks/AppearanceRuntime.cs` | `Of`, `GameLook`, `Set`; `CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource` |
 | `BodyShape`, `CharacterBody` | `Looks/BodyShape.cs`, `Looks/BodyShapeSync.cs`, `Looks/BodyPhysicsNative.cs` | A character's size: `Height`, `Width`, `Labels`, `Colliders`, `Step`, `Camera`; `CharacterBody.Of`, `Set`, `Reset`; `CharacterLook.Shape` ([below](#body-shape)) |
 | Body slots | [visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`, and `VisualSlot.BodyHead`..`VisualSlot.BodyFeet`: tints of any colour and drawn styles or body parts that don't change the look |
-| Custom body parts | [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev33-experimental-kilnx037) | `BodyPartBlock` (`"bodyParts"` in `blocks/*.json`) and `BodyParts.Wear` / `BodyParts.Clear` for custom meshes or game models across the 15 humanoid body slots on the existing player rig |
+| Custom body parts | [cosmetics.md](../modding/cosmetics.md#body-parts-since-020-dev3318-experimental-kilnx037) | `BodyPartBlock` (`"bodyParts"` in `blocks/*.json`) and `BodyParts.Wear` / `BodyParts.Clear` for custom meshes or game models across the 15 humanoid body slots on the existing player rig |
 | Creator & barber | [character-editor.md](character-editor.md) | `CharacterEditor`, `EditorTab`, `EditorRow`, `CharacterEditorOpenedEvent` / `FinishedEvent`: native creator/barber tabs, 3D draft preview and live draft edits |
 | Server characters | [server-characters.md](server-characters.md) | A profile's `appearance` by name, including `parts` and mod styles |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, custom body parts (`/look part`), skin and hair tints, `/look height 1.2` and the other size commands, a lock against the barber, a native creator/barber "Looks" tab; a race pack in `blocks/races.json` (`/look races`) |
@@ -112,7 +112,7 @@ Both events run on the tick thread on the server world.
 
 ## Body shape
 
-Since 0.2.0-dev.33 (phase 1B; `KILNX037`) a character has a size. Like a mod hairstyle, it lives in Kiln's look
+Since 0.2.0-dev.33.18 (phase 1B; `KILNX037`) a character has a size. Like a mod hairstyle, it lives in Kiln's look
 layer (owner pick 2026-12-18): the game's bytes never hold it, so a save and players without Kiln see the game's size.
 
 ```csharp
@@ -143,7 +143,7 @@ The shape is part of the look:
   the shape out: it is not in the 38 bytes.
 - A player's shape travels with the character in the carried layer, so it comes back when the player joins again; the
   barber keeps it. A villager's shape lasts for the session.
-- The server sends shapes to Kiln clients on `kiln:bodies` ([visuals.md](visuals.md#body-shapes-since-020-dev33-experimental-kilnx037)).
+- The server sends shapes to Kiln clients on `kiln:bodies` ([visuals.md](visuals.md#body-shapes-since-020-dev3318-experimental-kilnx037)).
   Each Kiln client draws them in its own world: the body, its worn equipment and held items, and the label heights. A
   host draws its own world's shapes directly.
 
@@ -214,7 +214,7 @@ Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(new Chara
 Colours and presets are server data (`clients: none`): a Kiln client draws a mod's colour from the colour itself, sent with
 the look, and needs no mod. A hair or beard colour runs from `Color` at the root to `Tips`; the game draws hair through a
 gradient image, and Kiln makes none of its own yet, so clients draw it with the gradient of its `Base` (the nearest game
-hair colour without one). Both colours travel with the look ([visuals.md](visuals.md#body-slots-since-020-dev33-experimental-kilnx037)),
+hair colour without one). Both colours travel with the look ([visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037)),
 ready for Kiln-made gradients.
 
 `Unlock` says who may pick it: `always` (the default), `mods` (only a mod gives it: `LookUnlock.ModOnly`),
