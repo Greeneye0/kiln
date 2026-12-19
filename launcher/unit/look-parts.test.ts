@@ -162,6 +162,12 @@ test("colours: 0 takes the preset's (skin, eyebrows, eyes); a hair colour of 0 d
   expect(u.colors.skin.source).toBe("preset");
   expect(u.colors.hair.source).toBe("none");
   expect(u.fallbacks).toEqual(expect.arrayContaining([{ what: "skin", why: "unknown", detail: "0badc0de" }, { what: "hairColor", why: "unknown", detail: "0badc0de" }]));
+  // the preset's colour missing from the art too: untinted, and said
+  const raw = syntheticIndex();
+  delete raw.colors[P.hex8(creator[1].eyes)];
+  const w = P.resolveModel({ look: { ...lookOf(2), eyes: 0 } }, P.readIndex(raw), mods);
+  expect(w.colors.eyes).toEqual({ id: 0, source: "none", bytes: [255, 255, 255], linear: [1, 1, 1], hex: null });
+  expect(w.fallbacks).toEqual([{ what: "eyes", why: "default", detail: P.hex8(creator[1].eyes) }]);
 });
 
 test("mod colours: skin drawn exactly; hair through its Base colour's gradient (as the game draws it today), else the nearest", () => {
@@ -389,13 +395,16 @@ test("the index reader takes the spike's forms: GUID references, equipment block
   delete (raw.models as unknown[])[0];
   const m2 = P.resolveModel({ look: { body: 1, preset: 0x8dda1c5c } }, P.readIndex(raw));
   expect(slots(m2)).toEqual(["chest"]);
-  expect(m2.fallbacks).toEqual([{ what: "head", why: "model-missing", detail: "aaaa0000-0000-0000-0000-000000000001" }]);
+  // (this index has no eyebrow or eye colours: those are untinted, and said)
+  const untinted = [{ what: "eyeBrows", why: "default" }, { what: "eyes", why: "default" }];
+  expect(m.fallbacks).toEqual(untinted);
+  expect(m2.fallbacks).toEqual([{ what: "head", why: "model-missing", detail: "aaaa0000-0000-0000-0000-000000000001" }, ...untinted]);
   // a visualModels entry with a zero model is kept: on a female body the chest draws nothing, as in the game, and that
   // is the game's look, not a fallback
   (raw.items[1] as any).equipment.visualModels[0].model = "00000000-0000-0000-0000-000000000000";
   const m3 = P.resolveModel({ look: { body: 0, preset: 0x8dda1c5c } }, P.readIndex(raw));
   expect(slots(m3)).toEqual([]);
-  expect(m3.fallbacks).toEqual([{ what: "head", why: "model-missing", detail: "aaaa0000-0000-0000-0000-000000000001" }]);
+  expect(m3.fallbacks).toEqual([{ what: "head", why: "model-missing", detail: "aaaa0000-0000-0000-0000-000000000001" }, ...untinted]);
   expect(P.resolveModel({ look: { body: 1, preset: 0x8dda1c5c } }, P.readIndex(raw)).parts.map((p: any) => p.slot)).toEqual(["chest"]);
   expect(P.readIndex(null)).toBeNull();
 });

@@ -469,7 +469,13 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       }
     }
     if (!got) got = fromGame(presetColor(colorKey[f]), 'preset');
-    colors[f] = got ?? { id: 0, source: 'none', bytes: [255, 255, 255], linear: [1, 1, 1], hex: null };
+    if (!got) {
+      // neither the look's nor the preset's colour is in the art: untinted (white), and said
+      const id = presetColor(colorKey[f]);
+      note(f, 'default', id ? hex8(id) : undefined);
+      got = { id: 0, source: 'none', bytes: [255, 255, 255], linear: [1, 1, 1], hex: null };
+    }
+    colors[f] = got;
   }
   // the game's hair colour with a gradient nearest to a mod colour (CharacterCatalog.Nearest): the creator's hair list in
   // its order (ties go to the earlier), else every colour of the hair kind
