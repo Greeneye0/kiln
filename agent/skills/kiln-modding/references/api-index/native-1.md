@@ -195,8 +195,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_body_physics.h — service `kiln.internal.body_physics`
 ### KilnBodyPhysicsApi — 24 bytes
-- kiln_body_physics.h `KilnBodyPhysicsApi.set_shapes` @8 `upcoming` — Sets this owner's body physics rows for 'scope' (KILN_BODY_PHYSICS_SERVER or KILN_BODY_PHYSICS_CLIENT).
-- kiln_body_physics.h `KilnBodyPhysicsApi.clear_owner` @16 `upcoming` — Removes every row owned by 'owner' in both scopes.
+- kiln_body_physics.h `KilnBodyPhysicsApi.set_shapes` @8 `0.2.68` — Sets this owner's body physics rows for 'scope' (KILN_BODY_PHYSICS_SERVER or KILN_BODY_PHYSICS_CLIENT).
+- kiln_body_physics.h `KilnBodyPhysicsApi.clear_owner` @16 `0.2.68` — Removes every row owned by 'owner' in both scopes.
 
 ## services/kiln_boot.h — service `kiln.boot`
 ### KilnBootApiV1 — 104 bytes
@@ -275,16 +275,16 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_character_editor.h — service `kiln.character_editor`
 ### KilnCharacterEditorApi — 88 bytes
-- kiln_character_editor.h `KilnCharacterEditorApi.status` @8 `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.state` @16 `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.set_tab` @24 `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.remove_tab` @32 `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.clear_owner` @40 `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.set_preview` @48 `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.set_draft` @56 `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.supply_image` @64 `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.release_image` @72 `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.poll_events` @80 `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.status` @8 `0.2.68`
+- kiln_character_editor.h `KilnCharacterEditorApi.state` @16 `0.2.68`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_tab` @24 `0.2.68`
+- kiln_character_editor.h `KilnCharacterEditorApi.remove_tab` @32 `0.2.68`
+- kiln_character_editor.h `KilnCharacterEditorApi.clear_owner` @40 `0.2.68`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_preview` @48 `0.2.68`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_draft` @56 `0.2.68`
+- kiln_character_editor.h `KilnCharacterEditorApi.supply_image` @64 `0.2.68`
+- kiln_character_editor.h `KilnCharacterEditorApi.release_image` @72 `0.2.68`
+- kiln_character_editor.h `KilnCharacterEditorApi.poll_events` @80 `0.2.68`
 
 ## services/kiln_chat.h — service `kiln.chat`
 ### KilnChatApi — 112 bytes
@@ -339,9 +339,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_game_input.h `KilnClientGameInputApi.repeat` @24 `0.2.28` — Presses 'action' for one sample and releases it at the following ones, again every interval_ms (raised to...
 - kiln_client_game_input.h `KilnClientGameInputApi.unsubscribe` @32 `0.2.28` — Ends a subscribe, repeat or hold.
 - kiln_client_game_input.h `KilnClientGameInputApi.hold` @40 `0.2.44` — v2: holds *hold (above) until unsubscribe(*out) or the owner is revoked.
-- kiln_client_game_input.h `KilnClientGameInputApi.subscribe2` @48 `upcoming` — v3: subscribe with flags (KILN_GAME_INPUT_WHILE_UNFOCUSED, or 0: subscribe itself).
-- kiln_client_game_input.h `KilnClientGameInputApi.play` @56 `upcoming` — v3: a play (above): steps queued with play_step, each decided once through done, until unsubscribe(*out)...
-- kiln_client_game_input.h `KilnClientGameInputApi.play_step` @64 `upcoming` — v3: queues *step on the play 'play'.
+- kiln_client_game_input.h `KilnClientGameInputApi.subscribe2` @48 `0.2.68` — v3: subscribe with flags (KILN_GAME_INPUT_WHILE_UNFOCUSED, or 0: subscribe itself).
+- kiln_client_game_input.h `KilnClientGameInputApi.play` @56 `0.2.68` — v3: a play (above): steps queued with play_step, each decided once through done, until unsubscribe(*out)...
+- kiln_client_game_input.h `KilnClientGameInputApi.play_step` @64 `0.2.68` — v3: queues *step on the play 'play'.
 
 ## services/kiln_client_skill_input.h — service `kiln.client.skill_input`
 ### KilnClientSkillInputApi — 32 bytes

@@ -444,7 +444,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_visuals.h `KilnVisualsApi.attachment_current` @104 `0.2.63` — Server tick.
 - kiln_visuals.h `KilnVisualsApi.hide_attachments` @112 `0.2.63` — Client presentation only.
 - kiln_visuals.h `KilnVisualsApi.model_bounds` @120 `0.2.63` — Tick thread.
-- kiln_visuals.h `KilnVisualsApi.body_shapes` @128 `upcoming` — Appended at 128 (char-1b-body; check header.size >= 136).
+- kiln_visuals.h `KilnVisualsApi.body_shapes` @128 `0.2.68` — Appended at 128 (char-1b-body; check header.size >= 136).
 
 ## services/kiln_window_clock.h — service `kiln.window_clock`
 ### KilnWindowClockApiV1 — 16 bytes
