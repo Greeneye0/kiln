@@ -56,6 +56,9 @@ struct Menu {
     uint32_t original[2] = {902, 901};
     uint32_t copy[64];
 } menu{};
+size_t writes = 0;                 // header writes (write_batch)
+std::vector<uint32_t> own_listed;  // what the last own_publish was asked to list in stations' own menus
+
 bool client = true;              // side()
 bool early_test = false;         // <kiln>/data/content/early-test
 bool no_unknown = false;         // <kiln>/data/content/no-unknown-items
@@ -231,13 +234,20 @@ void* near_alloc(uintptr_t anchor, size_t n) {
 }
 size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
     for (const Write& w : writes) std::memcpy(reinterpret_cast<void*>(w.addr), w.bytes, w.n);
+    fake::writes += writes.size();
     return writes.size();
 }
 namespace ml {
 uint64_t version() { return 0; }
 std::vector<Effective> effective() { return {}; }
-// A station with a menu of its own falls back to the vanilla menu here.
-OwnResult own_publish(uintptr_t, const std::vector<OwnWorkshop>&, const Geometry&, MenuIo&, OwnState&) { return {}; }
+// A station with a menu of its own: the recipes its menu would list, in their order; the menu can't be made here, so they fall back to the
+// vanilla menu.
+OwnResult own_publish(uintptr_t, const std::vector<OwnWorkshop>& menus, const Geometry&, MenuIo&, OwnState&) {
+    fake::own_listed.clear();
+    for (const OwnWorkshop& m : menus)
+        for (const auto& p : m.places) fake::own_listed.push_back(p.id);
+    return {};
+}
 }  // namespace ml
 void StoreMutex::lock() { m_.lock(); }
 void StoreMutex::unlock() { m_.unlock(); }
@@ -343,9 +353,9 @@ void menu_groups() {
         check(!kc::parse_menu_group(bad, &w, g, s), std::string("refused: \"") + bad + "\"");
 }
 
-// #356: read the actual entries array that menu_sync publishes, including the game's ids.
+// #356: read the actual entries array that menu_sync publishes, including the game's ids, and what a station's own menu is asked to list.
 void menu_order() {
-    std::printf("== vanilla crafting menu order\n");
+    std::printf("== crafting menu order (#356)\n");
     auto& menu = fake::menu;
     menu.workshops.point_to(&menu.alchemist, 1);
     menu.trees.point_to(&menu.tabs, 1);
@@ -353,43 +363,67 @@ void menu_order() {
     menu.tab.sets.point_to(&menu.set, 1);
     menu.set.entries.point_to(menu.original, 2);
     const uintptr_t cfg = reinterpret_cast<uintptr_t>(&menu), app = reinterpret_cast<uintptr_t>(&cfg);
+    struct Restore {  // the engine state and Kiln's subcategory list as the other cases had them, on every way out
+        uintptr_t was_ui_app = kc::N.ui_app;
+        bool was_on = kc::N.on, was_menu = kc::N.menu;
+        ~Restore() {
+            kc::N.ui_app = was_ui_app, kc::N.on = was_on, kc::N.menu = was_menu;
+            kc::g_cm_recipes.clear();
+        }
+    } restore;
     kc::N.ui_app = reinterpret_cast<uintptr_t>(&app);
     kc::N.on = kc::N.menu = true;
     uint8_t registry[0x80]{}, info[0x80]{};
     std::memcpy(info + kc::L.r_wid, &menu.alchemist, 4);
+    const uintptr_t recipe_info = reinterpret_cast<uintptr_t>(info);
     kc::WorldState ws;
     ws.ireg = ws.rreg = reinterpret_cast<uintptr_t>(registry);
 
-    // A pack's add list followed by 26 registrations through the native entry used by C#.
-    std::vector<uint32_t> ids;
-    auto definition = [&](unsigned i) -> kc::json {
+    // A pack's add list followed by 26 registrations through the native entry used by C#. Every fourth recipe is crafted at a station of
+    // a mod's own that takes the Alchemist's tabs: its own menu lists it, or the Alchemist's list when that menu can't be made (here).
+    const auto own = [](unsigned i) { return i % 4 == 1; };
+    const auto guid_of = [](unsigned i) {
         char guid[37];
         std::snprintf(guid, sizeof guid, "12345678-0000-4000-8000-%012x", (i * 17) % 31);
-        uint8_t bytes[16];
-        kc::guid_parse(guid, bytes);
-        ids.push_back(kc::fnv1a(bytes, 16));
-        return {{"guid", guid}, {"name", "Scroll_" + std::to_string(i)}, {"station", "0xc86873f9"},
-                {"inputs", {"Wood"}}, {"outputs", {"Scroll"}}};
+        return std::string(guid);
     };
+    const auto definition = [&](unsigned i, const std::string& name) {
+        kc::json j = {{"guid", guid_of(i)}, {"name", name}, {"station", "0xc86873f9"}, {"inputs", {"Wood"}}, {"outputs", {"Scroll"}}};
+        if (own(i)) {
+            j["station"] = "workshop:abcde000-0000-4000-8000-000000000001";
+            j["menu"] = "0xc86873f9";
+        }
+        return j;
+    };
+    std::vector<uint32_t> ids;
+    for (unsigned i = 0; i <= 30; ++i) {
+        uint8_t bytes[16];
+        kc::guid_parse(guid_of(i), bytes);
+        ids.push_back(kc::fnv1a(bytes, 16));
+    }
     kc::json pack = kc::json::array();
-    for (unsigned i = 0; i < 4; ++i) pack.push_back(definition(i));
-    pack[1]["station"] = "workshop:abcde000-0000-4000-8000-000000000001";
-    pack[1]["menu"] = "0xc86873f9";
+    for (unsigned i = 0; i < 4; ++i) pack.push_back(definition(i, "Scroll_" + std::to_string(i)));
     kc::ApplyResult result;
     kc::nc_pack_add(11, KILN_CONTENT_RECIPES, pack.dump(), "content/recipes.json", &result);
     check(result.applied == 4 && result.errors.empty(), "registered the pack's recipes");
     for (unsigned i = 4; i < 30; ++i) {
         std::string report;
-        if (kc::nc_define(9, KILN_CONTENT_RECIPES, definition(i).dump(), false, "", &report) != KILN_OK) {
+        if (kc::nc_define(9, KILN_CONTENT_RECIPES, definition(i, "Scroll_" + std::to_string(i)).dump(), false, "", &report) != KILN_OK) {
             check(false, report);
             return;
         }
     }
     kc::g_cm_recipes.insert(ids[2]);  // Ui.Crafting already lists this one
-    for (uint32_t id : ids) ws.listed[id] = reinterpret_cast<uintptr_t>(info);
+    for (unsigned i = 0; i < 30; ++i) ws.listed[ids[i]] = recipe_info;
     ws.listed.erase(ids[1]);
-    auto matches = [&] {
-        kc::menu_sync(ws);
+    {
+        std::vector<uint32_t> hashed, registered;
+        for (const auto& [id, at] : ws.listed) hashed.push_back(id);
+        for (uint32_t id : ids)
+            if (ws.listed.count(id)) registered.push_back(id);
+        check(hashed != registered, "the listed map's own order is not registration order (else this case proves nothing)");
+    }
+    const auto vanilla = [&] {
         std::vector<uint32_t> expected = {902, 901};
         for (uint32_t id : ids)
             if (ws.listed.count(id) && id != ids[2]) expected.push_back(id);
@@ -397,15 +431,39 @@ void menu_order() {
         return entries.count == expected.size() && entries.data &&
                !std::memcmp(reinterpret_cast<const void*>(entries.data), expected.data(), expected.size() * sizeof(uint32_t));
     };
-    check(matches(), "vanilla ids, then pack and code recipes in registration order, skipping unlisted and Ui.Crafting recipes");
-    ws.listed[ids[1]] = reinterpret_cast<uintptr_t>(info);
-    check(matches(), "a re-listed recipe falling back to the vanilla menu returns to its original position");
+    const auto own_menu = [&] {
+        std::vector<uint32_t> expected;
+        for (unsigned i = 0; i < ids.size(); ++i)
+            if (own(i) && ws.listed.count(ids[i])) expected.push_back(ids[i]);
+        return fake::own_listed == expected;
+    };
+    kc::menu_sync(ws);
+    check(vanilla(), "vanilla ids, then pack and code recipes in registration order (station fallbacks in their places), skipping unlisted "
+                     "and Ui.Crafting recipes");
+    check(own_menu(), "a station's own menu is asked for its recipes in registration order");
+    ws.listed[ids[1]] = recipe_info;
+    kc::menu_sync(ws);
+    check(vanilla(), "a re-listed recipe falling back to the vanilla menu returns to its registration place");
+    check(own_menu(), "... and to its place in its station's own menu");
+    // the same state once more, after a rehash that changes the map's order: nothing rewritten, nothing moved
+    const size_t writes = fake::writes;
+    ws.listed.rehash(ws.listed.bucket_count() * 8);
+    kc::g_menu_done = 0;
+    kc::menu_sync(ws);
+    check(vanilla() && fake::writes == writes, "running again (the listed map rehashed) rewrites nothing and moves nothing");
+    // a new version of a recipe (as a reload registers it again) keeps its place; a recipe first registered later goes last
+    std::string report;
+    check(kc::nc_define(9, KILN_CONTENT_RECIPES, definition(6, "Scroll_6_v2").dump(), false, "", &report) == KILN_OK &&
+              report.find("\"redefined\"") != std::string::npos,
+          "Scroll_6 registered again with a change: " + report);
+    check(kc::nc_define(9, KILN_CONTENT_RECIPES, definition(30, "Scroll_30").dump(), false, "", &report) == KILN_OK, report);
+    ws.listed[ids[30]] = recipe_info;
+    kc::menu_sync(ws);
+    check(vanilla(), "a redefined recipe keeps its place; one registered later goes after the others");
     ws.listed.clear();
     kc::menu_sync(ws);
     check(kc::blob_at(reinterpret_cast<uintptr_t>(&menu.set.entries)).data == reinterpret_cast<uintptr_t>(menu.original),
           "removing all recipes restores the game's original list");
-    kc::g_cm_recipes.clear();
-    kc::N.ui_app = 0;
 }
 
 void crafted() {
