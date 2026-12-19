@@ -117,6 +117,28 @@ export function lookLabel(t, catalog, field, value, gameItemName = null) {
   }
 }
 
+/** A hairstyle's or beard's name without its number ("Pony Bun", "Hair Cap: Buzz"), the game's text first; None for 0. */
+export function styleName(t, catalog, field, value, gameItemName = null) {
+  if (value === 0) return t('editor.look.none');
+  const e = catalog.entry(field, value);
+  if (!e) return null;
+  return gameItemName?.(e.id) || e.name?.replace(/^(Hair|Beard): /, '') || null;
+}
+
+/** The body a voice belongs to: the body of the creator's presets that use it (0 female, 1 male), or null. */
+export function voiceBody(catalog, voice) {
+  const bodies = new Set(catalog.creatorPresets.filter((p) => p.voice === voice).map((p) => p.body));
+  return bodies.size === 1 ? [...bodies][0] : null;
+}
+
+/** The camera view the creator uses for a field (docs/re/character-editor-creator.md "Camera views"): hair, beard and
+ *  their colours the head, eye and eyebrow colour the eyes, the rest the whole body. */
+export function viewOf(field) {
+  if (['hair', 'hairColor', 'beard', 'beardColor'].includes(field)) return 'head';
+  if (['eyes', 'eyeBrows'].includes(field)) return 'eyes';
+  return 'body';
+}
+
 /** A look layer value in the launcher's words: a mod's look (no game list has it) says so, with its id. */
 export function layerLabel(t, catalog, field, value) {
   if (field === 'body' || gameKnows(catalog, field, value)) return lookLabel(t, catalog, field, value);

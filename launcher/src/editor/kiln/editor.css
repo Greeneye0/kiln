@@ -230,42 +230,159 @@
 .ke-storage-group li { padding-block: 8px; border-bottom: 1px solid var(--k-line); scroll-margin: 8px; }
 .ke-storage-group li:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
 
-/* ---------------------------------------------------------------- Appearance (Appearance.jsx): the creator's choices as
-   tiles. Colours are round swatches of the creator's own swatch colour; styles, voices and body types are word tiles;
-   a preset tile shows its number, its skin, hair and eye colours and its body. The chosen tile glows as a chosen slot
-   does; a tile a profile leaves as it is (`ghost`) has a dashed edge. */
-.ke-look-sections { display: flex; flex-direction: column; gap: 18px; }
-.ke-look-profile { display: flex; flex-direction: column; gap: 12px; }
-.ke-look-profile > .k-hint { margin: 0; max-width: 76ch; }
-.ke-look-section { display: flex; flex-direction: column; gap: 8px; }
-.ke-look-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
-.ke-look-head .k-sub { margin: 0; }
-.ke-look-icon { width: 26px; height: 26px; object-fit: contain; opacity: .9; }
-.ke-look-now { font-size: 15px; color: var(--k-text-1); }
-.ke-look-mod { font-family: var(--k-font-label); font-size: 13px; padding: 1px 8px; border-radius: 999px; color: var(--k-gold-300); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k-gold-400) 55%, transparent); }
-.ke-look-grid { display: flex; flex-wrap: wrap; gap: 6px; }
-.ke-look-tile { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 4px 12px;
-  border: 0; border-radius: 8px; cursor: pointer; background: var(--k-well); box-shadow: inset 0 0 0 1px var(--k-line); color: var(--k-text-1);
-  font: inherit; font-size: 14.5px; transition: box-shadow .15s, background .15s, color .15s; scroll-margin: 6px; }
-.ke-look-tile:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--k-line-hot); color: var(--k-text-0); }
-.ke-look-tile.on { box-shadow: inset 0 0 0 2px var(--k-ember-400), 0 0 14px rgba(255, 106, 26, .26); color: var(--k-text-0); }
-.ke-look-tile.ghost:not(.on) { box-shadow: inset 0 0 0 1px var(--k-line-hot); outline: 1px dashed var(--k-gold-400); outline-offset: -4px; }
-.ke-look-tile:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
-.ke-look-tile:disabled { cursor: default; opacity: .55; }
-.ke-look-tile.on:disabled { opacity: .8; }
-.ke-look-tile.foreign { outline: 1px dashed var(--k-gold-400); outline-offset: -4px; }
-.ke-look-tile.swatch { width: 44px; height: 44px; min-height: 0; padding: 0; border-radius: 50%; }
-.ke-look-sw { width: 30px; height: 30px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .5); }
-.ke-look-tile.preset { width: 84px; height: 72px; flex-direction: column; gap: 3px; padding: 4px; }
-.ke-look-pn { font-family: var(--k-font-display); font-weight: 600; font-size: 22px; line-height: 1; color: var(--k-name); }
-.ke-look-pb { font-size: 12.5px; color: var(--k-text-2); }
-.ke-look-chips { display: inline-flex; gap: 3px; }
-.ke-look-chip { display: inline-block; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45); vertical-align: middle; }
-.ke-look-word { white-space: nowrap; }
-.ke-look-tile.keep { font-style: italic; }
-.ke-look-lock { position: absolute; right: 2px; top: 2px; width: 12px; height: 12px; fill: none; stroke: var(--k-gold-300); stroke-width: 1.8; stroke-linejoin: round; }
-.ke-look-side { gap: 14px; }
-.ke-look-sum { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; align-items: center; }
-.ke-look-sum dd { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; color: var(--k-text-0); }
-.ke-look-layer { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--k-line); }
-.ke-look-layer .k-sub { margin: 0; }
+/* ---------------------------------------------------------------- Appearance (Appearance.jsx, LookViewport.jsx): laid
+   out as the game's character creator. The character's view takes the main space; beside it the creator's tabs (its
+   icons), then the chosen tab's pictures: preset portraits and style pictures from the player's game (Game art looks/),
+   round colour swatches, voice waves. The chosen tile glows as a chosen slot does; a tile a profile leaves as it is
+   (`ghost`) has a dashed edge. Kiln's tabs (size, body parts, mod looks) sit after a divider; a gold dot marks a tab a
+   mod changes. */
+.ke-look { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.ke-le { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 1.5fr); gap: 22px; }
+.ke-le-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.ke-le-side > .k-banner { flex: none; }
+.ke-le-tabs { flex: none; align-self: flex-start; max-width: 100%; display: flex; flex-wrap: wrap; gap: 3px; padding: 4px; border-radius: 12px;
+  background: var(--k-well); box-shadow: inset 0 0 0 1px var(--k-line); }
+.ke-le-tab { position: relative; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; display: grid; place-items: center;
+  background: transparent; color: var(--k-text-2); cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
+.ke-le-tab:hover { color: var(--k-text-0); background: color-mix(in srgb, var(--k-text-0) 6%, transparent); }
+.ke-le-tab.on { color: var(--k-text-0); background: linear-gradient(180deg, color-mix(in srgb, var(--k-ember-400) 30%, transparent), color-mix(in srgb, var(--k-ember-400) 12%, transparent));
+  box-shadow: inset 0 0 0 1px var(--k-ember-400), 0 0 12px rgba(255, 106, 26, .22); }
+.ke-le-tab:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.ke-le-gi { width: 32px; height: 32px; object-fit: contain; opacity: .82; pointer-events: none; }
+.ke-le-tab.on .ke-le-gi, .ke-le-tab:hover .ke-le-gi { opacity: 1; }
+.ke-glyph { width: 24px; height: 24px; fill: currentColor; }
+.ke-le-tab.kiln .ke-glyph { color: var(--k-gold-300); opacity: .8; }
+.ke-le-tab.kiln.on .ke-glyph { opacity: 1; }
+.ke-le-sep { flex: none; width: 1px; margin: 7px 5px; background: var(--k-line-hot); }
+.ke-le-mark { position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--k-gold-400); box-shadow: 0 0 6px var(--k-gold-400); }
+.ke-le-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.ke-le-head { flex: none; display: flex; align-items: center; gap: 14px; min-height: 34px; }
+.ke-le-head .k-sub { margin: 0; }
+.ke-le-now { font-size: 15.5px; color: var(--k-gold-300); }
+.ke-le-play { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: var(--k-text-0);
+  background: color-mix(in srgb, var(--k-ember-400) 26%, var(--k-well)); box-shadow: inset 0 0 0 1px var(--k-ember-400); }
+.ke-le-play svg { width: 18px; height: 18px; fill: currentColor; margin-left: 2px; }
+.ke-le-play:hover:not(:disabled) { background: color-mix(in srgb, var(--k-ember-400) 42%, var(--k-well)); }
+.ke-le-play:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.ke-le-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 6px; margin: -6px; scroll-padding: 8px; }
+.ke-le-line { flex: none; margin: 0; font-size: 14px; line-height: 1.35; color: var(--k-text-2); text-wrap: pretty; }
+.ke-le-empty { display: flex; align-items: center; gap: 14px; padding: 18px 4px; color: var(--k-text-2); }
+.ke-le-empty .ke-glyph { width: 40px; height: 40px; color: var(--k-gold-300); opacity: .45; }
+.ke-le-empty p { margin: 0; font-size: 15px; }
+.ke-lg-title { margin: 6px 0 -4px; font-family: var(--k-font-label); font-weight: 500; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--k-text-2); }
+
+/* the tiles */
+.ke-lg { display: flex; flex-wrap: wrap; gap: 8px; }
+.ke-lt { position: relative; flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0; overflow: hidden;
+  border: 0; border-radius: 10px; cursor: pointer; background: var(--k-well); box-shadow: inset 0 0 0 1px var(--k-line); color: var(--k-text-1);
+  font: inherit; font-size: 14px; transition: box-shadow .15s, background .15s, color .15s, transform .15s; scroll-margin: 8px; }
+.ke-lt:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--k-line-hot); color: var(--k-text-0); }
+.ke-lt.on { box-shadow: inset 0 0 0 2px var(--k-ember-400), 0 0 16px rgba(255, 106, 26, .3); color: var(--k-text-0); }
+.ke-lt.ghost:not(.on) { box-shadow: inset 0 0 0 1px var(--k-line-hot); outline: 1.5px dashed var(--k-gold-400); outline-offset: -5px; }
+.ke-lt:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.ke-lt:disabled { cursor: default; opacity: .55; }
+.ke-lt.on:disabled, .ke-lt.ghost:disabled { opacity: .85; }
+.ke-lt.foreign { outline: 1px dashed var(--k-gold-400); outline-offset: -4px; }
+.ke-lt-pic { position: relative; display: block; width: 100%; flex: 1; min-height: 0; }
+.ke-lt-pic > svg, .ke-lt-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.ke-lt-n { font-family: var(--k-font-label); font-weight: 600; font-size: 13px; line-height: 1; color: var(--k-text-1); font-variant-numeric: tabular-nums; }
+.ke-lt-word { font-size: 13.5px; line-height: 1.15; text-align: center; padding: 0 6px; }
+.ke-lt-lock { position: absolute; right: 5px; top: 5px; width: 13px; height: 13px; fill: rgba(0, 0, 0, .55); stroke: var(--k-gold-300); stroke-width: 1.8; stroke-linejoin: round; }
+.ke-lt-keep { width: 26px; height: 26px; fill: none; stroke: var(--k-gold-300); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ke-lt.keep { font-style: italic; color: var(--k-text-1); }
+/* body type: the figure in the character's colours */
+.ke-lt.figure { width: 80px; height: 116px; padding-bottom: 6px; background: radial-gradient(70% 55% at 50% 60%, color-mix(in srgb, var(--k-ember-400) 12%, transparent), transparent), var(--k-well); }
+.ke-lt.figure .ke-lt-pic { margin-top: 6px; }
+/* presets: the creator's portraits (256 x 368) */
+.ke-lg.portrait { gap: 8px; }
+.ke-lt.portrait { width: 92px; height: 132px; justify-content: flex-end; background: linear-gradient(180deg, #161a2a, #0b0a10); }
+.ke-lt.portrait .ke-lt-pic { position: absolute; inset: 0; }
+.ke-lt.portrait .ke-lt-n { position: absolute; left: 6px; bottom: 5px; padding: 2px 5px; border-radius: 5px; background: rgba(8, 5, 4, .72); color: var(--k-text-0); }
+.ke-lt.portrait.keep { justify-content: center; }
+/* hairstyles and beards: the creator's pictures */
+.ke-lt.style { width: 104px; height: 104px; background: radial-gradient(circle at 50% 40%, #2a201b, #0c0908 75%); }
+.ke-lt.style .ke-lt-pic { position: absolute; inset: 0; }
+.ke-lt.style.keep { justify-content: center; }
+/* colours: the creator's round swatches */
+.ke-lg.swatch { gap: 10px; max-width: 520px; }
+.ke-lt.swatch { width: 52px; height: 52px; border-radius: 50%; }
+.ke-lt.swatch.keep { width: auto; min-width: 52px; flex-direction: row; gap: 6px; padding: 0 14px 0 10px; border-radius: 999px; }
+.ke-lt.swatch.keep .ke-lt-keep { width: 20px; height: 20px; }
+.ke-lt-sw { width: 38px; height: 38px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45), inset 0 6px 10px rgba(255, 255, 255, .12), 0 2px 5px rgba(0, 0, 0, .55); }
+.ke-lt.swatch.foreign .ke-lt-sw { background: repeating-linear-gradient(45deg, #3a2c24 0 4px, #1a120e 4px 8px); }
+.ke-lt.swatch .ke-lt-lock { right: 1px; top: 1px; }
+/* voices: a wave each, the creator's number and the body it belongs to */
+.ke-lt.voice { width: 104px; height: 76px; gap: 6px; }
+.ke-lt-wave { width: 58px; height: 30px; fill: var(--k-ember-400); opacity: .85; }
+.ke-lt.voice.on .ke-lt-wave { fill: var(--k-gold-300); opacity: 1; }
+.ke-lt-foot { display: inline-flex; align-items: center; gap: 6px; }
+.ke-lt-sex { width: 14px; height: 14px; fill: none; stroke: var(--k-text-2); stroke-width: 1.6; stroke-linecap: round; }
+.ke-lt.voice.keep { justify-content: center; }
+/* body size: figures on one floor */
+.ke-lt.size { width: 92px; height: 150px; padding-bottom: 6px; }
+.ke-lt.size.keep { justify-content: center; }
+/* the small figures */
+.ke-lv-icon { display: block; overflow: visible; }
+.ke-lv-ghost * { fill: none !important; stroke: color-mix(in srgb, var(--k-gold-300) 70%, transparent); stroke-width: 1.2px; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+
+/* a mod's look and a body part: a card with its picture, its name and its mod */
+.ke-mcs { display: flex; flex-direction: column; gap: 8px; align-self: stretch; max-width: 620px; }
+.ke-mc { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; max-width: 620px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--k-gold-400) 10%, transparent), transparent 70%), var(--k-well);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k-gold-400) 45%, transparent); }
+.ke-mc-pic { position: relative; flex: none; width: 48px; height: 48px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: #0c0908; }
+.ke-mc-pic .ke-glyph { width: 28px; height: 28px; color: var(--k-gold-300); }
+.ke-mc-pic .ke-lt-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ke-mc-sw { width: 34px; height: 34px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45), 0 2px 5px rgba(0, 0, 0, .55); }
+.ke-mc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ke-mc-name { font-size: 16px; color: var(--k-text-0); overflow-wrap: anywhere; }
+.ke-mc-slot { font-family: var(--k-font-label); font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: var(--k-text-2); }
+.ke-mc-mod { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--k-gold-300); min-width: 0; }
+.ke-mc-mod .k-mod-icon { width: 18px; height: 18px; flex: none; }
+.ke-mc .k-btn { flex: none; }
+.ke-slotfig { width: 30px; height: 46px; }
+.ke-slotfig > * { fill: color-mix(in srgb, var(--k-text-2) 35%, transparent); }
+.ke-slotfig > .on { fill: var(--k-gold-400); }
+.ke-le-panel > .ke-mc { align-self: flex-start; }
+
+/* the body size of a save: the game's size dashed beside the character's */
+.ke-size { display: flex; align-items: flex-end; gap: 18px; padding: 8px 0; }
+.ke-size-fig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ke-size-pic { display: block; width: 128px; height: 236px; }
+.ke-size-pic > svg { width: 100%; height: 100%; }
+.ke-size-fig figcaption { display: flex; flex-direction: column; align-items: center; font-size: 13.5px; color: var(--k-text-2); }
+.ke-size-fig.on figcaption b { font-family: var(--k-font-display); font-weight: 600; font-size: 26px; line-height: 1; color: var(--k-name, var(--k-text-0)); }
+
+/* the viewport */
+.ke-lv { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden;
+  background: radial-gradient(90% 60% at 50% 30%, color-mix(in srgb, var(--k-ember-400) 9%, transparent), transparent 70%), linear-gradient(180deg, var(--k-bg-2), var(--k-well));
+  box-shadow: inset 0 0 0 1px var(--k-line); }
+.ke-lv-stage { position: relative; flex: 1; min-height: 0; cursor: grab; touch-action: none; outline: none; }
+.ke-lv-stage:active { cursor: grabbing; }
+.ke-lv-stage:focus-visible { box-shadow: inset 0 0 0 2px var(--k-gold-400); border-radius: 14px; }
+.ke-lv-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ke-lv-cam { transition: transform .45s cubic-bezier(.2, .7, .2, 1); }
+.ke-lv-host { position: absolute; inset: 0; }
+.ke-lv-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; pointer-events: none; }
+.ke-lv-views { display: flex; gap: 3px; padding: 4px; border-radius: 10px; background: color-mix(in srgb, var(--k-well) 80%, transparent); box-shadow: inset 0 0 0 1px var(--k-line); pointer-events: auto; }
+.ke-lv-view { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 7px; display: grid; place-items: center; background: transparent; color: var(--k-text-2); cursor: pointer; }
+.ke-lv-view svg { width: 20px; height: 20px; fill: currentColor; }
+.ke-lv-view:hover { color: var(--k-text-0); }
+.ke-lv-view.on { color: var(--k-text-0); background: color-mix(in srgb, var(--k-ember-400) 28%, transparent); box-shadow: inset 0 0 0 1px var(--k-ember-400); }
+.ke-lv-view:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.ke-lv-turn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--k-text-2); }
+.ke-lv-turn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.ke-lv.compact .ke-lv-stage { cursor: default; }
+
+/* a profile's look in the profile editor's parts list: a small view and the button to the whole editor */
+.ke-look-sum { display: flex; gap: 18px; align-items: stretch; }
+.ke-look-sum > .ke-lv { flex: none; width: 170px; height: 240px; }
+.ke-look-sum-side { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px; }
+.ke-look-sum-side .k-hint { margin: 0; max-width: 46ch; }
+.ke-look-profile { min-height: 0; }
+
+/* narrow: the view above the tabs */
+@container (max-width: 860px) {
+  .ke-le { grid-template-columns: minmax(0, 1fr); grid-template-rows: 300px auto; overflow: auto; }
+  .ke-le-scroll { overflow: visible; }
+}

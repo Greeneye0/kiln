@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: MIT
+// The character viewport of the look editor (Appearance.jsx): a large view of the character, with the creator's camera
+// views (body, head, eyes) and turning by drag. It draws through a renderer when one is registered (the character preview
+// study lane: `registerLookRenderer`), else a clean stand-in figure drawn here from the look's colours and styles.
+//
+// The interface, for a renderer:
+//   registerLookRenderer({ name, mount(host, scene) => { update(scene), dispose() } }) -> unregister()
+//   scene = { look, colors, styles, parts, shape, view, yaw }
+//     look    the look a Kiln client draws: the game's ids {body, preset, voice, hair, beard, hairColor, beardColor, skin,
+//             eyeBrows, eyes, newProportions} with Kiln's look layer over them (a mod's id where the layer sets one)
+//     colors  {skin, hair, beard, eyeBrows, eyes}: '#rrggbb' from the game's palettes, or null
+//     styles  {hair, beard}: Kiln's style names ("Pony Bun"), or null (none, or a mod's)
+//     parts   the layer's custom body parts {slot: item} or null; shape {height, width, ...} or null (the game's size)
+//     view    'body' | 'head' | 'eyes' (the creator's fullBody, head and eyeColorView cameras)
+//     yaw     radians, 0 = facing the viewer
+//   mount() gets an empty element filling the viewport; update() is called on every change; dispose() on unmount or when
+//   another renderer is registered. A renderer that throws falls back to the stand-in.
+// Events out (props): onView(view) from the view buttons, onYaw(yaw) while turning, onRenderer(name | 'placeholder').
+import React from 'react';
+import { t, useLanguage } from '../../i18n';
+
+let renderer = null;
+const listeners = new Set();
+/** Registers the renderer the viewports draw with (the newest wins); returns the function that takes it away. */
+export function registerLookRenderer(r) {
+  renderer = r;
+  listeners.forEach((f) => f());
+  return () => {
+    if (renderer === r) renderer = null;
+    listeners.forEach((f) => f());
+  };
+}
+const useRenderer = () => React.useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => renderer);
+
+export const VIEWS = ['body', 'head', 'eyes'];
+
+// ---- colours ----
+const hex = (c, fallback) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : fallback);
+/** `c` mixed toward black (f < 0) or white (f > 0). */
+export function shade(c, f) {
+  const n = parseInt(c.slice(1), 16);
+  const ch = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f));
+  return `#${ch.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+// ---- the stand-in figure: a simple figure in the look's colours (not the game's model) ----
+
+/** The rough form of a hairstyle from Kiln's style name: none, short, long, tied (bun or ponytail), mohawk. */
+export function hairForm(name) {
+  const n = (name ?? '').toLowerCase();
+  if (!n || /bald/.test(n) && !/balding/.test(n)) return 'none';
+  if (/mohawk|fauxhawk/.test(n)) return 'mohawk';
+  if (/bun|pony|braid|tied|hanfu/.test(n)) return 'tied';
+  if (/long|afro|dread|bob|mid|curly|back/.test(n)) return 'long';
+  return 'short';
+}
+/** The rough form of a beard: none, full, chin, moustache, stubble. */
+export function beardForm(name) {
+  const n = (name ?? '').toLowerCase();
+  if (!n) return 'none';
+  if (/stubble/.test(n)) return 'stubble';
+  if (/moustache|balbo/.test(n)) return 'moustache';
+  if (/goatee|soul|circle|chin/.test(n)) return 'chin';
+  return 'full';
+}
+
+// The figure is drawn in a 240 x 440 box, feet at y 420. Each view centres the camera on a point and zooms.
+const CAMERAS = { body: { x: 120, y: 222, s: 1 }, head: { x: 120, y: 94, s: 2.7 }, eyes: { x: 120, y: 77, s: 6.2 } };
+
+function Figure({ look, colors, styles, shape, yaw = 0, id }) {
+  const female = look?.body === 0;
+  const skin = hex(colors?.skin, '#c89474');
+  const hair = hex(colors?.hair, '#4a3020');
+  const beard = hex(colors?.beard, hair);
+  const brows = hex(colors?.eyeBrows, shade(hair, -0.15));
+  const eyes = hex(colors?.eyes, '#4b6a88');
+  const hf = hairForm(styles?.hair);
+  const bf = female ? 'none' : beardForm(styles?.beard);
+  const c = Math.cos(yaw);
+  const back = c < 0;
+  const sx = Math.max(0.22, Math.abs(c)) * (back ? -1 : 1);
+  const h = shape?.height ?? 1, w = shape?.width ?? h;
+  // shoulders and hips (half widths): a broader frame for the male body
+  const sh = female ? 31 : 38, hip = female ? 30 : 27, waist = female ? 21 : 25;
+  const cloth = '#5d4c40', cloth2 = '#3a2f28', boot = '#231b16';
+  const g = (k) => `${id}-${k}`;
+  return (
+    <g className="ke-lv-fig" style={{ transform: `translate(120px, 420px) scale(${w * sx}, ${h}) translate(-120px, -420px)` }}>
+      <defs>
+        <linearGradient id={g('skin')} x1="0" x2="1">
+          <stop offset="0" stopColor={shade(skin, 0.12)} /><stop offset=".55" stopColor={skin} /><stop offset="1" stopColor={shade(skin, -0.28)} />
+        </linearGradient>
+        <linearGradient id={g('hair')} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor={shade(hair, 0.18)} /><stop offset="1" stopColor={shade(hair, -0.3)} />
+        </linearGradient>
+        <linearGradient id={g('cloth')} x1="0" x2="1">
+          <stop offset="0" stopColor={shade(cloth, 0.1)} /><stop offset="1" stopColor={shade(cloth, -0.3)} />
+        </linearGradient>
+      </defs>
+      <>
+          {/* hair behind the head */}
+          {hf === 'long' && <path d={`M${120 - 27} 70c-4 40 0 70 6 88h42c6-18 10-48 6-88z`} fill={`url(#${g('hair')})`} />}
+          {hf === 'tied' && back && <path d="M112 74c-4 22-2 46 8 62 10-16 12-40 8-62z" fill={`url(#${g('hair')})`} />}
+          {/* legs and boots */}
+          <path d={`M${120 - hip + 3} 262l-2 82 4 58h18l2-58 4-78z`} fill={cloth2} />
+          <path d={`M${120 + hip - 3} 262l2 82-4 58h-18l-2-58-4-78z`} fill={shade(cloth2, -0.15)} />
+          <path d={`M${120 - hip + 2} 396h24l2 22h-30z`} fill={boot} />
+          <path d={`M${120 + hip - 2} 396h-24l-2 22h30z`} fill={boot} />
+          {/* arms */}
+          <path d={`M${120 - sh + 2} 128c-10 10-14 50-16 76l-4 56c0 6 8 8 10 2l8-58c4-24 10-46 14-60z`} fill={`url(#${g('skin')})`} />
+          <path d={`M${120 + sh - 2} 128c10 10 14 50 16 76l4 56c0 6-8 8-10 2l-8-58c-4-24-10-46-14-60z`} fill={`url(#${g('skin')})`} />
+          <path d={`M${120 - sh + 2} 128c-8 8-12 30-14 48h16c2-14 6-30 10-42z`} fill={`url(#${g('cloth')})`} />
+          <path d={`M${120 + sh - 2} 128c8 8 12 30 14 48h-16c-2-14-6-30-10-42z`} fill={`url(#${g('cloth')})`} />
+          {/* neck and tunic */}
+          <path d="M111 98h18v26h-18z" fill={shade(skin, -0.18)} />
+          <path d={`M${120 - sh} 126c8-8 20-8 26-10l14 14 14-14c6 2 18 2 26 10l-6 70c-2 ${female ? 10 : 6} ${female ? -4 : -2} 14 ${-(sh - waist) + 6} 22 l${(hip - waist) - 4} 50h-${hip * 2 - 4}l${(hip - waist) - 4}-50c${-(sh - waist) + 2}-8-${female ? 6 : 4}-12-${female ? 8 : 6}-22z`} fill={`url(#${g('cloth')})`} />
+          <path d={`M${120 - hip + 2} 248h${hip * 2 - 4}v10h-${hip * 2 - 4}z`} fill={shade(cloth2, -0.25)} />
+          {!back && <path d="M110 118l10 12 10-12" fill="none" stroke={shade(cloth, -0.4)} strokeWidth="1.5" />}
+          {/* head */}
+          <ellipse cx="96" cy="78" rx="4" ry="7" fill={shade(skin, -0.12)} />
+          <ellipse cx="144" cy="78" rx="4" ry="7" fill={shade(skin, -0.12)} />
+          <path d={`M120 44c-15 0-24 12-24 30 0 ${female ? 18 : 16} 10 32 24 32s24-14 24-32c0-18-9-30-24-30z`} fill={`url(#${g('skin')})`} />
+          {!back && (
+            <g className="ke-lv-face">
+              <path d="M106 71q5-3 10 0" fill="none" stroke={brows} strokeWidth={female ? 1.8 : 2.6} strokeLinecap="round" />
+              <path d="M124 71q5-3 10 0" fill="none" stroke={brows} strokeWidth={female ? 1.8 : 2.6} strokeLinecap="round" />
+              <ellipse cx="111" cy="78" rx="4.2" ry="2.6" fill="#f4ece4" />
+              <ellipse cx="129" cy="78" rx="4.2" ry="2.6" fill="#f4ece4" />
+              <circle cx="111" cy="78" r="2.2" fill={eyes} />
+              <circle cx="129" cy="78" r="2.2" fill={eyes} />
+              <circle cx="111" cy="78" r=".9" fill="#120c0a" />
+              <circle cx="129" cy="78" r=".9" fill="#120c0a" />
+              <path d="M120 80v8l-2.5 2" fill="none" stroke={shade(skin, -0.3)} strokeWidth="1.2" strokeLinecap="round" />
+              <path d="M114 96q6 3 12 0" fill="none" stroke={shade(skin, -0.38)} strokeWidth="1.4" strokeLinecap="round" />
+            </g>
+          )}
+          {/* beard */}
+          {!back && bf === 'full' && <path d="M98 84c0 18 10 30 22 30s22-12 22-30c-4 6-8 8-12 8-3-4-7-5-10-5s-7 1-10 5c-4 0-8-2-12-8z" fill={beard} />}
+          {!back && bf === 'chin' && <path d="M110 96c2 8 6 16 10 16s8-8 10-16c-3 2-6 2-10 2s-7 0-10-2z" fill={beard} />}
+          {!back && (bf === 'moustache' || bf === 'full') && <path d="M110 92c4-3 7-3 10-1 3-2 6-2 10 1-3 2-6 3-10 2-4 1-7 0-10-2z" fill={shade(beard, -0.1)} />}
+          {!back && bf === 'stubble' && <path d="M98 84c0 18 10 30 22 30s22-12 22-30c-4 6-8 8-12 8-3-4-7-5-10-5s-7 1-10 5c-4 0-8-2-12-8z" fill={beard} opacity=".38" />}
+          {/* hair on the head */}
+          {hf !== 'none' && hf !== 'mohawk' && <path d={back ? 'M95 76c-2-22 8-36 25-36s27 14 25 36c-6 12-6 26-6 30h-38c0-4 0-18-6-30z' : 'M95 74c-2-20 9-34 25-34s27 14 25 34c-4-10-12-18-25-18-10 0-18 4-22 10-1 2-2 5-3 8z'} fill={`url(#${g('hair')})`} />}
+          {hf === 'mohawk' && <path d="M112 42c2-6 14-6 16 0l2 30h-20z" fill={`url(#${g('hair')})`} />}
+          {hf === 'tied' && !back && <ellipse cx="120" cy="38" rx="9" ry="7" fill={`url(#${g('hair')})`} />}
+          {hf === 'long' && !back && <path d="M95 74c-2 12-2 30 2 40h8c-4-12-4-26-2-36zM145 74c2 12 2 30-2 40h-8c4-12 4-26 2-36z" fill={`url(#${g('hair')})`} />}
+      </>
+    </g>
+  );
+}
+
+/** The stand-in: a stage and the figure at its size (the look editor's size tab sets it beside the game's). */
+function StandIn({ scene, uid }) {
+  const base = CAMERAS[scene.view] ?? CAMERAS.body;
+  // a taller or shorter body: the head views follow the head; the body view zooms out to keep a tall body whole
+  const h = scene.shape?.height ?? 1;
+  const cam = scene.view === 'body' || !CAMERAS[scene.view]
+    ? { x: 120, y: h > 1 ? 420 - 198 * h : base.y, s: base.s / Math.max(1, h) }
+    : { x: base.x, y: 420 - (420 - base.y) * h, s: base.s };
+  return (
+    <svg className="ke-lv-svg" viewBox="0 0 240 440" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+      <defs>
+        <radialGradient id={`${uid}-floor`} cx=".5" cy=".5" r=".5">
+          <stop offset="0" stopColor="#ff8a3d" stopOpacity=".42" /><stop offset=".55" stopColor="#c2410c" stopOpacity=".16" /><stop offset="1" stopColor="#000" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <g className="ke-lv-cam" style={{ transform: `translate(120px, 220px) scale(${cam.s}) translate(${-cam.x}px, ${-cam.y}px)` }}>
+        <ellipse cx="120" cy="420" rx="86" ry="14" fill={`url(#${uid}-floor)`} />
+        <Figure look={scene.look} colors={scene.colors} styles={scene.styles} shape={scene.shape} yaw={scene.yaw} id={uid} />
+      </g>
+    </svg>
+  );
+}
+
+// the small figures of the pickers (a preset without its picture, the body type cards, the sizes): the stand-in's
+// figure framed by a viewBox
+const ICON_BOXES = { body: '16 22 208 406', head: '80 28 80 90', tall: '10 -80 220 506' };
+
+/** A small figure for a tile: `view` 'body', 'head' or 'tall' (room for a body up to 1.3 times as tall); `ghost` draws
+ *  only its dashed outline. */
+export function FigureIcon({ look, colors = null, styles = null, shape = null, view = 'body', ghost = false }) {
+  const uid = React.useId().replace(/:/g, '');
+  return (
+    <svg className={'ke-lv-icon' + (ghost ? ' ke-lv-ghost' : '')} viewBox={ICON_BOXES[view] ?? ICON_BOXES.body}
+      preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">
+      <Figure look={look} colors={colors} styles={styles} shape={shape} id={uid} />
+    </svg>
+  );
+}
+
+function RendererHost({ r, scene, onFail }) {
+  const host = React.useRef(null);
+  const inst = React.useRef(null);
+  React.useEffect(() => {
+    try { inst.current = r.mount(host.current, scene); } catch (e) { onFail(e); }
+    return () => { try { inst.current?.dispose?.(); } catch { /* a renderer's own cleanup */ } inst.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r]);
+  React.useEffect(() => { try { inst.current?.update?.(scene); } catch (e) { onFail(e); } }, [scene, onFail]);
+  return <div ref={host} className="ke-lv-host" />;
+}
+
+const ICONS = {
+  body: <path d="M12 3.2a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4zM8.5 9h7l-1 6.2h-1.2l-.5 5.6h-3.6l-.5-5.6H7.5z" />,
+  head: <path d="M12 3.5c3 0 5 2.2 5 5.4 0 3.3-2.2 6.1-5 6.1s-5-2.8-5-6.1c0-3.2 2-5.4 5-5.4zM5.5 21c.6-3.3 3.1-5 6.5-5s5.9 1.7 6.5 5z" />,
+  eyes: <path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12zm9.5-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fillRule="evenodd" />,
+};
+
+/**
+ * The viewport. Props: `look`, `colors`, `styles`, `parts`, `shape` (the scene, above), `view`, `onView(view)`; `yaw`
+ * and `onYaw(yaw)` (uncontrolled when `yaw` is left out); `compact` (a small view: no buttons, no turning); `label`.
+ */
+export function LookViewport({ look, colors, styles = null, parts = null, shape = null, view = 'body', onView, yaw: yawProp, onYaw, onRenderer, compact = false, label, deckId = 'look-view' }) {
+  useLanguage();
+  const uid = React.useId().replace(/:/g, '');
+  const r = useRenderer();
+  const [failed, setFailed] = React.useState(null);
+  const [ownYaw, setOwnYaw] = React.useState(0);
+  const yaw = yawProp ?? ownYaw;
+  const setYaw = (v) => { const n = Math.atan2(Math.sin(v), Math.cos(v)); if (yawProp == null) setOwnYaw(n); onYaw?.(n); };
+  const drag = React.useRef(null);
+  const live = r && failed !== r ? r : null;
+  React.useEffect(() => { onRenderer?.(live ? live.name : 'placeholder'); }, [live, onRenderer]);
+  const scene = React.useMemo(() => ({ look, colors, styles, parts, shape, view, yaw }), [look, colors, styles, parts, shape, view, yaw]);
+  const fail = React.useCallback(() => setFailed(r), [r]);
+  const down = (e) => {
+    if (compact || e.button !== 0) return;
+    drag.current = { x: e.clientX, yaw };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const move = (e) => { if (drag.current) setYaw(drag.current.yaw + (e.clientX - drag.current.x) / 90); };
+  const up = () => { drag.current = null; };
+  const key = (e) => {
+    if (compact) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setYaw(yaw + (e.key === 'ArrowLeft' ? -0.35 : 0.35)); }
+  };
+  return (
+    <div className={'ke-lv' + (compact ? ' compact' : '')} data-view={view} data-renderer={live ? live.name : 'placeholder'} data-testid="look-viewport">
+      <div className="ke-lv-stage" role="img" aria-label={label ?? t('editor.look.viewport')} tabIndex={compact ? undefined : 0}
+        data-deck-id={compact ? undefined : deckId} data-deck-a={compact ? undefined : t('editor.look.turn')}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}
+        onClick={compact ? undefined : (e) => { if (e.detail === 0) setYaw(yaw + Math.PI / 4); }}>
+        {live ? <RendererHost r={live} scene={scene} onFail={fail} /> : <StandIn scene={scene} uid={uid} />}
+      </div>
+      {!compact && (
+        <div className="ke-lv-bar">
+          <div className="ke-lv-views" role="radiogroup" aria-label={t('editor.look.camera')}>
+            {VIEWS.map((v) => (
+              <button key={v} type="button" role="radio" aria-checked={view === v} className={'ke-lv-view' + (view === v ? ' on' : '')}
+                title={t(`editor.look.views.${v}`)} aria-label={t(`editor.look.views.${v}`)} data-deck-id={`look-view-${v}`} onClick={() => onView?.(v)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{ICONS[v]}</svg>
+              </button>
+            ))}
+          </div>
+          <span className="ke-lv-turn" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3" /><path d="M18.5 3v4h-4M5.5 21v-4h4" /></svg>
+            {t('editor.look.dragToTurn')}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}

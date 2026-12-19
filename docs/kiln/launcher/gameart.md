@@ -6,7 +6,7 @@ launcher makes its own copy from their own installed client, read-only, into the
 
 | Where | What | Made by |
 |---|---|---|
-| `<data>/editor-assets/{icons,ui,ui/tinted,fonts,names}` | the save editor's art and localized display names | `kiln_manage::gameart::extract_editor` |
+| `<data>/editor-assets/{icons,ui,ui/tinted,fonts,names,looks}` | the save editor's art, localized display names and the character creator's pictures and voice clips | `kiln_manage::gameart::extract_editor` |
 | `<data>/admin-assets/map/{gpu,tiles,fonts}`, `map/i/g-*.webp` | the admin map's relief, tiles, marker icons, fonts | `kiln_manage::gameart::extract_map` |
 | `<data>/admin-assets/map/game/{markers.json,lang/*.json}` | the map's markers, place names and their texts in every game language | `extract_map` ([Map markers](#map-markers-mapmarkersrs)) |
 | `<data>/admin-assets/map/data/`, `map/i/{i,j,p}-*`, `data/*.json` | local markers (the map's fallback), the finder data, item-named icons, catalogs | copied from the folder `$KILN_ADMIN_EXTRAS` names, when set (not extracted yet) |
@@ -85,13 +85,20 @@ docs/re/resources.md):
    content blob is the mip chain, largest first, tightly packed. `UiFontResource.fonts[]`: one OTF/TTF per content blob.
 4. Pixels: RGBA8/BGRA8/R8/RG8/R16 copied; BC1-5, BC7 decoded with `bcdec_rs` (MIT); BC6H is not supported (none in UI).
 
-## The editor recipe (`editor.rs`, `RECIPE` 3)
+## The editor recipe (`editor.rs`, `RECIPE` 4)
 | File | Rule |
 |---|---|
 | `icons/<debugName>.webp` | every 2D part-0 `UiTextureResource` named `*_icon` (the editor's `items[id].debug + "_icon"`), fitted into 96x96 (never upscaled, aspect kept, premultiplied bicubic from mip 0 or the first mip at least twice the size) |
 | `ui/<debugName>.webp` | every other 2D texture up to 256 px, plus `EDITOR_LARGE_UI` (27 larger ones the editor uses), at their own size |
 | `ui/tinted/<name>.webp` | `TINTS` (51): a flat colour through a resized UI mask, alpha x factor. Measured against the editor's set: every source matched with alpha correlation 1.000, premultiplied error at most 3/255; the colours are the editor's `data/ui.json` ones |
 | `fonts/font<NN>.otf\|ttf` | `UiFontResource.fonts[NN]` up to 2 MiB (12 files; the CJK fonts are skipped); extension from the file's magic |
+| `looks/{preset,hair,beard}/<id>.webp` | the character creator's tile pictures (`looks.rs`): the UI bundle's (`FbUiBundle`) `characterCustomizationOptions` lists `presets[].previewImage` (fitted into 256x368), `hairItems[]` and `beardItems[]` `.previewImage` (fitted into 192x192), named by the option's id in 8 hex digits (FNV-1a-32 of the preset or item GUID; 0 for the beard list's "None", which has a picture too) |
+| `looks/voice/<id>.wav` | the clip the creator plays for each `voices[]` entry: the voice pack's `sound[Customization]` container's first sound, QOA decoded to 16-bit PCM WAV (mono 48 kHz, about a second); a voice whose clip can't be read is left out |
+
+The save editor's Appearance tab (`launcher/src/editor/kiln/look-art.js`) draws these; without them (no Game art yet, or
+art from recipe 3) its tiles draw a stand-in figure. The layouts come from the exe's reflection (`refl.rs`): a client
+whose UI bundle, voice pack, sound container or sound layout no longer matches skips `looks/` (`.source.json` `missing`
+says why) and the rest of the art is made as before. Recipe 4 added `looks/`; recipe 3 added `names/`.
 
 Skipped on purpose (counted in `.source.json` `skipped`): multi-part textures (the world map set), non-2D, unusable
 names, duplicate names (first wins), unknown formats, large UI images the editor does not use.

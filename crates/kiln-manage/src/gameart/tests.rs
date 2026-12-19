@@ -685,6 +685,16 @@ fn real_client() {
     let info = extract_editor(&game, &out, &EditorOptions::default(), std::env::var("KILN_GAMEART_STEAM_BUILD").ok(), &mut prog).unwrap();
     println!("{}", serde_json::to_string_pretty(&info).unwrap());
     println!("{:?}", status(&out, Some(&game)));
+    // the creator's pictures and voices: every preset, hairstyle and beard tile, one clip per voice (client 27410447: 25,
+    // 40, 14, 10), named by the ids of the editor's look table
+    let count = |d: &str| std::fs::read_dir(out.join("looks").join(d)).map(|r| r.count()).unwrap_or(0);
+    println!("looks: {} presets, {} hairstyles, {} beards, {} voices", count("preset"), count("hair"), count("beard"), count("voice"));
+    assert!(count("preset") >= 20 && count("hair") >= 30 && count("beard") >= 10 && count("voice") >= 5, "{:?}", info.problems);
+    assert!(out.join("looks/beard/00000000.webp").is_file(), "the beard None has its picture");
+    let p = image::decode_webp(&std::fs::read(out.join("looks/preset/8dda1c5c.webp")).unwrap()).unwrap();
+    assert!(p.w <= looks::PRESET_MAX.0 && p.h <= looks::PRESET_MAX.1 && p.w > 100);
+    let v = std::fs::read(out.join("looks/voice/28c5c26c.wav")).unwrap();
+    assert!(v.starts_with(b"RIFF") && v.len() > 44 + 48000, "a voice clip of about a second");
 }
 
 #[test]

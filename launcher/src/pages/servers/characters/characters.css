@@ -30,3 +30,7 @@
   .kc-editor { grid-template-columns: minmax(0, 1fr); }
   .kc-part { padding-block: 6px; }
 }
+/* the look editor in the whole dialog (Appearance.jsx ProfileLook): the character's view and the creator's tabs */
+.kc-look-full { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.kc-look-back { align-self: flex-start; }
+.kc-look-full > .ke-look { height: min(600px, calc(100vh - 250px)); min-height: 380px; }

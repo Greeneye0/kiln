@@ -108,6 +108,22 @@ function readParts(value) {
   return Object.keys(parts).length ? parts : null;
 }
 
+/** The body size the layer's `Shape` holds, read only to show it (the editor keeps the member as it is): {height, width,
+ *  labels, colliders, step, camera} with each factor Kiln would read (finite, above 0; a missing one follows `height`, a
+ *  bad one reads as 1, as Kiln.Visuals' LookShapeValue does), or null (none, or every factor 1: the game's size). */
+export function layerShape(value) {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const by = new Map(Object.entries(value).map(([k, v]) => [k.toLowerCase(), v]));
+  const shape = by.get('shape');
+  if (shape == null || typeof shape !== 'object' || Array.isArray(shape)) return null;
+  const f = new Map(Object.entries(shape).map(([k, v]) => [k.toLowerCase(), v]));
+  const ok = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  const height = ok(f.get('height')) ? f.get('height') : 1;
+  const out = { height };
+  for (const k of ['width', 'labels', 'colliders', 'step', 'camera']) out[k] = f.get(k) == null ? height : ok(f.get(k)) ? f.get(k) : 1;
+  return Object.values(out).every((v) => v === 1) ? null : out;
+}
+
 /** The custom body parts the layer sets: [slot, item] (item 0: the slot is hidden). */
 export const layerParts = (layer) => Object.entries(layer?.parts ?? {});
 

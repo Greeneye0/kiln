@@ -98,3 +98,31 @@
 .deck:has(.deck-editor) .deck-hint { height: 2.75rem; padding-inline: .5rem; font-size: 1.0625rem; }
 .dke-buttons [data-deck-id="ed-undo"], .dke-buttons [data-deck-id="ed-redo"] { width: 3.25rem; padding: 0; display: grid; place-items: center; }
 .deck-hints [data-hint="ls"], .deck-hints [data-hint="rs"] { padding: 0 .25rem; gap: .25rem; font-size: 1rem; }
+
+/* Appearance (kiln/Appearance.jsx): the character's view and the creator's tabs at the Deck's size; every tile, tab and
+   view button is a focus stop */
+.deck-editor .ke-le { gap: 1.25rem; grid-template-columns: minmax(18rem, 1fr) minmax(0, 1.6fr); }
+.deck-editor .ke-le-side { gap: .625rem; }
+.deck-editor .ke-le-tab { width: 3.125rem; height: 3.125rem; }
+.deck-editor .ke-le-gi { width: 2.25rem; height: 2.25rem; }
+.deck-editor .ke-glyph { width: 1.625rem; height: 1.625rem; }
+.deck-editor .ke-le-head .k-sub { font-size: 1.5rem; }
+.deck-editor .ke-le-now, .deck-editor .ke-le-line { font-size: 1.0625rem; }
+.deck-editor .ke-le-scroll { padding: .5rem; margin: -.5rem; scroll-padding: .75rem; }
+.deck-editor .ke-lg { gap: .5rem; }
+.deck-editor .ke-lt { scroll-margin: .75rem; font-size: 1rem; }
+.deck-editor .ke-lt.figure { width: 5.25rem; height: 7.5rem; }
+.deck-editor .ke-lt.size { width: 6rem; height: 9.5rem; }
+.deck-editor .ke-lt.portrait { width: 6rem; height: 8.625rem; }
+.deck-editor .ke-lt.style { width: 6.5rem; height: 6.5rem; }
+.deck-editor .ke-lt.voice { width: 6.5rem; height: 4.75rem; }
+.deck-editor .ke-lt.swatch { width: 3.5rem; height: 3.5rem; }
+.deck-editor .ke-lt-sw { width: 2.5rem; height: 2.5rem; }
+.deck-editor .ke-lt-n { font-size: 1rem; }
+.deck-editor .ke-lt-word { font-size: 1rem; }
+.deck-editor .ke-lg.swatch { max-width: 36rem; }
+.deck-editor .ke-lv-view { width: 2.75rem; height: 2.75rem; }
+.deck-editor .ke-lv-view svg { width: 1.5rem; height: 1.5rem; }
+.deck-editor .ke-lv-turn { font-size: 1rem; }
+.deck-editor .ke-mc-name { font-size: 1.125rem; }
+.deck-editor .ke-mc-mod { font-size: 1rem; }

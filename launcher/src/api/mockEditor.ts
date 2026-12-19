@@ -277,6 +277,9 @@ export function editorMockHandlers(reject: Reject, gameRunning: () => boolean): 
     /** Kiln's carried data for a save (the sidecar's text), and the save's bytes. */
     sidecar: (name: string) => storageTexts.get(`${saveDir}/${name}`) ?? null,
     save: (name: string) => Array.from(files.get(`${saveDir}/${name}`)?.bytes ?? []),
+    /** Replaces a save's carried data (the sidecar's text) before the editor opens that save: a mod race's look layer with
+     *  body parts and a size (tests/editor-appearance.spec.ts, tests/char-editor-shots.spec.ts). */
+    setSidecar: async (name: string, text: string) => { await prepare(); storageTexts.set(`${saveDir}/${name}`, text); },
   };
   return {
     editor_list_saves: async () => {
@@ -351,7 +354,7 @@ export function editorMockHandlers(reject: Reject, gameRunning: () => boolean): 
       const old = sidecar.mods?.["kiln-looks"]?.look ?? reject("refused", "this character has no Kiln look layer; read it again");
       const look = r.look ? JSON.parse(r.look) : null;
       // the editor only takes fields out of the layer (the real backend checks the same)
-      if (look && Object.entries(look).some(([k, v]) => v != null && v !== 0 && old[k] !== v)) reject("invalid_argument", "the editor only takes fields out of Kiln's look layer");
+      if (look && Object.entries(look).some(([k, v]) => v != null && v !== 0 && JSON.stringify(old[k]) !== JSON.stringify(v))) reject("invalid_argument", "the editor only takes fields out of Kiln's look layer");
       const backup = backupNow(r.path);
       sidecar.revision += 1;
       if (look && Object.values(look).some((v) => v != null && v !== 0)) sidecar.mods["kiln-looks"].look = look;

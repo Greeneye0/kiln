@@ -63,7 +63,8 @@ export function useEditorArt(root) {
   useEffect(() => {
     const onError = (ev) => {
       const img = ev.target;
-      if (img instanceof HTMLImageElement && img.src !== PLACEHOLDER && (root.current?.contains(img) || img.closest('.ke-cat, .ke-insp, .ke-slot'))) img.src = PLACEHOLDER;
+      // an image with its own fallback (data-fallback: the look pickers' pictures) draws that instead
+      if (img instanceof HTMLImageElement && img.src !== PLACEHOLDER && !img.hasAttribute('data-fallback') && (root.current?.contains(img) || img.closest('.ke-cat, .ke-insp, .ke-slot'))) img.src = PLACEHOLDER;
     };
     document.addEventListener('error', onError, true);
     return () => document.removeEventListener('error', onError, true);

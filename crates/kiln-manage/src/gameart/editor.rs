@@ -14,6 +14,7 @@
 
 use super::image::{self, Rgba};
 use super::kfc::Kfc;
+use super::looks::LookJob;
 use super::res::{FontFile, UiTexture};
 use super::texture;
 use super::work::{RunReport, run_parallel, write_file};
@@ -23,7 +24,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Bump when the editor recipe changes: art made by an older recipe shows as outdated.
-pub const RECIPE: u32 = 3; // 3: writes names/names.json in every installed game language
+pub const RECIPE: u32 = 4; // 3: names/names.json in every installed game language; 4: looks/ (the creator's pictures and voices)
 pub const ICON_SIZE: u32 = 96;
 /// UI textures up to this size are all written (766 files, about 5 MB in client 26430625).
 pub const UI_SMALL_SIDE: u32 = 256;
@@ -160,6 +161,8 @@ pub enum Job {
     Copy { tex: UiTexture, out: PathBuf },
     Tint { tex: UiTexture, tint: &'static Tint, out: PathBuf },
     Font { font: FontFile, out: PathBuf },
+    /// The character creator's pictures and voice samples (looks.rs).
+    Look(LookJob),
 }
 
 impl Job {
@@ -169,6 +172,8 @@ impl Job {
             Job::Copy { .. } => "ui",
             Job::Tint { .. } => "tinted",
             Job::Font { .. } => "fonts",
+            Job::Look(LookJob::Picture { .. }) => "looks",
+            Job::Look(LookJob::Voice { .. }) => "voices",
         }
     }
     fn label(&self) -> String {
@@ -176,13 +181,19 @@ impl Job {
             Job::Fit { tex, .. } | Job::Copy { tex, .. } => tex.name.clone(),
             Job::Tint { tint, .. } => tint.out.to_string(),
             Job::Font { font, .. } => format!("font{:02}", font.index),
+            Job::Look(LookJob::Picture { tex, .. }) => tex.name.clone(),
+            Job::Look(LookJob::Voice { sound, .. }) => sound.name.clone(),
         }
     }
     /// For read ordering: (container, offset).
-    fn sort_key(&self, kfc: &Kfc) -> (u16, u32) {
+    pub(crate) fn sort_key(&self, kfc: &Kfc) -> (u16, u32) {
         let h = match self {
-            Job::Fit { tex, .. } | Job::Copy { tex, .. } | Job::Tint { tex, .. } => &tex.content,
+            Job::Fit { tex, .. } | Job::Copy { tex, .. } | Job::Tint { tex, .. } | Job::Look(LookJob::Picture { tex, .. }) => &tex.content,
             Job::Font { font, .. } => &font.content,
+            Job::Look(LookJob::Voice { sound, .. }) => match &sound.streamed {
+                Some(h) => h,
+                None => return (u16::MAX, 0),
+            },
         };
         kfc.content_location(h).map_or((u16::MAX, 0), |l| (l.container, l.offset))
     }
@@ -289,6 +300,13 @@ fn run(kfc: &Kfc, job: &Job) -> Result<u64> {
             };
             (out.with_extension(ext), data)
         }
+        Job::Look(LookJob::Picture { tex, max, out }) => {
+            let (w, h) = image::fit_within(tex.w, tex.h, max.0, max.1);
+            let img = load(kfc, tex, level_for(tex, (w, h)))?;
+            let img = if (w, h) == (tex.w, tex.h) { img } else { image::resize(&img, w, h) };
+            (out.clone(), image::encode_webp(&img)?)
+        }
+        Job::Look(LookJob::Voice { sound, out }) => (out.clone(), super::looks::wav_of(kfc, sound)?),
     };
     write_file(&out, &bytes)
 }

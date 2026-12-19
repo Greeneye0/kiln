@@ -6,8 +6,9 @@
 //! Pieces: [`kfc`] (KFC4 archive, a port of Kiln's MIT `tools/kfc`), [`refl`] (the exe's reflection records, for field
 //! offsets by name), [`res`] (UiTextureResource / UiFontResource), [`texture`] (BCn / RGBA -> RGBA8), [`image`]
 //! (resize, tint, lossless WebP), [`work`] (threads, progress, cancel), [`editor`] (what the save editor needs and how
-//! each file is made), [`map`] (the admin map's relief, tiles, marker icons and fonts), [`modded`] (items added by Kiln
-//! mods, as an overlay for the save editor).
+//! each file is made), [`looks`] (the character creator's preset, hairstyle and beard pictures and voice samples), [`map`]
+//! (the admin map's relief, tiles, marker icons and fonts), [`modded`] (items added by Kiln mods, as an overlay for the
+//! save editor).
 //!
 //! Every extraction writes `.source.json` ([`SourceInfo`]): the game build it came from (the `.kfc` version string,
 //! Steam build, exe sha256), counts and time. [`status`] compares it with the installed game, so the launcher can
@@ -16,6 +17,7 @@
 pub mod editor;
 pub mod image;
 pub mod kfc;
+pub mod looks;
 pub mod map;
 pub mod modded;
 pub mod refl;
@@ -39,7 +41,7 @@ pub use res::LayoutSource;
 /// `<dest>/.source.json`.
 pub const SOURCE_FILE: &str = ".source.json";
 /// The editor's subfolders this module owns inside its destination (replaced as a whole on each extraction).
-pub const EDITOR_DIRS: [&str; 4] = ["fonts", "icons", "ui", "names"];
+pub const EDITOR_DIRS: [&str; 5] = ["fonts", "icons", "ui", "names", "looks"];
 
 /// The game build art was made from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -196,6 +198,8 @@ pub struct GameData {
     pub exe_sha256: Option<String>,
     /// Why reflection was not used, if it was not.
     pub reflection_note: Option<String>,
+    /// The exe's reflection, when it could be read (the creator's pictures need it).
+    pub types: Option<refl::TypeDb>,
 }
 
 impl GameData {
@@ -213,7 +217,7 @@ impl GameData {
             Err(e) => (None, None, Some(format!("{}: {e}", exe.display()))),
         };
         let layouts = res::layouts(&kfc, types.as_ref())?;
-        Ok(GameData { dir: game_dir.to_path_buf(), kfc, layouts, exe_sha256, reflection_note: note })
+        Ok(GameData { dir: game_dir.to_path_buf(), kfc, layouts, exe_sha256, reflection_note: note, types })
     }
 
     pub fn source(&self, steam_build: Option<String>) -> GameSource {
@@ -296,7 +300,7 @@ pub(crate) fn swap_in(staging: &Path, dest: &Path, dirs: &[&str]) -> Result<()> 
 }
 
 /// Extracts the save editor's art from the client at `game_dir` into `dest` (`<data>/editor-assets/`): `fonts/`,
-/// `icons/`, `ui/` (+ `ui/tinted/`) and `.source.json`. Reads the game read-only; writes into a staging folder and
+/// `icons/`, `ui/` (+ `ui/tinted/`), `names/`, `looks/` and `.source.json`. Reads the game read-only; writes into a staging folder and
 /// swaps it in at the end, so a canceled or failed run leaves the old art as it was. `steam_build`: Steam's build id
 /// for the record.
 pub fn extract_editor(
@@ -320,9 +324,18 @@ pub fn extract_editor(
     clean_leftovers(dest);
     let staging = dest.join(format!(".extract-{}-{:x}", std::process::id(), crate::util::now_unix()));
     let result = (|| {
-        let plan = editor::plan(&textures, &fonts, &g.kfc, &staging, opts);
+        let mut plan = editor::plan(&textures, &fonts, &g.kfc, &staging, opts);
         if plan.jobs.iter().all(|j| !matches!(j, editor::Job::Fit { .. })) {
             return Err(Error::new(ErrorCode::NotFound, "No item icons in this game's data.").with_detail(g.kfc.path.display().to_string()));
+        }
+        // the creator's pictures and voices: optional (without them the look editor draws its own tiles)
+        match g.types.as_ref().map(|t| looks::plan(&g.kfc, t, &textures, &staging)) {
+            Some(Ok(jobs)) => {
+                plan.jobs.extend(jobs.into_iter().map(editor::Job::Look));
+                plan.jobs.sort_by_key(|j| j.sort_key(&g.kfc));
+            }
+            Some(Err(e)) => plan.missing.push(format!("looks/: {}", e.message)),
+            None => plan.missing.push("looks/: the game's exe could not be read".into()),
         }
         let rep = editor::run_jobs(&g.kfc, &plan.jobs, opts.threads, p, 0.03, 0.95)?;
         if rep.written.get("icons").copied().unwrap_or(0) == 0 {

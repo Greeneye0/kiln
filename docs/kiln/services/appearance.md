@@ -274,28 +274,41 @@ follows `height`), each finite and above 0. A shape alone keeps the character's 
 character's look layer when the upload is committed, after the named looks; without a `shape` the character keeps the
 one it has. A captured profile carries the character's shape.
 
-The launcher's server character profile editor sets these by tiles (Servers > Characters > a profile > Appearance >
-Set): a preset tile, colour swatches, hairstyle and beard tiles, body type and voice, each with an "as it is" tile that
-leaves the field to the capture, the preset or the player. It writes the names above (styles by their full name, "Hair:
-Pony Bun"). Kiln's style names repeat for five hairstyles and four beards (four "Pony Bun"s) and `FindStyle` takes the
-first of a name, so the editor names each later one by its item id in hex without `0x` ("910b2b2d"), which `FindStyle`
-also reads: every style can be picked. (A repeated style whose id is all digits would have no name a server takes; no
-such style exists today.) A profile's `parts` and `shape` have no tiles there: the editor keeps them as they are, and a
-preset tile takes the `parts` out with the other names (the shape stays).
+The launcher's server character profile editor sets these with the same look editor as the save editor (below; Servers >
+Characters > a profile > Appearance > Set > Edit look, in the whole dialog): preset pictures, colour swatches, hairstyle
+and beard pictures, body type and voice, each tab with an "as it is" tile that leaves the field to the capture, the
+preset or the player. It writes the names above (styles by their full name, "Hair: Pony Bun"). Kiln's style names repeat
+for five hairstyles and four beards (four "Pony Bun"s) and `FindStyle` takes the first of a name, so the editor names
+each later one by its item id in hex without `0x` ("910b2b2d"), which `FindStyle` also reads: every style can be picked.
+(A repeated style whose id is all digits would have no name a server takes; no such style exists today.) A mod's look
+name (`mod:block`) shows as a card with the block's name made readable and its mod's name and icon, and can be taken
+off; it is not a name "from a newer game". The `parts` show as cards on the Body parts tab (each can be taken off; the
+launcher has no catalog of mod parts to add one from); the `shape`'s height and width are picked from figure tiles on
+the Body size tab (its other factors stay as they are). A preset tile takes the `parts` out with the other names (the
+shape stays); the Body type tab says so when there are any.
 
 ## In the launcher's save editor
 
-The save editor (the launcher's Editor page, and the Deck's) has an Appearance tab: the creator's choices as tiles, from
-Kiln.Visuals' table of the selected install's game build (`launcher/src/editor/data/character-looks.json`, made offline by
-`launcher/scripts/gen-character-looks.ts`; never from a running game). Every tile is a look of the game's own lists, so
-an edited save always holds a look the game draws without mods: the editor and the launcher's `editor_write_save` both
-refuse a changed part whose id no list has (`kiln_manage::saves::editor_look`). Parts the save already had stay as they
-are. A mod's look in Kiln's layer (below) shows beside its part; picking a game look for that part takes it out of the
-layer, as `Appearance.Set` does, and "Remove mod looks" takes them all out. The layer's custom body parts are listed
-there too; a new preset or "Remove mod looks" takes them out (a new preset replaces the body, as at the barber). The body
-shape stays: the editor doesn't change a character's size. The layer is written with the save
-(`editor_look_write`: the game closed, both files compared with what was read, both backed up, the layer first, its
-sidecar's `revision` one higher so a server takes the copy). The editor never adds a mod's look.
+The save editor (the launcher's Editor page, and the Deck's) has an Appearance tab laid out as the game's creator: a
+large view of the character (`launcher/src/editor/kiln/LookViewport.jsx`: the camera views whole body, head and eyes, as
+the creator's tabs switch them, and turning by drag; a renderer registers through `registerLookRenderer`, until then a
+drawn stand-in in the look's colours) and the creator's tabs in its order (body type with the presets, skin, hair, hair
+colour, beard, beard colour, eyes, eyebrows, voice) with Kiln's own after them (body size, body parts, mod looks). Every
+choice is a picture: the creator's own preset, hairstyle and beard pictures and voice clips from the player's game (Game
+art `looks/`, [gameart.md](../launcher/gameart.md)), the creator's colour swatches; no text inputs or number lists. The
+lists are Kiln.Visuals' table of the selected install's game build (`launcher/src/editor/data/character-looks.json`, made
+offline by `launcher/scripts/gen-character-looks.ts`; never from a running game). Every tile is a look of the game's own
+lists, so an edited save always holds a look the game draws without mods: the editor and the launcher's
+`editor_write_save` both refuse a changed part whose id no list has (`kiln_manage::saves::editor_look`). Parts the save
+already had stay as they are. A mod's look in Kiln's layer (below) shows as a card on its tab (a mod item's name and mod
+when the mod overlay has it, else what it is: "A mod's skin colour"; never a raw id), with a gold mark on the tab;
+"Take off" takes it out of the layer, as does picking a game look for that part, as `Appearance.Set` does; the Mod looks
+tab lists them all with "Remove mod looks". The layer's custom body parts are cards on the Body parts tab, where "Take
+off body parts" takes them out alone; a new preset or "Remove mod looks" takes them out too (a new preset replaces the
+body, as at the barber). The body size shows on the Body size tab beside the game's and stays: the editor doesn't change
+a character's size. The layer is written with the save (`editor_look_write`: the game closed, both files compared with
+what was read, both backed up, the layer first, its sidecar's `revision` one higher so a server takes the copy). The
+editor never adds a mod's look.
 
 ## The byte forms
 

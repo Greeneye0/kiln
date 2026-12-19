@@ -1,20 +1,10 @@
 // The save editor's Appearance tab on the browser mock's synthetic saves (api/mockEditor.ts): Aldric was made from the
 // creator's Preset 01, Brienne from Preset 02 and wears a mod's hairstyle (Kiln's look layer in her carried data), Mordred
-// is read-only. Nothing here starts the game or touches a real save.
+// is read-only. Nothing here starts the game or touches a real save. Screenshots: tests/char-editor-shots.spec.ts.
 import { expect, test, type Page } from "@playwright/test";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 
-// KILN_LOOK_SHOTS=<dir>: screenshots of the tab for a look at the layout (off by default)
-const SHOTS = process.env.KILN_LOOK_SHOTS;
-async function shot(page: Page, name: string) {
-  if (!SHOTS) return;
-  mkdirSync(SHOTS, { recursive: true });
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: join(SHOTS, `appearance-${name}.png`) });
-}
-
-type W = Window & { editorSession: any; editorCommands: any; __kilnMockEditor: { sidecar: (f: string) => string | null; save: (f: string) => number[] } };
+type W = Window & { editorSession: any; editorCommands: any; __kilnMockEditor: { sidecar: (f: string) => string | null; save: (f: string) => number[];
+  setSidecar: (f: string, text: string) => Promise<void> } };
 
 async function open(page: Page, deck = false) {
   await page.goto(deck ? "/?ui=deck#/deck/editor" : "/#/editor");
@@ -25,7 +15,14 @@ async function open(page: Page, deck = false) {
   });
 }
 const tab = (page: Page) => page.getByRole("tab", { name: "Appearance", exact: true });
-const section = (page: Page, field: string) => page.locator(`.ke-look-section[data-look-field="${field}"]`);
+const section = (page: Page, field: string) => page.locator(`.ke-lg[data-look-field="${field}"]`);
+// the creator's tab of a field (body and preset share the body type tab); `lookTab(page, "mods")` Kiln's own
+const tabOf = (field: string) => (field === "preset" ? "body" : field);
+const lookTab = (page: Page, id: string) => page.locator(`[data-look-tab="${id}"]`);
+async function show(page: Page, field: string) {
+  await lookTab(page, tabOf(field)).click();
+  await expect(lookTab(page, tabOf(field))).toHaveAttribute("aria-selected", "true");
+}
 const tile = (page: Page, field: string, name: string | RegExp) => section(page, field).getByRole("button", { name, exact: typeof name === "string" });
 const model = (page: Page) => page.evaluate(() => (window as unknown as W).editorSession.useSession.getState().model);
 const save = (page: Page) => page.getByRole("button", { name: "Save", exact: true });
@@ -69,21 +66,45 @@ async function switchTo(page: Page, name: string) {
   await expect(page.locator(".k-page-title")).toContainText(name);
 }
 
-test("the creator's choices as tiles: a swatch, a preset and a style are written to the save's look bytes", async ({ page }) => {
+test("the creator's tabs and pictures: a swatch, a preset and a style are written to the save's look bytes", async ({ page }) => {
   await open(page);
   await tab(page).click();
   await expect(page.getByRole("textbox")).toHaveCount(0);
   const fileBefore = await fileOnDisk(page, "character0.ksd");
-  for (const f of ["body", "preset", "skin", "hair", "hairColor", "beard", "beardColor", "eyeBrows", "eyes", "voice"]) await expect(section(page, f)).toBeVisible();
+  // the creator's tabs in its order, then Kiln's
+  await expect(page.locator("[data-look-tab]")).toHaveCount(12);
+  expect(await page.locator("[data-look-tab]").evaluateAll((l) => l.map((e) => e.getAttribute("data-look-tab")))).toEqual(
+    ["body", "skin", "hair", "hairColor", "beard", "beardColor", "eyes", "eyeBrows", "voice", "shape", "parts", "mods"]);
+  // the character's view: the stand-in until a renderer registers, the whole body for the body type tab
+  const view = page.getByTestId("look-viewport");
+  await expect(view).toHaveAttribute("data-renderer", "placeholder");
+  await expect(view).toHaveAttribute("data-view", "body");
   await expect(tile(page, "preset", "Preset 01")).toHaveAttribute("aria-pressed", "true");
   await expect(tile(page, "body", "Male")).toHaveAttribute("aria-pressed", "true");
-  // only the creator's 25 presets, 15 skin colours, 40 hairstyles
+  // only the creator's 25 presets, 15 skin colours, 40 hairstyles; pictures, no numbered names on show
   await expect(section(page, "preset").getByRole("button")).toHaveCount(25);
+  await show(page, "skin");
   await expect(section(page, "skin").getByRole("button")).toHaveCount(15);
+  await show(page, "hair");
+  await expect(view).toHaveAttribute("data-view", "head");
   await expect(section(page, "hair").getByRole("button")).toHaveCount(40);
-  await expect(section(page, "hairColor").locator(".ke-look-lock").first()).toBeVisible();
-  await shot(page, "desktop");
+  await expect(page.locator(".ke-le-panel")).not.toContainText(/\d\d · |Colour \d|Voice \d|Preset \d/);
+  await show(page, "hairColor");
+  await expect(section(page, "hairColor").locator(".ke-lt-lock").first()).toBeVisible();
+  await show(page, "eyes");
+  await expect(view).toHaveAttribute("data-view", "eyes");
+  // the camera views switch by hand too, and the view turns by drag
+  await page.getByRole("radio", { name: "Whole body" }).click();
+  await expect(view).toHaveAttribute("data-view", "body");
+  const stage = view.locator(".ke-lv-stage");
+  const box = (await stage.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 140, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(view.locator(".ke-lv-fig")).toHaveAttribute("style", /scale\(-?0\.\d/);
   const before = await model(page);
+  await show(page, "skin");
   const skin = section(page, "skin").getByRole("button").nth(4);
   await skin.click();
   await expect(skin).toHaveAttribute("aria-pressed", "true");
@@ -92,10 +113,12 @@ test("the creator's choices as tiles: a swatch, a preset and a style are written
   expect({ ...picked, skin: 0 }).toEqual({ ...before.look, skin: 0 });
   await expect(page.locator('[data-testid="editor-undo"]')).toHaveAttribute("title", /Undo: Change appearance/);
   // a preset sets every part, as the creator's preset tile does
+  await show(page, "preset");
   await tile(page, "preset", "Preset 02").click();
   await expect(tile(page, "body", "Female")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".ke-look-sum")).toContainText("Female");
+  await show(page, "hair");
   await tile(page, "hair", /Pony Bun/).first().click();
+  await expect(page.locator(".ke-le-now")).toHaveText("Pony Bun");
   const want = (await model(page)).look;
   await save(page).click();
   await expect(save(page)).toBeDisabled();
@@ -107,19 +130,24 @@ test("the creator's choices as tiles: a swatch, a preset and a style are written
   expect(after.level).toBe(before.level);
 });
 
-test("a mod's look from Kiln's layer shows, and picking a game look takes it off in the carried data", async ({ page }) => {
+test("a mod's look from Kiln's layer shows by name, and picking a game look takes it off in the carried data", async ({ page }) => {
   await open(page);
   await switchTo(page, "Brienne");
   await tab(page).click();
-  await expect(section(page, "hair").locator(".ke-look-mod")).toContainText("Mod look (7f00beef)");
-  await expect(page.locator(".ke-look-sum")).toContainText("Mod look (7f00beef)");
+  // the tab a mod changes has a mark; its card names what it is, never a raw id
+  await expect(lookTab(page, "hair").locator(".ke-le-mark")).toBeVisible();
+  await expect(lookTab(page, "mods").locator(".ke-le-mark")).toBeVisible();
+  await show(page, "hair");
+  await expect(page.locator('.ke-le-panel [data-look-mod="hair"]')).toContainText("A mod's hairstyle");
+  await expect(page.locator(".ke-look")).not.toContainText(/7f00beef/i);
+  await lookTab(page, "mods").click();
   await expect(page.getByRole("button", { name: "Remove mod looks" })).toBeVisible();
-  await shot(page, "layer");
   const sidecarBefore = await page.evaluate(() => (window as unknown as W).__kilnMockEditor.sidecar("character1.ksd"));
   const fileBefore = await fileOnDisk(page, "character1.ksd");
   expect(JSON.parse(sidecarBefore!).mods["kiln-looks"].look.Hair).toBe(0x7f00beef);
+  await show(page, "hair");
   await tile(page, "hair", /Bun$/).first().click();
-  await expect(section(page, "hair").locator(".ke-look-mod")).toHaveCount(0);
+  await expect(page.locator('[data-look-mod="hair"]')).toHaveCount(0);
   expect((await model(page)).lookLayer).toBeNull();
   await save(page).click();
   await expect(save(page)).toBeDisabled();
@@ -131,7 +159,37 @@ test("a mod's look from Kiln's layer shows, and picking a game look takes it off
   expect(sidecar.mods["other-mod"]).toEqual({ keep: 1 });
   expect((await lookOnDisk(page, "character1.ksd")).hair).toBe((await model(page)).look.hair);
   expect(outsideTheLook(fileBefore, await fileOnDisk(page, "character1.ksd"))).toEqual([]);
+  await lookTab(page, "mods").click();
   await expect(page.getByRole("button", { name: "Remove mod looks" })).toHaveCount(0);
+  await expect(page.locator(".ke-le-empty")).toContainText("No mod looks.");
+});
+
+test("Kiln's tabs: a mod race's body parts come off alone, its size shows and stays", async ({ page }) => {
+  await open(page);
+  // a mod race in Brienne's carried data: a skin colour, body parts and a size (mock ids: no game list has them)
+  await page.evaluate(() => (window as unknown as W).__kilnMockEditor.setSidecar("character1.ksd", JSON.stringify({ format: 1,
+    character: "01010101-0101-0101-0101-010101010101", revision: 6, mods: { "kiln-looks": { look: { Body: null, Voice: 0, Preset: 0,
+      Hair: 0, Beard: 0, HairColor: 0, BeardColor: 0, Skin: 0x7f00a002, EyeBrows: 0, Eyes: 0, Parts: { Chest: 0x7f00a010, Hands: 0 },
+      Shape: { Height: 1.08, Width: null } } } } })));
+  await switchTo(page, "Brienne");
+  await tab(page).click();
+  await expect(lookTab(page, "skin").locator(".ke-le-mark")).toBeVisible();
+  await lookTab(page, "shape").click();
+  await expect(page.getByTestId("look-size")).toContainText("108%");
+  await expect(page.getByTestId("look-size").locator(".ke-lv-ghost")).toHaveCount(1);
+  await lookTab(page, "parts").click();
+  const parts = page.getByTestId("look-layer-parts");
+  await expect(parts.locator("[data-look-part]")).toHaveCount(2);
+  await expect(parts.locator('[data-look-part="Chest"]')).toContainText("Chest");
+  await expect(parts.locator('[data-look-part="Chest"]')).toContainText("A mod's body part");
+  await expect(parts.locator('[data-look-part="Hands"]')).toContainText("Hidden");
+  await page.getByRole("button", { name: "Take off body parts" }).click();
+  expect((await model(page)).lookLayer).toMatchObject({ skin: 0x7f00a002, parts: null });
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  const sidecar = JSON.parse((await page.evaluate(() => (window as unknown as W).__kilnMockEditor.sidecar("character1.ksd")))!);
+  expect(sidecar.mods["kiln-looks"].look.Skin).toBe(0x7f00a002);
+  expect(sidecar.mods["kiln-looks"].look.Parts).toBeUndefined();
 });
 
 test("Remove takes every mod look off; read-only saves and a running game keep the look as it is", async ({ page }) => {
@@ -139,20 +197,22 @@ test("Remove takes every mod look off; read-only saves and a running game keep t
   await switchTo(page, "Brienne");
   await tab(page).click();
   const look = (await model(page)).look;
+  await lookTab(page, "mods").click();
   await page.getByRole("button", { name: "Remove mod looks" }).click();
   expect((await model(page)).lookLayer).toBeNull();
   expect((await model(page)).look).toEqual(look);
   await page.locator('[data-testid="editor-undo"]').click();
   expect((await model(page)).lookLayer).toMatchObject({ hair: 0x7f00beef });
   await page.evaluate(() => (window as unknown as W).editorSession.useSession.setState({ running: true }));
-  await expect(page.locator(".ke-look-side")).toContainText("Close Enshrouded to save");
+  await expect(page.locator(".ke-le-side")).toContainText("Close Enshrouded to save");
   await page.evaluate(() => (window as unknown as W).editorSession.useSession.setState({ running: false }));
   await page.evaluate(() => (window as unknown as W).editorSession.discard());
   await switchTo(page, "Mordred");
   await tab(page).click();
   await expect(tile(page, "preset", "Preset 03")).toHaveAttribute("aria-pressed", "true");
+  await show(page, "skin");
   await expect(section(page, "skin").getByRole("button").first()).toBeDisabled();
-  await expect(page.locator(".ke-look button:enabled")).toHaveCount(0);
+  await expect(page.locator(".ke-lg button:enabled")).toHaveCount(0);
 });
 
 test("the save refuses a look the game cannot draw", async ({ page }) => {
@@ -167,13 +227,17 @@ test("the save refuses a look the game cannot draw", async ({ page }) => {
   expect(await page.evaluate(() => (window as any).__kilnMock.calls())).not.toContain("editor_write_save");
 });
 
-test("Deck: the Appearance tab's tiles are focus stops and a pick works with the pad", async ({ page }) => {
+test("Deck: the Appearance tab's tabs and tiles are focus stops and a pick works with the pad", async ({ page }) => {
   await open(page, true);
   await page.locator('[data-deck-id="ed-tab-look"]').click();
   await expect(page.locator('[data-deck-id="ed-tab-look"]')).toHaveClass(/on/);
   const preset = page.locator('.deck-editor [data-deck-id^="look-preset-"]');
   await expect(preset).toHaveCount(25);
-  await shot(page, "deck");
+  await expect(page.locator('.deck-editor [data-deck-id^="look-tab-"]')).toHaveCount(12);
+  const skinTab = page.locator('.deck-editor [data-deck-id="look-tab-skin"]');
+  await skinTab.focus();
+  await page.keyboard.press("Enter");
+  await expect(skinTab).toHaveAttribute("aria-selected", "true");
   const skin = page.locator('.deck-editor [data-deck-id^="look-skin-"]').nth(2);
   await skin.focus();
   await page.keyboard.press("Enter");

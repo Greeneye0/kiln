@@ -42,6 +42,8 @@ fn mime(path: &str) -> &'static str {
         "ttf" => "font/ttf",
         "woff2" => "font/woff2",
         "json" => "application/json",
+        // the character creator's voice clips (gameart looks/voice/): WebKit plays audio only with its type
+        "wav" => "audio/wav",
         "bin" => "application/octet-stream",
         _ => "application/octet-stream",
     }
