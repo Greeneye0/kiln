@@ -120,7 +120,7 @@ export function mountFixture(host, { base = '/char3d-fixture/', index = 'index.j
     fail: (e) => { log.push(`fail: ${e?.message ?? e}`); ready.rej(e); },
   };
   let current = { model: draw ?? null, modelState: draw ? 'ready' : 'loading', view: 'body', yaw: 0, ...scene };
-  const view = mountCharacterView(host, current, ctx, { art: artSource({ base, index }), ...options });
+  const view = mountCharacterView(host, current, ctx, { art: artSource({ base, editor: base, index }), ...options });
   view.resize(host.clientWidth, host.clientHeight, window.devicePixelRatio || 1);
   view.update(current);
   const set = (patch) => { current = { ...current, ...patch }; view.update(current); return current; };

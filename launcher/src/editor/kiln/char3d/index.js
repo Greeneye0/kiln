@@ -4,7 +4,8 @@
 //
 //   registerCharacterView(options?) -> unregister()     the newest registered renderer wins (LookViewport.jsx)
 //   characterViewRenderer(options?) -> {name, mount}     the renderer object itself
-// options: CharacterView.js's (art, resolve, look, tintPacking, debug, centre, maxPixelRatio, maxPixels). The default art
+// options: CharacterView.js's (art, resolve, look, tintPacking, debug, editorBase, centre, maxPixelRatio, maxPixels).
+// The default art
 // is the launcher's character Game art (kiln-asset protocol, `character/`, FORMAT.md of lane char3d-art), its index
 // fetched here; the editor passes the one it loaded already: registerCharacterView({ art: artSource({ index: () =>
 // lookData().index?.raw }) }) (look-parts.js, lane char3d-parts).
@@ -17,20 +18,45 @@ export const CHARACTER_VIEW = 'character-3d';
  *  char3d-parts look-parts.js lookBases does the same), so dev serves `/assets-local/character/`. */
 export const ART_BASE = String(ASSET_BASE).replace(/editor\/?$/, 'character/');
 
+/** Reads a file of the art; with `max`, refuses one that is bigger before holding more of it than that. */
+export async function fetchBounded(url, max = Infinity) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`character art: ${url} answered ${r.status}`);
+  const too = () => new Error(`character art: ${url} is more than ${max} bytes`);
+  if (Number(r.headers.get('content-length')) > max) throw too();
+  if (!Number.isFinite(max) || !r.body?.getReader) {
+    const b = await r.arrayBuffer();
+    if (b.byteLength > max) throw too();
+    return b;
+  }
+  const reader = r.body.getReader(), parts = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    got += value.byteLength;
+    if (got > max) { reader.cancel().catch(() => {}); throw too(); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.byteLength; }
+  return out.buffer;
+}
+
 /**
  * Where the character art is read from. `index`: a function giving the loaded index (lane char3d-parts' look-parts.js
  * `() => lookData().index?.raw`, so the index is fetched once for the editor), or a file name under `base` to fetch.
- * Every file the index names is relative to `base`, or to the look's own prefix (scene.model.urls.art) when it has one.
+ * Every file the index names is relative to `base`, or to the look's own prefix (scene.model.urls.art) when it has one;
+ * a mod's model is relative to `editor` (the editor art's address: kiln-manage gameart::modded_looks copies them to its
+ * `modded/looks/`), or to the look's `urls.editor`. `bytes(path, at, max)` refuses a file above `max` bytes.
  */
-export function artSource({ base = ART_BASE, index = 'index.json', fetchBytes } = {}) {
-  const get = fetchBytes ?? (async (url) => {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(`character art: ${url} answered ${r.status}`);
-    return r.arrayBuffer();
-  });
+export function artSource({ base = ART_BASE, editor = ASSET_BASE, index = 'index.json', fetchBytes } = {}) {
+  const get = fetchBytes ?? fetchBounded;
   let idx = null;
   return {
     base,
+    editor,
     index() {
       if (typeof index === 'function') return index();
       idx ??= Promise.resolve(get(base + index)).then((b) => {
@@ -39,7 +65,7 @@ export function artSource({ base = ART_BASE, index = 'index.json', fetchBytes } 
       idx.catch(() => { idx = null; });  // a failed read is tried again by the next view
       return idx;
     },
-    bytes: (path, at) => get((at ?? base) + path),
+    bytes: (path, at, max) => get((at ?? base) + path, max),
   };
 }
 

@@ -9,7 +9,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import config from "../playwright.config";
-import { makeCubeman, COLOURS, GRADIENT_ENDS, tintOf, type Cubeman } from "../unit/fixtures/char3d/cubeman";
+import { makeCubeman, COLOURS, GRADIENT_ENDS, MOD_EVIL, MOD_HAT, MOD_SLEEVE, tintOf, type Cubeman } from "../unit/fixtures/char3d/cubeman";
 // @ts-ignore: browser module
 import * as M from "../src/editor/kiln/char3d/maths.js";
 
@@ -453,28 +453,93 @@ test("scene.model: the stand-in stays while it loads, 'none' fails", async ({ pa
     try { await cv.ready; return "ready"; } catch (e) { cv.view.dispose(); return (e as Error).message; }
   });
   expect(none).toMatch(/can't draw here: there is no character art/);
-  // a mod's glTF part: not drawn yet (said in the console: the game's part for its slot, none here); the game's parts are
-  const msgs: string[] = [];
-  page.on("console", (m) => msgs.push(m.text()));
-  const st = await mount(page, cm.draw({ gltf: true }));
-  expect(st.parts.map((p: { slot: string }) => p.slot)).not.toContain("armourHead");
-  expect(st.parts.length).toBe(6);
-  expect(st.reports).toEqual([{ slot: "armourHead", part: "mod model modded/looks/hats/hat.glb", why: "mod models (glTF) are not drawn yet", drawn: null }]);
-  expect(msgs.join("\n")).toMatch(/armourHead: mod model modded\/looks\/hats\/hat\.glb not drawn \(mod models \(glTF\) are not drawn yet\); nothing drawn there/);
+});
+
+test("mod models (glTF): a rigid hat on its joint with its morph, a skinned sleeve in the still pose, read from the mod's folder only", async ({ page }) => {
+  const cm = makeCubeman();
+  const seen = await serve(page, cm);
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  await bare(page);
+  const st = await mount(page, cm.draw({ gltf: true, modArm: true }));
+  const part = (slot: string) => st.parts.find((p: { slot: string }) => p.slot === slot);
+  expect(part("armourHead")).toMatchObject({ kind: "gltf", model: `mod:${MOD_HAT.url}`, meshes: ["armourHead:mod:hat"] });
+  expect(part("upperArms")).toMatchObject({ kind: "gltf", model: `mod:${MOD_SLEEVE.url}`, meshes: ["upperArms:mod:sleeve"] });
+  expect(st.reports).toEqual([]);
+  // the files read: the models and the files they name, inside their mod's folder, and nothing else outside the art
+  expect(seen.filter((p) => p.startsWith("modded/")).sort()).toEqual([MOD_HAT.url, "modded/looks/sleeves/models/bin/sleeve.bin", MOD_SLEEVE.url, "modded/looks/sleeves/tex/white.png"].sort());
+  const origin = new URL(page.url()).origin;
+  expect(requests.filter((u) => !u.startsWith(`${origin}/`) && !/^(blob|data):/.test(u))).toEqual([]);
+  await shot(page, "cubeman-mod-parts");
+  // the hat: its origin on the head joint (j2, at 1.5 m), the box 0.38 m above; the glTF's own material (green)
+  const hat = (await page.evaluate(() => (window as unknown as Win).__cv.view.debug.skinnedPoint("armourHead", 0))) as number[];
+  expect(Math.abs(hat[1] - (1.5 + MOD_HAT.lift)) <= 0.05 + 1e-4).toBe(true);
+  const green = (await pixelAt(page, [0, 1.5 + MOD_HAT.lift, 0.181]))!;
+  expect(green[1]).toBeGreaterThan(green[0] + 30);
+  expect(green[1]).toBeGreaterThan(green[2] + 30);
+  // the sleeve, skinned on the arm joint (j3_Arm -> joint 3): every vertex is a corner of its box turned -90 degrees
+  // about z at the shoulder (the male still pose), as the game's arm is
+  const pts = (await page.evaluate(() => Array.from({ length: 24 }, (_, i) => (window as unknown as Win).__cv.view.debug.skinnedPoint("upperArms", i)))) as number[][];
+  for (const p of pts) {
+    const bind = [0.3 + (1.35 - p[1]), 1.35 + (p[0] - 0.3), p[2]];
+    for (let k = 0; k < 3; k++) expect(Math.abs(Math.abs(bind[k] - MOD_SLEEVE.centre[k]) - MOD_SLEEVE.size[k] / 2), `vertex ${p} axis ${k}`).toBeLessThan(1e-4);
+  }
+  const red = (await pixelAt(page, [0.3, 0.95, MOD_SLEEVE.size[2] / 2 + 0.001]))!;
+  expect(red[0]).toBeGreaterThan(red[1] + 30);
+  expect(red[0]).toBeGreaterThan(red[2] + 30);
+  // the female look: the hat's "female" target (any case) lifts it 0.05 m; nothing is read again
+  const n0 = seen.length;
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ gltf: true, modArm: true, gender: "female" }));
+  await settle(page);
+  const after = await page.evaluate(() => ({ hat: (window as unknown as Win).__cv.view.debug.skinnedPoint("armourHead", 0), morphs: (window as unknown as Win).__cv.view.debug.morphs("armourHead") }));
+  near(after.hat.map((v: number) => v * 1e4), [hat[0], hat[1] + MOD_HAT.morph, hat[2]].map((v) => v * 1e4), 1);
+  expect(after.morphs).toEqual([{ Female: 1 }]);  // the target's name in the game's spelling
+  expect(seen.length).toBe(n0);
+  // a dispose frees the mod models too
+  const leftover = await page.evaluate(() => { const v = (window as unknown as Win).__cv.view; v.dispose(); return v.debug.leftover; });
+  expect(leftover).toEqual({ geometries: 0, textures: 0 });
 });
 
 test("a part that can't be drawn gives way to the game's part and is reported; the rest of the character is drawn", async ({ page }) => {
   const cm = makeCubeman();
-  await serve(page, cm);
+  const seen = await serve(page, cm);
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  const msgs: string[] = [];
+  page.on("console", (m) => msgs.push(m.text()));
   await bare(page);
+  await mount(page, cm.draw());
   const slotOf = (st: any, slot: string) => st.parts.find((p: { slot: string }) => p.slot === slot);
+  // mod hairstyles that name files they may not read: refused before any fetch, the preset's hair drawn instead
+  for (let i = 0; i < MOD_EVIL.length; i++) {
+    const url = `modded/looks/evil/m${i}.gltf`;
+    await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ modHair: url }));
+    await settle(page, 500);
+    const st = await stats(page);
+    expect(slotOf(st, "hair"), url).toMatchObject({ kind: "game", model: "hair", source: "preset" });
+    expect(st.parts.length).toBe(6);
+    const r = st.reports.find((x: { slot: string }) => x.slot === "hair");
+    expect(r?.why ?? "", url).toMatch(/refused/);
+    expect(r?.drawn).toMatch(/^model hair \(preset VC_Hair_Cube\)/);
+  }
+  expect(seen.filter((p) => p.startsWith("modded/"))).toEqual(MOD_EVIL.map((_, i) => `modded/looks/evil/m${i}.gltf`));
+  expect(requests.filter((u) => /127\.0\.0\.1:9|^file:|etc\/passwd|hats\/hat\.glb/.test(u))).toEqual([]);
+  expect(requests.filter((u) => !u.startsWith(`${new URL(page.url()).origin}/`) && !/^(blob|data):/.test(u))).toEqual([]);
+  expect(msgs.join("\n")).toMatch(/Character view: hair: .* not drawn \(.*refused\); drawing the game's model hair/);
+  // a mod sleeve bound to another pose than the skeleton's (the cook refuses it): the preset's arm
+  await page.evaluate((d) => (window as unknown as Win).__cv.set({ model: d }), cm.draw({ modArm: "off" }));
+  await settle(page, 500);
+  let st = await stats(page);
+  expect(slotOf(st, "upperArms")).toMatchObject({ kind: "game", model: "arm", source: "preset" });
+  expect(st.reports.find((x: { slot: string }) => x.slot === "upperArms")?.why).toMatch(/not where the character's skeleton has it/);
   // a game model whose file is missing (404) or broken: the preset's part; a broken picture: the material without it;
   // a missing gradient: the hair drawn without it; every one reported, the view drawn
   cm.files.delete("geo/hair2.bin");
   cm.files.set("geo/arm.bin", new Uint8Array([1, 2, 3]));
   cm.files.set("tex/hair-albedo.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
   cm.files.delete("grad/c-ash.png");
-  const st = await mount(page, cm.draw({ hair: "hair2" }));
+  await page.evaluate(() => (window as unknown as Win).__cv.view.dispose());
+  st = await mount(page, cm.draw({ hair: "hair2" }));
   expect(slotOf(st, "hair")).toMatchObject({ kind: "game", model: "hair", source: "preset" });
   expect(slotOf(st, "upperArms")).toBeUndefined();  // the preset's arm is that same broken file: nothing there
   expect(st.parts.length).toBe(5);

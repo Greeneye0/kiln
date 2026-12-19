@@ -14,6 +14,7 @@
 //                    stays; 'none': no art, ctx.fail), else scene.draw, else the spike's own look (its scene.json)
 //   options.look     overrides of stage.js LOOK; options.tintPacking 'linear' | 'srgb' | 'decode' (maths.js tintBytes)
 //   options.debug    null | 'albedo' | 'normal' | 'vnormal' | 'nmap' | 'tint' | 'params' | 'uv' | 'alpha' (material.js DEBUG_MODES)
+//   options.editorBase the editor art's address, which mod models' urls are relative to (scene.model.urls.editor wins)
 //   options.centre   false keeps the creator's lookAt x/z (its character left of centre on a 16:9 screen)
 //   options.maxPixelRatio (2), options.maxPixels (2.4 M): the drawing buffer's cap (the Deck's APU)
 import * as THREE from 'three';
@@ -146,6 +147,9 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
   // a model's geometries (one per submesh), freed together: submeshes of one vertex group share its attributes
   const geoPool = new Pool((gs) => { for (const g of gs) g.dispose(); }, 24);
   const matPool = new Pool(disposeMaterial, 32);
+  // mod models (their glTF: geometries, materials and textures together), loaded by gltf.js's own chunk
+  const modPool = new Pool((m) => m.dispose(), 4);
+  const editorBase = options.editorBase ?? art.editor ?? null;
 
   async function loadTexture(ref, srgb, clampEdge = false) {
     const src = textureSource(ref, s.art);
@@ -279,10 +283,36 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
       throw e;
     }
   }
-  // a mod's own model (glTF): not drawn yet, so the game's part for its slot is (applyDraw)
-  const buildAny = (part, jointCount) => (part.kind === 'gltf' ? Promise.reject(new Error('mod models (glTF) are not drawn yet')) : buildPart(part, jointCount));
+  /** A mod part's meshes: its glTF (gltf.js) skinned on the character's skeleton in the still pose. */
+  async function buildModPart(part) {
+    const held = [], meshes = [];
+    const sk = poseOf(s.art, s.draw?.gender).skeleton;
+    if (!skeleton || !sk) throw new Error("a mod model goes on the character's skeleton, and this art has none");
+    const at = s.draw?.editor ?? editorBase;
+    if (!at) throw new Error('no address for mod models (scene.model.urls.editor)');
+    const key = `${s.artGen}:${part.model}|${part.attach ?? ''}|${at}`;
+    held.push(['mod', key]);
+    try {
+      const model = await modPool.get(key, async () => (await import('./gltf.js')).loadModModel({
+        url: part.url, attach: part.attach, skeleton: sk, read: (path, max) => art.bytes(path, at, max),
+      }));
+      for (const pc of model.pieces) {
+        const mesh = new THREE.SkinnedMesh(pc.geometry, pc.material);
+        mesh.bind(skeleton, new THREE.Matrix4());
+        mesh.frustumCulled = false;
+        mesh.name = `${part.slot}:mod:${pc.name}`;
+        setMorphs(mesh, part.morphs);
+        meshes.push(mesh);
+      }
+      return { meshes, held };
+    } catch (e) {
+      release(held);
+      throw e;
+    }
+  }
+  const buildAny = (part, jointCount) => (part.kind === 'gltf' ? buildModPart(part) : buildPart(part, jointCount));
   function release(held) {
-    for (const [pool, key] of held) ({ geo: geoPool, mat: matPool, tex: texPool })[pool].release(key);
+    for (const [pool, key] of held) ({ geo: geoPool, mat: matPool, tex: texPool, mod: modPool })[pool].release(key);
   }
   // when a material is freed, the textures it held go back too
   matPool.free = (mat) => { const h = mat.userData.kilnTextures; disposeMaterial(mat); if (h) { release(h); texPool.trim(); } };
@@ -291,7 +321,12 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     const dict = mesh.morphTargetDictionary;
     if (!dict || !mesh.morphTargetInfluences) return;
     mesh.morphTargetInfluences.fill(0);
-    for (const [name, w] of Object.entries(morphs ?? {})) if (name in dict) mesh.morphTargetInfluences[dict[name]] = Math.min(1, Math.max(0, Number(w) || 0));
+    // by the flag's name in any case (a mod's glTF may spell its targets `female`; the game matches them so, the cook too)
+    const at = new Map(Object.entries(dict).map(([k, i]) => [k.toLowerCase(), i]));
+    for (const [name, w] of Object.entries(morphs ?? {})) {
+      const i = at.get(name.toLowerCase());
+      if (i !== undefined) mesh.morphTargetInfluences[i] = Math.min(1, Math.max(0, Number(w) || 0));
+    }
   }
 
   // ---- the skeleton in the still pose ----
@@ -501,7 +536,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     } finally {
       release(toRelease);
       files.clear();
-      geoPool.trim(); matPool.trim(); texPool.trim();
+      geoPool.trim(); matPool.trim(); texPool.trim(); modPool.trim();
     }
   }
   async function precompile() {
@@ -592,7 +627,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     const lut = sharedLut();
     for (const cur of s.parts.values()) for (const m of cur.meshes) body.remove(m);
     s.parts.clear();
-    matPool.clear(); geoPool.clear(); texPool.clear();
+    matPool.clear(); geoPool.clear(); texPool.clear(); modPool.clear();
     skeleton?.dispose();
     for (const b of bones) body.remove(b);
     white.dispose();
@@ -610,7 +645,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     stats: () => ({
       frames: s.frames, ready: s.ready, active: s.active, gpu, view: s.view, zoom: s.zoom, yaw: s.yaw, shape: s.shape,
       memory: { ...renderer.info.memory }, programs: renderer.info.programs?.length ?? 0, textures: { ...s.stats },
-      pools: { geometries: geoPool.size, materials: matPool.size, textures: texPool.size },
+      pools: { geometries: geoPool.size, materials: matPool.size, textures: texPool.size, mods: modPool.size },
       parts: [...s.parts].map(([slot, p]) => ({ slot, model: p.part.model, kind: p.part.kind, source: p.part.source ?? null, meshes: p.meshes.map((m) => m.name) })),
       reports: s.reports.map((r) => ({ ...r })),
       camera: s.cam, uniforms: { skin: U.kTintColor0.value.toArray(), eyebrows: U.kTintColor1.value.toArray(), eyes: U.kTintColor2.value.toArray(), hairMode: U.kGradModeHair.value, beardMode: U.kGradModeBeard.value },
@@ -627,12 +662,13 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
       return Array.from(out);
     },
     size: () => { const v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); return [v.x, v.y]; },
+    /** A vertex of a part's first mesh as drawn, in the character's model space: its morphs, then its skin. */
     skinnedPoint(slot, vertex) {
       const m = s.parts.get(slot)?.meshes[0];
       if (!m) return null;
-      const v = new THREE.Vector3().fromBufferAttribute(m.geometry.getAttribute('position'), vertex);
-      if (m.isSkinnedMesh) { scene3.updateMatrixWorld(true); m.skeleton.update(); m.applyBoneTransform(vertex, v); }
-      return v.toArray();
+      scene3.updateMatrixWorld(true);
+      if (m.isSkinnedMesh) m.skeleton.update();
+      return m.getVertexPosition(vertex, new THREE.Vector3()).toArray();
     },
     /** A point of the character (its model space: before the turn and the body size) -> drawing-buffer pixels (bottom-left origin). */
     project(p) {

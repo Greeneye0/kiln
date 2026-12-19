@@ -209,8 +209,8 @@ test("normaliseDraw reads lane char3d-parts' scene.model: model keys, morph flag
   expect(d.parts.map((p: any) => p.slot)).toEqual(["chest", "lowerLegs", "upperArms", "head", "beard", "hair", "armourHead"]);
   expect(d.parts[0]).toEqual({ slot: "chest", kind: "game", model: "chest", morphs: { Female: 1 }, gradient: null, tint: "body" });
   expect(d.parts[4]).toEqual({ slot: "beard", kind: "game", model: "beard", morphs: { Jaw03: 1 }, gradient: "beard", tint: "body" });
-  // a mod's glTF part: its own file (its url relative to urls.editor), morphs by flag
-  expect(d.parts[6]).toEqual({ slot: "armourHead", kind: "gltf", model: "mod:modded/looks/hats/hat.glb", url: "modded/looks/hats/hat.glb", attach: "Head", morphs: {}, gradient: null, tint: "item" });
+  // a mod's glTF part: drawn from its own file (its url relative to urls.editor), morphs by flag
+  expect(d.parts[6]).toEqual({ slot: "armourHead", kind: "gltf", model: "mod:modded/looks/hats/hat.glb", url: "modded/looks/hats/hat.glb", attach: "j2", morphs: { Female: 1 }, gradient: null, tint: "item" });
   expect(d.gltf).toEqual([d.parts[6]]);
   expect(d.editor).toBe("kiln-asset://localhost/editor/");
   // what a part that can't be drawn gives way to: the preset (ids as the index writes them), the blend mask, the game's
