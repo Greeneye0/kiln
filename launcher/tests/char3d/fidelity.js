@@ -90,8 +90,9 @@ function components(w, h, on, px = null) {
 
 /**
  * The game tile's character, one byte per pixel. The creator's backdrop is a dark navy haze: blue well above red and
- * green, and red no more than green (measured over the 25 tiles' edges: b >= 1.25 max(r, g) + ~14, r - g <= 3). The
- * character is everything else: warm skin, dark skin, the dark leather top and trousers (red over green), grey or black
+ * green, and red no more than green. Over the 25 tiles' edges the haze has b >= 1.25 max(r, g) + ~14 and r - g <= 3; the
+ * rule leaves the 14 out as a margin, so a pixel is backdrop when b >= 1.25 max(r, g) and r - g < 4. The character is
+ * everything else: warm skin, dark skin, the dark leather top and trousers (red over green), grey or black
  * hair (no blue cast). The old rule (r + g > 1.25 b + 30) lost dark skin and dark tops, so female tiles scored low while
  * their framing matched. Then small holes are filled (the top's purple highlights, the trousers' speckles; a hole as
  * warm as the character, r > 0.7 b, at any size) and specks of haze dropped (under 40 px).
