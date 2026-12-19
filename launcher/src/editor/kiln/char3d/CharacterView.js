@@ -15,6 +15,7 @@
 //   options.look     overrides of stage.js LOOK; options.tintPacking 'linear' | 'srgb' | 'decode' (maths.js tintBytes)
 //   options.debug    null | 'albedo' | 'normal' | 'vnormal' | 'nmap' | 'tint' | 'params' | 'uv' | 'alpha' (material.js DEBUG_MODES)
 //   options.editorBase the editor art's address, which mod models' urls are relative to (scene.model.urls.editor wins)
+//   options.lostWaitMs (3000): how long a lost WebGL context may take to come back before the stand-in takes over
 //   options.centre   false keeps the creator's lookAt x/z (its character left of centre on a 16:9 screen)
 //   options.maxPixelRatio (2), options.maxPixels (2.4 M): the drawing buffer's cap (the Deck's APU)
 import * as THREE from 'three';
@@ -117,7 +118,8 @@ export function mountCharacterView(host, scene0, ctx, options = {}) {
   }
 }
 
-function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, look, art }) {
+function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, options, look, art }) {
+  let stage = stage0;
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
   const turn = new THREE.Group(); turn.name = 'turn';
   const body = new THREE.Group(); body.name = 'body';
@@ -130,7 +132,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     active: true, dirty: true, raf: 0, frames: 0, disposed: false, ready: false, readyPending: false,
     width: 0, height: 0, view: null, yaw: 0, zoom: 1, shape: null, cam: null, tween: null,
     gen: 0, artRaw: null, artGen: 0, art: null, draw: null, parts: new Map(), grads: { hair: null, beard: null }, skeletonId: null,
-    reports: [],
+    scene: null, reports: [], lost: false, lostTimer: 0, restored: 0,
     stats: { bc: 0, image: 0, fallbacks: 0, missing: 0, builds: 0 },
   };
   let skeleton = null, bones = [];
@@ -407,7 +409,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
   // ---- drawing ----
   function frame(now) {
     s.raf = 0;
-    if (s.disposed || !s.active || !s.width || !s.height) return;
+    if (s.disposed || s.lost || !s.active || !s.width || !s.height) return;
     if (!s.ready && !s.readyPending) return;  // the stand-in shows until the whole character is there
     let more = false;
     if (s.tween) {
@@ -421,11 +423,11 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     canvas.dataset.frames = String(s.frames);
     s.dirty = more;
     if (more) s.raf = requestAnimationFrame(frame);
-    if (s.readyPending) { s.readyPending = false; s.ready = true; ctx.ready?.(); }
+    if (s.readyPending) { s.readyPending = false; s.ready = true; canvas.style.visibility = ''; ctx.ready?.(); }
   }
   function invalidate() {
     s.dirty = true;
-    if (s.active && s.width && s.height && !s.raf && !s.disposed) s.raf = requestAnimationFrame(frame);
+    if (s.active && s.width && s.height && !s.raf && !s.disposed && !s.lost) s.raf = requestAnimationFrame(frame);
   }
   const fail = (e) => { if (!s.disposed) ctx.fail?.(e instanceof Error ? e : new Error(String(e))); };
 
@@ -555,6 +557,8 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
   let lastDrawScene = null;
   function update(scene) {
     if (s.disposed) return;
+    s.scene = scene;
+    if (s.lost) return;  // drawn again from the art when the context comes back
     const first = s.view == null;
     if (scene.view !== s.view) { s.view = scene.view ?? 'body'; s.zoom = 1; if (s.cam) retarget(!first); }
     const yaw = Number(scene.yaw) || 0;
@@ -603,8 +607,42 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     invalidate();
   };
   host.addEventListener('wheel', onWheel, { passive: false });
-  const onLost = (e) => { e.preventDefault(); fail(new Error('the WebGL context was lost')); };
+  // A lost WebGL context (a GPU reset, a driver update, the system taking it back): the view asks for it back
+  // (preventDefault), hides its canvas and draws again from the art when it returns; if it does not come back within
+  // `lostWaitMs`, the stand-in takes over (ctx.fail). No timer runs otherwise.
+  const onLost = (e) => {
+    e.preventDefault();
+    if (s.disposed || s.lost) return;
+    s.lost = true;
+    if (s.raf) cancelAnimationFrame(s.raf);
+    s.raf = 0;
+    canvas.style.visibility = 'hidden';
+    console.warn('Character view: the WebGL context was lost; waiting for it to come back.');
+    s.lostTimer = setTimeout(() => { s.lostTimer = 0; fail(new Error('the WebGL context was lost and did not come back')); }, options.lostWaitMs ?? 3000);
+  };
+  const onRestored = () => {
+    if (s.disposed || !s.lost) return;
+    clearTimeout(s.lostTimer);
+    s.lostTimer = 0;
+    s.lost = false;
+    s.restored++;
+    // three made its GL state anew (its own listener ran first); every GPU object of the view went with the old context:
+    // drop them all and build the character again from the art, as at the first mount (the canvas shows at its first frame)
+    s.gen++;
+    for (const cur of s.parts.values()) for (const m of cur.meshes) body.remove(m);
+    s.parts.clear();
+    s.grads = { hair: null, beard: null };
+    U.kGradHair.value = null; U.kGradBeard.value = null;
+    matPool.clear(); geoPool.clear(); texPool.clear(); modPool.clear();
+    stage.dispose();
+    stage = buildStage(renderer, scene3, look);
+    stage.update(camera.aspect);
+    s.ready = false; s.readyPending = false;
+    lastDrawScene = null;
+    if (s.scene) update(s.scene);
+  };
   canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
 
   /** three r187's DFG lookup table: one module-wide texture every physical material samples. Each renderer that uploads it
    *  hangs a 'dispose' listener on it that only its dispose removes, so a view that left it would keep its renderer alive
@@ -624,6 +662,8 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
     if (s.raf) cancelAnimationFrame(s.raf);
     host.removeEventListener('wheel', onWheel);
     canvas.removeEventListener('webglcontextlost', onLost);
+    canvas.removeEventListener('webglcontextrestored', onRestored);
+    clearTimeout(s.lostTimer);
     const lut = sharedLut();
     for (const cur of s.parts.values()) for (const m of cur.meshes) body.remove(m);
     s.parts.clear();
@@ -647,7 +687,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage, ctx, options, lo
       memory: { ...renderer.info.memory }, programs: renderer.info.programs?.length ?? 0, textures: { ...s.stats },
       pools: { geometries: geoPool.size, materials: matPool.size, textures: texPool.size, mods: modPool.size },
       parts: [...s.parts].map(([slot, p]) => ({ slot, model: p.part.model, kind: p.part.kind, source: p.part.source ?? null, meshes: p.meshes.map((m) => m.name) })),
-      reports: s.reports.map((r) => ({ ...r })),
+      reports: s.reports.map((r) => ({ ...r })), lost: s.lost, restored: s.restored,
       camera: s.cam, uniforms: { skin: U.kTintColor0.value.toArray(), eyebrows: U.kTintColor1.value.toArray(), eyes: U.kTintColor2.value.toArray(), hairMode: U.kGradModeHair.value, beardMode: U.kGradModeBeard.value },
     }),
     setDebug(mode) { U.kDebug.value = DEBUG_MODES[mode] ?? 0; invalidate(); },

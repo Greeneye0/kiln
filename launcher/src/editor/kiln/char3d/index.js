@@ -4,8 +4,8 @@
 //
 //   registerCharacterView(options?) -> unregister()     the newest registered renderer wins (LookViewport.jsx)
 //   characterViewRenderer(options?) -> {name, mount}     the renderer object itself
-// options: CharacterView.js's (art, resolve, look, tintPacking, debug, editorBase, centre, maxPixelRatio, maxPixels).
-// The default art
+// options: CharacterView.js's (art, resolve, look, tintPacking, debug, editorBase, lostWaitMs, centre, maxPixelRatio,
+// maxPixels). The default art
 // is the launcher's character Game art (kiln-asset protocol, `character/`, FORMAT.md of lane char3d-art), its index
 // fetched here; the editor passes the one it loaded already: registerCharacterView({ art: artSource({ index: () =>
 // lookData().index?.raw }) }) (look-parts.js, lane char3d-parts).

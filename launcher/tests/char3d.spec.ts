@@ -380,7 +380,7 @@ test("BC textures go to the GPU as they are when it takes them; without the exte
   near((await pixelAt(page2, [0, 1.0, 0.15]))!, lin255(M.tintAlbedo(srgbRow([242, 232, 224]), [1, 0, 0], [skin, [1, 1, 1], [1, 1, 1]], 1)), 4);
 });
 
-test("can't draw here: no WebGL2, broken art or a lost context hand the stage back to the stand-in", async ({ page }) => {
+test("can't draw here: no WebGL2, broken art or a context that stays lost hand the stage back to the stand-in", async ({ page }) => {
   const cm = makeCubeman();
   await serve(page, cm);
   await bare(page);
@@ -408,16 +408,54 @@ test("can't draw here: no WebGL2, broken art or a lost context hand the stage ba
     try { await cv.ready; return "ready"; } catch (e) { cv.view.dispose(); return (e as Error).message; }
   });
   expect(unknown).toMatch(/can't draw here: none of this look's parts/);
-  // a lost context after the first frame: ctx.fail
-  await mount(page, cm.draw());
+  // a context lost after the first frame that does not come back within lostWaitMs: hidden at once, then ctx.fail
+  await mount(page, cm.draw(), { lostWaitMs: 400 });
   const lost = await page.evaluate(async () => {
     const w = window as unknown as Win;
     const c = document.querySelector("#host canvas") as HTMLCanvasElement;
     (c.getContext("webgl2") as WebGL2RenderingContext).getExtension("WEBGL_lose_context")!.loseContext();
     await new Promise((r) => setTimeout(r, 100));
-    return w.__cv.log;
+    const early = { log: [...w.__cv.log], hidden: c.style.visibility, lost: w.__cv.view.debug.stats().lost };
+    await new Promise((r) => setTimeout(r, 600));
+    return { early, log: w.__cv.log };
   });
-  expect(lost).toContain("fail: the WebGL context was lost");
+  expect(lost.early).toEqual({ log: ["ready"], hidden: "hidden", lost: true });
+  expect(lost.log).toContain("fail: the WebGL context was lost and did not come back");
+});
+
+test("a lost WebGL context that comes back: the character is drawn again from the art, with no timer left", async ({ page }) => {
+  const cm = makeCubeman({ bc: true });
+  await serve(page, cm);
+  await bare(page);
+  await mount(page, cm.draw({ gltf: true }), { lostWaitMs: 5000 });
+  await page.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug("albedo"));
+  const before = (await pixelAt(page, [0, 1.0, 0.15]))!;
+  const out = await page.evaluate(async () => {
+    const w = window as unknown as Win;
+    const c = document.querySelector("#host canvas") as HTMLCanvasElement;
+    const ext = (c.getContext("webgl2") as WebGL2RenderingContext).getExtension("WEBGL_lose_context")!;
+    ext.loseContext();
+    await new Promise((r) => setTimeout(r, 150));
+    const f0 = w.__cv.view.debug.stats().frames;
+    w.__cv.set({ yaw: 30 });  // nothing is drawn while it is lost
+    await new Promise((r) => setTimeout(r, 150));
+    const whileLost = { frames: w.__cv.view.debug.stats().frames - f0, lost: w.__cv.view.debug.stats().lost, hidden: c.style.visibility };
+    ext.restoreContext();
+    for (let i = 0; i < 100 && !(w.__cv.view.debug.stats().restored === 1 && w.__cv.view.debug.stats().ready); i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 300));
+    const st = w.__cv.view.debug.stats();
+    return { whileLost, restored: st.restored, ready: st.ready, lost: st.lost, parts: st.parts.map((p: { slot: string }) => p.slot).sort(), shown: c.style.visibility, log: w.__cv.log };
+  });
+  expect(out.whileLost).toEqual({ frames: 0, lost: true, hidden: "hidden" });
+  expect(out).toMatchObject({ restored: 1, ready: true, lost: false, shown: "", log: ["ready", "ready"] });
+  expect(out.parts).toEqual(["armourHead", "beard", "chest", "hair", "head", "lowerLegs", "upperArms"]);
+  await page.evaluate(() => (window as unknown as Win).__cv.set({ yaw: 0 }));
+  await settle(page, 300);
+  near((await pixelAt(page, [0, 1.0, 0.15]))!, before);
+  // the wait's timer went with the restore: no failure later
+  await settle(page, 600);
+  expect(await page.evaluate(() => (window as unknown as Win).__cv.log)).toEqual(["ready", "ready"]);
+  await shot(page, "cubeman-restored");
 });
 
 test("scene.model: the stand-in stays while it loads, 'none' fails", async ({ page }) => {
@@ -587,9 +625,9 @@ test("in the look editor: the stand-in until the first frame, then the 3D view; 
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(300);
   expect(await fr()).toBe(f1 + 1);
-  // a lost context: the stand-in comes back for this viewport
+  // a context lost for good (it does not come back within the view's wait): the stand-in comes back for this viewport
   await view.locator("canvas.ke-c3d").evaluate((c) => (c as HTMLCanvasElement).getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext());
-  await expect(view).toHaveAttribute("data-renderer", "placeholder");
+  await expect(view).toHaveAttribute("data-renderer", "placeholder", { timeout: 10000 });
   await expect(view.locator(".ke-lv-svg")).toHaveCount(1);
   await expect(view.locator("canvas.ke-c3d")).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { __off: () => void }).__off());
