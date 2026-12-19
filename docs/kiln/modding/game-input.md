@@ -126,7 +126,7 @@ public sealed class Combo : Mod
   field for as long as you use it.
 - **Answers arrive off the game's main thread**: `await` them; never `.Result` or `.Wait()` inside a handler.
 - **Unfocused, on purpose.** `GameInput.Play(GameInputOptions.WhileUnfocused)` (and
-  `GameInput.OnSample(handler, GameInputOptions.WhileUnfocused)`) keep working while the game window is not in front, for
+  `GameInput.OnSampleWith(handler, GameInputOptions.WhileUnfocused)`) keep working while the game window is not in front, for
   automation a player starts on purpose. Menus, Kiln's UI and the main menu still stop it, and the keyboard itself is
   never read unfocused. Not tried in a game yet: the game's code keeps sampling input in the background, but how often
   it steps there was not measured.

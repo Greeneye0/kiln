@@ -46,7 +46,7 @@ Kiln.GameInputSample.Gate.get -> Kiln.GameInputGate
 override Kiln.GameInputResult.Equals(object? obj) -> bool
 override Kiln.GameInputResult.GetHashCode() -> int
 override Kiln.GameInputResult.ToString() -> string!
-static Kiln.GameInput.OnSample(Kiln.GameInputHandler! handler, Kiln.GameInputOptions options) -> System.IDisposable!
+static Kiln.GameInput.OnSampleWith(Kiln.GameInputHandler! handler, Kiln.GameInputOptions options) -> System.IDisposable!
 static Kiln.GameInput.Play(Kiln.GameInputOptions options = Kiln.GameInputOptions.None) -> Kiln.GameInputPlayer!
 static Kiln.GameInputResult.operator !=(Kiln.GameInputResult? left, Kiln.GameInputResult? right) -> bool
 static Kiln.GameInputResult.operator ==(Kiln.GameInputResult? left, Kiln.GameInputResult? right) -> bool

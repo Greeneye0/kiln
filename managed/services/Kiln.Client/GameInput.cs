@@ -296,7 +296,7 @@ public static unsafe class GameInput
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="options"/> has a value outside
     /// <see cref="GameInputOptions"/>.</exception>
     /// <exception cref="InvalidOperationException">On a dedicated server, or where GameInput is unavailable.</exception>
-    public static IDisposable OnSample(GameInputHandler handler, GameInputOptions options)
+    public static IDisposable OnSampleWith(GameInputHandler handler, GameInputOptions options)
     {
         ArgumentNullException.ThrowIfNull(handler);
         RequireOptions(options);
@@ -307,7 +307,7 @@ public static unsafe class GameInput
         ulong native = 0;
         var rc = t->Subscribe2(mod.Owner, (uint)options, &OnSampleNative, (void*)reg.Handle, &native);
         reg.NativeHandle = native;
-        reg.Start(rc, "OnSample");
+        reg.Start(rc, "OnSampleWith");
         return reg;
     }
 

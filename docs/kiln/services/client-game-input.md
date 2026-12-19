@@ -66,12 +66,12 @@ var autoRelease = GameInput.OnSample((ref GameInputSample s) =>
 | `GameInputSample.IsHeld(action)` | the action as the game sampled it, before any handler |
 | `GameInputSample.Press(action)` / `Release(action)` | down / up for this sample; the later call wins, also across handlers (they run in the order they subscribed); only inside the sample's own handler call |
 | `GameInputSample.Gate` | `GameInputGate` of this sample: `Open`, or `Unfocused` at a sample only `WhileUnfocused` handlers see. Since 0.2.0-dev.33.18 |
-| `GameInput.OnSample(handler, options)` | `OnSample` with `GameInputOptions`: `WhileUnfocused` also runs the handler (and writes its presses) while the game window is not in front; every other gate still closes it. `None` is `OnSample(handler)`. Since 0.2.0-dev.33.18 |
+| `GameInput.OnSampleWith(handler, options)` | `OnSample` with `GameInputOptions`: `WhileUnfocused` also runs the handler (and writes its presses) while the game window is not in front; every other gate still closes it. `None` is `OnSample(handler)`. Since 0.2.0-dev.33.18 |
 | `GameInput.Play(options = None)` | a `GameInputPlayer` for this mod ([Plays](#plays-since-020-dev3318)); dispose it to end it. Since 0.2.0-dev.33.18 |
 
-`OnSample`, `Repeat` and `Play` throw `InvalidOperationException` on a dedicated server, where the row is off, outside
+`OnSample`, `OnSampleWith`, `Repeat` and `Play` throw `InvalidOperationException` on a dedicated server, where the row is off, outside
 mod code, when the mod is unloading, or with 64 subscriptions (all kinds together) already; `Repeat` throws
-`ArgumentOutOfRangeException` for a value that is not a `GameAction`, `OnSample(handler, options)` and `Play` for a value
+`ArgumentOutOfRangeException` for a value that is not a `GameAction`, `OnSampleWith` and `Play` for a value
 that is not a `GameInputOptions`.
 
 ## The actions

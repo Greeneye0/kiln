@@ -514,12 +514,12 @@ public sealed unsafe class GameInputTests : IDisposable
     }
 
     [Fact]
-    public void OnSample_with_WhileUnfocused_subscribes2_and_reads_the_samples_gate()
+    public void OnSampleWith_WhileUnfocused_subscribes2_and_reads_the_samples_gate()
     {
-        using var plain = GameInput.OnSample((ref GameInputSample s) => { }, GameInputOptions.None);
+        using var plain = GameInput.OnSampleWith((ref GameInputSample s) => { }, GameInputOptions.None);
         Assert.Equal((1, 0), (FakeGameInputTable.Subscribes, FakeGameInputTable.Subscribes2));  // None is OnSample itself
         var gates = new List<GameInputGate>();
-        using var unfocused = GameInput.OnSample((ref GameInputSample s) =>
+        using var unfocused = GameInput.OnSampleWith((ref GameInputSample s) =>
         {
             gates.Add(s.Gate);
             s.Press(GameAction.Special);
@@ -531,16 +531,16 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal([GameInputGate.Unfocused], gates);
         Assert.Equal(1u << 8, sample.Press);
         Assert.Equal(GameInputGate.Unknown, default(GameInputSample).Gate);
-        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.OnSample((ref GameInputSample s) => { }, (GameInputOptions)2));
-        Assert.Throws<ArgumentNullException>(() => GameInput.OnSample(null!, GameInputOptions.WhileUnfocused));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.OnSampleWith((ref GameInputSample s) => { }, (GameInputOptions)2));
+        Assert.Throws<ArgumentNullException>(() => GameInput.OnSampleWith(null!, GameInputOptions.WhileUnfocused));
         unfocused.Dispose();
         Assert.Equal([FakeGameInputTable.HandleOf(1)], FakeGameInputTable.Unsubscribed);
         // a v2 table (a Kiln before 0.2.0-dev.33.18): no subscribe2, no plays; None still subscribes
         ((GameInputNative.Table*)_backend.Tables[GameInputNative.Service])->Header.Size = GameInputNative.V2Size;
         Assert.Contains("no plays", Assert.Throws<InvalidOperationException>(
-            () => GameInput.OnSample((ref GameInputSample s) => { }, GameInputOptions.WhileUnfocused)).Message);
+            () => GameInput.OnSampleWith((ref GameInputSample s) => { }, GameInputOptions.WhileUnfocused)).Message);
         Assert.Contains("no plays", Assert.Throws<InvalidOperationException>(() => GameInput.Play()).Message);
-        using var stillPlain = GameInput.OnSample((ref GameInputSample s) => { }, GameInputOptions.None);
+        using var stillPlain = GameInput.OnSampleWith((ref GameInputSample s) => { }, GameInputOptions.None);
         Assert.True(GameInputNative.HasHold(GameInputNative.Members));
     }
 
