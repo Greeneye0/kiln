@@ -116,7 +116,9 @@ async function hero(page: Page, name: string) {
   await page.setViewportSize(SIZE);
   await settle(page);
 }
-const lookParam = (look: Look) => `look=${look === "hd" ? "new" : "classic"}${CHAR ? "&charArt=ready" : ""}`;
+/** The real art's runs say the art is ready, unless the query sets the art's state itself (the mock reads the first `charArt`). */
+const charParam = (query = "") => (CHAR && !/(^|&)charArt=/.test(query) ? "&charArt=ready" : "");
+const lookParam = (look: Look, query = "") => `look=${look === "hd" ? "new" : "classic"}${charParam(query)}`;
 const lookTab = (page: Page, id: string) => page.locator(`[data-look-tab="${id}"]`).first();
 
 // ---------------------------------------------------------------- the save editor
@@ -235,9 +237,9 @@ const useRule = (page: Page, part: string, mode: string) =>
   dialog(page).getByRole("radiogroup", { name: part, exact: true }).getByRole("radio", { name: mode, exact: true }).click();
 const select = (page: Page, name: string) => page.getByRole("combobox", { name, exact: true });
 
-async function openServer(page: Page, look: Look) {
+async function openServer(page: Page, look: Look, query = "") {
   await art(page);
-  await page.goto(`/?${lookParam(look)}#/servers/lab/overview`);
+  await page.goto(`/?${lookParam(look, query)}${query ? `&${query}` : ""}#/servers/lab/overview`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
   await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
   await page.evaluate(() => {
@@ -284,6 +286,18 @@ for (const look of LOOKS) {
   });
 }
 
+/** A seeded server profile's look in the dialog's whole editor. */
+async function openProfileLook(page: Page, look: Look, query = "") {
+  await openServer(page, look, query);
+  await seed(page, { name: "starter-1", revision: 1, displayName: "Tieflings", parts: { appearance: { set: {
+    preset: "Preset 07", skin: "character-looks:ember-skin", parts: { chest: "character-looks:elder-chest" }, shape: { height: 1.1 } } } } });
+  await select(page, "Starting profiles").selectOption("starter-1");
+  await button(page, "Edit profile").click();
+  await dialog(page).getByRole("button", { name: "Appearance", exact: true }).click();
+  await button(page, "Edit look").click();
+  await expect(dialog(page).getByTestId("look-viewport")).toBeVisible();
+}
+
 // ---------------------------------------------------------------- 200% zoom: the smallest layout the launcher draws
 // (theme/base.css .k-app: 1024x640 CSS px, a 2048x1280 window at 200%; below it the whole launcher keeps that size)
 
@@ -300,14 +314,7 @@ test.describe("200% zoom", () => {
       await shot(page, `zoom-${look}-editor-hair-scrolled`);
     });
     test(`zoom ${look}: a profile's look in the dialog`, async ({ page }) => {
-      await openServer(page, look);
-      await seed(page, { name: "starter-1", revision: 1, displayName: "Tieflings", parts: { appearance: { set: {
-        preset: "Preset 07", skin: "character-looks:ember-skin", parts: { chest: "character-looks:elder-chest" }, shape: { height: 1.1 } } } } });
-      await select(page, "Starting profiles").selectOption("starter-1");
-      await button(page, "Edit profile").click();
-      await dialog(page).getByRole("button", { name: "Appearance", exact: true }).click();
-      await button(page, "Edit look").click();
-      await expect(dialog(page).getByTestId("look-viewport")).toBeVisible();
+      await openProfileLook(page, look);
       await shot(page, `zoom-${look}-profile-body`);
       await lookTab(page, "mods").click();
       await shot(page, `zoom-${look}-profile-mods`);
@@ -323,6 +330,16 @@ test.describe("200% zoom", () => {
       await expect(note(page).getByRole("progressbar")).toBeVisible();
       await shot(page, `zoom-${look}-editor-extracting`);
     });
+    test(`zoom ${look}: outdated art, the sentence above the drawn 3D character (the editor and a profile's look)`, async ({ page }) => {
+      test.skip(!!CHAR, "mock states only (the real art's run shoots its own outdated state)");
+      await synthetic(page);
+      await openStates(page, look, "charArt=outdated");
+      await state(page, "outdated");
+      await shot(page, `zoom-${look}-editor-outdated`);
+      await openProfileLook(page, look, "charArt=outdated");
+      await expect(dialog(page).getByTestId("look-viewport")).toHaveAttribute("data-preview", "outdated", { timeout: 30_000 });
+      await shot(page, `zoom-${look}-profile-outdated`);
+    });
   }
 });
 
@@ -336,12 +353,12 @@ async function openStates(page: Page, look: Look | "deck", query: string) {
   await art(page);
   if (look === "deck") {
     await page.setViewportSize(DECK);
-    await page.goto(`/?ui=deck${CHAR ? "&charArt=ready" : ""}&${query}#/deck/editor`);
+    await page.goto(`/?ui=deck${charParam(query)}&${query}#/deck/editor`);
     await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 20_000 });
     await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
     await page.locator('[data-deck-id="ed-tab-look"]').click();
   } else {
-    await page.goto(`/?${lookParam(look)}&${query}#/editor`);
+    await page.goto(`/?${lookParam(look, query)}&${query}#/editor`);
     await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 20_000 });
     await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
     await tab(page).click();
@@ -425,6 +442,16 @@ for (const look of [...LOOKS, "deck"] as const) {
         await viewport(page).screenshot({ path: join(DIR!, `real-${look}-p${nn}-head-crop.png`) });
         await lookTab(page, "body").click();
       }
+    }
+    // outdated art over the real character: the sentence and Update it stand above it, never over its head
+    await openStates(page, look, "charArt=outdated");
+    await state(page, "outdated");
+    await shot(page, `real-${look}-outdated`);
+    await viewport(page).screenshot({ path: join(DIR!, `real-${look}-outdated-crop.png`) });
+    if (look !== "deck") {
+      await openProfileLook(page, look, "charArt=outdated");
+      await expect(dialog(page).getByTestId("look-viewport")).toHaveAttribute("data-preview", "outdated", { timeout: 30_000 });
+      await shot(page, `real-${look}-profile-outdated`);
     }
   });
 }
