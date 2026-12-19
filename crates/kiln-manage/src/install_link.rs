@@ -185,7 +185,8 @@ pub fn encode(text: &str) -> String {
 /// `?pack=H7QK-3MZP` -> `kiln://crucible/H7QK3MZP`, `?pack=<slug>` -> `kiln://crucible/pack/<slug>`), or None for
 /// anything else. The same rules as [`parse`]; for a paste field, never for a link the OS hands over.
 pub fn from_bridge(text: &str) -> Option<String> {
-    let t = text.trim();
+    // ASCII white space only (the bridge page does the same): any other is a character a link may not have
+    let t = text.trim_matches(|c: char| c.is_ascii_whitespace());
     if t.len() > MAX_LINK_BYTES || t.bytes().any(forbidden) {
         return None;
     }
@@ -204,7 +205,9 @@ pub fn from_bridge(text: &str) -> Option<String> {
             _ => None,
         };
     }
-    params(query, "mod").ok().map(|l| l.to_link())
+    // the link it carries re-encodes the address: one written plainly in the bridge address can come out longer than a
+    // link may be, and the launcher would refuse it
+    params(query, "mod").ok().map(|l| l.to_link()).filter(|l| l.len() <= MAX_LINK_BYTES)
 }
 
 // ================================================================================================= sites

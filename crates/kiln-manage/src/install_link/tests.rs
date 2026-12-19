@@ -412,3 +412,135 @@ fn a_linked_staging_folder_is_refused() {
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
     assert!(t.requests().is_empty(), "nothing is asked before the folder is checked");
 }
+
+// ------------------------------------------------------------------------------------------------- the bridge, both parsers
+
+#[test]
+fn a_bridge_address_never_yields_a_link_the_launcher_refuses() {
+    // written plainly, the address is re-encoded in the kiln: link (each "/" becomes %2F)
+    let raw = format!("https://github.com/{}x.kiln", "a/".repeat(600));
+    let bridge = format!("{BRIDGE}?mod={raw}");
+    assert!(bridge.len() <= MAX_LINK_BYTES && link(&raw).len() > MAX_LINK_BYTES, "{} {}", bridge.len(), link(&raw).len());
+    assert_eq!(from_bridge(&bridge), None);
+    let short = format!("https://github.com/{}x.kiln", "a/".repeat(100));
+    let got = from_bridge(&format!("{BRIDGE}?mod={short}")).unwrap();
+    assert!(accepted(&got));
+}
+
+/// The bridge page's parser (out/install-links/bridge/bridge.js) is checked against the same table
+/// (bridge-test/check.cjs): one list, two parsers.
+#[test]
+fn the_shared_bridge_cases_hold() {
+    let table: serde_json::Value = serde_json::from_str(include_str!("bridge_cases.json")).unwrap();
+    let cases = table["cases"].as_array().unwrap();
+    assert!(cases.len() > 100);
+    for c in cases {
+        let address = c["address"].as_str().unwrap();
+        let want = c["link"].as_str();
+        assert_eq!(from_bridge(address).as_deref(), want, "{address}");
+        if let Some(l) = want {
+            assert!(accepted(l) || crate::crucible::links::accepted(l), "{l}");
+        }
+    }
+}
+
+struct Rng(u32);
+
+impl Rng {
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0
+    }
+    fn pick<'a>(&mut self, a: &'a [String]) -> &'a str {
+        &a[self.next() as usize % a.len()]
+    }
+}
+
+/// Holds `from_bridge` to one fuzz family of the shared table: the same addresses as check.cjs makes from its parts
+/// (xorshift32 from its seed), and on each the verdict the page gave (`accepted`: one bit per address, hex) and the
+/// same links (`digest`: FNV-1a 32 over them, each followed by "\n").
+fn fuzz_family(f: &serde_json::Value, make: &dyn Fn(&mut Rng, &dyn Fn(&str) -> Vec<String>) -> String) {
+    let list = |k: &str| -> Vec<String> { f["parts"][k].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect() };
+    let mut rng = Rng(f["seed"].as_u64().unwrap() as u32);
+    let count = f["count"].as_u64().unwrap() as usize;
+    let mut got = Vec::with_capacity(count);
+    for _ in 0..count {
+        let address = make(&mut rng, &list);
+        got.push((from_bridge(&address), address));
+    }
+    let mut hex = String::new();
+    for chunk in got.chunks(4) {
+        let mut v = 0u32;
+        for j in 0..4 {
+            v = (v << 1) | chunk.get(j).is_some_and(|(l, _)| l.is_some()) as u32;
+        }
+        hex.push(char::from_digit(v, 16).unwrap());
+    }
+    let want = f["accepted"].as_str().unwrap();
+    if hex != want {
+        let bit = |h: &str, i: usize| h.as_bytes().get(i / 4).and_then(|c| (*c as char).to_digit(16)).is_some_and(|d| d & (8 >> (i % 4)) != 0);
+        let differ: Vec<String> = (0..count).filter(|&i| bit(&hex, i) != bit(want, i)).take(12).map(|i| format!("{i}: {:?} -> {:?}", got[i].1, got[i].0)).collect();
+        panic!("the page and the launcher differ:\n{}", differ.join("\n"));
+    }
+    let mut links = String::new();
+    for (l, _) in &got {
+        if let Some(l) = l {
+            assert!(accepted(l) || crate::crucible::links::accepted(l), "{l}");
+            links.push_str(l);
+            links.push('\n');
+        }
+    }
+    let mut h: u32 = 0x811c9dc5;
+    for b in links.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(0x01000193);
+    }
+    assert_eq!(format!("{h:08x}"), f["digest"].as_str().unwrap(), "the same addresses give a link on both sides, but not the same links:\n{links}");
+}
+
+#[test]
+fn the_shared_bridge_fuzz_agrees() {
+    let table: serde_json::Value = serde_json::from_str(include_str!("bridge_cases.json")).unwrap();
+    // the whole address: place, path, keys, separators
+    fuzz_family(&table["fuzz"], &|rng, list| {
+        let (prefixes, paths, qmarks) = (list("prefixes"), list("paths"), list("qmarks"));
+        let (keys, eqs, values, seps, suffixes) = (list("keys"), list("eqs"), list("values"), list("seps"), list("suffixes"));
+        let (a, b, c) = (rng.pick(&prefixes).to_string(), rng.pick(&paths).to_string(), rng.pick(&qmarks).to_string());
+        let n = 1 + rng.next() as usize % 3;
+        let mut ps = Vec::new();
+        for _ in 0..n {
+            ps.push(format!("{}{}{}", rng.pick(&keys), rng.pick(&eqs), rng.pick(&values)));
+        }
+        let (s, suffix) = (rng.pick(&seps).to_string(), rng.pick(&suffixes).to_string());
+        format!("{a}{b}{c}{}{suffix}", ps.join(&s))
+    });
+    // the file address in a valid frame: scheme, host, port, path, query, encoded or not, a checksum
+    fuzz_family(&table["fuzz2"], &|rng, list| {
+        let (frames, schemes, hosts, ports) = (list("frames"), list("schemes"), list("hosts"), list("ports"));
+        let (paths, queries, encodings, pins) = (list("paths"), list("queries"), list("encodings"), list("pins"));
+        let frame = rng.pick(&frames).to_string();
+        let url = format!("{}{}{}{}{}", rng.pick(&schemes), rng.pick(&hosts), rng.pick(&ports), rng.pick(&paths), rng.pick(&queries));
+        let coded = if rng.pick(&encodings) == "enc" { encode(&url) } else { url };
+        format!("{frame}{coded}{}", rng.pick(&pins))
+    });
+}
+
+#[test]
+fn a_lookalike_or_punycode_host_is_shown_as_it_is_and_not_known() {
+    for (url, host) in [("https://xn--gthub-n4a.com/a.kiln", "xn--gthub-n4a.com"), ("https://github.com.evil.example/a.kiln", "github.com.evil.example"),
+        ("https://GitHub.COM/a.kiln", "github.com")] {
+        let l = parse(&link(url)).unwrap();
+        assert_eq!(l.host(), host);
+        assert_eq!(site_known(l.host(), &[]), host == "github.com", "{host}");
+    }
+    // a name a resolver turns into a local address passes the parser; the connection is refused after the DNS answer
+    let d = data("rebind");
+    let t = FakeTransport::new();
+    t.resolve("127.0.0.1.nip.io", &["127.0.0.1"]);
+    t.reply(Method::Get, "https://127.0.0.1.nip.io/a.kiln", Reply::bytes(200, &night_owl()));
+    let e = fetch(&d.1, &parse(&link("https://127.0.0.1.nip.io/a.kiln")).unwrap(), &Sites::default(), &t, AGENT, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused, "{}", e.message);
+    assert!(staged(&d).is_empty());
+}
