@@ -41,10 +41,15 @@ export function crucibleTarget(text: string | null | undefined): string | null {
   return null;
 }
 
-/** The code in a share link or kiln:// link, if it carries one ("…/p/H7QK-3MZP"). */
+/** The code in a share link or kiln:// link, if it carries one ("…/p/H7QK-3MZP", "kiln://crucible/H7QK-3MZP"). A
+ *  kiln:// link's one name with a small letter is a pack name, not a code (kiln://crucible/ember-run is the pack
+ *  ember-run, never the code EMBE-RRUN): the link stays as it is, and the launcher asks for the code, then the name. */
 export function codeOf(target: string): string | null {
-  const m = /(?:\/p\/|kiln:\/\/crucible\/)([0-9A-Za-z-]{8,9})\/?$/i.exec(target);
-  return m ? normalizeCode(m[1]) : normalizeCode(target);
+  const share = /\/p\/([0-9A-Za-z-]{8,9})\/?$/i.exec(target);
+  if (share) return normalizeCode(share[1]);
+  const kiln = /^kiln:\/\/crucible\/([0-9A-Za-z-]{8,9})\/?$/i.exec(target);
+  if (kiln) return /[a-z]/.test(kiln[1]) ? null : normalizeCode(kiln[1]);
+  return normalizeCode(target);
 }
 
 const COVERS = [forge, frost, shroud, wilds, arcane, builder];

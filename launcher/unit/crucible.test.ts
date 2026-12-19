@@ -32,6 +32,13 @@ test("targets: codes, share links, kiln:// links, version ids; nothing else", ()
   expect(crucibleTarget("")).toBeNull();
   expect(codeOf("https://frostdev.io/kiln/crucible/p/H7QK-3MZP")).toBe("H7QK-3MZP");
   expect(codeOf("kiln://crucible/pack/ember-run")).toBeNull();
+  expect(codeOf("https://frostdev.io/kiln/crucible/p/h7qk-3mzp")).toBe("H7QK-3MZP");
+  expect(codeOf("kiln://crucible/H7QK3MZP")).toBe("H7QK-3MZP");
+  expect(codeOf("kiln://crucible/p/h7qk3mzp")).toBe("H7QK-3MZP");
+  // a kiln:// link's one name with a small letter is a pack name, never read as a code (ember-run is not EMBE-RRUN)
+  expect(codeOf("kiln://crucible/ember-run")).toBeNull();
+  expect(codeOf("kiln://crucible/dark-mage/")).toBeNull();
+  expect(codeOf("h7qk-3mzp")).toBe("H7QK-3MZP");
 });
 
 test("covers: the same pack gets the same cover", () => {
