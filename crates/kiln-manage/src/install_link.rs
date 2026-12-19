@@ -305,12 +305,26 @@ pub struct Fetched {
     pub hops: Vec<String>,
     pub link_site_known: bool,
     pub file_site_known: bool,
+    /// The hosts among `hops` Kiln does not know (each once, in order): every one of them chose where the download went.
+    pub unknown_hosts: Vec<String>,
     pub size: u64,
     pub sha256: String,
     /// The link named this SHA-256 and the file has it.
     pub pinned: bool,
     #[serde(rename = "mod")]
     pub package: PackageSummary,
+    /// Versions of a Kiln mod with the package's id already in the Library: the install takes their place where a profile
+    /// uses one ("Updated ...: 1.2.0 -> 9.0.0"), whatever the package's name says.
+    pub library: Option<LibraryMatch>,
+}
+
+/// The Library's mod with the same id as a downloaded package (its name as the Library shows it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryMatch {
+    pub name: String,
+    /// Newest first.
+    pub versions: Vec<String>,
 }
 
 /// The package's manifest, as it says it (nothing here is verified: there is no signing).
@@ -330,6 +344,82 @@ pub struct PackageSummary {
     pub requires: Vec<String>,
     /// The manifest's own web address, as written.
     pub url: Option<String>,
+    /// The name, version, authors or description had characters that hide text or change its direction (bidirectional
+    /// overrides, zero-width and control characters): they are left out of the strings above, and the review says so.
+    pub hidden_characters: bool,
+}
+
+/// Characters that are not shown and can make a text read as another: bidirectional controls, zero-width and other
+/// invisible format characters, fillers that draw as blanks, tag characters.
+fn hiding(c: char) -> bool {
+    matches!(c as u32,
+        0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F | 0x202A..=0x202E
+        | 0x2060..=0x206F | 0x3164 | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB | 0xE0000..=0xE007F)
+}
+
+/// A manifest text as the review shows it: line breaks and tabs become spaces, hiding and control characters go
+/// (`hid` says so), and at most `max` characters stay (then "…").
+fn shown(text: &str, max: usize, hid: &mut bool) -> String {
+    let mut out = String::with_capacity(text.len().min(max * 4));
+    let mut n = 0;
+    for c in text.chars() {
+        let c = match c {
+            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => ' ',
+            c if c.is_control() || hiding(c) => { *hid = true; continue; }
+            c => c,
+        };
+        if n == max {
+            out.push('…');
+            break;
+        }
+        out.push(c);
+        n += 1;
+    }
+    out.trim().to_string()
+}
+
+/// The manifest's words for the review ([`shown`]): the name at most 120 characters, each author 80, at most 12 authors
+/// (then "and N more"), the description 600.
+fn summary(m: crate::manifest::KilnManifest) -> PackageSummary {
+    let mut hid = false;
+    let mut authors: Vec<String> = m.authors.iter().take(12).map(|a| shown(a, 80, &mut hid)).filter(|a| !a.is_empty()).collect();
+    if m.authors.len() > 12 {
+        authors.push(format!("and {} more", m.authors.len() - 12));
+    }
+    let name = shown(&m.name, 120, &mut hid);
+    PackageSummary {
+        name: if name.is_empty() { m.id.clone() } else { name },
+        version: shown(&m.version, 64, &mut hid),
+        description: shown(&m.description, 600, &mut hid),
+        authors,
+        id: m.id,
+        code: !m.entry_assembly.is_empty(),
+        side: m.side,
+        api_version: m.api_version,
+        requires: m.dependencies.into_iter().filter(|d| !d.optional).map(|d| d.id).collect(),
+        url: m.url,
+        hidden_characters: hid,
+    }
+}
+
+/// The Library's Kiln mod with this id, if there is one ([`LibraryMatch`]).
+fn in_library(dirs: &DataDirs, id: &str) -> Option<LibraryMatch> {
+    let mut found: Vec<crate::library::ImportRecord> = crate::library::records(dirs, crate::manifest::ModKind::Kiln)
+        .into_iter().map(|(_, r)| r).filter(|r| r.id == id).collect();
+    if found.is_empty() {
+        return None;
+    }
+    found.sort_by(|a, b| crate::bundle::compare_versions(&b.version, &a.version));
+    let mut hid = false;
+    let name = found.iter().find_map(|r| r.name.as_deref()).map(|n| shown(n, 120, &mut hid)).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string());
+    let mut versions: Vec<String> = Vec::new();
+    for r in &found {
+        let v = shown(&r.version, 64, &mut hid);
+        if !versions.contains(&v) {
+            versions.push(v);
+        }
+    }
+    Some(LibraryMatch { name, versions })
 }
 
 fn staging_root(dirs: &DataDirs) -> PathBuf {
@@ -343,6 +433,17 @@ fn staging_dir(dirs: &DataDirs, id: &str) -> Result<PathBuf> {
     let root = staging_root(dirs);
     crate::engine_mods::refuse_symlink_path(&dirs.root, &root)?;
     Ok(root.join(id))
+}
+
+/// Every staged download goes: for the launcher's start, when no review is open (a review never outlives the process
+/// that showed it, so a download left by one that closed mid-review waits for nobody).
+pub fn clear_staging(dirs: &DataDirs) -> Result<()> {
+    let root = staging_root(dirs);
+    crate::engine_mods::refuse_symlink_path(&dirs.root, &root)?;
+    match std::fs::remove_dir_all(&root) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(crate::util::io_at(&root, "removing")(e)),
+        _ => Ok(()),
+    }
 }
 
 /// Downloads that waited more than a day go.
@@ -407,14 +508,15 @@ pub fn fetch(dirs: &DataDirs, link: &ModLink, sites: &Sites, transport: &dyn Tra
     let id = crate::hash::hex(&crate::util::random_bytes::<8>()?);
     let dir = staging_dir(dirs, &id)?;
     std::fs::create_dir(&dir).map_err(crate::util::io_at(&dir, "creating"))?;
-    let result = download_into(&dir, &id, link, sites, transport, agent, progress);
+    let result = download_into(dirs, &dir, &id, link, sites, transport, agent, progress);
     if result.is_err() {
         let _ = std::fs::remove_dir_all(&dir);
     }
     result
 }
 
-fn download_into(dir: &Path, id: &str, link: &ModLink, sites: &Sites, transport: &dyn Transport, agent: &str, progress: &mut dyn Progress) -> Result<Fetched> {
+#[allow(clippy::too_many_arguments)]
+fn download_into(dirs: &DataDirs, dir: &Path, id: &str, link: &ModLink, sites: &Sites, transport: &dyn Transport, agent: &str, progress: &mut dyn Progress) -> Result<Fetched> {
     let part = dir.join("download.part");
     let mut url = link.url.clone();
     let mut hops = vec![url.host.clone()];
@@ -463,11 +565,24 @@ fn download_into(dir: &Path, id: &str, link: &ModLink, sites: &Sites, transport:
     }
     let staged = dir.join(STAGED_NAME);
     crate::util::rename_replace(&part, &staged)?;
-    let not_a_package = |e: Error| Error::new(ErrorCode::Unsupported, format!(
-        "The file from {file_host} is not a Kiln mod package (.kiln): {} The link may point at a web page instead of the file.", e.message));
-    crate::mod_package::validate(&staged).map_err(not_a_package)?;
-    let m = crate::mod_package::manifest(&staged).map_err(not_a_package)?;
+    let not_a_package = |e: Error| if e.code == ErrorCode::Canceled { Error::new(ErrorCode::Canceled, "Canceled. Nothing was installed.") } else {
+        Error::new(ErrorCode::Unsupported, format!(
+            "The file from {file_host} is not a Kiln mod package (.kiln): {} The link may point at a web page instead of the file.", e.message))
+    };
+    progress.report(None, &format!("Checking the file from {file_host}"));
+    // the strict package checks and the manifest in one pass the player can cancel: a hostile file can inflate to far
+    // more than it weighs
+    let m = {
+        let p: &dyn Progress = &*progress;
+        crate::mod_package::manifest_until(&staged, &|| p.canceled()).map_err(not_a_package)?
+    };
     let via = &hops[..hops.len() - 1];
+    let mut unknown_hosts: Vec<String> = Vec::new();
+    for (i, h) in hops.iter().enumerate() {
+        if !site_known(h, &hops[..i]) && !unknown_hosts.contains(h) {
+            unknown_hosts.push(h.clone());
+        }
+    }
     Ok(Fetched {
         id: id.to_string(),
         link: link.to_link(),
@@ -476,22 +591,13 @@ fn download_into(dir: &Path, id: &str, link: &ModLink, sites: &Sites, transport:
         file_site_known: site_known(&file_host, via),
         file_host,
         link_site_known: site_known(link.host(), &[]),
+        unknown_hosts,
         hops,
         size,
         pinned: link.sha256.is_some(),
         sha256,
-        package: PackageSummary {
-            id: m.id,
-            name: m.name,
-            version: m.version,
-            authors: m.authors,
-            description: m.description,
-            code: !m.entry_assembly.is_empty(),
-            side: m.side,
-            api_version: m.api_version,
-            requires: m.dependencies.into_iter().filter(|d| !d.optional).map(|d| d.id).collect(),
-            url: m.url,
-        },
+        library: in_library(dirs, &m.id),
+        package: summary(m),
     })
 }
 

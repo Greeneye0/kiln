@@ -413,6 +413,149 @@ fn a_linked_staging_folder_is_refused() {
     assert!(t.requests().is_empty(), "nothing is asked before the folder is checked");
 }
 
+// ------------------------------------------------------------------------------------------------- review fixes
+
+fn fetch_one(d: &Data, url: &str, bytes: &[u8]) -> Result<Fetched> {
+    let t = FakeTransport::new();
+    t.reply(Method::Get, url, Reply::bytes(200, bytes));
+    fetch(&d.1, &parse(&link(url)).unwrap(), &Sites::default(), &t, AGENT, &mut NoProgress)
+}
+
+#[test]
+fn the_review_shows_the_manifest_without_hidden_or_reordering_characters() {
+    let d = data("shown");
+    let authors: Vec<String> = (0..20).map(|i| format!("\"Author {i}\"")).collect();
+    let manifest = format!(r#"{{ "id": "night-owl", "name": "Night Owl\u202e lwO yreV\u200b", "version": "1.2.0", "apiVersion": "0.2",
+        "entryAssembly": "NightOwl.dll", "authors": ["Mo\u2066th\u2069", {}], "description": "Line one\nline\u0007 two\u00ad" }}"#, authors.join(", "));
+    let f = fetch_one(&d, GH, &package(&manifest, &[("NightOwl.dll", &b"MZ"[..])])).unwrap();
+    let m = &f.package;
+    assert!(m.hidden_characters);
+    assert_eq!(m.name, "Night Owl lwO yreV");
+    assert_eq!(m.description, "Line one line two");
+    assert_eq!(m.authors.len(), 13, "12 names and a count");
+    assert_eq!((m.authors[0].as_str(), m.authors[12].as_str()), ("Moth", "and 9 more"));
+    // plain text says nothing; a long name is cut where it shows; a name of nothing but hidden characters shows the id
+    let plain = fetch_one(&d, GH, &night_owl()).unwrap();
+    assert!(!plain.package.hidden_characters);
+    let long = format!(r#"{{ "id": "night-owl", "name": "{}", "version": "1.2.0", "apiVersion": "0.2" }}"#, "N".repeat(500));
+    let f = fetch_one(&d, GH, &package(&long, &[])).unwrap();
+    assert_eq!(f.package.name.chars().count(), 121);
+    assert!(f.package.name.ends_with('…') && !f.package.hidden_characters);
+    let blank = r#"{ "id": "night-owl", "name": "\u200b\u202e\u2066", "version": "1.2.0", "apiVersion": "0.2" }"#;
+    let f = fetch_one(&d, GH, &package(blank, &[])).unwrap();
+    assert_eq!((f.package.name.as_str(), f.package.hidden_characters), ("night-owl", true));
+}
+
+#[test]
+fn the_review_names_a_library_mod_with_the_same_id() {
+    let d = data("library");
+    assert_eq!(fetch_one(&d, GH, &night_owl()).unwrap().library, None);
+    let old = package(&NIGHT_OWL.replace("1.2.0", "1.1.0").replace("Night Owl", "Night Owl Classic"), &[("NightOwl.dll", &b"MZ old"[..])]);
+    let file = d.0.path().join("old.kiln");
+    std::fs::write(&file, &old).unwrap();
+    crate::library::import(&d.1, &[file], &mut NoProgress).unwrap();
+    // a package that calls itself something else but carries the same id takes that mod's place: the review says so
+    let other = package(&NIGHT_OWL.replace("Night Owl", "Cool Lanterns").replace("1.2.0", "9.0.0"), &[("NightOwl.dll", &b"MZ new"[..])]);
+    let f = fetch_one(&d, GH, &other).unwrap();
+    assert_eq!(f.package.name, "Cool Lanterns");
+    assert_eq!(f.library, Some(LibraryMatch { name: "Night Owl Classic".into(), versions: vec!["1.1.0".into()] }));
+    let v = serde_json::to_value(&f).unwrap();
+    assert_eq!(v["library"]["versions"][0], "1.1.0");
+    assert_eq!(v["mod"]["hiddenCharacters"], false);
+    // another id: nothing to replace
+    let elsewhere = package(&NIGHT_OWL.replace("\"night-owl\"", "\"day-owl\""), &[("NightOwl.dll", &b"MZ"[..])]);
+    assert_eq!(fetch_one(&d, GH, &elsewhere).unwrap().library, None);
+}
+
+#[test]
+fn every_host_that_chose_the_download_is_named() {
+    let pkg = night_owl();
+    let d = data("unknown-hops");
+    // a known site that redirects to one Kiln does not know, which hands on to GitHub's file host
+    let start = "https://gitlab.com/me/night-owl/-/releases/permalink/latest/downloads/night-owl.kiln";
+    let asset = "https://release-assets.githubusercontent.com/x/night-owl.kiln";
+    let t = FakeTransport::new();
+    t.reply(Method::Get, start, Reply::redirect(302, "https://files.evil.example/n"));
+    t.reply(Method::Get, "https://files.evil.example/n", Reply::redirect(302, GH));
+    t.reply(Method::Get, GH, Reply::redirect(302, asset));
+    t.reply(Method::Get, asset, Reply::bytes(200, &pkg));
+    let f = fetch(&d.1, &parse(&link(start)).unwrap(), &Sites::default(), &t, AGENT, &mut NoProgress).unwrap();
+    assert_eq!(f.hops, ["gitlab.com", "files.evil.example", "github.com", "release-assets.githubusercontent.com"]);
+    assert!(f.link_site_known && f.file_site_known, "both ends are known sites");
+    assert_eq!(f.unknown_hosts, ["files.evil.example"], "the host in the middle chose the file");
+    // GitHub's file host straight from an unknown site is not a known one
+    let t = FakeTransport::new();
+    t.reply(Method::Get, "https://files.evil.example/m", Reply::redirect(302, asset));
+    t.reply(Method::Get, asset, Reply::bytes(200, &pkg));
+    let f = fetch(&d.1, &parse(&link("https://files.evil.example/m")).unwrap(), &Sites::default(), &t, AGENT, &mut NoProgress).unwrap();
+    assert_eq!(f.unknown_hosts, ["files.evil.example", "release-assets.githubusercontent.com"]);
+    assert!(!f.file_site_known);
+    // no redirect, a known site: nothing unknown
+    assert!(fetch_one(&d, GH, &pkg).unwrap().unknown_hosts.is_empty());
+}
+
+#[test]
+fn the_package_check_can_be_canceled_while_it_inflates() {
+    // a small file that inflates to 32 MiB: the check asks between entries and every 4 MiB inside one
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let deflated = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    z.start_file("kiln.mod.json", deflated).unwrap();
+    z.write_all(r#"{ "id": "bomb", "version": "1.0.0", "apiVersion": "0.2" }"#.as_bytes()).unwrap();
+    z.start_file("content/zeros.bin", deflated).unwrap();
+    let mb = vec![0u8; 1 << 20];
+    for _ in 0..32 {
+        z.write_all(&mb).unwrap();
+    }
+    let bytes = z.finish().unwrap().into_inner();
+    assert!(bytes.len() < 1 << 20, "the file is small");
+    let d = data("inflate");
+    let path = d.0.path().join("bomb.kiln");
+    std::fs::write(&path, &bytes).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let stop = || { asked.set(asked.get() + 1); asked.get() >= 3 };
+    let e = crate::mod_package::manifest_until(&path, &stop).unwrap_err();
+    assert_eq!((e.code, asked.get()), (ErrorCode::Canceled, 3), "stopped 4 MiB into the large entry");
+    assert_eq!(crate::mod_package::manifest_until(&path, &|| false).unwrap().id, "bomb");
+    assert_eq!(crate::mod_package::manifest(&path).unwrap().id, "bomb");
+    // through a link: Cancel during the check removes the download and says canceled, not "not a package"
+    struct CancelAtCheck(bool);
+    impl Progress for CancelAtCheck {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            self.0 |= message.starts_with("Checking");
+        }
+        fn canceled(&self) -> bool {
+            self.0
+        }
+    }
+    let t = FakeTransport::new();
+    t.reply(Method::Get, GH, Reply::bytes(200, &bytes));
+    let e = fetch(&d.1, &parse(&link(GH)).unwrap(), &Sites::default(), &t, AGENT, &mut CancelAtCheck(false)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Canceled, "{}", e.message);
+    assert!(staged(&d).is_empty());
+}
+
+#[test]
+fn the_launcher_start_clears_every_staged_download() {
+    let d = data("clear");
+    clear_staging(&d.1).unwrap();
+    let f = fetch_one(&d, GH, &night_owl()).unwrap();
+    std::fs::create_dir_all(staging_root(&d.1).join("00000000000000aa")).unwrap();
+    std::fs::write(staging_root(&d.1).join("00000000000000aa").join("download.part"), b"half").unwrap();
+    assert_eq!(staged(&d).len(), 2);
+    clear_staging(&d.1).unwrap();
+    assert!(staged(&d).is_empty());
+    assert_eq!(ready(&d.1, &f.id, &f.sha256).unwrap_err().code, ErrorCode::NotFound);
+    #[cfg(unix)]
+    {
+        let outside = d.0.path().join("outside");
+        std::fs::create_dir_all(outside.join("keep")).unwrap();
+        let _ = std::fs::remove_dir_all(staging_root(&d.1));
+        std::os::unix::fs::symlink(&outside, staging_root(&d.1)).unwrap();
+        assert!(clear_staging(&d.1).is_err());
+        assert!(outside.join("keep").is_dir(), "a linked staging folder is not followed");
+    }
+}
+
 // ------------------------------------------------------------------------------------------------- the bridge, both parsers
 
 #[test]
