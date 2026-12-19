@@ -55,10 +55,10 @@ https://kiln.nexus/install/?pack=<CODE or pack name>
 ```
 
 The page is not open yet: the rules below are what it and the launcher already hold to, for when it is. Always write the
-address with `https://` and the slash after `install`: the site sends `/install` on to `/install/` (one extra hop), and
-its plain-http address goes to the home page, not to this page. `mod` follows the same rules as `url` above.
+address with `https://` and the slash after `install`: `/install` is sent on to `/install/` (one extra hop), and the
+plain-http address does not reach this page. `mod` follows the same rules as `url` above.
 
-`pack` takes a Crucible code or a pack name (the slug in the pack's address). A code is written as the site writes it,
+`pack` takes a Crucible code or a pack name (the slug in the pack's address). A code is written as Crucible writes it,
 in capitals: `H7QK-3MZP` or `H7QK3MZP`. Anything with a small letter is a pack name, so `?pack=ember-run` opens the pack
 named ember-run, never the code EMBE-RRUN. Mixed case, spaces and other separators are refused. (The code box in the
 launcher, where a person types, still reads a code in any case and spacing.) A link that names a letterless value such
