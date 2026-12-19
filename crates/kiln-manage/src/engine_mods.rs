@@ -600,10 +600,11 @@ pub fn is_game_folder_name(name: &str) -> bool {
 
 /// Does a native DLL read this EML mod in the game's `mods` folder? `src` is the mod folder as dropped (an unpacked
 /// archive's entry). Some((folder name, why)) when the mod's own folder holds a DLL or XHL-Core's `native-plugin.ini`
-/// (the XHL mods: XHL-Core loads the plugin from `<game>/mods/<name>/`), or when its package carries a DLL mod under a
-/// proxy name next to the `mods` folder that holds it (Auto Loot Plus: its dinput8.dll reads and writes
-/// `mods/auto-loot-plus/config.txt` and needs the EML part there). Such a mod is placed there at activation
-/// ([`place`]), and kiln-eml runs that copy, so the DLL and the Lua read the same files.
+/// (the XHL mods: XHL-Core loads the plugin from `<game>/mods/<name>/`), or when its package carries its own DLL next to
+/// the `mods` folder that holds it (library::package_native_dll: Auto Loot Plus's dinput8.dll reads and writes
+/// `mods/auto-loot-plus/config.txt` and needs the EML part there; World Edit's xinput1_4.dll looks for Rusty Core in
+/// `mods/rusty_core`). Such a mod is placed there at activation ([`place`]), and kiln-eml runs that copy, so the DLL and
+/// the Lua read the same files.
 ///
 /// The folder is named as the package names it, without a browser's or an unpacker's copy suffix ("XHL-Auto-Loot (1)"
 /// dropped on its own); a mod at an archive's root (no folder name of its own) takes its manifest's id. A folder the
@@ -629,7 +630,7 @@ pub fn eml_game_folder(src: &Path) -> Option<(String, String)> {
     // A game folder is no package: Steam's steam_api64.dll (or any proxy-named DLL a player put there) says nothing
     // about a hand-installed mod in its mods folder. The package's DLL is the one Library import makes its native mod.
     if [crate::game::CLIENT_EXE, crate::game::SERVER_EXE].iter().any(|exe| package.join(exe).exists()) { return None; }
-    let dll = crate::library::native_bundle_proxy(package)?;
+    let dll = crate::library::package_native_dll(package)?;
     let file = dll.file_name()?.to_string_lossy().into_owned();
     Some((folder, format!("its package's {file} reads it from the game's mods folder")))
 }

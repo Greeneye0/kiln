@@ -972,6 +972,13 @@ pub(crate) fn chained_companion_bundle(dir: &Path) -> Option<(PathBuf, BTreeSet<
     None
 }
 
+/// Is `path` a mod's own DLL under a name the game loads by itself ([`crate::engines::PROXY_NAMES`]), as opposed to a
+/// loader, a tool, Kiln's loader or the game's own DLL ([`classify_dll`]'s `NativeProxy`)?
+pub(crate) fn is_mod_proxy_dll(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return false };
+    read_bounded(path, MAX_DLL_FULL).is_some_and(|bytes| classify_dll(name, &bytes, false).role == ComponentRole::NativeProxy)
+}
+
 /// Primary DLL path of a clean chained-companion native package ([`chained_companion_bundle`]).
 pub(crate) fn chained_companion_primary(dir: &Path) -> Option<PathBuf> {
     chained_companion_bundle(dir).map(|(p, _)| p)
