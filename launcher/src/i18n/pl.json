@@ -1159,6 +1159,8 @@
       "sourceGameBuild": "Znaczniki z danych twojej gry (wersja {build}).",
       "sourceCopy": "Znaczniki z lokalnej kopii (znaczniki z gry powstaną, gdy launcher przygotuje grafiki mapy).",
       "finderMissing": "Dane wyszukiwarki (miejsca stworów, rośliny, ruda, łupy ze skrzyń) nie są jeszcze wyciągnięte z gry; bez ich lokalnej kopii karta Szukaj pozostaje pusta.",
+      "findSourceApi": "Miejsca pojawiania się, rośliny, rudy i łupy ze skrzyń z API zasobów Kiln (assets.kiln.nexus).",
+      "findSourceArt": "Miejsca pojawiania się, rośliny, rudy i łupy ze skrzyń z lokalnej kopii danych mapy.",
       "loading": "Wczytywanie…",
       "itemDroppedBy": "{item}: wypada z",
       "oreGroup": "Ruda i złoża",

@@ -192,6 +192,28 @@ under `tauri dev`. Without the assets the map shows a banner (with the import bu
 live overlays on the plain world plane; Spawn falls back to the enemy types the server has seen. A host words that banner
 and the Markers tab's line itself through `useMapNoArt` (the host seam, below).
 
+### Find & filter from the asset API (0.2.0-dev.33.18)
+The Find tab's data (creature spawns, plants, ore, chest loot: `find.json`, `chests.json`, `ore.json`, `pts.bin`) and its
+icons are not extracted from the game; they are the Enshrouded Interactive Map's data (MIT, Nicolas Ferreira). The page
+(`src/admin/map/finder.ts`) reads the map art's own copy first (`map/data/`, `map/i/`), else the host's
+`AdminHost.mapFinderRoot()` and `mapFinderIconsRoot()`: Kiln's asset API, `https://assets.kiln.nexus/v1/map-finder/<build>/`
+and `…/v1/map-finder-icons/<build>/<name>` (kinds `map-finder` and `map-finder-icons`, packed by
+`tools/gameart-cdn --kinds map-finder` / `map-finder-icons` from the Interactive Map's `app/public`). `latest`, or a
+build without a pack, redirects; the page keeps the build it lands on (one HEAD pins the icons' base), so nothing else
+is redirected. The asset API is asked without cookies or a referrer, and its icons are drawn with CORS (the map's canvas
+stays readable). The Find tab works without map art too, on the plain background; with neither a copy nor a root it
+says the data is missing, as before. Its last line says where the data came from (`data-find-source="art"` or `"api"`).
+The launcher passes both roots in the app (`latest`; tauri.conf.json's CSP allows `https://assets.kiln.nexus` for
+images and fetches), never in its mock; Kilnwarden passes them where its owner allows the asset API, as for its item
+icons.
+
+No marker is ever invisible: an icon none of whose URLs loads (no art, a name neither the art nor the API has) is drawn
+on the map as its entry's dot (a finder entry's colour, a chest's gold, silver or wood) or a neutral pin, and in the side
+panel and the search as the same dot (`MapIcon`). A chest's pin is the game art's `g-icon_chest-<gold|silver|wood>.webp`
+(extract_map), then the finder's `p-chest-*.webp` where its icons are. A chest's tooltip shows its item's icon only once
+it has loaded. Checks: `unit/admin-map-finder.test.ts`, `tests/admin-map-finder.spec.ts` (the four finder files without
+any icon; no map art with the host's API).
+
 The map's Live tab has a Flame Altars section (since 0.2.0-dev.31.32, Kiln.Admin's `altars_list`, read every 15 s while
 its switch is on): each altar as a flame with its name and its build zone as a box (abandoned ones grey), a legend, the
 count with the Flame level's limit, and a Show button per altar; hover an altar for its level and zone, click it for its
@@ -403,7 +425,7 @@ the title; with neither, the launcher's line) the Markers tab's "No map data yet
 undefined: the launcher's words; `tests/admin-map-noart.spec.ts`), `crashReportsFromDisk(serverId)` (the launcher reads a stopped server's crash
 reports), `restartManagedServer(serverId)` (the launcher restarts a server it manages: its Tauri command
 `server_restart`), `itemIconsRoot()` (since 0.2.0-dev.31.34: where the game's item icons are, laid out as the launcher's
-game art has them; without it the pickers draw a neutral tile, see "Pickers instead of text boxes"), `creatureIconsRoot()` (since 0.2.0-dev.31.35: where creature portraits are, `<template name>@64.webp`; without it a glyph), `gameNames(language)` (since 0.2.0-dev.31.35: a promise of the game's own display names in a UI language, `{items: {"<item number>": name}}`, or null; the launcher reads its game art's `names/names.json`; the pages show these before the server's English names; without it they show the server's), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
+game art has them; without it the pickers draw a neutral tile, see "Pickers instead of text boxes"), `creatureIconsRoot()` (since 0.2.0-dev.31.35: where creature portraits are, `<template name>@64.webp`; without it a glyph), `mapFinderRoot()` and `mapFinderIconsRoot()` (since 0.2.0-dev.33.18: where the map's Find & filter data and its icons are when the map art has no copy, laid out as the asset API's `map-finder` and `map-finder-icons` kinds; without them the Find tab says the data is missing, see "Find & filter from the asset API"), `gameNames(language)` (since 0.2.0-dev.31.35: a promise of the game's own display names in a UI language, `{items: {"<item number>": name}}`, or null; the launcher reads its game art's `names/names.json`; the pages show these before the server's English names; without it they show the server's), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
 so the map's menus offer "Teleport me here" first; Kilnwarden 0.1.8 gives the account's linked Steam sign-in; the
 launcher gives none, and every player is listed alike), `creatureBrowse(ctx)` and `mapSpotItems(spot)` (since
 0.2.0-dev.32.17, below). Without them the pages leave those parts out: no folder crash list, no "Restart now" for a staged

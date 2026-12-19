@@ -4,7 +4,9 @@
 // waypoints, graves (a layer of their own, which the page can switch off), protection zones (circles, boxes as boxes) and a zone's draft (a sphere with its radius handle, or
 // a box with a handle on each side and corner, and one to move it), Flame Altars and their build zones,
 // enemies near players, a route line). The React page (AdminMapPage) owns the
-// side panel and the menus; the engine calls back with what was clicked.
+// side panel and the menus; the engine calls back with what was clicked. Every icon marker draws something: an icon
+// none of whose URLs answers is drawn as its entry's dot or a neutral pin (0.2.0-dev.33.18; ./finder.ts says where the
+// finder's data and icons come from: the map art, else the host's asset API).
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { AdminPlayer, AdminPos } from "../../api/admin";
@@ -15,6 +17,7 @@ import { draggedRadius, type AltarShape, type MapBox } from "./altars";
 import { dragGrip, gripAt, planBox, type Grip, type Plan } from "./zonebox";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
 import { DEFAULT_READABILITY, SIZE_SCALE, markerRadius, type MapReadability, type MapSize } from "./readability";
+import { NEUTRAL_PIN, REMOTE_INIT, chestIconUrls, finderIconUrls, iconUrls, isRemoteUrl, loadFindData, type FindSource } from "./finder";
 
 const NATIVE = 5;
 export { WORLD, Height, teamColor };
@@ -156,7 +159,8 @@ const BOX_GRIPS: readonly Grip[] = ["e", "w", "n", "s", "ne", "nw", "se", "sw", 
 /** A zone being drawn, before it has a kind. */
 const DRAFT_COLOR = "#f9c74f";
 export const KIND_COLOR: Record<FinderKind, string> = { spawns: "#e0533a", gather: "#f2c14e", ore: "#5fd3c4", chests: "#f2c14e" };
-const CHEST_IMG: Record<number, string> = { 1: "p-chest-gold.webp", 2: "p-chest-silver.webp", 3: "p-chest-wood.webp" };
+/** A chest's dot where its pin does not load (1 gold, 2 silver, 3 wood). */
+const CHEST_COLOR: Record<number, string> = { 1: "#f2c14e", 2: "#c9d1d9", 3: "#b07a45" };
 /** A chest type's name (1 gold, 2 silver, 3 wood; anything else "Chest"). */
 export function chestName(type: number): string {
   switch (type) {
@@ -194,9 +198,12 @@ class PlayerIcon extends L.DivIcon {
 }
 
 // ------------------------------------------------------------------ canvas icon markers
-type Img = HTMLImageElement & { waiting: Set<L.Layer & { redraw: () => void; _map?: L.Map }> };
+/** An icon and the URLs it is tried at, in order (the next on an error); `failed`: none answered. */
+type Img = HTMLImageElement & { waiting: Set<L.Layer & { redraw: () => void; _map?: L.Map }>; urls: string[]; at: number; failed: boolean };
 interface ImgMarkerOptions extends L.CircleMarkerOptions {
   img?: Img | null;
+  /** the colour drawn where the icon does not load (the entry's dot; absent: a neutral pin) */
+  fallback?: string | null;
   scale?: number;
   size?: () => MapSize;
   ring?: string | null;
@@ -226,10 +233,13 @@ const ImgMarker = L.CircleMarker.extend({
     if (!ctx) return;
     ctx.save();
     ctx.globalAlpha = o.opacity ?? 1;
-    if (o.dot && !o.img) {
+    const im = o.img;
+    if (!im || im.failed) {
+      // no icon, or none of its URLs answered (no art, a name the art does not have): the entry's dot, else a neutral
+      // pin; never nothing
       ctx.beginPath();
       ctx.arc(p.x, p.y, Math.max(4, s * 0.22), 0, Math.PI * 2);
-      ctx.fillStyle = o.dot;
+      ctx.fillStyle = o.dot ?? o.fallback ?? NEUTRAL_PIN;
       ctx.fill();
       ctx.lineWidth = 1.2;
       ctx.strokeStyle = "#0b0b0b";
@@ -237,8 +247,6 @@ const ImgMarker = L.CircleMarker.extend({
       ctx.restore();
       return;
     }
-    const im = o.img;
-    if (!im) { ctx.restore(); return; }
     if (!im.complete || !im.naturalWidth) {
       im.waiting.add(this as never);
       ctx.restore();
@@ -281,6 +289,8 @@ export class MapEngine {
   game: GameMapLayer | null = null;
   D: MarkerData | null = null;
   F: FindData | null = null;
+  /** where the finder's data came from and where its icons are looked for (loadFind) */
+  findSrc: FindSource | null = null;
   dropsBy: Record<string, string[]> = {};
   private PTS: Uint16Array | null = null;
   private CH: { items: Record<string, number[]>; chests: [number, number, number, number, number][] } | null = null;
@@ -471,17 +481,33 @@ export class MapEngine {
   }
 
   // ------------------------------------------------------------------ marker categories
-  img(name: string): Img {
-    let im = this.imgs.get(name);
+  /** An icon tried at these URLs in order (one image per list); null for none. The markers waiting for it are drawn
+   *  when it loads, or with their fallback when none of the URLs answers. */
+  img(urls: readonly string[]): Img | null {
+    if (!urls.length) return null;
+    const key = urls.join("\n");
+    let im = this.imgs.get(key);
     if (!im) {
-      im = new Image() as Img;
-      im.waiting = new Set();
-      const me = im;
-      im.onload = () => { for (const l of me.waiting) if (l._map) l.redraw(); me.waiting.clear(); };
-      im.src = `${this.root}i/${name}`;
-      this.imgs.set(name, im);
+      const me = (im = new Image() as Img);
+      me.waiting = new Set();
+      me.urls = [...urls];
+      me.at = 0;
+      me.failed = false;
+      me.referrerPolicy = "no-referrer";
+      const wake = () => { for (const l of me.waiting) if (l._map) l.redraw(); me.waiting.clear(); };
+      // an asset API's icon is asked for with CORS (it answers Access-Control-Allow-Origin: *), so the canvas it is
+      // drawn on stays readable
+      const go = () => { const u = me.urls[me.at]!; me.crossOrigin = isRemoteUrl(u) ? "anonymous" : null; me.src = u; };
+      me.onload = wake;
+      me.onerror = () => { if (++me.at < me.urls.length) go(); else { me.failed = true; wake(); } };
+      go();
+      this.imgs.set(key, me);
     }
     return im;
+  }
+  /** A marker icon of the map art (`i/<name>`). */
+  private artImg(name: string | null | undefined): Img | null {
+    return this.img(iconUrls([`${this.root}i/`], name));
   }
 
   private async getJson<T>(path: string): Promise<T | null> {
@@ -502,7 +528,7 @@ export class MapEngine {
     D.points.forEach((p, i) => {
       const [ci, x, z, y, , , , img] = p;
       const c = D.cats[ci];
-      const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img: this.img(img || c.icon), item: !!img });
+      const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img: this.artImg(img || c.icon), item: !!img });
       // texts read at show time: setLang replaces them in place
       mk.bindTooltip(() => {
         const [, , , , n, d, lv] = D.points[i];
@@ -574,29 +600,33 @@ export class MapEngine {
   }
 
   // ------------------------------------------------------------------ finder ("Find & filter")
-  async loadFind(): Promise<FindData> {
-    const r = await fetch(`${this.root}data/find.json`);
-    if (!r.ok) throw new Error(`data/find.json: ${r.status}`);
-    const F = (this.F = (await r.json()) as FindData);
+  /** The finder's data: the map art's `data/find.json`, else the host's (AdminHost.mapFinderRoot, its icons at
+   *  mapFinderIconsRoot: Kiln's asset API). Works without the map art (a plain background). */
+  async loadFind(host: { data?: string | null; icons?: string | null } = {}): Promise<FindData> {
+    const { F, src } = await loadFindData(this.root, host);
+    this.F = F;
+    this.findSrc = src;
     this.dropsBy = {};
     for (const [item, d] of Object.entries(F.drops)) for (const s of d.by) (this.dropsBy[s] ??= []).push(item);
     return F;
   }
 
   private async needFinderData(finders: Finder[]) {
+    const src = this.findSrc;
+    if (!src) return;
     const get = async (p: string) => {
-      const r = await fetch(this.root + p);
+      const r = await fetch(src.data + p, src.remote ? REMOTE_INIT : undefined);
       if (!r.ok) throw new Error(`${p}: ${r.status}`);
       return r;
     };
     const kinds = new Set(finders.map((f) => f.kind));
-    if ((kinds.has("spawns") || kinds.has("gather")) && !this.PTS) this.PTS = new Uint16Array(await (await get("data/pts.bin")).arrayBuffer());
+    if ((kinds.has("spawns") || kinds.has("gather")) && !this.PTS) this.PTS = new Uint16Array(await (await get("pts.bin")).arrayBuffer());
     if (kinds.has("chests") && !this.CH) {
-      const ch = (await (await get("data/chests.json")).json()) as NonNullable<MapEngine["CH"]>;
+      const ch = (await (await get("chests.json")).json()) as NonNullable<MapEngine["CH"]>;
       for (const k of Object.keys(ch.items)) { const a = ch.items[k]; for (let i = 1; i < a.length; i++) a[i] += a[i - 1]; }
       this.CH = ch;
     }
-    if (kinds.has("ore") && !this.ORE) this.ORE = (await (await get("data/ore.json")).json()) as NonNullable<MapEngine["ORE"]>;
+    if (kinds.has("ore") && !this.ORE) this.ORE = (await (await get("ore.json")).json()) as NonNullable<MapEngine["ORE"]>;
   }
 
   async setFinders(finders: Finder[], surfaceOnly: boolean) {
@@ -615,10 +645,10 @@ export class MapEngine {
     for (const f of finders) {
       const e = F[f.kind]?.[f.slug];
       if (!e) continue;
-      const img = e.img ? this.img(e.img) : null;
+      const img = this.img(finderIconUrls(this.findSrc, e.img));
       const color = e.color || KIND_COLOR[f.kind];
       const add = (x: number, z: number, opts: ImgMarkerOptions & { sub?: string }, t: string | (() => string)) => {
-        const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img, dot: img ? null : color, ...opts });
+        const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img, dot: img ? null : color, fallback: color, ...opts });
         mk.bindTooltip(t, { direction: "top", offset: [0, -8], className: "ka-tip" });
         const open = (ev: L.LeafletMouseEvent) => { this.stop(ev); this.cb.menu({ kind: "marker", pos: { x, z, y: null }, name: e.n, sub: opts.sub ?? "" }, this.point(ev)); };
         mk.on("click", open);
@@ -632,11 +662,13 @@ export class MapEngine {
         const t = () => tip(e.n, esc(sub), drops.length ? `<em>${esc(tr("admin.map.drops", { list: `${drops.slice(0, 8).join(", ")}${drops.length > 8 ? "…" : ""}` }))}</em>` : "");
         for (let i = o; i < o + n; i++) add(this.PTS[2 * i] / 6, this.PTS[2 * i + 1] / 6, { item: f.kind === "gather", scale: e.boss ? 1.2 : 0.9, sub }, t);
       } else if (f.kind === "chests" && this.CH) {
+        // the chest's item in its tooltip: only once its icon has loaded (no broken picture)
+        const item = this.img(finderIconUrls(this.findSrc, e.img));
         for (const ci of this.CH.items[f.slug] ?? []) {
           const [x, z, y, type, lv] = this.CH.chests[ci];
           if (this.lvOut(lv)) continue;
-          const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img: this.img(CHEST_IMG[type] ?? "p-chest-wood.webp"), scale: 0.9 });
-          mk.bindTooltip(() => `${e.img ? `<img class="ka-tipimg" src="${this.root}i/${e.img}" alt="">` : ""}${tip(e.n, esc(withLevel(chestName(type), lv)), `<em>${esc(posTxt({ x, z, y }))}</em>`)}`, { direction: "top", offset: [0, -8], className: "ka-tip" });
+          const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img: this.img(chestIconUrls(this.root, this.findSrc, type)), fallback: CHEST_COLOR[type] ?? KIND_COLOR.chests, scale: 0.9 });
+          mk.bindTooltip(() => `${item && !item.failed && item.complete && item.naturalWidth ? `<img class="ka-tipimg" src="${esc(item.currentSrc || item.src)}" alt="">` : ""}${tip(e.n, esc(withLevel(chestName(type), lv)), `<em>${esc(posTxt({ x, z, y }))}</em>`)}`, { direction: "top", offset: [0, -8], className: "ka-tip" });
           const open = (ev: L.LeafletMouseEvent) => { this.stop(ev); this.cb.menu({ kind: "marker", pos: { x, z, y }, name: tr("admin.map.chestOf", { chest: chestName(type), item: e.n }), sub: "" }, this.point(ev)); };
           mk.on("click", open);
           mk.on("contextmenu", open);

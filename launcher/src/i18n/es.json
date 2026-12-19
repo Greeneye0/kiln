@@ -816,6 +816,8 @@
       "sourceGameBuild": "Marcadores de los datos de tu juego (build {build}).",
       "sourceCopy": "Marcadores de una copia local (los del propio juego se crean cuando el launcher prepara el arte del mapa).",
       "finderMissing": "Los datos del buscador (aparición de criaturas, plantas, mineral, botín de cofres) aún no se han extraído del juego; sin una copia local, la pestaña Buscar queda vacía.",
+      "findSourceApi": "Apariciones, plantas, mineral y botín de cofres de la API de recursos de Kiln (assets.kiln.nexus).",
+      "findSourceArt": "Apariciones, plantas, mineral y botín de cofres de la copia local de los datos del mapa.",
       "loading": "Cargando…",
       "itemDroppedBy": "{item}: lo sueltan",
       "oreGroup": "Mineral y yacimientos",

@@ -5,9 +5,11 @@
 // with zones_add / zones_remove: "New zone here…" with a radius handle to drag; on Kilnwarden a box too, with a handle
 // on each side and corner, 0.2.0-dev.32.3), Flame Altars and their build zones
 // (altars_list, 0.2.0-dev.31.32), enemies near players, routes; teleports to any spot, the signed-in user's own player
-// first where the host says who that is (AdminHost.useSelfSteamId). Assets: assetsRoot() + "map/" (../catalog.ts).
+// first where the host says who that is (AdminHost.useSelfSteamId). Assets: assetsRoot() + "map/" (../catalog.ts); the
+// Find tab's data and icons where that has none: the host's asset API (AdminHost.mapFinderRoot / mapFinderIconsRoot,
+// 0.2.0-dev.33.18, ./finder.ts), also without map art. An icon that does not load shows its entry's dot (MapIcon).
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { create } from "zustand";
 import { adminHost, callAdmin, useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer, type AdminPos } from "../../api/admin";
@@ -30,10 +32,24 @@ import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOv
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import { SIZE_SCALE, loadReadability, saveReadability, type MapFont, type MapReadability, type MapSize } from "./readability";
 import { hostSpotEntries } from "./hostSpot";
+import { NEUTRAL_PIN, finderIconUrls, iconUrls, rootOf, type FindSource } from "./finder";
 import "./map.css";
 
 /** The map art's base URL (read when used: the host may set it after this module loaded). */
 export const mapRoot = () => `${assetsRoot()}map/`;
+/** A marker icon of the map art (`i/<name>`): its URLs (one). */
+const artIcon = (name: string | null | undefined) => iconUrls([`${mapRoot()}i/`], name);
+
+/** A map icon in the side panel and the search: the first of its URLs that loads; where none does (no map art, a name
+ *  neither the art nor the asset API has) or there is none, the entry's dot (its colour, else a neutral pin). Never a
+ *  broken picture. */
+function MapIcon({ urls, color, ...img }: { urls: readonly string[]; color?: string | null } & Omit<ImgHTMLAttributes<HTMLImageElement>, "src">) {
+  const key = urls.join("\n");
+  const [at, setAt] = useState<{ key: string; i: number }>({ key, i: 0 });
+  const i = at.key === key ? at.i : 0;
+  if (i >= urls.length) return <i className="ka-dot" style={{ background: color ?? NEUTRAL_PIN }} data-icon-fallback="" />;
+  return <img {...img} src={urls[i]} alt="" referrerPolicy="no-referrer" onError={() => setAt({ key, i: i + 1 })} />;
+}
 const STORE = "kiln.admin.map.v1";
 
 /** The zone being made or resized on the map: the circle the engine draws (with its radius handle) and the radius the
@@ -209,8 +225,10 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const probe = `${artStatus?.extracted ?? ""}|${artStatus?.map ?? ""}`;
   const [D, setD] = useState<MarkerData | null>(null);
   const [F, setF] = useState<FindData | null>(null);
-  // the finder's data (spawns, plants, ore, chest loot) is not extracted from the game yet; without it the Find tab says so
+  // the finder's data (spawns, plants, ore, chest loot) is not extracted from the game yet: a local copy in the map art,
+  // else the host's asset API (AdminHost.mapFinderRoot); with neither the Find tab says so
   const [findMissing, setFindMissing] = useState(false);
+  const [findSrc, setFindSrc] = useState<FindSource | null>(null);
   const [markerLang, setMarkerLang] = useState<string | null>(null);
   const [loading, setLoading] = useState("");
   const [coords, setCoords] = useState<Spot | null>(null);
@@ -302,9 +320,12 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
         const key = markerSetKey(d);
         const keepFound = u.foundKey === key || (u.foundKey == null && key === "copy");
         setUi({ vis, foundKey: key, ...(keepFound ? {} : { found: [] }) });
-        e.loadFind().then((f) => { setF(f); setFindMissing(false); }, () => setFindMissing(true));
       }).catch((err) => toastError({ message: tr("admin.map.mapData", { message: (err as Error).message }) }));
     }
+    // the finder with or without map art (a plain background): the art's copy, else the host's asset API
+    const host = adminHost();
+    e.loadFind({ data: rootOf(host.mapFinderRoot?.()), icons: rootOf(host.mapFinderIconsRoot?.()) })
+      .then((f) => { if (eng.current !== e) return; setF(f); setFindSrc(e.findSrc); setFindMissing(false); }, () => { if (eng.current === e) setFindMissing(true); });
     return () => { ro.disconnect(); e.destroy(); eng.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assets]);
@@ -593,26 +614,26 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const toggleFinder = (kind: FinderKind, slug: string) => setUi({ finders: isOn(kind, slug) ? ui.finders.filter((f) => !(f.kind === kind && f.slug === slug)) : [...ui.finders, { kind, slug }] });
   const addFinders = (list: [FinderKind, string][]) => setUi({ finders: [...ui.finders, ...list.filter(([k, s]) => !isOn(k, s)).map(([kind, slug]) => ({ kind, slug }))] });
   const results = useMemo(() => {
-    const out: { sec: string; items: { t: string; s: string; img?: string; color?: string; on?: boolean; act: () => void }[] }[] = [];
+    const out: { sec: string; items: { t: string; s: string; urls?: string[]; color?: string; on?: boolean; act: () => void }[] }[] = [];
     const s = q.trim();
     if (s.length < 2) return out;
     const push = (sec: string, items: (typeof out)[number]["items"]) => { if (items.length) out.push({ sec, items }); };
     if (F && s.length >= 3)
       push(t("admin.map.secDropped"), Object.entries(F.drops).filter(([n]) => fmatch(s, n)).slice(0, 5).map(([n, d]) => ({
-        img: d.img, t: n, s: t("admin.map.droppedBy", { list: `${d.by.slice(0, 4).map((b) => F.spawns[b]?.n ?? b).join(", ")}${d.by.length > 4 ? ` +${d.by.length - 4}` : ""}` }),
+        urls: finderIconUrls(findSrc, d.img), t: n, s: t("admin.map.droppedBy", { list: `${d.by.slice(0, 4).map((b) => F.spawns[b]?.n ?? b).join(", ")}${d.by.length > 4 ? ` +${d.by.length - 4}` : ""}` }),
         act: () => { addFinders(d.by.filter((b) => F.spawns[b]).map((b) => ["spawns", b] as [FinderKind, string])); toastOk(t("admin.map.showingDrops", { count: d.by.length, item: n })); },
       })));
     if (F) {
       const hits: (ReturnType<typeof findEntry> & object)[] = [];
       for (const kind of ["spawns", "gather", "ore", "chests"] as FinderKind[]) for (const [slug, e] of Object.entries(F[kind])) if (fmatch(s, e.n)) hits.push({ ...e, kind, slug });
       hits.sort((a, b) => Number(!!b.boss) - Number(!!a.boss) || b.c - a.c);
-      push(t("admin.map.secWhere"), hits.slice(0, 8).map((e) => ({ img: e.img, color: e.color || KIND_COLOR[e.kind], t: e.n, on: isOn(e.kind, e.slug),
+      push(t("admin.map.secWhere"), hits.slice(0, 8).map((e) => ({ urls: finderIconUrls(findSrc, e.img), color: e.color || KIND_COLOR[e.kind], t: e.n, on: isOn(e.kind, e.slug),
         s: (() => { const what = `${e.kind === "chests" ? t("admin.map.chestsHold", { n: fmtN(e.c) }) : kindCount(e.kind, e.c)}${e.boss ? t("admin.map.bossTag") : ""}`; return isOn(e.kind, e.slug) ? t("admin.map.hitOn", { what }) : t("admin.map.hitOff", { what }); })(),
         act: () => toggleFinder(e.kind, e.slug) })));
     }
     const live: (typeof out)[number]["items"] = [];
     for (const p of players) if (fmatch(s, p.name)) live.push({ t: playerName(p), s: t("admin.map.playerSub", { pos: posTxt(p.pos!) }), color: "#7dff9b", act: () => eng.current?.flyTo(p.pos!.x, p.pos!.z, 5) });
-    for (const w of hist.waypoints) if (fmatch(s, w.name)) live.push({ t: w.name, s: t("admin.map.waypointSub", { pos: posTxt(w.pos) }), img: "g-mapmarker_waypoint.webp", act: () => eng.current?.flyTo(w.pos.x, w.pos.z, 5) });
+    for (const w of hist.waypoints) if (fmatch(s, w.name)) live.push({ t: w.name, s: t("admin.map.waypointSub", { pos: posTxt(w.pos) }), urls: artIcon("g-mapmarker_waypoint.webp"), act: () => eng.current?.flyTo(w.pos.x, w.pos.z, 5) });
     for (const z of zones.data ?? []) if (fmatch(s, z.name)) live.push({ t: z.name, s: zoneKinds ? zoneSummary(z as ZoneRow) : ((z as ZoneRow).shape === "box" && !(z as ZoneRow).base ? t("admin.map.zoneSearchSubSize", { size: zoneSizeText(z as ZoneRow) }) : t("admin.map.zoneSearchSub", { radius: Math.round(z.radius) })), color: zoneKinds ? ZONE_COLOR[zoneLook(z as ZoneRow)] : "#ff8540", act: () => eng.current?.flyTo(z.pos.x, z.pos.z, 5) });
     if (ui.altars) for (const a of altars) if (fmatch(s, a.title)) live.push({ t: a.title, s: t("admin.map.altarSearchSub", { pos: posTxt(a) }), color: "#7cc6ff", act: () => eng.current?.flyTo(a.x, a.z, 5) });
     push(t("admin.map.secLive"), live.slice(0, 8));
@@ -621,14 +642,14 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       const pts: (typeof out)[number]["items"] = [];
       for (let i = 0; i < D.points.length && pts.length < 10; i++) {
         const p = D.points[i], c = D.cats[p[0]];
-        if (fmatch(s, p[4], c.label)) pts.push({ img: p[7] || c.icon, t: p[4], s: `${withLevel(c.label, p[6])} · ${posTxt({ x: p[1], z: p[2] })}`,
+        if (fmatch(s, p[4], c.label)) pts.push({ urls: artIcon(p[7] || c.icon), t: p[4], s: `${withLevel(c.label, p[6])} · ${posTxt({ x: p[1], z: p[2] })}`,
           act: () => { if (!ui.vis?.[c.id]) setUi({ vis: { ...(ui.vis ?? {}), [c.id]: true } }); eng.current?.flyTo(p[1], p[2], 5.5); } });
       }
       push(t("admin.map.secMarkers"), pts);
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, F, D, players, hist.waypoints, zones.data, zoneKinds, altars, ui.altars, ui.finders, ui.vis, t]);
+  }, [q, F, findSrc, D, players, hist.waypoints, zones.data, zoneKinds, altars, ui.altars, ui.finders, ui.vis, t]);
 
   // ---------------------------------------------------------------- render
   const route = ui.route;
@@ -647,7 +668,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
                   <h4>{r.sec}</h4>
                   {r.items.map((it, i) => (
                     <button key={i} type="button" className={it.on ? "on" : ""} onClick={() => { it.act(); setResultsOpen(false); }}>
-                      {it.img ? <img src={`${mapRoot()}i/${it.img}`} alt="" /> : <i className="ka-dot" style={{ background: it.color ?? "#d8c9a6" }} />}
+                      <MapIcon urls={it.urls ?? []} color={it.color} />
                       <b>{it.t}</b><small>{it.s}</small>
                     </button>
                   ))}
@@ -661,7 +682,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
         </div>
         <div className="ka-map-panel" onClick={() => setResultsOpen(false)}>
           {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
-          {ui.tab === "find" ? <FindPanel F={F} missing={findMissing} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
+          {ui.tab === "find" ? <FindPanel F={F} src={findSrc} missing={findMissing} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
             <LivePanel players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints}
               graves={graves} gravesOn={gravesOn} gravesCleared={hist.gravesClearedAt != null} onShowGraves={(on) => setGravesShown(id, on)} onClearGraves={() => void askClearGraves()} zones={zones.data ?? []} zoneKinds={zoneKinds} ui={ui} setUi={setUi}
@@ -909,7 +930,7 @@ function LayersPanel({ D, ui, setUi, assets, noArt, lang, onLang, readability, o
               <div className="ka-map-cats">
                 {g.cats.map((c) => (
                   <button key={c.id} type="button" className={"ka-map-cat" + (vis[c.id] ? "" : " off")} title={c.label} onClick={() => setUi({ vis: { ...vis, [c.id]: !vis[c.id] } })}>
-                    <img src={`${mapRoot()}i/${c.icon}`} alt="" /><span>{c.label}</span><small>{fmtN(c.count)}</small>
+                    <MapIcon urls={artIcon(c.icon)} /><span>{c.label}</span><small>{fmtN(c.count)}</small>
                   </button>
                 ))}
               </div>
@@ -936,8 +957,8 @@ function LayersPanel({ D, ui, setUi, assets, noArt, lang, onLang, readability, o
   );
 }
 
-function FindPanel({ F, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, clear, setUi }: {
-  F: FindData | null; missing?: boolean; ui: MapUi; findQ: string; setFindQ: (s: string) => void; toggle: (k: FinderKind, s: string) => void; addAll: (l: [FinderKind, string][]) => void;
+function FindPanel({ F, src, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, clear, setUi }: {
+  F: FindData | null; src: FindSource | null; missing?: boolean; ui: MapUi; findQ: string; setFindQ: (s: string) => void; toggle: (k: FinderKind, s: string) => void; addAll: (l: [FinderKind, string][]) => void;
   dropsBy: Record<string, string[]>; clear: () => void; setUi: (p: Partial<MapUi>) => void;
 }) {
   const t = useT();
@@ -974,7 +995,7 @@ function FindPanel({ F, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, c
         <h3><span>{t("admin.map.myFilter")}</span>{mine.length ? <Button size="s" variant="ghost" onClick={clear} style={{ marginLeft: "auto" }}>{t("admin.map.clear")}</Button> : null}</h3>
         {mine.length ? mine.map((e) => (
           <div key={`${e.kind}:${e.slug}`} className="ka-map-mrow">
-            <span>{e.img ? <img src={`${mapRoot()}i/${e.img}`} alt="" /> : <i className="ka-dot" style={{ background: e.color ?? KIND_COLOR[e.kind] }} />}{e.n}</span>
+            <span><MapIcon urls={finderIconUrls(src, e.img)} color={e.color ?? KIND_COLOR[e.kind]} />{e.n}</span>
             <small>{kindCount(e.kind, e.c)}</small><button className="ka-map-x" title={t("common.remove")} onClick={() => toggle(e.kind, e.slug)}>✕</button>
           </div>
         )) : <p className="ka-map-muted">{t("admin.map.filterEmpty")}</p>}
@@ -985,7 +1006,7 @@ function FindPanel({ F, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, c
         const onN = g.list.filter((e) => isOn(e.kind, e.slug)).length;
         return (
           <section key={g.id} className="ka-map-group">
-            <h3><span onClick={() => setUi({ open: { ...ui.open, [`f:${g.id}`]: !ui.open[`f:${g.id}`] } })}>{g.img ? <img src={`${mapRoot()}i/${g.img}`} alt="" style={{ width: 20, height: 20 }} /> : null}{g.label}</span>
+            <h3><span onClick={() => setUi({ open: { ...ui.open, [`f:${g.id}`]: !ui.open[`f:${g.id}`] } })}>{g.img ? <MapIcon urls={finderIconUrls(src, g.img)} style={{ width: 20, height: 20 }} /> : null}{g.label}</span>
               {g.all ? <Button size="s" variant="ghost" onClick={() => addAll(g.list.map((x) => [x.kind, x.slug]))}>{t("admin.map.showAll")}</Button> : null}
               <small onClick={() => setUi({ open: { ...ui.open, [`f:${g.id}`]: !ui.open[`f:${g.id}`] } })}>{onN ? t("admin.map.nOn", { n: onN }) : ""}{fmtN(g.list.length)} {isOpenG ? "▾" : "▸"}</small></h3>
             {isOpenG ? (
@@ -995,7 +1016,7 @@ function FindPanel({ F, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, c
                   {g.list.map((e) => (
                     <button key={`${e.kind}:${e.slug}`} type="button" className={"ka-map-cat" + (isOn(e.kind, e.slug) ? "" : " off")} onClick={() => toggle(e.kind, e.slug)}
                       title={e.kind === "spawns" && dropsBy[e.slug] ? `${e.n}\n${t("admin.map.drops", { list: dropsBy[e.slug].join(", ") })}` : e.n}>
-                      {e.img ? <img src={`${mapRoot()}i/${e.img}`} alt="" loading="lazy" /> : <i className="ka-dot" style={{ background: e.color ?? KIND_COLOR[e.kind] }} />}
+                      <MapIcon urls={finderIconUrls(src, e.img)} color={e.color ?? KIND_COLOR[e.kind]} loading="lazy" />
                       <span>{e.n}</span><small>{fmtN(e.c)}</small>
                     </button>
                   ))}
@@ -1006,6 +1027,7 @@ function FindPanel({ F, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, c
           </section>
         );
       })}
+      <p className="ka-map-muted" data-find-source={src?.remote ? "api" : "art"}>{src?.remote ? t("admin.map.findSourceApi") : t("admin.map.findSourceArt")}</p>
     </>
   );
 }
@@ -1082,7 +1104,7 @@ function LivePanel({ players, connected, reason, waypoints, graves, gravesOn, gr
       <section className="ka-map-group">
         <h3><span>{t("admin.map.waypoints")}</span><small>{waypoints.length}</small></h3>
         {waypoints.length ? waypoints.map((w) => (
-          <div key={w.name} className="ka-map-lrow"><img src={`${mapRoot()}i/g-mapmarker_waypoint.webp`} alt="" /><b>{w.name}</b><small className="k-mono">{Math.round(w.pos.x)}, {Math.round(w.pos.z)}</small>
+          <div key={w.name} className="ka-map-lrow"><MapIcon urls={artIcon("g-mapmarker_waypoint.webp")} color="#f9c74f" /><b>{w.name}</b><small className="k-mono">{Math.round(w.pos.x)}, {Math.round(w.pos.z)}</small>
             <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(w.pos.x, w.pos.z)}>{t("common.show")}</Button></span></div>
         )) : <p className="ka-map-muted">{t("admin.map.waypointsEmpty")}</p>}
       </section>

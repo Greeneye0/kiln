@@ -1,7 +1,8 @@
 # Game art from the user's own game
 
 The launcher shows Keen Games' art in two places: the save editor (item icons, UI textures, fonts) and the admin map
-(relief, tiles, markers with their names in every game language, marker icons, fonts). That art is game data: it is never committed, bundled or downloaded. Each user's
+(relief, tiles, markers with their names in every game language, marker icons, fonts). That art is game data: it is never committed or bundled, and none of it is downloaded but the map's finder data and
+its icons (below, "Not from the game yet"). Each user's
 launcher makes its own copy from their own installed client, read-only, into the launcher data folder:
 
 | Where | What | Made by |
@@ -156,9 +157,15 @@ Playwright Chromium + SwiftShader): the WebGL relief loads from these files (`da
 overlay and live players. Recipe 2 added `game/` and the object icons; recipe 3 made the tiles Kiln's own and dropped the
 parameter textures. Art made with an older recipe shows as outdated and `<GameArtAuto/>` re-extracts it on its own.
 
-**Not from the game yet** (stay on a local copy, when there is one): the finder data `map/data/{find,chests,ore}.json` and `pts.bin`
-(creature spawn points, gatherables, ore volumes, chest loot; without them the Find tab says so), the item-named marker
-icons `map/i/{i,j,p}-*.webp`, the catalogs `data/{items,creature-templates}.json`.
+**Not from the game yet:** the finder data `map/data/{find,chests,ore}.json` and `pts.bin` (creature spawn points,
+gatherables, ore volumes, chest loot) and its item-named icons `map/i/{i,j,p,x}-*.webp`, and the catalogs
+`data/{items,creature-templates}.json`. A local copy is read first, when there is one. Without it, since 0.2.0-dev.33.18
+the launcher's Map page reads the finder data and its icons from Kiln's public asset API
+(`https://assets.kiln.nexus/v1/map-finder/` and `/v1/map-finder-icons/`, the Enshrouded Interactive Map's data, MIT,
+Nicolas Ferreira; `AdminHost.mapFinderRoot` / `mapFinderIconsRoot`, [admin-pages.md](admin-pages.md) "Find & filter from
+the asset API"). That is the one part of the map the launcher downloads; nothing of the game's own art is. Without
+either, the Find tab says the data is missing. A finder or marker icon that does not load is drawn as a dot, never left
+invisible; the chests' pins are this art's `g-icon_chest-*` first.
 
 ## Map markers (`map/markers.rs`)
 Rust port of Kiln's MIT reference `tools/kfc/kfc/mapmarkers.py` (`kfc.py map-markers`); both write the same JSON

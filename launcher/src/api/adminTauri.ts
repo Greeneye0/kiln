@@ -18,6 +18,9 @@ import {
   adminCall, adminConnect, adminDisconnect, adminSubscribe, adminUnsubscribe, isTauri, logsCrashReports, onKilnEvent, serverRestart,
 } from "./commands";
 
+/** Kiln's public asset API (services/asset-api). */
+const ASSET_API = "https://assets.kiln.nexus/v1/";
+
 export const tauriAdminTransport: AdminTransport = {
   name: "tauri",
   kinds: ["auto", "tcp", "file", "ssh"],
@@ -52,6 +55,12 @@ export const launcherAdminHost: AdminHost = {
     if (!r.ok || !(r.headers.get("content-type") ?? "").includes("json")) return null;
     return pickGameNames(await r.json(), language);
   },
+  /** the map's finder data and its icons (creature spawns, plants, ore, chest loot): not extracted from the game, so
+   *  the launcher's Game art never has them; the Map page reads a local copy first ($KILN_ADMIN_EXTRAS), else Kiln's
+   *  public asset API (0.2.0-dev.33.18; tauri.conf.json's CSP allows that one origin). Only in the app: the mock (a
+   *  plain browser, the Playwright tests) never reaches the network. */
+  mapFinderRoot: () => (isTauri() ? `${ASSET_API}map-finder/latest/` : undefined),
+  mapFinderIconsRoot: () => (isTauri() ? `${ASSET_API}map-finder-icons/latest/` : undefined),
   useArtStatus: () => useAssetsStatus().data?.admin,
   /** the launcher's own words for a map without art (its Game art prepares it) */
   useMapNoArt: () => undefined,

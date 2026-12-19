@@ -816,6 +816,8 @@
       "sourceGameBuild": "Repères issus des données de votre jeu (build {build}).",
       "sourceCopy": "Repères issus d'une copie locale (ceux du jeu sont créés quand le lanceur prépare les images de la carte).",
       "finderMissing": "Les données de recherche (apparitions de créatures, plantes, minerai, butin des coffres) ne sont pas encore extraites du jeu ; sans copie locale, l'onglet Chercher reste vide.",
+      "findSourceApi": "Apparitions, plantes, minerai et butin des coffres depuis l'API de ressources de Kiln (assets.kiln.nexus).",
+      "findSourceArt": "Apparitions, plantes, minerai et butin des coffres depuis la copie locale des données de la carte.",
       "loading": "Chargement…",
       "itemDroppedBy": "{item} : lâché par",
       "oreGroup": "Minerai et gisements",

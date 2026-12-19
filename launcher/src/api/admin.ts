@@ -380,6 +380,19 @@ export interface AdminHost {
    *  a glyph of the creature's type (beast, humanoid, undead, boss) or the neutral tile (admin/pick/icons.tsx).
    *  Since 0.2.0-dev.31.35; a host must not rely on it with an older @kiln/admin-ui. */
   creatureIconsRoot?: () => string | undefined;
+  /** Base URL of the map's "Find & filter" data (creature spawns, plants, ore, chest loot), laid out as Kiln's asset
+   *  API's map-finder kind (https://assets.kiln.nexus/v1/map-finder/<build>/: `find.json`, `chests.json`, `ore.json`,
+   *  `pts.bin`; `latest` or a build without a pack redirects to the latest, and the page keeps the build it lands on).
+   *  The Map page reads its own map art's copy (`map/data/find.json`) first and this only where that has none, with or
+   *  without map art (the Find tab then works on a plain background). Absent or undefined: as before, the Find tab says
+   *  the data is missing. Since 0.2.0-dev.33.18; a host must not rely on it with an older @kiln/admin-ui. */
+  mapFinderRoot?: () => string | undefined;
+  /** Base URL of the finder's icons, laid out as the asset API's map-finder-icons kind
+   *  (https://assets.kiln.nexus/v1/map-finder-icons/<build>/<name>, the names find.json gives, such as
+   *  `p-creature-wolf.webp`, and the chests' `p-chest-gold.webp`, `-silver`, `-wood`). Tried first for data read from
+   *  mapFinderRoot, after the map art's `map/i/` for a local copy. An icon neither has is drawn as its entry's dot.
+   *  Since 0.2.0-dev.33.18. */
+  mapFinderIconsRoot?: () => string | undefined;
   /** A hook: the map art's state, to probe again when the host made it. */
   useArtStatus: () => AdminArtStatus | undefined;
   /** A hook: what the Map page says while it has no map art, given the art's state (useArtStatus); undefined: the
