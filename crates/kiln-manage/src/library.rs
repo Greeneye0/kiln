@@ -4118,6 +4118,11 @@ impl Unused {
         }
         fn read<T: serde::de::DeserializeOwned>(root: &Path, path: &Path) -> Result<Option<T>> {
             crate::engine_mods::refuse_symlink_path(root, path)?;
+            // a folder named like a record is no record: said as such on every platform (Windows opens it as "Access is
+            // denied", a permission error, where Linux says it is a directory), as for a sidecar below
+            if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+                return Err(Error::new(ErrorCode::Io, format!("{} is a directory", path.display())));
+            }
             crate::util::read_json(path)
         }
         let mut usage = Usage { profiles: Vec::new(), games: Vec::new() };

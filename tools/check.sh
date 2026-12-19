@@ -83,6 +83,14 @@
 #           report carries (the mods' own logs and their .log.old, the overlay start guard, the game's GPU lines, XHL-Core's host
 #           log, which compresses 100:1 and more) with the launcher's own builder, and runs the relay's zip check on its zip with
 #           node, so a file kind the relay would refuse fails here, not as "frostdev.io isn't answering" for players (12-06/12-07)
+#   native  NEVER RUN HERE, said on its own line so a PASSED is not read as covering them: the native host suites
+#           (native/**/tests/*_test.sh and the run.sh drivers, a few CPU hours in all) and the Rust tests (cargo test; kiln-manage
+#           on Windows and Linux; relay's one test above is the only Rust test run here). They run on their own, split over the
+#           shared runners (the waves: tools/run native <worktree> native, tools/run cargo <worktree> --need windows|linux test -p
+#           kiln-manage; content/run.sh runs its suites one after another for about 1.5 h, past the PC runner's 2,700 s cap on one
+#           suite: tools/run exec <worktree> --need wine -- bash native/services/content/tests/run.sh). 33.17's train held five
+#           failing native suites and two Windows-only kiln-manage failures through its full check (12-18, c7ee09a18: "tests
+#           OK"; b3317-train-fixes).
 # On a failure the stage prints the failing diagnostics (record lines, compiler errors, failed tests, BREAK lines), not
 # the whole log; the full logs are in $KILN_OUT/check/*.log. A failed record stage does not stop the build stages.
 # The last line is one of:
@@ -439,6 +447,9 @@ else
     failed+=(relay)
   fi
 fi
+
+# native: never run here (see the header); the line says so whatever the result
+result native SKIPPED 0 "not part of this check: the native host suites and the Rust tests (but relay's one) run on their own (tools/run native|cargo)"
 
 el=$((SECONDS - t0))
 if ((${#failed[@]})); then echo "check: FAILED (${failed[*]}) in ${el}s"; exit 1; fi

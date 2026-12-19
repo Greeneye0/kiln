@@ -5,7 +5,8 @@
 // generation-0 layer sets through each (J3c's stand-ins below the packs, packs, the registry band's evaluated and plain layers,
 // code, drops, another writer's writes, flushes) and diffs everything the store says about them: game memory after each flush,
 // store_effective, store_below_registry, store_effective_without_registry, store_original, store_game_original, store_changed,
-// the conflicts and the skipped writes. Only API both stores have is used. Byte for byte, or the test fails. (Review of G2: the
+// the conflicts and the skipped writes. Only API both stores have is used. Byte for byte, or the test fails (the old store first
+// gets today's two changes to when an entry's formulas are evaluated again: store_fold_legacy_test.sh). (Review of G2: the
 // old store is c97f27ca's, with J3c's stand-in band: the old stack keeps the stand-in at its bottom, DESIGN 0.3.)
 #include <windows.h>
 #include <cstdarg>
