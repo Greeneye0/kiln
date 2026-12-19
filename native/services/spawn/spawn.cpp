@@ -24,6 +24,7 @@
 #include "game_functions/common.g.h"
 #include "kiln_api.h"
 #include "kiln_game_enum.hpp"
+#include "loot_node.h"
 #include "midstep.h"
 #include "origin.h"
 #include "pickup.h"
@@ -432,6 +433,82 @@ KilnResult resolve_template(const KilnGuid* gp, KilnStr name, uint32_t flags, Re
 // kiln.world generation for those spawns rather than changing timestamps used by game lifetime/decay logic.
 int64_t spawn_marker(uint64_t serial) { return origin::marker(game::ecs_now(), serial); }
 
+// ---- the loot node a spawn gets (loot_node.h; since 0.2.0-dev.33.17) ----
+// The build's RandomLootContainer and SceneLootNodeId from kiln.types: resolved at ready (kiln.types loads after
+// kiln.spawn) and, if it was not there yet, at the first spawn that needs it.
+kspawn::loot::Layout g_loot;
+std::atomic<int> g_loot_state{0};  // 0 not tried, 1 resolved, -1 this build has neither (said once)
+kspawn::loot::Area g_loot_area;     // tick thread only (do_spawn's gate)
+uint64_t g_loot_misses = 0;         // spawns of loot-rolling templates with no node near (logged at 1, 2, 4, ...)
+void resolve_loot() {
+    std::string why;
+    if (kspawn::loot::resolve(types_api(), &g_loot, &why)) {
+        g_loot_state.store(1, std::memory_order_release);
+        logi("kiln.spawn: spawned creatures and chests get the loot node of the nearest loaded spawner or spawner-made "
+             "creature, as the game's spawners give theirs (RandomLootContainer 0x%08x, %u bytes, parentNodeId +%lld; "
+             "SceneLootNodeId 0x%08x)",
+             g_loot.container_hash, g_loot.container_size, static_cast<long long>(g_loot.parent), g_loot.scene_hash);
+    } else {
+        const bool have_types = types_api() != nullptr;
+        g_loot_state.store(have_types ? -1 : 0, std::memory_order_release);  // without kiln.types: try again later
+        if (have_types) logw("kiln.spawn: spawned creatures get no loot node (their loot may be empty): %s", why.c_str());
+    }
+}
+
+// The entities of the server world that carry component `hash` and lend a loot node (loot_node.h lent_node: a placed
+// spawner's SceneLootNodeId, or the parentNodeId of what a spawner or creature made; never a chest's), with their
+// position, into g_loot_area. false when kiln.world could not list them now (the area is then not kept).
+bool loot_collect(const KilnWorldApi* w, uint32_t hash) {
+    static std::vector<KilnEntity> ids(4096);
+    uint32_t count = 0;
+    KilnResult r = w->find(hash, ids.data(), static_cast<uint32_t>(ids.size()), &count);
+    if (r == KILN_ERR_BUFFER_TOO_SMALL && count <= (1u << 22)) {
+        ids.resize(count + 1024);
+        r = w->find(hash, ids.data(), static_cast<uint32_t>(ids.size()), &count);
+    }
+    if (r == KILN_ERR_NOT_FOUND) return true;  // no such component type in this world: no nodes of that kind
+    if (r != KILN_OK) return false;
+    const bool scene_pass = hash == g_loot.scene_hash;
+    for (uint32_t i = 0; i < count && i < ids.size(); ++i) {
+        uint32_t ss = 0, cs = 0, sp = 0;
+        const void* scene = w->component(ids[i], g_loot.scene_hash, &ss);
+        if (!scene_pass && scene) continue;  // the SceneLootNodeId pass has it (lent only by a spawner)
+        bool spawner = false;
+        if (scene)
+            for (uint32_t h : kspawn::loot::kSpawnerHashes) spawner = spawner || w->component(ids[i], h, &sp) != nullptr;
+        const void* cont = scene ? nullptr : w->component(ids[i], g_loot.container_hash, &cs);
+        const uint32_t node = kspawn::loot::lent_node(g_loot, scene, ss, cont, cs, spawner);
+        KilnVec3 at{};
+        if (!node || w->position(ids[i], &at) != KILN_OK) continue;
+        g_loot_area.nodes.push_back({at.x, at.y, at.z, node});
+    }
+    return true;
+}
+
+// The loot node a natural spawn at `p` carries: that of the nearest loaded spawner or spawner-made creature
+// (loot_node.h), 0 when none is within kRadius or kiln.world cannot list them. Tick thread, after do_spawn's gate.
+uint32_t area_loot_node(const KilnVec3& p) {
+    const KilnWorldApi* w = world_api();
+    if (!w || !w->find || !w->component || !w->position) return 0;
+    const uint32_t session = g_origin_session.load(std::memory_order_acquire);
+    const double now = now_s();
+    if (!g_loot_area.fresh(session, now)) {
+        g_loot_area.begin(session, now);
+        g_loot_area.valid = loot_collect(w, g_loot.scene_hash) && loot_collect(w, g_loot.container_hash);
+    }
+    return kspawn::loot::nearest(g_loot_area.nodes.data(), g_loot_area.nodes.size(), p.x, p.y, p.z, kspawn::loot::kRadius);
+}
+
+// A spawn of template `g` gets a loot node: its template rolls random loot, the build's layout is known, and the caller
+// passed neither RandomLootContainer nor SceneLootNodeId (theirs wins).
+bool wants_loot_node(const Guid& g, const KilnSpawnComponent* extra, uint32_t extra_count) {
+    catalog::Entry e;
+    if (!catalog::get(g, &e) || !e.random_loot) return false;
+    if (g_loot_state.load(std::memory_order_acquire) == 0) resolve_loot();
+    if (g_loot_state.load(std::memory_order_acquire) != 1) return false;
+    return !kspawn::loot::caller_sets(g_loot, extra, extra_count);
+}
+
 // The record origin() checks (origin.h), made right after the create: defined below, next to the Gate's owner_info.
 void remember(uint32_t id, int64_t spawn_time, bool own_marker, KilnOwner by, std::string_view mod, uint32_t flags,
               uint64_t serial);
@@ -472,6 +549,8 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
     uint32_t lvl = static_cast<uint32_t>(level);
     uint8_t dns = 0;
 
+    // Kiln's own (at most 6: CurrentTransform, SpawnTime, OverrideLevel, DoNotSave, the pickup, the loot node), then the
+    // caller's
     SpawnComponent comps[6 + KILN_SPAWN_MAX_COMPONENTS];
     size_t n = 0;
     comps[n++] = {kCurrentTransform, 0, &xf, sizeof xf};
@@ -479,6 +558,30 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
     if (level > 0) comps[n++] = {kOverrideLevel, 0, &lvl, sizeof lvl};
     if (flags & KILN_SPAWN_TRANSIENT) comps[n++] = {kDoNotSave, 0, &dns, sizeof dns};
     if (pickup) comps[n++] = *pickup;  // the build's item pickup component (pickup.h)
+    // A template that rolls random loot gets the loot node the game's spawners give theirs (loot_node.h): without one
+    // its corpse or chest fills nothing (HadToRegister 12-18).
+    uint8_t loot_buf[64];
+    uint32_t loot_node = 0;
+    if (!pickup && wants_loot_node(t.guid, extra, extra_count)) {
+        loot_node = area_loot_node(p);
+        if (loot_node) {
+            kspawn::loot::fill(g_loot, loot_buf, loot_node);
+            comps[n++] = {g_loot.container_hash, 0, loot_buf, g_loot.container_size};
+        } else if (const uint64_t m = ++g_loot_misses; (m & (m - 1)) == 0) {
+            if (g_loot_area.valid)
+                logw("kiln.spawn: no loot node within %.0f m of (%.1f, %.1f, %.1f) for %s (no spawner or spawner-made "
+                     "creature with one is loaded there): it spawns without one, as before 0.2.0-dev.33.17, and its loot "
+                     "may be empty (%llu such spawns)",
+                     kspawn::loot::kRadius, p.x, p.y, p.z, t.name.empty() ? t.guid.text().c_str() : t.name.c_str(),
+                     static_cast<unsigned long long>(m));
+            else  // kiln.world refused the read (e.g. a spawn inside a system-hook callback) or is not loaded
+                logw("kiln.spawn: no loot node for %s at (%.1f, %.1f, %.1f): kiln.world could not list the loaded "
+                     "spawners and creatures now (a spawn inside a system-hook callback?), so it spawns without one and its "
+                     "loot may be empty (%llu such spawns)",
+                     t.name.empty() ? t.guid.text().c_str() : t.name.c_str(), p.x, p.y, p.z,
+                     static_cast<unsigned long long>(m));
+        }
+    }
     // Extra components (SpawnOptions.Components): one of Kiln's own hashes replaces Kiln's value, the rest append.
     for (uint32_t i = 0; i < extra_count; ++i) {
         SpawnComponent c{extra[i].hash, 0, extra[i].data, extra[i].size};
@@ -527,9 +630,11 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
         r.live = true;
         tracker::add(std::move(r));
     }
-    logi("kiln.spawn: spawned %s as entity %u at (%.1f, %.1f, %.1f)%s%s%s", t.name.empty() ? t.guid.text().c_str() : t.name.c_str(),
+    char loot_note[32] = "";
+    if (loot_node) std::snprintf(loot_note, sizeof loot_note, " (loot node 0x%08x)", loot_node);
+    logi("kiln.spawn: spawned %s as entity %u at (%.1f, %.1f, %.1f)%s%s%s%s", t.name.empty() ? t.guid.text().c_str() : t.name.c_str(),
          id, p.x, p.y, p.z, track ? "" : " (untracked)", (flags & KILN_SPAWN_TRANSIENT) ? " (transient)" : "",
-         extra_count ? " (+components)" : "");
+         extra_count ? " (+components)" : "", loot_note);
     if (out) *out = id;
     return KILN_OK;
 }
@@ -942,6 +1047,7 @@ void KILN_CALL on_ready(void*) {
     if (!kiln::gate::functions::bound()) kiln::gate::functions::bind_from(g_api);
     attach_world_state();
     resolve_pickup();
+    resolve_loot();
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {

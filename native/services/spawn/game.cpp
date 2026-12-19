@@ -396,7 +396,7 @@ struct TemplateRaw {
     uint8_t guid[16];
     uint8_t family;
     uint8_t name_len;  // copied length (<= 127)
-    uint8_t bits;      // 1 DoNotSave, 2 LifeTime, 4 CurrentTransform, 0x80 bits valid
+    uint8_t bits;      // 1 DoNotSave, 2 LifeTime, 4 CurrentTransform, 8 RandomLoot and RandomLootContainer, 0x80 bits valid
     char name[128];
 };
 
@@ -429,7 +429,8 @@ bool tbit(uintptr_t ti, int idx) {
 }
 
 size_t seh_templates(uintptr_t registry, TemplateRaw* out, size_t cap_out, size_t* total, size_t* bad,
-                     const int* idx /* DoNotSave, LifeTime, CurrentTransform */, unsigned long* code) {
+                     const int* idx /* DoNotSave, LifeTime, CurrentTransform, RandomLoot, RandomLootContainer */,
+                     unsigned long* code) {
     __try {
         *total = 0;
         *bad = 0;
@@ -463,6 +464,7 @@ size_t seh_templates(uintptr_t registry, TemplateRaw* out, size_t cap_out, size_
             r.bits = 0;
             if (idx[0] >= 0 && idx[2] >= 0) {
                 r.bits = 0x80 | (tbit(ti, idx[0]) ? 1 : 0) | (tbit(ti, idx[1]) ? 2 : 0) | (tbit(ti, idx[2]) ? 4 : 0);
+                if (idx[3] >= 0 && idx[4] >= 0 && tbit(ti, idx[3]) && tbit(ti, idx[4])) r.bits |= 8;
             }
             const char* nm = *reinterpret_cast<const char* const*>(ti + g_o.tname);
             const uint64_t len = *reinterpret_cast<const uint64_t*>(ti + g_o.tname + 8);
@@ -685,8 +687,9 @@ bool templates(std::vector<TemplateRow>& out) {
     std::vector<TemplateRaw> raw(1024);
     size_t total = 0, bad = 0;
     unsigned long code = 0;
-    const int idx[3] = {seh_type_index(registry, kDoNotSave), seh_type_index(registry, fnv1a("keen::ecs::LifeTime")),
-                        seh_type_index(registry, kCurrentTransform)};
+    const int idx[5] = {seh_type_index(registry, kDoNotSave), seh_type_index(registry, fnv1a("keen::ecs::LifeTime")),
+                        seh_type_index(registry, kCurrentTransform), seh_type_index(registry, kRandomLoot),
+                        seh_type_index(registry, kRandomLootContainer)};
     for (int pass = 0; pass < 3; ++pass) {
         const size_t n = seh_templates(registry, raw.data(), raw.size(), &total, &bad, idx, &code);
         if (code || bad) return false;
@@ -707,6 +710,7 @@ bool templates(std::vector<TemplateRow>& out) {
         row.do_not_save = (r.bits & 1) != 0;
         row.lifetime = (r.bits & 2) != 0;
         row.transform = (r.bits & 4) != 0;
+        row.random_loot = (r.bits & 8) != 0;
         out.push_back(std::move(row));
     }
     return true;

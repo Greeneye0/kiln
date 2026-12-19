@@ -18,6 +18,8 @@ struct Entry {
     uint32_t source = 0;  // 1 shipped, 2 engine, 3 both
     uint32_t flags = 0;   // KILN_TEMPLATE_FLAG_*
     uint32_t family = 0;  // the game's TemplateFamily value; valid with KILN_TEMPLATE_FLAG_FAMILY (since 0.2.0-dev.32.18)
+    bool random_loot = false;  // engine: RandomLoot and RandomLootContainer (TemplateRow.random_loot; kiln.spawn only, not
+                               // a KILN_TEMPLATE_FLAG_*; since 0.2.0-dev.33.17)
 };
 
 void init();                                   // loads the shipped list

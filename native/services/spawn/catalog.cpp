@@ -117,6 +117,7 @@ size_t merge_engine(const std::vector<TemplateRow>& rows) {
             e.source |= 2;
             e.flags = flags;
             e.family = family;
+            e.random_loot = r.flags_known && r.random_loot;
             if (!r.name.empty()) e.name = r.name;  // the engine's own name wins
             continue;
         }
@@ -127,6 +128,7 @@ size_t merge_engine(const std::vector<TemplateRow>& rows) {
         e.source = 2;
         e.flags = flags;
         e.family = family;
+        e.random_loot = r.flags_known && r.random_loot;
         idx[e.guid] = list.size();
         list.push_back(std::move(e));
     }

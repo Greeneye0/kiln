@@ -140,6 +140,57 @@ on a server in dev.27: `TryEntity`, `TryItem` and `DestroyIfAlive` call the same
 - Persistence follows the template: DoNotSave templates (Vukah, the generic item pickup) are gone after a restart;
   props (a barrel) are saved and come back with a new entity id. The server autosaves every 30 s and on SIGINT stop.
 
+## Loot node (since 0.2.0-dev.33.17)
+
+A creature or loot chest rolls its random loot from a **loot node**: the place whose table
+(`SceneRandomLootResource.lootContainer`, [content.md 8.4c](../../re/content.md)) picks the area's tier group. The game's
+fill takes `SceneLootNodeId.id` when the entity has one, else `RandomLootContainer.parentNodeId`. A node of 0 fills
+nothing. The corpse is then an empty container, and `remove_interaction_on_empty_inventory` turns its offer off while
+the client still shows "E Loot". The game's own spawners hand their node to what they spawn: `RandomLootContainer
+{spawnedLootVersion 0, parentNodeId = the spawner's SceneLootNodeId, defaultLabelsId 0}` (server f0d824be: random_spawner's
+executor 0xe7630 -> 0xec290, pushed at 0xec927; trigger, multi-trigger-box and whitebox spawners through 0xe2b80).
+Before 33.17 kiln.spawn passed none, so its creatures dropped nothing (HadToRegister 12-18, reward-overhaul's champion
+pack adds; Kiln Auto Loot left them too).
+
+Since 0.2.0-dev.33.17 a spawn of a template that carries both `RandomLoot` and `RandomLootContainer` (read from the
+template's component bits with the catalog) gets the same component, with the node the game itself hands to creatures
+there: that of the **nearest loaded placed spawner** (its `SceneLootNodeId`, on an entity with `DynamicRandomSpawner`,
+`TriggerSpawner` or `DynamicWhiteboxRandomSpawner`) **or entity a spawner or creature made** (its
+`RandomLootContainer.parentNodeId`, no `SceneLootNodeId`), within 256 m. That is the node a natural spawn at that spot
+carries.
+- **Never a chest's node** (nor a barrel's, a placed creature's or its corpse's: anything else with a `SceneLootNodeId`).
+  A node carries more than the area: the world deals its special items (`SceneRandomLootResource.specialItems`, 660 on
+  server 27410843) to random nodes among each item's candidates as the area loads, and every container that carries
+  such a node places them when it fills, without clearing them ([content.md 8.4c](../../re/content.md)). A chest's node
+  belongs to one container; lent to kiln.spawn creatures, each corpse would get another copy of the chest's special
+  items. A spawner's node already goes to every creature that spawner makes, so a kiln.spawn creature that takes it is one
+  more of those.
+- What the node decides: the world table of that node (`lootContainer[node].lootSettingsIndex`) applies first and its
+  loot tags (groups 1 to 3; group 3 is the tier) replace the creature's label tags of the same group, so the area picks
+  the tier and region groups. The kind of loot stays the creature's: its own drop table (`DefaultInventory`) and
+  `RandomLoot.defaultLabels`. 5 of the 699 world tables also set rarity weights or a level offset.
+- One read of the world (kiln.world `find` of `SceneLootNodeId` and of `RandomLootContainer`, then `component` and
+  `position`) is kept for 5 s within one server world, so a pack's adds share it. A read kiln.world refuses (for example
+  inside a system-hook callback) is not kept, and that spawn goes without a node.
+- Nothing lending a node within 256 m (a cleared area, a player base far from spawners): the spawn goes as before
+  33.17, without one, and its loot may be empty; `kiln.log` says so (below). The nearest node wins, so the 256 m radius
+  only decides between a node from farther away (possibly another area's tier) and none.
+- The labels stay the template's: with `RandomLoot` the fill takes them from `RandomLoot.defaultLabels`, so
+  `defaultLabelsId` 0 is what the spawners pass too. A template with only one of the two components gets nothing (a tame
+  fish, a loot pickup): no component is added to a template that lacks it.
+- `SpawnOptions.Components` (or `KilnSpawnRequest.components`) with `RandomLootContainer` or `SceneLootNodeId` sets the
+  node yourself; Kiln then adds none.
+- The layouts come from kiln.types (`RandomLootContainer` 12 bytes, `parentNodeId` +4; `SceneLootNodeId.id` +0). A build
+  whose reflection lacks them spawns as before, with one `kiln.log` warning.
+- `kiln.log`: each spawn line names the node (`(loot node 0x00026ad4)`); a spawn with no node near says `no loot node
+  within 256 m of (x, y, z) for <template> (no spawner or spawner-made creature with one is loaded there): it spawns
+  without one, as before 0.2.0-dev.33.17, and its loot may be empty`, and a spawn whose world read kiln.world refused says
+  `no loot node for <template> at (x, y, z): kiln.world could not list the loaded spawners and creatures now` (together
+  the 1st, 2nd, 4th, ... time).
+- Only the creation changes: entities spawned before 33.17 keep node 0.
+- Tested on the host (`tests/loot_node_test.cpp`; `gate_spawn_test.cpp` `test_loot_node`: the component reaching the
+  engine's create through the real spawn.cpp); not yet with such a creature killed and looted in a game.
+
 ## Tracking (the sidecar)
 
 Every spawn without `NoTrack` is recorded in `kiln/data/spawn/<world GUID>.json` (world GUID from the save header of

@@ -215,7 +215,10 @@ public sealed class SpawnOptions
 
     /// <summary>Extra components given to the engine with the spawn (at most 64; one value per component). A
     /// component Kiln sets itself (CurrentTransform, OverrideLevel, DoNotSave) takes your value instead; SpawnTime is
-    /// refused unless <see cref="SpawnFlags.NoTrack"/> (Kiln marks tracked spawns with it). Examples: Faction,
+    /// refused unless <see cref="SpawnFlags.NoTrack"/> (Kiln marks tracked spawns with it). A template that rolls random
+    /// loot (a creature, a loot chest) also gets RandomLootContainer with the loot node of the nearest loaded spawner or
+    /// spawner-made creature, as the game's spawners give theirs (since 0.2.0-dev.33.17; never a chest's node);
+    /// pass RandomLootContainer or SceneLootNodeId to choose the node yourself, and Kiln adds none. Examples: Faction,
     /// ImpactHierarchy (the root of an impact), Impact (the program of a generic impact template). Needs a kiln.spawn
     /// build with <see cref="Spawn.SupportsComponents"/> (capability <c>spawn.components</c>); otherwise the spawn throws
     /// <see cref="KilnUnavailableException"/> (a <see cref="NotSupportedException"/>) naming it.

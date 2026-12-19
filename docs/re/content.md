@@ -543,6 +543,43 @@ kiln#244 (a level 50 enemy's fixed drops came out tier 1 at item level 5). Stati
   (the tier-7 group) plus untagged items, and `Weapon_T1-TX_2H_Bow_Enemy_Fogger_Ranger` at level 50 with `LootLevel` 50: the
   game does not skip the fill for a node of another place. `LootTiers` read 7, `Loot.Tier = 99` gave that node. An open in
   the step the container appeared was claimed and reported before the fill.
+- **Where a natural creature's node comes from [dis]** (server f0d824be, build 26430253; 0.2.0-dev.33.17, lane
+  b3317-spawn-loot, HadToRegister's report 12-18). `random_spawner` (update 0x103bb0; its iterator's `SceneLootNodeId` is
+  read slot 9, ctx `+0x48`) hands each pending spawn to 0xe7630 (calls at 0x1041cc, 0x106c13), which calls 0xec290 per
+  spawn. 0xec290 reads the spawner's `SceneLootNodeId` (0xec3f2..0xec41d: when present, `{0, id, 0}` with a present flag)
+  and pushes it as the spawn component `RandomLootContainer` 0x061dda01 (0xec927, 12 bytes); `SceneLootNodeId` itself only
+  when its args `+0x38` ask (0xecb9b). `trigger_spawner` (0x10e7e0), `multi_trigger_box_spawner` (0x100810) and
+  `whitebox_random_spawner` (0x10fe80) do the same through 0xe2b80 (`RandomLootContainer` from args `+0x5c` with flag
+  `+0x68` at 0xe2d7a; `SceneLootNodeId` from `+0x38` at 0xe2fb4). A creature's own spawns copy its node (actor spawn
+  builder 0x423e0: `RandomLootContainer {parentNodeId = params+0xc0, defaultLabelsId = params+0xc4}` at 0x44160..0x441f8,
+  `RandomLootSlotCount` 0x44271, `AreaLootOverride` 0x44300). No program adds `SceneLootNodeId`; placements carry it.
+  `transform_to_loot` (0x924e0) adds `RandomLootContainer {0, SceneLootNodeId.id, 0}` to a corpse only when the creature
+  has a `SceneLootNodeId` that is not 0 (0x931f9..0x93253). With node 0, `random_loot_on_interaction` (0x1ab520) rolls
+  nothing, and `remove_interaction_on_empty_inventory` (0xa8f80) sets `InteractionOfferRuntime.isDisabled` once the
+  container is empty (0xa9074), while the client keeps its prompt. **Kiln (0.2.0-dev.33.17):** kiln.spawn passes the
+  same `RandomLootContainer {0, node, 0}` for templates with `RandomLoot` + `RandomLootContainer`, with the node of the
+  nearest loaded placed spawner or spawner-made creature, never a chest's (next bullet; docs/kiln/services/spawn.md
+  "Loot node").
+- **A node also carries the world's special items [dis] [data]** (server f0d824be; data and types on server 27410843
+  and client 27410447; review of b3317-spawn-loot, 12-18). `SceneRandomLootResource` (`509feadb-…`, 24 B: `lootSettings`
+  +0, `specialItems` +8, `lootContainer` +0x10) holds 660 `SpecialItemInfo` (64 B: `nodeId` +0, `itemId` +4,
+  `checkItemLabels` +8, `isQuestItem` +9, `amount` +0xa, `lootContainerCandidates` BlobArray +0xc, `lootContainerBoundingBox`
+  +0x20) on 27410843: `amount` 1 (535), 2, 3, 10, 20, 30 (16 each) ... 255; candidates 1 to 1,138 (30 on average), 10,704
+  distinct nodes of the 62,156; none `isQuestItem`. `LootGenerationSystem` deals them per session: its load (0x16f2ba..
+  0x16f348) empties the important-loot map (`+0xe0`, values `ImportantLootContainerFillInfo` 0x84 B {filledSlots u8,
+  slots[16] {importantItemIndex, itemId}}) and the dealt bitset (`+0x160`, one bit per special item); its update chunk
+  0x16aae0 walks up to 100 special items per call round-robin (`+0x1f8`), and for one whose bounding box is loaded (four
+  corner tests 0x66d830) collects the candidates (0x16bad0: with `checkItemLabels`, only nodes whose world table matches
+  the item's labels; nothing about the entity kind), then per copy picks one at random (`+0x1fc`/`+0x200`), appends the item
+  to that node's entry (0x16ad78..0x16ad96) and raises the node's loot version (`+0x60[index]`, 0x16ada5..0x16adab). The
+  container fill 0x16ae30 looks the node up (0x16ae81 -> 0x16b930) and places each listed item before the random roll
+  (0x16aeb0..0x16afd8; the random count is reduced by them); the single-slot roll does the same (0x16d0f5). Nothing clears
+  an entry after a fill, so every container that carries the node places the items once per node version (a new
+  container has `spawnedLootVersion` 0). `random_spawner` asks whether its own node holds special items
+  (0x104c12 -> 0x16c1a0) and, when it does, clears two switches of its settings (`+0x88`/`+0x89`, 0x104c20..0x104c23):
+  the game expects special items on spawner nodes, whose creatures all carry the node. The world tables carry tags of
+  groups 1 to 3 (769 group-2, 694 group-3, 493 group-1 and one group-0 tag over the 699 tables); 5 tables set a
+  modifier (3 rarity weights, 2 a level offset Add), the rest none.
 
 ### 8.4b The backpack's "new" mark and `ItemKnowledgeResource` **[dec] [dis] [refl] [data]** (client 27234833 `598f0973…`; layout also server 27235125, 27054986, 27094742)
 Lane fix-254 (kiln#254, 12-10): a mod item's yellow diamond never cleared. Ghidra headless decompiles and capstone over the

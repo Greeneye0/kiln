@@ -4,6 +4,10 @@
 //  - the Gate turn never reads the engine's template list (review of G9; lab: a spawn of an unknown template made one
 //    turn 145 ms): a name the catalog lacks waits (PENDING) for kiln.spawn's Pre, which reads the list once, outside the
 //    turn, then spawns or refuses it; a timing check with an engine read that costs 100 ms.
+//  - the loot node (loot_node.h, since 0.2.0-dev.33.17; HadToRegister 12-18): a template that rolls random loot is
+//    created with RandomLootContainer {0, the nearest loaded node, 0}, as the game's spawners create theirs, over a fake
+//    kiln.world (find, component, position); the node comes only from a placed spawner or what a spawner made, never
+//    from a chest or a placed creature (review 33.17: their nodes carry the world's special items).
 // No game or Wine. Run by tests/run.sh.
 #include <algorithm>
 #include <atomic>
@@ -227,8 +231,60 @@ KilnResult KILN_CALL a_sub_world(KilnOwner, KilnWorldEventFn, void*, KilnHandle*
 bool KILN_CALL a_on_tick() { return true; }
 bool g_types_up = true;  // kiln.types (the fake: fake_pickup_types::g_build picks the build)
 const KilnTypesApi* g_family_types = nullptr;
+
+// ---- a fake kiln.world for the loot node: the loaded entities that carry a loot node ----
+struct WorldEntity {
+    KilnEntity id;
+    float x, y, z;
+    bool has_scene;     // SceneLootNodeId
+    uint32_t scene;
+    bool has_container; // RandomLootContainer {spawnedLootVersion, parentNodeId, defaultLabelsId}
+    uint32_t container[3];
+    uint32_t spawner;   // the spawner component it carries (DynamicRandomSpawner, TriggerSpawner, ...), 0 none
+    uint8_t spawner_data[48];
+};
+std::vector<WorldEntity> g_world_entities;
+bool g_world_up = false;                  // kiln.world is published (only the loot-node test)
+int g_world_finds = 0;                    // find calls
+KilnResult g_world_find_result = KILN_OK; // what find answers (KILN_ERR_WRONG_THREAD: kiln.world refuses now)
+KilnResult KILN_CALL w_find(uint32_t hash, KilnEntity* out, uint32_t cap, uint32_t* count) {
+    ++g_world_finds;
+    if (g_world_find_result != KILN_OK) return g_world_find_result;
+    std::vector<KilnEntity> m;
+    for (const auto& e : g_world_entities)
+        if ((hash == 0x688d481au && e.has_scene) || (hash == 0x061dda01u && e.has_container)) m.push_back(e.id);
+    *count = static_cast<uint32_t>(m.size());
+    for (uint32_t i = 0; i < cap && i < m.size(); ++i) out[i] = m[i];
+    return m.size() > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+const void* KILN_CALL w_component(KilnEntity id, uint32_t hash, uint32_t* size) {
+    for (const auto& e : g_world_entities) {
+        if (e.id != id) continue;
+        if (hash == 0x688d481au && e.has_scene) return *size = 4, &e.scene;
+        if (hash == 0x061dda01u && e.has_container) return *size = 12, e.container;
+        if (hash && hash == e.spawner) return *size = sizeof e.spawner_data, e.spawner_data;
+    }
+    *size = 0;
+    return nullptr;
+}
+KilnResult KILN_CALL w_position(KilnEntity id, KilnVec3* out) {
+    for (const auto& e : g_world_entities)
+        if (e.id == id) return *out = KilnVec3{e.x, e.y, e.z}, KILN_OK;
+    return KILN_ERR_NOT_FOUND;
+}
+KilnWorldApi make_world() {
+    KilnWorldApi w{};
+    w.header = {sizeof(KilnWorldApi), KILN_WORLD_VERSION};
+    w.find = &w_find;
+    w.component = &w_component;
+    w.position = &w_position;
+    return w;
+}
+const KilnWorldApi kWorld = make_world();
+
 const void* KILN_CALL a_service(KilnStr n, uint32_t) {
     const std::string s(n.ptr, n.len);
+    if (s == KILN_WORLD_SERVICE) return g_world_up ? &kWorld : nullptr;
     if (s == KILN_WORLDSTATE_INTERNAL_SERVICE) return g_hub_up ? &kHub : nullptr;
     if (s == KILN_GATE_INTERNAL_SERVICE) return &kGate;
     if (s == KILN_TYPES_SERVICE && g_types_up) return g_family_types ? g_family_types : fake_pickup_types::types();
@@ -505,6 +561,138 @@ void test_item_pickup_ex() {
     }
 }
 
+// A creature spawned through kiln.spawn had no loot node (parentNodeId 0, no SceneLootNodeId): its corpse filled nothing
+// and the game switched its "Loot" offer off (HadToRegister 12-18, reward-overhaul's pack adds). The game's spawners
+// pass RandomLootContainer {0, their node, 0} (server 0xec290, pushed at 0xec927); kiln.spawn now passes the same with
+// the nearest loaded node, for templates that roll random loot, unless the caller passes its own.
+size_t count_of(uint32_t hash) {
+    size_t n = 0;
+    for (const auto& [h, b] : kspawn::game::g_created) n += h == hash;
+    return n;
+}
+void test_loot_node() {
+    // the reflection of a build with both loot components (LootContainerId as its 4-byte HashKey32)
+    std::vector<fake_pickup_types::Type> loot_build = fake_pickup_types::kOld;
+    loot_build.push_back({"keen::ecs::RandomLootContainer", KILN_TYPE_STRUCT, 12, 0x061dda01u,
+                          {{"spawnedLootVersion", "keen::uint32", 0}, {"parentNodeId", "keen::LootContainerId", 4},
+                           {"defaultLabelsId", "keen::LootContainerId", 8}}});
+    loot_build.push_back({"keen::ecs::SceneLootNodeId", KILN_TYPE_STRUCT, 4, 0x688d481au, {{"id", "keen::LootContainerId", 0}}});
+    loot_build.push_back({"keen::LootContainerId", KILN_TYPE_U32, 4, 0, {}});
+    fake_pickup_types::g_build = &loot_build;
+    resolve_loot();
+    check(g_loot_state.load() == 1 && g_loot.container_hash == 0x061dda01u && g_loot.container_size == 12 && g_loot.parent == 4,
+          "the build's RandomLootContainer (12 bytes, parentNodeId +4) resolves from kiln.types");
+
+    kspawn::TemplateRow hound;
+    hound.guid = guid_of(93001), hound.name = "Enemy_Lab_Scavenger_Hound";
+    hound.flags_known = true, hound.transform = true, hound.random_loot = true;  // RandomLoot + RandomLootContainer
+    kspawn::TemplateRow rock;
+    rock.guid = guid_of(93002), rock.name = "Prop_Lab_Rock";
+    rock.flags_known = true, rock.transform = true;
+    g_engine.push_back(hound);
+    g_engine.push_back(rock);
+    g_engine_ms = 0;
+    catalog::merge_engine(g_engine);
+
+    g_world_entities = {
+        {7001, 12, 20, 30, false, 0, true, {1, 0x00026ad4u, 0x80943338u}, 0, {}},  // a natural hound its spawner gave 0x26ad4, 2 m
+        {7002, 10, 20, 30, false, 0, true, {0, 0, 0}, 0, {}},                       // a kiln.spawn creature of 33.16: node 0
+        {7003, 100, 20, 30, true, 0x11111u, true, {0, 0, 0}, 0, {}},                // a placed chest (SceneLootNodeId): never lent
+        {7004, 100, 20, 45, true, 0x55555u, false, {0, 0, 0}, 0xc7555611u, {}},     // a placed random spawner, 15 m from the chest
+        {7005, 400, 20, 30, true, 0x22222u, false, {0, 0, 0}, 0x2c8e0433u, {}},     // a placed trigger spawner
+        {7006, 700, 20, 30, true, 0x66666u, true, {0, 0x66666u, 0}, 0, {}},         // a placed creature's corpse: its own node
+        {7007, 1000, 20, 30, true, 0x77777u, true, {0, 0, 0}, 0, {}},               // a chest with nothing else near
+    };
+    g_world_up = true;
+    g_world_finds = 0;
+    g_world_find_result = KILN_OK;
+    g_loot_area = {};
+    auto spawn = [&](const char* name, KilnVec3 at, const KilnSpawnComponent* comps = nullptr, uint32_t n = 0) {
+        KilnSpawnRequest req{};
+        req.size = sizeof req;
+        req.template_name = KilnStr{name, std::strlen(name)};
+        req.position = at;
+        req.components = comps;
+        req.component_count = n;
+        KilnEntity e = 0;
+        kspawn::game::g_created.clear();
+        g_log.clear();
+        return t_spawn(&req, &e) == KILN_OK && e != 0;
+    };
+    const uint8_t want_26ad4[12] = {0, 0, 0, 0, 0xd4, 0x6a, 0x02, 0, 0, 0, 0, 0};
+
+    check(spawn("Enemy_Lab_Scavenger_Hound", {10, 20, 30}), "a pack add spawns");
+    const auto* rlc = pickup_component(0x061dda01u);
+    check(rlc && rlc->size() == 12 && std::memcmp(rlc->data(), want_26ad4, 12) == 0 && count_of(0x061dda01u) == 1,
+          "it is created with RandomLootContainer {0, 0x00026ad4, 0}: the nearest loaded node, as its spawner gives a natural hound");
+    check(!g_log.empty() && g_log.back().find("(loot node 0x00026ad4)") != std::string::npos,
+          "kiln.log names the node: " + (g_log.empty() ? std::string() : g_log.back()));
+    const int finds = g_world_finds;
+    check(finds == 2, "one read of the world (SceneLootNodeId, RandomLootContainer): " + std::to_string(finds) + " finds");
+
+    check(spawn("Enemy_Lab_Scavenger_Hound", {100, 20, 31}), "a second add elsewhere, 1 m from a chest");
+    rlc = pickup_component(0x061dda01u);
+    check(rlc && rlc->size() == 12 && rlc->at(4) == 0x55 && rlc->at(5) == 0x55 && rlc->at(6) == 0x05 && rlc->at(7) == 0,
+          "it gets the spawner's node 0x55555 (14 m), never the nearer chest's 0x11111");
+    check(g_world_finds == finds, "within 5 s the world's nodes are not read again (a pack's adds share one read)");
+    check(spawn("Enemy_Lab_Scavenger_Hound", {420, 20, 30}), "an add near a trigger spawner");
+    rlc = pickup_component(0x061dda01u);
+    check(rlc && rlc->size() == 12 && rlc->at(4) == 0x22 && rlc->at(5) == 0x22 && rlc->at(6) == 0x02 && rlc->at(7) == 0,
+          "it gets the trigger spawner's node 0x22222");
+    auto warned_now = [] {
+        bool w = false;
+        for (const auto& line : g_log) w = w || line.find("no loot node within 256 m") != std::string::npos;
+        return w;
+    };
+    check(spawn("Enemy_Lab_Scavenger_Hound", {700, 20, 31}) && count_of(0x061dda01u) == 0 && warned_now(),
+          "a placed creature's corpse lends none: with nothing else near, no node, and kiln.log says so");
+    check(spawn("Enemy_Lab_Scavenger_Hound", {1000, 20, 31}) && count_of(0x061dda01u) == 0 && warned_now(),
+          "a chest with no spawner or spawner-made creature near: no node (the spawn goes as before), and kiln.log says so");
+
+    check(spawn("Prop_Lab_Rock", {10, 20, 30}) && count_of(0x061dda01u) == 0,
+          "a template that rolls no random loot gets no RandomLootContainer");
+
+    uint32_t own[3] = {0, 0x33333u, 0};
+    const KilnSpawnComponent mine{0x061dda01u, 0, own, 12};
+    check(spawn("Enemy_Lab_Scavenger_Hound", {10, 20, 30}, &mine, 1) && count_of(0x061dda01u) == 1,
+          "a caller's own RandomLootContainer is the only one");
+    rlc = pickup_component(0x061dda01u);
+    check(rlc && std::memcmp(rlc->data() + 4, &own[1], 4) == 0, "and its node is the caller's (0x33333)");
+    const uint32_t scene = 0x44444u;
+    const KilnSpawnComponent node{0x688d481au, 0, &scene, 4};
+    check(spawn("Enemy_Lab_Scavenger_Hound", {10, 20, 30}, &node, 1) && count_of(0x061dda01u) == 0 &&
+              count_of(0x688d481au) == 1,
+          "a caller's SceneLootNodeId: Kiln adds no RandomLootContainer of its own");
+
+
+    g_loot_area = {};
+    g_loot_misses = 0;  // the next miss is logged
+    g_world_find_result = KILN_ERR_WRONG_THREAD;
+    const int before = g_world_finds;
+    check(spawn("Enemy_Lab_Scavenger_Hound", {10, 20, 30}) && count_of(0x061dda01u) == 0,
+          "kiln.world refuses the read: the spawn still goes, without a node");
+    bool refused_said = false, radius_said = false;
+    for (const auto& line : g_log) {
+        refused_said = refused_said || line.find("kiln.world could not list") != std::string::npos;
+        radius_said = radius_said || line.find("no loot node within 256 m") != std::string::npos;
+    }
+    check(refused_said && !radius_said, "and kiln.log says kiln.world could not list them, not that nothing is near");
+    g_world_find_result = KILN_OK;
+    check(spawn("Enemy_Lab_Scavenger_Hound", {10, 20, 30}) && count_of(0x061dda01u) == 1 && g_world_finds > before + 1,
+          "a refused read is not kept: the next spawn reads the world again and gets the node");
+
+    fake_pickup_types::g_build = &fake_pickup_types::kOld;  // a reflection without the loot components
+    resolve_loot();
+    check(g_loot_state.load() == -1 && spawn("Enemy_Lab_Scavenger_Hound", {10, 20, 30}) && count_of(0x061dda01u) == 0,
+          "a build whose reflection lacks them: spawns as before, nothing guessed");
+
+    g_world_up = false;
+    g_world_tbl.store(nullptr);  // the tests after this one run without kiln.world, as before
+    g_world_entities.clear();
+    g_loot_area = {};
+    g_loot_state.store(0);
+}
+
 void test_cleanup_after_reload() {
     // The untracked goat can be closer to the recorded position than the tracked one.
     constexpr int64_t original = 14316666958, reset = 12050000241;
@@ -626,6 +814,7 @@ int main() {
     test_ownerless_old_calls();
     test_item_pickup_per_build();
     test_item_pickup_ex();
+    test_loot_node();
     test_cleanup_after_reload();
     tracker::flush(2000);
     std::error_code ec;

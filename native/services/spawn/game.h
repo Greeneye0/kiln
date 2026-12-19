@@ -54,7 +54,10 @@ constexpr uint32_t kCurrentTransform = fnv1a("keen::ecs::CurrentTransform");  //
 constexpr uint32_t kSpawnTime = fnv1a("keen::ecs::SpawnTime");                // 0x583963a3
 constexpr uint32_t kDoNotSave = fnv1a("keen::ecs::DoNotSave");                // 0x41e678ea
 constexpr uint32_t kOverrideLevel = fnv1a("keen::ecs::OverrideLevel");        // 0xa21e7ee7
+constexpr uint32_t kRandomLoot = fnv1a("keen::ecs::RandomLoot");              // 0x7f2a8502
+constexpr uint32_t kRandomLootContainer = fnv1a("keen::ecs::RandomLootContainer");  // 0x061dda01
 static_assert(kCurrentTransform == 0x027ac564u && kSpawnTime == 0x583963a3u);
+static_assert(kRandomLoot == 0x7f2a8502u && kRandomLootContainer == 0x061dda01u);
 
 struct TemplateRow {
     Guid guid;
@@ -65,6 +68,8 @@ struct TemplateRow {
     bool do_not_save = false;  // the template itself carries DoNotSave: its entities are never saved
     bool lifetime = false;     // LifeTime: the game removes its entities after a while
     bool transform = false;    // CurrentTransform (sanity check: almost every spawnable template has one)
+    bool random_loot = false;  // RandomLoot and RandomLootContainer: it rolls random loot from a loot node, which kiln.spawn
+                               // gives it as the game's spawners do (loot_node.h; since 0.2.0-dev.33.17)
 };
 
 struct EntityRow {
