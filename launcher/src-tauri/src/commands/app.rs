@@ -1103,6 +1103,9 @@ pub fn art_game() -> Option<kiln_manage::game::GameInstall> {
 
 /// Running asset tasks by kind ("editor" | "admin" | "character"): a second start returns the running task.
 static ASSET_TASKS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Held from the check for a running task to its record in [`ASSET_TASKS`]: the start awaits in between, and two quick
+/// calls must not both start one (two extractions would swap files into the same folder).
+static ASSET_START: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(|| tokio::sync::Mutex::new(()));
 
 fn running_asset_task(kind: &str) -> Option<String> {
     let id = ASSET_TASKS.lock().unwrap().get(kind).cloned()?;
@@ -1213,6 +1216,7 @@ pub async fn app_assets_import(app: AppHandle, kind: String, from: Option<String
     if kind != "editor" && kind != "admin" && kind != "character" {
         return Err(Error::invalid("kind is editor, admin or character"));
     }
+    let _start = ASSET_START.lock().await;
     if let Some(id) = running_asset_task(&kind) {
         return Ok(id);
     }
@@ -1221,10 +1225,14 @@ pub async fn app_assets_import(app: AppHandle, kind: String, from: Option<String
     let app2 = app.clone();
     let id = match (kind.as_str(), from) {
         ("editor", None) => crate::state::blocking(move || extract_editor_task(&app2)).await?,
-        ("character", None) => match crate::state::blocking(|| Ok(art_game())).await? {
-            Some(game) => extract_character_task(&app, game)?,
-            None => return Err(Error::not_found("No Enshrouded client found. Add it in Settings → Games.")),
-        },
+        ("character", None) => {
+            // the client lookup and the Steam check read files: off the async thread, as the editor's
+            crate::state::blocking(move || match art_game() {
+                Some(game) => extract_character_task(&app2, game),
+                None => Err(Error::not_found("No Enshrouded client found. Add it in Settings → Games.")),
+            })
+            .await?
+        }
         ("character", Some(_)) => return Err(Error::invalid("character art comes only from the game client")),
         ("admin", None) => {
             let extras = std::env::var_os("KILN_ADMIN_EXTRAS").map(std::path::PathBuf::from);
