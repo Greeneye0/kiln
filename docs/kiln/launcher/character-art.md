@@ -128,7 +128,8 @@ does today). Skin, eyes and eyebrows use `tint`.
   "visualModel": modelId | null,
   "visualModels": [ { "mask": ["Female"], "model": modelId | null } ],   // EquipmentModel entries in order, all kept
   "hideMask": ["BodyPart_Hair", ...],                  // equipment.hideMask names
-  "blendShapeMask": ["Jaw03", ...] }                   // equipment.blendShapeMask names
+  "blendShapeMask": ["Jaw03", ...],                    // equipment.blendShapeMask names
+  "tints": [[r, g, b], [r, g, b], [r, g, b]] | null }  // the item's own colours (below)
 ```
 Which items are in the set: every non-Dummy `VC_*` item (body parts, hairstyles, beards, haircaps) and every item a
 CREATOR preset (`number` ≥ 1) names (the starter clothes; owner decision 4). An NPC preset (`number` 0) is listed with
@@ -142,6 +143,17 @@ model: it is kept because it still wins step 3's first match). **Never a blank s
 should draw and has no model here, the resolver draws the next fallback (the look's part → the part the look bytes name
 → the preset's part) and reports it. Only a hidden part (step 2) or an empty armour slot draws nothing.
 
+**Item colours** (`tints`; docs/re/building.md 3.2 step 4 and 3.2.2): a worn item in an `Armor_*` slot (the starter
+clothes) draws with its own three colours when its `itemColorCombinationSetup.isSet` is set: `color0..2`
+(`keen::Color` 0xAABBGGRR) as RGB bytes. The client copies them into the slot's instance and the shader multiplies them
+as bytes/255, with no conversion (the same unit as a colour preset's `tint`), into the material's tint masks
+`tint0..tint2` that its `tintBits` enable (char-preview-study REPORT 3.5, 3.6 step 1). `null`: the item sets none
+(`isSet` clear) and the game keeps no colours for the slot; draw its albedo as it is (white tints, the identity). A
+material with `tintBits` 0 has no tint masks: its colours are in its albedo and `tints` changes nothing. (Client
+27410447: the creator presets' only starter item, `Armor_T0_Starter_Legs`, is such a case twice over: `isSet` clear with
+white colours, and its material `armor_n_ear_rags_02` has no tint masks.) Body parts (`BodyPart_*`) take the
+character's colour presets instead. In game a dye on the worn item (`ColorPaletteItem.paletteItemId`) replaces the item's own colours;
+the index holds the item's own only.
 
 **partSlots** (the model choice, docs/re/building.md 3.2 and the spike's `choose_model`), in the game's order:
 ```jsonc

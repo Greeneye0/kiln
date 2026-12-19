@@ -310,6 +310,29 @@ pub(crate) fn pbr_flags(v: &Value) -> Vec<String> {
     }
 }
 
+/// `ItemInfo`'s own colours: `{color0, color1, color2, isSet}`, each a `keen::Color` packed 0xAABBGGRR (red in the low
+/// byte), the values a vanilla dye carries too (docs/re/building.md 3.2 step 4, 3.2.1).
+const ITEM_COLORS: &str = "itemColorCombinationSetup";
+
+/// An item's three tint colours as RGB bytes when it sets them (`isSet`), else None. The client copies them by value into
+/// the slot's instance (`RenderEquipment.colors[slot]`, `RenderInstanceData` +96/+100/+104) and the shader multiplies
+/// them, as bytes/255, into tint masks 0..2 (char-preview-study REPORT 3.5, 3.6 step 1): the same unit as a colour
+/// preset's `tint`. Alpha is not read by the shader and is left out.
+pub(crate) fn item_tints(v: &Value) -> Option<[[u8; 3]; 3]> {
+    if !v.get("isSet").u64().is_some_and(|x| x != 0) {
+        return None;
+    }
+    let c = |n: &str| {
+        let x = v.get(n);
+        match x.u32() {
+            Some(c) => Some([c as u8, (c >> 8) as u8, (c >> 16) as u8]),
+            // a Color reflected as channels rather than one packed number
+            None => Some([x.get("r").u32()? as u8, x.get("g").u32()? as u8, x.get("b").u32()? as u8]),
+        }
+    };
+    Some([c("color0")?, c("color1")?, c("color2")?])
+}
+
 /// The drawn layer of a per-layer block field (`texCoordScaling[2]`, `constantReflectance[2]`,
 /// `albedoTintShaderData[2]`: layer 0), or the value itself when it is not an array.
 pub(crate) fn layer0(v: &Value) -> &Value {
@@ -705,6 +728,11 @@ fn build(kfc: &Kfc, types: &TypeDb, staging: &Path, o: &CharacterOptions, game: 
     let mut item_names = Map::new();
     let mut models_wanted: BTreeMap<[u8; 16], String> = BTreeMap::new();
     let mut found: BTreeSet<[u8; 16]> = BTreeSet::new();
+    let colors_known = types.path(T_ITEM, ITEM_COLORS).is_some();
+    if !colors_known {
+        problems.push(format!("{T_ITEM}.{ITEM_COLORS} is not in this exe: no item carries its colours (clothing draws untinted)"));
+    }
+    let mut tinted = 0u64;
     let mut item_keys: Vec<([u8; 16], usize)> = g.idx[T_ITEM].iter().map(|(k, v)| (*k, *v)).collect();
     item_keys.sort_by_key(|x| x.1);
     for (guid, ix) in item_keys {
@@ -744,6 +772,18 @@ fn build(kfc: &Kfc, types: &TypeDb, staging: &Path, o: &CharacterOptions, game: 
         e.insert("visualModels".into(), Json::Array(vms));
         e.insert("hideMask".into(), json!(eq.get("hideMask").flags()));
         e.insert("blendShapeMask".into(), json!(eq.get("blendShapeMask").flags()));
+        let tints = match colors_known.then(|| g.dec.decode_path(T_ITEM, ITEM_COLORS, &raw)) {
+            Some(Ok(v)) => item_tints(&v),
+            Some(Err(err)) => {
+                problems.push(format!("item {name}: {}", err.message));
+                None
+            }
+            None => None,
+        };
+        if tints.is_some() {
+            tinted += 1;
+        }
+        e.insert("tints".into(), json!(tints));
         let id = id8(&guid);
         item_names.insert(name, json!(id));
         items.insert(id, Json::Object(e));
@@ -752,6 +792,7 @@ fn build(kfc: &Kfc, types: &TypeDb, staging: &Path, o: &CharacterOptions, game: 
         problems.push(format!("items: {} (named by a preset or the creator) is not in this game's data", guid_text(w)));
     }
     counts.insert("items".into(), items.len() as u64);
+    counts.insert("itemTints".into(), tinted);
     canceled(p)?;
 
     // ---- models (parallel): geo/<id>.bin

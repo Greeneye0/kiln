@@ -153,7 +153,9 @@ fn types() -> TypeDb {
             36,
             &[("slot", "keen::EquipmentSlot", 0), ("visualModel", o, 4), ("visualModels", ba("keen::EquipmentModel"), 20), ("hideMask", "keen::EquipmentSlotMask", 28), ("blendShapeMask", "keen::BlendShapeMask", 32)],
         ),
-        st(T_ITEM, 44, &[("debugName", "keen::string", 0), ("equipment", "keen::ItemEquipment", 8)]),
+        typedef("keen::Color", u),
+        st("keen::ItemColorCombinationSetup", 16, &[("color0", "keen::Color", 0), ("color1", "keen::Color", 4), ("color2", "keen::Color", 8), ("isSet", "keen::bool", 12)]),
+        st(T_ITEM, 64, &[("debugName", "keen::string", 0), ("equipment", "keen::ItemEquipment", 8), ("itemColorCombinationSetup", "keen::ItemColorCombinationSetup", 44)]),
         st("keen::RenderModelMaterial", 20, &[("material", o, 0), ("renderEffectId", "keen::RenderEffectId", 16), ("materialFlags", "keen::RenderMaterialFlagMask", 17)]),
         st(
             "keen::RenderModelMesh",
@@ -574,8 +576,11 @@ fn fixture(db: &TypeDb) -> Fixture {
     add(T_ITEM, guid(HEAD_ITEM), &it("VC_Head_Male", "BodyPart_Head", guid(HEAD_M), vec![s(vec![("mask", flags(&["Female"])), ("model", g(guid(HEAD_F)))])], &[], &["Jaw03"]), &mut res);
     add(T_ITEM, guid(HAIR_ITEM), &it("VC_Hair_Bun", "BodyPart_Hair", guid(HAIR_MODEL), vec![], &[], &[]), &mut res);
     add(T_ITEM, guid(12), &it("VC_Dummy_Head", "BodyPart_Head", guid(HEAD_M), vec![], &[], &[]), &mut res);
-    // the starter shirt: a female entry without a model
-    let shirt = it("Armor_T0_Starter_Chest", "Armor_UpperBody", guid(MISSING_MODEL), vec![s(vec![("mask", flags(&["Female"])), ("model", g(ZERO))])], &["BodyPart_Chest"], &["NoArmor"]);
+    // the starter shirt: its own colours (keen::Color 0xAABBGGRR), and a female entry without a model
+    let mut shirt = it("Armor_T0_Starter_Chest", "Armor_UpperBody", guid(MISSING_MODEL), vec![s(vec![("mask", flags(&["Female"])), ("model", g(ZERO))])], &["BodyPart_Chest"], &["NoArmor"]);
+    if let Value::Struct(f) = &mut shirt {
+        f.push(("itemColorCombinationSetup".into(), s(vec![("color0", u(0xff33_2211)), ("color1", u(0xff66_5544)), ("color2", u(0xff99_8877)), ("isSet", Value::Bool(true))])));
+    }
     add(T_ITEM, guid(ARMOUR_ITEM), &shirt, &mut res);
     add(T_ITEM, guid(BROKEN_ITEM), &it("VC_Body_Broken", "BodyPart_Chest", guid(BROKEN_MODEL), vec![], &[], &[]), &mut res);
     // an NPC preset's own clothes: not art (only the creator presets' are)
@@ -711,7 +716,10 @@ fn extracts_the_tiny_creator_into_the_contract() {
     assert_eq!(head["blendShapeMask"][0], "Jaw03");
     let shirt = &ix["items"][id8(&guid(ARMOUR_ITEM))];
     assert_eq!(shirt["hideMask"][0], "BodyPart_Chest");
+    assert_eq!(shirt["tints"], serde_json::json!([[0x11, 0x22, 0x33], [0x44, 0x55, 0x66], [0x77, 0x88, 0x99]]), "the item's own colours, red first");
     assert_eq!(shirt["visualModels"], serde_json::json!([{"mask": ["Female"], "model": null}]), "an entry without a model is kept");
+    assert!(head["tints"].is_null(), "an item without isSet has no tints");
+    assert_eq!(info.counts.get("itemTints").copied(), Some(1));
     assert_eq!(ix["itemNames"]["VC_Hair_Bun"], id8(&guid(HAIR_ITEM)));
     assert!(ix["itemNames"].get("Sword").is_none() && ix["itemNames"].get("VC_Dummy_Head").is_none());
     assert!(ix["itemNames"].get("Vanity_TX_Npc_Chest").is_none(), "an NPC preset's clothes are not extracted");
