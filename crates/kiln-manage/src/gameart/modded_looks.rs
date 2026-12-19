@@ -611,8 +611,16 @@ mod tests {
     #[test]
     fn a_junction_out_of_the_mod_is_refused() {
         // a junction needs no rights (a symlink does): mklink /J, as a mod's archive or a player could leave one
+        // cmd reads a forward slash as a switch: backslashes only
+        let win = |p: &Path| p.to_string_lossy().replace('/', "\\");
         escape_through("junction", |target, link| {
-            std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().is_ok_and(|o| o.status.success())
+            let r = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(win(link)).arg(win(target)).output();
+            if let Ok(o) = &r {
+                if !o.status.success() {
+                    eprintln!("mklink: {} {} {}", o.status, String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+                }
+            }
+            r.is_ok_and(|o| o.status.success())
         });
     }
 
