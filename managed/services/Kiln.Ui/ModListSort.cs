@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX033
+// The Installed Mods sort (#309) for the Settings directory's mods and the Keys page's groups (#350): the same choices
+// (ModsSort) and rules (ModsRules.Order), by the mod that owns each row in the catalog. Render thread.
+#pragma warning disable KILNX033 // the redesign's own use of its experimental surface (widgets, styled text)
 namespace Kiln;
 
-// Session-local display order. Only the mod portion of a directory is passed here.
+/// <summary>A page's sort selector and the order it gives a list of rows. Each page has its own, for the session; it changes
+/// what the page shows only. A row's facts are its owner's: a Kiln mod's or an EMF mod's catalog row (by its id), its place in
+/// the catalog's order, its authors (the manifests, read on a worker: <see cref="PageMods.About"/>) and the day the launcher
+/// imported it. A row whose owner the catalog does not list has none of them: after the known ones in load order, last by
+/// author or by date.</summary>
 internal sealed class ModListSort(ModsSort initial)
 {
+    /// <summary>The selector's words, in <see cref="ModsSort"/>'s order (the Installed Mods page's too).</summary>
     internal static string[] Labels() =>
         [KilnText.T("modspage.sort.load_order"), KilnText.T("modspage.sort.name_az"), KilnText.T("modspage.sort.name_za"),
             KilnText.T("modspage.sort.author_az"), KilnText.T("modspage.sort.author_za"), KilnText.T("modspage.sort.added_new"),
-            KilnText.T("modspage.sort.added_old")];  // ModsSort's order
+            KilnText.T("modspage.sort.added_old")];
 
     /// <summary>The room between the search and the selector, in UI units (the Installed Mods page's).</summary>
     internal const float Gap = PageMods.SelectGap;
@@ -22,6 +29,8 @@ internal sealed class ModListSort(ModsSort initial)
     // these owners and titles: their indices in order
     private long _version;
     private (long Version, string?[] Owners, string[] Titles, int[] Order) _last = (-1, [], [], []);
+
+    /// <summary>The choice.</summary>
     internal ModsSort Mode { get; private set; } = Enum.IsDefined(initial) ? initial : ModsSort.LoadOrder;
 
     /// <summary>The selector's list is open this frame (it has the keyboard and the controller's buttons).</summary>
@@ -43,6 +52,9 @@ internal sealed class ModListSort(ModsSort initial)
         _generation = KilnText.Generation;
     }
 
+    /// <summary>The selector's width in pixels at <paramref name="scale"/> pixels per unit: its longest choice whole, as the
+    /// Installed Mods page sizes its selector, never more than about half of <paramref name="available"/> (the search's
+    /// line).</summary>
     internal float Width(UiDraw ui, float scale, float available)
     {
         Words();
@@ -52,7 +64,9 @@ internal sealed class ModListSort(ModsSort initial)
         return Math.Min(width, available * 0.48f);
     }
 
-    // True when the order or the underlying metadata changed. Only a choice by the player resets scroll.
+    /// <summary>Draws the selector in its place and keeps the facts its order needs: a mod's place and import day from the
+    /// catalog (the cached snapshot, never a file read), its authors from the manifests when the order is by author. True when
+    /// the order may have changed: the player chose, or what is known of the mods changed.</summary>
     internal bool Draw(UiDraw ui, ShellPageContext ctx, string id, string focus, float left, float top, float right, float bottom)
     {
         Words();
@@ -69,6 +83,7 @@ internal sealed class ModListSort(ModsSort initial)
 
         var snap = ModCatalog.Snapshot(TimeSpan.FromSeconds(2));
         var authors = Mode is ModsSort.AuthorAz or ModsSort.AuthorZa;
+        // the manifests as the Installed Mods page asks for them: a new mod's at once, those that changed every two seconds
         if (authors && (changed || snap.Version != _catalog)) PageMods.About.Want(snap.Mods);
         if (authors && ctx.NowMs - _lastCheck is < 0 or >= 2000)
         {
@@ -83,6 +98,7 @@ internal sealed class ModListSort(ModsSort initial)
         return true;
     }
 
+    /// <summary>The facts of the catalog's Kiln and EMF mods (<paramref name="mods"/> in the catalog's order), by id.</summary>
     internal void Update(IReadOnlyList<CatalogMod> mods, Func<CatalogMod, string> author)
     {
         _facts.Clear();
@@ -95,9 +111,12 @@ internal sealed class ModListSort(ModsSort initial)
         _version++;
     }
 
-    // The order is worked out again only when the rows' owners or titles, the choice or the facts changed: a list built anew
-    // each frame with the same rows (new instances of the same owners) takes the last order. `into`: a list to fill and
-    // answer (the caller's, reused each frame) instead of a new array.
+    /// <summary><paramref name="rows"/> in the chosen order, by <paramref name="title"/> (the name the page shows) and the facts
+    /// of <paramref name="owner"/> (a mod's id), with the rules of the Installed Mods page; rows equal in the order go by their
+    /// owner's id, and in load order (where a mod's rows share a place) as they came. The order is worked out again only when
+    /// the rows' owners or titles, the choice or the facts changed: a list built anew each frame with the same rows (new
+    /// instances of the same owners) takes the last order. <paramref name="into"/>: a list to fill and answer (the caller's,
+    /// reused each frame) instead of a new array.</summary>
     internal IReadOnlyList<T> Sort<T>(IReadOnlyList<T> rows, Func<T, string> title, Func<T, string?> owner, List<T>? into = null)
     {
         if (rows.Count < 2) return rows;

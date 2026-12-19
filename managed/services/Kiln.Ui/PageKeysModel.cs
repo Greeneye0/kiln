@@ -46,8 +46,11 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
     /// <summary>Optional help text for the inspector, resolved in the game's current text language; null when absent or blank.</summary>
     public string? Help { get; init; }
 
-    /// <summary>The <see cref="KeyBinding"/> instance this action came from (0 for menu, EMF, or plain test rows), without retaining the binding.</summary>
+    /// <summary>The id of the mod that registered the action (an EMF row's mod id), null for Kiln's own actions and plain test
+    /// rows: the Keys page's sort orders a group by its first owner's mod (<see cref="PageKeys.SortGroups"/>).</summary>
     internal string? OwnerId { get; init; }
+
+    /// <summary>The <see cref="KeyBinding"/> instance this action came from (0 for menu, EMF, or plain test rows), without retaining the binding.</summary>
     internal long BindingToken { get; init; }
 
     internal KeyScope? Scope { get; init; }

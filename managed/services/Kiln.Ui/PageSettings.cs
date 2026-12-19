@@ -113,7 +113,7 @@ internal sealed partial class PageSettings : IKilnPage
     // the settings the term leaves, and the names in the file of those only that has it for: made again when the owner is read
     // again or the term changed
     private (IReadOnlyList<SettingField>? Of, string Term, IReadOnlyList<SettingField> Fields, Dictionary<string, string>? Names) _shown = (null, "", [], null);
-    private readonly ModListSort _sort = new(ModsSort.LoadOrder);
+    private readonly ModListSort _sort = new(ModsSort.LoadOrder);  // the directory's mods' order (for the session); Kiln's own stay first
     private readonly List<SettingsOwner> _sorted = [];  // the directory's mods in the sort's order, filled again each frame
     private readonly SettingsSearch _search = new();
     private Action? _confirmReset;  // the reset the bar's question waits to run (null: no question)
