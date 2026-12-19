@@ -5547,7 +5547,12 @@
       "fromLocalFolder": "Skopiowane z lokalnego folderu",
       "markers": "Znaczniki z twojej gry: {count:N0}",
       "markersLocal": "znaczniki z lokalnej kopii",
-      "noMarkers": "brak danych znaczników"
+      "noMarkers": "brak danych znaczników",
+      "character": "Postać 3D",
+      "models": "Modele: {count:N0}",
+      "textures": "Tekstury: {count:N0}",
+      "problems": "Nieczytelne części: {count:N0}",
+      "macNoClient": "Wymaga gry na tym komputerze (nie ma wersji na Maca)"
     },
     "typeToConfirm": "Wpisz nazwę moda, aby go usunąć",
     "typeToConfirmHint": "Wyłączone: usunięcie moda to jedno kliknięcie Usuń. Odinstalowanie, profile, serwery i kopie zawsze pytają.",
@@ -5957,7 +5962,9 @@
   },
   "gameArt": {
     "editorFailed": "Nie udało się przygotować grafik gry",
-    "mapFailed": "Nie udało się przygotować grafik mapy"
+    "mapFailed": "Nie udało się przygotować grafik mapy",
+    "characterFailed": "Nie udało się przygotować grafik postaci",
+    "gameRunning": "Najpierw zamknij grę."
   },
   "librarySettings": {
     "title": "Biblioteka",
@@ -9379,6 +9386,26 @@
       "turn": "Obróć",
       "camera": "Kamera",
       "dragToTurn": "Przeciągnij, by obrócić",
+      "preview": {
+        "game": "Widok 3D jest wyłączony, gdy gra działa, więc w niczym jej nie obciąża.",
+        "noWebgl": "To okno nie może rysować w 3D, więc zamiast tego widać narysowaną sylwetkę.",
+        "software": "Launcher rysuje bez twojej karty graficznej, więc nie ma widoku 3D.",
+        "extracting": "Tworzenie postaci 3D z twojej gry…",
+        "updating": "Aktualizowanie postaci 3D dla nowej wersji gry…",
+        "remaking": "Ponowne tworzenie postaci 3D z twojej gry…",
+        "mac": "Widok 3D wymaga gry na tym komputerze, a Enshrouded nie ma wersji na Maca.",
+        "noClient": "Widok 3D wymaga gry na tym komputerze. Dodaj ją w Ustawieniach.",
+        "failed": "Nie udało się utworzyć postaci 3D z twojej gry.",
+        "missing": "Postać 3D nie została jeszcze utworzona z twojej gry.",
+        "outdated": "Postać 3D pochodzi ze starszej wersji gry.",
+        "contextLost": "Widok 3D zatrzymał się, bo sterownik graficzny go zresetował.",
+        "undrawable": "Tego wyglądu nie da się jeszcze narysować w 3D.",
+        "loadFailed": "Nie udało się uruchomić widoku 3D.",
+        "modPart": "Niektórych wyglądów z modów nie da się jeszcze pokazać w 3D; zastępuje je wygląd z gry.",
+        "restoring": "Przywracanie widoku 3D…",
+        "noStatus": "Launcher nie mógł sprawdzić plików postaci 3D.",
+        "actions": {"prepare": "Utwórz teraz", "update": "Zaktualizuj", "retry": "Spróbuj ponownie", "cancel": "Anuluj", "games": "Otwórz Ustawienia", "render": "Otwórz Ustawienia", "again": "Spróbuj ponownie", "refresh": "Spróbuj ponownie"}
+      },
       "views": {"body": "Cała postać", "head": "Głowa", "eyes": "Oczy"},
       "tabs": {"shape": "Rozmiar ciała", "parts": "Części ciała"},
       "takeOff": "Zdejmij",
