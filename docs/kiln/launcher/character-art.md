@@ -191,6 +191,14 @@ implements it):
   "submeshes": [ { "group": 0, "material": materialId, "index": Stream /* u16, local to the group */,
                    "effect": "Pbr", "flags": ["..."] /* RenderMaterialFlagMask names */ } ] }
 ```
+`submeshes[].flags` are the game's own `RenderModelMaterial.materialFlags`, read right. Every character submesh
+carries `Foliage` (bit 6 by reflection) because the game sets it on 3,325 of its 3,471 Pbr materials: swords, armour
+and every character material. The 146 without it are mostly grass and newer area props. No game code found reads the
+bit (`docs/re/vfx.md` §5.3): the game picks a mesh's pipelines from AlphaTested, DoubleSided, DisableShadows and
+HashedAlpha only. The character view reads AlphaTested, DoubleSided and HashedAlpha from these flags (next to the block's
+Pbr flags) and never `Foliage`, so the bit changes nothing drawn. The decode checks out: `HashedAlpha` and the block's
+`EnableHashedAlpha` agree on every material (45 set both, none only one).
+
 **Group**: `{ "vertexCount": n, "streams": { name: Stream }, "morphs": { shapeName: Stream } }`.
 **Stream**: `{ "offset": bytes, "count": elements, "type": "f32" | "f16" | "i16" | "u16" | "u8", "size": components,
 "normalized": bool }` → three.js: f32 `new BufferAttribute(new Float32Array(file, offset, count * size), size)`; f16

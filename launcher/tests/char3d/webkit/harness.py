@@ -6,6 +6,7 @@ which also serves the art and draws.json and takes what the page writes back (JS
 PC only: the art is the real extracted client art; it and the pictures stay on the PC.
 
   harness.py --bundle DIR --art DIR --draws FILE --out DIR --tag NAME --mode auto|fallback|probe [--presets 1-25] [--timeout S]
+             [--tiles DIR]   the game's preset tiles (<id>.webp), served at /tiles/: the page scores its pictures against them
 """
 import argparse, json, os, struct, sys, threading, time, urllib.parse, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -97,8 +98,10 @@ def main():
     ap.add_argument('--mode', default='auto', choices=('auto', 'fallback', 'probe'))
     ap.add_argument('--presets', default='1-25')
     ap.add_argument('--timeout', type=float, default=900)
+    ap.add_argument('--tiles', default='')
     a = ap.parse_args()
     bundle, art, out = (os.path.realpath(x) for x in (a.bundle, a.art, a.out))
+    tiles = os.path.realpath(a.tiles) if a.tiles else ''
     os.makedirs(out, exist_ok=True)
     state = {'done': None, 'marks': [], 'log': []}
 
@@ -120,6 +123,8 @@ def main():
                 root, rel = os.path.dirname(os.path.realpath(a.draws)), os.path.basename(a.draws)
             elif path.startswith('/art/'):
                 root, rel = art, path[len('/art/'):]
+            elif path.startswith('/tiles/') and tiles:
+                root, rel = tiles, path[len('/tiles/'):]
             else:
                 root, rel = bundle, path.lstrip('/') or 'harness.html'
             f = os.path.realpath(os.path.join(root, rel))
@@ -171,7 +176,7 @@ def main():
         state['done'] = {'error': 'the web process crashed'}
         return False
     view.connect('web-process-terminated', crashed)
-    url = f'http://127.0.0.1:{srv.server_address[1]}/harness.html?mode={a.mode}&tag={a.tag}&presets={a.presets}'
+    url = f'http://127.0.0.1:{srv.server_address[1]}/harness.html?mode={a.mode}&tag={a.tag}&presets={a.presets}' + ('&tiles=1' if tiles else '')
     view.load_uri(url)
 
     def tick():

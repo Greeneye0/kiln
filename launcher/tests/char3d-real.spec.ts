@@ -19,6 +19,8 @@ import config from "../playwright.config";
 import * as M from "../src/editor/kiln/char3d/maths.js";
 // @ts-ignore
 import * as F from "../src/editor/kiln/char3d/format.js";
+// @ts-ignore: the fidelity test's scores (plain JS, also loaded in the page)
+import * as FID from "./char3d/fidelity.js";
 
 const SPIKE = process.env.KILN_CHAR3D_SPIKE ?? "";
 const OUT = process.env.KILN_CHAR3D_OUT ?? "";
@@ -27,7 +29,7 @@ const PRESETS: [string, string][] = [["p01", "preset01-Male_01"], ["p02", "prese
 const TILE = [256, 368];  // the game's preset tile
 const BANDS: [string, number, number][] = [["head", 0, 0.28], ["chest", 0.28, 0.6]];
 
-test.skip(!OUT || !SPIKE, "real character art: PC only (KILN_CHAR3D_SPIKE, KILN_CHAR3D_OUT); game data never leaves the PC");
+test.skip(!OUT, "real character art: PC only (KILN_CHAR3D_OUT and the art's paths); game data never leaves the PC");
 test.use({ launchOptions: { executablePath: config.use?.launchOptions?.executablePath, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] } });
 test.describe.configure({ timeout: 600_000 });
 
@@ -176,7 +178,7 @@ async function fitTile(page: Page, presetView: unknown, tileMask: number[], zoom
 test.describe("real presets (PC only)", () => {
   for (const [p, tile] of PRESETS) {
     test(`${p}: the tile camera fitted to ${tile}, colours, the creator's views, the collarbone`, async ({ page }) => {
-      test.skip(!existsSync(join(SPIKE, "assets", p, "scene.json")), `no ${p} in the spike`);
+      test.skip(!SPIKE || !existsSync(join(SPIKE, "assets", p, "scene.json")), `no ${p} in the spike`);
       mkdirSync(OUT, { recursive: true });
       const { presetView, tileMask, firstFrameMs } = await open(page, p, tile);
       await size(page, TILE[0], TILE[1]);
@@ -219,7 +221,7 @@ test.describe("real presets (PC only)", () => {
   }
 
   test("lighting: one search against the three tiles (tone mapping, exposure, key, ambient, environment)", async ({ browser }) => {
-    test.skip(!process.env.KILN_CHAR3D_SEARCH, "runs when asked: KILN_CHAR3D_SEARCH=1");
+    test.skip(!process.env.KILN_CHAR3D_SEARCH || !PRESETS.every(([p]) => existsSync(join(SPIKE, "assets", p, "scene.json"))), "runs when asked: KILN_CHAR3D_SEARCH=1 (and KILN_CHAR3D_SPIKE with its three presets)");
     mkdirSync(OUT, { recursive: true });
     const views = [];
     for (const [p, tile] of PRESETS) {
@@ -316,11 +318,12 @@ test.describe("real presets (PC only)", () => {
   });
 
   const ART = process.env.KILN_CHAR3D_ART ?? "";
-  const DRAWS = process.env.KILN_CHAR3D_DRAWS ? JSON.parse(readFileSync(process.env.KILN_CHAR3D_DRAWS, "utf8")) as { n: number; id: string; model: any }[] : [];
+  // read only where it is (the PC): a path that isn't there skips these tests instead of failing the whole file
+  const DRAWS = process.env.KILN_CHAR3D_DRAWS && existsSync(process.env.KILN_CHAR3D_DRAWS) ? JSON.parse(readFileSync(process.env.KILN_CHAR3D_DRAWS, "utf8")) as { n: number; id: string; model: any }[] : [];
   for (let n = 1; n <= 25; n++) {
     test(`lane 1's art: creator preset ${n} from format 1 with lane 3's look, next to its tile`, async ({ page }) => {
       const d = DRAWS.find((x) => x.n === n);
-      test.skip(!ART || !d?.model, "needs KILN_CHAR3D_ART and KILN_CHAR3D_DRAWS (real/draws.ts)");
+      test.skip(!ART || !d?.model || !SPIKE, "needs KILN_CHAR3D_ART, KILN_CHAR3D_DRAWS (tests/char3d/real-draws.ts) and KILN_CHAR3D_SPIKE");
       mkdirSync(OUT, { recursive: true });
       const root = resolve(ART);
       const seen = { ktx2: 0, webp: 0, other: 0 };
@@ -394,4 +397,209 @@ test.describe("real presets (PC only)", () => {
       expect(st.parts.length).toBeGreaterThan(8);
     });
   }
+});
+
+// ---- the fidelity test (lane char3d-fidelity) ----
+// All 25 creator presets, each drawn as the launcher draws it (lane 1's art, lane 3's resolver: tests/char3d/real-draws.ts,
+// the view with stage.js LOOK) from the tile camera (presetView framed as the tiles: maths.js tileCamera), and scored
+// against the game's own picture of it: the preset tile of the editor art (looks/preset/<id>.webp, KILN_CHAR3D_TILES).
+// Scores (tests/char3d/fidelity.js): colour (delta E of 8 px cells), SSIM, silhouette IoU; thresholds THRESHOLDS, which the
+// tuned look passes. Artefacts under KILN_CHAR3D_OUT: side-by-side/NN.png (ours | game), fidelity.json, and with
+// KILN_CHAR3D_DEBUGVIEWS (e.g. "albedo,params") the material's debug views, with KILN_CHAR3D_MASKS=1 both masks.
+const TILES = process.env.KILN_CHAR3D_TILES ?? "";
+const DEBUG_VIEWS = (process.env.KILN_CHAR3D_DEBUGVIEWS ?? "").split(",").filter(Boolean);
+const FIDELITY_ONLY = (process.env.KILN_CHAR3D_PRESETS ?? "").split(",").filter(Boolean).map(Number);
+
+type Draw = { n: number; id: string; gender: string; model: any };
+/** The fidelity tests' inputs are all on this machine (the PC): lane 1's art, draws.json and the game's tiles. Anywhere
+ *  else they skip, never fail. */
+const realInputs = () => {
+  const art = process.env.KILN_CHAR3D_ART ?? "", draws = process.env.KILN_CHAR3D_DRAWS ?? "";
+  return !!art && !!draws && !!TILES && existsSync(join(art, "index.json")) && existsSync(draws) && existsSync(TILES);
+};
+const drawsOf = () => JSON.parse(readFileSync(process.env.KILN_CHAR3D_DRAWS!, "utf8")) as Draw[];
+
+/** Serves lane 1's art (/real-client/...) and the game's tiles (/real-tiles/<id>.webp) from the PC's folders. */
+async function serveArt(page: Page, art: string, tiles: string) {
+  const root = resolve(art), troot = resolve(tiles);
+  const seen = { ktx2: 0, webp: 0, other: 0 };
+  await page.route("**/real-client/**", (route) => {
+    const rel = decodeURIComponent(new URL(route.request().url()).pathname).split("/real-client/")[1] ?? "";
+    const file = resolve(root, rel);
+    if (!file.startsWith(root + sep) || !existsSync(file)) return route.fulfill({ status: 404, body: "" });
+    if (rel.endsWith(".ktx2")) seen.ktx2++; else if (rel.endsWith(".webp")) seen.webp++; else seen.other++;
+    return route.fulfill({ status: 200, body: readFileSync(file), contentType: rel.endsWith(".json") ? "application/json" : rel.endsWith(".webp") ? "image/webp" : "application/octet-stream" });
+  });
+  await page.route("**/real-tiles/**", (route) => {
+    const rel = decodeURIComponent(new URL(route.request().url()).pathname).split("/real-tiles/")[1] ?? "";
+    const file = resolve(troot, rel);
+    if (!file.startsWith(troot + sep) || !existsSync(file)) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({ status: 200, body: readFileSync(file), contentType: "image/webp" });
+  });
+  await page.goto("/tests/char3d/page.html");
+  await page.evaluate(async () => {
+    const w = window as any;
+    w.__kit = await import(/* @vite-ignore */ "/tests/char3d/kit.js");
+    w.__fid = await import(/* @vite-ignore */ "/tests/char3d/fidelity.js");
+  });
+  return seen;
+}
+
+/**
+ * In the page: mounts a fresh view over `model`, draws it from `cam` at twice the tile's size, averages it down, and scores
+ * it against the tile at `tileUrl`. Returns the score, the side-by-side picture (a PNG data URL), the first frame's time,
+ * the view's stats and the asked debug views; the view is disposed after.
+ */
+const drawAndScore = (page: Page, a: { model: any; cam: Cam; tileUrl: string; look: any; label: string; debugViews: string[]; masks: boolean; keep?: boolean }) =>
+  page.evaluate(async ({ model, cam, tileUrl, look, label, debugViews, masks, keep }) => {
+    const w = window as any, F = w.__fid;
+    const W = 512, H = 736, T = [256, 368];
+    const host = document.getElementById("host")!;
+    host.style.width = `${W}px`; host.style.height = `${H}px`;
+    w.__cv?.view.dispose();
+    const t0 = performance.now();
+    const cv = w.__kit.mountFixture(host, { base: "/real-client/", index: "index.json", scene: { model, modelState: "ready" }, options: look ? { look } : {} });
+    w.__cv = cv;
+    await cv.ready;
+    const d = cv.view.debug;
+    await d.drawn();  // the whole look on the stage (never a fixed wait: a slow fetch outlasts it)
+    const firstFrameMs = Math.round(performance.now() - t0);
+    cv.view.resize(W, H, 1);
+    d.setCamera(cam);
+    await d.drawn();
+    // our picture and silhouette (the same code as the WebKitGTK harness: fidelity.js readCharacter + scoreDrawing)
+    const t1 = performance.now();
+    const { lit, mask } = F.readCharacter(d, W, H);
+    const drawMs = Math.round(performance.now() - t1);
+    // the game's tile
+    const img = new Image(); img.src = tileUrl; await img.decode();
+    const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const cx = c.getContext("2d", { willReadFrequently: true })!; cx.drawImage(img, 0, 0);
+    const { score, ours, oursMask, game, gameMask } = F.scoreDrawing({ lit, mask, w: W, h: H, k: 2, tile: cx.getImageData(0, 0, c.width, c.height).data, tw: c.width, th: c.height });
+    // ours | game, at twice the tile's size, with the scores above
+    const picture = (px: Uint8ClampedArray, pw: number, ph: number) => { const k = document.createElement("canvas"); k.width = pw; k.height = ph; k.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(px), pw, ph), 0, 0); return k; };
+    const sb = document.createElement("canvas"); sb.width = 2 * W; sb.height = H + 26;
+    const sx = sb.getContext("2d")!;
+    sx.fillStyle = "#111"; sx.fillRect(0, 0, sb.width, sb.height);
+    sx.drawImage(picture(lit, W, H), 0, 26);
+    sx.imageSmoothingQuality = "high"; sx.drawImage(img, W, 26, W, Math.round(H * img.naturalHeight / T[1]));
+    sx.fillStyle = "#ffd36b"; sx.font = "15px sans-serif";
+    sx.fillText(`ours  ${label}`, 8, 18);
+    sx.fillText(`game   colour ${score.colour.toFixed(2)}  ssim ${score.ssim.toFixed(3)}  iou ${score.iou.toFixed(3)}`, W + 8, 18);
+    const out: Record<string, string> = { sideBySide: sb.toDataURL("image/png") };
+    if (masks) {
+      const tint = (px: Uint8ClampedArray, m: Uint8Array) => { const o = new Uint8ClampedArray(px); for (let i = 0; i < m.length; i++) if (!m[i]) { o[i * 4] = o[i * 4] / 4; o[i * 4 + 1] = o[i * 4 + 1] / 4 + 90; o[i * 4 + 2] = o[i * 4 + 2] / 4; } return o; };
+      const mk = document.createElement("canvas"); mk.width = 2 * T[0]; mk.height = T[1];
+      const mx = mk.getContext("2d")!;
+      mx.drawImage(picture(tint(ours, oursMask), T[0], T[1]), 0, 0); mx.drawImage(picture(tint(game, gameMask), T[0], T[1]), T[0], 0);
+      out.masks = mk.toDataURL("image/png");
+    }
+    for (const mode of debugViews) {
+      d.setDebug(mode);
+      out[`debug-${mode}`] = picture(F.flipRows(Uint8Array.from(d.readPixels(0, 0, W, H)), W, H), W, H).toDataURL("image/png");
+    }
+    d.setDebug(null);
+    const st = d.stats();
+    const info = { textures: st.textures, memory: st.memory, programs: st.programs, gpu: st.gpu.renderer, parts: st.parts.map((p: any) => `${p.slot}:${p.meshes.length}`), reports: st.reports };
+    if (!keep) { cv.view.dispose(); w.__cv = null; }
+    return { score, firstFrameMs, drawMs, out, info };
+  }, { ...a, keep: !!a.keep });
+
+const png = (dataUrl: string) => Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+const mean = (v: number[]) => v.reduce((x, y) => x + y, 0) / (v.length || 1);
+
+test.describe("fidelity (PC only)", () => {
+  test("the 25 creator presets against the game's own tiles: colour, SSIM, framing", async ({ page }) => {
+    const ART = process.env.KILN_CHAR3D_ART ?? "";
+    test.skip(!realInputs(), "needs the PC's real art and the game's tiles: KILN_CHAR3D_ART, KILN_CHAR3D_DRAWS (tests/char3d/real-draws.ts) and KILN_CHAR3D_TILES, all present");
+    const DRAWS = drawsOf();
+    test.setTimeout(3_600_000);
+    mkdirSync(join(OUT, "side-by-side"), { recursive: true });
+    if (DEBUG_VIEWS.length) mkdirSync(join(OUT, "debug"), { recursive: true });
+    if (process.env.KILN_CHAR3D_MASKS) mkdirSync(join(OUT, "masks"), { recursive: true });
+    const seen = await serveArt(page, ART, TILES);
+    const raw = JSON.parse(readFileSync(join(ART, "index.json"), "utf8"));
+    const presetView = F.viewOf(raw.views.pregame.presetView);
+    const cam = M.tileCamera(presetView);
+    const rows: Record<string, unknown>[] = [];
+    for (const d of DRAWS.filter((x) => x.model && (!FIDELITY_ONLY.length || FIDELITY_ONLY.includes(x.n))).sort((a, b) => a.n - b.n)) {
+      const nn = String(d.n).padStart(2, "0");
+      expect(existsSync(join(TILES, `${d.id}.webp`)), `the game's tile of preset ${d.n} (${d.id})`).toBe(true);
+      const r = await drawAndScore(page, { model: d.model, cam, tileUrl: `/real-tiles/${d.id}.webp`, look: LOOK, label: `preset ${nn} (${d.gender})`, debugViews: DEBUG_VIEWS, masks: !!process.env.KILN_CHAR3D_MASKS });
+      writeFileSync(join(OUT, "side-by-side", `${nn}.png`), png(r.out.sideBySide));
+      if (r.out.masks) writeFileSync(join(OUT, "masks", `${nn}.png`), png(r.out.masks));
+      for (const m of DEBUG_VIEWS) writeFileSync(join(OUT, "debug", `${nn}-${m}.png`), png(r.out[`debug-${m}`]));
+      rows.push({ n: d.n, id: d.id, gender: d.gender, ...r.score, firstFrameMs: r.firstFrameMs, drawMs: r.drawMs, ...r.info });
+      console.log(`preset ${nn} ${d.gender.padEnd(6)} colour ${r.score.colour.toFixed(2)} ssim ${r.score.ssim.toFixed(3)} iou ${r.score.iou.toFixed(3)} dL ${r.score.dL.toFixed(1)} da ${r.score.da.toFixed(1)} db ${r.score.db.toFixed(1)}`);
+    }
+    const col = rows.map((r) => r.colour as number), ss = rows.map((r) => r.ssim as number), io = rows.map((r) => r.iou as number);
+    const summary = {
+      presets: rows.length, look: LOOK, files: seen,
+      colour: { mean: +mean(col).toFixed(3), worst: Math.max(...col) }, ssim: { mean: +mean(ss).toFixed(4), worst: Math.min(...ss) },
+      iou: { mean: +mean(io).toFixed(4), worst: Math.min(...io) },
+      female: { colour: +mean(rows.filter((r) => r.gender === "female").map((r) => r.colour as number)).toFixed(3), ssim: +mean(rows.filter((r) => r.gender === "female").map((r) => r.ssim as number)).toFixed(4) },
+      male: { colour: +mean(rows.filter((r) => r.gender === "male").map((r) => r.colour as number)).toFixed(3), ssim: +mean(rows.filter((r) => r.gender === "male").map((r) => r.ssim as number)).toFixed(4) },
+      thresholds: FID.THRESHOLDS,
+    };
+    writeFileSync(join(OUT, "fidelity.json"), JSON.stringify({ summary, rows }, null, 1));
+    console.log(`fidelity: colour mean ${summary.colour.mean} worst ${summary.colour.worst}; ssim mean ${summary.ssim.mean} worst ${summary.ssim.worst}; iou mean ${summary.iou.mean} worst ${summary.iou.worst}`);
+    expect(rows.length).toBe(FIDELITY_ONLY.length || 25);
+    if (!FIDELITY_ONLY.length && !LOOK) {  // the shipped look, all 25: the thresholds it was tuned to
+      // every preset and score past its limit, in one message (fidelity.js overLimits)
+      const over: string[] = FID.overLimits(rows);
+      expect(over, `the look is further from the game's tiles than the limits (side-by-side/ has the pictures):\n${over.join("\n")}`).toEqual([]);
+    }
+  });
+});
+
+// The lighting search's input (KILN_CHAR3D_BASIS: a JSON list of {name, patch} LOOK overrides, each one light alone):
+// per preset, the character drawn once per light into a linear float target from the tile camera, plus the game's tile,
+// its mask and our tone-mapped picture under the current LOOK. Light adds up, so out/char3d-fidelity's search
+// (tools/search.py) scores any mix of these lights' colours and strengths, the exposure and the tone curve without
+// drawing again, then the fidelity test above draws the chosen look for real. Raw float32 / uint8 files, PC only.
+test.describe("lighting basis (PC only)", () => {
+  test("each light alone over the 25 creator presets, linear", async ({ page }) => {
+    const ART = process.env.KILN_CHAR3D_ART ?? "";
+    const basisFile = process.env.KILN_CHAR3D_BASIS ?? "";
+    test.skip(!basisFile || !existsSync(basisFile) || !realInputs(), "runs when asked: KILN_CHAR3D_BASIS (with the fidelity test's inputs)");
+    const BASIS = JSON.parse(readFileSync(basisFile, "utf8")) as { name: string; patch: any }[];
+    const DRAWS = drawsOf();
+    test.setTimeout(7_200_000);
+    await serveArt(page, ART, TILES);
+    const raw = JSON.parse(readFileSync(join(ART, "index.json"), "utf8"));
+    const cam = M.tileCamera(F.viewOf(raw.views.pregame.presetView));
+    for (const d of DRAWS.filter((x) => x.model && (!FIDELITY_ONLY.length || FIDELITY_ONLY.includes(x.n))).sort((a, b) => a.n - b.n)) {
+      const nn = String(d.n).padStart(2, "0"), dir = join(OUT, "basis", nn);
+      mkdirSync(dir, { recursive: true });
+      const r = await drawAndScore(page, { model: d.model, cam, tileUrl: `/real-tiles/${d.id}.webp`, look: LOOK, label: nn, debugViews: [], masks: false, keep: true });
+      // the tile, its mask and our picture (top row first, 256 x 368), from the page's fidelity module
+      const fixed = await page.evaluate(async ({ tileUrl }) => {
+        const w = window as any, F = w.__fid, d = w.__cv.view.debug;
+        const img = new Image(); img.src = tileUrl; await img.decode();
+        const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+        const cx = c.getContext("2d", { willReadFrequently: true })!; cx.drawImage(img, 0, 0);
+        const game = F.padTo(cx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, 256, 368);
+        const ours = F.downsample(F.flipRows(Uint8Array.from(d.readPixels(0, 0, 512, 736)), 512, 736), 512, 736, 2);
+        const b64 = (u8: Uint8Array) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+        return { game: b64(new Uint8Array(game.buffer)), mask: b64(F.tileMask(game, 256, 368)), ours: b64(new Uint8Array(ours.buffer)) };
+      }, { tileUrl: `/real-tiles/${d.id}.webp` });
+      writeFileSync(join(dir, "game.u8"), Buffer.from(fixed.game, "base64"));
+      writeFileSync(join(dir, "gamemask.u8"), Buffer.from(fixed.mask, "base64"));
+      writeFileSync(join(dir, "ours.u8"), Buffer.from(fixed.ours, "base64"));
+      for (const b of BASIS) {
+        const f32 = await page.evaluate(({ patch }) => {
+          const w = window as any, d = w.__cv.view.debug;
+          d.setLook(patch);
+          const px: Float32Array = w.__kit.renderLinear(d, 512, 736, 2);
+          const u8 = new Uint8Array(px.buffer);
+          let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+          return btoa(s);
+        }, { patch: b.patch });
+        writeFileSync(join(dir, `${b.name}.f32`), Buffer.from(f32, "base64"));
+      }
+      await page.evaluate(() => { const w = window as any; w.__cv.view.dispose(); w.__cv = null; });
+      writeFileSync(join(dir, "meta.json"), JSON.stringify({ n: d.n, id: d.id, gender: d.gender, size: [256, 368], score: r.score, bases: BASIS.map((b) => b.name), look: LOOK }));
+      console.log(`basis ${nn}: ${BASIS.length} lights`);
+    }
+  });
 });
