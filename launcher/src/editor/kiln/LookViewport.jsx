@@ -366,8 +366,11 @@ export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles
   const drag = React.useRef(null);
   const status = useStatus(r);
   const [reports, setReports] = React.useState(null);
-  // a failure holds for its renderer while the status stays the same (new art, the game closing: mount again)
-  const broke = failed && failed.r === r && failed.state === status.state ? failed : null;
+  // a failure holds for its renderer while the status and the loaded art stay the same (the game closing, new art or
+  // mods: mount again). The art matters on its own: when an extraction ends, its task leaves the feed before the new
+  // status comes, so the view may fail once more over the old art with the status already "ready"
+  const artSeen = React.useSyncExternalStore(subscribeLookData, lookData);
+  const broke = failed && failed.r === r && failed.state === status.state && failed.art === artSeen ? failed : null;
   const live = r && !broke && status.draw ? r : null;
   React.useEffect(() => { onRenderer?.(live ? live.name : 'placeholder'); }, [live, onRenderer]);
   const data = useLookData(!!live);
@@ -380,11 +383,13 @@ export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles
   const scene = React.useMemo(() => ({ ...steady, view, yaw, model, modelState }), [steady, view, yaw, model, modelState]);
   const stateNow = React.useRef(status.state);
   stateNow.current = status.state;
+  const artNow = React.useRef(artSeen);
+  artNow.current = artSeen;
   const [waiting, setWaiting] = React.useState(null);
   const fail = React.useCallback((e) => {
     // eslint-disable-next-line no-console
     console.warn(`Character preview "${r?.name}" failed; showing the drawn figure.`, e);
-    setFailed({ r, state: stateNow.current, error: e });
+    setFailed({ r, state: stateNow.current, art: artNow.current, error: e });
     setReady(null);
     setWaiting(null);
     setReports(null);
