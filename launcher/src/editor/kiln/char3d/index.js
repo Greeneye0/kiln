@@ -99,7 +99,7 @@ export function characterViewRenderer(options = {}) {
           ctx.fail(e);
         }
       }, (e) => { if (!dead) ctx.fail(Object.assign(e instanceof Error ? e : new Error(String(e)), { code: e?.code ?? 'load' })); });
-      return {
+      const handle = {
         update: (s) => call('update', s),
         resize: (w, h, dpr) => call('resize', w, h, dpr),
         active: (on) => call('active', on),
@@ -107,6 +107,9 @@ export function characterViewRenderer(options = {}) {
         /** The view's test and diagnostics hooks once it has loaded (CharacterView.js `debug`). */
         get debug() { return inst?.debug ?? null; },
       };
+      // dev builds: the look editor's tests reach the view through its element (never in a release build)
+      if (import.meta.env?.DEV) host.__char3d = handle;
+      return handle;
     },
   };
 }

@@ -1418,8 +1418,11 @@ fn extract_editor_task(app: &AppHandle) -> Result<super::TaskId, Error> {
 }
 
 /// The 3D character preview's art from the client ("Prepare character art"; FORMAT: docs/kiln/launcher/character-art.md).
+/// Refused while Steam updates the game or the game runs (it reads the whole archive: nothing of that while playing;
+/// the launcher's GameArtAuto starts it again after the game).
 fn extract_character_task(app: &AppHandle, game: kiln_manage::game::GameInstall) -> Result<super::TaskId, Error> {
     refuse_steam_updating(&game)?;
+    crate::state::refuse_running(&game)?;
     let dest = crate::state::dirs()?.root.join("character-assets");
     Ok(spawn_task(app, "app_assets_import", "Prepare character art".into(), move |p| {
         let info = kiln_manage::gameart::extract_character(&game.path, &dest, &Default::default(), game.build_id.clone(), p)

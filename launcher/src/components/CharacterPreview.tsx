@@ -13,8 +13,11 @@ import * as api from "../api/commands";
 import type { KilnError } from "../api/commands";
 import { useAppInfo } from "../api/hooks";
 import { t } from "../i18n";
+// @ts-ignore The editor's JavaScript.
 import { artSource, registerCharacterView } from "../editor/kiln/char3d/index.js";
+// @ts-ignore The editor's JavaScript.
 import { previewState } from "../editor/kiln/char3d/preview-state.js";
+// @ts-ignore The editor's JavaScript.
 import { lookData, resetLookData } from "../editor/kiln/look-parts.js";
 import { useGameActive } from "../shell/gameActive";
 import { toast } from "../ui";
@@ -29,7 +32,7 @@ export interface PreviewStatus {
 }
 
 // ---- the status store LookViewport.jsx reads (the renderer's `status`) ----
-let current: PreviewStatus = previewState({});
+let current: PreviewStatus = previewState({}) as PreviewStatus;
 const subs = new Set<() => void>();
 let actor: ((action: string) => void) | null = null;
 const same = (a: PreviewStatus, b: PreviewStatus) =>
@@ -81,7 +84,7 @@ export function useCharacterPreview() {
   const deck = path.startsWith("/deck");
   useEffect(hold, []);
   const art = st?.character;
-  const next = previewState({
+  const next: PreviewStatus = previewState({
     platform: info?.platform ?? null,
     gameActive: game,
     noWebgl: !!info?.noWebgl,

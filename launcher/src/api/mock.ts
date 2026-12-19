@@ -2509,7 +2509,7 @@ const handlers: Record<string, Handler> = {
       if (!assets.character?.canExtract) reject("not_found", "No Enshrouded client found. Add it in Settings → Games.");
       if (assets.character.task && tasks.get(assets.character.task)?.state === "running") return assets.character.task;
       const id = startTask("app_assets_import", "Prepare character art", ["Reading the game's archives", "Character models", "Textures", "Colours and pose"],
-        () => { assets.character = { ...charReady(), task: null }; return clone(assets); });
+        () => { assets.character = { ...charReady(), task: null }; return clone(assets); }, 700);
       assets.character = { ...assets.character, task: id };
       return id;
     }

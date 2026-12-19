@@ -131,7 +131,7 @@ test("Settings > Advanced > Game art lists the 3D character's art: its state, bu
   expect(html).toContain("1,243 models");
   expect(html).toContain("2,617 textures");
   expect(html).toContain("2 parts could not be read");
-  expect(renderArt({ ...root, character: outdated })).toMatch(/3D character<\/span><span[^>]*>updating/);
+  expect(renderArt({ ...root, character: outdated })).toMatch(/3D character<\/span><span[^>]*>Updating</);
   expect(renderArt({ ...root, character: noClient })).toContain("No Enshrouded client found");
   // an older backend without the kind: no row
   expect(renderArt(root)).not.toContain("3D character");
