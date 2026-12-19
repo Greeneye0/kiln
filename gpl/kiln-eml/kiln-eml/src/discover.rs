@@ -827,11 +827,86 @@ pub fn validate_path(path: &Utf8Path, roots: &[Utf8PathBuf]) -> Result<(), Strin
     Err(error)
 }
 
-fn manifest(text: &str, flame: bool, extended: Option<&str>) -> Result<ModManifest, String> {
+/// Why a mod.json of EMF's is skipped.
+const EMF_MOD: &str = "an EMF mod (mod.json names a dll/main or an EMF API version)";
+/// Why a Greeneye Loader mod is skipped (its mod.json names a `dll` as EMF's may).
+const GREENEYE_MOD: &str = "a Greeneye Loader mod (its DLL exports GreeneyeModStart), not an EML mod: Kiln runs it with \
+    kiln-greeneye from the greeneye folder (greeneye/<mod>/)";
+/// A Greeneye Loader mod's entry point (the launcher's Library tells the engines apart by it: kiln-manage engines.rs
+/// `GREENEYE_MOD_EXPORT`).
+const GREENEYE_MOD_EXPORT: &str = "GreeneyeModStart";
+/// A mod DLL larger than this is not read for its exports.
+const MAX_DLL_READ: u64 = 64 * 1024 * 1024;
+
+/// The names a PE image (a DLL) exports, from its export directory. None: `data` is no PE image, or one whose export
+/// directory cannot be read. Nothing is loaded or run.
+fn pe_exports(data: &[u8]) -> Option<Vec<String>> {
+    let u16_at = |o: usize| data.get(o..o.checked_add(2)?).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
+    let u32_at = |o: usize| data.get(o..o.checked_add(4)?).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    if data.get(..2)? != b"MZ" {
+        return None;
+    }
+    let pe = u32_at(0x3c)?;
+    if data.get(pe..pe.checked_add(4)?)? != b"PE\0\0" {
+        return None;
+    }
+    let coff = pe + 4;
+    let (sections, opt_size) = (u16_at(coff + 2)?, u16_at(coff + 16)?);
+    let opt = coff + 20;
+    let (count_at, dirs) = match u16_at(opt)? {
+        0x20b => (opt + 108, opt + 112), // PE32+
+        0x10b => (opt + 92, opt + 96),   // PE32
+        _ => return None,
+    };
+    let export_rva = if u32_at(count_at)? == 0 { 0 } else { u32_at(dirs)? };
+    if export_rva == 0 {
+        return Some(Vec::new());
+    }
+    // (virtual address, size, file offset) of each section
+    let spans = (0..sections.min(96))
+        .map(|i| {
+            let s = opt + opt_size + 40 * i;
+            Some((u32_at(s + 12)?, u32_at(s + 8)?.max(u32_at(s + 16)?), u32_at(s + 20)?))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let at = |rva: usize| spans.iter().find(|(va, size, _)| *va <= rva && rva - va < *size).map(|(va, _, raw)| raw + (rva - va));
+    let dir = at(export_rva)?;
+    let count = u32_at(dir + 24)?.min(65536);
+    let names = if count > 0 { at(u32_at(dir + 32)?)? } else { 0 };
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let rest = data.get(at(u32_at(names + 4 * i)?)?..)?;
+        let end = rest.iter().take(1024).position(|&b| b == 0)?;
+        out.push(String::from_utf8_lossy(&rest[..end]).into_owned());
+    }
+    Some(out)
+}
+
+/// The file a mod.json's `dll` names, relative to the mod (`/`), or None when it would leave the mod.
+fn dll_name(raw: &serde_json::Value) -> Option<String> {
+    let name = raw.get("dll")?.as_str()?.trim().replace('\\', "/");
+    let ok = !name.is_empty()
+        && !name.starts_with('/')
+        && !name.contains(':')
+        && name.split('/').all(|p| !p.is_empty() && p != "." && p != "..");
+    ok.then_some(name)
+}
+
+/// `dll(name)`: the bytes of a file of the mod (None: none, or too large to read).
+fn manifest(text: &str, flame: bool, extended: Option<&str>, dll: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<ModManifest, String> {
     if flame { return Err("a Flame mod (flame.json)".into()); }
     let raw: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("mod.json: {e}"))?;
-    if ["dll", "emf", "emfMin", "emf_api", "main"].iter().any(|k| raw.get(*k).is_some()) {
-        return Err("an EMF mod (mod.json names a dll/main or an EMF API version)".into());
+    if ["emf", "emfMin", "emf_api", "main"].iter().any(|k| raw.get(*k).is_some()) {
+        return Err(EMF_MOD.into());
+    }
+    if raw.get("dll").is_some() {
+        // Greeneye Loader's mod.json names its DLL too (and no EMF API version, no main): the DLL tells the two apart,
+        // as in the launcher's Library. Either way it is no EML mod.
+        let greeneye = dll_name(&raw)
+            .and_then(|n| dll(&n))
+            .and_then(|b| pe_exports(&b))
+            .is_some_and(|e| e.iter().any(|n| n == GREENEYE_MOD_EXPORT));
+        return Err(if greeneye { GREENEYE_MOD } else { EMF_MOD }.into());
     }
     if let Some(text) = extended {
         let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("extended.mod.json: {e}"))?;
@@ -875,7 +950,12 @@ pub fn classify(path: &Utf8Path) -> Result<ModManifest, String> {
         let extended = if has("extended.mod.json") {
             Some(text(&path.join("extended.mod.json"))?)
         } else { None };
-        let manifest = manifest(&manifest_text, has("flame.json"), extended.as_deref())?;
+        let mut dll = |name: &str| -> Option<Vec<u8>> {
+            let p = path.join(name);
+            let meta = std::fs::symlink_metadata(&p).ok()?;
+            (meta.is_file() && meta.len() <= MAX_DLL_READ).then(|| std::fs::read(&p).ok()).flatten()
+        };
+        let manifest = manifest(&manifest_text, has("flame.json"), extended.as_deref(), &mut dll)?;
         if !has("src/mod.lua") {
             return Err("no src/mod.lua".into());
         }
@@ -903,7 +983,16 @@ pub fn classify(path: &Utf8Path) -> Result<ModManifest, String> {
         let t = text(&mut zip, "mod.json")?;
         let flame = zip.by_name("flame.json").is_ok();
         let extended = if zip.by_name("extended.mod.json").is_ok() { Some(text(&mut zip, "extended.mod.json")?) } else { None };
-        let manifest = manifest(&t, flame, extended.as_deref())?;
+        let mut dll = |name: &str| -> Option<Vec<u8>> {
+            let mut f = zip.by_name(name).ok()?;
+            if f.size() > MAX_DLL_READ {
+                return None;
+            }
+            let mut out = Vec::new();
+            f.by_ref().take(MAX_DLL_READ + 1).read_to_end(&mut out).ok()?;
+            Some(out)
+        };
+        let manifest = manifest(&t, flame, extended.as_deref(), &mut dll)?;
         if zip.by_name("src/mod.lua").is_err() {
             return Err("no src/mod.lua in the zip".into());
         }
@@ -1072,6 +1161,84 @@ mod tests {
         let huge = eml_mod(&d, "huge", "huge");
         std::fs::write(huge.join("mod.json"), vec![b' '; 1024 * 1024 + 1]).unwrap();
         assert!(classify(&huge).unwrap_err().contains("exceeds 1 MiB"));
+    }
+
+    /// A PE32+ image (no code) whose export directory names `exports`: what the export reader sees in a real DLL.
+    pub(super) fn test_dll(exports: &[&str]) -> Vec<u8> {
+        let mut b = vec![0u8; 0x200];
+        b[..2].copy_from_slice(b"MZ");
+        b[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        b[0x40..0x44].copy_from_slice(b"PE\0\0");
+        let (coff, opt) = (0x44usize, 0x58usize);
+        b[coff..coff + 2].copy_from_slice(&0x8664u16.to_le_bytes());
+        b[coff + 2..coff + 4].copy_from_slice(&1u16.to_le_bytes());
+        b[coff + 16..coff + 18].copy_from_slice(&240u16.to_le_bytes());
+        b[opt..opt + 2].copy_from_slice(&0x20bu16.to_le_bytes());
+        b[opt + 108..opt + 112].copy_from_slice(&16u32.to_le_bytes());
+        b[opt + 112..opt + 116].copy_from_slice(&0x1000u32.to_le_bytes());
+        // the section: the export directory (40 bytes), its name table, the names
+        let mut sec = vec![0u8; 40];
+        sec[24..28].copy_from_slice(&(exports.len() as u32).to_le_bytes());
+        sec[32..36].copy_from_slice(&(0x1000u32 + 40).to_le_bytes());
+        let mut strings = Vec::new();
+        let names_at = 40 + 4 * exports.len();
+        for e in exports {
+            sec.extend_from_slice(&(0x1000u32 + (names_at + strings.len()) as u32).to_le_bytes());
+            strings.extend_from_slice(e.as_bytes());
+            strings.push(0);
+        }
+        sec.extend_from_slice(&strings);
+        let s = opt + 240;
+        b[s..s + 6].copy_from_slice(b".edata");
+        b[s + 8..s + 12].copy_from_slice(&(sec.len() as u32).to_le_bytes());
+        b[s + 12..s + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+        b[s + 16..s + 20].copy_from_slice(&(sec.len() as u32).to_le_bytes());
+        b[s + 20..s + 24].copy_from_slice(&0x200u32.to_le_bytes());
+        b.extend_from_slice(&sec);
+        b
+    }
+
+    /// A Greeneye Loader mod (mod.json with a `dll`, its DLL exporting GreeneyeModStart: the Universal zips'
+    /// `greeneye/<id>/`) is skipped as Greeneye's, not EMF's; an EMF mod stays EMF's, by its API version or by a `dll`
+    /// whose DLL is no Greeneye mod. A folder and a zip read alike.
+    #[test]
+    fn greeneye_mods_are_not_called_emf_mods() {
+        assert_eq!(pe_exports(&test_dll(&["GreeneyeModStart", "Other"])).unwrap(), vec!["GreeneyeModStart", "Other"]);
+        assert_eq!(pe_exports(&test_dll(&[])).unwrap(), Vec::<String>::new());
+        assert!(pe_exports(b"MZ not a PE").is_none());
+        assert!(pe_exports(&test_dll(&["x"])[..0x150]).is_none(), "cut short");
+        let d = tmp("greeneye");
+        let greeneye = br#"{"id":"deshrouded","name":"Deshrouded","version":"1.0.7","dll":"deshrouded.dll","side":"both","api":2}"#;
+        let ge = d.join("deshrouded");
+        std::fs::create_dir_all(&ge).unwrap();
+        std::fs::write(ge.join("mod.json"), greeneye).unwrap();
+        std::fs::write(ge.join("deshrouded.dll"), test_dll(&["GreeneyeModStart"])).unwrap();
+        assert_eq!(classify(&ge).unwrap_err(), GREENEYE_MOD);
+        // its DLL missing, or one that is no Greeneye mod: EMF's reason, as before
+        std::fs::remove_file(ge.join("deshrouded.dll")).unwrap();
+        assert_eq!(classify(&ge).unwrap_err(), EMF_MOD);
+        std::fs::write(ge.join("deshrouded.dll"), test_dll(&["emf_mod_load"])).unwrap();
+        assert_eq!(classify(&ge).unwrap_err(), EMF_MOD);
+        // an EMF mod with a Greeneye-looking DLL still names its EMF API version: EMF's
+        let emf = d.join("emf");
+        std::fs::create_dir_all(&emf).unwrap();
+        std::fs::write(emf.join("mod.json"), r#"{"id":"x","name":"x","version":"1.0.0","dll":"x.dll","emf":21}"#).unwrap();
+        std::fs::write(emf.join("x.dll"), test_dll(&["GreeneyeModStart"])).unwrap();
+        assert_eq!(classify(&emf).unwrap_err(), EMF_MOD);
+        // a dll outside the mod is not read
+        std::fs::write(d.join("outside.dll"), test_dll(&["GreeneyeModStart"])).unwrap();
+        std::fs::write(ge.join("mod.json"), r#"{"id":"o","name":"o","version":"1.0.0","dll":"../outside.dll"}"#).unwrap();
+        assert_eq!(classify(&ge).unwrap_err(), EMF_MOD);
+        // the launcher's upload of a Library entry: a zip with the mod at its root
+        let z = d.join("deshrouded.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&z).unwrap());
+        w.start_file("mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, greeneye).unwrap();
+        w.start_file("deshrouded.dll", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, &test_dll(&["GreeneyeModStart"])).unwrap();
+        w.finish().unwrap();
+        assert_eq!(classify(&z).unwrap_err(), GREENEYE_MOD);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
