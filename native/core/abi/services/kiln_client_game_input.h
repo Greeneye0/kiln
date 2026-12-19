@@ -108,11 +108,13 @@
  * player does); a later step's stick wins. Its row is client.game_input_stick (sigdb client.movement_input).
  * At each sample Kiln writes what the subscribers and repeats asked, then the plays (each over the families of the
  * actions it is playing), then the holds' releases (a hold wins: a play's step of an action a hold releases is refused
- * BLOCKED). The stale press guard covers plays too: when the game skips its writer for a step, Kiln's down bits, stick
- * and selection are taken back out of that message, and the play's steps that were down end REFUSED SKIPPED. Nothing a
- * play does stays behind: a closed gate, the end of the client session, a new local player, unsubscribe and a revoked
- * owner end every step (a down action goes up at once: Kiln stops writing it). A play counts toward the 64
- * subscriptions and keeps up to KILN_GAME_PLAY_MAX_STEPS unfinished steps.
+ * BLOCKED). Two plays of one action at one sample are two keys bound to it: down while either keeps it down (each adds
+ * its own hold bits); the other's up sample then writes nothing and its step is refused CHANGED, as is a SELECT whose
+ * selection a later play's SELECT replaced. The stale press guard covers plays too: when the game skips its writer for
+ * a step, Kiln's down bits, stick and selection are taken back out of that message, and the play's steps that were down
+ * end REFUSED SKIPPED. Nothing a play does stays behind: a closed gate, the end of the client session, a new local
+ * player, unsubscribe and a revoked owner end every step (a down action goes up at once: Kiln stops writing it). A play
+ * counts toward the 64 subscriptions and keeps up to KILN_GAME_PLAY_MAX_STEPS unfinished steps.
  * The result (KilnGameInputResult): ACCEPTED when the step's last sample was written and the game's input message for
  * that sample copied it unchanged (KILN_GAME_RESULT_UNCHECKED: that message was not seen, the next sample came first);
  * else REFUSED and why (KILN_GAME_REFUSED_*), with the gate of the sample that decided it.
@@ -206,7 +208,9 @@ enum {
     KILN_GAME_REFUSED_GATE = 1,        /* a gate is closed (result.gate says which; UNFOCUSED without the play's flag) */
     KILN_GAME_REFUSED_SKIPPED = 2,     /* a sample of it was not written (the game skipped its writer, or Kiln's list
                                         * was busy): the game saw the action go up early */
-    KILN_GAME_REFUSED_CHANGED = 3,     /* the input message did not copy what Kiln wrote: the record changed under it */
+    KILN_GAME_REFUSED_CHANGED = 3,     /* the game did not get what the step asked for: the record changed under it before
+                                        * the input message copied it, or another play kept the action down (or chose
+                                        * another slot) at that sample */
     KILN_GAME_REFUSED_NO_PLAYER = 4,   /* no local player in a live client session, or it changed */
     KILN_GAME_REFUSED_WORLD_ENDED = 5, /* the client session ended */
     KILN_GAME_REFUSED_ENDED = 6,       /* the play ended (unsubscribe) first */

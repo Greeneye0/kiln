@@ -395,7 +395,7 @@ struct Pending {
     KilnHandle play = 0;
     void* user = nullptr;
     KilnGameInputResult r{};
-    uint64_t mask = 0, expect = 0;  // the action's digitalInput bits as Kiln wrote them
+    uint64_t mask = 0, expect = 0;  // the action's digitalInput bits, and what the step asked for in them
     bool select = false;            // SELECT: the selection as Kiln wrote it
     uint16_t selection = 0;
 };
@@ -452,15 +452,17 @@ void refuse_locked(Slot& slot, uint32_t i, uint32_t reason, uint32_t gate_now, u
     deliver_locked(slot, result_of(st, KILN_GAME_RESULT_REFUSED, reason, gate_now, seq), st.user);
 }
 
-// Its last sample is written: pending until the input message of that sample (or the next sample) decides it.
-void accept_locked(Slot& slot, uint32_t i, uint32_t gate_now, uint64_t seq, uint64_t mask, bool select,
+// Its last sample is written: pending until the input message of that sample (or the next sample) decides it. `mask` the
+// action's bits and `want` what this step asked for in them (or the selection it asked for): the sample's own word may
+// hold another play's (observe refuses it CHANGED at once then), the message's another change.
+void accept_locked(Slot& slot, uint32_t i, uint32_t gate_now, uint64_t seq, uint64_t mask, uint64_t want, bool select,
                    uint16_t selection) {
     Play& p = slot.play;
     const PlayStep st = p.steps[i];
     remove_step(p, i);
     let_go(p, st);
     if (slot.silent) return;
-    Pending e{slot.handle, st.user, result_of(st, KILN_GAME_RESULT_ACCEPTED, 0, gate_now, seq), mask, 0, select, selection};
+    Pending e{slot.handle, st.user, result_of(st, KILN_GAME_RESULT_ACCEPTED, 0, gate_now, seq), mask, want, select, selection};
     if (g_pending_n < kMaxPending) {
         g_pending[g_pending_n++] = e;
         return;
@@ -536,7 +538,8 @@ struct Frame {
     float stick_xy[2] = {};
     bool select = false;
     uint16_t selection = 0;
-    bool down = false;  // a play keeps an action down at this sample
+    bool down = false;   // a play keeps an action down at this sample
+    uint32_t downs = 0;  // ... and which (down wins: another play's up sample of one of them writes nothing)
 };
 
 void mark(PlayStep& st, const KilnGameInputSample& s) {
@@ -548,22 +551,29 @@ void mark(PlayStep& st, const KilnGameInputSample& s) {
     st.last_step = s.step;
 }
 
-void put(Frame& f, uint32_t a, uint64_t bits) {
-    f.clear |= f.l->family[a];
-    f.set = (f.set & ~f.l->family[a]) | bits;
-}
-// Down: the action's down bits, and its Hold bits once it has been down longer than the game's hold time.
-void put_down(Frame& f, const Channel& c, uint32_t a) {
+// Two plays of one action at one sample are two keys bound to it, as the game's mapper sees them: down while either is
+// down (down wins over the other's up sample, which then writes nothing), each adding its own hold bits.
+// Down: the action's down bits, and its Hold bits once it has been down longer than the game's hold time. The bits this
+// step asked for.
+uint64_t put_down(Frame& f, const Channel& c, uint32_t a) {
     uint64_t bits = f.l->down[a];
     if (f.now - c.since > f.l->hold_ns[a]) bits |= f.l->hold_bits[a];
-    put(f, a, bits);
+    const uint64_t family = f.l->family[a];
+    f.clear |= family;
+    f.set = (f.downs & (1u << a)) ? f.set | bits : (f.set & ~family) | bits;
+    f.downs |= 1u << a;
     f.down = true;
+    return bits;
 }
-// Up: its Release bits, and its Tap bits when it was down no longer than the game's tap time.
-void put_up(Frame& f, const Channel& c, uint32_t a) {
+// Up: its Release bits, and its Tap bits when it was down no longer than the game's tap time. The bits this step asked
+// for (another play keeping the action down at this sample wins: nothing is written for it).
+uint64_t put_up(Frame& f, const Channel& c, uint32_t a) {
     uint64_t bits = f.l->up_bits[a];
     if (f.now - c.since <= f.l->tap_ns[a]) bits |= f.l->tap_bits[a];
-    put(f, a, bits);
+    const uint64_t family = f.l->family[a];
+    f.clear |= family;
+    if (!(f.downs & (1u << a))) f.set = (f.set & ~family) | bits;
+    return bits;
 }
 void put_stick(Frame& f, const PlayStep& st) {
     if (!(st.step.flags & KILN_GAME_STEP_STICK)) return;
@@ -619,7 +629,7 @@ void run_play_locked(Slot& slot, Frame& f) {
             f.selection = selection_of(st.step);
             mark(st, s);
             busy[ch] = true;
-            accept_locked(slot, i, gate_now, seq, 0, true, f.selection);
+            accept_locked(slot, i, gate_now, seq, 0, 0, true, f.selection);
             continue;
         }
         const uint32_t a = st.step.action;
@@ -633,7 +643,7 @@ void run_play_locked(Slot& slot, Frame& f) {
                 refuse_locked(slot, i, KILN_GAME_REFUSED_NOT_DOWN, gate_now, seq);
                 continue;
             }
-            put_up(f, c, a);
+            const uint64_t up = put_up(f, c, a);
             mark(st, s);
             busy[a] = true;
             const uint32_t holder = c.holder;
@@ -641,10 +651,10 @@ void run_play_locked(Slot& slot, Frame& f) {
             c.written = true;
             if (const uint32_t j = index_of(p, holder); j != UINT32_MAX) {  // the HOLD it ends: queued before it
                 mark(p.steps[j], s);
-                accept_locked(slot, j, gate_now, seq, f.l->family[a], false, 0);
+                accept_locked(slot, j, gate_now, seq, f.l->family[a], up, false, 0);
                 if (j < i) --i;
             }
-            accept_locked(slot, i, gate_now, seq, f.l->family[a], false, 0);
+            accept_locked(slot, i, gate_now, seq, f.l->family[a], up, false, 0);
             continue;
         }
         // PRESS or HOLD
@@ -673,11 +683,11 @@ void run_play_locked(Slot& slot, Frame& f) {
             ++i;
             continue;
         }
-        put_up(f, c, a);  // the PRESS's up sample
+        const uint64_t up = put_up(f, c, a);  // the PRESS's up sample
         mark(st, s);
         c = Channel{};
         c.written = true;
-        accept_locked(slot, i, gate_now, seq, f.l->family[a], false, 0);
+        accept_locked(slot, i, gate_now, seq, f.l->family[a], up, false, 0);
     }
     // the actions the play's HOLDs keep down
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT && !slot.dead; ++a) {
@@ -1007,7 +1017,25 @@ void observe(const Observation& o, const Game& g) {
         run_play_locked(sl, f);
     }
     written = (written & ~f.clear) | f.set;
-    for (uint32_t i = pending_from; i < g_pending_n; ++i) g_pending[i].expect = written & g_pending[i].mask;
+    // this sample's accepted steps that another play's won over (its down over their up sample, a later selection):
+    // the game gets what they asked for neither now nor in the message, so they are refused CHANGED at once
+    {
+        uint32_t kept = pending_from;
+        const uint32_t made = g_pending_n;  // nothing adds to it during the calls (only run_play_locked does)
+        for (uint32_t i = pending_from; i < made; ++i) {
+            Pending e = g_pending[i];
+            g_pending[i] = Pending{};
+            if (e.select ? f.selection == e.selection : (written & e.mask) == e.expect) {
+                g_pending[kept++] = e;
+                continue;
+            }
+            e.r.status = KILN_GAME_RESULT_REFUSED;
+            e.r.reason = KILN_GAME_REFUSED_CHANGED;
+            g_refused.fetch_add(1, std::memory_order_relaxed);
+            if (Slot* sl = find_locked(e.play)) deliver_locked(*sl, e.r, e.user);
+        }
+        g_pending_n = kept;
+    }
 
     Guard guard{o.record, o.entity, o.session, o.version, written, written & ~digital};
     bool fault = false;

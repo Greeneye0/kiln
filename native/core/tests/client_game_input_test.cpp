@@ -1417,6 +1417,90 @@ void test_play_select() {
     gi::unsubscribe(play);
 }
 
+// Two plays of one action are two keys bound to it: down wins over the other's up sample, which is refused CHANGED.
+void test_play_two() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    for (int order = 0; order < 2; ++order) {  // the holding play's slot first, then the pressing play's first
+        g_done = Done{};
+        KilnHandle first = new_play(), second = new_play();
+        const KilnHandle holder = order ? second : first, presser = order ? first : second;
+        const std::string tag = order ? " (presser first)" : " (holder first)";
+        queue(holder, step_of(KILN_GAME_STEP_HOLD, P), 1);
+        queue(presser, step_of(KILN_GAME_STEP_PRESS, P), 2);
+        g_game->set_digital(0);
+        visit();
+        check(g_game->digital() == kPrimaryDown, ("two: both down" + tag).c_str(), hex(g_game->digital()));
+        message_now();
+        advance_ms(16);
+        g_game->set_digital(0);
+        visit();
+        check(g_game->digital() == kPrimaryDown, ("two: the press's up sample writes nothing: the hold keeps it down" + tag).c_str(),
+              hex(g_game->digital()));
+        check(g_done.results.size() == 1 && g_done.tags[0] == 2 && g_done.results[0].status == KILN_GAME_RESULT_REFUSED &&
+                  g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED,
+              ("two: the press is refused CHANGED at once" + tag).c_str(),
+              g_done.results.empty() ? "" : result_text(g_done.results[0]));
+        message_now();
+        check(g_done.results.size() == 1, ("two: the hold goes on" + tag).c_str());
+        queue(holder, step_of(KILN_GAME_STEP_RELEASE, P), 3);
+        g_game->set_digital(0);
+        visit();
+        check(g_game->digital() == (B(1) | B(3)), ("two: the hold's release: up, as one key" + tag).c_str(), hex(g_game->digital()));
+        message_now();
+        check(g_done.results.size() == 3 && g_done.tags[1] == 1 && g_done.tags[2] == 3 &&
+                  g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED && g_done.results[2].status == KILN_GAME_RESULT_ACCEPTED,
+              ("two: the hold and its release ACCEPTED" + tag).c_str());
+        gi::unsubscribe(first);
+        gi::unsubscribe(second);
+    }
+    // two holds: down while either is; each adds its own hold bits; the first let go is CHANGED, the last ACCEPTED
+    g_done = Done{};
+    const KilnHandle a = new_play(), b = new_play();
+    queue(a, step_of(KILN_GAME_STEP_HOLD, P), 1);
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    advance_ms(300);
+    queue(b, step_of(KILN_GAME_STEP_HOLD, P), 2);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == (kPrimaryDown | B(2)), "two holds: the older one's MainhandAction_Hold stays",
+          hex(g_game->digital()));
+    message_now();
+    queue(a, step_of(KILN_GAME_STEP_RELEASE, P), 3);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == kPrimaryDown, "two holds: one let go, the other keeps it down (its own bits only)",
+          hex(g_game->digital()));
+    check(g_done.results.size() == 2 && g_done.tags[0] == 1 && g_done.tags[1] == 3 &&
+              g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED && g_done.results[1].reason == KILN_GAME_REFUSED_CHANGED,
+          "two holds: the hold let go and its release: CHANGED (the game saw no release)");
+    queue(b, step_of(KILN_GAME_STEP_RELEASE, P), 4);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == (B(1) | B(3)), "two holds: the last let go: up", hex(g_game->digital()));
+    message_now();
+    check(g_done.results.size() == 4 && g_done.results[2].status == KILN_GAME_RESULT_ACCEPTED &&
+              g_done.results[3].status == KILN_GAME_RESULT_ACCEPTED,
+          "two holds: the last hold and its release ACCEPTED");
+    // two selections at one sample: the later play's is written, the other's CHANGED
+    g_done = Done{};
+    queue(a, select_of(1, false), 5);
+    queue(b, select_of(4, false), 6);
+    g_game->select(0, 0);
+    visit();
+    check(g_game->record[0x5a4] == 1 && g_game->record[0x5a5] == 4, "two selects: the later play's slot");
+    check(g_done.results.size() == 1 && g_done.tags[0] == 5 && g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED,
+          "two selects: the replaced one CHANGED at once");
+    message_now();
+    check(g_done.results.size() == 2 && g_done.tags[1] == 6 && g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED,
+          "two selects: the written one ACCEPTED");
+    gi::unsubscribe(a);
+    gi::unsubscribe(b);
+}
+
 void test_play_gates() {
     bound_play();
     g_done = Done{};
@@ -1685,6 +1769,7 @@ int main() {
     test_play_hold();
     test_play_stick();
     test_play_select();
+    test_play_two();
     test_play_gates();
     test_play_results();
     test_play_reentry();
