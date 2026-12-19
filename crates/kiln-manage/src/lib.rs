@@ -226,6 +226,9 @@ pub mod vendor;
 pub mod community;
 #[cfg(all(feature = "zip", feature = "http"))]
 pub mod crucible;
+/// "Install with Kiln" links for one .kiln mod at an https address (`kiln://mod?url=...`, the bridge page's address).
+#[cfg(all(feature = "zip", feature = "http"))]
+pub mod install_link;
 #[cfg(feature = "datapack-links")]
 pub mod datapack;
 

@@ -1916,6 +1916,11 @@ line, the last one wins, else `KILN_LAUNCHER_UI=deck|desktop`). The UI: `forced`
 | datapack | `datapack_preview` | link | `{id, name, version, sections: {name, count, all}[], manifest, changes}`. `manifest` and `changes` are the exact read-only JSON for `kiln.mod.json` and `content/changes.json`. Both are validated before review. |
 | datapack | `datapack_target` | gameId, id | `{kind, profileId, profileName, previous}` where kind is `active`, `resume`, `new`, or `library` |
 | datapack | `datapack_add` | gameId, link, target | `TaskId` → `AddReport` after the player confirms. A changed destination or previous version requires another review. |
+| mod link | `mod_links` | - | `string[]` (`kiln://mod` links waiting for review, drained; the first call of a run clears earlier downloads) ([install-links.md](install-links.md)) |
+| mod link | `mod_link_info` | link | `{link, address, host, siteKnown, sha256, sites, allowed}`: the first look, before any download |
+| mod link | `mod_link_fetch` | link | `TaskId` → `ModLinkFetched` `{id, link, address, linkHost, fileHost, hops, linkSiteKnown, fileSiteKnown, unknownHosts, size, sha256, pinned, mod, library}`: downloads into `<data>/state/mod-links/<id>/` only after the player asked, then validates the package |
+| mod link | `mod_link_ready` | id, sha256 | the staged `.kiln` path for `library_add`, once its SHA-256 is still the reviewed one |
+| mod link | `mod_link_discard` | id | `null` (removes a staged download) |
 | studio | `studio_list` | - | `StudioSummary[]` ([pack-studio.md](pack-studio.md)) |
 | studio | `studio_create` | request: {name, from?, id?} | `Studio` {dir, source, mods, credits, profileName, layerFiles} |
 | studio | `studio_get` / `studio_delete` | packId (, gameId? for delete: a loaded test instance goes back to the pack's profile) | `Studio` / null |
@@ -2016,6 +2021,7 @@ Emitted with `app.emit(name, payload)`; `launcher/src/api/commands.ts` exports `
 | `kiln://nxm` | `{count}` (an Enshrouded Mod Manager Download link arrived; `count` links wait in `nexus_links`; the window comes to the front) |
 | `kiln://crucible-link` | `{count}` (a kiln:// Crucible link arrived; `crucible_links` hands them over; the window comes to the front) |
 | `kiln://datapack-link` | `{count}` (a data pack is waiting for review in `datapack_links`) |
+| `kiln://mod-link` | `{count}` (a `kiln://mod` link is waiting for review in `mod_links`; the window comes to the front) |
 | `kiln://mod-updates` | `CheckReport` (the result of every `updates_check`, also the daily one) |
 | `kiln://community` | `{kind: 'changed'\|'reply', post?, title?, url?, by?}` (the Discord features: something the Community page shows changed, or Kiln support replied to a post; [discord.md](discord.md)) |
 | `kiln://activation` | `{gameId}` (a profile was written again without `profile_activate`: after `profile_save`, `profile_revert` or `chain_set_late`, a change of `profile.json` outside the launcher, the watcher's start-up pass, `profile_ensure_default`; its `Activation` waits until the window takes it with `activation_notices`, which the launcher also calls once its listener is up) |

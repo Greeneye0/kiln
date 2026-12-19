@@ -525,7 +525,12 @@ Code: `crates/kiln-manage/src/crucible/` (`mod.rs` client and flows, `sign.rs` t
   `?crucible=` is set) is the site's: out/pack-layers/TO-CRUCIBLE-WEB.md.
 - **Trust**: "Always trust packs from <creator>" is kept in `<data>/crucible/trust.json` by Discord id; the warning shows
   every time.
-- **kiln:// links**: `kiln://crucible/<CODE>`, `kiln://crucible/pack/<slug>`. `--link <url>` (or a bare kiln:// argument,
+- **kiln:// links**: `kiln://crucible/<CODE>`, `kiln://crucible/pack/<slug>` (and `kiln://mod?url=...` for one `.kiln`,
+  [install-links.md](install-links.md), through the same hand-over). A target read as a code that is also a pack name
+  (`kiln://crucible/ember-run`, the pack page `https://frostdev.io/kiln/crucible/ember-run`) asks for the code first;
+  when Crucible answers "not found", `preview` asks for the pack of that name (`crucible::name_also`), and when that is
+  not found either, the code's answer stands. Got a code? keeps such a link as it is when it fills in the clipboard
+  (`codeOf`: a small letter in a kiln:// link's one name makes it a pack name). `--link <url>` (or a bare kiln:// argument,
   nothing else) queues it in `<data>/crucible/inbox/` when a launcher runs (it holds `<data>/crucible/instance.lock`;
   the new process exits), else that process starts with the link held in memory and gives it to its window once the data
   folder's gates open (0.2.0-dev.31.4; up to 31.3 the link was lost before the gate). Only the lock's holder reads the

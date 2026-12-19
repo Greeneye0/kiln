@@ -169,5 +169,12 @@ mod tests {
             vec!["--kiln-ctrl-c", "1", url], vec!["--link", "nxm://enshrouded/mods/1/files/2"]] {
             assert!(link_argument(&args(&tail)).is_err(), "{tail:?}");
         }
+        // a mod link (kiln_manage::install_link) starts the same way, and nothing rides along with it either
+        let m = "kiln://mod?url=https%3A%2F%2Fgithub.com%2Fme%2Fnight-owl%2Freleases%2Flatest%2Fdownload%2Fnight-owl.kiln";
+        assert_eq!(link_argument(&args(&["--link", m])), Ok(Some(m)));
+        assert_eq!(link_argument(&args(&[m])), Ok(Some(m)));
+        for tail in [vec!["--link", m, "--selftest"], vec![m, "--mcp"], vec!["--software-render", m], vec!["--link", m, m]] {
+            assert!(link_argument(&args(&tail)).is_err(), "{tail:?}");
+        }
     }
 }

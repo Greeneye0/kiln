@@ -38,6 +38,7 @@ struct State {
     fail_credits: u32,                 // the next PUT /credits calls that answer 503
     gone: std::collections::BTreeSet<String>, // packs that answer 410 (deleted or taken down)
     limit_search: bool,                // GET /search answers 429 (slow down)
+    fail: BTreeMap<String, u16>,       // API paths (/codes/EMBE-RRUN) that answer this status (a service in trouble)
 }
 
 struct Fake {
@@ -206,7 +207,10 @@ impl Fake {
         let anonymous = p.starts_with("/anonymous/");
         let p = p.strip_prefix("/anonymous").unwrap_or(&p);
         let parts: Vec<&str> = p.trim_start_matches('/').split('/').collect();
-        let owner_key = req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization")).and_then(|(_, v)| v.strip_prefix("CrucibleOwner "));
+        if let Some(status) = s.fail.get(p).copied() {
+            return json(status, serde_json::json!({ "error": "unavailable", "message": "Down for a moment." }));
+        }
+        let owner_key =req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization")).and_then(|(_, v)| v.strip_prefix("CrucibleOwner "));
         if anonymous {
             let pack = match parts.as_slice() {
                 ["packs", id, ..] => Some(*id),
@@ -264,7 +268,11 @@ impl Fake {
                 let pack = s.versions[*vid].0.clone();
                 json(200, serde_json::json!({ "version": Self::version_view(&s, vid), "pack": Self::pack_view(&s, &pack) }))
             }
-            (Method::Get, ["packs", id]) => json(200, serde_json::json!({ "pack": Self::pack_view(&s, id) })),
+            // a pack by its id or its name (slug), as Crucible's GET /packs/:idOrSlug
+            (Method::Get, ["packs", id]) => match s.packs.iter().find(|(k, p)| k.as_str() == *id || p.1 == *id).map(|(k, _)| k.clone()) {
+                Some(k) => json(200, serde_json::json!({ "pack": Self::pack_view(&s, &k) })),
+                None => json(404, serde_json::json!({ "error": "not-found", "message": "This pack is not on Crucible." })),
+            },
             (Method::Get, ["packs", id, "head"]) => {
                 let latest = s.packs[*id].3.clone();
                 json(200, serde_json::json!({ "pack": id, "title": "x", "version": latest.map(|v| Self::version_view(&s, &v)) }))
@@ -645,6 +653,67 @@ fn unknown_codes_and_targets() {
     assert_eq!(e.message, "We couldn't find that code. Codes look like H7QK-3MZP.");
     let e = preview(&b, &Crucible::new(&ep, &fake, "0"), "hello there", None).unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
+}
+
+#[test]
+fn a_pack_name_that_reads_as_a_code_opens_the_pack() {
+    let t = tmp("names");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (a, pid) = creator(&t);
+    let ca = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
+    let r = share(&a, &ca, &ShareRequest { profile: pid, ..Default::default() }, None, &mut NoProgress).unwrap();
+    // the fake's packs are named ember-run: as a code, EMBE-RRUN, which no pack has. The code is asked first, then the name.
+    let b = DataDirs::at(t.0.join("friend"));
+    let cb = Crucible::new(&ep, &fake, "0.2.0-dev");
+    for target in ["kiln://crucible/ember-run", "https://frostdev.io/kiln/crucible/ember-run", "ember-run", "kiln://crucible/pack/ember-run"] {
+        let before = fake.sent().len();
+        let (p, _) = preview(&b, &cb, target, None).unwrap();
+        assert_eq!(p.pack.id, r.pack.id, "{target}");
+        let asked = fake.sent()[before..].to_vec();
+        assert!(asked.iter().any(|q| q.ends_with("/packs/ember-run")), "{target}: {asked:?}");
+    }
+    // a code in capitals is only ever a code; a name no pack has gets the code's answer
+    for target in ["EMBE-RRUN", "kiln://crucible/EMBERRUN", "kiln://crucible/dark-mage", "dark-mage"] {
+        let before = fake.sent().len();
+        let e = preview(&b, &cb, target, None).unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::NotFound, "We couldn't find that code. Codes look like H7QK-3MZP."), "{target}");
+        let packs = fake.sent()[before..].iter().filter(|q| q.contains("/packs/")).count();
+        assert_eq!(packs, usize::from(target.contains("dark-mage")), "{target}");
+    }
+    assert_eq!(name_also("https://frostdev.io/kiln/crucible/ember-run?ref=x"), Some("ember-run".into()));
+    assert_eq!(name_also("kiln://crucible/23456789"), Some("23456789".into()));
+    for never in ["kiln://crucible/p/ember-run", "kiln://crucible/pack/ember-run", "kiln://crucible/EMBE-RRUN", "H7QK-3MZP", "ashen-frontier", "pv_abc123"] {
+        assert_eq!(name_also(never), None, "{never}");
+    }
+}
+
+/// The name fallback never hides a real error: a code lookup in trouble is the answer (no name is asked), and a name
+/// lookup in trouble after the code's "not found" is shown, never as "We couldn't find that code".
+#[test]
+fn the_name_fallback_never_hides_a_service_in_trouble() {
+    let t = tmp("names-down");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let b = DataDirs::at(t.0.join("friend"));
+    let cb = Crucible::new(&ep, &fake, "0.2.0-dev");
+    let trouble = (ErrorCode::Network, "Crucible is having trouble right now. Try again in a minute.");
+    fake.s.lock().unwrap().fail.insert("/codes/EMBE-RRUN".into(), 503);
+    let before = fake.sent().len();
+    let e = preview(&b, &cb, "kiln://crucible/ember-run", None).unwrap_err();
+    assert_eq!((e.code, e.message.as_str()), trouble);
+    let asked = fake.sent()[before..].to_vec();
+    assert!(asked.iter().any(|q| q.ends_with("/codes/EMBE-RRUN")) && !asked.iter().any(|q| q.contains("/packs/")), "{asked:?}");
+    {
+        let mut s = fake.s.lock().unwrap();
+        s.fail.clear();
+        s.fail.insert("/packs/ember-run".into(), 502);
+    }
+    let before = fake.sent().len();
+    let e = preview(&b, &cb, "https://frostdev.io/kiln/crucible/ember-run", None).unwrap_err();
+    assert_eq!((e.code, e.message.as_str()), trouble);
+    let asked = fake.sent()[before..].to_vec();
+    assert!(asked.iter().any(|q| q.ends_with("/codes/EMBE-RRUN")) && asked.iter().any(|q| q.ends_with("/packs/ember-run")), "{asked:?}");
 }
 
 #[test]

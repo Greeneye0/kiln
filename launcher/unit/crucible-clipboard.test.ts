@@ -48,6 +48,9 @@ test("opening Got a code? (and Paste) reads the clipboard and fills in its code"
   expect(c.calls).toBe(1);
   expect(await clipboardPrefill(reader(" h7qk3mzp ").read)).toBe("H7QK-3MZP");
   expect(await clipboardPrefill(reader("kiln://crucible/pack/ember-run").read)).toBe("kiln://crucible/pack/ember-run");
+  // a pack name in a kiln:// link stays the link (the launcher asks for the code, then the name), never the code EMBE-RRUN
+  expect(codePrefill("kiln://crucible/ember-run")).toBe("kiln://crucible/ember-run");
+  expect(codePrefill("kiln://crucible/EMBE-RRUN")).toBe("EMBE-RRUN");
 });
 
 test("text that is not a code or link is ignored", async () => {

@@ -3939,6 +3939,7 @@ export const COMMANDS = [
   "tester_status", "tester_join", "tester_leave", "tester_result_set", "tester_results_send", "community_steam_keyboard",
   "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_queued", "pack_apply_queued", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "server_players_pack", "server_players_pack_set", "crucible_share_server", "crucible_server_shared", "crucible_server_preview", "crucible_server_put", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
   "datapack_links", "datapack_preview", "datapack_target", "datapack_add",
+  "mod_links", "mod_link_info", "mod_link_fetch", "mod_link_ready", "mod_link_discard",
   "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_server_pack", "studio_server_pack_plan",
   // the check before Play and the restore's BASE
   "launch_prepare", "launch_confirm", "launch_cancel", "eml_data_base",
@@ -3982,6 +3983,8 @@ export interface KilnEvents {
    *  window went into the tray or came back (shell/pageHidden.ts: WebView2 is not told it is hidden). */
   "kiln://tray": { kind: "open" | "play" | "check" | "hidden" | "shown"; target?: NotifyTarget };
   "kiln://datapack-link": { count: number };
+  /** "Install with Kiln" links for one .kiln mod wait in `mod_links` (commands/mod_link.rs). */
+  "kiln://mod-link": { count: number };
   /** Live status feed updates (status_feed.rs): new release metadata, pack index updates, or announcements. */
   "kiln://status-feed": StatusFeedSnapshot;
   /** (0.2.0-dev.32.35) A destructive MCP tool asks the player ("ask"), or its question is no longer open ("gone"). */
@@ -4603,6 +4606,51 @@ export const datapackLinks = () => call<string[]>("datapack_links");
 export const datapackPreview = (link: string) => call<DatapackPreview>("datapack_preview", { link });
 export const datapackTarget = (gameId: GameId, id: string) => call<DatapackTarget>("datapack_target", { gameId, id });
 export const datapackAdd = (gameId: GameId, link: string, target: DatapackTarget) => call<TaskId>("datapack_add", { gameId, link, target });
+
+/** A kiln://mod link before anything is downloaded (commands/mod_link.rs, kiln_manage::install_link). */
+export interface ModLinkInfo {
+  link: string;
+  /** The address without its query. */
+  address: string;
+  host: string;
+  siteKnown: boolean;
+  /** The SHA-256 the link pins. */
+  sha256: string | null;
+  /** `<data>/mod-links.json`: any public https site, or only the listed ones. */
+  sites: "any" | "listed";
+  /** The site rules let this link download. */
+  allowed: boolean;
+}
+/** A link's download, checked and waiting for the player's answer (kiln_manage::install_link::Fetched). */
+export interface ModLinkFetched {
+  id: string;
+  link: string;
+  address: string;
+  linkHost: string;
+  /** The host that sent the file (another one after a redirect). */
+  fileHost: string;
+  hops: string[];
+  linkSiteKnown: boolean;
+  fileSiteKnown: boolean;
+  /** The hosts among `hops` Kiln does not know, each once. */
+  unknownHosts: string[];
+  size: number;
+  sha256: string;
+  /** The link named this SHA-256 and the file has it. */
+  pinned: boolean;
+  /** What the package's own manifest says (nothing here is verified). `hiddenCharacters`: the name, version, authors or
+   *  description had hidden or direction-changing characters, left out of these strings. */
+  mod: { id: string; name: string; version: string; authors: string[]; description: string; code: boolean; side: "server" | "client" | "both"; apiVersion: string; requires: string[]; url: string | null; hiddenCharacters: boolean };
+  /** A Kiln mod with the same id already in the Library (versions newest first): the install takes its place. */
+  library: { name: string; versions: string[] } | null;
+}
+export const modLinks = () => call<string[]>("mod_links");
+export const modLinkInfo = (link: string) => call<ModLinkInfo>("mod_link_info", { link });
+/** The player's "Download and check": a task whose result is a `ModLinkFetched`. */
+export const modLinkFetch = (link: string) => call<TaskId>("mod_link_fetch", { link });
+/** The reviewed file's path for `libraryAdd`, once it still has the SHA-256 the review showed. */
+export const modLinkReady = (id: string, sha256: string) => call<string>("mod_link_ready", { id, sha256 });
+export const modLinkDiscard = (id: string) => call<null>("mod_link_discard", { id });
 /** Asked once at start: a code the download carried, else whether a pack page's download left a pack waiting (then
  *  the UI looks at the clipboard once, through crucibleClipboard). */
 export const crucibleResume = () => call<CrucibleResume>("crucible_resume");

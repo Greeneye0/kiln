@@ -11,6 +11,7 @@ import { UiModeGate } from "./deck/mode";
 import { SnapshotGate } from "./shell/SnapshotGate";
 import { DataFolderGate } from "./shell/DataFolderGate";
 import { DatapackHost } from "./shell/DatapackHost";
+import { ModLinkHost } from "./shell/ModLinkHost";
 import { Started } from "./shell/started";
 import { installCloseGuard } from "./shell/closeGuard";
 import { setLanguage, ensureLanguage } from "./i18n/index";
@@ -56,6 +57,7 @@ const router = createHashRouter([{
       <SnapshotGate><LanguageSync /><UiModeGate>
         <App />
         <DatapackHost />
+        <ModLinkHost />
       </UiModeGate></SnapshotGate>
     </DataFolderGate>
   ),

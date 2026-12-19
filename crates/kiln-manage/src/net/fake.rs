@@ -631,6 +631,31 @@ mod tests {
     }
 
     #[test]
+    fn a_returned_redirect_reaches_the_caller_unfollowed() {
+        let t = FakeTransport::new();
+        let url = "https://api.provider.example/assets/9";
+        let target = "https://storage.elsewhere.example/blob/9";
+        t.reply(Method::Get, url, Reply::redirect(302, target).with_header("Content-Type", "text/html"));
+        t.reply(Method::Get, url, Reply::redirect(301, target));
+        let mut sink = Pieces::default();
+        let r = client(&t).download(Request::get(url).return_redirect(), &mut sink).unwrap();
+        assert_eq!((r.status, r.header("location")), (302, Some(target)));
+        assert!(sink.bytes.is_empty() && sink.writes == 0, "a redirect's body reached the sink");
+        let r = client(&t).send(Request::get(url).return_redirect()).unwrap();
+        assert_eq!((r.status, r.header("location")), (301, Some(target)));
+        assert!(t.requests().iter().all(|r| r.host == API), "the redirect was followed");
+        // a body, another method, or both redirect rules at once: refused before anything is sent
+        let before = t.requests().len();
+        for req in [Request::new(Method::Post, url).return_redirect(), Request::get(url).body(Body::Bytes(vec![1])).return_redirect(),
+            Request::get(url).allow_redirect_to(&[CDN]).return_redirect()] {
+            assert_eq!(client(&t).send(req).unwrap_err().code, ErrorCode::InvalidArgument);
+        }
+        assert_eq!(t.requests().len(), before);
+        // the host rules still hold for the call itself
+        assert_eq!(client(&t).send(Request::get(target).return_redirect()).unwrap_err().code, ErrorCode::Refused);
+    }
+
+    #[test]
     fn a_transport_that_cannot_stream_refuses_a_download_before_sending() {
         struct Buffered<'a>(&'a FakeTransport);
         impl Transport for Buffered<'_> {

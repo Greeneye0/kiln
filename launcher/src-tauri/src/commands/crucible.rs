@@ -547,7 +547,11 @@ fn keep(got: Vec<String>) -> usize {
 
 /// Route each kind to its own review UI and bring the window to the front.
 fn to_window(app: &AppHandle, got: Vec<String>) {
-    let (datapacks, crucible): (Vec<_>, Vec<_>) = got.into_iter().partition(|url| kiln_manage::datapack::accepted(url));
+    let (datapacks, rest): (Vec<_>, Vec<_>) = got.into_iter().partition(|url| kiln_manage::datapack::accepted(url));
+    let (mods, crucible): (Vec<_>, Vec<_>) = rest.into_iter().partition(|url| kiln_manage::install_link::accepted(url));
+    if !mods.is_empty() {
+        super::mod_link::hold(app, mods);
+    }
     if !crucible.is_empty() {
         let count = keep(crucible);
         let _ = app.emit(LINK_EVENT, serde_json::json!({ "count": count }));

@@ -111,6 +111,14 @@ write `<id>.kiln`. To update a manual install, replace the old file rather than 
 Switching off a synced server package moves it to `kiln/disabled/kiln/`. As with folder mods, removing the mod
 from the profile or server leaves its separate settings and saved data alone.
 
+### An install link
+
+To let players install your `.kiln` with one click, put an install link to its https address, such as a GitHub
+release, on your own web pages: `kiln://mod?url=<encoded address>`. The launcher shows the player the site and the
+package's manifest and installs nothing until they agree; the install is the same as dropping the file. GitHub and
+Discord do not make `kiln:` links clickable; an https install page for them comes when the site opens. Format and
+checksums: [Install links](../launcher/install-links.md).
+
 ## Read files through `Context.Files`
 
 `Context.Info.Directory` is not an unpacked asset directory for a packaged mod. Do not use it with `File`, `Directory`
