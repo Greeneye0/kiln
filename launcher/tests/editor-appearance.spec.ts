@@ -383,13 +383,13 @@ test("Voice: the clips are fetched ahead and play from object URLs (WebKitGTK pl
   await show(page, "voice");
   const button = page.locator(".ke-le-play");
   await expect(button).toBeVisible();
-  // the tab's clips, each fetched once, before any click
+  // the tab's clips, fetched before any click (the dev build's StrictMode runs the first one's probe twice)
   const tiles = section(page, "voice").locator(".ke-lt");
   const count = await tiles.count();
   expect(count).toBeGreaterThan(2);
   await expect.poll(() => new Set(fetched).size).toBe(count);
-  expect(fetched.length).toBe(count);
   for (const f of fetched) expect(f).toMatch(/^[0-9a-f]{8}\.wav$/);
+  const ahead = fetched.length;
 
   await button.click();
   await expect.poll(async () => (await plays())[0]?.state).toBe("playing");
@@ -403,5 +403,5 @@ test("Voice: the clips are fetched ahead and play from object URLs (WebKitGTK pl
   await expect.poll(async () => (await plays())[1].state).toBe("playing");
   expect((await plays())[1].src).toMatch(/^blob:/);
   expect((await plays())[1].src).not.toBe(first.src);
-  expect(fetched.length).toBe(count);
+  expect(fetched.length).toBe(ahead);
 });
