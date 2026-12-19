@@ -113,9 +113,10 @@ internal sealed record ModPreset(string Mod, string Block, uint Id, string Name,
     CharacterLook Look, IReadOnlyDictionary<int, string> Parts, string? Preview, JsonElement? Data, LookUnlock Unlock);
 
 /// <summary>A mod's hairstyle or beard (HairBlock, BeardBlock): its item, the game style it is like (the bytes' base, 0: none
-/// known), the colours it is offered in (empty: any) and its preview PNG.</summary>
+/// known), the colours it is offered in (empty: any), its preview PNG and its block's <c>Name</c> (null: the item's
+/// name).</summary>
 internal sealed record ModStyle(string Mod, string Block, uint Item, LookItemKind Kind, uint Base, IReadOnlyList<uint> Colors,
-    string? Preview, LookUnlock Unlock);
+    string? Preview, LookUnlock Unlock, string? Name = null);
 
 /// <summary>The registry of mod look content. Any thread.</summary>
 internal static class ModLooks

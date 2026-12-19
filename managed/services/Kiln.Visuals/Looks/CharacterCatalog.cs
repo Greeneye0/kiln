@@ -299,7 +299,7 @@ public sealed class LookItemInfo
     /// when it is always offered.</summary>
     public uint Knowledge { get; }
 
-    /// <summary>The style's name (<see cref="LookItemRef.DisplayName"/>: "Hair: Pony Bun").</summary>
+    /// <summary>The style's name (<see cref="LookItemRef.DisplayName"/>: "Hair: Pony Bun", a mod's block <c>Name</c>).</summary>
     public string DisplayName => Id.DisplayName;
 
     /// <summary><see cref="DisplayName"/>.</summary>
@@ -688,6 +688,8 @@ public static class CharacterCatalog
         if (id.IsNone) return "None";
         lock (ModPartsGate)
             if (ModPartsById.TryGetValue(id.Value, out var mod)) return mod.DisplayName;
+        // a mod's hairstyle or beard: its block's Name, as a mod's preset and colour are named
+        if (ModLooks.Style(id.Value) is { Name: { Length: > 0 } styleName }) return styleName;
         var loaded = Loaded();
         var debugName = loaded.PartDebugNames.GetValueOrDefault(id.Value) ?? loaded.StyleDebugNames.GetValueOrDefault(id.Value);
         var name = DisplayNames.Item(id.Value, debugName).Name;

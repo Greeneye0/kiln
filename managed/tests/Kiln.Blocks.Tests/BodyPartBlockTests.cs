@@ -174,6 +174,16 @@ public sealed class BodyPartBlockTests
             Assert.NotNull(beard);
             Assert.Equal(new LookItemRef(beardH.Id), beard!.Id);
             Assert.Equal("Braided Beard", beard.DisplayName);
+
+            // One registration (the look catalog's): the style is listed once as a hairstyle and once as a Hair part, and
+            // every name for it is the block's Name.
+            Assert.Single(CharacterCatalog.HairStyles, s => s.Id == new LookItemRef(hairH.Id));
+            Assert.Single(CharacterCatalog.Parts(BodyPartSlot.Hair), p => p.Id == new LookItemRef(hairH.Id));
+            Assert.Single(CharacterCatalog.AllParts, p => p.Id == new LookItemRef(hairH.Id));
+            Assert.Single(CharacterCatalog.Parts(BodyPartSlot.Beard), p => p.Id == new LookItemRef(beardH.Id));
+            Assert.Equal("Mohawk", CharacterCatalog.FindStyle(LookItemKind.Hair, "bp-hair-beard:mohawk")!.DisplayName);
+            Assert.Equal("Mohawk", new LookItemRef(hairH.Id).DisplayName);
+            Assert.Equal(hair.Id, CharacterCatalog.Part(new LookItemRef(hairH.Id))!.Id);
         }
         finally
         {

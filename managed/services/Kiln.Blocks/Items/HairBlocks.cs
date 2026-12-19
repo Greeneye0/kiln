@@ -219,7 +219,7 @@ internal static partial class Compiler
             _ => new BlockHandle<BeardBlock>(ctx.Mod.Id, name, d.Guid, d.Game, (BeardBlock)block),
         };
         var baseStyle = likeName is null ? 0u : CharacterCatalog.GameStyleNamed(likeName)?.Value ?? 0u;
-        var style = new ModStyle(ctx.Mod.Id, name, handle.Id, styleKind, baseStyle, colorIds, previewFile, unlock ?? LookUnlock.Always);
+        var style = new ModStyle(ctx.Mod.Id, name, handle.Id, styleKind, baseStyle, colorIds, previewFile, unlock ?? LookUnlock.Always, display);
         low.AfterCommit(() => ModLooks.Register(style));
         return handle;
     }
