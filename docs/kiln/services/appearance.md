@@ -138,6 +138,12 @@ What stays vanilla, by design:
 - `CurrentTransform.scale` and the 38 game bytes: never written (owner pick D1). Players without Kiln draw the game's
   size, and server rules that read `CurrentTransform` directly still see scale 1. A Kiln client whose `kiln.visuals`
   predates body shapes or `kiln.internal.body_physics` keeps the game's size for the missing side (the client logs it).
+- Players without Kiln draw every character at the game's size, with the game's camera. The server's colliders and
+  step height still follow `Colliders` and `Step`, so they meet a shaped character where the server has it: a 2x
+  character blocks, pushes and is hit over its 2x shape while their screen draws it at 1x (a 0.5x one is missed where
+  its 1x drawing stands). A player without Kiln who is given a shape (a server mod can shape any player) moves on the
+  server with the scaled step and capsule while their own game predicts the game's size, so the server may pull them
+  back at steps, gaps and doorways. Kiln clients predict with the server's factors. Not seen in a real game yet.
 - Mounted riders and creatures: only what has a look is shaped (players; a villager through its look). A rider carried by
   `client_entity_attachment` takes the parent's `RenderTransform` directly and is not multiplied in-place (when the parent
   is missing the game leaves `RenderTransform` untouched, and when present a scaled mount's transform already carries its

@@ -337,8 +337,9 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   height, width, labels); `kiln.internal.body_physics` v1 (`KilnBodyPhysicsApi`, 24 bytes, `KilnBodyPhysicsShape`, 16
   bytes, `SERVER` and `CLIENT` scopes) holds collider, step and camera rows. Both use lock-free double-buffered tables
   with newest-wins across owners, up to 1024 shaped entities. Managed code uses `CharacterBody`, not the tables directly.
-- **Not changed**: `CurrentTransform.scale` and saves (players without Kiln see the game's size); previews (drawn at the
-  game's size); carried riders (`client_entity_attachment`). A client whose kiln.visuals lacks `body_shapes` or
+- **Not changed**: `CurrentTransform.scale` and saves (players without Kiln see the game's size, but meet the server's
+  scaled colliders and step height: [what they experience](appearance.md#body-shape)); previews (drawn at the game's
+  size); carried riders (`client_entity_attachment`). A client whose kiln.visuals lacks `body_shapes` or
   `kiln.internal.body_physics` (an older native core) logs that the missing part stays at the game's size.
 
 ## Held-weapon mesh glow (since 0.2.0-dev.33.10)

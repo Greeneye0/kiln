@@ -133,7 +133,8 @@ The proposal's guess (shapes come from the template, so they don't follow the sc
   is not 1.
 - The move program (S 0x6bde30) passes the entity's position and `scale.x` (transform `+0x28`) every step to the update
   `body/ColliderUpdate` S 0x6c0980 / C 0xa27160. The update hashes the 32-byte pose (FNV-1a) against record `+0x7c` and calls
-  the same builder. So a scale change after creation rebuilds the shape at the new size.
+  the same builder. That moves the bodies; it does not resize them: the builder rebuilds shapes only when the shape count
+  or a template hash differs (part 2 below), so a scale change after creation keeps the size the shape was built at.
 - The update also writes `+0x68` back to its template element argument whenever they differ (`@body/ColliderUpdate.template`,
   S 0x6c0a22). A Kiln pointer to a scaled copy there is undone the next step.
 
