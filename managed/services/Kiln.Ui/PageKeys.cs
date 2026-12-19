@@ -610,6 +610,9 @@ internal sealed class PageKeys : IKilnPage
             _sortedFrom = null;
             if (previous != _sort.Mode) _toTop = true;
         }
+        // the open list's keys are its own: a capture that was listening ends (the box is no text field, so its arrows and
+        // Enter would reach the capture as the action's new key), and the focus stays on the selector
+        if (_sort.Open && Capture.Armed) StopCapture(restoreCell: false);
         if (!ReferenceEquals(_sortedFrom, _shown))
         {
             _sortedFrom = _shown;

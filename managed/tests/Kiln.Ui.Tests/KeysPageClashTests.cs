@@ -24,6 +24,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
 
     private static readonly List<DrawnRect> Rects = [];
     private static ModsSort? _chooseSort;
+    private static bool _sortOpen;
     private static readonly List<DrawnText> Texts = [];
     private static readonly List<(float X0, float Y0, float X1, float Y1)> FocusRings = [];
     private static readonly Stack<UiToken?> PushedTextColor = new();
@@ -367,7 +368,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static int GetWidgetState(WidgetsNative.State* s)
     {
         var focused = _focusButton is not null && _lastButton is not null && _lastButton.Contains(_focusButton, StringComparison.Ordinal);
-        *s = new WidgetsNative.State { Size = s->Size, Result = focused ? WidgetsNative.Focused : 0 };
+        *s = new WidgetsNative.State { Size = s->Size, Result = (focused ? WidgetsNative.Focused : 0) | _sortState };
+        _sortState = 0;
         return 0;
     }
 
@@ -404,13 +406,21 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetSlider(NativeStr id, NativeStr label, float* v, float min, float max, float step, NativeStr fmt, uint flags, NativeStr error) => 0;
 
+    // the sort selector's result, for the page's read of its state right after it (GetWidgetState, once)
+    private static uint _sortState;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetDropdown(NativeStr id, NativeStr label, int* idx, NativeStr* items, uint count, uint flags, NativeStr error)
     {
-        if (Str(id) != "##kiln.keys.sort" || count != 7 || _chooseSort is not { } mode) return 0;
-        *idx = (int)mode;
-        _chooseSort = null;
-        return WidgetsNative.Changed;
+        if (Str(id) != "##kiln.keys.sort" || count != 7) return 0;
+        _sortState = _sortOpen ? WidgetsNative.Active : 0;
+        if (_chooseSort is { } mode)
+        {
+            *idx = (int)mode;
+            _chooseSort = null;
+            _sortState |= WidgetsNative.Changed;
+        }
+        return _sortState;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -687,6 +697,33 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             Assert.Equal(new[] { "ZULU SORT DEMO", "ALPHA SORT DEMO" }, Captions());
         }
         finally { _chooseSort = null; }
+    }
+
+    // The sort selector's open list takes the arrows and Enter, and it is no text field: a capture that was listening would take
+    // them as the action's new key. Opening it ends the capture.
+    [Fact]
+    public void Opening_the_sort_selector_ends_a_listening_capture()
+    {
+        var b = Register("sort.capture." + Guid.NewGuid().ToString("N"), "F9", "Capture", "Capture Sort Demo");
+        var page = new PageKeys();
+        FakeUiTable.MenuOpen = true;
+        try
+        {
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            DrawPage(page, 0);
+            Assert.True(page.Capture.Armed);
+            _sortOpen = true;
+            DrawPage(page, 16);
+            Assert.False(page.Capture.Armed);
+            Assert.Null(UiEngine.CaptureId);
+            Assert.False(page.RestoresCellForTests);  // the focus stays on the selector
+        }
+        finally
+        {
+            _sortOpen = false;
+            UiEngine.ResetCaptureForTests();
+            FakeUiTable.MenuOpen = false;
+        }
     }
 
     [Fact]

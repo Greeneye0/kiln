@@ -21,6 +21,9 @@ internal sealed class ModListSort(ModsSort initial)
     private (long Version, string?[] Owners, string[] Titles, int[] Order) _last = (-1, [], [], []);
     internal ModsSort Mode { get; private set; } = Enum.IsDefined(initial) ? initial : ModsSort.LoadOrder;
 
+    /// <summary>The selector's list is open this frame (it has the keyboard and the controller's buttons).</summary>
+    internal bool Open { get; private set; }
+
     /// <summary>Chooses <paramref name="mode"/>; true when the choice changed.</summary>
     internal bool Choose(ModsSort mode)
     {
@@ -50,8 +53,10 @@ internal sealed class ModListSort(ModsSort initial)
         if (ctx.WantsFocus(focus)) ui.FocusKeyboardHere();
         ui.PlaceNextWidget(left, top, right, bottom);
         ui.Dropdown(id, ref index, _labels);
-        if (ui.LastWidget.Focused) ctx.Focused(focus);
-        if (ui.LastWidget.Active) ctx.HoldKeys();
+        var st = ui.LastWidget;
+        Open = st.Active;
+        if (st.Focused) ctx.Focused(focus);
+        if (st.Active) ctx.HoldKeys();
         var changed = Choose((ModsSort)index);
         if (Mode is ModsSort.NameAz or ModsSort.NameZa) return changed;
 
