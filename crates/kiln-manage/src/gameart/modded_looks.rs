@@ -12,8 +12,9 @@
 //! images it names, every file inside the mod's folder) and named by its url under the editor art (`modded/looks/...`).
 //! The morph targets a glTF names (`meshes[].extras.targetNames`) go with it: the blend shapes the preview may raise.
 //!
-//! No report (the game has not loaded the mod yet, or there is no game): the mod has no looks here. A look whose model
-//! is not found has `model: null`; the preview then draws the game's own look (look-parts.js falls back, never blank).
+//! No report (the game has not loaded the mod yet, or there is no game): the mod has no looks here. A look (or one of its
+//! `visualModels`) whose model is not found has `model: null`; the preview then draws the game's own look there
+//! (look-parts.js falls back, never blank, and says so).
 use super::modded::{item_id, ModSource};
 use super::work::write_file;
 use crate::Result;
@@ -388,10 +389,10 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
                 let model = ms.entry(worn.get("model"), &format!("{name}.model"), &mut problems);
                 let mut variants = Vec::new();
                 for (i, v) in worn.get("visualModels").and_then(Value::as_array).into_iter().flatten().enumerate() {
+                    // one whose file is not found stays, with no model: the preview falls back for that fit rather than
+                    // drawing the plain file where the game would draw the variant
                     let e = ms.entry(v.get("model"), &format!("{name}.visualModels[{i}]"), &mut problems);
-                    if !e.is_null() {
-                        variants.push(json!({ "mask": names(v.get("mask")).unwrap_or(json!([])), "model": e }));
-                    }
+                    variants.push(json!({ "mask": names(v.get("mask")).unwrap_or(json!([])), "model": e }));
                 }
                 let mut o = Map::new();
                 o.insert("id".into(), json!(format!("{id:08x}")));
@@ -508,7 +509,8 @@ mod tests {
         let hair_guid = "0f8d4b7e-61a3-4c0f-9b9a-7e3a52c1d0a4";
         let report = json!({ "format": 1, "mod": id, "blocks": {
             "braids": { "items": [{ "guid": hair_guid, "name": "Kiln_Braids" }], "bodyLook": "hair",
-                "worn": { "model": g("models/braids"), "visualModels": [{ "mask": ["Hood"], "model": g("models/braids_hood") }],
+                "worn": { "model": g("models/braids"), "visualModels": [{ "mask": ["Hood"], "model": g("models/braids_hood") },
+                    { "mask": ["Hat"], "model": g("models/braids_hat") }],
                     "hides": [], "fits": [] } },
             "long-beard": { "items": [{ "guid": "7d3e9b52-1c84-4f0a-a6d7-5e2b8c9f1a03", "name": "Kiln_LongBeard" }], "bodyLook": "beard",
                 "worn": { "like": "VC_Beard_03", "model": "item:VC_Beard_03" } },
@@ -534,6 +536,8 @@ mod tests {
         assert_eq!(braids_v["model"], json!({ "gltf": "modded/looks/character-looks/models/braids.glb", "morphs": ["Female", "Hat", "Hood"], "attach": null }));
         assert_eq!(braids_v["visualModels"][0]["mask"], json!(["Hood"]));
         assert_eq!(braids_v["visualModels"][0]["model"]["gltf"], "modded/looks/character-looks/models/braids_hood.glb");
+        // a variant whose file is not there keeps its place with no model (the preview falls back for that fit)
+        assert_eq!(braids_v["visualModels"][1], json!({ "mask": ["Hat"], "model": null }));
         assert_eq!(std::fs::read(out.join("looks/character-looks/models/braids.glb")).unwrap(), braids);
         // like a game item: its name, no own model file, hides and fits left out
         let beard = item("long-beard");

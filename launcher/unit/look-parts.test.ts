@@ -244,6 +244,45 @@ test("missing or unknown mod looks fall back to the game's bytes, then the prese
   expect(P.resolveModel({ look: base }, null, mods)).toBeNull();
 });
 
+test("a part that can't be drawn gives way to the bytes', then the preset's, with the masks worked out again: never blank", () => {
+  const base = lookOf(1);
+  const hairs = catalog.listOf("hair") as { id: number }[];
+  const n = (id: number) => hairs.findIndex((h) => h.id === id) + 1;
+  // a game hairstyle whose model the character art lacks: the preset's hairstyle, said once
+  const raw = syntheticIndex();
+  const other = hairs.find((h) => h.id && h.id !== base.hair)!.id;
+  delete raw.models[raw.items[P.hex8(other)].visualModel as string];
+  const lost = P.resolveModel({ look: { ...base, hair: other } }, P.readIndex(raw), mods);
+  expect(part(lost, "hair")).toMatchObject({ item: base.hair, source: "fallback", model: { kind: "game", key: `m:hair:${n(base.hair)}` } });
+  expect(lost.fallbacks).toEqual([{ what: "hair", why: "model-missing", detail: `m:hair:${n(other)}` }]);
+  // a mod hairstyle whose {Hood} file this launcher could not copy: under Preset 03's hood, the bytes' hairstyle (its
+  // hood cut), not the mod's plain file (the game would draw the hood file there)
+  const noHood = syntheticModLooks();
+  (noHood.items[0] as any).visualModels[0].model = null;
+  const hb = lookOf(HOOD_PRESET);
+  const hooded = P.resolveModel({ look: { ...hb, hair: MOD.hairGltf }, base: hb, mods: { hair: MOD.hairGltf } }, index, P.readModLooks(noHood));
+  expect(part(hooded, "hair")).toMatchObject({ item: hb.hair, source: "fallback", model: { kind: "game", key: `m:hair:${n(hb.hair)}:hood` } });
+  expect(hooded.fallbacks).toEqual([{ what: "hair", why: "mod-undrawable", detail: "Kiln_Braids" }]);
+  // without the hood the same mod hairstyle draws its own plain file
+  expect(part(P.resolveModel({ look: { ...base, hair: MOD.hairGltf }, base, mods: { hair: MOD.hairGltf } }, index, P.readModLooks(noHood)), "hair").model.kind)
+    .toBe("gltf");
+  // the masks are worked out again: a mod hairstyle that raises Hat, whose Hat file is gone, gives way and Hat goes with it
+  const hat = syntheticModLooks();
+  Object.assign(hat.items[0], { fits: ["Hat"], visualModels: [{ mask: ["Hat"], model: null }] });
+  const capped = P.resolveModel({ look: { ...base, hair: MOD.hairGltf }, base, mods: { hair: MOD.hairGltf } }, index, P.readModLooks(hat));
+  expect(capped.mask).toEqual(["Jaw01"]);
+  expect(part(capped, "hair")).toMatchObject({ item: base.hair, source: "fallback", model: { kind: "game", key: `m:hair:${n(base.hair)}` } });
+  expect(capped.fallbacks).toEqual([{ what: "hair", why: "mod-undrawable", detail: "Kiln_Braids" }]);
+  // a Kiln body part whose model the art lacks: the preset's part
+  const raw2 = syntheticIndex();
+  const head9 = itemId(headName(false, 9));
+  delete raw2.models[raw2.items[P.hex8(head9)].visualModel as string];
+  const part9 = P.resolveModel({ look: base, parts: { Head: head9 } }, P.readIndex(raw2), mods);
+  expect(part(part9, "head")).toMatchObject({ item: itemId(headName(false, 1)), source: "preset" });
+  expect(part9.mask).toEqual(["Jaw01"]);
+  expect(part9.fallbacks).toEqual([{ what: "head", why: "model-missing", detail: "m:head:male:9" }]);
+});
+
 test("Kiln's body parts: a mod glTF part, a game part, 0 hides the slot, armour still hides what it covers, unknown slots noted", () => {
   const base = lookOf(1);
   const m = P.resolveModel({ look: base, parts: { Hands: MOD.handsGltf, Neck: 0, Head: itemId(headName(false, 9)), Chest: MOD.handsGltf, Tail: 5 } }, index, mods);

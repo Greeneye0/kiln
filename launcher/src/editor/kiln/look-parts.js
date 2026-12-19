@@ -229,7 +229,9 @@ export function readModLooks(raw) {
     const kind = r.kind === 'hair' || r.kind === 'beard' ? r.kind : 'part';
     add(out.items, 'item', { id, key: r.key ?? null, mod: r.mod ?? null, kind, slot: r.slot ?? null, name: r.name ?? null,
       like: typeof r.like === 'string' ? r.like.replace(/^item:/, '') : null, model: entry(r.model),
-      visualModels: list(r.visualModels).map((v) => ({ mask: names(v.mask), model: entry(v.model) })).filter((v) => v.model),
+      // a variant whose file this launcher could not copy keeps its place with no model: that fit falls back (never the
+      // plain file, which the game would not draw there)
+      visualModels: list(r.visualModels).map((v) => ({ mask: names(v.mask), model: entry(v.model) })),
       // left out: a look `Like` an item takes that item's (CosmeticCompiler.ApplyWorn); any other look has none
       hides: Array.isArray(r.hides) ? names(r.hides) : null, fits: Array.isArray(r.fits) ? names(r.fits) : null });
   }
@@ -308,23 +310,24 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
   if (body == null) body = preset?.body ?? 1;
   const female = body === 0;
 
-  // ---- the item of every slot ----
-  /** slot -> {item (index item, or a mod's), source, mod, gltf...} */
-  const worn = {};
+  // ---- the item of every slot: its candidates, best first (the first one that can be drawn is drawn) ----
+  /** slot -> [{slot, it (index item, or a mod's), source, mod, gltf, variants}] */
+  const chain = {};
   const gameItem = (id) => (typeof id === 'number' && id ? index.items.get(id >>> 0) ?? null : null);
   const gameItemNamed = (name) => (typeof name === 'string' ? index.byName.get(name.toLowerCase()) ?? null : null);
-  const put = (slot, it, source, extra = {}) => { worn[slot] = { slot, it, source, ...extra }; };
+  const entry = (slot, it, source) => ({ slot, it, source });
+  const ahead = (slot, e) => { chain[slot] = [e, ...(chain[slot] ?? []).filter((x) => x.it !== e.it)]; };
   for (const s of [...BODY_SLOTS, ...STARTER_SLOTS]) {
     const id = preset?.parts?.[s];
     const it = gameItem(id);
-    if (it) put(s, it, 'preset');
+    if (it) chain[s] = [entry(s, it, 'preset')];
     else if (id) note(s, 'unknown', hex8(id));
   }
-  // a mod preset's own body parts (CharacterPresetBlock.Parts: Head, Neck .. Feet by game item name)
+  // a mod preset's own body parts (CharacterPresetBlock.Parts: Head, Neck .. Feet by game item name), over its Base's
   for (const [part, name] of Object.entries(presetParts ?? {})) {
     const s = PART_SLOT[String(part).toLowerCase()];
     const it = gameItemNamed(name) ?? gameItem(idOf(name));
-    if (s && it) put(s, it, 'preset');
+    if (s && it) ahead(s, entry(s, it, 'preset'));
     else if (s) note(s, 'unknown', name);
   }
 
@@ -343,81 +346,93 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       blendShapeMask: m.fits ?? viaItem.blendShapeMask }, source: 'like', mod: m.mod, like: viaItem };
   };
 
-  // hair and beard: the look's (a game style, a mod's), else the bytes', else the preset's (hair) / none (beard)
+  // hair and beard: the look's (a game style, a mod's), then what the game's bytes hold (a mod style's Base:
+  // AppearanceRuntime.Split), then the preset's; 0 is the game's None (nothing in the slot), in the look or the bytes
   for (const [slot, field] of [['hair', 'hair'], ['beard', 'beard']]) {
     const v = valueOf(field);
-    if (v === 0 || v == null) continue; // the game's "None": nothing in the slot
+    if (v === 0 || v == null) continue;
+    const list = [];
     const it = gameItem(typeof v === 'number' ? v : null);
-    if (it) { put(slot, it, 'look'); continue; }
-    const m = modBy('item', mods.items, v);
-    const mp = m ? modPart(slot, m) : null;
-    if (mp) { worn[slot] = mp; continue; }
-    note(slot, m ? 'mod-undrawable' : typeof v === 'string' ? 'mod-missing' : 'unknown', typeof v === 'string' ? v : hex8(v));
-    // what the game's bytes hold (a mod style's like-style: AppearanceRuntime.Split); bytes this table lacks: the preset's
+    if (it) list.push(entry(slot, it, 'look'));
+    else {
+      const m = modBy('item', mods.items, v);
+      const mp = m ? modPart(slot, m) : null;
+      if (mp) list.push(mp);
+      else note(slot, m ? 'mod-undrawable' : typeof v === 'string' ? 'mod-missing' : 'unknown', typeof v === 'string' ? v : hex8(v));
+    }
     const b = base[field];
-    const fb = b ? gameItem(b) ?? gameItem(preset?.parts?.[slot]) : null;
-    if (fb) put(slot, fb, 'fallback');
+    if (b) {
+      for (const x of [gameItem(b), gameItem(preset?.parts?.[slot])]) if (x && !list.some((e) => e.it === x)) list.push(entry(slot, x, 'fallback'));
+    }
+    if (list.length) chain[slot] = list;
   }
 
-  // Kiln's body parts (the layer's Parts / a profile's parts): 0 or "none" hides the slot
+  // Kiln's body parts (the layer's Parts / a profile's parts), over the preset's: 0 or "none" hides the slot
   const hiddenByLayer = new Set();
   for (const [part, v] of Object.entries(input?.parts ?? {})) {
     const s = PART_SLOT[String(part).toLowerCase()];
     if (!s) { note(String(part), 'unknown-slot'); continue; }
-    if (v === 0 || (typeof v === 'string' && /^none$/i.test(v.trim()))) { delete worn[s]; hiddenByLayer.add(s); continue; }
+    if (v === 0 || (typeof v === 'string' && /^none$/i.test(v.trim()))) { delete chain[s]; hiddenByLayer.add(s); continue; }
     const it = typeof v === 'number' ? gameItem(v) : gameItemNamed(v);
-    if (it) { put(s, it, 'part'); continue; }
+    if (it) { ahead(s, entry(s, it, 'part')); continue; }
     const m = modBy('item', mods.items, v);
     const mp = m ? modPart(s, m) : null;
-    if (mp) { worn[s] = mp; continue; }
+    if (mp) { ahead(s, mp); continue; }
     note(s, m ? 'mod-undrawable' : typeof v === 'string' && v.includes(':') ? 'mod-missing' : 'unknown', typeof v === 'string' ? v : hex8(v));
   }
 
-  // ---- masks ----
-  const blend = new Set(female ? ['Female'] : []);
-  const hide = new Set();
-  for (const w of Object.values(worn)) {
-    for (const f of w.it.blendShapeMask ?? []) blend.add(f);
-    for (const h of w.it.hideMask ?? []) hide.add(h);
-  }
-
-  // ---- models ----
-  const parts = [];
-  const hidden = [...hiddenByLayer];
-  for (const slot of SLOTS) {
-    const w = worn[slot];
-    if (!w) continue;
-    if (hide.has(HIDE_NAME[slot])) { hidden.push(slot); continue; }
-    const colorsOf = slot === 'hair' ? 'hair' : slot === 'beard' ? 'beard' : null;
-    const common = { slot, item: w.it.id, name: w.it.name ?? null, source: w.source, mod: w.mod ?? null, gradient: colorsOf };
+  // what one candidate draws with the masks raised: {model, morphs[, source]}, {model: null} (the game draws nothing
+  // there either), or {why, detail} (this launcher can't draw it: the next candidate takes the slot)
+  const drawOf = (w, slot, blend) => {
     if (w.gltf) {
       // a mod's own model: its variant for the raised fits (the same rule as the game's), else the plain file
       const have = slotMask(slot, w.it.hideMask).filter((f) => blend.has(f));
       const v = (w.variants ?? []).find((e) => sameSet(have, e.mask));
-      const file = v?.model ?? w.gltf;
-      if (file.gltf) {
-        const morphs = morphsOf(file.morphs, slot, blend, w.it.hideMask);
-        parts.push({ ...common, model: { kind: 'gltf', url: file.gltf, attach: file.attach ?? null }, morphs });
-        continue;
-      }
-      const viaItem = gameItemNamed(file.item);
-      if (viaItem) {
-        const key = chooseModel(viaItem, slot, blend);
-        const m = key && index.models.get(key);
-        if (m) { parts.push({ ...common, source: 'like', model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, viaItem.hideMask) }); continue; }
-      }
-      note(slot, 'mod-undrawable', w.it.name ?? hex8(w.it.id));
-      continue;
+      const file = v ? v.model : w.gltf;
+      if (file?.gltf) return { model: { kind: 'gltf', url: file.gltf, attach: file.attach ?? null }, morphs: morphsOf(file.morphs, slot, blend, w.it.hideMask) };
+      const viaItem = file?.item ? gameItemNamed(file.item) : null;
+      const key = viaItem ? chooseModel(viaItem, slot, blend) : null;
+      const m = key ? index.models.get(key) : null;
+      if (m) return { source: 'like', model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, w.it.hideMask) };
+      if (viaItem && !key) return { model: null };
+      return { why: 'mod-undrawable', detail: w.it.name ?? hex8(w.it.id) };
     }
     const key = chooseModel(w.it, slot, blend);
-    // no model for this mask: the game draws nothing there either (not a fallback)
-    if (!key) continue;
+    if (!key) return { model: null };
     const m = index.models.get(key);
-    if (!m) {
-      note(slot, 'model-missing', key);
-      continue;
+    return m ? { model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, w.it.hideMask) } : { why: 'model-missing', detail: key };
+  };
+
+  // ---- masks and models: again while a part gave way (its fallback may raise or hide other flags) ----
+  let blend, parts, hidden;
+  for (let changed = true; changed;) {
+    changed = false;
+    blend = new Set(female ? ['Female'] : []);
+    const hide = new Set();
+    for (const list of Object.values(chain)) {
+      for (const f of list[0].it.blendShapeMask ?? []) blend.add(f);
+      for (const h of list[0].it.hideMask ?? []) hide.add(h);
     }
-    parts.push({ ...common, model: { kind: 'game', key }, morphs: morphsOf(m.blendShapes, slot, blend, w.it.hideMask) });
+    parts = [];
+    hidden = [...hiddenByLayer];
+    for (const slot of SLOTS) {
+      const list = chain[slot];
+      if (!list) continue;
+      if (hide.has(HIDE_NAME[slot])) { hidden.push(slot); continue; }
+      const w = list[0];
+      const r = drawOf(w, slot, blend);
+      if (r.why) {
+        // each candidate given up is listed once; every pass drops one, so this ends
+        note(slot, r.why, r.detail);
+        list.shift();
+        if (!list.length) delete chain[slot];
+        changed = true;
+        continue;
+      }
+      if (!r.model) continue;
+      parts.push({ slot, item: w.it.id, name: w.it.name ?? null, source: r.source ?? w.source, mod: w.mod ?? null,
+        gradient: slot === 'hair' ? 'hair' : slot === 'beard' ? 'beard' : null, model: r.model, morphs: r.morphs });
+    }
   }
 
   // ---- colours ----
