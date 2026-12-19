@@ -9175,7 +9175,7 @@
       "engines": "Status anderer Mod-Loader und Engines",
       "profiles": "Modprofile wechseln, kopieren und teilen"
     },
-    "modsTitle": "Aktives Loadout",
+    "modsTitle": "Mods",
     "litCount": "{on} von {total} an",
     "runtimeLabel": "Kiln-Runtime",
     "runtimeReady": "Bereit",

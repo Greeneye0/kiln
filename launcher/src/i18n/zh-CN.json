@@ -9556,7 +9556,7 @@
       "engines": "其他模组加载器和引擎的状态",
       "profiles": "切换、复制和分享模组配置方案"
     },
-    "modsTitle": "当前模组配置",
+    "modsTitle": "模组",
     "litCount": "已开启 {on}/{total}",
     "runtimeLabel": "Kiln 运行时",
     "runtimeReady": "就绪",

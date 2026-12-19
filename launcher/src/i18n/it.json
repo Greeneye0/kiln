@@ -10530,7 +10530,7 @@
       "engines": "Stato degli altri loader di mod e motori",
       "profiles": "Cambia, copia e condividi i profili di mod"
     },
-    "modsTitle": "Loadout attivo",
+    "modsTitle": "Mod",
     "litCount": "{on} di {total} accese",
     "runtimeLabel": "Runtime di Kiln",
     "runtimeReady": "Pronto",

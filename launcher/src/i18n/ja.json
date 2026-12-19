@@ -8966,7 +8966,7 @@
       "engines": "他のモッドローダーとエンジンの状態",
       "profiles": "モッドプロファイルの切り替え、コピー、共有"
     },
-    "modsTitle": "現在のロードアウト",
+    "modsTitle": "モッド",
     "litCount": "{total} 個中 {on} 個オン",
     "runtimeLabel": "Kiln ランタイム",
     "runtimeReady": "準備完了",

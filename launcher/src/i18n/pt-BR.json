@@ -9175,7 +9175,7 @@
       "engines": "Status de outros loaders de mods e engines",
       "profiles": "Trocar, copiar e compartilhar perfis de mods"
     },
-    "modsTitle": "Loadout ativo",
+    "modsTitle": "Mods",
     "litCount": "{on} de {total} ativos",
     "runtimeLabel": "Runtime do Kiln",
     "runtimeReady": "Pronto",

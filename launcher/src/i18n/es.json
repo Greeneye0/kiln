@@ -9175,7 +9175,7 @@
       "engines": "Estado de otros cargadores de mods y motores",
       "profiles": "Cambiar, copiar y compartir perfiles de mods"
     },
-    "modsTitle": "Equipamiento activo",
+    "modsTitle": "Mods",
     "litCount": "{on} de {total} activos",
     "runtimeLabel": "Runtime de Kiln",
     "runtimeReady": "Listo",
