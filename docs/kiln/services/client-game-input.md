@@ -178,13 +178,14 @@ using var player = GameInput.Play();
 // A heavy attack: hold past the game's hold time (0.25 s for the main hand), then let go.
 var heavy = player.Hold(GameAction.PrimaryAttack);
 await Task.Delay(400);
-await player.Release(GameAction.PrimaryAttack);
-var held = await heavy;                         // the hold's answer comes when it ends
+_ = await player.Release(GameAction.PrimaryAttack);  // answered with the hold, at the same sample
+var held = await heavy;                              // the hold's answer comes when it ends
 if (!held.Ok) Log.Info($"heavy attack: {held.Reason}");
 
 // A dodge to the left (the movement stick held left while Evade is down), then the third hotbar slot.
-await player.Press(GameAction.Dodge, new Vector2(-1f, 0f), samples: 2);
-await player.SelectSlot(2);
+var dodge = await player.Press(GameAction.Dodge, new Vector2(-1f, 0f), samples: 2);
+if (!dodge.Ok) Log.Info($"dodge: {dodge.Reason}");
+if (await player.SelectSlot(2) is { Ok: false } slot) Log.Info($"slot: {slot.Reason}");
 ```
 
 | Member | Does |

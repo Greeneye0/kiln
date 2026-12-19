@@ -82,21 +82,22 @@ using Kiln;
 
 public sealed class Combo : Mod
 {
+    // one player for the mod's life, kept in a field (a player nothing refers to is ended when it is collected); made at
+    // the first use where game input is available (a client with a local player), ended when the mod unloads
     private GameInputPlayer? _player;
-
-    public override void OnLoad() => _player = GameInput.Play();
+    private GameInputPlayer? Player => _player ??= GameInput.Available ? GameInput.Play() : null;
 
     // light, light, heavy: two taps, then a hold past 0.25 s and its release
     public async Task LightLightHeavy()
     {
-        var p = _player!;
-        await p.Press(GameAction.PrimaryAttack);
+        if (Player is not { } p) return;
+        if (!(await p.Press(GameAction.PrimaryAttack)).Ok) return;  // refused: a menu open, no world ...
         await Task.Delay(350);
-        await p.Press(GameAction.PrimaryAttack);
+        if (!(await p.Press(GameAction.PrimaryAttack)).Ok) return;
         await Task.Delay(350);
         var heavy = p.Hold(GameAction.PrimaryAttack);
         await Task.Delay(500);
-        await p.Release(GameAction.PrimaryAttack);
+        _ = await p.Release(GameAction.PrimaryAttack);  // the hold's own answer says how it went
         var result = await heavy;
         if (!result.Ok) Log.Info($"the heavy attack did not play: {result.Reason}");
     }
@@ -104,13 +105,15 @@ public sealed class Combo : Mod
     // a dodge backwards (the movement stick held back while dodge is down), then the weapon special
     public async Task DodgeBackAndSpecial()
     {
-        await _player!.Press(GameAction.Dodge, new Vector2(0f, -1f), samples: 2);
-        await _player.Press(GameAction.Special);
+        if (Player is not { } p) return;
+        var dodge = await p.Press(GameAction.Dodge, new Vector2(0f, -1f), samples: 2);
+        if (!dodge.Ok) Log.Info($"no dodge: {dodge.Reason}");
+        else if (await p.Press(GameAction.Special) is { Ok: false } special) Log.Info($"no special: {special.Reason}");
     }
 
     // the hotbar: slot 4 (0 is the first), or one slot on like a wheel notch
-    public Task<GameInputResult> SlotFour() => _player!.SelectSlot(3);
-    public Task<GameInputResult> NextSlot() => _player!.StepSlot(1);
+    public async Task<bool> SlotFour() => Player is { } p && (await p.SelectSlot(3)).Ok;
+    public async Task<bool> NextSlot() => Player is { } p && (await p.StepSlot(1)).Ok;
 }
 ```
 
@@ -119,7 +122,8 @@ public sealed class Combo : Mod
   (another mod's tool mode keeps that input), `Down` (a second hold of the same action: release it first), and more
   ([the list](../services/client-game-input.md#plays-since-020-dev3318)).
 - **Nothing gets stuck.** Opening a menu, leaving the world, disposing the player or unloading your mod lets go of
-  everything it holds at once.
+  everything it holds at once; so does dropping the player without disposing it, once .NET collects it. Keep it in a
+  field for as long as you use it.
 - **Answers arrive off the game's main thread**: `await` them; never `.Result` or `.Wait()` inside a handler.
 - **Unfocused, on purpose.** `GameInput.Play(GameInputOptions.WhileUnfocused)` (and
   `GameInput.OnSample(handler, GameInputOptions.WhileUnfocused)`) keep working while the game window is not in front, for
