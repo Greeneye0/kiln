@@ -385,6 +385,12 @@
 .ke-look-sum-side .k-hint { margin: 0; max-width: 46ch; }
 .ke-look-profile { min-height: 0; }
 
+/* the launcher's smallest window (1024 px, or 200% zoom): the twelve tabs still fit one row beside the view */
+@container (max-width: 1000px) {
+  .ke-le-tabs { gap: 2px; }
+  .ke-le-tab { width: 38px; height: 40px; }
+}
+
 /* narrow: the view above the tabs */
 @container (max-width: 860px) {
   .ke-le { grid-template-columns: minmax(0, 1fr); grid-template-rows: 300px auto; overflow: auto; }
