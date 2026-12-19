@@ -350,7 +350,8 @@ handle (and the item's per-axis scale) unless a real client shows the origin its
 | Held weapons, shields (`ArmL`), torches and lights (`Visuals_Ring_Of_Light`), back and hip items | `slot_attachment` / `slot_attachment_init` → C 0x3254f0 → `SlotToWorld` | tilted by the split; Kiln fixes it (below) |
 | Ammunition on the bow | `slot_attachment_ammunition(_init)` → C 0x3254f0 | the same; fixed |
 | Riders and seats (`EntityAttachment`) | `client_entity_attachment` C 0x309200: the parent's whole `RenderTransform` (position, orientation, scale), then the offset rotated, not scaled (C 0x96c870) | the rider is drawn with the mount's unequal axes (the game's behaviour); its own held items then take the slot step above (fixed). The seat offset is never scaled, also with a uniform scale. |
-| Other `SlotToWorld` users: slot colliders (`move_colliders` C 0xa24585, `collider_client` C 0xa23ba7), spawns at a slot (`spawn_sub_entities` C 0x350083, C 0x224ae1), fishing (C 0x39fc50, C 0x3a1935), `server_slot_attachment` (C 0x3287dc) | the same split on whichever world runs them | tilted the same way for `World.SetTransformScale` (a `BodyShape` never reaches the server). Not changed: gameplay shapes, not drawing (section 7). |
+| Other `SlotToWorld` users in the client world, on its slots (they carry the drawn scale): client colliders on a slot (`collider_client` C 0xa23ba7), the fishing line from the rod (`client_player_fishing` C 0x39fc50), a camera on a slot (`animated_camera` C 0x306c0d) | the game's split; Kiln's tap is only in C 0x3254f0 | tilted the same way for `World.SetTransformScale` **and** a `BodyShape` with `Width != Height`. Not changed: the line takes only the position (exact); the camera keeps its z axis (the split's exact one). |
+| Other `SlotToWorld` users on the server's slots (`server_update_animation_graph_slots_2` C 0x34ec00: `CurrentTransform` through C 0xfa29b0, scale included): slot colliders (`move_colliders` C 0xa24585), `server_slot_attachment` and its `_init` and `_moving_platform` twins (C 0x328440, the call at C 0x3287dc), spawns at a slot (`spawn_sub_entities` C 0x350083; `actor_spawn_entity` through C 0x224970 at C 0x224ae1), fishing (C 0x3a1935), target points (`update_selected_targets_transforms` and three other callers of C 0x3bf090, the call at C 0x3bf11d), `energy_waterwheel` (C 0x385e90 at C 0x38601e), the script native `GetSlotTransform` (C 0x3eb910 at C 0x3eba91) | the game's split, on whichever world runs them | tilted the same way for `World.SetTransformScale` only (a `BodyShape` never reaches the server). Not changed: gameplay, not drawing (section 7). |
 
 **Kiln's fix (`visuals.body_attach`, `native/services/visuals/body_attach.cpp`) [design, on read anchors; host-tested].**
 An observe tap with memory writes (`visuals.slotAttachment.slotWorld`, sigdb `attach/SlotWorldTap`) on the success branch
@@ -499,6 +500,7 @@ feature turns off when its bytes change.
 - The clip sampler inside the evaluator (4.4).
 - Which colour each of the three parameters drives in the body and hair shaders (2.1).
 - Under `World.SetTransformScale` with unequal axes, the other `SlotToWorld` users (slot colliders, spawns at a slot,
-  fishing, `server_slot_attachment`) still take the game's split (3.8): a weapon's hit shape tilts like the old drawn
-  item. Gameplay, not drawing; unchanged.
+  fishing, `server_slot_attachment`, target points, `GetSlotTransform`) still take the game's split (3.8): a weapon's hit
+  shape tilts like the old drawn item. Gameplay, not drawing; unchanged. On the client, `collider_client` and
+  `animated_camera` take it too, for a `BodyShape` with `Width != Height` as well.
 - Whether a real client shows any offset of the grip point itself under unequal axes (3.8 finds none in the code).
