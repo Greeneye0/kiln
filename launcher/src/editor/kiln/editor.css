@@ -401,6 +401,11 @@
    character's head (Classic's "outdated", a two-line one in the profile dialog and at 200% zoom). Without a sentence the
    stage, and so the 3D framing, is as before */
 .ke-lv-note:not(.compact) { position: relative; inset: auto; order: -1; flex: none; margin: 12px 12px 0; }
+/* ... and while the 3D character is drawn (no stand-in), the strip behind the sentence continues the 3D view's backdrop
+   (char3d/stage.js LOOK.backdrop: its top row, navy with the mist's faint centre), not the view's warm gradient: a hard
+   edge between the two ran under the sentence. No frame line either, as when the canvas fills the whole view */
+.ke-lv[data-renderer="character-3d"]:has(> .ke-lv-note:not(.compact)):not(:has(.ke-lv-svg)) {
+  background: linear-gradient(90deg, rgb(19 19 44), rgb(21 21 48) 25%, rgb(22 24 53) 50%, rgb(21 21 48) 75%, rgb(19 19 44)); box-shadow: none; }
 @media (prefers-reduced-motion: reduce) {
   .ke-lv-cam, .ke-lt, .ke-lt::after, .ke-le-tab, .ke-lv-note-bar > span { transition: none; }
 }
