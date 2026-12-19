@@ -5,6 +5,8 @@ import { handle, keptManifests, resetMemo, type Env } from "../src/api";
 import { Limiter, MemBucket, MemCache, Points, WaitCtx, env, publish, sha256 } from "./mock";
 
 const HOST = "https://assets.kiln.nexus";
+/** gpu/base.bin is a gzip stream the page unpacks itself: served as it is stored. */
+const GZIP = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
 let bucket: MemBucket, cache: MemCache, ctx: WaitCtx;
 
 async function get(path: string, init: RequestInit & { ip?: string } = {}, e?: Env) {
@@ -39,6 +41,21 @@ beforeEach(() => {
     entries: {
       "p-chest-gold": { data: "CHESTGOLD" },
       "i-copper-ore": { data: "COPPERORE" },
+    },
+  }]);
+  // the admin map's art at one game build, path by path as the launcher's map/ folder (synthetic bytes)
+  publish(bucket, "map-art", [{
+    build: "1326332",
+    entries: {
+      "gpu/base": { data: GZIP, ext: "bin" },
+      "gpu/d/0_0": { data: "DETAIL00" },
+      "gpu/f/9_9": { data: "FOG99" },
+      "tiles/0/0_0": { data: "TILE000" },
+      "tiles/3/9_9": { data: "TILE399" },
+      "i/g-icon_chest-gold": { data: "GCHESTGOLD" },
+      "i/g-mapmarker_waypoint": { data: "GWAYPOINT" },
+      "game/markers": { data: '{"format":1,"source":"game","build":"1326332","cats":[],"points":[],"labels":[]}', ext: "json" },
+      "game/lang/de-DE": { data: '{"cats":[],"points":[],"labels":[]}', ext: "json" },
     },
   }]);
 });
@@ -181,6 +198,104 @@ describe("assets", () => {
   });
 });
 
+describe("map-art", () => {
+  test("the map art by its paths in the launcher's layout: relief, tiles, icons, markers, texts", async () => {
+    const base = await get("/v1/map-art/1326332/gpu/base.bin");
+    expect(base.status).toBe(200);
+    expect(new Uint8Array(await base.arrayBuffer())).toEqual(GZIP);
+    expect(base.headers.get("Content-Type")).toBe("application/octet-stream");
+    // never Content-Encoding: the page reads the gzip stream itself (DecompressionStream)
+    expect(base.headers.get("Content-Encoding")).toBeNull();
+    expect(base.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(base.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(base.headers.get("Kiln-Asset-Build")).toBe("1326332");
+    for (const [path, body, type] of [
+      ["gpu/d/0_0.webp", "DETAIL00", "image/webp"],
+      ["gpu/f/9_9.webp", "FOG99", "image/webp"],
+      ["tiles/0/0_0.webp", "TILE000", "image/webp"],
+      ["tiles/3/9_9.webp", "TILE399", "image/webp"],
+      ["i/g-icon_chest-gold.webp", "GCHESTGOLD", "image/webp"],
+      ["game/lang/de-DE.json", '{"cats":[],"points":[],"labels":[]}', "application/json; charset=utf-8"],
+    ] as const) {
+      const r = await get(`/v1/map-art/1326332/${path}`);
+      expect([path, r.status, await r.text(), r.headers.get("Content-Type")]).toEqual([path, 200, body, type]);
+      expect(r.headers.get("ETag")).toBe(`"${sha256(body)}"`);
+    }
+    expect((await (await get("/v1/map-art/1326332/game/markers.json")).json()).build).toBe("1326332");
+  });
+
+  test("latest and a build without a pack go to the latest build, the fallback said in a header", async () => {
+    const latest = await get("/v1/map-art/latest/gpu/d/0_0.webp");
+    expect(latest.status).toBe(302);
+    expect(latest.headers.get("Location")).toBe("/v1/map-art/1326332/gpu/d/0_0.webp");
+    expect(latest.headers.get("Kiln-Asset-Build")).toBe("1326332");
+    expect(latest.headers.get("Kiln-Asset-Fallback")).toBeNull();
+    const other = await get("/v1/map-art/1330000/gpu/d/0_0.webp");
+    expect(other.status).toBe(302);
+    expect(other.headers.get("Location")).toBe("/v1/map-art/1326332/gpu/d/0_0.webp");
+    expect(other.headers.get("Kiln-Asset-Fallback")).toBe("latest");
+    expect(other.headers.get("Cache-Control")).toBe("public, max-age=300");
+    // the page reads both headers across origins
+    expect(other.headers.get("Access-Control-Expose-Headers")).toContain("Kiln-Asset-Build");
+    expect(other.headers.get("Access-Control-Expose-Headers")).toContain("Kiln-Asset-Fallback");
+    // `latest` is cached briefly (a new build is picked up within a minute), a concrete build's files and manifest a year
+    expect(latest.headers.get("Cache-Control")).toBe("public, max-age=60");
+    const man = await get("/v1/map-art/1326332/manifest.json");
+    expect([man.status, man.headers.get("Cache-Control")]).toEqual([200, "public, max-age=31536000, immutable"]);
+    // the page's probe is a HEAD: redirected the same way, and answered without a body at the build
+    const headLatest = await get("/v1/map-art/latest/gpu/d/0_0.webp", { method: "HEAD" });
+    expect([headLatest.status, headLatest.headers.get("Location"), await headLatest.text()]).toEqual([302, "/v1/map-art/1326332/gpu/d/0_0.webp", ""]);
+    const head = await get("/v1/map-art/1326332/gpu/d/0_0.webp", { method: "HEAD" });
+    expect([head.status, await head.text(), head.headers.get("Content-Type")]).toEqual([200, "", "image/webp"]);
+  });
+
+  test("its redirects stay on the API: a path of this kind at the latest build, never another site", async () => {
+    for (const p of ["latest/gpu/base.bin", "latest/game/lang/de-DE.json", "1330000/tiles/3/9_9.webp", "999/i/g-icon_chest-gold.webp", "latest/manifest.json"]) {
+      const r = await get(`/v1/map-art/${p}`);
+      const to = r.headers.get("Location") ?? "";
+      expect([p, r.status]).toEqual([p, 302]);
+      expect(to.startsWith("/v1/map-art/1326332/") && !to.startsWith("//") && !to.includes("..")).toBe(true);
+      expect(to).toBe(`/v1/map-art/1326332/${p.slice(p.indexOf("/") + 1)}`);
+    }
+    // a path that is not one of the kind's is a 404 at `latest` too (no redirect to follow)
+    for (const p of ["latest/fonts/harmonique.otf", "latest//assets.example/x.webp", "latest/game/markers.bin"]) {
+      expect([p, (await get(`/v1/map-art/${p}`)).status]).toEqual([p, 404]);
+    }
+  });
+
+  test("never the fonts, the finder's data or icons, or a path outside the layout; none reaches the bucket", async () => {
+    const gets = bucket.gets;
+    for (const p of [
+      "fonts/harmonique.otf", "fonts/notoserif-game.ttf", "fonts/harmonique.webp", "fonts/x.woff2", "gpu/base.otf",
+      "data/find.json", "data/markers.json", "i/p-chest-gold.webp", "i/i-copper-ore.webp", "i/x-fog.webp",
+      "gpu/x/0_0.webp", "gpu/d/0_0_0.webp", "tiles/10/0_0.webp", "tiles/0/a_b.webp", "game/other.json", "game/lang/de-DE/x.json",
+      "i/g-..x.webp", "i/g-a/b.webp", "gpu/d/0_0@48.webp", "manifest/x.json", ".source.json",
+    ]) {
+      const r = await get(`/v1/map-art/1326332/${p}`);
+      expect([p, r.status]).toEqual([p, 404]);
+    }
+    expect(bucket.gets).toBe(gets);
+  });
+
+  test("one format per path: the right path with another extension is a 404 that never reaches the bucket", async () => {
+    const gets = bucket.gets;
+    for (const p of ["gpu/base.webp", "gpu/base.json", "gpu/d/0_0.bin", "game/markers.webp", "game/markers.bin", "tiles/0/0_0.json", "i/g-icon_chest-gold.json"]) {
+      expect([p, (await get(`/v1/map-art/1326332/${p}`)).status]).toEqual([p, 404]);
+    }
+    expect(bucket.gets).toBe(gets);
+  });
+
+  test("its description: paths, formats, and what it never serves", async () => {
+    const k = await (await get("/v1/map-art")).json();
+    expect(k.latest).toBe("1326332");
+    expect(k.formats).toEqual(["webp", "bin", "json"]);
+    expect(k.paths.asset).toBe("/v1/map-art/<build>/<path>.<format>");
+    expect(k.paths.variant).toBeUndefined();
+    expect(k.never).toContain("fonts");
+    expect(k.credits).toBeUndefined();
+  });
+});
+
 describe("builds", () => {
   test("latest redirects to the latest build, briefly cached", async () => {
     const r = await get("/v1/items/latest/icons/Weapon_Sword_T1_icon.webp");
@@ -226,7 +341,7 @@ describe("the service", () => {
   test("the index names every kind and that kiln.nexus is not Nexus Mods", async () => {
     const r = await get("/");
     const d = await r.json();
-    expect(d.kinds.map((k: { kind: string }) => k.kind)).toEqual(["items", "creatures", "names", "map-finder", "map-finder-icons"]);
+    expect(d.kinds.map((k: { kind: string }) => k.kind)).toEqual(["items", "creatures", "names", "map-finder", "map-finder-icons", "map-art"]);
     const mf = d.kinds.find((k: { kind: string }) => k.kind === "map-finder");
     expect(mf.formats).toEqual(["json", "bin"]);
     expect(mf.sizes).toEqual([]);
@@ -292,7 +407,7 @@ describe("the service", () => {
     expect(ok.status).toBe(200);
     const body = await ok.json();
     expect(body.storage).toBe("ok");
-    expect(body.kinds).toEqual(["items", "creatures", "names", "map-finder", "map-finder-icons"]);
+    expect(body.kinds).toEqual(["items", "creatures", "names", "map-finder", "map-finder-icons", "map-art"]);
     expect(ok.headers.get("Cache-Control")).toBe("no-store");
     bucket.fail = true;
     // a new isolate (or 10 s later): the bucket is asked again

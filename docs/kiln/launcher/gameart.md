@@ -2,9 +2,11 @@
 
 The launcher shows Keen Games' art in three places: the save editor (item icons, UI textures, fonts), the admin map
 (relief, tiles, markers with their names in every game language, marker icons, fonts) and the 3D character preview
-(every creator look's meshes, textures, colours and the creator's still pose). That art is game data: it is never committed or bundled, and none of it is downloaded but the map's finder data and
-its icons (below, "Not from the game yet"). Each user's
-launcher makes its own copy from their own installed client, read-only, into the launcher data folder:
+(every creator look's meshes, textures, colours and the creator's still pose). That art is game data: it is
+never committed or bundled. Each user's launcher makes its own copy from their own installed client, read-only, into the
+launcher data folder (the table below). Downloaded are only the map's finder data and its icons (below, "Not from the
+game yet") and, since 0.2.0-dev.33.18, for a host with no copy that cannot make one (Kilnwarden, a launcher without the
+game), the admin map's own art from Kiln's asset API, never its fonts (below, "Hosted map art"):
 
 | Where | What | Made by |
 |---|---|---|
@@ -182,9 +184,35 @@ gatherables, ore volumes, chest loot) and its item-named icons `map/i/{i,j,p,x}-
 the launcher's Map page reads the finder data and its icons from Kiln's public asset API
 (`https://assets.kiln.nexus/v1/map-finder/` and `/v1/map-finder-icons/`, the Enshrouded Interactive Map's data, MIT,
 Nicolas Ferreira; `AdminHost.mapFinderRoot` / `mapFinderIconsRoot`, [admin-pages.md](admin-pages.md) "Find & filter from
-the asset API"). That is the one part of the map the launcher downloads; nothing of the game's own art is. Without
-either, the Find tab says the data is missing. A finder or marker icon that does not load is drawn as a dot, never left
+the asset API"). Without either, the Find tab says the data is missing. A finder or marker icon that does not load is drawn as a dot, never left
 invisible; the chests' pins are this art's `g-icon_chest-*` first.
+
+**Hosted map art (since 0.2.0-dev.33.18):** a host with no map art that cannot make it (its art state says
+`canExtract: false`: Kilnwarden on a rented server, the launcher on a PC without the game) draws the admin map from
+Kiln's asset API instead: `https://assets.kiln.nexus/v1/map-art/<build>/<path>`, kind `map-art`, one pack per game data
+build, laid out as `<data>/admin-assets/map/` above so the page only changes its root (`AdminHost.mapArtRoot`,
+[admin-pages.md](admin-pages.md) "Map art from the asset API"). It holds what the map draws and nothing else:
+
+| Path | What | Count, size (build 1326332) |
+|---|---|---|
+| `gpu/base.bin`, `gpu/d/<x>_<y>.webp`, `gpu/f/<x>_<y>.webp` | the relief's heights and Shroud zones | 1 + 100 + 100, about 23.3 MB |
+| `tiles/<z>/<x>_<y>.webp` | the tiles (zooms 0 to 3) | 138, about 8.6 MB |
+| `i/g-*.webp` | the markers' icons | 67, about 0.5 MB |
+| `game/markers.json`, `game/lang/<code>.json` | the markers, place names and their texts in every game language | 1 + 14, about 2.2 MB |
+
+**Never hosted:** the game's fonts (`map/fonts/`: Keen's licensed typefaces; the hosted page's place names use the
+page's own font, as they do wherever the font is missing) and the finder's data and icons (their own kinds,
+`map-finder` and `map-finder-icons`). `tools/gameart-cdn pack --kinds map-art --map-art <data>/admin-assets` packs a
+copy `extract_map` made from the game (its `.source.json`: kind `admin`, source `game`); it takes the paths above one by
+one (each checked against the worker's own pattern, `services/asset-api/src/kinds.ts`, and by its content: WebP, gzip,
+JSON), stops at a font under a served name, a link, a file over 8 MiB, more than 96 MiB or 4096 files, an incomplete
+relief, or markers of another build, and lists what it left out (the fonts, anything else). A pack is immutable: the
+upload refuses to change a build already there. The page asks for the build the server runs; a build without a pack
+redirects to the newest one and the map says so in one short line ("No map art for this server's game build (…) yet:
+showing build …"). The host's own copy always wins, and a host that makes its own (the launcher with the game) waits
+for it rather than download. The hosted files go without cookies or a referrer; tiles load as the view needs them and
+stop once the relief is drawn; every file of a build is cached for a year (its URL never changes). Where the API does
+not answer, the map says so in one line with Retry.
 
 ## Map markers (`map/markers.rs`)
 Rust port of Kiln's MIT reference `tools/kfc/kfc/mapmarkers.py` (`kfc.py map-markers`); both write the same JSON

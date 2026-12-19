@@ -37,6 +37,9 @@ export { default as AdminBasesPage } from "./pages/AdminBasesPage";
 export { OfflineNote } from "./ConnectionBar";
 export { assetsRoot, hostIsKilnwarden, hostHasFeature, hostAllowsOp, hostAllowsTopic, pageListed, useHostOp, KILNWARDEN_ONLY_OPS, KILNWARDEN_ONLY_PAGES, KILNWARDEN_ONLY_TOPICS } from "./catalog";
 export type { KilnwardenFeature } from "./catalog";
+// the art the open Map page draws (0.2.0-dev.33.18): a host's own "no map art" notice hides once it is the hosted art
+export { useMapArtShown } from "./map/artSource";
+export type { MapArtSource } from "./map/artSource";
 // Kilnwarden's deck-out: server stats and the combat tally (src/admin/api/stats-admin.ts; the launcher's own host never shows them)
 export { STATS_ADMIN_OPS, STATS_ADMIN_TOPICS, dealt, killsPerDeath, statsOps, tallyRows, tallyTotals, useKapTopic, useMetricsTopic, useStatsOps, useTallyTopic } from "./api/stats-admin";
 // the creature admin (places, spawners, groups, raids) and the protection admin (teams, PvP, bases, protected objects):

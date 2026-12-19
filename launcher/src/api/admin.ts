@@ -230,7 +230,9 @@ export interface AdminTransport {
   listen(handler: (e: AdminHubEvent) => void): Promise<() => void>;
 }
 
-/** The map art's state where the host makes it from the game (the launcher's Settings, Game art). */
+/** The map art's state where the host makes it from the game (the launcher's Settings, Game art). `canExtract: false`:
+ *  the host makes no map art itself (Kilnwarden; the launcher without the game), so the Map page may use the hosted art
+ *  (AdminHost.mapArtRoot) where it has none. */
 export interface AdminArtStatus {
   map?: boolean;
   extracted?: string | null;
@@ -395,6 +397,20 @@ export interface AdminHost {
    *  mapFinderRoot, after the map art's `map/i/` for a local copy. An icon neither has is drawn as its entry's dot.
    *  Since 0.2.0-dev.33.18. */
   mapFinderIconsRoot?: () => string | undefined;
+  /** Base URL of the map's own art hosted at the server's game build, laid out as Kiln's asset API's map-art kind
+   *  (https://assets.kiln.nexus/v1/map-art/<build>/: `gpu/base.bin`, `gpu/d/<x>_<y>.webp`, `gpu/f/<x>_<y>.webp`,
+   *  `tiles/<zoom>/<x>_<y>.webp`, `i/g-<name>.webp`, `game/markers.json`, `game/lang/<code>.json`; the same layout as
+   *  the host's own `assetsRoot() + "map/"`). The Map page uses it only where the host's own map art is missing and the
+   *  host makes none itself (useArtStatus answers `canExtract: false`, as Kilnwarden's always does): then it draws the
+   *  relief, the tiles, the markers and their icons from it. The host's own copy always wins, and a host that makes its
+   *  own (the launcher with the game) is waited for. `latest`, or a build the API has no art for, is followed to the
+   *  build the API has (its latest), which the page keeps for every file after; where the host named a build and got
+   *  another, the page says so in one short line. Where the API does not answer (offline, a timeout), the page says that
+   *  with "Retry" and asks again only then. Never the game's fonts: the labels use the pages' own. Read at each render of
+   *  the Map page (a host that learns it later may answer undefined first). A host's own "no map art" notice can follow
+   *  what the page draws with `useMapArtShown()` (hide it once that is `remote`). Absent or undefined: as before, no map
+   *  art means a plain background. Since 0.2.0-dev.33.18; a host must not rely on it with an older @kiln/admin-ui. */
+  mapArtRoot?: () => string | undefined;
   /** A hook: the map art's state, to probe again when the host made it. */
   useArtStatus: () => AdminArtStatus | undefined;
   /** A hook: what the Map page says while it has no map art, given the art's state (useArtStatus); undefined: the

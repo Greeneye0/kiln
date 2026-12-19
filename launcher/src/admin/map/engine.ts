@@ -6,7 +6,10 @@
 // enemies near players, a route line). The React page (AdminMapPage) owns the
 // side panel and the menus; the engine calls back with what was clicked. Every icon marker draws something: an icon
 // none of whose URLs answers is drawn as its entry's dot or a neutral pin (0.2.0-dev.33.18; ./finder.ts says where the
-// finder's data and icons come from: the map art, else the host's asset API).
+// finder's data and icons come from: the map art, else the host's asset API). The map art itself (relief, tiles, marker
+// icons, markers) is the host's own copy, else its hosted copy (0.2.0-dev.33.18, ./artSource.ts): the same layout under
+// another root, read without cookies or referrer (the tiles too: asked with CORS, which the API allows), its raster tiles
+// only until the relief is drawn, each file given up after a while (a connection that hangs).
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { AdminPlayer, AdminPos } from "../../api/admin";
@@ -17,6 +20,7 @@ import { draggedRadius, type AltarShape, type MapBox } from "./altars";
 import { dragGrip, gripAt, planBox, type Grip, type Plan } from "./zonebox";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
 import { DEFAULT_READABILITY, SIZE_SCALE, markerRadius, type MapReadability, type MapSize } from "./readability";
+import { ART_FILE_TIMEOUT_MS, ART_JSON_TIMEOUT_MS, hostedInit } from "./artSource";
 import { NEUTRAL_PIN, REMOTE_INIT, chestIconUrls, deadIcon, finderIconUrls, iconUrls, isRemoteUrl, liveIconUrls, loadFindData, type FindSource } from "./finder";
 
 const NATIVE = 5;
@@ -284,7 +288,14 @@ interface PlayerMk {
 
 export class MapEngine {
   map: L.Map;
+  /** where the map art is read (gpu/, tiles/, i/, game/): the host's own copy, or the hosted one (artSource.ts) */
   root: string;
+  /** the host's own map art root: its local copies of the finder's data and of the markers live there even when the art
+   *  is hosted */
+  localRoot: string;
+  /** the art is hosted (the host's mapArtRoot): fetched without cookies or referrer */
+  remote: boolean;
+  private tiles: L.TileLayer;
   cb: EngineCallbacks;
   game: GameMapLayer | null = null;
   D: MarkerData | null = null;
@@ -340,8 +351,14 @@ export class MapEngine {
   surfaceOnly = false;
   private readability: MapReadability = { ...DEFAULT_READABILITY };
 
-  constructor(el: HTMLElement, root: string, cb: EngineCallbacks, opts: { look: Look; view: { x: number; z: number; zoom: number } | null; relief: boolean; readability?: MapReadability }) {
+  constructor(el: HTMLElement, root: string, cb: EngineCallbacks, opts: {
+    look: Look; view: { x: number; z: number; zoom: number } | null; relief: boolean; readability?: MapReadability;
+    /** the art at `root` is hosted (MapArtSource.remote); `localRoot`: the host's own map root (default `root`) */
+    remote?: boolean; localRoot?: string;
+  }) {
     this.root = root;
+    this.localRoot = opts.localRoot ?? root;
+    this.remote = !!opts.remote;
     this.cb = cb;
     const map = (this.map = L.map(el, {
       crs: L.CRS.Simple, minZoom: 1, maxZoom: 9, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 90,
@@ -350,7 +367,11 @@ export class MapEngine {
     }));
     const bounds = this.bounds();
     map.setMaxBounds(bounds.pad(0.15));
-    L.tileLayer(`${root}tiles/{z}/{x}_{y}.webp`, { tileSize: 256, minNativeZoom: 0, maxNativeZoom: 3, noWrap: true, bounds, keepBuffer: 4 }).addTo(map);
+    // Leaflet asks only the tiles in view (and keepBuffer around it); hosted tiles go without a referrer and without
+    // cookies (an anonymous CORS request: the API answers Access-Control-Allow-Origin: *)
+    const tileOpts: L.TileLayerOptions & { referrerPolicy?: ReferrerPolicy } = { tileSize: 256, minNativeZoom: 0, maxNativeZoom: 3, noWrap: true, bounds, keepBuffer: 4 };
+    if (this.remote) { tileOpts.referrerPolicy = "no-referrer"; tileOpts.crossOrigin = "anonymous"; }
+    this.tiles = L.tileLayer(`${root}tiles/{z}/{x}_{y}.webp`, tileOpts).addTo(map);
     // the world's outline, so the plane reads as a map even without tiles
     L.rectangle(bounds, { color: "#4d413a", weight: 1, fill: false, interactive: false }).addTo(map);
     const probe = opts.relief && document.createElement("canvas").getContext("webgl2");
@@ -358,9 +379,13 @@ export class MapEngine {
       cb.loading(tr("admin.map.loadingRelief"));
       this.game = new GameMapLayer({
         root, isolineSpacing: opts.look.spacing, playerFogLevel: opts.look.flame, showFog: opts.look.fog, animate: opts.look.animate,
+        init: this.remote ? REMOTE_INIT : undefined,
+        timeoutMs: this.remote ? ART_FILE_TIMEOUT_MS : undefined,
         onProgress: (a, b) => cb.loading(tr("admin.map.loadingReliefPct", { pct: Math.round((a / b) * 100) })),
-        onReady: () => { cb.loading(""); el.dataset.relief = "ready"; },
-        onError: (m) => { cb.loading(""); el.dataset.relief = "error"; cb.error(tr("admin.map.reliefUnavailable", { reason: m })); },
+        // hosted art: the relief covers the tiles, so they stop loading once it is drawn (each pan and zoom would ask
+        // more); they come back if the relief is lost
+        onReady: () => { cb.loading(""); el.dataset.relief = "ready"; if (this.remote) this.tiles.remove(); },
+        onError: (m) => { cb.loading(""); el.dataset.relief = "error"; if (!map.hasLayer(this.tiles)) this.tiles.addTo(map); cb.error(tr("admin.map.reliefUnavailable", { reason: m })); },
       });
       this.game.addTo(map);
     }
@@ -520,16 +545,20 @@ export class MapEngine {
     return this.img(iconUrls([`${this.root}i/`], name));
   }
 
-  private async getJson<T>(path: string): Promise<T | null> {
-    const r = await fetch(this.root + path).catch(() => null);
+  /** A JSON file of the map art (`base`: the art's root; the host's own root for its local copies). A hosted file that
+   *  does not come within ART_JSON_TIMEOUT_MS (a connection that hangs) is none. */
+  private async getJson<T>(path: string, base = this.root): Promise<T | null> {
+    const hosted = base === this.root && this.remote;
+    const r = await fetch(base + path, hosted ? hostedInit(ART_JSON_TIMEOUT_MS) : undefined).catch(() => null);
     if (!r || !r.ok || !(r.headers.get("content-type") ?? "").includes("json")) return null;
-    return (await r.json()) as T;
+    if (!hosted) return (await r.json()) as T;
+    return (await r.json().catch(() => null)) as T | null;
   }
 
-  /** The markers: the game's own (`game/markers.json`, extracted by the launcher) when there, else a local copy
-   * (`data/markers.json`). Texts in `lang` when the game set has it (see setLang). */
+  /** The markers: the game's own (`game/markers.json`, extracted by the launcher, or hosted with the art) when there,
+   * else the host's local copy (`data/markers.json`). Texts in `lang` when the game set has it (see setLang). */
   async loadMarkers(lang?: string | null): Promise<MarkerData> {
-    const D = (await this.getJson<MarkerData>("game/markers.json")) ?? (await this.getJson<MarkerData>("data/markers.json"));
+    const D = (await this.getJson<MarkerData>("game/markers.json")) ?? (await this.getJson<MarkerData>("data/markers.json", this.localRoot));
     if (!D || !Array.isArray(D.points)) throw new Error(tr("admin.map.noMarkerData"));
     this.D = D;
     this.lang = D.lang;
@@ -616,7 +645,8 @@ export class MapEngine {
    *  rejects and changes nothing. */
   async loadFind(host: { data?: string | null; icons?: string | null } = {}): Promise<FindData> {
     const mine = ++this.findGen;
-    const { F, src } = await loadFindData(this.root, host);
+    // the finder's local copy is the host's own (map/data/), never the hosted art's (which has none)
+    const { F, src } = await loadFindData(this.localRoot, host);
     if (mine !== this.findGen) throw new Error("superseded");
     // another source (the art's copy, another build of the API): its pts.bin, chests.json and ore.json are read anew
     if (this.findSrc?.data !== src.data) { this.PTS = null; this.CH = null; this.ORE = null; }

@@ -7,7 +7,9 @@
 // (altars_list, 0.2.0-dev.31.32), enemies near players, routes; teleports to any spot, the signed-in user's own player
 // first where the host says who that is (AdminHost.useSelfSteamId). Assets: assetsRoot() + "map/" (../catalog.ts); the
 // Find tab's data and icons where that has none: the host's asset API (AdminHost.mapFinderRoot / mapFinderIconsRoot,
-// 0.2.0-dev.33.18, ./finder.ts), also without map art. An icon that does not load shows its entry's dot (MapIcon).
+// 0.2.0-dev.33.18, ./finder.ts), also without map art. An icon that does not load shows its entry's dot (MapIcon). Where
+// the host has no map art and makes none itself, the art (relief, tiles, marker icons, markers) is its hosted copy at
+// the server's game build (AdminHost.mapArtRoot, 0.2.0-dev.33.18, ./artSource.ts); its own copy always wins.
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
@@ -32,24 +34,26 @@ import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOv
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import { SIZE_SCALE, loadReadability, saveReadability, type MapFont, type MapReadability, type MapSize } from "./readability";
 import { hostSpotEntries } from "./hostSpot";
-import { FindError, NEUTRAL_PIN, deadIcon, finderIconUrls, forgetDeadIcons, iconUrls, liveIconUrls, rootOf, type FindProblem, type FindSource } from "./finder";
+import { findMapArt, sameArt, setMapArtShown, type MapArtSource } from "./artSource";
+import { FindError, NEUTRAL_PIN, deadIcon, finderIconUrls, forgetDeadIcons, iconUrls, isRemoteUrl, liveIconUrls, rootOf, type FindProblem, type FindSource } from "./finder";
 import "./map.css";
 
 /** The map art's base URL (read when used: the host may set it after this module loaded). */
 export const mapRoot = () => `${assetsRoot()}map/`;
-/** A marker icon of the map art (`i/<name>`): its URLs (one). */
-const artIcon = (name: string | null | undefined) => iconUrls([`${mapRoot()}i/`], name);
+/** A marker icon of the map art at `root` (the page's art: its own copy or the hosted one): its URLs (one). */
+const artIcon = (root: string, name: string | null | undefined) => iconUrls([`${root}i/`], name);
 
 /** A map icon in the side panel and the search: the first of its URLs that loads; where none does (no map art, a name
  *  neither the art nor the asset API has) or there is none, the entry's dot (its colour, else a neutral pin). Never a
- *  broken picture. */
+ *  broken picture. An icon of the asset API (hosted map art, the finder's icons) goes without cookies or a referrer, as
+ *  the map's own pictures do (engine.ts img). */
 function MapIcon({ urls, color, ...img }: { urls: readonly string[]; color?: string | null } & Omit<ImgHTMLAttributes<HTMLImageElement>, "src">) {
   // a URL that failed anywhere on the page (another row, the map, an earlier mount of this one) is not asked again
   // for a while (finder.ts deadIcon): rows that mount again and the search's results at each key ask nothing twice
   const [, failed] = useState(0);
   const url = liveIconUrls(urls)[0];
   if (!url) return <i className="ka-dot" style={{ background: color ?? NEUTRAL_PIN }} data-icon-fallback="" />;
-  return <img {...img} src={url} alt="" referrerPolicy="no-referrer" onError={() => { deadIcon(url); failed((n) => n + 1); }} />;
+  return <img {...img} src={url} alt="" referrerPolicy="no-referrer" crossOrigin={isRemoteUrl(url) ? "anonymous" : undefined} onError={() => { deadIcon(url); failed((n) => n + 1); }} />;
 }
 const STORE = "kiln.admin.map.v1";
 
@@ -217,13 +221,28 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
 
   const box = useRef<HTMLDivElement>(null);
   const eng = useRef<MapEngine | null>(null);
-  const [assets, setAssets] = useState<boolean | null>(null);
+  // the map art: the host's own copy, else its hosted copy (AdminHost.mapArtRoot, ./artSource.ts); false: none (a plain
+  // background); null: not known yet. `assets`: whether there is art; `artRoot`: where it is read (the host's own root
+  // while there is none)
+  const [art, setArt] = useState<MapArtSource | false | null>(null);
+  // the hosted art did not answer (offline, a timeout, the API failing): one short line with "Retry", which probes again
+  // (nothing retries on its own)
+  const [artOff, setArtOff] = useState(false);
+  const [artTry, setArtTry] = useState(0);
+  const assets = art === null ? null : art !== false;
+  const artRoot = art ? art.root : mapRoot();
   // the launcher makes the map art from the game on its own (components/GameArt.tsx, the host's useArtStatus): probe
   // again when it has
   const artStatus = adminHost().useArtStatus();
   // a host's own words while there is no map art (Kilnwarden makes none); undefined: the launcher's
   const noArt = adminHost().useMapNoArt(artStatus);
   const probe = `${artStatus?.extracted ?? ""}|${artStatus?.map ?? ""}`;
+  // the hosted art: only where the host makes none itself (its art state says canExtract: false, as Kilnwarden's always
+  // does and the launcher's without the game); a host still making its own (the launcher with the game) is waited for.
+  // Read at each render: a host that learns it later (Kilnwarden reads its owner's asset API setting after the sign-in)
+  // is picked up then
+  const hostedArt = rootOf(adminHost().mapArtRoot?.()) ?? "";
+  const makesArt = artStatus?.canExtract !== false;
   const [D, setD] = useState<MarkerData | null>(null);
   const [F, setF] = useState<FindData | null>(null);
   // the finder's data (spawns, plants, ore, chest loot) is not extracted from the game yet: a local copy in the map art,
@@ -294,15 +313,27 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   // ---------------------------------------------------------------- engine
   useEffect(() => {
     let alive = true;
-    fetch(`${mapRoot()}gpu/d/0_0.webp`, { method: "HEAD" })
-      .then((r) => alive && setAssets(r.ok && (r.headers.get("content-type") ?? "").startsWith("image")))
-      .catch(() => alive && setAssets(false));
+    // the same source again (another probe, the host's root read anew) keeps the map as it is
+    findMapArt(mapRoot(), hostedArt || null, makesArt).then(
+      (a) => {
+        if (!alive) return;
+        const found = a === "unreachable" ? false : a;
+        setArtOff(a === "unreachable");
+        setArt((was) => (sameArt(was, found) ? was : found));
+      },
+      () => { if (alive) { setArtOff(false); setArt((was) => (was === false ? was : false)); } },
+    );
     return () => { alive = false; };
-  }, [probe]);
+  }, [probe, hostedArt, makesArt, artTry]);
+  // what the page draws, for the host's own notices (useMapArtShown: Kilnwarden hides its "no map art" notice once the
+  // hosted art is drawn); nothing once the page is gone
+  useEffect(() => { setMapArtShown(art); }, [art]);
+  useEffect(() => () => setMapArtShown(null), []);
+  const retryArt = useCallback(() => { setArtOff(false); setArtTry((n) => n + 1); }, []);
   const menuRef = useRef<(mt: MenuTarget, p: { x: number; y: number }) => void>(() => undefined);
   useEffect(() => {
-    if (assets === null || !box.current) return;
-    const e = new MapEngine(box.current, mapRoot(), {
+    if (art === null || !box.current) return;
+    const e = new MapEngine(box.current, art ? art.root : mapRoot(), {
       menu: (mt, p) => menuRef.current(mt, p),
       closeMenu: () => { setMenu(null); useZoneDraftShape.getState().set(null); },
       draftRadius: setDraftRadius,
@@ -312,11 +343,11 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       view: (v) => setUi({ view: v }),
       stopFollow: () => { setUi({ follow: null }); },
       error: (m) => toastError({ message: m }),
-    }, { look: uiRef.current.look, view: uiRef.current.view, relief: assets, readability: readabilityRef.current });
+    }, { look: uiRef.current.look, view: uiRef.current.view, relief: !!art, readability: readabilityRef.current, remote: !!art && art.remote, localRoot: mapRoot() });
     eng.current = e;
     const ro = new ResizeObserver(() => { e.map.invalidateSize(); e.game?.redraw(); });
     ro.observe(box.current);
-    if (assets) {
+    if (art) {
       e.loadMarkers(uiRef.current.lang).then((d) => {
         setD(d);
         setMarkerLang(e.lang ?? null);
@@ -331,7 +362,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     }
     return () => { ro.disconnect(); e.destroy(); eng.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assets]);
+  }, [art]);
   // the finder with or without map art (a plain background): the art's copy, else the host's asset API; again when the
   // host's roots change or on "Try again" (after the engine's effect: eng.current is this map's)
   useEffect(() => {
@@ -346,7 +377,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       (err) => { if (live && eng.current === e && !e.F) setFindMissing(err instanceof FindError ? err.problem : "missing"); },
     );
     return () => { live = false; };
-  }, [assets, finderRoots, findTry]);
+  }, [art, finderRoots, findTry]);
   const retryFind = useCallback(() => {
     forgetDeadIcons();
     eng.current?.forgetFailedImgs();
@@ -367,19 +398,19 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   useEffect(() => { if (D && ui.vis) eng.current?.applyMarkers(ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv); }, [D, ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv]);
   useEffect(() => { if (F) eng.current?.setFinders(ui.finders, ui.surfaceOnly); }, [F, ui.finders, ui.surfaceOnly, ui.chestLv]);
   useEffect(() => { eng.current?.setLook(ui.look); }, [ui.look]);
-  useEffect(() => { eng.current?.setReadability(readability); }, [readability, assets]);
+  useEffect(() => { eng.current?.setReadability(readability); }, [readability, art]);
   // the team colour on a player's dot is Kilnwarden's (catalog.ts "protect")
-  useEffect(() => { eng.current?.setPlayers(protectOn ? players : players.map((p) => (p.team ? { ...p, team: undefined } : p))); }, [players, assets, protectOn]);
-  useEffect(() => { if (eng.current) eng.current.follow = ui.follow; }, [ui.follow, assets]);
-  useEffect(() => { eng.current?.setWaypoints(hist.waypoints); }, [hist.waypoints, assets]);
-  useEffect(() => { eng.current?.setGraves(gravesOn ? graves : []); }, [graves, gravesOn, assets]);
+  useEffect(() => { eng.current?.setPlayers(protectOn ? players : players.map((p) => (p.team ? { ...p, team: undefined } : p))); }, [players, art, protectOn]);
+  useEffect(() => { if (eng.current) eng.current.follow = ui.follow; }, [ui.follow, art]);
+  useEffect(() => { eng.current?.setWaypoints(hist.waypoints); }, [hist.waypoints, art]);
+  useEffect(() => { eng.current?.setGraves(gravesOn ? graves : []); }, [graves, gravesOn, art]);
   // a box zone (its own or a base's) is drawn as its box, in the Kiln Launcher too
-  useEffect(() => { eng.current?.setZones((zones.data ?? []).map((z) => ({ ...z, box: zoneBoxOf(z as ZoneRow), ...(zoneKinds ? { look: zoneLook(z as ZoneRow) } : {}) }))); }, [zones.data, zoneKinds, assets]);
-  useEffect(() => { eng.current?.setDraft(zoneDraft); }, [zoneDraft, assets]);
+  useEffect(() => { eng.current?.setZones((zones.data ?? []).map((z) => ({ ...z, box: zoneBoxOf(z as ZoneRow), ...(zoneKinds ? { look: zoneLook(z as ZoneRow) } : {}) }))); }, [zones.data, zoneKinds, art]);
+  useEffect(() => { eng.current?.setDraft(zoneDraft); }, [zoneDraft, art]);
   useEffect(() => () => useZoneDraftShape.getState().set(null), []);
-  useEffect(() => { eng.current?.setAltars(ui.altars && hasAltars ? altars : []); }, [altars, ui.altars, hasAltars, assets]);
-  useEffect(() => { eng.current?.setRoute(ui.route); }, [ui.route, assets]);
-  useEffect(() => { eng.current?.setEnemies(ui.enemies ? enemies.map((e) => ({ ...e, label: hist.enemyLabels[e.guid ?? ""] || prettyTemplate(e.name) })) : []); }, [enemies, ui.enemies, hist.enemyLabels, assets]);
+  useEffect(() => { eng.current?.setAltars(ui.altars && hasAltars ? altars : []); }, [altars, ui.altars, hasAltars, art]);
+  useEffect(() => { eng.current?.setRoute(ui.route); }, [ui.route, art]);
+  useEffect(() => { eng.current?.setEnemies(ui.enemies ? enemies.map((e) => ({ ...e, label: hist.enemyLabels[e.guid ?? ""] || prettyTemplate(e.name) })) : []); }, [enemies, ui.enemies, hist.enemyLabels, art]);
 
   // other pages open the map on a spot (zones, deaths; a base's Flame Altar: its pin flashes once it is drawn)
   const focus = useMapFocus();
@@ -391,13 +422,13 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       if (focus.focus.altar != null) { setFlashAltar(focus.focus.altar); if (!ui.altars) setUi({ altars: true }); }
       focus.set(null);
     }
-  }, [focus, assets]);
+  }, [focus, art]);
   // (this effect stands after the one that draws the altars: the pin is there when it runs; once, not at every reread)
   useEffect(() => {
     if (flashAltar == null || !eng.current || !altars.some((a) => a.entity === flashAltar)) return;
     eng.current.flashAltar(flashAltar);
     setFlashAltar(null);
-  }, [flashAltar, altars, assets]);
+  }, [flashAltar, altars, art]);
 
   // living creatures: NetworkEnemy entities within 80 m of each player, every 5 s while switched on
   const hasEnemies = useHasOp("enemies");
@@ -630,7 +661,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     const el = box.current;
     sizeEdit(z, { x: Math.round((el?.clientWidth ?? 600) / 2), y: Math.round((el?.clientHeight ?? 400) / 3) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zoneEdit.name, zones.data, assets, zoneKinds]);
+  }, [zoneEdit.name, zones.data, art, zoneKinds]);
 
   // ---------------------------------------------------------------- search
   const findEntry = (kind: FinderKind, slug: string) => (F?.[kind]?.[slug] ? { ...F[kind][slug], kind, slug } : null);
@@ -657,7 +688,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     }
     const live: (typeof out)[number]["items"] = [];
     for (const p of players) if (fmatch(s, p.name)) live.push({ t: playerName(p), s: t("admin.map.playerSub", { pos: posTxt(p.pos!) }), color: "#7dff9b", act: () => eng.current?.flyTo(p.pos!.x, p.pos!.z, 5) });
-    for (const w of hist.waypoints) if (fmatch(s, w.name)) live.push({ t: w.name, s: t("admin.map.waypointSub", { pos: posTxt(w.pos) }), urls: artIcon("g-mapmarker_waypoint.webp"), act: () => eng.current?.flyTo(w.pos.x, w.pos.z, 5) });
+    for (const w of hist.waypoints) if (fmatch(s, w.name)) live.push({ t: w.name, s: t("admin.map.waypointSub", { pos: posTxt(w.pos) }), urls: artIcon(artRoot, "g-mapmarker_waypoint.webp"), act: () => eng.current?.flyTo(w.pos.x, w.pos.z, 5) });
     for (const z of zones.data ?? []) if (fmatch(s, z.name)) live.push({ t: z.name, s: zoneKinds ? zoneSummary(z as ZoneRow) : ((z as ZoneRow).shape === "box" && !(z as ZoneRow).base ? t("admin.map.zoneSearchSubSize", { size: zoneSizeText(z as ZoneRow) }) : t("admin.map.zoneSearchSub", { radius: Math.round(z.radius) })), color: zoneKinds ? ZONE_COLOR[zoneLook(z as ZoneRow)] : "#ff8540", act: () => eng.current?.flyTo(z.pos.x, z.pos.z, 5) });
     if (ui.altars) for (const a of altars) if (fmatch(s, a.title)) live.push({ t: a.title, s: t("admin.map.altarSearchSub", { pos: posTxt(a) }), color: "#7cc6ff", act: () => eng.current?.flyTo(a.x, a.z, 5) });
     push(t("admin.map.secLive"), live.slice(0, 8));
@@ -666,14 +697,14 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       const pts: (typeof out)[number]["items"] = [];
       for (let i = 0; i < D.points.length && pts.length < 10; i++) {
         const p = D.points[i], c = D.cats[p[0]];
-        if (fmatch(s, p[4], c.label)) pts.push({ urls: artIcon(p[7] || c.icon), t: p[4], s: `${withLevel(c.label, p[6])} · ${posTxt({ x: p[1], z: p[2] })}`,
+        if (fmatch(s, p[4], c.label)) pts.push({ urls: artIcon(artRoot, p[7] || c.icon), t: p[4], s: `${withLevel(c.label, p[6])} · ${posTxt({ x: p[1], z: p[2] })}`,
           act: () => { if (!ui.vis?.[c.id]) setUi({ vis: { ...(ui.vis ?? {}), [c.id]: true } }); eng.current?.flyTo(p[1], p[2], 5.5); } });
       }
       push(t("admin.map.secMarkers"), pts);
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, F, findSrc, D, players, hist.waypoints, zones.data, zoneKinds, altars, ui.altars, ui.finders, ui.vis, t]);
+  }, [q, F, findSrc, D, artRoot, players, hist.waypoints, zones.data, zoneKinds, altars, ui.altars, ui.finders, ui.vis, t]);
 
   // ---------------------------------------------------------------- render
   const route = ui.route;
@@ -705,10 +736,10 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           {([["layers", t("admin.map.tabMarkers")], ["find", t("admin.map.tabFind")], ["live", t("admin.map.tabLive")]] as const).map(([k, l]) => <button key={k} role="tab" className={ui.tab === k ? "on" : ""} onClick={() => setUi({ tab: k })}>{l}</button>)}
         </div>
         <div className="ka-map-panel" onClick={() => setResultsOpen(false)}>
-          {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
+          {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} artRoot={artRoot} hosted={art ? art.remote : false} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
           {ui.tab === "find" ? <FindPanel F={F} src={findSrc} missing={findMissing} onRetry={retryFind} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
-            <LivePanel players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints}
+            <LivePanel artRoot={artRoot} players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints}
               graves={graves} gravesOn={gravesOn} gravesCleared={hist.gravesClearedAt != null} onShowGraves={(on) => setGravesShown(id, on)} onClearGraves={() => void askClearGraves()} zones={zones.data ?? []} zoneKinds={zoneKinds} ui={ui} setUi={setUi}
               places={hasPlaces ? placesQ.data ?? [] : null} altars={altars} altarGroups={altarsByBase} showBox={(b) => eng.current?.fitBox(b)}
               altarCount={hasAltars && altarsQ.data ? altarsCount(altarsQ.data) : null} altarLine={altarLine} hideAltars={altarsOff}
@@ -720,6 +751,19 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       </aside>
       <div className="ka-map-area">
         <div className="ka-map" ref={box} />
+        {/* the hosted art is another game build's (the API has none for the server's yet): one short line (map.css puts
+            it in the map's bottom-right corner) */}
+        {art && art.wanted ? (
+          <div className="ka-map-artnote" role="status" data-art-fallback={art.wanted} data-art-build={art.build ?? ""}>
+            {t("admin.map.artFallback", { wanted: art.wanted, build: art.build ?? "?" })}
+          </div>
+        ) : null}
+        {/* the hosted art did not answer: the same corner, with "Retry" (as the Find tab's line) */}
+        {art === false && artOff ? (
+          <div className="ka-map-artnote retry" role="status" data-art-problem="unreachable">
+            {t("admin.map.artUnreachable")} <Button size="s" variant="ghost" onClick={retryArt}>{t("common.retry")}</Button>
+          </div>
+        ) : null}
         {/* map.css places it (above the route panel, in the map area's top column); its z-index stays inline: Kilnwarden
             hides this banner by `.ka-map-area > div[style*="z-index: 1001"]` (web/src/app.css) */}
         {assets === false && noArt?.title !== null ? (
@@ -919,8 +963,10 @@ function ReadabilityControls({ value, onChange }: { value: MapReadability; onCha
   );
 }
 
-function LayersPanel({ D, ui, setUi, assets, noArt, lang, onLang, readability, onReadability }: {
+function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLang, readability, onReadability }: {
   D: MarkerData | null; ui: MapUi; setUi: (p: Partial<MapUi>) => void; assets: boolean | null; noArt?: ReactNode; lang: string | null; onLang: (code: string) => void;
+  /** where the map art is read (its icons); `hosted`: it is the host's hosted copy (AdminHost.mapArtRoot) */
+  artRoot: string; hosted: boolean;
   readability: MapReadability; onReadability: (value: MapReadability) => void;
 }) {
   const t = useT();
@@ -954,7 +1000,7 @@ function LayersPanel({ D, ui, setUi, assets, noArt, lang, onLang, readability, o
               <div className="ka-map-cats">
                 {g.cats.map((c) => (
                   <button key={c.id} type="button" className={"ka-map-cat" + (vis[c.id] ? "" : " off")} title={c.label} onClick={() => setUi({ vis: { ...vis, [c.id]: !vis[c.id] } })}>
-                    <MapIcon urls={artIcon(c.icon)} /><span>{c.label}</span><small>{fmtN(c.count)}</small>
+                    <MapIcon urls={artIcon(artRoot, c.icon)} /><span>{c.label}</span><small>{fmtN(c.count)}</small>
                   </button>
                 ))}
               </div>
@@ -976,7 +1022,9 @@ function LayersPanel({ D, ui, setUi, assets, noArt, lang, onLang, readability, o
         ) : null}
       </section>
       <p className="ka-map-muted">{t("admin.map.markersOn", { shown: fmtN(shown), total: fmtN(D.points.length), found: fmtN(ui.found.length) })}</p>
-      <p className="ka-map-muted" data-marker-source={D.source ?? "copy"}>{D.source === "game" ? (D.build ? t("admin.map.sourceGameBuild", { build: D.build }) : t("admin.map.sourceGame")) : t("admin.map.sourceCopy")}</p>
+      <p className="ka-map-muted" data-marker-source={D.source ?? "copy"} data-art-source={hosted ? "api" : "local"}>{hosted && D.source === "game"
+        ? t("admin.map.sourceApiBuild", { build: D.build ?? "?" })
+        : D.source === "game" ? (D.build ? t("admin.map.sourceGameBuild", { build: D.build }) : t("admin.map.sourceGame")) : t("admin.map.sourceCopy")}</p>
     </>
   );
 }
@@ -1060,7 +1108,9 @@ function FindPanel({ F, src, missing, onRetry, ui, findQ, setFindQ, toggle, addA
   );
 }
 
-function LivePanel({ players, connected, reason, waypoints, graves, gravesOn, gravesCleared, onShowGraves, onClearGraves, zones, zoneKinds, places, altars, altarGroups: groups, showBox, altarCount, altarLine, hideAltars, ui, setUi, enemies, enemyErr, hasEnemies, routeFrom, go, follow }: {
+function LivePanel({ artRoot, players, connected, reason, waypoints, graves, gravesOn, gravesCleared, onShowGraves, onClearGraves, zones, zoneKinds, places, altars, altarGroups: groups, showBox, altarCount, altarLine, hideAltars, ui, setUi, enemies, enemyErr, hasEnemies, routeFrom, go, follow }: {
+  /** where the map art is read (the waypoint's icon) */
+  artRoot: string;
   players: AdminPlayer[]; connected: boolean; reason?: string; waypoints: { name: string; pos: AdminPos }[];
   /** the graves since the last clear; `gravesOn`: the Graves layer is drawn; `gravesCleared`: they were cleared once */
   graves: Grave[]; gravesOn: boolean; gravesCleared: boolean; onShowGraves: (on: boolean) => void; onClearGraves: () => void;
@@ -1132,7 +1182,7 @@ function LivePanel({ players, connected, reason, waypoints, graves, gravesOn, gr
       <section className="ka-map-group">
         <h3><span>{t("admin.map.waypoints")}</span><small>{waypoints.length}</small></h3>
         {waypoints.length ? waypoints.map((w) => (
-          <div key={w.name} className="ka-map-lrow"><MapIcon urls={artIcon("g-mapmarker_waypoint.webp")} color="#f9c74f" /><b>{w.name}</b><small className="k-mono">{Math.round(w.pos.x)}, {Math.round(w.pos.z)}</small>
+          <div key={w.name} className="ka-map-lrow"><MapIcon urls={artIcon(artRoot, "g-mapmarker_waypoint.webp")} color="#f9c74f" /><b>{w.name}</b><small className="k-mono">{Math.round(w.pos.x)}, {Math.round(w.pos.z)}</small>
             <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(w.pos.x, w.pos.z)}>{t("common.show")}</Button></span></div>
         )) : <p className="ka-map-muted">{t("admin.map.waypointsEmpty")}</p>}
       </section>
