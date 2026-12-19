@@ -101,8 +101,15 @@ public sealed class LookUnlock
 }
 
 /// <summary>A mod's colour (CharacterColorBlock).</summary>
+/// <param name="Mod">The mod that defines it.</param>
+/// <param name="Block">Its block name in <paramref name="Mod"/>.</param>
+/// <param name="Id">Its colour id (outside the game's lists).</param>
+/// <param name="Name">Its display name.</param>
+/// <param name="Kind">The field it colours (skin, hair, beard, eyebrows or eyes).</param>
+/// <param name="Color">The colour (hair and beard: at the root).</param>
 /// <param name="Tips">Hair and beard: the tips' colour (the gradient runs from <paramref name="Color"/> at the root).</param>
 /// <param name="Base">The game colour the game's bytes take; None: the game's colour of the kind closest to it.</param>
+/// <param name="Unlock">Who may pick it.</param>
 internal sealed record ModColor(string Mod, string Block, uint Id, string Name, CharacterColorKind Kind, Color Color, Color Tips,
     CharacterColorRef Base, LookUnlock Unlock);
 
