@@ -1589,6 +1589,27 @@ void test_play_gates() {
     gi::unsubscribe(r1);
     gi::unsubscribe(hh);
     gi::unsubscribe(play);
+    // a hold that starts releasing an action at the sample a play lets go of it: the hold wins there too, no release bits
+    g_done = Done{};
+    const KilnHandle rp = new_play();
+    queue(rp, step_of(KILN_GAME_STEP_HOLD, P), 7);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == kPrimaryDown, "hold: the play's primary down", hex(g_game->digital()));
+    message_now();
+    advance_ms(16);
+    queue(rp, step_of(KILN_GAME_STEP_RELEASE, P), 8);
+    KilnGameInputHold relp{sizeof(KilnGameInputHold), 0, A(P), 0};
+    KilnHandle hp = 0;
+    gi::hold(client(), kOther, &relp, &hp);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == 0 && g_done.results.size() == 2 && g_done.tags[0] == 7 && g_done.tags[1] == 8 &&
+              g_done.results[0].reason == KILN_GAME_REFUSED_BLOCKED && g_done.results[1].reason == KILN_GAME_REFUSED_BLOCKED,
+          "hold: a play's release of an action a hold releases: nothing written, the hold and the release BLOCKED",
+          hex(g_game->digital()));
+    gi::unsubscribe(hp);
+    gi::unsubscribe(rp);
 }
 
 int g_guard_calls = 0;

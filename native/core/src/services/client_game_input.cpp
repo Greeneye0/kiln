@@ -645,6 +645,14 @@ void run_play_locked(Slot& slot, Frame& f) {
                 refuse_locked(slot, i, KILN_GAME_REFUSED_NOT_DOWN, gate_now, seq);
                 continue;
             }
+            if (f.blocked & (1u << a)) {  // a hold releases the action now: it wins, the play writes no release for it
+                if (const uint32_t j = index_of(p, c.holder); j != UINT32_MAX) {  // the HOLD it ends: queued before it
+                    refuse_locked(slot, j, KILN_GAME_REFUSED_BLOCKED, gate_now, seq);
+                    if (j < i) --i;
+                }
+                refuse_locked(slot, i, KILN_GAME_REFUSED_BLOCKED, gate_now, seq);
+                continue;
+            }
             const uint64_t up = put_up(f, c, a);
             mark(st, s);
             busy[a] = true;
