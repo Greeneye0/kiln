@@ -4,6 +4,9 @@
 //!   debug builds `launcher/assets-local/editor/` (tools/launcher/fetch-editor-assets.sh).
 //! - `admin/`: the admin map and catalogs (`map/…`, `data/…`). Roots: `$KILN_ADMIN_ASSETS`,
 //!   `<data>/admin-assets/`, debug builds `launcher/assets-local/`.
+//! - `character/`: the 3D character preview's art (`index.json`, `geo/…`, `tex/…`, `grad/…`; FORMAT:
+//!   docs/kiln/launcher/character-art.md). Roots: `$KILN_CHARACTER_ASSETS`, `<data>/character-assets/`, debug builds
+//!   `launcher/assets-local/character/`.
 //! `app_assets_import` fills the `<data>` folders: the editor's art extracted from the user's own client
 //! (kiln_manage::gameart; docs/kiln/launcher/gameart.md) or copied from local checkouts; never downloaded. A missing
 //! file answers 404. `KILN_ASSETS_NO_DEV=1` drops the debug-build roots (tests of the missing-art path).
@@ -21,6 +24,7 @@ pub fn roots(prefix: &str) -> Vec<PathBuf> {
     let (env, data, dev) = match prefix {
         "editor" => ("KILN_EDITOR_ASSETS", "editor-assets", "../assets-local/editor"),
         "admin" => ("KILN_ADMIN_ASSETS", "admin-assets", "../assets-local"),
+        "character" => ("KILN_CHARACTER_ASSETS", "character-assets", "../assets-local/character"),
         _ => return Vec::new(),
     };
     let mut v = Vec::new();
@@ -46,6 +50,8 @@ fn mime(path: &str) -> &'static str {
         "json" => "application/json",
         // the character creator's voice clips (gameart looks/voice/): WebKit plays audio only with its type
         "wav" => "audio/wav",
+        // the character preview's textures (KTX2 container, BCn levels) and geometry
+        "ktx2" => "image/ktx2",
         "bin" => "application/octet-stream",
         _ => "application/octet-stream",
     }
@@ -114,5 +120,22 @@ mod tests {
         assert_eq!(super::mime("/editor/looks/preset/8dda1c5c.webp"), "image/webp");
         assert_eq!(super::mime("/editor/names/names.json"), "application/json");
         assert_eq!(super::mime("/editor/x"), "application/octet-stream");
+        assert_eq!(super::mime("/character/tex/100a200a.ktx2"), "image/ktx2");
+        assert_eq!(super::mime("/character/geo/1a2b3c4d.bin"), "application/octet-stream");
+    }
+
+    #[test]
+    fn serves_the_character_art_from_its_own_roots() {
+        let d = std::env::temp_dir().join(format!("kiln-asset-character-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("geo")).unwrap();
+        std::fs::write(d.join("geo/1a2b3c4d.bin"), b"g").unwrap();
+        // SAFETY: this test alone sets this variable
+        unsafe { std::env::set_var("KILN_CHARACTER_ASSETS", &d) };
+        assert_eq!(super::roots("character").first(), Some(&d));
+        assert_eq!(super::resolve("/character/geo/1a2b3c4d.bin"), Some(d.join("geo/1a2b3c4d.bin")));
+        assert!(super::resolve("/character/../geo/1a2b3c4d.bin").is_none());
+        assert!(super::resolve("/editor/geo/1a2b3c4d.bin").is_none_or(|p| !p.starts_with(&d)), "another prefix never reads it");
+        unsafe { std::env::remove_var("KILN_CHARACTER_ASSETS") };
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

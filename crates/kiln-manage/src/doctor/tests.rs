@@ -2814,3 +2814,39 @@ fn kr_2sxv_shroudforge_switched_off_hand_eml_folders_point_to_ingame_menu_not_pl
         assert_eq!(f.fix.as_ref().unwrap().kind, FixKind::Page, "Play page link stays for the regular unlisted mod");
     }
 }
+
+/// The one notion of a stale backup (gameart's `Kfc::unpatched` asks it too): Steam's list when there is one, else the
+/// build tags.
+#[test]
+fn backup_stale_decides_as_the_game_data_page() {
+    let fx = Fx::new("backup-stale", Platform::Proton);
+    fx.write("enshrouded.exe", b"exe");
+    let steam_header = kfc4_header(64, b"27410447");
+    let resources = b"steam resources";
+    // patched live pair, Steam's originals kept aside
+    fx.write(DATA_FILES[0], &kfc4_header(96, b"27410447"));
+    fx.write(DATA_FILES[1], b"patched resources, longer");
+    fx.write(BACKUP_FILES[0], &steam_header);
+    fx.write(BACKUP_FILES[1], resources);
+    fx.steam_lists(&steam_header, resources.len() as u64);
+    assert_eq!(backup_stale(&fx.game), Some(false));
+    // a mod loader that rewrites the live build tag: the backup is still Steam's (the page's case (i))
+    fx.write(DATA_FILES[0], &kfc4_header(96, b"custom-modded-tag"));
+    assert_eq!(backup_stale(&fx.game), Some(false), "Steam's list decides, not the tags");
+    // an update replaced the archive: Steam lists the new header, the backup is the old build's
+    let updated = kfc4_header(64, b"27500000");
+    fx.write(DATA_FILES[0], &updated);
+    fx.steam_lists(&updated, resources.len() as u64);
+    assert_eq!(backup_stale(&fx.game), Some(true));
+    // same header, other resources size: stale too
+    fx.steam_lists(&steam_header, resources.len() as u64 + 1);
+    assert_eq!(backup_stale(&fx.game), Some(true));
+    // no Steam list: the tags decide
+    std::fs::remove_file(fx.root.join(format!("steam/depotcache/{DEPOT}_{MANIFEST}.manifest"))).unwrap();
+    assert_eq!(backup_stale(&fx.game), Some(true), "27500000 live, 27410447 kept");
+    fx.write(DATA_FILES[0], &kfc4_header(96, b"27410447"));
+    assert_eq!(backup_stale(&fx.game), Some(false));
+    // half a pair: cannot tell
+    std::fs::remove_file(fx.game.join(BACKUP_FILES[0])).unwrap();
+    assert_eq!(backup_stale(&fx.game), None);
+}

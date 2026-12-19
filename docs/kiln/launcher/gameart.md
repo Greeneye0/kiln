@@ -1,7 +1,8 @@
 # Game art from the user's own game
 
-The launcher shows Keen Games' art in two places: the save editor (item icons, UI textures, fonts) and the admin map
-(relief, tiles, markers with their names in every game language, marker icons, fonts). That art is game data: it is never committed, bundled or downloaded. Each user's
+The launcher shows Keen Games' art in three places: the save editor (item icons, UI textures, fonts), the admin map
+(relief, tiles, markers with their names in every game language, marker icons, fonts) and the 3D character preview
+(every creator look's meshes, textures, colours and the creator's still pose). That art is game data: it is never committed, bundled or downloaded. Each user's
 launcher makes its own copy from their own installed client, read-only, into the launcher data folder:
 
 | Where | What | Made by |
@@ -10,9 +11,11 @@ launcher makes its own copy from their own installed client, read-only, into the
 | `<data>/admin-assets/map/{gpu,tiles,fonts}`, `map/i/g-*.webp` | the admin map's relief, tiles, marker icons, fonts | `kiln_manage::gameart::extract_map` |
 | `<data>/admin-assets/map/game/{markers.json,lang/*.json}` | the map's markers, place names and their texts in every game language | `extract_map` ([Map markers](#map-markers-mapmarkersrs)) |
 | `<data>/admin-assets/map/data/`, `map/i/{i,j,p}-*`, `data/*.json` | local markers (the map's fallback), the finder data, item-named icons, catalogs | copied from the folder `$KILN_ADMIN_EXTRAS` names, when set (not extracted yet) |
-| `<data>/{editor,admin}-assets/.source.json` | where the art came from | [`SourceInfo`](#sourcejson) |
+| `<data>/character-assets/{index.json,geo,tex,grad}` | the 3D character preview's meshes, textures (KTX2 + WebP), colour gradients, cameras, skeleton and still pose | `kiln_manage::gameart::extract_character` ([Character art](#the-character-recipe-charactermodrs-recipe-1)) |
+| `<data>/{editor,admin,character}-assets/.source.json` | where the art came from | [`SourceInfo`](#sourcejson) |
 
-The `kiln-asset` protocol (`launcher/src-tauri/src/assets.rs`) serves both folders.
+The `kiln-asset` protocol (`launcher/src-tauri/src/assets.rs`) serves the three folders (prefixes `editor/`, `admin/`,
+`character/`).
 (`crates/kiln-manage/src/gameart/`, feature `gameart`, part of `full`; the asset parts of `commands/app.rs` and
 `assets.rs`; `launcher/src/components/GameArt.tsx`, the editor banner, the Settings "Game art" card;
 `tools/launcher/fetch-*.sh`).
@@ -41,12 +44,16 @@ The `kiln-asset` protocol (`launcher/src-tauri/src/assets.rs`) serves both folde
     updates the game; `not_found` without a client and without art.
   - `admin`, `from` null: copy markers/item icons/catalogs from `$KILN_ADMIN_EXTRAS` (when set), then extract the map from
     the client. Without a client: the full copy from that folder.
+  - `character`, `from` null: task "Prepare character art": extracts the character art from the client `art_game`
+    picks (refused while Steam updates it; `not_found` without a client). `from` a folder is refused: this art comes
+    only from the game.
   - `from` a folder: copy from that folder (dev fallback; writes `.source.json` with `source: "copy"`).
-  - While one runs, a second call for the same kind returns the running task's id. Task titles: "Extract game art",
-    "Extract map art".
+  - While one runs, a second call for the same kind returns the running task's id (one start at a time). Task titles:
+    "Prepare game art", "Extract map art", "Prepare character art"; copies "Import editor art", "Import map assets".
 - `app_assets_status()` → `AssetsStatus`. Additions (all optional for older readers): `editor.{source, build, gameId,
   gameBuild, current, canExtract, task, counts, extracted, modded: {items, icons, current, version, generated, mods}}`,
-  `admin.{source, build, gameBuild, current, canExtract, markers, task, counts, extracted}`.
+  `admin.{source, build, gameBuild, current, canExtract, markers, task, counts, extracted}`,
+  `character.{present, bytes, source, build, gameBuild, current, canExtract, task, counts, extracted, problems}`.
   `current`: true = extracted from the installed data build with the current recipe; false = the game (or the recipe)
   changed since, offer to re-extract; null = unknown (a copy, or no client).
 - `KILN_ASSETS_NO_DEV=1` (debug builds): drop the `launcher/assets-local` roots, to test the missing-art path.
@@ -56,11 +63,13 @@ The `kiln-asset` protocol (`launcher/src-tauri/src/assets.rs`) serves both folde
 |---|---|
 | `extract_editor(game_dir, dest, &EditorOptions, steam_build, &mut dyn Progress) -> Result<SourceInfo>` | the editor's art into `dest` |
 | `extract_map(game_dir, dest, &MapOptions, steam_build, &mut dyn Progress) -> Result<SourceInfo>` | the map's art into `dest` (`<data>/admin-assets`) |
+| `extract_character(game_dir, dest, &CharacterOptions, steam_build, &mut dyn Progress) -> Result<SourceInfo>` | the 3D character preview's art into `dest` (`<data>/character-assets`); `character::extract_from` with an open archive and reflection |
 | `status(dest, Option<game_dir>) -> ArtStatus {source, build, gameBuild, current, extracted}` | compare a folder with the installed client (reads the `.kfc` header only) |
 | `game_build(game_dir) -> GameBuild {kfcVersion, build}`, `read_source`, `write_source`, `recipe_of(kind)` | |
 | `GameData::open(game_dir)` | the archive + layouts (+ exe sha256) |
-| `kfc::Kfc` | read-only KFC4: `open`, `resources_of_type`, `read`, `read_stream`, `content_location`, `read_content[_prefix]`, `read_version` |
-| `refl::{PeFile, TypeDb}` | the exe's reflection records: `from_exe`, `get`, `path("keen::UiTextureResource", "data.hash")`, `enum_values` |
+| `kfc::Kfc` | read-only KFC4: `open`, `unpatched`/`open_unpatched` (a mod loader's kept originals), `resources_of_type`, `read`, `read_stream`, `content_location`, `read_content[_prefix]`, `read_version` |
+| `refl::{PeFile, TypeDb}` | the exe's reflection records: `from_exe`, `from_records`, `get`, `path("keen::UiTextureResource", "data.hash")`, `enum_values` |
+| `blob::{Decoder, Value}` | any reflected resource decoded by field name (`decode`, `decode_path`), bounds-checked |
 | `res::{layouts, ui_textures, fonts}` | typed `UiTextureResource` / `UiFontResource` |
 | `texture::{Format, decode}`, `image::{resize, fit_within, tint, encode_webp, decode_webp}` | pixels |
 | `work::run_parallel` | threads, progress, cancel |
@@ -302,6 +311,30 @@ Checked (on Xvfb, scratch data dir, the sample mods in its library, the lab's ru
   check (new `generated`, kitbash-test listed);
 - first launch with an empty data dir: the art and the overlay were ready after 12 s, the map art after 22 s (debug
   build with the dev profile override), no click.
+
+## The character recipe (`character/mod.rs`, `RECIPE` 1)
+The data contract the renderer reads (folder layout, `index.json`, geometry, KTX2/WebP textures, the still pose,
+versioning) is [character-art.md](character-art.md). How it is made:
+- Read through the unpatched archive (`Kfc::open_unpatched`: the `enshrouded.kfc.bak` + `enshrouded.kfc_resources.bak`
+  EML or Kiln's archive patcher kept, unless that backup is stale by the Doctor's one notion,
+  `kiln_manage::doctor::backup_stale`: kept before an update, a rollback or a branch switch replaced the archive) and
+  the exe's reflection; every resource type it reads
+  (`CharacterPresetCollection`, `FbUiBundle`, `ItemInfo`, `RenderModel`, `RenderMaterialResource`,
+  `ModelHierarchyResource`, and `RenderTextureResource` for the gradients) must have the same layout hash in the exe
+  and the `.kfc`: otherwise the kind stops (`conflict`) and the old art stays. No exe: `unsupported`.
+- Presets, colours, cameras and lists from the creator (`characterCustomizationOptions`, `characterViews`); items: every
+  non-Dummy `VC_*` item, every item a creator preset names (an NPC preset's own clothes are left out) and the
+  creator's hair and beard lists; their models (LOD 0, right-handed, skin and morphs; `mesh.rs`),
+  materials (`PbrRfxRenderMaterial` layout `0x1220f31f` only: its texture roles are a measured offset table; another
+  layout leaves that material out with a problem line), textures (`ktx2.rs`: BCn levels kept from the first mip ≤ 1024;
+  a lossless WebP fallback ≤ 512 through bcdec), the hair/beard gradients, the player skeleton and the creator's still
+  pose (`anim.rs`: `Idle_Ui_FullBody` and its female alternative, frame 0; clip layout `0x6f67dedc` only, otherwise no
+  pose and a problem line).
+- One model, material or texture that fails is left out and named in `problems` (index and `.source.json`); the rest
+  is still made. Models and textures are made on `work::run_parallel` threads.
+- Fixture tests (`character/tests.rs`) build a tiny synthetic client; `real_client_character` (ignored) runs on an
+  installed one: `KILN_GAMEART_GAME=<client> KILN_GAMEART_OUT=<scratch> cargo test -p kiln-manage --features gameart
+  --release --lib -- --ignored real_client_character --nocapture`.
 
 ## `.source.json`
 ```json

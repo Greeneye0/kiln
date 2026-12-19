@@ -2238,14 +2238,24 @@ export interface AssetsStatus {
     canExtract?: boolean; markers?: boolean; task?: TaskId | null;
     counts?: Record<string, number>; extracted?: string | null;
   };
+  /** The 3D character preview's art (`kiln-asset://localhost/character/index.json`; FORMAT:
+   * docs/kiln/launcher/character-art.md). Optional for older backends and the mock. `present`: index.json found;
+   * `problems`: what the last extraction could not read (first 50). */
+  character?: {
+    present: boolean; bytes: number;
+    source?: "game" | "copy" | null; build?: string | null; gameBuild?: string | null; current?: boolean | null;
+    canExtract?: boolean; task?: TaskId | null;
+    counts?: Record<string, number>; extracted?: string | null; problems?: string[];
+  };
 }
 export const appAssetsStatus = () => call<AssetsStatus>("app_assets_status");
-/** Task result: AssetsStatus. `from` null: extracts the art from the installed client (`admin`: relief, tiles, markers
+/** Task result: AssetsStatus. `from` null: extracts the art from the installed client (`character`: every creator
+ * look's meshes, textures, colours and the still pose; no `from`; `admin`: relief, tiles, markers
  * in every game language, marker icons, fonts; markers, finder data and catalogs copied from
  * `$KILN_ADMIN_EXTRAS` when set); a folder: copies it from
  * there (dev fallback). Never downloads. While one runs, a second call returns the
  * running task. */
-export const appAssetsImport = (kind: "editor" | "admin", from: string | null = null) => call<TaskId>("app_assets_import", { kind, from });
+export const appAssetsImport = (kind: "editor" | "admin" | "character", from: string | null = null) => call<TaskId>("app_assets_import", { kind, from });
 
 // update.rs: the launcher's self-update (frostdev.io, then GitHub; signed). Changes arrive as kiln://update.
 // The Nexus Mods build has the same commands without a self-update: phase "disabled", install/restart reject with

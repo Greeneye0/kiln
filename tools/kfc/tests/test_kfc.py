@@ -218,6 +218,12 @@ class ArchiveTests(unittest.TestCase):
         for h, c in zip(self.hashes, self.contents):
             self.assertEqual(own.read_content(h), c)  # contents come from the same .dat files
         self.assertEqual(Kfc.unpatched(d / "test.kfc").read(key), self.res[1][3])
+        # a stale backup is no backup: kept before an update replaced the archive (another build tag)
+        live = (d / "test.kfc").read_bytes()
+        (d / "test.kfc").write_bytes(live.replace(b"1|^/test|2026-11-04", b"2|^/test|2026-12-19"))
+        self.assertIsNone(Kfc.unpatched(d), "the installed archive is the game's own, newer data")
+        (d / "test.kfc").write_bytes(live)
+        self.assertIsNotNone(Kfc.unpatched(d))
         # half a backup is no backup
         (d / "test.kfc_resources.bak").unlink()
         self.assertIsNone(Kfc.unpatched(d))

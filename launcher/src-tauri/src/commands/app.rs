@@ -939,7 +939,8 @@ pub async fn task_cancel(task_id: String) -> Result<(), Error> {
 // ---------------------------------------------------------------- local game assets (game
 // extraction: docs/kiln/launcher/gameart.md)
 
-/// What `<data>/editor-assets/` and `<data>/admin-assets/` hold (the `kiln-asset` protocol's release roots).
+/// What `<data>/editor-assets/`, `<data>/admin-assets/` and `<data>/character-assets/` hold (the `kiln-asset`
+/// protocol's release roots).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetsStatus {
@@ -947,6 +948,41 @@ pub struct AssetsStatus {
     pub root: String,
     pub editor: EditorAssets,
     pub admin: AdminAssets,
+    /// The 3D character preview's art (docs/kiln/launcher/character-art.md).
+    #[serde(default)]
+    pub character: CharacterAssets,
+}
+
+/// `<data>/character-assets/`: every creator look's meshes, textures, colours and the still pose, extracted from the
+/// client (`kiln_manage::gameart::extract_character`). Same status fields as the editor's.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterAssets {
+    /// index.json found (in any root, debug roots included).
+    pub present: bool,
+    /// Bytes in `<data>/character-assets/`.
+    pub bytes: u64,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub build: Option<String>,
+    #[serde(default)]
+    pub game_build: Option<String>,
+    #[serde(default)]
+    pub current: Option<bool>,
+    #[serde(default)]
+    pub can_extract: bool,
+    /// Files and bytes per group of the last extraction (presets, models, ktx2, webp, geoBytes, ...).
+    #[serde(default)]
+    pub counts: std::collections::BTreeMap<String, u64>,
+    #[serde(default)]
+    pub extracted: Option<String>,
+    /// What the last extraction could not read (the first 50; the full list is in index.json `problems`).
+    #[serde(default)]
+    pub problems: Vec<String>,
+    /// The extraction task while one runs.
+    #[serde(default)]
+    pub task: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1065,8 +1101,11 @@ pub fn art_game() -> Option<kiln_manage::game::GameInstall> {
     game::detect_in(&crate::state::steam_roots(), &d.root).ok()?.into_iter().find(ok)
 }
 
-/// Running asset tasks by kind ("editor" | "admin"): a second start returns the running task.
+/// Running asset tasks by kind ("editor" | "admin" | "character"): a second start returns the running task.
 static ASSET_TASKS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Held from the check for a running task to its record in [`ASSET_TASKS`]: the start awaits in between, and two quick
+/// calls must not both start one (two extractions would swap files into the same folder).
+static ASSET_START: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(|| tokio::sync::Mutex::new(()));
 
 fn running_asset_task(kind: &str) -> Option<String> {
     let id = ASSET_TASKS.lock().unwrap().get(kind).cloned()?;
@@ -1079,11 +1118,16 @@ pub fn assets_status() -> Result<AssetsStatus, Error> {
     let any = |prefix: &str, rels: &[&str]| crate::assets::roots(prefix).iter().any(|r| rels.iter().all(|x| r.join(x).exists()));
     let editor_dir = d.root.join("editor-assets");
     let admin_dir = d.root.join("admin-assets");
+    let char_dir = d.root.join("character-assets");
     let game = art_game();
-    let st = kiln_manage::gameart::status(&editor_dir, game.as_ref().map(|g| g.path.as_path()));
-    let sa = kiln_manage::gameart::status(&admin_dir, game.as_ref().map(|g| g.path.as_path()));
+    // the client's build, read once for the three kinds
+    let gb = game.as_ref().and_then(|g| kiln_manage::gameart::game_build(&g.path).ok());
+    let st = kiln_manage::gameart::status_with(&editor_dir, gb.as_ref());
+    let sa = kiln_manage::gameart::status_with(&admin_dir, gb.as_ref());
     let es = kiln_manage::gameart::read_source(&editor_dir);
     let asrc = kiln_manage::gameart::read_source(&admin_dir);
+    let sc = kiln_manage::gameart::status_with(&char_dir, gb.as_ref());
+    let csrc = kiln_manage::gameart::read_source(&char_dir);
     // extracted art records its size; walk only copies
     let bytes_of = |src: &Option<kiln_manage::gameart::SourceInfo>, dir: &std::path::Path| match src {
         Some(s) if s.source == "game" && s.bytes > 0 => s.bytes,
@@ -1131,6 +1175,19 @@ pub fn assets_status() -> Result<AssetsStatus, Error> {
             extracted: sa.extracted.clone(),
             task: running_asset_task("admin"),
         },
+        character: CharacterAssets {
+            present: any("character", &[kiln_manage::gameart::character::INDEX]),
+            bytes: bytes_of(&csrc, &char_dir),
+            source: sc.source,
+            build: sc.build,
+            game_build: sc.game_build,
+            current: sc.current,
+            can_extract: game.is_some(),
+            counts: csrc.as_ref().map(|s| s.counts.clone()).unwrap_or_default(),
+            extracted: sc.extracted,
+            problems: csrc.map(|s| s.problems).unwrap_or_default(),
+            task: running_asset_task("character"),
+        },
     })
 }
 
@@ -1150,12 +1207,16 @@ pub async fn app_assets_status() -> Result<AssetsStatus, Error> {
 ///   Without a client: the whole copy from that folder.
 /// - `admin`, `from` a folder: copies `<from>/web/ext/map/{tiles,gpu,data,i,fonts}` -> `map/`,
 ///   `<from>/data/{creature-templates,items}.json` -> `data/`.
+/// - `character`, `from` null: **extracts every creator look's meshes, textures (capped at 1024), colours and the
+///   creator's still pose from the installed client** (`kiln_manage::gameart::extract_character`; read-only). No copy
+///   source: `from` is refused.
 /// A second call while the same kind runs returns the running task.
 #[tauri::command]
 pub async fn app_assets_import(app: AppHandle, kind: String, from: Option<String>) -> Result<super::TaskId, Error> {
-    if kind != "editor" && kind != "admin" {
-        return Err(Error::invalid("kind is editor or admin"));
+    if kind != "editor" && kind != "admin" && kind != "character" {
+        return Err(Error::invalid("kind is editor, admin or character"));
     }
+    let _start = ASSET_START.lock().await;
     if let Some(id) = running_asset_task(&kind) {
         return Ok(id);
     }
@@ -1164,6 +1225,15 @@ pub async fn app_assets_import(app: AppHandle, kind: String, from: Option<String
     let app2 = app.clone();
     let id = match (kind.as_str(), from) {
         ("editor", None) => crate::state::blocking(move || extract_editor_task(&app2)).await?,
+        ("character", None) => {
+            // the client lookup and the Steam check read files: off the async thread, as the editor's
+            crate::state::blocking(move || match art_game() {
+                Some(game) => extract_character_task(&app2, game),
+                None => Err(Error::not_found("No Enshrouded client found. Add it in Settings → Games.")),
+            })
+            .await?
+        }
+        ("character", Some(_)) => return Err(Error::invalid("character art comes only from the game client")),
         ("admin", None) => {
             let extras = std::env::var_os("KILN_ADMIN_EXTRAS").map(std::path::PathBuf::from);
             match crate::state::blocking(|| Ok(art_game())).await? {
@@ -1344,6 +1414,24 @@ fn extract_editor_task(app: &AppHandle) -> Result<super::TaskId, Error> {
             art_log(&format!("editor art failed: {} {}", e.message, e.detail.as_ref().map(|d| d.to_string()).unwrap_or_default()));
         }
         r
+    }))
+}
+
+/// The 3D character preview's art from the client ("Prepare character art"; FORMAT: docs/kiln/launcher/character-art.md).
+fn extract_character_task(app: &AppHandle, game: kiln_manage::game::GameInstall) -> Result<super::TaskId, Error> {
+    refuse_steam_updating(&game)?;
+    let dest = crate::state::dirs()?.root.join("character-assets");
+    Ok(spawn_task(app, "app_assets_import", "Prepare character art".into(), move |p| {
+        let info = kiln_manage::gameart::extract_character(&game.path, &dest, &Default::default(), game.build_id.clone(), p)
+            .inspect_err(|e| {
+                if e.code != ErrorCode::Canceled {
+                    art_log(&format!("character art failed: {} {}", e.message, e.detail.as_ref().map(|d| d.to_string()).unwrap_or_default()))
+                }
+            })?;
+        for pr in info.problems.iter().take(10) {
+            art_log(&format!("character art: {pr}"));
+        }
+        to_value(assets_status()?)
     }))
 }
 

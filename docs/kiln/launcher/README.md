@@ -12,7 +12,8 @@
 | [registry-conflicts.md](registry-conflicts.md) | the Conflicts page: registry conflicts, refused edits, the registry plan and its rollback |
 | [shroudforge-backend.md](shroudforge-backend.md) | Settings: the ShroudForge card, which backend runs this game's ShroudForge mods |
 | [design-system.md](design-system.md) | the launcher's design system ("Hearth"): rules, tokens and the shared UI components |
-| [gameart.md](gameart.md) | game art from the player's own game, shown in the save editor and the admin map: never bundled, copied from the installed client |
+| [gameart.md](gameart.md) | game art from the player's own game, shown in the save editor, the admin map and the 3D character preview: never bundled, copied from the installed client |
+| [character-art.md](character-art.md) | the 3D character preview's art (Game art kind `character`): `index.json`, geometry, KTX2/WebP textures, the still pose |
 | [windows-checklist.md](windows-checklist.md) | Windows: what was checked under Wine and what still needs a real PC |
 | [contracts.md](contracts.md) | every format, path, flow, Tauri command, event, error code and crate module (the contracts) |
 | [admin-protocol.md](admin-protocol.md) | KAP/1: Kiln.Admin over TCP (framing, handshake, ops, SSH tunnels) |

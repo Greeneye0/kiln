@@ -73,7 +73,7 @@ impl Format {
         })
     }
 
-    fn block_bytes(self) -> Option<usize> {
+    pub(crate) fn block_bytes(self) -> Option<usize> {
         match self {
             Format::Bc1 | Format::Bc4 => Some(8),
             Format::Bc2 | Format::Bc3 | Format::Bc5 | Format::Bc7 => Some(16),

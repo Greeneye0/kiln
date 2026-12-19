@@ -34,9 +34,9 @@ fn failed_names_swap_rolls_back_the_whole_editor_generation() {
 
 // ---------------------------------------------------------------- fixtures
 
-struct Tmp(PathBuf);
+pub(crate) struct Tmp(pub(crate) PathBuf);
 impl Tmp {
-    fn new(tag: &str) -> Tmp {
+    pub(crate) fn new(tag: &str) -> Tmp {
         static N: AtomicUsize = AtomicUsize::new(0);
         let p = std::env::temp_dir().join(format!("kiln-gameart-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&p);
@@ -50,14 +50,14 @@ impl Drop for Tmp {
     }
 }
 
-struct Res {
-    guid: [u8; 16],
-    type_hash: u32,
-    part: u32,
-    data: Vec<u8>,
+pub(crate) struct Res {
+    pub(crate) guid: [u8; 16],
+    pub(crate) type_hash: u32,
+    pub(crate) part: u32,
+    pub(crate) data: Vec<u8>,
 }
 
-fn guid(n: u8) -> [u8; 16] {
+pub(crate) fn guid(n: u8) -> [u8; 16] {
     let mut g = [0u8; 16];
     g[0] = n;
     g[15] = 0xA5;
@@ -66,7 +66,7 @@ fn guid(n: u8) -> [u8; 16] {
 
 /// Writes `<dir>/<stem>.kfc`, `.kfc_resources`, `<stem>_000.dat`, `_001.dat` (layout in kfc.rs; same builder as
 /// tools/kfc/tests). `layouts`: bundle layout hash per type. Small chunks so resources span chunk borders.
-fn build_kfc(dir: &Path, stem: &str, version: &str, res: &[Res], contents: &[(ContentHash, Vec<u8>)], layouts: &[(u32, u32)]) {
+pub(crate) fn build_kfc(dir: &Path, stem: &str, version: &str, res: &[Res], contents: &[(ContentHash, Vec<u8>)], layouts: &[(u32, u32)]) {
     let chunk_size = 64;
     let mut stream = Vec::new();
     let mut rvals = Vec::new();
@@ -153,7 +153,7 @@ fn build_kfc(dir: &Path, stem: &str, version: &str, res: &[Res], contents: &[(Co
     std::fs::write(dir.join(format!("{stem}.kfc")), out).unwrap();
 }
 
-fn ch(size: usize, n: u32) -> ContentHash {
+pub(crate) fn ch(size: usize, n: u32) -> ContentHash {
     ContentHash { size: size as u32, h: [0x1000 + n, 0x2000 + n, 0x3000 + n] }
 }
 
@@ -269,6 +269,13 @@ fn kfc_reads_resources_across_chunks_and_contents() {
     assert_eq!(k.content_location(&contents[1].0).unwrap().container, 1);
     assert!(k.read_content(&ch(1, 99)).is_err());
     assert_eq!(kfc::read_version(&t.0.join("test.kfc")).unwrap(), "1|^/test|2026-11-04");
+    // sizes the archive states are checked before anything is allocated for them
+    let e = k.read_stream(0, u32::MAX).unwrap_err();
+    assert!(e.message.contains("past the resource stream"), "{}", e.message);
+    let huge = vec![(ch(0xF000_0000, 7), b"small".to_vec())];
+    build_kfc(&t.0, "huge", "1|^/test|2026-11-04", &res, &huge, &[]);
+    let e = Kfc::open(&t.0.join("huge.kfc")).unwrap().read_content(&huge[0].0).unwrap_err();
+    assert!(e.message.contains("4026531840 bytes"), "a 3.75 GiB blob in a 4 KiB file: {}", e.message);
     assert_eq!(build_of("1287369|^/game38/branches/release_1.0|2026"), "1287369");
     assert_eq!(fnv1a32(b"keen::UiTextureResource"), TEX);
     assert_eq!(kfc::guid_text(&guid(1)), "00000001-0000-0000-0000-0000000000a5");
@@ -619,7 +626,7 @@ fn follows_reflection_when_the_layout_hash_changes() {
     assert_eq!(e.code, ErrorCode::Conflict);
 }
 
-struct CancelAfter(usize);
+pub(crate) struct CancelAfter(pub(crate) usize);
 impl crate::task::Progress for CancelAfter {
     fn report(&mut self, _f: Option<f32>, _m: &str) {
         self.0 = self.0.saturating_sub(1);
