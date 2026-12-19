@@ -132,6 +132,31 @@ for (const [look, query] of [["Classic", "charArt=ready"], ["HD", "charArt=ready
   });
 }
 
+test("worn clothes keep their own colours: the art's items[].tints reach the drawn part; body parts and skin picks never take them", async ({ page }) => {
+  // the synthetic art's starter trousers (Aldric's preset wears them) with colours of their own
+  const own = [[60, 90, 200], [255, 255, 255], [10, 20, 30]];
+  await serveArt(page, drawableArt({ legTints: own }));
+  await openEditor(page);
+  await appearance(page).click();
+  await drawing(page);
+  type Part = { slot: string; tint: string; tints: number[][] | null };
+  const parts = async () => (await stats(page)).parts as Part[];
+  const legs = (await parts()).find((p) => p.slot === "armourLowerBody");
+  expect(legs).toMatchObject({ tint: "item", tints: own });
+  for (const p of await parts()) {
+    if (p.slot === "armourLowerBody") continue;
+    expect([p.slot, p.tints]).toEqual([p.slot, null]);
+  }
+  expect((await parts()).filter((p) => p.tint === "body").length).toBeGreaterThan(3);
+  // a skin pick changes the character's colour, never the trousers'
+  const skin0 = (await stats(page)).uniforms.skin;
+  await lookTab(page, "skin").click();
+  await pick(page, "skin", 0x1e70734c);
+  await drawn(page);
+  await expect.poll(async () => (await stats(page)).uniforms.skin).not.toEqual(skin0);
+  expect((await parts()).find((p) => p.slot === "armourLowerBody")).toMatchObject({ tint: "item", tints: own });
+});
+
 test("Deck: the Deck's save editor draws the character; a drag turns it without a jump", async ({ page }) => {
   await serveArt(page);
   await openEditor(page, "charArt=ready", true);

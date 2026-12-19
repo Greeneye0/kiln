@@ -738,7 +738,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       frames: s.frames, ready: s.ready, active: s.active, gpu, view: s.view, zoom: s.zoom, yaw: s.yaw, shape: s.shape,
       memory: { ...renderer.info.memory }, programs: renderer.info.programs?.length ?? 0, textures: { ...s.stats },
       pools: { geometries: geoPool.size, materials: matPool.size, textures: texPool.size, mods: modPool.size },
-      parts: [...s.parts].map(([slot, p]) => ({ slot, model: p.part.model, kind: p.part.kind, source: p.part.source ?? null, meshes: p.meshes.map((m) => m.name) })),
+      parts: [...s.parts].map(([slot, p]) => ({ slot, model: p.part.model, kind: p.part.kind, source: p.part.source ?? null, tint: p.part.tint, tints: p.part.tints ?? null, meshes: p.meshes.map((m) => m.name) })),
       reports: s.reports.map((r) => ({ ...r })), lost: s.lost, restored: s.restored,
       camera: s.cam, glide: s.tween ? { to: s.tween.to, ms: s.tween.ms } : null, uniforms: { skin: U.kTintColor0.value.toArray(), eyebrows: U.kTintColor1.value.toArray(), eyes: U.kTintColor2.value.toArray(), hairMode: U.kGradModeHair.value, beardMode: U.kGradModeBeard.value },
     }),
