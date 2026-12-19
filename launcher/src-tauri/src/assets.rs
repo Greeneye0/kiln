@@ -9,6 +9,8 @@
 //! file answers 404. `KILN_ASSETS_NO_DEV=1` drops the debug-build roots (tests of the missing-art path).
 //! Note: WebKitGTK does not load custom-scheme images into a page served from http://localhost (`tauri dev`), so dev
 //! builds should read assets from the vite dev server (`/assets-local/…`); fetch() works either way.
+//! WebKitGTK also plays no media from a custom scheme (GStreamer "FormatError", with or without Range answers), so the
+//! editor fetch()es its voice clips and plays them from object URLs (src/editor/kiln/Appearance.jsx useVoice).
 
 use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};

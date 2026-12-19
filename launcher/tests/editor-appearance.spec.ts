@@ -341,3 +341,67 @@ test("Deck: the Appearance tab's tabs and tiles are focus stops and a pick works
   await expect(skin).toHaveAttribute("aria-pressed", "true");
   expect((await model(page)).look.skin).not.toBe(0);
 });
+
+/** A WAV as the Game art's voice clips are (mono, 16-bit, 48 kHz): a tone, made here (no game data). */
+function wav(seconds: number, hz: number): Buffer {
+  const rate = 48000, n = Math.round(seconds * rate), data = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * hz * i) / rate) * 8000), i * 2);
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0); head.writeUInt32LE(36 + data.length, 4); head.write("WAVE", 8); head.write("fmt ", 12);
+  head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34);
+  head.write("data", 36); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
+
+test("Voice: the clips are fetched ahead and play from object URLs (WebKitGTK plays no media from kiln-asset://)", async ({ page }) => {
+  const clip = wav(0.8, 220);
+  const fetched: string[] = [];
+  await page.route("**/assets-local/editor/looks/voice/*.wav", (route) => {
+    fetched.push(new URL(route.request().url()).pathname.split("/").pop()!);
+    return route.fulfill({ status: 200, contentType: "audio/wav", body: clip });
+  });
+  await open(page);
+  // every play() is recorded and muted (the clip still decodes and its time runs)
+  type Play = { src: string; state: string; t: number };
+  await page.evaluate(() => {
+    const w = window as unknown as { __plays: Play[] };
+    w.__plays = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      const rec: Play = { src: this.src, state: "pending", t: 0 };
+      w.__plays.push(rec);
+      this.muted = true;
+      this.addEventListener("timeupdate", () => { rec.t = Math.max(rec.t, this.currentTime); });
+      const p = play.call(this);
+      p.then(() => { rec.state = "playing"; }, (e: Error) => { rec.state = `rejected: ${e.name}`; });
+      return p;
+    };
+  });
+  const plays = () => page.evaluate(() => (window as unknown as { __plays: Play[] }).__plays);
+  await tab(page).click();
+  await show(page, "voice");
+  const button = page.locator(".ke-le-play");
+  await expect(button).toBeVisible();
+  // the tab's clips, each fetched once, before any click
+  const tiles = section(page, "voice").locator(".ke-lt");
+  const count = await tiles.count();
+  expect(count).toBeGreaterThan(2);
+  await expect.poll(() => new Set(fetched).size).toBe(count);
+  expect(fetched.length).toBe(count);
+  for (const f of fetched) expect(f).toMatch(/^[0-9a-f]{8}\.wav$/);
+
+  await button.click();
+  await expect.poll(async () => (await plays())[0]?.state).toBe("playing");
+  await expect.poll(async () => (await plays())[0].t).toBeGreaterThan(0);
+  const first = (await plays())[0];
+  expect(first.src).toMatch(/^blob:/);
+
+  // picking another voice plays its own clip, with no new fetch
+  await tiles.nth(2).click();
+  await expect.poll(async () => (await plays()).length).toBe(2);
+  await expect.poll(async () => (await plays())[1].state).toBe("playing");
+  expect((await plays())[1].src).toMatch(/^blob:/);
+  expect((await plays())[1].src).not.toBe(first.src);
+  expect(fetched.length).toBe(count);
+});

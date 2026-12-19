@@ -250,29 +250,64 @@ function FieldGrid({ field, ctx, labelledBy }) {
 
 // ---- voices ----
 
-/** Plays the creator's clip of a voice (Game art looks/voice/); `ok`: null until known, false without clips. */
+/** Plays the creator's clip of a voice (Game art looks/voice/); `ok`: null until known, false without clips. A clip is
+ *  fetched and played from an object URL: WebKitGTK (the Linux launcher) plays no media from a custom scheme
+ *  (kiln-asset://, GStreamer "FormatError") though fetch() reads it. `load(value)` fetches one ahead of a click, so
+ *  play() starts inside the click (browsers' autoplay rules). */
 function useVoice(probe) {
   const [ok, setOk] = React.useState(null);
   const audio = React.useRef(null);
+  const clips = React.useRef(new Map()); // value -> Promise<object URL | null>
+  const ready = React.useRef(new Map()); // value -> object URL, once fetched
+  const wanted = React.useRef(null); // the last clip asked for: a slower fetch never plays over a newer pick
+  const load = React.useCallback((value) => {
+    const m = clips.current;
+    if (!m.has(value)) {
+      m.set(value, fetch(lookArt('voice', value))
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((b) => {
+          if (!b?.size || m.get(value) == null) return null;
+          const url = URL.createObjectURL(b);
+          ready.current.set(value, url);
+          return url;
+        }, () => null));
+    }
+    return m.get(value);
+  }, []);
   React.useEffect(() => {
     if (probe == null || typeof Audio === 'undefined') return undefined;
     let live = true;
     const a = new Audio();
-    a.preload = 'metadata';
-    a.addEventListener('loadedmetadata', () => live && setOk(true), { once: true });
-    a.addEventListener('error', () => live && setOk(false), { once: true });
-    a.src = lookArt('voice', probe);
+    load(probe).then((url) => {
+      if (!live) return;
+      if (!url) { setOk(false); return; }
+      a.preload = 'metadata';
+      a.addEventListener('loadedmetadata', () => live && setOk(true), { once: true });
+      a.addEventListener('error', () => live && setOk(false), { once: true });
+      a.src = url;
+    });
     return () => { live = false; a.removeAttribute('src'); };
-  }, [probe]);
-  React.useEffect(() => () => audio.current?.pause(), []);
+  }, [probe, load]);
+  React.useEffect(() => () => {
+    audio.current?.pause();
+    for (const url of ready.current.values()) URL.revokeObjectURL(url);
+    ready.current.clear();
+    clips.current.clear();
+  }, []);
   const play = React.useCallback((value) => {
     if (!ok || value == null) return;
-    audio.current?.pause();
-    const a = new Audio(lookArt('voice', value));
-    audio.current = a;
-    a.play().catch(() => {});
-  }, [ok]);
-  return { ok, play };
+    const start = (url) => {
+      if (!url) return;
+      audio.current?.pause();
+      const a = new Audio(url);
+      audio.current = a;
+      a.play().catch(() => {});
+    };
+    wanted.current = value;
+    const url = ready.current.get(value);
+    if (url) start(url); else load(value).then((u) => wanted.current === value && start(u));
+  }, [ok, load]);
+  return { ok, play, load };
 }
 
 // ---- mods ----
@@ -462,6 +497,11 @@ export function LookEditor({ catalog, look, shown, onPick, disabled = false, kee
   const drawn = shown ?? look ?? {};
   const scene = React.useMemo(() => ({ ...sceneOf(catalog, drawn), body: drawn.body }), [catalog, drawn]);
   const voice = useVoice(catalog.listOf('voice')[0]?.id ?? null);
+  // the Voice tab's clips ahead of a click
+  const loadVoice = voice.load;
+  React.useEffect(() => {
+    if (tab === 'voice' && voice.ok) for (const e of catalog.listOf('voice')) loadVoice(e.id);
+  }, [tab, voice.ok, loadVoice, catalog]);
   const pickTab = (next) => { setTab(next); setView(viewOf(next === 'body' ? 'preset' : next)); };
   const tabKey = (e) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
