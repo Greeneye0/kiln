@@ -411,6 +411,44 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void DraftPreview_ShowsAModsSkinAndEyeColour_AndClearsWhenTheDraftHasNoModLook()
+    {
+        const ulong draftOwner = 0x4b494c4e44524146ul;   // the runtime's draft owner without a live backend ("KILNDRAF")
+        CharacterCatalog.ResetForTests();
+        ModLooks.ResetForTests();
+        try
+        {
+            ModLooksTests.RegisterRaces();
+            var baseLook = BaseLook();
+            _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", baseLook);
+            CharacterEditorRuntime.Pump();
+
+            // A mod's skin and eye colour: the draft's bytes keep game colours, the model shows the mod's.
+            CharacterEditor.SetDraft(baseLook with { Skin = new(ModLooksTests.Ember), Eyes = new(ModLooksTests.Gold) });
+            Assert.True(_host.Previews.TryGetValue((draftOwner, CharacterEditorNative.PreviewLayerVisuals), out var l0));
+            Assert.Equal(CharacterEditorNative.PreviewSkinColor | CharacterEditorNative.PreviewEyeColor, l0.Flags);
+            Assert.Equal(ModLooksTests.EmberRgb.Rgba, l0.SkinRgba);
+            Assert.Equal(ModLooks.Color(ModLooksTests.Gold)!.Color.Rgba, l0.EyeRgba);
+            var written = CharacterLook.DecodeComponent(_host.DraftWrites[^1]);
+            Assert.True(CharacterCatalog.IsGameColor(written.Skin));
+            Assert.True(CharacterCatalog.IsGameColor(written.Eyes));
+
+            // With a mod hairstyle too, both show; back to the game's look, the draft preview is gone.
+            CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem), Skin = new(ModLooksTests.Ember) });
+            Assert.True(_host.Previews.TryGetValue((draftOwner, CharacterEditorNative.PreviewLayerVisuals), out l0));
+            Assert.Equal(CharacterEditorNative.PreviewHairItem | CharacterEditorNative.PreviewSkinColor, l0.Flags);
+            Assert.Equal(ModHairItem, l0.HairItem);
+            CharacterEditor.SetDraft(baseLook);
+            Assert.False(_host.Previews.ContainsKey((draftOwner, CharacterEditorNative.PreviewLayerVisuals)));
+        }
+        finally
+        {
+            ModLooks.ResetForTests();
+            CharacterCatalog.ResetForTests();
+        }
+    }
+
+    [Fact]
     public void PreviewLayering_VisualsLocalPreviewForwardsToLayer0_AndEditorPreviewUsesLayer1()
     {
         // Body-slot Visuals.SetLocalPreview works even while main-menu Character Creator is open (InGame == false)

@@ -965,22 +965,42 @@ internal static unsafe class CharacterEditorRuntime
     {
         if (!_host.NativeAvailable || !_host.PreviewAvailable) return;
         var draftOwner = GetDraftOverlayOwner();
-        if (overlay is null || (overlay.Hair == 0 && overlay.Beard == 0))
+        CharacterEditorNative.PreviewStruct p = default;
+        p.Size = (uint)sizeof(CharacterEditorNative.PreviewStruct);
+        if (overlay is not null)
+        {
+            if (overlay.Hair != 0)
+            {
+                p.Flags |= CharacterEditorNative.PreviewHairItem;
+                p.HairItem = overlay.Hair;
+            }
+            if (overlay.Beard != 0)
+            {
+                p.Flags |= CharacterEditorNative.PreviewBeardItem;
+                p.BeardItem = overlay.Beard;
+            }
+            // A mod's skin, eyebrow or eye colour, as Kiln draws it in game. A mod's hair or beard colour shows as the game
+            // colour the draft's bytes keep for it (the preview takes a game hair colour).
+            if (ModLooks.Color(overlay.Skin) is { } skin)
+            {
+                p.Flags |= CharacterEditorNative.PreviewSkinColor;
+                p.SkinRgba = skin.Color.Rgba;
+            }
+            if (ModLooks.Color(overlay.EyeBrows) is { } brows)
+            {
+                p.Flags |= CharacterEditorNative.PreviewEyeBrowColor;
+                p.EyeBrowRgba = brows.Color.Rgba;
+            }
+            if (ModLooks.Color(overlay.Eyes) is { } eyes)
+            {
+                p.Flags |= CharacterEditorNative.PreviewEyeColor;
+                p.EyeRgba = eyes.Color.Rgba;
+            }
+        }
+        if (p.Flags == 0)
         {
             _host.ClearPreview(draftOwner, CharacterEditorNative.PreviewLayerVisuals);
             return;
-        }
-        CharacterEditorNative.PreviewStruct p = default;
-        p.Size = (uint)sizeof(CharacterEditorNative.PreviewStruct);
-        if (overlay.Hair != 0)
-        {
-            p.Flags |= CharacterEditorNative.PreviewHairItem;
-            p.HairItem = overlay.Hair;
-        }
-        if (overlay.Beard != 0)
-        {
-            p.Flags |= CharacterEditorNative.PreviewBeardItem;
-            p.BeardItem = overlay.Beard;
         }
         _host.SetPreview(draftOwner, CharacterEditorNative.PreviewLayerVisuals, in p);
     }

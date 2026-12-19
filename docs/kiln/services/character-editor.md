@@ -126,7 +126,8 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
 - **Vanilla compatibility on `SetDraft`**: `SetDraft` runs the same split as `Appearance.Set` ([appearance.md](appearance.md#changing-a-look)).
   Vanilla fields write directly into the game's live customization draft (the 44-byte `CharacterSetup`) so saves and
   non-Kiln clients stay valid. `SetDraft` throws `InvalidOperationException` when no creator or barber is open.
-  Any non-vanilla hairstyle or beard is previewed live on the 3D model and staged in Kiln's look overlay:
+  Every non-vanilla field is staged in Kiln's look overlay. A mod's hairstyle, beard, skin, eyebrow or eye colour is
+  previewed live on the 3D model (a mod's hair or beard colour shows as the game colour it is based on):
   - When a **new character** finishes in the Character Creator, Kiln persists the overlay to that character's client
     sidecar (`kiln/data/characters/<id>.json`, owner `kiln-looks`, key `look`) so it travels with the character into any
     Kiln world.
