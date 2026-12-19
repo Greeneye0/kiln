@@ -278,8 +278,10 @@ keep the held sword in the hand; X/Z 1.3 with Y 0.75 puts it "far lower than the
    (main path C 0xfa4bda): z = row 2 / |row 2|, y = normalise(z × row 0), x = normalise(y × z), orientation from (x, y, z),
    scale = (|row 0|, |row 1|, |row 2|) with the sign of dot(axis k, row k). Its closing 0.01 test checks only that the built
    basis is orthogonal; it never sees the shear. It fails only on a row of length ≤ 1e-20.
-4. On success (C 0x32575b) the offset step C 0x96c870 adds the attachment's offset rotated by that orientation (not scaled,
-   also with a uniform scale), and the item is drawn with `RenderTransformMatrix` again.
+4. On success (C 0x32575b) the offset step C 0x96c870 runs: C 0x96d530 adds the attachment's local offset
+   (`SlotAttachment` +0) turned by that orientation and its world offset (+0xc) as it is, neither scaled (also with a
+   uniform scale); then the offset's rotation (+0x18) is composed into the orientation. The item is drawn with
+   `RenderTransformMatrix` again.
 
 **The body [read].** The skinned palette is in model space (uploaded by `update_animation_graph_pose_2`), and the body's
 render instances take the holder's whole `RenderTransform` (C 0x118b60; matrix by the same rows-times-scale code
@@ -293,7 +295,8 @@ while the hand's own y is ∝ (a1 ⊙ s) × R. The item's y axis (the grip line;
 1.1761 with the grip at the origin) turns away from the hand's by the axis ratio squared. With X = Z > Y the blade swings
 toward the vertical (down when the hand points it down); with Y > X = Z toward the horizontal. With equal axes a1 ⊘ s ∥
 a1 ⊙ s: no error, which is why uniform 0.75 and 0.8 hold. The scale part (row lengths) also changes with the bone's angle,
-so the item's length pulses as the hand turns. Neither the position, the bone matrices nor the hand IK differ.
+so the item's length pulses as the hand turns. Neither the position, the bone matrices nor the hand IK differ (the
+search for a second cause is below the measured cases).
 
 Worst grip-axis tilt over six hand poses, three holder turns and two item scales (`tests/body_attach_test.cpp`, the chain
 above rebuilt): (1.3, 0.75, 1.3) 30.0°; (1.4, 1, 1.4) 18.9°; (0.8, 1.2, 0.8) 22.6° (upward); (1.3, 1.2, 1.3) 4.6°;
@@ -314,6 +317,30 @@ That fits "down by the feet" (the blade into the floor) and "slightly low", and 
 the game's own math the grip point stays on the hand bone; "the fist just above the grip" reads as the handle turned about
 5° out of the fist's line. If a real client shows the item's origin itself below the hand, that is a second cause this read
 did not find.
+
+**A second cause for the grip point: searched, none found [read, C 27410447; review 0.2.0-dev.33, 2026-12-19].** Every
+place that could move the item's origin off the drawn hand, checked in the bytes:
+- The position: `SlotToWorld` writes origin + the slot's translation times 2^32 (C 0xfa446d, 0xfa4489, 0xfa4496) and
+  nothing else; the split's orientation and scale never feed it.
+- The slot matrix: the row worker C 0x324b10 multiplies the graph's slot matrix by E from C 0xfa29b0 (the quaternion's rows,
+  C 0x449f0, times scale x, y, z: the same code and the same `RenderTransform` the body's instances take, 3.1). The graph's
+  slot builder broadcasts each bone's scale.x (C 0x92b4c7 `shufps xmm8, xmm8, 0`), so L is a rotation times one scale and
+  only E can shear. The server's slots (`server_update_animation_graph_slots_2`, C 0x34ec00) take the same C 0xfa29b0 with
+  `CurrentTransform`, scale included.
+- Hand IK: the retarget solvers' `applyLeft/RightHandIk` (4.1) move hand bones 44 and 74 to targets 95 and 65, bones of
+  the same model-space pose, before anything is scaled. The slots (`update_animation_graph_slots_2`) and the skinned body
+  (`update_animation_graph_pose_2`) both read that pose from `AnimationGraphComponent2`. The graph's only read of the
+  holder's transform is `client_update_animation_graph_2`'s `RenderTransform` (with the optional feet-IK components), so
+  whatever it changes in the pose moves the hand and the slot together.
+- The offset step after the split (step 4 above): `Visuals_Sword_20`'s offset is identity, so nothing moves.
+- `ignoreOrientation` (`SlotAttachment` +0x2a, tested at C 0x3255c7): the position only (origin + translation, C 0x3255cd
+  to 0x32565b), then the offset (C 0x96d530); the item keeps its own orientation and scale. Exact under any scale, and
+  Kiln's tap (on the other branch) never sees it.
+- The quaternion: C 0x449f0 (quaternion to rows, what `RenderTransformMatrix` draws with) matches body_attach_core.h's
+  `rows_from_quat` term for term, so the orientation Kiln writes is drawn as it was built.
+
+So under unequal axes the game's own math keeps the grip point on bone 94. "The fist just above the grip" stays the turned
+handle (and the item's per-axis scale) unless a real client shows the origin itself off the hand (section 7).
 
 **Other attachments under unequal axes [read, C 27410447]:**
 
