@@ -315,8 +315,9 @@ Checked (on Xvfb, scratch data dir, the sample mods in its library, the lab's ru
 ## The character recipe (`character/mod.rs`, `RECIPE` 1)
 The data contract the renderer reads (folder layout, `index.json`, geometry, KTX2/WebP textures, the still pose,
 versioning) is [character-art.md](character-art.md). How it is made:
-- Read through the unpatched archive (`Kfc::open_unpatched`: EML's `enshrouded.kfc.bak` +
-  `enshrouded.kfc_resources.bak` when a mod loader patched it) and the exe's reflection; every resource type it reads
+- Read through the unpatched archive (`Kfc::open_unpatched`: the `enshrouded.kfc.bak` + `enshrouded.kfc_resources.bak`
+  EML or Kiln's archive patcher kept, unless that backup's version differs from the installed archive's: a backup kept
+  before a game update is stale and ignored) and the exe's reflection; every resource type it reads
   (`CharacterPresetCollection`, `FbUiBundle`, `ItemInfo`, `RenderModel`, `RenderMaterialResource`,
   `ModelHierarchyResource`, and `RenderTextureResource` for the gradients) must have the same layout hash in the exe
   and the `.kfc`: otherwise the kind stops (`conflict`) and the old art stays. No exe: `unsupported`.

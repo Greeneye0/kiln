@@ -202,9 +202,11 @@ impl Kfc {
     }
 
     /// The game's own archive in a folder (or beside a `.kfc`) whose archive a mod loader patched, or None when it is as
-    /// the game shipped it (tools/kfc `Kfc.unpatched`): EML rewrites `<name>.kfc` and `<name>.kfc_resources` for its
-    /// mods and keeps the originals beside them as `<name>.kfc.bak` and `<name>.kfc_resources.bak`; the `.dat` files
-    /// only grow, so the originals' entries still read. Half a backup is no backup.
+    /// the game shipped it (tools/kfc `Kfc.unpatched`): EML (and Kiln's archive patcher) rewrite `<name>.kfc` and
+    /// `<name>.kfc_resources` for their mods and keep the originals beside them as `<name>.kfc.bak` and
+    /// `<name>.kfc_resources.bak`; the `.dat` files only grow, so the originals' entries still read. Half a backup is no
+    /// backup, and neither is a stale one: a backup whose version string differs from the installed archive's was kept
+    /// before a game update replaced the archive (the installed one is then the game's own, newer data), so None.
     pub fn unpatched(path: &Path) -> Result<Option<Kfc>> {
         let p = if path.is_dir() {
             match find_kfc(path) {
@@ -221,7 +223,11 @@ impl Kfc {
             return Ok(None);
         }
         let b = std::fs::read(&index).map_err(crate::util::io_at(&index, "reading"))?;
-        Self::parse(&index, &b, stem, resources).map(Some)
+        let k = Self::parse(&index, &b, stem, resources)?;
+        match read_version(&p) {
+            Ok(v) if v != k.version => Ok(None),
+            _ => Ok(Some(k)),
+        }
     }
 
     /// [`Kfc::unpatched`] when a mod loader patched the archive, else [`Kfc::open`].

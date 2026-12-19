@@ -887,7 +887,18 @@ fn a_mod_loaders_patched_archive_is_read_through_the_originals() {
     let ix = read_index(&dest);
     assert_eq!(ix["presets"].as_array().unwrap().len(), 2, "the game's own presets, not the patched archive's");
     assert_eq!(ix["game"]["unpatched"], true);
+    // a stale backup (kept before a game update replaced the archive): the installed archive is the game's own
+    build_kfc(&game.0, "enshrouded", "1326999|^/test|2026-12-20", &patched.res, &patched.contents, &patched.layouts);
+    assert!(Kfc::unpatched(&game.0).unwrap().is_none(), "a backup of another build is stale");
+    let stale_dest = data.0.join("stale");
+    extract(&game.0, &stale_dest, &db).unwrap();
+    let ix = read_index(&stale_dest);
+    assert_eq!((ix["game"]["unpatched"].as_bool(), ix["game"]["build"].as_str()), (Some(false), Some("1326999")));
+    assert!(ix["presets"].as_array().unwrap().is_empty(), "the installed (newer) archive's collection");
+    assert_eq!(status(&stale_dest, Some(&game.0)).current, Some(true), "current against the installed build");
     // half a backup is no backup
+    build_kfc(&game.0, "enshrouded", "1326332|^/test|2026-12-15", &patched.res, &patched.contents, &patched.layouts);
+    assert!(Kfc::unpatched(&game.0).unwrap().is_some());
     std::fs::remove_file(game.0.join("enshrouded.kfc_resources.bak")).unwrap();
     assert!(Kfc::unpatched(&game.0).unwrap().is_none());
     assert!(!Kfc::open_unpatched(&game.0.join("enshrouded.kfc")).unwrap().is_backup());
