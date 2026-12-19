@@ -11,7 +11,11 @@
 // presets (the editor's case: pools and memory over 25 looks, <tag>-cycle.json), then <tag>-frames.json: the time of one
 // draw at the tile's and the body view's size (draw + a 1 px read, which waits for the GPU) and the draws the view makes
 // on its own while idle and while hidden (both must be none).
+//   &tiles=1              harness.py serves the game's preset tiles at /tiles/<id>.webp (--tiles): each tile-camera
+//                         picture is scored against its tile with the fidelity test's code (../fidelity.js), so its
+//                         limits are checked on this GPU too: <tag>-fidelity.json (scores only, no pictures).
 import { mountCharacterView } from '../../../src/editor/kiln/char3d/CharacterView.js';
+import * as FID from '../fidelity.js';
 import { viewOf } from '../../../src/editor/kiln/char3d/format.js';
 import { tileCamera } from '../../../src/editor/kiln/char3d/maths.js';
 
@@ -19,6 +23,7 @@ const q = new URLSearchParams(location.search);
 const MODE = ['fallback', 'probe'].includes(q.get('mode')) ? q.get('mode') : 'auto';
 const TAG = q.get('tag') ?? MODE;
 const [P0, P1] = (q.get('presets') ?? '1-25').split('-').map(Number);
+const TILES = q.get('tiles') === '1';
 const TILE = [256, 368];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const post = (path, body, type = 'application/json') => fetch(path, { method: 'POST', headers: { 'content-type': type }, body });
@@ -125,6 +130,22 @@ async function picture(view, name) {
   await post(`/png/${name}.png?w=${w}&h=${h}`, px, 'application/octet-stream');
 }
 
+/** The view's tile-camera picture (2x the tile) scored against the game's tile of preset `d`, as the fidelity test does. */
+async function scoreTile(view, d) {
+  await view.debug.drawn();
+  const [w, h] = view.debug.size();
+  const { lit, mask } = FID.readCharacter(view.debug, w, h);
+  const img = new Image();
+  img.src = `/tiles/${d.id}.webp`;
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const cx = c.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(img, 0, 0);
+  const { score } = FID.scoreDrawing({ lit, mask, w, h, k: 2, tile: cx.getImageData(0, 0, c.width, c.height).data, tw: c.width, th: c.height });
+  return { n: d.n, id: d.id, gender: d.gender, ...score };
+}
+
 /** One draw's time: draw, then read 1 px (the read waits for the GPU to finish); `n` of them after 5 to warm up. */
 function timeDraws(view, n) {
   const { renderer, scene, camera } = view.debug;
@@ -150,7 +171,7 @@ async function main() {
   const draws = JSON.parse(new TextDecoder().decode(await get('/draws.json')));
   const raw = await art.index();
   const tileCam = tileCamera(viewOf(raw.views.pregame.presetView));
-  const rows = [];
+  const rows = [], fidelity = [];
   // 1. each preset in its own view, as the real spec draws it (a fresh page there): pictures and the first frame
   for (let n = P0; n <= P1; n++) {
     const d = draws.find((x) => x.n === n);
@@ -168,6 +189,11 @@ async function main() {
       view.debug.setCamera(tileCam);
       await sleep(100);
       await picture(view, `art-${nn}-${TAG}`);
+      if (TILES) {
+        const f = await scoreTile(view, d);
+        fidelity.push(f);
+        log(`preset ${nn} ${d.gender} colour ${f.colour.toFixed(2)} ssim ${f.ssim.toFixed(3)} iou ${f.iou.toFixed(3)}`);
+      }
       hostOf(480, 640);
       view.resize(480, 640, 1);
       view.update({ model: d.model, modelState: 'ready', view: 'body', yaw: 0 });
@@ -183,6 +209,17 @@ async function main() {
     log(`preset ${n}: ${ok ? 'ok' : 'FAILED'} ${firstFrameMs} ms, ${(textureBytes() / 1048576).toFixed(1)} MB textures after dispose`);
   }
   await post(`/result/${TAG}-presets.json`, JSON.stringify(rows, null, 1));
+  if (TILES && fidelity.length) {
+    const mean = (k) => +(fidelity.reduce((a, r) => a + r[k], 0) / fidelity.length).toFixed(4);
+    const all = fidelity.length === 25;
+    const summary = {
+      presets: fidelity.length, colour: { mean: mean('colour'), worst: Math.max(...fidelity.map((r) => r.colour)) },
+      ssim: { mean: mean('ssim'), worst: Math.min(...fidelity.map((r) => r.ssim)) }, iou: { mean: mean('iou'), worst: Math.min(...fidelity.map((r) => r.iou)) },
+      thresholds: FID.THRESHOLDS, over: all ? FID.overLimits(fidelity) : null,
+    };
+    await post(`/result/${TAG}-fidelity.json`, JSON.stringify({ summary, rows: fidelity }, null, 1));
+    log(`fidelity: colour ${summary.colour.mean} / ${summary.colour.worst}, ssim ${summary.ssim.mean} / ${summary.ssim.worst}, iou worst ${summary.iou.worst}; ${all ? `over the limits: ${summary.over.length ? summary.over.join('; ') : 'none'}` : 'not all 25: limits not checked'}`);
+  }
   // 2. one view through every preset, the editor's case (its pools keep what the next look shares)
   const cycle = [];
   const first = draws.find((x) => x.n === P0);

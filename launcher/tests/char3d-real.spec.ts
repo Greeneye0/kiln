@@ -466,26 +466,15 @@ const drawAndScore = (page: Page, a: { model: any; cam: Cam; tileUrl: string; lo
     cv.view.resize(W, H, 1);
     d.setCamera(cam);
     await d.drawn();
+    // our picture and silhouette (the same code as the WebKitGTK harness: fidelity.js readCharacter + scoreDrawing)
     const t1 = performance.now();
-    const lit = F.flipRows(Uint8Array.from(d.readPixels(0, 0, W, H)), W, H);
+    const { lit, mask } = F.readCharacter(d, W, H);
     const drawMs = Math.round(performance.now() - t1);
-    // our silhouette: the backdrop and the floor hidden, a green clear
-    const hide = ["backdrop", "floor"].map((n) => d.scene.getObjectByName(n)).filter(Boolean);
-    for (const o of hide) o.visible = false;
-    d.renderer.setClearColor(0x00ff00, 1);
-    const g = F.flipRows(Uint8Array.from(d.readPixels(0, 0, W, H)), W, H);
-    d.renderer.setClearColor(0x000000, 1);
-    for (const o of hide) o.visible = true;
-    const m2 = new Uint8Array(W * H);
-    for (let i = 0; i < W * H; i++) m2[i] = g[i * 4] > 40 || g[i * 4 + 2] > 40 || g[i * 4 + 1] < 200 ? 1 : 0;
-    const ours = F.downsample(lit, W, H, 2), oursMask = F.downsampleMask(m2, W, H, 2);
     // the game's tile
     const img = new Image(); img.src = tileUrl; await img.decode();
     const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
     const cx = c.getContext("2d", { willReadFrequently: true })!; cx.drawImage(img, 0, 0);
-    const game = F.padTo(cx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, T[0], T[1]);
-    const gameMask = F.tileMask(game, T[0], T[1]);
-    const score = F.compare(ours, game, oursMask, gameMask, T[0], T[1]);
+    const { score, ours, oursMask, game, gameMask } = F.scoreDrawing({ lit, mask, w: W, h: H, k: 2, tile: cx.getImageData(0, 0, c.width, c.height).data, tw: c.width, th: c.height });
     // ours | game, at twice the tile's size, with the scores above
     const picture = (px: Uint8ClampedArray, pw: number, ph: number) => { const k = document.createElement("canvas"); k.width = pw; k.height = ph; k.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(px), pw, ph), 0, 0); return k; };
     const sb = document.createElement("canvas"); sb.width = 2 * W; sb.height = H + 26;

@@ -6,7 +6,9 @@
 # PC only (the real art never leaves the PC; the pictures stay in OUT):
 #   tools/run exec <wt> --need local-fs -- bash launcher/tests/char3d/webkit/run.sh ART DRAWS OUT [CHROMIUM_DIR] [presets]
 #   ART: lane char3d-art's character-assets; DRAWS: real/draws.ts's draws.json; CHROMIUM_DIR: char3d-real.spec's pictures
-#   of the same art (compare.py); WEBKIT_DISPLAYS (default "sway-nvidia sway-amd xvfb xvfb-soft"), WEBKIT_MODES ("auto fallback").
+#   of the same art (compare.py); WEBKIT_DISPLAYS (default "sway-nvidia sway-amd xvfb xvfb-soft"), WEBKIT_MODES ("auto fallback");
+#   WEBKIT_TILES: the game's preset tiles (the editor art's looks/preset): each display's pictures are scored against them
+#   with the fidelity test's code, <tag>-fidelity.json.
 set -euo pipefail
 art=$(realpath "$1") draws=$(realpath "$2") out=$3 chromium=${4:-} presets=${5:-1-25}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,8 +30,8 @@ status=0
 harness() {  # tag mode [env...]
   local tag=$1 mode=$2; shift 2
   env "$@" dbus-run-session -- python3 -I "$here/harness.py" --bundle "$work/bundle" --art "$art" --draws "$draws" --out "$out" \
-    --tag "$tag" --mode "$mode" --presets "$presets" > "$out/$tag.log" 2>&1 || { echo "$tag: harness rc=$?"; status=1; }
-  grep -E "^\[$tag\]" "$out/$tag.log" | tail -4 || true
+    --tag "$tag" --mode "$mode" --presets "$presets" ${WEBKIT_TILES:+--tiles "$WEBKIT_TILES"} > "$out/$tag.log" 2>&1 || { echo "$tag: harness rc=$?"; status=1; }
+  grep -E "^\[$tag\]" "$out/$tag.log" | grep -v "\] preset " | tail -5 || true
 }
 tags=()
 for disp in ${WEBKIT_DISPLAYS:-sway-nvidia sway-amd xvfb xvfb-soft}; do

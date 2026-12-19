@@ -145,6 +145,25 @@ test("picture helpers: flipRows, downsample, downsampleMask, padTo", () => {
   expect(F.padTo(tile, 2, 2, 2, 2)).toBe(tile);
 });
 
+test("silhouette and scoreDrawing: a drawing at twice the tile, averaged down, against the same character on a tile a row short", () => {
+  const CH: RGB = [150, 100, 80];
+  // ours: 32 x 48 (2x), the character x 8..24, y 8..40; the silhouette pass has it over pure green
+  const lit = picture(32, 48, (x, y) => (inBox(x, y, 8, 8, 24, 40) ? CH : NAVY));
+  const green = picture(32, 48, (x, y) => (inBox(x, y, 8, 8, 24, 40) ? CH : [0, 255, 0]));
+  const mask = F.silhouette(green, 32, 48);
+  expect(count(mask)).toBe(16 * 32);
+  expect(F.silhouette(picture(1, 1, () => [30, 230, 20]), 1, 1)[0]).toBe(0);   // near the clear: not ours
+  expect(F.silhouette(picture(1, 1, () => [90, 200, 30]), 1, 1)[0]).toBe(1);   // an anti-aliased edge: ours
+  // the game: 16 x 23 (one row short), the same character x 4..12, y 4..20
+  const tile = picture(16, 23, (x, y) => (inBox(x, y, 4, 4, 12, 20) ? CH : NAVY));
+  const r = F.scoreDrawing({ lit, mask, w: 32, h: 48, k: 2, tile, tw: 16, th: 23 });
+  expect(r.game.length).toBe(16 * 24 * 4);
+  expect(r.score).toMatchObject({ colour: 0, ssim: 1, iou: 1, pixels: 8 * 16, cells: 2 });
+  // the game's character one tile pixel lower: 8 x 15 of 8 x 17 shared
+  const low = picture(16, 23, (x, y) => (inBox(x, y, 4, 5, 12, 21) ? CH : NAVY));
+  expect(F.scoreDrawing({ lit, mask, w: 32, h: 48, k: 2, tile: low, tw: 16, th: 23 }).score.iou).toBe(Math.round((15 / 17) * 1e4) / 1e4);
+});
+
 test("overLimits: every preset and mean past a limit, named with its score; none when the run passes", () => {
   const T = { colourMean: 15, colourWorst: 18, ssimMean: 0.4, ssimWorst: 0.3, iouWorst: 0.8 };
   const ok = [{ n: 1, gender: "male", colour: 14, ssim: 0.45, iou: 0.9 }, { n: 2, gender: "female", colour: 15.5, ssim: 0.39, iou: 0.85 }];

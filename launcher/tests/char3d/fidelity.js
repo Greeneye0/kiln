@@ -2,7 +2,7 @@
 // The fidelity test's scores (tests/char3d-real.spec.ts, PC only): the character view's picture of a creator preset
 // against the game's own picture of it (the preset tile, `looks/preset/<id>.webp` of the editor art, 256x368). Plain
 // arrays in, numbers out: no DOM and no three.js, so the page and the unit test (unit/char3d-fidelity.test.ts) run the
-// same code. Pictures are RGBA bytes, top row first, sRGB.
+// same code (the WebKitGTK harness, tests/char3d/webkit, too). Pictures are RGBA bytes, top row first, sRGB.
 //
 // Scores, over the character (the union of our silhouette and the tile's):
 //   - colour: CIELAB delta E (1976) of 8x8 px cells' mean colours (linear-light means), averaged over the cells the
@@ -204,6 +204,43 @@ export function padTo(px, w, h, W, H) {
     for (let c = 0; c < 4; c++) out[(y * W + x) * 4 + c] = px[(sy * w + sx) * 4 + c];
   }
   return out;
+}
+
+/** Our silhouette from a picture drawn over a green clear with the backdrop and floor hidden: every pixel that is not the
+ *  clear (anti-aliased edges count when they are no longer pure green). */
+export function silhouette(green, w, h) {
+  const m = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) m[i] = green[i * 4] > 40 || green[i * 4 + 2] > 40 || green[i * 4 + 1] < 200 ? 1 : 0;
+  return m;
+}
+
+/**
+ * The view's character as drawn, from its debug handle (CharacterView.js `debug`; the one function here that takes the
+ * view): the picture, then the silhouette (the same frame drawn again over a green clear, the backdrop and floor hidden),
+ * both w x h, top row first. The view's own clear (black) is put back.
+ */
+export function readCharacter(debug, w, h) {
+  const lit = flipRows(Uint8Array.from(debug.readPixels(0, 0, w, h)), w, h);
+  const hide = ['backdrop', 'floor'].map((n) => debug.scene.getObjectByName(n)).filter((o) => o && o.visible);
+  for (const o of hide) o.visible = false;
+  debug.renderer.setClearColor(0x00ff00, 1);
+  const green = flipRows(Uint8Array.from(debug.readPixels(0, 0, w, h)), w, h);
+  debug.renderer.setClearColor(0x000000, 1);
+  for (const o of hide) o.visible = true;
+  return { lit, mask: silhouette(green, w, h) };
+}
+
+/**
+ * One drawing's score: our picture and silhouette (w x h, k times the tile) averaged down by k (the stand-in for the
+ * game's anti-aliasing) against the game's tile (tw x th RGBA, padded to w/k x h/k). Returns {score (compare's), ours,
+ * oursMask, game, gameMask} at the tile's size.
+ */
+export function scoreDrawing({ lit, mask, w, h, k = 2, tile, tw, th }) {
+  const W = Math.floor(w / k), H = Math.floor(h / k);
+  const ours = downsample(lit, w, h, k), oursMask = downsampleMask(mask, w, h, k);
+  const game = padTo(tile, tw, th, W, H);
+  const gameMask = tileMask(game, W, H);
+  return { score: compare(ours, game, oursMask, gameMask, W, H), ours, oursMask, game, gameMask };
 }
 
 /**
