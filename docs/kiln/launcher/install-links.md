@@ -1,8 +1,11 @@
 # "Install with Kiln" links
 
-A link that opens the Kiln Launcher and offers to install one mod (a `.kiln` file) or a Crucible pack. Authors put it on
-their own site, in a GitHub README or release, or in a Discord post. The player clicks it, the launcher opens, shows
-what the link points to, and installs nothing until the player says yes.
+A link that opens the Kiln Launcher and offers to install one mod (a `.kiln` file) or a Crucible pack. The player
+clicks it, the launcher opens, shows what the link points to, and installs nothing until the player says yes.
+
+Today an install link is a `kiln:` link, for an author's own web pages. An https install page, for places that only make
+https links clickable (GitHub READMEs and releases, Discord), comes when the site opens; until then its address does not
+work.
 
 Code: `crates/kiln-manage/src/install_link.rs` (parsing, site rules, the download), `crucible/links.rs` (the
 `kiln:` hand-over the mod link shares with pack links), `launcher/src-tauri/src/commands/mod_link.rs` (commands and
@@ -12,12 +15,13 @@ event), `launcher/src/shell/ModLinkHost.tsx` (the review dialog).
 
 | Form | Where it works | Example |
 |---|---|---|
-| `kiln:` link | your own web pages, on a PC with Kiln (GitHub and Discord do not make `kiln:` links clickable) | `kiln://mod?url=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
-| Bridge address | anywhere, including places that only allow https links (GitHub READMEs and releases, Discord) | `https://kiln.nexus/install/?mod=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
+| `kiln:` link (works today) | your own web pages, on a PC with Kiln (GitHub and Discord do not make `kiln:` links clickable) | `kiln://mod?url=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
+| Install page address (comes when the site opens) | anywhere, including places that only allow https links (GitHub READMEs and releases, Discord) | `https://kiln.nexus/install/?mod=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
 
-The bridge address is a small static page. It tries once to open the `kiln:` link, when the page is first on screen
-(not while its tab is in the background), and always has an **Open in Kiln** button; if Kiln is not installed, it says
-what Kiln is and offers **Get Kiln**. It holds no data and loads nothing from other sites.
+The install page is a small static page. Once the site is open, it tries once to open the `kiln:` link, when the page is
+first on screen (not while its tab is in the background), and always has an **Open in Kiln** button; if Kiln is not
+installed, it says what Kiln is and offers **Get Kiln**. It holds no data and loads nothing from other sites. Until the
+site opens, share `kiln:` links.
 
 ### A mod: `kiln://mod`
 
@@ -43,21 +47,29 @@ kiln://mod?url=<https address of the .kiln, percent-encoded>[&sha256=<64 hex dig
 Unchanged: `kiln://crucible/<CODE>` and `kiln://crucible/pack/<slug>` open Crucible's preview, as before
 ([crucible.md](crucible.md)).
 
-### The bridge address
+### The install page address (when the site opens)
 
 ```
 https://kiln.nexus/install/?mod=<encoded https address>[&sha256=<64 hex>]
-https://kiln.nexus/install/?pack=<CODE or slug>
+https://kiln.nexus/install/?pack=<CODE or pack name>
 ```
 
-Always write it with `https://` and the slash after `install`: the site sends `/install` on to `/install/` (one extra
-hop), and its plain-http address goes to the home page, not to this page. `mod` follows the same rules as `url` above.
-`pack` takes a Crucible code or a pack slug. The page builds the matching
-`kiln:` link (`kiln://mod?url=...` or `kiln://crucible/...`) and checks it by the same rules the launcher uses, so a
-malformed address shows an error instead of a link; an address with a `#fragment` is refused too.
-`kiln_manage::install_link::from_bridge` reads a bridge address back into its `kiln:` link: it and the page are held to
-one table of addresses (`crates/kiln-manage/src/install_link/bridge_cases.json`, with two generated families of a few
-thousand addresses each) by the crate's tests and the page's own check.
+The page is not open yet: the rules below are what it and the launcher already hold to, for when it is. Always write the
+address with `https://` and the slash after `install`: the site sends `/install` on to `/install/` (one extra hop), and
+its plain-http address goes to the home page, not to this page. `mod` follows the same rules as `url` above.
+
+`pack` takes a Crucible code or a pack name (the slug in the pack's address). A code is written as the site writes it,
+in capitals: `H7QK-3MZP` or `H7QK3MZP`. Anything with a small letter is a pack name, so `?pack=ember-run` opens the pack
+named ember-run, never the code EMBE-RRUN. Mixed case, spaces and other separators are refused. (The code box in the
+launcher, where a person types, still reads a code in any case and spacing.) A link that names a letterless value such
+as `23456789` asks for the code first; when Crucible has no such code, the launcher looks for a pack of that name.
+
+The page builds the matching `kiln:` link (`kiln://mod?url=...`, `kiln://crucible/<CODE>` or
+`kiln://crucible/pack/<name>`) and checks it by the same rules the launcher uses, so a malformed address shows an error
+instead of a link; an address with a `#fragment` is refused too. `kiln_manage::install_link::from_bridge` reads an
+install page address back into its `kiln:` link: it and the page are held to one table of addresses
+(`crates/kiln-manage/src/install_link/bridge_cases.json`, with two generated families of a few thousand addresses each)
+by the crate's tests and the page's own check.
 
 ## What the player sees
 
@@ -110,7 +122,8 @@ name (`https://...`, `*.example.org`, an IP address), an unknown key or a file t
 shows, never a silent `any`.
 
 Sites Kiln knows: `github.com` (and `objects.githubusercontent.com` and `release-assets.githubusercontent.com`, only
-when github.com redirects there), `codeberg.org`, `gitlab.com`, `frostdev.io`, `cdn.frostdev.io`, `kiln.nexus`.
+when github.com redirects there), `codeberg.org`, `gitlab.com`, and Kiln's own domains `frostdev.io`, `cdn.frostdev.io`
+and `kiln.nexus`.
 
 The download itself, for every site:
 
@@ -128,17 +141,16 @@ The download itself, for every site:
    ```js
    const file = "https://github.com/me/my-mod/releases/latest/download/my-mod.kiln";
    "kiln://mod?url=" + encodeURIComponent(file);
-   "https://kiln.nexus/install/?mod=" + encodeURIComponent(file);
    ```
-   The bridge page also has a small link maker: open `https://kiln.nexus/install/` with no address.
 3. For a link to one exact version, add `&sha256=<hash>` (`sha256sum my-mod.kiln` on Linux,
    `Get-FileHash my-mod.kiln` in PowerShell).
-4. Use the bridge address in GitHub READMEs and releases, Discord and anywhere else that only makes https links
-   clickable; the `kiln:` link works on your own web pages. Ready-made button and badge snippets (Markdown, HTML, SVG)
-   come with the bridge page.
+4. Put the `kiln:` link on your own web pages. GitHub READMEs and releases and Discord do not make `kiln:` links
+   clickable: for those, the https install page comes when the site opens, with a small link maker (the page with no
+   address) and ready-made button and badge snippets (Markdown, HTML, SVG). Its address is
+   `"https://kiln.nexus/install/?mod=" + encodeURIComponent(file)`; it does not work before then.
 
-**Where links belong**: your own site, your GitHub README and releases, your Discord server and posts. Do not put them on
-Nexus Mods pages: that site's rules don't allow links that promote other services.
+**Where links belong**: your own site; once the install page is open, also your GitHub README and releases, your Discord
+server and posts. Do not put them on Nexus Mods pages: that site's rules don't allow links that promote other services.
 
 ## Registration
 
