@@ -717,6 +717,13 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
      *  being built is waited for too. Tests read the view after this, never after a fixed wait (a slow fetch outlasts it). */
     async drawn() { let p; do { p = s.drawing; await p; } while (p !== s.drawing); },
     setDebug(mode) { U.kDebug.value = DEBUG_MODES[mode] ?? 0; invalidate(); },
+    /** The stage built again with these LOOK overrides on top of the view's (the fidelity test's lighting search). */
+    setLook(patch) {
+      stage.dispose();
+      stage = buildStage(renderer, scene3, { ...look, ...(patch ?? {}) });
+      stage.update(camera.aspect);
+      invalidate();
+    },
     /** An explicit camera {position, target, fov} (maths.js tileCamera's, a close-up) until the next view change. */
     setCamera(c) { s.tween = null; s.cam = c; applyCamera(c); invalidate(); },
     /** Draws now and reads the drawing buffer (bottom-left origin, device pixels), for tests and the PC's seam check. */

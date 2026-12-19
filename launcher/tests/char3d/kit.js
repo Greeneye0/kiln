@@ -126,3 +126,34 @@ export function mountFixture(host, { base = '/char3d-fixture/', index = 'index.j
   const set = (patch) => { current = { ...current, ...patch }; view.update(current); return current; };
   return { view, log, ready: readyP, set, get scene() { return current; } };
 }
+
+/**
+ * The view's character drawn into a linear float target (no tone mapping, no backdrop or floor, a clear of 0 alpha): RGB is
+ * the light it sends to the camera times its coverage, A the coverage. With one light on at a time these pictures add up
+ * (light is linear), which the fidelity lane's lighting search uses. `w` x `h` at the view's camera; returns the pixels
+ * averaged down by `k` (bottom row first) as a Float32Array.
+ */
+export function renderLinear(debug, w, h, k = 2) {
+  const r = debug.renderer;
+  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, samples: 4 });
+  const hide = ['backdrop', 'floor'].map((n) => debug.scene.getObjectByName(n)).filter((o) => o && o.visible);
+  for (const o of hide) o.visible = false;
+  const clear = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
+  r.setClearColor(0x000000, 0);
+  r.setRenderTarget(rt);
+  r.clear();
+  r.render(debug.scene, debug.camera);
+  const px = new Float32Array(w * h * 4);
+  r.readRenderTargetPixels(rt, 0, 0, w, h, px);
+  r.setRenderTarget(null);
+  r.setClearColor(clear, alpha);
+  for (const o of hide) o.visible = true;
+  rt.dispose();
+  const W = Math.floor(w / k), H = Math.floor(h / k), out = new Float32Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let c = 0; c < 4; c++) {
+    let s = 0;
+    for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) s += px[((y * k + dy) * w + x * k + dx) * 4 + c];
+    out[(y * W + x) * 4 + c] = s / (k * k);
+  }
+  return out;
+}
