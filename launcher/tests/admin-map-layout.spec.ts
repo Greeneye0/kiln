@@ -134,9 +134,14 @@ for (const size of SIZES) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await open(page, "/servers/lab/admin/map");
     await expect(page.locator(".ka-map")).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("searchbox").fill("Brannoc");
     const results = page.locator(".ka-map-results");
-    await expect(results.locator("button").first()).toBeVisible({ timeout: 15_000 });
+    // the launcher's server page mounts again once the server's status first arrives (ServerLayout wraps its frame in
+    // the AdminProvider only for a running server), and the map's search box loses what was typed before that: type
+    // again until the hits show
+    await expect(async () => {
+      await page.getByRole("searchbox").fill("Brannoc");
+      await expect(results.locator("button").first()).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
     // as many hits as the game's markers give (the mock has no map art, so few match): copies of the first
     await results.evaluate((r) => {
       const hit = r.querySelector("button")!;
