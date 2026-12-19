@@ -193,6 +193,8 @@ export function createMaterial(desc, { maps = {}, shared, slot = '', pass = 'opa
     kTint0: { value: maps.tint0 ?? null }, kTint1: { value: maps.tint1 ?? null }, kTint2: { value: maps.tint2 ?? null },
     kTintBits: { value: desc.tintBits ?? 0 },
     kSwizzle: { value: hasColor ? swz : 255 },
+    // The game's per-material transparency (alpha · (1 − t) in its discard/blend test). Format 1
+    // does not carry it, so it stays 0 until the art adds the field.
     kTransparency: { value: 0 },
   };
   const g = gradientSlot(slot);
