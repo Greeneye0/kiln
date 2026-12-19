@@ -235,6 +235,28 @@ fn a_profile_that_names_package_folders_is_repaired_without_the_player() {
     assert_eq!(profile::read_game_profile(&g.path).unwrap().unwrap().generation, generation);
 }
 
+/// Colt's own path (alpha-pack-shaper): he switched to another profile, removed the pack (the Library keeps its mods,
+/// with the old records) and installed it again. The reinstall finds both entries by their hash (nothing imported) and
+/// the profile it writes names the packages.
+#[test]
+fn a_pack_removed_and_installed_again_over_old_records_names_the_packages() {
+    let s = scratch("reinstall");
+    let packs = author_packs(&s.0);
+    let (colt, g, pid) = colt_before(&s.0, &packs, Platform::Windows);
+    let mine = profile::create(&colt, "My mods", None).unwrap();
+    profile::activate(&colt, &mine.id, &g).unwrap();
+    pack::uninstall(&colt, &pid).unwrap();
+    // the Library kept both entries; this launcher healed their records as it read them, 33.18 left them old
+    for r in &packs.refs {
+        assert!(library::path_of(&colt, r).unwrap().is_dir(), "the Library kept {}", r.id);
+        make_old_record(&colt, r);
+    }
+    let again = pack::install(&colt, Some(&g), &install_req(&packs.v108), &mut NoProgress).unwrap();
+    assert!(again.imported.is_empty(), "both found by their hash: {:?}", again.imported);
+    assert!(again.activation.is_some());
+    assert_profile_names_packages(&colt, &g, &packs.refs);
+}
+
 fn folder_import(dirs: &DataDirs, src: &Path) -> LibraryRef {
     library::import(dirs, &[src.to_path_buf()], &mut NoProgress).unwrap().imported.remove(0)
 }
