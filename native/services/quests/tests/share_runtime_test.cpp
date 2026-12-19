@@ -68,6 +68,12 @@ KilnResult flame_status(KilnFlameStatus*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult flame_set(KilnOwner, uint32_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult flame_result(uint64_t, KilnFlameResult*) { return KILN_ERR_UNAVAILABLE; }
 void flame_ready() {}
+// the joined client's journal (local_journal.cpp, 0.2.0-dev.33.17, kiln#329) is not under test here
+KilnResult KILN_CALL local_watch(KilnOwner, const KilnKnowledgeQuery*, uint32_t, uint32_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL local_read(uint64_t, uint8_t*, uint32_t, KilnKnowledgeLocalInfo*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL local_unwatch(uint64_t) { return KILN_ERR_UNAVAILABLE; }
+void local_journal_owner_gone(KilnOwner) {}
+void local_journal_main() {}
 bool npc_unlock_pages_server(uint64_t[2], uint32_t*, uint16_t*, uint32_t*) { return false; }
 void roster_main() {}
 void roster_ready() {}
