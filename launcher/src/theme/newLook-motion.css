@@ -288,7 +288,10 @@
 
 /* ---------------------------------------------------------------- Play: the bellows (pressed) */
 .k-d6-play { transition: border-color .2s ease, box-shadow .2s ease, transform var(--k-dur-xs) var(--k-out); }
-.k-d6-play:is(:active, [data-draw]):not(:disabled) { transform: scale(.98); }
+/* (33.18) the whole instrument sinks, ⋯ with it: it is a segment of the bar, so it must not stand still over the
+   pressed bar's edge */
+.k-d6-launch { transition: transform var(--k-dur-xs) var(--k-out); }
+.k-d6-launch:has(> .k-d6-play:is(:active, [data-draw]):not(:disabled)) { transform: scale(.98); }
 /* Play's sheen (33.12 R4): one glide of light across the forged bar's top bevel when Play is hovered or focused (the
    Deck: when the pad's focus lands on it). Finite, 900 ms, transform and opacity on its own small layer; none where
    motion stops (the kill switch above, reduced motion, "Animated hearth" off). */

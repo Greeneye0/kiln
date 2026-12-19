@@ -424,7 +424,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                 </div>
               )}
 
-              <div className="k-d6-launch">
+              <div className="k-d6-launch segmented">
                 <button
                   type="button"
                   className={"k-d6-play" + (ctl.running ? " running" : "") + (ctl.starting ? " starting" : "") + (isPlainPlay ? " plain" : "")}
@@ -445,12 +445,16 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                       : primaryLabel}
                   </span>
                 </button>
-                <Menu
-                  label={t("newLook.playOptions")}
-                  icon={<MoreHorizontal aria-hidden />}
-                  buttonClass="k-d6-launch-more"
-                  items={launchMenuItems}
-                />
+                {/* (33.18, owner) ⋯ is the bar's right-hand segment, not a button beside it: the bar is the row's whole
+                    width and its word stands on the arch's centre line (newLook.css .k-d6-launch-seg) */}
+                <div className="k-d6-launch-seg">
+                  <Menu
+                    label={t("newLook.playOptions")}
+                    icon={<MoreHorizontal aria-hidden />}
+                    buttonClass="k-d6-launch-more"
+                    items={launchMenuItems}
+                  />
+                </div>
               </div>
 
               {s?.otherFolderProfile ? (
