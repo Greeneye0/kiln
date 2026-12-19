@@ -1,7 +1,1 @@
 #nullable enable
-Kiln.UiDraw.ItemActive.get -> bool
-Kiln.UiDraw.RepeatButton(string! label, float width = 0, float height = 0) -> bool
-[KILNX033]Kiln.UiWidgetOptions.NudgeButtons.get -> bool
-[KILNX033]Kiln.UiWidgetOptions.NudgeButtons.init -> void
-[KILNX033]Kiln.UiWidgetOptions.Repeat.get -> bool
-[KILNX033]Kiln.UiWidgetOptions.Repeat.init -> void

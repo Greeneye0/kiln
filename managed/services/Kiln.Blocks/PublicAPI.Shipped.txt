@@ -532,6 +532,7 @@ Kiln.BaseAltar
 Kiln.BaseAltar.BaseAltar() -> void
 Kiln.BaseAltar.BaseAltar(Kiln.EntityId Entity, Kiln.BaseId Id) -> void
 Kiln.BaseAltar.Deconstruct(out Kiln.EntityId Entity, out Kiln.BaseId Id) -> void
+Kiln.BaseAltar.DisplayName.get -> string!
 Kiln.BaseAltar.Entity.get -> Kiln.EntityId
 Kiln.BaseAltar.Entity.init -> void
 Kiln.BaseAltar.Equals(Kiln.BaseAltar other) -> bool
@@ -582,6 +583,7 @@ Kiln.BaseInfo.Altars.get -> System.Collections.Generic.IReadOnlyList<Kiln.BaseAl
 Kiln.BaseInfo.Altars.init -> void
 Kiln.BaseInfo.BaseInfo(Kiln.BaseId Id, int Index, System.Collections.Generic.IReadOnlyList<Kiln.BaseAltar>! Altars, Kiln.WorldPosition Min, Kiln.WorldPosition Max, int StorageCount, int WaterCount, int ZoneCount, int StationCount) -> void
 Kiln.BaseInfo.Deconstruct(out Kiln.BaseId Id, out int Index, out System.Collections.Generic.IReadOnlyList<Kiln.BaseAltar>! Altars, out Kiln.WorldPosition Min, out Kiln.WorldPosition Max, out int StorageCount, out int WaterCount, out int ZoneCount, out int StationCount) -> void
+Kiln.BaseInfo.DisplayName.get -> string!
 Kiln.BaseInfo.Equals(Kiln.BaseInfo? other) -> bool
 Kiln.BaseInfo.Id.get -> Kiln.BaseId
 Kiln.BaseInfo.Id.init -> void

@@ -1815,6 +1815,7 @@ Kiln.UiDraw.ImagePart(Kiln.UiImage! image, float width, float height, float u0, 
 Kiln.UiDraw.ImageTrimmed(Kiln.UiImage! image, float width, float height) -> void
 Kiln.UiDraw.InputMultiline(string! label, ref string! value, int maxBytes = 4096, float width = -1, float height = 0) -> bool
 Kiln.UiDraw.InputText(string! label, ref string! value, int maxBytes = 256) -> bool
+Kiln.UiDraw.ItemActive.get -> bool
 Kiln.UiDraw.ItemClicked(Kiln.UiMouseButton button = Kiln.UiMouseButton.Left) -> bool
 Kiln.UiDraw.ItemHovered.get -> bool
 Kiln.UiDraw.ItemIcon(Kiln.ItemId item, float size = 0) -> void
@@ -1844,6 +1845,7 @@ Kiln.UiDraw.PopScope.PopScope(int kind) -> void
 Kiln.UiDraw.Progress(float fraction, string? overlay = null, float width = -1, float height = 0) -> void
 Kiln.UiDraw.PushColor(Kiln.UiColorSlot slot, Kiln.Color color) -> Kiln.UiDraw.PopScope
 Kiln.UiDraw.PushVar(Kiln.UiStyleVar var, float x, float y = 0) -> Kiln.UiDraw.PopScope
+Kiln.UiDraw.RepeatButton(string! label, float width = 0, float height = 0) -> bool
 Kiln.UiDraw.Row(params string![]! cells) -> void
 Kiln.UiDraw.SameLine(float offset = 0, float spacing = -1) -> void
 Kiln.UiDraw.Scale.get -> float
@@ -3514,6 +3516,10 @@ Kiln.WorldOutline.State.get -> Kiln.OutlineState
 [KILNX033]Kiln.UiWidgetOptions.Invalid.init -> void
 [KILNX033]Kiln.UiWidgetOptions.NoFindKeys.get -> bool
 [KILNX033]Kiln.UiWidgetOptions.NoFindKeys.init -> void
+[KILNX033]Kiln.UiWidgetOptions.NudgeButtons.get -> bool
+[KILNX033]Kiln.UiWidgetOptions.NudgeButtons.init -> void
+[KILNX033]Kiln.UiWidgetOptions.Repeat.get -> bool
+[KILNX033]Kiln.UiWidgetOptions.Repeat.init -> void
 [KILNX033]Kiln.UiWidgetOptions.Selected.get -> bool
 [KILNX033]Kiln.UiWidgetOptions.Selected.init -> void
 [KILNX033]Kiln.UiWidgetOptions.UiWidgetOptions() -> void

@@ -7071,6 +7071,7 @@ managed	Kiln.Blocks	Kiln.BaseAltar	0.2.0-dev.29.14	0.2.6
 managed	Kiln.Blocks	Kiln.BaseAltar.BaseAltar() -> void	0.2.0-dev.29.14	0.2.6
 managed	Kiln.Blocks	Kiln.BaseAltar.BaseAltar(Kiln.EntityId Entity, Kiln.BaseId Id) -> void	0.2.0-dev.29.14	0.2.6
 managed	Kiln.Blocks	Kiln.BaseAltar.Deconstruct(out Kiln.EntityId Entity, out Kiln.BaseId Id) -> void	0.2.0-dev.29.14	0.2.6
+managed	Kiln.Blocks	Kiln.BaseAltar.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Blocks	Kiln.BaseAltar.Entity.get -> Kiln.EntityId	0.2.0-dev.29.14	0.2.6
 managed	Kiln.Blocks	Kiln.BaseAltar.Entity.init -> void	0.2.0-dev.29.14	0.2.6
 managed	Kiln.Blocks	Kiln.BaseAltar.Equals(Kiln.BaseAltar other) -> bool	0.2.0-dev.29.14	0.2.6
@@ -7121,6 +7122,7 @@ managed	Kiln.Blocks	Kiln.BaseInfo.Altars.get -> System.Collections.Generic.IRead
 managed	Kiln.Blocks	Kiln.BaseInfo.Altars.init -> void	0.2.0-dev.29.14	0.2.6
 managed	Kiln.Blocks	Kiln.BaseInfo.BaseInfo(Kiln.BaseId Id, int Index, System.Collections.Generic.IReadOnlyList<Kiln.BaseAltar>! Altars, Kiln.WorldPosition Min, Kiln.WorldPosition Max, int StorageCount, int WaterCount, int ZoneCount, int StationCount) -> void	0.2.0-dev.29.14	0.2.6
 managed	Kiln.Blocks	Kiln.BaseInfo.Deconstruct(out Kiln.BaseId Id, out int Index, out System.Collections.Generic.IReadOnlyList<Kiln.BaseAltar>! Altars, out Kiln.WorldPosition Min, out Kiln.WorldPosition Max, out int StorageCount, out int WaterCount, out int ZoneCount, out int StationCount) -> void	0.2.0-dev.29.14	0.2.6
+managed	Kiln.Blocks	Kiln.BaseInfo.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Blocks	Kiln.BaseInfo.Equals(Kiln.BaseInfo? other) -> bool	0.2.0-dev.29.14	0.2.6
 managed	Kiln.Blocks	Kiln.BaseInfo.Id.get -> Kiln.BaseId	0.2.0-dev.29.14	0.2.6
 managed	Kiln.Blocks	Kiln.BaseInfo.Id.init -> void	0.2.0-dev.29.14	0.2.6
@@ -28543,6 +28545,19 @@ managed	Kiln.Map	Kiln.MapWorldBounds.Width.get -> double	0.2.0-dev.32.25	0.2.49
 managed	Kiln.Map	[KILNX001]Kiln.MapActionsLab	0.2.0-dev.32	0.2.33
 managed	Kiln.Map	[KILNX001]static Kiln.MapActionsLab.Enabled.get -> bool	0.2.0-dev.32	0.2.33
 managed	Kiln.Map	[KILNX001]static Kiln.MapActionsLab.Submit(Kiln.EntityId player, string! mod, string! action, Kiln.WorldPosition at, Kiln.MapMarkerRef? marker = null, string? argument = null) -> System.Threading.Tasks.Task<Kiln.MapActionResult!>!	0.2.0-dev.32	0.2.33
+managed	Kiln.Map	[KILNX002]Kiln.MapCanvasShape	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]Kiln.MapCanvasShape.Rectangle = 0 -> Kiln.MapCanvasShape	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]Kiln.MapCanvasShape.Round = 1 -> Kiln.MapCanvasShape	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]Kiln.MapCanvasView.Shape.get -> Kiln.MapCanvasShape	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]Kiln.MapCanvasView.Shape.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]Kiln.MapTerrain	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]const Kiln.MapCanvas.RoundPieces = 25 -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]const Kiln.MapTerrain.MaxGridCells = 16777216 -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]static Kiln.MapTerrain.Available.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]static Kiln.MapTerrain.HeightAt(double x, double z) -> float?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]static Kiln.MapTerrain.ReadHeights(Kiln.MapWorldBounds area, int columns, int rows) -> float[]?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]static Kiln.MapTerrain.UnavailableReason.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Map	[KILNX002]static Kiln.MapTerrain.World.get -> Kiln.MapWorldBounds	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Map	abstract Kiln.MapPermission.<Clone>$() -> Kiln.MapPermission!	0.2.0-dev.32	0.2.33
 managed	Kiln.Map	abstract Kiln.MapPermission.Check(Kiln.MapActionRequest! request) -> string?	0.2.0-dev.32	0.2.33
 managed	Kiln.Map	const Kiln.Map.MaxZoomSteps = 32 -> int	0.2.0-dev.32.13	0.2.41
@@ -35627,6 +35642,41 @@ managed	Kiln.Quests	[KILNX001]static Kiln.QuestInput.Reach(Kiln.QuestHolder h, K
 managed	Kiln.Quests	[KILNX001]static Kiln.QuestInput.SetInventory(Kiln.QuestHolder h, string! item, int count) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	[KILNX001]static Kiln.QuestInput.SetLevel(Kiln.QuestHolder h, int level) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	[KILNX001]static Kiln.QuestInput.Talk(Kiln.QuestHolder h, string! npc, uint line = 0, string? node = null, string? modId = null) -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournal	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading.IsMet(int index) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading.KnowledgeVersion.get -> uint	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading.MetCount.get -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading.Reason.get -> string?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading.Revision.get -> ulong	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading.States.get -> System.Collections.Generic.IReadOnlyList<Kiln.LocalJournalState>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading.Status.get -> Kiln.LocalJournalStatus	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalReading.this[int index].get -> Kiln.LocalJournalState	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalState	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalState.Met = 2 -> Kiln.LocalJournalState	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalState.Unknown = 0 -> Kiln.LocalJournalState	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalState.Unmet = 1 -> Kiln.LocalJournalState	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalStatus	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalStatus.NoWorld = 1 -> Kiln.LocalJournalStatus	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalStatus.Off = 0 -> Kiln.LocalJournalStatus	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalStatus.Reading = 2 -> Kiln.LocalJournalStatus	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalStatus.Ready = 3 -> Kiln.LocalJournalStatus	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalWatch	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalWatch.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalWatch.Dispose() -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalWatch.IsDisposed.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalWatch.Mode.get -> Kiln.KnowledgeMode	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalWatch.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalWatch.Read() -> Kiln.LocalJournalReading!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalWatch.Revision.get -> ulong	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]Kiln.LocalJournalWatch.Status.get -> Kiln.LocalJournalStatus	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]const Kiln.LocalJournal.MaxQueries = 4096 -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]override Kiln.LocalJournalReading.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]override Kiln.LocalJournalWatch.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]static Kiln.LocalJournal.Available.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Quests	[KILNX002]static Kiln.LocalJournal.Watch(System.Collections.Generic.IEnumerable<Kiln.KnowledgeQuery>! queries, Kiln.KnowledgeMode mode = Kiln.KnowledgeMode.Shared, string? displayName = null) -> Kiln.LocalJournalWatch!	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Quests	const Kiln.NativeQuests.RosterPage = 64 -> int	0.2.0-dev.29	0.2.4
 managed	Kiln.Quests	const Kiln.Survivors.AssignCapability = "survivors.assign" -> string!	0.2.0-dev.31	0.2.17
 managed	Kiln.Quests	const Kiln.Survivors.MaxBedSearch = 16 -> double	0.2.0-dev.31.33	0.2.30
@@ -48148,6 +48198,7 @@ managed	Kiln.Ui	Kiln.UiDraw.ImagePart(Kiln.UiImage! image, float width, float he
 managed	Kiln.Ui	Kiln.UiDraw.ImageTrimmed(Kiln.UiImage! image, float width, float height) -> void	0.2.0-dev.29.16	0.2.8
 managed	Kiln.Ui	Kiln.UiDraw.InputMultiline(string! label, ref string! value, int maxBytes = 4096, float width = -1, float height = 0) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.InputText(string! label, ref string! value, int maxBytes = 256) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.UiDraw.ItemActive.get -> bool	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Ui	Kiln.UiDraw.ItemClicked(Kiln.UiMouseButton button = Kiln.UiMouseButton.Left) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.ItemHovered.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.ItemIcon(Kiln.ItemId item, float size = 0) -> void	0.2.0-dev.29.15	0.2.7
@@ -48177,6 +48228,7 @@ managed	Kiln.Ui	Kiln.UiDraw.PopScope.PopScope(int kind) -> void	<=0.2.0-dev.26	<
 managed	Kiln.Ui	Kiln.UiDraw.Progress(float fraction, string? overlay = null, float width = -1, float height = 0) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.PushColor(Kiln.UiColorSlot slot, Kiln.Color color) -> Kiln.UiDraw.PopScope	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.PushVar(Kiln.UiStyleVar var, float x, float y = 0) -> Kiln.UiDraw.PopScope	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Ui	Kiln.UiDraw.RepeatButton(string! label, float width = 0, float height = 0) -> bool	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Ui	Kiln.UiDraw.Row(params string![]! cells) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.SameLine(float offset = 0, float spacing = -1) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Ui	Kiln.UiDraw.Scale.get -> float	<=0.2.0-dev.26	<=0.2.1
@@ -49847,6 +49899,10 @@ managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.Invalid.get -> bool	0.2.0-dev.32.
 managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.Invalid.init -> void	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.NoFindKeys.get -> bool	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.NoFindKeys.init -> void	0.2.0-dev.32.2	0.2.35
+managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.NudgeButtons.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.NudgeButtons.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.Repeat.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.Repeat.init -> void	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.Selected.get -> bool	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.Selected.init -> void	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Ui	[KILNX033]Kiln.UiWidgetOptions.UiWidgetOptions() -> void	0.2.0-dev.32.2	0.2.35
@@ -51230,6 +51286,214 @@ managed	Kiln.Visuals	Kiln.WeaponGlow.PulseSpeed.get -> float	0.2.0-dev.33.10	0.2
 managed	Kiln.Visuals	Kiln.WeaponGlow.PulseSpeed.init -> void	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	Kiln.WeaponGlow.WeaponGlow() -> void	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseSpeed = 0, float PulseMinFactor = 0.4, bool ClearOnUnequip = true, int Priority = 0) -> void	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	[KILNX037]Kiln.Appearance	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.BodyType	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.BodyType.Female = 0 -> Kiln.BodyType	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.BodyType.Male = 1 -> Kiln.BodyType	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterCatalog	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorInfo	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorInfo.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorInfo.Gradient.get -> System.Guid	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorInfo.Id.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorInfo.Kind.get -> Kiln.CharacterColorKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorInfo.Knowledge.get -> uint	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorInfo.Number.get -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorInfo.Swatch.get -> Kiln.Color	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorInfo.Tint.get -> Kiln.Color	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorKind.EyeBrows = 4 -> Kiln.CharacterColorKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorKind.Eyes = 3 -> Kiln.CharacterColorKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorKind.Hair = 2 -> Kiln.CharacterColorKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorKind.Skin = 1 -> Kiln.CharacterColorKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorKind.Unknown = 0 -> Kiln.CharacterColorKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.CharacterColorRef() -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.CharacterColorRef(uint Value) -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.Deconstruct(out uint Value) -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.Equals(Kiln.CharacterColorRef other) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.IsNone.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.Value.get -> uint	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterColorRef.Value.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.<Clone>$() -> Kiln.CharacterLook!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Beard.get -> Kiln.LookItemRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Beard.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.BeardColor.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.BeardColor.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Body.get -> Kiln.BodyType	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Body.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.CharacterLook() -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Encode() -> byte[]!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Equals(Kiln.CharacterLook? other) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.EyeBrows.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.EyeBrows.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Eyes.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Eyes.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Hair.get -> Kiln.LookItemRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Hair.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.HairColor.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.HairColor.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.NewProportions.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.NewProportions.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Preset.get -> Kiln.CharacterPresetRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Preset.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Skin.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Skin.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.ToHex() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Voice.get -> Kiln.VoicePackRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.Voice.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLook.WithPreset(Kiln.CharacterPresetRef preset) -> Kiln.CharacterLook!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangedEvent	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangedEvent.Character.get -> Kiln.EntityId	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangedEvent.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangedEvent.Look.get -> Kiln.CharacterLook!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangedEvent.Old.get -> Kiln.CharacterLook?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangedEvent.Source.get -> Kiln.LookChangeSource	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent.Character.get -> Kiln.EntityId	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent.Look.get -> Kiln.CharacterLook!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent.Look.set -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent.Old.get -> Kiln.CharacterLook?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterLookChangingEvent.Source.get -> Kiln.LookChangeSource	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Beard.get -> Kiln.LookItemRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.BeardColor.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Body.get -> Kiln.BodyType	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.EyeBrows.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Eyes.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Hair.get -> Kiln.LookItemRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.HairColor.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Id.get -> Kiln.CharacterPresetRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Look.get -> Kiln.CharacterLook!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Number.get -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Offered.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Skin.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetInfo.Voice.get -> Kiln.VoicePackRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetRef.CharacterPresetRef() -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetRef.CharacterPresetRef(uint Value) -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetRef.Deconstruct(out uint Value) -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetRef.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetRef.Equals(Kiln.CharacterPresetRef other) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetRef.IsNone.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetRef.Value.get -> uint	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.CharacterPresetRef.Value.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookChangeSource	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookChangeSource.Barber = 1 -> Kiln.LookChangeSource	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookChangeSource.Creator = 2 -> Kiln.LookChangeSource	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookChangeSource.Join = 0 -> Kiln.LookChangeSource	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookChangeSource.Mod = 3 -> Kiln.LookChangeSource	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemInfo	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemInfo.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemInfo.Id.get -> Kiln.LookItemRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemInfo.Kind.get -> Kiln.LookItemKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemInfo.Knowledge.get -> uint	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemInfo.Number.get -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemKind.Beard = 1 -> Kiln.LookItemKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemKind.Hair = 0 -> Kiln.LookItemKind	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemRef.Deconstruct(out uint Value) -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemRef.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemRef.Equals(Kiln.LookItemRef other) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemRef.IsNone.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemRef.Item.get -> Kiln.ItemId	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemRef.LookItemRef() -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemRef.LookItemRef(uint Value) -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemRef.Value.get -> uint	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.LookItemRef.Value.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VisualOverride.GradientColor.get -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VisualOverride.GradientColor.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VisualSlot.Beard = 12 -> Kiln.VisualSlot	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VisualSlot.EyeBrows = 9 -> Kiln.VisualSlot	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VisualSlot.Eyes = 10 -> Kiln.VisualSlot	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VisualSlot.Hair = 11 -> Kiln.VisualSlot	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VisualSlot.Skin = 8 -> Kiln.VisualSlot	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackInfo	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackInfo.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackInfo.Id.get -> Kiln.VoicePackRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackInfo.Knowledge.get -> uint	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackInfo.Number.get -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackInfo.Resource.get -> System.Guid	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackRef.Deconstruct(out uint Value) -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackRef.DisplayName.get -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackRef.Equals(Kiln.VoicePackRef other) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackRef.IsNone.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackRef.Value.get -> uint	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackRef.Value.init -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackRef.VoicePackRef() -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]Kiln.VoicePackRef.VoicePackRef(uint Value) -> void	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]const Kiln.CharacterLook.OldPackedSize = 37 -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]const Kiln.CharacterLook.PackedSize = 38 -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]const Kiln.Visuals.BodyCapability = "visuals.body" -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]const Kiln.Visuals.BodyColorsCapability = "visuals.body_colors" -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]const Kiln.Visuals.HairColorsCapability = "visuals.hair_colors" -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.CharacterColorInfo.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.CharacterColorRef.GetHashCode() -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.CharacterColorRef.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.CharacterLook.Equals(object? obj) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.CharacterLook.GetHashCode() -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.CharacterLook.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.CharacterPresetInfo.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.CharacterPresetRef.GetHashCode() -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.CharacterPresetRef.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.LookItemInfo.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.LookItemRef.GetHashCode() -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.LookItemRef.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.VoicePackInfo.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.VoicePackRef.GetHashCode() -> int	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]override Kiln.VoicePackRef.ToString() -> string!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.Appearance.GameLook(Kiln.EntityId character) -> Kiln.CharacterLook?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.Appearance.Of(Kiln.EntityId character) -> Kiln.CharacterLook?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.Appearance.Set(Kiln.EntityId character, Kiln.CharacterLook! look) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.AllColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.Beards.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookItemInfo!>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.Color(Kiln.CharacterColorRef id) -> Kiln.CharacterColorInfo?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.EyeBrowColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.EyeColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.FindColor(Kiln.CharacterColorKind kind, string! name) -> Kiln.CharacterColorInfo?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.FindPreset(string! name) -> Kiln.CharacterPresetInfo?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.FindStyle(Kiln.LookItemKind kind, string! name) -> Kiln.LookItemInfo?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.FindVoice(string! name) -> Kiln.VoicePackInfo?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.FromGame.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.HairColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.HairStyles.get -> System.Collections.Generic.IReadOnlyList<Kiln.LookItemInfo!>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.Nearest(Kiln.CharacterColorKind kind, Kiln.Color color) -> Kiln.CharacterColorInfo?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.Preset(Kiln.CharacterPresetRef id) -> Kiln.CharacterPresetInfo?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.Presets.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPresetInfo!>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.SkinColors.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterColorInfo!>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.Style(Kiln.LookItemRef id) -> Kiln.LookItemInfo?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.Voice(Kiln.VoicePackRef id) -> Kiln.VoicePackInfo?	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterCatalog.Voices.get -> System.Collections.Generic.IReadOnlyList<Kiln.VoicePackInfo!>!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterColorRef.Of(System.Guid color) -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterColorRef.operator !=(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterColorRef.operator ==(Kiln.CharacterColorRef left, Kiln.CharacterColorRef right) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterLook.Decode(System.ReadOnlySpan<byte> bytes) -> Kiln.CharacterLook!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterLook.FromHex(string! hex) -> Kiln.CharacterLook!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterLook.FromPreset(Kiln.CharacterPresetRef preset) -> Kiln.CharacterLook!	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterLook.operator !=(Kiln.CharacterLook? left, Kiln.CharacterLook? right) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterLook.operator ==(Kiln.CharacterLook? left, Kiln.CharacterLook? right) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterPresetRef.Of(System.Guid preset) -> Kiln.CharacterPresetRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterPresetRef.operator !=(Kiln.CharacterPresetRef left, Kiln.CharacterPresetRef right) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.CharacterPresetRef.operator ==(Kiln.CharacterPresetRef left, Kiln.CharacterPresetRef right) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.LookItemRef.implicit operator Kiln.ItemId(Kiln.LookItemRef style) -> Kiln.ItemId	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.LookItemRef.implicit operator Kiln.LookItemRef(Kiln.ItemId item) -> Kiln.LookItemRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.LookItemRef.operator !=(Kiln.LookItemRef left, Kiln.LookItemRef right) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.LookItemRef.operator ==(Kiln.LookItemRef left, Kiln.LookItemRef right) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.Visuals.BodyAvailable.get -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.VoicePackRef.Of(System.Guid voicePack) -> Kiln.VoicePackRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.VoicePackRef.operator !=(Kiln.VoicePackRef left, Kiln.VoicePackRef right) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static Kiln.VoicePackRef.operator ==(Kiln.VoicePackRef left, Kiln.VoicePackRef right) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static readonly Kiln.CharacterColorRef.None -> Kiln.CharacterColorRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static readonly Kiln.CharacterPresetRef.None -> Kiln.CharacterPresetRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static readonly Kiln.LookItemRef.None -> Kiln.LookItemRef	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	[KILNX037]static readonly Kiln.VoicePackRef.None -> Kiln.VoicePackRef	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	const Kiln.CreatureAttachments.ListCapability = "visuals.creature_attachments" -> string!	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Visuals	const Kiln.CreatureAttachments.VisibilityCapability = "visuals.attachment_visibility" -> string!	0.2.0-dev.33.7	0.2.63
 managed	Kiln.Visuals	const Kiln.Visuals.ColorsCapability = "visuals.colors" -> string!	0.2.0-dev.32.35	0.2.54
@@ -51282,6 +51546,10 @@ managed	Kiln.Visuals	static Kiln.WeaponGlow.Pulsing(Kiln.Color color, float inte
 managed	Kiln.Visuals	static Kiln.WeaponGlow.Steady(Kiln.Color color, float intensity = 1.5, bool clearOnUnequip = true, int priority = 0) -> Kiln.WeaponGlow	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	static Kiln.WeaponGlow.operator !=(Kiln.WeaponGlow left, Kiln.WeaponGlow right) -> bool	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	static Kiln.WeaponGlow.operator ==(Kiln.WeaponGlow left, Kiln.WeaponGlow right) -> bool	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	~[KILNX037]override Kiln.CharacterColorRef.Equals(object obj) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	~[KILNX037]override Kiln.CharacterPresetRef.Equals(object obj) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	~[KILNX037]override Kiln.LookItemRef.Equals(object obj) -> bool	0.2.0-dev.33.17	0.2.67
+managed	Kiln.Visuals	~[KILNX037]override Kiln.VoicePackRef.Equals(object obj) -> bool	0.2.0-dev.33.17	0.2.67
 managed	Kiln.Visuals	~override Kiln.VisualColors.Equals(object obj) -> bool	0.2.0-dev.32.35	0.2.54
 managed	Kiln.Visuals	~override Kiln.VisualColors.ToString() -> string	0.2.0-dev.32.35	0.2.54
 managed	Kiln.Visuals	~override Kiln.VisualOverride.Equals(object obj) -> bool	0.2.0-dev.32.30	0.2.51
@@ -53606,6 +53874,7 @@ native	services/kiln_station_menus.h	services/kiln_station_menus.h:KilnStationMe
 native	services/kiln_station_menus.h	services/kiln_station_menus.h:KilnStationMenusApi:remove	0.2.0-dev.31	0.2.17
 native	services/kiln_station_menus.h	services/kiln_station_menus.h:KilnStationMenusApi:set_pending	0.2.0-dev.31	0.2.17
 native	services/kiln_stations.h	services/kiln_stations.h:KilnStationsApi:add_source	0.2.0-dev.30.6	0.2.15
+native	services/kiln_stations.h	services/kiln_stations.h:KilnStationsApi:base_altars	0.2.0-dev.33.17	0.2.67
 native	services/kiln_stations.h	services/kiln_stations.h:KilnStationsApi:base_at	0.2.0-dev.29.14	0.2.6
 native	services/kiln_stations.h	services/kiln_stations.h:KilnStationsApi:base_at_position	0.2.0-dev.29.14	0.2.6
 native	services/kiln_stations.h	services/kiln_stations.h:KilnStationsApi:base_count	0.2.0-dev.29.14	0.2.6
@@ -53884,6 +54153,7 @@ native	services/kiln_ui_ammo.h	services/kiln_ui_ammo.h:KilnUiAmmoApi:context	0.2
 native	services/kiln_ui_ammo.h	services/kiln_ui_ammo.h:KilnUiAmmoApi:publish	0.2.0-dev.30.6	0.2.15
 native	services/kiln_ui_ammo.h	services/kiln_ui_ammo.h:KilnUiAmmoApi:take_picks	0.2.0-dev.30.6	0.2.15
 native	services/kiln_ui_blocks.h	services/kiln_ui_blocks.h:KilnUiBlocksApi:begin_tab_item_ex	0.2.0-dev.31	0.2.17
+native	services/kiln_ui_blocks.h	services/kiln_ui_blocks.h:KilnUiBlocksApi:button_ex	0.2.0-dev.33.17	0.2.67
 native	services/kiln_ui_blocks.h	services/kiln_ui_blocks.h:KilnUiBlocksApi:input_flags	0.2.0-dev.31.33	0.2.30
 native	services/kiln_ui_blocks.h	services/kiln_ui_blocks.h:KilnUiBlocksApi:input_text_ex	0.2.0-dev.31	0.2.17
 native	services/kiln_ui_blocks.h	services/kiln_ui_blocks.h:KilnUiBlocksApi:item_state	0.2.0-dev.31	0.2.17
