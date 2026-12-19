@@ -57,6 +57,9 @@ test("the game's model choice: exact mask match, slot masks, the shield rule, mo
   const capped = { visualModel: "plain", visualModels: [{ mask: ["Hat"], model: null }], hideMask: [] };
   expect(P.chooseModel(capped, "hair", new Set(["Hat"]))).toBeNull();
   expect(P.chooseModel(capped, "hair", new Set())).toBe("plain");
+  // body slots (BodyPart_* 0..14, hair and beard too) take the character's three colours, the armour slots the item's
+  expect(["head", "hair", "eyeBrow", "beard", "feet"].every(P.isBodySlot)).toBe(true);
+  expect(P.STARTER_SLOTS.some(P.isBodySlot) || P.isBodySlot("tail")).toBe(false);
   expect(P.HIDE_NAME.upperArms).toBe("BodyPart_UpperArms");
   expect(P.HIDE_NAME.armourUpperBody).toBe("Armour_UpperBody");
   expect(P.HIDE_NAME.eyeBrow).toBe("BodyPart_EyeBrow");
@@ -103,6 +106,8 @@ test("every creator preset x body type x head jaw: the creator look with the gam
         expect(h.model.key).toBe(hood ? `m:hair:${i}:hood${female ? ":f" : ""}` : `m:hair:${i}`);
         expect(h.morphs).toEqual(!hood && female ? ["Female"] : []);
       }
+      // the character's colours go on the body slots only; the starter clothes take the item's (R3)
+      for (const x of m.parts) expect(x.tint).toBe(x.slot.startsWith("armour") ? "item" : "body");
       // starter clothes: Female morph on a female body; Tight and Shield are never raised in the creator
       expect(part(m, "armourUpperBody").morphs).toEqual(female ? ["Female"] : []);
       expect(part(m, "armourArms").model.key).toBe("m:starter:arms");
@@ -222,7 +227,7 @@ test("a mod hairstyle's glTF: the female and hood files by the same rule, its ow
   const look = { ...base, hair: MOD.hairGltf };
   const m = P.resolveModel({ look, base, mods: { hair: MOD.hairGltf } }, index, mods);
   expect(part(m, "hair")).toEqual({ slot: "hair", item: MOD.hairGltf, name: "Kiln_Braids", source: "mod", mod: "character-looks", gradient: "hair",
-    model: { kind: "gltf", url: "modded/looks/character-looks/models/braids.glb", attach: null }, morphs: ["Female"] });
+    tint: "body", model: { kind: "gltf", url: "modded/looks/character-looks/models/braids.glb", attach: null }, morphs: ["Female"] });
   const male = P.resolveModel({ look: { ...lookOf(1), hair: MOD.hairGltf }, base: lookOf(1), mods: { hair: MOD.hairGltf } }, index, mods);
   expect(part(male, "hair").morphs).toEqual([]);
   // under Preset 03's hood: the female hood file

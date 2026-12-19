@@ -27,11 +27,15 @@
 //             (three.js root.rotation.y = yaw), so that its front follows the pointer
 //     model   what to draw, resolved from the above by look-parts.js `resolveModel` against the character art's index
 //             (Game art kind `character`, dev33/out/char3d-art/FORMAT.md: `character/index.json`) and the installed
-//             mods' looks (kiln-manage gameart::modded_looks: `editor/modded/looks.json`): {gender, body, preset, mask,
-//             hidden, parts: [{slot, item, name, source, mod, model: {kind: 'game', key: the index's modelId} |
-//             {kind: 'gltf', url, attach}, morphs, gradient}], colors: {skin, eyeBrows, eyes: {bytes (the instance's
-//             RGBA8 rgb, FORMAT.md `tint`), linear, hex}; hair, beard: {gradient: 'grad/<id>.webp', hex, mod}}, shape,
-//             scale: [x, y, z], newProportions, urls: {art, editor}, fallbacks}. Files: a model's `index.models[key]`
+//             mods' looks (kiln-manage gameart::modded_looks: `editor/modded/looks.json`): {format: 1, build, gender,
+//             body, preset: {id, n}, mask: [flag], hidden: [slot], parts: [{slot, item, name, source, mod, gradient:
+//             'hair' | 'beard' | null (the colour whose gradient it samples), tint: 'body' (the character's skin,
+//             eyebrow and eye colours: body slots only) | 'item' (the starter clothes: the item's own colours, which the
+//             art does not carry yet; never the skin's), model: {kind: 'game', key: the index's modelId} | {kind:
+//             'gltf', url, attach}, morphs: [flag] (weight 1)}], colors: {skin, eyeBrows, eyes: {bytes (the
+//             instance's RGBA8 rgb, FORMAT.md `tint`), linear, hex}; hair, beard: {gradient: 'grad/<id>.webp' | null,
+//             hex, mod}}, shape, scale: [x, y, z], newProportions, urls: {art, editor}, fallbacks: [{what, why,
+//             detail}]}. A part is drawn as given (hidden slots are left out). Files: a model's `index.models[key]`
 //             and a gradient are relative to `urls.art`, a mod's glTF url to `urls.editor`; the loaded index itself is
 //             look-parts.js `lookData().index.raw` (no second fetch). It is the creator look (bare body, the preset's
 //             starter clothes), the game's model choice, morphs and colours; a mod look it can't draw falls back to the

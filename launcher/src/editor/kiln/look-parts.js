@@ -17,9 +17,12 @@
 //    (+Shield likewise), lower body Female|NoArmor|LegsBeltTight|LegsFeetTight|LegsFeetTight01, every other slot Female.
 //  - Morphs: the raised flags of the slot's mask the model has a blend shape for, in BlendShapeFlags order, weight 1, at
 //    most 4 (0x383700, 0x1161ae). Kiln's cook warns about a morph target outside its slot's mask for the same reason.
-//  - Colours: skin, eyebrow and eye colour take the look's colour, or the preset's when the look's is 0
-//    (`AppearancePrefix`); the instance gets the colour registry's RGBA8 (study 3.5: the colour as bytes, linear reading).
-//    Hair and beard: a non-zero colour id draws through that colour's 256x1 gradient (`GradientLookup`); 0 draws none.
+//  - Colours (docs/re/character-editor-body.md R3, client 0x38e520): ONE set of skin, eyebrow and eye colours per
+//    character, on the body slots 0..14 only (hair and beard included); the other slots, the starter clothes, take the
+//    item's own colours (a part's `tint`: 'body' | 'item'). Skin, eyebrow and eye take the look's colour, or the preset's
+//    when the look's is 0 (`AppearancePrefix`); the instance gets the colour registry's RGBA8 (study 3.5: the colour as
+//    bytes, linear reading). Hair and beard: a non-zero colour id draws through that colour's 256x1 gradient
+//    (`GradientLookup`); 0 draws none.
 //  - Mod looks (Kiln's look layer; Kiln.Visuals AppearanceRuntime.EntryFor, char-3-looks): a mod skin, eyebrow or eye
 //    colour is drawn exactly (a recolour: its "#rrggbb" bytes, ColorsData.Keen); a mod hair or beard colour is drawn AS THE
 //    GAME DRAWS IT TODAY (owner decision 3), through a game colour's gradient: a hair or beard kind colour's Base, else
@@ -47,6 +50,8 @@ export const BODY_SLOTS = ['head', 'neck', 'collar', 'chest', 'waist', 'crotch',
 export const STARTER_SLOTS = ['armourHead', 'armourUpperBody', 'armourArms', 'armourLowerBody', 'armourFeet'];
 /** Kiln's BodyPartSlot (a look layer's `Parts` key, any case) -> the slot. */
 const PART_SLOT = Object.fromEntries(SLOTS.filter((s) => !s.startsWith('armour')).map((s) => [s.toLowerCase(), s]));
+/** Whether a slot is a body slot (BodyPart_* 0..14: the character's skin, eyebrow and eye colours) or not (the item's). */
+export const isBodySlot = (slot) => SLOTS.includes(slot) && !slot.startsWith('armour');
 /** The tint colours (one RGBA8 each on every body slot) and the gradient colours (hair, beard). */
 export const TINTS = ['skin', 'eyeBrows', 'eyes'];
 export const GRADIENTS = { hair: 'hairColor', beard: 'beardColor' };
@@ -273,9 +278,9 @@ export function colorDistance(a, b) {
  *   mods   {field: value} the layer's mod looks: ids (a save) or "mod:block" names (a server profile)
  *   parts  {BodyPartSlot: item id | "mod:block" | game item name | 0 | "none"} or null
  *   shape  {height, width} or null
- * Returns {format, gender, body, preset, mask, hidden, parts: [{slot, item, name, source, mod, model, morphs, colors,
- * fallback}], colors: {skin, eyeBrows, eyes: {id, source, bytes, linear, hex}; hair, beard: {id, source, gradient, hex,
- * mod}}, scale, shape, newProportions, fallbacks}; null without an index.
+ * Returns {format, build, urls, gender, body, preset, mask, hidden, parts: [{slot, item, name, source, mod, gradient, tint,
+ * model, morphs}], colors: {skin, eyeBrows, eyes: {id, source, bytes, linear, hex}; hair, beard: {id, source, gradient,
+ * hex, mod}}, scale, shape, newProportions, fallbacks}; null without an index.
  */
 export function resolveModel(input, index, modLooks = NO_MODS) {
   if (!index) return null;
@@ -437,7 +442,8 @@ export function resolveModel(input, index, modLooks = NO_MODS) {
       }
       if (!r.model) continue;
       parts.push({ slot, item: w.it.id, name: w.it.name ?? null, source: r.source ?? w.source, mod: w.mod ?? null,
-        gradient: slot === 'hair' ? 'hair' : slot === 'beard' ? 'beard' : null, model: r.model, morphs: r.morphs });
+        gradient: slot === 'hair' ? 'hair' : slot === 'beard' ? 'beard' : null, tint: isBodySlot(slot) ? 'body' : 'item',
+        model: r.model, morphs: r.morphs });
     }
   }
 
