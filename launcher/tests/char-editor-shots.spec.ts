@@ -127,6 +127,8 @@ async function modLooks(page: Page, looks: unknown) {
 /** The real art's runs say the art is ready, unless the query sets the art's state itself (the mock reads the first `charArt`). */
 const charParam = (query = "") => (CHAR && !/(^|&)charArt=/.test(query) ? "&charArt=ready" : "");
 const lookParam = (look: Look, query = "") => `look=${look === "hd" ? "new" : "classic"}${charParam(query)}`;
+/** A page's first load: a fresh dev server's first transforms on a busy runner can take a while (four workers at once). */
+const FIRST_LOAD = 45_000;
 const lookTab = (page: Page, id: string) => page.locator(`[data-look-tab="${id}"]`).first();
 
 // ---------------------------------------------------------------- the save editor
@@ -137,7 +139,7 @@ async function openEditor(page: Page, look: Look, query = "", mods: unknown = nu
   await art(page);
   if (mods) await modLooks(page, mods);
   await page.goto(`/?${lookParam(look, query)}${query ? `&${query}` : ""}#/editor`);
-  await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 20_000 });
+  await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: FIRST_LOAD });
   await page.evaluate(async () => {
     Object.assign(window, { editorSession: await import(/* @vite-ignore */ "/src/editor/kiln/session.js") });
   });
@@ -219,7 +221,7 @@ for (const look of LOOKS) {
     await page.setViewportSize(DECK);
     await art(page);
     await page.goto(`/?ui=deck&${lookParam(look)}#/deck/editor`);
-    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 20_000 });
+    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: FIRST_LOAD });
     await page.locator('[data-deck-id="ed-tab-look"]').click();
     await expect(page.locator('.deck-editor [data-deck-id^="look-preset-"]')).toHaveCount(25);
     await shot(page, `deck-${look}-body`);
@@ -288,7 +290,7 @@ for (const look of LOOKS) {
     await art(page);
     await modLooks(page, pickerModLooks());
     await page.goto(`/?ui=deck&${lookParam(look)}&${NEW_KILN}#/deck/editor`);
-    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 20_000 });
+    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: FIRST_LOAD });
     await page.locator('[data-deck-id="ed-tab-look"]').click();
     await page.locator('.deck-editor [data-deck-id="look-tab-mods"]').click();
     await page.locator('.deck-editor [data-deck-id="look-add-preset-7f00d001"]').focus();
@@ -443,12 +445,12 @@ async function openStates(page: Page, look: Look | "deck", query: string) {
   if (look === "deck") {
     await page.setViewportSize(DECK);
     await page.goto(`/?ui=deck${charParam(query)}&${query}#/deck/editor`);
-    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 20_000 });
+    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: FIRST_LOAD });
     await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
     await page.locator('[data-deck-id="ed-tab-look"]').click();
   } else {
     await page.goto(`/?${lookParam(look, query)}&${query}#/editor`);
-    await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 20_000 });
+    await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: FIRST_LOAD });
     await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
     await tab(page).click();
   }
@@ -562,12 +564,12 @@ async function openIn(page: Page, tag: string, query: string, deck = false, size
   if (deck) {
     await page.setViewportSize(DECK);
     await page.goto(`/?ui=deck&look=new&${query}#/deck/editor`);
-    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 45_000 });
+    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: FIRST_LOAD });
     await page.locator('[data-deck-id="ed-tab-look"]').click();
   } else {
     await page.setViewportSize(size);
     await page.goto(`/?look=new&${query}#/editor`);
-    await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 45_000 });
+    await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: FIRST_LOAD });
     await page.getByRole("tab", { name: APPEARANCE[tag], exact: true }).click();
   }
   await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
