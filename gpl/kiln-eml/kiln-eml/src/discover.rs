@@ -271,14 +271,18 @@ pub fn aside_entries_with(profile_json: &str, kiln_dir: &Utf8Path, roots: &[Utf8
             ("not-loaded", format!("{who} runs this start and reads only {folder}; this mod is in Kiln's Library, so it does \
                 not load. Activate the profile again in the Kiln launcher to copy it there, or remove that loader to let Kiln run it"))
         };
-        // The profile names Kiln's copy outside that folder: an EML mod a native DLL reads in the game's mods folder, while
+        // The profile names a folder outside that folder: an EML mod a native DLL reads in the game's mods folder, while
         // ShroudForge reads its mods folder elsewhere. The launcher placed a second copy for the loader (`copy`); the row
-        // says which one runs and what the other is for.
+        // says which one runs and what the other (Kiln's copy, or the player's own folder in the game's mods) is for.
+        let game_mods = kiln_dir.parent().map(|g| g.join("mods"));
         let beside = paths.get(i).map(|c| c.path.clone()).filter(|p| enabled && copy.as_ref().is_some_and(|c| c != p)
-            && !p.parent().is_some_and(|parent| roots.iter().any(|r| is_root(parent, r))) && kiln_copy_of(p).is_some_and(|m| m == id));
+            && !p.parent().is_some_and(|parent| roots.iter().any(|r| is_root(parent, r))));
         let reason = match beside {
-            Some(p) => format!("{reason}. Kiln's other copy at {p} is for the mod's own DLL, which reads it there; {who} does not run that one"),
-            None => reason,
+            Some(p) if kiln_copy_of(&p).is_some_and(|m| m == id) =>
+                format!("{reason}. Kiln's other copy at {p} is for the mod's own DLL, which reads it there; {who} does not run that one"),
+            Some(p) if p.is_dir() && p.parent().zip(game_mods.as_deref()).is_some_and(|(parent, mods)| is_root(parent, mods)) =>
+                format!("{reason}. Your own folder {p} is for the mod's own DLL, which reads it there; {who} does not run it"),
+            _ => reason,
         };
         Entry { id: Some(id), version: None, name: None, source: "profile".into(),
             path: own.map(|c| c.to_string()).unwrap_or(path), state: state.into(), reason: Some(reason), capabilities: Vec::new() }
@@ -1220,6 +1224,19 @@ mod tests {
         // with ShroudForge reading the game's mods folder there is one copy, and nothing more to say
         let e = aside_entries(&j, &d.join("game").join("kiln"), &[d.join("game").join("mods")], who, Some(false));
         assert!(!e[0].reason.as_deref().unwrap().contains("other copy"), "{e:?}");
+        // the player's own folder in the game's mods (copied there by hand before 33.18) is named as theirs
+        std::fs::remove_file(game.join(".kiln-library.json")).unwrap();
+        let e = aside_entries(&j, &d.join("game").join("kiln"), &[d.join("desktop").join("mods")], who, Some(false));
+        let reason = e[0].reason.as_deref().unwrap();
+        assert!(e[0].state == "own-loader" && reason.contains(&format!("Your own folder {game} is for the mod's own DLL")), "{reason}");
+        // a Library folder the profile names (an EML mod no DLL reads) is neither
+        let lib = eml_mod(&d, "library/eml/other", "other");
+        let other = eml_mod(&d, "desktop/mods/other", "other");
+        std::fs::write(other.join(".kiln-library.json"), r#"{"format":1,"kind":"eml","id":"other","version":"1.0.0","hash":"h"}"#).unwrap();
+        std::fs::write(other.join("extended.mod.json"), r#"{"schemaVersion":1,"enabled":true,"targets":["client","server"],"launcher":"EML","settings":{}}"#).unwrap();
+        let j = serde_json::json!({"mods": {"eml": [{"id": "other", "path": lib.as_str()}]}}).to_string();
+        let e = aside_entries(&j, &d.join("game").join("kiln"), &[d.join("desktop").join("mods")], who, Some(false));
+        assert!(e[0].state == "own-loader" && !e[0].reason.as_deref().unwrap().contains("own DLL"), "{e:?}");
         std::fs::remove_dir_all(d).unwrap();
     }
 
