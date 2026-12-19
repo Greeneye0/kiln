@@ -9,6 +9,7 @@
 //   /v1/<kind>/<build>/<id>.<ext>          one asset at its full size
 //   /v1/<kind>/<build>/<id>@<size>.<ext>   a smaller variant
 //   /v1/<kind>/<build>/<alias>             a kind's alias of an asset (items: icons/<id>_icon.webp)
+//   /v1/<kind>/<build>/<path>.<ext>        a `paths` kind's asset (map-art: gpu/d/3_4.webp, game/lang/de-DE.json)
 // <build> is a build of the kind's shape, or "latest".
 import { KINDS, type KindSpec } from "./kinds";
 
@@ -28,8 +29,11 @@ export function parseAsset(spec: KindSpec, rest: string): { id: string; size: nu
     const m = a.pattern.exec(rest);
     if (m && spec.id.test(m[a.idGroup]!) && spec.formats[a.ext]) return { id: m[a.idGroup]!, size: null, ext: a.ext };
   }
-  if (rest.includes("/")) return null;
+  // a `paths` kind's id may hold `/`: its pattern names every segment (parseRoute has already refused empty, `.` and
+  // `..` segments and `%`)
+  if (rest.includes("/") && !spec.paths) return null;
   const dot = rest.lastIndexOf(".");
+  if (rest.lastIndexOf("/") > dot) return null;
   if (dot <= 0) return null;
   const ext = rest.slice(dot + 1);
   if (!Object.hasOwn(spec.formats, ext)) return null;
@@ -44,7 +48,8 @@ export function parseAsset(spec: KindSpec, rest: string): { id: string; size: nu
     // the full size has no suffix of its own: one URL per picture
     if (!spec.sizes.includes(size) || size === spec.sizes[0]) return null;
   }
-  return spec.id.test(id) ? { id, size, ext } : null;
+  if (!spec.id.test(id) || (spec.formatOf && spec.formatOf(id) !== ext)) return null;
+  return { id, size, ext };
 }
 
 export function parseRoute(pathname: string): Route {

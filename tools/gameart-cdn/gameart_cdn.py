@@ -13,6 +13,7 @@ They live in the lane's out/ folder and in the kiln-gameart R2 bucket.
         --map-data <Enshrouded-Interactive-Map/app/public> --build <data-build> --out <dir>
     python3 tools/gameart-cdn/gameart_cdn.py pack --kinds map-finder-icons \\
         --map-data <Enshrouded-Interactive-Map/app/public> --build <data-build> --out <dir> --jobs 2
+    python3 tools/gameart-cdn/gameart_cdn.py pack --kinds map-art --map-art ~/.local/share/kiln/admin-assets --out <dir>
     python3 tools/gameart-cdn/gameart_cdn.py sheet <dir>/<build> --out sheet.html
     python3 tools/gameart-cdn/gameart_cdn.py upload <dir>/<build> [--check | --go]
 
@@ -28,8 +29,15 @@ Kinds: items (by the item's debug name, as item_search answers; 96 px and a 48 p
 language: items by item number, knowledge, skills, and creatures by template name where names.json has them),
 creatures (portraits by template name, as creature_catalog answers; 256 px and 128 and 64 px variants),
 map-finder (admin map "Find & filter" data: find.json, chests.json, ore.json, pts.bin packed from
-Enshrouded-Interactive-Map's app/public), and map-finder-icons (the WebP icons referenced by find.json plus
-engine.ts's chest pins).
+Enshrouded-Interactive-Map's app/public), map-finder-icons (the WebP icons referenced by find.json plus
+engine.ts's chest pins), and map-art (the admin map's own art as the launcher extracts it from the game, path by path
+in its map/ layout: gpu/base.bin, gpu/{d,f}/<x>_<y>.webp, tiles/<z>/<x>_<y>.webp, i/g-*.webp, game/markers.json,
+game/lang/<code>.json; packed on its own from <data>/admin-assets, at the build its .source.json names).
+
+`--kinds map-art` never packs a font: fonts/ is left out (Keen's licensed fonts; the admin pages use their own), and a
+font under any name the kind serves stops the pack. Everything is checked before the first byte is written: no links,
+each file its format by content (WebP, gzip, JSON), at most 8 MiB a file, 96 MiB and 4096 files in all, the relief
+complete (base.bin and all 100 detail and 100 Shroud tiles), and the markers of the art's own build.
 
 `--kinds creatures` draws every template of Kiln's creature survey (native/services/creatures/catalog_data.inc, the
 rows creature_catalog serves) that has a render model, with the offline renderer (gpl/kiln-eml `kiln-portraits`, in
@@ -76,6 +84,9 @@ GAME_ID = re.compile(r"^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_.-]{0,159}$")
 LANG_ID = re.compile(r"^[a-z]{2}-[a-z]{2}$")
 MAP_FINDER_ID = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 DATA_BUILD = re.compile(r"^[0-9]{1,12}$")
+# map-art: the launcher's map/ folder, path by path (services/asset-api/src/kinds.ts MAP_ART_PATH; test_map_art.py keeps
+# them equal). Never fonts/ (Keen's licensed fonts), never the finder's data/ or i/{i,j,p,x}-* icons.
+MAP_ART_PATH = re.compile(r"^(?:gpu\/base|gpu\/[df]\/[0-9]{1,2}_[0-9]{1,2}|tiles\/[0-9]\/[0-9]{1,3}_[0-9]{1,3}|i\/g-(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_.-]{0,159}|game\/markers|game\/lang\/[a-z]{2,3}-[A-Za-z0-9]{2,4})$")
 ITEM_SIZES = [96, 48]
 CREATURE_SIZES = [256, 128, 64]
 # the renderer's limit per run (gpl/kiln-eml portrait_export MAX_ITEMS); its cache holds 128 folders, so each batch's are
@@ -435,6 +446,135 @@ def pack_map_finder(pack: Pack, src: Path, generated: str, game: dict) -> dict:
     }
 
 
+# ------------------------------------------------------------------------------------------------------------- map-art
+
+# What a map-art pack may hold, read before anything is written (a bucket mistake must not reach an immutable path, and
+# the packer's own memory stays small: one file is read at a time).
+MAP_ART_MAX_FILE = 8 << 20  # gpu/base.bin is 2 MB, the largest
+MAP_ART_MAX_TOTAL = 96 << 20  # a whole build is 33 MB
+MAP_ART_MAX_FILES = 4096  # a whole build is 423 files
+MAP_ART_EXT = {"webp", "bin", "json"}
+# Keen's licensed fonts are never hosted, by name or by content (a font under another name is refused outright)
+FONT_EXT = {"otf", "ttf", "ttc", "otc", "woff", "woff2", "eot", "fon", "fnt", "pfb", "pfm", "afm", "dfont"}
+FONT_MAGIC = (b"OTTO", b"\x00\x01\x00\x00", b"true", b"typ1", b"ttcf", b"wOFF", b"wOF2")
+# the relief needs every one of these (gamemap.ts loads them all; one missing and the page has no relief)
+MAP_ART_GRID = 10
+
+
+def map_art_format(id_: str) -> str:
+    """The one format of a map-art id: gpu/base is the gzip of the base heights, game/ is JSON, every other path a WebP."""
+    return "bin" if id_ == "gpu/base" else "json" if id_.startswith("game/") else "webp"
+
+
+def is_font(rel: str, head: bytes) -> bool:
+    """A font file: by its extension or its first bytes (an OpenType/TrueType/WOFF/collection/Type 1 header)."""
+    ext = rel.rsplit(".", 1)[-1].lower() if "." in rel.rsplit("/", 1)[-1] else ""
+    return ext in FONT_EXT or head[:4] in FONT_MAGIC or head.startswith(b"%!PS-AdobeFont") or head.startswith(b"%!FontType1")
+
+
+class MapArtRefused(ValueError):
+    """The map art is not one to pack (a font where art should be, a link, a file too large...): nothing was written."""
+
+
+def map_art_files(src: Path) -> tuple[dict[str, tuple[Path, str, int]], dict[str, list[str]]]:
+    """The files of a launcher's map art folder (`<admin-assets>/map`) that the map-art kind serves, as
+    {id: (file, ext, size)}, and what was left out by reason. Raises MapArtRefused for what must never be packed:
+    a symbolic link, a font under a name the kind serves, a file over MAP_ART_MAX_FILE, too many files or bytes, a
+    file whose content is not its format, or a relief that is not complete."""
+    if not src.is_dir():
+        raise MapArtRefused(f"{src} is not a folder")
+    picked: dict[str, tuple[Path, str, int]] = {}
+    left: dict[str, list[str]] = {}
+    total = 0
+    seen = 0
+    for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
+        here = Path(dirpath)
+        for d in list(dirnames):
+            if (here / d).is_symlink():
+                raise MapArtRefused(f"{(here / d).relative_to(src).as_posix()}: a link (the packer reads only the art's own files)")
+        dirnames.sort()
+        for name in sorted(filenames):
+            f = here / name
+            rel = f.relative_to(src).as_posix()
+            seen += 1
+            if seen > MAP_ART_MAX_FILES:
+                raise MapArtRefused(f"more than {MAP_ART_MAX_FILES} files under {src}: not a map art folder")
+            if f.is_symlink() or not f.is_file():
+                raise MapArtRefused(f"{rel}: a link or not a plain file (the packer reads only the art's own files)")
+            with open(f, "rb") as fh:
+                head = fh.read(16)
+            size = f.stat().st_size
+            stem, _, ext = rel.rpartition(".")
+            if is_font(rel, head):
+                if rel.startswith("fonts/") or rel.rsplit(".", 1)[-1].lower() in FONT_EXT:
+                    left.setdefault("fonts (never hosted: the pages use their own)", []).append(rel)
+                    continue
+                raise MapArtRefused(f"{rel}: a font under an art file's name (fonts are never hosted)")
+            if rel.startswith("fonts/"):
+                left.setdefault("fonts (never hosted: the pages use their own)", []).append(rel)
+                continue
+            if not stem or ext not in MAP_ART_EXT or not MAP_ART_PATH.match(stem) or map_art_format(stem) != ext:
+                why = ("the finder's data and icons (the map-finder kinds)" if rel.startswith("data/") or re.match(r"^i/[ijpx]-", rel)
+                       else "not a path of the map art")
+                left.setdefault(why, []).append(rel)
+                continue
+            if size > MAP_ART_MAX_FILE:
+                raise MapArtRefused(f"{rel}: {size} bytes, over the {MAP_ART_MAX_FILE} a map art file may be")
+            want = {"webp": "webp", "bin": "gzip", "json": "json"}[ext]
+            if (want == "webp" and not (head[:4] == b"RIFF" and head[8:12] == b"WEBP")) or (want == "gzip" and head[:2] != b"\x1f\x8b") \
+                    or (want == "json" and head.lstrip()[:1] not in (b"{", b"[")):
+                raise MapArtRefused(f"{rel}: not a {want} file")
+            total += size
+            if total > MAP_ART_MAX_TOTAL:
+                raise MapArtRefused(f"over {MAP_ART_MAX_TOTAL} bytes of map art: not one build's")
+            picked[stem] = (f, ext, size)
+    need = ["gpu/base", "game/markers"] + [f"gpu/{k}/{x}_{y}" for k in "df" for x in range(MAP_ART_GRID) for y in range(MAP_ART_GRID)]
+    lacking = [n for n in need if n not in picked]
+    if lacking:
+        raise MapArtRefused(f"the map art is not complete: {len(lacking)} missing, e.g. {', '.join(lacking[:4])} (extract it again)")
+    return dict(sorted(picked.items())), {k: sorted(v) for k, v in sorted(left.items())}
+
+
+def pack_map_art(pack: Pack, src: Path, generated: str, game: dict) -> dict:
+    """The launcher's map art (`<admin-assets>/map`, read only) as the map-art kind: every path the kind serves, by
+    content, one file read at a time. The markers must be this build's (game/markers.json `build`)."""
+    files, left = map_art_files(src)
+    entries: dict[str, dict] = {}
+    groups: dict[str, dict[str, int]] = {}
+    for id_, (f, ext, size) in files.items():
+        data = f.read_bytes()
+        if len(data) != size:
+            raise MapArtRefused(f"{id_}.{ext} changed while it was packed")
+        if ext == "json":
+            try:
+                doc = json.loads(data.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as e:
+                raise MapArtRefused(f"{id_}.json is not JSON: {e}") from None
+            if not isinstance(doc, dict) or not isinstance(doc.get("points"), list):
+                raise MapArtRefused(f"{id_}.json is not the map's markers or their texts")
+            if id_ == "game/markers" and str(doc.get("build") or "") != pack.build:
+                raise MapArtRefused(f"game/markers.json is of build {doc.get('build')!r}, the art of {pack.build}: extract it again")
+        dims = webp_size(data) if ext == "webp" else None
+        if ext == "webp" and dims is None:
+            raise MapArtRefused(f"{id_}.webp is not a WebP picture")
+        e = {"file": f"{id_}.{ext}", "sha256": pack.blob(data, ext), "size": size, "type": CONTENT_TYPES[ext]}
+        if dims:
+            e["w"], e["h"] = dims
+        entries[id_] = e
+        g = ("relief" if id_ == "gpu/base" else "detail" if id_.startswith("gpu/d/") else "fog" if id_.startswith("gpu/f/")
+             else f"tiles z{id_.split('/')[1]}" if id_.startswith("tiles/") else "icons" if id_.startswith("i/")
+             else "markers" if id_ == "game/markers" else "languages")
+        n = groups.setdefault(g, {"files": 0, "bytes": 0})
+        n["files"] += 1
+        n["bytes"] += size
+    pack.manifest("map-art", {
+        "format": 1, "kind": "map-art", "build": pack.build, "generated": generated, "tool": TOOL, "game": game,
+        "count": len(entries), "entries": entries, "missing": [],
+    })
+    return {"files": len(entries), "bytes": sum(e["size"] for e in entries.values()), "groups": dict(sorted(groups.items())),
+            "left": {k: {"count": len(v), "examples": v[:6]} for k, v in left.items()}}
+
+
 # ------------------------------------------------------------------------------------------------------------ creatures
 
 
@@ -620,11 +760,80 @@ def read_skip(path: str | None) -> set[str]:
 MAP_KINDS = {"map-finder", "map-finder-icons"}
 
 
+def cmd_pack_map_art(a) -> int:
+    """`pack --kinds map-art --map-art <admin-assets>`: the launcher's map art of one game build (its .source.json says
+    which), on its own: no other kind and nothing of the game's folder."""
+    others = [n for n, v in (("--art", a.art), ("--game", a.game), ("--catalog", a.catalog), ("--portraits", a.portraits),
+                             ("--map-data", a.map_data), ("--build", a.build), ("--names", a.names)) if v]
+    if others:
+        print(f"map-art is packed from the launcher's map art alone (its build is the art's own): leave out {', '.join(others)}", file=sys.stderr)
+        return 2
+    if not a.map_art:
+        print("map-art is packed from the launcher's map art: give --map-art <data>/admin-assets", file=sys.stderr)
+        return 2
+    art = Path(a.map_art).expanduser()
+    try:
+        source = read_json(art / ".source.json")
+    except (OSError, ValueError):
+        print(f"{art}/.source.json is missing or not JSON: give the launcher's admin-assets folder (it says which game build the art is)", file=sys.stderr)
+        return 2
+    g = source.get("game") or {}
+    build = str(g.get("build") or "")
+    if source.get("kind") != "admin" or source.get("source") != "game" or not DATA_BUILD.match(build):
+        print(f"{art} is not map art extracted from the game (kind admin, source game, a data build): a copy does not say "
+              "which game build it is of", file=sys.stderr)
+        return 2
+    root = Path(a.out).expanduser() / build
+    if root.exists() and any(root.iterdir()):
+        print(f"{root} is not empty: remove it first (a pack is made in one go)", file=sys.stderr)
+        return 2
+    generated = source.get("extracted") or ""
+    if not re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", generated):
+        print(f"{art}/.source.json has no extraction time (extracted): extract the art again", file=sys.stderr)
+        return 2
+    game_info = game_of(source, a.server_steam_build)
+    # everything is read and checked before the first byte is written: a refused folder leaves no pack behind
+    try:
+        map_art_files(art / "map")
+    except MapArtRefused as e:
+        print(f"map-art: refused: {e}", file=sys.stderr)
+        return 2
+    pack = Pack(root, build)
+    try:
+        r = pack_map_art(pack, art / "map", generated, game_info)
+    except MapArtRefused as e:
+        shutil.rmtree(root, ignore_errors=True)
+        print(f"map-art: refused: {e}", file=sys.stderr)
+        return 2
+    report = {"format": 1, "build": build, "generated": generated, "game": game_info, "kinds": {"map-art": r},
+              "blobs": len(pack.blob_bytes)}
+    report["bytes"] = sum(pack.blob_bytes.values()) + (pack.bucket / "v1" / "map-art" / build / "manifest.json").stat().st_size
+    doc = read_json(pack.bucket / "v1" / "map-art" / build / "manifest.json")
+    publish = {"format": 1, "build": build, "kinds": {"map-art": {"build": build, "generated": generated, "count": doc["count"],
+                                                                  "game": game_info, "bytes": r["bytes"]}}}
+    (root / "publish.json").write_bytes(canon_json(publish))
+    (root / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    parts = ", ".join(f"{k} {v['files']} ({v['bytes'] / 1048576:.2f} MiB)" for k, v in r["groups"].items())
+    print(f"map-art: {r['files']} files, {r['bytes'] / 1048576:.1f} MiB: {parts}")
+    for why, v in r["left"].items():
+        print(f"  left out: {v['count']} {why}, e.g. {', '.join(v['examples'][:3])}")
+    print(f"pack {root}: {report['blobs']} blobs, {report['bytes'] / 1048576:.1f} MiB")
+    return 0
+
+
 def cmd_pack(a) -> int:
     kinds = set(a.kinds.split(","))
-    unknown = kinds - {"items", "names", "creatures", "map-finder", "map-finder-icons"}
+    unknown = kinds - {"items", "names", "creatures", "map-finder", "map-finder-icons", "map-art"}
     if unknown:
         print(f"unknown kinds: {', '.join(sorted(unknown))}", file=sys.stderr)
+        return 2
+    if "map-art" in kinds:
+        if kinds != {"map-art"}:
+            print("map-art is packed on its own: pack the other kinds apart", file=sys.stderr)
+            return 2
+        return cmd_pack_map_art(a)
+    if a.map_art:
+        print("--map-art is for --kinds map-art only", file=sys.stderr)
         return 2
     art = Path(a.art).expanduser() if a.art else None
     if art is None and kinds & {"items", "names"}:
@@ -1101,6 +1310,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--map-data", help="map-finder / map-finder-icons: Enshrouded-Interactive-Map app/public folder (read only)")
     p.add_argument("--build", help="map-finder kinds (required there, and only there): the Interactive Map data's build (e.g. 1287369); "
                    "the manifest's time is $SOURCE_DATE_EPOCH where set, else find/index.json's mtime")
+    p.add_argument("--map-art", help="map-art (alone): the launcher's admin-assets folder (read only; its .source.json gives the game "
+                   "build). Its map/ is packed path by path; fonts/ and the finder's data/ and i/{i,j,p,x}-* icons never are")
     sh = sub.add_parser("sheet", help="a contact sheet (HTML) of a pack's creature portraits, for the owner's look")
     sh.add_argument("pack", help="<out>/<build>")
     sh.add_argument("--out", required=True, help="the HTML file to write (its pictures are the pack's blobs, linked relatively)")

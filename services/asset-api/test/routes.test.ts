@@ -42,6 +42,36 @@ describe("paths", () => {
     expect(t("/v1/map-finder-icons/1287369/i-copper-ore.webp")).toBe("map-finder-icons/1287369/i-copper-ore.webp");
   });
 
+  test("map-art: the launcher's map/ layout, path by path, and nothing else", () => {
+    for (const p of [
+      "gpu/base.bin", "gpu/d/0_0.webp", "gpu/d/9_9.webp", "gpu/f/3_7.webp", "tiles/0/0_0.webp", "tiles/3/9_9.webp",
+      "i/g-icon_chest-gold.webp", "i/g-collectionslot_smallFossils.webp", "i/g-mapmarker_waypoint.webp",
+      "game/markers.json", "game/lang/de-DE.json", "game/lang/zh-TW.json",
+    ]) {
+      expect(t(`/v1/map-art/1326332/${p}`)).toBe(`map-art/1326332/${p}`);
+      expect(t(`/v1/map-art/latest/${p}`)).toBe(`map-art/latest/${p}`);
+    }
+    expect(t("/v1/map-art")).toBe("builds");
+    expect(t("/v1/map-art/1326332/manifest.json")).toBe("manifest");
+    for (const p of [
+      // the fonts are never served, under any name or format
+      "fonts/harmonique.otf", "fonts/harmonique.webp", "fonts/notoserif-game.ttf", "harmonique.otf", "gpu/base.otf", "i/g-x.woff2",
+      // the finder's data and icons are other kinds
+      "data/find.json", "data/markers.json", "i/p-chest-gold.webp", "i/i-copper-ore.webp", "i/j-x.webp", "i/x-fog.webp",
+      // outside the layout, or not canonical
+      "gpu/base", "gpu/base.json.bin", "gpu/d/0.webp", "gpu/d/100_0.webp", "gpu/e/0_0.webp", "gpu/d/0_0/x.webp",
+      "tiles/0/0_0", "tiles/00/0_0.webp", "tiles/0/0_0.png", "tiles/a/0_0.webp", "i/g-.webp", "i/g-..a.webp", "i/g-a/b.webp",
+      "i/g-a b.webp", "game/markers.bin", "game/lang/de.json", "game/lang/de-DE-x1.json", "game/lang/../markers.json",
+      "game/./markers.json", "game//markers.json", "gpu/d/0_0@48.webp", "i.g-x.webp", "x/gpu/base.bin", "manifest.json/x",
+      "gpu.d/0_0.webp",
+      // one format per path
+      "gpu/base.webp", "gpu/d/0_0.bin", "game/markers.webp", "game/lang/de-DE.webp", "tiles/0/0_0.json", "i/g-x.bin",
+    ]) expect([p, t(`/v1/map-art/1326332/${p}`)]).toEqual([p, "none"]);
+    // other kinds keep their one-segment ids
+    expect(t("/v1/map-finder-icons/1287369/i/g-x.webp")).toBe("none");
+    expect(t("/v1/items/1287369/gpu/base.webp")).toBe("none");
+  });
+
   test("one URL per picture: the full size has no suffix, unknown sizes and formats are nothing", () => {
     for (const p of [
       "/v1/items/1287369/Weapon_Sword_T1@96.webp",
@@ -100,6 +130,8 @@ describe("paths", () => {
     expect(pathAtBuild("/v1/names/999/en-us.json", "names", "1287369")).toBe("/v1/names/1287369/en-us.json");
     expect(pathAtBuild("/v1/map-finder/latest/pts.bin", "map-finder", "1287369")).toBe("/v1/map-finder/1287369/pts.bin");
     expect(pathAtBuild("/v1/map-finder-icons/latest/p-chest-gold.webp", "map-finder-icons", "1287369")).toBe("/v1/map-finder-icons/1287369/p-chest-gold.webp");
+    expect(pathAtBuild("/v1/map-art/latest/gpu/d/3_4.webp", "map-art", "1326332")).toBe("/v1/map-art/1326332/gpu/d/3_4.webp");
+    expect(pathAtBuild("/v1/map-art/1330000/game/lang/de-DE.json", "map-art", "1326332")).toBe("/v1/map-art/1326332/game/lang/de-DE.json");
   });
 });
 
