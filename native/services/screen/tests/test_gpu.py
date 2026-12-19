@@ -1392,18 +1392,50 @@ for i in range(4):
     s.raw(image, 1.1)
 lib.sg_inject(b"vkWaitForFences", TIMEOUT, 0)
 worst = 0.0
+drawn = []
 game_frames = 0
 n = 0
-while not status()["off"] and n < 700:
+while not status()["off"] and n < 700 + s.images:
     raw, drew = s.raw(image, 2.0)
     worst = max(worst, lib.sg_cpu_us())
+    drawn.append(drew)
     game_frames += 1 if (not drew and raw == before) else 0
     n += 1
 lib.sg_inject(b"vkWaitForFences", 0, 0)
 st = status()
-check(game_frames == n, f"a frame whose image the GPU isn't done with is left alone: {n} frames showed the game's picture")
+check(drawn[:s.images] == [True] * s.images, f"a frame whose image's last frame the GPU isn't done with is drawn all the same, on the image's other frame slot "
+      f"({drawn[:s.images]})")
+check(game_frames == n - s.images, f"one whose image has both frame slots on the GPU is left alone: {game_frames} of the {n - s.images} after them showed the "
+      "game's picture")
 check(st["skipped"] > 0, f"and counted ({st['skipped']})")
-check(st["off"] and n <= 601, f"after 600 of them it turns off, with the reason: {st['reason']}")
+check(st["off"] and n <= 601 + s.images, f"after 600 of them it turns off, with the reason: {st['reason']}")
+lib.sg_clear()
+
+tag("failure gpu behind backdrop")
+# Mercelin's flicker (RTX 5070 Ti, 3 images, FIFO): the GPU had not finished an image's last frame when it came round again, so that frame went out
+# without the backdrop: the sharp world between blurred frames. Now it records into the image's other frame slot.
+lib.sg_new_pass()
+s = Screen("B8G8R8A8_UNORM", 32, 32)
+image = test_image(32, 32)
+before = s.pack(image)
+ask(backdrop(fade_in=0))
+s.until_drawn(image, 1.0)
+for i in range(4):
+    s.raw(image, 1.1 + i / 60)
+lib.sg_inject(b"vkWaitForFences", TIMEOUT, 0)  # every image's last frame still on the GPU, as the pass sees it
+modes = []
+for i in range(s.images):
+    raw, drew = s.raw(image, 1.2 + i / 60)
+    modes.append(lib.sg_drawn_mode() if drew and raw != before else 0)
+raw, drew = s.raw(image, 1.3)
+lib.sg_inject(b"vkWaitForFences", 0, 0)
+check(modes == [BLUR] * s.images, f"the GPU a whole swapchain of frames behind: each image's next frame is still drawn blurred, none shows the sharp picture "
+      f"({modes})")
+check(not drew and raw == before and "a frame went out without the backdrop" in log_text(),
+      "only with both of an image's frame slots on the GPU is a frame left alone, and kiln.log says so")
+raw, drew = s.raw(image, 1.4)
+check(drew and raw != before and lib.sg_drawn_mode() == BLUR and not status()["off"], "the GPU caught up: blurred again")
+let_go(1)
 lib.sg_clear()
 
 tag("failure unsupported")

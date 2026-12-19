@@ -48,7 +48,7 @@ static_assert(sizeof(Push) == 80);
 
 enum Stage : uint32_t { First = 0, Halve = 1, BlurX = 2, BlurY = 3, Up = 4, Dim = 5, Measure = 6 };
 
-// the measure step's grid, read back per swapchain image: kExposureGrid^2 RGBA16F texels
+// the measure step's grid, read back per frame slot of the pass: kExposureGrid^2 RGBA16F texels
 constexpr VkDeviceSize kMeasureBytes = kExposureGrid * kExposureGrid * 4 * sizeof(uint16_t);
 
 // How a pipeline writes: over what is there, over the swapchain image by the fade's weight (the step's alpha), or into the kept eighth by
@@ -125,7 +125,7 @@ struct Chain::Impl {
     VkDescriptorSet copy_set = VK_NULL_HANDLE;
     Level l1, l2, l3a, l3b;
     bool levels = false;
-    // the exposure's measure step and its read back: one region of kMeasureBytes per swapchain image
+    // the exposure's measure step and its read back: one region of kMeasureBytes per frame slot of the pass (frames.h)
     Level grid;
     VkBuffer readback = VK_NULL_HANDLE;
     VkDeviceMemory readback_memory = VK_NULL_HANDLE;
@@ -544,13 +544,13 @@ struct Chain::Impl {
             fi.layers = 1;
             if ((r = fn.vkCreateFramebuffer(device, &fi, nullptr, &load_framebuffers[i])) != VK_SUCCESS) return no("a framebuffer", r);
         }
-        // the timestamps: a pair per swapchain image (none where the queue has no timestamps)
-        if (tick_ns > 0 && t.images > 0) {
+        // the timestamps: a pair per frame slot of the pass (none where the queue has no timestamps)
+        if (tick_ns > 0 && t.slots > 0) {
             VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
             qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
-            qi.queryCount = 2 * t.images;
+            qi.queryCount = 2 * t.slots;
             if (fn.vkCreateQueryPool(device, &qi, nullptr, &queries) == VK_SUCCESS) {
-                slots = t.images;
+                slots = t.slots;
                 stamped.assign(slots, 0);
             } else {
                 queries = VK_NULL_HANDLE;
@@ -600,16 +600,16 @@ struct Chain::Impl {
         return true;
     }
 
-    // The exposure's grid and the host buffer it is copied to, one region per swapchain image.
-    bool build_measure(uint32_t images) {
-        if (!images) {
-            set_reason("no swapchain images");
+    // The exposure's grid and the host buffer it is copied to, one region per frame slot of the pass.
+    bool build_measure(uint32_t slots) {
+        if (!slots) {
+            set_reason("no frame slots");
             return false;
         }
         if (!make_level(grid, {kExposureGrid, kExposureGrid}, measure_pass, VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) return false;
         VkResult r;
         VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        bi.size = kMeasureBytes * images;
+        bi.size = kMeasureBytes * slots;
         bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         if ((r = fn.vkCreateBuffer(device, &bi, nullptr, &readback)) != VK_SUCCESS) return no("a buffer for the exposure", r);
@@ -625,9 +625,9 @@ struct Chain::Impl {
         void* map = nullptr;
         if ((r = fn.vkMapMemory(device, readback_memory, 0, VK_WHOLE_SIZE, 0, &map)) != VK_SUCCESS) return no("a mapping for the exposure", r);
         readback_map = static_cast<const uint16_t*>(map);
-        readback_slots = images;
-        measuring.assign(images, 0);
-        measured_at.assign(images, 0.0);
+        readback_slots = slots;
+        measuring.assign(slots, 0);
+        measured_at.assign(slots, 0.0);
         return true;
     }
 
@@ -825,7 +825,7 @@ bool Chain::build(const ChainTarget& t) {
     d.levels = true;
     blur_.store(true, std::memory_order_release);
     // the exposure levelling: without it the blur shows unlevelled (gain 1)
-    if (d.build_measure_device() && d.build_measure(t.images)) {
+    if (d.build_measure_device() && d.build_measure(t.slots)) {
         d.exposure_on.store(true, std::memory_order_release);
     } else {
         d.destroy_measure();
@@ -847,7 +847,7 @@ std::string Chain::reason() const {
     return d_->reason;
 }
 
-void Chain::record(VkCommandBuffer cb, uint32_t slot, VkFramebuffer target, uint32_t mode, const BackdropFrame& f) {
+void Chain::record(VkCommandBuffer cb, uint32_t slot, uint32_t image, VkFramebuffer target, uint32_t mode, const BackdropFrame& f) {
     Impl& d = *d_;
     Push push{};
     push.resolution[0] = static_cast<float>(d.extent.width);
@@ -894,9 +894,9 @@ void Chain::record(VkCommandBuffer cb, uint32_t slot, VkFramebuffer target, uint
     d.step(cb, d.level_pass, d.l2.framebuffer, e2, d.level_pipeline, eighth, push, Up, e3, 4);
     d.step(cb, d.level_pass, d.l1.framebuffer, e1, d.level_pipeline, d.l2.set, push, Up, e2, 2);
     // full weight: written over the picture; while it fades: blended over it by the weight (no framebuffers: the format cannot blend)
-    const bool full = push.weight >= 1.0f || slot >= d.load_framebuffers.size() || !d.out_blend;
+    const bool full = push.weight >= 1.0f || image >= d.load_framebuffers.size() || !d.out_blend;
     if (full) push.weight = 1.0f;  // the step's alpha: an opaque write
-    d.step(cb, full ? d.made_for : d.load_pass, full ? target : d.load_framebuffers[slot], d.extent, full ? d.out_pipeline : d.out_blend, d.l1.set, push,
+    d.step(cb, full ? d.made_for : d.load_pass, full ? target : d.load_framebuffers[image], d.extent, full ? d.out_pipeline : d.out_blend, d.l1.set, push,
            Up, e1, 1);
 }
 
