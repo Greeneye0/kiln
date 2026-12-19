@@ -14,7 +14,7 @@ the roster villagers ([survivors.md](survivors.md)).
 |---|---|
 | Managed | `managed/services/Kiln.Creatures/Animals.cs` (API, capability rows, the game side), `AnimalTypes.cs` (public types and events), `AnimalLayout.cs` (the layout from the game's reflection and the edits), `AnimalRuntime.cs` (Reset's steps, the watch behind the events, AutoRepair), `CreatureCommands.cs` (`/creature animals`) |
 | Native | `native/services/creatures/program.cpp`: kiln.creatures declares its tracked writes of `DynamicAnimal`, `NpcCommon`, `DynamicAnimalTarget` and `AnimalSaved` |
-| Tests | `managed/tests/Kiln.Creatures.Tests/AnimalsTests.cs` (unit, a fake game with the game's food program); `mods/tests/animals-lab/` (lab with a bot player: `run.sh`, `drive.py`) |
+| Tests | `managed/tests/Kiln.Creatures.Tests/AnimalsTests.cs` (a fake game with the game's food program), `PlacedItemNameTests.cs` (animal names, the shipped item catalog and TestKit language tables), `mods/tests/animals-lab/` (lab with a bot player: `run.sh`, `drive.py`) |
 | Engine facts | [docs/re/creatures.md](../../re/creatures.md) "Tamed animals: needs, feeders, beds" |
 
 ## The API
@@ -32,7 +32,8 @@ Events.On<AnimalBedLostEvent>(e => Log.Info($"{e.Animal} lost its bed {e.Bed}"))
 using var repair = Animals.AutoRepair(TimeSpan.FromSeconds(60));                    // or let Kiln reset stuck animals
 ```
 
-All members are server-side (a dedicated server, or a hosted game's host) and run on the tick thread.
+Read the world on the server tick thread, either on a dedicated server or on the host of a solo or co-op game.
+A joined client cannot call `Animals.List()` or `Animals.Find()` to read the server's animals.
 
 | Member | Capability | What it does |
 |---|---|---|
@@ -54,9 +55,9 @@ written. Entity ids change at every load, as every entity's do: look animals up 
 
 ### What the game keeps, and what the reads say
 
-**`AnimalInfo`**: `Entity`, `Template`, `TemplateName`, `DisplayName` (never empty), `Kind` (`AnimalKind`: Goat, Yak,
-Cat, Dog...; `KindName` is the game's name, for a kind this Kiln has no name for), `IsPet`, `Baby`, `State`
-(`AnimalState`: Idle, Roam, Sleep, Eating...), and:
+**`AnimalInfo`** includes `Entity`, `Template`, `TemplateName`, `DisplayName`, `Kind` (an `AnimalKind` such as
+`Goat`, `Yak`, `Cat` or `Dog`), `KindName`, `Item`, `IsPet`, `Baby`, `State` (an `AnimalState` such as `Idle`, `Roam`,
+`Sleep` or `Eating`) and the following fields.
 
 - **`Needs`** (`AnimalNeeds` flags): the needs the game counts as unmet, the bits its icons show to every player.
   `Food`: a meal was due and none of its feeders gave it food (`Hungry`). `Sleep`: its bed search found none.
@@ -74,16 +75,33 @@ Cat, Dog...; `KindName` is the game's name, for a kind this Kiln has no name for
   search looks within `BedRadius` of the home, its feeder search within `SearchRadius`: a bed farther away is never
   found.
 
+**Animal names since 0.2.0-dev.33.19** (kiln#354). Show `AnimalInfo.DisplayName` to players. It never returns
+null, an empty string or the placement helper's name. Kiln chooses the first available name in this order.
+
+1. The name of the animal's own item. Two goats can be "Common Goat" and "Frizzy Goat". A baby can be
+   "Baby Common Goat", and a striped cat can be "Tyger".
+2. The readable `KindName`, such as "Sand Digger", for an animal tamed in the wild, a pet without an item or
+   an item without a name. The game has no translations for these kind names. Use `Kind` to compare kinds.
+3. "Animal" followed by the entity id if the kind is also unavailable (`KindName` is empty).
+
+`Item` gives the `ItemId` from `UsedItem` when Kiln's shipped catalog identifies a farm animal, pet or baby.
+Kiln excludes pet bowls and pillows even though their names also start with `Animal_Pet_`. An unrecognized
+or missing item gives `ItemId.None`. An item with missing text keeps its id.
+
+On a host, `DisplayName` uses the host's game language when the text is loaded. `DisplayNameIn("de-de")` looks up
+the item again in German. Pass null or an empty string for the current game language. A missing translation
+falls back to the English item name, then the snapshot's `DisplayName`. A dedicated server has no client
+language tables and normally returns the English catalog name. To show each player their own language, a mod
+can send the item id and fallback name to its client and look up the item there.
+
 **`AnimalTargetInfo`**: `Entity`, `Template`, `TemplateName`, `DisplayName`, `IsBed`, `IsFood`, `Kinds` (empty: every
 kind; `FarmAnimal` serves every farm animal, `Pet` every pet), `FoodItem` (see below), `Available` (false while it stands
 in water), `Occupant` (a bed's sleeper; a feeder's eater while it goes there), `Position`, `Sheltered` (the place's own
 shelter check, null without one), `Fits(animal)` and `Fits(kind)`: the kinds test the game's own searches make (`Animals.Fits(animal,
 target)` takes the two entities). `Animals.BedsFor(animal)` runs the rest of the game's bed search too: the beds that fit
 its kind, are usable (not in water), are free or its own, and stand within `BedRadius` of its home, nearest to the animal
-first. `DisplayName` is the name of the item that placed the bed or feeder — the game's text of it on a client, its
-English catalog name on a server (since 0.2.0-dev.33.7; ungated: a bed or feeder is a placed prop by definition) — else
-the template's display name, else one made from the template's name; a tamed animal (`AnimalInfo`) is never named by a
-placing item and is named through its template.
+first. Since 0.2.0-dev.33.7, `DisplayName` uses the name of the item that placed the bed or feeder. Any placing
+item qualifies. If its name is unavailable, Kiln uses the template's display name or derives one from its name.
 
 **`FoodItem`** (since 0.2.0-dev.33.10) gives the first nonzero `itemId` in the feeder template's first
 `ItemCollectionComponent`, in slot order. If slot 0 names only a category and slots 1 and 2 name items, Kiln returns

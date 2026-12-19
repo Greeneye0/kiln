@@ -463,8 +463,12 @@ public static class CreatureAdminCommands
         var sb = new StringBuilder($"{all.Count} tamed animal(s); autorepair {(Animals.AutoRepairAfter is { } a ? $"on ({a.TotalSeconds:0} s)" : "off")}, " +
                                    $"{AnimalRuntime.AutoRepaired} auto reset(s)");
         foreach (var x in all.Take(25))
-            sb.Append($"\n{x.Entity} {x.DisplayName} ({x.KindName}): needs {x.Needs}, bed {(x.HasBed ? x.Bed.ToString() : "none")}, " +
+        {
+            sb.Append($"\n{x.Entity} {x.DisplayName}");
+            if (x.KindName.Length > 0 && x.KindName != x.DisplayName) sb.Append($" ({x.KindName})");
+            sb.Append($": needs {x.Needs}, bed {(x.HasBed ? x.Bed.ToString() : "none")}, " +
                       $"feeders {x.Feeders.Count}, search {x.FeederSearch}, state {x.State}");
+        }
         if (all.Count > 25) sb.Append($"\n... and {all.Count - 25} more");
         c.Reply(sb.ToString());
     }

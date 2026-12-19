@@ -270,7 +270,9 @@ public sealed class AnimalsTests : IDisposable
         Assert.Equal(new WorldPosition(100, 20, 300), a.Home);
         Assert.Equal(50f, a.BedRadius);
         Assert.Equal(20f, a.SearchRadius);
-        Assert.Equal("Animal 10", a.DisplayName);
+        Assert.Equal("Cat", a.DisplayName);   // kiln#354: no animal item, so the readable kind name answers (was the template chain's "Animal 10")
+        Assert.Equal(DisplayNameSource.Derived, a.DisplayNameSource);
+        Assert.Equal(ItemId.None, a.Item);
     }
 
     [Fact]
@@ -287,6 +289,17 @@ public sealed class AnimalsTests : IDisposable
         Assert.Empty(a.Feeders);
         Assert.Equal(AnimalSearch.Idle, a.FeederSearch);
         Assert.Null(a.Home);  // (0, 0, 0) is the game's "none"
+    }
+
+    [Fact]
+    public void An_itemless_sand_digger_keeps_its_kind_and_has_a_readable_name()
+    {
+        var animal = _g.Animal(12, kind: 6);
+        var a = Animals.Find(animal)!;
+        Assert.Equal(AnimalKind.SandDigger, a.Kind);
+        Assert.Equal("Sand Digger", a.KindName);
+        Assert.Equal(a.KindName, a.DisplayName);
+        Assert.Equal(a.KindName, a.DisplayNameIn("de-de"));
     }
 
     [Fact]

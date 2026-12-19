@@ -387,8 +387,31 @@ public static class DisplayNames
     /// <summary>Tests: what Kiln.Items would answer for the item a slot or a hand shows (<see cref="ItemAsShown"/>).</summary>
     internal static Func<uint, string?, (string Name, DisplayNameSource Source)?>? ItemAsShownOverride;
 
-    private static Func<uint, string?, (string Name, DisplayNameSource Source)?>? _items, _itemsShown;
-    private static int _itemsTried;
+    // Resolve all three Kiln.Items readers together on first use. A second caller must not see a partially
+    // initialized set and mistake a catalog item for an unknown one.
+    private static class ItemReaders
+    {
+        internal static readonly Func<uint, string?, (string Name, DisplayNameSource Source)?>? Own, Shown;
+        internal static readonly Func<uint, string?>? DebugName;
+
+        static ItemReaders()
+        {
+            try
+            {
+                const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public |
+                                                           System.Reflection.BindingFlags.NonPublic;
+                var names = Type.GetType("Kiln.ItemNames, Kiln.Items");
+                Own = names?.GetMethod("Known", Any, [typeof(uint), typeof(string)])?.CreateDelegate<Func<uint, string?, (string, DisplayNameSource)?>>();
+                Shown = names?.GetMethod("KnownAsShown", Any, [typeof(uint), typeof(string)])?.CreateDelegate<Func<uint, string?, (string, DisplayNameSource)?>>();
+                DebugName = names?.GetMethod("DebugNameOf", Any, [typeof(uint)])?.CreateDelegate<Func<uint, string?>>();
+            }
+            catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
+                                           or MemberAccessException or BadImageFormatException)
+            {
+                Backend.Current.Log(0, LogLevel.Debug, $"display names: item names are not available: {e.Message}");
+            }
+        }
+    }
 
     /// <summary>An item's name as <c>ItemInfo.DisplayName</c> gives it (Kiln.Items' chain: the game's text, Kiln's shipped name,
     /// the mod's name), else derived from <paramref name="debugName"/> (else <c>item_&lt;id&gt;</c>). It names the item itself
@@ -415,29 +438,32 @@ public static class DisplayNames
     {
         if (shown && ItemAsShownOverride is { } so) return so(id, language);
         if (ItemOverride is { } o) return o(id, language);
-        if (Interlocked.Exchange(ref _itemsTried, 1) == 0)
-        {
-            try
-            {
-                const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public |
-                                                           System.Reflection.BindingFlags.NonPublic;
-                var names = Type.GetType("Kiln.ItemNames, Kiln.Items");
-                if (names?.GetMethod("KnownAsShown", Any, [typeof(uint), typeof(string)]) is { } a)
-                    Volatile.Write(ref _itemsShown, a.CreateDelegate<Func<uint, string?, (string, DisplayNameSource)?>>());
-                if (names?.GetMethod("Known", Any, [typeof(uint), typeof(string)]) is { } m)
-                    Volatile.Write(ref _items, m.CreateDelegate<Func<uint, string?, (string, DisplayNameSource)?>>());
-            }
-            catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
-                                           or MemberAccessException or BadImageFormatException)
-            {
-                Backend.Current.Log(0, LogLevel.Debug, $"display names: item names are not available: {e.Message}");
-            }
-        }
         try
         {
-            // a Kiln.Items without the shown chain (never in one release): the item's own name
-            var f = shown ? Volatile.Read(ref _itemsShown) ?? Volatile.Read(ref _items) : Volatile.Read(ref _items);
-            return f is { } call ? call(id, language) : null;
+            var f = shown ? ItemReaders.Shown ?? ItemReaders.Own : ItemReaders.Own;
+            return f?.Invoke(id, language);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>An item's name when it can name another object. Ignore blank text and derived item ids
+    /// so the object can use its own fallback instead.</summary>
+    internal static (string Name, DisplayNameSource Source)? KnownItem(ItemId item, string? language = null)
+    {
+        if (item.IsNone || ItemLookup(item.Value, language, shown: false) is not { } known ||
+            known.Source == DisplayNameSource.Derived || Clean(known.Name) is not { } name) return null;
+        return (name, known.Source);
+    }
+
+    /// <summary>The shipped debug name of the item itself, or null for an unknown id. No world required.</summary>
+    internal static string? ItemDebugName(uint id)
+    {
+        try
+        {
+            return ItemReaders.DebugName?.Invoke(id);
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
         {

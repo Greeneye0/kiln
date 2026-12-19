@@ -214,8 +214,14 @@ it would be wrong), and any record Kiln cannot read. `ItemId` is still reported 
 an arrow was fired from). A mod that read a placed prop's name through `Spawn.Inspect` and expected the template's name
 now gets the item's name. `TrackedEntity` and `CreatureInfo` still name through the template: their records come from
 the native snapshot, which carries no item. Beds and feeders name the same way through `AnimalTargetInfo.DisplayName`
-(ungated: a bed or feeder is a placed prop by definition); a tamed animal (`AnimalInfo`) is never named by a placing
-item.
+(a bed or feeder is a placed prop by definition).
+
+**Tamed animals in 0.2.0-dev.33.19** (kiln#354). `Animals.List()` and `Animals.Find()` now name an animal by
+its own item. `AnimalInfo.Item` holds its `UsedItem` if the shipped catalog identifies a farm animal, pet or baby
+(`Animal_Farming_`, `Animal_Pet_` or `Animal_Baby_`, excluding `Animal_Pet_Feeder_` and `Animal_Pet_Housing_`).
+Otherwise it holds `ItemId.None`. The item distinguishes two animals of the same kind, such as "Common Goat"
+and "Frizzy Goat". The fallback `KindName` now separates words ("Sand Digger"). Compare `Kind` in code.
+Placement-helper text never appears in `AnimalInfo.DisplayName`. `Spawn.Inspect` still follows its own rules above.
 
 | Type | Sources, in order |
 |---|---|
@@ -226,7 +232,8 @@ item.
 | `CreatureTemplate`, `TemplateInfo` | Kiln's catalog, derived from `Name` |
 | `CreatureInfo`, `TrackedEntity` | the template's `DisplayName`, derived from the template name, the entity id |
 | `EntityInfo` (since 0.2.0-dev.33.7) | the name of the item that placed it (`ItemId`) — only where the template's record says a saved, non-expiring placed prop (transient or expiring templates such as projectiles and bait, wild or tamed animals, NPCs/villagers and unreadable records keep the chain below) — then the template's `DisplayName`, derived from the template name, the entity id |
-| `AnimalTargetInfo`, `AnimalInfo` (since 0.2.0-dev.32.37) | for a placed bed or feeder (since 0.2.0-dev.33.7): the name of the item that placed it (ungated — a bed or feeder is a placed prop by definition); then the template's `DisplayName`, derived from the template name (a tamed animal is never named by a placing item, so `AnimalInfo` starts at the template) |
+| `AnimalTargetInfo` (since 0.2.0-dev.32.37) | for a placed bed or feeder (since 0.2.0-dev.33.7): the name of the item that placed it (ungated — a bed or feeder is a placed prop by definition); then the template's `DisplayName`, derived from the template name |
+| `AnimalInfo` (since 0.2.0-dev.32.37) | since 0.2.0-dev.33.19, the animal item's name, then the readable `KindName`, then "Animal" and the entity id |
 | `EntityBuff`, `PlayerBuff` (and `DisplayNameIn`) | the game's text of the buff's name tag, Kiln's shipped English name (since 0.2.0-dev.32.37), "Buff 1a2b3c4d" (a mod's buff clone has no Mod step here: its `GameDataEntry` has) |
 | `SkillNode` (and `DisplayNameIn`), `UnlockedSkillNode`, `ClientSkillNode`, `GameNodeInfo` | the game's text of the node's name tag, derived from `GameNodeInfo.Name`, "Skill 81d8b64f" |
 | `KnowledgeNpc`, `JournalQuest`, `Spire`, `FlameShrine`, `Boss`, `Survivor` (and `DisplayNameIn`) | the game's text of `NameTag`, derived from the debug name or id |
@@ -297,6 +304,10 @@ game text. It answers that language's text where the game's texts are here (a ga
 ships) and the derived name otherwise. Items have `Items.DisplayNameIn(item, language)`, and any loca tag
 `Content.TextIn(tag, language)`.
 
+Since 0.2.0-dev.33.19, `AnimalInfo.DisplayNameIn(language)` looks up the animal's item again. A host can use
+the game's text tables. Missing text falls back to the English item name, then to the snapshot's `DisplayName`.
+An animal without an item keeps its snapshot name in every language.
+
 ## What a server can name
 
 A dedicated server's game data has no texts: the game ships them with its client only
@@ -304,9 +315,10 @@ A dedicated server's game data has no texts: the game ships them with its client
 - **Items**: Kiln's shipped English names (4,390 items, Patch #2's included), the mods' names, and derived names for the rest
   (items of a newer game build).
 - **Creatures and templates**: Kiln's shipped English names, else derived.
-- **Placed props, beds and feeders** (since 0.2.0-dev.33.7): the name of the item that placed them — Kiln's shipped
-  English item name on a server (`PlacedProp`, `EntityInfo.ItemId`, `AnimalTargetInfo.DisplayName`), the game's text on a
-  client.
+- **Placed props, beds and feeders** (since 0.2.0-dev.33.7) use the English name of the item that placed them
+  (`PlacedProp`, `EntityInfo.ItemId`, `AnimalTargetInfo.DisplayName`).
+- **Tamed animals** (since 0.2.0-dev.33.19) use the English name of the animal item, then the readable kind,
+  then the entity id. A dedicated server cannot look up a joined player's language from the client's game data.
 - **Buffs** (since 0.2.0-dev.32.37): Kiln's shipped English names of the game's buffs (`BuffId.DisplayName`, `GameBuffs`,
   `EntityBuff`; source `Catalog`: 217 of the game's 278, the ones with a name; "Burning", not "Buff 25e2886a"), read from the
   client's data by `tools/kfc/kfc.py buff-names` (`managed/Kiln.Api/Data/game-buff-names.tsv`, its header names the build).

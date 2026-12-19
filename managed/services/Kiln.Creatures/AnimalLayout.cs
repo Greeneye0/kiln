@@ -197,7 +197,9 @@ internal sealed record AnimalLayout
 
     internal AnimalKind KindOf(int raw) => ByName(KindNames, raw, AnimalKind.Unknown);
 
-    internal string KindNameOf(int raw) => raw >= 0 && raw < KindNames.Length ? KindNames[raw] : "";
+    // Preserve the raw enum spelling for KindOf and split it into words only for display.
+    internal string KindNameOf(int raw) =>
+        raw >= 0 && raw < KindNames.Length ? DisplayNames.FromDebugName(KindNames[raw]) : "";
 
     /// <summary>The kinds a target's mask names, by the game's names.</summary>
     internal IReadOnlyList<AnimalKind> KindsOf(int mask)
@@ -213,9 +215,10 @@ internal sealed record AnimalLayout
         : food != QueryIdle || path != QueryIdle ? AnimalSearch.Running
         : AnimalSearch.Idle;
 
-    /// <summary>An animal from its components' bytes (empty spans: not there). The names are the caller's.</summary>
+    /// <summary>An animal from its components. The item can be known before its name is available.</summary>
     internal AnimalInfo ReadAnimal(EntityId entity, ReadOnlySpan<byte> dyn, ReadOnlySpan<byte> saved, ReadOnlySpan<byte> common,
-        ReadOnlySpan<byte> animalTpl, bool baby, string displayName, DisplayNameSource source, Guid? template, string? templateName)
+        ReadOnlySpan<byte> animalTpl, bool baby, Guid? template, string? templateName, ItemId item,
+        (string Name, DisplayNameSource Source)? itemName)
     {
         var feeders = new List<EntityId>(FoodTargetCount);
         for (var i = 0; i < FoodTargetCount; i++)
@@ -230,10 +233,13 @@ internal sealed record AnimalLayout
             if (h != Vector3.Zero) home = new WorldPosition(h.X, h.Y, h.Z);
         }
         var kind = Type >= 0 && animalTpl.Length > Type ? animalTpl[Type] : -1;
+        var kindName = KindNameOf(kind);
         return new AnimalInfo
         {
-            Entity = entity, Template = template, TemplateName = templateName, DisplayName = displayName, DisplayNameSource = source,
-            RawKind = kind, Kind = kind < 0 ? AnimalKind.Unknown : KindOf(kind), KindName = kind < 0 ? "" : KindNameOf(kind),
+            Entity = entity, Template = template, TemplateName = templateName, Item = item,
+            DisplayName = itemName?.Name ?? (kindName.Length > 0 ? kindName : $"Animal {entity.Value}"),
+            DisplayNameSource = itemName?.Source ?? DisplayNameSource.Derived,
+            RawKind = kind, Kind = KindOf(kind), KindName = kindName,
             IsPet = kind > 9, Baby = baby,
             State = dyn.Length > State ? ByName(StateNames, dyn[State], AnimalState.Unknown) : AnimalState.Unknown,
             Needs = NeedsOf(U8(saved, Needs)), MealDue = U8(saved, WillEat) != 0,

@@ -121,10 +121,8 @@ public sealed record AnimalInfo
     /// <summary>Its template's name (<c>Animal_Pet_Cat_01_Black</c>); null when Kiln could not read it.</summary>
     public string? TemplateName { get; init; }
 
-    /// <summary>The name players see for it, never null or empty: its template's display name, else one made from the
-    /// template's name, else from its entity id. A tamed animal is no placed prop and is never named by a placing item
-    /// (even where its template carries one — the game files farm and pet animals under their creature family, kiln#303),
-    /// so the item-name step of <see cref="AnimalTargetInfo.DisplayName"/> never applies here.</summary>
+    /// <summary>The name of the animal's own item, otherwise its readable kind or "Animal" and its entity id.
+    /// Since 0.2.0-dev.33.19 this never uses placement-helper text. Never null or empty.</summary>
     public required string DisplayName { get; init; }
 
     /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
@@ -133,8 +131,13 @@ public sealed record AnimalInfo
     /// <summary>Its kind (its template's animal type).</summary>
     public AnimalKind Kind { get; init; }
 
-    /// <summary>The game's name of its kind ("Cat"), "" when its template has none.</summary>
+    /// <summary>The game's kind name with word breaks ("Sand Digger" since 0.2.0-dev.33.19), or an empty string
+    /// when unavailable. Use <see cref="Kind"/> to compare kinds.</summary>
     public string KindName { get; init; } = "";
+
+    /// <summary>The farm animal, pet or baby item carried in <c>UsedItem</c>, or <see cref="ItemId.None"/> when
+    /// absent or unrecognized. The item stays available even if its name is missing. Since 0.2.0-dev.33.19.</summary>
+    public ItemId Item { get; init; }
 
     /// <summary>The game counts it as a pet (a cat, dog or later kind), not a farm animal: pet bowls and pillows serve it.</summary>
     public bool IsPet { get; init; }
@@ -190,6 +193,13 @@ public sealed record AnimalInfo
     /// <summary>How far from <see cref="Home"/> its other searches look (feeders, things of interest), in metres (its
     /// template's); 0 when unknown.</summary>
     public float SearchRadius { get; init; }
+
+    /// <summary>Looks up the animal's item name in the requested language. Since 0.2.0-dev.33.19.</summary>
+    /// <param name="language">A game language such as <c>de-de</c>. Null or empty uses the game's text language.</param>
+    /// <returns>The localized name when available, then the English item name, then this snapshot's
+    /// <see cref="DisplayName"/>. Dedicated servers have no client language tables.</returns>
+    public string DisplayNameIn(string? language) =>
+        DisplayNames.KnownItem(Item, language)?.Name ?? DisplayName;
 
     /// <summary>The game's raw animal type value (internal: <see cref="AnimalTargetInfo.Fits(AnimalInfo)"/>).</summary>
     internal int RawKind { get; init; }

@@ -316,9 +316,12 @@ internal static class AnimalReads
     {
         if (e.IsNone || !g.Has(e, AnimalComponents.Tame) || g.Read(e, AnimalComponents.Dynamic) is not { } dyn || dyn.Length < l.DynSize)
             return null;
-        var (template, name, display, source) = g.Names(e);
+        // Keep the template identifiers for mods, but never use a placement helper as the animal's name.
+        var (template, name, _, _) = g.Names(e);
+        var item = GameAnimals.AnimalItem(g, e);
         return l.ReadAnimal(e, dyn, g.Read(e, AnimalComponents.Saved) ?? [], g.Read(e, AnimalComponents.Common) ?? [],
-            g.ReadTemplate(e, AnimalComponents.AnimalTemplate) ?? [], g.Has(e, AnimalComponents.Baby), display, source, template, name);
+            g.ReadTemplate(e, AnimalComponents.AnimalTemplate) ?? [], g.Has(e, AnimalComponents.Baby), template, name,
+            item, DisplayNames.KnownItem(item));
     }
 
     internal static AnimalTargetInfo? Target(IAnimalGame g, AnimalLayout l, EntityId e)
@@ -501,9 +504,8 @@ internal sealed unsafe class GameAnimals : IAnimalGame
         {
             // kiln.spawn is off: named from the entity id below
         }
-        // Always resolve through the template chain here so AnimalInfo (a tamed animal) is never named by a placing
-        // item even under an unrecognized or custom family (kiln#303). AnimalReads.Target runs PlacedItemName ungated
-        // once for beds and feeders, which are placed props by definition.
+        // Strip the placing item even for custom prop families. Targets use the template as their fallback.
+        // Animals take just the template identifiers and check their own item separately.
         if (info is not null)
         {
             var templateOnly = info.ItemId == 0 ? info : info with { ItemId = 0 };
@@ -597,17 +599,30 @@ internal sealed unsafe class GameAnimals : IAnimalGame
         return default;
     }
 
-    /// <summary>The name of a placed prop's placing item: the game's text of the item on a game client, its English
-    /// catalog name on a server; null when the entity has no UsedItem or nothing names its item (the caller's next
-    /// source answers). AnimalReads.Target runs it ungated — a bed or a feeder is a placed prop by definition
-    /// (kiln#303); a tamed animal is never named by one. Any thread the caller is on (g.Read).</summary>
-    internal static (string Name, DisplayNameSource Source)? PlacedItemName(IAnimalGame g, EntityId entity)
+    // Read only the item id at the start of UsedItem. A short component and both sentinels mean no item.
+    private static ItemId UsedItem(IAnimalGame g, EntityId entity)
     {
-        if (g.Read(entity, AnimalComponents.UsedItem) is not { Length: >= 4 } used) return null;
-        var item = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(used);
-        if (item is 0 or uint.MaxValue) return null;
-        var (name, source) = DisplayNames.Item(item, null);
-        return source == DisplayNameSource.Derived || DisplayNames.Clean(name) is not { } clean ? null : (clean, source);
+        Span<byte> used = stackalloc byte[sizeof(uint)];
+        if (!g.Peek(entity, AnimalComponents.UsedItem, 0, used)) return ItemId.None;
+        var id = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(used);
+        return id == uint.MaxValue ? ItemId.None : new ItemId(id);
+    }
+
+    /// <summary>Beds and feeders are placed props. Any placing item can name one (kiln#303).</summary>
+    internal static (string Name, DisplayNameSource Source)? PlacedItemName(IAnimalGame g, EntityId entity) =>
+        DisplayNames.KnownItem(UsedItem(g, entity));
+
+    /// <summary>The animal's own item, even when its text is missing (kiln#354). The shipped catalog also files
+    /// bowls and pillows under Animal_Pet_, so exclude those two families.</summary>
+    internal static ItemId AnimalItem(IAnimalGame g, EntityId entity)
+    {
+        var item = UsedItem(g, entity);
+        if (item.IsNone || DisplayNames.ItemDebugName(item.Value) is not { } debug) return ItemId.None;
+        if (debug.StartsWith("Animal_Pet_Feeder_", StringComparison.Ordinal) ||
+            debug.StartsWith("Animal_Pet_Housing_", StringComparison.Ordinal)) return ItemId.None;
+        return debug.StartsWith("Animal_Farming_", StringComparison.Ordinal) ||
+               debug.StartsWith("Animal_Pet_", StringComparison.Ordinal) ||
+               debug.StartsWith("Animal_Baby_", StringComparison.Ordinal) ? item : ItemId.None;
     }
 
     public Task<WorldWriteResult> Edit(EntityId entity, string component, int size, AnimalEdit edit)
