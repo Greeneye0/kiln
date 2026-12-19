@@ -113,6 +113,8 @@ internal sealed partial class PageSettings : IKilnPage
     // the settings the term leaves, and the names in the file of those only that has it for: made again when the owner is read
     // again or the term changed
     private (IReadOnlyList<SettingField>? Of, string Term, IReadOnlyList<SettingField> Fields, Dictionary<string, string>? Names) _shown = (null, "", [], null);
+    private readonly ModListSort _sort = new(ModsSort.LoadOrder);  // the directory's mods' order (for the session); Kiln's own stay first
+    private readonly List<SettingsOwner> _sorted = [];  // the directory's mods in the sort's order, filled again each frame
     private readonly SettingsSearch _search = new();
     private Action? _confirmReset;  // the reset the bar's question waits to run (null: no question)
     // the clear-placement the bar's question waits to run (null: no question): the owner's name for its words, what to run
@@ -581,15 +583,20 @@ internal sealed partial class PageSettings : IKilnPage
             float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
             SettingsDraw.Text(ui, t, px + 33 * s, py + 31 * s, KilnText.T("settingspage.title"), GameTextStyle.UiScreenTitle);
 
+            var sortLeft = pr - 31 * s - _sort.Width(ui, s, pr - px - 62 * s);
             var wantSearch = ctx.WantsFocus("search");
             if (wantSearch) ui.FocusKeyboardHere();
-            ui.PlaceNextWidget(px + 31 * s, py + 108 * s, pr - 31 * s, py + 155 * s);
+            ui.PlaceNextWidget(px + 31 * s, py + 108 * s, sortLeft - ModListSort.Gap * s, py + 155 * s);
             if (ui.SearchField("##kiln.settings.search", ref _query, KilnText.T("settingspage.search"))) _list.ScrollToTop();
             var search = ui.LastWidget;
             if (search.Active) ctx.HoldKeys();
             if (search.Focused) ctx.Focused("search");
 
+            var previous = _sort.Mode;
+            _sort.Draw(ui, ctx, "##kiln.settings.sort", "settings.sort", sortLeft, py + 108 * s, pr - 31 * s, py + 155 * s);
+            if (previous != _sort.Mode) _list.ScrollToTop();
             var (kiln, mods) = SettingsDirectory.Filter(Owners(ctx.NowMs), o => _search.Matches(o, _query));
+            mods = _sort.Sort(mods, o => o.Name, o => o.ModId ?? o.Id, _sorted);  // sorted again only when the order may change
             // plate 02: the first group's caption 186 units under the panel's top, its rows 22 under the caption, the next caption
             // 24 under the rows
             float x0 = px + 34 * s, x1 = pr - 34 * s, y = py + 186 * s;
