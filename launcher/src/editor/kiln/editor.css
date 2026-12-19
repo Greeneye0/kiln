@@ -278,14 +278,15 @@
 .ke-lt { position: relative; flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0; overflow: hidden;
   border: 0; border-radius: 10px; cursor: pointer; background: var(--k-well); box-shadow: inset 0 0 0 1px var(--k-line); color: var(--k-text-1);
   font: inherit; font-size: 14px; transition: box-shadow .15s, background .15s, color .15s, transform .15s; scroll-margin: 8px; }
-.ke-lt:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--k-line-hot); color: var(--k-text-0); }
+/* hover never hides the picked tile's ring: the mouse is still on the tile right after the click */
+.ke-lt:hover:not(:disabled):not(.on) { box-shadow: inset 0 0 0 1px var(--k-line-hot); color: var(--k-text-0); }
 .ke-lt.on { box-shadow: inset 0 0 0 2px var(--k-ember-400), 0 0 16px rgba(255, 106, 26, .3); color: var(--k-text-0); }
 .ke-lt.ghost:not(.on) { box-shadow: inset 0 0 0 1px var(--k-line-hot); outline: 1.5px dashed var(--k-gold-400); outline-offset: -5px; }
 /* the ring again over the tile's picture: a game picture (preset, hairstyle, beard) fills the whole tile and covers the
    inset ring beneath it, so the picked one would show only its glow */
 .ke-lt::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px var(--k-line);
   transition: box-shadow .15s; }
-.ke-lt:hover:not(:disabled)::after, .ke-lt.ghost:not(.on)::after { box-shadow: inset 0 0 0 1px var(--k-line-hot); }
+.ke-lt:hover:not(:disabled):not(.on)::after, .ke-lt.ghost:not(.on)::after { box-shadow: inset 0 0 0 1px var(--k-line-hot); }
 .ke-lt.on::after { box-shadow: inset 0 0 0 2px var(--k-ember-400); }
 .ke-lt:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
 .ke-lt:disabled { cursor: default; opacity: .55; }
@@ -391,9 +392,12 @@
   color: var(--k-text-0); background: color-mix(in srgb, var(--k-ember-400) 30%, transparent); box-shadow: inset 0 0 0 1px var(--k-ember-400); }
 .ke-lv-note-act:hover { background: color-mix(in srgb, var(--k-ember-400) 42%, transparent); }
 .ke-lv-note-act:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
-.ke-lv-note-bar { flex: 1 0 100%; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--k-line) 80%, transparent); }
+/* the progress bar goes last (order), on its own row under the sentence and its button: three rows covered the character's head */
+.ke-lv-note-bar { order: 1; flex: 1 0 100%; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--k-line) 80%, transparent); }
 .ke-lv-note-bar > span { display: block; height: 100%; background: var(--k-ember-400); transition: width .3s linear; }
 .ke-lv-note.compact { top: auto; bottom: 6px; left: 6px; right: 6px; padding: 4px 6px; font-size: 11px; line-height: 1.25; border-radius: 7px; }
+/* the stand-in stands below the sentence: a two-line one (the profile dialog, 200% zoom) covered the top of its head */
+.ke-lv:has(> .ke-lv-note:not(.compact)) .ke-lv-svg { top: 56px; height: calc(100% - 56px); }
 @media (prefers-reduced-motion: reduce) {
   .ke-lv-cam, .ke-lt, .ke-lt::after, .ke-le-tab, .ke-lv-note-bar > span { transition: none; }
 }

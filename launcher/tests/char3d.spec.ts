@@ -679,7 +679,8 @@ test("in the look editor: the stand-in until the first frame, then the 3D view; 
   await page.getByRole("tab", { name: "Appearance", exact: true }).click();
   const view = page.getByTestId("look-viewport");
   await expect(view).toHaveAttribute("data-renderer", "character-3d");
-  await expect(view.locator("canvas.ke-c3d")).toHaveCount(1);
+  // the canvas comes once three.js and the art are loaded: past the default 10 s on a load-capped mac1 (load 34/15)
+  await expect(view.locator("canvas.ke-c3d")).toHaveCount(1, { timeout: 30000 });
   // the stand-in goes once the character's first whole frame is drawn
   await expect(view.locator(".ke-lv-svg")).toHaveCount(0, { timeout: 20000 });
   const fr = () => view.locator("canvas.ke-c3d").evaluate((c) => Number((c as HTMLCanvasElement).dataset.frames));
