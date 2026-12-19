@@ -109,8 +109,16 @@ describe("the look: never chose, Hearth Dusk, Classic", () => {
     expect(parseMirror("0")).toBe(false);
     expect(parseMirror(null)).toBeNull();
     expect(parseMirror("true")).toBeNull();
-    // no window, no storage (the unit run): the release default
-    expect(storedNewLook()).toBe(NEW_LOOK_DEFAULT);
+    // no window, no storage: the release default. Bun runs every file in one process, in an order that differs between
+    // machines, and other files leave a fake localStorage (holding a choice) or location behind: hide them here.
+    const g = globalThis as { localStorage?: unknown; location?: unknown };
+    const left = (["localStorage", "location"] as const).map((k) => [k, Object.getOwnPropertyDescriptor(g, k)] as const);
+    for (const [k] of left) Object.defineProperty(g, k, { configurable: true, writable: true, value: undefined });
+    try {
+      expect(storedNewLook()).toBe(NEW_LOOK_DEFAULT);
+    } finally {
+      for (const [k, d] of left) if (d) Object.defineProperty(g, k, d); else delete g[k];
+    }
   });
 
   it("keeps Animated hearth on unless the player turned it off", () => {
