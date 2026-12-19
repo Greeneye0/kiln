@@ -18,6 +18,8 @@ namespace {
 constexpr int64_t kInf = INT64_MAX, kNegInf = INT64_MIN;
 constexpr uint32_t kKnownActions = (1u << KILN_GAME_ACTION_COUNT) - 1;
 constexpr uint32_t kKnownHolds = KILN_GAME_HOLD_ACTIONBAR;
+constexpr uint32_t kKnownSubFlags = KILN_GAME_INPUT_WHILE_UNFOCUSED;
+constexpr uint32_t kKnownStepFlags = KILN_GAME_STEP_STICK | KILN_GAME_STEP_RELATIVE;
 constexpr int kDispatchSpins = 4096;  // tries to take the list before a dispatch skips its subscribers
 
 int64_t steady_ns() {
@@ -36,6 +38,10 @@ const char* const kActionbarUnbound =
     "no verified action-bar selection on this game build: sigdb has no client.actionbar_input (the selection input the "
     "game's input sample fills and its action-bar update reads) for it";
 const char* const kActionbarUnchecked = "the action-bar selection was not checked against this build's reflection";
+const char* const kStickUnbound =
+    "no verified movement stick on this game build: sigdb has no client.movement_input (the input sample's stores of "
+    "keen::ecs::ClientPlayerInputData.movementStick) for it";
+const char* const kStickUnchecked = "the movement stick was not checked against this build's reflection";
 
 // ---- the sample store: a sequence lock over atomic words, so readers on any thread never see a torn sample ----
 // No fences: each word is stored with release (after the odd sequence) and loaded with acquire (before the re-read of
@@ -82,8 +88,34 @@ void clear_store() {
 // ---- the gate ----
 std::atomic<uint32_t> g_gate{KILN_GAME_INPUT_GATE_UNKNOWN};
 
+// ---- plays (v3): kiln_client_game_input.h "Plays" ----
+constexpr uint32_t kSelectChannel = KILN_GAME_ACTION_COUNT;  // the action bar's selection: a channel of its own
+struct PlayStep {
+    KilnGameInputStep step{};
+    void* user = nullptr;
+    uint32_t id = 0;        // the play's own count, from 1: steps queued during a sample wait for the next one
+    bool started = false;   // PRESS, HOLD: its action went down
+    uint32_t down = 0;      // PRESS: down samples written
+    uint32_t samples = 0;   // samples written for it (the result's)
+    uint32_t first_step = 0, last_step = 0;
+    uint64_t first_seq = 0;
+};
+// One action of one play: down from `since` while `holder` (a PRESS running or a HOLD) keeps it.
+struct Channel {
+    bool down = false;
+    bool written = false;  // this sample's write of it is decided
+    int64_t since = 0;
+    uint32_t holder = 0;
+};
+struct Play {
+    KilnGameInputDoneFn done = nullptr;
+    std::array<PlayStep, KILN_GAME_PLAY_MAX_STEPS> steps{};  // unfinished, in the order they were queued
+    uint32_t count = 0, next_id = 0;
+    std::array<Channel, KILN_GAME_ACTION_COUNT> chans{};
+};
+
 // ---- subscriptions ----
-enum class Kind : uint8_t { Handler, Repeat, Hold };
+enum class Kind : uint8_t { Handler, Repeat, Hold, Play };
 struct Slot {
     KilnHandle handle = 0;
     KilnOwner owner = 0;
@@ -96,7 +128,11 @@ struct Slot {
     uint32_t holds = 0;    // a hold: KILN_GAME_HOLD_* ...
     uint32_t releases = 0; // ... and the actions it releases
     RepeatState repeat;
-    bool dead = false;  // ended from inside a callback: skipped, then dropped at the dispatch's end
+    uint32_t flags = 0;    // subscribe2 / play: KILN_GAME_INPUT_WHILE_UNFOCUSED
+    bool dead = false;     // ended from inside a callback: skipped, then dropped at the dispatch's end
+    bool silent = false;   // a play that ends without calls (its owner is revoked, or its done faulted)
+    bool retired = false;  // a dead play whose steps were decided (retire_locked)
+    Play play;
 };
 std::mutex g_list_mu;  // the slots; held by a dispatch across its calls
 std::array<Slot, kMaxSubscriptions> g_slots{};
@@ -107,8 +143,12 @@ thread_local bool t_dispatching = false;
 
 void compact_locked() {
     uint32_t n = 0;
-    for (uint32_t i = 0; i < g_count; ++i)
-        if (!g_slots[i].dead) g_slots[n++] = g_slots[i];
+    for (uint32_t i = 0; i < g_count; ++i) {
+        if (g_slots[i].dead) continue;
+        if (n != i) g_slots[n] = g_slots[i];
+        ++n;
+    }
+    if (n == g_count) return;
     for (uint32_t i = n; i < g_count; ++i) g_slots[i] = Slot{};
     g_count = n;
     g_live_count.store(n, std::memory_order_release);
@@ -124,6 +164,12 @@ struct Guard {
     KilnEntity entity = 0;
     uint32_t session = 0, version = 0;
     uint64_t written = 0, synthetic = 0;  // the word Kiln wrote; the bits it set that the game's sample did not
+    // v3 plays: the stick Kiln wrote over the game's own, the action-bar selection it wrote, and whether a play kept an
+    // action down at that sample (a skipped writer step ends it: SKIPPED)
+    bool stick = false, select = false, plays_down = false;
+    float stick_game[2] = {}, stick_kiln[2] = {};
+    uint16_t selection = 0;
+    bool any() const { return synthetic || stick || select; }
 };
 Guard g_guard;
 uint32_t g_prev_session = 0;
@@ -134,6 +180,9 @@ uint64_t g_sequence = 0;
 uint32_t g_item_id = 0;  // the catalog cache: the last held item asked
 ItemFacts g_item{};
 std::atomic<uint32_t> g_ended{0};
+// A play's down action lost a sample (the dispatch skipped, the game skipped its writer, a write faulted): the next
+// dispatch ends the steps that kept an action down with this reason (0: none). Main thread only.
+uint32_t g_play_gap = 0;
 
 // ---- binding and the lazy installer ----
 std::atomic<bool> g_bound{false};
@@ -146,8 +195,9 @@ std::atomic<const char*> g_why{kUnbound};
 std::atomic<const char*> g_actionbar_why{kActionbarUnbound};  // nullptr: the action-bar hold's sigdb part is ready
 std::atomic<uint64_t> g_generation{1};
 
+std::atomic<const char*> g_stick_why{kStickUnbound};  // nullptr: the stick's sigdb part is ready
 std::atomic<uint64_t> g_samples{0}, g_writes{0}, g_cleared{0}, g_skipped{0}, g_faults{0}, g_sub_faults{0}, g_installs{0},
-    g_actionbar{0};
+    g_actionbar{0}, g_plays{0}, g_refused{0};
 
 void changed() { g_generation.fetch_add(1, std::memory_order_acq_rel); }
 
@@ -218,13 +268,20 @@ KilnResult add(const Slot& proto, KilnHandle* out) {
 
 // Ask every live slot, in order, for this sample: the press and release answers in base; then the holds' releases win
 // over every press (whatever order they came in). Returns what the holds keep (KILN_GAME_HOLD_*).
-uint32_t dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game& g) {
+// `unfocused`: the gate is closed by focus only, and only the slots that asked for it (KILN_GAME_INPUT_WHILE_UNFOCUSED)
+// are asked; repeats start over and holds hold nothing (they keep the focus gate). *hold_releases: the holds' releases.
+uint32_t dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game& g, bool unfocused,
+                         uint32_t* hold_releases) {
     t_dispatching = true;
     uint32_t holds = 0, releases = 0;
     const uint32_t n = g_count;  // one added from inside a callback is asked from the next sample on
     for (uint32_t i = 0; i < n; ++i) {
         Slot& s = g_slots[i];
-        if (s.dead) continue;
+        if (s.dead || s.kind == Kind::Play) continue;
+        if (unfocused && !(s.flags & KILN_GAME_INPUT_WHILE_UNFOCUSED)) {
+            if (s.kind == Kind::Repeat) s.repeat = RepeatState{};
+            continue;
+        }
         if (s.kind == Kind::Hold) {
             holds |= s.holds;
             releases |= s.releases;
@@ -268,6 +325,7 @@ uint32_t dispatch_locked(KilnGameInputSample& base, uint64_t now_ms, const Game&
     base.release |= releases;
     base.press &= ~releases;
     t_dispatching = false;
+    *hold_releases = releases;
     return holds;
 }
 
@@ -288,6 +346,359 @@ void hold_actionbar(uintptr_t at, const Game& g) {
     g_actionbar.fetch_add(1, std::memory_order_relaxed);
 }
 
+// ---- plays: results (kiln_client_game_input.h "Plays") ----
+std::atomic<DoneGuard> g_done_guard{nullptr};
+
+// A play's done, with the list held by this thread, marked as this thread's for the call (a play_step or unsubscribe
+// from inside it only touches the list, as from inside a subscriber). False when it faulted.
+bool call_done_locked(KilnGameInputDoneFn fn, const KilnGameInputResult& r, void* user) {
+    if (!fn) return true;
+    const bool was = t_dispatching;
+    t_dispatching = true;
+    bool ok = true;
+    if (const DoneGuard guard = g_done_guard.load(std::memory_order_acquire)) ok = guard(fn, &r, user);
+    else fn(&r, user);
+    t_dispatching = was;
+    if (!ok) g_sub_faults.fetch_add(1, std::memory_order_relaxed);
+    return ok;
+}
+
+KilnGameInputResult result_of(const PlayStep& st, uint32_t status, uint32_t reason, uint32_t gate_now, uint64_t seq) {
+    KilnGameInputResult r{};
+    r.size = sizeof r;
+    r.status = status;
+    r.reason = reason;
+    r.gate = gate_now;
+    r.samples = st.samples;
+    r.first_step = st.first_step;
+    r.last_step = st.last_step;
+    r.first_sequence = st.first_seq;
+    r.last_sequence = seq;
+    return r;
+}
+
+// One result of `slot`'s play; a fault ends the play without further calls.
+void deliver_locked(Slot& slot, const KilnGameInputResult& r, void* user) {
+    if (slot.silent) return;
+    if (!call_done_locked(slot.play.done, r, user)) slot.dead = slot.silent = true;
+}
+
+Slot* find_locked(KilnHandle h) {
+    for (uint32_t i = 0; i < g_count; ++i)
+        if (g_slots[i].handle == h) return &g_slots[i];
+    return nullptr;
+}
+
+// Accepted steps wait here for the game's input message of their last sample (message: checked) or the next sample
+// (unchecked). Under g_list_mu; g_pending_live mirrors the count for message's lock-free "anything to check?".
+struct Pending {
+    KilnHandle play = 0;
+    void* user = nullptr;
+    KilnGameInputResult r{};
+    uint64_t mask = 0, expect = 0;  // the action's digitalInput bits as Kiln wrote them
+    bool select = false;            // SELECT: the selection as Kiln wrote it
+    uint16_t selection = 0;
+};
+constexpr uint32_t kMaxPending = 64;
+std::array<Pending, kMaxPending> g_pending{};
+uint32_t g_pending_n = 0;
+std::atomic<uint32_t> g_pending_live{0};
+struct PendingAt {
+    uintptr_t record = 0;
+    KilnEntity entity = 0;
+    uint32_t session = 0, version = 0;
+} g_pending_at;
+
+// Delivers the pending results unchecked: all of them (only 0) or one play's.
+void flush_pending_locked(KilnHandle only) {
+    uint32_t keep = 0;
+    const uint32_t total = g_pending_n;  // nothing adds to it during the calls (only a dispatch does)
+    for (uint32_t i = 0; i < total; ++i) {
+        Pending e = g_pending[i];
+        if (only && e.play != only) {
+            g_pending[keep++] = e;
+            continue;
+        }
+        e.r.flags |= KILN_GAME_RESULT_UNCHECKED;
+        if (Slot* sl = find_locked(e.play)) deliver_locked(*sl, e.r, e.user);
+    }
+    for (uint32_t i = keep; i < total; ++i) g_pending[i] = Pending{};
+    g_pending_n = keep;
+    g_pending_live.store(keep, std::memory_order_release);
+}
+
+void remove_step(Play& p, uint32_t i) {
+    for (uint32_t j = i + 1; j < p.count; ++j) p.steps[j - 1] = p.steps[j];
+    p.steps[--p.count] = PlayStep{};
+}
+
+// A step that kept its action down lets it go: Kiln stops writing it (the game's own sample stands).
+void let_go(Play& p, const PlayStep& st) {
+    if (st.step.kind == KILN_GAME_STEP_SELECT || st.step.action >= KILN_GAME_ACTION_COUNT) return;
+    Channel& c = p.chans[st.step.action];
+    if (c.down && c.holder == st.id) {
+        const bool written = c.written;
+        c = Channel{};
+        c.written = written;
+    }
+}
+
+void refuse_locked(Slot& slot, uint32_t i, uint32_t reason, uint32_t gate_now, uint64_t seq) {
+    Play& p = slot.play;
+    const PlayStep st = p.steps[i];
+    remove_step(p, i);
+    let_go(p, st);
+    g_refused.fetch_add(1, std::memory_order_relaxed);
+    deliver_locked(slot, result_of(st, KILN_GAME_RESULT_REFUSED, reason, gate_now, seq), st.user);
+}
+
+// Its last sample is written: pending until the input message of that sample (or the next sample) decides it.
+void accept_locked(Slot& slot, uint32_t i, uint32_t gate_now, uint64_t seq, uint64_t mask, bool select,
+                   uint16_t selection) {
+    Play& p = slot.play;
+    const PlayStep st = p.steps[i];
+    remove_step(p, i);
+    let_go(p, st);
+    if (slot.silent) return;
+    Pending e{slot.handle, st.user, result_of(st, KILN_GAME_RESULT_ACCEPTED, 0, gate_now, seq), mask, 0, select, selection};
+    if (g_pending_n < kMaxPending) {
+        g_pending[g_pending_n++] = e;
+        return;
+    }
+    e.r.flags |= KILN_GAME_RESULT_UNCHECKED;  // no room to check it
+    deliver_locked(slot, e.r, e.user);
+}
+
+// Every step of the play queued before now ends with `reason` (steps queued from inside these calls wait for the next
+// sample); its actions go up (Kiln stops writing them).
+void end_steps_locked(Slot& slot, uint32_t reason, uint32_t gate_now, uint64_t seq) {
+    Play& p = slot.play;
+    const uint32_t newest = p.next_id;
+    for (uint32_t i = 0; i < p.count;) {
+        if (p.steps[i].id > newest) {
+            ++i;
+            continue;
+        }
+        refuse_locked(slot, i, reason, gate_now, seq);
+    }
+    for (Channel& c : p.chans) c = Channel{};
+}
+
+// The steps that kept an action down lost a sample (g_play_gap): they end with `reason`, their actions up.
+void gap_locked(Slot& slot, uint32_t reason, uint32_t gate_now, uint64_t seq) {
+    Play& p = slot.play;
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a) {
+        const Channel c = p.chans[a];
+        if (!c.down) continue;
+        p.chans[a] = Channel{};
+        for (uint32_t i = 0; i < p.count; ++i)
+            if (p.steps[i].id == c.holder) {
+                refuse_locked(slot, i, reason, gate_now, seq);
+                break;
+            }
+    }
+}
+
+// Dead plays decide what is left (their pending results unchecked, their unfinished steps REFUSED ENDED; nothing for a
+// silent one), then the list drops every dead slot. A call may end another play: again until none is left.
+void retire_locked() {
+    for (bool again = true; again;) {
+        again = false;
+        for (uint32_t i = 0; i < g_count; ++i) {
+            if (!g_slots[i].dead || g_slots[i].kind != Kind::Play || g_slots[i].retired) continue;
+            g_slots[i].retired = again = true;
+            flush_pending_locked(g_slots[i].handle);
+            Slot& sl = g_slots[i];  // a call may add slots (never moves one: the array is fixed until the compaction)
+            while (sl.play.count) {  // play_step answers NOT_FOUND for a dead play: nothing is added meanwhile
+                const PlayStep st = sl.play.steps[0];
+                remove_step(sl.play, 0);
+                g_refused.fetch_add(1, std::memory_order_relaxed);
+                deliver_locked(sl, result_of(st, KILN_GAME_RESULT_REFUSED, KILN_GAME_REFUSED_ENDED, gate(), 0), st.user);
+            }
+            for (Channel& c : sl.play.chans) c = Channel{};
+        }
+    }
+    compact_locked();
+}
+
+// ---- plays: one sample ----
+struct Frame {
+    const Layout* l = nullptr;
+    const KilnGameInputSample* s = nullptr;
+    int64_t now = 0;
+    uint32_t blocked = 0;   // actions a hold releases
+    bool bar_held = false;  // a hold holds the action bar
+    bool bar_ok = false;    // SELECT's field is here (Layout.actionbar)
+    bool stick_ok = false;  // STICK's field is here (Layout.stick)
+    // what the plays write
+    uint64_t clear = 0, set = 0;
+    bool stick = false;
+    float stick_xy[2] = {};
+    bool select = false;
+    uint16_t selection = 0;
+    bool down = false;  // a play keeps an action down at this sample
+};
+
+void mark(PlayStep& st, const KilnGameInputSample& s) {
+    if (!st.samples) {
+        st.first_step = s.step;
+        st.first_seq = s.sequence;
+    }
+    ++st.samples;
+    st.last_step = s.step;
+}
+
+void put(Frame& f, uint32_t a, uint64_t bits) {
+    f.clear |= f.l->family[a];
+    f.set = (f.set & ~f.l->family[a]) | bits;
+}
+// Down: the action's down bits, and its Hold bits once it has been down longer than the game's hold time.
+void put_down(Frame& f, const Channel& c, uint32_t a) {
+    uint64_t bits = f.l->down[a];
+    if (f.now - c.since > f.l->hold_ns[a]) bits |= f.l->hold_bits[a];
+    put(f, a, bits);
+    f.down = true;
+}
+// Up: its Release bits, and its Tap bits when it was down no longer than the game's tap time.
+void put_up(Frame& f, const Channel& c, uint32_t a) {
+    uint64_t bits = f.l->up_bits[a];
+    if (f.now - c.since <= f.l->tap_ns[a]) bits |= f.l->tap_bits[a];
+    put(f, a, bits);
+}
+void put_stick(Frame& f, const PlayStep& st) {
+    if (!(st.step.flags & KILN_GAME_STEP_STICK)) return;
+    f.stick = true;
+    f.stick_xy[0] = st.step.stick_x;
+    f.stick_xy[1] = st.step.stick_y;
+}
+
+uint16_t selection_of(const KilnGameInputStep& st) {
+    const uint16_t absolute = (st.flags & KILN_GAME_STEP_RELATIVE) ? 0 : 1;  // keen::ecs::SelectionInput.isAbsolute
+    const uint8_t value = static_cast<uint8_t>(static_cast<int8_t>(st.slot));
+    return static_cast<uint16_t>(absolute | (value << 8));
+}
+
+uint32_t index_of(const Play& p, uint32_t id) {
+    for (uint32_t i = 0; i < p.count; ++i)
+        if (p.steps[i].id == id) return i;
+    return UINT32_MAX;
+}
+
+// One play at an open sample: the first unfinished step of each action (and of the action bar) moves on, in the order
+// they were queued; then the actions its HOLDs keep down. Refusals are delivered at once; accepted steps go pending.
+void run_play_locked(Slot& slot, Frame& f) {
+    Play& p = slot.play;
+    const KilnGameInputSample& s = *f.s;
+    const uint32_t gate_now = s.gate;
+    const uint64_t seq = s.sequence;
+    const uint32_t newest = p.next_id;  // steps queued during this sample wait for the next one
+    bool busy[KILN_GAME_ACTION_COUNT + 1] = {};
+    for (Channel& c : p.chans) c.written = false;
+    for (uint32_t i = 0; i < p.count && !slot.dead;) {
+        PlayStep& st = p.steps[i];
+        const uint32_t kind = st.step.kind;
+        if (st.id > newest || (kind == KILN_GAME_STEP_HOLD && st.started)) {  // a started HOLD: its channel, below
+            ++i;
+            continue;
+        }
+        const uint32_t ch = kind == KILN_GAME_STEP_SELECT ? kSelectChannel : st.step.action;
+        if (busy[ch]) {
+            ++i;
+            continue;
+        }
+        if (kind == KILN_GAME_STEP_SELECT) {
+            if (!f.bar_ok) {
+                refuse_locked(slot, i, KILN_GAME_REFUSED_UNSUPPORTED, gate_now, seq);
+                continue;
+            }
+            if (f.bar_held) {
+                refuse_locked(slot, i, KILN_GAME_REFUSED_BLOCKED, gate_now, seq);
+                continue;
+            }
+            f.select = true;
+            f.selection = selection_of(st.step);
+            mark(st, s);
+            busy[ch] = true;
+            accept_locked(slot, i, gate_now, seq, 0, true, f.selection);
+            continue;
+        }
+        const uint32_t a = st.step.action;
+        Channel& c = p.chans[a];
+        if (!f.l->down[a] || ((st.step.flags & KILN_GAME_STEP_STICK) && !f.stick_ok)) {
+            refuse_locked(slot, i, KILN_GAME_REFUSED_UNSUPPORTED, gate_now, seq);
+            continue;
+        }
+        if (kind == KILN_GAME_STEP_RELEASE) {
+            if (!c.down) {
+                refuse_locked(slot, i, KILN_GAME_REFUSED_NOT_DOWN, gate_now, seq);
+                continue;
+            }
+            put_up(f, c, a);
+            mark(st, s);
+            busy[a] = true;
+            const uint32_t holder = c.holder;
+            c = Channel{};
+            c.written = true;
+            if (const uint32_t j = index_of(p, holder); j != UINT32_MAX) {  // the HOLD it ends: queued before it
+                mark(p.steps[j], s);
+                accept_locked(slot, j, gate_now, seq, f.l->family[a], false, 0);
+                if (j < i) --i;
+            }
+            accept_locked(slot, i, gate_now, seq, f.l->family[a], false, 0);
+            continue;
+        }
+        // PRESS or HOLD
+        if (f.blocked & (1u << a)) {
+            refuse_locked(slot, i, KILN_GAME_REFUSED_BLOCKED, gate_now, seq);
+            continue;
+        }
+        if (!st.started) {
+            if (c.down) {
+                refuse_locked(slot, i, KILN_GAME_REFUSED_DOWN, gate_now, seq);
+                continue;
+            }
+            st.started = true;
+            c.down = true;
+            c.since = f.now;
+            c.holder = st.id;
+        }
+        busy[a] = true;
+        const uint32_t want = st.step.samples ? st.step.samples : 1;
+        if (kind == KILN_GAME_STEP_HOLD || st.down < want) {
+            put_down(f, c, a);
+            c.written = true;
+            if (kind == KILN_GAME_STEP_PRESS) ++st.down;
+            mark(st, s);
+            put_stick(f, st);
+            ++i;
+            continue;
+        }
+        put_up(f, c, a);  // the PRESS's up sample
+        mark(st, s);
+        c = Channel{};
+        c.written = true;
+        accept_locked(slot, i, gate_now, seq, f.l->family[a], false, 0);
+    }
+    // the actions the play's HOLDs keep down
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT && !slot.dead; ++a) {
+        Channel& c = p.chans[a];
+        if (!c.down || c.written) continue;
+        const uint32_t j = index_of(p, c.holder);
+        if (j == UINT32_MAX) {  // nobody keeps it (cannot happen: a holder that ends lets go)
+            c = Channel{};
+            continue;
+        }
+        if (f.blocked & (1u << a)) {
+            refuse_locked(slot, j, KILN_GAME_REFUSED_BLOCKED, gate_now, seq);
+            continue;
+        }
+        put_down(f, c, a);
+        c.written = true;
+        mark(p.steps[j], s);
+        put_stick(f, p.steps[j]);
+    }
+}
+
 }  // namespace
 
 bool make_layout(const Bits& b, Layout* out) {
@@ -296,6 +707,10 @@ bool make_layout(const Bits& b, Layout* out) {
                            b.ranged_shoot_tap, b.sneak, b.sprint};
     for (const uint8_t n : all)
         if (n > 63) return false;
+    const uint8_t special[] = {b.special, b.special_tap, b.special_hold};  // optional: all three, or the action has none
+    bool has_special = true;
+    for (const uint8_t n : special)
+        if (n > 63) has_special = false;
     Layout l = *out;
     l.down[KILN_GAME_ACTION_PRIMARY_ATTACK] = bit(b.mainhand) | bit(b.ranged_shoot) | bit(b.ranged_shoot_tap);
     l.family[KILN_GAME_ACTION_PRIMARY_ATTACK] = l.down[KILN_GAME_ACTION_PRIMARY_ATTACK] | bit(b.mainhand_tap) |
@@ -308,6 +723,24 @@ bool make_layout(const Bits& b, Layout* out) {
     l.family[KILN_GAME_ACTION_INTERACT] = bit(b.contextual) | bit(b.contextual_tap) | bit(b.contextual_hold);
     l.down[KILN_GAME_ACTION_SNEAK] = l.family[KILN_GAME_ACTION_SNEAK] = bit(b.sneak);
     l.down[KILN_GAME_ACTION_SPRINT] = l.family[KILN_GAME_ACTION_SPRINT] = bit(b.sprint);
+    l.down[KILN_GAME_ACTION_SPECIAL] = has_special ? bit(b.special) : 0;
+    l.family[KILN_GAME_ACTION_SPECIAL] = has_special ? bit(b.special) | bit(b.special_tap) | bit(b.special_hold) : 0;
+    // v3 plays: the game mapper's Hold, Tap and Release triggers of the same keys (docs/re/game-input.md "Holds, taps and
+    // releases"); the other actions are Pressed triggers only. Every time not named is the mapper's default (0.6 s).
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a) {
+        l.hold_bits[a] = l.tap_bits[a] = l.up_bits[a] = 0;
+        l.hold_ns[a] = l.tap_ns[a] = kContextualTimeNs;
+    }
+    l.hold_bits[KILN_GAME_ACTION_PRIMARY_ATTACK] = bit(b.mainhand_hold);
+    l.tap_bits[KILN_GAME_ACTION_PRIMARY_ATTACK] = bit(b.mainhand_tap);
+    l.up_bits[KILN_GAME_ACTION_PRIMARY_ATTACK] = bit(b.mainhand_release);
+    l.hold_ns[KILN_GAME_ACTION_PRIMARY_ATTACK] = l.tap_ns[KILN_GAME_ACTION_PRIMARY_ATTACK] = kMainhandTimeNs;
+    l.hold_bits[KILN_GAME_ACTION_INTERACT] = bit(b.contextual_hold);
+    l.tap_bits[KILN_GAME_ACTION_INTERACT] = bit(b.contextual_tap);
+    if (has_special) {
+        l.hold_bits[KILN_GAME_ACTION_SPECIAL] = bit(b.special_hold);
+        l.tap_bits[KILN_GAME_ACTION_SPECIAL] = bit(b.special_tap);
+    }
     *out = l;
     return true;
 }
@@ -329,6 +762,13 @@ bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
         {"RangedCombatArm", &b.ranged_arm},      {"RangedCombatShoot", &b.ranged_shoot},
         {"RangedCombatShoot_Tap", &b.ranged_shoot_tap}, {"Sneak", &b.sneak}, {"Sprint", &b.sprint},
     };
+    const Want optional[] = {  // absent: their action has no bits on this build (make_layout), nothing else changes
+        {"SpecialAbility", &b.special}, {"SpecialAbility_Tap", &b.special_tap}, {"SpecialAbility_Hold", &b.special_hold},
+    };
+    for (const Want& w : optional) {
+        const int64_t v = game_enum::value(types, kInput, w.name);
+        *w.out = v >= 0 && v <= 63 ? static_cast<uint8_t>(v) : kNoBit;
+    }
     bool all = true;
     for (const Want& w : want) {
         const int64_t v = game_enum::value(types, kInput, w.name);
@@ -512,50 +952,186 @@ void observe(const Observation& o, const Game& g) {
     }
     if (!lock.owns_lock()) {
         g_skipped.fetch_add(1, std::memory_order_relaxed);
+        g_play_gap = KILN_GAME_REFUSED_SKIPPED;  // a play's down action was not written at this sample
         return;
     }
-    if (s.gate != KILN_GAME_INPUT_GATE_OPEN || !same) {
-        // Closed (or a new session or player): nobody is asked, nothing is written, and every repeat starts over.
+    flush_pending_locked(0);  // what the last sample's input message did not check
+    const uint32_t n = g_count;
+    if (g_play_gap) {
+        for (uint32_t i = 0; i < n; ++i)
+            if (g_slots[i].kind == Kind::Play && !g_slots[i].dead) gap_locked(g_slots[i], g_play_gap, s.gate, s.sequence);
+        g_play_gap = 0;
+    }
+    bool flagged = false;  // anyone asked to run while unfocused
+    for (uint32_t i = 0; i < n; ++i)
+        if (!g_slots[i].dead && (g_slots[i].flags & KILN_GAME_INPUT_WHILE_UNFOCUSED)) flagged = true;
+    const bool unfocused = s.gate == KILN_GAME_INPUT_GATE_UNFOCUSED && flagged;
+    const bool open = s.gate == KILN_GAME_INPUT_GATE_OPEN || unfocused;
+    if (!open || !same) {
+        // Closed (or a new session or player): nobody is asked, nothing is written, and every repeat starts over; the
+        // plays' steps end (a new player: NO_PLAYER; closed: GATE), their actions up.
         if (!g_repeats_reset) reset_repeats_locked();
         g_repeats_reset = true;
-        if (s.gate != KILN_GAME_INPUT_GATE_OPEN) return;
+        for (uint32_t i = 0; i < n; ++i)
+            if (g_slots[i].kind == Kind::Play && !g_slots[i].dead)
+                end_steps_locked(g_slots[i], same ? KILN_GAME_REFUSED_GATE : KILN_GAME_REFUSED_NO_PLAYER, s.gate, s.sequence);
+        if (!open) {
+            retire_locked();
+            return;
+        }
     }
-    g_repeats_reset = false;
+    g_repeats_reset = unfocused;  // unfocused: the repeats started over (dispatch_locked)
     const uint64_t now_ms = static_cast<uint64_t>(now_ns() / 1'000'000);
-    const uint32_t holds = dispatch_locked(s, now_ms, g);
-    compact_locked();
-    lock.unlock();
+    uint32_t releases = 0;
+    const uint32_t holds = dispatch_locked(s, now_ms, g, unfocused, &releases);
     if ((holds & KILN_GAME_HOLD_ACTIONBAR) && l.actionbar) hold_actionbar(o.record + l.actionbar, g);
-    const uint64_t written = apply(l, digital, s.press, s.release);
-    if (written == digital) return;
-    if (!g.write(o.record + l.digital, &written, sizeof written)) {
-        g_faults.fetch_add(1, std::memory_order_relaxed);
-        return;
+    uint64_t written = apply(l, digital, s.press, s.release);
+
+    // the plays, over the families of the actions they play (after the subscribers, repeats and holds)
+    Frame f;
+    f.l = &l;
+    f.s = &s;
+    f.now = now_ns();
+    f.blocked = releases;
+    f.bar_held = (holds & KILN_GAME_HOLD_ACTIONBAR) != 0;
+    f.bar_ok = l.actionbar != 0;
+    f.stick_ok = l.stick != 0;
+    const uint32_t pending_from = g_pending_n;
+    for (uint32_t i = 0; i < n; ++i) {
+        Slot& sl = g_slots[i];
+        if (sl.kind != Kind::Play || sl.dead) continue;
+        if (unfocused && !(sl.flags & KILN_GAME_INPUT_WHILE_UNFOCUSED)) {
+            end_steps_locked(sl, KILN_GAME_REFUSED_GATE, s.gate, s.sequence);
+            continue;
+        }
+        run_play_locked(sl, f);
     }
-    g_writes.fetch_add(1, std::memory_order_relaxed);
-    const uint64_t synthetic = written & ~digital;
-    if (synthetic) g_guard = {o.record, o.entity, o.session, o.version, written, synthetic};
+    written = (written & ~f.clear) | f.set;
+    for (uint32_t i = pending_from; i < g_pending_n; ++i) g_pending[i].expect = written & g_pending[i].mask;
+
+    Guard guard{o.record, o.entity, o.session, o.version, written, written & ~digital};
+    bool fault = false;
+    if (f.stick) {
+        float game_stick[2] = {};
+        if (!g.read(game_stick, o.record + l.stick, sizeof game_stick) ||
+            !g.write(o.record + l.stick, f.stick_xy, sizeof f.stick_xy)) {
+            fault = true;
+        } else {
+            guard.stick = true;
+            std::memcpy(guard.stick_game, game_stick, sizeof game_stick);
+            std::memcpy(guard.stick_kiln, f.stick_xy, sizeof f.stick_xy);
+        }
+    }
+    if (f.select) {
+        if (!g.write(o.record + l.actionbar, &f.selection, sizeof f.selection)) {
+            fault = true;
+        } else {
+            guard.select = true;
+            guard.selection = f.selection;
+        }
+    }
+    if (written != digital) {
+        if (!g.write(o.record + l.digital, &written, sizeof written)) {
+            fault = true;
+            guard.written = guard.synthetic = 0;
+        } else {
+            g_writes.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    if (f.clear || f.stick || f.select) g_plays.fetch_add(1, std::memory_order_relaxed);
+    if (fault) {
+        g_faults.fetch_add(1, std::memory_order_relaxed);
+        // this sample's accepted steps were not written as said, and its down actions not at all
+        for (uint32_t i = pending_from; i < g_pending_n; ++i) {
+            Pending e = g_pending[i];
+            e.r.status = KILN_GAME_RESULT_REFUSED;
+            e.r.reason = KILN_GAME_REFUSED_FAULT;
+            g_refused.fetch_add(1, std::memory_order_relaxed);
+            if (Slot* sl = find_locked(e.play)) deliver_locked(*sl, e.r, e.user);
+            g_pending[i] = Pending{};
+        }
+        g_pending_n = pending_from;
+        if (f.down) g_play_gap = KILN_GAME_REFUSED_FAULT;
+    }
+    g_pending_at = {o.record, o.entity, o.session, o.version};
+    g_pending_live.store(g_pending_n, std::memory_order_release);
+    guard.plays_down = f.down;
+    if (guard.any()) g_guard = guard;
+    retire_locked();
 }
 
+namespace {
+// At the input message of the sample whose accepted steps wait (step == its version, the same record, player and
+// session): each is ACCEPTED when the record still holds what Kiln wrote, else REFUSED CHANGED. Any other message, or a
+// busy list, leaves them to the next sample (unchecked).
+void check_pending(uintptr_t record, KilnEntity entity, uint32_t step, uint32_t live_session, const Game& g) {
+    std::unique_lock lock(g_list_mu, std::try_to_lock);
+    for (int spin = 0; !lock.owns_lock() && spin < kDispatchSpins; ++spin) {
+        std::this_thread::yield();
+        if (lock.try_lock()) break;
+    }
+    if (!lock.owns_lock() || !g_pending_n) return;
+    const PendingAt at = g_pending_at;
+    if (step != at.version || record != at.record || entity != at.entity || !live_session || live_session != at.session)
+        return;
+    uint64_t word = 0;
+    const bool word_ok = g.read(&word, record + g_layout.digital, sizeof word);
+    uint16_t selection = 0;
+    const bool selection_ok = g_layout.actionbar && g.read(&selection, record + g_layout.actionbar, sizeof selection);
+    if (!word_ok) g_faults.fetch_add(1, std::memory_order_relaxed);
+    const uint32_t total = g_pending_n;
+    for (uint32_t i = 0; i < total; ++i) {
+        Pending e = g_pending[i];
+        g_pending[i] = Pending{};
+        const bool read = e.select ? selection_ok : word_ok;
+        const bool same_word = e.select ? selection == e.selection : (word & e.mask) == e.expect;
+        if (!read || !same_word) {
+            e.r.status = KILN_GAME_RESULT_REFUSED;
+            e.r.reason = read ? KILN_GAME_REFUSED_CHANGED : KILN_GAME_REFUSED_FAULT;
+            g_refused.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (Slot* sl = find_locked(e.play)) deliver_locked(*sl, e.r, e.user);
+    }
+    g_pending_n = 0;
+    g_pending_live.store(0, std::memory_order_release);
+    retire_locked();
+}
+}  // namespace
+
 void message(uintptr_t record, KilnEntity entity, uint32_t step, uint32_t live_session, const Game& g) {
+    if (g_pending_live.load(std::memory_order_acquire)) check_pending(record, entity, step, live_session, g);
     const Guard k = g_guard;
-    if (!k.synthetic || step == k.version) return;  // nothing pressed, or the message of the sample itself
-    g_guard = Guard{};                               // the step moved on: one check, then the record is the game's
+    if (!k.any() || step == k.version) return;  // nothing pressed, or the message of the sample itself
+    g_guard = Guard{};                          // the step moved on: one check, then the record is the game's
+    if (k.plays_down) g_play_gap = KILN_GAME_REFUSED_SKIPPED;  // the game skipped its writer: that step had no play
     if (!g_bound.load(std::memory_order_acquire) || record != k.record || entity != k.entity || !live_session ||
         live_session != k.session)
         return;
-    uint64_t now = 0;
-    if (!g.read(&now, record + g_layout.digital, sizeof now)) {
-        g_faults.fetch_add(1, std::memory_order_relaxed);
-        return;
+    if (k.synthetic) {
+        uint64_t now = 0;
+        if (!g.read(&now, record + g_layout.digital, sizeof now)) {
+            g_faults.fetch_add(1, std::memory_order_relaxed);
+        } else if (now == k.written) {  // else someone changed the word since: not Kiln's to touch
+            const uint64_t cleared = now & ~k.synthetic;
+            if (!g.write(record + g_layout.digital, &cleared, sizeof cleared))
+                g_faults.fetch_add(1, std::memory_order_relaxed);
+            else
+                g_cleared.fetch_add(1, std::memory_order_relaxed);
+        }
     }
-    if (now != k.written) return;  // someone changed the word since: not Kiln's to touch
-    const uint64_t cleared = now & ~k.synthetic;
-    if (!g.write(record + g_layout.digital, &cleared, sizeof cleared)) {
-        g_faults.fetch_add(1, std::memory_order_relaxed);
-        return;
+    if (k.stick && g_layout.stick) {  // the game's own stick back, when the record still holds Kiln's
+        float now[2] = {};
+        if (g.read(now, record + g_layout.stick, sizeof now) && std::memcmp(now, k.stick_kiln, sizeof now) == 0 &&
+            !g.write(record + g_layout.stick, k.stick_game, sizeof k.stick_game))
+            g_faults.fetch_add(1, std::memory_order_relaxed);
     }
-    g_cleared.fetch_add(1, std::memory_order_relaxed);
+    if (k.select && g_layout.actionbar) {  // the game's own "no selection", when the record still holds Kiln's
+        uint16_t now = 0;
+        const uint16_t none = 0;
+        if (g.read(&now, record + g_layout.actionbar, sizeof now) && now == k.selection &&
+            !g.write(record + g_layout.actionbar, &none, sizeof none))
+            g_faults.fetch_add(1, std::memory_order_relaxed);
+    }
 }
 
 void session_ended(uint32_t session) {
@@ -563,6 +1139,7 @@ void session_ended(uint32_t session) {
     while (session > ended && !g_ended.compare_exchange_weak(ended, session, std::memory_order_acq_rel)) {
     }
     g_guard = Guard{};
+    g_play_gap = 0;
     g_prev_session = 0;
     g_prev_entity = 0;
     g_prev_held = 0;
@@ -573,6 +1150,11 @@ void session_ended(uint32_t session) {
         std::lock_guard lock(g_list_mu);
         reset_repeats_locked();
         g_repeats_reset = true;
+        flush_pending_locked(0);
+        for (uint32_t i = 0; i < g_count; ++i)
+            if (g_slots[i].kind == Kind::Play && !g_slots[i].dead)
+                end_steps_locked(g_slots[i], KILN_GAME_REFUSED_WORLD_ENDED, KILN_GAME_INPUT_GATE_NOT_PLAYING, 0);
+        retire_locked();
     }
     clear_store();
 }
@@ -618,6 +1200,119 @@ KilnResult subscribe(const Env& env, KilnOwner owner, KilnGameInputFn fn, void* 
     s.fn = fn;
     s.user = user;
     return add(s, out);
+}
+
+KilnResult subscribe2(const Env& env, KilnOwner owner, uint32_t flags, KilnGameInputFn fn, void* user, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!fn || !out || (flags & ~kKnownSubFlags)) return KILN_ERR_INVALID_ARGUMENT;
+    if (const KilnResult rc = admit(env, owner); rc != KILN_OK) return rc;
+    Slot s;
+    s.owner = owner;
+    s.kind = Kind::Handler;
+    s.fn = fn;
+    s.user = user;
+    s.flags = flags;
+    return add(s, out);
+}
+
+KilnResult play(const Env& env, KilnOwner owner, uint32_t flags, KilnGameInputDoneFn done, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!done || !out || (flags & ~kKnownSubFlags)) return KILN_ERR_INVALID_ARGUMENT;
+    if (const KilnResult rc = admit(env, owner); rc != KILN_OK) return rc;
+    Slot s;
+    s.owner = owner;
+    s.kind = Kind::Play;
+    s.flags = flags;
+    s.play.done = done;
+    return add(s, out);
+}
+
+namespace {
+bool unit(float v) { return v >= -1.0f && v <= 1.0f; }  // false for NaN too
+
+// play_step's argument rules (kiln_client_game_input.h, KilnGameInputStep).
+bool step_valid(const KilnGameInputStep& st) {
+    if (st.flags & ~kKnownStepFlags) return false;
+    const bool stick = (st.flags & KILN_GAME_STEP_STICK) != 0;
+    if (stick ? !unit(st.stick_x) || !unit(st.stick_y) : st.stick_x != 0.0f || st.stick_y != 0.0f) return false;
+    switch (st.kind) {
+        case KILN_GAME_STEP_PRESS:
+        case KILN_GAME_STEP_HOLD:
+        case KILN_GAME_STEP_RELEASE:
+            if (st.action >= KILN_GAME_ACTION_COUNT || st.slot || (st.flags & KILN_GAME_STEP_RELATIVE)) return false;
+            if (st.kind == KILN_GAME_STEP_PRESS) return st.samples <= KILN_GAME_PLAY_MAX_SAMPLES;
+            return !st.samples && (st.kind == KILN_GAME_STEP_HOLD || !stick);
+        case KILN_GAME_STEP_SELECT:
+            if (st.action || st.samples || stick) return false;
+            return (st.flags & KILN_GAME_STEP_RELATIVE) ? st.slot >= -128 && st.slot <= 127 && st.slot != 0
+                                                        : st.slot >= 0 && st.slot <= 127;
+        default:
+            return false;
+    }
+}
+
+// A sample of the live client session is there (the player a step would play for).
+bool have_player(const Env& env) {
+    KilnGameInputSample got{};
+    int64_t at = 0;
+    return env.live_session && load(&got, &at) && got.sequence && got.client_session == env.live_session &&
+           env.live_session > g_ended.load(std::memory_order_acquire);
+}
+
+KilnResult queue_locked(KilnHandle handle, const KilnGameInputStep& st, void* user, KilnGameInputResult* r) {
+    Slot* sl = find_locked(handle);
+    if (!sl || sl->kind != Kind::Play || sl->dead) return KILN_ERR_NOT_FOUND;
+    Play& p = sl->play;
+    if (p.count >= KILN_GAME_PLAY_MAX_STEPS) return KILN_ERR_BUFFER_TOO_SMALL;
+    PlayStep& ps = p.steps[p.count++];
+    ps = PlayStep{};
+    ps.step = st;
+    ps.step.size = sizeof ps.step;
+    ps.user = user;
+    ps.id = ++p.next_id;
+    r->status = KILN_GAME_RESULT_QUEUED;
+    return KILN_OK;
+}
+}  // namespace
+
+KilnResult play_step(const Env& env, KilnHandle handle, const KilnGameInputStep* step, void* user,
+                     KilnGameInputResult* out_now) {
+    if (!step || !out_now || step->size < sizeof(KilnGameInputStep) || out_now->size < sizeof(KilnGameInputResult))
+        return KILN_ERR_INVALID_ARGUMENT;
+    KilnGameInputStep st{};
+    std::memcpy(&st, step, sizeof st);
+    if (!step_valid(st)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!env.client_side || !env.hooks || !g_bound.load(std::memory_order_acquire)) {
+        // no play is bound without the hooks: the handle cannot be one
+        return !env.client_side || !env.hooks ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
+    }
+    KilnGameInputResult r{};
+    r.size = sizeof r;
+    r.gate = gate();
+    // refused at once: not on this build, or no player to play for (done is not called for these)
+    uint32_t reason = KILN_GAME_REFUSED_NONE;
+    if (st.kind == KILN_GAME_STEP_SELECT ? !actionbar_usable(nullptr) : !g_layout.down[st.action])
+        reason = KILN_GAME_REFUSED_UNSUPPORTED;
+    else if ((st.flags & KILN_GAME_STEP_STICK) && !stick_usable(nullptr))
+        reason = KILN_GAME_REFUSED_UNSUPPORTED;
+    else if (!have_player(env))
+        reason = KILN_GAME_REFUSED_NO_PLAYER;
+    KilnResult rc = KILN_OK;
+    {
+        std::unique_lock<std::mutex> lock;
+        if (!t_dispatching) lock = std::unique_lock(g_list_mu);  // from inside a callback the list is this thread's
+        Slot* sl = find_locked(handle);
+        if (!sl || sl->kind != Kind::Play || sl->dead) return KILN_ERR_NOT_FOUND;
+        if (!reason) rc = queue_locked(handle, st, user, &r);
+    }
+    if (rc != KILN_OK) return rc;
+    if (reason) {
+        r.status = KILN_GAME_RESULT_REFUSED;
+        r.reason = reason;
+        g_refused.fetch_add(1, std::memory_order_relaxed);
+    }
+    std::memcpy(out_now, &r, sizeof r);
+    return KILN_OK;
 }
 
 KilnResult repeat(const Env& env, KilnOwner owner, uint32_t action, uint32_t interval_ms, KilnGameInputCondFn cond,
@@ -669,7 +1364,7 @@ KilnResult unsubscribe(KilnHandle handle) {
     for (uint32_t i = 0; i < g_count; ++i)
         if (g_slots[i].handle == handle && !g_slots[i].dead) {
             g_slots[i].dead = true;
-            compact_locked();
+            retire_locked();  // a play's unfinished steps: REFUSED ENDED, before this returns
             return KILN_OK;
         }
     return KILN_ERR_NOT_FOUND;
@@ -677,16 +1372,19 @@ KilnResult unsubscribe(KilnHandle handle) {
 
 void owner_gone(KilnOwner owner) {
     if (!owner) return;
+    // a revoked owner's plays end without calls: its code may be going away
     if (t_dispatching) {
         for (uint32_t i = 0; i < g_count; ++i)
-            if (g_slots[i].owner == owner) g_slots[i].dead = true;
+            if (g_slots[i].owner == owner) g_slots[i].dead = g_slots[i].silent = true;
         return;
     }
     std::lock_guard lock(g_list_mu);
     for (uint32_t i = 0; i < g_count; ++i)
-        if (g_slots[i].owner == owner) g_slots[i].dead = true;
-    compact_locked();
+        if (g_slots[i].owner == owner) g_slots[i].dead = g_slots[i].silent = true;
+    retire_locked();
 }
+
+void set_done_guard(DoneGuard guard) { g_done_guard.store(guard, std::memory_order_release); }
 
 void set_installer(Installer install) {
     std::lock_guard lock(g_install_mu);
@@ -750,6 +1448,46 @@ void actionbar_refused(const char* why) {
     changed();
 }
 
+uint32_t stick_layout(int64_t x, int64_t y, uint64_t reflected, uint32_t size, uint32_t record, const char** why) {
+    const char* bad = nullptr;
+    if (x <= 0 || x > 0xffff)
+        bad = "sigdb client.movement_input's movement stick offset is missing or outside its type";
+    else if (y != x + 4)
+        bad = "sigdb client.movement_input's two stores disagree: the stick's y is not the float after its x";
+    else if (!reflected)
+        bad = "this build's reflection has no keen::ecs::ClientPlayerInput.data.movementStick";
+    else if (reflected != static_cast<uint64_t>(x))
+        bad = "sigdb client.movement_input's capture is not this build's reflected data.movementStick";
+    else if (size != 8)
+        bad = "this build's keen::float2 (movementStick) is not 8 bytes";
+    else if (!record || static_cast<uint64_t>(x) + 8 > record)
+        bad = "the movement stick lies outside this build's keen::ecs::ClientPlayerInput";
+    if (bad) {
+        if (why) *why = bad;
+        return 0;
+    }
+    return static_cast<uint32_t>(x);
+}
+
+bool stick_usable(const char** why) {
+    bool installed = false;
+    if (!usable(why, &installed)) return false;
+    const char* r = g_stick_why.load(std::memory_order_acquire);
+    if (!r && installed && !g_layout.stick) r = kStickUnchecked;  // bound without it, and nobody said why
+    if (r && why) *why = r;
+    return !r;
+}
+
+void stick_unbound(const char* why) {
+    g_stick_why.store(why, std::memory_order_release);
+    changed();
+}
+
+void stick_refused(const char* why) {
+    g_stick_why.store(why ? why : kStickUnchecked, std::memory_order_release);
+    changed();
+}
+
 bool install_failed() { return g_install_failed.load(std::memory_order_acquire); }
 uint64_t generation() { return g_generation.load(std::memory_order_acquire); }
 
@@ -757,7 +1495,8 @@ Stats stats() {
     return {g_samples.load(std::memory_order_relaxed),  g_writes.load(std::memory_order_relaxed),
             g_cleared.load(std::memory_order_relaxed),  g_skipped.load(std::memory_order_relaxed),
             g_faults.load(std::memory_order_relaxed),   g_sub_faults.load(std::memory_order_relaxed),
-            g_installs.load(std::memory_order_relaxed), g_actionbar.load(std::memory_order_relaxed)};
+            g_installs.load(std::memory_order_relaxed), g_actionbar.load(std::memory_order_relaxed),
+            g_plays.load(std::memory_order_relaxed),    g_refused.load(std::memory_order_relaxed)};
 }
 
 void set_clock_for_tests(int64_t (*ns)()) { g_clock.store(ns ? ns : &steady_ns, std::memory_order_relaxed); }
@@ -770,6 +1509,12 @@ void reset_for_tests() {
     g_next_handle = 0;
     g_live_count.store(0, std::memory_order_release);
     g_guard = Guard{};
+    g_play_gap = 0;
+    for (auto& e : g_pending) e = Pending{};
+    g_pending_n = 0;
+    g_pending_live.store(0, std::memory_order_release);
+    g_pending_at = PendingAt{};
+    g_done_guard.store(nullptr, std::memory_order_release);
     g_prev_session = 0;
     g_prev_entity = 0;
     g_prev_held = 0;
@@ -786,7 +1531,8 @@ void reset_for_tests() {
     g_last_attempt_ns = 0;
     g_why.store(kUnbound, std::memory_order_release);
     g_actionbar_why.store(kActionbarUnbound, std::memory_order_release);
-    g_samples = g_writes = g_cleared = g_skipped = g_faults = g_sub_faults = g_installs = g_actionbar = 0;
+    g_stick_why.store(kStickUnbound, std::memory_order_release);
+    g_samples = g_writes = g_cleared = g_skipped = g_faults = g_sub_faults = g_installs = g_actionbar = g_plays = g_refused = 0;
     changed();
     clear_store();
 }

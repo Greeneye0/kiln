@@ -2,8 +2,9 @@
 // kiln.client.game_input: the local player's game actions at the game's own input writer (abi/services/
 // kiln_client_game_input.h, docs/kiln/services/client.md "Game input"). This part has no game in it: the action bits,
 // the decode and the write, the gates' rule, the held item's kind and the bow's draw, the sample store, the subscriber
-// and repeat lists and their dispatch, the stale press guard, and the lazy installer's state. The hooks and the service
-// table are client_game_input_service.cpp's; host tests: native/core/tests/client_game_input_test.cpp.
+// and repeat lists and their dispatch, v3's plays (their steps, the game mapper's hold, tap and release bits, the stick
+// and the action bar's selection, the results), the stale press guard, and the lazy installer's state. The hooks and the
+// service table are client_game_input_service.cpp's; host tests: native/core/tests/client_game_input_test.cpp.
 //
 // The game side (docs/re/game-input.md, client 26430625): the local input writer 0x3af340 fills the local player's
 // keen::ecs::ClientPlayerInput once per client world step on the main thread; kiln.client's observation (client_input.h,
@@ -14,7 +15,9 @@
 // Threads. observe() and message() run on the game's main thread (the client frame) and session_ended() there too; they
 // allocate nothing and wait for no mod thread longer than a bounded spin (a dispatch that cannot get the list skips its
 // subscribers for that sample: stats().skipped). publish_gate() comes from the client world's Pre (the main thread).
-// last, subscribe, repeat, unsubscribe and owner_gone: any thread.
+// last, subscribe, repeat, hold, subscribe2, play, play_step, unsubscribe and owner_gone: any thread. A play's done
+// callbacks run under the list's lock (so unsubscribe returns only after its last one), with the list marked as this
+// thread's (a play_step or unsubscribe from inside one only touches the list, as from inside a subscriber).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -38,7 +41,9 @@ constexpr uint8_t kHudInGame = 1;   // keen::HudScreenType InGame
 constexpr uint8_t kRangedAimAndCharge = 2;  // keen::ranged_weapon::State AimAndCharge
 constexpr uint8_t kWeaponBow = 0;           // keen::ranged_weapon::WeaponType Bow
 
-// The build's PlayerInputType bit numbers (by name from its reflection: resolve_bits), 0..63 each.
+// The build's PlayerInputType bit numbers (by name from its reflection: resolve_bits), 0..63 each; kNoBit: an optional name
+// this build does not have (only the action it belongs to has no bits).
+constexpr uint8_t kNoBit = 0xff;
 struct Bits {
     uint8_t mainhand, mainhand_tap, mainhand_hold, mainhand_release;
     uint8_t contextual, contextual_tap, contextual_hold;
@@ -46,7 +51,15 @@ struct Bits {
     uint8_t ranged_arm, ranged_shoot, ranged_shoot_tap;
     uint8_t sneak;  // since 0.2.0-dev.32.37 (positional initializers of the older fields stay as they were)
     uint8_t sprint;  // since 0.2.0-dev.33.4 (last, for the same reason)
+    // since 0.2.0-dev.33.18, optional (kNoBit: KILN_GAME_ACTION_SPECIAL has no bits on the build): SpecialAbility, _Tap, _Hold
+    uint8_t special = kNoBit, special_tap = kNoBit, special_hold = kNoBit;
 };
+
+// The game's input mapper times (docs/re/game-input.md "Holds, taps and releases"; client 27410447 0xeb3510, the same
+// numbers on every supported client: tools/sigport/tests/test_client_play_input.py): a Hold trigger is active while the key
+// has been down longer than its time, a Tap trigger at the key's release when it was down no longer than its time.
+constexpr int64_t kMainhandTimeNs = 250'000'000;    // MainhandAction_Tap, MainhandAction_Hold
+constexpr int64_t kContextualTimeNs = 600'000'000;  // ContextualAction_Tap/_Hold, SpecialAbility_Tap/_Hold (the default)
 
 // Where the bound build keeps what observe reads, and the action masks.
 struct Layout {
@@ -61,18 +74,32 @@ struct Layout {
     // selection input KILN_GAME_HOLD_ACTIONBAR zeroes (sigdb client.actionbar_input, checked against the reflection at the
     // first use: actionbar_layout); 0 = not on this build (only that hold is refused)
     uint32_t actionbar;
+    // v3 plays: what the game's input mapper adds to a real key of each action (make_layout)
+    uint64_t hold_bits[KILN_GAME_ACTION_COUNT];  // set while it has been down longer than hold_ns
+    uint64_t tap_bits[KILN_GAME_ACTION_COUNT];   // set at the up sample of a press down no longer than tap_ns
+    uint64_t up_bits[KILN_GAME_ACTION_COUNT];    // set at the up sample (Release triggers)
+    int64_t hold_ns[KILN_GAME_ACTION_COUNT];
+    int64_t tap_ns[KILN_GAME_ACTION_COUNT];
+    // ClientPlayerInput.data.movementStick (keen::float2: x, y), KILN_GAME_STEP_STICK's field (sigdb client.movement_input,
+    // checked against the reflection at the first use: stick_layout); 0 = not on this build (only the stick is refused)
+    uint32_t stick;
 };
 // The action-bar hold's offset: the sigdb capture of the selection (`selection`) and of its value byte (`value`, the
 // writer's second read), checked against the build's reflection (`reflected`: clientOnlyPlayerInput + actionbarSelection,
 // `size` its type's size, `record` the ClientPlayerInput's size). The offset, or 0 with *why set.
 uint32_t actionbar_layout(int64_t selection, int64_t value, uint64_t reflected, uint32_t size, uint32_t record,
                           const char** why);
-// The masks from the bit numbers (docs: kiln_client_game_input.h, "The actions"). False: a number above 63.
+// The movement stick's offset: the sigdb captures of its x and y stores (`x`, `y`: x + 4), checked against the build's
+// reflection (`reflected`: data + movementStick, `size` its keen::float2's size, `record` the ClientPlayerInput's size).
+// The offset, or 0 with *why set.
+uint32_t stick_layout(int64_t x, int64_t y, uint64_t reflected, uint32_t size, uint32_t record, const char** why);
+// The masks from the bit numbers (docs: kiln_client_game_input.h, "The actions" and "Plays"). False: a required number
+// above 63 (an optional one at kNoBit leaves its action without bits).
 bool make_layout(const Bits& bits, Layout* out);
 // The bit numbers of the build's keen::ecs::PlayerInputType by name (kiln.types, `types` null: not loaded;
 // kiln_game_enum.hpp), never compiled in: game update 27054636 inserted BuildingModeFlyHorizonLock at 40 (RangedCombatArm,
 // RangedCombatShoot, RangedCombatShoot_Tap 50-52 -> 51-53). False when kiln.types is missing or a name is not on this
-// build; *missing names those.
+// build; *missing names those. The optional names (Bits' last ones) never fail it: absent, they stay kNoBit.
 bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing);
 
 uint32_t decode(const Layout& l, uint64_t digital);  // the actions held in a digitalInput word
@@ -175,6 +202,15 @@ KilnResult repeat(const Env& env, KilnOwner owner, uint32_t action, uint32_t int
 // v2: a hold (kiln_client_game_input.h "Holds"). ACTIONBAR needs the action-bar offset (Layout.actionbar) once bound;
 // before the first use it is refused while actionbar_usable() says no.
 KilnResult hold(const Env& env, KilnOwner owner, const KilnGameInputHold* hold, KilnHandle* out);
+// v3: subscribe with flags (KILN_GAME_INPUT_WHILE_UNFOCUSED), a play and its steps (kiln_client_game_input.h "Plays").
+KilnResult subscribe2(const Env& env, KilnOwner owner, uint32_t flags, KilnGameInputFn fn, void* user, KilnHandle* out);
+KilnResult play(const Env& env, KilnOwner owner, uint32_t flags, KilnGameInputDoneFn done, KilnHandle* out);
+KilnResult play_step(const Env& env, KilnHandle play, const KilnGameInputStep* step, void* user,
+                     KilnGameInputResult* out_now);
+// A play's done callback under a structured-exception guard (the service's; nullptr: called directly, the host tests):
+// false when it faulted (that play ends without further calls).
+using DoneGuard = bool (*)(KilnGameInputDoneFn fn, const KilnGameInputResult* result, void* user);
+void set_done_guard(DoneGuard guard);
 KilnResult unsubscribe(KilnHandle handle);
 void owner_gone(KilnOwner owner);  // a revoked owner: its subscriptions end
 
@@ -195,6 +231,11 @@ bool usable(const char** why, bool* installed);
 bool actionbar_usable(const char** why);
 void actionbar_unbound(const char* why);  // static string; nullptr: the sigdb part is ready (checked at the first use)
 void actionbar_refused(const char* why);  // static string: the first use's check failed (installer, under its mutex)
+// The play stick (row client.game_input_stick), as the action-bar hold: game input usable and the stick's offset ready
+// (sigdb client.movement_input, before the first use) or checked (Layout.stick, after it).
+bool stick_usable(const char** why);
+void stick_unbound(const char* why);  // static string; nullptr: the sigdb part is ready (checked at the first use)
+void stick_refused(const char* why);  // static string: the first use's check failed
 bool install_failed();
 uint64_t generation();  // grows at every change of usable()'s answer (kiln.caps' row client.game_input)
 
@@ -207,13 +248,15 @@ struct Stats {
     uint64_t sub_faults;  // subscribers or conditions that faulted (removed)
     uint64_t installs;    // installer calls that returned
     uint64_t actionbar;   // samples whose action-bar selection input a hold zeroed (it held something)
+    uint64_t plays;       // samples a play wrote something into (bits, stick or selection)
+    uint64_t refused;     // play steps refused (at once or later)
 };
 Stats stats();
 
 // Host tests.
 void set_clock_for_tests(int64_t (*ns)());  // nullptr: the steady clock
-void reset_for_tests();  // no samples, gate UNKNOWN, no subscriptions, unbound (default reason), no installer, zero stats,
-                         // the action-bar hold's reason back to its default
+void reset_for_tests();  // no samples, gate UNKNOWN, no subscriptions or plays, unbound (default reason), no installer,
+                         // zero stats, the action-bar hold's and the stick's reasons back to their defaults, no done guard
 uint32_t subscriptions_for_tests();
 
 }  // namespace kiln::game_input
