@@ -53,6 +53,7 @@ from .mods_sync import (
     kilnwarden_unit,
     mod_owner,
     mods_in_sync,
+    mods_signature,
     sync_modpack,
     sync_mods_directory,
 )
@@ -435,6 +436,9 @@ class ServerManager:
         self._defer_control_restart = False
         self._control_restart_waits = False
         self._control_restart_due: float | None = None
+        # the last `mods_sync` that failed: (the mods folder's signature then, the error), so the list's next reads of
+        # an unchanged folder do not run (and log) the same failing sync again
+        self._mods_sync_failed: tuple[str, str] | None = None
 
     def _parse_optional_cron(self, env_name: str, default: str) -> CronSchedule | None:
         raw = env_str(env_name, default, self.environ).strip()
@@ -817,14 +821,25 @@ class ServerManager:
     def mods_sync(self) -> dict[str, Any]:
         """`mods_sync`: the mods sync, when /data/mods changed since the last one (a hand change while the server
         runs). The control port asks before it lists the mods; when nothing changed nothing is read but names and
-        sizes, nothing is written. `{ok, changed, synced, removed, skipped, leftOut}`."""
+        sizes, nothing is written. `{ok, changed, synced, removed, skipped, leftOut}`. A sync that failed (a link in
+        /data/mods, a name the sync refuses) is not run again until the folder changes: `{ok: false, error}` meanwhile,
+        without a new line in the log."""
         server_dir, mods_dir, state_dir = self.dirs["server"], self.dirs["mods"], self.dirs["state"]
         protected = self._protected_dests()
         if mods_in_sync(server_dir, mods_dir, state_dir, protected):
+            self._mods_sync_failed = None
             return {"ok": True, "changed": False, "synced": [], "removed": [], "skipped": [], "leftOut": []}
+        sig = mods_signature(mods_dir, protected)
+        if self._mods_sync_failed is not None and self._mods_sync_failed[0] == sig:
+            return {"ok": False, "changed": False, "error": self._mods_sync_failed[1]}
         log_info("The mods folder changed since the last sync: syncing it")
-        with self._task_ctx("mods_sync"):
-            res = sync_mods_directory(server_dir, mods_dir, state_dir, protected_dests=protected)
+        try:
+            with self._task_ctx("mods_sync"):
+                res = sync_mods_directory(server_dir, mods_dir, state_dir, protected_dests=protected)
+        except Exception as exc:
+            self._mods_sync_failed = (sig, str(exc))
+            raise
+        self._mods_sync_failed = None
         return {"ok": True, "changed": True, **res}
 
     # -- the manager socket -----------------------------------------------------------------------------------

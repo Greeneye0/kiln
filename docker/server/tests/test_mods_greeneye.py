@@ -12,11 +12,12 @@ import unittest
 import zipfile
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import helpers  # noqa: F401
 from helpers import make_env_for_root
 
-from kiln_docker import mods_sync
+from kiln_docker import manager, mods_sync
 from test_manager_control import _Harness, quiet
 
 
@@ -427,6 +428,35 @@ class ManagerModsSyncTests(unittest.TestCase):
             self.assertFalse((root / "server" / "dbgcore.dll").exists())
             again = h.send({"cmd": "mods_sync"})
             self.assertEqual((again["changed"], again["synced"]), (False, []))
+            h.stop()
+
+    def test_a_failing_sync_is_not_run_again_for_the_same_folder(self) -> None:
+        """Every read of the list asks for `mods_sync`: one that fails (a link in /data/mods) is not run and logged again
+        while the folder stays as it is."""
+        with tempfile.TemporaryDirectory() as td, quiet():
+            root = Path(td)
+            h = _Harness(root)
+            h.start()
+            runs: list[int] = []
+            real = manager.sync_mods_directory
+
+            def counted(*a: Any, **kw: Any) -> dict[str, Any]:
+                runs.append(1)
+                return real(*a, **kw)
+
+            with mock.patch.object(manager, "sync_mods_directory", counted):
+                (root / "mods" / "link").symlink_to(root / "server")
+                first = h.send({"cmd": "mods_sync"})
+                self.assertFalse(first["ok"], first)
+                self.assertIn("symlink", first["error"])
+                again = h.send({"cmd": "mods_sync"})
+                self.assertEqual((again["ok"], again["changed"], again["error"]), (False, False, first["error"]))
+                self.assertEqual(len(runs), 1, "the same folder: not synced again")
+                (root / "mods" / "link").unlink()
+                write_zip(root / "mods" / "Deshrouded-1.0.7.zip", universal_files())
+                fixed = h.send({"cmd": "mods_sync"})
+                self.assertEqual((fixed["ok"], fixed["changed"], fixed["synced"]), (True, True, ["greeneye/deshrouded"]))
+                self.assertEqual(len(runs), 2)
             h.stop()
 
 
