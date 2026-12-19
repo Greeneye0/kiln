@@ -1629,3 +1629,136 @@ fn a_huge_live_config_is_never_replaced_and_never_listed_by_keys() {
     assert!(std::fs::read(copy.join("config.txt")).unwrap() == huge, "the player's file is as it was");
     assert!(!s.game.join("kiln/kept-mod-files").exists(), "nothing kept");
 }
+
+/// World Edit (Nexus 527, "for Kiln and EMF", 2026-12): xinput1_4.dll, which the game loads by itself, looks for Rusty
+/// Core in `<game>\mods\rusty_core`; the package carries Rusty Core and Rusty City as EML mods under `mods/`, and a helper
+/// DLL (rusty_boot.dll) for the player to chain. `chain`: the package lists its DLL in a dinput8-chain.ini of its own.
+/// No DirectInput8Create anywhere, so 33.17 took the EML parts for plain EML mods and placed them only where the EML mods
+/// run: MrIngramm's hosted ShroudForge read its mods folder on the Desktop, Rusty Core ran there, and World Edit, finding
+/// none in the game folder, said "Rusty Core isn't running" (2026-12-19).
+fn world_edit(root: &Path, chain: bool) -> PathBuf {
+    let d = root.join(format!("pkg/World Edit - Alpha 0.2.0 (for Kiln and EMF){}", if chain { " chained" } else { "" }));
+    put(&d, "xinput1_4.dll", &build_test_dll(&["XInputGetState", "XInputSetState"], b"rusty_runtime.log\0mods\\rusty_core\\mod.json"));
+    put(&d, "rusty_boot.dll", &build_test_dll(&["RustyBootStart"], b"rusty_boot.log"));
+    if chain { put(&d, "dinput8-chain.ini", b"[Chain]\r\nxinput1_4.dll\r\n"); }
+    put(&d, "README - World Edit (Kiln, EMF).txt", b"Extract next to enshrouded.exe.");
+    for (id, version) in [("rusty_core", "0.1.4"), ("rusty_city", "0.5.0")] {
+        put(&d, &format!("mods/{id}/mod.json"), format!(r#"{{"id":"{id}","name":"{id}","version":"{version}","capabilities":["patch"]}}"#).as_bytes());
+        put(&d, &format!("mods/{id}/src/mod.lua"), b"return {}");
+    }
+    d
+}
+
+fn eml_part(r: &library::ImportReport, id: &str) -> LibraryRef {
+    r.imported.iter().chain(&r.existing).find(|x| x.kind == ModKind::Eml && x.id == id).cloned()
+        .unwrap_or_else(|| panic!("no EML part {id}: {r:?}"))
+}
+
+/// ShroudForge's mods folder outside the game (a player's Desktop), as ShroudForge writes it under Proton (Z: is `/`).
+fn sf_elsewhere(s: &Setup) -> PathBuf {
+    let desktop = s.t.0.join("desktop/mods");
+    std::fs::create_dir_all(&desktop).unwrap();
+    sf_config(&s.game, &format!("Z:{}", desktop.display().to_string().replace('/', "\\")));
+    assert_eq!(shroudforge::mods_dir(&s.game), desktop);
+    desktop
+}
+
+/// A package's own DLL under any name the game loads by itself reads its EML mods in the game's mods folder, chained or
+/// not: they are placed there, and while ShroudForge runs the EML mods from a folder elsewhere it gets its own copy too,
+/// switched on. Without ShroudForge, kiln-eml runs the game-folder copy and no second copy is left behind.
+#[test]
+fn a_packages_xinput_dll_gets_its_eml_mods_in_the_game_folder_and_shroudforge_its_own_copy() {
+    for chain in [false, true] {
+        let s = setup(&format!("world-edit-{chain}"));
+        let desktop = sf_elsewhere(&s);
+        let r = library::import(&s.dirs, &[world_edit(&s.t.0, chain)], &mut NoProgress).unwrap();
+        let (core, city) = (eml_part(&r, "rusty_core"), eml_part(&r, "rusty_city"));
+        assert_eq!(library::record(&s.dirs, &core).unwrap().game_folder.as_deref(), Some("rusty_core"), "chain {chain}");
+        assert_eq!(library::record(&s.dirs, &city).unwrap().game_folder.as_deref(), Some("rusty_city"), "chain {chain}");
+        assert!(r.notes.iter().any(|n| n.text.contains("xinput1_4.dll") && n.text.contains(r"mods\rusty_core")), "chain {chain}: {:?}", r.notes);
+        let mut p = s.profile(vec![pm(&core, true), pm(&city, true)]);
+        let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+        assert!(rep.retained.is_empty() && rep.changed.is_empty(), "chain {chain}: {rep:?}");
+        for id in ["rusty_core", "rusty_city"] {
+            let (game_copy, sf_copy) = (s.game.join("mods").join(id), desktop.join(id));
+            assert!(rep.placed.contains(&format!("eml:{id}")), "chain {chain}: {rep:?}");
+            assert_eq!(engine_mods::marker(&game_copy).map(|m| m.id), Some(id.to_string()), "chain {chain}: the copy the DLL reads");
+            assert!(ext_of(&game_copy).is_none(), "chain {chain}: ShroudForge does not read the game folder, so no switch there");
+            assert_eq!(engine_mods::marker(&sf_copy).map(|m| m.id), Some(id.to_string()), "chain {chain}: the copy ShroudForge runs");
+            let ext: serde_json::Value = serde_json::from_str(&ext_of(&sf_copy).expect("ShroudForge's switch")).unwrap();
+            assert_eq!(ext, kilns_switch(), "chain {chain}");
+        }
+        let note = rep.own_loaders.iter().find(|n| n.loader.kind == ModKind::Eml).expect("ShroudForge runs the EML mods");
+        assert!(note.copied.contains(&"rusty_core".to_string()) && note.copied.contains(&"rusty_city".to_string()) && note.not_copied.is_empty(),
+            "chain {chain}: {note:?}");
+        // the next Play changes nothing
+        let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+        assert!(rep.placed.is_empty() && rep.removed.is_empty() && rep.retained.is_empty(), "chain {chain}: {rep:?}");
+        // without ShroudForge mods kiln-eml runs the game-folder copy: ShroudForge's copy goes, the DLL's stays
+        p.mods.shroudforge.clear();
+        let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+        assert!(rep.retained.is_empty(), "chain {chain}: {rep:?}");
+        assert!(s.game.join("mods/rusty_core").is_dir() && !desktop.join("rusty_core").exists(), "chain {chain}: {rep:?}");
+        // and switched off in the profile, both go
+        p.mods.shroudforge = vec![pm(&s.sf, true)];
+        engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+        p.mods.eml[0].enabled = false;
+        let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+        assert!(!s.game.join("mods/rusty_core").exists() && !desktop.join("rusty_core").exists(), "chain {chain}: {rep:?}");
+        assert!(s.game.join("mods/rusty_city").is_dir() && desktop.join("rusty_city").is_dir(), "chain {chain}: {rep:?}");
+    }
+}
+
+/// An EML mod's record as Kiln before 33.18 wrote it for World Edit's package: no `gameFolder`.
+fn as_3317_imported_it(s: &Setup, r: &LibraryRef) {
+    let folder = library::path_of(&s.dirs, r).unwrap();
+    let file = PathBuf::from(format!("{}.json", folder.display()));
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert!(v.as_object_mut().unwrap().remove("gameFolder").is_some(), "{v}");
+    std::fs::write(&file, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    assert_eq!(library::record(&s.dirs, r).unwrap().game_folder, None);
+}
+
+/// The Library entries and the profile a player already has get the game-folder copies at the next Play, without adding
+/// anything again: the native entry Kiln made of the package's DLL is named after the package's `mods` folders. An EML
+/// mod no such entry names keeps running only where the EML mods run.
+#[test]
+fn eml_entries_imported_before_kiln_knew_their_packages_dll_get_the_game_folder_copy_at_the_next_play() {
+    let s = setup("world-edit-3317");
+    let desktop = sf_elsewhere(&s);
+    let r = library::import(&s.dirs, &[world_edit(&s.t.0, true)], &mut NoProgress).unwrap();
+    let (core, city) = (eml_part(&r, "rusty_core"), eml_part(&r, "rusty_city"));
+    let native = r.imported.iter().find(|x| x.kind == ModKind::Native && x.id == "rusty_city-rusty_core").cloned()
+        .unwrap_or_else(|| panic!("the package's DLL is its native mod, named after its mods folders: {r:?}"));
+    as_3317_imported_it(&s, &core);
+    as_3317_imported_it(&s, &city);
+    let gliders = import(&s.dirs, &legacy(&s.t.0, "more-gliders", "0.2.2"), ModKind::Eml, "more-gliders");
+    let mut p = s.profile(vec![pm(&core, true), pm(&city, true), pm(&gliders, true)]);
+    // the native entry off, as the player had it (the game loads the DLL from its folder anyway)
+    p.mods.native = vec![pm(&native, false)];
+    let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    assert!(rep.retained.is_empty(), "{rep:?}");
+    for id in ["rusty_core", "rusty_city"] {
+        assert_eq!(engine_mods::marker(&s.game.join("mods").join(id)).map(|m| m.id), Some(id.to_string()), "{rep:?}");
+        assert!(shroudforge::read_mod(&desktop.join(id)).unwrap().enabled, "{rep:?}");
+    }
+    assert!(!s.game.join("mods/more-gliders").exists() && shroudforge::read_mod(&desktop.join("more-gliders")).unwrap().enabled, "{rep:?}");
+    // the record itself is not rewritten
+    assert_eq!(library::record(&s.dirs, &core).unwrap().game_folder, None);
+    // the same archive dropped again writes what the record lacked
+    library::import(&s.dirs, &[world_edit(&s.t.0, true)], &mut NoProgress).unwrap();
+    assert_eq!(library::record(&s.dirs, &core).unwrap().game_folder.as_deref(), Some("rusty_core"));
+}
+
+/// A loader beside an EML mod in its package is no DLL that reads the mod in the game folder: EML's own dbghelp.dll runs
+/// every mod of `<game>/mods` itself, and Kiln runs the mod (or ShroudForge does, from its folder).
+#[test]
+fn an_eml_loader_beside_an_eml_mod_in_its_package_is_no_dll_that_reads_it() {
+    let s = setup("loader-beside");
+    let d = s.t.0.join("pkg/Some EML Mod 1.0");
+    put(&d, "dbghelp.dll", &build_test_dll(&[], b"EML_LOG_FILE_PATH"));
+    put(&d, "mods/some-mod/mod.json", br#"{"id":"some-mod","name":"Some","version":"1.0.0","capabilities":["patch"]}"#);
+    put(&d, "mods/some-mod/src/mod.lua", b"return {}");
+    let r = library::import(&s.dirs, &[d], &mut NoProgress).unwrap();
+    assert_eq!(library::record(&s.dirs, &eml_part(&r, "some-mod")).unwrap().game_folder, None, "{r:?}");
+}
