@@ -507,3 +507,7 @@ feature turns off when its bytes change.
   shape tilts like the old drawn item. Gameplay, not drawing; unchanged. On the client, `collider_client` and
   `animated_camera` take it too, for a `BodyShape` with `Width != Height` as well.
 - Whether a real client shows any offset of the grip point itself under unequal axes (3.8 finds none in the code).
+- Slot items modelled along another axis than +y under unequal axes (3.8). Weapons and tools run along +y (models.md),
+  which Kiln's y-first split keeps on the hand's line. The game's split keeps z exact instead, so an item whose long axis
+  is z or x (bow ammunition, back items, shields: not checked) may now lean off its slot's line by up to the angle the
+  game tilted the sword.
