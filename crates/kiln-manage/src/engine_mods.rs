@@ -3250,12 +3250,20 @@ fn own_eml_folder(rep: &mut PlaceReport, tag: String, path: &Path, sf: bool, ser
     rep.own.push(tag);
 }
 
-/// The player's own folder in `<game>/mods` of an EML mod its DLL reads there, while ShroudForge runs the EML mods from
-/// `sf_mods`, a folder elsewhere: the DLL reads the player's folder, which Kiln leaves alone, and ShroudForge runs
-/// Kiln's copy in its folder (placed as the mod's second target).
-fn own_dll_folder(rep: &mut PlaceReport, tag: String, path: &Path, sf_mods: &Path) {
-    rep.own_notes.push(format!("{tag}: the mod's own DLL reads your own folder {}; Kiln leaves it as it is. ShroudForge runs Kiln's \
-        copy in its mods folder {}.", path.display(), sf_mods.display()));
+/// The player's own folder in `<game>/mods` of an EML mod its DLL reads there (`dll_reads`), while ShroudForge's loader
+/// runs the EML mods from `sf_mods`, a folder elsewhere: Kiln leaves the player's folder alone, and ShroudForge runs the mod
+/// from its own folder (Kiln's copy, placed as the mod's second target, or the player's own there, which its own note
+/// names). A folder of the same mod under another name than the one the DLL reads is no folder the DLL finds.
+fn own_dll_folder(rep: &mut PlaceReport, tag: String, path: &Path, dll_reads: &Path, sf_mods: &Path) {
+    let sf = format!("ShroudForge runs the mod from its own mods folder {}", sf_mods.display());
+    rep.own_notes.push(if same_folder(path, dll_reads) {
+        format!("{tag}: the mod's own DLL reads your own folder {}; Kiln leaves it as it is. {sf}.", path.display())
+    } else {
+        let name = dll_reads.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        format!("{tag}: your own folder {} holds this mod under another name than the one its own DLL reads ({name}), so the \
+            DLL does not find it, and Kiln places no copy of its own beside it. Kiln leaves your folder as it is: rename it to \
+            {name} for the DLL. {sf}.", path.display())
+    });
     rep.own.push(tag);
 }
 
@@ -3729,7 +3737,7 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                 // the player's own folder there serves the DLL; ShroudForge's loader reading a folder elsewhere runs the mod
                 // from there (the second target)
                 let own = |rep: &mut PlaceReport, path: &Path| match sf_loader_root.filter(|_| !sf_reads(path)) {
-                    Some(sf_mods) => own_dll_folder(rep, tag(&m.id), path, sf_mods),
+                    Some(sf_mods) => own_dll_folder(rep, tag(&m.id), path, &dst, sf_mods),
                     None => own_eml_folder(rep, tag(&m.id), path, sf_reads(path), server),
                 };
                 let kept_at = kept_dir(game_dir, kind, &key);

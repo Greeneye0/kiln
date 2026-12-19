@@ -1827,3 +1827,26 @@ fn beside_emls_own_proxy_a_game_folder_eml_mod_gets_no_copy_for_shroudforge() {
     }
 }
 
+/// The player's own copy of a game-folder EML mod in `<game>\mods` under another name than the one its DLL reads
+/// (`rusty_core (1)`, a second unpack): Kiln places no copy beside it (both would be the same mod in one folder), leaves it
+/// as it is, and the note says the DLL does not find it there and what to do; ShroudForge's folder elsewhere still gets
+/// Kiln's copy.
+#[test]
+fn a_players_copy_under_another_name_is_named_as_one_the_dll_does_not_find() {
+    let s = setup("world-edit-renamed");
+    let desktop = sf_elsewhere(&s);
+    let pkg = world_edit(&s.t.0, false);
+    let r = library::import(&s.dirs, &[pkg.clone()], &mut NoProgress).unwrap();
+    let core = eml_part(&r, "rusty_core");
+    copy_dir(&pkg.join("mods/rusty_core"), &s.game.join("mods/rusty_core (1)"));
+    let p = s.profile(vec![pm(&core, true)]);
+    let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    assert!(rep.retained.is_empty(), "{rep:?}");
+    assert!(!s.game.join("mods/rusty_core").exists(), "{rep:?}");
+    assert!(engine_mods::marker(&s.game.join("mods/rusty_core (1)")).is_none(), "the player's folder stays theirs");
+    assert!(shroudforge::read_mod(&desktop.join("rusty_core")).unwrap().enabled, "{rep:?}");
+    let note = rep.own_notes.iter().find(|n| n.starts_with("eml:rusty_core:")).unwrap_or_else(|| panic!("{rep:?}"));
+    assert!(note.contains("under another name than the one its own DLL reads (rusty_core)") && note.contains("rename it to rusty_core")
+        && !note.contains("the mod's own DLL reads your own folder"), "{note}");
+}
+
