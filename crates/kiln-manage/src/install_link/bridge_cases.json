@@ -47,7 +47,7 @@
   },
   {
    "address": "https://kiln.nexus/install/?pack=h7qk3mzp",
-   "link": "kiln://crucible/H7QK3MZP"
+   "link": "kiln://crucible/pack/h7qk3mzp"
   },
   {
    "address": "https://kiln.nexus/install/?pack=ashen-frontier",
@@ -59,7 +59,143 @@
   },
   {
    "address": "https://kiln.nexus/install/?pack=----H7QK3MZP",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=ember-run",
+   "link": "kiln://crucible/pack/ember-run"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=dark-mage",
+   "link": "kiln://crucible/pack/dark-mage"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBE-RRUN",
+   "link": "kiln://crucible/EMBERRUN"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBERRUN",
+   "link": "kiln://crucible/EMBERRUN"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=emberrun",
+   "link": "kiln://crucible/pack/emberrun"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=embe-rrun",
+   "link": "kiln://crucible/pack/embe-rrun"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=Ember-Run",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBER-RUN",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=eMBERRUN",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBERRUn",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=Dark-Mage",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=h7qk-3mzp",
+   "link": "kiln://crucible/pack/h7qk-3mzp"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=H7QK3MZP",
    "link": "kiln://crucible/H7QK3MZP"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=h7qk-3MZP",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=2345-6789",
+   "link": "kiln://crucible/23456789"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=23456789",
+   "link": "kiln://crucible/23456789"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBE RRUN",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBE%20RRUN",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBE+RRUN",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBE_RRUN",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=embe rrun",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=embe%20rrun",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBE--RRUN",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=-EMBERRUN",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBERRUN-",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBE-RRUN-",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBERRUNX",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBERRU",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=H7QK-3MZ0",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=H7QK-3MZI",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMB-ERRUN",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=EMBER_RUN",
+   "link": null
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=ember_run",
+   "link": "kiln://crucible/pack/ember_run"
+  },
+  {
+   "address": "https://kiln.nexus/install/?pack=ember-run-2",
+   "link": "kiln://crucible/pack/ember-run-2"
   },
   {
    "address": "https://kiln.nexus/install/?mod=https%3A%2F%2Fxn--gthub-n4a.com%2Fa.kiln",
@@ -719,6 +855,11 @@
     "h7qk3mzp",
     "ashen-frontier",
     "Ashen",
+    "ember-run",
+    "EMBE-RRUN",
+    "EMBERRUN",
+    "Ember-Run",
+    "2345-6789",
     "../x",
     "a b",
     "a\"b",
@@ -750,8 +891,8 @@
     "%"
    ]
   },
-  "accepted": "000000000000000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080800000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000002000000000000000000000000000000000000",
-  "digest": "8ff328cc"
+  "accepted": "000000000000000000000000000000000000000000000000000000000800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000008000000000010000000000000800000000000000100000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000080000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000000000000400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000010000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000020000000001000000000102000000000000000000000400000000000000",
+  "digest": "33132f90"
  },
  "fuzz2": {
   "seed": 1297040417,

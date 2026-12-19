@@ -264,7 +264,11 @@ impl Fake {
                 let pack = s.versions[*vid].0.clone();
                 json(200, serde_json::json!({ "version": Self::version_view(&s, vid), "pack": Self::pack_view(&s, &pack) }))
             }
-            (Method::Get, ["packs", id]) => json(200, serde_json::json!({ "pack": Self::pack_view(&s, id) })),
+            // a pack by its id or its name (slug), as Crucible's GET /packs/:idOrSlug
+            (Method::Get, ["packs", id]) => match s.packs.iter().find(|(k, p)| k.as_str() == *id || p.1 == *id).map(|(k, _)| k.clone()) {
+                Some(k) => json(200, serde_json::json!({ "pack": Self::pack_view(&s, &k) })),
+                None => json(404, serde_json::json!({ "error": "not-found", "message": "This pack is not on Crucible." })),
+            },
             (Method::Get, ["packs", id, "head"]) => {
                 let latest = s.packs[*id].3.clone();
                 json(200, serde_json::json!({ "pack": id, "title": "x", "version": latest.map(|v| Self::version_view(&s, &v)) }))
@@ -645,6 +649,39 @@ fn unknown_codes_and_targets() {
     assert_eq!(e.message, "We couldn't find that code. Codes look like H7QK-3MZP.");
     let e = preview(&b, &Crucible::new(&ep, &fake, "0"), "hello there", None).unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
+}
+
+#[test]
+fn a_pack_name_that_reads_as_a_code_opens_the_pack() {
+    let t = tmp("names");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (a, pid) = creator(&t);
+    let ca = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
+    let r = share(&a, &ca, &ShareRequest { profile: pid, ..Default::default() }, None, &mut NoProgress).unwrap();
+    // the fake's packs are named ember-run: as a code, EMBE-RRUN, which no pack has. The code is asked first, then the name.
+    let b = DataDirs::at(t.0.join("friend"));
+    let cb = Crucible::new(&ep, &fake, "0.2.0-dev");
+    for target in ["kiln://crucible/ember-run", "https://frostdev.io/kiln/crucible/ember-run", "ember-run", "kiln://crucible/pack/ember-run"] {
+        let before = fake.sent().len();
+        let (p, _) = preview(&b, &cb, target, None).unwrap();
+        assert_eq!(p.pack.id, r.pack.id, "{target}");
+        let asked = fake.sent()[before..].to_vec();
+        assert!(asked.iter().any(|q| q.ends_with("/packs/ember-run")), "{target}: {asked:?}");
+    }
+    // a code in capitals is only ever a code; a name no pack has gets the code's answer
+    for target in ["EMBE-RRUN", "kiln://crucible/EMBERRUN", "kiln://crucible/dark-mage", "dark-mage"] {
+        let before = fake.sent().len();
+        let e = preview(&b, &cb, target, None).unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::NotFound, "We couldn't find that code. Codes look like H7QK-3MZP."), "{target}");
+        let packs = fake.sent()[before..].iter().filter(|q| q.contains("/packs/")).count();
+        assert_eq!(packs, usize::from(target.contains("dark-mage")), "{target}");
+    }
+    assert_eq!(name_also("https://frostdev.io/kiln/crucible/ember-run?ref=x"), Some("ember-run".into()));
+    assert_eq!(name_also("kiln://crucible/23456789"), Some("23456789".into()));
+    for never in ["kiln://crucible/p/ember-run", "kiln://crucible/pack/ember-run", "kiln://crucible/EMBE-RRUN", "H7QK-3MZP", "ashen-frontier", "pv_abc123"] {
+        assert_eq!(name_also(never), None, "{never}");
+    }
 }
 
 #[test]

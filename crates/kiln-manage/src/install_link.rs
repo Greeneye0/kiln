@@ -183,7 +183,8 @@ pub fn encode(text: &str) -> String {
 
 /// The `kiln:` link a bridge address carries (`https://kiln.nexus/install/?mod=...` -> `kiln://mod?url=...`,
 /// `?pack=H7QK-3MZP` -> `kiln://crucible/H7QK3MZP`, `?pack=<slug>` -> `kiln://crucible/pack/<slug>`), or None for
-/// anything else. The same rules as [`parse`]; for a paste field, never for a link the OS hands over.
+/// anything else. A pack code is in capitals ([`link_code`]); `?pack=ember-run` is the pack named ember-run. The same
+/// rules as [`parse`]; for a paste field, never for a link the OS hands over.
 pub fn from_bridge(text: &str) -> Option<String> {
     // ASCII white space only (the bridge page does the same): any other is a character a link may not have
     let t = text.trim_matches(|c: char| c.is_ascii_whitespace());
@@ -197,7 +198,7 @@ pub fn from_bridge(text: &str) -> Option<String> {
         return None;
     }
     if let Some(pack) = query.strip_prefix("pack=") {
-        if let Some(code) = crate::crucible::parse_code(pack).filter(|_| pack.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
+        if let Some(code) = link_code(pack) {
             return Some(format!("kiln://crucible/{code}"));
         }
         return match crate::crucible::parse_target(&format!("kiln://crucible/pack/{pack}")) {
@@ -208,6 +209,17 @@ pub fn from_bridge(text: &str) -> Option<String> {
     // the link it carries re-encodes the address: one written plainly in the bridge address can come out longer than a
     // link may be, and the launcher would refuse it
     params(query, "mod").ok().map(|l| l.to_link()).filter(|l| l.len() <= MAX_LINK_BYTES)
+}
+
+/// A Crucible code in a link, as the site writes it: capitals, `H7QK-3MZP` or `H7QK3MZP`. Anything with a small letter
+/// is a pack name (`ember-run` is never the code EMBE-RRUN). The lenient reading ([`crate::crucible::parse_code`]: any
+/// case, spaces, no dash) is for the code box a person types in, never for a link. The bridge page's `linkCode`.
+fn link_code(value: &str) -> Option<String> {
+    let s = match value.as_bytes() {
+        [_, _, _, _, b'-', _, _, _, _] => [&value[..4], &value[5..]].concat(),
+        _ => value.to_string(),
+    };
+    (s.len() == 8 && s.chars().all(|c| crate::crucible::CODE_ALPHABET.contains(c))).then_some(s)
 }
 
 // ================================================================================================= sites

@@ -134,8 +134,23 @@ fn the_bridge_address_carries_the_same_links() {
     assert_eq!(from_bridge(&format!("https://kiln.nexus/install/?mod={GH}&sha256={pin}")), Some(format!("{}&sha256={pin}", link(GH))));
     assert_eq!(from_bridge(&format!("  HTTPS://WWW.KILN.NEXUS/install/index.html?sha256={pin}&mod={} ", encode(GH))), Some(format!("{}&sha256={pin}", link(GH))));
     assert_eq!(from_bridge("https://kiln.nexus/install?pack=H7QK-3MZP").as_deref(), Some("kiln://crucible/H7QK3MZP"));
-    assert_eq!(from_bridge("https://kiln.nexus/install?pack=h7qk3mzp").as_deref(), Some("kiln://crucible/H7QK3MZP"));
     assert_eq!(from_bridge("https://kiln.nexus/install?pack=ashen-frontier").as_deref(), Some("kiln://crucible/pack/ashen-frontier"));
+    // a code in a link is what the site writes, in capitals; anything with a small letter is a pack name, so a name of
+    // 8 code symbols (ember-run, dark-mage) is never read as the code EMBE-RRUN
+    for (pack, want) in [
+        ("ember-run", "kiln://crucible/pack/ember-run"), ("dark-mage", "kiln://crucible/pack/dark-mage"),
+        ("emberrun", "kiln://crucible/pack/emberrun"), ("h7qk3mzp", "kiln://crucible/pack/h7qk3mzp"),
+        ("h7qk-3mzp", "kiln://crucible/pack/h7qk-3mzp"), ("EMBE-RRUN", "kiln://crucible/EMBERRUN"), ("EMBERRUN", "kiln://crucible/EMBERRUN"),
+        ("H7QK3MZP", "kiln://crucible/H7QK3MZP"), ("2345-6789", "kiln://crucible/23456789"),
+    ] {
+        assert_eq!(from_bridge(&format!("{BRIDGE}?pack={pack}")).as_deref(), Some(want), "{pack}");
+    }
+    // mixed case, spaces and other separators: neither a code as the site writes it nor a pack name (the lenient
+    // reading is the code box's, crucible::parse_code, where a person types)
+    for pack in ["Ember-Run", "EMBER-RUN", "eMBERRUN", "h7qk-3MZP", "EMBE RRUN", "EMBE%20RRUN", "embe rrun", "EMBE+RRUN", "EMBE_RRUN",
+        "EMBE--RRUN", "-EMBERRUN", "EMBERRUN-", "----H7QK3MZP", "H7QK-3MZ0"] {
+        assert_eq!(from_bridge(&format!("{BRIDGE}?pack={pack}")), None, "{pack}");
+    }
     let l = parse(&format!("{}&sha256={pin}", link(GH))).unwrap();
     assert_eq!(l.to_bridge(), format!("{BRIDGE}?mod={}&sha256={pin}", encode(GH)));
     assert!(l.to_bridge().starts_with("https://kiln.nexus/install/?mod=https%3A%2F%2Fgithub.com%2F"), "{}", l.to_bridge());

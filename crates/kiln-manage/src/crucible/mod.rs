@@ -276,6 +276,24 @@ pub fn parse_target(text: &str) -> Option<Target> {
     }
 }
 
+/// The pack name a target [`parse_target`] reads as a code may also be: the text, or a link's one segment, when it is
+/// a pack name too (`dark-mage`, `kiln://crucible/ember-run`, a pack page `https://frostdev.io/kiln/crucible/ember-run`;
+/// the bridge's `kiln://crucible/23456789`). [`preview`] tries it once the code answers "not found". Never for a share
+/// link (`/p/<code>` names a code) or a code in capitals (a pack name has none).
+pub fn name_also(text: &str) -> Option<String> {
+    let t = text.trim();
+    let one = match t
+        .strip_prefix("kiln://crucible/")
+        .or_else(|| t.strip_prefix("kiln:crucible/"))
+        .or_else(|| t.strip_prefix("https://frostdev.io/kiln/crucible/"))
+        .or_else(|| t.strip_prefix("https://www.frostdev.io/kiln/crucible/"))
+    {
+        Some(rest) => rest.split(['?', '#']).next().unwrap_or("").trim_end_matches('/'),
+        None => t,
+    };
+    (matches!(parse_target(t), Some(Target::Code(_))) && slug_ok(one) && parse_code(one).is_some()).then(|| one.to_string())
+}
+
 // ================================================================================================= the client
 
 /// Crucible's API and CDN through the launcher's network layer.
@@ -791,7 +809,17 @@ fn part_size(f: Option<&StoredFile>) -> u64 {
 /// Opens a code or link: the pack, its newest version's signed index and what installing it would download.
 pub fn preview(dirs: &DataDirs, c: &Crucible, target: &str, game: Option<&GameInstall>) -> Result<(Preview, Option<(String, f64)>)> {
     let t = parse_target(target).ok_or_else(|| err(ErrorCode::NotFound, "We couldn't find that code. Codes look like H7QK-3MZP."))?;
-    let at = c.locate(&t)?;
+    let at = match c.locate(&t) {
+        // a pack name that also reads as a code (dark-mage): the code first, then the name; neither: the code's answer
+        Err(e) if e.code == ErrorCode::NotFound && matches!(t, Target::Code(_)) => match name_also(target) {
+            Some(name) => match c.locate(&Target::Pack(name)) {
+                Err(e2) if e2.code == ErrorCode::NotFound => return Err(e),
+                r => r?,
+            },
+            None => return Err(e),
+        },
+        r => r?,
+    };
     let Some(version) = at.version.clone() else {
         if let Some((vid, p)) = at.uploading.clone() {
             let owner = at.pack.owner.as_ref().map(|o| o.name.clone()).unwrap_or_else(|| "The creator".into());
