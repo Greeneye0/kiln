@@ -228,10 +228,12 @@ extern "C" __declspec(dllexport) bool shroudforge_update(void* h, double dt) {
     return h && std::isfinite(dt) && dt >= 0;
 }
 // The fork's step export (kiln/abi/update_step.h): KILN_SF_UPDATE_STEP's text, "" without it. Returns the full length.
+// KILN_SF_UPDATE_STEP=not-utf8: "mod caf\xE9: on_update", a Latin-1 byte a runtime must not give, but might.
 extern "C" __declspec(dllexport) size_t shroudforge_kiln_update_step(char* out, size_t size) {
     char step[512] = "";
     const DWORD n = GetEnvironmentVariableA("KILN_SF_UPDATE_STEP", step, sizeof step);
-    const size_t length = n < sizeof step ? n : 0;
+    if (n < sizeof step && !std::strcmp(step, "not-utf8")) std::strcpy(step, "mod caf\xE9: on_update");
+    const size_t length = n < sizeof step ? std::strlen(step) : 0;
     if (out && size) {
         const size_t copy = length < size - 1 ? length : size - 1;
         std::memcpy(out, step, copy);

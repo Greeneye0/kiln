@@ -249,7 +249,9 @@ void write_status() {
             g_status["keys"] = {{"source", "none"}, {"reason", "ShroudForge's host key feed faulted on the window thread: "
                                                             "Kiln stopped passing records; mod shortcuts do not fire for the rest of this session"}};
         g_status["updated"] = static_cast<int64_t>(std::time(nullptr));
-        text = g_status.dump(2);
+        // text from a runtime (failure.step, from its update step export) need not be UTF-8: replaced, never a throw
+        // that ends the worker (and the game) in finish()
+        text = g_status.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
     }
     std::error_code ec;
     std::filesystem::create_directories(g_state, ec);

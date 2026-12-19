@@ -209,6 +209,10 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
         assert 'exception 0x' not in status['reason'], status
     case('update-returns-false', installed='corrupt',
          extra_env={'KILN_SF_UPDATE_FALSE': '1', 'KILN_SF_UPDATE_STEP': 'mod demo:\ton_update'}, verify=false_return)
+    # a step that is not UTF-8 (the export's text is the runtime's): shroudforge.json is still written, with U+FFFD for
+    # the byte, and the worker does not end on the JSON writer's exception
+    case('update-step-not-utf8', installed='corrupt', extra_env={'KILN_SF_UPDATE_FALSE': '1', 'KILN_SF_UPDATE_STEP': 'not-utf8'},
+         verify=update_failure('shroudforge_update', 'returned false', ['returned false'], step='mod caf\ufffd: on_update'))
     case('linked-layout', installed='corrupt', linked_layout=True)
     case('linked-game-folder', installed='corrupt', linked_game=True)
     case('standalone-busy-install', busy=True)
