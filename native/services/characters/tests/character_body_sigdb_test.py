@@ -67,6 +67,10 @@ CONSTANTS = {
     "body/graph.input_female": FEMALE, "body/graph.input_new_proportions": NEW_PROPORTIONS,
     "body/graph.bool_inputs": 0xC0, "body/graph.bool_count": 17,
     "body/transform.scale": 0x28, "body/collider.template": 0x68, "body/collider.scale": 0x74,
+    # the looks worker's locals and fields (visuals' character-looks taps capture body/GradientLookup and the colour
+    # lookups, so subdoc brings their definitions and the constants they capture along)
+    "looks/worker.setup": 0x20, "looks/worker.slot_local": 0x30, "looks/worker.gradients": 0x70,
+    "looks/worker.skin_local": 0x608, "looks/worker.eyebrow_local": 0x48, "looks/worker.eye_local": 0x4C,
 }
 # The render system's model-instance pointer moved between 26430625 and 27054636 (the thunks read +0x98, then +0xa0).
 RENDER_INSTANCES = {26430625: 0x98}
