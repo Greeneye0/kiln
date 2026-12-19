@@ -8014,7 +8014,7 @@
       "version": "0.2.0-dev.33.17",
       "status": "next",
       "title": "Character looks for mods, ShroudForge 1.8.5, smoother sliders, map add-on APIs, every Flame Altar counted",
-      "summary": "Mods can read and change how characters look; Kiln's built-in ShroudForge is now 1.8.5; Kiln's sliders keep the mouse wheel and get - and + buttons; map mods can read your journal on a joined server, draw round minimaps and read terrain heights; and every Flame Altar counts in big worlds. Also fixes the Shroud over large altar areas, full water memory, a Detailed Settings crash, ShroudForge set to run as administrator, the launcher's start, control-port server pages and more. Mod API 0.2.67, no breaking changes.",
+      "summary": "Mods can read and change how characters look; Kiln's built-in ShroudForge is now 1.8.5; Kiln's sliders keep the mouse wheel and get - and + buttons; map mods can read your journal on a joined server, draw round minimaps and read terrain heights; every Flame Altar counts in big worlds; and Play gets a small news panel above the hearth. Also fixes the Shroud over large altar areas, full water memory, a Detailed Settings crash, ShroudForge set to run as administrator, the launcher's start, control-port server pages and more. Mod API 0.2.67, no breaking changes.",
       "patch": true,
       "features": [
         {
@@ -8061,6 +8061,11 @@
           "area": "core",
           "kind": "fix",
           "gamePending": true
+        },
+        {
+          "title": "News and your last game above the hearth on Play",
+          "text": "On Hearth Dusk, a small panel above the arch turns between the latest Kiln release with a What's new link and the world or server you played last; what it shows can change from frostdev.io without a launcher update, with room for one clearly labelled sponsored card and no tracking.",
+          "area": "launcher"
         },
         {
           "title": "Shroud clears over every altar area in worlds with many large altars",
