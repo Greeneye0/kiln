@@ -12,6 +12,18 @@
       "3": { "wrap": "method", "stubs": ["WorldPosition at", "EntityId player"] }
     } },
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/game-input.md": { "cover": "all", "fences": {
+      "1": { "wrap": "file" },
+      "2": { "wrap": "method", "types": ["public sealed class GameInputSettings { public bool HoldToAttack { get; set; } }"],
+             "before": ["IDisposable? _repeat, _watch;", "var _heldMelee = false;", "var intervalMs = 100;", "var config = new GameInputSettings();"] },
+      "3": { "wrap": "method", "before": ["IDisposable? _bow;"] },
+      "4": { "wrap": "method", "stubs": ["ItemId? myWand"] },
+      "5": { "wrap": "file" }
+    } },
+    "docs/kiln/services/client-game-input.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["bool holdToRepeat"] },
+      "2": { "wrap": "method" }
+    } },
     "docs/kiln/modding/spells.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },
       "2": { "wrap": "method" }

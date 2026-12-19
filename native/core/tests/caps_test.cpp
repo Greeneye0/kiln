@@ -905,6 +905,73 @@ void core_rows(const std::filesystem::path& dir) {
         kiln::test_image.side = side;
         reset();
     }
+    // client.game_input_stick (v3, since 0.2.0-dev.33.18): client.game_input, and sigdb client.movement_input readied by the
+    // service, checked against the reflection at the first use; it follows the same producer generation, and only it turns
+    // off (the action bar's row is not touched)
+    {
+        namespace gi = kiln::game_input;
+        const uint32_t side = kiln::test_image.side;
+        kiln::test_image.side = KILN_SIDE_CLIENT;
+        gi::reset_for_tests();
+        caps::core_rows(true, true, "");
+        const char* why = nullptr;
+        gi::usable(&why, nullptr);
+        CHECK(is("client.game_input_stick", U, KILN_CAP_REASON_SYMBOL_MISSING) && get("client.game_input_stick").text == why &&
+                  get("client.game_input_stick").source == "core",
+              "stick: no game input on this build: game input's reason (%s)", get("client.game_input_stick").text.c_str());
+        gi::set_installer(+[](gi::Layout* l, const char**) { l->stick = 0x2b8; return gi::Install::Bound; });
+        CHECK(is("client.game_input", A, 0) && is("client.game_input_stick", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+                  get("client.game_input_stick").text.find("client.movement_input") != std::string::npos,
+              "stick: game input ready, no sigdb client.movement_input: only the stick is off (%s)",
+              get("client.game_input_stick").text.c_str());
+        gi::stick_unbound(nullptr);
+        CHECK(is("client.game_input_stick", A, 0) &&
+                  get("client.game_input_stick").text.find("at the first use") != std::string::npos,
+              "stick: its sigdb part ready: available, checked at the first use (%s)",
+              get("client.game_input_stick").text.c_str());
+        KilnGameInputSample sample{};
+        sample.size = sizeof sample;
+        gi::last({true, true, 0, nullptr}, &sample, nullptr);
+        CHECK(is("client.game_input_stick", A, 0) &&
+                  get("client.game_input_stick").text.find("written by plays") != std::string::npos,
+              "stick: installed with its offset: the row follows (%s)", get("client.game_input_stick").text.c_str());
+        gi::reset_for_tests();
+        gi::stick_unbound(nullptr);
+        gi::actionbar_unbound(nullptr);
+        gi::set_installer(+[](gi::Layout* l, const char**) {
+            l->actionbar = 0x5ac;
+            l->stick = 0;
+            gi::stick_refused("the stick's capture is not the reflection (a test)");
+            return gi::Install::Bound;
+        });
+        caps::core_rows(true, true, "");
+        gi::last({true, true, 0, nullptr}, &sample, nullptr);
+        CHECK(is("client.game_input", A, 0) && is("client.actionbar_hold", A, 0) &&
+                  is("client.game_input_stick", U, KILN_CAP_REASON_SYMBOL_MISSING) &&
+                  get("client.game_input_stick").text == "the stick's capture is not the reflection (a test)",
+              "stick: the first use's check refuses: only the stick is off, with its reason (%s)",
+              get("client.game_input_stick").text.c_str());
+        gi::reset_for_tests();
+        gi::stick_unbound(nullptr);
+        gi::set_installer(+[](gi::Layout*, const char** w) { *w = "the test install failed"; return gi::Install::Failed; });
+        caps::core_rows(true, true, "");
+        gi::last({true, true, 0, nullptr}, &sample, nullptr);
+        CHECK(is("client.game_input_stick", U, KILN_CAP_REASON_FAULTED) &&
+                  get("client.game_input_stick").text == "the test install failed",
+              "stick: a failed game input install: faulted (%s)", get("client.game_input_stick").text.c_str());
+        kiln_service_fakegameinput.available = false;
+        caps::core_rows(true, true, "");
+        CHECK(is("client.game_input_stick", U, KILN_CAP_REASON_SERVICE_MISSING), "stick: kiln.client.game_input missing");
+        kiln_service_fakegameinput.available = true;
+        caps::core_rows(false, false, "test idle");
+        CHECK(is("client.game_input_stick", U, KILN_CAP_REASON_POLICY), "stick: safe idle says policy");
+        kiln::test_image.side = KILN_SIDE_SERVER;
+        caps::core_rows(true, true, "");
+        CHECK(is("client.game_input_stick", U, KILN_CAP_REASON_WRONG_SIDE), "stick: a dedicated server says wrong side");
+        gi::reset_for_tests();
+        kiln::test_image.side = side;
+        reset();
+    }
     // kiln.client.skill_input: the client only, its service running, this build's path proven (ready, hooked at the first
     // request) or in; a failed first install is faulted; the producer's reason is the row's text while unproven
     {

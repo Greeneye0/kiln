@@ -11,6 +11,11 @@ this page adds what game input needs and checks the Combat And Attack Tweaks aut
 
 Tags: **[dis]** disassembly, **[refl]** the game's reflection.
 
+Since 0.2.0-dev.33.18 (plays, kiln#351) this page also covers client 27410447 (`189a2b13…`): how the engine's input
+mapper makes the tap, hold and release bits ("Holds, taps and releases") and where the movement stick is written ("The
+movement stick"), with the stick's store and the mapper's times checked on every supported client by
+`tools/sigport/tests/test_client_play_input.py`.
+
 ## Short answers
 - **One sample per client world step.** The client frame `0x87a290` calls the local input writer `0x3af340`
   (`0x87a778`) and then the input message `0x3a8970` (`0x87a810`) only when the world's step counter changed, and skips
@@ -63,6 +68,7 @@ What Kiln names, read by name from the build's own reflection (kiln.types) at th
 | `Dodge` | 31 `Evade` | - | |
 | `Jump` | 32 `Jump` | - | |
 | `Interact` | 5 `ContextualAction` | + 6 `_Tap`, 7 `_Hold` | building's dismantle uses 5 and 7 |
+| `Special` (since 0.2.0-dev.33.18) | 9 `SpecialAbility` | + 10 `_Tap`, 11 `_Hold` | the held weapon's special; optional: a build without the three names has no `Special` |
 
 `_Tap`, `_Hold` and `_Release` are separate input actions of the game (their own jump-table entries), not derived by the
 server: a press Kiln writes for one sample carries no `_Hold`, so a held button turned into one-sample presses gives
@@ -130,14 +136,15 @@ the item's name has "Bow" in it (bows and staffs share RangeWeapon; wands are Mi
 ## The action bar's selection (since 0.2.0-dev.32.16)
 How the game cycles its action bar (the hotbar), for kiln.client.game_input's `KILN_GAME_HOLD_ACTIONBAR` and
 `ToolInputOptions.Hotbar` (sigdb `client.d/client-actionbar.json`, feature `client.actionbar_input`; read statically on
-clients 26430625, 27054636, 27063612 and 27093864, `tools/sigport/tests/test_client_actionbar_input.py`). The same on all four:
+clients 26430625, 27054636, 27063612, 27093864, 27234833 and 27410447, `tools/sigport/tests/test_client_actionbar_input.py`).
+The same on all six:
 
-| | 26430625 | 27054636 | 27063612 | 27093864 |
-|---|---|---|---|---|
-| `ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection` **[refl]** | 0x5a4 | 0x5ac | 0x5ac | 0x5ac |
-| the input sample's client-only fill | `0x247270` | `0x249440` | `0x249440` | `0x249570` |
-| the action-bar update (input action writer) | `0x3af670` | `0x3b3f70` | `0x3b3f70` | `0x3b40a0` |
-| its read of the selection | `0x3af81e` | `0x3b4158` | `0x3b4158` | `0x3b4288` |
+| | 26430625 | 27054636 | 27063612 | 27093864 | 27234833 | 27410447 |
+|---|---|---|---|---|---|---|
+| `ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection` **[refl]** | 0x5a4 | 0x5ac | 0x5ac | 0x5ac | 0x5ac | 0x5ac |
+| the input sample's client-only fill | `0x247270` | `0x249440` | `0x249440` | `0x249570` | `0x249570` | `0x249570` |
+| the action-bar update (input action writer) | `0x3af670` | `0x3b3f70` | `0x3b3f70` | `0x3b40a0` | `0x3b4200` | `0x3b4200` |
+| its read of the selection | `0x3af81e` | `0x3b4158` | `0x3b4158` | `0x3b4288` | `0x3b43e8` | `0x3b43e8` |
 
 - **The sample.** Inside the local input writer, the input sample hands `&record.clientOnlyPlayerInput` to its client-only
   fill, which first zeroes `actionbarSelection` (`keen::ecs::SelectionInput`, 2 bytes: `isAbsolute`, then the signed
@@ -151,7 +158,8 @@ clients 26430625, 27054636, 27063612 and 27093864, `tools/sigport/tests/test_cli
   `data.actionbarSelectionAction` (`+0x64` the index, `+0x60` the version, the client world's step) for the server.
 - **So** a zero written at the observation point is the game's own "no selection input this step", whatever the
   binding. kiln.client.game_input writes it only while a hold asks and the gate is open, and only when the field is not
-  zero already.
+  zero already. Since 0.2.0-dev.33.18 a play's `KILN_GAME_STEP_SELECT` writes a selection there for one sample, as the
+  fill does: `isAbsolute` 1 and the slot for a slot key, 0 and the signed step for the wheel; the update clamps or wraps it.
 - **The wheel's path.** The game's imports have `GetRawInputData` (and `DirectInput8Create`) but no `GetRawInputBuffer`,
   `GetAsyncKeyState`, `GetKeyState`, `GetKeyboardState` or `SetWindowsHookEx`; dinput's `GUID_SysMouse` bytes are in the
   image with no code reference a byte scan found (`out/k1-input/scripts/` of the shaper wave). The wheel therefore reaches
@@ -159,10 +167,95 @@ clients 26430625, 27054636, 27063612 and 27093864, `tools/sigport/tests/test_cli
   (docs/re/input-ownership.md): a notch a `KeyInput` listener keeps never cycles the hotbar. The hold covers the slot keys,
   a pad, and a mixed raw record kiln.ui could not edit.
 
+## Holds, taps and releases: the engine's input mapper (since 0.2.0-dev.33.18)
+What a real key gives the digital word over time, for kiln.client.game_input's plays (`KILN_GAME_STEP_PRESS`, `_HOLD`,
+`_RELEASE`; `GameInputPlayer`). Client 27410447, static only.
+
+- **The fill.** The input sample's digital fill walks the `PlayerInputType` bits; for bits 0..13 each bit `b` is the
+  engine's input action `b + 10` (`MainhandAction` 10, `_Tap` 11, `_Hold` 12, `_Release` 13, `ContextualAction` 15,
+  `_Tap` 16, `_Hold` 17, `SpecialAbility` 19, `_Tap` 20, `_Hold` 21). Per bit: `0xec3a00` reads the action's active byte
+  from the mapper (`0x249ce1`), `0x479df0` tests the bit in the record's consumed mask (`0x249cf1`; a consumed bit is
+  cleared), then `bts`/`btr` on `[rsi + 0x3b0]` (`client/cpi.digital` 0x3b0 on this build; `0x249d05`, `0x249d16`).
+  **[dis]**
+- **The mapper's actions.** Per action a 0x118-byte record (keyboard and mouse at +0, the pad at +0x88: the trigger
+  type, the held state, the press and release times, two bindings each). The event handler `0xee35f0` updates them and
+  stores the trigger evaluator's answer `0xeb6ca0` as the action's active byte (`0xee381b`, `mov [rsi + 0x110], al`).
+  **[dis]**
+- **The four triggers** (`0xeb6ca0`): *pressed*, active while the input is down; *hold*, active while down once it has
+  been down longer than the action's time; *tap*, active for 0.25 s (`0xee6b280` ns) after a release that came no later
+  than the action's time after its press, unless the input is down again; *release*, active for 0.25 s after the input
+  goes up, unless it is down again. Which action has which trigger comes from the game's input configuration, not the
+  code; the names (`_Tap`, `_Hold`, `_Release`) say it. **[dis]**
+- **The times** (`0xeb3510(action)`, called twice by the evaluator and by the hold progress `0xeb3660`): a byte table
+  over the actions from 11 (`0xeb3574`, cases through the jump table `0xeb3560`, values at `0x1deca90..0x1decab0`):
+  actions 11 and 12 (`MainhandAction_Tap`, `_Hold`) 250 ms, 18 250 ms, one case 1 s, every other action (16, 17
+  `ContextualAction_Tap`, `_Hold`; 20, 21 `SpecialAbility_Tap`, `_Hold`) the default 600 ms. Kiln compiles 250 ms and
+  600 ms in (`client_game_input.h` `kMainhandTimeNs`, `kContextualTimeNs`); the sigport test finds the getter by its
+  shape on each client and checks those six actions' times there. **[dis]**
+- **The consumed mask.** The client's predicted programs mark families of bits used up (`0x47fcb0`: 5-7, 9-11, 0x20 and
+  0x25, 0x34 and 0x35), and the fill then keeps them clear while the key stays down (a held jump does not jump again).
+  Kiln writes after the fill and does not read that mask (the same as `GameInputSample.Press` since 0.2.0-dev.31.30).
+  **[dis]**
+
+So a play gives, per action: its down bits while down; its hold bits once down longer than the time; at the up sample
+its release bits, and its tap bits when it was down no longer than the time. The mapper keeps tap and release up for
+0.25 s unless the game uses them; a play keeps them for that one up sample (the input message of the next step already
+has them, and a long tail would retrigger past a consumed mask Kiln does not read).
+
+## The movement stick (since 0.2.0-dev.33.18)
+For a play's direction (`KILN_GAME_STEP_STICK`; `GameInputPlayer.Press(action, direction)`, a dodge that way). sigdb
+`client.d/client-movement.json`, feature `client.movement_input`.
+
+- **Where.** `keen::ecs::ClientPlayerInput.data` (+0) `keen::ecs::ClientPlayerInputData.movementStick`
+  (`keen::float2`, x right, y forward: 0x2b8 on 27054636 and later) **[refl]**. The digital fill (`client/InputDigital`,
+  `0x249ad0` on 27410447) adds the mapped movement keys (a normalized 2D vector) and the pad's stick, then stores y first
+  and x next: `addss xmm1, xmm7; addss xmm0, xmm7; movss [rsi + 0x2bc], xmm1; movss [rsi + 0x2b8], xmm0`
+  (`F3 0F 58 CF F3 0F 58 C7 F3 0F 11 8E {y} F3 0F 11 86 {x}`, at `0x249e8e` on 27054636 and 27063612, `0x249fbe` on
+  27093864, 27234833 and 27410447). All before kiln.client's observation point. **[dis]**
+- **So** a stick written at the observation point is what the input message copies for that step (the 952-byte copy of
+  `ClientPlayerInputData`), whatever the player bound; the server turns it into the character's move input
+  (`ActorInput.desiredLocalMoveInput` x, 0, y). Kiln writes it only while a play's step with a direction keeps its action
+  down, reads the game's own value first, and the message guard puts that value back after a skipped writer step.
+- **Client 26430625** stores it another way (the pattern does not match): no play stick there (row
+  `client.game_input_stick` off, `symbol-missing`).
+- The offset is captured from the x store and checked against the reflection (`data` + `movementStick`, 8 bytes) at the
+  first use.
+
+## The writer while the window is unfocused (since 0.2.0-dev.33.18)
+For `KILN_GAME_INPUT_WHILE_UNFOCUSED` (`GameInputOptions.WhileUnfocused`): does the game still run its input writer,
+and so Kiln's observation, at each step while its window is not in front? Client 27410447, static only.
+
+- **The writer has no focus test.** The client frame's call site `0x879e40` calls the writer `0x3b3ed0` unless
+  `0x105f920([this + 0x78])` says input is blocked (then `0xed57a0`, which resets the mapper's 0x118-byte action
+  records, instead). The writer returns early only without a local player (`[rcx + 0x65c]` 0) or without its record, and
+  otherwise reaches kiln.client's observation point (`0x3b40ef` on this build) every time. **[dis]**
+- **The blocked test is the UI's, not focus.** `0x105f920` (`0x1037b60` on 26430625) is `[rcx + 0x1e8] != 0`, or one
+  slot's `+0x10` and `+0x14` both set; those fields are kept by `0x1060f90` (it checks the UI's input handles through
+  `0x1060eb0`, 0x590-byte records), called from the application update `0x1061300`: a UI layer that captures input.
+  **[dis]**
+- **The game's own focus test is on its devices.** `GetForegroundWindow` (import `0x13ffa10`) is called at `0xfc73c0`
+  and `0xfc7440`; the event pump `0x913590` compares the window `0xfc73b0` returns (`0x9136cc`) with its own and stores
+  "the window is in front" in the application's byte `+0x220f1` (`0x9136dc`), which `0x9151e6` and `0x914b20` read to switch the raw device input on or off (`0x109ccf0`) when the
+  setting byte `+0x21fa8` is set. So unfocused, the keyboard, mouse and pad stop reaching the mapper (with that
+  setting); the writer still samples. **[dis]**
+- **The fill's own "no input" case** (`0x249ad0`: the mapper byte `+0xae72` is 1, `0xec61e0`) zeroes the digital word,
+  the analog values and the stick and returns, before the observation point: Kiln's writes come after it. **[dis]**
+
+So, read from the code: unfocused, the writer runs each client world step and what a `WhileUnfocused` play writes is
+what the input message sends. Not looked at: how often the game steps its client world while in the background (its
+frame pacing there; a background frame cap would mean fewer samples), and nothing of this was seen in a game.
+
 ## What was not checked
 - The server programs that consume each bit (the light/heavy attack decision) were not traced; the press pattern is the
   author's, whose hold-to-repeat predates Kiln's API.
-- `0x1037b60`'s blocked condition (`[rcx + 0x1e8]` or one slot's `+0x10`/`+0x14`) was not followed to its writers.
+- `0x1037b60`'s blocked condition (`[rcx + 0x1e8]` or one slot's `+0x10`/`+0x14`) was followed on 27410447 only as far
+  as `0x1060f90` (the UI's input handles; "The writer while the window is unfocused"), not to what sets the handles.
 - The action bar's selection (above) was read statically only: that the game's slot keys and a pad also go through that
   field, and that a zero there leaves the HUD's selected slot alone, are read from the code, not seen.
+- Plays (since 0.2.0-dev.33.18), static only: that the game's light/heavy attack, interact hold and weapon special
+  decisions read the tap/hold/release bits as the mapper's trigger rules suggest; that a one-sample tap or release tail
+  is enough where the mapper keeps them for 0.25 s; that the consumed mask Kiln does not read never makes a played bit
+  behave differently from a real key; that the dodge takes its direction from the movement stick at the evade sample; and
+  that the writer runs every step while the window is unfocused (read from the code, above; not seen, nor how often the
+  game steps in the background).
 - Nothing here ran in a game.

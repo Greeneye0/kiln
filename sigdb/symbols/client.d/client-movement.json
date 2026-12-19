@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The game client's movement stick input, for kiln.client.game_input's play stick (KILN_GAME_STEP_STICK, Kiln.GameInputPlayer's directions; docs/re/game-input.md 'The movement stick'; since 0.2.0-dev.33.18). The input sample's digital fill (client/InputDigital, inside the local input writer, before kiln.client's observation point client/InputObserved) adds the mapped movement keys (as a normalized 2D vector) and the pad's analog stick up and stores the sum into the record's keen::ecs::ClientPlayerInputData.movementStick (keen::float2: x right, y forward), y first and x next; the server turns it into the character's ActorInput.desiredLocalMoveInput (x, 0, y). So a stick written at the observation point is what the input message sends for that step, whatever the player bound. The captured offsets are checked against the build's reflection at the first use (keen::ecs::ClientPlayerInput.data + keen::ecs::ClientPlayerInputData.movementStick). Resolved on clients 27054636, 27063612, 27093864, 27234833 and 27410447 by tools/sigport/tests/test_client_play_input.py (read only); client 26430625's fill stores it another way (not matched: no play stick there).",
+  "symbols": {
+    "@client/InputDigital.stick": {
+      "comment": "the digital fill's movement stick: the two sums (xmm1 = y, xmm0 = x) each get the analog stick (xmm7) added, then movss [rsi + cpi.move_stick_y], xmm1; movss [rsi + cpi.move_stick], xmm0 (rsi = the ClientPlayerInput, as at its digitalInput store @client/InputDigital.store)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/InputDigital",
+            "size": 1792
+          },
+          "pattern": "F3 0F 58 CF F3 0F 58 C7 F3 0F 11 8E {client/cpi.move_stick_y:d32} F3 0F 11 86 {client/cpi.move_stick:d32}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "client/cpi.move_stick": {
+      "comment": "ClientPlayerInput.data.movementStick (keen::float2, 8 bytes: x then y), captured from the fill's x store: 0x2b8 on 27054636 and later"
+    },
+    "client/cpi.move_stick_y": {
+      "comment": "its y, as the fill's y store writes it: cpi.move_stick + 4"
+    }
+  },
+  "features": {
+    "client.movement_input": {
+      "symbols": [
+        "client/InputDigital",
+        "@client/InputDigital.stick"
+      ],
+      "constants": [
+        "client/cpi.move_stick",
+        "client/cpi.move_stick_y"
+      ]
+    }
+  }
+}

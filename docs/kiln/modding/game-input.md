@@ -3,10 +3,14 @@
 `GameInput` (Kiln.Client, since Kiln 0.2.0-dev.31.30, mod API 0.2.28) reads the local player's game actions where the
 game client has already resolved its own input, and lets a mod press or release an action for one input sample. The
 player's own key bindings and controller work unchanged, the game's menus and chat are respected, and Kiln's own UI and
-an unfocused window stop it. Reference and rules: [../services/client-game-input.md](../services/client-game-input.md).
+an unfocused window stop it. Since 0.2.0-dev.33.18 a mod can also play inputs from its own code with
+[`GameInput.Play`](#play-inputs-from-code-since-020-dev3318): holds with a real release, a dodge in a direction, the hotbar
+slot, the weapon special, each with a result, and unfocused when it asks. Reference and rules:
+[../services/client-game-input.md](../services/client-game-input.md).
 
-> **Not checked in a real game yet.** It is a supported API on game client 26430625, covered by host tests, C# tests and
-> a read-only test of the game's code; a real game has not confirmed it. Tell us what you see.
+> **Not checked in a real game yet.** It is a supported API on the supported game clients, covered by host tests, C#
+> tests and read-only tests of the game's code; a real game has not confirmed it (plays, since 0.2.0-dev.33.18, least of
+> all). Tell us what you see.
 
 ## Hold to repeat light attacks, in about ten lines
 
@@ -66,6 +70,67 @@ Reads work from any thread and never throw: false (or a null `HeldItem`) where g
 last sample is older than 250 ms (a loading screen, the main menu). `HeldItem` (since 0.2.0-dev.32.17) is the game's own
 held item on your PC, any item, without asking the server; `Items.Get(id)` gives its name.
 
+## Play inputs from code (since 0.2.0-dev.33.18)
+
+`GameInput.Play()` gives a `GameInputPlayer`. Each call queues one step and answers with a `GameInputResult` when the
+game has it (or why not). What the game sees is what a real key held that long gives: a short press is a tap, a hold
+past the game's hold time adds its hold input, and letting go sends its release.
+
+```csharp
+using System.Numerics;
+using Kiln;
+
+public sealed class Combo : Mod
+{
+    // one player for the mod's life, kept in a field (a player nothing refers to is ended when it is collected); made at
+    // the first use where game input is available (a client with a local player), ended when the mod unloads
+    private GameInputPlayer? _player;
+    private GameInputPlayer? Player => _player ??= GameInput.Available ? GameInput.Play() : null;
+
+    // light, light, heavy: two taps, then a hold past 0.25 s and its release
+    public async Task LightLightHeavy()
+    {
+        if (Player is not { } p) return;
+        if (!(await p.Press(GameAction.PrimaryAttack)).Ok) return;  // refused: a menu open, no world ...
+        await Task.Delay(350);
+        if (!(await p.Press(GameAction.PrimaryAttack)).Ok) return;
+        await Task.Delay(350);
+        var heavy = p.Hold(GameAction.PrimaryAttack);
+        await Task.Delay(500);
+        _ = await p.Release(GameAction.PrimaryAttack);  // the hold's own answer says how it went
+        var result = await heavy;
+        if (!result.Ok) Log.Info($"the heavy attack did not play: {result.Reason}");
+    }
+
+    // a dodge backwards (the movement stick held back while dodge is down), then the weapon special
+    public async Task DodgeBackAndSpecial()
+    {
+        if (Player is not { } p) return;
+        var dodge = await p.Press(GameAction.Dodge, new Vector2(0f, -1f), samples: 2);
+        if (!dodge.Ok) Log.Info($"no dodge: {dodge.Reason}");
+        else if (await p.Press(GameAction.Special) is { Ok: false } special) Log.Info($"no special: {special.Reason}");
+    }
+
+    // the hotbar: slot 4 (0 is the first), or one slot on like a wheel notch
+    public async Task<bool> SlotFour() => Player is { } p && (await p.SelectSlot(3)).Ok;
+    public async Task<bool> NextSlot() => Player is { } p && (await p.StepSlot(1)).Ok;
+}
+```
+
+- **Results.** `result.Ok`, or `result.Refusal` and `result.Reason`: a closed gate (a menu, Kiln's UI), `NoPlayer` (no
+  world yet), `Unsupported` (this game build lacks it: the special's names, the stick or the hotbar's input), `Blocked`
+  (another mod's tool mode keeps that input), `Down` (a second hold of the same action: release it first), and more
+  ([the list](../services/client-game-input.md#plays-since-020-dev3318)).
+- **Nothing gets stuck.** Opening a menu, leaving the world, disposing the player or unloading your mod lets go of
+  everything it holds at once; so does dropping the player without disposing it, once .NET collects it. Keep it in a
+  field for as long as you use it.
+- **Answers arrive off the game's main thread**: `await` them; never `.Result` or `.Wait()` inside a handler.
+- **Unfocused, on purpose.** `GameInput.Play(GameInputOptions.WhileUnfocused)` (and
+  `GameInput.OnSample(handler, GameInputOptions.WhileUnfocused)`) keep working while the game window is not in front, for
+  automation a player starts on purpose. Menus, Kiln's UI and the main menu still stop it, and the keyboard itself is
+  never read unfocused. Not tried in a game yet: the game's code keeps sampling input in the background, but how often
+  it steps there was not measured.
+
 ## Good to know
 
 - Handlers and `whileHeld` run on the game's main thread about 60 times a second, inside the game's input step. Keep
@@ -73,7 +138,8 @@ held item on your PC, any item, without asking the server; `Items.Get(id)` gives
 - `Press` and `Release` work only inside the handler that got the sample. Handlers run in the order they subscribed;
   the later `Press` or `Release` of the same action wins.
 - Nothing runs while a game menu, the inventory, the map, the chat, Kiln's menu or a Kiln window has the input, or while
-  the game window is not in front. Reading still works there (the game's answer is "not held").
+  the game window is not in front (unless you asked for `GameInputOptions.WhileUnfocused`). Reading still works there (the
+  game's answer is "not held").
 - Multiplayer: the presses are the local player's own input and go to the host or server like the player's own; the
   server still decides. Each player's setting is their own; nothing needs syncing.
 - Test it: `GameInput` is client-only and has no Kiln.TestKit fake ([unit-tests.md](unit-tests.md)); keep the logic in

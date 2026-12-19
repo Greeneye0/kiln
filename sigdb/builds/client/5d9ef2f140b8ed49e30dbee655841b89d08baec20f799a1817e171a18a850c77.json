@@ -67,9 +67,9 @@
     }
   },
   "declared": {
-    "symbols": 2083,
-    "constants": 2185,
-    "features": 451
+    "symbols": 2084,
+    "constants": 2187,
+    "features": 452
   },
   "features": {
     "abilities.attributes": true,
@@ -123,6 +123,7 @@
     "client.game_input_sites": false,
     "client.input_observation": false,
     "client.local_player": true,
+    "client.movement_input": false,
     "client.skill_input_sites": false,
     "combat.action_speed": true,
     "combat.action_speed.client": true,
@@ -5044,6 +5045,27 @@
       },
       "features": {
         "items.client_moves": "static"
+      }
+    },
+    "client-movement": {
+      "level": "static",
+      "date": "2026-12-19",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@client/InputDigital.stick": "unresolved"
+      },
+      "constants": {
+        "client/cpi.move_stick": "unresolved",
+        "client/cpi.move_stick_y": "unresolved"
+      },
+      "features": {
+        "client.movement_input": "unresolved"
+      },
+      "unresolved": {
+        "@client/InputDigital.stick": "no match",
+        "client.movement_input": "needs client/InputDigital, @client/InputDigital.stick, client/cpi.move_stick, client/cpi.move_stick_y",
+        "client/cpi.move_stick": "0 captures, need 1",
+        "client/cpi.move_stick_y": "0 captures, need 1"
       }
     },
     "client-skill-input": {

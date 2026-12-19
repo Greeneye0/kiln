@@ -11,7 +11,7 @@ when the slot changes, writes data.actionbarSelectionAction (index, then the ver
 observation point sits after the sample and before the message, so a zero written there is the game's own "no selection
 input" for every binding.
 
-    KILN_ACTIONBAR_CLIENT_EXES=<26430625 copy>:...:<27093864 copy>:<27234833 copy> \\
+    KILN_ACTIONBAR_CLIENT_EXES=<26430625 copy>:...:<27234833 copy>:<27410447 copy> \\
         python3 -I -m unittest tools/sigport/tests/test_client_actionbar_input.py
 (any subset, in any order; each is matched to its build by its sha256)
 """
@@ -46,6 +46,10 @@ BUILDS = {
                (0x3B4321, 0x3B432E), 0x249570, (0x880C41, 0x880CDA, 0x880E1B)),
     27234833: ("598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6", 0x5AC, 0x3B4200, 0x3B43E8,
                (0x3B4481, 0x3B448E), 0x249570, (0x881031, 0x8810CA, 0x88120B)),
+    # since 0.2.0-dev.33.18 (plays' SELECT writes the same field): the same writer, read, stores and fill as 27234833;
+    # the client frame's three calls moved (static read, dev33/out/api-combat-input)
+    27410447: ("189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478", 0x5AC, 0x3B4200, 0x3B43E8,
+               (0x3B4481, 0x3B448E), 0x249570, (0x8810C1, 0x88115A, 0x88129B)),
 }
 
 
@@ -120,13 +124,13 @@ class ActionbarSignatures(unittest.TestCase):
     def setUpClass(cls):
         paths = [p for p in os.environ.get(ENV, "").split(":") if p]
         if not paths:
-            raise unittest.SkipTest(f"set {ENV} to read-only copies of enshrouded.exe 26430625 / 27054636 / 27063612 / 27093864")
+            raise unittest.SkipTest(f"set {ENV} to read-only copies of enshrouded.exe {' / '.join(map(str, BUILDS))}")
         cls.exes = {}
         for p in paths:
             sha = hashlib.sha256(Path(p).read_bytes()).hexdigest()
             build = next((b for b, v in BUILDS.items() if v[0] == sha), None)
             if build is None:
-                raise AssertionError(f"{p}: sha256 {sha} is none of the four client builds")
+                raise AssertionError(f"{p}: sha256 {sha} is none of the client builds this test knows")
             cls.exes[build] = Path(p)
 
     def each(self):

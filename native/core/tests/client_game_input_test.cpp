@@ -4,7 +4,10 @@
 // and the bow's draw, repeat timing, the samples (held, pressed edges, freshness, sessions), the subscribers (order,
 // gates, faults, unsubscribe from inside a callback, revoked owners), the stale press guard of the input message, the
 // lazy install and the refusals, the holds (v2: actions released after every subscriber, the action bar's selection input
-// zeroed; the action-bar capture's check and its row's reason), and torn-free reads from other threads. Run by test-client-game-input.sh (asan, tsan).
+// zeroed; the action-bar capture's check and its row's reason), v3's plays (the game mapper's hold, tap and release bits,
+// the weapon special, the movement stick, the action bar's selection, the results and every way a step ends, the
+// unfocused opt-in, the guard over plays) and torn-free reads from other threads. Run by test-client-game-input.sh (asan,
+// tsan).
 #include "services/client_game_input.h"
 
 #include "../../services/rules/tests/stubs/fake_game_types.h"
@@ -40,7 +43,7 @@ constexpr uint64_t B(int n) { return uint64_t{1} << n; }
 constexpr uint32_t A(int a) { return 1u << a; }
 enum { P = KILN_GAME_ACTION_PRIMARY_ATTACK, S = KILN_GAME_ACTION_SECONDARY_ATTACK, BL = KILN_GAME_ACTION_BLOCK,
        DO = KILN_GAME_ACTION_DODGE, JU = KILN_GAME_ACTION_JUMP, IN = KILN_GAME_ACTION_INTERACT,
-       SN = KILN_GAME_ACTION_SNEAK, SPR = KILN_GAME_ACTION_SPRINT };
+       SN = KILN_GAME_ACTION_SNEAK, SPR = KILN_GAME_ACTION_SPRINT, SP = KILN_GAME_ACTION_SPECIAL };
 
 gi::Layout layout() {
     gi::Layout l{};
@@ -223,7 +226,8 @@ void test_bits() {
     check(gi::decode(l, B(53)) == A(SPR) && gi::apply(l, 0, A(SPR), 0) == B(53) &&
               gi::apply(l, B(53) | B(55), 0, A(SPR)) == B(55) && gi::apply(l, B(53), A(SN), 0) == (B(53) | B(55)),
           "sprint: down and family are Sprint (53), nothing else; sneak and sprint press and release apart");
-    check(KILN_GAME_ACTION_SPRINT == 7 && KILN_GAME_ACTION_COUNT == 8, "sprint is appended (7), the count follows");
+    check(KILN_GAME_ACTION_SPRINT == 7 && KILN_GAME_ACTION_SPECIAL == 8 && KILN_GAME_ACTION_COUNT == 9,
+          "sprint (7) and special (8) are appended, the count follows");
     gi::Bits bad = kBits;
     bad.jump = 64;
     gi::Layout x{};
@@ -898,6 +902,883 @@ void test_step_register() {
     check(gi::step_of(r, 7) == 0 && gi::step_of(r, 16) == 0, "step: a register outside r8..r15 reads 0");
 }
 
+
+// ---- v3 plays ----
+constexpr uint32_t kStick = 0x2b8;  // client/cpi.move_stick (27054636 on; any free place in the fake record)
+gi::Bits play_bits() {
+    gi::Bits b = kBits;
+    b.special = 9;  // SpecialAbility, _Tap, _Hold (every supported client)
+    b.special_tap = 10;
+    b.special_hold = 11;
+    return b;
+}
+gi::Layout play_layout() {
+    gi::Layout l = layout();
+    gi::make_layout(play_bits(), &l);
+    l.stick = kStick;
+    return l;
+}
+gi::Install play_installer(gi::Layout* l, const char**) {
+    ++g_installs;
+    *l = play_layout();
+    return gi::Install::Bound;
+}
+void bound_play() {
+    fresh();
+    gi::actionbar_unbound(nullptr);
+    gi::stick_unbound(nullptr);
+    gi::set_installer(&play_installer);
+    KilnGameInputSample s{};
+    s.size = sizeof s;
+    gi::last(client(), &s, nullptr);  // installs
+    gi::publish_gate(kOpen);
+}
+void stick_of(float* xy) { std::memcpy(xy, g_game->record.data() + kStick, 8); }
+void set_stick(float x, float y) {
+    const float xy[2] = {x, y};
+    std::memcpy(g_game->record.data() + kStick, xy, 8);
+}
+// the input message of the sample just visited (the step it stamped), and of a later step (the writer skipped)
+void message_now() { gi::message(g_game->rec(), kPlayer, g_version, 3, kGame); }
+void message_later() { gi::message(g_game->rec(), kPlayer, g_version + 1, 3, kGame); }
+
+struct Done {
+    std::vector<KilnGameInputResult> results;
+    std::vector<intptr_t> tags;
+    std::vector<KilnGameInputStep> requeue;  // play_step from inside: queued on `play`
+    KilnHandle play = 0, unsubscribe = 0;
+};
+Done g_done;
+void KILN_CALL on_done(const KilnGameInputResult* r, void* user) {
+    g_done.results.push_back(*r);
+    g_done.tags.push_back(reinterpret_cast<intptr_t>(user));
+    if (g_done.unsubscribe) {
+        const KilnHandle h = g_done.unsubscribe;
+        g_done.unsubscribe = 0;
+        gi::unsubscribe(h);
+    }
+    if (!g_done.requeue.empty()) {
+        const KilnGameInputStep st = g_done.requeue.back();
+        g_done.requeue.pop_back();
+        KilnGameInputResult now{};
+        now.size = sizeof now;
+        gi::play_step(client(), g_done.play, &st, reinterpret_cast<void*>(intptr_t{99}), &now);
+    }
+}
+KilnGameInputStep step_of(uint32_t kind, uint32_t action, uint32_t samples = 0) {
+    KilnGameInputStep st{};
+    st.size = sizeof st;
+    st.kind = kind;
+    st.action = action;
+    st.samples = samples;
+    return st;
+}
+KilnGameInputStep with_stick(KilnGameInputStep st, float x, float y) {
+    st.flags |= KILN_GAME_STEP_STICK;
+    st.stick_x = x;
+    st.stick_y = y;
+    return st;
+}
+KilnGameInputStep select_of(int32_t slot, bool relative) {
+    KilnGameInputStep st = step_of(KILN_GAME_STEP_SELECT, 0);
+    st.slot = slot;
+    if (relative) st.flags |= KILN_GAME_STEP_RELATIVE;
+    return st;
+}
+KilnResult queue(KilnHandle h, const KilnGameInputStep& st, intptr_t tag = 0, KilnGameInputResult* out = nullptr) {
+    KilnGameInputResult now{};
+    now.size = sizeof now;
+    const KilnResult rc = gi::play_step(client(), h, &st, reinterpret_cast<void*>(tag), &now);
+    if (out) *out = now;
+    return rc;
+}
+KilnHandle new_play(uint32_t flags = 0, KilnOwner owner = kOwner) {
+    KilnHandle h = 0;
+    gi::play(client(), owner, flags, &on_done, &h);
+    return h;
+}
+std::string result_text(const KilnGameInputResult& r) {
+    return "status " + std::to_string(r.status) + " reason " + std::to_string(r.reason) + " gate " + std::to_string(r.gate) +
+           " flags " + std::to_string(r.flags) + " samples " + std::to_string(r.samples);
+}
+
+constexpr uint64_t kPrimaryDown = B(0) | B(51) | B(52);  // MainhandAction, RangedCombatShoot, RangedCombatShoot_Tap
+
+void test_play_layout() {
+    gi::Layout l{};
+    check(gi::make_layout(play_bits(), &l) && l.down[SP] == B(9) && l.family[SP] == (B(9) | B(10) | B(11)) &&
+              gi::decode(l, B(9)) == A(SP) && gi::decode(l, B(10)) == 0,
+          "special: SpecialAbility is held, its _Tap and _Hold are its family");
+    check(l.hold_bits[P] == B(2) && l.tap_bits[P] == B(1) && l.up_bits[P] == B(3) && l.hold_ns[P] == 250'000'000 &&
+              l.tap_ns[P] == 250'000'000,
+          "mapper: primary's Hold/Tap/Release are MainhandAction_Hold/_Tap/_Release, 0.25 s");
+    check(l.hold_bits[IN] == B(7) && l.tap_bits[IN] == B(6) && l.up_bits[IN] == 0 && l.hold_ns[IN] == 600'000'000 &&
+              l.hold_bits[SP] == B(11) && l.tap_bits[SP] == B(10) && l.tap_ns[SP] == 600'000'000,
+          "mapper: interact's and special's Hold/Tap, 0.6 s (the mapper's default)");
+    check(l.hold_bits[BL] == 0 && l.tap_bits[DO] == 0 && l.up_bits[JU] == 0, "mapper: the other actions are pressed only");
+    gi::Layout none{};
+    check(gi::make_layout(kBits, &none) && none.down[SP] == 0 && none.family[SP] == 0 && none.hold_bits[SP] == 0 &&
+              gi::decode(none, B(9)) == 0 && none.down[P] == kPrimaryDown,
+          "special: a build without its names has no bits for it, the rest as before");
+    gi::Bits half = play_bits();
+    half.special_hold = gi::kNoBit;
+    check(gi::make_layout(half, &none) && none.down[SP] == 0, "special: all three names or none");
+    // names: present on both reflections; a build without them still resolves (special stays kNoBit)
+    fake_types::present = true;
+    fake_types::use(fake_types::kNew);
+    gi::Bits cur{};
+    std::string missing;
+    check(gi::resolve_bits(fake_types::types(), &cur, &missing) && cur.special == 9 && cur.special_tap == 10 &&
+              cur.special_hold == 11,
+          "names: SpecialAbility 9, _Tap 10, _Hold 11");
+    static const std::vector<fake_types::Enum> kNoSpecial = {
+        {"keen::ecs::PlayerInputType", {{"MainhandAction", 0}, {"MainhandAction_Tap", 1}, {"MainhandAction_Hold", 2},
+                                        {"MainhandAction_Release", 3}, {"ContextualAction", 5}, {"ContextualAction_Tap", 6},
+                                        {"ContextualAction_Hold", 7}, {"Block", 30}, {"Evade", 31}, {"Jump", 32},
+                                        {"RangedCombatArm", 51}, {"RangedCombatShoot", 52}, {"RangedCombatShoot_Tap", 53},
+                                        {"Sprint", 54}, {"Sneak", 56}}},
+    };
+    fake_types::use(kNoSpecial);
+    gi::Bits old{};
+    missing.clear();
+    check(gi::resolve_bits(fake_types::types(), &old, &missing) && missing.empty() && old.special == gi::kNoBit &&
+              old.sneak == 56,
+          "names: a build without SpecialAbility keeps game input on (special has no bits)", missing);
+    fake_types::use(fake_types::kOld);
+}
+
+void test_stick_layout() {
+    const char* why = nullptr;
+    check(gi::stick_layout(0x2b8, 0x2bc, 0x2b8, 8, 1544, &why) == 0x2b8, "stick: the capture is the reflection");
+    check(gi::stick_layout(0, 4, 0x2b8, 8, 1544, &why) == 0 && std::string(why).find("missing") != std::string::npos,
+          "stick: no capture", why);
+    check(gi::stick_layout(0x2b8, 0x2c0, 0x2b8, 8, 1544, &why) == 0 && std::string(why).find("disagree") != std::string::npos,
+          "stick: y is not the float after x", why);
+    check(gi::stick_layout(0x2b8, 0x2bc, 0, 8, 1544, &why) == 0 && std::string(why).find("no keen::ecs") != std::string::npos,
+          "stick: no reflected field", why);
+    check(gi::stick_layout(0x2b8, 0x2bc, 0x2c0, 8, 1544, &why) == 0 && std::string(why).find("not this build") != std::string::npos,
+          "stick: the capture is not the reflection", why);
+    check(gi::stick_layout(0x2b8, 0x2bc, 0x2b8, 12, 1544, &why) == 0 && std::string(why).find("8 bytes") != std::string::npos,
+          "stick: not a float2", why);
+    check(gi::stick_layout(0x2b8, 0x2bc, 0x2b8, 8, 0x2bc, &why) == 0 && std::string(why).find("outside") != std::string::npos,
+          "stick: outside the record", why);
+    // the row's reason, as the action bar's: the sigdb part, then the first use's check
+    fresh();
+    gi::set_installer(&installer);
+    check(!gi::stick_usable(&why) && std::string(why).find("client.movement_input") != std::string::npos,
+          "stick: unusable without sigdb client.movement_input", why);
+    gi::stick_unbound(nullptr);
+    check(gi::stick_usable(&why), "stick: usable once sigdb has it (before the first use)");
+    KilnGameInputSample s{};
+    s.size = sizeof s;
+    gi::last(client(), &s, nullptr);  // bound with layout(): no stick offset
+    check(!gi::stick_usable(&why) && std::string(why).find("not checked") != std::string::npos,
+          "stick: bound without the offset: unusable", why);
+    gi::stick_refused("the capture is not the reflection (a test)");
+    check(!gi::stick_usable(&why) && std::string(why) == "the capture is not the reflection (a test)",
+          "stick: the first use's reason", why);
+}
+
+void test_play_refusals() {
+    bound_play();
+    g_done = Done{};
+    KilnHandle h = 0;
+    check(gi::play(client(), kOwner, 0, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT, "play: needs done");
+    check(gi::play(client(), kOwner, 2, &on_done, &h) == KILN_ERR_INVALID_ARGUMENT, "play: an unknown flag");
+    check(gi::play(client(), 0, 0, &on_done, &h) == KILN_ERR_INVALID_ARGUMENT, "play: owner 0");
+    check(gi::subscribe2(client(), kOwner, 4, &on_sample, nullptr, &h) == KILN_ERR_INVALID_ARGUMENT,
+          "subscribe2: an unknown flag");
+    g_revoked = true;
+    check(gi::play(client(), kOwner, 0, &on_done, &h) == KILN_ERR_REVOKED, "play: a revoked owner");
+    g_revoked = false;
+    const gi::Env server{false, true, 3, &alive};
+    check(gi::play(server, kOwner, 0, &on_done, &h) == KILN_ERR_UNAVAILABLE, "play: a server has none");
+    const KilnHandle play = new_play();
+    check(play != 0, "play: a handle");
+    KilnGameInputResult now{};
+    // arguments
+    auto bad = [&](KilnGameInputStep st, const char* what) {
+        check(queue(play, st) == KILN_ERR_INVALID_ARGUMENT, what);
+    };
+    KilnGameInputStep st = step_of(KILN_GAME_STEP_PRESS, P);
+    st.size = 16;
+    bad(st, "step: short");
+    bad(step_of(0, P), "step: kind 0");
+    bad(step_of(5, P), "step: an unknown kind");
+    bad(step_of(KILN_GAME_STEP_PRESS, KILN_GAME_ACTION_COUNT), "step: an unknown action");
+    bad(step_of(KILN_GAME_STEP_PRESS, P, KILN_GAME_PLAY_MAX_SAMPLES + 1), "step: too many samples");
+    bad(step_of(KILN_GAME_STEP_HOLD, P, 3), "step: a hold has no samples");
+    bad(step_of(KILN_GAME_STEP_RELEASE, P, 1), "step: a release has no samples");
+    bad(with_stick(step_of(KILN_GAME_STEP_RELEASE, DO), 1, 0), "step: a release has no stick");
+    bad(with_stick(step_of(KILN_GAME_STEP_PRESS, DO), 1.5f, 0), "step: a stick past 1");
+    bad(with_stick(step_of(KILN_GAME_STEP_PRESS, DO), std::numeric_limits<float>::quiet_NaN(), 0), "step: a NaN stick");
+    st = step_of(KILN_GAME_STEP_PRESS, DO);
+    st.stick_x = 1;
+    bad(st, "step: a stick without the flag");
+    st = step_of(KILN_GAME_STEP_PRESS, P);
+    st.flags = 8;
+    bad(st, "step: an unknown flag");
+    st = step_of(KILN_GAME_STEP_PRESS, P);
+    st.slot = 1;
+    bad(st, "step: a slot on a press");
+    bad(select_of(128, false), "select: an absolute slot past 127");
+    bad(select_of(-1, false), "select: a negative absolute slot");
+    bad(select_of(0, true), "select: a relative step of 0");
+    bad(select_of(-129, true), "select: a relative step past -128");
+    st = select_of(1, false);
+    st.action = 1;
+    bad(st, "select: no action");
+    KilnGameInputStep ok = step_of(KILN_GAME_STEP_PRESS, P);
+    check(gi::play_step(client(), play, &ok, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT, "step: out_now NULL");
+    now = {};
+    now.size = 8;
+    check(gi::play_step(client(), play, &ok, nullptr, &now) == KILN_ERR_INVALID_ARGUMENT, "step: out_now short");
+    check(queue(12345, ok) == KILN_ERR_NOT_FOUND, "step: not a play");
+    KilnHandle sub = 0;
+    Seen seen;
+    gi::subscribe(client(), kOwner, &on_sample, &seen, &sub);
+    check(queue(sub, ok) == KILN_ERR_NOT_FOUND, "step: a subscription is not a play");
+    now.size = sizeof now;
+    check(gi::play_step(server, play, &ok, nullptr, &now) == KILN_ERR_UNAVAILABLE, "step: a server has none");
+    // refused at once (no done for these)
+    check(queue(play, ok, 1, &now) == KILN_OK && now.status == KILN_GAME_RESULT_REFUSED &&
+              now.reason == KILN_GAME_REFUSED_NO_PLAYER && now.gate == KILN_GAME_INPUT_GATE_OPEN,
+          "step: no sample of the session yet: NO_PLAYER at once", result_text(now));
+    visit();
+    check(queue(play, ok, 1, &now) == KILN_OK && now.status == KILN_GAME_RESULT_QUEUED, "step: queued",
+          result_text(now));
+    g_live = 4;
+    check(queue(play, ok, 1, &now) == KILN_OK && now.reason == KILN_GAME_REFUSED_NO_PLAYER,
+          "step: the samples are another session's: NO_PLAYER");
+    g_live = 3;
+    for (uint32_t i = 1; i < KILN_GAME_PLAY_MAX_STEPS; ++i) queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 2);
+    check(queue(play, ok, 3, &now) == KILN_ERR_BUFFER_TOO_SMALL, "step: KILN_GAME_PLAY_MAX_STEPS unfinished steps");
+    check(g_done.results.empty(), "step: nothing decided yet");
+    gi::unsubscribe(play);
+    check(g_done.results.size() == KILN_GAME_PLAY_MAX_STEPS && g_done.results[0].reason == KILN_GAME_REFUSED_ENDED &&
+              g_done.results[0].status == KILN_GAME_RESULT_REFUSED && g_done.tags[0] == 1 && g_done.tags[1] == 2,
+          "unsubscribe: every unfinished step is ENDED, in order, before it returns");
+    check(queue(play, ok) == KILN_ERR_NOT_FOUND, "step: an ended play");
+    // not on this build
+    bound();  // layout(): no special, no stick
+    gi::stick_unbound(nullptr);
+    visit();
+    const KilnHandle p2 = new_play();
+    check(queue(p2, step_of(KILN_GAME_STEP_PRESS, SP), 0, &now) == KILN_OK && now.reason == KILN_GAME_REFUSED_UNSUPPORTED,
+          "special: a build without its names: UNSUPPORTED at once", result_text(now));
+    check(queue(p2, with_stick(step_of(KILN_GAME_STEP_PRESS, DO), 1, 0), 0, &now) == KILN_OK &&
+              now.reason == KILN_GAME_REFUSED_UNSUPPORTED,
+          "stick: bound without its offset: UNSUPPORTED at once", result_text(now));
+    gi::actionbar_refused("no action bar here (a test)");
+    check(queue(p2, select_of(1, false), 0, &now) == KILN_OK && now.reason == KILN_GAME_REFUSED_UNSUPPORTED,
+          "select: without the action bar: UNSUPPORTED at once", result_text(now));
+    check(gi::stats().refused == 3, "stats: refusals counted");
+}
+
+void test_play_press() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    const KilnHandle play = new_play();
+    KilnGameInputResult now{};
+    queue(play, step_of(KILN_GAME_STEP_PRESS, P), 7, &now);
+    const uint32_t first = g_version + 1;
+    visit();
+    check(g_game->digital() == kPrimaryDown, "press: down, as a real key: MainhandAction + RangedCombatShoot (+ _Tap)",
+          hex(g_game->digital()));
+    message_now();
+    check(g_done.results.empty(), "press: still down: no result");
+    advance_ms(16);
+    g_game->set_digital(0);  // the game's own sample of the next step
+    visit();
+    check(g_game->digital() == (B(1) | B(3)), "press: up after 16 ms: MainhandAction_Tap and _Release, the down bits gone",
+          hex(g_game->digital()));
+    check(g_done.results.empty(), "press: decided at the input message");
+    message_now();
+    check(g_done.results.size() == 1 && g_done.results[0].status == KILN_GAME_RESULT_ACCEPTED && !g_done.results[0].flags &&
+              g_done.results[0].samples == 2 && g_done.results[0].first_step == first &&
+              g_done.results[0].last_step == g_version && g_done.tags[0] == 7 && g_done.results[0].first_sequence &&
+              g_done.results[0].last_sequence == g_done.results[0].first_sequence + 1,
+          "press: ACCEPTED, checked at the message, two samples", g_done.results.empty() ? "" : result_text(g_done.results[0]));
+    g_game->set_digital(B(30));
+    visit();
+    check(g_game->digital() == B(30), "press: over: the game's sample stands");
+    // a longer press: no tap past 0.25 s, the Hold bit after it
+    g_done = Done{};
+    queue(play, step_of(KILN_GAME_STEP_PRESS, P, 20));
+    for (int i = 0; i < 20; ++i) {
+        g_game->set_digital(0);
+        visit();
+        advance_ms(16);
+    }
+    check(g_game->digital() == (kPrimaryDown | B(2)), "press: down past 0.25 s: MainhandAction_Hold too",
+          hex(g_game->digital()));
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == B(3), "press: up after 0.32 s: _Release, no _Tap", hex(g_game->digital()));
+    message_now();
+    check(g_done.results.size() == 1 && g_done.results[0].samples == 21, "press: 20 down samples and the up one");
+    // presses of one action run one after the other, each with its up sample
+    g_done = Done{};
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 1);
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 2);
+    std::vector<uint64_t> words;
+    for (int i = 0; i < 4; ++i) {
+        g_game->set_digital(0);
+        visit();
+        words.push_back(g_game->digital());
+        message_now();
+    }
+    check(words == std::vector<uint64_t>{B(32), 0, B(32), 0} && g_done.results.size() == 2 && g_done.tags[0] == 1 &&
+              g_done.tags[1] == 2,
+          "press: two presses of jump: down, up, down, up, in order");
+    // different actions run side by side
+    g_done = Done{};
+    queue(play, step_of(KILN_GAME_STEP_PRESS, BL, 2), 1);
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 2);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == (B(30) | B(32)), "press: block and jump at the same sample", hex(g_game->digital()));
+    message_now();
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == B(30), "press: jump up, block still down", hex(g_game->digital()));
+    message_now();
+    check(g_done.results.size() == 1 && g_done.tags[0] == 2, "press: jump decided first");
+    gi::unsubscribe(play);
+}
+
+void test_play_hold() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    const KilnHandle play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P), 1);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == kPrimaryDown, "hold: down", hex(g_game->digital()));
+    message_now();
+    check(g_done.results.empty(), "hold: no result while held");
+    for (int i = 0; i < 5; ++i) {
+        advance_ms(60);
+        g_game->set_digital(0);
+        visit();
+        message_now();
+    }
+    check(g_game->digital() == (kPrimaryDown | B(2)), "hold: past 0.25 s the game's MainhandAction_Hold",
+          hex(g_game->digital()));
+    KilnGameInputResult now{};
+    queue(play, step_of(KILN_GAME_STEP_PRESS, P), 3, &now);
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    check(g_done.results.size() == 1 && g_done.results[0].reason == KILN_GAME_REFUSED_DOWN && g_done.tags[0] == 3 &&
+              g_game->digital() == (kPrimaryDown | B(2)),
+          "hold: a press of the held action: DOWN, the hold goes on");
+    g_done = Done{};
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 2);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == B(3), "release: up: _Release, no _Tap after 0.3 s", hex(g_game->digital()));
+    message_now();
+    check(g_done.results.size() == 2 && g_done.tags[0] == 1 && g_done.tags[1] == 2 &&
+              g_done.results[0].status == KILN_GAME_RESULT_ACCEPTED && g_done.results[0].samples == 8 &&
+              g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED && g_done.results[1].samples == 1,
+          "release: the hold (7 down samples and the up one) and the release are ACCEPTED");
+    g_done = Done{};
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, P), 4);
+    g_game->set_digital(0);
+    visit();
+    check(g_done.results.size() == 1 && g_done.results[0].reason == KILN_GAME_REFUSED_NOT_DOWN && g_game->digital() == 0,
+          "release: nothing held: NOT_DOWN, nothing written");
+    // a short hold of interact: _Tap at the up sample; a long one: _Hold while down
+    g_done = Done{};
+    queue(play, step_of(KILN_GAME_STEP_HOLD, IN));
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, IN));
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == B(5), "interact: down: ContextualAction");
+    advance_ms(100);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == B(6), "interact: up after 0.1 s: ContextualAction_Tap", hex(g_game->digital()));
+    queue(play, step_of(KILN_GAME_STEP_HOLD, IN));
+    g_game->set_digital(0);
+    visit();
+    advance_ms(700);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == (B(5) | B(7)), "interact: down past 0.6 s: ContextualAction_Hold", hex(g_game->digital()));
+    gi::unsubscribe(play);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == 0, "hold: unsubscribe lets it go: nothing written after");
+    // the special: SpecialAbility down, _Tap at a short press, _Hold past 0.6 s
+    const KilnHandle sp = new_play();
+    queue(sp, step_of(KILN_GAME_STEP_PRESS, SP));
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == B(9), "special: down: SpecialAbility", hex(g_game->digital()));
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == B(10), "special: up: SpecialAbility_Tap", hex(g_game->digital()));
+    queue(sp, step_of(KILN_GAME_STEP_HOLD, SP));
+    g_game->set_digital(0);
+    visit();
+    advance_ms(650);
+    g_game->set_digital(B(9));  // the player holds it too: still the play's
+    visit();
+    check(g_game->digital() == (B(9) | B(11)), "special: held past 0.6 s: SpecialAbility_Hold", hex(g_game->digital()));
+    gi::unsubscribe(sp);
+}
+
+void test_play_stick() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    const KilnHandle play = new_play();
+    queue(play, with_stick(step_of(KILN_GAME_STEP_PRESS, DO, 2), -1.0f, 0.0f), 1);
+    float xy[2] = {};
+    set_stick(0.0f, 1.0f);  // the player walks forward (the game's fill)
+    visit();
+    stick_of(xy);
+    check(g_game->digital() == B(31) && xy[0] == -1.0f && xy[1] == 0.0f, "stick: dodge with the stick left");
+    message_now();
+    set_stick(0.0f, 1.0f);
+    g_game->set_digital(0);
+    visit();
+    stick_of(xy);
+    check(g_game->digital() == B(31) && xy[0] == -1.0f && xy[1] == 0.0f, "stick: written at every down sample");
+    message_now();
+    set_stick(0.0f, 1.0f);
+    g_game->set_digital(0);
+    visit();
+    stick_of(xy);
+    check(g_game->digital() == 0 && xy[0] == 0.0f && xy[1] == 1.0f, "stick: the up sample keeps the game's stick");
+    message_now();
+    check(g_done.results.size() == 1 && g_done.results[0].status == KILN_GAME_RESULT_ACCEPTED, "stick: accepted");
+    // a later step's stick wins
+    queue(play, with_stick(step_of(KILN_GAME_STEP_HOLD, SPR), 0.0f, 1.0f));
+    queue(play, with_stick(step_of(KILN_GAME_STEP_PRESS, DO), 1.0f, 0.0f));
+    set_stick(0, 0);
+    g_game->set_digital(0);
+    visit();
+    stick_of(xy);
+    check(g_game->digital() == (B(53) | B(31)) && xy[0] == 1.0f && xy[1] == 0.0f, "stick: the later step's stick");
+    // the guard: the game skips its writer for a step: Kiln's down bits and stick come back out of that message
+    message_now();
+    message_later();
+    stick_of(xy);
+    check(g_game->digital() == 0 && xy[0] == 0.0f && xy[1] == 0.0f,
+          "guard: a skipped writer: the play's bits and stick taken back", hex(g_game->digital()));
+    g_done = Done{};
+    set_stick(0, 0);
+    g_game->set_digital(0);
+    visit();
+    check(g_done.results.size() == 2 && g_done.results[0].reason == KILN_GAME_REFUSED_SKIPPED &&
+              g_done.results[1].reason == KILN_GAME_REFUSED_SKIPPED && g_game->digital() == 0,
+          "guard: the steps that were down end SKIPPED (the game saw them go up)",
+          g_done.results.empty() ? "" : result_text(g_done.results[0]));
+    gi::unsubscribe(play);
+}
+
+void test_play_select() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    const KilnHandle play = new_play();
+    queue(play, select_of(3, false), 1);
+    visit();
+    check(g_game->record[0x5a4] == 1 && g_game->record[0x5a5] == 3, "select: an absolute slot, as a slot key");
+    message_now();
+    check(g_done.results.size() == 1 && g_done.results[0].status == KILN_GAME_RESULT_ACCEPTED && g_done.results[0].samples == 1,
+          "select: accepted at the message");
+    g_game->select(0, 0);
+    visit();
+    check(g_game->selection_zero(), "select: one sample only");
+    queue(play, select_of(-1, true), 2);
+    visit();
+    check(g_game->record[0x5a4] == 0 && g_game->record[0x5a5] == 0xff, "select: a relative step, as a wheel notch");
+    message_later();  // the writer skipped: the selection comes out (no second step)
+    check(g_game->selection_zero(), "guard: a skipped writer: the selection is zeroed");
+    visit();  // the next sample decides it, unchecked
+    check(g_done.results.size() == 2 && (g_done.results[1].flags & KILN_GAME_RESULT_UNCHECKED), "select: decided unchecked");
+    // a Kiln hold of the action bar wins
+    KilnGameInputHold bar{sizeof(KilnGameInputHold), KILN_GAME_HOLD_ACTIONBAR, 0, 0};
+    KilnHandle h = 0;
+    gi::hold(client(), kOther, &bar, &h);
+    g_done = Done{};
+    queue(play, select_of(2, false), 3);
+    g_game->select(1, 5);
+    visit();
+    check(g_game->selection_zero() && g_done.results.size() == 1 && g_done.results[0].reason == KILN_GAME_REFUSED_BLOCKED,
+          "select: the action bar held by a hold: BLOCKED");
+    gi::unsubscribe(h);
+    gi::unsubscribe(play);
+}
+
+// Two plays of one action are two keys bound to it: down wins over the other's up sample, which is refused CHANGED.
+void test_play_two() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    for (int order = 0; order < 2; ++order) {  // the holding play's slot first, then the pressing play's first
+        g_done = Done{};
+        KilnHandle first = new_play(), second = new_play();
+        const KilnHandle holder = order ? second : first, presser = order ? first : second;
+        const std::string tag = order ? " (presser first)" : " (holder first)";
+        queue(holder, step_of(KILN_GAME_STEP_HOLD, P), 1);
+        queue(presser, step_of(KILN_GAME_STEP_PRESS, P), 2);
+        g_game->set_digital(0);
+        visit();
+        check(g_game->digital() == kPrimaryDown, ("two: both down" + tag).c_str(), hex(g_game->digital()));
+        message_now();
+        advance_ms(16);
+        g_game->set_digital(0);
+        visit();
+        check(g_game->digital() == kPrimaryDown, ("two: the press's up sample writes nothing: the hold keeps it down" + tag).c_str(),
+              hex(g_game->digital()));
+        check(g_done.results.size() == 1 && g_done.tags[0] == 2 && g_done.results[0].status == KILN_GAME_RESULT_REFUSED &&
+                  g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED,
+              ("two: the press is refused CHANGED at once" + tag).c_str(),
+              g_done.results.empty() ? "" : result_text(g_done.results[0]));
+        message_now();
+        check(g_done.results.size() == 1, ("two: the hold goes on" + tag).c_str());
+        queue(holder, step_of(KILN_GAME_STEP_RELEASE, P), 3);
+        g_game->set_digital(0);
+        visit();
+        check(g_game->digital() == (B(1) | B(3)), ("two: the hold's release: up, as one key" + tag).c_str(), hex(g_game->digital()));
+        message_now();
+        check(g_done.results.size() == 3 && g_done.tags[1] == 1 && g_done.tags[2] == 3 &&
+                  g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED && g_done.results[2].status == KILN_GAME_RESULT_ACCEPTED,
+              ("two: the hold and its release ACCEPTED" + tag).c_str());
+        gi::unsubscribe(first);
+        gi::unsubscribe(second);
+    }
+    // two holds: down while either is; each adds its own hold bits; the first let go is CHANGED, the last ACCEPTED
+    g_done = Done{};
+    const KilnHandle a = new_play(), b = new_play();
+    queue(a, step_of(KILN_GAME_STEP_HOLD, P), 1);
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    advance_ms(300);
+    queue(b, step_of(KILN_GAME_STEP_HOLD, P), 2);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == (kPrimaryDown | B(2)), "two holds: the older one's MainhandAction_Hold stays",
+          hex(g_game->digital()));
+    message_now();
+    queue(a, step_of(KILN_GAME_STEP_RELEASE, P), 3);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == kPrimaryDown, "two holds: one let go, the other keeps it down (its own bits only)",
+          hex(g_game->digital()));
+    check(g_done.results.size() == 2 && g_done.tags[0] == 1 && g_done.tags[1] == 3 &&
+              g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED && g_done.results[1].reason == KILN_GAME_REFUSED_CHANGED,
+          "two holds: the hold let go and its release: CHANGED (the game saw no release)");
+    queue(b, step_of(KILN_GAME_STEP_RELEASE, P), 4);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == (B(1) | B(3)), "two holds: the last let go: up", hex(g_game->digital()));
+    message_now();
+    check(g_done.results.size() == 4 && g_done.results[2].status == KILN_GAME_RESULT_ACCEPTED &&
+              g_done.results[3].status == KILN_GAME_RESULT_ACCEPTED,
+          "two holds: the last hold and its release ACCEPTED");
+    // two selections at one sample: the later play's is written, the other's CHANGED
+    g_done = Done{};
+    queue(a, select_of(1, false), 5);
+    queue(b, select_of(4, false), 6);
+    g_game->select(0, 0);
+    visit();
+    check(g_game->record[0x5a4] == 1 && g_game->record[0x5a5] == 4, "two selects: the later play's slot");
+    check(g_done.results.size() == 1 && g_done.tags[0] == 5 && g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED,
+          "two selects: the replaced one CHANGED at once");
+    message_now();
+    check(g_done.results.size() == 2 && g_done.tags[1] == 6 && g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED,
+          "two selects: the written one ACCEPTED");
+    // the guard: a play's down action the game's own sample already had is still the play's: a skipped writer ends it
+    g_done = Done{};
+    queue(a, step_of(KILN_GAME_STEP_HOLD, P), 7);
+    g_game->set_digital(kPrimaryDown);  // the player holds it too
+    visit();
+    check(g_game->digital() == kPrimaryDown, "guard: the play's bits are the game's own here");
+    message_now();
+    message_later();
+    check(g_game->digital() == kPrimaryDown, "guard: nothing of Kiln's to take back");
+    g_game->set_digital(0);
+    visit();
+    check(g_done.results.size() == 1 && g_done.tags[0] == 7 && g_done.results[0].reason == KILN_GAME_REFUSED_SKIPPED,
+          "guard: the hold still ends SKIPPED", g_done.results.empty() ? "" : result_text(g_done.results[0]));
+    gi::unsubscribe(a);
+    gi::unsubscribe(b);
+}
+
+void test_play_gates() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    const KilnHandle play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, BL), 1);
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU, 5), 2);
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 3);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == (B(30) | B(32)), "gates: open: written");
+    message_now();
+    gi::publish_gate({true, true, 5, false, true});  // the map
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == 0 && g_done.results.size() == 3 && g_done.results[0].reason == KILN_GAME_REFUSED_GATE &&
+              g_done.results[0].gate == KILN_GAME_INPUT_GATE_GAME_MENU && g_done.results[2].reason == KILN_GAME_REFUSED_GATE &&
+              g_done.tags[0] == 1 && g_done.tags[2] == 3,
+          "gates: a game menu: every step GATE (and which), nothing written, nothing stuck");
+    gi::publish_gate(kOpen);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == 0, "gates: open again: nothing comes back");
+    // unfocused: only what asked for it
+    g_done = Done{};
+    const KilnHandle bg = new_play(KILN_GAME_INPUT_WHILE_UNFOCUSED);
+    Seen plain, flagged;
+    KilnHandle s1 = 0, s2 = 0, r1 = 0, hh = 0;
+    gi::subscribe(client(), kOwner, &on_sample, &plain, &s1);
+    gi::subscribe2(client(), kOwner, KILN_GAME_INPUT_WHILE_UNFOCUSED, &on_sample, &flagged, &s2);
+    gi::repeat(client(), kOwner, S, 100, &cond, nullptr, &r1);
+    KilnGameInputHold rel{sizeof(KilnGameInputHold), 0, A(BL), 0};
+    gi::hold(client(), kOwner, &rel, &hh);
+    queue(play, step_of(KILN_GAME_STEP_HOLD, SN), 4);
+    queue(bg, step_of(KILN_GAME_STEP_HOLD, SPR), 5);
+    gi::publish_gate({true, true, gi::kHudInGame, false, false});
+    g_game->set_digital(B(30));  // the player blocks
+    visit();
+    check(g_game->digital() == (B(30) | B(53)), "unfocused: the flagged play's sprint; no repeat, no hold, no plain play",
+          hex(g_game->digital()));
+    check(plain.samples.empty() && flagged.samples.size() == 1 && flagged.samples[0].gate == KILN_GAME_INPUT_GATE_UNFOCUSED,
+          "unfocused: only the flagged subscriber is asked, and told the gate");
+    check(g_done.results.size() == 1 && g_done.tags[0] == 4 && g_done.results[0].reason == KILN_GAME_REFUSED_GATE &&
+              g_done.results[0].gate == KILN_GAME_INPUT_GATE_UNFOCUSED,
+          "unfocused: the plain play's step: GATE UNFOCUSED");
+    message_now();
+    gi::publish_gate({true, false, gi::kHudInGame, false, false});  // not playing (and unfocused)
+    g_done = Done{};
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == 0 && g_done.results.size() == 1 && g_done.results[0].reason == KILN_GAME_REFUSED_GATE &&
+              g_done.results[0].gate == KILN_GAME_INPUT_GATE_NOT_PLAYING && flagged.samples.size() == 1,
+          "unfocused: every other gate still closes the flagged ones");
+    gi::publish_gate({true, true, gi::kHudInGame, false, false});
+    gi::unsubscribe(s2);
+    gi::unsubscribe(bg);
+    flagged.samples.clear();
+    g_game->set_digital(0);
+    visit();
+    check(plain.samples.empty() && g_game->digital() == 0, "unfocused: nobody flagged: as before (nobody asked)");
+    gi::publish_gate(kOpen);
+    g_game->set_digital(0);
+    visit();
+    check(plain.samples.size() == 1 && g_game->digital() == B(50), "focused again: the plain subscriber and the repeat",
+          hex(g_game->digital()));
+    // a hold's release wins over a play: BLOCKED
+    g_done = Done{};
+    queue(play, step_of(KILN_GAME_STEP_PRESS, BL), 6);
+    g_game->set_digital(0);
+    visit();
+    check(g_done.results.size() == 1 && g_done.results[0].reason == KILN_GAME_REFUSED_BLOCKED, "hold: a released action: BLOCKED");
+    gi::unsubscribe(s1);
+    gi::unsubscribe(r1);
+    gi::unsubscribe(hh);
+    gi::unsubscribe(play);
+    // a hold that starts releasing an action at the sample a play lets go of it: the hold wins there too, no release bits
+    g_done = Done{};
+    const KilnHandle rp = new_play();
+    queue(rp, step_of(KILN_GAME_STEP_HOLD, P), 7);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == kPrimaryDown, "hold: the play's primary down", hex(g_game->digital()));
+    message_now();
+    advance_ms(16);
+    queue(rp, step_of(KILN_GAME_STEP_RELEASE, P), 8);
+    KilnGameInputHold relp{sizeof(KilnGameInputHold), 0, A(P), 0};
+    KilnHandle hp = 0;
+    gi::hold(client(), kOther, &relp, &hp);
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == 0 && g_done.results.size() == 2 && g_done.tags[0] == 7 && g_done.tags[1] == 8 &&
+              g_done.results[0].reason == KILN_GAME_REFUSED_BLOCKED && g_done.results[1].reason == KILN_GAME_REFUSED_BLOCKED,
+          "hold: a play's release of an action a hold releases: nothing written, the hold and the release BLOCKED",
+          hex(g_game->digital()));
+    gi::unsubscribe(hp);
+    gi::unsubscribe(rp);
+}
+
+int g_guard_calls = 0;
+bool fault_guard(KilnGameInputDoneFn, const KilnGameInputResult*, void*) {
+    ++g_guard_calls;
+    return false;
+}
+
+void test_play_results() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    KilnHandle play = new_play();
+    // CHANGED: the record is not what Kiln wrote when the message copies it
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 1);
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    g_game->set_digital(0);
+    visit();
+    g_game->set_digital(B(32));  // something wrote jump down again before the message
+    message_now();
+    check(g_done.results.size() == 1 && g_done.results[0].status == KILN_GAME_RESULT_REFUSED &&
+              g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED,
+          "results: the message copied another word: CHANGED");
+    // UNCHECKED: no message of that sample, the next sample decides
+    g_done = Done{};
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 2);
+    g_game->set_digital(0);
+    visit();
+    g_game->set_digital(0);
+    visit();
+    message_later();  // a message of another step: not this sample's
+    check(g_done.results.empty(), "results: another step's message checks nothing");
+    g_game->set_digital(0);
+    visit();
+    check(g_done.results.size() == 1 && g_done.results[0].status == KILN_GAME_RESULT_ACCEPTED &&
+              (g_done.results[0].flags & KILN_GAME_RESULT_UNCHECKED),
+          "results: no message of its sample: ACCEPTED, UNCHECKED");
+    // a new local player: NO_PLAYER; the session ends: WORLD_ENDED
+    g_done = Done{};
+    queue(play, step_of(KILN_GAME_STEP_HOLD, BL), 3);
+    g_game->set_digital(0);
+    visit();
+    gi::observe({g_game->rec(), g_game->in(), g_game->w(), kPlayer + 1, 3, ++g_version}, kGame);
+    check(g_done.results.size() == 1 && g_done.results[0].reason == KILN_GAME_REFUSED_NO_PLAYER, "results: a new player: NO_PLAYER");
+    g_done = Done{};
+    visit();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, BL), 4);
+    g_game->set_digital(0);
+    visit();
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 5);
+    gi::session_ended(3);
+    check(g_done.results.size() == 2 && g_done.results[0].reason == KILN_GAME_REFUSED_WORLD_ENDED &&
+              g_done.results[1].reason == KILN_GAME_REFUSED_WORLD_ENDED &&
+              g_done.results[0].gate == KILN_GAME_INPUT_GATE_NOT_PLAYING,
+          "results: the session ends: every step WORLD_ENDED");
+    // a revoked owner: no calls
+    bound_play();
+    g_done = Done{};
+    visit();
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, BL), 6);
+    visit();
+    gi::owner_gone(kOwner);
+    check(g_done.results.empty() && gi::subscriptions_for_tests() == 0, "results: a revoked owner's play ends without calls");
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == 0, "results: and its hold is let go");
+    // a faulting done: the play ends without further calls
+    play = new_play();
+    gi::set_done_guard(&fault_guard);
+    g_guard_calls = 0;
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, BL), 7);
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, JU), 8);
+    queue(play, step_of(KILN_GAME_STEP_PRESS, JU), 9);
+    visit();
+    check(g_guard_calls == 1 && gi::subscriptions_for_tests() == 0 && gi::stats().sub_faults == 1,
+          "results: a faulting done ends its play, once");
+    gi::set_done_guard(nullptr);
+    // a faulted write: this sample's steps FAULT, the ones down end at the next sample
+    g_done = Done{};
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, BL), 10);
+    queue(play, select_of(1, false), 11);
+    g_write_fault = true;
+    g_game->set_digital(0);
+    visit();
+    check(g_done.results.size() == 1 && g_done.tags[0] == 11 && g_done.results[0].reason == KILN_GAME_REFUSED_FAULT,
+          "results: a faulted write: the select FAULT at once");
+    g_write_fault = false;
+    g_game->set_digital(0);
+    visit();
+    check(g_done.results.size() == 2 && g_done.tags[1] == 10 && g_done.results[1].reason == KILN_GAME_REFUSED_FAULT,
+          "results: and the hold at the next sample");
+    gi::unsubscribe(play);
+}
+
+void test_play_reentry() {
+    bound_play();
+    g_done = Done{};
+    visit();
+    const KilnHandle play = new_play();
+    g_done.play = play;
+    // a done queues the next step: it runs from the next sample
+    g_done.requeue.push_back(step_of(KILN_GAME_STEP_PRESS, JU));
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, BL), 1);  // NOT_DOWN at the next sample
+    g_game->set_digital(0);
+    visit();
+    check(g_done.results.size() == 1 && g_game->digital() == 0, "reentry: the step queued from done waits a sample");
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == B(32), "reentry: and then runs");
+    message_now();
+    g_game->set_digital(0);
+    visit();
+    message_now();
+    check(g_done.results.size() == 2 && g_done.tags[1] == 99 && g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED,
+          "reentry: its own result");
+    // a done that ends its play: the other steps ENDED right after
+    g_done.results.clear();
+    g_done.tags.clear();
+    g_done.unsubscribe = play;
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, BL), 2);
+    queue(play, step_of(KILN_GAME_STEP_HOLD, SN), 3);
+    queue(play, step_of(KILN_GAME_STEP_PRESS, SN), 4);
+    g_game->set_digital(0);
+    visit();
+    check(g_done.results.size() == 3 && g_done.results[0].reason == KILN_GAME_REFUSED_NOT_DOWN &&
+              g_done.results[1].reason == KILN_GAME_REFUSED_ENDED && g_done.results[2].reason == KILN_GAME_REFUSED_ENDED &&
+              gi::subscriptions_for_tests() == 0,
+          "reentry: unsubscribe from inside done: the rest ENDED, the play gone",
+          g_done.results.size() > 1 ? result_text(g_done.results[1]) : "");
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == 0, "reentry: nothing written after");
+}
+
+void test_play_threads() {
+    // plays and steps from another thread while the main thread samples (tsan): every step decided once
+    bound_play();
+    g_done = Done{};
+    visit();
+    std::atomic<bool> stop{false};
+    std::atomic<int> queued{0};
+    std::thread t([&] {
+        for (int i = 0; i < 300; ++i) {
+            KilnHandle h = 0;
+            if (gi::play(client(), kOther, 0, &on_done, &h) != KILN_OK) continue;
+            for (int j = 0; j < 3; ++j) {
+                KilnGameInputResult now{};
+                if (queue(h, step_of(KILN_GAME_STEP_PRESS, static_cast<uint32_t>(j % 3 == 0 ? JU : BL)), 0, &now) == KILN_OK &&
+                    now.status == KILN_GAME_RESULT_QUEUED)
+                    queued.fetch_add(1);
+            }
+            gi::unsubscribe(h);
+        }
+        stop = true;
+    });
+    while (!stop) {
+        g_game->set_digital(0);
+        visit();
+        message_now();
+    }
+    t.join();
+    check(static_cast<int>(g_done.results.size()) == queued.load(), "threads: every queued step decided once",
+          std::to_string(g_done.results.size()) + " of " + std::to_string(queued.load()));
+}
+
 int main() {
     test_bits();
     names_per_build();
@@ -915,6 +1796,18 @@ int main() {
     test_hold_refusals();
     test_actionbar_install_check();
     test_holds();
+    test_play_layout();
+    test_stick_layout();
+    test_play_refusals();
+    test_play_press();
+    test_play_hold();
+    test_play_stick();
+    test_play_select();
+    test_play_two();
+    test_play_gates();
+    test_play_results();
+    test_play_reentry();
+    test_play_threads();
     test_step_register();
     test_threads();
     std::printf("%d passed, %d failed\n", passed, failed);

@@ -631,12 +631,38 @@ void set_actionbar_hold_locked(std::vector<Event>& ev) {
                               "reflection at the first use"};
     set_core_locked("client.actionbar_hold", kService, v.state, v.reason, v.text, "core", 0, ev);
 }
+// kiln.client.game_input's play stick (v3, KILN_GAME_STEP_STICK, Kiln.GameInputPlayer's directions;
+// docs/kiln/services/client-game-input.md "Plays"): client.game_input, and the record's movement stick from sigdb
+// client.movement_input, checked against the build's reflection at the first use. Followed with client.game_input.
+void set_game_input_stick_locked(std::vector<Event>& ev) {
+    const char* why = nullptr;
+    bool installed = false;
+    const bool input = game_input::usable(nullptr, &installed);
+    const bool stick = game_input::stick_usable(&why);
+    const Verdict v =
+        !g_hooks ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "not started in safe idle: " + g_safe_idle}
+        : image().side != KILN_SIDE_CLIENT
+            ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "the movement stick belongs to a game client"}
+        : !g_game_input_service.load(std::memory_order_acquire)
+            ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.client.game_input did not start"}
+        : !stick ? Verdict{KILN_CAP_UNAVAILABLE,
+                           static_cast<uint32_t>(!input && game_input::install_failed() ? KILN_CAP_REASON_FAULTED
+                                                                                        : KILN_CAP_REASON_SYMBOL_MISSING),
+                           why ? why : ""}
+        : installed ? Verdict{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                              "the movement stick is checked and written by plays at the game input observation point"}
+                    : Verdict{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                              "the movement stick is proven on this build; it is checked against the reflection at the "
+                              "first use"};
+    set_core_locked("client.game_input_stick", kService, v.state, v.reason, v.text, "core", 0, ev);
+}
 void refresh_game_input() {
     if (!g_rows_built.load(std::memory_order_acquire)) return;
     if (game_input::generation() == g_game_input_seen.load(std::memory_order_acquire)) return;
     op([&](std::vector<Event>& ev) {
         set_game_input_locked(ev);
         set_actionbar_hold_locked(ev);
+        set_game_input_stick_locked(ev);
         return 0;
     });
 }
@@ -1236,6 +1262,7 @@ void core_rows(bool hooks, bool verified, const std::string& safe_idle) {
         }), std::memory_order_release);
         set_game_input_locked(ev);
         set_actionbar_hold_locked(ev);
+        set_game_input_stick_locked(ev);
         // kiln.client.skill_input (set_skill_input_locked; refresh_skill_input follows the producer)
         g_skill_input_service.store(std::any_of(services.begin(), services.end(), [](const Svc& s) {
             return s.name == KILN_CLIENT_SKILL_INPUT_SERVICE && s.available;

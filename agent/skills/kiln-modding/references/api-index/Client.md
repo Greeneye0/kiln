@@ -101,21 +101,52 @@ enum: Copied, Refused, Busy, Unavailable
 enum: None, NoSample, Busy, Stale, Faulted
 
 ## GameAction `0.2.28` — The game's own digital actions, after its rebinding and controller mapping, decoded from the local player's input record.
-enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.56`, Sprint `0.2.62`
+enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.56`, Sprint `0.2.62`, Special `upcoming`
 
 ## GameInput `0.2.28` — Reads and changes the local player's game actions where the game has resolved its own input (rebinding, controllers, menus and focus included).
 - `static Available { get; } -> bool` — A client with a local player, and the game's input sites resolved here (capability `client.game_input`).
 - `static HeldItem { get; } -> ItemId?` `0.2.45` — The item the local player held at the last sample, or null.
 - `static IsHeld(GameAction action) -> bool` — Whether `action` was held at the last sample.
 - `static OnSample(GameInputHandler handler) -> IDisposable` — Calls `handler` for each local input sample until the returned handle is disposed.
+- `static OnSample(GameInputHandler handler, GameInputOptions options) -> IDisposable` `upcoming` — Calls `handler` for each local input sample until the returned handle is disposed, with `options`.
+- `static Play(GameInputOptions options = GameInputOptions.None) -> GameInputPlayer` `upcoming` — A new `GameInputPlayer`: presses, holds and releases of the local player's actions, a direction for them and the...
 - `static Repeat(GameAction action, TimeSpan interval, Func<bool>? whileHeld = null) -> IDisposable` — Presses and releases `action` every `interval` (at least 50 ms) while `whileHeld` is true (default: while the action...
 - `static WasPressed(GameAction action) -> bool` — Whether `action` went down at the last sample.
+
+## GameInputGate `upcoming` — Where a `GameInput` sample stands: open, or the gate that is closed.
+enum: Open, NotPlaying, GameMenu, KilnUi, Unfocused, Unknown
 
 ## GameInputHandler `0.2.28` — Called for each input sample of the local player (`GameInput.OnSample`), on the game's main thread inside its input writer.
 - `Invoke(ref GameInputSample sample) -> void`
 
+## GameInputOptions `upcoming` — What a `GameInput` subscription or `GameInputPlayer` asks for beyond the default.
+enum: None, WhileUnfocused
+
+## GameInputPlayer `upcoming` — Plays the local player's game actions from a mod's own code: presses, holds and releases (each with a direction if asked), and the action bar's slot, each answered...
+- `Dispose() -> void` — Ends the player: every action it holds goes up at once, and its unfinished steps answer `GameInputRefusal.Ended`.
+- `Hold(GameAction action) -> Task<GameInputResult>` — Holds `action` down from the next sample until `GameInputPlayer.Release` (of this player) lets it go.
+- `Hold(GameAction action, Vector2 direction) -> Task<GameInputResult>` — Holds `action` down with the movement stick toward `direction` until `GameInputPlayer.Release` lets it go.
+- `Options { get; } -> GameInputOptions` — What this player asked for beyond the default (`GameInput.Play`).
+- `Press(GameAction action, Vector2 direction, int samples = 1) -> Task<GameInputResult>` — Presses `action` with the movement stick held toward `direction` while it is down: a dodge that way for...
+- `Press(GameAction action, int samples = 1) -> Task<GameInputResult>` — Presses `action`: down for `samples` samples, then up at the next one, as a real key pressed that long.
+- `Release(GameAction action) -> Task<GameInputResult>` — Lets go of this player's `GameInputPlayer.Hold` of `action`: the action goes up at the next sample, with the game's...
+- `SelectSlot(int slot) -> Task<GameInputResult>` — Selects the action bar's (hotbar's) slot `slot` (0: the first), as a slot key does.
+- `StepSlot(int step) -> Task<GameInputResult>` — Moves the action bar's (hotbar's) selection by `step` slots (+1 the next, -1 the previous), as a mouse wheel notch does.
+
+## GameInputRefusal `upcoming` — Why a `GameInputPlayer` step did not play (`GameInputResult.Refusal`).
+enum: None, Gate, Skipped, Changed, NoPlayer, WorldEnded, Ended, Unsupported, Blocked, Down, NotDown, Fault
+
+## GameInputResult `upcoming` — The answer to one `GameInputPlayer` step: played, or refused and why.
+- `Gate { get; } -> GameInputGate` — The gate at the sample that decided it (for a step refused at once, the gate then).
+- `Ok { get; } -> bool` — True when the step played: every sample of it was written, and the game's input message sent what Kiln wrote.
+- `Reason { get; } -> string?` — Why not, in words; null when `GameInputResult.Ok`.
+- `Refusal { get; } -> GameInputRefusal` — Why not, as a value; `GameInputRefusal.None` when `GameInputResult.Ok`.
+- `Samples { get; } -> int` — The samples Kiln wrote for it: the down samples and the up sample (0 when it never started).
+- `Unchecked { get; } -> bool` — `GameInputResult.Ok`, but the game's input message for the step's last sample was not seen (the next sample came...
+
 ## GameInputSample `0.2.28` — One input sample of the local player, in the game's input writer, after the game resolved it.
 - `BowFullyDrawn { get; } -> bool` — A bow draw has reached its effective charge duration (ActionSpeed included).
+- `Gate { get; } -> GameInputGate` `upcoming` — The sample's gate: `GameInputGate.Open`, or `GameInputGate.Unfocused` at a sample that asks only the handlers...
 - `HeldItem { get; } -> ItemId?` `0.2.45` — The item the local player holds, or null when nothing is held.
 - `HeldKind { get; } -> ActionKind?` — The `ActionKind` of the held item (Melee, Bow, Tool), or null.
 - `IsHeld(GameAction action) -> bool` — The action as the game sampled it (before handlers).
