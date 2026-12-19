@@ -93,7 +93,8 @@ printf '%s\n' "$ni_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "
 printf '%s\n' "$ni_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
 # kiln.render v9 (0.2.0-dev.32.28, outline-box-skip): KILN_RENDER_OUTLINE_NO_SHAPES is the next free outline flag bit (append
 # only: PULSE 1, THROUGH_WALLS 2, NO_SHAPES 4); no member is added, so the table stays 312 bytes and only the version says an
-# older core (which refuses unknown flags) is not talking. As C11 and C++20
+# older core (which refuses unknown flags) is not talking. Members appended since without a version bump: scene surfaces at
+# 312 (0.2.0-dev.33.3) and the held-weapon mesh glow at 352 (0.2.0-dev.33.10, 384 bytes in all). As C11 and C++20
 render_probe='#include <stddef.h>
 #include "services/kiln_render.h"
 #ifdef __cplusplus
@@ -104,7 +105,8 @@ render_probe='#include <stddef.h>
 RENDER_ASSERT(KILN_RENDER_OUTLINE_PULSE == 1 && KILN_RENDER_OUTLINE_THROUGH_WALLS == 2 && KILN_RENDER_OUTLINE_NO_SHAPES == 4, "outline flag bits are append-only");
 RENDER_ASSERT(sizeof(KilnRenderOutline) == 24 && offsetof(KilnRenderOutline, flags) == 12, "the outline request record is unchanged");
 RENDER_ASSERT(KILN_RENDER_VERSION == 9 && offsetof(KilnRenderApi, gpu_frames) == 304, "v9 adds no table member");
-RENDER_ASSERT(offsetof(KilnRenderApi, surface_create) == 312 && sizeof(KilnRenderApi) == 352, "scene surfaces are appended at 312 (0.2.0-dev.33.3)");'
+RENDER_ASSERT(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, surface_status) == 344, "scene surfaces are appended at 312 (0.2.0-dev.33.3)");
+RENDER_ASSERT(offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, glow_status) == 376 && sizeof(KilnRenderApi) == 384, "the held-weapon mesh glow is appended at 352 (0.2.0-dev.33.10): 384 bytes");'
 printf '%s\n' "$render_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
 printf '%s\n' "$render_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
 # ...and kiln.internal.hooks (src/hooks_protect_internal.h, C++ only: Kiln-internal, like launch_internal.h)
