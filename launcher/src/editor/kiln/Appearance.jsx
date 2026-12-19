@@ -546,10 +546,12 @@ export function LookEditor({ catalog, look, shown, onPick, disabled = false, kee
                 // one Tab stop on the desktop (arrows move); on the Deck every tab is a pad focus stop
                 tabIndex={env.deck || tab === x.id ? 0 : -1}
                 className={'ke-le-tab' + (tab === x.id ? ' on' : '') + (x.kiln ? ' kiln' : '')} title={t(x.title)} aria-label={t(x.title)}
-                // the Deck shows no tooltip: its A hint names the tab (and editor.css a label under the focused one)
+                // the Deck shows no tooltip: its A hint names the tab, and the tab's name shows under it while it has focus
+                // (deck-editor.css)
                 data-deck-id={`${id}-tab-${x.id}`} data-deck-a={t(x.title)} data-look-tab={x.id} onKeyDown={tabKey} onClick={() => pickTab(x.id)}>
                 <TabIcon tab={x} />
                 {marks[x.id] && <span className="ke-le-mark" aria-hidden="true" />}
+                {env.deck && <span className="ke-le-tab-name" aria-hidden="true">{t(x.title)}</span>}
               </button>
             </React.Fragment>
           ))}

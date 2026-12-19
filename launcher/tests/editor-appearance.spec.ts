@@ -342,6 +342,48 @@ test("Deck: the Appearance tab's tabs and tiles are focus stops and a pick works
   expect((await model(page)).look.skin).not.toBe(0);
 });
 
+test("Deck: a focused tab's name never covers the panel's title, the style name or the play button", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // the shown name's box against the panel and each part of its header; [] = nothing covered
+  const covered = () => page.evaluate(() => {
+    const shown = [...document.querySelectorAll(".deck-editor .ke-le-tab-name")].filter((el) => getComputedStyle(el).display !== "none");
+    if (shown.length !== 1) return [`${shown.length} names shown`];
+    const a = shown[0].getBoundingClientRect();
+    const hit = (b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const parts = [...document.querySelectorAll(".deck-editor .ke-le-panel, .deck-editor .ke-le-head > *")];
+    return parts.filter((el) => hit(el.getBoundingClientRect())).map((el) => el.className || el.tagName);
+  });
+  const head = () => page.locator(".deck-editor .ke-le-head").boundingBox();
+  // the voice clips, so the Voice tab shows its play button
+  await page.route("**/assets-local/editor/looks/voice/*.wav", (route) => route.fulfill({ status: 200, contentType: "audio/wav", body: wav(0.3, 220) }));
+  for (const look of ["new", "classic"]) {
+    await page.goto(`/?ui=deck&look=${look}#/deck/editor`);
+    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 15000 });
+    await page.locator('[data-deck-id="ed-tab-look"]').click();
+    const tabs = page.locator('.deck-editor [data-deck-id^="look-tab-"]');
+    await expect(tabs).toHaveCount(12);
+    // a long style name (Hair), a style name (Beard), the play button (Voice)
+    for (const picked of ["hair", "beard", "voice"]) {
+      await page.locator(`.deck-editor [data-deck-id="look-tab-${picked}"]`).click();
+      await expect(page.locator(".deck-editor .ke-le-panel")).toHaveAttribute("data-look-panel", picked);
+      if (picked === "voice") await expect(page.locator(".deck-editor .ke-le-play")).toBeVisible();
+      else await expect(page.locator(".deck-editor .ke-le-now")).not.toBeEmpty();
+      const at = await head();
+      for (let i = 0; i < 12; i++) {
+        const tab = tabs.nth(i);
+        await tab.focus();
+        await expect(tab.locator(".ke-le-tab-name")).toBeVisible();
+        await expect(tab.locator(".ke-le-tab-name")).toHaveText((await tab.getAttribute("aria-label"))!);
+        expect(await covered(), `${look}, ${picked} picked, tab ${i} focused`).toEqual([]);
+      }
+      // focus leaving the tab bar hides the name, and nothing moves either way
+      await page.locator('.deck-editor [data-deck-id="look-view"]').focus();
+      await expect(page.locator(".deck-editor .ke-le-tab-name:visible")).toHaveCount(0);
+      expect(await head()).toEqual(at);
+    }
+  }
+});
+
 /** A WAV as the Game art's voice clips are (mono, 16-bit, 48 kHz): a tone, made here (no game data). */
 function wav(seconds: number, hz: number): Buffer {
   const rate = 48000, n = Math.round(seconds * rate), data = Buffer.alloc(n * 2);
