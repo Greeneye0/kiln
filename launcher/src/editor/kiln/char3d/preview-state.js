@@ -11,8 +11,9 @@
 //          'outdated' | 'ready' | 'unknown'
 //   draw   whether the 3D view may mount (false: the stand-in figure, the line under it)
 //   line   the i18n key of the one short sentence (null: nothing to say)
-//   action null | 'prepare' (make the art now) | 'retry' | 'cancel' (the running extraction) | 'games' (Settings > Games)
-//          | 'render' (Settings > Appearance: the launcher's GPU drawing)
+//   action null | 'prepare' (make the art now) | 'update' (make it again for the new game) | 'retry' | 'cancel' (the
+//          running extraction) | 'games' (Settings > Games) | 'render' (Settings > Advanced > Drawing: the launcher's GPU
+//          drawing); LookViewport.jsx labels it editor.look.preview.actions.<action>
 //   progress 0..1 of the running extraction, else null
 // Order: the game running wins (the view holds no WebGL context while a client game starts or runs: shell/gameActive.ts,
 // KR-PQ84), then no WebGL, then the art. Art that is there but outdated still draws (as the editor's own art does while
@@ -46,7 +47,7 @@ export function previewState(input = {}) {
     if (art.canExtract === false) return platform === 'macos' ? out('mac', false) : out('no-client', false, 'games');
     return failed ? out('failed', false, 'retry') : out('missing', false, 'prepare');
   }
-  if (art.current === false && art.canExtract !== false) return out('outdated', true, failed ? 'retry' : 'prepare');
+  if (art.current === false && art.canExtract !== false) return out('outdated', true, failed ? 'retry' : 'update');
   return out('ready', true);
 }
 

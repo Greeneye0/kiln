@@ -5590,7 +5590,12 @@
       "fromLocalFolder": "Copied from a local folder",
       "markers": "{count:N0} markers from your game",
       "markersLocal": "markers from a local copy",
-      "noMarkers": "no marker data"
+      "noMarkers": "no marker data",
+      "character": "3D character",
+      "models": "{count:N0} models",
+      "textures": "{count:N0} textures",
+      "problems": "{count:N0} parts could not be read",
+      "macNoClient": "Needs the game on this computer (there is no Mac version)"
     },
     "typeToConfirm": "Type a mod's name to remove it",
     "typeToConfirmHint": "Off: removing a mod is one click on Remove. Uninstalling, profiles, servers and backups always ask.",
@@ -5989,7 +5994,9 @@
   },
   "gameArt": {
     "editorFailed": "Game art could not be prepared",
-    "mapFailed": "Map art could not be prepared"
+    "mapFailed": "Map art could not be prepared",
+    "characterFailed": "Character art could not be prepared",
+    "gameRunning": "Close the game first."
   },
   "librarySettings": {
     "title": "Library",
@@ -9198,6 +9205,24 @@
       "turn": "Turn",
       "camera": "Camera",
       "dragToTurn": "Drag to turn",
+      "preview": {
+        "game": "The 3D view is off while the game runs, so it costs your game nothing.",
+        "noWebgl": "This window can't draw in 3D, so a drawn figure stands in.",
+        "software": "The launcher is drawing without your graphics card, so there is no 3D view.",
+        "extracting": "Making the 3D character from your game…",
+        "updating": "Updating the 3D character for the new game version…",
+        "mac": "The 3D view needs the game on this computer, and Enshrouded has no Mac version.",
+        "noClient": "The 3D view needs the game on this computer. Add it in Settings.",
+        "failed": "The 3D character could not be made from your game.",
+        "missing": "The 3D character is not made from your game yet.",
+        "outdated": "The 3D character is from an older version of the game.",
+        "contextLost": "The 3D view stopped because the graphics driver reset it.",
+        "undrawable": "This look can't be drawn in 3D yet.",
+        "loadFailed": "The 3D view could not start.",
+        "modPart": "Some mod looks can't be shown in 3D yet; the game's look stands in.",
+        "restoring": "Getting the 3D view back…",
+        "actions": {"prepare": "Make it now", "update": "Update it", "retry": "Try again", "cancel": "Cancel", "games": "Open Settings", "render": "Open Settings", "again": "Try again"}
+      },
       "views": {"body": "Whole body", "head": "Head", "eyes": "Eyes"},
       "tabs": {"shape": "Body size", "parts": "Body parts"},
       "takeOff": "Take off",

@@ -4,7 +4,9 @@
 // study lane: `registerLookRenderer`), else a clean stand-in figure drawn here from the look's colours and styles.
 //
 // The interface, for a renderer (the character preview, route A of dev33/out/char-preview-study/REPORT.md):
-//   registerLookRenderer({ name, mount(host, scene, ctx) => instance, status? }) -> unregister()
+//   registerLookRenderer({ name, mount(host, scene, ctx) => instance, status? }, { fallback }?) -> unregister()
+//            the newest wins; unregistering one brings back the one before. `fallback` registers beneath every other
+//            (the launcher's character view, components/CharacterPreview.tsx: a test's or a mod's renderer still wins)
 //   instance = { update(scene), resize?(width, height, dpr), active?(on), dispose() }
 //   ctx      = { compact, reducedMotion, ready(), fail(error), waiting(), report(reports) }
 //   status   (optional) a store {subscribe(f) -> off, get() -> {state, draw, line, action, progress}, act(action)}: when the
@@ -74,18 +76,21 @@ import { ASSET_BASE } from '../src/platform.js';
 import { loadLookData, lookData, resolveModel, subscribeLookData } from './look-parts.js';
 import { failLine, modFallback } from './char3d/preview-state.js';
 
-let renderer = null;
+let renderers = [];
 const listeners = new Set();
-/** Registers the renderer the viewports draw with (the newest wins); returns the function that takes it away. */
-export function registerLookRenderer(r) {
-  renderer = r;
+const topRenderer = () => renderers[renderers.length - 1] ?? null;
+/** Registers the renderer the viewports draw with (the newest wins; `fallback`: beneath the others); returns the
+ *  function that takes it away (the one before draws again). */
+export function registerLookRenderer(r, { fallback = false } = {}) {
+  const rest = renderers.filter((x) => x !== r);
+  renderers = fallback ? [r, ...rest] : [...rest, r];
   listeners.forEach((f) => f());
   return () => {
-    if (renderer === r) renderer = null;
+    renderers = renderers.filter((x) => x !== r);
     listeners.forEach((f) => f());
   };
 }
-const useRenderer = () => React.useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => renderer);
+const useRenderer = () => React.useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, topRenderer);
 
 export const VIEWS = ['body', 'head', 'eyes'];
 /** The creator's camera of each view (FbUiCustomizationViews: the save editor and profiles use the pregame set). */
