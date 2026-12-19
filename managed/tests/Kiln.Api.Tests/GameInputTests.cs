@@ -142,7 +142,7 @@ public sealed unsafe class GameInputTests : IDisposable
     {
         var input = typeof(GameInput);
         Assert.True(input.IsAbstract && input.IsSealed);  // static
-        Assert.Equal(new[] { "Available", "HeldItem", "IsHeld", "OnSample", "OnSample", "Play", "Repeat", "WasPressed" },
+        Assert.Equal(new[] { "Available", "HeldItem", "IsHeld", "OnSample", "OnSampleWith", "Play", "Repeat", "WasPressed" },
             input.GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
                 .Where(m => m is not System.Reflection.MethodInfo { IsSpecialName: true }).Select(m => m.Name).Order());
         var sample = typeof(GameInputSample);
