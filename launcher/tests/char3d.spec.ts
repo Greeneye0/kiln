@@ -48,8 +48,12 @@ async function mount(page: Page, draw: unknown, options: Record<string, unknown>
 const stats = (page: Page) => page.evaluate(() => (window as unknown as Win).__cv.view.debug.stats());
 const frames = async (page: Page) => (await stats(page)).frames as number;
 const settle = (page: Page, ms = 400) => page.waitForTimeout(ms);
-/** Waits until the view has the look it was last given on its stage (the view's own signal: a fixed wait loses to a slow fetch). */
-const drawn = (page: Page) => page.evaluate(() => (window as unknown as Win).__cv.view.debug.drawn());
+/** Waits until the view has the look it was last given on its stage (the view's own signal: a fixed wait loses to a slow
+ *  fetch), then for the frame that look asked for (the view draws it at the next animation frame, before this one's). */
+const drawn = (page: Page) => page.evaluate(async () => {
+  await (window as unknown as Win).__cv.view.debug.drawn();
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+});
 /** The pixel bytes where a point of the character shows (debug: one synchronous frame, then the read). */
 const pixelAt = (page: Page, p: number[]) => page.evaluate((p) => {
   const d = (window as unknown as Win).__cv.view.debug;
