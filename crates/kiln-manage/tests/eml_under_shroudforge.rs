@@ -1792,3 +1792,38 @@ fn a_players_own_folders_for_the_dll_stay_and_shroudforge_still_gets_kilns_copie
         assert!(note.contains("the mod's own DLL reads your own folder") && note.contains(&desktop.display().to_string()), "{note}");
     }
 }
+
+/// EML's own proxy in the game folder beside a ShroudForge Kiln hosts, whose mods folder is elsewhere: EML's own loader is
+/// listed first and decides where the EML mods go (`<game>/mods`, the folder it reads). A game-folder EML mod gets no
+/// second copy for ShroudForge there: on Windows EML's loader runs the game-folder copy (and kiln-eml then keeps
+/// ShroudForge from running), so a copy ShroudForge runs too could only run the mod's Lua twice. As for every other EML mod
+/// in that setup, the game-folder copy is the one copy.
+#[test]
+fn beside_emls_own_proxy_a_game_folder_eml_mod_gets_no_copy_for_shroudforge() {
+    let s = setup("world-edit-eml-proxy");
+    let desktop = sf_elsewhere(&s);
+    eml_loader(&s.game);
+    let r = library::import(&s.dirs, &[world_edit(&s.t.0, false)], &mut NoProgress).unwrap();
+    let (core, city) = (eml_part(&r, "rusty_core"), eml_part(&r, "rusty_city"));
+    let p = s.profile(vec![pm(&core, true), pm(&city, true)]);
+    // both may run the EML mods: EML's own proxy (listed first) and ShroudForge, hosted, from the Desktop folder
+    let view = own_loaders::ProfileView::of_profile(&p);
+    let loaders = own_loaders::find(&s.game, Some(&view));
+    assert!(own_loaders::shroudforge_runs_eml(&loaders), "{loaders:?}");
+    assert_eq!(own_loaders::of_kind(&loaders, ModKind::Eml).map(|l| l.file.as_str()), Some("dbghelp.dll"), "{loaders:?}");
+    let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    assert!(rep.retained.is_empty() && rep.own_notes.is_empty(), "{rep:?}");
+    for id in ["rusty_core", "rusty_city"] {
+        assert!(rep.placed.contains(&format!("eml:{id}")), "{rep:?}");
+        assert_eq!(engine_mods::marker(&s.game.join("mods").join(id)).map(|m| m.id), Some(id.to_string()), "{rep:?}");
+        assert!(!desktop.join(id).exists(), "{id}: no copy for ShroudForge beside EML's own loader: {rep:?}");
+    }
+    // without EML's own proxy, ShroudForge's loader decides again: its copy comes, the game-folder copy stays
+    std::fs::remove_file(s.game.join("dbghelp.dll")).unwrap();
+    let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    assert!(rep.retained.is_empty(), "{rep:?}");
+    for id in ["rusty_core", "rusty_city"] {
+        assert!(s.game.join("mods").join(id).is_dir() && shroudforge::read_mod(&desktop.join(id)).unwrap().enabled, "{rep:?}");
+    }
+}
+
