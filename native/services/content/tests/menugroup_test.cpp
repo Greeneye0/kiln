@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.content, since 0.2.0-dev.30.5: a recipe definition's "menuGroup" (a tab of a crafting menu the game has, "0x<workshop>/<tab GUID>[/<list
 // GUID>]", parse_menu_group) and "trackCrafted" (the game's "crafted once" completion query on the recipe's own id, crafted_query), on the host:
-// newcontent.cpp over the fakes of itemfind_test.cpp, with the game's reflection of keen::KnowledgeQueryData and its enums (client 26430625).
+// newcontent.cpp over the fakes of itemfind_test.cpp, with the game's reflection of keen::KnowledgeQueryData and its enums (client 26430625)
+// and an Alchemist menu for the registration order of new recipes (#356).
 #include <windows.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -38,6 +39,23 @@ inline long long _InterlockedOr64(volatile long long* p, long long v) {
 
 // ============================================================================================= the fake game =====
 namespace fake {
+// One Alchemist tab, one vanilla list. Keep the copy within reach of its self-relative header.
+struct Array {
+    int32_t offset;
+    uint32_t count;
+    void point_to(const void* data, uint32_t n) {
+        offset = static_cast<int32_t>(reinterpret_cast<intptr_t>(data) - reinterpret_cast<intptr_t>(this));
+        count = n;
+    }
+};
+struct Menu {
+    Array workshops, trees, tabs;
+    uint32_t alchemist = 0xc86873f9;
+    struct { uint8_t fields[0x30]; Array sets; } tab;
+    struct { uint8_t fields[0x20]; Array entries; } set;
+    uint32_t original[2] = {902, 901};
+    uint32_t copy[64];
+} menu{};
 bool client = true;              // side()
 bool early_test = false;         // <kiln>/data/content/early-test
 bool no_unknown = false;         // <kiln>/data/content/no-unknown-items
@@ -206,7 +224,21 @@ bool rd(uintptr_t p, void* out, size_t n) {
     std::memcpy(out, reinterpret_cast<const void*>(p), n);
     return true;
 }
-void* near_alloc(uintptr_t, size_t n) { return std::calloc(1, n ? n : 1); }
+void* near_alloc(uintptr_t anchor, size_t n) {
+    if (anchor == reinterpret_cast<uintptr_t>(&fake::menu.set.entries))
+        return n <= sizeof fake::menu.copy ? fake::menu.copy : nullptr;
+    return std::calloc(1, n ? n : 1);
+}
+size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
+    for (const Write& w : writes) std::memcpy(reinterpret_cast<void*>(w.addr), w.bytes, w.n);
+    return writes.size();
+}
+namespace ml {
+uint64_t version() { return 0; }
+std::vector<Effective> effective() { return {}; }
+// A station with a menu of its own falls back to the vanilla menu here.
+OwnResult own_publish(uintptr_t, const std::vector<OwnWorkshop>&, const Geometry&, MenuIo&, OwnState&) { return {}; }
+}  // namespace ml
 void StoreMutex::lock() { m_.lock(); }
 void StoreMutex::unlock() { m_.unlock(); }
 bool StoreMutex::try_lock() { return m_.try_lock(); }
@@ -214,7 +246,7 @@ StoreMutex g_store;
 StoreMutex& store_mutex() { return g_store; }
 PhaseTimer::PhaseTimer(Phase) {}
 PhaseTimer::~PhaseTimer() {}
-std::string owner_label(KilnOwner o) { return o == 1 ? "kiln" : "mod test-items"; }
+std::string owner_label(KilnOwner o) { return o == 1 ? "kiln" : o == 11 ? "pack test-pack" : "mod test-items"; }
 std::string g_data_dir = "D:\\kiln\\data";  // recipe_record() points it at a scratch folder
 std::string data_dir() { return g_data_dir; }
 bool path_exists(const std::string& p) {
@@ -257,6 +289,14 @@ void drops_apply_rules(const Entry&) {}
 void kitbash(const Schema&, const std::string&, const nlohmann::ordered_json&, const ItemFind&, const std::vector<uintptr_t>&,
              KitbashOut*, uintptr_t) {}
 void set_kitbash_mod(const std::string*) {}
+void set_kitbash_item(const uint8_t*) {}
+size_t placeholder_clear_programs(KitbashOut*) { return 0; }
+void Registry::add(Entry) {}
+const Entry* Registry::get(uint32_t) const { return nullptr; }
+bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return true; }
+bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
+    return true;
+}
 uint32_t map_count(uintptr_t) { return 0; }
 bool map_read(uintptr_t, std::vector<uint32_t>*, std::vector<uint64_t>*) { return false; }
 std::string near_alloc_report() { return "-"; }
@@ -301,6 +341,71 @@ void menu_groups() {
                             "0xbddd74e6/00000000-0000-0000-0000-000000000000", "0xbddd74e6/8c91ca52-be38-468c-ae74-bc6a5ffab28e/x",
                             "0xbddd74e6/8c91ca52"})
         check(!kc::parse_menu_group(bad, &w, g, s), std::string("refused: \"") + bad + "\"");
+}
+
+// #356: read the actual entries array that menu_sync publishes, including the game's ids.
+void menu_order() {
+    std::printf("== vanilla crafting menu order\n");
+    auto& menu = fake::menu;
+    menu.workshops.point_to(&menu.alchemist, 1);
+    menu.trees.point_to(&menu.tabs, 1);
+    menu.tabs.point_to(&menu.tab, 1);
+    menu.tab.sets.point_to(&menu.set, 1);
+    menu.set.entries.point_to(menu.original, 2);
+    const uintptr_t cfg = reinterpret_cast<uintptr_t>(&menu), app = reinterpret_cast<uintptr_t>(&cfg);
+    kc::N.ui_app = reinterpret_cast<uintptr_t>(&app);
+    kc::N.on = kc::N.menu = true;
+    uint8_t registry[0x80]{}, info[0x80]{};
+    std::memcpy(info + kc::L.r_wid, &menu.alchemist, 4);
+    kc::WorldState ws;
+    ws.ireg = ws.rreg = reinterpret_cast<uintptr_t>(registry);
+
+    // A pack's add list followed by 26 registrations through the native entry used by C#.
+    std::vector<uint32_t> ids;
+    auto definition = [&](unsigned i) -> kc::json {
+        char guid[37];
+        std::snprintf(guid, sizeof guid, "12345678-0000-4000-8000-%012x", (i * 17) % 31);
+        uint8_t bytes[16];
+        kc::guid_parse(guid, bytes);
+        ids.push_back(kc::fnv1a(bytes, 16));
+        return {{"guid", guid}, {"name", "Scroll_" + std::to_string(i)}, {"station", "0xc86873f9"},
+                {"inputs", {"Wood"}}, {"outputs", {"Scroll"}}};
+    };
+    kc::json pack = kc::json::array();
+    for (unsigned i = 0; i < 4; ++i) pack.push_back(definition(i));
+    pack[1]["station"] = "workshop:abcde000-0000-4000-8000-000000000001";
+    pack[1]["menu"] = "0xc86873f9";
+    kc::ApplyResult result;
+    kc::nc_pack_add(11, KILN_CONTENT_RECIPES, pack.dump(), "content/recipes.json", &result);
+    check(result.applied == 4 && result.errors.empty(), "registered the pack's recipes");
+    for (unsigned i = 4; i < 30; ++i) {
+        std::string report;
+        if (kc::nc_define(9, KILN_CONTENT_RECIPES, definition(i).dump(), false, "", &report) != KILN_OK) {
+            check(false, report);
+            return;
+        }
+    }
+    kc::g_cm_recipes.insert(ids[2]);  // Ui.Crafting already lists this one
+    for (uint32_t id : ids) ws.listed[id] = reinterpret_cast<uintptr_t>(info);
+    ws.listed.erase(ids[1]);
+    auto matches = [&] {
+        kc::menu_sync(ws);
+        std::vector<uint32_t> expected = {902, 901};
+        for (uint32_t id : ids)
+            if (ws.listed.count(id) && id != ids[2]) expected.push_back(id);
+        const auto entries = kc::blob_at(reinterpret_cast<uintptr_t>(&menu.set.entries));
+        return entries.count == expected.size() && entries.data &&
+               !std::memcmp(reinterpret_cast<const void*>(entries.data), expected.data(), expected.size() * sizeof(uint32_t));
+    };
+    check(matches(), "vanilla ids, then pack and code recipes in registration order, skipping unlisted and Ui.Crafting recipes");
+    ws.listed[ids[1]] = reinterpret_cast<uintptr_t>(info);
+    check(matches(), "a re-listed recipe falling back to the vanilla menu returns to its original position");
+    ws.listed.clear();
+    kc::menu_sync(ws);
+    check(kc::blob_at(reinterpret_cast<uintptr_t>(&menu.set.entries)).data == reinterpret_cast<uintptr_t>(menu.original),
+          "removing all recipes restores the game's original list");
+    kc::g_cm_recipes.clear();
+    kc::N.ui_app = 0;
 }
 
 void crafted() {
@@ -696,6 +801,7 @@ int main() {
     recipe_record();
     recipe_record_robust();
     item_record();
+    menu_order();
     std::printf(failures ? "menugroup-test: %d FAILED\n" : "menugroup-test: all passed\n", failures);
     return failures ? 1 : 0;
 }

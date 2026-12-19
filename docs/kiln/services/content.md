@@ -1116,7 +1116,11 @@ With `content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_
   the registry maps; the service's getter hook returns the array plus the new recipes, and resets the UI's cached
   knowledge version so the lists are rebuilt after recipes are added or removed.
 - **Crafting menu**: the menu shows only recipes named in its UI configuration (per workshop: categories →
-  subcategories → recipe ids). A recipe whose definition names a `menuGroup` goes into that tab's list (the tab's
+  subcategories → recipe ids). Within each vanilla subcategory, Kiln appends new recipes after the game's recipes
+  in **registration order**. Mods keep their load order. Within a mod, Kiln follows the order of
+  `Content.Recipes.Register` calls and the order of entries in a data pack's `recipes.add` list as it loads them.
+  Recipes already listed by a `Ui.Crafting` tab or subcategory are skipped here.
+  A recipe whose definition names a `menuGroup` goes into that tab's list (the tab's
   `groupId` and the list's `recipeSetId`, read with the game's reflection; since 0.2.0-dev.30.5). Otherwise the service adds each new recipe to the subcategory that holds its base recipe; else
   the one that lists the game's recipe for the item its result was cloned from; else, for a result placed with the
   build cursor (a prop, a station, furniture), the first subcategory in the menu's order that lists placed things of

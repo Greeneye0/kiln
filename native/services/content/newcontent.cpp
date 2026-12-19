@@ -3400,7 +3400,8 @@ void menu_sync(const WorldState& ws) {
     }
     if (!wss.count || cats.count < wss.count) return;
     const Field* catf = L.item.find("category");
-    std::map<uintptr_t, std::vector<uint32_t>> want;  // subcategory header -> new ids
+    std::unordered_map<uint32_t, uintptr_t> targets;  // recipe id -> vanilla subcategory header
+    targets.reserve(listed.size());
     std::map<uint32_t, OwnMenu> own_menus;            // a station's own workshop -> its recipes and where they go
     std::set<uintptr_t> kiln_headers, kiln_groups;
     std::set<uint32_t> kiln_recipes;
@@ -3416,8 +3417,7 @@ void menu_sync(const WorldState& ws) {
         {
             const codefront::Look look;  // gate-writes-loops (F5): the menu hook reads definitions only; Post lands what waits
             std::lock_guard lock(store_mutex());
-            for (const DefPtr& d : g_defs)
-                if (d->kind == KILN_CONTENT_RECIPES && d->id == id) def = d;
+            if (const auto* defs = g_index.with_id(KILN_CONTENT_RECIPES, id)) def = defs->back();
         }
         // the menu it shows in: its own workshop's, or the one its definition names (a workshop of its own that opens another's menu)
         uint32_t wid = 0;
@@ -3451,8 +3451,7 @@ void menu_sync(const WorldState& ws) {
             std::string like;
             {
                 std::lock_guard lock(store_mutex());
-                for (const DefPtr& d : g_defs)
-                    if (d->kind == KILN_CONTENT_ITEMS && d->id == my_item) like = d->base;
+                if (const auto* defs = g_index.with_id(KILN_CONTENT_ITEMS, my_item)) like = defs->back()->base;
             }
             NameRec r{};
             if (!like.empty() && resolve_item(const_cast<WorldState&>(ws), like, &r)) like_id = r.id;
@@ -3511,7 +3510,7 @@ void menu_sync(const WorldState& ws) {
             om.menu = wid;
             om.places.push_back(OwnPlace{where[target].first, where[target].second, id, target});
         } else if (target) {
-            want[target].push_back(id);
+            targets[id] = target;
         }
         LOGD("new content: menu placement of 0x%08x (workshop %x, index %u, own %x): base %p, like %p, placed %p, category %p, last %p", id, wid,
              wi, own, reinterpret_cast<void*>(by_base), reinterpret_cast<void*>(by_like), reinterpret_cast<void*>(by_placed),
@@ -3520,7 +3519,22 @@ void menu_sync(const WorldState& ws) {
     // the stations' own menus; when they can't be made, their recipes are listed in the menus they take their tabs from, as before
     if (!own_build(cfg, own_menus))
         for (auto& [w, om] : own_menus)
-            for (const OwnPlace& p : om.places) want[p.fallback].push_back(p.id);
+            for (const OwnPlace& p : om.places) targets[p.id] = p.fallback;
+    // Walk g_defs once in registration order (pack add lists and Register calls), including station fallbacks.
+    // Consume each listed id once even if two definitions share it.
+    std::map<uintptr_t, std::vector<uint32_t>> want;  // subcategory header -> new ids
+    if (!targets.empty()) {
+        const codefront::Look look;
+        std::lock_guard lock(store_mutex());
+        for (const DefPtr& d : g_defs) {
+            if (d->kind != KILN_CONTENT_RECIPES) continue;
+            if (const auto it = targets.find(d->id); it != targets.end()) {
+                want[it->second].push_back(d->id);
+                targets.erase(it);
+                if (targets.empty()) break;
+            }
+        }
+    }
     // headers that had new ids but no longer do: back to the original
     for (auto& [hdr, m] : g_menu)
         if (!want.count(hdr)) want[hdr];
@@ -3542,8 +3556,7 @@ void menu_sync(const WorldState& ws) {
         }
         std::vector<uint32_t> add;
         for (uint32_t id : ids)
-            if (std::find(m.orig.begin(), m.orig.end(), id) == m.orig.end() && std::find(add.begin(), add.end(), id) == add.end())
-                add.push_back(id);
+            if (std::find(m.orig.begin(), m.orig.end(), id) == m.orig.end()) add.push_back(id);
         if (add == m.added) continue;
         Write w{hdr, 8, {}};
         if (add.empty()) {
