@@ -63,90 +63,156 @@ public sealed class PlacedItemNameTests : IDisposable
         Assert.Null(GameAnimals.PlacedItemName(GameWith(1234), Feeder));  // unknown item id: same
     }
 
-    // The read paths (kiln#303, kiln#354): a tamed animal is named by its own animal item — the UsedItem whose debug
-    // name in the catalog Kiln ships is a farm animal, a pet or a baby — never by a generic placing item (the game
-    // files farm and pet animals under their creature family), and never by the template chain's helper text; without
-    // such an item the readable kind name answers. A bed or a feeder is a placed prop by definition and
-    // AnimalReads.Target names it by the item, ungated.
-
+    // Real ids and English names from Kiln.Items/Data/items.tsv, including different items for the same kind.
+    // Neither catalog lookup is stubbed here. A dedicated server has no client language tables.
     [Fact]
-    public void A_tamed_animal_is_named_by_its_own_animal_item()
+    public void A_server_names_farm_animals_their_babies_and_pets_from_the_shipped_catalog()
     {
-        DisplayNames.ItemDebugNameOverride = id => id switch
-        {
-            1234 => "Animal_Farming_Goat",
-            5678 => "Animal_Baby_Goat",
-            _ => null,
-        };
-        DisplayNames.ItemOverride = (id, language) => id switch
-        {
-            1234 => ("Common Goat", DisplayNameSource.Game),
-            5678 => ("Baby Common Goat", DisplayNameSource.Game),
-            _ => null,
-        };
+        using var kiln = new KilnHarness();
         var g = new FakeAnimalGame();
-        var goat = g.Animal(7);
-        g.Components[(goat.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(1234);
-        var info = AnimalReads.Animal(g, AnimalsTests.L, goat);
-        Assert.NotNull(info);
-        Assert.Equal("Common Goat", info!.DisplayName);   // the animal's own item names it (kiln#354)
-        Assert.Equal(DisplayNameSource.Game, info.DisplayNameSource);
-        Assert.Equal(new ItemId(1234), info.Item);        // carried, so DisplayNameIn can name it in another language
-        Assert.Equal("Cat", info.KindName);               // the readable kind stands beside it
+        (uint Id, string Name, AnimalKind Kind, bool Baby)[] animals =
+        [
+            (3759274245, "Common Goat", AnimalKind.Goat, false),
+            (2601121082, "Frizzy Goat", AnimalKind.Goat, false),
+            (3391827453, "Hophare", AnimalKind.Bunny, false),
+            (1195343032, "Fae Deer", AnimalKind.Catdeer, false),
+            (1542081969, "Flightless Redtail", AnimalKind.Turkey, false),
+            (4219894424, "Round-Billed Sailer", AnimalKind.Turkey, false),
+            (1354482103, "Dune Armadillo", AnimalKind.SandDigger, false),
+            (3586346410, "Yak", AnimalKind.Yak, false),
+            (1092886567, "Capybara", AnimalKind.Capybara, false),
+            (397898214, "Baby Common Goat", AnimalKind.Goat, true),
+            (3040466351, "Baby Frizzy Goat", AnimalKind.Goat, true),
+            (142039184, "Baby Hophare", AnimalKind.Bunny, true),
+            (3158646752, "Baby Fae Deer", AnimalKind.Catdeer, true),
+            (4002507265, "Baby Flightless Redtail", AnimalKind.Turkey, true),
+            (4286241624, "Baby Round-Billed Sailer", AnimalKind.Turkey, true),
+            (1473052608, "Baby Dune Armadillo", AnimalKind.SandDigger, true),
+            (2817114805, "Baby Yak", AnimalKind.Yak, true),
+            (1920604645, "Baby Capybara", AnimalKind.Capybara, true),
+            (1175895449, "Captain Whiskers", AnimalKind.Cat, false),
+            (4167058878, "Tyger", AnimalKind.Cat, false),
+            (1418102633, "Sapphire", AnimalKind.Cat, false),
+            (2810680206, "Ruffles", AnimalKind.Dog, false),
+            (536528154, "Pompom Jr.", AnimalKind.Dog, false),
+            (3484267274, "Ikko", AnimalKind.Dog, false),
+            (3435927287, "Pipsqueak", AnimalKind.Unknown, false), // the item suffices even without a known kind
+        ];
+        for (var i = 0; i < animals.Length; ++i)
+        {
+            var (id, _, kind, baby) = animals[i];
+            var e = g.Animal((uint)(i + 1), (int)kind);
+            g.Components[(e.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(id);
+            if (baby) g.Components[(e.Value, AnimalComponents.Baby)] = [1];
+        }
 
-        var baby = g.Animal(9);
-        g.Components[(baby.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(5678);
-        var babyInfo = AnimalReads.Animal(g, AnimalsTests.L, baby);
-        Assert.NotNull(babyInfo);
-        Assert.Equal("Baby Common Goat", babyInfo!.DisplayName);
-        Assert.Equal(new ItemId(5678), babyInfo.Item);
+        var previous = AnimalCaps.Game;
+        try
+        {
+            AnimalCaps.Game = g;
+            var list = kiln.Run(Animals.List);
+            Assert.Equal(animals.Length, list.Count);
+            for (var i = 0; i < animals.Length; ++i)
+            {
+                var (id, name, kind, baby) = animals[i];
+                var info = list[i];
+                Assert.Equal(new ItemId(id), info.Item);
+                Assert.Equal(kind, info.Kind);
+                Assert.Equal(baby, info.Baby);
+                Assert.Equal(name, info.DisplayName);
+                Assert.Equal(DisplayNameSource.Catalog, info.DisplayNameSource);
+                Assert.Equal(name, info.DisplayNameIn("de-de"));
+            }
+            Assert.Equal(0, kiln.GameTexts.Reads);
+        }
+        finally { AnimalCaps.Game = previous; }
     }
 
-    [Fact]
-    public void A_tamed_animal_is_not_named_by_a_placing_item_that_is_no_animal_item()
+    [Theory]
+    [InlineData(654842831u)]  // Animal_Pet_Housing_Sleeping_Bed_Cat
+    [InlineData(885937007u)]
+    [InlineData(1554098086u)]
+    [InlineData(1075741759u)] // Animal_Pet_Feeder_Dog
+    [InlineData(2982586489u)]
+    [InlineData(1598881118u)]
+    [InlineData(761665893u)]  // Animal_Farm_Feeder_Goat
+    [InlineData(7015425u)]    // a hammer
+    [InlineData(4321u)]       // absent from the catalog despite a mod-supplied name
+    [InlineData(0u)]
+    [InlineData(uint.MaxValue)]
+    public void Only_an_animal_item_can_name_a_tamed_animal(uint item)
     {
-        DisplayNames.ItemDebugNameOverride = id => id == 1234 ? "Weapon_T1_1H_Sword_01" : null;
-        DisplayNames.ItemOverride = (id, language) => id == 1234 ? ("Sword", DisplayNameSource.Game) : null;
-        var g = new FakeAnimalGame();
-        var animal = g.Animal(7);
-        g.Components[(animal.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(1234);
-        var info = AnimalReads.Animal(g, AnimalsTests.L, animal);
-        Assert.NotNull(info);
-        Assert.Equal("Cat", info!.DisplayName);           // a bow never names an arrow (kiln#303): the readable kind answers
+        DisplayNames.ItemOverride = (_, _) => ("Wrong item", DisplayNameSource.Mod);
+        var g = GameWith(item);
+        var dog = g.Animal(Feeder.Value, (int)AnimalKind.Dog);
+        var info = AnimalReads.Animal(g, AnimalsTests.L, dog)!;
+        Assert.Equal("Dog", info.DisplayName);
+        Assert.Equal("Dog", info.DisplayNameIn("de-de"));
         Assert.Equal(DisplayNameSource.Derived, info.DisplayNameSource);
         Assert.Equal(ItemId.None, info.Item);
-
-        // an item the shipped catalog does not have (a mod's): no debug name, so the gate never passes either
-        DisplayNames.ItemDebugNameOverride = null;
-        var modded = g.Animal(8);
-        g.Components[(modded.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(4321);
-        var moddedInfo = AnimalReads.Animal(g, AnimalsTests.L, modded);
-        Assert.NotNull(moddedInfo);
-        Assert.Equal("Cat", moddedInfo!.DisplayName);
-        Assert.Equal(ItemId.None, moddedInfo.Item);
     }
 
     [Fact]
-    public void DisplayNameIn_names_the_animals_item_in_another_language()
+    public async Task A_host_uses_the_game_language_and_can_request_another_on_the_same_snapshot()
     {
-        DisplayNames.ItemDebugNameOverride = id => id == 1234 ? "Animal_Pet_Cat_02_Striped" : null;
-        DisplayNames.ItemOverride = (id, language) => id == 1234
-            ? (language == "de" ? ("Gestreifter Tyger", DisplayNameSource.Game) : ("Striped Tyger", DisplayNameSource.Game))
-            : null;
-        var g = new FakeAnimalGame();
-        var pet = g.Animal(7);
-        g.Components[(pet.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(1234);
-        var info = AnimalReads.Animal(g, AnimalsTests.L, pet);
-        Assert.NotNull(info);
-        Assert.Equal("Striped Tyger", info!.DisplayName);
-        Assert.Equal("Striped Tyger", info.DisplayNameIn(null));
-        Assert.Equal("Gestreifter Tyger", info.DisplayNameIn("de"));
+        using var kiln = new KilnHarness(new KilnHarnessOptions { Side = HarnessSide.HostingClient });
+        kiln.Language = "de-de";
+        var item = new ItemId(4167058878);
+        kiln.GameTexts.AddItem(item, new ItemTextTags(7, 0, 0, 0))
+            .Add("de-de", 7, "<b>Gestreifter Tyger</b>").Add("fr-fr", 7, "Tyger tigré").Add("it-it", 7, "  ");
+        await Content.LoadTextsAsync(null);
+        await Content.LoadTextsAsync("fr-fr");
+        await Content.LoadTextsAsync("it-it");
+        var g = GameWith(item.Value);
+        var cat = g.Animal(Feeder.Value);
+        var info = AnimalReads.Animal(g, AnimalsTests.L, cat)!;
+        Assert.Equal("Gestreifter Tyger", info.DisplayName);
+        Assert.Equal(DisplayNameSource.Game, info.DisplayNameSource);
+        Assert.Equal(info.DisplayName, info.DisplayNameIn(null));
+        Assert.Equal(info.DisplayName, info.DisplayNameIn(""));
+        Assert.Equal("Tyger tigré", info.DisplayNameIn("fr-fr"));
+        Assert.Equal("Tyger", info.DisplayNameIn("it-it")); // blank text
+        Assert.Equal("Tyger", info.DisplayNameIn("ja-jp")); // absent table
+    }
 
-        // without an item of its own: DisplayName answers (the game ships no kind text to localize)
-        var plain = g.Animal(8);
-        var plainInfo = AnimalReads.Animal(g, AnimalsTests.L, plain);
-        Assert.NotNull(plainInfo);
-        Assert.Equal("Cat", plainInfo!.DisplayNameIn("de"));
+    [Fact]
+    public void A_missing_name_keeps_the_item_for_later_and_never_exposes_a_derived_item_id()
+    {
+        var g = GameWith(1354482103);
+        var e = g.Animal(Feeder.Value, (int)AnimalKind.SandDigger);
+        DisplayNames.ItemOverride = (_, language) => language == "de-de" ? ("Gürteltier", DisplayNameSource.Game) : null;
+        var info = AnimalReads.Animal(g, AnimalsTests.L, e)!;
+        Assert.Equal("Sand Digger", info.DisplayName);
+        Assert.Equal(DisplayNameSource.Derived, info.DisplayNameSource);
+        Assert.Equal(new ItemId(1354482103), info.Item);
+        Assert.Equal("Gürteltier", info.DisplayNameIn("de-de"));
+        Assert.Equal("Sand Digger", info.DisplayNameIn("fr-fr"));
+
+        var localized = info with { DisplayName = "Gürteltier", DisplayNameSource = DisplayNameSource.Game };
+        DisplayNames.ItemOverride = (_, _) => ("<b> </b>", DisplayNameSource.Game);
+        Assert.Equal(localized.DisplayName, localized.DisplayNameIn(null));
+        DisplayNames.ItemOverride = (_, _) => null;
+        Assert.Equal(localized.DisplayName, localized.DisplayNameIn("de-de"));
+    }
+
+    [Fact]
+    public void A_missing_kind_cannot_expose_the_placement_helper()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step(2);
+        const string helper = "PLACEMENT_HELPER_T1_Animal_Farm_Goat";
+        var tpl = kiln.Spawned.AddTemplate(helper, TemplateKind.Other);
+        var e = kiln.Run(() => Spawn.Entity(tpl, default).GetAwaiter().GetResult());
+        kiln.Entities.SetBytes(e, AnimalComponents.Tame, [1])
+            .SetBytes(e, AnimalComponents.Dynamic, new byte[AnimalsTests.L.DynSize])
+            .SetBytes(e, AnimalComponents.UsedItem, [1, 2]);
+        var info = kiln.Run(() => AnimalReads.Animal(new GameAnimals(), AnimalsTests.L, e))!;
+        Assert.Equal(helper, info.TemplateName);
+        Assert.Equal(ItemId.None, info.Item);
+        Assert.Equal("", info.KindName);
+        Assert.Equal($"Animal {e.Value}", info.DisplayName);
+        Assert.Equal(DisplayNameSource.Derived, info.DisplayNameSource);
+        Assert.Equal(info.DisplayName, info.DisplayNameIn(null));
     }
 
     [Fact]

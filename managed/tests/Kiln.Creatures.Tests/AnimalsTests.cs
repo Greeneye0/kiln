@@ -292,6 +292,17 @@ public sealed class AnimalsTests : IDisposable
     }
 
     [Fact]
+    public void An_itemless_sand_digger_keeps_its_kind_and_has_a_readable_name()
+    {
+        var animal = _g.Animal(12, kind: 6);
+        var a = Animals.Find(animal)!;
+        Assert.Equal(AnimalKind.SandDigger, a.Kind);
+        Assert.Equal("Sand Digger", a.KindName);
+        Assert.Equal(a.KindName, a.DisplayName);
+        Assert.Equal(a.KindName, a.DisplayNameIn("de-de"));
+    }
+
+    [Fact]
     public void A_kind_or_state_this_Kiln_has_no_name_for_reads_unknown()
     {
         _g.Animal(12, kind: 14, state: 40);
