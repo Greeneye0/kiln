@@ -270,6 +270,6 @@ export function overLimits(rows, t = THRESHOLDS) {
  *  worst. The margins absorb renderer noise, not a worse look (before lane 6's lights: colour 16.94 / 20.47, SSIM
  *  0.404 / 0.304, which fail them). Checked (review, 12-19): SwiftShader gives the same scores run after run; WebKitGTK
  *  on the PC's NVIDIA and AMD GPUs and on llvmpipe, KTX2 and WebP each, scores colour 15.280-15.302 / 18.68-18.75, SSIM
- *  0.418-0.430 / 0.3156-0.3224, IoU worst 0.7998-0.8000: every one passes, and the spread between renderers is under
- *  every margin. */
+ *  0.418-0.430 / 0.3156-0.3224, IoU worst 0.7998-0.8000: every one passes, and none is worse than SwiftShader by more
+ *  than 0.022 / 0.08 colour, 0.0005 SSIM or 0.0002 IoU, well inside the margins (0.32 / 0.53, 0.008 / 0.006, 0.01). */
 export const THRESHOLDS = { colourMean: 15.6, colourWorst: 19.2, ssimMean: 0.41, ssimWorst: 0.31, iouWorst: 0.79 };
