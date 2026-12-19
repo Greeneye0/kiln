@@ -1233,7 +1233,11 @@ internal static unsafe class CharacterEditorRuntime
         var o = _stagedOverlay.Copy();
         var s = _stagedDraftGameLook;
         if (currentGame.Body != s.Body) o.Body = null;
-        if (currentGame.Preset != s.Preset) o.Preset = 0;
+        if (currentGame.Preset != s.Preset)
+        {
+            o.Preset = 0;
+            o.Parts = null;   // a new preset replaces the character's body, its custom parts too (as at the barber)
+        }
         if (currentGame.Voice != s.Voice) o.Voice = 0;
         if (currentGame.Hair != s.Hair) o.Hair = 0;
         if (currentGame.Beard != s.Beard) o.Beard = 0;

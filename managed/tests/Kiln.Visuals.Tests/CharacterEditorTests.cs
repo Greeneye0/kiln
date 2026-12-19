@@ -382,6 +382,35 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void BarberDraft_CustomBodyParts_StayWithThePreset_AndGoWhenThePlayerPicksAnotherPreset()
+    {
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+        var baseLook = BaseLook();
+        const uint modChest = 0x51a0c0deu;
+
+        // the draft's custom chest is staged in the overlay and applied when the barber closes with the same preset
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(baseLook.WithPart(BodyPartSlot.Chest, new LookItemRef(modChest)));
+        Assert.Equal(new LookItemRef(modChest), CharacterEditor.CurrentLook!.Part(BodyPartSlot.Chest));
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
+        CharacterEditorRuntime.Pump();
+        var applied = Assert.Single(_host.AppliedBarberOverlays).Overlay;
+        Assert.True(applied.TryGetPart(BodyPartSlot.Chest, out var chest) && chest == modChest);
+
+        // a vanilla preset picked after SetDraft replaces the body: the staged parts go with the old preset
+        _host.AppliedBarberOverlays.Clear();
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(baseLook.WithPart(BodyPartSlot.Chest, new LookItemRef(modChest)));
+        var otherPreset = CharacterCatalog.Presets.First(p => p.Offered && p.Id != baseLook.Preset);
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "", baseLook.WithPreset(otherPreset.Id));
+        CharacterEditorRuntime.Pump();
+        Assert.Empty(_host.AppliedBarberOverlays);
+    }
+
+    [Fact]
     public void PreviewLayering_VisualsLocalPreviewForwardsToLayer0_AndEditorPreviewUsesLayer1()
     {
         // Body-slot Visuals.SetLocalPreview works even while main-menu Character Creator is open (InGame == false)
