@@ -121,6 +121,12 @@
 .deck-editor .ke-lt-n { font-size: 1rem; }
 .deck-editor .ke-lt-word { font-size: 1rem; }
 .deck-editor .ke-lg.swatch { max-width: 36rem; }
+.deck-editor .ke-lt.slot { width: 5.25rem; height: 6rem; }
+.deck-editor .ke-lt.part { width: 6.75rem; height: 7.5rem; }
+.deck-editor .ke-lt.slot .ke-lt-word, .deck-editor .ke-lt.part .ke-lt-word { font-size: .875rem; }
+.deck-editor .ke-add-head { font-size: 1.125rem; }
+.deck-editor .ke-add-head .k-mod-icon { width: 1.75rem; height: 1.75rem; }
+.deck-editor .ke-add-line { font-size: 1rem; }
 .deck-editor .ke-lv-view { width: 2.75rem; height: 2.75rem; }
 .deck-editor .ke-lv-view svg { width: 1.5rem; height: 1.5rem; }
 .deck-editor .ke-lv-turn { font-size: 1rem; }

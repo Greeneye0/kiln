@@ -238,9 +238,12 @@ export function readIndex(raw) {
  *            a model entry: {gltf: url (served), morphs: [name], attach?: 'Head' | 'j17'} or {item: game item name}
  *   colors   [{id, key, mod, kind: 'skin'|'hair'|'beard'|'eyes'|'eyeBrows', color: '#rrggbb', tips?, base: id | null}]
  *   presets  [{id, key, mod, base: game preset id, parts: {BodyPart: game item name}}]
+ * and what the save editor's pickers show (mod-looks.js): each look's `name` (items: `displayName`), `enabled` (the game
+ * loads its mod), `unlock` (null: anyone may pick it), `preview` (a picture's url), a style's game `base` and its
+ * `colors`, a preset's `group` and `look` (the 38 bytes as hex), and `mods` [{id, name, enabled, report, pending}].
  */
 export function readModLooks(raw) {
-  const out = { items: new Map(), colors: new Map(), presets: new Map(), keys: new Map() };
+  const out = { items: new Map(), colors: new Map(), presets: new Map(), keys: new Map(), mods: [] };
   if (!raw || typeof raw !== 'object') return out;
   const entry = (m) => {
     if (!m) return null;
@@ -258,6 +261,9 @@ export function readModLooks(raw) {
     if (!id) continue;
     const kind = r.kind === 'hair' || r.kind === 'beard' ? r.kind : 'part';
     add(out.items, 'item', { id, key: r.key ?? null, mod: r.mod ?? null, kind, slot: r.slot ?? null, name: r.name ?? null,
+      displayName: typeof r.displayName === 'string' ? r.displayName : null, enabled: r.enabled !== false, base: idOf(r.base) || 0,
+      colors: list(r.colors).map(idOf).filter(Boolean), unlock: typeof r.unlock === 'string' ? r.unlock : null,
+      preview: typeof r.preview === 'string' ? r.preview : null,
       like: typeof r.like === 'string' ? r.like.replace(/^item:/, '') : null, model: entry(r.model),
       // a variant whose file this launcher could not copy keeps its place with no model: that fit falls back (never the
       // plain file, which the game would not draw there)
@@ -269,13 +275,19 @@ export function readModLooks(raw) {
     const id = idOf(c.id);
     if (!id) continue;
     add(out.colors, 'color', { id, key: c.key ?? null, mod: c.mod ?? null, kind: c.kind ? c.kind[0].toLowerCase() + c.kind.slice(1) : null,
-      color: rgbBytes(c.color), tips: rgbBytes(c.tips), base: idOf(c.base) || 0 });
+      color: rgbBytes(c.color), tips: rgbBytes(c.tips), base: idOf(c.base) || 0, hex: typeof c.color === 'string' ? c.color : null,
+      name: typeof c.name === 'string' ? c.name : null, unlock: typeof c.unlock === 'string' ? c.unlock : null, enabled: c.enabled !== false });
   }
   for (const p of list(raw.presets)) {
     const id = idOf(p.id);
     if (!id) continue;
-    add(out.presets, 'preset', { id, key: p.key ?? null, mod: p.mod ?? null, base: idOf(p.base) || 0, parts: p.parts ?? {} });
+    add(out.presets, 'preset', { id, key: p.key ?? null, mod: p.mod ?? null, base: idOf(p.base) || 0, parts: p.parts ?? {},
+      name: typeof p.name === 'string' ? p.name : null, group: typeof p.group === 'string' ? p.group : null,
+      look: typeof p.look === 'string' ? p.look : null, unlock: typeof p.unlock === 'string' ? p.unlock : null,
+      preview: typeof p.preview === 'string' ? p.preview : null, enabled: p.enabled !== false });
   }
+  out.mods = list(raw.mods).filter((m) => typeof m?.id === 'string')
+    .map((m) => ({ id: m.id, name: typeof m.name === 'string' ? m.name : m.id, enabled: m.enabled !== false, report: !!m.report, pending: !!m.pending }));
   return out;
 }
 

@@ -202,5 +202,90 @@
       {"n":14,"id":"143d4b1f","name":"Beard: Stubble"}
     ]
    }
-  ]
+  ],
+  "parts": {
+    "Head": [
+      {"n":1,"id":"6c1c0af2","name":"Head: Old"},
+      {"n":2,"id":"304c550f","name":"Head: Female Young Caucasian"},
+      {"n":3,"id":"9f40fb06","name":"Head: Female Young African"},
+      {"n":4,"id":"ac0bf6c3","name":"Head: Female Young Asian"},
+      {"n":5,"id":"147981b8","name":"Head: Female Mid Mixed"},
+      {"n":6,"id":"1fca1b05","name":"Head: Female Elder Indian"},
+      {"n":7,"id":"a83410ab","name":"Head: Female Elder African"},
+      {"n":8,"id":"f90a5792","name":"Head: Female Young Indian"},
+      {"n":9,"id":"6e5618f2","name":"Head: Female Young Mixed"},
+      {"n":10,"id":"8c08cc14","name":"Head: Female Young Mixed"},
+      {"n":11,"id":"c83cf77c","name":"Head: Female Young Caucasian"},
+      {"n":12,"id":"5003f7b3","name":"Head: Female Elder Caucasian"},
+      {"n":13,"id":"ab125116","name":"Head: Female Young Caucasian"},
+      {"n":14,"id":"ea22af40","name":"Head: Female Mid Asian"},
+      {"n":15,"id":"93c7a47c","name":"Head: Male Young Caucasian"},
+      {"n":16,"id":"d04394eb","name":"Head: Male Young African"},
+      {"n":17,"id":"4908d779","name":"Head: Male Young Asian"},
+      {"n":18,"id":"fdcf7d5a","name":"Head: Male Elder Caucasian"},
+      {"n":19,"id":"9cdec598","name":"Head: Male Mid Mixed"},
+      {"n":20,"id":"11140aaa","name":"Head: Male Elder Asian"},
+      {"n":21,"id":"e1bd6919","name":"Head: Male Mid Caucasian"},
+      {"n":22,"id":"e40c42a2","name":"Head: Male Mid Indian"},
+      {"n":23,"id":"e9c8497b","name":"Head: Male Young Caucasian"},
+      {"n":24,"id":"86a46569","name":"Head: Male Young African"},
+      {"n":25,"id":"bd9cafc2","name":"Head: Male Young Indian"},
+      {"n":26,"id":"778f7390","name":"Head: Male Mid Caucasian"}
+    ],
+    "Neck": [
+      {"n":1,"id":"fe3df20c","name":"Body: Neck"},
+      {"n":2,"id":"5af83494","name":"Neck: Female Elder"},
+      {"n":3,"id":"f4940564","name":"Neck: Male Elder"}
+    ],
+    "Collar": [
+      {"n":1,"id":"a2629792","name":"Body: Collar"},
+      {"n":2,"id":"0ce55f55","name":"Collar: Female Elder"},
+      {"n":3,"id":"76f42927","name":"Collar: Male Elder"}
+    ],
+    "Chest": [
+      {"n":1,"id":"88d8a0f3","name":"Body: Chest"},
+      {"n":2,"id":"de06075b","name":"Chest: Female Elder"},
+      {"n":3,"id":"13034a57","name":"Chest: Male Elder"}
+    ],
+    "Waist": [
+      {"n":1,"id":"5f1fef82","name":"Body: Waist"},
+      {"n":2,"id":"a70e01ae","name":"Waist: Female Elder"},
+      {"n":3,"id":"9e9dd7e7","name":"Waist: Male Elder"}
+    ],
+    "Crotch": [
+      {"n":1,"id":"d601ee97","name":"Body: Crotch"},
+      {"n":2,"id":"a7f6a962","name":"Crotch: Female Elder"},
+      {"n":3,"id":"2d80823c","name":"Crotch: Male Elder"}
+    ],
+    "UpperArms": [
+      {"n":1,"id":"37d34415","name":"Body: Upper Arms"},
+      {"n":2,"id":"36db5727","name":"Upper Arms: Female Elder"},
+      {"n":3,"id":"2ce37f7e","name":"Upper Arms: Male Elder"}
+    ],
+    "LowerArms": [
+      {"n":1,"id":"b5defaad","name":"Body: Lower Arms"},
+      {"n":2,"id":"b0202335","name":"Lower Arms: Female Elder"},
+      {"n":3,"id":"ff13788c","name":"Lower Arms: Male Elder"}
+    ],
+    "Hands": [
+      {"n":1,"id":"0abc9658","name":"Body: Hands"},
+      {"n":2,"id":"a7db1f39","name":"Hands: Female Elder"},
+      {"n":3,"id":"926d7b52","name":"Hands: Male Elder"}
+    ],
+    "UpperLegs": [
+      {"n":1,"id":"5b98b87d","name":"Body: Upper Legs"},
+      {"n":2,"id":"676bac67","name":"Upper Legs: Female Elder"},
+      {"n":3,"id":"b5bc5b25","name":"Upper Legs: Male Elder"}
+    ],
+    "LowerLegs": [
+      {"n":1,"id":"418d2edc","name":"Body: Lower Legs"},
+      {"n":2,"id":"58593acc","name":"Lower Legs: Female Elder"},
+      {"n":3,"id":"1c5feb81","name":"Lower Legs: Male Elder"}
+    ],
+    "Feet": [
+      {"n":1,"id":"3bb9e89b","name":"Body: Feet"},
+      {"n":2,"id":"39046b87","name":"Feet: Female Elder"},
+      {"n":3,"id":"096096fa","name":"Feet: Male Elder"}
+    ]
+  }
 }

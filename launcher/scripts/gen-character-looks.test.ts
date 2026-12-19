@@ -1,10 +1,20 @@
 // The appearance pickers' lists (src/editor/data/character-looks.json) are what Kiln.Visuals' table makes.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { build, looksName, OUT, render, TSV } from "./gen-character-looks";
+import { build, buildParts, looksName, OUT, PARTS_TSV, render, TSV } from "./gen-character-looks";
 
 test("the committed look lists are what the TSV makes (run bun scripts/gen-character-looks.ts)", () => {
-  expect(readFileSync(OUT, "utf8")).toBe(render(build(readFileSync(TSV, "utf8"))));
+  expect(readFileSync(OUT, "utf8")).toBe(render(build(readFileSync(TSV, "utf8"), undefined, readFileSync(PARTS_TSV, "utf8"))));
+});
+
+test("the game's body parts by slot, as Kiln.Visuals' parts table lists them", () => {
+  const parts = buildParts(readFileSync(PARTS_TSV, "utf8"));
+  expect(Object.keys(parts)).toEqual(["Head", "Neck", "Collar", "Chest", "Waist", "Crotch", "UpperArms", "LowerArms", "Hands", "UpperLegs",
+    "LowerLegs", "Feet"]);
+  expect(parts.Head).toHaveLength(26);
+  expect(parts.Chest).toHaveLength(3);
+  expect(parts.Head[1]).toMatchObject({ n: 2, id: "304c550f", name: "Head: Female Young Caucasian" });
+  expect(() => buildParts("tail\t1\t00000001\tVC_Body_Tail_01")).toThrow();
 });
 
 test("the lists hold the creator's presets, colours, voices and styles with Kiln's style names", () => {

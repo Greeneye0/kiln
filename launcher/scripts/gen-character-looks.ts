@@ -4,7 +4,8 @@
 // managed/services/Kiln.Visuals/Data/character-looks.tsv (tools/kfc `character-looks`, from a client's
 // CharacterPresetCollection and FbUiBundle.characterCustomizationOptions; docs/kiln/services/appearance.md). Never from a
 // running game. One table per game build the TSV was made from; the launcher picks the table of the selected install's
-// build, else the newest older one, else the newest (src/editor/kiln/looks.js).
+// build, else the newest older one, else the newest (src/editor/kiln/looks.js). The game's own body parts (the items a
+// Kiln look layer's Parts may name, by slot) come from Kiln.Visuals' Data/character-parts.tsv (tools/kfc).
 //
 //   bun scripts/gen-character-looks.ts            writes src/editor/data/character-looks.json
 //   bun scripts/gen-character-looks.ts --check    exit 1 when the committed file is not what the TSV makes
@@ -17,6 +18,7 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..", "..");
 export const TSV = join(ROOT, "managed/services/Kiln.Visuals/Data/character-looks.tsv");
 export const OUT = join(ROOT, "launcher/src/editor/data/character-looks.json");
+export const PARTS_TSV = join(ROOT, "managed/services/Kiln.Visuals/Data/character-parts.tsv");
 
 type Row = { kind: string; n: number; id: string; knowledge: string; extra: string[] };
 export interface LookTable {
@@ -29,7 +31,9 @@ export interface LookTable {
   hairstyles: { n: number; id: string; name: string; knowledge?: string }[];
   beards: { n: number; id: string; name: string; knowledge?: string }[];
 }
-export interface LookData { source: string; tables: LookTable[] }
+/** The game's body parts by Kiln.Visuals BodyPartSlot name, in the table's order: {n, id, name (DisplayNames.Looks)}. */
+export type LookParts = Record<string, { n: number; id: string; name: string }[]>;
+export interface LookData { source: string; tables: LookTable[]; parts?: LookParts }
 
 // ---- the name Kiln derives from a looks item's debug name (managed/Kiln.Api/DisplayNames.cs, Looks/StyleWords/Word):
 // "VC_Hair_01_02_pony_bun" is "Hair: Pony Bun". The game has no text of its own for these items; Kiln.Items names them so.
@@ -89,7 +93,7 @@ const hex = (s: string) => {
 };
 const locked = (k: string) => (hex(k) === "00000000" ? {} : { knowledge: hex(k) });
 
-export function build(tsv: string, source = "managed/services/Kiln.Visuals/Data/character-looks.tsv"): LookData {
+export function build(tsv: string, source = "managed/services/Kiln.Visuals/Data/character-looks.tsv", partsTsv: string | null = null): LookData {
   const rows: Row[] = [];
   let build: number | null = null, svn: number | null = null;
   for (const raw of tsv.split("\n")) {
@@ -120,7 +124,26 @@ export function build(tsv: string, source = "managed/services/Kiln.Visuals/Data/
     beards: of("beard").map((r) => ({ n: r.n, id: r.id, name: looksName(r.extra[0] ?? "") ?? "", ...locked(r.knowledge) })),
   };
   if (!table.presets.length || !table.colors.skin.length || !table.hairstyles.length) throw new Error("character-looks: the table is empty");
-  return { source, tables: [table] };
+  return { source, tables: [table], ...(partsTsv != null ? { parts: buildParts(partsTsv) } : {}) };
+}
+
+// the part TSV's slot words as Kiln.Visuals' BodyPartSlot names them
+const PART_SLOTS: Record<string, string> = { head: "Head", neck: "Neck", collar: "Collar", chest: "Chest", waist: "Waist", crotch: "Crotch",
+  upperarms: "UpperArms", lowerarms: "LowerArms", hands: "Hands", upperlegs: "UpperLegs", lowerlegs: "LowerLegs", feet: "Feet" };
+
+/** The body parts of Data/character-parts.tsv (`part  number  id  debugName` rows). */
+export function buildParts(tsv: string): LookParts {
+  const out: LookParts = {};
+  for (const raw of tsv.split("\n")) {
+    const line = raw.replace(/\r$/, "");
+    if (!line || line.startsWith("#")) continue;
+    const f = line.split("\t");
+    const slot = PART_SLOTS[f[0]?.toLowerCase() ?? ""];
+    if (!slot || !/^\d+$/.test(f[1] ?? "")) throw new Error(`character-parts: bad row ${JSON.stringify(line)}`);
+    (out[slot] ??= []).push({ n: Number(f[1]), id: hex(f[2]), name: looksName(f[3] ?? "") ?? "" });
+  }
+  if (!out.Head?.length) throw new Error("character-parts: no heads");
+  return out;
 }
 
 /** One entry per line, as the TSV has one row per line (small diffs when a game update adds looks). */
@@ -132,11 +155,14 @@ export function render(data: LookData) {
     `    "colors": {\n${Object.entries(t.colors).map(([k, v]) => `      ${JSON.stringify(k)}: ${rows(v, "      ")}`).join(",\n")}\n    }`,
     `    "voices": ${rows(t.voices, "    ")}`, `    "hairstyles": ${rows(t.hairstyles, "    ")}`, `    "beards": ${rows(t.beards, "    ")}`,
   ].join(",\n");
-  return `{\n  "source": ${JSON.stringify(data.source)},\n  "tables": [\n${data.tables.map((t) => `   {\n${table(t)}\n   }`).join(",\n")}\n  ]\n}\n`;
+  const parts = data.parts
+    ? `,\n  "parts": {\n${Object.entries(data.parts).map(([k, v]) => `    ${JSON.stringify(k)}: ${rows(v, "    ")}`).join(",\n")}\n  }`
+    : "";
+  return `{\n  "source": ${JSON.stringify(data.source)},\n  "tables": [\n${data.tables.map((t) => `   {\n${table(t)}\n   }`).join(",\n")}\n  ]${parts}\n}\n`;
 }
 
 if (import.meta.main) {
-  const text = render(build(readFileSync(TSV, "utf8")));
+  const text = render(build(readFileSync(TSV, "utf8"), undefined, readFileSync(PARTS_TSV, "utf8")));
   if (process.argv.includes("--check")) {
     let now = "";
     try { now = readFileSync(OUT, "utf8"); } catch { /* missing */ }
