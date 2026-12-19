@@ -1197,15 +1197,15 @@
             "keen::WorldTransform.scale",
             "keen::ecs::CurrentTransform@size"
           ],
-          "at": "managed/services/Kiln.World/TransformScale.cs:169"
+          "at": "managed/services/Kiln.World/TransformScale.cs:173"
         }
       ],
       "api": [
         "World.SetTransformScale"
       ],
       "evidence": [
-        "managed/services/Kiln.World/TransformScale.cs:177-238",
-        "managed/services/Kiln.World/TransformScale.cs:243-267"
+        "managed/services/Kiln.World/TransformScale.cs:181-242",
+        "managed/services/Kiln.World/TransformScale.cs:247-271"
       ],
       "confidence": "checked",
       "note": "Fully by name: the field 'transform' of keen::ecs::CurrentTransform, its field 'scale', of an accepted shape (three contiguous float32, 4-aligned, inside the component)."

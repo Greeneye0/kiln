@@ -24,6 +24,7 @@
 #include "services/kiln_world.h"
 
 #include "attachment_visibility.h"
+#include "body_attach.h"
 #include "body_physics.h"
 #include "body_scale.h"
 #include "creature_attachments.h"
@@ -1020,6 +1021,7 @@ void KILN_CALL on_unload(void*) {
     kmr::model_ref_unload();
     kav::attachments_unload();
     kbs::body_unload();
+    kba::attach_unload();
     kbp::physics_unload();
     kiln::retire::shut_down();
 }
@@ -1045,6 +1047,7 @@ void KILN_CALL on_ready(void*) {
     g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     declare_look_writes();
     kbs::body_ready(g_caps, g_world);  // char-1b-body: drawn body sizes (client only)
+    kba::attach_ready(g_caps, g_world);  // body-width-attach: held items on unevenly scaled bodies (client only)
     kbp::physics_ready(g_caps, g_world);  // char-1b2-body: colliders, step height, camera
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
@@ -1505,6 +1508,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_owner = owner;
     kav::attachments_init(api, owner);
     kbs::body_init(api, owner);
+    kba::attach_init(api, owner);
     kbp::physics_init(api, owner);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);

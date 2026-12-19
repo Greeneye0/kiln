@@ -75,4 +75,10 @@ done
     -I"$abi" -I"$here/.." "$here/body_physics_test.cpp" -o "$out/body-physics-tsan"
 "$out/body-physics-tsan" --threads-only
 
-echo "visuals-tests: PASS (C11 ABI + model refs + attachments + body shapes + body physics + ASan/UBSan + TSan)"
+# Held items on an unevenly scaled body (body-width-attach, body_attach_core.h): the game's slot split rebuilt, its drift
+# with unequal holder axes, Kiln's split (none), byte-identical uniform slots, the scan plan
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/body_attach_test.cpp" -o "$out/body-attach-asan"
+"$out/body-attach-asan"
+
+echo "visuals-tests: PASS (C11 ABI + model refs + attachments + body shapes + body physics + held items + ASan/UBSan + TSan)"

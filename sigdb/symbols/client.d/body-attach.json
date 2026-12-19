@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Held items on an unevenly scaled body (body-width-attach, 0.2.0-dev.33): the client's slot attachment step (the one function the slot_attachment, slot_attachment_init, slot_attachment_ammunition and slot_attachment_ammunition_init updates call per attached entity) builds the slot's 3x4 from the holder's AnimationGraphSlotComponent (already multiplied by the holder's RenderTransform scale, docs/re/character-editor-body.md 3.6), multiplies it by the item's own ScaleComponent and hands it to speed/SlotToWorld, which splits it into orientation and scale. That split keeps row 2 (the bone's z axis) exact and builds y from z x row 0, so under a non-uniform holder scale the item's y axis (the grip and blade) turns away from the hand's sheared y axis (docs/re/character-editor-body.md 3.8). kiln.visuals' mid link sits on the success branch right after the split: r14 is the WorldTransform SlotToWorld just wrote (the item's RenderTransform), [rsp + attach/compute.matrix_local] the matrix it split. Read on client 27410447 (0x3254f0, the call at 0x3256a5, the link at 0x32575b); identical bytes on every measured client (26430625, 27054636, 27063612, 27093864, 27234833, 27410447).",
+  "symbols": {
+    "attach/SlotAttachmentCompute": {
+      "comment": "The slot attachment step (27410447 0x3254f0; called by slot_attachment's update at 0x31c454 and by the three other slot_attachment updates). rcx = the program context, edx = the parent entity, r8 = the WorldTransform to write (the attached entity's RenderTransform), r9 = the optional RenderTeleportCount, [rbp+0x5f] = the SlotAttachment, [rbp+0x67] = the optional ScaleComponent.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 18 48 89 7C 24 20 89 54 24 10 55 41 56 41 57 48 8D 6C 24 E1 48 81 EC D0 00 00 00 48 8B 7D 5F 49 8B F1 4D 8B F0 4C 8B F9 8B 5F 2C 85 DB 75 05 89 57 2C 8B DA 48 8B 09"
+        }
+      ]
+    },
+    "attach/SlotWorldTap": {
+      "comment": "The mid link: the success branch after speed/SlotToWorld returned 1 (27410447 0x32575b, mov rdx,rdi; mov rcx,r14 before the offset step 0x96c870). r14 = the WorldTransform just written (position from the slot's translation, orientation +0x18 and scale +0x28 from the split); [rsp + attach/compute.matrix_local] = the slot's 3x4 the split took (rows x, y, z, then the translation; already times the ScaleComponent). Only reached when SlotToWorld returned 1 (the call's jne lands here, see @attach/SlotWorld.call); the offset step after it reads the orientation, so a new one moves the item's offset with it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "attach/SlotAttachmentCompute",
+            "size": 709
+          },
+          "pattern": "48 8B D7 49 8B CE E8 ?? ?? ?? ?? 48 85 F6 74 ?? 49 8B 0F 8B 5F 2C E8"
+        }
+      ]
+    },
+    "@attach/SlotWorld.call": {
+      "comment": "The split: lea r8,[rbx+8] (the parent slots' origin), mov rcx,r14 (the WorldTransform), lea rdx,[rsp+matrix_local], call speed/SlotToWorld, test al,al, jne to the success branch: the jne's target must be attach/SlotWorldTap and the call's target speed/SlotToWorld.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "attach/SlotAttachmentCompute",
+            "size": 709
+          },
+          "pattern": "4C 8D 43 08 49 8B CE 48 8D 54 24 {attach/compute.matrix_local:d8} E8 {speed/SlotToWorld:rel32} 84 C0 0F 85 {attach/SlotWorldTap:rel32}"
+        }
+      ]
+    },
+    "@attach/SlotMatrix.copy": {
+      "comment": "The slot's 3x4 copied from the parent's AnimationGraphSlotComponent (localSlots at +0x20, 48 bytes per slot) into [rsp+matrix_local] (rows x and y in the first 32 bytes, row z's x in the next 16 with the translation) before the optional ScaleComponent multiply and the split.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "attach/SlotAttachmentCompute",
+            "size": 709
+          },
+          "pattern": "80 7F 2A 00 0F 10 44 C3 20 0F 11 44 24 {attach/compute.matrix_local:d8} 0F 10 4C C3 30 0F 11 4C 24 ?? 0F 10 44 C3 40"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "attach/compute.matrix_local": {
+      "min_votes": 2,
+      "comment": "the slot matrix's frame slot, rsp-relative (27410447 +0x20): the copy from the parent's slots and the split's argument must agree"
+    }
+  },
+  "features": {
+    "visuals.body_attach": {
+      "comment": "kiln.visuals' held items on an unevenly scaled body: a mid link after the slot attachment step's SlotToWorld replaces the orientation and scale it split from a sheared slot matrix with the hand's y-first orthonormal basis and the matrix's uniform part (cube root of its determinant). Linked only while a holder in the client world is drawn with unequal scale axes.",
+      "symbols": [
+        "attach/SlotAttachmentCompute",
+        "attach/SlotWorldTap",
+        "@attach/SlotWorld.call",
+        "@attach/SlotMatrix.copy",
+        "speed/SlotToWorld"
+      ],
+      "constants": [
+        "attach/compute.matrix_local"
+      ]
+    }
+  }
+}

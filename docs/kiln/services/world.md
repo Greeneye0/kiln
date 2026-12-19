@@ -202,7 +202,11 @@ Events.On<EntityScaleChangedEvent>(e => Log.Info(e.ToString()));
 - **What it is not.** A promise about physics. The game's own code reads this scale in more places than the drawing
   (read in the bytes, not tested: [character-editor-body.md](../../re/character-editor-body.md) R4): collider shapes
   follow its uniform part (`scale.x`) at creation and on every move, and on a client held items and slot attachments draw
-  at the holder's scale; `ScaleComponent`, step height and the camera do not follow it. A creature's uniform size is
+  at the holder's scale. With unequal axes the game tilts a held item out of the hand: a Kiln client keeps it in the
+  hand (`visuals.body_attach` in [visuals.md](visuals.md#body-shapes-since-020-dev3318-experimental-kilnx037)); players
+  without Kiln still see it tilted, and the server's own uses of a slot (colliders on a slot, things spawned at a hand,
+  fishing, entities carried on a slot) still take the game's tilted result. `ScaleComponent`, step height and the camera
+  do not follow it. A creature's uniform size is
   `CreatureRef.Scale` (unchanged). For a character size that only Kiln clients draw, and that leaves the game's
   transform alone, see the [body shape](appearance.md#body-shape). What a player sees,
   and what a vanilla player sees, is check `13-world.transform-scale` of the guided game test; until it has run the docs

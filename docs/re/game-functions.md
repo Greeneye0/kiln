@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.42, stable
+- Version: 0.1.43, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -662,6 +662,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.clickTest` | UI Click Test | client | clientMain | internal | call | `ui.character_editor.native` | `ui/ClickTest` | - |
 | `visuals.bodyShapeBuilder` | Build Collider Shapes | both | jobWorker | internal | observe, before | `visuals.body_colliders` | `body/ShapeBuilder` | - |
 | `visuals.cameraEvaluateProfile` | Evaluate Camera Profile | client | jobWorker | internal | observe, after | `visuals.body_camera` | `body/CameraEvaluateProfile` | - |
+| `visuals.slotAttachment` | Attach To Slot | client | jobWorker | internal | taps only | `visuals.body_attach` | `attach/SlotAttachmentCompute` | slotWorld |
 
 ## Signatures and taps
 
@@ -7798,4 +7799,18 @@ Evaluates one active CameraId profile into outProfile (0x50 bytes) for the local
 - Stability: internal; capability: `visuals.body_camera`
 - Parameters: cameraTable: opaquePtr (rcx), cameraState: opaquePtr (rdx), outProfile: opaquePtr (r8), evalCtx: constOpaquePtr (r9)
 - Returns: `void`
+
+### `visuals.slotAttachment`
+
+The client's slot attachment step, once per attached entity (held items, worn back items, shields, lanterns, ammunition): takes the holder's slot matrix (already times the holder's drawn scale), multiplies it by the item's own uniform scale and splits it into the item's position, orientation and scale (speed/SlotToWorld), then adds the attachment's offset. Scope anchor for the slotWorld tap (native/services/visuals/body_attach.cpp).
+
+- Stable id: `0x00360289`
+- Symbol: `attach/SlotAttachmentCompute` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.body_attach`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `slotWorld` | `attach/SlotWorldTap` | observe (mutates memory) | yes | `visuals.body_attach` | transform:opaquePtr (r14), stack:opaquePtr (rsp) | - |
 

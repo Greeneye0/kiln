@@ -53,7 +53,8 @@ public sealed record BodyShape
     }
 
     /// <summary>The drawn body's sideways factor (its X and Z); null follows <see cref="Height"/>. A width other than the
-    /// height draws a stockier or slimmer body. Applied on Kiln clients.</summary>
+    /// height draws a stockier or slimmer body; held weapons, shields and other items on a hand or other slot stay in the
+    /// hand (<c>visuals.body_attach</c>). Applied on Kiln clients.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a value that is not finite or not above 0.</exception>
     public float? Width
     {
