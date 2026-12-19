@@ -467,36 +467,39 @@ async function pageIn(browser: Browser, tag: string, viewport = SIZE, deviceScal
 const APPEARANCE: Record<string, string> = { de: "Aussehen", ja: "外見" };  // editor.tabs.appearance
 const CLOSE_GAME: Record<string, string> = { de: "Zum Speichern Enshrouded schließen", ja: "保存するにはEnshroudedを閉じてください" };  // editor.look.closeGame
 const ZOOM = { width: 1024, height: 640 };
+/** The editor's Appearance tab in `tag` (`deck`: the Deck's editor). A fresh context's first load can take a while on a
+ *  busy runner (the dev server's first transforms): 45 s for the page. */
+async function openIn(page: Page, tag: string, query: string, deck = false, size = SIZE) {
+  if (deck) {
+    await page.setViewportSize(DECK);
+    await page.goto(`/?ui=deck&look=new&${query}#/deck/editor`);
+    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 45_000 });
+    await page.locator('[data-deck-id="ed-tab-look"]').click();
+  } else {
+    await page.setViewportSize(size);
+    await page.goto(`/?look=new&${query}#/editor`);
+    await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 45_000 });
+    await page.getByRole("tab", { name: APPEARANCE[tag], exact: true }).click();
+  }
+  await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
+  await expect(viewport(page)).toBeVisible({ timeout: 20_000 });
+}
+/** A failure and its Try again (the mock's make task fails at its gate). */
+async function makeFail(page: Page) {
+  await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "fail", fail: "The game's archive could not be read." }));
+  await note(page).getByRole("button").click();
+  await state(page, "extracting");
+  await mock(page, (m) => m.openGate("fail"));
+  await state(page, "failed");
+}
 for (const tag of ["de", "ja"]) {
   test(`language ${tag}: the 3D view's sentences and buttons`, async ({ browser }) => {
     test.skip(!!CHAR, "mock only");
-    test.setTimeout(360_000);  // two pages, eleven states
+    test.setTimeout(300_000);  // eight states
     const page = await pageIn(browser, tag);
     await synthetic(page);
     await art(page);
-    const open = async (query: string, deck = false, on = page, size = SIZE) => {
-      if (deck) {
-        await on.setViewportSize(DECK);
-        await on.goto(`/?ui=deck&look=new&${query}#/deck/editor`);
-        await expect(on.locator(".dke-name")).toContainText("Aldric", { timeout: 20_000 });
-        await on.locator('[data-deck-id="ed-tab-look"]').click();
-      } else {
-        await on.setViewportSize(size);
-        await on.goto(`/?look=new&${query}#/editor`);
-        await expect(on.locator(".k-page-title")).toContainText("Aldric", { timeout: 20_000 });
-        await on.getByRole("tab", { name: APPEARANCE[tag], exact: true }).click();
-      }
-      await on.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
-      await expect(viewport(on)).toBeVisible({ timeout: 20_000 });
-    };
-    // a failure and its Try again (the mock's make task fails at its gate)
-    const failed = async (on: Page) => {
-      await mock(on, (m) => m.holdTasks("app_assets_import", { gate: "fail", fail: "The game's archive could not be read." }));
-      await note(on).getByRole("button").click();
-      await state(on, "extracting");
-      await mock(on, (m) => m.openGate("fail"));
-      await state(on, "failed");
-    };
+    const open = (query: string, deck = false) => openIn(page, tag, query, deck);
     await open("charArt=missing");
     await state(page, "missing");
     await shot(page, `lang-${tag}-missing`);
@@ -513,7 +516,7 @@ for (const tag of ["de", "ja"]) {
     // the other sentences with a button or over the drawn character: failed, no client, the game running
     await open("charArt=missing");
     await state(page, "missing");
-    await failed(page);
+    await makeFail(page);
     await shot(page, `lang-${tag}-failed`);
     await open("charArt=none");
     await state(page, "no-client");
@@ -529,20 +532,24 @@ for (const tag of ["de", "ja"]) {
     await state(page, "missing");
     await shot(page, `lang-${tag}-deck-missing`);
     await page.context().close();
-    // 200% zoom (the launcher's smallest layout): the longest sentence with its button, and outdated over the character
-    const zoom = await pageIn(browser, tag, ZOOM, 2);
-    await synthetic(zoom);
-    await art(zoom);
-    await open("charArt=none", false, zoom, ZOOM);
-    await state(zoom, "no-client");
-    await shot(zoom, `lang-${tag}-zoom-noclient`);
-    await open("charArt=missing", false, zoom, ZOOM);
-    await state(zoom, "missing");
-    await failed(zoom);
-    await shot(zoom, `lang-${tag}-zoom-failed`);
-    await open("charArt=outdated", false, zoom, ZOOM);
-    await state(zoom, "outdated");
-    await shot(zoom, `lang-${tag}-zoom-outdated`);
-    await zoom.context().close();
+  });
+  // 200% zoom (the launcher's smallest layout): the longest sentence with its button, a failure, outdated over the character
+  test(`language ${tag} at 200% zoom: the longest sentences in the smallest layout`, async ({ browser }) => {
+    test.skip(!!CHAR, "mock only");
+    const page = await pageIn(browser, tag, ZOOM, 2);
+    await synthetic(page);
+    await art(page);
+    const open = (query: string) => openIn(page, tag, query, false, ZOOM);
+    await open("charArt=none");
+    await state(page, "no-client");
+    await shot(page, `lang-${tag}-zoom-noclient`);
+    await open("charArt=missing");
+    await state(page, "missing");
+    await makeFail(page);
+    await shot(page, `lang-${tag}-zoom-failed`);
+    await open("charArt=outdated");
+    await state(page, "outdated");
+    await shot(page, `lang-${tag}-zoom-outdated`);
+    await page.context().close();
   });
 }
