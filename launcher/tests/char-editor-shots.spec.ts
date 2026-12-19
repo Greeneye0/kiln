@@ -9,7 +9,7 @@
 // Game art sees them (the art is the game's: never committed). Without it the pickers show their drawn stand-ins, and
 // the page is told the editor's art is there (one tiny stand-in image), so the dev server's "run the fetch script" line,
 // which no built launcher shows, stays out of the pictures.
-// Names: <screen>-<look>-<state>[-hero].png; zoom-<look>-*.png at 200% (a 1280x720 window zoomed in).
+// Names: <screen>-<look>-<state>[-hero].png; zoom-<look>-*.png at 200% (the launcher's smallest layout, 1024x640 CSS px).
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
