@@ -23,6 +23,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private readonly record struct DrawnText(uint Style, float X, float Y, string Text, UiToken ColorToken);
 
     private static readonly List<DrawnRect> Rects = [];
+    private static ModsSort? _chooseSort;
     private static readonly List<DrawnText> Texts = [];
     private static readonly List<(float X0, float Y0, float X1, float Y1)> FocusRings = [];
     private static readonly Stack<UiToken?> PushedTextColor = new();
@@ -404,7 +405,13 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     private static uint WidgetSlider(NativeStr id, NativeStr label, float* v, float min, float max, float step, NativeStr fmt, uint flags, NativeStr error) => 0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint WidgetDropdown(NativeStr id, NativeStr label, int* idx, NativeStr* items, uint count, uint flags, NativeStr error) => 0;
+    private static uint WidgetDropdown(NativeStr id, NativeStr label, int* idx, NativeStr* items, uint count, uint flags, NativeStr error)
+    {
+        if (Str(id) != "##kiln.keys.sort" || count != 7 || _chooseSort is not { } mode) return 0;
+        *idx = (int)mode;
+        _chooseSort = null;
+        return WidgetsNative.Changed;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetTextField(NativeStr id, NativeStr label, byte* buf, nuint cap, NativeStr ph, uint flags, NativeStr error) => 0;
@@ -664,6 +671,24 @@ public sealed unsafe class KeysPageClashTests : IDisposable
 
     // A controller combination is "hold the first, press the last" (Steam Deck report: RT + RB): Pad:RT+RB fires when RB is
     // pressed with RT held, not the other way round, so the side panel says which one to hold.
+    [Fact]
+    public void Changing_sort_reorders_the_filtered_groups_and_keeps_the_choice()
+    {
+        Register("sort.a." + Guid.NewGuid().ToString("N"), "F9", "First", "Alpha Sort Demo");
+        Register("sort.z." + Guid.NewGuid().ToString("N"), "F8", "Last", "Zulu Sort Demo");
+        var page = new PageKeys();
+        page.SearchForTests("Sort Demo");
+        string[] Captions() => DrawPage(page, 0).Texts.Select(t => t.Text).Where(t => t.EndsWith("SORT DEMO")).ToArray();
+        try
+        {
+            Assert.Equal(new[] { "ALPHA SORT DEMO", "ZULU SORT DEMO" }, Captions());
+            _chooseSort = ModsSort.NameZa;
+            Assert.Equal(new[] { "ZULU SORT DEMO", "ALPHA SORT DEMO" }, Captions());
+            Assert.Equal(new[] { "ZULU SORT DEMO", "ALPHA SORT DEMO" }, Captions());
+        }
+        finally { _chooseSort = null; }
+    }
+
     [Fact]
     public void The_side_panel_says_which_button_of_a_combination_to_hold()
     {

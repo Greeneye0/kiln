@@ -497,9 +497,7 @@ internal sealed partial class PageMods : IKilnPage
         if (_labelsGeneration == KilnText.Generation) return;
         _labelsGeneration = KilnText.Generation;
         _engines = [KilnText.T("modspage.engines.all"), "Kiln", "ShroudForge", "EML", "XHL", KilnText.T("modspage.engines.other")];
-        _sorts = [KilnText.T("modspage.sort.load_order"), KilnText.T("modspage.sort.name_az"), KilnText.T("modspage.sort.name_za"),
-            KilnText.T("modspage.sort.author_az"), KilnText.T("modspage.sort.author_za"), KilnText.T("modspage.sort.added_new"),
-            KilnText.T("modspage.sort.added_old")];  // ModsSort's order
+        _sorts = ModListSort.Labels();
         _tabs = [KilnText.T("modspage.state.all"), KilnText.T("modspage.state.on"), KilnText.T("modspage.state.off"),
             KilnText.T("modspage.state.error"), KilnText.T("modspage.state.restart")];
     }

@@ -43,6 +43,9 @@ internal sealed class PageKeys : IKilnPage
     internal KeyCapture Capture { get; private set; } = new();
     private IReadOnlyList<KeyGroup> _groups = [];
     private IReadOnlyList<KeyGroup> _shown = [];  // the groups the search leaves (all of them when it is empty)
+    private readonly ModListSort _sort = new(ModsSort.NameAz);
+    private IReadOnlyList<KeyGroup>? _sortedFrom;
+    private IReadOnlyList<KeyGroup> _sorted = [];
     private string _search = "";
     private bool _searchTyping, _toTop;           // the search box has the keyboard; the list starts at its top (a new search)
     private IReadOnlyDictionary<KeyChord, IReadOnlyList<KeyAction>> _clashes = new Dictionary<KeyChord, IReadOnlyList<KeyAction>>();
@@ -587,8 +590,9 @@ internal sealed class PageKeys : IKilnPage
     {
         var ui = d.Ui;
         var ctx = d.Ctx;
+        var sortLeft = x1 - _sort.Width(ui, d.S, x1 - x0);
         if (ctx.WantsFocus(SearchFocus)) ui.FocusKeyboardHere();
-        ui.PlaceNextWidget(x0, top, x1, top + d.U(SearchH));
+        ui.PlaceNextWidget(x0, top, sortLeft - d.U(14), top + d.U(SearchH));
         var term = _search;
         if (ui.SearchField("##kiln.keys.search", ref term, KilnText.T("keyspage.search")))
         {
@@ -600,6 +604,27 @@ internal sealed class PageKeys : IKilnPage
         if (st.Focused || st.Active) ctx.Focused(SearchFocus);
         _searchTyping = st.Active;
         if (_searchTyping && Capture.Armed) StopCapture(restoreCell: false);
+        var previous = _sort.Mode;
+        if (_sort.Draw(ui, ctx, "##kiln.keys.sort", "keys.sort", sortLeft, top, x1, top + d.U(SearchH)))
+        {
+            _sortedFrom = null;
+            if (previous != _sort.Mode) _toTop = true;
+        }
+        if (!ReferenceEquals(_sortedFrom, _shown))
+        {
+            _sortedFrom = _shown;
+            _sorted = SortGroups(_shown, _sort);
+        }
+    }
+
+    // A category may combine several mods. Keep it intact under its first registered owner.
+    internal static IReadOnlyList<KeyGroup> SortGroups(IReadOnlyList<KeyGroup> groups, ModListSort sort)
+    {
+        if (groups.Count < 2) return groups;
+        var pinned = groups[0].Actions.Any(a => a.Menu);
+        var rest = sort.Sort(pinned ? groups.Skip(1).ToArray() : groups, g => g.Name,
+            g => g.Actions.FirstOrDefault(a => a.OwnerId is not null)?.OwnerId);
+        return pinned ? [groups[0], .. rest] : rest;
     }
 
     // The scrolled body: the caption, the column heads, each owner's caption and its rows.
@@ -633,7 +658,7 @@ internal sealed class PageKeys : IKilnPage
                 d.Text(x0 + d.U(10), y, d.Fit(KilnText.T("keyspage.no_match"), GameTextStyle.UiBody, 22, x1 - x0 - d.U(10)), GameTextStyle.UiBody, 22, UiToken.Muted);
                 y += d.Line(GameTextStyle.UiBody, 22);
             }
-            foreach (var g in _shown)
+            foreach (var g in _sorted)
             {
                 // the owner's caption, close over its rows (CaptionOver, CaptionUnder)
                 y += d.U(CaptionOver);
