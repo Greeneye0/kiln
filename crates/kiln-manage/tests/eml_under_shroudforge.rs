@@ -1851,8 +1851,9 @@ fn a_players_copy_under_another_name_is_named_as_one_the_dll_does_not_find() {
 }
 
 /// MrIngramm's game-folder dinput8-chain.ini (report KR-TZDQ) names rusty_boot.dll, as World Edit's README asks: a package
-/// whose own chain list names its helper DLL rather than xinput1_4.dll still reads its EML mods in the game folder, and its
-/// xinput1_4.dll is still the native entry named after its `mods` folders that an older import learns its folder from.
+/// whose own chain list names its helper DLL rather than xinput1_4.dll still reads its EML mods in the game folder (the
+/// chained DLL is the package's DLL, and its native entry; xinput1_4.dll goes with it as a companion file). His Library has
+/// xinput1_4.dll as an entry of its own named after the `mods` folders, so his download has no such chain list.
 #[test]
 fn a_package_chaining_its_helper_dll_still_reads_its_eml_mods_in_the_game_folder() {
     let s = setup("world-edit-boot-chain");
@@ -1862,5 +1863,6 @@ fn a_package_chaining_its_helper_dll_still_reads_its_eml_mods_in_the_game_folder
     for id in ["rusty_core", "rusty_city"] {
         assert_eq!(library::record(&s.dirs, &eml_part(&r, id)).unwrap().game_folder.as_deref(), Some(id), "{r:?}");
     }
-    assert!(r.imported.iter().any(|x| x.kind == ModKind::Native && x.id == "rusty_city-rusty_core"), "{r:?}");
+    assert!(r.notes.iter().any(|n| n.text.contains("rusty_boot.dll reads it") && n.text.contains(r"mods\rusty_core")), "{:?}", r.notes);
+    assert!(r.imported.iter().any(|x| x.kind == ModKind::Native && x.id == "rusty_boot"), "{r:?}");
 }
