@@ -54,8 +54,9 @@ written. Entity ids change at every load, as every entity's do: look animals up 
 
 ### What the game keeps, and what the reads say
 
-**`AnimalInfo`**: `Entity`, `Template`, `TemplateName`, `DisplayName` (never empty), `Kind` (`AnimalKind`: Goat, Yak,
-Cat, Dog...; `KindName` is the game's name, for a kind this Kiln has no name for), `IsPet`, `Baby`, `State`
+**`AnimalInfo`**: `Entity`, `Template`, `TemplateName`, `DisplayName` (never empty; see below), `Kind` (`AnimalKind`:
+Goat, Yak, Cat, Dog...), `KindName` (the kind's name made readable, "Sand Digger"; "" for a kind this Kiln has no name
+for), `Item` (kiln#354: the animal's own animal item, `ItemId.None` when it has none), `IsPet`, `Baby`, `State`
 (`AnimalState`: Idle, Roam, Sleep, Eating...), and:
 
 - **`Needs`** (`AnimalNeeds` flags): the needs the game counts as unmet, the bits its icons show to every player.
@@ -74,6 +75,14 @@ Cat, Dog...; `KindName` is the game's name, for a kind this Kiln has no name for
   search looks within `BedRadius` of the home, its feeder search within `SearchRadius`: a bed farther away is never
   found.
 
+`DisplayName` names what a player reads (kiln#354): the game name of the animal's own item when it has one — the
+`UsedItem` whose debug name in the catalog Kiln ships is a farm animal, pet or baby (`Animal_Farming_`, `Animal_Pet_`,
+`Animal_Baby_`; the game's text on a client, its English catalog name on a server). `Item` carries that item, and
+`DisplayNameIn(language)` names it in the game's other languages (all 15). Without such an item — a wild-tamed animal,
+an itemless pet — the readable `KindName` answers ("Sand Digger"); the game ships no display text for kinds, so that
+name is English on every side. The placement helper text never names a tamed animal, and a generic placing item (a bow)
+never does either.
+
 **`AnimalTargetInfo`**: `Entity`, `Template`, `TemplateName`, `DisplayName`, `IsBed`, `IsFood`, `Kinds` (empty: every
 kind; `FarmAnimal` serves every farm animal, `Pet` every pet), `FoodItem` (see below), `Available` (false while it stands
 in water), `Occupant` (a bed's sleeper; a feeder's eater while it goes there), `Position`, `Sheltered` (the place's own
@@ -82,8 +91,8 @@ target)` takes the two entities). `Animals.BedsFor(animal)` runs the rest of the
 its kind, are usable (not in water), are free or its own, and stand within `BedRadius` of its home, nearest to the animal
 first. `DisplayName` is the name of the item that placed the bed or feeder — the game's text of it on a client, its
 English catalog name on a server (since 0.2.0-dev.33.7; ungated: a bed or feeder is a placed prop by definition) — else
-the template's display name, else one made from the template's name; a tamed animal (`AnimalInfo`) is never named by a
-placing item and is named through its template.
+the template's display name, else one made from the template's name. A tamed animal (`AnimalInfo`) is named by its own
+animal item (kiln#354, above), never by a generic placing item.
 
 **`FoodItem`** (since 0.2.0-dev.33.10) gives the first nonzero `itemId` in the feeder template's first
 `ItemCollectionComponent`, in slot order. If slot 0 names only a category and slots 1 and 2 name items, Kiln returns

@@ -270,7 +270,9 @@ public sealed class AnimalsTests : IDisposable
         Assert.Equal(new WorldPosition(100, 20, 300), a.Home);
         Assert.Equal(50f, a.BedRadius);
         Assert.Equal(20f, a.SearchRadius);
-        Assert.Equal("Animal 10", a.DisplayName);
+        Assert.Equal("Cat", a.DisplayName);   // kiln#354: no animal item, so the readable kind name answers (was the template chain's "Animal 10")
+        Assert.Equal(DisplayNameSource.Derived, a.DisplayNameSource);
+        Assert.Equal(ItemId.None, a.Item);
     }
 
     [Fact]

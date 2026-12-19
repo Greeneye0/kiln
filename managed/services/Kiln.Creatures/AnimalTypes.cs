@@ -121,10 +121,11 @@ public sealed record AnimalInfo
     /// <summary>Its template's name (<c>Animal_Pet_Cat_01_Black</c>); null when Kiln could not read it.</summary>
     public string? TemplateName { get; init; }
 
-    /// <summary>The name players see for it, never null or empty: its template's display name, else one made from the
-    /// template's name, else from its entity id. A tamed animal is no placed prop and is never named by a placing item
-    /// (even where its template carries one — the game files farm and pet animals under their creature family, kiln#303),
-    /// so the item-name step of <see cref="AnimalTargetInfo.DisplayName"/> never applies here.</summary>
+    /// <summary>The name players see for it, never null or empty: the game name of the animal's own item when it has one
+    /// (<see cref="Item"/> — kiln#354; the game's text on a client, its English catalog name on a server), else the readable
+    /// <see cref="KindName"/> ("Sand Digger"). The placement helper text never names a tamed animal: the game files farm and
+    /// pet animals under PLACEMENT_HELPER_* templates whose catalog names are empty (kiln#303), and a generic placing item
+    /// (a bow) never names one either — only the animal's own item does.</summary>
     public required string DisplayName { get; init; }
 
     /// <summary>Where <see cref="DisplayName"/> comes from.</summary>
@@ -133,8 +134,16 @@ public sealed record AnimalInfo
     /// <summary>Its kind (its template's animal type).</summary>
     public AnimalKind Kind { get; init; }
 
-    /// <summary>The game's name of its kind ("Cat"), "" when its template has none.</summary>
+    /// <summary>The readable name of its kind ("Sand Digger"), "" when its template has none. The game ships no display
+    /// text for animal kinds, so this is the kind's name made readable (kiln#354).</summary>
     public string KindName { get; init; } = "";
+
+    /// <summary>The animal's own item (kiln#354): the item (its UsedItem) the game files this animal under when that is an
+    /// animal item — a farm animal (<c>Animal_Farming_Goat</c>), a pet (<c>Animal_Pet_Cat_02_Striped</c>) or a baby
+    /// (<c>Animal_Baby_Goat</c>). <see cref="ItemId.None"/> when the animal has no such item (a wild-tamed one, an itemless
+    /// pet like Dog 04/05): then <see cref="DisplayName"/> is the readable <see cref="KindName"/>. Name it with
+    /// <see cref="DisplayNameIn"/> or <c>Items.DisplayName(Item)</c>.</summary>
+    public ItemId Item { get; init; }
 
     /// <summary>The game counts it as a pet (a cat, dog or later kind), not a farm animal: pet bowls and pillows serve it.</summary>
     public bool IsPet { get; init; }
@@ -190,6 +199,12 @@ public sealed record AnimalInfo
     /// <summary>How far from <see cref="Home"/> its other searches look (feeders, things of interest), in metres (its
     /// template's); 0 when unknown.</summary>
     public float SearchRadius { get; init; }
+
+    /// <summary>This animal's name in <paramref name="language"/> (null: the game's text language): the game text of
+    /// <see cref="Item"/>'s name in that language when the animal has its own item (kiln#354) — item names are localized in
+    /// all 15 game languages — else <see cref="DisplayName"/> (the readable kind name, which the game does not localize).</summary>
+    public string DisplayNameIn(string? language) =>
+        !Item.IsNone ? DisplayNames.Item(Item.Value, null, language).Name : DisplayName;
 
     /// <summary>The game's raw animal type value (internal: <see cref="AnimalTargetInfo.Fits(AnimalInfo)"/>).</summary>
     internal int RawKind { get; init; }

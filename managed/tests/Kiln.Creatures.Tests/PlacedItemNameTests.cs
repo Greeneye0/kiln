@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // A placed prop is named by the item that placed it (since 0.2.0-dev.33.7): GameAnimals.PlacedItemName reads the
 // UsedItem component over a fake game and answers the item's name (the game's text on a client, its English catalog
-// name on a server), null when nothing names it so the caller's next source answers. The read paths (kiln#303):
-// AnimalReads.Target runs it ungated — a bed or feeder is a placed prop by definition — while AnimalReads.Animal
-// never names a tamed animal by one.
+// name on a server), null when nothing names it so the caller's next source answers. The read paths (kiln#303,
+// kiln#354): AnimalReads.Target runs it ungated — a bed or feeder is a placed prop by definition — while a tamed
+// animal is named by its own animal item only: GameAnimals.AnimalItemName gates on the item's shipped catalog debug
+// name (Animal_Farming_, Animal_Pet_, Animal_Baby_) and AnimalLayout.ReadAnimal falls back to the readable kind
+// name; a generic placing item (a bow) never names one.
 using Kiln;
 using Kiln.TestKit;
 using Xunit;
@@ -61,21 +63,90 @@ public sealed class PlacedItemNameTests : IDisposable
         Assert.Null(GameAnimals.PlacedItemName(GameWith(1234), Feeder));  // unknown item id: same
     }
 
-    // The read paths (kiln#303): a tamed animal is never named by a placing item even where its template carries one
-    // (the game files farm and pet animals under their creature family), while a bed or a feeder is a placed prop by
-    // definition and AnimalReads.Target names it by the item, ungated.
+    // The read paths (kiln#303, kiln#354): a tamed animal is named by its own animal item — the UsedItem whose debug
+    // name in the catalog Kiln ships is a farm animal, a pet or a baby — never by a generic placing item (the game
+    // files farm and pet animals under their creature family), and never by the template chain's helper text; without
+    // such an item the readable kind name answers. A bed or a feeder is a placed prop by definition and
+    // AnimalReads.Target names it by the item, ungated.
 
     [Fact]
-    public void A_tamed_animal_is_not_named_by_its_placing_item()
+    public void A_tamed_animal_is_named_by_its_own_animal_item()
     {
-        DisplayNames.ItemOverride = (id, language) => id == 1234 ? ("Dog Bowl", DisplayNameSource.Catalog) : null;
+        DisplayNames.ItemDebugNameOverride = id => id switch
+        {
+            1234 => "Animal_Farming_Goat",
+            5678 => "Animal_Baby_Goat",
+            _ => null,
+        };
+        DisplayNames.ItemOverride = (id, language) => id switch
+        {
+            1234 => ("Common Goat", DisplayNameSource.Game),
+            5678 => ("Baby Common Goat", DisplayNameSource.Game),
+            _ => null,
+        };
+        var g = new FakeAnimalGame();
+        var goat = g.Animal(7);
+        g.Components[(goat.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(1234);
+        var info = AnimalReads.Animal(g, AnimalsTests.L, goat);
+        Assert.NotNull(info);
+        Assert.Equal("Common Goat", info!.DisplayName);   // the animal's own item names it (kiln#354)
+        Assert.Equal(DisplayNameSource.Game, info.DisplayNameSource);
+        Assert.Equal(new ItemId(1234), info.Item);        // carried, so DisplayNameIn can name it in another language
+        Assert.Equal("Cat", info.KindName);               // the readable kind stands beside it
+
+        var baby = g.Animal(9);
+        g.Components[(baby.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(5678);
+        var babyInfo = AnimalReads.Animal(g, AnimalsTests.L, baby);
+        Assert.NotNull(babyInfo);
+        Assert.Equal("Baby Common Goat", babyInfo!.DisplayName);
+        Assert.Equal(new ItemId(5678), babyInfo.Item);
+    }
+
+    [Fact]
+    public void A_tamed_animal_is_not_named_by_a_placing_item_that_is_no_animal_item()
+    {
+        DisplayNames.ItemDebugNameOverride = id => id == 1234 ? "Weapon_T1_1H_Sword_01" : null;
+        DisplayNames.ItemOverride = (id, language) => id == 1234 ? ("Sword", DisplayNameSource.Game) : null;
         var g = new FakeAnimalGame();
         var animal = g.Animal(7);
         g.Components[(animal.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(1234);
         var info = AnimalReads.Animal(g, AnimalsTests.L, animal);
         Assert.NotNull(info);
-        Assert.Equal("Animal 7", info!.DisplayName);      // the template chain answers, not the item's
+        Assert.Equal("Cat", info!.DisplayName);           // a bow never names an arrow (kiln#303): the readable kind answers
         Assert.Equal(DisplayNameSource.Derived, info.DisplayNameSource);
+        Assert.Equal(ItemId.None, info.Item);
+
+        // an item the shipped catalog does not have (a mod's): no debug name, so the gate never passes either
+        DisplayNames.ItemDebugNameOverride = null;
+        var modded = g.Animal(8);
+        g.Components[(modded.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(4321);
+        var moddedInfo = AnimalReads.Animal(g, AnimalsTests.L, modded);
+        Assert.NotNull(moddedInfo);
+        Assert.Equal("Cat", moddedInfo!.DisplayName);
+        Assert.Equal(ItemId.None, moddedInfo.Item);
+    }
+
+    [Fact]
+    public void DisplayNameIn_names_the_animals_item_in_another_language()
+    {
+        DisplayNames.ItemDebugNameOverride = id => id == 1234 ? "Animal_Pet_Cat_02_Striped" : null;
+        DisplayNames.ItemOverride = (id, language) => id == 1234
+            ? (language == "de" ? ("Gestreifter Tyger", DisplayNameSource.Game) : ("Striped Tyger", DisplayNameSource.Game))
+            : null;
+        var g = new FakeAnimalGame();
+        var pet = g.Animal(7);
+        g.Components[(pet.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(1234);
+        var info = AnimalReads.Animal(g, AnimalsTests.L, pet);
+        Assert.NotNull(info);
+        Assert.Equal("Striped Tyger", info!.DisplayName);
+        Assert.Equal("Striped Tyger", info.DisplayNameIn(null));
+        Assert.Equal("Gestreifter Tyger", info.DisplayNameIn("de"));
+
+        // without an item of its own: DisplayName answers (the game ships no kind text to localize)
+        var plain = g.Animal(8);
+        var plainInfo = AnimalReads.Animal(g, AnimalsTests.L, plain);
+        Assert.NotNull(plainInfo);
+        Assert.Equal("Cat", plainInfo!.DisplayNameIn("de"));
     }
 
     [Fact]
@@ -88,7 +159,8 @@ public sealed class PlacedItemNameTests : IDisposable
         var entity = kiln.Run(() => Spawn.Entity(tpl, default).GetAwaiter().GetResult());
         kiln.Entities.SetBytes(entity, "UsedItem", BitConverter.GetBytes(1234u));
         // Even if Spawn.IsPlacedProp would say true for this template (e.g. modded/future family),
-        // GameAnimals.Names must return the template chain so AnimalInfo never takes a placing item name.
+        // GameAnimals.Names must return the template chain: the kiln#354 animal-item gate is
+        // AnimalItemName's (gated on the catalog's debug name), not Names'.
         Spawn.TemplateOverride = id => id == tpl
             ? new TemplateInfo(tpl, "Mod_Custom_Pet", "Custom Pet", TemplateKind.Other, true, true, false, false) { Family = "Prop" }
             : null;

@@ -387,8 +387,13 @@ public static class DisplayNames
     /// <summary>Tests: what Kiln.Items would answer for the item a slot or a hand shows (<see cref="ItemAsShown"/>).</summary>
     internal static Func<uint, string?, (string Name, DisplayNameSource Source)?>? ItemAsShownOverride;
 
+    /// <summary>Tests: what Kiln.Items would answer for an item's shipped debug name (<see cref="ItemDebugName"/>).</summary>
+    internal static Func<uint, string?>? ItemDebugNameOverride;
+
     private static Func<uint, string?, (string Name, DisplayNameSource Source)?>? _items, _itemsShown;
     private static int _itemsTried;
+    private static Func<uint, string?>? _itemDebugName;
+    private static int _itemDebugNameTried;
 
     /// <summary>An item's name as <c>ItemInfo.DisplayName</c> gives it (Kiln.Items' chain: the game's text, Kiln's shipped name,
     /// the mod's name), else derived from <paramref name="debugName"/> (else <c>item_&lt;id&gt;</c>). It names the item itself
@@ -438,6 +443,40 @@ public static class DisplayNames
             // a Kiln.Items without the shown chain (never in one release): the item's own name
             var f = shown ? Volatile.Read(ref _itemsShown) ?? Volatile.Read(ref _items) : Volatile.Read(ref _items);
             return f is { } call ? call(id, language) : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The debug name of an item in the catalog Kiln ships (Data/items.tsv: <c>Animal_Farming_Goat</c>), or null
+    /// when the catalog does not have the item. Unlike <see cref="Item"/> this is the item's identity, not a player-facing
+    /// name: a service that gates on "is this item of that kind" (Kiln.Creatures' tamed animals, kiln#354) asks this. Any
+    /// thread; no world needed — it reads the shipped catalog, not the world's registry, so it answers before a world has
+    /// loaded its items. Kiln.Items is found by reflection, as for <see cref="Item"/>.</summary>
+    internal static string? ItemDebugName(uint id)
+    {
+        if (ItemDebugNameOverride is { } o) return o(id);
+        if (Interlocked.Exchange(ref _itemDebugNameTried, 1) == 0)
+        {
+            try
+            {
+                const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public |
+                                                           System.Reflection.BindingFlags.NonPublic;
+                var names = Type.GetType("Kiln.ItemNames, Kiln.Items");
+                if (names?.GetMethod("DebugNameOf", Any, [typeof(uint)]) is { } d)
+                    Volatile.Write(ref _itemDebugName, d.CreateDelegate<Func<uint, string?>>());
+            }
+            catch (Exception e) when (e is TypeLoadException or System.IO.FileNotFoundException or System.IO.FileLoadException or ArgumentException
+                                           or MemberAccessException or BadImageFormatException)
+            {
+                Backend.Current.Log(0, LogLevel.Debug, $"display names: item debug names are not available: {e.Message}");
+            }
+        }
+        try
+        {
+            return Volatile.Read(ref _itemDebugName)?.Invoke(id);
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
         {
@@ -768,6 +807,7 @@ public static class DisplayNames
         EnglishOverride = null;
         ItemOverride = null;
         ItemAsShownOverride = null;
+        ItemDebugNameOverride = null;
         ResourceTagOverride = null;
         StockOriginalTag = null;
         StockBuffLabel = null;

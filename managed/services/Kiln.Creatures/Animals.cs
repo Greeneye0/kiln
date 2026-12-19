@@ -317,8 +317,13 @@ internal static class AnimalReads
         if (e.IsNone || !g.Has(e, AnimalComponents.Tame) || g.Read(e, AnimalComponents.Dynamic) is not { } dyn || dyn.Length < l.DynSize)
             return null;
         var (template, name, display, source) = g.Names(e);
+        // kiln#354: a placed farm animal or pet carries its own animal item in UsedItem; that item's game name names the
+        // animal (gated on the item's debug name — a bow never names an arrow). Without one (a wild-tamed animal, an
+        // itemless pet) the readable kind name answers; the template chain's derived helper text never names a tamed
+        // animal. ReadAnimal applies that fallback — it is the one that has the kind.
+        var animalItem = GameAnimals.AnimalItemName(g, e);
         return l.ReadAnimal(e, dyn, g.Read(e, AnimalComponents.Saved) ?? [], g.Read(e, AnimalComponents.Common) ?? [],
-            g.ReadTemplate(e, AnimalComponents.AnimalTemplate) ?? [], g.Has(e, AnimalComponents.Baby), display, source, template, name);
+            g.ReadTemplate(e, AnimalComponents.AnimalTemplate) ?? [], g.Has(e, AnimalComponents.Baby), display, source, template, name, animalItem);
     }
 
     internal static AnimalTargetInfo? Target(IAnimalGame g, AnimalLayout l, EntityId e)
@@ -609,6 +614,30 @@ internal sealed unsafe class GameAnimals : IAnimalGame
         var (name, source) = DisplayNames.Item(item, null);
         return source == DisplayNameSource.Derived || DisplayNames.Clean(name) is not { } clean ? null : (clean, source);
     }
+
+    /// <summary>The name of a tamed animal's own animal item (kiln#354): the game's text of the item on a game client, its
+    /// English catalog name on a server; null when the animal has no UsedItem, its item is not an animal item, or nothing
+    /// names that item. The gate (James' decision on kiln#354): only an item whose debug name in the catalog Kiln ships
+    /// starts with <c>Animal_Farming_</c>, <c>Animal_Pet_</c> or <c>Animal_Baby_</c> names a tamed animal — a bow never
+    /// names an arrow (kiln#303's worry). The carried <see cref="ItemId"/> lets <see cref="AnimalInfo.DisplayNameIn"/>
+    /// name the animal in another language. Any thread the caller is on (g.Read).</summary>
+    internal static (string Name, DisplayNameSource Source, ItemId Item)? AnimalItemName(IAnimalGame g, EntityId entity)
+    {
+        if (g.Read(entity, AnimalComponents.UsedItem) is not { Length: >= 4 } used) return null;
+        var item = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(used);
+        if (item is 0 or uint.MaxValue) return null;
+        if (DisplayNames.ItemDebugName(item) is not { } debug || !IsAnimalItem(debug)) return null;
+        var (name, source) = DisplayNames.Item(item, debug);
+        return source == DisplayNameSource.Derived || DisplayNames.Clean(name) is not { } clean ? null : (clean, source, new ItemId(item));
+    }
+
+    // The debug names of the items that are animals themselves: the game files farm animals, pets and babies under these
+    // (items.tsv: Animal_Farming_Goat "Common Goat", Animal_Pet_Cat_02_Striped "Tyger", Animal_Baby_Goat "Baby Common
+    // Goat"). Any other item — a bow, a trough, a prop — never names a tamed animal (kiln#354, kiln#303).
+    private static bool IsAnimalItem(string debugName) =>
+        debugName.StartsWith("Animal_Farming_", StringComparison.Ordinal) ||
+        debugName.StartsWith("Animal_Pet_", StringComparison.Ordinal) ||
+        debugName.StartsWith("Animal_Baby_", StringComparison.Ordinal);
 
     public Task<WorldWriteResult> Edit(EntityId entity, string component, int size, AnimalEdit edit)
     {

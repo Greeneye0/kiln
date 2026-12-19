@@ -52,6 +52,12 @@ internal static class ItemNames
         return source == DisplayNameSource.Derived ? null : (name, source);
     }
 
+    /// <summary>The shipped catalog's debug name of an item (<c>Animal_Farming_Goat</c>), or null when the catalog Kiln
+    /// ships (Data/items.tsv) does not have the item. Reads the catalog's own row, not the world's item registry: any
+    /// thread, no world needed (a mod gating on an item's identity — kiln#354's animal items — asks this before the
+    /// world's registry is read). Kiln.Api's <c>DisplayNames.ItemDebugName</c> calls this by reflection.</summary>
+    internal static string? DebugNameOf(uint id) => ItemCatalog.ShippedRow(id)?.Debug;
+
     /// <summary>The full chain for an item id, with the catalog's debug name of it when the catalog has the item.</summary>
     internal static (string Name, DisplayNameSource Source) Of(ItemId item, string? language = null)
     {
