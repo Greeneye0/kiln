@@ -3893,6 +3893,10 @@ inline constexpr KilnSigArg kParams_Visuals_CameraEvaluateProfile[] = {
     {{"evalCtx", 7}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr TapDesc kTaps_Visuals_SlotAttachment[] = {
+    {"slotWorld", "attach/SlotWorldTap", "visuals.body_attach", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_R14 | KILN_GF_REG_RSP, 0ull},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -4542,6 +4546,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.clickTest", "UI Click Test", "ui/ClickTest", "ui.character_editor.native", 0x00360286u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"visuals.bodyShapeBuilder", "Build Collider Shapes", "body/ShapeBuilder", "visuals.body_colliders", 0x00360287u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"visuals.cameraEvaluateProfile", "Evaluate Camera Profile", "body/CameraEvaluateProfile", "visuals.body_camera", 0x00360288u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"visuals.slotAttachment", "Attach To Slot", "attach/SlotAttachmentCompute", "visuals.body_attach", 0x00360289u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_SlotAttachment, 1u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -5195,6 +5200,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 4u, kParams_Ui_ClickTest, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Visuals_BodyShapeBuilder, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Visuals_CameraEvaluateProfile, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

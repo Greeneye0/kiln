@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.42",
+  "version": "0.1.43",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -24992,6 +24992,43 @@
       ],
       "returns": "void",
       "notes": "AFTER hook scales outProfile's pivot_y, local_xy, local_z, and distance in place when the local player has BodyShape.Camera != 1."
+    },
+    {
+      "id": "visuals.slotAttachment",
+      "displayName": "Attach To Slot",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "attach/SlotAttachmentCompute",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "visuals.body_attach",
+      "doc": "The client's slot attachment step, once per attached entity (held items, worn back items, shields, lanterns, ammunition): takes the holder's slot matrix (already times the holder's drawn scale), multiplies it by the item's own uniform scale and splits it into the item's position, orientation and scale (speed/SlotToWorld), then adds the attachment's offset. Scope anchor for the slotWorld tap (native/services/visuals/body_attach.cpp).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "slotWorld",
+          "symbol": "attach/SlotWorldTap",
+          "mode": "observe",
+          "checked": true,
+          "reads": [
+            {
+              "name": "transform",
+              "reg": "r14",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            }
+          ],
+          "capability": "visuals.body_attach",
+          "notes": "On the success branch after speed/SlotToWorld returned 1: r14 is the WorldTransform it wrote (the item's RenderTransform; orientation +0x18, scale +0x28), [rsp + attach/compute.matrix_local] the slot's 3x4 it split. When that matrix is not a rotation times one scale (the holder is drawn with unequal axes), the orientation becomes the matrix's y-first orthonormal basis and the scale its uniform part; the position and every uniformly scaled slot stay the game's. No register writes.",
+          "mutatesMemory": true
+        }
+      ]
     }
   ]
 }

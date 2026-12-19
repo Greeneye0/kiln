@@ -8934,7 +8934,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.42",
+      "version": "0.1.43",
       "since": "0.1.0",
       "history": [
         {
@@ -9065,6 +9065,9 @@
         },
         {
           "version": "0.1.42"
+        },
+        {
+          "version": "0.1.43"
         }
       ],
       "fields": {
@@ -26350,6 +26353,35 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "visuals.slotAttachment": {
+          "id": 649,
+          "since": "0.1.43",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "attach/SlotAttachmentCompute",
+          "modes": [],
+          "taps": [
+            "slotWorld"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "slotWorld",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "transform:opaquePtr@r14",
+                "stack:opaquePtr@rsp"
+              ],
+              "writes": []
+            }
+          ]
         }
       },
       "retired": {},

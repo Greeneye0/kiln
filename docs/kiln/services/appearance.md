@@ -125,7 +125,7 @@ CharacterBody.Reset(player.Entity);                                       // the
 | Factor | Effect |
 |---|---|
 | `Height` | The drawn body's height, about its feet; also the default for any other factor left null. Drawn on every Kiln client (`visuals.body_scale`). |
-| `Width` | The drawn body's X and Z; null follows `Height` (`visuals.body_scale`). |
+| `Width` | The drawn body's X and Z; null follows `Height` (`visuals.body_scale`). A width other than the height keeps held weapons, shields and other slot items in the hand (`visuals.body_attach`). |
 | `Labels` | The heights of the nameplate, health bar and interaction prompt over the character (`UiOffsets`); null follows `Height` (`visuals.body_labels`). |
 | `Colliders` | Server Jolt hit/push colliders (`visuals.body_colliders`) and server/client movement collider width and height (`visuals.body_step`), without writing `CurrentTransform.scale`; null follows `Height`. |
 | `Step` | Maximum step-up height over voxels and props on the server and Kiln client movement prediction (`visuals.body_step`); null follows `Height`. |

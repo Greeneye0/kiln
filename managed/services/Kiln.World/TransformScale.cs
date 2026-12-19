@@ -148,6 +148,10 @@ public static unsafe partial class World
     /// <c>CreatureRef.Scale</c>). The mod must list <c>CurrentTransform</c> under <c>"writes"</c> in its kiln.mod.json
     /// when the server starts: Kiln.Sdk adds it from this call at build time. Since 0.2.0-dev.28.
     /// </summary>
+    /// <remarks>Unequal axes (a stockier or taller body): the game alone turns a held weapon, a shield or another item on a
+    /// hand or other slot out of the hand. Kiln clients draw it in the hand (<c>visuals.body_attach</c>). Players without
+    /// Kiln still see it turned, and the server's own uses of a slot (colliders on a slot, things spawned at a hand,
+    /// fishing, entities carried on a slot) still take the game's turned result.</remarks>
     /// <returns>The answer, one step after the call (two when the game writes the type too); <see cref="EntityScaleResult.Ok"/>
     /// false with the reason when the game did not take it (no such entity, not listed, the entity went).</returns>
     /// <exception cref="ArgumentException"><paramref name="entity"/> is none, or a factor is not finite or not above 0.</exception>
