@@ -7596,7 +7596,7 @@
       "camera": "Cámara",
       "dragToTurn": "Arrastra para girar",
       "preview": {
-        "game": "La vista 3D está desactivada mientras el juego se ejecuta, así no le cuesta nada a tu juego.",
+        "game": "La vista 3D está desactivada mientras el juego se ejecuta, así no le quita rendimiento a tu juego.",
         "noWebgl": "Esta ventana no puede dibujar en 3D, así que se muestra una figura dibujada.",
         "software": "El launcher está dibujando sin tu tarjeta gráfica, así que no hay vista 3D.",
         "extracting": "Creando el personaje 3D a partir de tu juego…",
@@ -7613,7 +7613,7 @@
         "modPart": "Algunos aspectos de mods aún no se ven en 3D; se muestra el aspecto del juego.",
         "restoring": "Recuperando la vista 3D…",
         "noStatus": "El launcher no pudo comprobar los archivos del personaje 3D.",
-        "actions": {"prepare": "Crearlo ahora", "update": "Actualizarlo", "retry": "Reintentar", "cancel": "Cancelar", "games": "Abrir Configuración", "render": "Abrir Configuración", "again": "Reintentar", "refresh": "Reintentar"}
+        "actions": {"prepare": "Crear ahora", "update": "Actualizar", "retry": "Reintentar", "cancel": "Cancelar", "games": "Abrir Configuración", "render": "Abrir Configuración", "again": "Reintentar", "refresh": "Reintentar"}
       },
       "views": {"body": "Cuerpo entero", "head": "Cabeza", "eyes": "Ojos"},
       "tabs": {"shape": "Tamaño del cuerpo", "parts": "Partes del cuerpo"},

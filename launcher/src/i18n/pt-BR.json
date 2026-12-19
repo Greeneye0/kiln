@@ -7597,11 +7597,11 @@
       "dragToTurn": "Arraste para girar",
       "preview": {
         "game": "A visualização 3D fica desligada enquanto o jogo roda, assim não pesa nada no seu jogo.",
-        "noWebgl": "Esta janela não desenha em 3D, então uma figura desenhada fica no lugar.",
+        "noWebgl": "Esta janela não consegue desenhar em 3D, então uma figura desenhada fica no lugar.",
         "software": "O launcher está desenhando sem a sua placa de vídeo, então não há visualização 3D.",
         "extracting": "Criando o personagem 3D a partir do seu jogo…",
         "updating": "Atualizando o personagem 3D para a nova versão do jogo…",
-        "remaking": "Criando de novo o personagem 3D a partir do seu jogo…",
+        "remaking": "Recriando o personagem 3D a partir do seu jogo…",
         "mac": "A visualização 3D precisa do jogo neste computador, e o Enshrouded não tem versão para Mac.",
         "noClient": "A visualização 3D precisa do jogo neste computador. Adicione-o em Configurações.",
         "failed": "Não foi possível criar o personagem 3D a partir do seu jogo.",

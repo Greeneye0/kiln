@@ -9388,7 +9388,7 @@
       "dragToTurn": "Przeciągnij, by obrócić",
       "preview": {
         "game": "Widok 3D jest wyłączony, gdy gra działa, więc w niczym jej nie obciąża.",
-        "noWebgl": "To okno nie rysuje w 3D, więc zamiast tego widać narysowaną sylwetkę.",
+        "noWebgl": "To okno nie może rysować w 3D, więc zamiast tego widać narysowaną sylwetkę.",
         "software": "Launcher rysuje bez twojej karty graficznej, więc nie ma widoku 3D.",
         "extracting": "Tworzenie postaci 3D z twojej gry…",
         "updating": "Aktualizowanie postaci 3D dla nowej wersji gry…",
@@ -9398,7 +9398,7 @@
         "failed": "Nie udało się utworzyć postaci 3D z twojej gry.",
         "missing": "Postać 3D nie została jeszcze utworzona z twojej gry.",
         "outdated": "Postać 3D pochodzi ze starszej wersji gry.",
-        "contextLost": "Widok 3D zatrzymał się, bo sterownik grafiki go zresetował.",
+        "contextLost": "Widok 3D zatrzymał się, bo sterownik graficzny go zresetował.",
         "undrawable": "Tego wyglądu nie da się jeszcze narysować w 3D.",
         "loadFailed": "Nie udało się uruchomić widoku 3D.",
         "modPart": "Niektórych wyglądów z modów nie da się jeszcze pokazać w 3D; zastępuje je wygląd z gry.",

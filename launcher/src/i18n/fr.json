@@ -7596,8 +7596,8 @@
       "camera": "Caméra",
       "dragToTurn": "Faites glisser pour tourner",
       "preview": {
-        "game": "La vue 3D est désactivée pendant que le jeu tourne : elle ne coûte ainsi rien à votre jeu.",
-        "noWebgl": "Cette fenêtre ne peut pas dessiner en 3D, une figure dessinée la remplace.",
+        "game": "La vue 3D est désactivée pendant que le jeu tourne, pour ne pas peser sur votre jeu.",
+        "noWebgl": "Cette fenêtre ne peut pas dessiner en 3D : une figure dessinée s'affiche à la place.",
         "software": "Le lanceur dessine sans votre carte graphique, il n'y a donc pas de vue 3D.",
         "extracting": "Création du personnage 3D à partir de votre jeu…",
         "updating": "Mise à jour du personnage 3D pour la nouvelle version du jeu…",

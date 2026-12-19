@@ -4605,7 +4605,7 @@
       "noMarkers": "无标记数据",
       "character": "3D 角色",
       "models": "{count:N0} 个模型",
-      "textures": "{count:N0} 张贴图",
+      "textures": "{count:N0} 个纹理",
       "problems": "{count:N0} 个部件无法读取",
       "macNoClient": "需要本机安装游戏（没有 Mac 版）"
     },
