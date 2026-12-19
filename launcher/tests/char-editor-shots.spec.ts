@@ -312,6 +312,17 @@ test.describe("200% zoom", () => {
       await lookTab(page, "mods").click();
       await shot(page, `zoom-${look}-profile-mods`);
     });
+    test(`zoom ${look}: the 3D view making the character (the sentence and Cancel on one row, the bar under them)`, async ({ page }) => {
+      test.skip(!!CHAR, "mock states only");
+      await synthetic(page);
+      await openStates(page, look, "charArt=missing");
+      await state(page, "missing");
+      await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "make" }));
+      await note(page).getByRole("button").click();
+      await state(page, "extracting");
+      await expect(note(page).getByRole("progressbar")).toBeVisible();
+      await shot(page, `zoom-${look}-editor-extracting`);
+    });
   }
 });
 
