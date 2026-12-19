@@ -8164,7 +8164,7 @@
       "version": "0.2.0-dev.33.18",
       "status": "next",
       "title": "The Character Editor in the launcher, a framework for character editor mods, the admin map without map art, install links",
-      "summary": "The launcher's new Character Editor shows your character in 3D as the game draws it, for your saves and for server character profiles; Kiln now provides the framework for mods to give characters their own sizes, body parts, colours, presets and character-creator tabs; the admin map shows map art and Find & filter on a rented server or a PC without the game; and mods can come from install links with a review first. Also fixes Greeneye mods on dedicated servers, held items on stockier or slimmer bodies, the rented-server page, a server's Mods page and Library names. Mod API 0.2.68, no breaking changes.",
+      "summary": "The launcher's new Character Editor shows your character in 3D as the game draws it, for your saves and for server character profiles; Kiln now provides the framework for mods to give characters their own sizes, body parts, colours, presets and character-creator tabs; the admin map shows map art and Find & filter on a rented server or a PC without the game; and mods can come from install links with a review first. Also fixes tool wear, SET's combat XP and closing talk topics on the current Steam game, Greeneye mods on dedicated servers, held items on stockier or slimmer bodies, the rented-server page, a server's Mods page and Library names. Mod API 0.2.68, no breaking changes.",
       "patch": true,
       "features": [
         {
@@ -8177,6 +8177,13 @@
           "title": "A framework for character editor mods",
           "text": "Mods can give characters their own size, body parts, colours and presets (for example a race), and add their own tabs to the game's character creator and barber with a draft on the 3D preview. Players without the mod see the game's look. Experimental.",
           "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Tool wear, SET's combat XP and closing talk topics on the current Steam game",
+          "text": "Tool wear, Shrouded Engine Tweaks' combat XP and game build, and closing talk topics work again on client 27410447, in single-player and hosted worlds.",
+          "area": "core",
+          "kind": "fix",
           "gamePending": true
         },
         {
