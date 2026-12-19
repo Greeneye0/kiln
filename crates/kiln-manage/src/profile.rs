@@ -1669,8 +1669,14 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
                     Err(e) => return Err(e),
                 }
             } else { None };
+            // a packaged mod's entry names its package, never the package's metadata folder (KR-T6WX: an old record that
+            // names no file is healed by library::record, and one that cannot be is refused here, not written)
+            let package = match rec.as_ref() {
+                Some(rec) => crate::library::profile_payload(&folder, rec)?,
+                None => None,
+            };
             let path = match placed {
-                _ if let Some(name) = rec.as_ref().and_then(crate::mod_package::payload) =>
+                _ if let Some(name) = package =>
                     game_or_copy(&folder.join(name), install, mode, || copy_rel(pid, k, name))?,
                 _ if xhl_core => game_or_copy(&crate::engine_mods::xhl_core_copy(&install.path, &m.id), install, mode,
                     || crate::engine_mods::xhl_core_copy_rel(&m.id))?,
@@ -1902,7 +1908,12 @@ fn sync_copies(dirs: &DataDirs, profile: &Profile, install: &GameInstall, warnin
         let kdir = base.join(k.as_str());
         if k == ModKind::Kiln { crate::engine_mods::refuse_symlink_path(&install.path, &kdir)?; }
         let wanted = list_of(&profile.mods, k).iter().filter(|m| m.enabled && !runs_placed(k, m) && crate::addons::of(dirs, k, m).is_none()).map(|m| {
-            let rel = if k == ModKind::Kiln && let Some(name) = crate::mod_package::payload(&crate::library::record(dirs, &lref(k, m))?) {
+            let rec = if k == ModKind::Kiln { Some(crate::library::record(dirs, &lref(k, m))?) } else { None };
+            let package = match &rec {
+                Some(rec) => crate::library::profile_payload(&crate::library::path_of(dirs, &lref(k, m))?, rec)?,
+                None => None,
+            };
+            let rel = if let Some(name) = package {
                 copy_rel(&profile.id, k, name)
             } else if crate::engine_mods::run_folder(k).is_some() {
                 run_folder_copy_rel(profile, install, k, m, &crate::library::path_of(dirs, &lref(k, m))?)?
@@ -1974,7 +1985,7 @@ fn sync_copies(dirs: &DataDirs, profile: &Profile, install: &GameInstall, warnin
                 }
             } else {
                 let rec = crate::library::record(dirs, &lref(k, m))?;
-                if crate::mod_package::payload(&rec).is_some() {
+                if k == ModKind::Kiln && crate::library::profile_payload(&src, &rec)?.is_some() {
                     crate::engine_mods::refuse_symlink_path(&install.path, &dst)?;
                     if crate::mod_package::place(&src, &rec, &dst)?.1 { copied += 1; }
                     continue;

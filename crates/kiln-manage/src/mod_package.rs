@@ -570,6 +570,93 @@ pub(crate) fn wrapper_content_hash(folder: &Path, file: &str, storage_hash: &str
     logical_hash(&staged.path().join(file))
 }
 
+/// What a Library folder whose import record names no file holds. Launchers before 0.2.0-dev.32.23 did not know `.kiln`:
+/// a Crucible pack's packaged mod (kiln.mod.json, its icons and `<id>.kiln`) went into their Library as a folder mod,
+/// with a record that names no file, and a later launcher that finds the entry by its hash would point the game at that
+/// folder (KR-T6WX: Kiln.Host then looks for the mod's DLL beside the package). Nothing is guessed: such a folder is the
+/// package only when it is exactly what staging its one `<id>.kiln` makes today ([`wrapper_content_hash`]) and still
+/// what its record names. A folder mod may carry an opaque file of that name, so anything else is [`Unnamed::Unclear`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Unnamed {
+    /// No `.kiln` file in it: a folder mod, or an entry of another kind.
+    Folder,
+    /// The package (`<id>.kiln`) and its logical identity (the record's `contentHash`).
+    Package { file: String, content_hash: String },
+    /// Kiln cannot tell, in words: the record is left as it is.
+    Unclear(String),
+}
+
+/// [`Unnamed`] of the entry at `folder` with the record `rec` (which names no file).
+pub(crate) fn unnamed(folder: &Path, rec: &crate::library::ImportRecord) -> Unnamed {
+    use crate::manifest::ModKind;
+    let list = match std::fs::read_dir(folder) {
+        Ok(list) => list,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return if rec.kind == ModKind::Kiln {
+            Unnamed::Unclear("its Library folder is missing".into())
+        } else { Unnamed::Folder },
+        Err(e) => return Unnamed::Unclear(format!("its Library folder cannot be read ({e})")),
+    };
+    let mut packages: Vec<String> = list.flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()) && is_package(&e.path()))
+        .map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    packages.sort();
+    if packages.is_empty() {
+        return Unnamed::Folder;
+    }
+    if rec.kind != ModKind::Kiln {
+        return Unnamed::Unclear(format!("a {} entry with {}: only Kiln mods come as .kiln packages", rec.kind.as_str(), packages.join(", ")));
+    }
+    let file = filename(&rec.id);
+    if packages != [file.clone()] {
+        return Unnamed::Unclear(format!("it holds {} where a package of {} is {file} alone", packages.join(", "), rec.id));
+    }
+    if !folder.join(crate::manifest::KILN_MANIFEST).is_file() {
+        return Unnamed::Unclear(format!("it holds {file} without the kiln.mod.json beside it"));
+    }
+    if let Some(dll) = first_dll(folder) {
+        return Unnamed::Unclear(format!("it holds {file} and a DLL of its own ({dll}): a folder mod or a package, Kiln cannot tell"));
+    }
+    match crate::hash::mod_identity(folder) {
+        Ok(h) if h == rec.hash => {}
+        Ok(_) => return Unnamed::Unclear("its files changed since it was imported".into()),
+        Err(e) => return Unnamed::Unclear(format!("its files cannot be read ({})", e.message)),
+    }
+    match wrapper_content_hash(folder, &file, &rec.hash) {
+        Ok(content_hash) => Unnamed::Package { file, content_hash },
+        Err(e) => Unnamed::Unclear(format!("{file} is not the package its Library folder was made from ({})", e.message)),
+    }
+}
+
+/// Whether `folder` holds `<id>.kiln` that reads as a package of the mod `id` and no DLL of its own: a profile entry
+/// for that folder would be a package's metadata folder, not a mod folder ([`crate::library::profile_payload`]).
+pub(crate) fn holds_own_package(folder: &Path, id: &str) -> bool {
+    let package = folder.join(filename(id));
+    package.is_file() && first_dll(folder).is_none() && manifest(&package).is_ok_and(|m| m.id == id)
+}
+
+/// The first `.dll` file under `folder` (relative, `/`-separated), links not followed. Library folders are small; the
+/// walk stops after 4096 entries (then it says there is one: never call a big folder code-free).
+fn first_dll(folder: &Path) -> Option<String> {
+    let mut pending = vec![(folder.to_path_buf(), String::new())];
+    let mut seen = 0usize;
+    while let Some((dir, prefix)) = pending.pop() {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            seen += 1;
+            if seen > 4096 {
+                return Some(format!("{prefix}..."));
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rel = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+            match e.file_type() {
+                Ok(t) if t.is_dir() => pending.push((e.path(), rel)),
+                Ok(t) if t.is_file() && name.to_ascii_lowercase().ends_with(".dll") => return Some(rel),
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
 /// A verified modpack explicitly marks Library wrappers with their logical identity. Never infer package
 /// installation from a folder mod's payload names: it may legitimately carry an opaque <id>.kiln file.
 pub(crate) fn pack_import_path(kind: crate::manifest::ModKind, id: &str, folder: &Path,
