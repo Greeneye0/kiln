@@ -574,7 +574,9 @@ fn fixture(db: &TypeDb) -> Fixture {
     add(T_ITEM, guid(HEAD_ITEM), &it("VC_Head_Male", "BodyPart_Head", guid(HEAD_M), vec![s(vec![("mask", flags(&["Female"])), ("model", g(guid(HEAD_F)))])], &[], &["Jaw03"]), &mut res);
     add(T_ITEM, guid(HAIR_ITEM), &it("VC_Hair_Bun", "BodyPart_Hair", guid(HAIR_MODEL), vec![], &[], &[]), &mut res);
     add(T_ITEM, guid(12), &it("VC_Dummy_Head", "BodyPart_Head", guid(HEAD_M), vec![], &[], &[]), &mut res);
-    add(T_ITEM, guid(ARMOUR_ITEM), &it("Armor_T0_Starter_Chest", "Armor_UpperBody", guid(MISSING_MODEL), vec![], &["BodyPart_Chest"], &["NoArmor"]), &mut res);
+    // the starter shirt: a female entry without a model
+    let shirt = it("Armor_T0_Starter_Chest", "Armor_UpperBody", guid(MISSING_MODEL), vec![s(vec![("mask", flags(&["Female"])), ("model", g(ZERO))])], &["BodyPart_Chest"], &["NoArmor"]);
+    add(T_ITEM, guid(ARMOUR_ITEM), &shirt, &mut res);
     add(T_ITEM, guid(BROKEN_ITEM), &it("VC_Body_Broken", "BodyPart_Chest", guid(BROKEN_MODEL), vec![], &[], &[]), &mut res);
     // an NPC preset's own clothes: not art (only the creator presets' are)
     add(T_ITEM, guid(NPC_ITEM), &it("Vanity_TX_Npc_Chest", "BodyPart_Chest", guid(98), vec![], &[], &[]), &mut res);
@@ -707,7 +709,9 @@ fn extracts_the_tiny_creator_into_the_contract() {
     assert_eq!(head["visualModels"][0]["mask"][0], "Female");
     assert_eq!(head["visualModels"][0]["model"], id8(&guid(HEAD_F)));
     assert_eq!(head["blendShapeMask"][0], "Jaw03");
-    assert_eq!(ix["items"][id8(&guid(ARMOUR_ITEM))]["hideMask"][0], "BodyPart_Chest");
+    let shirt = &ix["items"][id8(&guid(ARMOUR_ITEM))];
+    assert_eq!(shirt["hideMask"][0], "BodyPart_Chest");
+    assert_eq!(shirt["visualModels"], serde_json::json!([{"mask": ["Female"], "model": null}]), "an entry without a model is kept");
     assert_eq!(ix["itemNames"]["VC_Hair_Bun"], id8(&guid(HAIR_ITEM)));
     assert!(ix["itemNames"].get("Sword").is_none() && ix["itemNames"].get("VC_Dummy_Head").is_none());
     assert!(ix["itemNames"].get("Vanity_TX_Npc_Chest").is_none(), "an NPC preset's clothes are not extracted");

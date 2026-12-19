@@ -126,7 +126,7 @@ does today). Skin, eyes and eyebrows use `tint`.
 { "guid": "...", "name": "VC_Hair_PonyBun",            // debugName
   "slot": "BodyPart_Hair",                             // equipment.slot (keen::EquipmentSlot name)
   "visualModel": modelId | null,
-  "visualModels": [ { "mask": ["Female"], "model": modelId } ],   // EquipmentModel entries in order
+  "visualModels": [ { "mask": ["Female"], "model": modelId | null } ],   // EquipmentModel entries in order, all kept
   "hideMask": ["BodyPart_Hair", ...],                  // equipment.hideMask names
   "blendShapeMask": ["Jaw03", ...] }                   // equipment.blendShapeMask names
 ```
@@ -137,7 +137,11 @@ all its parts, but only its `VC_*` items are extracted: its own clothes are not 
 then draws the game's own part for that slot (the look bytes' item, else the preset's) and lists it as
 `mod-undrawable`; it does not draw the stand-in figure for it.
 A `visualModel` / `visualModels[].model` id may be missing from `models` when that model could not be extracted (it
-is named in `problems`): draw nothing for that part, as the game does for a missing model.
+is named in `problems`), and a `visualModels` entry may have `"model": null` (an entry of the game's data without a
+model: it is kept because it still wins step 3's first match). **Never a blank slot** (owner rule): for a part that
+should draw and has no model here, the resolver draws the next fallback (the look's part → the part the look bytes name
+→ the preset's part) and reports it. Only a hidden part (step 2) or an empty armour slot draws nothing.
+
 
 **partSlots** (the model choice, docs/re/building.md 3.2 and the spike's `choose_model`), in the game's order:
 ```jsonc
@@ -157,7 +161,8 @@ implements it):
 2. `hidden` = the union of every worn item's `hideMask`; a part whose `hide` name is in it is not drawn.
 3. `slotMask(part, item)` = the entry's `mask`, plus `Shield` when the entry has `"shield": true` and the item worn
    there does NOT name `Shield` in its own `hideMask` (client `0xe8fe00`). A part's model: the first `visualModels`
-   entry whose `mask` equals `charMask ∩ slotMask` (as sets), else `visualModel`; none = nothing drawn.
+   entry whose `mask` equals `charMask ∩ slotMask` (as sets), else `visualModel`; no model there (a null entry, no
+   `visualModel`, or an id missing from `models`) = the resolver's fallback above, never a blank slot.
 4. Active morphs of a drawn model: the flags of `charMask ∩ slotMask` (the same slot mask as step 3) that the model
    lists in its `blendShapes`, in `index.blendShapes` order (keen::BlendShapeFlags), at most 4, weight 1 each
    (client `0x383700` + `0x1161ae`). A shape of the model outside its slot's mask stays at 0.

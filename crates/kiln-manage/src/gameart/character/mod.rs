@@ -733,9 +733,13 @@ fn build(kfc: &Kfc, types: &TypeDb, staging: &Path, o: &CharacterOptions, game: 
         e.insert("visualModel".into(), json!(vm.map(|m| id8(&m))));
         let mut vms = Vec::new();
         for x in eq.get("visualModels").items() {
-            let Some(m) = x.get("model").guid_set() else { continue };
-            models_wanted.entry(m).or_insert_with(|| name.clone());
-            vms.push(json!({"mask": x.get("mask").flags(), "model": id8(&m)}));
+            // an entry without a model is kept: it still wins the game's first-match rule, and the resolver falls back
+            // from it (never a blank slot)
+            let m = x.get("model").guid_set();
+            if let Some(m) = m {
+                models_wanted.entry(m).or_insert_with(|| name.clone());
+            }
+            vms.push(json!({"mask": x.get("mask").flags(), "model": m.map(|m| id8(&m))}));
         }
         e.insert("visualModels".into(), Json::Array(vms));
         e.insert("hideMask".into(), json!(eq.get("hideMask").flags()));
