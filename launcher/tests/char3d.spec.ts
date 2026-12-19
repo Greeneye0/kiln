@@ -378,6 +378,39 @@ test("BC textures go to the GPU as they are when it takes them; without the exte
   expect(seen2.filter((p) => p.endsWith(".ktx2"))).toEqual([]);
   await page2.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug("albedo"));
   near((await pixelAt(page2, [0, 1.0, 0.15]))!, lin255(M.tintAlbedo(srgbRow([242, 232, 224]), [1, 0, 0], [skin, [1, 1, 1], [1, 1, 1]], 1)), 4);
+  // the debug switch (`textures: 'fallback'`; in a dev build localStorage kiln.char3d.textures = 'fallback'): the
+  // pictures on a GPU that takes BC too, the probe's answer kept
+  const page3 = await page.context().newPage();
+  const seen3 = await serve(page3, cm);
+  await bare(page3);
+  const st3 = await mount(page3, cm.draw(), { textures: "fallback" });
+  expect(st3.gpu.forced).toBe("fallback");
+  expect(st3.gpu.probed).toEqual(st.gpu.bc);
+  expect(st3.gpu.bc).toEqual({ s3tc: false, s3tcSrgb: false, rgtc: false, bptc: false });
+  expect(st3.textures.bc).toBe(0);
+  expect(seen3.filter((p) => p.endsWith(".ktx2"))).toEqual([]);
+  await page3.evaluate(() => (window as unknown as Win).__cv.view.debug.setDebug("albedo"));
+  near((await pixelAt(page3, [0, 1.0, 0.15]))!, lin255(M.tintAlbedo(srgbRow([242, 232, 224]), [1, 0, 0], [skin, [1, 1, 1], [1, 1, 1]], 1)), 4);
+  // the dev build's switch (the test server is a dev build) reaches the view through the editor's renderer
+  const viaDev = await page3.evaluate(async (draw) => {
+    const w = window as unknown as Win;
+    w.__cv.view.dispose();
+    localStorage.setItem("kiln.char3d.textures", "fallback");
+    const m = await import(/* @vite-ignore */ "/src/editor/kiln/char3d/index.js");
+    const r = m.characterViewRenderer({ art: m.artSource({ base: "/char3d-fixture/", editor: "/char3d-fixture/" }) });
+    localStorage.removeItem("kiln.char3d.textures");
+    const host = document.getElementById("host")!;
+    let done: (v: unknown) => void;
+    const ready = new Promise((res) => { done = res; });
+    const inst = r.mount(host, { model: draw, modelState: "ready", view: "body", yaw: 0 }, { compact: false, reducedMotion: false, ready: () => done("ready"), fail: (e: Error) => done(e.message) });
+    inst.resize(host.clientWidth, host.clientHeight, 1);
+    const how = await ready;
+    const gpu = inst.debug?.stats().gpu;
+    inst.dispose();
+    return { how, forced: gpu?.forced ?? null };
+  }, cm.draw());
+  expect(viaDev).toEqual({ how: "ready", forced: "fallback" });
+  expect(seen3.filter((p) => p.endsWith(".ktx2"))).toEqual([]);
 });
 
 test("can't draw here: no WebGL2, broken art or a context that stays lost hand the stage back to the stand-in", async ({ page }) => {

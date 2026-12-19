@@ -14,6 +14,8 @@
 //                    stays; 'none': no art, ctx.fail), else scene.draw, else the spike's own look (its scene.json)
 //   options.look     overrides of stage.js LOOK; options.tintPacking 'linear' | 'srgb' | 'decode' (maths.js tintBytes)
 //   options.debug    null | 'albedo' | 'normal' | 'vnormal' | 'nmap' | 'tint' | 'params' | 'uv' | 'alpha' (material.js DEBUG_MODES)
+//   options.textures 'auto' (BCn as KTX2 where the GPU takes it) | 'fallback' (debug: always the 8-bit pictures, as a GPU
+//                    without the BC extensions; index.js sets it in dev builds from localStorage `kiln.char3d.textures`)
 //   options.editorBase the editor art's address, which mod models' urls are relative to (scene.model.urls.editor wins)
 //   options.lostWaitMs (3000): how long a lost WebGL context may take to come back before the stand-in takes over
 //   options.centre   false keeps the creator's lookAt x/z (its character left of centre on a 16:9 screen)
@@ -102,7 +104,9 @@ export function mountCharacterView(host, scene0, ctx, options = {}) {
   canvas.dataset.frames = '0';
   const gl = canvas.getContext('webgl2', { antialias: options.antialias ?? true, alpha: false, depth: true, stencil: false, powerPreference: 'low-power', preserveDrawingBuffer: false });
   if (!gl) throw new Error("can't draw here: WebGL2 is off or blocked in this window");
-  const gpu = probeGpu(gl);
+  const probed = probeGpu(gl);
+  // the debug switch: a GPU without the BC extensions (the 8-bit pictures everywhere), its real probe kept beside
+  const gpu = options.textures === 'fallback' ? { ...probed, bc: Object.fromEntries(Object.keys(probed.bc).map((k) => [k, false])), forced: 'fallback', probed: probed.bc } : probed;
   let renderer = null, stage = null;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, context: gl, powerPreference: 'low-power' });

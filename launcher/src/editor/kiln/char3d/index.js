@@ -4,8 +4,9 @@
 //
 //   registerCharacterView(options?) -> unregister()     the newest registered renderer wins (LookViewport.jsx)
 //   characterViewRenderer(options?) -> {name, mount}     the renderer object itself
-// options: CharacterView.js's (art, resolve, look, tintPacking, debug, editorBase, lostWaitMs, centre, maxPixelRatio,
-// maxPixels). The default art
+// options: CharacterView.js's (art, resolve, look, tintPacking, debug, textures, editorBase, lostWaitMs, centre, maxPixelRatio,
+// maxPixels). In a dev build, localStorage `kiln.char3d.textures` = 'fallback' forces the 8-bit pictures (a GPU without the
+// BC extensions: the Linux/Deck case when WebKitGTK lacks them), `kiln.char3d.debug` a debug view. The default art
 // is the launcher's character Game art (kiln-asset protocol, `character/`, FORMAT.md of lane char3d-art), its index
 // fetched here; the editor passes the one it loaded already: registerCharacterView({ art: artSource({ index: () =>
 // lookData().index?.raw }) }) (look-parts.js, lane char3d-parts).
@@ -72,7 +73,7 @@ export function artSource({ base = ART_BASE, editor = ASSET_BASE, index = 'index
 /** The renderer object for registerLookRenderer. A failure to load three.js or to start WebGL2 brings the stand-in back
  *  (ctx.fail), with the reason in the console. */
 export function characterViewRenderer(options = {}) {
-  const opts = { ...options, art: options.art ?? artSource() };
+  const opts = { ...devSwitches(), ...options, art: options.art ?? artSource() };
   return {
     name: CHARACTER_VIEW,
     mount(host, scene, ctx) {
@@ -104,6 +105,22 @@ export function characterViewRenderer(options = {}) {
       };
     },
   };
+}
+
+/** The dev build's debug switches (never in a release build): localStorage `kiln.char3d.textures` ('fallback') and
+ *  `kiln.char3d.debug` (a material.js DEBUG_MODES name). */
+function devSwitches() {
+  if (!import.meta.env?.DEV) return {};
+  try {
+    const out = {};
+    const t = globalThis.localStorage?.getItem('kiln.char3d.textures');
+    if (t === 'fallback') out.textures = 'fallback';
+    const d = globalThis.localStorage?.getItem('kiln.char3d.debug');
+    if (d) out.debug = d;
+    return out;
+  } catch {
+    return {};
+  }
 }
 
 /** Registers the character view as the look editor's renderer. */
