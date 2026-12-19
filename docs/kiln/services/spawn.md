@@ -184,7 +184,9 @@ carries.
   whose reflection lacks them spawns as before, with one `kiln.log` warning.
 - `kiln.log`: each spawn line names the node (`(loot node 0x00026ad4)`); a spawn with no node near says `no loot node
   within 256 m of (x, y, z) for <template> (no spawner or spawner-made creature with one is loaded there): it spawns
-  without one, as before 0.2.0-dev.33.17, and its loot may be empty` (the 1st, 2nd, 4th, ... time).
+  without one, as before 0.2.0-dev.33.17, and its loot may be empty`, and a spawn whose world read kiln.world refused says
+  `no loot node for <template> at (x, y, z): kiln.world could not list the loaded spawners and creatures now` (together
+  the 1st, 2nd, 4th, ... time).
 - Only the creation changes: entities spawned before 33.17 keep node 0.
 - Tested on the host (`tests/loot_node_test.cpp`; `gate_spawn_test.cpp` `test_loot_node`: the component reaching the
   engine's create through the real spawn.cpp); not yet with such a creature killed and looted in a game.

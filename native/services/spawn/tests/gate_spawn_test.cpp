@@ -666,10 +666,17 @@ void test_loot_node() {
 
 
     g_loot_area = {};
+    g_loot_misses = 0;  // the next miss is logged
     g_world_find_result = KILN_ERR_WRONG_THREAD;
     const int before = g_world_finds;
     check(spawn("Enemy_Lab_Scavenger_Hound", {10, 20, 30}) && count_of(0x061dda01u) == 0,
           "kiln.world refuses the read: the spawn still goes, without a node");
+    bool refused_said = false, radius_said = false;
+    for (const auto& line : g_log) {
+        refused_said = refused_said || line.find("kiln.world could not list") != std::string::npos;
+        radius_said = radius_said || line.find("no loot node within 256 m") != std::string::npos;
+    }
+    check(refused_said && !radius_said, "and kiln.log says kiln.world could not list them, not that nothing is near");
     g_world_find_result = KILN_OK;
     check(spawn("Enemy_Lab_Scavenger_Hound", {10, 20, 30}) && count_of(0x061dda01u) == 1 && g_world_finds > before + 1,
           "a refused read is not kept: the next spawn reads the world again and gets the node");

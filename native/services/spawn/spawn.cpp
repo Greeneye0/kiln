@@ -568,11 +568,18 @@ KilnResult do_spawn(const Resolved& t, const KilnVec3& p, float yaw_deg, int32_t
             kspawn::loot::fill(g_loot, loot_buf, loot_node);
             comps[n++] = {g_loot.container_hash, 0, loot_buf, g_loot.container_size};
         } else if (const uint64_t m = ++g_loot_misses; (m & (m - 1)) == 0) {
-            logw("kiln.spawn: no loot node within %.0f m of (%.1f, %.1f, %.1f) for %s (no spawner or spawner-made "
-                 "creature with one is loaded there): it spawns without one, as before 0.2.0-dev.33.17, and its loot may be "
-                 "empty (%llu such spawns)",
-                 kspawn::loot::kRadius, p.x, p.y, p.z, t.name.empty() ? t.guid.text().c_str() : t.name.c_str(),
-                 static_cast<unsigned long long>(m));
+            if (g_loot_area.valid)
+                logw("kiln.spawn: no loot node within %.0f m of (%.1f, %.1f, %.1f) for %s (no spawner or spawner-made "
+                     "creature with one is loaded there): it spawns without one, as before 0.2.0-dev.33.17, and its loot "
+                     "may be empty (%llu such spawns)",
+                     kspawn::loot::kRadius, p.x, p.y, p.z, t.name.empty() ? t.guid.text().c_str() : t.name.c_str(),
+                     static_cast<unsigned long long>(m));
+            else  // kiln.world refused the read (e.g. a spawn inside a system-hook callback) or is not loaded
+                logw("kiln.spawn: no loot node for %s at (%.1f, %.1f, %.1f): kiln.world could not list the loaded "
+                     "spawners and creatures now (a spawn inside a system-hook callback?), so it spawns without one and its "
+                     "loot may be empty (%llu such spawns)",
+                     t.name.empty() ? t.guid.text().c_str() : t.name.c_str(), p.x, p.y, p.z,
+                     static_cast<unsigned long long>(m));
         }
     }
     // Extra components (SpawnOptions.Components): one of Kiln's own hashes replaces Kiln's value, the rest append.
