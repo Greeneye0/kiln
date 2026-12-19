@@ -290,6 +290,32 @@ fn field_path_at(t: &TypeDb, ty: &str, offset: u64) -> Option<String> {
     Some(path)
 }
 
+/// `keen::PbrMaterialFlags` by bit. The client's reflection types the block's `flags` as a plain integer (client
+/// 27410447), so the names come from here (dev33 char-preview-study REPORT 3.3, the spike's extract.py `PBR_FLAGS`); the
+/// block layout they belong to is pinned by [`PBR_LAYOUT`]. A bit past the table is `#<bit>`, as the decoder names one.
+pub const PBR_FLAGS: [&str; 15] = [
+    "EnableDissolve", "EnableHashedAlpha", "EnableGradientMap", "SampleAo", "SampleOpacity", "EnableContactShadows",
+    "EnableAnisotropicSpecular", "FlipBackfaceNormals", "MultiplyAlphaByVertexAlpha", "DisableFrostShader",
+    "DisableSnowShader", "DisableWetnessShader", "EnableFrostShaderGlitter", "LegacyTranslucency", "FoliageTranslucency",
+];
+
+/// The block's PBR flags by name: the exe's own names when it reflects them as a bitmask, else the bits by [`PBR_FLAGS`].
+pub(crate) fn pbr_flags(v: &Value) -> Vec<String> {
+    match v {
+        Value::Flags(names, _) => names.clone(),
+        _ => v
+            .u64()
+            .map(|bits| (0..64).filter(|i| bits >> i & 1 == 1).map(|i| PBR_FLAGS.get(i).map_or_else(|| format!("#{i}"), |n| n.to_string())).collect())
+            .unwrap_or_default(),
+    }
+}
+
+/// The drawn layer of a per-layer block field (`texCoordScaling[2]`, `constantReflectance[2]`,
+/// `albedoTintShaderData[2]`: layer 0), or the value itself when it is not an array.
+pub(crate) fn layer0(v: &Value) -> &Value {
+    v.items().first().unwrap_or(v)
+}
+
 fn material(g: &Game, guid: &[u8; 16], v: &Value) -> Result<MaterialOut> {
     let name = v.get("debugName").str().unwrap_or("").to_string();
     let effect = v.get("effectId").name().unwrap_or("").to_string();
@@ -308,14 +334,13 @@ fn material(g: &Game, guid: &[u8; 16], v: &Value) -> Result<MaterialOut> {
     }
     let raw = v.get("data").bytes().unwrap_or(&[]);
     let blk = g.dec.decode(T_PBR, raw).map_err(|e| unsupported(format!("material {name}: {}", e.message)))?;
-    let tint = blk.get("albedoTintShaderData");
-    let tint0 = tint.items().first().unwrap_or(tint);
-    let tcs = blk.get("texCoordScaling");
+    let tint0 = layer0(blk.get("albedoTintShaderData"));
+    let tcs = layer0(blk.get("texCoordScaling"));
     let e = &mut out.entry;
-    e.insert("flags".into(), json!(blk.get("flags").flags()));
+    e.insert("flags".into(), json!(pbr_flags(blk.get("flags"))));
     e.insert("tintBits".into(), json!(tint0.get("enableLayerBitMask").u64()));
     e.insert("texCoordScaling".into(), json!([tcs.get("x").f64(), tcs.get("y").f64()]));
-    e.insert("constantReflectance".into(), json!(blk.get("constantReflectance").f64()));
+    e.insert("constantReflectance".into(), json!(layer0(blk.get("constantReflectance")).f64()));
     e.insert("albedoVertexColorSwizzle".into(), json!(blk.get("multiplyAlbedoVertexColorChannelSwizzle").u64()));
     let mut slots = Map::new();
     for im in v.get("images").items() {

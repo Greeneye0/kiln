@@ -31,6 +31,11 @@ fn en(name: &str, values: &[(&str, u64)]) -> TypeRec {
     r.values = values.iter().map(|(n, v)| (n.to_string(), *v)).collect();
     r
 }
+fn typedef(name: &str, inner: &str) -> TypeRec {
+    let mut r = rec(name, K_TYPEDEF, 4);
+    r.inner = Some(inner.into());
+    r
+}
 fn bm(name: &str, kind: u8, size: u32, flags: &str) -> TypeRec {
     let mut r = rec(name, kind, size);
     r.inner = Some(flags.into());
@@ -94,8 +99,8 @@ fn types() -> TypeDb {
         en("keen::RenderMaterialFlag", &[("Foliage", 6)]),
         bm("keen::RenderMaterialFlagMask", K_BM8, 1, "keen::RenderMaterialFlag"),
         en("keen::PixelFormat", &[("R8G8B8A8_srgb", 43), ("BC1_RGB_unorm_block", 131), ("BC4_unorm_block", 139), ("BC5_unorm_block", 141), ("BC6H_ufloat_block", 143), ("BC7_srgb_block", 146)]),
-        en("keen::PbrMaterialFlag", &[("EnableDissolve", 0), ("EnableHashedAlpha", 1), ("EnableGradientMap", 2), ("SampleAo", 3)]),
-        bm("keen::PbrMaterialFlags", K_BM32, 4, "keen::PbrMaterialFlag"),
+        // the client reflects the PBR flags as a plain integer (character::PBR_FLAGS names the bits)
+        typedef("keen::PbrMaterialFlags", u),
         st("keen::CharacterPresetId", 4, &[("value", u, 0)]),
         st("keen::ColorPresetId", 4, &[("value", u, 0)]),
         st("keen::KnowledgeQuery", 4, &[("knowledgeOrQueryId", u, 0)]),
@@ -186,12 +191,14 @@ fn types() -> TypeDb {
         sa("keen::uint32[3]", u, 3, 12),
         st("keen::AlbedoTintShaderData", 16, &[("enableLayerBitMask", u, 0), ("maskMaps", "keen::uint32[3]", 4)]),
         sa("keen::AlbedoTintShaderData[2]", "keen::AlbedoTintShaderData", 2, 32),
+        sa("keen::Vector2[2]", "keen::Vector2", 2, 16),
+        sa("keen::float[2]", f, 2, 8),
         st(
             T_PBR,
             244,
             &[
                 ("albedoMap", "keen::TextureHandle[2]", 0x14), ("normalMap", "keen::TextureHandle[2]", 0x1c), ("materialParamsMap", "keen::TextureHandle[2]", 0x2c),
-                ("texCoordScaling", "keen::Vector2", 0x3c), ("constantReflectance", f, 0x5c), ("albedoTintShaderData", "keen::AlbedoTintShaderData[2]", 0x6c),
+                ("texCoordScaling", "keen::Vector2[2]", 0x3c), ("constantReflectance", "keen::float[2]", 0x5c), ("albedoTintShaderData", "keen::AlbedoTintShaderData[2]", 0x6c),
                 ("multiplyAlbedoVertexColorChannelSwizzle", u, 0x98), ("flags", "keen::PbrMaterialFlags", 0xf0),
             ],
         ),
@@ -463,10 +470,11 @@ fn image(off: u64, w: u64, h: u64, levels: u64, fmt: &str, c: ContentHash) -> Va
 fn pbr(db: &TypeDb, flag_names: &[&str], tint_bits: u64) -> Value {
     let tint = |bits| s(vec![("enableLayerBitMask", u(bits)), ("maskMaps", a(vec![u(0), u(0), u(0)]))]);
     let block = s(vec![
-        ("texCoordScaling", s(vec![("x", fl(8.0)), ("y", fl(8.0))])),
-        ("constantReflectance", fl(0.5)),
+        // every field per layer, as the client has them; layer 1 differs so a read of the wrong layer shows
+        ("texCoordScaling", a(vec![s(vec![("x", fl(8.0)), ("y", fl(8.0))]), s(vec![("x", fl(0.0)), ("y", fl(0.0))])])),
+        ("constantReflectance", a(vec![fl(0.5), fl(0.0)])),
         ("albedoTintShaderData", a(vec![tint(tint_bits), tint(0)])),
-        ("flags", flags(flag_names)),
+        ("flags", u(flag_names.iter().map(|n| 1u64 << super::PBR_FLAGS.iter().position(|x| x == n).unwrap()).sum())),
     ]);
     Value::Bytes(enc(db, T_PBR, &block))
 }
@@ -988,7 +996,22 @@ fn real_client_character() {
     assert_eq!(ix["presets"].as_array().unwrap().iter().filter(|p| p["number"].as_u64() != Some(0)).count(), 25);
     assert!(n("models") >= 140, "the study counted 140 VC_ models");
     assert_eq!((n("skeletons"), n("poses")), (1, 2), "the player skeleton and both still poses");
+    let mats = ix["materials"].as_object().unwrap();
+    assert!(mats.values().all(|m| m["texCoordScaling"][0].is_number() && m["constantReflectance"].is_number()), "every material's drawn layer is lifted");
+    assert!(mats.values().any(|m| m["flags"].as_array().is_some_and(|f| f.iter().any(|x| x == "SampleAo"))), "the flag bits are named");
     assert!(info.bytes < 400_000_000, "the VC_ set and the creator's starter clothes: about 300 MB");
 }
 
 use std::path::PathBuf;
+
+#[test]
+fn pbr_flags_by_the_exe_names_or_the_bit_table() {
+    use super::{layer0, pbr_flags};
+    // the client's skin block: flags 40 = bits 3 and 5
+    assert_eq!(pbr_flags(&Value::UInt(40)), ["SampleAo", "EnableContactShadows"]);
+    assert_eq!(pbr_flags(&Value::UInt(1 << 20)), ["#20"], "a bit past the table is named as the decoder names one");
+    assert_eq!(pbr_flags(&Value::Flags(vec!["Named".into()], 1)), ["Named"], "an exe that names the bits wins");
+    assert!(pbr_flags(&Value::Null).is_empty());
+    assert_eq!(layer0(&Value::Array(vec![Value::Float(0.5), Value::Float(0.0)])).f64(), Some(0.5));
+    assert_eq!(layer0(&Value::Float(0.25)).f64(), Some(0.25));
+}

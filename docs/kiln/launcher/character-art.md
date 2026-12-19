@@ -194,16 +194,17 @@ A stream is absent when the model has no such data (rigid models: no `joints`/`w
 **Material** (`RenderMaterialResource` with a `PbrRfxRenderMaterial` block):
 ```jsonc
 { "guid": "...", "name": "char_player_male_face_01_tint", "effect": "Pbr",
-  "flags": ["EnableHashedAlpha", "EnableGradientMap", ...],   // the block's PbrMaterialFlags, by the game's names
+  "flags": ["EnableHashedAlpha", "EnableGradientMap", ...],   // the block's PbrMaterialFlags by name (the client
+                                         // reflects them as a number: the bit names are character::PBR_FLAGS)
   "tintBits": 3,                         // albedoTintShaderData[0].enableLayerBitMask
-  "texCoordScaling": [u, v],
-  "constantReflectance": 0.497,
+  "texCoordScaling": [u, v],             // texCoordScaling[0]: every block field is per layer; layer 0 is drawn
+  "constantReflectance": 0.497,          // constantReflectance[0]
   "albedoVertexColorSwizzle": 0,          // multiplyAlbedoVertexColorChannelSwizzle (0 rgb, 1..4 one channel, else 1)
   "maps": { "albedo": texId, "normal": texId, "params": texId, "height": texId, "aniso": texId,
             "tint0": texId, "tint1": texId, "tint2": texId, ... },   // roles below
   "slots": { "<role>": "<reflection field path>" },   // where each map sits in the block (diagnostics)
   "block": { "<field>": value, ... } }   // the whole decoded block by the game's field names (diagnostics: structs
-                                         // as objects, arrays as lists, enums and flags by name)
+                                         // as objects, arrays as lists, enums by name, PbrMaterialFlags as their number)
 ```
 Roles (byte offset in the block → role, measured on layout `0x1220f31f`, study 3.3): `0x04 blend`, `0x14 albedo`,
 `0x18 albedo1`, `0x1c normal`, `0x20 normal1`, `0x24 emissive`, `0x28 emissive1`, `0x2c params`, `0x30 params1`,
