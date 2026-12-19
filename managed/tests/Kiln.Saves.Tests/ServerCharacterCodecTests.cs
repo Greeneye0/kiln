@@ -335,7 +335,7 @@ public sealed class ServerCharacterCodecTests
 
         // raw data and a shape: the data's fields go from the layer (the shape stays), then the new shape
         log.Clear();
-        Build(Set($$"""{"data":"{{Convert.ToBase64String(new byte[38])}}","shape":{"height":1.1}}""")).LookCommit!();
+        Build(Set($$$"""{"data":"{{{Convert.ToBase64String(new byte[38])}}}","shape":{"height":1.1}}""")).LookCommit!();
         Assert.Equal(new[] { "clear-looks", "shape 1.1" }, log);
 
         // reset: the whole layer
