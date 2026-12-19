@@ -169,7 +169,9 @@ struct Guard {
     bool stick = false, select = false, plays_down = false;
     float stick_game[2] = {}, stick_kiln[2] = {};
     uint16_t selection = 0;
-    bool any() const { return synthetic || stick || select; }
+    // plays_down too: a play's action held down where the game's own sample already had its bits is still a sample the
+    // play wrote, and a skipped writer step still ends it SKIPPED
+    bool any() const { return synthetic || stick || select || plays_down; }
 };
 Guard g_guard;
 uint32_t g_prev_session = 0;

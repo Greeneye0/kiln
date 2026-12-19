@@ -1497,6 +1497,19 @@ void test_play_two() {
     message_now();
     check(g_done.results.size() == 2 && g_done.tags[1] == 6 && g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED,
           "two selects: the written one ACCEPTED");
+    // the guard: a play's down action the game's own sample already had is still the play's: a skipped writer ends it
+    g_done = Done{};
+    queue(a, step_of(KILN_GAME_STEP_HOLD, P), 7);
+    g_game->set_digital(kPrimaryDown);  // the player holds it too
+    visit();
+    check(g_game->digital() == kPrimaryDown, "guard: the play's bits are the game's own here");
+    message_now();
+    message_later();
+    check(g_game->digital() == kPrimaryDown, "guard: nothing of Kiln's to take back");
+    g_game->set_digital(0);
+    visit();
+    check(g_done.results.size() == 1 && g_done.tags[0] == 7 && g_done.results[0].reason == KILN_GAME_REFUSED_SKIPPED,
+          "guard: the hold still ends SKIPPED", g_done.results.empty() ? "" : result_text(g_done.results[0]));
     gi::unsubscribe(a);
     gi::unsubscribe(b);
 }
