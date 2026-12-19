@@ -466,9 +466,13 @@ pub fn import_engine_mod(ctx: &mut ImportCtx) -> Result<()> {
         let found = match kind {
             ModKind::Enshwick => {
                 if work.join("pack.toml").is_file() {
+                    // a pack.toml without an id: the folder's name, or at an archive's top (src is Kiln's unpack
+                    // folder) the archive's, which detection gave it (library::own_name)
+                    let own = src.file_name().and_then(|n| n.to_str());
+                    let unpacked = own.is_some_and(crate::library::is_unpack_folder_name);
                     crate::engines::pack_toml(&work).is_some_and(|m| {
                         m.get("id").and_then(|v| v.as_str()).map(str::to_owned)
-                            .or_else(|| src.file_name().and_then(|n| n.to_str()).map(crate::library::id_from_name)) == d.id
+                            .or_else(|| if unpacked { d.id.clone() } else { own.map(crate::library::id_from_name) }) == d.id
                             && m.get("version").and_then(|v| v.as_str()).map(str::to_owned) == d.version
                     })
                 } else { dll_of(&work, kind)?.is_some() }
@@ -613,7 +617,7 @@ pub fn eml_game_folder(src: &Path) -> Option<(String, String)> {
     let own = src.file_name()?.to_str()?;
     let named = crate::library::strip_copy_suffix(own).to_string();
     let folder = if is_game_folder_name(&named) { named }
-        else if own.starts_with(".kiln-unpack-") { manifest_id_raw(src).filter(|id| is_game_folder_name(id))? }
+        else if crate::library::is_unpack_folder_name(own) { manifest_id_raw(src).filter(|id| is_game_folder_name(id))? }
         else { return None };
     let files: Vec<PathBuf> = std::fs::read_dir(src).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
     if files.iter().any(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(XHL_PLUGIN_INI))) {

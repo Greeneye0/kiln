@@ -1642,6 +1642,37 @@ fn rel_ignoring_case(dir: &Path, rel: &str) -> Option<String> {
     at.is_file().then(|| out.join("/"))
 }
 
+/// The name a mod folder goes by when nothing in it names the mod: its own name; at the top of an unpacked archive (its
+/// folder is Kiln's `.kiln-unpack-<random>`, [`unpack_to_temp`], so `top_name` differs from it), the archive's name
+/// without its version ([`package_stem`]), as an .asi package's. Never the unpack folder's: it changes on every unpack,
+/// so the same archive added twice would be two Library entries, and the player never saw that folder.
+fn own_name(dir: &Path, depth: usize, top_name: Option<&str>) -> String {
+    let folder = file_name(dir);
+    match top_name {
+        Some(n) if depth == 0 && n != folder => package_stem(n).to_string(),
+        _ => folder,
+    }
+}
+
+/// A mod another engine's folder rule found (`engines::detect_folder`: SET, Flame, Shroudtopia, shroudlink, Enshrouded
+/// ModLoader ...) named after its folder, because no manifest gives an id: at the top of an unpacked archive, named after
+/// the archive instead ([`own_name`]), in its id, its name and the reason the player reads.
+fn named_after_archive(mut d: Detected, dir: &Path, depth: usize, top_name: Option<&str>) -> Detected {
+    let folder = file_name(dir);
+    let name = own_name(dir, depth, top_name);
+    if name == folder || Path::new(&d.path) != dir {
+        return d;
+    }
+    if d.id.as_deref() == Some(id_from_name(&folder).as_str()) {
+        d.id = Some(id_from_name(&name));
+    }
+    if d.name.as_deref() == Some(folder.as_str()) {
+        d.name = Some(name.clone());
+    }
+    d.reason = d.reason.replace(&folder, &name);
+    d
+}
+
 /// `top_name`: what the package is called when `dir` is an unpacked archive (its file name without the extension).
 fn detect_folder_at(
     dir: &Path,
@@ -1709,7 +1740,7 @@ fn detect_folder_at(
     if (has_mod_manifest(dir) || (!is_kiln_runtime_subtree(dir) && !has_kiln_runtime_subfolder(dir)))
         && let Some(d) = crate::engines::detect_folder(dir)
     {
-        return d;
+        return named_after_archive(d, dir, depth, top_name);
     }
     // after every other engine's folder rule, so a folder one of them takes (its mod DLL beside a mod.json naming a
     // main file, shroudtopia.json) stays that engine's: only a folder that was left out before is an EMF Lua mod
@@ -1744,8 +1775,8 @@ fn detect_folder_at(
         let v = crate::manifest::read_text(&dir.join(EMF_MANIFEST)).ok()
             .and_then(|t| crate::jsonc::parse(t.trim_start_matches('\u{feff}')).ok());
         let s = |k: &str| v.as_ref().and_then(|v| v.get(k)).and_then(|x| x.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
-        let shown = s("name").unwrap_or_else(|| file_name(dir));
-        let id = s("id").filter(|i| crate::manifest::is_mod_id(i)).unwrap_or_else(|| id_from_name(&s("id").unwrap_or_else(|| file_name(dir))));
+        let shown = s("name").unwrap_or_else(|| own_name(dir, depth, top_name));
+        let id = s("id").filter(|i| crate::manifest::is_mod_id(i)).unwrap_or_else(|| id_from_name(&s("id").unwrap_or_else(|| own_name(dir, depth, top_name))));
         let version = s("version").filter(|v| semverish(v)).unwrap_or_else(|| "0.0.0".into());
         let list = dlls.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
         return mk(DetectKind::BareDll, Some(id), Some(version), Some(shown), format!("{list}: a DLL mod made for CharosDX's dinput8.dll \
@@ -2293,13 +2324,22 @@ impl Drop for TempDir {
     }
 }
 
+/// The tag of the folder [`unpack_to_temp`] unpacks into: `.kiln-unpack-<random>`.
+const UNPACK_TAG: &str = "kiln-unpack";
+
+/// Is `name` the name of a folder [`unpack_to_temp`] made (`.kiln-unpack-<random>`)? Never a name the player gave: an
+/// archive's top folder goes by the archive's name ([`own_name`]).
+pub(crate) fn is_unpack_folder_name(name: &str) -> bool {
+    name.strip_prefix('.').and_then(|n| n.strip_prefix(UNPACK_TAG)).is_some_and(|n| n.starts_with('-'))
+}
+
 /// Unpacks a package (a zip; a 7z; a rar through a tool the PC already has: [`crate::archive`]) into a temp folder
 /// below `parent`: zip-slip guarded, links refused, the import limits kept.
 pub fn unpack_to_temp(zip: &Path, parent: &Path) -> Result<TempDir> {
     // This is shared by direct Library callers and modpack installation, which do not necessarily go
     // through quick::add. Bound the central directory and expanded bytes before creating any output.
     crate::quick::validate_import_path(zip)?;
-    let tmp = TempDir::new(parent, "kiln-unpack")?;
+    let tmp = TempDir::new(parent, UNPACK_TAG)?;
     match archive_kind(zip) {
         Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path())?,
         Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent)?,
@@ -3239,8 +3279,17 @@ fn import_native_folder(dirs: &DataDirs, d: &Detected, src: &Path, dlls: Vec<Str
     if crate::hash::dirhash(&work)? != crate::hash::dirhash(src)? {
         return Err(Error::new(ErrorCode::HashMismatch, "It changed while it was imported."));
     }
-    let id = d.id.clone().unwrap_or_else(|| id_from_name(&file_name(src)));
-    let name = d.name.clone().unwrap_or_else(|| file_name(src));
+    // the folder as the drop names it: an archive's top is the archive without its extension and version, as its id
+    // ([`own_name`]). Never Kiln's unpack folder (`src`), whose name would change the generated native.json, and with it
+    // the entry's hash, on every import; nor the archive's file name, by which the same download saved twice
+    // (`Name 1.0 (1).zip`) or as a .7z would be a second entry of the same id and version.
+    let label = Path::new(&d.path);
+    let shown = match archive_name(label).filter(|_| label.is_file() && is_archive(label)) {
+        Some(n) => package_stem(&n).to_string(),
+        None => file_name(label),
+    };
+    let id = d.id.clone().unwrap_or_else(|| id_from_name(&shown));
+    let name = d.name.clone().unwrap_or_else(|| shown.clone());
     let version = d.version.clone().filter(|v| semverish(v)).unwrap_or_else(|| "0.0.0".into());
     // its own loader would have run it from <game>\mods\<mod>\native: say where its settings and logs are now
     report.note(&d.path, format!("{name}: Kiln loads {} from the mod's folder in Kiln's Library, so the settings and logs it \
@@ -3248,7 +3297,7 @@ fn import_native_folder(dirs: &DataDirs, d: &Detected, src: &Path, dlls: Vec<Str
     let manifest = serde_json::json!({
         "format": 1, "id": id, "name": name, "version": version,
         "description": format!("Generated by Kiln from {}'s mod.json and its native folder (a mod made for CharosDX's \
-            dinput8.dll loader, which loads mods\\<mod>\\native\\*.dll)", file_name(src)),
+            dinput8.dll loader, which loads mods\\<mod>\\native\\*.dll)", shown),
         "side": "both", "dlls": dlls, "phase": "early",
     });
     let mut body = serde_json::to_string_pretty(&manifest)?;
@@ -3725,6 +3774,20 @@ fn read_manifest_json(kind: ModKind, folder: &Path) -> Option<serde_json::Value>
     crate::jsonc::parse(&crate::manifest::read_text(&folder.join(file)).ok()?).ok()
 }
 
+/// The name an entry is listed under: its record's. An entry Kiln imported from an archive's top before it named such a
+/// mod after the archive (0.2.0-dev.33.18) was recorded under Kiln's unpack folder (`.kiln-unpack-<random>`, a name the
+/// player never saw): it is listed under the archive's name without its version, as an import names it now. Its id
+/// stays (profiles, servers and packs name it); the same archive added again is an entry under the archive's id.
+fn shown_name(rec: &ImportRecord) -> Option<String> {
+    let name = rec.name.clone()?;
+    if !is_unpack_folder_name(&name) {
+        return Some(name);
+    }
+    let from = rec.source.as_ref().filter(|s| s.kind == "file").map(|s| Path::new(&s.from));
+    from.filter(|p| is_archive(p)).and_then(|p| archive_name(p)).map(|n| package_stem(&n).to_string())
+        .filter(|n| !n.trim().is_empty()).or(Some(name))
+}
+
 pub fn list(dirs: &DataDirs, kind: Option<ModKind>) -> Result<Vec<LibraryEntry>> {
     let kinds: Vec<ModKind> = match kind {
         Some(k) => vec![k],
@@ -3747,7 +3810,7 @@ pub fn list(dirs: &DataDirs, kind: Option<ModKind>) -> Result<Vec<LibraryEntry>>
             let is_kept = |rec: &ImportRecord| kept.contains_key(&crate::kept::info_key(k, &id, &rec.hash));
             versions.sort_by(|a, b| is_kept(&a.1).cmp(&is_kept(&b.1))
                 .then_with(|| crate::bundle::compare_versions(&b.1.version, &a.1.version)).then_with(|| b.1.imported.cmp(&a.1.imported)));
-            let name = versions.first().and_then(|v| v.1.name.clone()).unwrap_or_else(|| id.clone());
+            let name = versions.first().and_then(|v| shown_name(&v.1)).unwrap_or_else(|| id.clone());
             let kept_of = |hash: &str| kept.get(&crate::kept::info_key(k, &id, hash)).cloned();
             let versions = versions
                 .into_iter()
@@ -4993,5 +5056,24 @@ mod helper_folder_tests {
         std::fs::write(bad_file_root.join("LINUX.txt"), b"guide").unwrap();
         std::fs::write(bad_file_root.join(OsStr::from_bytes(b"\xff.txt")), b"guide").unwrap();
         assert!(!is_helper_only_dir(&bad_file_root), "non-UTF-8 file name must fail closed");
+    }
+}
+
+#[cfg(test)]
+mod unpack_folder_name_tests {
+    use super::*;
+
+    /// The folders that read as Kiln's unpack folder (engine_mods' Enshwick found-check and EML game folder) are exactly
+    /// the ones `unpack_to_temp` makes: one tag for both, so the two cannot drift apart.
+    #[test]
+    fn only_the_folder_unpack_to_temp_makes_reads_as_the_unpack_folder() {
+        let parent = std::env::temp_dir().join(format!("km-lib-unpack-name-{}", std::process::id()));
+        let made = TempDir::new(&parent, UNPACK_TAG).unwrap();
+        assert!(is_unpack_folder_name(&file_name(made.path())), "{}", made.path().display());
+        drop(made);
+        let _ = std::fs::remove_dir_all(&parent);
+        for name in ["kiln-unpack-0a1b2c3d4e5f", ".kiln-unpacked", ".kiln-import-0a1b2c3d4e5f", "Glow Tweaks", ""] {
+            assert!(!is_unpack_folder_name(name), "{name}");
+        }
     }
 }
