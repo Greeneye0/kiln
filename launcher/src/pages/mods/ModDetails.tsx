@@ -5,7 +5,7 @@ import { KIND_NAME, KIND_SHORT, KIND_TONE } from "../../api/kinds";
 import type { ModUpdateStatus } from "../../api/updates";
 import { useT } from "../../i18n";
 import { ModIcon, iconRef, iconSwitchProps } from "../../shell/modIcons";
-import { companionIssueNote, crossEngineNames, displayRows, rowLabel, type ModRow } from "../../shell/mods";
+import { companionIssueNote, crossEngineNames, displayRows, duplicateDetails, rowLabel, type ModRow } from "../../shell/mods";
 import { useNewLook } from "../../shell/newLook";
 import { availableUpdate, UpdateBadge } from "../../shell/modUpdates";
 import { Badge, Button, IconButton, Menu, toast, type MenuItem } from "../../ui";
@@ -16,6 +16,8 @@ import { IntegrationDetails } from "./IntegrationDetails";
 
 /** The panel's own actions for the mod, as the row's switch and More menu have them: absent when the row cannot do it. */
 export interface ModDetailsActions {
+  openCopy?: (path: string) => void;
+  removeCopy?: (target: ModRow) => void;
   toggle?: { on: boolean; onClick: () => void };
   remove?: { disabled?: boolean; title?: string; onClick: () => void };
 }
@@ -221,6 +223,31 @@ export function ModDetails({
         </div>
       )}
 
+      {[row, paired].map((target) => {
+        if (!target) return null;
+        const detail = duplicateDetails(target);
+        if (!detail) return null;
+        return (
+          <section key={target.key} className="k-mod-duplicates" data-testid="duplicate-installations">
+            <strong className="k-tone-warn">{t("shell.mods.duplicate")} · {target.name}</strong>
+            <p>{detail.status}</p>
+            <p>{t("shell.mods.managedCopy")} · {detail.version}<br />{detail.active?.folder}</p>
+            {detail.copies.map((copy) => (
+              <p key={copy.path}>{t("mods.order.gameFolder")} · {copy.version}<br />{copy.path}{" "}
+                {actions?.openCopy && <Button size="s" variant="secondary" onClick={() => actions.openCopy?.(copy.path)}>
+                  {t("mods.list.openFolder")}
+                </Button>}
+              </p>
+            ))}
+            {detail.removable && actions && (
+              <Button size="s" variant="danger" disabled={!actions.removeCopy} title={actions.remove?.title}
+                onClick={() => actions.removeCopy?.(target)}>
+                {t("shell.mods.removeCopy")}
+              </Button>
+            )}
+          </section>
+        );
+      })}
       {newLook && description}
       {inspector ? (
         <div className="k-mod-detail-actions" role="group" aria-labelledby={titleId} data-testid="mod-details-actions">

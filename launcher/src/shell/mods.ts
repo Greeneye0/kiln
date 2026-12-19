@@ -41,6 +41,10 @@ export interface ModRow {
   lib: LibraryEntry | null;
   /** A mod in the game folder that the launcher did not place. */
   found: FoundMod | null;
+  /** Copies explicitly superseded by this profile entry according to found_scan. */
+  duplicates?: FoundMod[];
+  duplicateOf?: string;
+  liveCopy?: "profile" | "dropin";
   /** A game-folder mod's own art (found_icons: launcher-icon.png, then its icon), a PNG data URL; absent: none or not read yet. */
   folderIcon?: string;
   note: ModNote | null;
@@ -609,6 +613,18 @@ export function buildRows(x: ModInputs): ModRow[] {
     if (f.kind === "kiln" && f.id && folders.get(f.id) === 1) addLibraryReport(row, libraries.get(`dropin/${f.id}`), librariesLive);
     return row;
   });
+  // The scanner resolves aliases and engine precedence. Never infer identity from a display name.
+  for (const copy of folder) {
+    const f = copy.found;
+    if (f?.state !== "inProfile" || !f.kind || !f.profileMod) continue;
+    const matches = rows.filter((r) => r.entry && r.kind === f.kind && r.id === f.profileMod);
+    if (matches.length !== 1) continue;
+    const owner = matches[0];
+    (owner.duplicates ??= []).push(f);
+    copy.duplicateOf = owner.key;
+  }
+  for (const row of rows)
+    if (row.duplicates) row.liveCopy = loadedCopy(row, x.launch, x.profile);
   attachFoundPairs(rows, folder);
   folder.sort(byName);
   return [...groupMods(rows).flat(), ...folder];
@@ -705,10 +721,41 @@ function attachFoundPairs(rows: readonly ModRow[], folder: readonly ModRow[]): v
   }
 }
 
+// A scan predicts the next start. Only say "loaded" for a unique result from the current game.
+function loadedCopy(row: ModRow, launch: BootState | null, profile: Profile | null) {
+  const boot = launch?.boot;
+  if (!boot || launch.stale !== false || boot.safeIdle) return;
+  const state = row.kind === "kiln" ? launch.mods : row.kind === "native" ? launch.native : null;
+  if (!state || state.pid !== boot.pid || !(Date.parse(state.written) >= Date.parse(boot.written) - 2000)) return;
+  if (row.kind === "kiln" && (boot.clr?.started === false || launch.mods?.bootId !== boot.bootId ||
+    (launch.mods?.profile?.id && launch.mods.profile.id !== profile?.id))) return;
+  const loaded = state.mods.filter((m) => m.id === row.id && m.state === "loaded");
+  if (loaded.length !== 1) return;
+  const copy = loaded[0];
+  if (copy.source === "profile" && copy.version === row.entry?.version) return copy.source;
+  if (copy.source === "dropin" && row.duplicates?.length === 1 && copy.version === row.duplicates[0].version) return copy.source;
+}
+
+/** Only offer version-based removal when it identifies exactly the selected Library payload. */
+export function duplicateDetails(row: ModRow) {
+  const entry = row.entry;
+  if (!entry || !row.duplicates?.length) return null;
+  const versions = row.lib?.versions.filter((v) => v.version === entry.version) ?? [];
+  const active = versions.find((v) => v.hash === entry.hash);
+  return {
+    active, copies: row.duplicates, version: entry.version,
+    removable: !!active && versions.length === 1,
+    status: row.liveCopy === "profile" ? t("shell.mods.liveProfile")
+      : row.liveCopy === "dropin" ? t("shell.mods.liveFolder")
+      : row.on && active && !row.wontRun ? t("shell.mods.profileWins") : t("shell.mods.profileInactive"),
+  };
+}
+
 /** Player-facing mod list: paired settings companions are folded into their gameplay rows; standalone/orphan companions
  *  and independent mods stay as their own entries. */
 export function displayRows(rows: readonly ModRow[]): ModRow[] {
-  return rows.filter((r) => !r.pairedInto);
+  const keys = new Set(rows.map((r) => r.key));
+  return rows.filter((r) => !r.pairedInto && !(r.duplicateOf && keys.has(r.duplicateOf)));
 }
 
 /** Surfaces independent problems on a paired settings companion (changed files, last-start failure, missing Kiln

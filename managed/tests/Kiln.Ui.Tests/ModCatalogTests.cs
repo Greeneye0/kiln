@@ -45,6 +45,35 @@ public sealed class ModCatalogTests : IDisposable
         KilnRoot = Kiln, Pid = Pid, ProcessStartUtc = Start, KilnMods = () => kiln, Side = "client",
     });
 
+    [Fact]
+    public void Only_host_skipped_direct_children_offer_backup_and_removed_copies_disappear()
+    {
+        var library = Dir("library", "map");
+        var folder = Dir("kiln", "mods", "map");
+        var active = new KilnModInput("map", "Map", "1", library, ModSide.Client, ModState.Loaded, null, [], 0);
+        var skipped = active with { Directory = folder, State = ModState.Skipped, Error = DuplicateInstalls.ProfileWins };
+        Assert.Single(Read(active, skipped).Mods, m => m.SkippedDropIn);
+        Assert.DoesNotContain(Read(active, skipped with { Error = "other" }).Mods, m => m.SkippedDropIn);
+        Assert.DoesNotContain(Read(active, skipped with { Directory = Dir("elsewhere") }).Mods, m => m.SkippedDropIn);
+        Directory.Delete(folder);
+        Assert.Equal(library, Assert.Single(Read(active, skipped).Mods).Folder);
+    }
+
+    [Fact]
+    public void Greeneye_profile_and_loose_copy_match_only_by_manifest_id()
+    {
+        var library = Dir("library", "greeneye", "hd-map");
+        Profile(new() { ["greeneye"] = [new { id = "hd-map", path = library }] });
+        var folder = Dir("greeneye", "hd-map");
+        var manifest = Path.Combine(folder, "mod.json");
+        File.WriteAllText(manifest, """{"id":"different","name":"HD Map"}""");
+        Assert.Null(Mod(Read(), "greeneye", "hd-map").ExtraGameFolder);
+        File.WriteAllText(manifest, """{"id":"hd-map","name":"HD Map"}""");
+        Assert.Equal(folder, Mod(Read(), "greeneye", "hd-map").ExtraGameFolder);
+        Profile(new() { ["greeneye"] = [new { id = "hd-map", path = folder }] });
+        Assert.Null(Mod(Read(), "greeneye", "hd-map").ExtraGameFolder);
+    }
+
     private static CatalogMod Mod(CatalogSnapshot s, string engine, string id) => Assert.Single(s.Mods, m => m.Engine == engine && m.Id == id);
 
     /// <summary>shroudlink reports one line per mod DLL. 0.2.0-dev.22 imported its zip as one Library entry named after

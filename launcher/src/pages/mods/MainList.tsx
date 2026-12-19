@@ -760,6 +760,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   /** The details panel's own Turn off / Remove (the row's switch and More menu stay as they were). A mod found in the
    *  game folder has neither: its fixes are on its row. */
   const detailActions = (r: ModRow): ModDetailsActions | undefined => r.found ? undefined : {
+    openCopy: (path) => openThis(path, game.path)(),
+    removeCopy: running || busy || !loaded ? undefined : (target) => {
+      if (removable(target) && target.entry) setRm({ row: target, version: target.entry.version, companion: null });
+    },
     toggle: loaded && (r.entry || r.lib) ? { on: r.on, onClick: () => { mods.toggle(r, !r.on); if (!r.on) noteModsLit(1); } } : undefined,
     remove: { disabled: running, title: running ? t("mods.list.closeGameFirst") : undefined, onClick: () => setRm(removeTargetFor(r, null)) },
   };
@@ -994,7 +998,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const compUpdate = comp?.lib ? updateOf(comp.kind, comp.id) : undefined;
     const rowHasUpdate = !!(r.lib && noticeable(rowUpdate, r.entry?.version));
     const compUpdateNoticeable = !!(comp?.lib && noticeable(compUpdate, comp.entry?.version));
-    const hasNoteLine = !!(r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable);
+    const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable);
     const verTitle = comp?.version
       ? t("companions.pairedVersion", { version: r.version ?? "", companionVersion: comp.version })
       : (r.lib?.versions.length ?? 0) > 1
@@ -1084,6 +1088,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               {comp && compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version}
                 onUse={loaded ? (ref) => mods.setVersion(comp, ref.version, ref.hash) : undefined} />}
               {!newLook && r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
+              {(r.duplicates || comp?.duplicates) && (
+                <button type="button" className="k-mod-companion-pill tone-warn" onClick={() => openDetails(r.key)}>
+                  {t("shell.mods.duplicate")}
+                </button>
+              )}
               {r.note && <span className={`k-tone-${r.note.tone}`} title={r.note.title}>{r.note.text}</span>}
               {r.age && r.age !== r.note && <span className={`k-tone-${r.age.tone}`} title={r.age.title}>{r.age.text}</span>}
               {compIssue && <span className={`k-tone-${compIssue.tone}`} title={compIssue.title} data-testid="paired-companion-issue">{compIssue.text}</span>}
