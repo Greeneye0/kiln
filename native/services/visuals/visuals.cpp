@@ -24,6 +24,7 @@
 #include "services/kiln_world.h"
 
 #include "attachment_visibility.h"
+#include "body_physics.h"
 #include "body_scale.h"
 #include "creature_attachments.h"
 #include "model_ref.h"
@@ -900,6 +901,7 @@ void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
     (void)api_hide_attachments(owner, 0, nullptr, 0);
     kbs::body_retire(owner);
+    kbp::physics_retire(owner);
     g_store.retire_owner(owner);
     sync_visual_hooks();
 }
@@ -933,6 +935,7 @@ KilnResult KILN_CALL api_clear_entity(KilnOwner owner, uint32_t entity_id, uint3
 KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
     (void)api_hide_attachments(owner, 0, nullptr, 0);
     kbs::body_retire(owner);
+    kbp::physics_retire(owner);
     const KilnResult rc = g_store.clear_owner(owner);
     if (rc == KILN_OK) sync_visual_hooks();
     return rc;
@@ -1013,6 +1016,7 @@ void KILN_CALL on_unload(void*) {
     kmr::model_ref_unload();
     kav::attachments_unload();
     kbs::body_unload();
+    kbp::physics_unload();
     kiln::retire::shut_down();
 }
 
@@ -1037,6 +1041,7 @@ void KILN_CALL on_ready(void*) {
     g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
     declare_look_writes();
     kbs::body_ready(g_caps, g_world);  // char-1b-body: drawn body sizes (client only)
+    kbp::physics_ready(g_caps, g_world);  // char-1b2-body: colliders, step height, camera
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
@@ -1444,7 +1449,7 @@ void KILN_CALL on_ready(void*) {
 } // namespace
 
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
-    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\"]}";
+    return "{\"format\":1,\"sides\":[\"server\",\"client\"],\"services\":[\"" KILN_VISUALS_SERVICE "\",\"" KILN_MODEL_REF_SERVICE "\",\"" KILN_BODY_PHYSICS_SERVICE "\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1455,6 +1460,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_owner = owner;
     kav::attachments_init(api, owner);
     kbs::body_init(api, owner);
+    kbp::physics_init(api, owner);
     gf::bind_from(api);
     info->id = ks(KILN_VISUALS_SERVICE);
     info->version = ks("2");
@@ -1473,5 +1479,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // leaves the visual overrides above working.
     if (kmr::model_ref_register(api, owner) != KILN_OK)
         logf(KILN_LOG_WARN, "visuals: kiln.internal.model_ref could not be registered; model references resolve nowhere");
+    if (kbp::physics_register(api, owner) != KILN_OK)
+        logf(KILN_LOG_WARN, "visuals: kiln.internal.body_physics could not be registered; body colliders, step height and camera stay vanilla");
     return KILN_OK;
 }

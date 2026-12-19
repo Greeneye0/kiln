@@ -782,6 +782,17 @@ const _: () = {
     assert!(core::mem::align_of::<crate::services::kiln_base_rules::KilnBaseRulesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_base_rules::KilnBaseRulesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_base_rules::KilnBaseRulesApi, state) == 8);
+    assert!(core::mem::size_of::<crate::services::kiln_body_physics::KilnBodyPhysicsShape>() == 16);
+    assert!(core::mem::align_of::<crate::services::kiln_body_physics::KilnBodyPhysicsShape>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_body_physics::KilnBodyPhysicsShape, entity) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_body_physics::KilnBodyPhysicsShape, colliders) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_body_physics::KilnBodyPhysicsShape, step) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_body_physics::KilnBodyPhysicsShape, camera) == 12);
+    assert!(core::mem::size_of::<crate::services::kiln_body_physics::KilnBodyPhysicsApi>() == 24);
+    assert!(core::mem::align_of::<crate::services::kiln_body_physics::KilnBodyPhysicsApi>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_body_physics::KilnBodyPhysicsApi, header) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_body_physics::KilnBodyPhysicsApi, set_shapes) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_body_physics::KilnBodyPhysicsApi, clear_owner) == 16);
     assert!(core::mem::size_of::<crate::services::kiln_boot::KilnBootStageResultV1>() == 264);
     assert!(core::mem::align_of::<crate::services::kiln_boot::KilnBootStageResultV1>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_boot::KilnBootStageResultV1, size) == 0);

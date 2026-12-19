@@ -9,6 +9,7 @@ pub mod kiln_attributes;
 pub mod kiln_audio;
 pub mod kiln_base_count;
 pub mod kiln_base_rules;
+pub mod kiln_body_physics;
 pub mod kiln_boot;
 pub mod kiln_build;
 pub mod kiln_camera;
