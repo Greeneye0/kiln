@@ -818,7 +818,9 @@ folder unreadable by the game's.
 **`/data/mods` follows the control port** (the trap from the SSH lane's report). `mods_sync.py` copies `/data/mods`
 into the server at every start and on `kiln-sync`. It removes a copy whose source is gone, and copies again a source
 whose copy is missing. So every unit in the server has an **origin**, from the image's own records:
-- **`folder`**: `mods-sync-manifest.json` lists a source whose `destRel` is the unit.
+- **`folder`**: `mods-sync-manifest.json` lists a source whose `destRel` is the unit (or one of its `destRels`: a
+  package laid out as the game folder, a Greeneye "Universal" zip, places each of its mod folders as a unit of its own,
+  since 33.18; a change to any of them changes the source, so all of them).
 - **`modpack`**: the modpack sync's record lists it.
 - **`kilnwarden`**: the Kilnwarden install's protected folder.
 - **`kiln`**: a folder Kiln's receipt lists.
@@ -1176,7 +1178,7 @@ Test vector: `schema/fixtures/control/scram.json`, made by an independent implem
 |---|---|
 | `control.py` | `KILN_CONTROL_*` → `ControlSettings` (errors never quote a secret); the daemon's command and environment; the game's environment; the pin (SHA-256 of the SPKI); the loopback `GET /v1/health` probe (TLS 1.3); `ControlDaemon`: started before the game, 1 s backoff doubling to 60 s (back to 1 s after a minute up), restarted for a new kilnctl or new settings, stopped after the game, the banner. A new kilnctl from an update asked over the socket restarts it 5 s after the answer, not under it (lane E review) |
 | `manager.py` | The hold, `manager-state.json`, the socket commands, restore, `mods_change`, `manager.log`, `kiln-cmd start`, `stop` and `state`. The socket takes a thread per connection (at most 32); `state`, `mods_owner`, `config_owner` and `settings_locks` answer at once, also during an update; the others wait their turn on the main loop (up to 6 h) |
-| `mods_sync.py` | `mod_owner` (origins), `change_mods`, `source_dest`; the modpack sync records its `units` |
+| `mods_sync.py` | `mod_owner` (origins), `change_mods`, `source_dests`; packages laid out as the game folder (`game_layout`); the modpack sync records its `units` |
 | `config_sync.py` | `config_owner`, `settings_locks` |
 | `healthcheck.py` | Held is healthy; with the port on, the daemon must answer |
 | `updater.py` | Stages for `manager-state.json`: `check`, `stop`, `backup`, `steamcmd`, `kiln`, `packs`, `start`. An update that fails after it stopped a running server (the stop included) starts it again (stage `start`) on what it had, and still fails with its error (found end to end, lane E). The start after an update, failed or not, is skipped while the container stops or a hold is set |
@@ -1254,7 +1256,8 @@ daemon, `kiln-cmd`, and the game: the account is the boundary, section 8) and ro
     of the unit the upload makes (also a switched-off one in `.kiln-disabled`), and the source of `dest` when that is
     a `folder` unit.
   - If something fails half way (a full disk), what moved aside moves back, and the answer says why.
-  - The answer has `dest`, `src` and `replaced`.
+  - The answer has `dest`, `src` and `replaced`; `dests` too when the upload makes several units (a package laid out
+    as the game folder; also in the answers of `remove`/`disable` by `src`, `enable` and `put_back`).
   - The disk guard is section 6's: twice the upload, plus 2 GiB, plus the save folder.
   - A `.kiln-tmp-*` folder older than an hour (a put the manager did not finish) is deleted at the next put.
 - **`why` codes:** `host-folder-read-only`, `modpack`, `kilnwarden`, `kiln`, `server`, `invalid`, `not-found`,

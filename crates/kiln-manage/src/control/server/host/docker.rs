@@ -163,6 +163,7 @@ impl Docker {
     async fn change(&self, req: Value) -> OpResult {
         self.manager(req, LONG).await
     }
+
 }
 
 /// A manager answer as an op result. A refusal is `{ok: false, error, why, detail?}` (lane C's `why` codes: `invalid`,
@@ -206,6 +207,17 @@ pub fn answer(cmd: &str, a: Value) -> OpResult {
 /// at its top, or one in these.
 pub const KIND_SUBDIRS: &[&str] = &["kiln", "native", "plugins", "eml", "emf", "shroudforge", "flame", "shroudtopia", "enshwick", "set", "greeneye", "shroudlink", "ember"];
 
+/// The game folder's own mod folders a kind folder may hold, as a package laid out as the game folder has them
+/// unpacked into `/data/mods` (`mods_sync.py` `NESTED_KIND_ROOTS`): a source in one is `<kind>/<folder>/<name>`.
+const NESTED_KIND_SUBDIRS: &[&str] = &["kiln/mods", "kiln/native", "kiln/plugins", "emf/mods", "ember/mods"];
+
+/// The files that make a folder a mod of its own (`mods_sync.py` `MOD_MANIFESTS`): a kind folder with one is a source.
+const MOD_MANIFESTS: &[&str] = &["kiln.mod.json", "kiln.native.json", "native.json", "pack.toml", "mod.json", "init.lua", "flame.json", "shroudtopia.json"];
+
+fn has_mod_manifest(dir: &Path) -> bool {
+    MOD_MANIFESTS.iter().any(|m| dir.join(m).is_file())
+}
+
 /// The sources below a folder of `/data/mods` (`.kiln-disabled`, `.kiln-removed/<stamp>`), as `srcRel`s (blocking).
 pub fn sources_in(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
@@ -224,10 +236,18 @@ pub fn sources_in(dir: &Path) -> Vec<String> {
         v
     };
     for (n, is_dir) in names(dir) {
-        if is_dir && KIND_SUBDIRS.contains(&n.to_ascii_lowercase().as_str()) {
-            out.extend(names(&dir.join(&n)).into_iter().map(|(m, _)| format!("{n}/{m}")));
-        } else {
+        let kind = n.to_ascii_lowercase();
+        if !(is_dir && KIND_SUBDIRS.contains(&kind.as_str()) && !has_mod_manifest(&dir.join(&n))) {
             out.push(n);
+            continue;
+        }
+        for (m, sub_dir) in names(&dir.join(&n)) {
+            let nested = format!("{kind}/{}", m.to_ascii_lowercase());
+            if sub_dir && NESTED_KIND_SUBDIRS.contains(&nested.as_str()) && !has_mod_manifest(&dir.join(&n).join(&m)) {
+                out.extend(names(&dir.join(&n).join(&m)).into_iter().map(|(leaf, _)| format!("{n}/{m}/{leaf}")));
+            } else {
+                out.push(format!("{n}/{m}"));
+            }
         }
     }
     out

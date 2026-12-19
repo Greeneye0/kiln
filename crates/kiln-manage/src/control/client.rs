@@ -1296,6 +1296,46 @@ mod pack_tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    /// Greeneye's "Universal" zip (a copy of the game folder: its loader `dbgcore.dll`, the mod in `greeneye/<id>/`, a
+    /// client-only Kiln settings mod) is taken apart by the Library, and its Greeneye entry goes up as `<id>.zip` with
+    /// the mod in the one top folder `<id>/` and no loader: what the Docker image's sync places in `greeneye/<id>/`
+    /// (docker/server/tests/test_mods_greeneye.py builds the same upload).
+    #[test]
+    fn a_greeneye_entry_from_a_universal_zip_goes_up_without_its_loader() {
+        use std::io::Write;
+        let root = temp("greeneye");
+        let dirs = crate::paths::DataDirs::at(root.join("data"));
+        let z = root.join("Deshrouded-1.0.7.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&z).unwrap());
+        let files: [(&str, Vec<u8>); 6] = [
+            ("dbgcore.dll", crate::pe::build_test_dll(&["MiniDumpWriteDump"], b"Greeneye Loader: mods in greeneye/")),
+            ("README.txt", b"Copy dbgcore.dll and greeneye beside enshrouded_server.exe".to_vec()),
+            ("greeneye/deshrouded/mod.json", br#"{"id":"deshrouded","name":"Deshrouded","version":"1.0.7","dll":"deshrouded.dll","side":"both","api":2}"#.to_vec()),
+            ("greeneye/deshrouded/deshrouded.dll", crate::pe::build_test_dll(&["GreeneyeModStart"], b"")),
+            ("greeneye/deshrouded/voice/song.wav", b"RIFF".to_vec()),
+            ("kiln/mods/deshrouded-controls/kiln.mod.json", br#"{"id":"deshrouded-controls","name":"Deshrouded Controls","version":"1.0.7","side":"client"}"#.to_vec()),
+        ];
+        for (name, data) in &files {
+            w.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            w.write_all(data).unwrap();
+        }
+        w.finish().unwrap();
+        let rep = crate::library::import(&dirs, &[z], &mut crate::task::NoProgress).unwrap();
+        let r = rep.imported.iter().chain(&rep.existing).find(|x| x.kind == ModKind::Greeneye).cloned().unwrap_or_else(|| panic!("{rep:?}"));
+        assert_eq!(r.id, "deshrouded");
+        let tmp = temp("greeneye-out");
+        let up = library_upload(&dirs, &r, &tmp).unwrap();
+        assert_eq!(up, tmp.join("deshrouded.zip"));
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&up).unwrap()).unwrap();
+        let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        for want in ["deshrouded/mod.json", "deshrouded/deshrouded.dll", "deshrouded/voice/song.wav"] {
+            assert!(names.iter().any(|n| n == want), "{want} in {names:?}");
+        }
+        assert!(names.iter().all(|n| n.starts_with("deshrouded/") && !n.contains("dbgcore") && !n.contains("README")), "{names:?}");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     /// A plugin goes up as its DLL as the Library keeps it (nothing packed).
     #[test]
     fn a_library_plugin_goes_up_as_its_dll() {

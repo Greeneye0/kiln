@@ -334,6 +334,31 @@ async fn switched_off_and_removed_sources() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// The sources of a package laid out as the game folder, unpacked into `/data/mods` and switched off: the game
+/// folder's own mod folders in a kind folder name their sources one level down (`mods_sync.py` `mod_sources`).
+#[test]
+fn switched_off_sources_in_the_game_folder_s_own_folders() {
+    let d = temp("nested");
+    let off = d.join(".kiln-disabled");
+    for dir in ["kiln/mods/deshrouded-controls", "emf/mods/my-emf", "emf/other", "greeneye/deshrouded", "ember/mods/x"] {
+        std::fs::create_dir_all(off.join(dir)).unwrap();
+    }
+    std::fs::write(off.join("kiln/mods/deshrouded-controls/kiln.mod.json"), "{}").unwrap();
+    std::fs::create_dir_all(off.join("kiln/plugins")).unwrap();
+    std::fs::write(off.join("kiln/plugins/helper.dll"), b"MZ").unwrap();
+    // a kind folder that is a mod of its own (its manifest at its top) is one source; native/ has no game folder
+    std::fs::create_dir_all(off.join("native/mods")).unwrap();
+    std::fs::write(off.join("native/mods/native.json"), "{}").unwrap();
+    std::fs::create_dir_all(off.join("set")).unwrap();
+    std::fs::write(off.join("set/init.lua"), "").unwrap();
+    assert_eq!(
+        sources_in(&off),
+        ["ember/mods/x", "emf/mods/my-emf", "emf/other", "greeneye/deshrouded", "kiln/mods/deshrouded-controls", "kiln/plugins/helper.dll", "native/mods", "set"]
+            .map(String::from)
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// A tar archive built by hand, gzipped with the system's gzip: what `tar -c` would not make (a user name with a line
 /// break, an entry for `./`, a link). Each entry: name, type flag, data (a link's target), the user name its pax
 /// header sets.

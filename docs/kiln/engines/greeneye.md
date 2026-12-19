@@ -11,6 +11,14 @@ Add the mod's zip to the Kiln Launcher's Library (a release that ships Greeneye'
 is left out, Kiln does not need it) and switch it on in a profile (`mods.greeneye`, see [README.md](README.md)). Or put
 the mod where Greeneye Loader would put it, `<game>/greeneye/<id>/` with its `mod.json` and DLL.
 
+**On a dedicated server (since 0.2.0-dev.33.18).** kiln-greeneye runs a server's Greeneye mods from
+`<server>/greeneye/<id>/` (a Docker server never has a profile, so that folder is all it reads); a mod's `mod.json`
+must say `"side": "both"` or `"server"`. The launcher's server Mods page (local, rented or over the control port) puts
+a Library entry there. On a Docker server, the image's `/data/mods` takes the mod's own zip or folder, or the whole
+"Universal" release zip: its `greeneye/<id>/` goes to `<server>/greeneye/<id>/`, and its `dbgcore.dll`, readmes and
+client-only `kiln/mods/<id>-controls/` are left out with a line in the log ([docker-server.md](../docker-server.md)).
+Greeneye's own `dbgcore.dll` is never installed on the server: Kiln runs the mods itself.
+
 **Add-ons (since 0.2.0-dev.32.37).** A download that holds only files for a mod's folder, with no `mod.json` (the HD map
 for The Worst Map Mod: `greeneye/unlock-map-markers/hdworld.pak` and `hdzones.bin`), is added to the Library as an
 add-on for that mod, and activation puts its files into Kiln's copy in `<game>/greeneye/<id>/` while both are on

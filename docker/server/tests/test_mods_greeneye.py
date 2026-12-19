@@ -1,0 +1,360 @@
+# SPDX-License-Identifier: MIT
+"""Greeneye Loader mods in the image (dropped into /data/mods or added over the control port) and packages laid out as
+the game folder (Greeneye's "Universal" zips), and the engines told apart by their DLLs' exports. The packages are synthetic: the real ones' layout, no real binaries."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from typing import Any
+
+import helpers  # noqa: F401
+from helpers import make_env_for_root
+
+from kiln_docker import mods_sync
+
+
+def pe_dll(exports: list[str], text: bytes = b"") -> bytes:
+    """A PE32+ image (no code) whose export directory names `exports`, with `text` after it."""
+    b = bytearray(0x200)
+    b[0:2] = b"MZ"
+    b[0x3C:0x40] = (0x40).to_bytes(4, "little")
+    b[0x40:0x44] = b"PE\0\0"
+    coff, opt = 0x44, 0x58
+    b[coff:coff + 2] = (0x8664).to_bytes(2, "little")
+    b[coff + 2:coff + 4] = (1).to_bytes(2, "little")
+    b[coff + 16:coff + 18] = (240).to_bytes(2, "little")
+    b[opt:opt + 2] = (0x20B).to_bytes(2, "little")
+    b[opt + 108:opt + 112] = (16).to_bytes(4, "little")
+    b[opt + 112:opt + 116] = (0x1000).to_bytes(4, "little")
+    sec = bytearray(40)
+    sec[24:28] = len(exports).to_bytes(4, "little")
+    sec[32:36] = (0x1000 + 40).to_bytes(4, "little")
+    names_at = 40 + 4 * len(exports)
+    strings = bytearray()
+    for name in exports:
+        sec += (0x1000 + names_at + len(strings)).to_bytes(4, "little")
+        strings += name.encode("ascii") + b"\0"
+    sec += strings
+    s = opt + 240
+    b[s:s + 6] = b".edata"
+    b[s + 8:s + 12] = len(sec).to_bytes(4, "little")
+    b[s + 12:s + 16] = (0x1000).to_bytes(4, "little")
+    b[s + 16:s + 20] = len(sec).to_bytes(4, "little")
+    b[s + 20:s + 24] = (0x200).to_bytes(4, "little")
+    return bytes(b + sec + text)
+
+
+GREENEYE_MOD_DLL = pe_dll(["GreeneyeModStart"])
+# Greeneye Loader: a dbgcore.dll proxy (the system DLL's exports) that names itself
+GREENEYE_LOADER_DLL = pe_dll(["MiniDumpReadDumpStream", "MiniDumpWriteDump"], b"Greeneye Loader 1.4 [greeneye] mods: greeneye/")
+EMF_MOD_DLL = pe_dll(["emf_mod_load"])
+KILN_PLUGIN_DLL = pe_dll(["kiln_plugin_main"], b"kiln-greeneye: hosts Greeneye mods")
+
+
+def greeneye_files(mod_id: str = "deshrouded", side: str = "both") -> dict[str, bytes]:
+    """A Greeneye mod's own files, as `greeneye/<id>/` holds them."""
+    doc = {"id": mod_id, "name": mod_id.title(), "version": "1.0.7", "dll": f"{mod_id}.dll", "side": side, "api": 2}
+    return {
+        "mod.json": json.dumps(doc).encode(),
+        f"{mod_id}.dll": GREENEYE_MOD_DLL,
+        "voice/song.wav": b"RIFF",
+        "launcher-icon.png": b"\x89PNG",
+    }
+
+
+def universal_files(mod_id: str = "deshrouded", side: str = "both") -> dict[str, bytes]:
+    """Greeneye's "Universal" zip: the loader, readmes, the mod in greeneye/<id>/ and its client-only Kiln settings mod."""
+    files = {
+        "dbgcore.dll": GREENEYE_LOADER_DLL,
+        "dinput8-chain.ini.example": b"; chain",
+        "README.txt": b"Copy dbgcore.dll and greeneye beside enshrouded_server.exe",
+        "LICENSE": b"MIT",
+        "LINUX.txt": b"proton",
+    }
+    files.update({f"greeneye/{mod_id}/{k}": v for k, v in greeneye_files(mod_id, side).items()})
+    controls = {"id": f"{mod_id}-controls", "side": "client", "settingsFor": {"engine": "greeneye", "id": mod_id},
+                "apiVersion": "0.2", "entryAssembly": "Controls.dll"}
+    files[f"kiln/mods/{mod_id}-controls/kiln.mod.json"] = json.dumps(controls).encode()
+    files[f"kiln/mods/{mod_id}-controls/Controls.dll"] = b"MZ managed"
+    files[f"kiln/mods/{mod_id}-controls/mod-icon.png"] = b"\x89PNG"
+    return files
+
+
+def write_zip(path: Path, files: dict[str, bytes], top: str | None = None) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as zf:
+        for rel, data in files.items():
+            zf.writestr(f"{top}/{rel}" if top else rel, data)
+    return path
+
+
+def write_tree(folder: Path, files: dict[str, bytes]) -> Path:
+    for rel, data in files.items():
+        p = folder / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    return folder
+
+
+class _Mods:
+    def __init__(self, root: Path) -> None:
+        self.env = make_env_for_root(root)
+        self.server, self.mods, self.state = root / "server", root / "mods", root / "state"
+        self.uploads = self.state / "control" / "uploads"
+        self.uploads.mkdir(parents=True)
+        self.server.mkdir(parents=True, exist_ok=True)
+        self.mods.mkdir(parents=True, exist_ok=True)
+        self.protected: set[str] = set()
+
+    def sync(self) -> dict[str, Any]:
+        return mods_sync.sync_mods_directory(self.server, self.mods, self.state, protected_dests=self.protected)
+
+    def change(self, **req: Any) -> dict[str, Any]:
+        return mods_sync.change_mods(self.server, self.mods, self.state, req, sync_fn=self.sync,
+                                     uploads_dir=self.uploads, save_dir=self.server / "savegame", environ=self.env)
+
+    def owner(self, dest: str) -> dict[str, Any]:
+        return mods_sync.mod_owner(self.server, self.mods, self.state, dest, self.env)
+
+    def entries(self) -> dict[str, Any]:
+        return json.loads((self.state / "mods-sync-manifest.json").read_text())["entries"]
+
+    def server_files(self) -> list[str]:
+        return sorted(p.relative_to(self.server).as_posix() for p in self.server.rglob("*") if p.is_file())
+
+
+GREENEYE_UNIT = ["greeneye/deshrouded/deshrouded.dll", "greeneye/deshrouded/launcher-icon.png",
+                 "greeneye/deshrouded/mod.json", "greeneye/deshrouded/voice/song.wav"]
+
+
+class ExportTests(unittest.TestCase):
+    def test_the_exports_tell_the_dlls_apart(self) -> None:
+        self.assertEqual(mods_sync.pe_exports(GREENEYE_MOD_DLL), {"GreeneyeModStart"})
+        self.assertEqual(mods_sync.pe_exports(pe_dll([])), set())
+        self.assertIsNone(mods_sync.pe_exports(b"MZ, then nothing"))
+        self.assertIsNone(mods_sync.pe_exports(b"not a DLL"))
+        self.assertIsNone(mods_sync.pe_exports(GREENEYE_MOD_DLL[:0x150]), "cut short")
+        self.assertTrue(mods_sync.is_greeneye_loader(GREENEYE_LOADER_DLL))
+        # a Greeneye mod, kiln-greeneye itself (names Greeneye, exports kiln_plugin_main), any other DLL: no loader
+        self.assertFalse(mods_sync.is_greeneye_loader(GREENEYE_MOD_DLL))
+        self.assertFalse(mods_sync.is_greeneye_loader(KILN_PLUGIN_DLL))
+        self.assertFalse(mods_sync.is_greeneye_loader(pe_dll(["Other"], b"some mod")))
+        self.assertFalse(mods_sync.is_greeneye_loader(b"greeneye, not a PE image"))
+
+
+class UniversalPackageTests(unittest.TestCase):
+    def check_placed(self, m: _Mods, src: str, res: dict[str, Any]) -> None:
+        self.assertEqual(m.server_files(), GREENEYE_UNIT, "the Greeneye mod only: no loader, no readme, no client part")
+        self.assertEqual(res["synced"], ["greeneye/deshrouded"])
+        self.assertEqual(m.entries(), {src: {"fingerprint": m.entries()[src]["fingerprint"], "destRel": "greeneye/deshrouded"}})
+        self.assertTrue(all(n.startswith(f"{src}: ") for n in res["leftOut"]), res["leftOut"])
+        notes = " | ".join(res["leftOut"])
+        self.assertIn("dbgcore.dll (Greeneye Loader", notes)
+        self.assertIn(f"kiln/mods/deshrouded-controls ({mods_sync.CLIENT_ONLY_WHY})", notes)
+        self.assertIn("other files (", notes)
+        owner = m.owner("greeneye/deshrouded")
+        self.assertEqual((owner["origin"], owner["srcRel"], owner["writable"]), ("folder", src, True))
+        self.assertEqual(mods_sync.source_dests(m.mods / src, mods_sync._explicit_root_of(src)), ["greeneye/deshrouded"])
+        again = m.sync()
+        self.assertEqual((again["synced"], again["removed"]), ([], []), "unchanged: nothing placed again")
+
+    def test_the_universal_zip_dropped_into_the_mods_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_zip(m.mods / "Deshrouded-1.0.7.zip", universal_files())
+            self.check_placed(m, "Deshrouded-1.0.7.zip", m.sync())
+
+    def test_the_universal_zip_with_one_top_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_zip(m.mods / "Deshrouded.zip", universal_files(), top="Deshrouded-1.0.7")
+            self.check_placed(m, "Deshrouded.zip", m.sync())
+
+    def test_the_universal_zip_unpacked_into_a_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_tree(m.mods / "Deshrouded-1.0.7", universal_files())
+            self.check_placed(m, "Deshrouded-1.0.7", m.sync())
+
+    def test_the_universal_zip_unpacked_straight_into_the_mods_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_tree(m.mods, universal_files())
+            res = m.sync()
+            self.assertIn(f"dbgcore.dll: {mods_sync.GREENEYE_LOADER_WHY}", res["skipped"])
+            self.assertIn("README.txt: unsupported file extension", res["skipped"])
+            # the game folder's own paths name their kind: kiln/mods/<name> is a Kiln mod (not kiln/mods/mods)
+            self.assertEqual(sorted(res["synced"]), ["greeneye/deshrouded", "kiln/mods/deshrouded-controls"])
+            self.assertFalse(any("dbgcore" in f for f in m.server_files()))
+            self.assertEqual(m.owner("kiln/mods/deshrouded-controls")["srcRel"], "kiln/mods/deshrouded-controls")
+            off = m.change(action="disable", dest="kiln/mods/deshrouded-controls")
+            self.assertTrue(off["ok"], off)
+            self.assertTrue((m.mods / ".kiln-disabled" / "kiln" / "mods" / "deshrouded-controls" / "kiln.mod.json").is_file())
+            self.assertFalse((m.server / "kiln" / "mods" / "deshrouded-controls").exists())
+            self.assertEqual(mods_sync.disabled_units(m.mods), {"kiln/mods/deshrouded-controls": "kiln/mods/deshrouded-controls"})
+            on = m.change(action="enable", src="kiln/mods/deshrouded-controls")
+            self.assertTrue(on["ok"], on)
+            self.assertTrue((m.server / "kiln" / "mods" / "deshrouded-controls" / "kiln.mod.json").is_file())
+
+    def test_a_loose_loader_is_never_installed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            (m.mods / "dbgcore.dll").write_bytes(GREENEYE_LOADER_DLL)
+            (m.mods / "plugins").mkdir()
+            (m.mods / "plugins" / "umpdc.dll").write_bytes(GREENEYE_LOADER_DLL)
+            write_zip(m.mods / "loader-only.zip", {"dbgcore.dll": GREENEYE_LOADER_DLL})
+            (m.mods / "helper.dll").write_bytes(KILN_PLUGIN_DLL)
+            res = m.sync()
+            self.assertEqual(sorted(res["skipped"]), sorted(f"{s}: {mods_sync.GREENEYE_LOADER_WHY}" for s in
+                                                            ("dbgcore.dll", "plugins/umpdc.dll", "loader-only.zip")))
+            self.assertEqual(m.server_files(), ["kiln/plugins/helper.dll"], "a Kiln plugin naming Greeneye still goes in")
+            with self.assertRaisesRegex(ValueError, "Greeneye Loader"):
+                mods_sync.source_dests(m.mods / "dbgcore.dll")
+
+    def test_an_older_sync_s_places_move(self) -> None:
+        """What an older image placed (the Universal zip as a native mod, the launcher's upload in mods/, the loose
+        loader in kiln/plugins) moves at the next sync: the old copies go, the mod lands in greeneye/."""
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_zip(m.mods / "Deshrouded-1.0.7.zip", universal_files())
+            write_zip(m.mods / "hollow.zip", greeneye_files("hollow-halls"), top="hollow-halls")
+            (m.mods / "dbgcore.dll").write_bytes(GREENEYE_LOADER_DLL)
+            old = {
+                "Deshrouded-1.0.7.zip": "kiln/native/Deshrouded-1.0.7",
+                "hollow.zip": "mods/hollow-halls",
+                "dbgcore.dll": "kiln/plugins/dbgcore.dll",
+            }
+            for src, dest in old.items():
+                if dest.endswith(".dll"):
+                    (m.server / dest).parent.mkdir(parents=True, exist_ok=True)
+                    (m.server / dest).write_bytes(GREENEYE_LOADER_DLL)
+                else:
+                    write_tree(m.server / dest, {"mod.json": b"{}"})
+            m.state.mkdir(parents=True, exist_ok=True)
+            (m.state / "mods-sync-manifest.json").write_text(json.dumps(
+                {"format": 1, "entries": {s: {"fingerprint": "old", "destRel": d} for s, d in old.items()}}))
+            res = m.sync()
+            self.assertEqual(sorted(res["removed"]), sorted(old.values()))
+            self.assertEqual(sorted(res["synced"]), ["greeneye/deshrouded", "greeneye/hollow-halls"])
+            self.assertEqual([f for f in m.server_files() if not f.startswith("greeneye/")], [])
+
+    def test_a_package_for_the_client_only_installs_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_zip(m.mods / "client-mod.zip", universal_files("client-mod", side="client"))
+            res = m.sync()
+            self.assertEqual(res["synced"], [])
+            self.assertTrue(res["skipped"][0].startswith(f"client-mod.zip: {mods_sync.CLIENT_ONLY_WHY}"), res["skipped"])
+            self.assertEqual(m.server_files(), [])
+            up = write_zip(m.uploads / "u1" / "client-mod.zip", universal_files("client-mod", side="client"))
+            r = m.change(action="put", upload=str(up), name="client-mod.zip")
+            self.assertEqual((r["ok"], r["why"]), (False, "invalid"))
+            self.assertIn(mods_sync.CLIENT_ONLY_WHY, r["error"])
+
+
+class ControlPortUploadTests(unittest.TestCase):
+    def test_the_launcher_s_library_upload_lands_in_greeneye(self) -> None:
+        """The launcher packs a Library entry as `<id>.zip` with one top folder `<id>/` (control::client::library_upload)."""
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            up = write_zip(m.uploads / "u1" / "deshrouded.zip", greeneye_files(), top="deshrouded")
+            r = m.change(action="put", upload=str(up), name="deshrouded.zip")
+            self.assertTrue(r["ok"], r)
+            self.assertEqual((r["dest"], r["synced"]), ("greeneye/deshrouded", True))
+            self.assertEqual(m.server_files(), GREENEYE_UNIT)
+            self.assertEqual(m.owner("greeneye/deshrouded")["srcRel"], "deshrouded.zip")
+            gone = m.change(action="remove", dest="greeneye/deshrouded")
+            self.assertTrue(gone["ok"], gone)
+            self.assertEqual(m.server_files(), [])
+
+    def test_an_upload_replaces_the_universal_zip_that_gave_the_same_mod(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            write_zip(m.mods / "Deshrouded-1.0.7.zip", universal_files())
+            m.sync()
+            up = write_zip(m.uploads / "u1" / "deshrouded.zip", greeneye_files(), top="deshrouded")
+            r = m.change(action="put", upload=str(up), name="deshrouded.zip")
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(len(r["replaced"]), 1)
+            self.assertTrue(r["replaced"][0].endswith("/Deshrouded-1.0.7.zip"))
+            self.assertEqual(m.owner("greeneye/deshrouded")["srcRel"], "deshrouded.zip")
+
+
+class EngineRuleTests(unittest.TestCase):
+    def test_a_mod_json_s_engine_comes_from_its_dll_then_its_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            cases = {
+                # (mod.json, its DLL or None): where the sync puts it
+                "ge-folder": ({"id": "ge-folder", "dll": "ge.dll", "side": "both"}, ("ge.dll", GREENEYE_MOD_DLL), "greeneye/ge-folder"),
+                "ge-default-dll": ({"id": "ge-default-dll"}, ("ge-default-dll.dll", GREENEYE_MOD_DLL), "greeneye/ge-default-dll"),
+                "ge-said": ({"id": "ge-said", "loader": "greeneye"}, None, "greeneye/ge-said"),
+                "emf-dll": ({"id": "emf-dll", "dll": "e.dll"}, ("e.dll", EMF_MOD_DLL), "emf/mods/emf-dll"),
+                "emf-key": ({"id": "emf-key", "emf": 3, "dll": "k.dll"}, None, "emf/mods/emf-key"),
+                "emf-loader": ({"name": "MyEMF", "loader": "emf"}, None, "emf/mods/emf-loader"),
+                "emf-version": ({"id": "v", "emfVersion": 2}, None, "emf/mods/emf-version"),
+                "emf-bool": ({"id": "b", "emf": True}, None, "mods/emf-bool"),
+                "eml": ({"id": "eml", "entryAssembly": "x.dll"}, None, "kiln/eml/mods/eml"),
+                "flame-like": ({"id": "other", "dll": "o.dll"}, ("o.dll", pe_dll(["Other"])), "mods/flame-like"),
+            }
+            for name, (doc, dll, _dest) in cases.items():
+                files = {"mod.json": json.dumps(doc).encode()}
+                if dll:
+                    files[dll[0]] = dll[1]
+                write_tree(m.mods / name, files)
+            write_zip(m.mods / "ge-zip.zip", greeneye_files("ge-zip"), top="ge-zip")
+            write_zip(m.mods / "emf-zip.zip", {"mod.json": json.dumps({"id": "emf-zip", "dll": "z.dll"}).encode(),
+                                               "z.dll": EMF_MOD_DLL}, top="emf-zip")
+            res = m.sync()
+            want = sorted([d for _doc, _dll, d in cases.values()] + ["greeneye/ge-zip", "emf/mods/emf-zip"])
+            self.assertEqual(sorted(res["synced"]), want)
+
+
+class MultiUnitTests(unittest.TestCase):
+    def test_a_package_with_several_units_changes_as_one(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            m = _Mods(Path(td))
+            inner = Path(td) / "pkg.kiln"
+            with zipfile.ZipFile(inner, "w") as zf:
+                zf.writestr("kiln.mod.json", '{"id":"pkg"}')
+            files = universal_files("alpha")
+            files.update({f"greeneye/beta/{k}": v for k, v in greeneye_files("beta").items()})
+            files["kiln/mods/pkg.kiln"] = inner.read_bytes()
+            files["kiln/plugins/helper.dll"] = KILN_PLUGIN_DLL
+            files["greeneye/notes/readme.md"] = b"no mod: kept in the source"
+            write_zip(m.mods / "bundle.zip", files)
+            units = ["kiln/mods/pkg.kiln", "kiln/plugins/helper.dll", "greeneye/alpha", "greeneye/beta"]
+            res = m.sync()
+            self.assertEqual(res["synced"], units)
+            self.assertEqual(m.entries()["bundle.zip"]["destRels"], units)
+            self.assertEqual(m.entries()["bundle.zip"]["destRel"], units[0])
+            self.assertEqual(mods_sync.source_dests(m.mods / "bundle.zip"), units)
+            self.assertEqual(mods_sync.folder_units(m.state), {u: "bundle.zip" for u in units})
+            self.assertFalse((m.server / "greeneye" / "notes").exists())
+
+            off = m.change(action="disable", dest="greeneye/beta")
+            self.assertTrue(off["ok"], off)
+            self.assertFalse(any((m.server / u).exists() for u in units), "the package's units go together")
+            self.assertEqual(mods_sync.disabled_units(m.mods), {u: "bundle.zip" for u in units})
+            self.assertEqual(m.owner("kiln/plugins/helper.dll")["disabled"], True)
+            on = m.change(action="enable", dest="kiln/mods/pkg.kiln")
+            self.assertTrue(on["ok"], on)
+            self.assertEqual((on["dest"], on["dests"]), (units[0], units))
+            self.assertTrue(all((m.server / u).exists() for u in units))
+
+            # a unit of the package placed by hand in the server meanwhile: coming back would copy over it
+            gone = m.change(action="remove", src="bundle.zip")
+            self.assertTrue(gone["ok"], gone)
+            self.assertEqual(gone["dests"], units)
+            self.assertFalse(any((m.server / u).exists() for u in units))
+            write_tree(m.server / "greeneye" / "beta", {"mod.json": b"{}"})
+            back = m.change(action="put_back", name=gone["removed"])
+            self.assertEqual((back["ok"], back["why"]), (False, "server"))
+
+
+if __name__ == "__main__":
+    unittest.main()
