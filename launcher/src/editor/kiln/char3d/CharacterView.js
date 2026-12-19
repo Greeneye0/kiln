@@ -22,12 +22,27 @@
 //                    idle textures: each pool up to this), so going back to a look is quick and memory stays bounded
 //   options.centre   false keeps the creator's lookAt x/z (its character left of centre on a 16:9 screen)
 //   options.maxPixelRatio (2), options.maxPixels (2.4 M): the drawing buffer's cap (the Deck's APU)
+//   options.software true (the launcher knows its GL is software) | 'probe' (find out: glprobe.js) | false (default): on a
+//                    software GL the 8-bit pictures are used (llvmpipe decodes every BC texel: ~3 s to the first frame with
+//                    KTX2, ~0.4 s with the pictures) and the pixel ratio is 1
+// A failure the view hands to ctx.fail carries `code` (preview-state.js FAIL_LINES: what the stand-in then says):
+// 'no-webgl', 'context-lost', 'no-art', 'undrawable', 'load'. ctx.waiting() (when the host has it) puts the stand-in back
+// while a lost context may still come back; the next ctx.ready() takes it away again. ctx.report(reports) (when the host
+// has it) gets the parts drawn as the game's instead (debug.stats().reports) after each look.
 import * as THREE from 'three';
 import { drawOfSpike, gamePartFor, jointCountOf, materialDesc, normaliseArt, normaliseDraw, parseGeometry, parseGroup, parseIndex, partsToDraw, poseOf, textureSource } from './format.js';
 import { clampZoom, creatorCamera, mixCamera, skinMatrices, tintBytes, VIEW_NAMES } from './maths.js';
 import { createMaterial, DEBUG_MODES, disposeMaterial, passesOf, sharedUniforms } from './material.js';
 import { buildStage, LOOK } from './stage.js';
 import { compressedTexture, disposeTexture, gpuTakes, gradientTexture, imageTexture, parseKtx2, pickSource, probeGpu, textureBytes, whiteTexture } from './textures.js';
+import { softwareGl } from './glprobe.js';
+
+/** An error the stand-in explains (preview-state.js failLine): `code` says which. */
+export function cantDraw(code, message) {
+  const e = new Error(message);
+  e.code = code;
+  return e;
+}
 
 // a front camera for art without the creator's views (the synthetic fixtures): generic numbers, not the game's
 const PLAIN_VIEWS = {
@@ -105,19 +120,24 @@ function submeshGeometry(group, index) {
 }
 
 export function mountCharacterView(host, scene0, ctx, options = {}) {
-  if (typeof WebGL2RenderingContext === 'undefined') throw new Error("can't draw here: this window has no WebGL2");
+  if (typeof WebGL2RenderingContext === 'undefined') throw cantDraw('no-webgl', "can't draw here: this window has no WebGL2");
   const look = { ...LOOK, ...(options.look ?? {}) };
   const art = options.art;
-  if (!art?.index || !art?.bytes) throw new Error('character view: no character art source');
+  if (!art?.index || !art?.bytes) throw cantDraw('no-art', 'character view: no character art source');
   const canvas = document.createElement('canvas');
   canvas.className = 'ke-c3d';
   canvas.style.cssText = 'display:block;width:100%;height:100%';
   canvas.dataset.frames = '0';
   const gl = canvas.getContext('webgl2', { antialias: options.antialias ?? true, alpha: false, depth: true, stencil: false, powerPreference: 'low-power', preserveDrawingBuffer: false });
-  if (!gl) throw new Error("can't draw here: WebGL2 is off or blocked in this window");
+  if (!gl) throw cantDraw('no-webgl', "can't draw here: WebGL2 is off or blocked in this window");
   const probed = probeGpu(gl);
+  // a software GL (known, or found by timing): the 8-bit pictures and pixel ratio 1, as on a GPU without BC
+  const soft = options.software === true ? { software: true, why: 'launcher' }
+    : options.software === 'probe' ? softwareGl(gl, probed) : null;
+  const noBc = (forced) => ({ ...probed, bc: Object.fromEntries(Object.keys(probed.bc).map((k) => [k, false])), forced, probed: probed.bc });
   // the debug switch: a GPU without the BC extensions (the 8-bit pictures everywhere), its real probe kept beside
-  const gpu = options.textures === 'fallback' ? { ...probed, bc: Object.fromEntries(Object.keys(probed.bc).map((k) => [k, false])), forced: 'fallback', probed: probed.bc } : probed;
+  const gpu = options.textures === 'fallback' ? noBc('fallback')
+    : soft?.software ? { ...noBc('software'), software: true, softwareWhy: soft.why, timing: soft.bcMs == null ? null : { bc: soft.bcMs, rgba: soft.rgbaMs } } : probed;
   let renderer = null, stage = null;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, context: gl, powerPreference: 'low-power' });
@@ -450,19 +470,25 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     s.dirty = true;
     if (s.active && s.width && s.height && !s.raf && !s.disposed && !s.lost) s.raf = requestAnimationFrame(frame);
   }
-  const fail = (e) => { if (!s.disposed) ctx.fail?.(e instanceof Error ? e : new Error(String(e))); };
+  const fail = (e) => {
+    if (s.disposed) return;
+    const err = e instanceof Error ? e : new Error(String(e));
+    // a file the art names that could not be read, a parse error: the art is there but this look did not load
+    if (!err.code) err.code = 'load';
+    ctx.fail?.(err);
+  };
 
   /** The art's index: read again at every look (art.index() is the loaded one, no fetch), normalised once per index. */
   async function ensureArt() {
     const raw = await art.index();
-    if (!raw) throw new Error("can't draw here: there is no character art on this PC");
+    if (!raw) throw cantDraw('no-art', "can't draw here: there is no character art on this PC");
     if (raw !== s.artRaw) { s.art = normaliseArt(raw); s.artRaw = raw; s.artGen++; }
     return s.art;
   }
 
   async function resolveDraw(scene) {
     if (!options.resolve && scene?.model == null && scene?.modelState === 'loading') return WAIT;
-    if (!options.resolve && scene?.model == null && scene?.modelState === 'none') throw new Error("can't draw here: there is no character art on this PC");
+    if (!options.resolve && scene?.model == null && scene?.modelState === 'none') throw cantDraw('no-art', "can't draw here: there is no character art on this PC");
     await ensureArt();
     const d = options.resolve ? await options.resolve(scene, s.art, s.artRaw) : undefined;
     if (d !== undefined) return normaliseDraw(d, scene?.base);
@@ -482,7 +508,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
   async function applyDraw(scene, gen) {
     const draw = await resolveDraw(scene);
     if (gen !== s.gen || s.disposed || draw === WAIT) return;
-    if (!draw) throw new Error("can't draw here: there is no character art for this look");
+    if (!draw) throw cantDraw('no-art', "can't draw here: there is no character art for this look");
     s.draw = draw;
     if (!s.art.posed && !draw.posed) ensureSkeleton(draw.gender);
     const jointCount = jointCountOf(poseOf(s.art, draw.gender).skeleton) || Infinity;
@@ -526,7 +552,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
       }
       if (!built.size && !kept.size) {
         for (const g of Object.values(cs.grads)) if (g.key) toRelease.push(['tex', g.key]);
-        throw new Error(`can't draw here: none of this look's parts could be drawn (${reports.map((r) => `${r.slot}: ${r.why}`).join('; ') || 'it has none'})`);
+        throw cantDraw('undrawable', `can't draw here: none of this look's parts could be drawn (${reports.map((r) => `${r.slot}: ${r.why}`).join('; ') || 'it has none'})`);
       }
       // swap: new parts in, old parts out (a slot that could not be drawn now too), morphs and colours set, one frame
       for (const [slot, cur] of s.parts) {
@@ -545,6 +571,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
         }
       }
       s.reports = reports;
+      try { ctx.report?.(reports.map((r) => ({ ...r }))); } catch { /* the host's own */ }
       if (reports.length) console.warn(`Character view: ${reports.map((r) => `${r.slot}: ${r.part} not drawn (${r.why}); ${r.drawn ? `drawing the game's ${r.drawn}` : 'nothing drawn there'}`).join(' | ')}`);
       applyColours(cs);
       const shape = draw.shape ?? scene.shape ?? null;  // lane 3's model carries the look's Shape as {height, width}
@@ -639,8 +666,10 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     if (s.raf) cancelAnimationFrame(s.raf);
     s.raf = 0;
     canvas.style.visibility = 'hidden';
+    // the stand-in meanwhile, never an empty stage (the next whole frame calls ctx.ready again)
+    try { ctx.waiting?.(); } catch { /* the host's own */ }
     console.warn('Character view: the WebGL context was lost; waiting for it to come back.');
-    s.lostTimer = setTimeout(() => { s.lostTimer = 0; fail(new Error('the WebGL context was lost and did not come back')); }, options.lostWaitMs ?? 3000);
+    s.lostTimer = setTimeout(() => { s.lostTimer = 0; fail(cantDraw('context-lost', 'the WebGL context was lost and did not come back')); }, options.lostWaitMs ?? 3000);
   };
   const onRestored = () => {
     if (s.disposed || !s.lost) return;
