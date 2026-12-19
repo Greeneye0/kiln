@@ -189,6 +189,8 @@ class PackTests(unittest.TestCase):
         self.assertIn(f"sizes: [{', '.join(map(str, g.ITEM_SIZES))}]", kinds)
         self.assertIn(f"sizes: [{', '.join(map(str, g.CREATURE_SIZES))}]", kinds)
         self.assertIn(f'bin: "{g.CONTENT_TYPES["bin"]}"', kinds)
+        self.assertIn('"map-finder-icons":', kinds)
+        self.assertIn(r"/^i\/(.+)\.webp$/", kinds)
 
 
 Z = "00000000-0000-0000-0000-000000000000"
@@ -394,9 +396,17 @@ class CreatureTests(unittest.TestCase):
             g.read_creature_catalog(self.tmp / "bad.inc")
 
 
+def png_bytes(color: tuple[int, int, int, int], size=(96, 96)) -> bytes:
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGBA", size, color).save(out, "PNG")
+    return out.getvalue()
+
+
 def make_map_data(root: Path) -> Path:
     pub = root / "map-public"
-    for sub in ("lang", "find/spawns", "find/gather", "find/ore", "find/chests"):
+    for sub in ("lang", "find/spawns", "find/gather", "find/ore", "find/chests", "et/pins", "et/items", "items", "creatures"):
         (pub / sub).mkdir(parents=True)
     (pub / "lang/en.json").write_text(json.dumps({
         "Lobo": "Wolf",
@@ -445,6 +455,19 @@ def make_map_data(root: Path) -> Path:
             "Pele de Lobo": {"by": ["wolf", "boss-wyvern"], "img": None},
         }
     }), encoding="utf-8")
+    # icon sources matching every img referenced above plus engine.ts's 3 chest pins
+    (pub / "et/pins/chest-gold.png").write_bytes(png_bytes((230, 190, 40, 255), (96, 96)))
+    (pub / "et/pins/chest-silver.png").write_bytes(png_bytes((190, 200, 210, 255), (96, 96)))
+    (pub / "et/pins/chest-wood.png").write_bytes(png_bytes((140, 90, 40, 255), (96, 96)))
+    (pub / "et/pins/creature-wolf.png").write_bytes(png_bytes((100, 100, 110, 255), (80, 60)))
+    (pub / "et/pins/item-flax.png").write_bytes(png_bytes((70, 130, 220, 255), (32, 32)))  # smaller than 64: never upscaled
+    (pub / "creatures/fog.webp").write_bytes(webp((60, 80, 140, 255), (64, 64)))
+    (pub / "items/berries.png").write_bytes(png_bytes((180, 40, 80, 255), (72, 72)))
+    (pub / "et/items/copper-ore.webp").write_bytes(webp((240, 140, 50, 255), (96, 96)))
+    same_sword = webp((200, 200, 220, 255), (96, 96))
+    (pub / "et/items/sword-a.webp").write_bytes(same_sword)
+    (pub / "et/items/sword-b.webp").write_bytes(same_sword)  # duplicate pixels -> deduplicated blob
+    (pub / "et/items/bone.webp").write_bytes(webp((240, 235, 220, 255), (48, 48)))
     return pub
 
 
@@ -578,6 +601,81 @@ class MapFinderTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("not its content's sha256", err)
         self.assertEqual(r2_bad.calls, [])
+
+    def test_map_finder_icons_packs_every_finder_and_chest_icon_at_expected_sizes(self):
+        code, out, err = run([
+            "pack", "--kinds", "map-finder,map-finder-icons",
+            "--map-data", str(self.map_data), "--build", "1287369",
+            "--out", str(self.out), "--jobs", "2",
+        ])
+        self.assertEqual(code, 0, err)
+        root = self.out / "1287369"
+        mf_man = json.loads((root / "bucket/v1/map-finder/1287369/manifest.json").read_text(encoding="utf-8"))
+        find = json.loads((root / "bucket/blobs" / f"{mf_man['entries']['find']['sha256']}.json").read_text(encoding="utf-8"))
+        m = json.loads((root / "bucket/v1/map-finder-icons/1287369/manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual((m["kind"], m["build"], m["missing"]), ("map-finder-icons", "1287369", []))
+
+        # 100% coverage of every img in find.json + engine.ts chest pins
+        wanted = {"p-chest-gold.webp", "p-chest-silver.webp", "p-chest-wood.webp"}
+        for sec in ("spawns", "gather", "ore", "chests", "drops"):
+            for e in find[sec].values():
+                if e.get("img"):
+                    wanted.add(e["img"])
+        got = {e["file"] for e in m["entries"].values()}
+        self.assertEqual(wanted - got, set())
+        self.assertEqual(len(m["entries"]), 11)
+
+        # Verify downscaling rules: 64 px for et/pins (no upscale), 48 px for et/items, items, creatures
+        self.assertEqual((m["entries"]["p-chest-gold"]["w"], m["entries"]["p-chest-gold"]["h"]), (64, 64))
+        self.assertEqual((m["entries"]["p-creature-wolf"]["w"], m["entries"]["p-creature-wolf"]["h"]), (64, 48))
+        self.assertEqual((m["entries"]["p-item-flax"]["w"], m["entries"]["p-item-flax"]["h"]), (32, 32))
+        self.assertEqual((m["entries"]["i-copper-ore"]["w"], m["entries"]["i-copper-ore"]["h"]), (48, 48))
+        self.assertEqual((m["entries"]["j-berries"]["w"], m["entries"]["j-berries"]["h"]), (48, 48))
+        self.assertEqual((m["entries"]["x-fog"]["w"], m["entries"]["x-fog"]["h"]), (48, 48))
+        # Deduplication: sword-a and sword-b share one blob
+        self.assertEqual(m["entries"]["i-sword-a"]["sha256"], m["entries"]["i-sword-b"]["sha256"])
+
+        for stem, e in m["entries"].items():
+            blob = (root / "bucket/blobs" / f"{e['sha256']}.webp").read_bytes()
+            self.assertEqual((g.sha256_hex(blob), len(blob), g.webp_size(blob)), (e["sha256"], e["size"], (e["w"], e["h"])))
+            self.assertEqual(e["type"], "image/webp")
+        self.assertIn("map-finder-icons: 11 icons", out)
+
+    def test_the_same_map_finder_icons_packs_to_the_same_bytes(self):
+        args = ["pack", "--kinds", "map-finder-icons", "--map-data", str(self.map_data), "--build", "1287369", "--jobs", "2"]
+        self.assertEqual(run([*args, "--out", str(self.out)])[0], 0)
+        self.assertEqual(run([*args, "--out", str(self.tmp / "again")])[0], 0)
+        a = {p.relative_to(self.out).as_posix(): p.read_bytes() for p in self.out.rglob("*") if p.is_file()}
+        b = {p.relative_to(self.tmp / "again").as_posix(): p.read_bytes() for p in (self.tmp / "again").rglob("*") if p.is_file()}
+        self.assertEqual(a, b)
+
+    def test_map_finder_icons_upload_and_missing_source_refusal(self):
+        code, _, err = run([
+            "pack", "--kinds", "map-finder-icons", "--map-data", str(self.map_data),
+            "--build", "1287369", "--out", str(self.out), "--jobs", "1",
+        ])
+        self.assertEqual(code, 0, err)
+        root = self.out / "1287369"
+        r2 = FakeR2()
+        self.assertEqual(run(["upload", str(root), "--check"], r2)[0], 0)
+        self.assertFalse([c for c in r2.calls if c[0] == "PUT"])
+        self.assertEqual(run(["upload", str(root), "--go"], r2)[0], 0)
+        puts = [k for m, k in r2.calls if m == "PUT"]
+        self.assertEqual(puts[-2:], ["v1/map-finder-icons/1287369/manifest.json", "v1/map-finder-icons/builds.json"])
+        self.assertTrue(all(k.startswith("blobs/") and k.endswith(".webp") for k in puts[:-2]))
+        for k in puts[:-2]:
+            self.assertEqual(r2.content_types[k], "image/webp")
+        b = json.loads(r2.objects["v1/map-finder-icons/builds.json"][0])
+        self.assertEqual((b["kind"], b["latest"]), ("map-finder-icons", "1287369"))
+
+        # missing source icon on disk must fail cleanly with code 2
+        (self.map_data / "et/pins/chest-gold.png").unlink()
+        code, _, err = run([
+            "pack", "--kinds", "map-finder-icons", "--map-data", str(self.map_data),
+            "--build", "1287369", "--out", str(self.tmp / "missing-out"), "--jobs", "1",
+        ])
+        self.assertEqual(code, 2)
+        self.assertIn("missing", err)
 
 
 class UploadTests(unittest.TestCase):

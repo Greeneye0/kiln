@@ -11,6 +11,8 @@ They live in the lane's out/ folder and in the kiln-gameart R2 bucket.
         --portraits <kiln-portraits> --out <dir> [--skip <file>]
     python3 tools/gameart-cdn/gameart_cdn.py pack --kinds map-finder \\
         --map-data <Enshrouded-Interactive-Map/app/public> --build <data-build> --out <dir>
+    python3 tools/gameart-cdn/gameart_cdn.py pack --kinds map-finder-icons \\
+        --map-data <Enshrouded-Interactive-Map/app/public> --build <data-build> --out <dir> --jobs 2
     python3 tools/gameart-cdn/gameart_cdn.py sheet <dir>/<build> --out sheet.html
     python3 tools/gameart-cdn/gameart_cdn.py upload <dir>/<build> [--check | --go]
 
@@ -24,9 +26,10 @@ Kiln's catalog of the same build (sections.items: every registered item), and wr
 
 Kinds: items (by the item's debug name, as item_search answers; 96 px and a 48 px variant), names (one JSON per
 language: items by item number, knowledge, skills, and creatures by template name where names.json has them),
-creatures (portraits by template name, as creature_catalog answers; 256 px and 128 and 64 px variants), and
+creatures (portraits by template name, as creature_catalog answers; 256 px and 128 and 64 px variants),
 map-finder (admin map "Find & filter" data: find.json, chests.json, ore.json, pts.bin packed from
-Enshrouded-Interactive-Map's app/public).
+Enshrouded-Interactive-Map's app/public), and map-finder-icons (the WebP icons referenced by find.json plus
+engine.ts's chest pins).
 
 `--kinds creatures` draws every template of Kiln's creature survey (native/services/creatures/catalog_data.inc, the
 rows creature_catalog serves) that has a render model, with the offline renderer (gpl/kiln-eml `kiln-portraits`, in
@@ -237,6 +240,10 @@ def pack_names(pack: Pack, names: dict, generated: str, game: dict) -> dict:
 # ---------------------------------------------------------------------------------------------------------- map-finder
 
 
+# Chest pin icons hardcoded by launcher/src/admin/map/engine.ts (CHEST_IMG) for Find & filter chest markers.
+MAP_FINDER_EXTRA_ICONS = ("et/pins/chest-gold.png", "et/pins/chest-silver.png", "et/pins/chest-wood.png")
+
+
 def map_finder_icon(src: str | None) -> str | None:
     """An Interactive Map icon path ('et/pins/foo.png') -> the admin map's served name ('p-foo.webp')."""
     if not src:
@@ -244,6 +251,92 @@ def map_finder_icon(src: str | None) -> str | None:
     p = PurePosixPath(src)
     prefix = {"et/pins": "p", "et/items": "i", "items": "j", "icons": "g"}.get(str(p.parent), "x")
     return f"{prefix}-{p.stem}.webp"
+
+
+def map_finder_icon_max_size(src_rel: str) -> int:
+    """Max dimension in px matching emberwatch/extensions/_map_build.py (64 px for pins/icons, 48 px for items/other)."""
+    return 64 if src_rel.startswith("et/pins/") or src_rel.startswith("icons/") else 48
+
+
+def collect_map_finder_icons(src: Path) -> dict[str, str]:
+    """Every icon stem referenced by find.json (spawns, gather, ore, chests, drops) plus engine.ts's chest pins,
+    mapped to its relative source path under Enshrouded-Interactive-Map's app/public."""
+    idx = read_json(src / "find" / "index.json")
+    drops = read_json(src / "drops.json")
+    raw_paths: list[str] = list(MAP_FINDER_EXTRA_ICONS)
+    for section in ("spawns", "gather", "ore", "chests"):
+        for _, e in sorted((idx.get(section) or {}).items()):
+            if e.get("img"):
+                raw_paths.append(str(e["img"]))
+    for _, dd in sorted((drops.get("items") or {}).items()):
+        if dd.get("img"):
+            raw_paths.append(str(dd["img"]))
+    by_stem: dict[str, str] = {}
+    for rel in raw_paths:
+        p = PurePosixPath(rel)
+        if p.is_absolute() or "\\" in rel or ".." in p.parts:
+            raise ValueError(f"unsafe icon path: {rel}")
+        served = map_finder_icon(rel)
+        assert served and served.endswith(".webp"), rel
+        stem = served[: -len(".webp")]
+        if not GAME_ID.match(stem):
+            raise ValueError(f"icon stem {stem!r} (from {rel}) is not a valid API id")
+        if stem in by_stem and by_stem[stem] != rel:
+            raise ValueError(f"icon stem collision for {stem!r}: {by_stem[stem]} vs {rel}")
+        by_stem[stem] = rel
+    return dict(sorted(by_stem.items()))
+
+
+def convert_map_finder_icon(path: Path, max_size: int) -> tuple[bytes, int, int]:
+    """Converts one map-finder icon to RGBA WebP (quality 88, method 6, downscaled only when larger than max_size)."""
+    from PIL import Image
+
+    with Image.open(path) as raw:
+        im = raw.convert("RGBA")
+    if max(im.size) > max_size:
+        im.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "WEBP", quality=88, method=6)
+    return buf.getvalue(), im.size[0], im.size[1]
+
+
+def pack_map_finder_icons(pack: Pack, src: Path, generated: str, game: dict, jobs: int = 2) -> dict:
+    """Packs the WebP icons referenced by map-finder's find.json and engine.ts's chest pins."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    by_stem = collect_map_finder_icons(src)
+    missing_files = [rel for rel in by_stem.values() if not (src / rel).is_file()]
+    if missing_files:
+        raise FileNotFoundError(f"missing {len(missing_files)} map-finder icon source file(s), e.g. {missing_files[0]}")
+    items = list(by_stem.items())
+    workers = max(1, min(jobs, 2))
+    encode = lambda pair: convert_map_finder_icon(src / pair[1], map_finder_icon_max_size(pair[1]))
+    if workers == 1:
+        encoded = [encode(pair) for pair in items]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            encoded = list(pool.map(encode, items))
+    entries, shared, dims, prefixes = {}, {}, {}, {}
+    total_bytes = 0
+    for (stem, _), (data, w, hh) in zip(items, encoded):
+        h = pack.blob(data, "webp")
+        shared.setdefault(h, []).append(stem)
+        dims[(w, hh)] = dims.get((w, hh), 0) + 1
+        pref = stem.split("-", 1)[0]
+        prefixes[pref] = prefixes.get(pref, 0) + 1
+        entries[stem] = {"file": f"{stem}.webp", "sha256": h, "size": len(data), "type": CONTENT_TYPES["webp"], "w": w, "h": hh}
+        total_bytes += len(data)
+    pack.manifest("map-finder-icons", {
+        "format": 1, "kind": "map-finder-icons", "build": pack.build, "generated": generated, "tool": TOOL, "game": game,
+        "count": len(entries), "entries": entries, "missing": [],
+    })
+    dupes = {h: ids for h, ids in shared.items() if len(ids) > 1}
+    return {
+        "icons": len(entries), "unique": len(shared),
+        "duplicateGroups": len(dupes), "duplicateIds": sum(len(v) for v in dupes.values()),
+        "bytes": total_bytes, "byPrefix": dict(sorted(prefixes.items())),
+        "dimensions": {f"{w}x{h}": n for (w, h), n in sorted(dims.items(), key=lambda x: -x[1])},
+    }
 
 
 def pack_map_finder(pack: Pack, src: Path, generated: str, game: dict) -> dict:
@@ -522,7 +615,7 @@ def read_skip(path: str | None) -> set[str]:
 
 def cmd_pack(a) -> int:
     kinds = set(a.kinds.split(","))
-    unknown = kinds - {"items", "names", "creatures", "map-finder"}
+    unknown = kinds - {"items", "names", "creatures", "map-finder", "map-finder-icons"}
     if unknown:
         print(f"unknown kinds: {', '.join(sorted(unknown))}", file=sys.stderr)
         return 2
@@ -531,9 +624,10 @@ def cmd_pack(a) -> int:
         print("items and names are packed from a game-art folder: give --art", file=sys.stderr)
         return 2
     map_data = Path(a.map_data).expanduser() if a.map_data else None
-    if "map-finder" in kinds:
-        if map_data is None or not all((map_data / req).is_file() for req in ("find/index.json", "drops.json", "lang/en.json")):
-            print("map-finder is packed from Enshrouded-Interactive-Map's app/public: give --map-data with find/index.json, drops.json and lang/en.json", file=sys.stderr)
+    if kinds & {"map-finder", "map-finder-icons"}:
+        req = ("find/index.json", "drops.json", "lang/en.json") if "map-finder" in kinds else ("find/index.json", "drops.json")
+        if map_data is None or not all((map_data / r).is_file() for r in req):
+            print(f"map-finder kinds are packed from Enshrouded-Interactive-Map's app/public: give --map-data with {', '.join(req)}", file=sys.stderr)
             return 2
     source = read_json(art / ".source.json") if art else {}
     game_path = a.game or (source.get("game") or {}).get("path")
@@ -601,6 +695,12 @@ def cmd_pack(a) -> int:
                                                       log=lambda m: print(m, file=sys.stderr))
     if "map-finder" in kinds:
         report["kinds"]["map-finder"] = pack_map_finder(pack, map_data, generated, game_info)
+    if "map-finder-icons" in kinds:
+        try:
+            report["kinds"]["map-finder-icons"] = pack_map_finder_icons(pack, map_data, generated, game_info, jobs=min(a.jobs, 2))
+        except (FileNotFoundError, ValueError) as e:
+            print(f"map-finder-icons: {e}", file=sys.stderr)
+            return 2
     report["blobs"] = len(pack.blob_bytes)
     report["bytes"] = sum(pack.blob_bytes.values()) + sum(p.stat().st_size for p in (pack.bucket / "v1").rglob("manifest.json"))
     publish = {"format": 1, "build": build, "kinds": {}}
@@ -630,6 +730,10 @@ def cmd_pack(a) -> int:
         print(f"map-finder: {len(mf['files'])} files ({c['spawns']} spawns, {c['gather']} gather, {c['ore']} ore, "
               f"{c['chests']} chest items across {c['chestLocations']} chests, {c['drops']} drops, {c['points']} pts), "
               f"{mf['bytes'] / 1048576:.2f} MiB")
+    mfi = report["kinds"].get("map-finder-icons")
+    if mfi:
+        print(f"map-finder-icons: {mfi['icons']} icons ({mfi['unique']} unique, {mfi['duplicateIds']} ids share "
+              f"{mfi['duplicateGroups']} pictures, prefixes {mfi['byPrefix']}), {mfi['bytes'] / 1048576:.2f} MiB")
     print(f"pack {root}: {report['blobs']} blobs, {report['bytes'] / 1048576:.1f} MiB")
     return 0
 
@@ -964,9 +1068,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--creatures", default=str(HERE.parent.parent / "native/services/creatures/catalog_data.inc"),
                    help="creatures: Kiln's creature survey (default: this checkout's native/services/creatures/catalog_data.inc)")
     p.add_argument("--skip", help="creatures: a file of template names (one a line, # comments) to leave out; they keep their glyph")
-    p.add_argument("--jobs", type=int, default=4, help="creatures: WebP encodes at a time (default 4)")
-    p.add_argument("--map-data", help="map-finder: Enshrouded-Interactive-Map app/public folder (read only)")
-    p.add_argument("--build", help="data build (e.g. 1287369) when packing map-finder without --art or --game")
+    p.add_argument("--jobs", type=int, default=4, help="WebP encodes at a time (creatures default 4; map-finder-icons capped at 2)")
+    p.add_argument("--map-data", help="map-finder / map-finder-icons: Enshrouded-Interactive-Map app/public folder (read only)")
+    p.add_argument("--build", help="data build (e.g. 1287369) when packing map-finder kinds without --art or --game")
     sh = sub.add_parser("sheet", help="a contact sheet (HTML) of a pack's creature portraits, for the owner's look")
     sh.add_argument("pack", help="<out>/<build>")
     sh.add_argument("--out", required=True, help="the HTML file to write (its pictures are the pack's blobs, linked relatively)")

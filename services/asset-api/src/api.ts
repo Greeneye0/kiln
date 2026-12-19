@@ -110,7 +110,7 @@ export function blobKey(sha256: string, ext: string): string {
 // ------------------------------------------------------------------------------------- per-isolate memory (memo)
 
 const BUILDS_TTL_MS = 60_000;
-const MANIFESTS_KEPT = 4;
+const MANIFESTS_KEPT = 8;
 const HEALTH_TTL_MS = 10_000;
 const buildsMemo = new Map<string, { at: number; v: Promise<BuildsDoc | null> }>();
 const manifestMemo = new Map<string, Promise<{ text: string; m: Manifest; etag: string } | null>>();

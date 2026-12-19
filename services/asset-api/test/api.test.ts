@@ -34,6 +34,13 @@ beforeEach(() => {
       pts: { data: new Uint8Array([0x00, 0xff, 0x80, 0xfe]), ext: "bin" },
     },
   }]);
+  publish(bucket, "map-finder-icons", [{
+    build: "1287369",
+    entries: {
+      "p-chest-gold": { data: "CHESTGOLD" },
+      "i-copper-ore": { data: "COPPERORE" },
+    },
+  }]);
 });
 
 describe("assets", () => {
@@ -153,6 +160,31 @@ describe("assets", () => {
     expect(rFallback.headers.get("Location")).toBe("/v1/map-finder/1287369/ore.json");
     expect(rFallback.headers.get("Kiln-Asset-Fallback")).toBe("latest");
   });
+
+  test("map-finder-icons serves canonical and i/ alias webp URLs and latest redirects", async () => {
+    const direct = await get("/v1/map-finder-icons/1287369/p-chest-gold.webp");
+    expect(direct.status).toBe(200);
+    expect(await direct.text()).toBe("CHESTGOLD");
+    expect(direct.headers.get("Content-Type")).toBe("image/webp");
+    expect(direct.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(direct.headers.get("ETag")).toBe(`"${sha256("CHESTGOLD")}"`);
+    expect(direct.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(direct.headers.get("Kiln-Asset-Build")).toBe("1287369");
+
+    const aliased = await get("/v1/map-finder-icons/1287369/i/p-chest-gold.webp");
+    expect(aliased.status).toBe(200);
+    expect(await aliased.text()).toBe("CHESTGOLD");
+    expect(aliased.headers.get("Content-Type")).toBe("image/webp");
+    expect(aliased.headers.get("ETag")).toBe(`"${sha256("CHESTGOLD")}"`);
+
+    const latestDirect = await get("/v1/map-finder-icons/latest/i-copper-ore.webp");
+    expect(latestDirect.status).toBe(302);
+    expect(latestDirect.headers.get("Location")).toBe("/v1/map-finder-icons/1287369/i-copper-ore.webp");
+
+    const latestAlias = await get("/v1/map-finder-icons/latest/i/i-copper-ore.webp");
+    expect(latestAlias.status).toBe(302);
+    expect(latestAlias.headers.get("Location")).toBe("/v1/map-finder-icons/1287369/i/i-copper-ore.webp");
+  });
 });
 
 describe("builds", () => {
@@ -200,11 +232,15 @@ describe("the service", () => {
   test("the index names every kind and that kiln.nexus is not Nexus Mods", async () => {
     const r = await get("/");
     const d = await r.json();
-    expect(d.kinds.map((k: { kind: string }) => k.kind)).toEqual(["items", "creatures", "names", "map-finder"]);
+    expect(d.kinds.map((k: { kind: string }) => k.kind)).toEqual(["items", "creatures", "names", "map-finder", "map-finder-icons"]);
     const mf = d.kinds.find((k: { kind: string }) => k.kind === "map-finder");
     expect(mf.formats).toEqual(["json", "bin"]);
     expect(mf.sizes).toEqual([]);
     expect(mf.paths.variant).toBeUndefined();
+    const mfi = d.kinds.find((k: { kind: string }) => k.kind === "map-finder-icons");
+    expect(mfi.formats).toEqual(["webp"]);
+    expect(mfi.sizes).toEqual([]);
+    expect(mfi.paths.variant).toBeUndefined();
     expect(d.notice).toContain("no affiliation with Nexus Mods");
     expect(r.headers.get("Content-Type")).toContain("application/json");
   });
@@ -255,7 +291,7 @@ describe("the service", () => {
     expect(ok.status).toBe(200);
     const body = await ok.json();
     expect(body.storage).toBe("ok");
-    expect(body.kinds).toEqual(["items", "creatures", "names", "map-finder"]);
+    expect(body.kinds).toEqual(["items", "creatures", "names", "map-finder", "map-finder-icons"]);
     expect(ok.headers.get("Cache-Control")).toBe("no-store");
     bucket.fail = true;
     // a new isolate (or 10 s later): the bucket is asked again

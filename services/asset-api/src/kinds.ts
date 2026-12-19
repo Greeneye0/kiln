@@ -74,6 +74,16 @@ export const KINDS: Readonly<Record<string, KindSpec>> = {
     sizes: [],
     maxManifestBytes: 1 << 20,
   },
+  "map-finder-icons": {
+    title: "Admin map 'Find & filter' icons, by the map's icon name (e.g. p-chest-gold, i-copper-ore)",
+    id: GAME_ID,
+    build: DATA_BUILD,
+    formats: { webp: "image/webp" },
+    sizes: [],
+    // admin map (launcher/src/admin/map/{engine.ts,MapView.tsx}) asks `<mapRoot>i/<name>.webp`
+    aliases: [{ pattern: /^i\/(.+)\.webp$/, idGroup: 1, ext: "webp" }],
+    maxManifestBytes: 8 << 20,
+  },
 };
 
 /** A kind's public description (the index and `/v1/<kind>`). */
