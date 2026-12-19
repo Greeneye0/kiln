@@ -284,8 +284,9 @@ each later one by its item id in hex without `0x` ("910b2b2d"), which `FindStyle
 name (`mod:block`) shows as a card with the block's name made readable and its mod's name and icon, and can be taken
 off; it is not a name "from a newer game". The `parts` show as cards on the Body parts tab (each can be taken off; the
 launcher has no catalog of mod parts to add one from); the `shape`'s height and width are picked from figure tiles on
-the Body size tab (its other factors stay as they are). A preset tile takes the `parts` out with the other names (the
-shape stays); the Body type tab says so when there are any.
+the Body size tab (its other factors stay as they are). A preset tile takes the other game names out; the mod looks
+(`mod:block` names), the `parts`, the `shape` and any member the launcher doesn't know stay, as the server applies the
+preset first and then each named look and part. The Body type tab says so when there are mod looks.
 
 ## In the launcher's save editor
 
@@ -303,10 +304,12 @@ lists, so an edited save always holds a look the game draws without mods: the ed
 already had stay as they are. A mod's look in Kiln's layer (below) shows as a card on its tab (a mod item's name and mod
 when the mod overlay has it, else what it is: "A mod's skin colour"; never a raw id), with a gold mark on the tab;
 "Take off" takes it out of the layer, as does picking a game look for that part, as `Appearance.Set` does; the Mod looks
-tab lists them all with "Remove mod looks". The layer's custom body parts are cards on the Body parts tab, where "Take
-off body parts" takes them out alone; a new preset or "Remove mod looks" takes them out too (a new preset replaces the
-body, as at the barber). The body size shows on the Body size tab beside the game's and stays: the editor doesn't change
-a character's size. The layer is written with the save (`editor_look_write`: the game closed, both files compared with
+tab lists them all with "Remove mod looks". The layer's custom body parts are cards on the Body parts tab, each with
+"Take off", and "Take off body parts" takes them all out ("Remove mod looks" too). A preset tile sets the game's look
+beneath and keeps every mod look and body part (a mod's preset in the layer gives way to the picked one): unlike
+`WithPreset` at the barber, the editor never takes off a mod's look the player didn't take off. The body size shows on
+the Body size tab beside the game's and stays: the editor doesn't change a character's size, and the launcher keeps the
+layer's `Shape` and any member it doesn't know byte for byte. The layer is written with the save (`editor_look_write`: the game closed, both files compared with
 what was read, both backed up, the layer first, its sidecar's `revision` one higher so a server takes the copy). The
 editor never adds a mod's look.
 

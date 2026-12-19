@@ -3,18 +3,39 @@
 // views (body, head, eyes) and turning by drag. It draws through a renderer when one is registered (the character preview
 // study lane: `registerLookRenderer`), else a clean stand-in figure drawn here from the look's colours and styles.
 //
-// The interface, for a renderer:
-//   registerLookRenderer({ name, mount(host, scene) => { update(scene), dispose() } }) -> unregister()
-//   scene = { look, colors, styles, parts, shape, view, yaw }
+// The interface, for a renderer (the character preview, route A of dev33/out/char-preview-study/REPORT.md):
+//   registerLookRenderer({ name, mount(host, scene, ctx) => instance }) -> unregister()
+//   instance = { update(scene), resize?(width, height, dpr), active?(on), dispose() }
+//   ctx      = { compact, reducedMotion, ready(), fail(error) }
+//   scene    = { look, mods, colors, styles, parts, shape, view, yaw }
 //     look    the look a Kiln client draws: the game's ids {body, preset, voice, hair, beard, hairColor, beardColor, skin,
-//             eyeBrows, eyes, newProportions} with Kiln's look layer over them (a mod's id where the layer sets one)
-//     colors  {skin, hair, beard, eyeBrows, eyes}: '#rrggbb' from the game's palettes, or null
-//     styles  {hair, beard}: Kiln's style names ("Pony Bun"), or null (none, or a mod's)
-//     parts   the layer's custom body parts {slot: item} or null; shape {height, width, ...} or null (the game's size)
-//     view    'body' | 'head' | 'eyes' (the creator's fullBody, head and eyeColorView cameras)
-//     yaw     radians, 0 = facing the viewer
-//   mount() gets an empty element filling the viewport; update() is called on every change; dispose() on unmount or when
-//   another renderer is registered. A renderer that throws falls back to the stand-in.
+//             eyeBrows, eyes, newProportions} with Kiln's look layer over them (a mod's id where the layer sets one); in a
+//             server profile, the ids its names resolve to over the capture's (or the preset's) look
+//     mods    {field: value} the mod looks drawn over the game's, so a renderer finds their meshes and colours (a mod
+//             hairstyle's glTF, a mod colour's Color and Tips) in the mods: in a save Kiln's look layer ids (the modded
+//             overlay, editor/src/gamedata.js, names the items), in a profile the "mod:block" names; {} for none
+//     colors  {skin, hair, beard, eyeBrows, eyes}: '#rrggbb' of the game's swatch, or null (a mod's colour, or unknown)
+//     styles  {hair, beard}: Kiln's style names in English ("Pony Bun"), 'mod' for a mod's, null for none
+//     parts   custom body parts {slot: item} or null: in a save the layer's item ids (0 hides the slot), in a profile the
+//             names ("mod:block", "none"); shape {height, width, ...} factors or null (the game's size)
+//     view    'body' | 'head' | 'eyes': the creator's cameras CREATOR_VIEWS names (characterCustomizationPregame
+//             fullBody, head, eyeColorView: FbUiCharacterView lookAt, distance, pitch, yaw, fov). The game's space is
+//             left-handed: in three.js the camera's yaw is negated (the study's yaw sign -1)
+//     yaw     the player's turn on top of the view, radians, 0 = as the creator's camera shows it; dragging right adds
+//             (90 px a radian, arrows 0.35, the Deck's A 45°; Home back to 0). Turn the character's root, not the camera
+//             (three.js root.rotation.y = yaw), so that its front follows the pointer
+//   mount(host, scene, ctx): `host` is an empty element filling the stage; the stand-in stays drawn beneath it until the
+//     renderer calls ctx.ready() (its first frame drawn), so loading meshes never shows an empty stage. A renderer that
+//     throws in mount must free what it made before it throws.
+//   update(scene) runs right after mount and on every change; resize(width, height, dpr) right after mount and whenever
+//     the stage's CSS size or the device pixel ratio changes; active(false) while the stage is off screen or the window
+//     hidden (stop drawing, pause the idle clip), active(true) when it shows again.
+//   ctx.compact: the small still view of a profile's parts list (no turning: draw one frame); ctx.reducedMotion: the
+//     player asked for less motion (no idle clip, a still pose).
+//   dispose() on unmount, when another renderer is registered, and after a failure: free every GPU resource (geometries,
+//     textures, render targets, the context: three's renderer.dispose() and forceContextLoss()).
+//   A throw from any call, or ctx.fail(error) (a load that failed later, a lost WebGL context), disposes the renderer and
+//   brings the stand-in back for that viewport (onRenderer('placeholder')); the error goes to the console.
 // Events out (props): onView(view) from the view buttons, onYaw(yaw) while turning, onRenderer(name | 'placeholder').
 import React from 'react';
 import { t, useLanguage } from '../../i18n';
@@ -33,6 +54,8 @@ export function registerLookRenderer(r) {
 const useRenderer = () => React.useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => renderer);
 
 export const VIEWS = ['body', 'head', 'eyes'];
+/** The creator's camera of each view (FbUiCustomizationViews: the save editor and profiles use the pregame set). */
+export const CREATOR_VIEWS = { body: 'fullBody', head: 'head', eyes: 'eyeColorView' };
 
 // ---- colours ----
 const hex = (c, fallback) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : fallback);
@@ -188,14 +211,44 @@ export function FigureIcon({ look, colors = null, styles = null, shape = null, v
   );
 }
 
-function RendererHost({ r, scene, onFail }) {
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** A registered renderer's element and instance: mount, update, resize, active and dispose as the header says. */
+function RendererHost({ r, scene, compact, onFail, onReady }) {
   const host = React.useRef(null);
   const inst = React.useRef(null);
+  const latest = React.useRef(scene);
+  latest.current = scene;
   React.useEffect(() => {
-    try { inst.current = r.mount(host.current, scene); } catch (e) { onFail(e); }
-    return () => { try { inst.current?.dispose?.(); } catch { /* a renderer's own cleanup */ } inst.current = null; };
+    const el = host.current;
+    let live = true;
+    const fail = (e) => { if (live) { live = false; onFail(e); } };
+    const ctx = { compact, reducedMotion: reducedMotion(), ready: () => { if (live) onReady(); }, fail };
+    try { inst.current = r.mount(el, latest.current, ctx) ?? null; } catch (e) { fail(e); return undefined; }
+    const call = (k, ...a) => { if (!live) return; try { inst.current?.[k]?.(...a); } catch (e) { fail(e); } };
+    const size = () => call('resize', el.clientWidth, el.clientHeight, window.devicePixelRatio || 1);
+    size();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(size) : null;
+    ro?.observe(el);
+    let seen = true;
+    const shown = () => call('active', seen && document.visibilityState !== 'hidden');
+    const io = typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver((es) => { seen = es.some((x) => x.isIntersecting); shown(); }) : null;
+    io?.observe(el);
+    document.addEventListener('visibilitychange', shown);
+    window.addEventListener('resize', size);
+    return () => {
+      live = false;
+      ro?.disconnect();
+      io?.disconnect();
+      document.removeEventListener('visibilitychange', shown);
+      window.removeEventListener('resize', size);
+      try { inst.current?.dispose?.(); } catch { /* the renderer's own cleanup */ }
+      inst.current = null;
+    };
+    // a new renderer, or a compact view becoming a full one, mounts again; scene changes go to update()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [r]);
+  }, [r, compact]);
   React.useEffect(() => { try { inst.current?.update?.(scene); } catch (e) { onFail(e); } }, [scene, onFail]);
   return <div ref={host} className="ke-lv-host" />;
 }
@@ -206,23 +259,33 @@ const ICONS = {
   eyes: <path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12zm9.5-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fillRule="evenodd" />,
 };
 
+const NO_MODS = Object.freeze({});
+const degrees = (yaw) => Math.round((yaw * 180) / Math.PI);
+
 /**
- * The viewport. Props: `look`, `colors`, `styles`, `parts`, `shape` (the scene, above), `view`, `onView(view)`; `yaw`
- * and `onYaw(yaw)` (uncontrolled when `yaw` is left out); `compact` (a small view: no buttons, no turning); `label`.
+ * The viewport. Props: `look`, `mods`, `colors`, `styles`, `parts`, `shape` (the scene, above), `view`, `onView(view)`;
+ * `yaw` and `onYaw(yaw)` (uncontrolled when `yaw` is left out); `compact` (a small view: no buttons, no turning);
+ * `label`; `onRenderer(name | 'placeholder')`.
  */
-export function LookViewport({ look, colors, styles = null, parts = null, shape = null, view = 'body', onView, yaw: yawProp, onYaw, onRenderer, compact = false, label, deckId = 'look-view' }) {
+export function LookViewport({ look, mods = NO_MODS, colors, styles = null, parts = null, shape = null, view = 'body', onView, yaw: yawProp, onYaw, onRenderer, compact = false, label, deckId = 'look-view' }) {
   useLanguage();
   const uid = React.useId().replace(/:/g, '');
   const r = useRenderer();
   const [failed, setFailed] = React.useState(null);
+  const [ready, setReady] = React.useState(null);
   const [ownYaw, setOwnYaw] = React.useState(0);
   const yaw = yawProp ?? ownYaw;
   const setYaw = (v) => { const n = Math.atan2(Math.sin(v), Math.cos(v)); if (yawProp == null) setOwnYaw(n); onYaw?.(n); };
   const drag = React.useRef(null);
   const live = r && failed !== r ? r : null;
   React.useEffect(() => { onRenderer?.(live ? live.name : 'placeholder'); }, [live, onRenderer]);
-  const scene = React.useMemo(() => ({ look, colors, styles, parts, shape, view, yaw }), [look, colors, styles, parts, shape, view, yaw]);
-  const fail = React.useCallback(() => setFailed(r), [r]);
+  const scene = React.useMemo(() => ({ look, mods, colors, styles, parts, shape, view, yaw }), [look, mods, colors, styles, parts, shape, view, yaw]);
+  const fail = React.useCallback((e) => {
+    // eslint-disable-next-line no-console
+    console.warn(`Character preview "${r?.name}" failed; showing the drawn figure.`, e);
+    setFailed(r);
+  }, [r]);
+  const onReady = React.useCallback(() => setReady(r), [r]);
   const down = (e) => {
     if (compact || e.button !== 0) return;
     drag.current = { x: e.clientX, yaw };
@@ -233,21 +296,28 @@ export function LookViewport({ look, colors, styles = null, parts = null, shape 
   const key = (e) => {
     if (compact) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setYaw(yaw + (e.key === 'ArrowLeft' ? -0.35 : 0.35)); }
+    if (e.key === 'Home') { e.preventDefault(); setYaw(0); }
+  };
+  // the stage turns the character (a slider of its turn, in degrees); a compact one is only a picture
+  const turn = compact ? { role: 'img' } : {
+    role: 'slider', tabIndex: 0, 'aria-orientation': 'horizontal', 'aria-valuemin': -180, 'aria-valuemax': 180,
+    'aria-valuenow': degrees(yaw), 'aria-valuetext': `${degrees(yaw)}°`, 'data-deck-id': deckId, 'data-deck-a': t('editor.look.turn'),
   };
   return (
     <div className={'ke-lv' + (compact ? ' compact' : '')} data-view={view} data-renderer={live ? live.name : 'placeholder'} data-testid="look-viewport">
-      <div className="ke-lv-stage" role="img" aria-label={label ?? t('editor.look.viewport')} tabIndex={compact ? undefined : 0}
-        data-deck-id={compact ? undefined : deckId} data-deck-a={compact ? undefined : t('editor.look.turn')}
+      <div className="ke-lv-stage" aria-label={label ?? t('editor.look.viewport')} {...turn}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}
         onClick={compact ? undefined : (e) => { if (e.detail === 0) setYaw(yaw + Math.PI / 4); }}>
-        {live ? <RendererHost r={live} scene={scene} onFail={fail} /> : <StandIn scene={scene} uid={uid} />}
+        {(!live || ready !== live) && <StandIn scene={scene} uid={uid} />}
+        {live && <RendererHost r={live} scene={scene} compact={compact} onFail={fail} onReady={onReady} />}
       </div>
       {!compact && (
         <div className="ke-lv-bar">
           <div className="ke-lv-views" role="radiogroup" aria-label={t('editor.look.camera')}>
             {VIEWS.map((v) => (
               <button key={v} type="button" role="radio" aria-checked={view === v} className={'ke-lv-view' + (view === v ? ' on' : '')}
-                title={t(`editor.look.views.${v}`)} aria-label={t(`editor.look.views.${v}`)} data-deck-id={`look-view-${v}`} onClick={() => onView?.(v)}>
+                title={t(`editor.look.views.${v}`)} aria-label={t(`editor.look.views.${v}`)} data-deck-id={`${deckId}-${v}`}
+                data-deck-a={t(`editor.look.views.${v}`)} onClick={() => onView?.(v)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{ICONS[v]}</svg>
               </button>
             ))}

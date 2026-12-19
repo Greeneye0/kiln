@@ -7599,16 +7599,16 @@
       "slots": {"head": "Kopf", "hair": "Haare", "eyebrow": "Augenbrauen", "beard": "Bart", "neck": "Hals", "collar": "Schultern", "chest": "Brust", "waist": "Taille", "crotch": "Hüften", "upperarms": "Oberarme", "lowerarms": "Unterarme", "hands": "Hände", "upperlegs": "Oberschenkel", "lowerlegs": "Unterschenkel", "feet": "Füße"},
       "partsNone": "Keine Körperteile aus Mods.",
       "modsNone": "Kein Mod-Aussehen.",
-      "gameSize": "Spielgröße",
+      "gameSize": "Normale Größe",
       "widthN": "Breite {n}",
       "height": "Größe",
       "width": "Breite",
       "widthFollows": "Folgt der Größe",
-      "shapeKept": "Ein Mod legt diese Größe fest. Speichern behält sie.",
-      "shapeNone": "Die eigene Größe des Spiels.",
+      "shapeKept": "Ein Mod legt diese Größe fest. Beim Speichern bleibt sie erhalten.",
+      "shapeNone": "Die normale Größe aus dem Spiel.",
       "play": "Stimme abspielen",
-      "presetHint": "Eine Vorlage setzt alle Teile.",
-      "presetHintMods": "Eine Vorlage setzt alle Teile und nimmt das Mod-Aussehen ab."
+      "presetHint": "Eine Vorlage ändert alle Teile.",
+      "presetHintMods": "Eine Vorlage ändert alle Teile. Das Mod-Aussehen bleibt."
     },
     "backups": {
       "title": "Sicherungen von {nome}",

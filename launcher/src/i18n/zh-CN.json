@@ -7969,16 +7969,16 @@
       "slots": {"head": "头部", "hair": "头发", "eyebrow": "眉毛", "beard": "胡子", "neck": "颈部", "collar": "肩部", "chest": "胸部", "waist": "腰部", "crotch": "臀部", "upperarms": "上臂", "lowerarms": "前臂", "hands": "手", "upperlegs": "大腿", "lowerlegs": "小腿", "feet": "脚"},
       "partsNone": "没有模组的身体部位。",
       "modsNone": "没有模组外观。",
-      "gameSize": "游戏原尺寸",
+      "gameSize": "标准尺寸",
       "widthN": "宽度 {n}",
       "height": "身高",
       "width": "宽度",
       "widthFollows": "跟随身高",
       "shapeKept": "此尺寸由模组设定，保存时保持不变。",
-      "shapeNone": "游戏本身的尺寸。",
+      "shapeNone": "游戏的标准尺寸。",
       "play": "播放声音",
       "presetHint": "预设会改变所有部分。",
-      "presetHintMods": "预设会改变所有部分，并取下模组外观。"
+      "presetHintMods": "预设会改变所有部分，模组外观保持不变。"
     },
     "backups": {
       "title": "{nome} 的备份",

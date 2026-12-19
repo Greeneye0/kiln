@@ -9209,16 +9209,16 @@
       "slots": {"head": "Head", "hair": "Hair", "eyebrow": "Eyebrows", "beard": "Beard", "neck": "Neck", "collar": "Shoulders", "chest": "Chest", "waist": "Waist", "crotch": "Hips", "upperarms": "Upper arms", "lowerarms": "Forearms", "hands": "Hands", "upperlegs": "Thighs", "lowerlegs": "Lower legs", "feet": "Feet"},
       "partsNone": "No mod body parts.",
       "modsNone": "No mod looks.",
-      "gameSize": "Game size",
+      "gameSize": "Normal size",
       "widthN": "width {n}",
       "height": "Height",
       "width": "Width",
       "widthFollows": "Follows height",
       "shapeKept": "A mod sets this size. Saving keeps it.",
-      "shapeNone": "The game's own size.",
+      "shapeNone": "The game's normal size.",
       "play": "Play voice",
       "presetHint": "A preset sets every part.",
-      "presetHintMods": "A preset sets every part and takes the mod looks off."
+      "presetHintMods": "A preset sets every part. Mod looks stay on."
     },
     "backups": {
       "title": "Backups for {nome}",

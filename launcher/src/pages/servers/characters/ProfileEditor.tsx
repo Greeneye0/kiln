@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { callAdmin } from "../../../api/admin";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "../../../i18n";
 import { Banner, Button, Modal, Segmented, Select, Toggle, errorText } from "../../../ui";
 // @ts-ignore Existing JavaScript editor.
@@ -165,6 +165,17 @@ export function ProfileEditor({ target, levelCap, skillPointsPerLevel, draft, mo
     }
   };
   const look = lookOpen && modes.appearance === "set" && !!values.appearance;
+  // focus follows the swap: into the look editor's chosen tab, and back to "Edit look" (the button that opened it)
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (look === wasOpen.current) return;
+    wasOpen.current = look;
+    requestAnimationFrame(() => {
+      const target = look ? document.querySelector<HTMLElement>(".kc-look-full [role=tab][aria-selected=true]")
+        : document.querySelector<HTMLElement>("[data-testid=profile-look-summary] [data-autofocus]");
+      target?.focus();
+    });
+  }, [look]);
   return <Modal open title={t("servers.characters.editTitle", { name: draft.profile.displayName, revision: draft.profile.revision })}
     onClose={look ? () => setLookOpen(false) : onClose} locked={busy} width={look ? 1280 : 1080} footer={look
       ? <Button variant="primary" onClick={() => setLookOpen(false)} disabled={busy}>{t("servers.characters.lookDone")}</Button>
@@ -175,7 +186,7 @@ export function ProfileEditor({ target, levelCap, skillPointsPerLevel, draft, mo
       </Button>
     </>}>
     {look ? <div className="kc-look-full">
-      <button type="button" className="k-link kc-look-back" onClick={() => setLookOpen(false)}>‹ {t("servers.characters.lookBack")}</button>
+      <button type="button" className="k-link kc-look-back" onClick={() => setLookOpen(false)}><span aria-hidden="true">‹ </span>{t("servers.characters.lookBack")}</button>
       <ProfileLook value={values.appearance} mods={mods} disabled={busy}
         onChange={(appearance: Values["appearance"]) => update({ appearance })} />
     </div> : <div className="kc-stack">

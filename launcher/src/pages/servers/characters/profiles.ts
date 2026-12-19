@@ -29,8 +29,9 @@ export type Values = {
 /** A set look: the captured 38 bytes (base64) and/or CharacterCatalog names ("Preset 07", "Skin 03", "Hair: Pony Bun",
  *  "female", "none"); names apply over the data, or over the joining player's own look without it (Kiln.Saves). Since
  *  Kiln 0.2.0-dev.33.18 also `parts` (a BodyPartSlot name other than hair and beard -> a part's name, or "none") and
- *  `shape` (the body size: height, width, labels, colliders, step, camera, each above 0), which the launcher has no tiles
- *  for and keeps as they are. */
+ *  `shape` (the body size: height, width, labels, colliders, step, camera, each above 0): the look editor (Appearance.jsx
+ *  ProfileLook) shows the parts as cards that can be taken off and picks the height and width from figure tiles, keeping
+ *  the other factors as they are. */
 export const lookNames = ["body", "preset", "voice", "hair", "beard", "hairColor", "beardColor", "skin", "eyeBrows", "eyes"] as const;
 export const shapeFactors = ["height", "width", "labels", "colliders", "step", "camera"] as const;
 export type Appearance = { data?: string; parts?: Record<string, string>; shape?: Partial<Record<typeof shapeFactors[number], number>> }

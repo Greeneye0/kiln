@@ -8954,16 +8954,16 @@
       "slots": {"head": "Testa", "hair": "Capelli", "eyebrow": "Sopracciglia", "beard": "Barba", "neck": "Collo", "collar": "Spalle", "chest": "Petto", "waist": "Vita", "crotch": "Fianchi", "upperarms": "Braccia", "lowerarms": "Avambracci", "hands": "Mani", "upperlegs": "Cosce", "lowerlegs": "Gambe", "feet": "Piedi"},
       "partsNone": "Nessuna parte del corpo da mod.",
       "modsNone": "Nessun aspetto da mod.",
-      "gameSize": "Taglia del gioco",
+      "gameSize": "Taglia normale",
       "widthN": "larghezza {n}",
       "height": "Altezza",
       "width": "Larghezza",
       "widthFollows": "Segue l'altezza",
-      "shapeKept": "Una mod imposta questa taglia. Il salvataggio la mantiene.",
-      "shapeNone": "La taglia originale del gioco.",
+      "shapeKept": "Una mod imposta questa taglia. Resta anche dopo il salvataggio.",
+      "shapeNone": "La taglia normale del gioco.",
       "play": "Ascolta la voce",
       "presetHint": "Una preimpostazione cambia tutte le parti.",
-      "presetHintMods": "Una preimpostazione cambia tutte le parti e toglie gli aspetti delle mod."
+      "presetHintMods": "Una preimpostazione cambia tutte le parti. Gli aspetti delle mod restano."
     },
     "backups": {
       "title": "Backup di {nome}",

@@ -103,4 +103,14 @@ mod tests {
         assert!(super::resolve("/admin/../../x").is_none());
         assert_eq!(super::decode("a%20b"), "a b");
     }
+
+    #[test]
+    fn types_the_editor_art_it_serves() {
+        // WebKit plays the character creator's voice clips (gameart looks/voice/) only with an audio type
+        assert_eq!(super::mime("/editor/looks/voice/28c5c26c.wav"), "audio/wav");
+        assert_eq!(super::mime("/editor/looks/voice/28C5C26C.WAV"), "audio/wav");
+        assert_eq!(super::mime("/editor/looks/preset/8dda1c5c.webp"), "image/webp");
+        assert_eq!(super::mime("/editor/names/names.json"), "application/json");
+        assert_eq!(super::mime("/editor/x"), "application/octet-stream");
+    }
 }

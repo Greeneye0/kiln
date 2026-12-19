@@ -330,9 +330,10 @@ pub fn extract_editor(
         }
         // the creator's pictures and voices: optional (without them the look editor draws its own tiles)
         match g.types.as_ref().map(|t| looks::plan(&g.kfc, t, &textures, &staging)) {
-            Some(Ok(jobs)) => {
+            Some(Ok((jobs, notes))) => {
                 plan.jobs.extend(jobs.into_iter().map(editor::Job::Look));
                 plan.jobs.sort_by_key(|j| j.sort_key(&g.kfc));
+                plan.missing.extend(notes.into_iter().map(|n| format!("looks/: {n}")));
             }
             Some(Err(e)) => plan.missing.push(format!("looks/: {}", e.message)),
             None => plan.missing.push("looks/: the game's exe could not be read".into()),

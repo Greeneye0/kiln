@@ -236,7 +236,7 @@
    round colour swatches, voice waves. The chosen tile glows as a chosen slot does; a tile a profile leaves as it is
    (`ghost`) has a dashed edge. Kiln's tabs (size, body parts, mod looks) sit after a divider; a gold dot marks a tab a
    mod changes. */
-.ke-look { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.ke-look { flex: 1; min-width: 0; min-height: 0; display: flex; container-type: inline-size; }
 .ke-le { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 1.5fr); gap: 22px; }
 .ke-le-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .ke-le-side > .k-banner { flex: none; }
@@ -256,9 +256,9 @@
 .ke-le-sep { flex: none; width: 1px; margin: 7px 5px; background: var(--k-line-hot); }
 .ke-le-mark { position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--k-gold-400); box-shadow: 0 0 6px var(--k-gold-400); }
 .ke-le-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.ke-le-head { flex: none; display: flex; align-items: center; gap: 14px; min-height: 34px; }
+.ke-le-head { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; min-height: 34px; }
 .ke-le-head .k-sub { margin: 0; }
-.ke-le-now { font-size: 15.5px; color: var(--k-gold-300); }
+.ke-le-now { min-width: 0; font-size: 15.5px; color: var(--k-gold-300); overflow-wrap: anywhere; }
 .ke-le-play { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: var(--k-text-0);
   background: color-mix(in srgb, var(--k-ember-400) 26%, var(--k-well)); box-shadow: inset 0 0 0 1px var(--k-ember-400); }
 .ke-le-play svg { width: 18px; height: 18px; fill: currentColor; margin-left: 2px; }
@@ -337,7 +337,7 @@
 .ke-mc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ke-mc-name { font-size: 16px; color: var(--k-text-0); overflow-wrap: anywhere; }
 .ke-mc-slot { font-family: var(--k-font-label); font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: var(--k-text-2); }
-.ke-mc-mod { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--k-gold-300); min-width: 0; }
+.ke-mc-mod { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--k-gold-300); min-width: 0; overflow-wrap: anywhere; }
 .ke-mc-mod .k-mod-icon { width: 18px; height: 18px; flex: none; }
 .ke-mc .k-btn { flex: none; }
 .ke-slotfig { width: 30px; height: 46px; }
@@ -350,7 +350,8 @@
 .ke-size-fig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .ke-size-pic { display: block; width: 128px; height: 236px; }
 .ke-size-pic > svg { width: 100%; height: 100%; }
-.ke-size-fig figcaption { display: flex; flex-direction: column; align-items: center; font-size: 13.5px; color: var(--k-text-2); }
+/* captions of one height, so both figures stand on one floor */
+.ke-size-fig figcaption { height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; font-size: 13.5px; color: var(--k-text-2); }
 .ke-size-fig.on figcaption b { font-family: var(--k-font-display); font-weight: 600; font-size: 26px; line-height: 1; color: var(--k-name, var(--k-text-0)); }
 
 /* the viewport */
@@ -373,6 +374,9 @@
 .ke-lv-turn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--k-text-2); }
 .ke-lv-turn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .ke-lv.compact .ke-lv-stage { cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .ke-lv-cam, .ke-lt, .ke-le-tab { transition: none; }
+}
 
 /* a profile's look in the profile editor's parts list: a small view and the button to the whole editor */
 .ke-look-sum { display: flex; gap: 18px; align-items: stretch; }

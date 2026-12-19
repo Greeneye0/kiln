@@ -182,3 +182,15 @@ test("an appearance pick is one undo step with its own label", () => {
   expect(describeChange(base, { ...base, look: { ...look(), skin: 1 } }).label.key).toBe("changeLook");
   expect(describeChange(base, { ...base, lookLayer: { body: null, hair: 1 } }).label.key).toBe("changeLook");
 });
+
+test("the layer's body size reads as Kiln.Visuals' LookShapeValue.ToShape does", () => {
+  expect(L.layerShape(null)).toBeNull();
+  expect(L.layerShape({ Hair: 0 })).toBeNull();
+  // every factor 1: the game's size
+  expect(L.layerShape({ Shape: { Height: 1 } })).toBeNull();
+  // a factor left out, null or not above 0 follows the height; a bad height reads as 1
+  expect(L.layerShape({ Shape: { Height: 1.08, Width: null } })).toEqual({ height: 1.08, width: 1.08, labels: 1.08, colliders: 1.08, step: 1.08, camera: 1.08 });
+  expect(L.layerShape({ shape: { height: 1.2, width: 0.9, step: -1, camera: Number.NaN } }))
+    .toEqual({ height: 1.2, width: 0.9, labels: 1.2, colliders: 1.2, step: 1.2, camera: 1.2 });
+  expect(L.layerShape({ SHAPE: { Height: 0, Width: 1.1 } })).toEqual({ height: 1, width: 1.1, labels: 1, colliders: 1, step: 1, camera: 1 });
+});

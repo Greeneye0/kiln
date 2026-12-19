@@ -389,9 +389,10 @@ pub enum LookJob {
     Voice { sound: Sound, out: PathBuf },
 }
 
-/// The files of `looks/` under `staging`, from the client's UI bundle. Errors: no reflection for these types, a layout
-/// the exe and data disagree on, no bundle. A choice without its picture or sound is left out.
-pub fn plan(kfc: &Kfc, t: &TypeDb, textures: &[UiTexture], staging: &Path) -> Result<Vec<LookJob>> {
+/// The files of `looks/` under `staging`, from the client's UI bundle, and why a part of it is left out (for
+/// `.source.json` `missing`). Errors: no reflection for these types, a layout the exe and data disagree on, no bundle. A
+/// choice without its picture or sound is left out.
+pub fn plan(kfc: &Kfc, t: &TypeDb, textures: &[UiTexture], staging: &Path) -> Result<(Vec<LookJob>, Vec<String>)> {
     let l = layout(t, kfc)?;
     let th = fnv1a32(BUNDLE.as_bytes());
     let ix = kfc
@@ -413,12 +414,16 @@ pub fn plan(kfc: &Kfc, t: &TypeDb, textures: &[UiTexture], staging: &Path) -> Re
         }
     }
     // a voice the game's data plays differently next build is no reason to drop the pictures
-    if let Ok(voices) = voice_sounds(kfc, t, &o.voices) {
-        for (id, sound) in voices {
-            jobs.push(LookJob::Voice { sound, out: dir.join("voice").join(format!("{id:08x}.wav")) });
+    let mut notes = Vec::new();
+    match voice_sounds(kfc, t, &o.voices) {
+        Ok(voices) => {
+            for (id, sound) in voices {
+                jobs.push(LookJob::Voice { sound, out: dir.join("voice").join(format!("{id:08x}.wav")) });
+            }
         }
+        Err(e) => notes.push(format!("voice clips: {}", e.message)),
     }
-    Ok(jobs)
+    Ok((jobs, notes))
 }
 
 #[cfg(test)]

@@ -11,7 +11,8 @@
 // game's own lists have (owner pick D1: a game without a mod must still draw the body). In the save editor Kiln's look
 // layer (a mod's look the game's bytes cannot hold, carried in kiln/data/characters/<id>.json) is shown with its mod's
 // name and icon and is only ever taken off: picking a game look for a field the layer sets takes that field out of the
-// layer, as Kiln's Appearance.Set does; the layer's body size (Shape) is shown and kept as it is.
+// layer, as Kiln's Appearance.Set does; a preset sets the game's look beneath and keeps the mod looks (each comes off by
+// its own Take off); the layer's body size (Shape) is shown and kept as it is.
 import React from 'react';
 import { Banner, Button } from '../../ui';
 import { currentLocale, t, useLanguage } from '../../i18n';
@@ -147,18 +148,22 @@ function SlotFigure({ slot }) {
 
 // ---- the scene a look draws ----
 
-/** The colours and style names the viewport and the figures draw a look with (a mod's hairstyle by its name). */
+/** A hairstyle's or beard's name as the viewport draws it (LookViewport.jsx `styles`): Kiln's English name ("Pony Bun",
+ *  the same in every language), a mod item's English name when the mod overlay has it, else 'mod'; null for none. */
+export function drawnStyle(catalog, field, v) {
+  if (v == null || v === 0) return null;
+  const e = catalog.entry(field, v);
+  if (e) return e.name?.replace(/^(Hair|Beard): /, '') || null;
+  const it = gameItems[String(v >>> 0)];
+  return it?.modded && it.en ? it.en : 'mod';
+}
+
+/** The colours and style names the viewport and the figures draw a look with. */
 export function sceneOf(catalog, look) {
-  const style = (field) => {
-    const v = look?.[field];
-    if (v == null) return null;
-    // a mod's style: its item's name when the mod overlay has it, else a plain one for the stand-in
-    return styleName(t, catalog, field, v, gameItem) ?? (gameItems[String(v >>> 0)]?.modded ? gameItems[String(v >>> 0)].en : 'mod');
-  };
   return {
     colors: { skin: swatch(catalog, 'skin', look?.skin), hair: swatch(catalog, 'hairColor', look?.hairColor), beard: swatch(catalog, 'beardColor', look?.beardColor),
       eyeBrows: swatch(catalog, 'eyeBrows', look?.eyeBrows), eyes: swatch(catalog, 'eyes', look?.eyes) },
-    styles: { hair: style('hair'), beard: style('beard') },
+    styles: { hair: drawnStyle(catalog, 'hair', look?.hair), beard: drawnStyle(catalog, 'beard', look?.beard) },
   };
 }
 
@@ -202,9 +207,9 @@ function Choice({ catalog, field, entry, on, ghost, disabled, deckId, onPick, sc
     pic = <><Wave value={entry.id} /><span className="ke-lt-foot"><span className="ke-lt-n">{e?.n ? two(e.n) : '?'}</span><BodyMark body={voiceBody(catalog, entry.id)} /></span></>;
   } else {
     // a hairstyle or a beard: the creator's picture, else the figure's head wearing it (a beard on the male body)
-    const style = styleName(t, catalog, field, entry.id, gameItem);
+    const style = drawnStyle(catalog, field, entry.id);
     const head = <FigureIcon view="head" look={{ body: field === 'beard' ? 1 : scene.body }} colors={scene.colors}
-      styles={{ hair: field === 'hair' ? style : scene.styles.hair, beard: field === 'beard' ? (entry.id === 0 ? null : style) : null }} />;
+      styles={{ hair: field === 'hair' ? style : scene.styles.hair, beard: field === 'beard' ? style : null }} />;
     pic = <span className="ke-lt-pic">{entry.foreign || (field === 'hair' && entry.id === 0) ? head : <Art src={lookArt(field, entry.id)}>{head}</Art>}</span>;
   }
   return (
@@ -328,12 +333,15 @@ function layerCards(catalog, layer, modInfo) {
   return out;
 }
 
+/** A profile name that names a mod's look ("mod:block"; a game style's name is "Hair: …" or "Beard: …"). */
+const isModName = (name) => typeof name === 'string' && name.includes(':') && !/^(hair|beard): /i.test(name);
+
 /** A profile's mod look names ("mod:block") as cards: {field: {pic, name, mod}}. */
 function profileModCards(v, modInfo) {
   const out = {};
   for (const f of PROFILE_FIELDS) {
     const name = v[f];
-    if (typeof name !== 'string' || !name.includes(':') || /^(hair|beard): /i.test(name)) continue;
+    if (!isModName(name)) continue;
     const [mod, ...rest] = name.split(':');
     out[f] = { pic: <Glyph id={f === 'preset' ? 'body' : f} />, name: readable(rest.join(':')) || t(`editor.look.modKinds.${f}`), mod: modInfo(mod) };
   }
@@ -390,7 +398,8 @@ const WIDTHS = [0.85, 1, 1.15];
 /** A profile's body size as figure tiles: height, then width (a width left out follows the height). */
 function SizeTiles({ value, onChange, disabled, look, scene, keepWord, labelledBy }) {
   const shape = value ?? null;
-  const h = shape?.height, w = shape?.width;
+  // a size without a height has the game's (Kiln reads 1); a width left out follows the height
+  const h = shape ? shape.height ?? 1 : undefined, w = shape?.width;
   const set = (k, x) => {
     const next = { ...(shape ?? {}) };
     if (x == null) delete next[k]; else next[k] = x;
@@ -439,12 +448,12 @@ function SizeTiles({ value, onChange, disabled, look, scene, keepWord, labelledB
  * picks null). `keep` (a profile): {field: true} where the profile names nothing; `base[field]` then shows dimly;
  * `keepWord`: that tile's word, or a function of the field. `filter(field, entry)`: the choices offered. `mods`: {field:
  * card} of mod looks shown over a field; `kiln`: {shape, parts, mods} the panels of Kiln's tabs; `marks`: {tab: true}
- * where a mod changes something; `shape`, `parts`: the body size and parts the view draws. `top`: a banner over the
- * tabs; `line`: the one short help line. `modded`: mod looks or body parts are on, which a preset takes off (the body
- * type tab says so). `id`: the prefix of the Deck's focus ids.
+ * where a mod changes something; `shape`, `parts`, `sceneMods`: the body size, parts and mod looks the view draws
+ * (LookViewport.jsx `scene`). `top`: a banner over the tabs; `line`: the one short help line. `modded`: mod looks or
+ * body parts are on, which a preset keeps (the body type tab says so). `id`: the prefix of the Deck's focus ids.
  */
 export function LookEditor({ catalog, look, shown, onPick, disabled = false, keep = null, keepWord = '', base = null, filter = null,
-  id = 'look', mods = {}, kiln = {}, marks = {}, shape = null, parts = null, top = null, line = null, modded = false }) {
+  id = 'look', mods = {}, kiln = {}, marks = {}, shape = null, parts = null, sceneMods = undefined, top = null, line = null, modded = false }) {
   useLanguage();
   const env = useEditorEnv();
   const uid = React.useId();
@@ -470,7 +479,8 @@ export function LookEditor({ catalog, look, shown, onPick, disabled = false, kee
   const cur = TABS.find((x) => x.id === tab);
   const ctx = { catalog, look, keep, keepWord, base, filter, onPick: pick, disabled, id, scene };
   const title = `${uid}-title`;
-  const style = tab === 'hair' || tab === 'beard' ? (mods[tab] ? null : scene.styles[tab] ?? null) : null;
+  // the chosen style's name in the player's language (the game's own text where Game art has it)
+  const style = (tab === 'hair' || tab === 'beard') && !mods[tab] && drawn[tab] != null ? styleName(t, catalog, tab, drawn[tab], gameItem) : null;
   let body;
   if (tab === 'body') {
     body = <>
@@ -485,7 +495,7 @@ export function LookEditor({ catalog, look, shown, onPick, disabled = false, kee
   }
   return (
     <div className="ke-le" data-tab={tab}>
-      <LookViewport look={drawn} colors={scene.colors} styles={scene.styles} parts={parts} shape={shape} view={view} onView={setView} deckId={`${id}-view`} />
+      <LookViewport look={drawn} mods={sceneMods} colors={scene.colors} styles={scene.styles} parts={parts} shape={shape} view={view} onView={setView} deckId={`${id}-view`} />
       <div className="ke-le-side">
         {top}
         <div className="ke-le-tabs" role="tablist" aria-label={t('editor.tabs.appearance')}>
@@ -496,7 +506,8 @@ export function LookEditor({ catalog, look, shown, onPick, disabled = false, kee
                 // one Tab stop on the desktop (arrows move); on the Deck every tab is a pad focus stop
                 tabIndex={env.deck || tab === x.id ? 0 : -1}
                 className={'ke-le-tab' + (tab === x.id ? ' on' : '') + (x.kiln ? ' kiln' : '')} title={t(x.title)} aria-label={t(x.title)}
-                data-deck-id={`${id}-tab-${x.id}`} data-look-tab={x.id} onKeyDown={tabKey} onClick={() => pickTab(x.id)}>
+                // the Deck shows no tooltip: its A hint names the tab (and editor.css a label under the focused one)
+                data-deck-id={`${id}-tab-${x.id}`} data-deck-a={t(x.title)} data-look-tab={x.id} onKeyDown={tabKey} onClick={() => pickTab(x.id)}>
                 <TabIcon tab={x} />
                 {marks[x.id] && <span className="ke-le-mark" aria-hidden="true" />}
               </button>
@@ -525,9 +536,10 @@ export function LookEditor({ catalog, look, shown, onPick, disabled = false, kee
   );
 }
 
-/** The layer without its body parts (null when nothing is left). */
-function withoutParts(layer) {
-  const out = { ...layer, parts: null };
+/** The layer without its body parts, or without the one in `slot` (null when nothing is left). */
+function withoutParts(layer, slot = null) {
+  const rest = slot == null ? {} : Object.fromEntries(Object.entries(layer?.parts ?? {}).filter(([s]) => s !== slot));
+  const out = { ...layer, parts: Object.keys(rest).length ? rest : null };
   return layerEmpty(out) ? null : out;
 }
 
@@ -553,11 +565,10 @@ export default function Appearance({ model, setModel }) {
   const setLayer = (lookLayer) => { if (!disabled) setModel({ ...model, lookLayer }); };
   const pick = (field, value) => {
     if (disabled || value == null) return;
-    // a preset sets every field, as the creator's preset tile does; the layer goes with it, its custom body parts too (a
-    // mod's hair would hide the preset's, a new preset replaces the body): Kiln's Appearance.Set writes a look of game ids
-    // with an empty layer
+    // a preset sets every field of the game's look, as the creator's preset tile does; the mod looks over it stay (a mod
+    // race's preset gives way to the picked one): the editor never drops a mod's look the player didn't take off
     const next = field === 'preset' ? withPreset(look, value, catalog) : { ...look, [field]: value };
-    const lookLayer = field === 'preset' ? null : clearLayer(layer, [field]);
+    const lookLayer = clearLayer(layer, [field]);
     setModel({ ...model, look: next, lookLayer });
   };
   const shown = overLook(look, layer);
@@ -569,7 +580,7 @@ export default function Appearance({ model, setModel }) {
   const partCards = parts.map(([slot, item]) => {
     const it = gameItems[String(item >>> 0)];
     return <PartCard key={slot} slot={slot} name={item === 0 ? t('editor.look.partHidden') : it?.modded ? gameItem(item) || it.en : t('editor.look.modPart')}
-      mod={it?.modded ? modInfo(it.mod) : null} />;
+      mod={it?.modded ? modInfo(it.mod) : null} disabled={disabled} deckId={`look-part-${slot}`} onTakeOff={() => setLayer(withoutParts(layer, slot))} />;
   });
   const kiln = {
     shape: <>
@@ -590,10 +601,11 @@ export default function Appearance({ model, setModel }) {
   };
   const marks = { shape: !!model.lookShape, parts: parts.length > 0, mods: !layerEmpty(layer) };
   for (const x of TABS) if (x.fields.some((f) => cards[f])) marks[x.id] = true;
+  const sceneMods = Object.fromEntries(layerFields(layer).map((f) => [f, layer[f]]));
   return (
     <div className="ke-look">
       <LookEditor catalog={catalog} look={look} shown={shown} onPick={pick} disabled={disabled} id="look" mods={mods} kiln={kiln} marks={marks}
-        shape={model.lookShape} parts={layer?.parts ?? null} modded={!layerEmpty(layer)}
+        shape={model.lookShape} parts={layer?.parts ?? null} sceneMods={sceneMods} modded={!layerEmpty(layer)}
         top={running ? <Banner tone="warn" title={t('editor.look.closeGame')}>{t('editor.look.closeGameBody')}</Banner> : null} />
     </div>
   );
@@ -610,7 +622,7 @@ function profileState(catalog, v) {
     if (v[f] == null) { keep[f] = true; continue; }
     look[f] = resolveProfileName(catalog, f, v[f]);
     // a mod's look ("mod:block") shows as a card; any other name a newer game may know
-    if (look[f] == null && !(String(v[f]).includes(':') && !/^(hair|beard): /i.test(v[f]))) unknown.push(v[f]);
+    if (look[f] == null && !isModName(v[f])) unknown.push(v[f]);
   }
   const preset = look.preset ?? null;
   // what a field the profile does not name becomes: the named preset's, else the capture's (else the player's own)
@@ -644,8 +656,9 @@ export function ProfileLookSummary({ value, onEdit, disabled = false }) {
  *  `appearance.set` ({data?: base64 of the captured 38 bytes, body?, preset?, ... : CharacterCatalog names; parts?:
  *  {slot: name}; shape?: {height, width, ...}}). A picked tile names that field; the "as it is" tile takes the name out, so
  *  the field stays as the capture has it (or as the joining player has it, without a capture), or as the named preset
- *  sets it. A preset tile takes the other names out, the body parts too, as the creator's preset tile resets the rest;
- *  the body size stays. A mod's look ("mod:block") and a body part show as cards with their mod and can be taken off;
+ *  sets it. A preset tile takes the other game names out, as the creator's preset tile resets the rest; the mod looks
+ *  ("mod:block" names), body parts, body size and any member this launcher doesn't know stay (the server applies the
+ *  preset first, then each named look and part). A mod's look and a body part show as cards with their mod and can be taken off;
  *  the size is picked from figure tiles (the factors it does not show stay as they are). `mods`: the server's mods
  *  ({id, name}), for their names. */
 export function ProfileLook({ value, onChange, disabled = false, mods: serverMods = [] }) {
@@ -659,11 +672,9 @@ export function ProfileLook({ value, onChange, disabled = false, mods: serverMod
   const keepWord = (f) => (f !== 'preset' && s.preset != null ? t('servers.characters.lookFromPreset')
     : s.captured ? t('servers.characters.lookCaptured') : t('servers.characters.lookOwn'));
   const pick = (field, id) => {
-    let next = { ...v };
-    if (field === 'preset' && id != null) {
-      next = typeof v.data === 'string' ? { data: v.data } : {};
-      if (v.shape != null) next.shape = v.shape;
-    }
+    const next = { ...v };
+    // a preset: the game names go (the preset sets them); mod looks, parts, size and unknown members stay
+    if (field === 'preset' && id != null) for (const f of PROFILE_FIELDS) if (!isModName(v[f])) delete next[f];
     const name = id == null ? null : profileName(catalog, field, id);
     if (name == null) delete next[field]; else next[field] = name;
     onChange(next);
@@ -683,6 +694,7 @@ export function ProfileLook({ value, onChange, disabled = false, mods: serverMod
   const scene = sceneOf(catalog, s.shown);
   const shape = v.shape ? { height: v.shape.height ?? 1, width: v.shape.width ?? v.shape.height ?? 1 } : null;
   const named = PROFILE_FIELDS.some((f) => v[f] != null) || v.parts != null || v.shape != null;
+  const sceneMods = Object.fromEntries(PROFILE_FIELDS.filter((f) => isModName(v[f])).map((f) => [f, v[f]]));
   const kiln = {
     shape: <SizeTiles value={v.shape ?? null} disabled={disabled} look={s.shown} scene={scene} keepWord={t('servers.characters.lookOwn')}
       onChange={(shapeValue) => drop((n) => { if (shapeValue) n.shape = shapeValue; else delete n.shape; })} />,
@@ -701,7 +713,7 @@ export function ProfileLook({ value, onChange, disabled = false, mods: serverMod
     <div className="ke-look ke-look-profile">
       <LookEditor catalog={catalog} look={s.look} shown={s.shown} onPick={pick} disabled={disabled} keep={s.keep} keepWord={keepWord} base={s.base}
         id="profile-look" filter={(field, e) => profileName(catalog, field, e.id) != null} mods={mods} kiln={kiln} marks={marks}
-        shape={shape} parts={v.parts ?? null} top={top} modded={marks.mods}
+        shape={shape} parts={v.parts ?? null} sceneMods={sceneMods} top={top} modded={marks.mods}
         line={t(s.captured ? 'servers.characters.lookLineCaptured' : 'servers.characters.lookLineOwn')} />
     </div>
   );

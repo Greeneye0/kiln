@@ -352,12 +352,29 @@ export function editorMockHandlers(reject: Reject, gameRunning: () => boolean): 
       if (Buffer.compare(Buffer.from(file(r.path).bytes), Buffer.from(r.expectedSave)) || storageTexts.get(r.path) !== r.expectedSidecar) reject("refused", "character or Kiln's data changed; read it again");
       const sidecar = JSON.parse(r.expectedSidecar);
       const old = sidecar.mods?.["kiln-looks"]?.look ?? reject("refused", "this character has no Kiln look layer; read it again");
-      const look = r.look ? JSON.parse(r.look) : null;
-      // the editor only takes fields out of the layer (the real backend checks the same)
-      if (look && Object.entries(look).some(([k, v]) => v != null && v !== 0 && JSON.stringify(old[k]) !== JSON.stringify(v))) reject("invalid_argument", "the editor only takes fields out of Kiln's look layer");
+      const look = r.look ? JSON.parse(r.look) as Record<string, unknown> : null;
+      // as kiln_manage::saves::editor_look (LookLayer::within, build_sidecar): member names in any case; the editor only
+      // takes fields out of the layer (a body part too); a member this launcher doesn't know (the body size `Shape`, a
+      // newer Kiln's) stays as it is, and then the known fields change in place
+      const pick = (o: Record<string, unknown> | null, k: string) => (o ? Object.entries(o).find(([n]) => n.toLowerCase() === k.toLowerCase())?.[1] : undefined);
+      const isParts = (k: string) => k.toLowerCase() === "parts";
+      const known = (k: string) => isParts(k) || ["body", "preset", "voice", "hair", "beard", "haircolor", "beardcolor", "skin", "eyebrows", "eyes"].includes(k.toLowerCase());
+      const partsOf = (o: Record<string, unknown> | null) => Object.entries((pick(o, "parts") ?? {}) as Record<string, unknown>);
+      const within = !look || (Object.entries(look).every(([k, v]) => isParts(k) || v == null || v === 0 || pick(old, k) === v)
+        && partsOf(look).every(([slot, item]) => partsOf(old).some(([s, i]) => s.toLowerCase() === slot.toLowerCase() && i === item)));
+      if (!within) reject("invalid_argument", "the editor only takes fields out of Kiln's look layer");
       const backup = backupNow(r.path);
       sidecar.revision += 1;
-      if (look && Object.values(look).some((v) => v != null && v !== 0)) sidecar.mods["kiln-looks"].look = look;
+      const set = !!look && (Object.entries(look).some(([k, v]) => !isParts(k) && v != null && v !== 0) || partsOf(look).length > 0);
+      if (Object.keys(old).some((k) => !known(k))) {
+        const next: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(old)) {
+          if (!known(k)) next[k] = v;
+          else if (isParts(k)) { if (partsOf(look).length) next[k] = Object.fromEntries(partsOf(look)); }
+          else next[k] = pick(look, k) ?? (k.toLowerCase() === "body" ? null : 0);
+        }
+        sidecar.mods["kiln-looks"].look = next;
+      } else if (set) sidecar.mods["kiln-looks"].look = look;
       else { delete sidecar.mods["kiln-looks"].look; if (!Object.keys(sidecar.mods["kiln-looks"]).length) delete sidecar.mods["kiln-looks"]; }
       storageTexts.set(r.path, JSON.stringify(sidecar));
       files.set(r.path, { bytes: Uint8Array.from(r.data), modified: Date.now() });

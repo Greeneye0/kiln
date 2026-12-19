@@ -183,13 +183,108 @@ test("Kiln's tabs: a mod race's body parts come off alone, its size shows and st
   await expect(parts.locator('[data-look-part="Chest"]')).toContainText("Chest");
   await expect(parts.locator('[data-look-part="Chest"]')).toContainText("A mod's body part");
   await expect(parts.locator('[data-look-part="Hands"]')).toContainText("Hidden");
+  const sidecar = async () => JSON.parse((await page.evaluate(() => (window as unknown as W).__kilnMockEditor.sidecar("character1.ksd")))!);
+  // one part comes off by its own card; the layer's size (a member the editor doesn't edit) stays byte for byte
+  await parts.locator('[data-look-part="Hands"]').getByRole("button", { name: "Take off" }).click();
+  expect((await model(page)).lookLayer).toMatchObject({ skin: 0x7f00a002, parts: { Chest: 0x7f00a010 } });
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  expect((await sidecar()).mods["kiln-looks"].look).toMatchObject({ Skin: 0x7f00a002, Parts: { Chest: 0x7f00a010 }, Shape: { Height: 1.08, Width: null } });
+  // then all of them; the colour and the size stay
   await page.getByRole("button", { name: "Take off body parts" }).click();
   expect((await model(page)).lookLayer).toMatchObject({ skin: 0x7f00a002, parts: null });
   await save(page).click();
   await expect(save(page)).toBeDisabled();
+  const after = (await sidecar()).mods["kiln-looks"].look;
+  expect(after.Skin).toBe(0x7f00a002);
+  expect(after.Parts).toBeUndefined();
+  expect(after.Shape).toEqual({ Height: 1.08, Width: null });
+  await lookTab(page, "shape").click();
+  await expect(page.getByTestId("look-size")).toContainText("108%");
+});
+
+test("a preset sets the game's look beneath and keeps the mod looks", async ({ page }) => {
+  await open(page);
+  await switchTo(page, "Brienne");
+  await tab(page).click();
+  // the body type tab says what a preset does when mod looks are on
+  await expect(page.locator(".ke-le-line")).toHaveText("A preset sets every part. Mod looks stay on.");
+  const before = await model(page);
+  expect(before.lookLayer).toMatchObject({ hair: 0x7f00beef });
+  await tile(page, "preset", "Preset 05").click();
+  await expect(tile(page, "preset", "Preset 05")).toHaveAttribute("aria-pressed", "true");
+  const after = await model(page);
+  expect(after.look.preset).not.toBe(before.look.preset);
+  expect(after.lookLayer).toEqual(before.lookLayer);
+  await show(page, "hair");
+  await expect(page.locator('.ke-le-panel [data-look-mod="hair"]')).toContainText("A mod's hairstyle");
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
   const sidecar = JSON.parse((await page.evaluate(() => (window as unknown as W).__kilnMockEditor.sidecar("character1.ksd")))!);
-  expect(sidecar.mods["kiln-looks"].look.Skin).toBe(0x7f00a002);
-  expect(sidecar.mods["kiln-looks"].look.Parts).toBeUndefined();
+  expect(sidecar.mods["kiln-looks"].look.Hair).toBe(0x7f00beef);
+  expect((await lookOnDisk(page, "character1.ksd")).preset).toBe(after.look.preset);
+});
+
+test("the viewport's renderer interface: mount, update, resize, ready, fail and dispose", async ({ page }) => {
+  await open(page);
+  type L = { log: unknown[][]; ctx: { ready: () => void; fail: (e: Error) => void; compact: boolean } | null; off?: () => void };
+  await page.evaluate(async () => {
+    const m = await import(/* @vite-ignore */ "/src/editor/kiln/LookViewport.jsx");
+    const lr: L = { log: [], ctx: null };
+    (window as unknown as { __lr: L }).__lr = lr;
+    lr.off = m.registerLookRenderer({
+      name: "test",
+      mount(host: HTMLElement, scene: { view: string }, ctx: L["ctx"]) {
+        lr.ctx = ctx;
+        lr.log.push(["mount", scene.view, ctx!.compact]);
+        const c = document.createElement("div");
+        c.className = "test-canvas";
+        host.appendChild(c);
+        return {
+          update: (s: { view: string; mods: unknown }) => lr.log.push(["update", s.view, JSON.stringify(s.mods)]),
+          resize: (w: number, h: number, dpr: number) => lr.log.push(["resize", w > 100 && h > 100, dpr > 0]),
+          active: (on: boolean) => lr.log.push(["active", on]),
+          dispose: () => { lr.log.push(["dispose"]); c.remove(); },
+        };
+      },
+    });
+  });
+  const log = () => page.evaluate(() => (window as unknown as { __lr: L }).__lr.log);
+  await switchTo(page, "Brienne");
+  await tab(page).click();
+  const view = page.getByTestId("look-viewport");
+  await expect(view).toHaveAttribute("data-renderer", "test");
+  // the stand-in stays under the renderer until its first frame
+  await expect(view.locator(".ke-lv-svg")).toHaveCount(1);
+  await expect.poll(log).toEqual(expect.arrayContaining([["mount", "body", false], ["update", "body", JSON.stringify({ hair: 0x7f00beef })],
+    ["resize", true, true], ["active", true]]));
+  await page.evaluate(() => (window as unknown as { __lr: L }).__lr.ctx!.ready());
+  await expect(view.locator(".ke-lv-svg")).toHaveCount(0);
+  await expect(view.locator(".test-canvas")).toHaveCount(1);
+  await show(page, "hair");
+  await expect.poll(log).toContainEqual(["update", "head", JSON.stringify({ hair: 0x7f00beef })]);
+  // a failure later (a lost context): disposed, and the stand-in is back
+  await page.evaluate(() => (window as unknown as { __lr: L }).__lr.ctx!.fail(new Error("context lost")));
+  await expect(view).toHaveAttribute("data-renderer", "placeholder");
+  await expect(view.locator(".ke-lv-svg")).toHaveCount(1);
+  await expect(view.locator(".test-canvas")).toHaveCount(0);
+  expect(await log()).toContainEqual(["dispose"]);
+  // a renderer that throws in mount never takes the stage
+  await page.evaluate(async () => {
+    const m = await import(/* @vite-ignore */ "/src/editor/kiln/LookViewport.jsx");
+    (window as unknown as { __lr: L }).__lr.off!();
+    (window as unknown as { __lr: L }).__lr.off = m.registerLookRenderer({ name: "broken", mount() { throw new Error("no WebGL2"); } });
+  });
+  await expect(view).toHaveAttribute("data-renderer", "placeholder");
+  await expect(view.locator(".ke-lv-svg")).toHaveCount(1);
+  await page.evaluate(() => (window as unknown as { __lr: L }).__lr.off!());
+  // the stage is a turn slider: arrows turn, Home faces the creator's camera again
+  const stage = view.getByRole("slider", { name: "Character preview" });
+  await stage.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(stage).toHaveAttribute("aria-valuenow", "20");
+  await page.keyboard.press("Home");
+  await expect(stage).toHaveAttribute("aria-valuenow", "0");
 });
 
 test("Remove takes every mod look off; read-only saves and a running game keep the look as it is", async ({ page }) => {
@@ -235,6 +330,8 @@ test("Deck: the Appearance tab's tabs and tiles are focus stops and a pick works
   await expect(preset).toHaveCount(25);
   await expect(page.locator('.deck-editor [data-deck-id^="look-tab-"]')).toHaveCount(12);
   const skinTab = page.locator('.deck-editor [data-deck-id="look-tab-skin"]');
+  // an icon tab has no tooltip on the Deck: the A hint names it
+  await expect(skinTab).toHaveAttribute("data-deck-a", "Skin colour");
   await skinTab.focus();
   await page.keyboard.press("Enter");
   await expect(skinTab).toHaveAttribute("aria-selected", "true");

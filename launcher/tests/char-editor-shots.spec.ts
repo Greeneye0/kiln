@@ -6,8 +6,10 @@
 //   KILN_LOOK_SHOTS=$PWD/shots [KILN_LOOK_ART=<editor art folder>] bun x playwright test tests/char-editor-shots.spec.ts
 // KILN_LOOK_ART: an editor art folder made by the launcher from a game (kiln_manage::gameart, with looks/): the page's
 // /assets-local/editor/ requests are answered from it, so the shots show the creator's own pictures as a player with
-// Game art sees them (the art is the game's: never committed). Without it the pickers show their drawn stand-ins.
-// Names: <screen>-<look>-<state>[-hero].png.
+// Game art sees them (the art is the game's: never committed). Without it the pickers show their drawn stand-ins, and
+// the page is told the editor's art is there (one tiny stand-in image), so the dev server's "run the fetch script" line,
+// which no built launcher shows, stays out of the pictures.
+// Names: <screen>-<look>-<state>[-hero].png; zoom-<look>-*.png at 200% (a 1280x720 window zoomed in).
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
@@ -32,8 +34,13 @@ type W = Window & {
 
 const TABS = ["body", "skin", "hair", "hairColor", "beard", "beardColor", "eyes", "eyeBrows", "voice", "shape", "parts", "mods"];
 
+// a 1x1 PNG: the editor's "is there Game art" probe (platform.js assetsPresent) answers yes
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 async function art(page: Page) {
-  if (!ART) return;
+  if (!ART) {
+    await page.route("**/assets-local/editor/ui/tinted/tab_mark.webp", (route) => route.fulfill({ status: 200, contentType: "image/png", body: PIXEL }));
+    return;
+  }
   await page.route("**/assets-local/editor/**", (route) => {
     const rel = decodeURIComponent(new URL(route.request().url()).pathname.replace(/^\/assets-local\/editor\//, ""));
     const path = normalize(join(ART, rel));
@@ -143,6 +150,13 @@ for (const look of LOOKS) {
     }
     await page.locator('.deck-editor [data-deck-id^="look-voice-"]').nth(2).focus();
     await shot(page, `deck-${look}-focus`);
+    // an icon tab with pad focus shows its name; the chosen one keeps its ember edge under the ring
+    await page.locator('.deck-editor [data-deck-id="look-tab-hairColor"]').focus();
+    await shot(page, `deck-${look}-tabfocus`);
+    await page.locator('.deck-editor [data-deck-id="look-tab-voice"]').focus();
+    await shot(page, `deck-${look}-tabfocus-on`);
+    await page.locator('.deck-editor [data-deck-id="look-view"]').focus();
+    await shot(page, `deck-${look}-stagefocus`);
   });
 }
 
@@ -202,3 +216,33 @@ for (const look of LOOKS) {
     await shot(page, `profiles-${look}-empty-hairColor`);
   });
 }
+
+// ---------------------------------------------------------------- 200% zoom: a 1280x720 window at 640x360 CSS px
+
+test.describe("200% zoom", () => {
+  test.use({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 2 });
+  for (const look of LOOKS) {
+    test(`zoom ${look}: the save editor and a profile's look`, async ({ page }) => {
+      await openEditor(page, look);
+      await tab(page).click();
+      await shot(page, `zoom-${look}-editor-body`);
+      await lookTab(page, "hair").click();
+      await shot(page, `zoom-${look}-editor-hair`);
+      await page.locator(".ke-le-panel").scrollIntoViewIfNeeded();
+      await shot(page, `zoom-${look}-editor-hair-scrolled`);
+    });
+    test(`zoom ${look}: a profile's look in the dialog`, async ({ page }) => {
+      await openServer(page, look);
+      await seed(page, { name: "starter-1", revision: 1, displayName: "Tieflings", parts: { appearance: { set: {
+        preset: "Preset 07", skin: "character-looks:ember-skin", parts: { chest: "character-looks:elder-chest" }, shape: { height: 1.1 } } } } });
+      await select(page, "Starting profiles").selectOption("starter-1");
+      await button(page, "Edit profile").click();
+      await dialog(page).getByRole("button", { name: "Appearance", exact: true }).click();
+      await button(page, "Edit look").click();
+      await expect(dialog(page).getByTestId("look-viewport")).toBeVisible();
+      await shot(page, `zoom-${look}-profile-body`);
+      await lookTab(page, "mods").click();
+      await shot(page, `zoom-${look}-profile-mods`);
+    });
+  }
+});

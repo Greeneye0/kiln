@@ -11,7 +11,7 @@ import { PLACEHOLDER } from './parts.jsx';
 import { t } from '../../i18n';
 import { setGameNames } from './game-names.js';
 
-/** The dev fallback that copies upstream's art (the browser dev server only). */
+/** The dev fallback that copies upstream's art (the browser dev server only: never shown by a built launcher). */
 export const FETCH_SCRIPT = 'tools/launcher/fetch-editor-assets.sh';
 
 async function loadOverlay(version) {
@@ -71,8 +71,9 @@ export function useEditorArt(root) {
   }, [root]);
   const preparing = IS_TAURI && (task || (assets === false && e?.canExtract !== false));
   // hintKey: the launcher key of the line (KilnEditor.jsx sets the dev script's name in code); hint: its text
+  // the dev script's line only in the browser dev server (the mock); every built launcher says what a player can do
   const hintKey = preparing ? 'editor.art.preparing'
-    : assets === false ? (IS_TAURI ? 'editor.art.needsClient' : 'editor.art.notFound')
+    : assets === false ? (IS_TAURI || !import.meta.env.DEV ? 'editor.art.needsClient' : 'editor.art.notFound')
       : null;
   const hint = hintKey ? t(hintKey, { script: FETCH_SCRIPT }) : null;
   return { ready, gen, assets, hint, hintKey, preparing: !!preparing };
