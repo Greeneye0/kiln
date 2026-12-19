@@ -318,7 +318,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
   const matchButton = <Button size="s" disabled={!canWrite || !disk.data} onClick={() => setMatching(true)} data-testid="match-profile">{t("servers.mods.match.button")}</Button>;
   return (
     <div ref={drop.ref} className="k-srv-drop" data-drop {...drop.props}>
-    <Page fill>
+    <Page fill className="k-srv-mods">
       <PageHeader title={t("servers.mods.title")} sub={say} actions={<div className="k-row" style={{ gap: 8 }}><CheckUpdatesButton />{matchButton}<CrucibleCodeButton disabled={!canWrite} onClick={() => setCoding(true)} />{addButton}</div>} />
       {remote && <RemoteAddNote id={id} host={srv.data?.remote?.host ?? null} kilnwarden={kilnwarden} />}
       {!remote && <span className="k-hint">{t("servers.addMods.dropHint", { name })}</span>}

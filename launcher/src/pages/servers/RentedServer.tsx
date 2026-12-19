@@ -397,7 +397,8 @@ function RentedServerPage({ id }: { id: string }) {
           <Button variant="danger" onClick={() => setRemoving(true)}>{t("common.remove")}</Button>
         </div>
       </div>
-      <div className="k-server-page k-stack">
+      {/* (0.2.0-dev.33.18, peter) the body scrolls under the head (base.css .k-server-body): it was cut off at the window's edge */}
+      <div className="k-server-page k-stack k-server-body">
         <Banner tone="info" title={t("servers.rented.hostTitle")}
           actions={spec?.panelUrl ? <Button size="s" onClick={() => void api.appOpenUrl(spec.panelUrl!)} data-testid="rented-panel">{t("servers.rented.openPanel")}</Button> : undefined}>
           {t("servers.rented.hostText")}
@@ -442,23 +443,31 @@ function RentedServerPage({ id }: { id: string }) {
                       </div>
                     )}
                     {status.mods.length === 0 ? <EmptyState title={t("servers.rented.mods.none")} hint={t("servers.rented.mods.dropHint")} /> : (
-                      <ul className="k-rented-mods" aria-label={t("servers.mods.serverMods")}>
+                      // (0.2.0-dev.33.18, peter) card rows as the Library's beside them and a server on this PC's: the pick box,
+                      // the switch, then the name with its grip; Remove and the ··· menu at the row's end (it was a bare list)
+                      <ul className="k-list k-rented-mods" aria-label={t("servers.mods.serverMods")}>
                         {status.mods.map((m) => {
                           const k = modKey(m);
                           const admin = isAdmin(m);
                           const up = markOf(m);
                           return (
-                            <li key={k} data-folder={m.folder} className={picked.has(k) ? "picked" : undefined} {...drag.source(() => loadOf(m), !canWrite || admin)}>
+                            <li key={k} data-folder={m.folder} className={"k-list-item" + (picked.has(k) ? " picked" : "")} {...drag.source(() => loadOf(m), !canWrite || admin)}>
                               {!admin ? <input type="checkbox" className="k-check" checked={picked.has(k)} aria-label={t("servers.mods.pickNamed", { name: modName(m) })}
                                 onChange={(e) => { const next = new Set(picked); if (e.target.checked) next.add(k); else next.delete(k); setPicked(next); }} /> : <span className="k-check-gap" />}
-                              {!admin && canWrite && <span className="k-drag-grip" aria-hidden><GripVertical size={14} /></span>}
                               <Toggle checked={m.enabled} disabled={busy || (admin && m.enabled)} aria-label={t("servers.rented.mods.switch", { name: m.id })}
                                 onChange={(on) => void switchOne(m, on)} />
-                              <span><strong>{m.id}</strong> {m.version ?? ""}{" "}
+                              <span className="k-rented-mod-name">
+                                {/* the grip and the id stay on one line; a long id ends in "…" (its whole id in the title) */}
+                                <span className="k-rented-mod-id">
+                                  {!admin && canWrite && <span className="k-drag-grip" aria-hidden><GripVertical size={14} /></span>}
+                                  <strong title={m.id}>{m.id}</strong>
+                                </span>
+                                {m.version && <span className="k-mono k-muted k-srv-mod-ver">{m.version}</span>}
                                 {up && <ServerUpdateMark mark={up.mark} name={modName(m)} server={name} block={null} disabled={!canWrite}
-                                  onUpdate={(v) => void addRows([{ entry: up.entry, version: v, onServer: [m], state: "newer" }])} />}{" "}
-                                <span className="k-hint">{m.source ? t("servers.rented.mods.synced") : t("servers.rented.mods.byHand")}</span>{" "}
-                                <EffectBadges skillCosts={m.effects?.skillCosts} changesCharacters={m.effects?.changesCharacters} changesCharactersIn={m.effects?.changesCharactersIn} world={m.effects?.changesWorldOnly} /></span>
+                                  onUpdate={(v) => void addRows([{ entry: up.entry, version: v, onServer: [m], state: "newer" }])} />}
+                                <span className="k-hint">{m.source ? t("servers.rented.mods.synced") : t("servers.rented.mods.byHand")}</span>
+                                <EffectBadges skillCosts={m.effects?.skillCosts} changesCharacters={m.effects?.changesCharacters} changesCharactersIn={m.effects?.changesCharactersIn} world={m.effects?.changesWorldOnly} />
+                              </span>
                               <span className="k-spacer" />
                               <Button size="s" variant="ghost" onClick={() => setRemoveMod(m.folder)} disabled={busy || admin} data-testid={`rented-remove-${m.folder}`}>{t("common.remove")}</Button>
                               <Menu label={t("servers.mods.moreFor", { name: modName(m) })} icon={<MoreHorizontal />} size="s" items={menuFor(m)} />
@@ -478,10 +487,11 @@ function RentedServerPage({ id }: { id: string }) {
             </Card>
             <Card title={t("servers.rented.backups.title")} sub={t("servers.rented.backups.sub")}>
               {!backups.data?.length ? <p className="k-hint">{t("servers.rented.backups.none")}</p> : (
-                <ul className="k-rented-mods">
+                <ul className="k-list k-rented-mods">
                   {backups.data.map((b) => (
-                    <li key={b.name}>
+                    <li key={b.name} className="k-list-item">
                       <span><strong>{b.title}</strong> <span className="k-hint">{b.created}</span></span>
+                      <span className="k-spacer" />
                       <Button size="s" variant="ghost" disabled={busy} onClick={() => void ask({ kind: "restore", backup: b.name })}>{t("servers.rented.backups.putBack")}</Button>
                     </li>
                   ))}

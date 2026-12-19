@@ -232,7 +232,8 @@ export default function ControlServer({ id }: { id: string }) {
           <Button onClick={() => setEditing(true)} disabled={!spec} data-testid="control-edit">{t("servers.control.link.edit")}</Button>
         </div>
       </div>
-      <div className="k-server-page k-stack">
+      {/* (0.2.0-dev.33.18) the body scrolls under the head (base.css .k-server-body), as on a rented server's page */}
+      <div className="k-server-page k-stack k-server-body">
         {statusQ.isLoading && !fullRetrying(statusQ) && <Skeleton lines={4} />}
         <FullNote q={statusQ} />
         {changed && <PinCard pin={changed.pin} was={changed.was} onTrust={() => void trust()} trustLabel={t("servers.control.pin.trustSignIn")}

@@ -524,6 +524,23 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-sov-folder { display: flex; min-width: 0; }
 .k-rented-panes { grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); min-height: 320px; }
 .k-rented-panes .k-srv-lib { max-height: 520px; }
+/* (0.2.0-dev.33.18, peter) a rented server's mods and backups: card rows (.k-list-item) as the Library's beside them. The
+   lists had no style of their own: bullets, the pick box, grip and switch over the mod's name, its ··· menu on a line
+   below. The name block wraps (the version, an update, "put there by hand", the effects) rather than pushing Remove out;
+   the grip and the id stay on its first line, a long id (or version) ending in "…". */
+.k-rented-mods { list-style: none; margin: 0; padding: 0; }
+.k-rented-mods .k-toggle { flex: none; }
+.k-rented-mod-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.k-rented-mod-id { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.k-rented-mod-id > strong, .k-rented-mod-name > .k-srv-mod-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-rented-mod-name > .k-srv-mod-ver { flex: 0 1 auto; }
+.k-rented-drop { display: flex; flex-direction: column; gap: 10px; min-width: 0; border-radius: var(--k-radius-m); }
+.k-rented-drop.over { box-shadow: inset 0 0 0 2px var(--k-ember-400); }
+/* (0.2.0-dev.33.18, peter) the one page of a rented or control-port server (no section tabs): the head stays and the body
+   scrolls under it. The page is overflow: hidden (k-page-fill) and the body had no scroll container, so whatever did not fit
+   the window was cut off at its bottom edge; the wheel, Page Down and zoom could not reach it. */
+.k-server-body { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 24px; }
+.k-server-body > * { flex-shrink: 0; }
 /* (0.2.0-dev.33.2) control-port servers: lists of mods, backups and logins; a log; the key's pin in groups */
 .k-control-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .k-control-list > li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--k-line); }
@@ -543,6 +560,16 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
   .k-srv-panes { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
   .k-srv-pane { min-height: auto; }
   .k-srv-lib { max-height: 420px; }
+}
+/* (0.2.0-dev.33.18 review) a server's Mods page on this PC, side by side in a short window (1280 x 720, 1366 x 768): the
+   panes took what was left under the page's head, and the Library's search and filters pushed its list past the page's
+   bottom edge, where nothing scrolled (Hearth Dusk: the whole list). Each pane now keeps its head and its list's 140 px
+   (the list's flex-basis is 0, so a long list no longer counts), and the page scrolls when it is shorter than that; a
+   taller window is laid out as before. Stacked (above) the panes scroll as one already. */
+@media (min-width: 1101px) {
+  .k-page-fill.k-srv-mods { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .k-srv-mods > .k-srv-panes, .k-srv-mods > .k-srv-panes > .k-srv-pane { min-height: auto; }
+  .k-srv-mods > .k-srv-panes .k-srv-pane-body { flex-basis: 0px; }
 }
 
 /* ---------------------------------------------------------------- the sheet */
