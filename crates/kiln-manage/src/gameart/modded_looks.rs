@@ -98,6 +98,13 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// A glTF `uri` a url parser can only resolve against the model's own url: no scheme or drive (`:`), not absolute or a
+/// host (`/`, `//`), and none of what a parser drops or reads as a slash (spaces at the ends, tabs, newlines, `\`). The
+/// renderer fetches the uri as the file writes it, so anything else could leave the mod's copied folder or the machine.
+fn plain_uri(uri: &str) -> bool {
+    !uri.is_empty() && uri.trim() == uri && !uri.starts_with('/') && !uri.chars().any(|c| c.is_control() || c == '\\' || c == ':')
+}
+
 /// A path relative to the mod's folder that stays inside it (no `..` out, not absolute), with forward slashes.
 fn inside(rel: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
@@ -295,7 +302,7 @@ impl<'a> Models<'a> {
         }
     }
 
-    /// Copies a model (a .gltf with the files it names) and returns its url and morph target names.
+    /// Copies a model (a .glb or .gltf with the files it names) and returns its url and morph target names.
     fn copy(&mut self, file: &str, problems: &mut Vec<String>) -> Option<(String, Vec<String>)> {
         let rel = inside(file)?;
         let bytes = self.read(&rel, problems)?;
@@ -308,8 +315,10 @@ impl<'a> Models<'a> {
             problems.push(format!("{}: {rel}: not a glTF 2.0 file", self.mod_id));
             return None;
         };
-        if rel.to_ascii_lowercase().ends_with(".gltf") {
-            // the buffers and images it names, next to it as in the mod; one outside the mod's folder refuses the model
+        {
+            // the buffers and images it names (a .glb may name some too, besides its own BIN chunk), next to it as in the
+            // mod; one outside the mod's folder, or anything but a relative path (http:, file:, ...), refuses the model:
+            // the renderer would fetch it as written
             let parent = rel.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
             let mut deps = Vec::new();
             for key in ["buffers", "images"] {
@@ -319,7 +328,7 @@ impl<'a> Models<'a> {
                         continue;
                     }
                     let joined = if parent.is_empty() { percent_decode(uri) } else { format!("{parent}/{}", percent_decode(uri)) };
-                    match inside(&joined).filter(|_| !uri.contains("://")) {
+                    match inside(&joined).filter(|_| plain_uri(uri)) {
                         Some(d) => deps.push(d),
                         None => {
                             problems.push(format!("{}: {rel}: {uri} is outside the mod's folder", self.mod_id));
@@ -523,6 +532,40 @@ mod tests {
     }
 
     #[test]
+    fn a_glb_names_its_files_too() {
+        let root = tmp("glbdeps");
+        let dir = root.join("mods/glbs");
+        put(&dir.join("models/tex/skin.png"), b"png");
+        let mut ids = Vec::new();
+        let mut blocks = Map::new();
+        // one .glb per uri: a relative one is copied beside it; every other form is refused, the model not copied
+        let uris = ["tex/skin.png", "http://example.com/x.png", "//example.com/x.png", "\\\\example.com\\x.png", " //example.com/x.png",
+            "/\t/example.com/x.png", "file:///etc/passwd", "C:/x.png", "../../outside.png", "%2e%2e/%2e%2e/outside.png"];
+        for (i, uri) in uris.iter().enumerate() {
+            put(&dir.join(format!("models/m{i}.glb")), &glb(&json!({ "asset": { "version": "2.0" }, "images": [{ "uri": uri }] })));
+            let guid = format!("{:08x}-2222-3333-4444-555555555555", 0x5000_0000u32 + i as u32);
+            blocks.insert(format!("m{i}"), json!({ "items": [{ "guid": guid, "name": format!("Kiln_M{i}") }], "bodyLook": "hair",
+                "worn": { "model": derive_guid("glbs", "model", &format!("models/m{i}")) } }));
+            ids.push(i);
+        }
+        put(&root.join("mods/outside.png"), b"secret");
+        let game = root.join("game");
+        put(&report_path(&game, "glbs"), serde_json::to_vec(&json!({ "format": 1, "blocks": blocks })).unwrap().as_slice());
+        let out = root.join("out/modded");
+        let v = build(&[ModSource { id: "glbs".into(), dir: dir.clone(), origin: "profile".into() }], Some(&game), &out);
+        let model = |i: usize| v["items"].as_array().unwrap().iter().find(|x| x["key"] == format!("glbs:m{i}")).unwrap()["model"].clone();
+        assert_eq!(model(0)["gltf"], "modded/looks/glbs/models/m0.glb", "{v}");
+        assert_eq!(std::fs::read(out.join("looks/glbs/models/tex/skin.png")).unwrap(), b"png");
+        for i in ids.into_iter().skip(1) {
+            assert_eq!(model(i), Value::Null, "{} {v}", uris[i]);
+            assert!(!out.join(format!("looks/glbs/models/m{i}.glb")).exists());
+        }
+        assert!(!root.join("out/outside.png").exists() && !out.join("looks/outside.png").exists() && !out.join("looks/glbs/outside.png").exists());
+        assert_eq!(v["problems"].as_array().unwrap().iter().filter(|p| p.as_str().unwrap().contains("is outside the mod's folder")).count(), uris.len() - 1, "{v}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn derive_matches_kiln_blocks() {
         // tools/modelcook/tests/test_worn.py: uuid5(BlockIds namespace, "cosmetic-sample:model:models/frost-hood")
         assert_eq!(derive_guid("cosmetic-sample", "model", "models/frost-hood"), "c965271f-57f6-5e8e-b8aa-cf274ec1426e");
@@ -535,6 +578,11 @@ mod tests {
         assert_eq!(inside("/etc/passwd"), None);
         assert_eq!(inside("C:/x.bin"), None);
         assert_eq!(percent_decode("my%20hood.bin"), "my hood.bin");
+        assert!(plain_uri("tex/a%20b.png") && plain_uri("../tex/a.png"));
+        for bad in ["", "http://x/a.png", "//x/a.png", "/a.png", "\\\\x\\a.png", "tex\\a.png", " //x/a.png", "a.png ", "/\t/x/a.png", "a\nb.png",
+            "file:a.png", "C:a.png", "blob:x"] {
+            assert!(!plain_uri(bad), "{bad:?}");
+        }
     }
 
     #[test]
