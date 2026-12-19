@@ -6,8 +6,6 @@ namespace Kiln;
 
 internal static class DuplicateInstalls
 {
-    internal const string ProfileWins = "the profile lists the id too (the profile wins over kiln/mods)";
-
     // Keep the raw catalog for diagnostics. Only fold distinct paths with one known winner.
     // Empty lists mark the rows folded under the winner. Never hide a failure or another active instance.
     internal static Dictionary<CatalogMod, List<CatalogMod>> Group(IReadOnlyList<CatalogMod> mods)
@@ -102,7 +100,7 @@ internal sealed partial class PageMods
                         {
                             var current = Mods.All;
                             return current.Any(m => m.Id == copy.Id && m.Directory == copy.Folder && m.State == ModState.Skipped &&
-                                m.Error == DuplicateInstalls.ProfileWins) && current.Any(m => m.Id == copy.Id && m.State == ModState.Loaded &&
+                                m.Error == DropinReasons.ProfileWins(copy.Id)) && current.Any(m => m.Id == copy.Id && m.State == ModState.Loaded &&
                                 m.Directory == row.Mod.Folder);
                         });
                         ModCatalog.Invalidate();

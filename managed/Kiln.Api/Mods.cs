@@ -44,6 +44,15 @@ internal static class HostedReasons
     public const string Off = "side 'server': not loaded on a client (kiln.json mods.hosted is false)";
 }
 
+/// <summary>Why Kiln.Host skipped a <c>kiln/mods</c> drop-in (<see cref="ModState.Skipped"/>): Kiln.Host writes it to
+/// <see cref="ModEntry.Error"/>, and the in-game Mods page reads it to offer moving that skipped copy aside (kiln#352).
+/// One place, so the two cannot drift.</summary>
+internal static class DropinReasons
+{
+    /// <summary>The profile lists the same id (enabled or not): the profile's copy wins, the drop-in does not load.</summary>
+    public static string ProfileWins(string id) => $"the profile lists {id} too (the profile wins over kiln/mods)";
+}
+
 /// <summary>A dependency declared in <c>kiln.mod.json</c>.</summary>
 /// <param name="Id">The mod id depended on (<c>kiln</c> means Kiln itself).</param>
 /// <param name="VersionRange">Accepted versions, e.g. <c>^1.2</c>, <c>&gt;=1.0 &lt;2</c>, <c>[1.0,2.0)</c>; <c>*</c> = any.</param>

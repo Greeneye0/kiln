@@ -45,16 +45,25 @@ public sealed class ModCatalogTests : IDisposable
         KilnRoot = Kiln, Pid = Pid, ProcessStartUtc = Start, KilnMods = () => kiln, Side = "client",
     });
 
+    // Kiln.Host's own words for a drop-in the profile wins over (Kiln.Api DropinReasons.ProfileWins, written with the id):
+    // spelled out here, so the page keeps reading what the host really writes
+    private const string HostSkippedMap = "the profile lists map too (the profile wins over kiln/mods)";
+
     [Fact]
     public void Only_host_skipped_direct_children_offer_backup_and_removed_copies_disappear()
     {
         var library = Dir("library", "map");
         var folder = Dir("kiln", "mods", "map");
         var active = new KilnModInput("map", "Map", "1", library, ModSide.Client, ModState.Loaded, null, [], 0);
-        var skipped = active with { Directory = folder, State = ModState.Skipped, Error = DuplicateInstalls.ProfileWins };
+        var skipped = active with { Directory = folder, State = ModState.Skipped, Error = HostSkippedMap };
         Assert.Single(Read(active, skipped).Mods, m => m.SkippedDropIn);
         Assert.DoesNotContain(Read(active, skipped with { Error = "other" }).Mods, m => m.SkippedDropIn);
+        Assert.DoesNotContain(Read(active, skipped with { Error = "the profile lists the id too (the profile wins over kiln/mods)" }).Mods,
+            m => m.SkippedDropIn);
+        Assert.DoesNotContain(Read(active, skipped with { Error = "the profile lists other too (the profile wins over kiln/mods)" }).Mods,
+            m => m.SkippedDropIn);
         Assert.DoesNotContain(Read(active, skipped with { Directory = Dir("elsewhere") }).Mods, m => m.SkippedDropIn);
+        Assert.DoesNotContain(Read(active, skipped with { Directory = Dir("kiln", "mods", "pack", "map") }).Mods, m => m.SkippedDropIn);
         Directory.Delete(folder);
         Assert.Equal(library, Assert.Single(Read(active, skipped).Mods).Folder);
     }

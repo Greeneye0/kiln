@@ -881,7 +881,8 @@ internal static class ModCatalog
                 ModState.Unloaded => (ModRunState.NotLoaded, KilnText.T("catalog.kiln.unloaded")),
                 _ => (ModRunState.NotLoaded, (string?)null),
             };
-            var skipped = m.State == ModState.Skipped && m.Error == DuplicateInstalls.ProfileWins &&
+            // a kiln/mods drop-in the host skipped because the profile lists its id (kiln#352): the profile's copy loads
+            var skipped = m.State == ModState.Skipped && m.Error == DropinReasons.ProfileWins(m.Id) &&
                 ParentOf(m.Directory) is { } parent && SamePath(parent, Path.Combine(b.Src.KilnRoot, "mods"));
             // A host record can outlive a removed drop-in until restart.
             if (skipped && !DirExists(m.Directory)) continue;

@@ -457,7 +457,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         List<string> loaded;
         try { loaded = LoadSet(candidates); }
         finally { _reportStart = false; _packages.Preflight = null; _startComplete = true; }
-        foreach (var d in clashes) SetRecord(d, ModState.Skipped, $"the profile lists {d.Manifest!.Id} too (the profile wins over kiln/mods)");
+        foreach (var d in clashes) SetRecord(d, ModState.Skipped, DropinReasons.ProfileWins(d.Manifest!.Id));
         foreach (var d in packageClashes) SetRecord(d, ModState.Skipped, PackageConflict(d.Id));
         foreach (var r in _records)  // say why a dependency is "missing" when the profile switched it off
             if (r.State == ModState.Failed && r.Error is { } err)
