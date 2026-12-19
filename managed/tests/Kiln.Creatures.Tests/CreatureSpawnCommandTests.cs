@@ -67,6 +67,29 @@ public sealed class CreatureSpawnCommandTests
     }
 
     [Fact]
+    public void Animals_shows_the_kind_only_when_it_adds_to_the_name()
+    {
+        var (kiln, ada) = Start();
+        using var _ = kiln;
+        var g = new FakeAnimalGame();
+        var goat = g.Animal(1, (int)AnimalKind.Goat);
+        g.Components[(goat.Value, AnimalComponents.UsedItem)] = BitConverter.GetBytes(3759274245u);
+        g.Animal(2, (int)AnimalKind.SandDigger);
+        g.Animal(3, kind: 255);
+        var previous = AnimalCaps.Game;
+        try
+        {
+            AnimalCaps.Game = g;
+            var result = kiln.RunCommand(ada, "creature animals");
+            Assert.True(result.Ok, Said(result));
+            Assert.Contains("Common Goat (Goat): needs", Said(result));
+            Assert.Contains("Sand Digger: needs", Said(result));
+            Assert.Contains("Animal 3: needs", Said(result));
+        }
+        finally { AnimalCaps.Game = previous; }
+    }
+
+    [Fact]
     public void Help_and_tab_completion_expose_spawn_syntax_and_live_suggestions()
     {
         var (kiln, ada) = Start();
