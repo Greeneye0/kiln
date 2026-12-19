@@ -130,6 +130,20 @@ int main() {
         const std::string long_step(500, 'x');
         check(clean_step(long_step).size() <= 160, "bounded", std::to_string(clean_step(long_step).size()));
         check(clean_step("  ").empty(), "blank is empty", clean_step("  "));
+        // cut at a whole character: two- and three-byte characters, with the cut inside one and after one
+        for (const std::string& unit : {std::string("\xC3\xA4"), std::string("\xE4\xB8\xAD"), std::string("a\xE4\xB8\xAD")}) {
+            std::string many;
+            while (many.size() < 400) many += unit;
+            const std::string cut = clean_step(many);
+            const std::string body = cut.substr(0, cut.size() - 3);
+            check(cut.size() <= 160 && cut.size() >= 150 && cut.compare(cut.size() - 3, 3, "...") == 0, "multibyte cut bounded",
+                  cut);
+            // the text before "..." is the step's own start, and ends between two characters
+            const auto next = static_cast<unsigned char>(many[body.size()]);
+            const auto last = static_cast<unsigned char>(body.back());
+            check(many.compare(0, body.size(), body) == 0 && (next & 0xC0) != 0x80 && last < 0xC0,
+                  "multibyte cut on a whole character", std::to_string(body.size()));
+        }
     }
 
     if (failures) {
