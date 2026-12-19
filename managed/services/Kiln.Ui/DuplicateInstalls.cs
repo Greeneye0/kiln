@@ -139,7 +139,7 @@ internal sealed partial class PageMods
             {
                 var ask = new ConfirmQuestion(KilnText.T("modspage.detail.remove_duplicate"),
                     KilnText.T("modspage.detail.archive_question", ("path", copy.Folder!)),
-                    KilnText.T("shell.confirm.remove.safe"), KilnText.T("modspage.detail.archive"));
+                    KilnText.T("modspage.detail.archive_keep"), KilnText.T("modspage.detail.archive"));
                 var loadedFolder = row.Mod.State == ModRunState.Loaded ? row.Mod.Folder : null;
                 ConfirmPanel.Ask(ask, yes =>
                 {
