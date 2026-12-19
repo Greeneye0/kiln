@@ -1,6 +1,6 @@
 {
   "id": "stall", "version": "1.1.2", "apiVersion": "=0.2.63-libraries.1",
-  "side": "client", "gate": 1, "entryAssembly": "Stall.dll",
+  "side": "client", "clients": "mod", "gate": 1, "entryAssembly": "Stall.dll",
   "dependencies": {"signs":"^1"},
   "libraries": {
     "format": 1, "binding": 1,
