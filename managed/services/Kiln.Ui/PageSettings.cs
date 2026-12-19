@@ -114,6 +114,7 @@ internal sealed partial class PageSettings : IKilnPage
     // again or the term changed
     private (IReadOnlyList<SettingField>? Of, string Term, IReadOnlyList<SettingField> Fields, Dictionary<string, string>? Names) _shown = (null, "", [], null);
     private readonly ModListSort _sort = new(ModsSort.LoadOrder);
+    private readonly List<SettingsOwner> _sorted = [];  // the directory's mods in the sort's order, filled again each frame
     private readonly SettingsSearch _search = new();
     private Action? _confirmReset;  // the reset the bar's question waits to run (null: no question)
     // the clear-placement the bar's question waits to run (null: no question): the owner's name for its words, what to run
@@ -595,7 +596,7 @@ internal sealed partial class PageSettings : IKilnPage
             _sort.Draw(ui, ctx, "##kiln.settings.sort", "settings.sort", sortLeft, py + 108 * s, pr - 31 * s, py + 155 * s);
             if (previous != _sort.Mode) _list.ScrollToTop();
             var (kiln, mods) = SettingsDirectory.Filter(Owners(ctx.NowMs), o => _search.Matches(o, _query));
-            mods = _sort.Sort(mods, o => o.Name, o => o.ModId ?? o.Id);
+            mods = _sort.Sort(mods, o => o.Name, o => o.ModId ?? o.Id, _sorted);  // sorted again only when the order may change
             // plate 02: the first group's caption 186 units under the panel's top, its rows 22 under the caption, the next caption
             // 24 under the rows
             float x0 = px + 34 * s, x1 = pr - 34 * s, y = py + 186 * s;
