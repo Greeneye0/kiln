@@ -118,6 +118,7 @@ test.skipIf(!INDEX)("index: every creator preset x body type x beard x head jaw 
   // the index's model-choice table is the client's (FORMAT.md rule 3: shield on the upper body and the arms only)
   expect(ix.slots.size).toBeGreaterThanOrEqual(19);
   for (const s of ix.slots.keys()) for (const hides of [[], ["Shield"]]) expect(P.slotMask(s, hides, ix.slots)).toEqual(P.slotMask(s, hides));
+  const files = new Map<string, boolean>();
   const beards = (catalog.listOf("beard") as { id: number }[]).map((b) => b.id >>> 0);
   const hairs = (catalog.listOf("hair") as { id: number }[]).map((h) => h.id >>> 0);
   // every hairstyle and beard the editor offers is in the index
@@ -135,6 +136,8 @@ test.skipIf(!INDEX)("index: every creator preset x body type x beard x head jaw 
       expect(p.model.kind).toBe("game");
       const model = raw.models[p.model.key];
       expect(model?.file).toBeTruthy();
+      if (!files.has(model.file)) files.set(model.file, existsSync(join(root, model.file)));
+      expect(files.get(model.file)).toBe(true);
       // a morph the model does not have is never raised; at most four
       expect(p.morphs.every((s: string) => model.blendShapes.includes(s))).toBe(true);
       expect(p.morphs.length).toBeLessThanOrEqual(4);
