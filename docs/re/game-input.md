@@ -221,15 +221,41 @@ For a play's direction (`KILN_GAME_STEP_STICK`; `GameInputPlayer.Press(action, d
 - The offset is captured from the x store and checked against the reflection (`data` + `movementStick`, 8 bytes) at the
   first use.
 
+## The writer while the window is unfocused (since 0.2.0-dev.33.18)
+For `KILN_GAME_INPUT_WHILE_UNFOCUSED` (`GameInputOptions.WhileUnfocused`): does the game still run its input writer,
+and so Kiln's observation, at each step while its window is not in front? Client 27410447, static only.
+
+- **The writer has no focus test.** The client frame's call site `0x879e40` calls the writer `0x3b3ed0` unless
+  `0x105f920([this + 0x78])` says input is blocked (then `0xed57a0`, which resets the mapper's 0x118-byte action
+  records, instead). The writer returns early only without a local player (`[rcx + 0x65c]` 0) or without its record, and
+  otherwise reaches kiln.client's observation point (`0x3b40ef` on this build) every time. **[dis]**
+- **The blocked test is the UI's, not focus.** `0x105f920` (`0x1037b60` on 26430625) is `[rcx + 0x1e8] != 0`, or one
+  slot's `+0x10` and `+0x14` both set; those fields are kept by `0x1060f90` (it checks the UI's input handles through
+  `0x1060eb0`, 0x590-byte records), called from the application update `0x1061300`: a UI layer that captures input.
+  **[dis]**
+- **The game's own focus test is on its devices.** `GetForegroundWindow` (import `0x13ffa10`) is called at `0xfc73c0`
+  and `0xfc7440`; the event pump `0x913590` compares the window `0xfc73b0` returns (`0x9136cc`) with its own and stores
+  "the window is in front" in the application's byte `+0x220f1` (`0x9136dc`), which `0x9151e6` and `0x914b20` read to switch the raw device input on or off (`0x109ccf0`) when the
+  setting byte `+0x21fa8` is set. So unfocused, the keyboard, mouse and pad stop reaching the mapper (with that
+  setting); the writer still samples. **[dis]**
+- **The fill's own "no input" case** (`0x249ad0`: the mapper byte `+0xae72` is 1, `0xec61e0`) zeroes the digital word,
+  the analog values and the stick and returns, before the observation point: Kiln's writes come after it. **[dis]**
+
+So, read from the code: unfocused, the writer runs each client world step and what a `WhileUnfocused` play writes is
+what the input message sends. Not looked at: how often the game steps its client world while in the background (its
+frame pacing there; a background frame cap would mean fewer samples), and nothing of this was seen in a game.
+
 ## What was not checked
 - The server programs that consume each bit (the light/heavy attack decision) were not traced; the press pattern is the
   author's, whose hold-to-repeat predates Kiln's API.
-- `0x1037b60`'s blocked condition (`[rcx + 0x1e8]` or one slot's `+0x10`/`+0x14`) was not followed to its writers.
+- `0x1037b60`'s blocked condition (`[rcx + 0x1e8]` or one slot's `+0x10`/`+0x14`) was followed on 27410447 only as far
+  as `0x1060f90` (the UI's input handles; "The writer while the window is unfocused"), not to what sets the handles.
 - The action bar's selection (above) was read statically only: that the game's slot keys and a pad also go through that
   field, and that a zero there leaves the HUD's selected slot alone, are read from the code, not seen.
 - Plays (since 0.2.0-dev.33.18), static only: that the game's light/heavy attack, interact hold and weapon special
   decisions read the tap/hold/release bits as the mapper's trigger rules suggest; that a one-sample tap or release tail
   is enough where the mapper keeps them for 0.25 s; that the consumed mask Kiln does not read never makes a played bit
   behave differently from a real key; that the dodge takes its direction from the movement stick at the evade sample; and
-  how the writer behaves while the window is unfocused (that it still runs every step).
+  that the writer runs every step while the window is unfocused (read from the code, above; not seen, nor how often the
+  game steps in the background).
 - Nothing here ran in a game.

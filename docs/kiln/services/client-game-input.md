@@ -117,7 +117,10 @@ Without kiln.ui's screen state (kiln-ui.dll missing or its feature `ui.screens` 
 made with it, also run when focus is the only closed gate (`GameInputSample.Gate` reads `Unfocused` there; only those
 handlers are asked, repeats are not). The opt-in is per subscription or player and any mod may ask; what runs is the
 mod's own code, never the keyboard's: `Repeat`, holds, subscriptions without the flag and every Kiln key handler bound to
-a real key keep the focus gate.
+a real key keep the focus gate. **Read from the code only:** the game's input writer has no focus test of its own (only
+its keyboard, mouse and pad input stop when the window is not in front), so it keeps sampling each step unfocused
+([the game side](../../re/game-input.md#the-writer-while-the-window-is-unfocused-since-020-dev3318)); this was not seen
+in a game, and how often the game steps while in the background was not looked at.
 
 ## Stale presses
 

@@ -82,7 +82,9 @@ public enum GameInputOptions
     /// foreground). Every other gate still closes it: no world in play, a game screen, Kiln's UI.</summary>
     /// <remarks>Explicit, per subscription or player: what runs unfocused is the mod's own code, never the keyboard's (Kiln
     /// key handlers bound to real keys keep the focus gate, and so do <see cref="GameInput.Repeat"/> and the subscriptions
-    /// made without it). Any mod may ask.</remarks>
+    /// made without it). Any mod may ask. Read from the game's code only, not seen in a game: its input writer has no focus
+    /// test (only the keyboard, mouse and pad stop reaching it), so samples keep coming unfocused; how often the game steps
+    /// while in the background was not measured.</remarks>
     WhileUnfocused = 1,
 }
 
