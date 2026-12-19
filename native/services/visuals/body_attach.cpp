@@ -9,8 +9,8 @@
 //    in the game) and every similar slot stay the game's, byte for byte.
 //  - The scan: the client program kiln_visuals_body_attach_scan reads the drawn scale of every holder
 //    (AnimationGraphSlotComponent + RenderTransform) every kScanIdle client steps and iterates nothing between. The link
-//    is made when a scan finds a holder drawn unevenly and taken away after kCleanScans clean scans in a row: while no
-//    holder is drawn unevenly no Kiln code runs in the attachment step.
+//    is made when a scan finds a holder drawn unevenly and taken away after kCleanScans clean scans in a row. Before the
+//    first link no Kiln code runs in the attachment step; the gate's patch stays after it (no subscriber: it returns).
 // Client presentation only: the server, the save, the network and the game's own slot matrices stay as they are.
 #include <windows.h>
 

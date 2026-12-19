@@ -326,7 +326,8 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   While a client program sees a holder whose drawn scale has unequal axes, kiln.visuals observes the `slotWorld` tap
   (`visuals.slotAttachment`) and redoes that split along the hand (y first, uniform scale the matrix's cube root of its
   determinant), so the grip axis follows the hand. A slot matrix whose axes are equal is left as the game made it, and
-  with no unequally scaled holder the tap is not linked at all.
+  with no unequally scaled holder the tap is not linked (before the first link nothing is patched; after it the
+  gate's patch stays and returns at once).
 - **Labels** (`visuals.body_labels`, client): a Kiln client program (`kiln_visuals_body_labels`, writes `UiOffsets`)
   scales a shaped entity's health bar and interaction prompt offsets by `Labels`, from a copy of the game's values; factor
   1 puts the game's back. It runs only when a shape changed and every 20 steps while anything is shaped. It joins the next

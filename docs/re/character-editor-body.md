@@ -370,8 +370,11 @@ would squash a blade pointing straight down to 0.75 of its length; the fixed one
 
 The tap is linked only while a holder in the client world is drawn with unequal axes: the client program
 `kiln_visuals_body_attach_scan` (reads `AnimationGraphSlotComponent` and `RenderTransform`) iterates the holders every 20
-client steps while unlinked (every 60 while linked) and nothing between; three clean scans in a row unlink it. While no
-holder is unevenly scaled, no Kiln code runs in the attachment step.
+client steps while unlinked (every 60 while linked) and nothing between; three clean scans in a row unlink it. Until the
+first link in a run of the game no Kiln code runs in the attachment step. The first link patches C 0x32575b
+(kiln.gate.functions, game threads stopped for the write); unlinking takes Kiln's subscriber off but leaves the patch, so
+from then on each attachment passes the gate's stub, which finds no subscriber and returns (read:
+`native/core/src/services/game_functions_core.cpp`, one install per tap, the `live_subs == 0` return).
 
 ## 4. R5: the retarget nodes and what selects them
 
