@@ -231,6 +231,9 @@ Events.On<AnimalBedLostEvent>(e => Log.Info($"{e.Animal} lost bed {e.Bed}"));  /
 using var repair = Animals.AutoRepair();                // opt-in: Kiln resets animals whose feeder search is stuck 60 s
 ```
 
+- Since 0.2.0-dev.33.19, show `AnimalInfo.DisplayName` (the animal item's name, then the readable `KindName`,
+  then "Animal" and the entity id). Compare `Kind` in code. `Item` is `ItemId.None` without a recognized animal item.
+  `DisplayNameIn(language)` can use the host's game texts. Dedicated servers normally use the English item catalog.
 - `Needs` is the game's own needs bits (`AnimalNeeds.Food` = the hungry icon, `Sleep` = no bed found, `Shelter` = no
   sheltered bed). `FeederSearch == Running` for a long time is the stuck search behind "hungry beside a full bowl".
 - `Reset(animal, keepBed = false)` keeps the animal (entity, home, timers) and ends every query through the game's own
