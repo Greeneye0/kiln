@@ -381,8 +381,9 @@ void on_build_after(gf::npcdialog::buildTopics::AfterEvent& ev) {
 // The close path (DialogWindow, its NPC-layer call site and the game's leave after it, SayLine's copy of the entry, the
 // box's end-action read) is measured per client build: matching signatures alone do not qualify a build. Its build
 // record says so ("qualified": "npcspeech.close", docs/kiln/sigport.md "Qualified on this build"; since
-// 0.2.0-dev.32.15, before a hash in this file): client 26430625 today. A new build is a record entry
-// (tools/sigport/build_record.py qualify), no code change. tools/sigport/tests/test_npcdialog_close.py checks the record.
+// 0.2.0-dev.32.15, before a hash in this file): clients 26430625 and 27410447 today. A new build is a record entry
+// (tools/sigport/build_record.py qualify) after its row in tools/sigport/tests/test_npcdialog_close.py is measured and
+// passes on that exe, no code change; the test refuses a record that qualifies the close without a row.
 constexpr const char* kCloseRow = "npcspeech.close";
 constexpr const char* kCloseQualified = "qualified/npcspeech.close";
 uintptr_t g_window_at = 0, g_layer_ret = 0;

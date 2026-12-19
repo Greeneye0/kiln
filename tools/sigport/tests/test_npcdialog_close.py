@@ -8,8 +8,12 @@ Flame's greeting requests through DialogUpdate); whether the window stays open i
 nothing. Since 0.2.0-dev.32.3 kiln.npcspeech ends the talk at the pick: the window's draw (DialogWindow) runs a topic's
 click (SayLine) inside it, and a 0 from the draw the HUD's NPC layer calls runs the game's own leave.
 
-    KILN_NPCDIALOG_CLIENT_EXE=<read-only copy of enshrouded.exe 26430625> \\
+    KILN_NPCDIALOG_CLIENT_EXE=<read-only copy of a measured enshrouded.exe (a BUILDS row: 26430625, 27410447)> \\
         python3 -I tools/sigport/tests/test_npcdialog_close.py
+
+The exact-build checks read the exe's row of BUILDS. A client record may qualify npcspeech.close only when its exe has a
+row here and these checks pass on that exe (a new build: measure its row, run this on it, then
+tools/sigport/build_record.py qualify).
 """
 import hashlib
 import json
@@ -18,6 +22,7 @@ from pathlib import Path
 import re
 import struct
 import sys
+from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -33,22 +38,42 @@ SERVICE = ROOT / "native/services/npcspeech/npcspeech.cpp"
 FEATURE = "npcspeech.close"
 WINDOW, LAYER, SAY, UPDATE = "npcdialog/DialogWindow", "npcdialog/NpcLayerWindowCall", "npcdialog/SayLine", "npcdialog/DialogUpdate"
 
-# client 26430625
-DIALOG_WINDOW = 0xB8F690
-LAYER_CALL = 0xC49A4E          # doNpcUIWindow (0xc48d70): call DialogWindow
-LAYER_RET = 0xC49A53
-FLAME_CALLS = (0xBC40B3, 0xC6A018)  # the pre-altar Flame speech window's two calls
-TOPIC_MENU = 0xB8FFC0          # doVerticalTopicListDialogMenu, called by DialogWindow
-TOPIC_MENU_CALL = 0xB8FD1B
-TOPIC_CLICK = 0xD91D10         # a topic's click: kind 0 -> SayLine(W, entry copy)
-TOPIC_CLICK_CALLS = (0xB9096D, 0xB90DA0)
-SAY_LINE = 0xD80AB0
-SAY_CALLS = {0xB90D1D: TOPIC_MENU, 0xD91D7E: TOPIC_CLICK, 0xD95E78: 0xD95CA0}  # the last: DialogUpdate's Flame greeting
-EVENT_ALLOC = 0xB0F2C0         # appends the line's voice event to the local UI queue; not a server-close barrier
-HUD_REQUEST = 0xD74850         # (app, HudScreenType): queues a HUD screen change
-LAYER_ESI_ZERO = 0xC49452      # xor esi, esi: the farewell's line id 0 at the leave
-OUTRO_READS = (0xB3994E, 0xB8FE85)  # the only reads of the shown line's end action (W+0x2ae)
-OUTRO_FROM = {0xB3994E: 0xB39920, 0xB8FE85: 0xB8FE53}  # an instruction boundary before each: the box-dismissal block
+# The measured client builds, by exe SHA-256. Per build:
+#   DIALOG_WINDOW; LAYER_CALL in doNpcUIWindow: call DialogWindow (LAYER_RET its return); FLAME_CALLS: the pre-altar
+#   Flame speech window's two calls; TOPIC_MENU: doVerticalTopicListDialogMenu, called by DialogWindow at
+#   TOPIC_MENU_CALL; TOPIC_CLICK: a topic's click, kind 0 -> SayLine(W, entry copy), called at TOPIC_CLICK_CALLS;
+#   SAY_CALLS: SayLine's callers -> their functions (the last: DialogUpdate's Flame greeting); EVENT_ALLOC: appends the
+#   line's voice event (kind VOICE_EVENT) to the local UI queue at app + QUEUE, not a server-close barrier; HUD_REQUEST:
+#   (app, HudScreenType) queues a HUD screen change; CLOSE_SOUND: the leave's third call; LAYER_ESI_ZERO: xor esi, esi,
+#   the farewell's line id 0 at the leave; SAY_EVENT_CALL, LEAVE_EVENT_CALL, LEAVE_HUD_CALL: those calls' sites;
+#   OUTRO_READS: the only reads of the shown line's end action (W+0x2ae), OUTRO_FROM an instruction boundary before each
+#   (the box-dismissal block); SAVED: DialogWindow's copy of W+0x3ce0 (the box hidden at entry) into SAVED_REG, tested at
+#   MENU_TEST (jne MENU_SKIP: the menu) and at AFTER_TEST (jne AFTER_SKIP, AFTER_LEN bytes on: over the dismissal block).
+BUILDS = {
+    SHA: dict(  # client 26430625
+        DIALOG_WINDOW=0xB8F690, LAYER_CALL=0xC49A4E, LAYER_RET=0xC49A53, FLAME_CALLS=(0xBC40B3, 0xC6A018),
+        TOPIC_MENU=0xB8FFC0, TOPIC_MENU_CALL=0xB8FD1B, TOPIC_CLICK=0xD91D10, TOPIC_CLICK_CALLS=(0xB9096D, 0xB90DA0),
+        SAY_LINE=0xD80AB0, SAY_CALLS={0xB90D1D: 0xB8FFC0, 0xD91D7E: 0xD91D10, 0xD95E78: 0xD95CA0},
+        EVENT_ALLOC=0xB0F2C0, EVENT_ALLOC_END=0xB0F36C, HUD_REQUEST=0xD74850, HUD_REQUEST_END=0xD7499A,
+        CLOSE_SOUND=0xA4F310, QUEUE=0x33CE0, VOICE_EVENT=0x55, LAYER_ESI_ZERO=0xC49452,
+        SAY_EVENT_CALL=0xD80B8A, LEAVE_EVENT_CALL=0xC49A65, LEAVE_HUD_CALL=0xC49A7E,
+        OUTRO_READS=(0xB3994E, 0xB8FE85), OUTRO_FROM={0xB3994E: 0xB39920, 0xB8FE85: 0xB8FE53},
+        SAVED=0xB8F75C, SAVED_REG="r12", MENU_TEST=0xB8F7EF, MENU_SKIP=0xB8FCB9, AFTER_TEST=0xB8FE2B, AFTER_LEN=0x11,
+        AFTER_SKIP=0xB8FEEA),
+    # client 27410447 (2026-12-19, client-qual-27410447): every address derived from the code, not carried; the derivation
+    # reproduced all of 26430625's row. The UI app's queue moved (+0x640) and the voice event's kind is 0x59 (four kinds
+    # added before it); the append and the HUD request are otherwise the same code. SAVED_REG is r15 now.
+    "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478": dict(
+        DIALOG_WINDOW=0xB9A150, LAYER_CALL=0xC57BB8, LAYER_RET=0xC57BBD, FLAME_CALLS=(0xBCF8B0, 0xC7AB88),
+        TOPIC_MENU=0xB9AAF0, TOPIC_MENU_CALL=0xB9A7E5, TOPIC_CLICK=0xDABD60, TOPIC_CLICK_CALLS=(0xB9B49D, 0xB9B8D0),
+        SAY_LINE=0xD9A8B0, SAY_CALLS={0xB9B84D: 0xB9AAF0, 0xDABDCE: 0xDABD60, 0xDAFBE9: 0xDAFA10},
+        EVENT_ALLOC=0xB15E10, EVENT_ALLOC_END=0xB15EBC, HUD_REQUEST=0xD8E570, HUD_REQUEST_END=0xD8E6BA,
+        CLOSE_SOUND=0xA561D0, QUEUE=0x34320, VOICE_EVENT=0x59, LAYER_ESI_ZERO=0xC575C2,
+        SAY_EVENT_CALL=0xD9A98A, LEAVE_EVENT_CALL=0xC57BCF, LEAVE_HUD_CALL=0xC57BE8,
+        OUTRO_READS=(0xB40AFE, 0xB9A9CE), OUTRO_FROM={0xB40AFE: 0xB40AD0, 0xB9A9CE: 0xB9A99C},
+        SAVED=0xB9A21C, SAVED_REG="r15", MENU_TEST=0xB9A2AF, MENU_SKIP=0xB9A780, AFTER_TEST=0xB9A974, AFTER_LEN=0x11,
+        AFTER_SKIP=0xB9AA22),
+}
 
 
 def fragment():
@@ -115,6 +140,8 @@ class CloseDefinitions(unittest.TestCase):
         for sha, entry in qualified.items():
             self.assertIn(entry.get("level"), ("static", "lab", "seen"), sha)
             self.assertTrue(entry.get("evidence"), sha)
+            # only a measured build: its row is here, so CloseOnTheClient can be run on its exe
+            self.assertIn(sha, BUILDS, f"{sha[:12]} qualifies {FEATURE} but has no BUILDS row")
         for f in (ROOT / "sigdb/builds/server").glob("*.json"):
             self.assertNotIn(FEATURE, json.loads(f.read_text()).get("qualified") or {}, f.name)
 
@@ -124,8 +151,12 @@ class CloseOnTheClient(unittest.TestCase):
     def setUpClass(cls):
         exe = os.environ.get(CLIENT_ENV)
         if not exe:
-            raise unittest.SkipTest(f"set {CLIENT_ENV} to a read-only copy of enshrouded.exe 26430625")
+            raise unittest.SkipTest(f"set {CLIENT_ENV} to a read-only copy of a measured enshrouded.exe (BUILDS)")
         cls.exe = Path(exe)
+        cls.sha = hashlib.sha256(cls.exe.read_bytes()).hexdigest()
+        if cls.sha not in BUILDS:
+            raise AssertionError(f"{CLIENT_ENV}: {cls.sha[:12]} is no measured build (BUILDS)")
+        cls.b = SimpleNamespace(**BUILDS[cls.sha])
         cls.image = Image(cls.exe)
         cls.resolver = Resolver(cls.image, merged(ROOT / "sigdb/symbols/client.json"))
         cls.syms, cls.consts, cls.features = cls.resolver.run()
@@ -141,13 +172,14 @@ class CloseOnTheClient(unittest.TestCase):
                       if m.start() + 5 <= len(text) and m.start() + va + 5 + struct.unpack_from("<i", text, m.start() + 1)[0] == target)
 
     def test_exact_build(self):
-        self.assertEqual(SHA, hashlib.sha256(self.exe.read_bytes()).hexdigest())
+        self.assertIn(self.sha, BUILDS)
 
     def test_the_feature_resolves_at_the_reviewed_places(self):
+        b = self.b
         self.assertTrue(self.features.get(FEATURE))
-        self.assertEqual(DIALOG_WINDOW, self.syms[WINDOW]["rva"])
-        self.assertEqual(LAYER_RET, self.syms[LAYER]["rva"])
-        self.assertEqual(SAY_LINE, self.syms[SAY]["rva"])
+        self.assertEqual(b.DIALOG_WINDOW, self.syms[WINDOW]["rva"])
+        self.assertEqual(b.LAYER_RET, self.syms[LAYER]["rva"])
+        self.assertEqual(b.SAY_LINE, self.syms[SAY]["rva"])
         entry, say_end = self.consts["npcdialog/win.entry"]["value"], self.consts["npcdialog/win.say_end"]["value"]
         self.assertEqual((0x1C, 0x2AE), (entry, say_end))
         self.assertEqual(say_end, entry + self.consts["npcdialog/entry.end_action"]["value"])
@@ -157,73 +189,83 @@ class CloseOnTheClient(unittest.TestCase):
             self.assertEqual(1, len(self.resolver.scan(parse(strategy["pattern"])[0], lo, hi, limit=3)), name)
 
     def test_the_window_has_the_npc_layer_and_the_two_flame_calls(self):
-        self.assertEqual(sorted((LAYER_CALL,) + FLAME_CALLS), self.calls_to(DIALOG_WINDOW))
-        self.assertEqual(LAYER_RET, LAYER_CALL + 5)
+        b = self.b
+        self.assertEqual(sorted((b.LAYER_CALL,) + b.FLAME_CALLS), self.calls_to(b.DIALOG_WINDOW))
+        self.assertEqual(b.LAYER_RET, b.LAYER_CALL + 5)
         # only the NPC layer's call is the one kiln.npcspeech acts for: the Flame calls return elsewhere
-        self.assertNotIn(LAYER_RET, [c + 5 for c in FLAME_CALLS])
+        self.assertNotIn(b.LAYER_RET, [c + 5 for c in b.FLAME_CALLS])
 
     def test_a_zero_from_the_npc_layers_call_runs_the_games_leave(self):
-        ins = disasm(self.image, LAYER_RET, LAYER_RET + 0x52)
+        b = self.b
+        ins = disasm(self.image, b.LAYER_RET, b.LAYER_RET + 0x52)
         ops = [f"{i.mnemonic} {i.op_str}" for i in ins]
         self.assertEqual("test al, al", ops[0])
         self.assertTrue(ops[1].startswith("jne "))
         after = int(ins[1].op_str, 16)
         leave = [i for i in ins if i.address < after]
         calls = [int(i.op_str, 16) for i in leave if i.mnemonic == "call"]
-        self.assertEqual(EVENT_ALLOC, calls[0])  # the voice event {play.target, line}: the farewell the server hears
+        self.assertEqual(b.EVENT_ALLOC, calls[0])  # the voice event {play.target, line}: the farewell the server hears
         self.assertIn("mov dword ptr [rax + 4], ebx", ops)
         self.assertIn("mov dword ptr [rax + 8], esi", ops)
         self.assertIn("mov ebx, dword ptr [r15 + 0x2c50]", ops)  # play.target
-        self.assertEqual([EVENT_ALLOC, HUD_REQUEST, 0xA4F310], calls)  # farewell, normal screen, close sound
+        self.assertEqual([b.EVENT_ALLOC, b.HUD_REQUEST, b.CLOSE_SOUND], calls)  # farewell, normal screen, close sound
         hud = [i for i in leave if i.mnemonic == "mov" and i.op_str == "dl, 1"]
         self.assertEqual(1, len(hud))  # HudScreenType 1, InGame: the normal screen
-        # esi is 0 there: cleared at 0xc49452 and not written again on the way to the call (rsi is callee-saved)
-        self.assertEqual("xor esi, esi", " ".join(f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, LAYER_ESI_ZERO, LAYER_ESI_ZERO + 2)))
-        path = disasm(self.image, LAYER_ESI_ZERO + 2, LAYER_CALL)
-        self.assertEqual(LAYER_CALL, path[-1].address + path[-1].size)
+        # esi is 0 there: cleared at LAYER_ESI_ZERO and not written again on the way to the call (rsi is callee-saved)
+        self.assertEqual("xor esi, esi", " ".join(f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, b.LAYER_ESI_ZERO, b.LAYER_ESI_ZERO + 2)))
+        path = disasm(self.image, b.LAYER_ESI_ZERO + 2, b.LAYER_CALL)
+        self.assertEqual(b.LAYER_CALL, path[-1].address + path[-1].size)
         self.assertFalse([i for i in path if re.match(r"(e?si|rsi|sil)(,|$)", i.op_str) and i.mnemonic not in ("cmp", "test", "push")])
 
     def test_a_topics_click_runs_inside_the_windows_draw(self):
-        self.assertEqual(TOPIC_MENU, self.rel32(TOPIC_MENU_CALL))
-        self.assertEqual([TOPIC_MENU_CALL], self.calls_to(TOPIC_MENU))
-        self.assertTrue(DIALOG_WINDOW < TOPIC_MENU_CALL < LAYER_CALL)
-        self.assertEqual(list(TOPIC_CLICK_CALLS), self.calls_to(TOPIC_CLICK))
-        self.assertTrue(all(TOPIC_MENU < c < TOPIC_MENU + 0x1000 for c in TOPIC_CLICK_CALLS))
-        self.assertEqual(sorted(SAY_CALLS), self.calls_to(SAY_LINE))
+        b = self.b
+        self.assertEqual(b.TOPIC_MENU, self.rel32(b.TOPIC_MENU_CALL))
+        self.assertEqual([b.TOPIC_MENU_CALL], self.calls_to(b.TOPIC_MENU))
+        self.assertTrue(b.DIALOG_WINDOW < b.TOPIC_MENU_CALL < b.LAYER_CALL)
+        self.assertEqual(list(b.TOPIC_CLICK_CALLS), self.calls_to(b.TOPIC_CLICK))
+        self.assertTrue(all(b.TOPIC_MENU < c < b.TOPIC_MENU + 0x1000 for c in b.TOPIC_CLICK_CALLS))
+        self.assertEqual(sorted(b.SAY_CALLS), self.calls_to(b.SAY_LINE))
+        self.assertEqual({b.TOPIC_MENU, b.TOPIC_CLICK, self.syms[UPDATE]["rva"]}, set(b.SAY_CALLS.values()))
         # SayLine copies the entry into W + win.entry and queues the line's voice event (the pick), never sends it
-        say = disasm(self.image, SAY_LINE, SAY_LINE + 0x12A)
+        say = disasm(self.image, b.SAY_LINE, b.SAY_LINE + 0x12A)
         ops = [f"{i.mnemonic} {i.op_str}" for i in say]
         self.assertIn("add rcx, 0x1c", ops)
-        self.assertIn(EVENT_ALLOC, [int(i.op_str, 16) for i in say if i.mnemonic == "call"])
+        self.assertIn(b.EVENT_ALLOC, [int(i.op_str, 16) for i in say if i.mnemonic == "call"])
 
     def test_the_game_queues_pick_then_farewell_then_screen_request_not_a_server_barrier(self):
         # SayLine's event append occurs inside the draw; only after the draw returns does the NPC layer append the
         # farewell and request the normal screen. Neither game's event is Kiln's deferred talk-page PickedMsg.
-        self.assertEqual(EVENT_ALLOC, self.rel32(0xD80B8A))
-        self.assertEqual(EVENT_ALLOC, self.rel32(0xC49A65))
-        self.assertEqual(HUD_REQUEST, self.rel32(0xC49A7E))
-        alloc = [f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, EVENT_ALLOC, 0xB0F36C)]
-        self.assertIn("mov rbx, qword ptr [rax + 0x33ce0]", alloc)
-        self.assertIn("mov byte ptr [rdi], 0x55", alloc)
+        b = self.b
+        self.assertEqual(b.EVENT_ALLOC, self.rel32(b.SAY_EVENT_CALL))
+        self.assertEqual(b.EVENT_ALLOC, self.rel32(b.LEAVE_EVENT_CALL))
+        self.assertEqual(b.HUD_REQUEST, self.rel32(b.LEAVE_HUD_CALL))
+        alloc = [f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, b.EVENT_ALLOC, b.EVENT_ALLOC_END)]
+        self.assertIn(f"mov rbx, qword ptr [rax + {b.QUEUE:#x}]", alloc)
+        self.assertIn(f"mov byte ptr [rdi], {b.VOICE_EVENT:#x}", alloc)
         self.assertIn("inc qword ptr [rbx + 0x10]", alloc)
-        request = [f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, HUD_REQUEST, 0xD7499A)]
-        self.assertIn("mov rbx, qword ptr [rax + 0x33ce0]", request)
+        request = [f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, b.HUD_REQUEST, b.HUD_REQUEST_END)]
+        self.assertIn(f"mov rbx, qword ptr [rax + {b.QUEUE:#x}]", request)
         self.assertIn("mov word ptr [rdi], 1", request)
         self.assertIn("inc qword ptr [rbx + 0x10]", request)
 
     def test_a_picks_new_box_cannot_read_playoutro_in_the_same_draw(self):
         # The menu is drawn only when the box was hidden at entry; that saved flag also skips the dismissal block
         # after the click returns. Clearing PlayOutro on leaving the draw therefore precedes either game's read.
-        saved = disasm(self.image, 0xB8F75C, 0xB8F764)
-        self.assertEqual(["movzx r12d, byte ptr [rsi + 0x3ce0]"], [f"{i.mnemonic} {i.op_str}" for i in saved])
-        menu = disasm(self.image, 0xB8F7EF, 0xB8F7F8)
-        self.assertEqual(["test r12b, r12b", "jne 0xb8fcb9"], [f"{i.mnemonic} {i.op_str}" for i in menu])
-        after = disasm(self.image, 0xB8FE2B, 0xB8FE3C)
-        self.assertEqual("test r12b, r12b", f"{after[0].mnemonic} {after[0].op_str}")
-        self.assertEqual("jne 0xb8feea", f"{after[-1].mnemonic} {after[-1].op_str}")
-        self.assertGreater(int(after[-1].op_str, 16), OUTRO_READS[1])
+        b, r = self.b, self.b.SAVED_REG
+        saved = disasm(self.image, b.SAVED, b.SAVED + 8)
+        self.assertEqual([f"movzx {r}d, byte ptr [rsi + 0x3ce0]"], [f"{i.mnemonic} {i.op_str}" for i in saved])
+        menu = disasm(self.image, b.MENU_TEST, b.MENU_TEST + 9)
+        self.assertEqual([f"test {r}b, {r}b", f"jne {b.MENU_SKIP:#x}"], [f"{i.mnemonic} {i.op_str}" for i in menu])
+        self.assertTrue(b.MENU_SKIP <= b.TOPIC_MENU_CALL < b.AFTER_TEST)  # the menu path holds the topic menu's call
+        after = disasm(self.image, b.AFTER_TEST, b.AFTER_TEST + b.AFTER_LEN)
+        self.assertEqual(f"test {r}b, {r}b", f"{after[0].mnemonic} {after[0].op_str}")
+        self.assertEqual(f"jne {b.AFTER_SKIP:#x}", f"{after[-1].mnemonic} {after[-1].op_str}")
+        # what lies between keeps the flags (a mov), so the jne tests the saved flag
+        self.assertTrue(all(i.mnemonic == "mov" for i in after[1:-1]), [f"{i.mnemonic} {i.op_str}" for i in after])
+        self.assertGreater(b.AFTER_SKIP, b.OUTRO_READS[1])
 
     def test_the_end_action_is_read_only_when_the_box_is_dismissed(self):
+        b = self.b
         text, va = self.image.text, self.image.text_va
         reads = set()
         for m in re.finditer(re.escape(struct.pack("<I", 0x2AE)), text):
@@ -234,17 +276,17 @@ class CloseOnTheClient(unittest.TestCase):
                         ins[0].op_str.startswith("byte ptr [") and "+ 0x2ae]" in ins[0].op_str:
                     reads.add(ins[0].address)
                     break
-        self.assertEqual(list(OUTRO_READS), sorted(reads))
-        for at in OUTRO_READS:
+        self.assertEqual(list(b.OUTRO_READS), sorted(reads))
+        for at in b.OUTRO_READS:
             (cmp,) = disasm(self.image, at, at + 8)[:1]
             m = re.fullmatch(r"byte ptr \[(r[cs][xi]) \+ 0x2ae\], (1|r14b)", cmp.op_str)
             self.assertIsNotNone(m, cmp.op_str)
-            before = [f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, OUTRO_FROM[at], at)]
+            before = [f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, b.OUTRO_FROM[at], at)]
             # the box is hidden right before (W+0x3ce0 = the compared value, 1): the player dismissed the reply
             self.assertIn(f"mov byte ptr [{m[1]} + 0x3ce0], {m[2]}", before, hex(at))
             after = [f"{i.mnemonic} {i.op_str}" for i in disasm(self.image, at, at + 0x20)]
             self.assertIn("mov byte ptr [rcx + 0xc], 5", after)  # the UI state request, nothing that closes
-        self.assertTrue(DIALOG_WINDOW < OUTRO_READS[1] < LAYER_CALL)
+        self.assertTrue(b.DIALOG_WINDOW < b.OUTRO_READS[1] < b.LAYER_CALL)
 
 if __name__ == "__main__":
     unittest.main()

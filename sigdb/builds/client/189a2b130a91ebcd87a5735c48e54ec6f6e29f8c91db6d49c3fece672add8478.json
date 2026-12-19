@@ -19,6 +19,11 @@
       "date": "2026-12-15",
       "evidence": "Client 27410447 hosted world. Same loop bounds, item and cache fields and registry calls as server 27410843. Both passed perk_slots_sigdb_test with fptool. No client run."
     },
+    "items.tool_wear_debit": {
+      "level": "static",
+      "date": "2026-12-19",
+      "evidence": "Client 27410447 hosted world vs server 27410843 (lab toolwear-test 12/0) and client 27234833: ToolWearUpdate, ActorSpawnUpdate, WearItem, WearDelta and EnableDurability identical except relative addresses (identical.py BodyProof). WeaponWearReturn +0x244, SpawnWearCall +0x10ec, spawn slots 0x390/0x458/0x3c, iterator 0x218 at 0x280, ItemState +0x1f0 unchanged. Contracts 0x0dfee8d1/0x66a956b1. No client run."
+    },
     "markers.map_pair": {
       "level": "static",
       "date": "2026-12-15",
@@ -26,6 +31,11 @@
       "with": [
         "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478/a9d9390934bd614784fa9f82b2bed4eba6a9bad08cb78f262deb5810fda7cac9"
       ]
+    },
+    "npcspeech.close": {
+      "level": "static",
+      "date": "2026-12-19",
+      "evidence": "DialogWindow, its NPC-layer call site and the game's leave, SayLine's entry copy and the end-action reads measured on this exe, every address derived from the code (the same derivation gives 26430625's row): test_npcdialog_close.py passes with its 27410447 row. UI queue +0x34320, voice event kind 0x59, saved flag in r15. No client run."
     },
     "queries.collider_residency": {
       "level": "static",
@@ -36,6 +46,16 @@
       "level": "static",
       "date": "2026-12-15",
       "evidence": "27410447 hosted world vs 27234833 and dedicated 27410843. ColliderVolume, Jolt and fallback paths and box constructor match apart from relocations. Physics +416, stride 104, skin cap 0.02 m. No clearance guarantee or live test."
+    },
+    "set.combat_xp": {
+      "level": "static",
+      "date": "2026-12-19",
+      "evidence": "combat_xp_static.py HOLDS against client 26430625 and server 27410843. One match at 0xeb1080, identical leaf body, all three anchors, one direct caller. set_catalog_sigdb_test 49/0 on 3 exes. No client run."
+    },
+    "set.game_build": {
+      "level": "static",
+      "date": "2026-12-19",
+      "evidence": "Link stamp 1797334255, game build 1326332. combat_xp_static.py verified the body and call site against client 26430625 and server 27410843. Hit remains off. No client run."
     },
     "tools.presentation": {
       "level": "static",
