@@ -320,6 +320,13 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   Only the client world's draw copy changes: the game's transform, the save and the server are untouched. Worn equipment,
   held items and other slot attachments follow, because the animation's slot matrices read that transform (RE:
   character-editor-body.md R4).
+- **Held items under unequal axes** (`visuals.body_attach`, client): with `Width` other than `Height`, or a
+  `World.SetTransformScale` with unequal axes, the game splits a held item's slot matrix into a rotation and one scale
+  z-axis first, which tilts the item out of the hand (about 30° at X/Z 1.3, Y 0.75; RE: character-editor-body.md 3.8).
+  While a client program sees a holder whose drawn scale has unequal axes, kiln.visuals observes the `slotWorld` tap
+  (`visuals.slotAttachment`) and redoes that split along the hand (y first, uniform scale the matrix's cube root of its
+  determinant), so the grip axis follows the hand. A slot matrix whose axes are equal is left as the game made it, and
+  with no unequally scaled holder the tap is not linked at all.
 - **Labels** (`visuals.body_labels`, client): a Kiln client program (`kiln_visuals_body_labels`, writes `UiOffsets`)
   scales a shaped entity's health bar and interaction prompt offsets by `Labels`, from a copy of the game's values; factor
   1 puts the game's back. It runs only when a shape changed and every 20 steps while anything is shaped. It joins the next
@@ -397,6 +404,7 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 | `visuals.hair_colors` | `Visuals.HairColorsCapability` | Client | Character looks (KILNX037): hair and beard colours drawn (`hairGradient` tap, `visuals.gradientLookup`). Off on a server, as `visuals.body_colors` |
 | `visuals.body_scale` | `CharacterBody.DrawnCapability` | Client | Body shapes (KILNX037): a shaped entity drawn at its size (`render_transform`, `render_transform_with_teleport` and `render_transform_init` wraps). Off on a server (wrong side): the shapes are kept and sent |
 | `visuals.body_labels` | `CharacterBody.LabelsCapability` | Client | Body shapes (KILNX037): nameplate, health bar and prompt heights follow `Labels` (client program on `UiOffsets`). Off on a server, as `visuals.body_scale` |
+| `visuals.body_attach` | (capability row) | Client | Body shapes and `World.SetTransformScale`: held items keep to an unevenly scaled hand (`visuals.slotAttachment` `slotWorld` tap, linked only while a holder's drawn scale has unequal axes). Off on a server (wrong side). |
 | `kiln.internal.body_physics` | (internal service table) | Client and server | Body shapes (KILNX037): internal `KilnBodyPhysicsApi` v1 table feeding server colliders, movement collider/step height and client camera |
 | `visuals.body_colliders` | (capability row) | Client and server | Body shapes (KILNX037): server Jolt colliders follow `Colliders` (`visuals.bodyShapeBuilder` BEFORE hook, without writing `CurrentTransform.scale`; hosted clients separate server `ColliderWorld*` via server program wraps) |
 | `visuals.body_step` | (capability row) | Client and server | Body shapes (KILNX037): movement collider width/height (`Colliders`) and step-up height (`Step`) via per-entity `MovementColliderConfig` copy on `rules.resolveActorCollider` (server and client prediction) |
