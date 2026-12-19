@@ -108,7 +108,7 @@ enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.5
 - `static HeldItem { get; } -> ItemId?` `0.2.45` — The item the local player held at the last sample, or null.
 - `static IsHeld(GameAction action) -> bool` — Whether `action` was held at the last sample.
 - `static OnSample(GameInputHandler handler) -> IDisposable` — Calls `handler` for each local input sample until the returned handle is disposed.
-- `static OnSample(GameInputHandler handler, GameInputOptions options) -> IDisposable` `upcoming` — Calls `handler` for each local input sample until the returned handle is disposed, with `options`.
+- `static OnSampleWith(GameInputHandler handler, GameInputOptions options) -> IDisposable` `upcoming` — Calls `handler` for each local input sample until the returned handle is disposed, with `options`.
 - `static Play(GameInputOptions options = GameInputOptions.None) -> GameInputPlayer` `upcoming` — A new `GameInputPlayer`: presses, holds and releases of the local player's actions, a direction for them and the...
 - `static Repeat(GameAction action, TimeSpan interval, Func<bool>? whileHeld = null) -> IDisposable` — Presses and releases `action` every `interval` (at least 50 ms) while `whileHeld` is true (default: while the action...
 - `static WasPressed(GameAction action) -> bool` — Whether `action` went down at the last sample.
