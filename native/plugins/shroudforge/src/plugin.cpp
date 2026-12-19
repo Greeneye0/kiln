@@ -52,6 +52,7 @@
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <malloc.h>
 #include <cstdarg>
 #include <cstdio>
 #include <fstream>
@@ -128,7 +129,10 @@ template<class F, class... A> bool invoke_void(F fn, A... args) {
 }
 
 // The mods loop's two calls keep what the fault was (update_failure.h): the filter copies the record's code, address
-// and first two words before the handler runs. It only reads the record, so the guard still catches everything.
+// and first two words before the handler runs. It only reads the record, so the guard still catches everything,
+// including what ShroudForge's own guard of a mod's native call leaves to it (a fault in ShroudForge's code, a stack
+// overflow; fork kiln_guarded_call.c). After a stack overflow the handler puts the thread's guard page back, so an
+// overflow in the runtime's teardown on this thread is caught again instead of ending the game.
 int fault_filter(const EXCEPTION_POINTERS* ep, update_failure::Fault* out) {
     if (ep && ep->ExceptionRecord && out) {
         const EXCEPTION_RECORD& r = *ep->ExceptionRecord;
@@ -141,11 +145,17 @@ int fault_filter(const EXCEPTION_POINTERS* ep, update_failure::Fault* out) {
 }
 template<class F, class R, class... A> bool invoke_caught(update_failure::Fault* fault, F fn, R* result, A... args) {
     __try { *result = fn(args...); return true; }
-    __except(fault_filter(GetExceptionInformation(), fault)) { return false; }
+    __except(fault_filter(GetExceptionInformation(), fault)) {
+        if (fault->code == EXCEPTION_STACK_OVERFLOW) _resetstkoflw();
+        return false;
+    }
 }
 template<class F, class... A> bool invoke_void_caught(update_failure::Fault* fault, F fn, A... args) {
     __try { fn(args...); return true; }
-    __except(fault_filter(GetExceptionInformation(), fault)) { return false; }
+    __except(fault_filter(GetExceptionInformation(), fault)) {
+        if (fault->code == EXCEPTION_STACK_OVERFLOW) _resetstkoflw();
+        return false;
+    }
 }
 
 bool inside_root(const std::filesystem::path& p, const std::filesystem::path& root) {
