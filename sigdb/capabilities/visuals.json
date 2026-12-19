@@ -457,7 +457,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_body_physics.h:59",
-        "native/services/visuals/body_physics.cpp:592",
+        "native/services/visuals/body_physics.cpp:594",
         "native/services/visuals/visuals.cpp:1482",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
@@ -519,7 +519,7 @@
       "evidence": [
         "sigdb/symbols/server.d/body-physics.json:1",
         "native/services/visuals/body_physics.cpp:298",
-        "native/services/visuals/body_physics.cpp:610",
+        "native/services/visuals/body_physics.cpp:612",
         "native/services/visuals/body_physics_core.h:366",
         "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:496"
       ],
@@ -580,7 +580,7 @@
       "evidence": [
         "native/services/visuals/body_physics.cpp:333",
         "native/services/visuals/body_physics.cpp:384",
-        "native/services/visuals/body_physics.cpp:644",
+        "native/services/visuals/body_physics.cpp:646",
         "native/services/visuals/body_physics_core.h:461"
       ],
       "confidence": "checked",
@@ -609,7 +609,7 @@
         {
           "symbol": "body/CameraEvaluateProfile",
           "mode": "steer",
-          "at": "native/services/visuals/body_physics.cpp:497"
+          "at": "native/services/visuals/body_physics.cpp:499"
         }
       ],
       "writes": [
@@ -636,7 +636,7 @@
       "evidence": [
         "sigdb/symbols/client.d/body-camera.json:1",
         "native/services/visuals/body_physics.cpp:356",
-        "native/services/visuals/body_physics.cpp:658",
+        "native/services/visuals/body_physics.cpp:660",
         "native/services/visuals/body_physics_core.h:507"
       ],
       "confidence": "checked",

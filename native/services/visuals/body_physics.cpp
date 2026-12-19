@@ -16,8 +16,8 @@
 //  - Camera (visuals.body_camera, client only): AFTER subscription on visuals.cameraEvaluateProfile
 //    (body/CameraEvaluateProfile). Scales the evaluated 3C camera profile's pivot world Y, local offset XYZ, and boom
 //    arm distance by the local player's BodyShape.Camera factor before state blending and camera collision.
-// All three hooks are lazily armed only while at least one row requires them, and disarmed when none do (after pending
-// collider resets complete).
+// All three hooks are lazily armed only while a row requires them (the camera: the local player's own row), and disarmed
+// when none do (after pending collider resets complete).
 #include <windows.h>
 
 #include <atomic>
@@ -492,7 +492,9 @@ void sync_hooks() {
                    "visuals.cameraEvaluateProfile hook faulted");
         }
     } else if (g_hooks.can_camera) {
-        const bool want = g_client_table.camera_count() > 0;
+        // only the local player's row moves the camera: another player's Camera factor arms nothing
+        const float local = g_local_camera_factor.load(std::memory_order_acquire);
+        const bool want = kbody_phys::valid(local) && local != 1.f;
         if (want && !g_hooks.sub_camera) {
             g_hooks.sub_camera = gf::visuals::cameraEvaluateProfile::after(
                 g_owner, &on_camera_eval_after, 0, 0, "visuals.body_camera",
