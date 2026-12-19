@@ -810,8 +810,10 @@ export default function Appearance({ model, setModel }) {
   const modParts = [...modLooks.items.values()].filter((it) => it.kind === 'part' && it.slot && it.enabled !== false && it.unlock !== 'Mods only');
   const sizeValue = layer?.shape ? { height: layer.shape.Height ?? 1, ...(layer.shape.Width != null ? { width: layer.shape.Width } : {}) } : null;
   const old = (what) => runtimeKnown && !can(what);
-  // the runtime the offered mod looks need, when the game's is older: a race or colour needs the newer one
-  const modsNeed = groups.some((g) => g.presets.length || Object.keys(g.colors).length) && old('preset') ? MIN_KILN.layer
+  // the runtime the offered mod looks need, when the game's is older: a race or colour needs the newer one, and so does a
+  // mod Kiln has not read yet (a game Kiln older than that never reports a mod's races, colours or parts: starting the
+  // game alone would not bring them, so the sentence comes before "start the game once")
+  const modsNeed = (pending.length > 0 || groups.some((g) => g.presets.length || Object.keys(g.colors).length)) && old('preset') ? MIN_KILN.layer
     : groups.some((g) => g.hair.length || g.beard.length) && old('hair') ? MIN_KILN.style : null;
   const kiln = {
     shape: <>

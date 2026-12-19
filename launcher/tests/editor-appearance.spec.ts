@@ -756,6 +756,28 @@ test("an older Kiln on the game: the pickers stay off and one sentence opens the
   await expect(page).toHaveURL(/#\/runtime/);
 });
 
+test("a mod Kiln has not read yet on a game Kiln too old for its looks: the Runtime sentence comes before 'start the game once'", async ({ page }) => {
+  // the owner's test build (12-19): the looks sample added, the game not started since, the game's Kiln still 33.17
+  // (which never reports a mod's races, colours or parts): only "start the game once" would not have brought them
+  await withModLooks(page, { format: 1, items: [], colors: [], presets: [], problems: [],
+    mods: [{ id: "character-looks", name: "Character looks sample", enabled: true, report: false, pending: true }] });
+  await open(page, false, "kilnRuntime=0.2.0-dev.33.17");
+  await tab(page).click();
+  await lookTab(page, "mods").click();
+  const line = page.getByTestId("look-runtime-old");
+  await expect(line).toContainText("This game's Kiln is too old for these looks; Kiln 0.2.0-dev.33.17.1 or newer puts them on.");
+  await expect(page.getByTestId("look-pending")).toHaveText("Start the game once so Kiln can read the looks of Character looks sample.");
+  // the Runtime sentence first, then the one naming the mod
+  expect(await page.locator('[data-testid="look-runtime-old"], [data-testid="look-pending"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid"))))
+    .toEqual(["look-runtime-old", "look-pending"]);
+  // a game Kiln that reads them: only the mod's sentence
+  await open(page, false, NEW_KILN);
+  await tab(page).click();
+  await lookTab(page, "mods").click();
+  await expect(page.getByTestId("look-pending")).toBeVisible();
+  await expect(page.getByTestId("look-runtime-old")).toHaveCount(0);
+});
+
 test("a read-only save: the pickers stay off", async ({ page }) => {
   await withModLooks(page);
   await open(page, false, NEW_KILN);
