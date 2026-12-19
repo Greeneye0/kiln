@@ -811,6 +811,8 @@
       "markersOn": "已显示 {shown}/{total} 个标记，已找到 {found} 个。点击标记可将其标为已找到。",
       "sourceGame": "标记取自你的游戏数据。",
       "sourceGameBuild": "标记取自你的游戏数据（构建版本 {build}）。",
+      "sourceApiBuild": "地图图像和标记来自 Kiln 资源 API（游戏构建版本 {build}）。",
+      "artFallback": "此服务器的游戏构建版本（{wanted}）还没有地图图像：正在显示构建版本 {build}。",
       "sourceCopy": "当前使用本地标记。启动器生成地图图像时会从游戏中提取标记。",
       "finderMissing": "尚未从游戏中提取生物生成点、植物、矿石和宝箱掉落数据。如果本机也没有这些数据，「查找与筛选」页将为空。",
       "finderUnreachable": "未能从 Kiln 资源 API 获取生物生成点、植物、矿石和宝箱掉落数据。请检查网络连接，然后重试。",

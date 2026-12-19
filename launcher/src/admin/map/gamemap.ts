@@ -1,7 +1,8 @@
 // The admin map's relief layer and height read-out. The Leaflet layer and `Height` build on gamemap.js from the
 // Enshrouded Interactive Map (https://github.com/nicolasferreiraxn/Enshrouded-Interactive-Map, MIT, Nicolas Ferreira);
 // the picture itself is Kiln's own, see reliefShader.ts.
-// Inputs (Keen Games data under assetsRoot() + "map/", made from the installed game; never committed):
+// Inputs (Keen Games data under assetsRoot() + "map/", made from the installed game, or the same files hosted at the
+// server's game build, AdminHost.mapArtRoot (artSource.ts); never committed):
 //   gpu/base.bin   1280x1280 uint16 base height (gzip)        height = base * 4096 + (detail - 0.5) * 255  [metres]
 //   gpu/d/x_y.webp 10x10 tiles of 1024x1024 detail height (R8)  tile x = west->east, y = south->north
 //   gpu/f/x_y.webp 10x10 tiles of 512x512 Shroud zones: R = depth inside the zone (saturates about 34 m in), G = zone level
@@ -91,8 +92,8 @@ function buildZonePyramid(gl: WebGL2RenderingContext, tex: WebGLTexture | null, 
   gl.deleteProgram(prog);
 }
 
-async function bitmap(url: string) {
-  const r = await fetch(url);
+async function bitmap(url: string, init?: RequestInit) {
+  const r = await fetch(url, init);
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return createImageBitmap(await r.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
 }
@@ -104,6 +105,8 @@ export const Height = {
   base: null as Float32Array | null,
   tiles: new Map<string, Tile>(),
   root: "",
+  /** how the root's files are fetched (hosted art: no cookies, no referrer) */
+  init: undefined as RequestInit | undefined,
   tileKey(x: number, z: number) {
     const u = x / WORLD, v = (WORLD - z) / WORLD;
     const tx = Math.min(N - 1, Math.max(0, Math.floor(u * N))), ty = Math.min(N - 1, Math.max(0, Math.floor(v * N)));
@@ -134,7 +137,7 @@ export const Height = {
       // eslint-disable-next-line prefer-const
       let tile!: Tile;
       tile = (async () => {
-        const img = await bitmap(`${this.root}gpu/d/${t.key}.webp`);
+        const img = await bitmap(`${this.root}gpu/d/${t.key}.webp`, this.init);
         const cv = new OffscreenCanvas(1024, 1024), cx = cv.getContext("2d", { willReadFrequently: true })!;
         cx.drawImage(img, 0, 0);
         const px = cx.getImageData(0, 0, 1024, 1024).data, out = new Uint8Array(1024 * 1024);
@@ -157,6 +160,8 @@ export const Height = {
 
 export interface GameMapOptions extends L.LayerOptions {
   root: string;
+  /** the fetches' options (hosted art: REMOTE_INIT) */
+  init?: RequestInit;
   isolineSpacing: number;
   playerFogLevel: number;
   showFog: boolean;
@@ -217,7 +222,10 @@ export class GameMapLayer extends L.Layer {
       if (!uc.has(n)) uc.set(n, gl.getUniformLocation(prog, n));
       return uc.get(n)!;
     };
+    // heights decoded from another root (the hosted art of another build, the local copy) are not this map's
+    if (Height.root !== this.options.root) Height.tiles.clear();
     Height.root = this.options.root;
+    Height.init = this.options.init;
     this.load()
       .then(() => {
         this.ready = true;
@@ -275,14 +283,14 @@ export class GameMapLayer extends L.Layer {
   }
 
   private async load() {
-    const gl = this.gl, root = this.options.root;
+    const gl = this.gl, root = this.options.root, init = this.options.init;
     let done = 0;
     const total = 2 + N * N * 2 + 2;
     const tick = () => this.options.onProgress?.(++done, total);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    const r = await fetch(`${root}gpu/base.bin`);
+    const r = await fetch(`${root}gpu/base.bin`, init);
     if (!r.ok || !r.body) throw new Error(`gpu/base.bin: ${r.status}`);
     tick();
     const raw = new Uint16Array(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
@@ -312,7 +320,7 @@ export class GameMapLayer extends L.Layer {
       const worker = async () => {
         while (next < jobs.length) {
           const [x, y] = jobs[next++];
-          const img = await bitmap(`${root}gpu/${dir}/${x}_${y}.webp`);
+          const img = await bitmap(`${root}gpu/${dir}/${x}_${y}.webp`, init);
           gl.activeTexture(gl.TEXTURE0 + unit);
           gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
           gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, (N - 1 - y) * N + x, size, size, 1, fmt, gl.UNSIGNED_BYTE, img);

@@ -61,6 +61,11 @@ export const launcherAdminHost: AdminHost = {
    *  plain browser, the Playwright tests) never reaches the network. */
   mapFinderRoot: () => (isTauri() ? `${ASSET_API}map-finder/latest/` : undefined),
   mapFinderIconsRoot: () => (isTauri() ? `${ASSET_API}map-finder-icons/latest/` : undefined),
+  /** the map's own art (relief, tiles, marker icons, markers), hosted: only for a launcher without the game (its Game
+   *  art says canExtract: false), which makes none itself; with the game the launcher makes its own and the Map page
+   *  waits for it (0.2.0-dev.33.18). `latest`: the launcher does not know a remote server's data build. Only in the app,
+   *  as above. */
+  mapArtRoot: () => (isTauri() ? `${ASSET_API}map-art/latest/` : undefined),
   useArtStatus: () => useAssetsStatus().data?.admin,
   /** the launcher's own words for a map without art (its Game art prepares it) */
   useMapNoArt: () => undefined,

@@ -1157,6 +1157,8 @@
       "markersOn": "Włączone znaczniki: {shown} z {total} · oznaczone jako znalezione: {found}. Kliknij znacznik, aby oznaczyć go jako znaleziony.",
       "sourceGame": "Znaczniki z danych twojej gry.",
       "sourceGameBuild": "Znaczniki z danych twojej gry (wersja {build}).",
+      "sourceApiBuild": "Grafika mapy i znaczniki z API zasobów Kiln (wersja gry {build}).",
+      "artFallback": "Brak jeszcze grafiki mapy dla wersji gry tego serwera ({wanted}): pokazano wersję {build}.",
       "sourceCopy": "Znaczniki z lokalnej kopii (znaczniki z gry powstaną, gdy launcher przygotuje grafiki mapy).",
       "finderMissing": "Dane wyszukiwarki (miejsca stworów, rośliny, ruda, łupy ze skrzyń) nie są jeszcze wyciągnięte z gry; bez ich lokalnej kopii karta Szukaj pozostaje pusta.",
       "finderUnreachable": "Dane wyszukiwarki (miejsca stworów, rośliny, ruda, łupy ze skrzyń) nie dotarły z API zasobów Kiln. Sprawdź połączenie i spróbuj ponownie.",
