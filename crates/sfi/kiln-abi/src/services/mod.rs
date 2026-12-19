@@ -15,6 +15,7 @@ pub mod kiln_build;
 pub mod kiln_camera;
 pub mod kiln_capacity;
 pub mod kiln_caps;
+pub mod kiln_character_editor;
 pub mod kiln_chat;
 pub mod kiln_chat_commands;
 pub mod kiln_client;

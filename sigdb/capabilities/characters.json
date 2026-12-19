@@ -20,7 +20,7 @@
           "kiln.players"
         ],
         "literals": [
-          "native/services/characters/characters.cpp:107 player slot = record handle & 0x3F"
+          "native/services/characters/characters.cpp:108 player slot = record handle & 0x3F"
         ]
       },
       "api": [
@@ -28,8 +28,8 @@
         "kiln.characters.by_slot"
       ],
       "evidence": [
-        "native/services/characters/characters.cpp:209-211",
-        "native/services/characters/characters.cpp:78-117"
+        "native/services/characters/characters.cpp:210-212",
+        "native/services/characters/characters.cpp:79-118"
       ],
       "confidence": "checked",
       "note": "kiln.items' items.storage also reads characters/rec.character (storage.cpp:1840); that use is under items.storage."
@@ -196,7 +196,7 @@
           "kiln.players"
         ],
         "literals": [
-          "native/services/characters/characters.cpp:107 player slot = record handle & 0x3F"
+          "native/services/characters/characters.cpp:108 player slot = record handle & 0x3F"
         ]
       },
       "api": [
@@ -206,8 +206,8 @@
         "kiln.characters.by_slot"
       ],
       "evidence": [
-        "native/services/characters/characters.cpp:199-226",
-        "native/services/characters/characters.cpp:78-117"
+        "native/services/characters/characters.cpp:200-227",
+        "native/services/characters/characters.cpp:79-118"
       ],
       "confidence": "checked",
       "note": "Copies each player record's CharacterId each Pre (SEH-guarded reads); simulate() only edits Kiln's own snapshot (env KILN_CHARACTERS_SIMULATE)."

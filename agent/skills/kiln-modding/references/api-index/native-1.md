@@ -274,17 +274,17 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_caps.h `KilnCapsApi.generation` @56 `0.2.1` — Counts the changes a reader can see, from 1.
 
 ## services/kiln_character_editor.h — service `kiln.character_editor`
-### KilnCharacterEditorApi
-- kiln_character_editor.h `KilnCharacterEditorApi.status` `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.state` `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.set_tab` `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.remove_tab` `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.clear_owner` `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.set_preview` `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.set_draft` `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.supply_image` `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.release_image` `upcoming`
-- kiln_character_editor.h `KilnCharacterEditorApi.poll_events` `upcoming`
+### KilnCharacterEditorApi — 88 bytes
+- kiln_character_editor.h `KilnCharacterEditorApi.status` @8 `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.state` @16 `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_tab` @24 `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.remove_tab` @32 `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.clear_owner` @40 `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_preview` @48 `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_draft` @56 `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.supply_image` @64 `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.release_image` @72 `upcoming`
+- kiln_character_editor.h `KilnCharacterEditorApi.poll_events` @80 `upcoming`
 
 ## services/kiln_chat.h — service `kiln.chat`
 ### KilnChatApi — 112 bytes
