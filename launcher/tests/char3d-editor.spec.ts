@@ -258,6 +258,27 @@ test("making the art: Cancel stops it and the stand-in offers it again; a failur
   await drawing(page);
 });
 
+test("art the launcher has but can't read (its index gone): the stand-in offers to make it again, and then it draws", async ({ page }) => {
+  const art = drawableArt();
+  const index = art.files.get("index.json")!;
+  art.files.delete("index.json");
+  await serveArt(page, art);
+  await openEditor(page, "charArt=ready");
+  await appearance(page).click();
+  await expect(view(page)).toHaveAttribute("data-renderer", "placeholder", { timeout: 30000 });
+  await expect(note(page)).toContainText("The 3D character is not made from your game yet.", { timeout: 30000 });
+  await expect(view(page).locator(".ke-lv-svg")).toHaveCount(1);
+  // made again (the mock's extraction); this time its index is there
+  art.files.set("index.json", index);
+  await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "remake" }));
+  await note(page).getByRole("button", { name: "Make it now" }).click();
+  await expect(view(page)).toHaveAttribute("data-preview", "updating");
+  await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("remake"); });
+  await expect(view(page)).toHaveAttribute("data-preview", "ready", { timeout: 15000 });
+  await drawing(page);
+  await expect(note(page)).toHaveCount(0);
+});
+
 test("the automatic Game art makes the character art on its own (the desktop app's GameArtAuto), never while the game runs", async ({ page }) => {
   await serveArt(page);
   await page.addInitScript(() => localStorage.setItem("kiln.mock.gameArtAuto", "1"));

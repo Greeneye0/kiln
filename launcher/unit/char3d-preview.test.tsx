@@ -14,7 +14,7 @@ import type { SettingsCtx } from "../src/pages/settings/model";
 import { SettingsViewProvider, type SettingsView } from "../src/pages/settings/parts";
 import { ArtGroup } from "../src/pages/settings/sections/Advanced";
 // @ts-ignore: browser module
-import { FAIL_LINES, PREVIEW_LINES, failLine, modFallback, previewState } from "../src/editor/kiln/char3d/preview-state.js";
+import { FAIL_LINES, PREVIEW_LINES, failAction, failLine, modFallback, previewState } from "../src/editor/kiln/char3d/preview-state.js";
 // @ts-ignore: browser module
 import { settleTiming, slowBc } from "../src/editor/kiln/char3d/glprobe.js";
 // @ts-ignore: browser module
@@ -70,6 +70,10 @@ test("a failure of the view says why, by its code", () => {
   expect(failLine(Object.assign(new Error("x"), { code: "undrawable" }))).toBe("editor.look.preview.undrawable");
   expect(failLine(new Error("no code"))).toBe("editor.look.preview.loadFailed");
   expect(failLine(undefined)).toBe("editor.look.preview.loadFailed");
+  // its button: the art's files unreadable -> make the art again (mounting again would read the same); else mount again
+  expect(failAction(Object.assign(new Error("x"), { code: "no-art" }))).toBe("prepare");
+  for (const code of ["context-lost", "no-webgl", "undrawable", "load", undefined]) expect(failAction(Object.assign(new Error("x"), { code }))).toBe("again");
+  expect(failAction(undefined)).toBe("again");
 });
 
 test("a mod look the view can't draw is said: from the resolved look's fallbacks or the view's reports", () => {

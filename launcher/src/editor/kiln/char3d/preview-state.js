@@ -60,6 +60,9 @@ export const FAIL_LINES = {
   load: 'editor.look.preview.loadFailed',
 };
 export const failLine = (error) => FAIL_LINES[error?.code] ?? 'editor.look.preview.loadFailed';
+/** Its button: 'prepare' (make the art again) when the art's files could not be read although the launcher has art
+ *  (index.json gone or unreadable: mounting again reads the same), else 'again' (mount the view again). */
+export const failAction = (error) => (error?.code === 'no-art' ? 'prepare' : 'again');
 
 /** Whether a resolved look (look-parts.js `model`) or the view's reports name a mod look drawn as the game's instead. */
 export function modFallback(model, reports = []) {

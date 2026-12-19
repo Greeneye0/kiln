@@ -65,7 +65,8 @@
 //     textures, render targets, the context: three's renderer.dispose() and forceContextLoss()).
 //   A throw from any call, or ctx.fail(error) (a load that failed later, a lost WebGL context), disposes the renderer and
 //   brings the stand-in back for that viewport (onRenderer('placeholder')); the error goes to the console, and its `code`
-//   picks the sentence under the stand-in (preview-state.js FAIL_LINES), with "Try again" (mount again). ctx.waiting()
+//   picks the sentence under the stand-in (preview-state.js FAIL_LINES), with "Try again" (mount again), or "Make it
+//   now" when the art's own files could not be read (failAction: 'no-art' makes the art again). ctx.waiting()
 //   brings the stand-in back while the renderer can't show a frame for a while (a lost WebGL context it may get back);
 //   the next ctx.ready() hides it again. ctx.report(reports) lists the parts drawn as the game's instead: a mod's part
 //   among them (or a mod look in model.fallbacks) adds the "mod look can't be shown" sentence.
@@ -74,7 +75,7 @@ import React from 'react';
 import { t, useLanguage } from '../../i18n';
 import { ASSET_BASE } from '../src/platform.js';
 import { loadLookData, lookData, resolveModel, subscribeLookData } from './look-parts.js';
-import { failLine, modFallback } from './char3d/preview-state.js';
+import { failAction, failLine, modFallback } from './char3d/preview-state.js';
 
 let renderers = [];
 const listeners = new Set();
@@ -395,7 +396,7 @@ export function LookViewport({ look, base = null, mods = NO_MODS, colors, styles
   const shown = !!live && ready === live;
   // the one sentence: the status's (no art, the game running ...), else the failure's, else a mod look the view can't draw
   const notice = status.line ? { line: status.line, action: status.action, progress: status.progress }
-    : broke ? { line: failLine(broke.error), action: 'again' }
+    : broke ? { line: failLine(broke.error), action: failAction(broke.error) }
       : shown && modFallback(model, reports ?? []) ? { line: 'editor.look.preview.modPart', action: null }
         : live && waiting === live ? { line: 'editor.look.preview.restoring', action: null }
           : null;
