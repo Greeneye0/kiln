@@ -10,14 +10,24 @@
 // the page is told the editor's art is there (one tiny stand-in image), so the dev server's "run the fetch script" line,
 // which no built launcher shows, stays out of the pictures.
 // Names: <screen>-<look>-<state>[-hero].png; zoom-<look>-*.png at 200% (the launcher's smallest layout, 1024x640 CSS px).
-import { expect, test, type Page } from "@playwright/test";
+// The 3D character (dev33 char3d): without KILN_LOOK_CHAR_ART the views keep their stand-in (no character art yet,
+// "Make it now"), and `states-*` shoot every other state of the view over the synthetic cube-man art
+// (tests/char3d/drawable.ts), `lang-<tag>-*` a few of them in German and Japanese. KILN_LOOK_CHAR_ART: a character art
+// folder made by the launcher from a game (kiln_manage::gameart character, `character-assets/`, PC only, never
+// committed): every screen draws the 3D character from it, and `real-<look>-p<NN>` pick a few creator presets.
+import { expect, test, type Browser, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join, normalize } from "node:path";
+import config from "../playwright.config";
+import { artFile, drawableArt } from "./char3d/drawable";
 
 const DIR = process.env.KILN_LOOK_SHOTS;
 const ART = process.env.KILN_LOOK_ART;
+const CHAR = process.env.KILN_LOOK_CHAR_ART;
 test.skip(!DIR, "a capture run only: set KILN_LOOK_SHOTS to a folder");
-test.describe.configure({ mode: "parallel", retries: 1 });
+test.describe.configure({ mode: "parallel", retries: 1, timeout: CHAR ? 600_000 : 180_000 });
+// WebGL in headless Chromium (SwiftShader), as the char3d specs draw
+test.use({ launchOptions: { executablePath: config.use?.launchOptions?.executablePath, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] } });
 
 type Look = "hd" | "classic";
 const LOOKS: Look[] = ["hd", "classic"];
@@ -37,22 +47,58 @@ const TABS = ["body", "skin", "hair", "hairColor", "beard", "beardColor", "eyes"
 
 // a 1x1 PNG: the editor's "is there Game art" probe (platform.js assetsPresent) answers yes
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+/** Answers /assets-local/<prefix>/ from a folder (never outside it). */
+async function serveFolder(page: Page, prefix: string, root: string) {
+  await page.route(`**/assets-local/${prefix}/**`, (route) => {
+    const rel = decodeURIComponent(new URL(route.request().url()).pathname.replace(new RegExp(`^/assets-local/${prefix}/`), ""));
+    const path = normalize(join(root, rel));
+    if (!path.startsWith(normalize(root)) || !existsSync(path) || !statSync(path).isFile()) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({ path });
+  });
+}
 async function art(page: Page) {
+  if (CHAR) await serveFolder(page, "character", CHAR);
   if (!ART) {
     await page.route("**/assets-local/editor/ui/tinted/tab_mark.webp", (route) => route.fulfill({ status: 200, contentType: "image/png", body: PIXEL }));
     return;
   }
-  await page.route("**/assets-local/editor/**", (route) => {
-    const rel = decodeURIComponent(new URL(route.request().url()).pathname.replace(/^\/assets-local\/editor\//, ""));
-    const path = normalize(join(ART, rel));
-    if (!path.startsWith(normalize(ART)) || !existsSync(path) || !statSync(path).isFile()) return route.fulfill({ status: 404, body: "" });
-    return route.fulfill({ path });
+  await serveFolder(page, "editor", ART);
+}
+/** The synthetic character art (the cube-man) at the mock's character art address: the states that draw. */
+async function synthetic(page: Page) {
+  const a = drawableArt();
+  await page.route("**/assets-local/character/**", (route) => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname).replace(/^.*\/assets-local\/character\//, "");
+    const f = artFile(a, path);
+    return f ? route.fulfill({ status: 200, body: f.body, contentType: f.type }) : route.fulfill({ status: 404, body: "" });
   });
+}
+type Host = HTMLElement & { __char3d?: { debug: { drawn: () => Promise<void>; stats: () => { glide: unknown } } } };
+/** Every 3D view on the page that should draw has drawn its last look and ended its camera glide. */
+async function views3d(page: Page) {
+  const ready = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="look-viewport"]')].every((v) => {
+    const el = v as HTMLElement;
+    const state = el.dataset.preview ?? "";
+    if (!["ready", "outdated", "updating", "remaking"].includes(state)) return true;
+    const host = el.querySelector(".ke-lv-host") as Host | null;
+    return el.dataset.renderer === "character-3d" && !!host?.__char3d?.debug && !el.querySelector(".ke-lv-svg");
+  }));
+  await expect.poll(ready, { timeout: CHAR ? 120_000 : 30_000 }).toBe(true).catch(() => {});
+  await page.evaluate(async () => {
+    for (const h of [...document.querySelectorAll(".ke-lv-host")] as Host[]) {
+      const d = h.__char3d?.debug;
+      if (!d) continue;
+      await Promise.race([d.drawn(), new Promise((r) => setTimeout(r, 60_000))]);
+      for (let i = 0; i < 200 && d.stats().glide; i++) await new Promise((r) => setTimeout(r, 50));
+    }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }).catch(() => {});
 }
 async function settle(page: Page) {
   await page.evaluate(() => document.fonts.ready);
   // the pictures of the open tab loaded (or fallen back to their stand-ins)
   await page.waitForFunction(() => [...document.querySelectorAll("img")].every((i) => i.complete), null, { timeout: 10_000 }).catch(() => {});
+  await views3d(page);
   await page.waitForTimeout(600);
 }
 async function shot(page: Page, name: string) {
@@ -67,7 +113,7 @@ async function hero(page: Page, name: string) {
   await page.setViewportSize(SIZE);
   await settle(page);
 }
-const lookParam = (look: Look) => `look=${look === "hd" ? "new" : "classic"}`;
+const lookParam = (look: Look) => `look=${look === "hd" ? "new" : "classic"}${CHAR ? "&charArt=ready" : ""}`;
 const lookTab = (page: Page, id: string) => page.locator(`[data-look-tab="${id}"]`).first();
 
 // ---------------------------------------------------------------- the save editor
@@ -143,6 +189,8 @@ for (const look of LOOKS) {
     await page.evaluate(() => (window as unknown as W).editorSession.discard?.());
     await switchTo(page, "Mordred");
     await tab(page).click();
+    // the view stays off for the 3 s exit grace after the game stops (shell/gameActive.ts GAME_EXIT_GRACE_MS)
+    await expect(viewport(page)).not.toHaveAttribute("data-preview", "game", { timeout: 15_000 });
     await shot(page, `editor-${look}-readonly`);
   });
 
@@ -257,3 +305,154 @@ test.describe("200% zoom", () => {
     });
   }
 });
+
+// ---------------------------------------------------------------- the 3D view's states (mock; the synthetic art where it draws)
+
+const viewport = (page: Page) => page.getByTestId("look-viewport").first();
+const note = (page: Page) => page.getByTestId("look-viewport-note").first();
+type Mock = W["__kilnMock"] & { holdTasks: (kind: string, hold: { gate: string; fail?: string } | null) => void; openGate: (name: string) => void };
+const mock = (page: Page, f: (m: Mock) => void) => page.evaluate(`(${f.toString()})(window.__kilnMock)`);
+async function openStates(page: Page, look: Look | "deck", query: string) {
+  await art(page);
+  if (look === "deck") {
+    await page.setViewportSize(DECK);
+    await page.goto(`/?ui=deck${CHAR ? "&charArt=ready" : ""}&${query}#/deck/editor`);
+    await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 20_000 });
+    await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
+    await page.locator('[data-deck-id="ed-tab-look"]').click();
+  } else {
+    await page.goto(`/?${lookParam(look)}&${query}#/editor`);
+    await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 20_000 });
+    await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
+    await tab(page).click();
+  }
+}
+const state = (page: Page, s: string) => expect(viewport(page)).toHaveAttribute("data-preview", s, { timeout: 30_000 });
+
+for (const look of [...LOOKS, "deck"] as const) {
+  test(`3D view states ${look}: no art, making it, failed, outdated, updating, no client, software, no WebGL, the game running`, async ({ page }) => {
+    test.skip(!!CHAR, "mock states only (the real art's run shoots the character itself)");
+    await synthetic(page);
+    // no art yet: Make it now; then making it (held at the mock's gate: the progress bar and Cancel)
+    await openStates(page, look, "charArt=missing");
+    await state(page, "missing");
+    await shot(page, `states-${look}-missing`);
+    await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "make" }));
+    await note(page).getByRole("button").click();
+    await state(page, "extracting");
+    await expect(note(page).getByRole("progressbar")).toBeVisible();
+    await shot(page, `states-${look}-extracting`);
+    if (look !== "deck") await hero(page, `states-${look}-extracting`);
+    // a failure: Try again
+    await note(page).getByRole("button").click();
+    await state(page, "missing");
+    await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("make"); });
+    await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "fail", fail: "The game's archive could not be read." }));
+    await note(page).getByRole("button").click();
+    await state(page, "extracting");
+    await mock(page, (m) => m.openGate("fail"));
+    await state(page, "failed");
+    await shot(page, `states-${look}-failed`);
+    await mock(page, (m) => m.holdTasks("app_assets_import", null));
+    // outdated art still draws (the cube-man here), with Update it; updating keeps drawing the old art
+    await openStates(page, look, "charArt=outdated");
+    await state(page, "outdated");
+    await shot(page, `states-${look}-outdated`);
+    await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "update" }));
+    await note(page).getByRole("button").click();
+    await state(page, "updating");
+    await shot(page, `states-${look}-updating`);
+    await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("update"); });
+    await state(page, "ready");
+    await shot(page, `states-${look}-ready-synthetic`);
+    // the game running: the view is off
+    await mock(page, (m) => m.externalStart("client-steam"));
+    await state(page, "game");
+    await shot(page, `states-${look}-game`);
+    await mock(page, (m) => m.stopGame());
+    // no client, the launcher drawing without the GPU, a window without WebGL
+    await openStates(page, look, "charArt=none");
+    await state(page, "no-client");
+    await shot(page, `states-${look}-noclient`);
+    await openStates(page, look, "charArt=ready&render=software");
+    await state(page, "software");
+    await shot(page, `states-${look}-software`);
+    await openStates(page, look, "charArt=ready&webgl=0");
+    await state(page, "no-webgl");
+    await shot(page, `states-${look}-nowebgl`);
+  });
+}
+
+// ---------------------------------------------------------------- the real character art: a few creator presets (PC only)
+
+// 01 light-skinned man (Aldric), 02 woman, 03 dark-skinned man, 07 hair + full beard, 12 dark-skinned woman (bald),
+// 19 / 21 / 23 the warm-lit short-hair men whose hair top lane 6 found too cool (OWNER-LOOK.md)
+const PRESETS = [1, 2, 3, 7, 12, 19, 21, 23];
+for (const look of [...LOOKS, "deck"] as const) {
+  test(`real art ${look}: creator presets`, async ({ page }) => {
+    test.skip(!CHAR, "real character art only (KILN_LOOK_CHAR_ART)");
+    await openStates(page, look, "");
+    for (const n of PRESETS) {
+      const nn = String(n).padStart(2, "0");
+      if (look === "deck") await page.locator('.deck-editor [data-deck-id^="look-preset-"]').nth(n - 1).click();
+      else await page.locator('.ke-lg[data-look-field="preset"]').first().getByRole("button", { name: `Preset ${nn}`, exact: true }).click();
+      await shot(page, `real-${look}-p${nn}`);
+      if (look === "hd" && [7, 19, 21, 23].includes(n)) {
+        await lookTab(page, "hair").click();
+        await shot(page, `real-${look}-p${nn}-head`);
+        await viewport(page).screenshot({ path: join(DIR!, `real-${look}-p${nn}-head-crop.png`) });
+        await lookTab(page, "body").click();
+      }
+    }
+  });
+}
+
+// ---------------------------------------------------------------- the new texts in German and Japanese (mock)
+
+async function pageIn(browser: Browser, tag: string, viewport = SIZE) {
+  const context = await browser.newContext({ locale: tag, viewport });
+  const page = await context.newPage();
+  await page.addInitScript((l) => Object.defineProperty(navigator, "languages", { get: () => [l] }), tag);
+  return page;
+}
+const APPEARANCE: Record<string, string> = { de: "Aussehen", ja: "外見" };  // editor.tabs.appearance
+for (const tag of ["de", "ja"]) {
+  test(`language ${tag}: the 3D view's sentences and buttons`, async ({ browser }) => {
+    test.skip(!!CHAR, "mock only");
+    const page = await pageIn(browser, tag);
+    await synthetic(page);
+    await art(page);
+    const open = async (query: string, deck = false) => {
+      if (deck) {
+        await page.setViewportSize(DECK);
+        await page.goto(`/?ui=deck&look=new&${query}#/deck/editor`);
+        await expect(page.locator(".dke-name")).toContainText("Aldric", { timeout: 20_000 });
+        await page.locator('[data-deck-id="ed-tab-look"]').click();
+      } else {
+        await page.setViewportSize(SIZE);
+        await page.goto(`/?look=new&${query}#/editor`);
+        await expect(page.locator(".k-page-title")).toContainText("Aldric", { timeout: 20_000 });
+        await page.getByRole("tab", { name: APPEARANCE[tag], exact: true }).click();
+      }
+      await page.waitForFunction(() => !!(window as unknown as Partial<W>).__kilnMock);
+      await expect(viewport(page)).toBeVisible({ timeout: 20_000 });
+    };
+    await open("charArt=missing");
+    await state(page, "missing");
+    await shot(page, `lang-${tag}-missing`);
+    await mock(page, (m) => m.holdTasks("app_assets_import", { gate: "make" }));
+    await note(page).getByRole("button").click();
+    await state(page, "extracting");
+    await shot(page, `lang-${tag}-extracting`);
+    await open("charArt=outdated");
+    await state(page, "outdated");
+    await shot(page, `lang-${tag}-outdated`);
+    await open("charArt=ready&render=software");
+    await state(page, "software");
+    await shot(page, `lang-${tag}-software`);
+    await open("charArt=missing", true);
+    await state(page, "missing");
+    await shot(page, `lang-${tag}-deck-missing`);
+    await page.context().close();
+  });
+}
