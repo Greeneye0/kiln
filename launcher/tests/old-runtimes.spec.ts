@@ -1,7 +1,7 @@
 // Runtime's "Remove old runtimes" (src-tauri/src/pair.rs old_runtimes / remove_old over kiln_manage::runtime_cleanup):
 // the button with its size, the dialog whose total follows the ticks, the reasons of what stays, a file another program
 // holds, a server that cannot be read, and the Nexus Mods build's words. All of it in both looks (Classic Hearth, Hearth Dusk).
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { OldRuntime } from "../src/api/commands";
@@ -84,9 +84,10 @@ for (const look of ["classic", "new"] as const) {
     const [head, first] = [await kept.getByTestId("old-runtimes-stay").boundingBox(), await kept.locator(".k-list-item").first().boundingBox()];
     expect(first!.y - (head!.y + head!.height)).toBeGreaterThanOrEqual(8);
     await expect(kept.locator("input")).toHaveCount(0);
-    // in line with the rows above, where the tick is
-    const left = async (l: Locator) => (await l.locator(".k-mono").first().boundingBox())!.x;
-    expect(Math.abs(await left(kept.locator(".k-list-item").first()) - await left(offered(page).first()))).toBeLessThan(1);
+    // in line with the rows above, where the tick is. Both in one frame: the dialog scales in as it opens (k-pop)
+    const [keptX, offeredX] = await dialog(page).evaluate((d) => ["old-runtimes-kept", "old-runtimes-offered"]
+      .map((id) => d.querySelector(`[data-testid="${id}"] .k-list-item .k-mono`)!.getBoundingClientRect().left));
+    expect(Math.abs(keptX - offeredX)).toBeLessThan(1);
     await expect(remove(page)).toHaveText("Remove 3 runtimes (421 MB)");
     if (process.env.SHOTS !== "0") {
       mkdirSync(SHOTS, { recursive: true });
