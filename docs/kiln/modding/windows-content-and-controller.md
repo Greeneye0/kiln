@@ -84,10 +84,10 @@ kiln.Input.FocusLost();                          // Kiln's release: got[^1].Rese
 
 ## Mod content on Windows 11
 
-Nothing changes for mods. `Assets.AddBlob`, `Assets.OverrideBlob` and assets.json work as before. With
-the default `"assets": {"ioRing": "auto"}` in kiln.json (since 0.2.0-dev.33.20; opt-in through `"disk"` from 0.2.0-dev.33.3),
-Kiln writes each blob to a fresh range in one file, reads it back, and only then lists it for the game's Windows 11 I/O
-ring. A failed initial file setup falls back to serving the container from memory, as `auto` did before. After setup,
-a failed write refuses the registration with `KilnUnavailableException`. Registrations made before the queue
-exists still depend on the game opening the file. `Capabilities.Is("assets.disk_container")` says whether this
+Keep using `Assets.AddBlob`, `Assets.OverrideBlob` and assets.json. Since 0.2.0-dev.33.20 the Windows 11
+default `"assets": {"ioRing": "auto"}` requests the same file as `"disk"`. Kiln writes each blob to its own
+range and reads it back before listing it. If setup fails, Kiln uses memory when it expects mod files.
+If the game later refuses the queue or fails to open the file, restart with `"ioRing": "off"` to force memory.
+Once the file is in use, a failed write refuses that registration with `KilnUnavailableException`.
+Registrations before queue creation still depend on the game opening the file. `Capabilities.Is("assets.disk_container")` says whether this
 start uses the file.

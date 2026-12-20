@@ -485,57 +485,38 @@ never drawn from the model at run time. So a mod that changes a model ships the 
 
 ### The game's I/O ring (0.2.0-dev.32.37)
 
-On Windows 11, Kiln now keeps the game’s I/O ring enabled by default unless it needs to check or serve mod files.
-The game normally reads its containers through the ring. Kiln can answer reads of its own container only through
-the game's `ReadFile` and completion-port imports. When Kiln needs to serve files, it hides `QueryIoRingCapabilities`
-and other `*IoRing*` names from the game. The game then uses its `ReadFile` and IOCP queue, as it does with
-`--disable-ioring` (`native/services/assets/ioring_gate.h`, KR-KZRX).
+Since 0.2.0-dev.33.20 the Windows 11 client uses the [disk container](windows-content-and-controller.md#the-disk-container-assetsdisk_container)
+by default. Kiln writes mod files into one file the game's I/O ring reads directly. Mods can add files after the
+game opens it. The game can also load mod files from Kiln's memory through its `ReadFile` and completion-port queue.
 
-- **When.** Once per start, when the game makes its resource IO queue (its first I/O ring lookup or the kfc queue's
-  `AsyncIoCreate`, whichever comes first). Kiln's boot is done by then: assets.json blobs, icons and retextures (queued
-  or registered), kiln.vfx's cook, boot content definitions, and kiln.worldtables' read of the mods' materials
-  (`KilnWorldTablesApi.defined_count`, appended in 0.2.0-dev.32.37: what kiln.surfaces will serve after the merge).
-- **Only where there is a ring to keep.** A server (it draws nothing), Windows 10, Wine/Proton (no I/O ring API, or
-  `QueryIoRingCapabilities` fails) and a game started with `--disable-ioring` read through the queue Kiln serves anyway:
-  Kiln's container always joins that queue, even with `"on"`.
-- **New mods and changes of version.** A managed mod registers its icons and blobs in `OnLoad`, after the game picks
-  its queue. Kiln remembers the last version it saw for each mod. With `auto`, it serves files the first time it sees
-  a mod or a change of version, even if you switch back to an older version. It learns which files the mod needs
-  on that start. On the first start of 0.2.0-dev.32.37 every mod is new.
-- **Remembered mods.** Every registration of a blob, icon or retexture notes its mod in `kiln/state/ioring-mods.json`
-  (`{"format": 1, "mods": [...], "seen": ["id@version", ...]}`, at most 512 mods and 2048 versions; per game folder,
-  shared by every profile). A remembered mod counts while it is in this start's load order (an EMF mod as `emf:<id>`); a
-  mod of another hosted loader (`eml:`, `greeneye:`, ...) is not in kiln.profile, so it counts while it is remembered. A
-  mod that changes version loses its entry and gets it back if it registers files. A missing, unreadable or
-  odd file reads as nothing: every mod is new and the start serves files as before. The file is replaced whole (a
-  temporary file of the process's own, then a move); two game processes on one folder: the last one's state wins.
-  Deleting it is safe.
-- **`auto`** (since 0.2.0-dev.33.20) first uses the [disk container](windows-content-and-controller.md#the-disk-container-assetsdisk_container)
-  on a Windows 11 client: the game keeps its ring and reads Kiln's container from a real file. Where that file cannot be
-  admitted (the `I/O ring decision` line says why), and before 0.2.0-dev.33.20, `auto` hides the ring when anyone serves,
-  a loaded remembered mod did, or a mod is new or updated; otherwise the game keeps its ring and Kiln's container stays
-  out of the queue (`async IO queue: N game container(s), Kiln's left out`). Where the game has a ring, `off` always hides it (Kiln's container from memory, the way back from the disk container)
-  and `on` keeps it (a warning names the mods with files). In kiln.json use `"assets": {"ioRing": ...}`.
-  `KILN_IORING` wins ([client.md](../client.md#kilnjson-per-side)).
-- **Late files.** A registration after the game kept its ring (a mod that registers files only some starts, or under
-  `"on"`) returns `KILN_OK` as before (no managed exception), is remembered, and logs one WARN per mod
-  (`... they do not show this session (its new items keep their base item's icon); restart the game and they load`).
-  Until the restart the start is the same as one whose queue refused Kiln's container: blob overrides keep the game's
-  bytes, and a mod's new blob is not in the game's content map. Icons go to `KILN_ICON_FAILED` at the UI cache's refill
-  instead of `SERVED`, so kiln.content's items and kiln.skills' nodes keep their base icons.
-- **Server-pushed content** (content sync at join) registers no blobs: an item's icon is a file of a mod the client
-  has, so it is that mod's, learned as above.
-- **Kiln's own icons** (the null item's "Missing mod item", registered by kiln.content on every client start) need no
-  serving: an owner of a Kiln service is Kiln's own, not a mod's, so they are not counted and not remembered (kiln.vfx's
-  and kiln.surfaces' blobs, made for mods, count under the service's name). In a start that keeps the ring the null
-  item shows its base item's icon.
-- `assets status` shows `"ioRing": "hidden"`, `"game"` or `"undecided"` in its hooks object. kiln.log says the
-  decision once, in a line that starts `assets: I/O ring decision:` (`Kiln serves files for ...`, `new or updated mod(s)
-  this start ...`, `nothing for Kiln to serve this start`, `a server: ...`, the no-ring reason, or the `"off"`/`"on"`
-  line). That line is the one to read. The line at startup, `content reader hooked; I/O ring lookup hook installed,
-  decision pending`, only says the hook is in the game's `GetProcAddress` import: nothing is decided yet, and before
-  0.2.0-dev.33.4 it said the game was kept off the ring even when the start then kept the ring. If the hook could not be
-  installed it says so (`I/O ring lookup hook NOT installed`).
+- **Settings.** In kiln.json, `"assets": {"ioRing": "auto"}` and `"disk"` both request the disk container.
+  To load from memory, set `"ioRing": "off"` and restart. Kiln then hides the ring from the game. With `"on"` the game
+  keeps its ring without Kiln's container, so mod files can be missing. A valid `KILN_IORING` setting takes
+  precedence ([client.md](../client.md#kilnjson-per-side)). Dedicated servers, Windows 10, Wine/Proton and
+  `--disable-ioring` use the memory queue even with `"on"`.
+- **Timing.** Kiln decides once after boot, at the game's first I/O ring lookup or the content queue's `AsyncIoCreate`,
+  whichever comes first. By then Kiln knows about assets.json blobs, queued icons and textures, cooked effects,
+  boot content and the materials reported by `KilnWorldTablesApi.defined_count`. Managed mods can register more
+  files later in `OnLoad`.
+- **If file setup fails**, Kiln follows the rules that `"auto"` used before 0.2.0-dev.33.20. It switches to memory
+  when it already has files to serve, a loaded mod needed files before, or a mod is new or has changed version.
+  This includes a downgrade. Otherwise the game keeps the ring and leaves Kiln's container out of its queue.
+- **If the game refuses the queue or misses the file open**, the game has already chosen how to read. Kiln cannot
+  switch to memory until the next start. Check `assets.disk_container` for the reason and restart with `"off"`.
+- **Remembered mods.** Kiln keeps up to 512 mod IDs and the last version seen for up to 2048 mods in
+  `kiln/state/ioring-mods.json`, shared by all profiles in the game folder. A version change clears the mod's
+  entry until it registers files again. EMF mods count as `emf:<id>` in the load order. Mods of other hosted
+  loaders absent from kiln.profile count while remembered. A missing or unreadable file makes every mod new.
+  Deleting it is safe. If two starts share one folder, the last write wins.
+- **Late files without a container.** When the game left Kiln's container out of the queue, registering a file still
+  returns `KILN_OK`. Kiln remembers the mod and warns once per mod. Overrides keep the game's bytes, new blobs stay
+  out of the content map and failed icons leave the base icon in place. Restart with `"auto"` or `"off"`.
+  Content sync at join adds no blobs. An item's icon comes from a mod on the client. Kiln's own “Missing mod item”
+  icon does not count toward the memory decision and keeps the base icon when the container is absent.
+- **Diagnostics.** `I/O ring lookup hook installed, decision pending` reports only the startup hook. Look for
+  `assets: I/O ring decision:` in kiln.log to see the choice and any setup failure. In `assets status`, the hooks
+  object shows `ioRing` as `undecided`, `hidden` or `game`. With `game`, check `diskContainer` and `diskOpen`.
+  Both are true when the game has opened Kiln's file and the queue is active.
 - **Another DLL in the same imports (0.2.0-dev.33.13).** Kiln serves its container through five KERNEL32 imports of the
   game exe (`CreateFileW`, `CreateIoCompletionPort`, `ReadFile`, `CloseHandle`, `GetProcAddress`). Just before the game
   makes its kfc queue, Kiln checks each again (`native/services/assets/iat_reassert.h`): Kiln's hook stays; Windows' own

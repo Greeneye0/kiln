@@ -177,16 +177,14 @@ section's value replaces the top-level one ([services/map.md](services/map.md#di
 [modding/cooking.md](modding/cooking.md)): `"warn"` (the default, `kCookedDefault` in `native/services/assets/cooktrust.h`)
 loads it with one warning per mod, `"local"` does not load it, `"any"` loads it (development servers); read by
 kiln.assets itself, with the same side sections.
-`"assets": {"ioRing": "auto"}` (0.2.0-dev.32.37) controls [file loading on Windows 11](services/assets.md#the-games-io-ring-020-dev3237).
-The default, `"auto"`, keeps the game's I/O ring and, since 0.2.0-dev.33.20, puts the mods' files (icons, textures,
-building materials or other assets) in a real file the ring reads itself ([the disk container](services/windows-content-and-controller.md#the-disk-container-assetsdisk_container);
-`"disk"` asks for the same). Where that file cannot be used, and before 0.2.0-dev.33.20, `"auto"` keeps the ring unless
-Kiln needs to serve a mod's files: it switches to ReadFile for a new mod or a change of version, even when you switch
-back, and Kiln then remembers which mods need it. With `"off"` Kiln always switches, as it did up to 0.2.0-dev.32.36:
-that is the way back from the disk container. With `"on"` the game keeps its ring, so files served by Kiln won't load.
-The log names the affected mods. Servers and games without an I/O ring (Windows 10, Wine/Proton or `--disable-ioring`)
-still load those files, even with `"on"`. Kiln reads this setting at the top level when the game first opens a file.
-`KILN_IORING=auto|off|on|disk` overrides it.
+`"assets": {"ioRing": "auto"}` controls [file loading on Windows 11](services/assets.md#the-games-io-ring-020-dev3237).
+Since 0.2.0-dev.33.20 the default `"auto"` and `"disk"` both ask the game to read mod icons, textures and models
+from [one file](services/windows-content-and-controller.md#the-disk-container-assetsdisk_container) using its I/O ring.
+If Kiln cannot prepare the file, it loads from memory when it expects a mod to need it. If content is missing,
+set `"ioRing": "off"` and restart to force loading from memory. With `"on"` the game keeps its ring without Kiln's
+file and mod content can be missing. Dedicated servers, Windows 10, Wine/Proton and games started with
+`--disable-ioring` use memory regardless. Kiln reads this top-level setting once, at the first ring lookup or
+when the game sets up its content queue. A valid `KILN_IORING` value (`auto`, `off`, `on` or `disk`) takes precedence.
 `"ui": {"chatHistory": true}`: Up/Down history in the game's chat field ([chat-history.md](chat-history.md)); off by
 default, read by kiln.ui at start (top level only), shown in the launcher's Settings.
 `"ui": {"chatCompletion": false}`: Tab completion of Kiln commands in the game's chat off
