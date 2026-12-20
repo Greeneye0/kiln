@@ -612,6 +612,39 @@ public sealed class PetsGateRequestTests : IDisposable
         AllAnsweredOnce(11, 12, 13);
     }
 
+    // the Gate gives a call up after 10 minutes (UNCERTAIN); the mod asks again with its request id: one request, one debit,
+    // and each ask is told what was taken, while it still runs and after it ended
+    [Fact]
+    public void A_paid_revive_asked_again_with_its_id_tells_the_same_cost_and_pays_once()
+    {
+        var pet = DownedPetOf(_a);
+        Served();
+        var id = Guid.NewGuid().ToString("D");
+        _costs.HeldCommit = new TaskCompletionSource<CostReceipt>();
+        Waiting.Enqueue(Batch(Taken(11, "revive", pet, new { requestId = id })));
+        for (var i = 0; i < 200 && _costs.Commits == 0; i++) Tick();
+        Assert.Equal(1, _costs.Commits);
+        Waiting.Enqueue(Batch(Taken(12, "revive", pet, new { requestId = id })));
+        Tick(3);
+        Assert.Empty(Answered);
+        _world.Faulty.Add("activate");   // paid, and the revive fails
+        _costs.HeldCommit.SetResult(new CostReceipt(new ItemId(77), 3, 3, true));
+        Tick(40);
+        _world.Faulty.Clear();
+        Waiting.Enqueue(Batch(Taken(13, "revive", pet, new { requestId = id })));
+        Tick(5);
+        foreach (var ticket in new ulong[] { 11, 12, 13 })
+        {
+            Assert.Equal(PetsNative.GateRefused, AnswerTo(ticket).Outcome);
+            Assert.StartsWith("gate:refused: ReviveFailedCostCommitted", AnswerTo(ticket).Reason);
+            var cost = Assert.Single(ReceiptTo(ticket).GetProperty("costs").EnumerateArray().ToArray());
+            Assert.Equal((3, "committed"), (cost.GetProperty("taken").GetInt32(), cost.GetProperty("state").GetString()));
+            Assert.Equal(ticket != 11, ReceiptTo(ticket).TryGetProperty("repeat", out _));
+        }
+        AllAnsweredOnce(11, 12, 13);
+        Assert.Equal((1, PetLife.Downed), (_costs.Commits, _roster.Get(pet)!.Life));
+    }
+
     [Theory]
     [InlineData(false, "committed")]
     [InlineData(true, "uncertain")]

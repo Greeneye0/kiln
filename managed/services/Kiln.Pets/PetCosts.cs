@@ -30,8 +30,8 @@ internal sealed class GamePetCosts : IPetCosts
     internal Func<ItemSelection, int, Guid, Task<CostReceipt>> Take { get; init; } = (s, n, id) => ItemCosts.AsService(() => ItemCosts.Take(s, n, id));
 
     /// <summary>The request id of a revive's debit: one per operation and world, so a repeat of the operation in the same
-    /// world is the same debit, and a request id used again in a later world never answers with an old world's receipt
-    /// (kiln.item_costs keeps a request id's receipt for the life of the process).</summary>
+    /// world is the same debit, and one used again in a later world of this process is another. kiln.item_costs keeps an id's
+    /// receipt with the world's save: after a restart the same request in that world finds the debit the save holds.</summary>
     internal static Guid RequestFor(Guid operation, ulong worldEpoch)
     {
         Span<byte> data = stackalloc byte[16 + 8 + 16];

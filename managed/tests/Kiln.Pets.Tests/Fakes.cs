@@ -20,6 +20,16 @@ internal sealed class FakeWorld : IPetWorld
     public readonly Dictionary<CharacterKey, PetOwner> Online = [];
     public readonly Dictionary<uint, FakeBody> Bodies = [];
     public readonly List<string> Log = [];
+    /// <summary>The calls that throw while they are named here, every time (a fault no request caused): poll, activate,
+    /// retire, health, ground, source, decor.</summary>
+    public readonly HashSet<string> Faulty = [];
+    public readonly Dictionary<string, int> Faults = [];
+    private void At(string call)
+    {
+        if (!Faulty.Contains(call)) return;
+        Faults[call] = Faults.GetValueOrDefault(call) + 1;
+        throw new NullReferenceException($"{call}, in the test");
+    }
     private uint _next = 2000;
     private ulong _sessions = 100;
     private ulong _gen;
@@ -77,6 +87,7 @@ internal sealed class FakeWorld : IPetWorld
 
     public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner)
     {
+        At("ground");
         if (DecorPartsSeconds >= 0 && (Decors.Any(Bodies.ContainsKey) || Now < _partsUntil)) return null;
         return GroundOn ? new WorldPosition(near.X + Math.Max(minRadius, 1), near.Y, near.Z) : null;
     }
@@ -94,6 +105,7 @@ internal sealed class FakeWorld : IPetWorld
 
     public PetBodyPoll Poll(PetBody body, double since, out string? reason)
     {
+        At("poll");
         reason = null;
         if (!Bodies.TryGetValue(body.Entity.Id.Value, out var b))
         {
@@ -117,6 +129,7 @@ internal sealed class FakeWorld : IPetWorld
 
     public bool Activate(PetBody body, out string? reason)
     {
+        At("activate");
         reason = null;
         if (ActivateFaults > 0 && ActivateFaults-- > 0) throw new NullReferenceException("in the test");
         Bodies[body.Entity.Id.Value].Active = true;
@@ -129,7 +142,11 @@ internal sealed class FakeWorld : IPetWorld
             : new PetBodyReading(false, 0, 0, false, false, default);
 
     public readonly Dictionary<CharacterKey, int> OwnerHp = [];
-    public int? OwnerHealth(PetOwner owner) => OwnerHp.TryGetValue(owner.Key, out var h) ? h : 100;
+    public int? OwnerHealth(PetOwner owner)
+    {
+        At("health");
+        return OwnerHp.TryGetValue(owner.Key, out var h) ? h : 100;
+    }
     public readonly Dictionary<uint, PetTargetInfo> Targets = [];
     public readonly List<List<(CharacterKey A, CharacterKey B)>> HostilitySyncs = [];
     public PetTargetInfo Classify(EntityRef target) => Targets.TryGetValue(target.Id.Value, out var t) ? t : default;
@@ -149,6 +166,7 @@ internal sealed class FakeWorld : IPetWorld
 
     public PetBody? CreateDecor(PetBodyRequest request, out string? reason)
     {
+        At("decor");
         reason = DecorRefusal;
         if (reason is not null) return null;
         var b = new FakeBody { Entity = _next++, Position = request.Position, Request = request };
@@ -172,6 +190,7 @@ internal sealed class FakeWorld : IPetWorld
 
     public bool RemoveSource(EntityRef creature)
     {
+        At("source");
         if (RemoveRefuses || !Sources.Remove(creature.Id.Value)) return false;
         Removed.Add(creature.Id.Value);
         return true;
@@ -179,6 +198,7 @@ internal sealed class FakeWorld : IPetWorld
 
     public bool Retire(PetBody body, PetChangeCause cause)
     {
+        At("retire");
         if (RetireRefuses) return false;
         if (DecorPartsSeconds >= 0 && Decors.Contains(body.Entity.Id.Value) && Bodies.ContainsKey(body.Entity.Id.Value)) _partsUntil = Now + DecorPartsSeconds;
         Bodies.Remove(body.Entity.Id.Value);

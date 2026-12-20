@@ -15,6 +15,7 @@ internal sealed class FakeCosts : IPetCosts
     public int Quotes, Commits;
     public Func<string?>? SecondQuote;
     public TaskCompletionSource<CostReceipt>? HeldCommit;
+    public Exception? CommitFault;
     public readonly List<Guid> Requests = [];
 
     public Task<string?> Quote(PetOwner owner, PetCostDefinition cost, ItemSelection? selection)
@@ -28,6 +29,7 @@ internal sealed class FakeCosts : IPetCosts
     {
         Commits++;
         Requests.Add(requestId);
+        if (CommitFault is { } fault) throw fault;
         if (HeldCommit is { } held) return held.Task;
         return Task.FromResult(new CostReceipt(cost.Item, cost.Count, CommitFails ? 0 : cost.Count, !CommitFails));
     }
