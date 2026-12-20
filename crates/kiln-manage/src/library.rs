@@ -2594,7 +2594,10 @@ pub(crate) fn commit_folder_with(dirs: &DataDirs, prepared: &Path, rec: ImportRe
         let loader_part = rec.loader_part.is_some() && old.loader_part.is_none();
         // and an entry imported before Kiln looked at the folders around it learns which side its drop packed it for
         let packaged = learned_packaged_for(old.source.as_ref(), rec.source.as_ref());
-        if game_folder || loader_part || packaged.is_some() {
+        // and a packaged mod (.kiln) an older launcher imported as a folder (KR-T6WX) learns its package: the same hash,
+        // so the same files, and these are the package's (validate_tree checked it above)
+        let package = crate::mod_package::payload(&rec).is_some() && crate::mod_package::payload(&old).is_none();
+        if game_folder || loader_part || packaged.is_some() || package {
             crate::durable::flush_contents(&folder)?;
             let source = match (packaged, &old.source) {
                 (Some(p), Some(s)) => Some(ImportSource { packaged_for: p, ..s.clone() }),
@@ -2604,6 +2607,8 @@ pub(crate) fn commit_folder_with(dirs: &DataDirs, prepared: &Path, rec: ImportRe
             let learned = ImportRecord {
                 game_folder: if game_folder { rec.game_folder.clone() } else { old.game_folder.clone() },
                 loader_part: if loader_part { rec.loader_part.clone() } else { old.loader_part.clone() },
+                file: if package { rec.file.clone() } else { old.file.clone() },
+                content_hash: if package { rec.content_hash.clone() } else { old.content_hash.clone() },
                 source,
                 ..old
             };
@@ -3438,7 +3443,13 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, base_real: &Path, from
                 _ => (None, None),
             };
             let version = if semverish(&version) { version.trim().to_string() } else { fallback_version(&version) };
-            let rec = ImportRecord { content_hash: None, format: 1, kind, id, version, hash, imported: now, source: Some(from.clone()), size, name: d.name.clone(), side, clients, file: None, manifest_id: None, game_folder: None, loader_part: None, addon_for: None };
+            let mut rec = ImportRecord { content_hash: None, format: 1, kind, id, version, hash, imported: now, source: Some(from.clone()), size, name: d.name.clone(), side, clients, file: None, manifest_id: None, game_folder: None, loader_part: None, addon_for: None };
+            // a packaged mod's Library folder (kiln.mod.json, its icons and <id>.kiln: what Crucible stores, unzipped) is
+            // that package, as a .kiln import makes it; never a folder mod whose DLL is inside the package (KR-T6WX)
+            if kind == ModKind::Kiln && let crate::mod_package::Unnamed::Package { file, content_hash } = crate::mod_package::unnamed(&work, &rec) {
+                rec.file = Some(file);
+                rec.content_hash = Some(content_hash);
+            }
             commit(dirs, &work, rec, report)
         }
         DetectKind::Plugin => {
@@ -3803,10 +3814,11 @@ pub(crate) fn records(dirs: &DataDirs, kind: ModKind) -> Vec<(PathBuf, ImportRec
         for f in std::fs::read_dir(idd.path()).into_iter().flatten().flatten() {
             let p = f.path();
             if p.extension().is_some_and(|x| x == "json")
-                && let Ok(Some(rec)) = crate::util::read_json::<ImportRecord>(&p)
+                && let Ok(Some(mut rec)) = crate::util::read_json::<ImportRecord>(&p)
             {
                 let folder = p.with_extension("");
                 if folder.is_dir() {
+                    heal_unnamed_package(dirs, &folder, &mut rec);
                     out.push((folder, rec));
                 }
             }
@@ -3903,12 +3915,109 @@ pub fn list(dirs: &DataDirs, kind: Option<ModKind>) -> Result<Vec<LibraryEntry>>
     Ok(out)
 }
 
-/// The import record of a library entry.
+/// The import record of a library entry (an old one of a packaged mod healed: [`heal_unnamed_package`]).
 pub fn record(dirs: &DataDirs, r: &LibraryRef) -> Result<ImportRecord> {
     let folder = checked_entry(dirs, r)?;
-    crate::util::read_json::<ImportRecord>(&record_path(&folder))?
+    let mut rec = crate::util::read_json::<ImportRecord>(&record_path(&folder))?
         .filter(|rec| rec.format == 1 && rec.kind == r.kind && rec.id == r.id && rec.version == r.version && rec.hash == r.hash)
-        .ok_or_else(|| Error::not_found(format!("{} {} {} is not in the library", r.kind.as_str(), r.id, r.version)))
+        .ok_or_else(|| Error::not_found(format!("{} {} {} is not in the library", r.kind.as_str(), r.id, r.version)))?;
+    heal_unnamed_package(dirs, &folder, &mut rec);
+    Ok(rec)
+}
+
+/// The record of a packaged mod (`.kiln`) that a launcher before 0.2.0-dev.32.23 imported as a folder (KR-T6WX: no
+/// `file`, no `contentHash`) names its package from now on: written back once, so every reader (a profile, a pack, a
+/// server, the boot snapshot) takes the package and no profile names its metadata folder as a mod folder. Only a folder
+/// that is exactly the package's Library folder is healed ([`crate::mod_package::unnamed`]); every other shape (another
+/// kind, a folder with a DLL too, a missing folder, changed files) is left as it is and said once in launcher.log. When
+/// the record cannot be written (a read-only data folder) the heal still holds for this run. The write replaces the
+/// record whole (an exclusive temporary file renamed over it), and only while the record on disk is still the one read:
+/// what another writer put there meanwhile (a re-import that learned something, another launcher's heal) is never undone.
+fn heal_unnamed_package(dirs: &DataDirs, folder: &Path, rec: &mut ImportRecord) {
+    use crate::filecache::FileKey;
+    use crate::mod_package::Unnamed;
+    type Key = (Option<FileKey>, Option<FileKey>);
+    type Seen = std::collections::HashMap<PathBuf, (Key, Unnamed)>;
+    // what each record was found to be, while it and its folder stay as they are: the folder is looked at once
+    static SEEN: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+    let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if rec.file.is_some() || rec.kind == ModKind::Plugin {
+        return;
+    }
+    let path = record_path(folder);
+    let key = (FileKey::of(&path), FileKey::of(folder));
+    let known = |s: &Option<Seen>, key: &Key| s.as_ref().and_then(|m| m.get(&path)).filter(|(k, _)| k == key).map(|(_, u)| u.clone());
+    if let Some(found) = known(&*seen(), &key) {
+        if let Unnamed::Package { file, content_hash } = found {
+            rec.file = Some(file);
+            rec.content_hash = Some(content_hash);
+        }
+        return;
+    }
+    // looked at outside the lock (it may hash and stage a package): another thread may do the same meanwhile
+    let found = crate::mod_package::unnamed(folder, rec);
+    let read = rec.clone();
+    if let Unnamed::Package { file, content_hash } = &found {
+        rec.file = Some(file.clone());
+        rec.content_hash = Some(content_hash.clone());
+    }
+    // what is written and said, once: under the lock, and only while the record on disk is the one read
+    let mut s = seen();
+    if known(&*s, &key).is_some() {
+        return;
+    }
+    let entry = format!("{} {} {}", rec.kind.as_str(), rec.id, rec.version);
+    let mut key = key;
+    match &found {
+        Unnamed::Folder => {}
+        Unnamed::Package { file, .. } => {
+            if crate::util::read_json::<ImportRecord>(&path).ok().flatten().as_ref() != Some(&read) {
+                // changed since it was read (another launcher healed it, an import learned something): read again next time
+                return;
+            }
+            let written = crate::durable::json(&path, &*rec, &[folder.to_path_buf()]);
+            crate::logs::launcher_event(dirs, "library", &match &written {
+                Ok(()) => format!("{entry}: its import record, written by a launcher that did not know .kiln packages, now names \
+                    its package {file}: profiles name the package, not its folder ({})", folder.display()),
+                Err(e) => format!("{entry}: its import record names no package although its folder holds {file}; used as the \
+                    package, but the record could not be written ({}): {}", e.message, folder.display()),
+            });
+            // healed and written: the record names the file now, its next read stops above; not written: this run uses
+            // the package all the same, and says so once
+            key.0 = FileKey::of(&path);
+        }
+        Unnamed::Unclear(why) => {
+            crate::logs::launcher_event(dirs, "library", &format!("{entry}: its import record names no file and is left as it is: \
+                {why} ({})", folder.display()));
+        }
+    }
+    s.get_or_insert_with(Default::default).insert(path, (key, found));
+}
+
+/// The package an enabled profile entry of the Kiln entry at `folder` names (`<id>.kiln` in that folder), None for a
+/// folder mod. A record that does not name the package of a folder that cannot run as a folder mod without it
+/// ([`crate::mod_package::package_only`]: [`record`] could not heal it), or that says `contentHash` without `file`, is
+/// refused: the folder would be written into the profile, and Kiln.Host would look for the mod's DLL beside the package
+/// (KR-T6WX). The player is told what to do instead. A switched-off entry is never loaded: [`crate::mod_package::payload`].
+pub(crate) fn profile_payload<'a>(folder: &Path, rec: &'a ImportRecord) -> Result<Option<&'a str>> {
+    if let Some(name) = crate::mod_package::payload(rec) {
+        return Ok(Some(name));
+    }
+    if rec.kind != ModKind::Kiln || !(rec.content_hash.is_some() || crate::mod_package::package_only(folder, &rec.id)) {
+        return Ok(None);
+    }
+    let file = crate::mod_package::filename(&rec.id);
+    let why = match crate::mod_package::unnamed(folder, rec) {
+        crate::mod_package::Unnamed::Unclear(why) => why,
+        _ => "the record does not name it".into(),
+    };
+    let shown = format!("{} {}", rec.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| rec.id.clone()), rec.version);
+    Err(Error::new(ErrorCode::Refused, format!(
+        "{shown} was not put into the game's profile: it is a packaged mod ({file}), and Kiln cannot use its Library entry as \
+         that package ({why}). Remove {shown} from the Library, then install the pack again or add the mod again. ({})",
+        folder.display()))
+        .with_detail(serde_json::json!({ "libraryEntry": LibraryRef { kind: rec.kind, id: rec.id.clone(), version: rec.version.clone(), hash: rec.hash.clone() },
+            "folder": folder.display().to_string(), "package": file })))
 }
 
 /// The real release a local DLL replacement was based on. Local builds keep the release's version line,
@@ -4693,6 +4802,10 @@ pub fn icon_of(dirs: &DataDirs, r: &LibraryRef) -> Result<Option<Vec<u8>>> {
 #[cfg(test)]
 #[path = "library_restore_tests.rs"]
 mod library_restore_tests;
+
+#[cfg(all(test, feature = "zip"))]
+#[path = "library_stale_records_tests.rs"]
+mod library_stale_records_tests;
 
 #[cfg(test)]
 mod unused_checked_tests {
