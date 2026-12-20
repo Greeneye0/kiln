@@ -21,6 +21,7 @@ pub const KILN_COMBAT_HEAL: i32 = 2;
 pub const KILN_COMBAT_HURT: i32 = 1;
 pub const KILN_COMBAT_KNOCKBACK: i32 = 7;
 pub const KILN_COMBAT_RESPAWNED: i32 = 5;
+pub const KILN_COMBAT_REVIVED: i32 = 9;
 pub const KILN_COMBAT_SERVICE: &[u8] = b"kiln.combat\0";
 pub const KILN_COMBAT_VERSION: u32 = 2;
 pub const KILN_DAMAGE_AS_GAME_HIT: i32 = 4;
@@ -171,7 +172,8 @@ pub struct KilnCombatStatus {
     pub falls: u8,
     pub regen: u8,
     pub attr_heals: u8,
-    pub reserved3: [u8; 5],
+    pub revives: u8,
+    pub reserved3: [u8; 4],
     pub falls_seen: u64,
     pub falls_canceled: u64,
     pub falls_modified: u64,

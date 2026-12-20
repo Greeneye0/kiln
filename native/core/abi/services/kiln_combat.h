@@ -92,7 +92,7 @@ enum {
     KILN_COMBAT_DAMAGED = 3,   /* a hit changed `target`'s health (health_before -> health_after); observe only */
     KILN_COMBAT_DIED = 4,      /* `target` died: the game's death program marked it dead (Actor dead state) in the last
                                   step; attacker/source = the killing blow's, when it was a hit. Observe only */
-    KILN_COMBAT_RESPAWNED = 5, /* a dead player is alive again (respawn or revive) */
+    KILN_COMBAT_RESPAWNED = 5, /* a dead player is alive again (respawn or revive; REVIVED tells a revive apart) */
     KILN_COMBAT_DROPS = 6,     /* a loot container (`part`: an entity of a LootContainer_* template with DestroyOnLoot, or
                                   the corpse itself once it has an Inventory) appeared within 4 m of `target`'s corpse within 30 s of its death;
                                   writable: canceled (the container is destroyed). Its items: kiln.items read() */
@@ -104,6 +104,11 @@ enum {
     KILN_COMBAT_FALL = 8,      /* fall damage is about to apply (fall_damage_infliction; held one step). target, amount
                                   (damage, writable >= 0), health_before/max, lethal, fall_distance, fall_fraction;
                                   canceled = no damage (and no landing stagger). God-mode entities arrive canceled */
+    KILN_COMBAT_REVIVED = 9,   /* a dead player was revived (since 0.2.0-dev.33.23): the game's RevivedPlayerEvent, sent
+                                  by its revive outcome (a friend finished holding revive) or by Kiln's revive program.
+                                  target = the revived player, attacker = the reviver (0: none, a code revive),
+                                  health_after/max, position. Observe only; reported in the Pre after the revive ran.
+                                  The dead state clears as well (RESPAWNED for the same player follows or precedes it) */
 };
 
 /* KilnCombatEvent.cause for KILN_COMBAT_HEAL */
@@ -191,7 +196,8 @@ typedef struct KilnCombatStatus {
     uint8_t falls;             /* 1: fall damage is intercepted on this build */
     uint8_t regen;             /* 1: natural regeneration is intercepted */
     uint8_t attr_heals;        /* 1: changeAttributeValue health gains are seen */
-    uint8_t reserved3[5];
+    uint8_t revives;           /* 1: REVIVED events are read on this build (since 0.2.0-dev.33.23) */
+    uint8_t reserved3[4];
     uint64_t falls_seen, falls_canceled, falls_modified;
     uint64_t regen_seen, regen_canceled;
     uint64_t attr_heals_seen, attr_heals_corrected;
