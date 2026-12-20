@@ -117,7 +117,9 @@ struct Def {
     std::vector<std::string> warnings;
     std::vector<std::string> parse_notes;
     std::string room_note;    // perks: registered past the game's own perk room in the server world (a warning; 0.2.0-dev.33)
-    uintptr_t data = 0;       // the clone's live bytes (kiln.assets' copy; buffs: its record in Kiln's collection)
+    uintptr_t data = 0;       // the clone's live bytes (what kiln.assets served when this world began; buffs: its record in Kiln's collection)
+    uintptr_t own = 0;        // the block Kiln made for it, own_size bytes: not `data` while another mod's override is served in its place
+    size_t own_size = 0;
     std::set<uintptr_t> worlds;
     struct Registration { std::string reason; unsigned attempts = 0; bool permanent = false; };
     std::map<uintptr_t, Registration> sequence_failures;
@@ -646,15 +648,27 @@ KilnResult put_new(const KilnAssetsApi* A, const KilnAssetKey* key, const std::v
     return A->resource_put(g_owner, key, bytes.data(), bytes.size(), KILN_ASSET_PUT_NEW);
 }
 
-// Puts a clone's resource; *data is what the game gets for it. That is another mod's override when one waited for this key, and only
-// a block of our own ends in kCloneRoom.
-bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vector<uint8_t>& bytes, uintptr_t* data) {
+// Puts a clone's resource; d.data is what the game gets for it. That is another mod's override when one waited for this key, and only
+// a block of our own ends in kCloneRoom and is ours to write again (d.own).
+bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vector<uint8_t>& bytes, Def& d) {
     const void* p = nullptr;
     size_t n = 0;
     if (put_new(A, key, bytes) != KILN_OK || A->resource_data(key, &p, &n) != KILN_OK || !p) return false;
-    *data = reinterpret_cast<uintptr_t>(p);
-    if (n == bytes.size() && std::memcmp(p, bytes.data(), n) == 0) near_alloc_add(*data + n - kCloneRoom, kCloneRoom);
+    d.data = reinterpret_cast<uintptr_t>(p);
+    if (n == bytes.size() && std::memcmp(p, bytes.data(), n) == 0) {
+        d.own = d.data, d.own_size = n;
+        near_alloc_add(d.data + n - kCloneRoom, kCloneRoom);
+    }
     return true;
+}
+
+// A clone of an earlier world, in the world that begins: kiln.assets may serve other bytes for it by now (another mod's override came,
+// changed or went between the worlds). The game's registries must get the bytes the registry entry and the rules have. A world that
+// was given the earlier ones (a hosted client's step between two turns of clones_world_ready) is given these at its next try.
+void follow_served(Def& d, uintptr_t now) {
+    if (!now || now == d.data) return;
+    d.data = now;
+    d.worlds.clear();
 }
 
 bool assets_ok(const KilnAssetsApi* A) {
@@ -750,6 +764,7 @@ void register_sequence(Def& d, uintptr_t world) {
         }
         for (GEntry& e : S.entries)
             if (std::memcmp(e.guid, d.guid, 16) == 0) e.clone = true;
+        follow_served(d, res_data(d.guid, st->hash));
     }
     const bool by_item = d.base.rfind("item:", 0) == 0;
     bool item_ready = false;
@@ -781,7 +796,7 @@ void register_sequence(Def& d, uintptr_t world) {
             }
             store_originals(src, static_cast<size_t>(size), bytes.data());  // what rules changed on the base is not the clone's (see apply_fields)
             if (const TField* rf = st->field("resourceId")) std::memcpy(bytes.data() + rf->offset, d.guid, 16);
-            if (!put_clone(A, &key, bytes, &d.data)) {
+            if (!put_clone(A, &key, bytes, d)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
@@ -1451,6 +1466,8 @@ void register_template(Def& d, uintptr_t world) {
             return;
         }
         g->clone = true;
+        T.rename(id, d.name);  // an override's bytes can hold another name
+        follow_served(d, g->addr);
     }
     if (const GEntry* n = T.lookup(d.name); n && std::memcmp(n->guid, d.guid, 16) != 0) {
         d.state = "error", d.problem = "the name " + d.name + " is taken (" + guid_text(n->guid) + ")";
@@ -1495,7 +1512,7 @@ void register_template(Def& d, uintptr_t world) {
                 d.state = copy_wait ? "waiting" : "error", d.problem = err;
                 return;
             }
-            if (!put_clone(A, &key, bytes, &d.data)) {
+            if (!put_clone(A, &key, bytes, d)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
@@ -1920,6 +1937,8 @@ void register_perk(Def& d, uintptr_t world) {
             return;
         }
         g->clone = true;
+        P.rename(id, d.name);
+        follow_served(d, g->addr);
     }
     if (const GEntry* n = P.lookup(d.name); n && std::memcmp(n->guid, d.guid, 16) != 0) {
         d.state = "error", d.problem = "the name " + d.name + " is taken (" + guid_text(n->guid) + ")";
@@ -1943,17 +1962,17 @@ void register_perk(Def& d, uintptr_t world) {
             return;
         }
         dress(d, P.type, bytes.data(), bytes.size());
-        if (d.data) {  // a placeholder taken over: the registry keeps the pointer, so the bytes change in place
-            if (A->resource_data(&key, &p, &n) != KILN_OK || reinterpret_cast<uintptr_t>(p) != d.data || n != bytes.size()) {
+        if (d.data) {  // a placeholder taken over: the registry keeps the pointer, so the bytes change in place. Only in Kiln's own block
+            if (!d.own || d.own_size != bytes.size()) {
                 d.state = "error", d.problem = "the placeholder's resource cannot be rebuilt in place (restart the server)";
                 return;
             }
             // without the spare room: lists are in it, this clone's and those of others near it
-            std::memcpy(reinterpret_cast<void*>(d.data), bytes.data(), bytes.size() - kCloneRoom);
+            std::memcpy(reinterpret_cast<void*>(d.own), bytes.data(), bytes.size() - kCloneRoom);
         } else if (A->resource_data(&key, &p, &n) == KILN_OK && p) {
             d.data = reinterpret_cast<uintptr_t>(p);  // an earlier world of this process
         } else {
-            if (!put_clone(A, &key, bytes, &d.data)) {
+            if (!put_clone(A, &key, bytes, d)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
