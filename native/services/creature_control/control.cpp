@@ -535,6 +535,7 @@ bool g_flight_lab_marker = false;
 bool g_ridden_flight_lab_marker = false;
 std::atomic<bool> g_flight_lab_active{false};
 std::atomic<bool> g_ridden_flight_lab_active{false};
+std::atomic<bool> g_flight_ledger_active{false};  // kFlightUnderLedger and the ledger ready at the last Pre
 
 bool lab_marker_present(const wchar_t* name) {
     char utf8[1024] = {};
@@ -566,9 +567,12 @@ bool lab_available() {
     return bots->status(&status) == KILN_OK && status.available != 0;
 }
 
+// Every Pre (before flight_pre) and at init: the flight gates the hooks read as atomics (they run inside the world's
+// programs, where ready() is not documented as safe).
 void refresh_lab_gates() {
-    const bool lab = (g_flight_lab_marker || g_ridden_flight_lab_marker) && g_lifetime &&
-                     g_lifetime->ready(nullptr, 0) == KILN_OK && lab_available();
+    const bool ledger = g_lifetime && g_lifetime->ready(nullptr, 0) == KILN_OK;
+    g_flight_ledger_active.store(kFlightUnderLedger && ledger, std::memory_order_release);
+    const bool lab = (g_flight_lab_marker || g_ridden_flight_lab_marker) && ledger && lab_available();
     g_flight_lab_active.store(lab && (g_flight_lab_marker || g_ridden_flight_lab_marker), std::memory_order_release);
     g_ridden_flight_lab_active.store(lab && g_ridden_flight_lab_marker, std::memory_order_release);
 }
@@ -633,10 +637,10 @@ void flight_report(uint32_t reason, const std::string& why) {
 }
 
 bool world_stopping(uint64_t epoch) { return epoch == g_stopped.load(std::memory_order_acquire); }
-// Production flight (kFlightUnderLedger) runs only while the ledger is ready, checked every Pre as ground drive does; the
-// lab path checks the same in refresh_lab_gates.
+// Production flight (kFlightUnderLedger) runs only while the ledger is ready, sampled every Pre in refresh_lab_gates as
+// ground drive checks it; the lab path checks the same there.
 bool flight_runtime_allowed() {
-    return (kFlightUnderLedger && ground_lifetime_ready()) || g_flight_lab_active.load(std::memory_order_acquire);
+    return g_flight_ledger_active.load(std::memory_order_acquire) || g_flight_lab_active.load(std::memory_order_acquire);
 }
 bool ridden_flight_allowed() { return g_ridden_flight_lab_active.load(std::memory_order_acquire); }
 
