@@ -706,7 +706,9 @@ pub fn validate(b: &Bundle, a: &Value) -> Out {
 pub fn short_version(v: &str) -> String {
     let v = v.trim().trim_start_matches('v');
     match v.split_once('-') {
-        Some((_, pre)) if pre.starts_with("dev") => pre.to_string(),
+        // Only the 0.x train uses the abbreviated build names in versions.md. A later
+        // product may reuse the same dev number with a different API and MDK.
+        Some((base, pre)) if base.starts_with("0.") && pre.starts_with("dev.") => pre.to_string(),
         _ => v.to_string(),
     }
 }
@@ -726,6 +728,8 @@ fn cell_covers(cell: &str, short: &str) -> bool {
                     return true;
                 }
             } else if let (Some(lo), Some(hi), Some(me)) = (SemVersion::try_parse(lo), SemVersion::try_parse(hi), SemVersion::try_parse(short))
+                // A range of stable patches does not name the betas between them.
+                && (!me.is_prerelease() || lo.is_prerelease() || hi.is_prerelease())
                 && me.compare(&lo).is_ge() && me.compare(&hi).is_le() {
                 return true;
             }
@@ -781,7 +785,7 @@ fn resolve_release<'a>(b: &'a Bundle, q: &str) -> Option<&'a str> {
     if q.eq_ignore_ascii_case("latest") || q.eq_ignore_ascii_case("current") {
         return b.released.first().map(|r| r.version.as_str()).or(Some(b.meta.kiln.as_str()));
     }
-    let want = if q.starts_with("dev.") || q.contains('-') || q.matches('.').count() >= 2 && q.starts_with("0.") { short_version(q) } else { format!("dev.{q}") };
+    let want = if q.starts_with("dev.") || q.contains('-') || q.matches('.').count() >= 2 { short_version(q) } else { format!("dev.{q}") };
     b.released.iter().map(|r| r.version.as_str()).chain(b.notes.keys().map(String::as_str)).find(|v| short_version(v) == want || *v == q)
 }
 
@@ -1055,6 +1059,8 @@ mod tests {
         assert!(cell_covers("dev.27", "dev.27"));
         assert!(!cell_covers("dev.27", "dev.27.1"));
         assert!(!cell_covers("1.0.0 to 1.0.1", "1.0.0-rc.1"));
+        assert!(!cell_covers("1.0.0 to 1.0.1", "1.0.1-beta.1"));
+        assert!(cell_covers("1.0.1-beta.1 to 1.0.1-beta.3", "1.0.1-beta.2"));
         assert!(!cell_covers("1.0.0 to 1.0.1", "dev.1.0.1"));
         assert_eq!(short_version("0.2.0-dev.31.30"), "dev.31.30");
         assert_eq!(channel_of("0.2.0-dev.32-beta.1"), "beta (a test build)");
