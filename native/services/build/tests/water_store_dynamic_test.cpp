@@ -97,7 +97,10 @@ void test_client_lines() {
           ClientWaterFull::Chunk);
     CHECK(client_water_full("[Client][Water] Declined Message. Message data allocator is full.") ==
           ClientWaterFull::Message);
-    CHECK(client_water_full("[Client][Water] Declined Message. Message queue is full.") == ClientWaterFull::None);
+    CHECK(client_water_full("[Client][Water] Declined Message. Message queue is full.") == ClientWaterFull::Queue);
+    CHECK(client_water_full("12:01:02 [warning] [Client][Water] Declined Message. Message queue is full.\r") ==
+          ClientWaterFull::Queue);
+    CHECK(client_water_full("[Client][Water] Declined Message.") == ClientWaterFull::None);
     CHECK(client_water_full("[Client][Water] Reset SceneChunk [3,4]") == ClientWaterFull::None);
     CHECK(client_water_full("Cannot allocate WaterflowChunk(s). WaterDataAllocator out of memory!") ==
           ClientWaterFull::None);
@@ -336,13 +339,14 @@ struct WaterHarness {
         CHECK(pin.acquire(slot, &alloc));
         return water_free_impl(slot, &alloc, p, 0, off, ops);
     }
-    void destroy() {
+    DestroyOutcome destroy() {
         const DestroyOutcome d = dynamic_destroy_impl(slot, &alloc, off, ops);
         CHECK(d.kind == StoreKind::Water);
         CHECK(alloc.stats.pool_count == 1 && alloc.stats.total_capacity_bytes == alloc.primary_size);
         CHECK(ops.live_mappings.empty());
         CHECK(::munmap(primary_mem, alloc.primary_size) == 0);
         fallback.release();
+        return d;
     }
     bool in_kiln_pool(void* p) {
         const uintptr_t a = reinterpret_cast<uintptr_t>(p);
@@ -374,6 +378,7 @@ void* water_game_alloc(void* self, size_t size, size_t align, uint8_t flags, uin
         uint64_t hdr = 0;
         std::memcpy(&hdr, static_cast<const uint8_t*>(ptr) - 8, sizeof(hdr));
         a->stats.used_bytes += hdr & ~3ULL;
+        a->stats.peak_used_bytes = std::max(a->stats.peak_used_bytes, a->stats.used_bytes);  // the game's own peak
         ++a->stats.live_alloc_count;
     }
     release_tlsf_spinlock(&a->spinlock);
@@ -644,6 +649,7 @@ void test_display_policy() {
         for (bool reserve : {false, true}) {
             CHECK(display_full_note(CW::None, g, reserve) == N::None);
             CHECK(display_full_note(CW::Message, g, reserve) == N::MessageBuffer);  // Kiln never grows that buffer
+            CHECK(display_full_note(CW::Queue, g, reserve) == N::MessageQueue);     // nor that queue
         }
     }
     CHECK(display_full_note(CW::Chunk, G::OffByConfig, false) == N::GrowthOff);
@@ -680,7 +686,22 @@ void test_display_chunk_calls_grow() {
     for (void* p : ptrs) CHECK(h.do_free(p) != FreeRoute::Game);
     CHECK(h.alloc.stats.used_bytes == 0 && h.alloc.stats.live_alloc_count == 0);
     CHECK(h.fallback.frees == 0 && h.fallback.foreign_frees == 0);
-    h.destroy();  // the pools go when the game destroys the heap (a disconnect)
+    const uint64_t capacity = h.alloc.stats.total_capacity_bytes;
+    const DestroyOutcome closed = h.destroy();  // the pools go when the game destroys the heap (a disconnect)
+    // the close line's figures: the most it held (200 x 64 KiB, although it is empty now) of all it could hold
+    CHECK(closed.side == StoreSide::Client && closed.released_pools >= 1);
+    CHECK(closed.peak_used_bytes >= 200 * (64ULL << 10) && closed.peak_used_bytes <= capacity);
+    CHECK(closed.primary_bytes == 1 * kMiB && closed.primary_bytes + closed.released_bytes == capacity);
+
+    // a display Kiln never had to grow still says its peak
+    WaterHarness small;
+    small.init(1 * kMiB, 0);
+    make_display(small);
+    void* one = small.do_alloc(300 << 10, kFlagChunk, 8).ptr;
+    CHECK(one && small.do_free(one) == FreeRoute::Primary);
+    const DestroyOutcome quiet = small.destroy();
+    CHECK(quiet.released_pools == 0 && quiet.released_bytes == 0 && quiet.primary_bytes == 1 * kMiB);
+    CHECK(quiet.peak_used_bytes >= (300ULL << 10) && quiet.peak_used_bytes < 1 * kMiB);
 
     // the same calls with nothing to spare: the game's own answer, as without Kiln
     WaterHarness g;

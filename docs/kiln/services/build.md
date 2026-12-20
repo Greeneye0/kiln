@@ -1047,14 +1047,15 @@ On a player's game (hosting or not), for its own water display memory (below):
   grow it there);
 - `water display: Kiln grows this game's water display memory when it fills (joined|hosting, stock 40 MiB)` at the
   first connect (later connects at debug level);
-- `water display: grew (...)` each time Kiln adds a pool, and `water display: closed, released N pool(s) (M MiB)` when
-  the game leaves a world it had grown it in;
+- `water display: grew (...)` each time Kiln adds a pool, and `water display: closed, held X MiB of Y MiB at most,
+  released N pool(s) (M MiB)` each time the game leaves a world: X is the most the water there ever needed;
 - `water display: full and Kiln could not grow it (...)` and `water display: the game's Fallback heap holds water
   display memory now (...)` when the game answers itself;
 - once until the game restarts, in plain words, only where Kiln's growth could not help: `water display: this game's
   water display memory is full and <why> ...` (growth off, a game build Kiln cannot grow it on, or this PC's free-memory
   reserve reached), and `water display: this game skipped some water updates from the server: the game's own 6 MiB
-  buffer for them was full ...` (Kiln never grows that buffer).
+  buffer for them was full ...` or `... the game's own queue for them was full ...` (Kiln never grows that buffer or
+  that queue).
 
 Switches in `kiln/config/build.json` (restart after a change):
 - `"waterStoreDynamic"`: default `true`; `false` keeps the game's fixed 190 MiB heap and its meter on the machine that

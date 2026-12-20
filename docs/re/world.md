@@ -1173,12 +1173,29 @@ at chunks farther than the trim radius from every player, and keeps their water:
 - while the meter is still above 0.9, active (flowing) chunks (listed at `+ 0x1018`) lose their cached arrays (+0x138,
   +0x158);
 - while it is still above 0.9 (and mode byte sim + 0x3e5ec is 2), far active chunks are put to sleep (`0x911b90`): their
-  columns are copied into a new compact stored chunk, allocated from the same heap (`0x89ebe0`), the active chunk is
-  freed and the players are told (`0x8ec740`). The water stops flowing there but is kept.
+  columns are copied into a new compact stored chunk, allocated from the same heap (`0x89ebe0`), and the active chunk is
+  taken off the active list (`0x8ec740`) and freed. The water stops flowing there but is kept. Players are sent nothing:
+  `0x8ec740` queues a chunk delete (`0x8c4f30`) only when its fourth argument is set, and the sleep step sets it only
+  when no stored copy was made. The chunk's version block (active +0xd0, stored +0x48) is copied both ways, so a chunk
+  that slept and woke is not sent again for that either.
 - Only when that compact chunk cannot be allocated (the heap is at its very end) is the active chunk freed without a
   copy: that chunk's water is lost.
+At or under 0.9 none of this runs, so on any world below that the game itself never puts flowing far water to sleep.
 The other mode's path (`0x8e3a30`, through `0x9123e0`) was not traced. The lab saw the meter held under 0.9 but did not
 look at the water itself.
+
+**Waking a sleeping chunk, and the 100-chunk ceiling [read, client 27410447 and server 27410843; not seen in a lab].**
+Anything that needs a stored chunk to flow (a water source in it, a neighbour, a SceneChunk reset) adds it to a map of
+wake requests (world + 0x1118, count + 0x116c). The maintenance step (server `0x9144c0`, client `0x11ab510`) wakes at most 6 a step. A request whose wake fails goes into a second set (world + 0x12d0, count + 0x1308),
+which the step copies into a fixed 100-entry array to try again. With more than 100 in the set the array would have to
+grow, it was made without an allocator, so the copy is skipped (server `0x9145fd`-`0x914614`, client
+`0x11ab64d`-`0x11ab664`): none of them is tried again, the normal pass skips every chunk in that set, and no other code
+empties it before the world closes. Those chunks keep their water and stay still until the world is loaded again.
+A wake fails while the chunk's SceneChunk is on the reload list (world + 0x1090), and a SceneChunk reset (client
+`0x118c660`) puts its scene on that list, keeps only the water inside base boxes, and asks for every kept chunk to wake.
+The game resets a SceneChunk 30 minutes after the last player leaves it (3 of 3 in one player's 33.17 log). So a base
+with more than about 100 water chunks (8 m squares) in its boxes is the case to test. The trim does not help or cause
+it: it drops wake requests beyond its radius and never touches the second set.
 
 **At 100% [lab] [read].** With the heap at its end, the game's own allocations that did not fit came back empty
 (6 of the game's calls, up to 213 KiB each, some while the meter still read under 0.9; the run's count of 8 hand-backs

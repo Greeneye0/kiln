@@ -153,9 +153,10 @@ const char* deny_text(const ExpandOutcome& r, bool vanilla_cap = false) noexcept
 
 // ---- a player's display: the plain lines, once until the game restarts ----
 // Said only where Kiln's growth did not help (display_full_note): growth off, an unmapped game build, the free-memory
-// reserve, a heap Kiln could not grow, or the game's own fixed 6 MiB message buffer (never grown).
+// reserve, a heap Kiln could not grow, or the game's own fixed 6 MiB message buffer or message queue (never grown).
 std::atomic<bool> g_display_full_said{false};
 std::atomic<bool> g_message_full_said{false};
+std::atomic<bool> g_queue_full_said{false};
 
 void say_display_note(DisplayNote note, const char* detail = nullptr) noexcept {
     if (note == DisplayNote::None) return;
@@ -164,6 +165,13 @@ void say_display_note(DisplayNote note, const char* detail = nullptr) noexcept {
         KB_W("water display: this game skipped some water updates from the server: the game's own 6 MiB buffer for them "
              "was full (its line \"Declined Message. Message data allocator is full\"). Kiln does not grow that buffer, so "
              "some water may not show here until it changes or you rejoin (said once until the game restarts)");
+        return;
+    }
+    if (note == DisplayNote::MessageQueue) {
+        if (g_queue_full_said.exchange(true, std::memory_order_acq_rel)) return;
+        KB_W("water display: this game skipped some water updates from the server: the game's own queue for them was full "
+             "(its line \"Declined Message. Message queue is full\"). Kiln does not grow that queue, so some water may look "
+             "out of date here until it changes or you rejoin (said once until the game restarts)");
         return;
     }
     if (g_display_full_said.exchange(true, std::memory_order_acq_rel)) return;
@@ -518,7 +526,8 @@ bool resolve_water_offsets() noexcept {
 KilnHandle g_client_log = 0;
 
 void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
-    if (!text.ptr || (g_display_full_said.load(std::memory_order_relaxed) && g_message_full_said.load(std::memory_order_relaxed)))
+    if (!text.ptr || (g_display_full_said.load(std::memory_order_relaxed) &&
+                      g_message_full_said.load(std::memory_order_relaxed) && g_queue_full_said.load(std::memory_order_relaxed)))
         return;
     const ClientWaterFull what = client_water_full(std::string_view(text.ptr, text.len));
     if (what == ClientWaterFull::None) return;
@@ -753,9 +762,11 @@ uint32_t water_store_closing(size_t index) noexcept {
 
 void water_store_closed(const DestroyOutcome& out, uint32_t game_answers) noexcept {
     if (out.side == StoreSide::Client) {
-        // A player's display heap closes on every disconnect: said at info only when Kiln had grown it.
-        logf(out.released_pools || game_answers ? KILN_LOG_INFO : KILN_LOG_DEBUG,
-             "water display: closed, released %zu pool(s) (%llu MiB)%s", out.released_pools,
+        // A player's display heap closes once a world (leaving, or a disconnect). Its peak is the one figure that tells
+        // a report whether the display ever came near full, so it is said even when Kiln never grew it.
+        KB_I("water display: closed, held %llu MiB of %llu MiB at most, released %zu pool(s) (%llu MiB)%s",
+             static_cast<unsigned long long>(out.peak_used_bytes >> 20),
+             static_cast<unsigned long long>((out.primary_bytes + out.released_bytes) >> 20), out.released_pools,
              static_cast<unsigned long long>(out.released_bytes >> 20),
              game_answers ? "; the game answered some calls itself (Kiln could not grow)" : "");
         return;

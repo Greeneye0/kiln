@@ -48,16 +48,18 @@ inline constexpr std::string_view kDisplayHeapName = "WaterData_Client";
 // reaches two "[client][water]" lines, both on AllowNull calls: a flowing chunk's columns (0x1e14610) and the chunk map's
 // growth (0x1e14670). The flowing chunk's record line (0x1e145b0, matched by the same prefix) and "Failed to allocate new
 // Client Chunk" (0x1e14740) sit on the null branches of flags-8 calls: kept in case a game update adds AllowNull there.
-// The message line is 0x1e14550.
+// The message lines are 0x1e14550 (the 6 MiB buffer) and 0x1e14700 (the queue of 1,024 waiting messages).
 inline constexpr std::string_view kClientChunkFullLine = "[Client][Water] Failed to allocate new Client Chunk";
 inline constexpr std::string_view kClientFlowChunkFullLine = "[client][water] Cannot allocate WaterflowChunk";
 inline constexpr std::string_view kClientChunkMapFullLine = "[client][water] Cannot insert WaterflowChunk into Map";
 inline constexpr std::string_view kClientMessageFullLine = "[Client][Water] Declined Message. Message data allocator is full";
+inline constexpr std::string_view kClientQueueFullLine = "[Client][Water] Declined Message. Message queue is full";
 
 enum class ClientWaterFull : uint8_t {
     None = 0,
     Chunk = 1,    // the display heap refused water: a chunk, its columns, or the chunk map's growth
     Message = 2,  // the fixed 6 MiB buffer for water messages waiting to be applied (carved out of it) refused one
+    Queue = 3,    // the fixed queue of those messages (1,024 entries) refused one
 };
 
 // Which of the game's lines a game log line is (kiln.log's one-time client warning).
@@ -67,6 +69,7 @@ inline ClientWaterFull client_water_full(std::string_view line) noexcept {
         line.find(kClientChunkFullLine) != std::string_view::npos)
         return ClientWaterFull::Chunk;
     if (line.find(kClientMessageFullLine) != std::string_view::npos) return ClientWaterFull::Message;
+    if (line.find(kClientQueueFullLine) != std::string_view::npos) return ClientWaterFull::Queue;
     return ClientWaterFull::None;
 }
 
@@ -199,12 +202,14 @@ enum class DisplayNote : uint8_t {
     ReserveReached = 3,  // the chunk line after Kiln stopped at the OS free-memory reserve
     CouldNotGrow = 4,    // the chunk line, growth on but this heap could not be grown (attach or pool failure)
     MessageBuffer = 5,   // the message line: the game's fixed buffer for water messages was full
+    MessageQueue = 6,    // the queue line: the game's fixed queue of water messages was full
 };
 
 inline DisplayNote display_full_note(ClientWaterFull what, DisplayGrowth growth, bool reserve_reached) noexcept {
     switch (what) {
         case ClientWaterFull::None: return DisplayNote::None;
         case ClientWaterFull::Message: return DisplayNote::MessageBuffer;
+        case ClientWaterFull::Queue: return DisplayNote::MessageQueue;
         case ClientWaterFull::Chunk: break;
     }
     if (growth == DisplayGrowth::OffByConfig) return DisplayNote::GrowthOff;
