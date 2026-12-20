@@ -2965,7 +2965,8 @@
       "class": 4,
       "inputs": {
         "capabilities": [
-          "kiln.content"
+          "kiln.content",
+          "world.lifecycle"
         ],
         "regmap": [
           "fog"
@@ -2975,17 +2976,17 @@
         {
           "symbol": "fog/client.FogFrame",
           "mode": "observe",
-          "at": "native/services/content/fog_live.cpp:56"
+          "at": "native/services/content/fog_live.cpp:61"
         },
         {
           "symbol": "fog/client.FogRetire",
           "mode": "observe",
-          "at": "native/services/content/fog_live.cpp:62"
+          "at": "native/services/content/fog_live.cpp:69"
         },
         {
           "symbol": "fog/client.FogUpdated",
           "mode": "steer",
-          "at": "native/services/content/fog_live.cpp:69"
+          "at": "native/services/content/fog_live.cpp:76"
         }
       ],
       "writes": [
@@ -3029,7 +3030,7 @@
             "keen::VolumetricFog3Material.densityScale",
             "keen::VolumetricFog3BarrierMaterial.extinction"
           ],
-          "at": "native/services/content/registry/fog_render.cpp:308-338"
+          "at": "native/services/content/registry/fog_render.cpp:316-346"
         }
       ],
       "api": [
@@ -3037,11 +3038,13 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:176-242",
-        "native/services/content/fog_live.cpp:130-180",
-        "native/services/content/fog_live.cpp:183-216",
-        "native/services/content/registry/fog_render.cpp:396-481",
-        "native/services/content/registry_live.cpp:6578-6589",
-        "native/services/content/tests/fog_live_sigdb_test.py:231-288"
+        "native/services/content/content.cpp:1726",
+        "native/services/content/registry_live.cpp:8376-8401",
+        "native/services/content/fog_live.cpp:139-193",
+        "native/services/content/fog_live.cpp:196-229",
+        "native/services/content/registry/fog_render.cpp:404-489",
+        "native/services/content/registry_live.cpp:6607-6618",
+        "native/services/content/tests/fog_live_sigdb_test.py:231-302"
       ],
       "confidence": "checked",
       "note": "Kiln 1.0 live fog. Each resource offset is the game's reflection of keen::VolumetricFog3Resource mapped through the captured copy that moves it into the renderer's object (fog_render.cpp derive); qualified statically for client 27410447 only (native/services/content/tests/fog_live_sigdb_test.py). Not yet seen in a running client."
@@ -3055,7 +3058,8 @@
       "class": 4,
       "inputs": {
         "capabilities": [
-          "kiln.content"
+          "kiln.content",
+          "world.lifecycle"
         ],
         "regmap": [
           "fog"
@@ -3065,17 +3069,17 @@
         {
           "symbol": "fog/client.FogFrame",
           "mode": "observe",
-          "at": "native/services/content/fog_live.cpp:56"
+          "at": "native/services/content/fog_live.cpp:61"
         },
         {
           "symbol": "fog/client.FogRetire",
           "mode": "observe",
-          "at": "native/services/content/fog_live.cpp:62"
+          "at": "native/services/content/fog_live.cpp:69"
         },
         {
           "symbol": "fog/client.FogUpdated",
           "mode": "steer",
-          "at": "native/services/content/fog_live.cpp:69"
+          "at": "native/services/content/fog_live.cpp:76"
         }
       ],
       "writes": [
@@ -3104,7 +3108,7 @@
             "keen::VolumetricFog3Material.extinction",
             "keen::VolumetricFog3Material.densityScale"
           ],
-          "at": "native/services/content/registry/fog_render.cpp:341-369"
+          "at": "native/services/content/registry/fog_render.cpp:349-377"
         }
       ],
       "api": [
@@ -3112,11 +3116,13 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:243-285",
-        "native/services/content/fog_live.cpp:130-180",
-        "native/services/content/fog_live.cpp:183-216",
-        "native/services/content/registry/fog_render.cpp:396-481",
-        "native/services/content/registry_live.cpp:6590-6594",
-        "native/services/content/tests/fog_live_sigdb_test.py:231-288"
+        "native/services/content/content.cpp:1726",
+        "native/services/content/registry_live.cpp:8376-8401",
+        "native/services/content/fog_live.cpp:139-193",
+        "native/services/content/fog_live.cpp:196-229",
+        "native/services/content/registry/fog_render.cpp:404-489",
+        "native/services/content/registry_live.cpp:6619-6623",
+        "native/services/content/tests/fog_live_sigdb_test.py:231-302"
       ],
       "confidence": "checked",
       "note": "Kiln 1.0 live fog. The height pair has no boot mapping (regmap/common: the game replaces it every frame); its places are the tail's stores captured in fog-live.json, paired with the reflection's heightFogMaterial. Qualified statically for client 27410447 only. Not yet seen in a running client."

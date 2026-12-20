@@ -26,6 +26,7 @@
 #include "code_frontend.h"
 #include "content.h"
 #include "drop_walk.h"
+#include "fog_live.h"
 #include "localtexts.h"
 #include "loot_roll.h"
 #include "menulayout.h"  // kiln.stationmenus (registered next to kiln.content)
@@ -463,6 +464,7 @@ void world_reset(bool revert, const char* why) {
 }
 
 void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
+    if (ev && ev->kind == KILN_WORLD_CLIENT) fog_client_event(ev->event, ev->session);
     if (!ev || ev->event != KILN_WORLD_STOPPING || ev->kind != g_kind.load()) return;
     const uintptr_t w = g_world.load();
     if (w && ev->world == w) world_reset(true, "is stopping");
@@ -631,11 +633,9 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
 }
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) { pre(tick, KILN_WORLD_SERVER, g_api->server_world()); }
-
-// A client's own world: drives the service only while no server world runs here (a joined game, not hosting).
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
-    if (g_api->world(KILN_WORLD_SERVER)) return;
-    pre(tick, KILN_WORLD_CLIENT, g_api->world(KILN_WORLD_CLIENT));
+    fog_client_pre();  // hosting clients settle their tickets here, while the server still drives the registry
+    if (!g_api->world(KILN_WORLD_SERVER)) pre(tick, KILN_WORLD_CLIENT, g_api->world(KILN_WORLD_CLIENT));
 }
 
 // gate-writes-loops: the store's lock for a Content read, which lands no Gate write that waits (code_frontend.h Look): the read
@@ -1723,6 +1723,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->side() == KILN_SIDE_CLIENT)
         crc = api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &ch);
     if (wrc != KILN_OK || crc != KILN_OK) LOGW("world events rc %d, client world tick rc %d", wrc, crc);
+    fog_client_subscribed = api->side() == KILN_SIDE_CLIENT && wrc == KILN_OK && crc == KILN_OK;
     // fix-gate-writes: a Gate mod's deferred Content writes land by the end of the step that made them (code_frontend.h)
     KilnHandle ph = 0, cph = 0;
     const KilnResult prc = api->subscribe_tick(owner, KILN_TICK_POST, &on_post_settle, nullptr, &ph);

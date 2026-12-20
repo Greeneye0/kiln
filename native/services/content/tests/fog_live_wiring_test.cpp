@@ -33,7 +33,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 1;
 KilnResult registry::stage::bound_owner(KilnOwner owner, std::string* mod) {
     if (!owner) return KILN_ERR_REVOKED;
-    if (mod) *mod = "change";
+    if (mod) *mod = owner == 113 ? "stack" : "change";
     return KILN_OK;
 }
 Engine E;
@@ -217,6 +217,7 @@ void start(const std::vector<registry::ModInput>& mods = {}) {
     in.result = registry::compose(sc, in.base, {}, mods);
     for (const char* f : kFields) in.decoded.insert(std::string("fog.") + f);
     registry_live_install(std::move(in));
+    fog_client_event(KILN_WORLD_STARTED, 1);
     registry_live_world_begin(KILN_WORLD_SERVER);
     const auto schema = registry_live_schema();
     {
@@ -365,6 +366,12 @@ void world_load() {
     g_regmap->common_digest = digest;
     check(read == KILN_ERR_UNAVAILABLE && invalid.outcome == RegistryLiveOutcome::Refused && !last("height.extinction").second,
           "renderer proof never bypasses a changed regmap");
+    const auto exe = g_regmap->build.exe_sha256;
+    g_regmap->build.exe_sha256 = "another build";
+    const auto wrong = registry_live_read("fog", "game:fog", "height.density", &v);
+    invalid = change({{"height.extinction", "0.1"}});
+    g_regmap->build.exe_sha256 = exe;
+    check(wrong == KILN_ERR_UNAVAILABLE && invalid.outcome == RegistryLiveOutcome::Refused, "height proof needs the same client record");
 }
 
 void before_world() {
@@ -414,6 +421,11 @@ void prepared() {
     registry_live_discard(prepare(0));
     uint64_t ticket = prepare(0);
     check(g_pub.empty(), "preparation and discard publish nothing");
+    fog_client_event(KILN_WORLD_STOPPING, 1);
+    fog_client_event(KILN_WORLD_STARTED, 2);
+    check(land(ticket) == KILN_ERR_UNAVAILABLE && stale == 1 && !last("height.extinction").second,
+          "a prepared change cannot follow the next client into the same host");
+    ticket = prepare(0);
     check(land(ticket) == KILN_OK && replies.size() == 1 && handles.size() == 1 && handles[0] &&
           replies[0].outcome == RegistryLiveOutcome::PendingResource && is(last("height.extinction"), 0.9, 1), "prepared WorldLoad lands pending");
     ticket = prepare(handles[0]);
@@ -452,6 +464,7 @@ void gate_pending() {
     gate.register_kind = [](KilnOwner, const KilnGateKindDesc*, uint32_t*, uint32_t*) -> KilnResult { return KILN_OK; };
     gate.complete = [](uint64_t ticket, const KilnGateResult* r) -> KilnResult {
         check(!store_locked_here(), "Gate completion outside store");
+        check(!g_results.contains(ticket), "Gate ticket completed once");
         g_results[ticket] = *r;
         return KILN_OK;
     };
@@ -473,6 +486,8 @@ void gate_pending() {
           is(last("height.density"), 0.8, 1), "Gate replaces pending layer");
     ++g_updates;
     registry_live_publish();
+    check(g_results.empty(), "the host registry cannot race the client Gate's pending transition");
+    fog_client_pre();
     check(g_results.at(1).outcome == KILN_GATE_DROPPED && g_results.at(2).outcome == KILN_GATE_APPLIED &&
           g_results.at(2).after.f == 0.8f, "only current Gate edit confirmed");
     w.ticket = 3;
@@ -494,13 +509,106 @@ void gate_pending() {
     check(is(last("height.density"), 0.3, 1) && !g_results.count(3), "hosted edit waits for renderer");
     registry_live_owner_gone(85);
     registry_live_publish();
+    fog_client_pre();
     check(!last("height.density").second && g_results.at(3).outcome == KILN_GATE_DROPPED, "owner retirement drops Gate layer");
     w.owner = 86, w.ticket = 4;
     std::thread(hosted).join();
+    const uint64_t registry_world = registry_live_status().world;
+    w.source = {};
+    w.owner = 87, w.ticket = 5;
+    fog->write(fog->user, &key, &w, &result);
+    check(result.outcome == KILN_GATE_PENDING, "one in the renderer, one waiting for the host");
+    check(change({{"weather.rain", "0.3"}}).outcome == RegistryLiveOutcome::PendingResource, "hosted change");
+    check(change({{"weather.snow", "0.4"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_MOD_LOAD).outcome ==
+          RegistryLiveOutcome::PendingResource, "hosted process edit");
+    std::thread([] { fog_client_event(KILN_WORLD_STOPPING, 1); }).join();
+    check(registry_live_status().world == registry_world && !g_pub.back().world &&
+          g_results.at(4).outcome == KILN_GATE_DROPPED && g_results.at(5).outcome == KILN_GATE_DROPPED,
+          "client stop drops pending tickets while host lives");
+    ++g_updates;
+    registry_live_publish();
+    check(!g_pub.back().world, "no server re-arm in the menu");
+    fog_client_event(KILN_WORLD_STARTED, 2);
+    fog_client_event(KILN_WORLD_STOPPING, 1);  // late teardown cannot cancel the replacement
+    registry_live_publish();
+    fog_client_pre();
+    check(g_pub.back().world == registry_world && !last("height.density").second && !last("weather.rain").second &&
+          is(last("weather.snow"), 0.4, 1), "only process edits return for a new hosted client");
+    w.owner = 88, w.ticket = 6;
+    std::thread(hosted).join();
     registry_live_world_stop();
+    fog_client_pre();
+    check(g_results.at(6).outcome == KILN_GATE_DROPPED, "server-first teardown also settles the client ticket");
     start();
     registry_live_publish();
-    check(!last("height.density").second && !g_results.count(4), "expired hosted edit cannot cross worlds");
+    fog_client_pre();
+    check(!last("height.density").second && g_results.contains(4) && g_results.at(4).outcome == KILN_GATE_DROPPED,
+          "expired hosted edit is dropped and cannot cross worlds");
+}
+
+void gate_mixed_owners() {
+    start();
+    const KilnGateKindDesc* fog = nullptr;
+    for (auto* d : registry_live_gate_kinds(registry_schema()))
+        if (std::string(d->registry.ptr, d->registry.len) == "fog") fog = d;
+    KilnGateKey key{};
+    check(fog && fog->resolve_key(fog->user, {"game:fog", 8}, &key) == KILN_OK, "resolve Gate fog");
+    auto write = [&](KilnOwner owner, uint64_t ticket, const char* field, double v, uint32_t op = KILN_GATE_OP_SET) {
+        KilnGateBindWrite w{};
+        w.size = sizeof w, w.owner = owner, w.ticket = ticket, w.bind = KILN_GATE_BIND_LAYER, w.op = op;
+        if (owner == 113) w.generation = KILN_GATE_GEN_STACK;
+        w.value.type = KILN_CV_FLOAT, w.value.f = v;
+        for (; w.field < fog->field_count; ++w.field) {
+            const auto name = fog->fields[w.field].name;
+            if (std::string(name.ptr, name.len) == field) break;
+        }
+        KilnGateResult r{};
+        check(fog->write(fog->user, &key, &w, &r) == KILN_OK, "Gate write");
+        return r.outcome;
+    };
+    check(write(111, 11, "height.extinction", 0.6) == KILN_GATE_PENDING &&
+          write(112, 12, "height.extinction", 0.7) == KILN_GATE_PENDING, "two owners waiting");
+    ++g_updates;
+    registry_live_publish();
+    fog_client_pre();
+    check(g_results.at(11).outcome == KILN_GATE_DROPPED && g_results.at(12).outcome == KILN_GATE_APPLIED,
+          "another owner's absolute value cannot confirm the first ticket");
+    check(write(111, 13, "weather.snow", 0.9) == KILN_GATE_PENDING && is(last("height.extinction"), 0.7, 2),
+          "changing a second field leaves the first field's winner alone");
+    registry_live_owner_gone(112);
+    registry_live_publish();
+    check(is(last("height.extinction"), 0.6, 1), "remaining owner's retained layer returns");
+    check(write(111, 0, "height.extinction", 1.0) == KILN_GATE_REFUSED && is(last("height.extinction"), 0.6, 1),
+          "no unconfirmable ticket");
+    fog_client_event(KILN_WORLD_STOPPING, 1);
+    check(g_results.at(13).outcome == KILN_GATE_DROPPED, "new owner's pending ticket settled on stop");
+    start();
+    check(change({{"weather.rain", "3"}}).outcome == RegistryLiveOutcome::PendingResource, "relative edit base");
+    check(write(111, 14, "weather.rain", 0.5) == KILN_GATE_PENDING, "retained before refusal");
+    check(write(111, 15, "weather.rain", 2e38, KILN_GATE_OP_MUL) == KILN_GATE_REFUSED &&
+          is(last("weather.rain"), 0.5, 2), "a rejected replacement keeps the last accepted layer");
+    check(write(113, 16, "height.density", 0.9) == KILN_GATE_PENDING &&
+          write(111, 17, "height.density", 0.7) == KILN_GATE_PENDING, "stack and base height layers");
+    ++g_updates;
+    registry_live_publish();
+    fog_client_pre();
+    check(g_results.at(14).outcome == KILN_GATE_APPLIED && !g_results.contains(15), "only the retained layer completes");
+    check(g_results.at(16).outcome == KILN_GATE_APPLIED && g_results.at(17).outcome == KILN_GATE_DROPPED,
+          "height acknowledgement follows the renderer's generation bands");
+    check(write(111, 18, "weather.blizzard", 0.2) == KILN_GATE_PENDING, "pending before replacement");
+    fog_client_event(KILN_WORLD_STARTED, 2);  // missed client stop
+    registry_live_publish();
+    fog_client_pre();
+    check(g_results.at(18).outcome == KILN_GATE_DROPPED && !last("weather.blizzard").second,
+          "a replacement client settles the old ticket once");
+    check(write(111, 19, "weather.blizzard", 0.3) == KILN_GATE_PENDING, "new client can write");
+    ++g_updates;
+    registry_live_publish();
+    fog_client_event(KILN_WORLD_STOPPING, 2);
+    fog_client_event(KILN_WORLD_STOPPING, 2);
+    fog_client_pre();
+    check(g_results.at(19).outcome == KILN_GATE_APPLIED && g_results.at(19).after.f == 0.3f,
+          "the stop delivers a confirmation already seen by the host exactly once");
 }
 
 // World end and the next world: world 0 is handed over (every owned value goes back); a process change comes back with the
@@ -524,6 +632,13 @@ void world_end() {
     check(g_pub.back().world == registry_live_status().world && g_pub.back().world != 0, "the next world's application hands its world over");
     check(is(last("barrier.deadly"), 0.9, 1) && last("deadly.density").second == 0,
           "the process change comes back with it, the world change does not");
+    check(change({{"deadly.density", "0.8"}}).outcome == RegistryLiveOutcome::PendingResource, "second world change");
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    {
+        std::lock_guard lock(store_mutex());
+        registry_live_apply({}, schema.get());
+    }
+    check(is(last("barrier.deadly"), 0.9, 1) && !last("deadly.density").second, "direct world replacement expires fog");
 }
 }  // namespace
 
@@ -540,7 +655,8 @@ int main() {
     int failed = 0;
     const std::pair<const char*, void (*)()> groups[] = {{"without_route", &without_route}, {"carried", &carried}, {"route_off", &route_off},
                                                          {"refused_at_binding", &refused_at_binding}, {"mixed_owners", &mixed_owners},
-                                                         {"world_load", &world_load}, {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending}, {"world_end", &world_end}};
+                                                         {"world_load", &world_load}, {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending},
+                                                         {"gate_mixed_owners", &gate_mixed_owners}, {"world_end", &world_end}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();

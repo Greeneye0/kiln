@@ -40,4 +40,9 @@ struct FogLiveHooks {
 // Set by fog_live.cpp in the content service; null elsewhere.
 extern const FogLiveHooks* g_fog_live;
 
+// The client world has its own lifetime even while a hosted server drives the registry.
+inline bool fog_client_subscribed = false;  // set during content service initialization
+void fog_client_event(uint32_t event, uint32_t session);
+void fog_client_pre();
+
 }  // namespace kc

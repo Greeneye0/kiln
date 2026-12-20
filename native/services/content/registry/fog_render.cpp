@@ -263,6 +263,7 @@ const char* state_name(State s) {
 
 // ---- Renderer ----
 void Renderer::reset(uint8_t* fog, const Layout& l, uint64_t lifetime) {
+    object_since_.store(updates_);
     object_ = fog, lifetime_ = lifetime;
     std::fill_n(foreign_, kResourceFields, false);
     generation_ = l.materials ? load(fog + l.generation) : 0;
@@ -272,10 +273,17 @@ void Renderer::reset(uint8_t* fog, const Layout& l, uint64_t lifetime) {
     for (size_t f = 0; f < kFields; ++f) written_[f] = false, last_[f] = 0;
 }
 
-void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime) {
+void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime, uint64_t frame_seq) {
     if (!fog) return;
     if (busy_.test_and_set(std::memory_order_acquire)) return;  // never two writers at once, never a wait
     const Snapshot* s = channel_->enter();
+    // A frame already in flight when another snapshot was published can restore
+    // on disarm, but must never apply a new client's values, even on the same host.
+    if (s && s->world && frame_seq != UINT64_MAX && frame_seq != s->seq) {
+        channel_->leave();
+        busy_.clear(std::memory_order_release);
+        return;
+    }
     ++updates_;
     if (fog != object_.load() || lifetime != lifetime_) {
         reset(fog, l, lifetime);  // another object: nothing of the old one is ours to restore through this pointer

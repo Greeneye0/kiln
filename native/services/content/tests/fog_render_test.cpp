@@ -690,6 +690,8 @@ void real_route(bool permanent) {
         resource.fields.push_back({name, reinterpret_cast<uintptr_t>(&number), places.at[f]});
     }
     const auto& route = *g_fog_live;
+    CHECK(route.refusal("height.density", &rm).find("start and stop") != std::string::npos);
+    fog_client_subscribed = true;
     CHECK(!route.refusal("height.density", &rm).empty());
     gd::resource = &resource;
     std::atomic<int> ready{0};
@@ -726,24 +728,40 @@ void real_route(bool permanent) {
     primary.game_update(true), preview.game_update(true);
     const auto off = offset_of(primary.l, CloudDensity);
     std::vector<uint8_t> renderer(0x164a0 + sizeof(uintptr_t));
+    auto call = [&](int hook) {
+        KilnRegisters saved;
+        std::memcpy(&saved, &regs, sizeof regs);
+        callbacks[hook](&regs, nullptr);
+        CHECK(std::memcmp(&saved, &regs, sizeof regs) == 0);
+    };
     auto frame = [&] {
         auto* ptr = primary.p();
         std::memcpy(renderer.data() + 0x164a0, &ptr, sizeof ptr);
         regs.rcx = reinterpret_cast<uintptr_t>(renderer.data());
-        callbacks[2](&regs, nullptr);
+        call(2);
     };
     auto update = [&](FakeFog& obj) {
         obj.game_update(false);
         regs.r14 = reinterpret_cast<uintptr_t>(obj.p());
-        callbacks[3](&regs, nullptr);
+        call(3);
     };
     auto retire = [&](FakeFog& obj) {
         auto* ptr = obj.p();
         regs.rdx = reinterpret_cast<uintptr_t>(&ptr);
-        callbacks[1](&regs, nullptr);
+        call(1);
     };
     float value = 0;
     using Sample = FogLiveHooks::Sample;
+    frame();
+    const auto selected = route.updates();
+    std::thread([&] { update(primary); }).join();
+    CHECK(route.updates() == selected);  // a call on another thread cannot consume the frame
+    update(primary);
+    CHECK(route.updates() == selected + 1);
+    frame();  // no matching update on this thread
+    std::thread(frame).join();
+    update(primary);
+    CHECK(route.updates() == selected + 1);  // the same address was selected from another thread
     for (unsigned i = 0; i < 5; ++i) {
         const auto after = route.updates();
         frame();
@@ -761,14 +779,18 @@ void real_route(bool permanent) {
     frame(); update(preview); update(primary);
     CHECK(primary.get(off) == primary.resource[CloudDensity] && primary.get(primary.l.height_density) == primary.src_density);
     CHECK(route.publish(fields, 12, &refused) > seq);
+    const auto previous = route.updates();
     frame(); update(primary);
-    frame(); retire(primary);
+    const auto prior_lifetime = g_renderer.board().read();
+    frame(); std::thread([&] { retire(primary); }).join();
+    CHECK(route.sample("cloud.density", 12, previous, &value) == Sample::Waiting);
     const auto after = route.updates();
     update(primary);
     CHECK(route.updates() == after);
     // A new object at the same address with identical handle, generation and bytes matching the old override.
     route.publish({}, 0, &refused);
     frame(); update(primary);
+    CHECK(!g_renderer.tracking(prior_lifetime));
     CHECK(primary.get(off) == 0.8f);
     route.publish(fields, 13, &refused);
     primary.put(off, 0.4f);
@@ -778,6 +800,17 @@ void real_route(bool permanent) {
     route.publish({}, 0, &refused);
     frame(); update(primary);
     CHECK(primary.get(off) == 0.4f);
+    frame();
+    route.publish(fields, 14, &refused);
+    update(primary);
+    CHECK(primary.get(off) == 0.4f);  // the departing world's frame cannot take a new world's values
+    frame();
+    route.publish({}, 0, &refused);
+    route.publish(fields, 14, &refused);
+    update(primary);
+    CHECK(primary.get(off) == 0.4f);  // same host world, another client session
+    frame(); retire(preview); update(primary);
+    CHECK(primary.get(off) == 0.8f);
 }
 
 int main(int argc, char** argv) {

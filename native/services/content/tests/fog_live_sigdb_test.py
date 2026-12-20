@@ -16,7 +16,7 @@ relies on:
   5. every captured copy pairs a resource offset with an object offset that the game's reflection names as the schema field's
      path (regmap/common/fog.json), so each of the 17 fields has exactly one place, and the height pair's places are the ones
      the tail stores from the blended source (store1/store2);
-  6. after the site nothing in the update, nor in the two functions it then calls with the fog object, stores to one of those
+  6. after the site nothing in the update, nor in the direct callees checked below, stores to one of those
      places or to the dirty mask with that object as the base (the material refresh that consumes the bits runs after the
      update returns);
   7. a lost probe turns off only the feature that lists it, and no other client feature lists a fog name;
@@ -277,6 +277,21 @@ def qualified_consumers(x):
     measured({0x1d3974: "call 0x1d2970", 0x1d39f6: "xor r12d, r12d", 0x1d39f9: "mov dword ptr [r14 + 0xc8], r12d"})
     measured({0x1d2c83: "add rcx, rcx", 0x1d2c8a: "movss xmm1, dword ptr [rax + rcx*8 + 0x78]",
               0x1d2c90: "movss xmm2, dword ptr [rax + rcx*8 + 0x80]"})
+    # Blended height inputs, the renderer's dispatch, both tail stores and the height packer's reads.
+    # These sites establish the source of a sample. They cannot establish how often the blend changes.
+    measured({0x125a17c: "movups xmm0, xmmword ptr [rdi + 0x80]", 0x125a186: "lea rdx, [rbp - 0x58]",
+              0x125a18d: "movups xmmword ptr [rbp - 0x48], xmm0", 0x125a19e: "call 0xf8290"})
+    measured({0x112519: "mov rbx, rdx", 0x112528: "lea rdx, [rsp + 0x20]",
+              0x11252d: "movups xmm1, xmmword ptr [rbx + 0x10]", 0x112531: "mov rcx, qword ptr [rdi + 0x164a0]",
+              0x112544: "movups xmmword ptr [rsp + 0x30], xmm1", 0x112553: "call 0x1cf870"})
+    leaf = x.dis.disasm(x.img[0x1cf870:0x1cf886], 0x1cf870)  # no exception table entry
+    assert [(i.mnemonic, i.op_str) for i in leaf] == [
+        ("movups", "xmm0, xmmword ptr [rdx]"), ("movups", "xmmword ptr [rcx + 0x468], xmm0"),
+        ("movups", "xmm1, xmmword ptr [rdx + 0x10]"), ("movups", "xmmword ptr [rcx + 0x478], xmm1"), ("ret", "")]
+    measured({0x1d0cb2: "mov eax, dword ptr [r14 + 0x478]", 0x1d0cb9: "mov dword ptr [r14 + 0xd8], eax",
+              0x1d0cc0: "mov eax, dword ptr [r14 + 0x47c]", 0x1d0cc7: "mov dword ptr [r14 + 0xe0], eax"})
+    measured({0x1bdeea: "mov rdi, qword ptr [rdx]", 0x1bdf1c: "movss xmm3, dword ptr [rdi + 0xd8]",
+              0x1bdf2a: "movss xmm5, dword ptr [rdi + 0xe0]"})
     # The measured character preview requests bits 2,9,20 and optionally 1,13. The fog binding requires bit 3.
     measured({0x24455f: "mov word ptr [rsp + 0x34], 0x902", 0x244566: "mov byte ptr [rsp + 0x36], 0x14",
               0x244576: "bts ecx, eax", 0x24458c: "mov word ptr [rsp + 0x30], 0xd01",

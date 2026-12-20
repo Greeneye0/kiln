@@ -168,7 +168,10 @@ public:
     // Only the primary frame calls update. A retire notification invalidates even a reused
     // address with the same resource handle and generation. Neither callback waits.
     void retire(uint8_t* fog) { object_.compare_exchange_strong(fog, nullptr); }
-    void update(uint8_t* fog, const Layout& l, uint64_t lifetime);
+    bool tracking(const Ack& a) const {
+        return a.object && reinterpret_cast<uintptr_t>(object_.load()) == a.object && a.updates >= object_since_.load();
+    }
+    void update(uint8_t* fog, const Layout& l, uint64_t lifetime, uint64_t frame_seq = UINT64_MAX);
     const AckBoard& board() const { return board_; }
 
 private:
@@ -177,6 +180,7 @@ private:
     std::atomic_flag busy_ = ATOMIC_FLAG_INIT;
     AckBoard board_;
     std::atomic<uint8_t*> object_{nullptr};
+    std::atomic<uint64_t> object_since_{0};  // invalidate the old ack even during reset at a reused address
     // render-side state, touched only inside update
     uint64_t lifetime_ = 0, updates_ = 0;
     uint32_t generation_ = 0;

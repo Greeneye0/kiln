@@ -46,6 +46,11 @@ fr::Renderer g_renderer(&g_channel);
 uint32_t g_object_offset = 0, g_handle_offset = 0;
 std::atomic<bool> g_fog_ready{false};
 std::atomic<uintptr_t> g_expected{0};
+// The frame's two direct calls are synchronous on one thread. A skipped call
+// must not leave that thread eligible for another thread's frame at the same address.
+std::atomic<uint64_t> g_frame_id{0};
+struct Selection { uintptr_t object; uint64_t id, seq; };
+thread_local Selection g_frame{};
 
 uintptr_t pointer_at(uintptr_t p) {
     uintptr_t v;
@@ -56,24 +61,28 @@ uintptr_t pointer_at(uintptr_t p) {
 void KILN_CALL on_fog_frame(KilnRegisters* r, void*) {
     if (!g_fog_ready.load(std::memory_order_acquire)) return;
     // The regular frame's direct call, with its primary renderer in rcx. No writes via this pointer.
-    g_expected.store(r->rcx ? pointer_at(r->rcx + g_object_offset) : 0);
+    const uint64_t seq = g_channel.seq();
+    g_frame = {r->rcx ? pointer_at(r->rcx + g_object_offset) : 0, ++g_frame_id, seq};
+    g_expected.store(g_frame.object);
 }
 
 void KILN_CALL on_fog_retire(KilnRegisters* r, void*) {
     if (!g_fog_ready.load(std::memory_order_acquire) || !r->rdx) return;
     uintptr_t object = pointer_at(r->rdx);
     g_renderer.retire(reinterpret_cast<uint8_t*>(object));
-    g_expected.compare_exchange_strong(object, 0);
+    if (g_expected.compare_exchange_strong(object, 0)) ++g_frame_id;
 }
 
 void KILN_CALL on_fog_updated(KilnRegisters* r, void*) {
     if (!g_fog_ready.load(std::memory_order_acquire)) return;
-    uintptr_t object = r->r14;
-    if (!object || !g_expected.compare_exchange_strong(object, 0)) return;
+    const uintptr_t object = r->r14;
+    uint64_t id = g_frame.id;
+    if (!object || object != g_frame.object || object != g_expected.load() ||
+        !g_frame_id.compare_exchange_strong(id, id + 1)) return;
     auto* fog = reinterpret_cast<uint8_t*>(object);
     uint32_t handle = 0;
     if (g_layout.materials) std::memcpy(&handle, fog + g_handle_offset, sizeof handle);
-    g_renderer.update(fog, g_layout, handle);
+    g_renderer.update(fog, g_layout, handle, g_frame.seq);
 }
 
 // ---- the tick side (the store's lock held by every caller) ----
@@ -137,6 +146,10 @@ bool decide(const registry::map::RegMap* rm, std::string* not_yet) {
         T.why_live = T.why_height = "the fog is drawn by the client; this process is not one";
         T.decided = true;
         return true;
+    }
+    if (!fog_client_subscribed || !g_api->feature(ks("world.lifecycle"))) {
+        *not_yet = "Kiln cannot track the client world's start and stop";
+        return false;
     }
     fr::Constants c;
     for (const char* name : kConstants) {
@@ -290,7 +303,8 @@ uint64_t t_updates() { return g_renderer.board().read().updates; }
 FogLiveHooks::Sample t_sample(const std::string& field, uint64_t world, uint64_t after, float* value) {
     using Sample = FogLiveHooks::Sample;
     const auto a = g_renderer.board().read();
-    if (!world || a.world != world || a.seq != g_channel.seq() || a.updates <= after) return Sample::Waiting;
+    if (!world || a.world != world || a.seq != g_channel.seq() || a.updates <= after || !g_renderer.tracking(a))
+        return Sample::Waiting;
     const int f = fr::field_index(field);
     if (f < 0) return Sample::Failed;
     if (a.state[f] == fr::State::Waiting || a.state[f] == fr::State::Stale) return Sample::Waiting;
