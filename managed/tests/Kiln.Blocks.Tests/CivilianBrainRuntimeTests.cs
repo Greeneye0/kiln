@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+#if KILN_PRODUCT_FIXTURE
+using Kiln.TestKit;
+using Xunit;
+
+namespace Kiln.BlockTests;
+
+/// <summary>NpcRuntime with a villager's brain, on the test kit's kiln.creature_control.</summary>
+public sealed class CivilianBrainRuntimeTests
+{
+    private sealed class Throws : NpcBrain
+    {
+        public int Starts, Ticks, Stops;
+        public override void Start(NpcControl npc) => Starts++;
+        public override void Tick(NpcControl npc)
+        {
+            if (++Ticks == 3) throw new InvalidOperationException("his brain is confused");
+        }
+        public override void Stop(NpcControl npc) => Stops++;
+    }
+
+    private static NpcCreature Mara(Func<NpcBrain> brain) =>
+        new() { Mod = "village", Name = "mara", Variant = "village:mara", Template = "test", Owner = Creatures.OwnerKey.Named("blocks:village:npc:mara"), Brain = brain, NoRules = true };
+
+    private static void With(Action<KilnHarness, EntityId> test)
+    {
+        using var kiln = new KilnHarness();
+        kiln.Spawned.AddTemplate("Base_NPC_Townfolk", TemplateKind.Creature, "Townfolk");
+        kiln.Step();  // the first step loads the mods and starts the world: before it nothing can be spawned
+        var made =kiln.Run(() => Spawn.Entity("Base_NPC_Townfolk", new WorldPosition(20, 0, 20)));
+        kiln.Step();
+        test(kiln, made.Result);
+    }
+
+    [Fact]
+    public void One_that_throws_is_let_go_once_and_whoever_runs_him_is_told() => With((kiln, e) =>
+    {
+        var brain = new Throws();
+        var mara = Mara(() => brain);
+        var (mine, told) = (true, 0);
+        kiln.Run(() => NpcRuntime.Spawned(mara, e, () => mine, () => true, () => told++));
+        Assert.True(kiln.Run(() => NpcRuntime.Driving(mara, e)));
+        Assert.False(kiln.Run(() => NpcRuntime.Driving(Mara(() => brain), e)));  // another definition's
+        Assert.Equal(0, brain.Starts);                                         // the lease is not active yet
+        for (var i = 0; i < 12; i++)
+        {
+            kiln.Step();
+            kiln.Run(() => NpcRuntime.OnTick(1));
+        }
+        Assert.Equal((1, 3, 1), (brain.Starts, brain.Ticks, brain.Stops));
+        Assert.Equal(1, told);
+        Assert.False(kiln.Run(() => NpcRuntime.Driving(mara, e)));
+        Assert.Single(kiln.FindLogs("his brain is confused"));
+        kiln.Step(10);
+        Assert.False(kiln.CreatureControl.IsControlled(e));  // the game's steering has him again
+    });
+
+    [Fact]
+    public void One_that_cannot_be_made_is_told_too() => With((kiln, e) =>
+    {
+        var told = 0;
+        kiln.Run(() => NpcRuntime.Spawned(Mara(() => throw new InvalidOperationException("no brain today")), e, () => true, () => true, () => told++));
+        Assert.Equal(1, told);
+        Assert.Empty(kiln.CreatureControl.Calls);
+    });
+
+    [Fact]
+    public void A_lease_refused_again_and_again_is_logged_once() => With((kiln, e) =>
+    {
+        var mara = Mara(() => new Throws());
+        kiln.Capabilities.Override("creature_control", false, "switched off by a test");
+        kiln.Step();
+        for (var i = 0; i < 5; i++)
+        {
+            kiln.Run(() => NpcRuntime.Spawned(mara, e, () => true, () => true));
+            Assert.False(kiln.Run(() => NpcRuntime.Driving(mara, e)));
+            kiln.Step();
+        }
+        // the row's own sentence, or the service's refusal when it answers first: either names it
+        var said = Assert.Single(kiln.FindLogs("movement lease refused")).Text;
+        Assert.Contains("creature_control", said, StringComparison.Ordinal);
+        Assert.Contains("keeping the game in control", said, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void An_effect_of_his_says_he_has_no_rules()
+    {
+        var e = Assert.Throws<KeyNotFoundException>(() => NpcRuntime.RunEffect(Mara(() => new Throws()), "burst", new EntityId(40), default));
+        Assert.Contains("Abilities.RunImpact", e.Message, StringComparison.Ordinal);
+        Assert.Contains("add combat", e.Message, StringComparison.Ordinal);
+    }
+}
+#endif

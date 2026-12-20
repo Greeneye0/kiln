@@ -56,5 +56,5 @@ for change, reason in [("private", "additional DLL Kiln.Blocks.dll"), ("vanilla"
 PY
 dotnet test managed/tests/Kiln.Blocks.Tests -c Release --nologo -v quiet -m:4 -p:KilnProductTests=true \
     --blame-hang-timeout 4m --blame-hang-dump-type none --logger "console;verbosity=normal" \
-    --filter 'FullyQualifiedName~LibraryLanterns|FullyQualifiedName~KindLibraryTests'
+    --filter 'FullyQualifiedName~LibraryLanterns|FullyQualifiedName~KindLibraryTests|FullyQualifiedName~CivilianBrainRuntimeTests'
 (cd "$out" && sha256sum -c checksums.sha256)
