@@ -1,5 +1,5 @@
 {
-  "description": "A block name defined twice in one mod: which of the two stays depends on the kind, and two kinds may share a name.",
+  "description": "A block name defined twice in one mod: which of the two stays depends on the kind. Two kinds may share a name, unless both make the item of that name.",
   "diagnostics": [
     {
       "code": "KL305",
@@ -30,8 +30,48 @@
       "col": 18,
       "file": "blocks/b.json",
       "line": 6,
-      "message": "block \"steel\" is defined twice in this mod, as an effect and as a material: both are made, but the name alone means the later one",
+      "message": "block \"steel\" is defined twice in this mod, as an effect and as a material: the name alone means only one of them",
       "severity": "warning"
+    },
+    {
+      "code": "KL305",
+      "col": 16,
+      "file": "blocks/b.json",
+      "line": 7,
+      "message": "block \"frost\" is defined twice in this mod, as an item and as a weapon: both are the item of that name, so one replaces the other",
+      "severity": "error"
+    },
+    {
+      "code": "KL305",
+      "col": 64,
+      "file": "blocks/b.json",
+      "line": 7,
+      "message": "block \"shard\" is defined twice in this mod, as an item and as a weapon: the name alone means only one of them",
+      "severity": "warning"
+    },
+    {
+      "code": "KL305",
+      "col": 15,
+      "file": "blocks/b.json",
+      "line": 8,
+      "message": "block \"nova\" is defined twice in this mod, as an ability and as a spell: the name alone means only one of them, and what their casts launch can share an id: give them two names",
+      "severity": "warning"
+    },
+    {
+      "code": "KL305",
+      "col": 23,
+      "file": "blocks/b.json",
+      "line": 9,
+      "message": "block \"dome\" is defined twice in this mod, as an item and as a terrain brush: the name alone means only one of them",
+      "severity": "warning"
+    },
+    {
+      "code": "KL305",
+      "col": 64,
+      "file": "blocks/b.json",
+      "line": 9,
+      "message": "block \"scoop\" is defined twice in this mod, as an item and as a terrain brush: both are the item of that name, so one replaces the other",
+      "severity": "error"
     }
   ]
 }

@@ -3,5 +3,9 @@
   "strengths": { "hard": { "health": 900 } },
   "effects": { "zap": { "heal": 3 } },
   "vfx": { "mist": { "light": { "radius": 8 } } },
-  "materials": { "steel": { "kind": "metal" } }
+  "materials": { "steel": { "kind": "metal" } },
+  "weapons": { "frost": { "name": "Frost", "class": "sword" }, "shard": { "name": "Shard", "class": "sword", "was": "splinter" } },
+  "spells": { "nova": { "name": "Nova", "cast": { "manaCost": 5 }, "delivery": { "type": "projectile", "onHit": [ { "damage": { "fire": 5 } } ] } } },
+  "terrainBrushes": { "dome": { "name": "Dome", "radius": 2 }, "scoop": { "name": "Scoop", "radius": 1 } },
+  "buildingTools": { "digger": { "name": "Digger", "brushes": [ "scoop" ], "primary": { "mode": "remove" }, "secondary": { "mode": "remove" } } }
 }

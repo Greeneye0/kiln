@@ -2531,6 +2531,19 @@ fn which_stays(kind: &str, block: &Node, one_file: bool) -> &'static str {
     }
 }
 
+/// The name the id of a block's item follows from (Kiln.Blocks' BlockIds, "item"). Every kind that makes an item shares that one id space, so a spell and a
+/// weapon of one name are one item. None for a block that makes none, or says its item's id itself. A terrain brush is an item only once a building tool
+/// has it: that is the caller's to see.
+fn item_name<'a>(kind: &str, key: &'a str, block: &'a Node) -> Option<&'a str> {
+    let makes = match kind {
+        "spell" | "weapon" | "wand" | "item" | "armor" | "cosmetic" | "hair" | "beard" | "body part" | "prop" | "station" | "container" | "door" | "bed" | "seat"
+        | "blueprint" | "scaled shape" | "building material" | "building tool" | "terrain brush" => true,
+        "terrain material" => block.get("placeable").and_then(Node::as_bool) == Some(true),
+        _ => false,
+    };
+    (makes && block.get("identity").is_none()).then(|| block.str_of("was").unwrap_or(key))
+}
+
 /// Two materials or two VFX of a mod with one id: the game's start refuses the second (cook_mods in native/services/vfx/cook/pack.cpp). A material's id is
 /// that of the game material it replaces, else it follows from its name or the one it had. A definition that is refused anyway takes no id.
 fn resource_ids(out: &mut Out, m: &LMod, schema_errors: &[(String, Span)]) {
@@ -2595,25 +2608,37 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         ("buildingTools", "building tool"), ("terrainBrushes", "terrain brush"), ("toolMaterialPools", "tool material pool"),
     ];
     let mut known: HashMap<String, (&'static str, String, Span)> = HashMap::new();
+    let mut made: HashMap<&str, (&str, &'static str, &str, Span)> = HashMap::new(); // the first block of a name that makes an item, after the name its id follows from
+    let tools = files.iter().filter_map(|f| f.root.as_ref()?.get("buildingTools")?.as_object()).flatten();
+    let brushes: HashSet<&str> = tools.filter_map(|t| t.value.get("brushes")?.as_array()).flatten().filter_map(Node::as_str).map(|b| b.rsplit(':').next().unwrap_or(b)).collect();
     for f in &files {
         for &(key, kind) in SECTIONS {
             for b in f.root.as_ref().and_then(|r| r.get(key)).and_then(Node::as_object).into_iter().flatten() {
+                let item = item_name(kind, &b.key, &b.value).filter(|_| kind != "terrain brush" || brushes.contains(b.key.as_str()));
+                let same_item = item.and_then(|id| made.get(b.key.as_str()).filter(|i| i.0 == id));
                 if let Some((other, file, first)) = known.get(&b.key) {
+                    let (other, file, first) = same_item.map_or((other, file.as_str(), first), |(_, k, at, s)| (k, at, s));
                     // an affix or an affix pool shares its name with no other kind of block: Kiln.Blocks refuses that, it does not replace
                     let affix = |k: &str| matches!(k, "affix" | "affix pool");
                     let mut severity = Severity::Error;
                     let message = if *other != kind && (affix(other) || affix(kind)) {
                         format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: an affix or an affix pool shares its name with no other block of its mod, so Kiln.Blocks keeps the one it compiles first and refuses the other", b.key, a_or_an(other), a_or_an(kind))
+                    } else if *other != kind && same_item.is_some() {
+                        format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: both are the item of that name, so one replaces the other", b.key, a_or_an(other), a_or_an(kind))
                     } else if *other != kind {
-                        // Kiln.Blocks makes both, and keeps one handle per name
+                        // two things in the game, but Kiln.Blocks keeps one handle per name. A spell and an ability name what their casts make alike.
                         severity = Severity::Warning;
-                        format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: both are made, but the name alone means the later one", b.key, a_or_an(other), a_or_an(kind))
+                        let casts = if matches!((*other, kind), ("spell", "ability") | ("ability", "spell")) { ", and what their casts launch can share an id: give them two names" } else { "" };
+                        format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: the name alone means only one of them{casts}", b.key, a_or_an(other), a_or_an(kind))
                     } else {
                         format!("{kind} \"{}\" is defined twice in this mod ({})", b.key, which_stays(kind, &b.value, *file == f.display))
                     };
                     out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, b.key_span, &message).severity(severity).with_related(file, *first, "first here"));
                 } else {
                     known.insert(b.key.clone(), (kind, f.display.clone(), b.key_span));
+                }
+                if let Some(id) = item {
+                    made.entry(&b.key).or_insert((id, kind, &f.display, b.key_span));
                 }
             }
         }

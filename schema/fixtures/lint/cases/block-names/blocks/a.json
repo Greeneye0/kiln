@@ -2,5 +2,7 @@
   "format": 1,
   "strengths": { "hard": { "health": 500 } },
   "effects": { "zap": { "heal": 1 }, "steel": { "heal": 2 } },
-  "vfx": { "mist": { "light": { "radius": 4 } } }
+  "vfx": { "mist": { "light": { "radius": 4 } } },
+  "items": { "frost": { "name": "Frost" }, "shard": { "name": "Shard" }, "dome": { "name": "Dome" }, "scoop": { "name": "Scoop" } },
+  "abilities": { "nova": { "name": "Nova", "onCast": [ "zap" ] } }
 }

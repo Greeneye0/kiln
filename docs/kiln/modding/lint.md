@@ -524,7 +524,8 @@ Fix: pick a new GUID. A released definition keeps its GUID, so change the newer 
 
 ### KL305 duplicate-name
 Error. A debug name or a block is defined twice in one mod, or a talent tree has a node id twice. For a block the message says
-which of the two stays, which depends on its kind. A variant id given twice, and one name for blocks of two kinds, are warnings.
+which of the two stays, which depends on its kind. Blocks of two kinds that both make an item, like a spell and a weapon, are one
+item when they share a name, so that is an error too. A variant id given twice, and one name for blocks of two other kinds, are warnings.
 ```text
 content/x.json:9:17: warning KL305: variant id "dup" is defined twice in this mod
 blocks/b.json:4:5: error KL305: material "steel" is defined twice in this mod (the game's start builds only the first valid one)
