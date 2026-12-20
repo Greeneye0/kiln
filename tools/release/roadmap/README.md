@@ -47,11 +47,14 @@ the commit. Tests: `python3 -I tools/release/test_roadmap.py`.
   Key order as in the file: `version`, `date` or `status`, `title`, `summary`, `patch`, `note`, `features`.
 - **A feature**: `title`, `text`, `area`, and only when not the default: `kind` (`"improved"` or `"fix"`; `"new"` is the
   default and left out), `"gamePending": true` (built and checked, not yet seen in a real game), `held` (`"all"`:
-  switched off for now, `"hosted"`: only on dedicated servers for now), `"groundwork": true` (ships, nothing promised
-  with it yet). An upcoming feature that switches held features on lists them in `switchesOn`
+  switched off for now, `"hosted"`: only on dedicated servers for now, `"opt-in"`: players can turn it on themselves),
+  `"groundwork": true` (ships, nothing promised with it yet). An upcoming feature that switches held features on lists
+  them in `switchesOn`
   (`[{"version": "0.2.0-dev.33", "title": "Riding framework"}, ...]`, each a released feature with `held`): `ship`
   removes their `held` and drops `switchesOn` from the shipped feature, so the page stops calling them switched off
-  in the same commit that releases it.
+  in the same commit that releases it. The version and title must identify exactly one held feature. List each target
+  only once across all upcoming releases. Before publishing, remove any deferred target from `switchesOn` and update
+  the release wording. Omit the list if no targets remain. Leave the original `held` in place for deferred features.
 - **Areas**: `launcher` (installing, profiles, mod lists, updates, reports), `api` (the C# modding API and the SDK),
   `content` (items, data packs, world, creatures, quests, models, sound, UI), `servers` (dedicated servers, multiplayer,
   admin tools), `compat` (other loaders' mods with Kiln: EMF, ShroudForge, EML, ...), `tools` (the kiln command,

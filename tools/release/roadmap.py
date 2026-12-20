@@ -36,6 +36,7 @@ import shlex
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import date as Date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -66,7 +67,7 @@ def is_allowed_site_path(rel):
 # What src/lib/kilnRoadmap.ts accepts.
 AREAS = ("launcher", "api", "content", "servers", "compat", "tools", "core")
 KINDS = ("new", "improved", "fix")
-HELDS = ("all", "hosted")
+HELDS = ("all", "hosted", "opt-in")
 RELEASED_KEYS = ("version", "date", "title", "summary", "patch", "note", "features")
 UPCOMING_KEYS = ("version", "status", "title", "summary", "patch", "note", "features")
 FEATURE_KEYS = ("title", "text", "area", "kind", "gamePending", "held", "groundwork", "switchesOn")
@@ -83,7 +84,7 @@ class RoadmapError(Exception):
 # ------------------------------------------------------------------------------------------------------- the format
 def parse_version(version):
     """0.2.0-dev.29 < 0.2.0-dev.29.1 < 0.2.0-dev.30 < 0.2.0."""
-    m = VERSION.match(version or "")
+    m = VERSION.fullmatch(version) if isinstance(version, str) else None
     if not m:
         raise RoadmapError(f'"{version}" is not a Kiln version (0.2.0-dev.N, a minor patch 0.2.0-dev.N.M, or N.N.N)')
     a, b, c, dev, patch = m.groups()
@@ -153,7 +154,7 @@ def validate(data):
             if flag in f and not isinstance(f[flag], bool):
                 errors.append(f"{where}: {flag} is true or false")
         if "held" in f and f["held"] not in HELDS:
-            errors.append(f'{where}: held "{f["held"]}" (all or hosted)')
+            errors.append(f'{where}: held "{f["held"]}" (all, hosted or opt-in)')
 
     def release(r, where, keys):
         if not isinstance(r, dict):
@@ -184,18 +185,22 @@ def validate(data):
 
     if not isinstance(data, dict) or sorted(data) != ["later", "milestones", "released", "upcoming"]:
         raise RoadmapError('the roadmap is an object with exactly "released", "upcoming", "later" and "milestones"')
+    for key, entries in data.items():
+        if not isinstance(entries, list):
+            raise RoadmapError(f'"{key}" must be a list')
     seen = set()
-    released = data["released"] if isinstance(data["released"], list) else []
-    upcoming = data["upcoming"] if isinstance(data["upcoming"], list) else []
+    released = data["released"]
+    upcoming = data["upcoming"]
     for r in released:
         v = release(r, "released", RELEASED_KEYS)
         if v and not real_date(r.get("date")):
             errors.append(f'{v} needs a real date (YYYY-MM-DD), not "{r.get("date")}"')
     for i in range(1, len(released)):
+        if not isinstance(released[i - 1], dict) or not isinstance(released[i], dict):
+            continue
         a, b = released[i - 1].get("date"), released[i].get("date")
         if real_date(a) and real_date(b) and a < b:
-            errors.append(f"released: {released[i - 1]['version']} is older than {released[i]['version']}; newest first")
-    nexts = 0
+            errors.append(f"released: {released[i - 1].get('version')} is older than {released[i].get('version')}; newest first")
     for i, r in enumerate(upcoming):
         v = release(r, "upcoming", UPCOMING_KEYS)
         if not v:
@@ -203,50 +208,52 @@ def validate(data):
         status = r.get("status")
         if status not in ("next", "planned"):
             errors.append(f'{v}: status "{status}" (next or planned)')
-        nexts += status == "next"
         if i == 0 and status != "next":
             errors.append(f'{v}: the first upcoming entry is "next"')
         if i and status == "next":
             errors.append(f'{v}: only the first upcoming entry is "next"')
         if "date" in r:
             errors.append(f"{v}: an upcoming entry has no date")
+    # Only use versions and titles as keys once their shape is known.
+    if errors:
+        raise RoadmapError("the roadmap is not well-formed:\n  " + "\n  ".join(errors))
     for r in released + upcoming:
-        v = r.get("version") if isinstance(r, dict) else None
+        v = r["version"]
         if v in seen:
             errors.append(f"{v} is listed twice")
         seen.add(v)
     # "switchesOn": an upcoming feature that switches on released features which are held; ship drops their "held".
-    held = {(r.get("version"), f.get("title")) for r in released if isinstance(r, dict)
-            for f in (r.get("features") if isinstance(r.get("features"), list) else [])
-            if isinstance(f, dict) and "held" in f}
-    for where, entries in (("released", released), ("upcoming", upcoming)):
-        for r in entries:
-            if not isinstance(r, dict) or not isinstance(r.get("features"), list):
+    held = Counter((r["version"], f["title"]) for r in released for f in r["features"] if "held" in f)
+    scheduled = set()
+    for r in released + upcoming:
+        for n, f in enumerate(r["features"], 1):
+            if "switchesOn" not in f:
                 continue
-            for n, f in enumerate(r["features"]):
-                if not isinstance(f, dict) or "switchesOn" not in f:
+            at = f'{r["version"]} feature {n}'
+            items = f["switchesOn"]
+            if "date" in r:
+                errors.append(f'{at}: "switchesOn" is only on an upcoming feature (ship drops it)')
+                continue
+            if not isinstance(items, list) or not items:
+                errors.append(f'{at}: "switchesOn" needs at least one held feature')
+                continue
+            for item in items:
+                if (not isinstance(item, dict) or sorted(item) != sorted(SWITCH_KEYS)
+                        or not all(isinstance(value, str) for value in item.values())):
+                    errors.append(f'{at}: a "switchesOn" item needs a version and title as text, not {item!r}')
                     continue
-                at = f"{r.get('version')} feature {n + 1}"
-                items = f["switchesOn"]
-                if where == "released":
-                    errors.append(f'{at}: "switchesOn" is only on an upcoming feature (ship drops it)')
-                elif not isinstance(items, list) or not items:
-                    errors.append(f'{at}: "switchesOn" is a list of at least one {{"version", "title"}} of a held feature')
-                else:
-                    for item in items:
-                        if not isinstance(item, dict) or sorted(item) != sorted(SWITCH_KEYS):
-                            errors.append(f'{at}: a "switchesOn" item is {{"version", "title"}}, not {item!r}')
-                        elif (item["version"], item["title"]) not in held:
-                            errors.append(f'{at}: "switchesOn" names "{item["title"]}" of {item["version"]}, '
-                                          f"which is not a released feature with held")
-    try:
-        order = [parse_version(r["version"]) for r in upcoming]
-        if order != sorted(order):
-            errors.append("upcoming: in version order, the next one first")
-        if order and released and order[0] <= parse_version(released[0]["version"]):
-            errors.append(f"upcoming: {upcoming[0]['version']} is not newer than the newest released {released[0]['version']}")
-    except (RoadmapError, KeyError, TypeError):
-        pass  # reported above
+                target = item["version"], item["title"]
+                if held[target] != 1:
+                    errors.append(f'{at}: "switchesOn" must name exactly one released feature with held, got {target}')
+                if target in scheduled:
+                    errors.append(f'{at}: "switchesOn" lists {target} more than once')
+                scheduled.add(target)
+    order = [parse_version(r["version"]) for r in upcoming]
+    if order != sorted(order):
+        errors.append("upcoming: in version order, the next one first")
+    if order and released and order[0] <= parse_version(released[0]["version"]):
+        errors.append(f"upcoming: {upcoming[0]['version']} is not newer than the newest released {released[0]['version']}")
+
     def planned(item, where):
         """A feature with no release: a "later" item, or an item a milestone needs."""
         if not isinstance(item, dict):
@@ -262,9 +269,9 @@ def validate(data):
         if "note" in item:
             text(item["note"], f"{where} note")
 
-    for i, item in enumerate(data["later"] if isinstance(data["later"], list) else []):
+    for i, item in enumerate(data["later"]):
         planned(item, f"later {i + 1}")
-    for i, m in enumerate(data["milestones"] if isinstance(data["milestones"], list) else []):
+    for i, m in enumerate(data["milestones"]):
         if not isinstance(m, dict):
             errors.append(f"milestone {i + 1} is not an object")
             continue
@@ -273,8 +280,8 @@ def validate(data):
                 errors.append(f'milestone {i + 1}: unknown field "{key}"')
         text(m.get("title"), f"milestone {i + 1} title")
         text(m.get("text"), f"milestone {i + 1} text")
-        if m.get("after") is not None and m.get("after") not in seen:
-            errors.append(f'milestone {i + 1}: "after" names {m.get("after")}, which is not on the roadmap')
+        if "after" not in m or (m["after"] is not None and (not isinstance(m["after"], str) or m["after"] not in seen)):
+            errors.append(f'milestone {i + 1}: "after" must be null or a version on the roadmap')
         if "items" in m:
             if not isinstance(m["items"], list) or not m["items"]:
                 errors.append(f'milestone {i + 1}: "items" is a list of at least one item (leave it out when it has none)')
@@ -654,8 +661,8 @@ def main(argv=None):
                 print(f"WARNING: {warning}", file=sys.stderr)
             print(f"roadmap: {args.version} ok")
         elif args.cmd == "ship":
+            validate(data)
             if find(data, args.version)[0] == "released":
-                validate(data)
                 print(f"roadmap: {args.version} is already released on "
                       f"{data['released'][find(data, args.version)[1]]['date']}: nothing changed")
                 return 0

@@ -977,9 +977,9 @@
         },
         {
           "title": "Mod content from a file on Windows 11",
-          "text": "An opt-in setting lets the game's own Windows 11 I/O ring read mod content from a file, so the game keeps its fast loading with mods. Off by default until 0.2.0-dev.33.20 switches it on.",
+          "text": "An optional setting lets the game's Windows 11 I/O ring read mod content from a file. In dev.33.3, players had to turn it on themselves.",
           "area": "core",
-          "held": "all"
+          "held": "opt-in"
         }
       ]
     },
@@ -1122,11 +1122,11 @@
       "version": "0.2.0-dev.33",
       "date": "2026-12-13",
       "title": "Riding framework, equipment slots and creature models",
-      "summary": "Kiln provides the framework for riding, mount, controlled-creature and flight mods, and mods can add equipment slots and fit models to creatures. Player riding and flight stay off until 0.2.0-dev.33.20 switches them on. EMF commands join Kiln's command system, and inventory rules stay on during transfers. The launcher gains Kiln Doctor, which finds common install problems and fixes them with your OK.",
+      "summary": "Kiln provides the framework for riding, mount, controlled-creature and flight mods, and mods can add equipment slots and fit models to creatures. This release kept player riding and creature flight off in regular games. EMF commands join Kiln's command system, and inventory rules stay on during transfers. The launcher gains Kiln Doctor, which finds common install problems and fixes them with your OK.",
       "features": [
         {
           "title": "Riding framework",
-          "text": "Mods add ride seats to ground and flying creatures: one player rides and steers, and Kiln handles the controls, the player's held actions and getting off safely. Putting a player in a seat, flight included, stays off until 0.2.0-dev.33.20 switches it on.",
+          "text": "Mods can define seats on ground and flying creatures. Kiln handles steering, held actions and dismounts. In dev.33, only test bots could ride.",
           "area": "api",
           "held": "all"
         },
@@ -1137,7 +1137,7 @@
         },
         {
           "title": "Creature flight",
-          "text": "Hover and momentum flight for creatures a mod controls, with take-off and movement values in a registry data packs can tune. Flight stays in test labs until 0.2.0-dev.33.20 switches it on.",
+          "text": "Mods can set take-off and movement values for hover and momentum flight. In dev.33, only test servers could run these flights.",
           "area": "api",
           "held": "all"
         },
@@ -8089,8 +8089,9 @@
       "version": "0.2.0-dev.33.20",
       "status": "next",
       "title": "Fixes as they are reviewed",
-      "summary": "The next minor patch switches on riding, creature flight and two more features, and ships fixes from players' reports and small additions as each is reviewed.",
+      "summary": "Fixes from players' reports, small additions and changes to creature flight, character saves and loading mods on Windows 11.",
       "patch": true,
+      "note": "These changes are planned for this patch. Player riding is still in development and may move to a later release.",
       "features": [
         {
           "title": "Fixes from players' reports",
@@ -8099,8 +8100,8 @@
           "kind": "fix"
         },
         {
-          "title": "Riding and creature flight switched on",
-          "text": "Riding, creature flight and mod content read from a file on Windows 11 are switched on for everyone, and owned things are saved with the character in worlds you host too, not only on dedicated servers. Players have tried them in real games.",
+          "title": "Player riding and creature flight",
+          "text": "With riding enabled, players can steer a ground mount. Mods can also make creatures fly without a rider. Things a mod saves with your character can return when you host or play alone. On Windows 11, Kiln uses a file for mod content by default when the game supports it.",
           "area": "content",
           "kind": "improved",
           "switchesOn": [
@@ -8128,7 +8129,7 @@
   "later": [
     {
       "title": "More room for VFX",
-      "text": "Mods could register more effects before the game runs out of VFX slots; today mods can see how many are left.",
+      "text": "Mods can already see how many VFX slots are free. More slots would let them register more effects.",
       "area": "core",
       "note": "Not scheduled yet"
     },
@@ -8140,9 +8141,9 @@
     },
     {
       "title": "Tracked writes in the client world",
-      "text": "Mods could make checked writes in the player's own game world after joining a server and see what changed; a mod's own program can already write there, untracked.",
+      "text": "Client programs can already make local changes. After joining a server, mods could make checked writes and see whether the changes last. The server would still control saves and updates to other players.",
       "area": "api",
-      "note": "Partly since dev.29"
+      "note": "Local writes since dev.29"
     },
     {
       "title": "More event filters",
@@ -8152,7 +8153,7 @@
     },
     {
       "title": "More affix kinds",
-      "text": "Mods could roll bonuses on newly made gear, add flat damage to a weapon, boost health or stamina by a share of its base, or trigger an effect on a hit.",
+      "text": "Gear could roll bonuses automatically when created. Bonuses could add flat weapon damage, increase health or stamina by a percentage, or trigger an effect on a hit.",
       "area": "content",
       "note": "Not scheduled yet"
     },
@@ -8164,104 +8165,104 @@
     },
     {
       "title": "Screen effects under the UI",
-      "text": "Mods could tint or grade the world under the game's UI and choose how far from the camera an effect appears; today effects draw over everything, in order.",
+      "text": "Mods could tint the world under the UI and choose how far from the camera an effect appears. Today, effects run in order over the whole screen.",
       "area": "content",
       "note": "If there is demand"
     },
     {
       "title": "Weather in one place",
-      "text": "Mods could start a storm at a point they choose and keep it there or let it drift, within the game's weather regions; today mods choose a region's weather and the game picks where it starts.",
+      "text": "Mods already choose a region's weather. The game picks where a storm starts. Mods could choose that spot and keep the storm there or let it drift within the region.",
       "area": "content",
       "note": "Not scheduled yet"
     },
     {
       "title": "New regions in world generation",
-      "text": "Mods could generate landscapes inside the existing world and paint the game's biomes onto them; today a mod adds ground in patches up to 128 m across.",
+      "text": "Mods can already add patches of ground up to 128 metres across. They could prepare larger landscapes inside the existing world and paint the game's biomes onto them.",
       "area": "content",
-      "note": "Terrain overlays since dev.28; regions not scheduled yet"
+      "note": "Terrain patches since dev.28. New regions have no date yet."
     },
     {
       "title": "Browsing Nexus Mods in the launcher",
       "area": "launcher",
-      "text": "Browsing Nexus Mods in the launcher, signing in and Mod Manager Download links come back once Nexus Mods approves Kiln's sign-in.",
+      "text": "Once Nexus Mods approves sign-in, players could browse and sign in from the launcher again. Mod Manager Download links could return too.",
       "note": "Waiting for Nexus Mods"
     },
     {
       "title": "Kiln Setup for Windows and smaller updates",
-      "text": "A small Kiln Setup for Windows installs the newest Kiln, and updates download only what changed; the Nexus Mods page keeps the full offline files.",
+      "text": "A small Windows installer could fetch the latest Kiln. Updates could download just the changes when available. Nexus Mods would keep the full offline files.",
       "area": "launcher",
       "note": "Not scheduled yet"
     },
     {
       "title": "Ragdoll deaths",
-      "text": "Creatures could fall as ragdolls; today a creature plays a death animation.",
+      "text": "Creatures could fall as ragdolls. Today they play a death animation.",
       "area": "content",
-      "note": "Needs physics in the game client; not planned"
+      "note": "Not planned. Requires physics in the game client."
     }
   ],
   "milestones": [
     {
       "title": "Kiln 1.0",
       "after": null,
-      "text": "The planned releases lead to Kiln 1.0. At 1.0 the C# modding API is frozen as API 1.0.0: from then on it only grows, so mods built for 1.0 keep working. This is what has to happen first.",
+      "text": "Kiln 1.0 will freeze the C# modding API at 1.0.0. Future versions can add to it while keeping mods built for 1.0 working.",
       "items": [
         {
-          "title": "Registries frozen",
-          "text": "Kiln's registries, from items, loot and creatures to the player's map, camera and UI, leave experimental, and from then on they change only by additions.",
+          "title": "Which registries become stable",
+          "text": "Decide which experimental registries become stable, from items and loot to the player's map and camera. Stable registries will only gain new features.",
           "area": "api",
           "note": "Planned"
         },
         {
-          "title": "No switched-off API in the freeze",
-          "text": "API that is there but switched off today, such as villager tasks at a place or a station and a few reserved values, is finished or clearly set aside; baked terrain and biomes wait for new regions after 1.0.",
+          "title": "Unavailable parts of the API",
+          "text": "Some options are reserved, including villager tasks at a specific place or station. Each needs an implementation or a clear notice that it remains unavailable. New terrain and biome tools can follow 1.0.",
           "area": "api",
           "note": "Planned"
         },
         {
-          "title": "Experimental API settled",
-          "text": "The parts still marked experimental, such as the in-game UI kit and the spell preview's numbers, leave experimental with their names settled or stay out of the freeze on purpose.",
+          "title": "Experimental features",
+          "text": "Review experimental features such as the in-game UI kit and spell preview numbers. Decide which to include in the freeze.",
           "area": "api",
           "note": "Planned"
         },
         {
-          "title": "Character looks finished",
-          "text": "The API for characters' looks (presets, body shape and the game's own creator) is finished, so it can leave experimental.",
+          "title": "Character appearance",
+          "text": "Mods can already add presets, body shapes and tabs to the character creator. Finish the editor work and stabilize the API for these features.",
           "area": "api",
           "note": "In progress"
         },
         {
           "title": "Item data between worlds",
-          "text": "Data a mod keeps on an item travels with the gear a character saves to another world, and the receiving world chooses whether to accept it; today it stays with the world it was saved in.",
+          "text": "Today, mod data on an item stays in one world. With support in both worlds and on the player's PC, it could travel with saved gear. The new world could decline it.",
           "area": "api",
           "note": "Planned"
         },
         {
           "title": "Transparent shaders of your own",
-          "text": "Mods can draw rigid models with transparent shaders of their own; a material's own shader is reserved in the API today.",
+          "text": "Mods could draw rigid models with their own transparent shaders. Today, Kiln reserves the shader setting but rejects custom surface shaders.",
           "area": "content",
           "note": "Planned"
         },
         {
           "title": "Live fog",
-          "text": "Mods can change fog while you play, height fog included; today a fog change takes a restart and leaves height fog alone.",
+          "text": "Mods could change fog as you play, including height fog. Today, changes need a restart and leave height fog alone.",
           "area": "content",
           "note": "Planned"
         },
         {
           "title": "Chests and doors on a mod's own model",
-          "text": "A mod can animate a lid or a swinging door on a model it makes, with its own opening and closing clips; chests with contents, and lids and doors on the game's models, already work.",
+          "text": "Mods could animate a chest lid or a swinging door on their own models. Chests already hold items. Lids and doors already move on the game's models.",
           "area": "content",
           "note": "Planned"
         },
         {
-          "title": "Mod icons sent to players",
-          "text": "Servers send a mod's item icons to players who have Kiln, so they see the right pictures without installing the mod. How a mod declares its icons is settled before 1.0; the sending can follow. Items and recipes already travel.",
+          "title": "Rules for sending mod icons to players",
+          "text": "Set the rules for how mods declare item icons and what players see if an icon is missing. Servers already send item and recipe definitions. Sending the icons themselves can come later.",
           "area": "servers",
           "note": "Planned"
         },
         {
           "title": "A smaller launcher download",
-          "text": "The launcher downloads the Kiln runtime, compressed, when it needs it instead of carrying it in every download, and Linux gets a slimmer AppImage.",
+          "text": "The launcher would fetch the compressed Kiln runtime when needed. This would also shrink the Linux AppImage.",
           "area": "launcher",
           "note": "Planned"
         }

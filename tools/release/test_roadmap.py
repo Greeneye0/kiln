@@ -142,6 +142,37 @@ class Check(unittest.TestCase):
     def test_the_next_minor_patch_passes(self):
         self.assertEqual(self.check(seeded(), "0.2.0-dev.29.19"), [])
 
+    def test_check_rejects_bad_lists_and_milestone_anchors(self):
+        for key in ("milestones", "later", "released", "upcoming"):
+            with self.subTest(key=key), self.assertRaisesRegex(roadmap.RoadmapError, key):
+                self.check(dict(seeded(), **{key: {}}), "0.2.0-dev.29.19")
+        for milestone in ({}, {"after": []}, {"after": {}}):
+            d = seeded()
+            d["milestones"] = [dict(milestone, title="One", text="Two")]
+            with self.subTest(milestone=milestone), self.assertRaisesRegex(roadmap.RoadmapError, "after"):
+                self.check(d, "0.2.0-dev.29.19")
+
+    def test_check_rejects_invalid_or_ambiguous_switches_before_shipping(self):
+        for case in ("bad title", "bad version", "duplicate target", "another release", "ambiguous title"):
+            d = seeded()
+            target = held_one(d)
+            switches = [target]
+            d["upcoming"][0]["features"][0]["switchesOn"] = switches
+            if case == "bad title":
+                target["title"] = []
+            elif case == "bad version":
+                target["version"] = {}
+            elif case == "duplicate target":
+                switches.append(target)
+            elif case == "another release":
+                d["upcoming"][1]["features"][0]["switchesOn"] = [target]
+            else:
+                release = next(r for r in d["released"] if r["version"] == target["version"])
+                feature = next(f for f in release["features"] if f["title"] == target["title"])
+                release["features"].append(feature.copy())
+            with self.subTest(case=case), self.assertRaisesRegex(roadmap.RoadmapError, "switchesOn"):
+                self.check(d, "0.2.0-dev.29.19")
+
     def test_the_next_major_passes_once_it_is_first(self):
         d = seeded()
         roadmap.ship(d, "0.2.0-dev.29.19", "2026-11-20")
@@ -209,10 +240,22 @@ class Ship(unittest.TestCase):
 
     def test_shipping_leaves_the_milestones_and_their_items_alone(self):
         d = seeded()
+        d["milestones"][0]["after"] = d["upcoming"][0]["version"]
         d["milestones"][0]["items"] = [{"title": "Registries frozen", "text": "Additions only.", "area": "api"}]
         before = copy.deepcopy(d["milestones"])
         self.assertTrue(roadmap.ship(d, "0.2.0-dev.29.19", "2026-11-20"))
         self.assertEqual(d["milestones"], before)
+
+    def test_an_opt_in_feature_can_become_the_default(self):
+        d = seeded()
+        target = held_one(d)
+        release = next(r for r in d["released"] if r["version"] == target["version"])
+        feature = next(f for f in release["features"] if f["title"] == target["title"])
+        feature["held"] = "opt-in"
+        feature.pop("gamePending", None)
+        d["upcoming"][0]["features"][0]["switchesOn"] = [target]
+        self.assertTrue(roadmap.ship(d, "0.2.0-dev.29.19", "2026-11-20"))
+        self.assertNotIn("held", feature)
 
     def test_shipping_switches_on_the_held_features_it_names(self):
         d = seeded()
