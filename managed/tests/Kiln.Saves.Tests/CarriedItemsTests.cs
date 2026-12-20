@@ -121,14 +121,14 @@ public sealed class CarriedItemsTests
     }
 
     [Fact]
-    public void TooManyBytesOrValuesAreRefusedBeforeReading()
+    public void BytesOverKilnNetsLargestMessageAreRefusedBeforeReadingAndAnyCountOfValuesUnderItIsRead()
     {
+        Assert.Equal(16 * 1024 * 1024, CarriedCodec.MaxBytes);  // the ceiling of kiln.net's maxMessageBytes
         Assert.Null(CarriedCodec.Decode(new byte[CarriedCodec.MaxBytes + 1], Hero, out var why, out _));
         Assert.Contains("over", why);
         var s = new CarriedSnapshot(Hero, "world-a", 3, 1, [], W1,
-            Enumerable.Range(0, CarriedCodec.MaxEntries + 1).Select(i => E(CarriedPlace.Main, 0, "1", key: $"k{i:D5}")));
-        Assert.Null(CarriedCodec.Decode(CarriedCodec.Encode(s), Hero, out why, out _));
-        Assert.Contains("values, over", why);
+            Enumerable.Range(0, 20000).Select(i => E(CarriedPlace.Main, 0, "1", key: $"k{i:D5}")));
+        Assert.Equal(20000, CarriedCodec.Decode(CarriedCodec.Encode(s), Hero, out why, out _)!.Entries.Count);
     }
 
     // ---------------------------------------------------------------------------------------------- visits ----

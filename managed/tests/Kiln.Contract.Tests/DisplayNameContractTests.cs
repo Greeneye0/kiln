@@ -144,6 +144,9 @@ public sealed class DisplayNameContractTests
     [InlineData(typeof(PlacedProp))]
     [InlineData(typeof(SchematicProp))]
     [InlineData(typeof(CarriedItemStatus))]
+    [InlineData(typeof(CarriedCandidate))]
+    [InlineData(typeof(CarriedItemsImportingEvent))]
+    [InlineData(typeof(CarriedItemsImportedEvent))]
     public void A_new_DisplayName_is_a_non_null_string_with_its_source(Type type)
     {
         Assert.Equal(NullabilityState.NotNull, Read(type, "DisplayName"));

@@ -13,7 +13,7 @@ namespace Kiln;
 public sealed unsafe class CarriedScopeTests : IDisposable
 {
     private readonly InstanceHarness _h = new();
-    private readonly bool _open = InstanceData.CarriedOpen;
+    private readonly bool? _open = InstanceData.CarriedOpen;
 
     public void Dispose()
     {

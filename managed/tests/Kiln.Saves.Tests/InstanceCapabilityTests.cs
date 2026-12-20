@@ -120,12 +120,39 @@ public sealed class InstanceCapabilityTests : IDisposable
     }
 
     [Fact]
-    public void CarriedIsUnavailableByPolicyWithItsSentence()
+    public void CarriedFollowsTheCarriedPairsOfKilnItems()
     {
+        // no kiln.items persistence: the captures of a save give no carried pairs
+        PlayerStorageNative.ResetForTests();
+        InstanceCapabilities.ReportCarried();
         var row = Capabilities.Get(InstanceData.CarriedCapability);
-        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.Policy), (row.State, row.Reason));
-        Assert.Equal(InstanceData.CarriedReason, row.ReasonText);
-        Assert.Contains("Persist.World", row.ReasonText);
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.ServiceMissing), (row.State, row.Reason));
+        Assert.Contains("items.storage.persist", row.ReasonText);
+
+        // a kiln.items with the row (the 136-byte table): available with the world's data
+        using (var fake = new Kiln.TestKit.ItemsStorageFake().Install())
+        {
+            try
+            {
+                Assert.True(PlayerStorageNative.Attach());
+                InstanceCapabilities.ReportCarried();
+                Assert.Equal(CapabilityState.Available, Capabilities.Get(InstanceData.CarriedCapability).State);
+
+                // an older kiln-items.dll (the 128-byte table): unavailable, and it says why
+                fake.CarriedRow = false;
+                InstanceCapabilities.ReportCarried();
+                row = Capabilities.Get(InstanceData.CarriedCapability);
+                Assert.Equal((CapabilityState.Unavailable, CapabilityReason.ServiceOlder), (row.State, row.Reason));
+                Assert.Contains("older than 1.0.0", row.ReasonText);
+            }
+            finally
+            {
+                PlayerStorageNative.ResetForTests();
+                CarriedSync.ResetForTests();
+            }
+        }
+        InstanceCapabilities.ReportCarried();
+        Assert.Equal(CapabilityReason.ServiceMissing, Capabilities.Get(InstanceData.CarriedCapability).Reason);
     }
 
     // ---- items.instances (Kiln.Items has no test project; its decision is pure and tested here) ----

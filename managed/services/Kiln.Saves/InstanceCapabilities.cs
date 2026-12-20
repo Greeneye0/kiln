@@ -4,7 +4,10 @@
 // is off (kiln.saves, then the item source: items.instances or kiln.spawn), pending while the world's data is not open
 // (a hosted world before the game's load, and after a hosted world closed), available otherwise. Refreshed at Kiln.Saves'
 // start, in its pump (about once a second) and at the state changes; reported only when it changed. Never in a getter,
-// never in Use, which keeps throwing as it does. saves.instance_data.carried is unavailable, by policy.
+// never in Use, which keeps throwing as it does. saves.instance_data.carried (since 1.0.0) says whether Persist.Carried keys
+// work: unavailable when saves.instance_data is, or when kiln.items gives no captures-done staging or no carried pairs (an
+// older kiln-items.dll, or items.storage.carried off on this build); pending while the world's data is not open; available
+// otherwise. Whether one player's values travel is that visit's (InstanceData.CarriedStatus), never this row.
 using System.Runtime.CompilerServices;
 
 namespace Kiln;
@@ -19,7 +22,8 @@ internal static class InstanceCapabilities
 
     private static readonly object Gate = new();
     private static (CapabilityState State, CapabilityReason Reason, string Text)? _shown;
-    private static bool _carriedShown, _warned;
+    private static (CapabilityState State, CapabilityReason Reason, string Text)? _carriedShown;
+    private static bool _warned;
     private static long _shownEpoch = -1, _carriedEpoch = -1;  // the registry binding a row was reported under
 
     /// <summary>The row as InstanceData.Use decides it now; null when it cannot be told on this thread right now (the
@@ -99,24 +103,61 @@ internal static class InstanceCapabilities
         }
     }
 
-    /// <summary>saves.instance_data.carried: unavailable by policy. Once.</summary>
+    /// <summary>saves.instance_data.carried as InstanceData decides it now (null: cannot be told on this thread now).</summary>
+    internal static (CapabilityState State, CapabilityReason Reason, string Text)? CarriedNow()
+    {
+        var row = Now();
+        if (row is not { } instances) return null;
+        if (instances.State == CapabilityState.Unavailable)
+            return (CapabilityState.Unavailable, instances.Reason, $"needs {Name}: {instances.Text}");
+        if (SavesRuntime.Store.Storage.Native is not { } native)
+            return (CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
+                "needs kiln.items' player-storage persistence (items.storage.persist): the captures of a save give the carried pairs");
+        if (!native.StagesAtCapturesDone)
+            return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder, "kiln.items stages no save after the game's character captures on this build");
+        if (native.CarriedPairsOff is { } off)
+        {
+            var items = Capabilities.Get(PlayerStorageNative.CarriedCapability);
+            var reason = items is { State: CapabilityState.Unavailable, Reason: not CapabilityReason.Unknown } ? items.Reason : CapabilityReason.ServiceOlder;
+            return (CapabilityState.Unavailable, reason, off);
+        }
+        return instances.State == CapabilityState.Pending ? (CapabilityState.Pending, CapabilityReason.Session, WaitingText)
+            : (CapabilityState.Available, CapabilityReason.None, "");
+    }
+
+    /// <summary>Reports saves.instance_data.carried when it changed (at Kiln.Saves' start and in its pump), and the static
+    /// saves.instance_data.sync row once per registry binding. Any thread; never throws.</summary>
     internal static void ReportCarried()
     {
-        lock (Gate)
+        var sync = false;
+        try
         {
-            var epoch = Capabilities.CurrentBinding.Epoch;
-            if (_carriedShown && _carriedEpoch == epoch) return;
-            _carriedShown = true;
-            _carriedEpoch = epoch;
-            Report(Carried, CapabilityState.Unavailable, CapabilityReason.Policy, InstanceData.CarriedReason);
+            var now = CarriedNow();
+            lock (Gate)
+            {
+                var epoch = Capabilities.CurrentBinding.Epoch;
+                sync = _carriedEpoch != epoch;
+                var row = now ?? _carriedShown;
+                if (row is not { } shown || (_carriedShown == shown && _carriedEpoch == epoch)) return;
+                _carriedShown = shown;
+                _carriedEpoch = epoch;
+                Report(Carried, shown.State, shown.Reason, shown.Text);
+            }
         }
-        InstanceSyncRuntime.ReportCapability();  // saves.instance_data.sync, with the other static row (dev.27)
+        catch (Exception e)
+        {
+            Warn($"{Carried} could not be decided: {e.Message}");
+        }
+        finally
+        {
+            if (sync) InstanceSyncRuntime.ReportCapability();  // saves.instance_data.sync, with the other static row (dev.27)
+        }
     }
 
     /// <summary>The test kit's session end: the next session reports its row again, whatever it is.</summary>
     internal static void Forget()
     {
-        lock (Gate) _shown = null;
+        lock (Gate) _shown = _carriedShown = null;
         InstanceSyncRuntime.EndSession();
     }
 

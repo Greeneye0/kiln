@@ -8,12 +8,18 @@ internal static unsafe class CarriedNative
     /// <summary>The map of capture <paramref name="id"/> (<see cref="StorageNative.CarriedCapture"/>, the capture's seq) or
     /// join <paramref name="id"/> (<see cref="StorageNative.CarriedJoin"/>, the witness's join), or null with
     /// <paramref name="why"/>: no table, an older kiln-items.dll without the row, or the row's refusal.</summary>
-    internal static CarriedMap? Read(StorageNative.Table* table, uint kind, ulong id, out string why)
+    internal static CarriedMap? Read(StorageNative.Table* table, uint kind, ulong id, out string why) => Read(table, kind, id, out why, out _);
+
+    /// <summary><see cref="Read(StorageNative.Table*, uint, ulong, out string)"/>; <paramref name="off"/>: the row is absent
+    /// or kiln.items' carried pairs are off as a whole (no map of anything), not a refusal of this one.</summary>
+    internal static CarriedMap? Read(StorageNative.Table* table, uint kind, ulong id, out string why, out bool off)
     {
+        off = false;
         var row = StorageNative.CarriedMapRow(table);
         if (row == null)
         {
-            why = table == null ? "kiln.items.storage is not served" : "this kiln-items.dll has no carried pairs (older than 1.0.0)";
+            off = true;
+            why = Absent(table);
             return null;
         }
         var map = new StorageNative.CarriedMap { Size = (uint)sizeof(StorageNative.CarriedMap) };
@@ -26,6 +32,7 @@ internal static unsafe class CarriedNative
         }
         if (rc != StorageNative.Ok)
         {
+            off = rc == StorageNative.Unavailable;
             why = rc switch
             {
                 StorageNative.NotFound => "kiln.items kept no carried pairs for it",
@@ -51,8 +58,19 @@ internal static unsafe class CarriedNative
             list[i] = new CarriedPair((CarriedPlace)q.Place, q.Index, (q.Flags & StorageNative.PairAmbiguous) != 0, q.Item, q.Count, q.Entity,
                 q.Slot, q.Record);
         }
+        if (kind == StorageNative.CarriedCapture ? map.Seq != id : map.Join != id)
+        {
+            why = "kiln.items answered the carried map of another capture or join";
+            return null;
+        }
         why = "";
         return new CarriedMap(kind == StorageNative.CarriedJoin, (map.Flags & StorageNative.MapComplete) != 0 && (map.Flags & StorageNative.MapRefused) == 0,
             map.Reason, map.Join, map.Seq, map.Witness, map.Account, new Guid(new ReadOnlySpan<byte>(map.Character, 16)), map.Player, list);
     }
+
+    /// <summary>Why the table has no carried_map row (null: it has one).</summary>
+    internal static string? Absent(StorageNative.Table* table) =>
+        table == null ? "kiln.items.storage is not served"
+        : StorageNative.CarriedMapRow(table) == null ? "this kiln-items.dll has no carried pairs (older than 1.0.0)"
+        : null;
 }

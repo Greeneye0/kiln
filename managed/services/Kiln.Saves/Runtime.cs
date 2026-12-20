@@ -159,6 +159,7 @@ internal static unsafe class SavesRuntime
         if (e.Reason == "world-stopping")
         {
             CharacterSync.OnWorldClosing();
+            CarriedSync.OnWorldClosing();
             CloseHostedWorld();
             return;
         }
@@ -248,6 +249,7 @@ internal static unsafe class SavesRuntime
         }
         InstanceCapabilities.Forget();
         InstanceCapabilities.Refresh();
+        CarriedSync.ResetForTests();
     }
 
     /// <summary>The world's own data can be read: always on a dedicated server (its one world's data opens before the game loads
@@ -434,10 +436,12 @@ internal static unsafe class SavesRuntime
             GateRecords.Pump();
             PlayerStorageNative.Attach();
             Store.Storage.PollWrites();
+            Store.Carried.PollWrites();
             Store.Instances.Tick();
             PaidChanges.Flush();
             OwnedEntityRuntime.Tick();
             InstanceCapabilities.Refresh();
+            InstanceCapabilities.ReportCarried();
         }
         finally
         {
@@ -506,6 +510,7 @@ internal static unsafe class SavesRuntime
                 if (!announced && Events.HasSubscribers<WorldSavingEvent>())
                     Events.Post(new WorldSavingEvent(reason, ev.Revision, Store.WorldId ?? id, WorldFile, sync, ev.Step));
                 CharacterSync.OnWorldSaving(reason);
+                CarriedSync.OnWorldSaving();
                 Store.Stage(ev.Revision, reason, late: false);
                 break;
             }

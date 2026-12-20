@@ -1,0 +1,915 @@
+// SPDX-License-Identifier: MIT
+// Item data between worlds (Persist.Carried): the delivery of a character's carried values between a world and the player's
+// Kiln, over channel kiln:carried-items v1 (not required), and the admission of what the player's Kiln offers at a join. The
+// world's record and its staging are CarriedStore.cs, the player's copy CarriedCompanion.cs, the rules CarriedItems.cs.
+//
+//   server -> client  CarriedHello   a visit began: the character, the visit's token, the format and size this world takes
+//   client -> server  CarriedOffer   the player's copy as it is (or none, or why it is kept back)
+//   server -> client  CarriedResult  what this world did with it
+//   server -> client  CarriedUpdate  the character's newest published snapshot (both writes of its save done)
+//   client -> server  CarriedAck     the update is on the player's disk (written through)
+//
+// A visit is one character in game on one player entity, with a token of its own: an offer, an update or an ack of another
+// visit is not this one's. A player whose game has no Kiln, or a Kiln without this channel (an older one), gets nothing and
+// gives nothing; nor does a visit whose offer did not come within 15 seconds, one this world refused (importProgress off, a
+// mod's veto, a damaged record here) or one whose copy is in conflict with this world's (kept here, see CarriedStore.Park).
+// Only a visit that answered and whose copy this world's lineage replaces gets updates: the player's copy is never
+// overwritten otherwise. The values in an offer come from the player's machine: they are validated whole (codec, ledger,
+// pairs, the live items now) and never prove anything. A hosted world's own player reads and writes its copy directly.
+// docs/kiln/services/saves.md "Carried values".
+namespace Kiln;
+
+internal sealed record CarriedHello(Guid Character, Guid Visit, int Format, int MaxBytes, bool Imports)
+{
+    public void Encode(NetWriter w) => w.Guid(Character).Guid(Visit).Int32(Format).Int32(MaxBytes).Bool(Imports);
+
+    public static CarriedHello Decode(ref NetReader r) => new(r.Guid(), r.Guid(), r.Int32(), r.Int32(), r.Bool());
+}
+
+/// <summary>The player's copy: <see cref="Snapshot"/> (null: none), or <see cref="Withheld"/> with why it was kept back.
+/// <see cref="MaxBytes"/>: the largest message the player's game takes on the channel (its kiln.net limit; 0: unknown).</summary>
+internal sealed record CarriedOffer(Guid Character, Guid Visit, int Format, int MaxBytes, byte[]? Snapshot, string? Withheld)
+{
+    public void Encode(NetWriter w)
+    {
+        w.Guid(Character).Guid(Visit).Int32(Format).Int32(MaxBytes).Bool(Snapshot is not null);
+        if (Snapshot is not null) w.Bytes(Snapshot);
+        w.Bool(Withheld is not null);
+        if (Withheld is not null) w.String(Withheld);
+    }
+
+    public static CarriedOffer Decode(ref NetReader r)
+    {
+        var character = r.Guid();
+        var visit = r.Guid();
+        var format = r.Int32();
+        var max = r.Int32();
+        var snapshot = r.Bool() ? r.Bytes() : null;  // kiln.net already holds the message to the channel's limit
+        var withheld = r.Bool() ? r.String(CarriedSync.MaxText) : null;
+        return new(character, visit, format, max, snapshot, withheld);
+    }
+}
+
+internal sealed record CarriedResult(Guid Character, Guid Visit, CarriedVerdict Verdict, string Reason, ulong Revision)
+{
+    public void Encode(NetWriter w) => w.Guid(Character).Guid(Visit).Byte((byte)Verdict).String(Reason).UInt64(Revision);
+
+    public static CarriedResult Decode(ref NetReader r) => new(r.Guid(), r.Guid(), (CarriedVerdict)r.Byte(), r.String(CarriedSync.MaxText), r.UInt64());
+}
+
+internal sealed record CarriedUpdate(Guid Character, Guid Visit, string Id, byte[] Snapshot, bool Final)
+{
+    public void Encode(NetWriter w) => w.Guid(Character).Guid(Visit).String(Id).Bytes(Snapshot).Bool(Final);
+
+    public static CarriedUpdate Decode(ref NetReader r) => new(r.Guid(), r.Guid(), r.String(64), r.Bytes(), r.Bool());
+}
+
+internal sealed record CarriedAck(Guid Character, Guid Visit, string Id)
+{
+    public void Encode(NetWriter w) => w.Guid(Character).Guid(Visit).String(Id);
+
+    public static CarriedAck Decode(ref NetReader r) => new(r.Guid(), r.Guid(), r.String(64));
+}
+
+/// <summary>How a visit's messages reach the player's game: kiln.net's peer (<see cref="CarriedSync"/>), or a test's.</summary>
+internal interface ICarriedLink
+{
+    /// <summary>The player's game is connected and has said which channels it has.</summary>
+    bool Ready { get; }
+
+    /// <summary>... and kiln:carried-items is one of them.</summary>
+    bool Speaks { get; }
+
+    /// <summary>The largest message this side sends and takes on the channel: kiln.net's limit for it (the
+    /// <c>maxMessageBytes</c> network setting; 0: unknown).</summary>
+    int MaxBytes { get; }
+
+    bool Send(CarriedHello m);
+
+    bool Send(CarriedResult m);
+
+    bool Send(CarriedUpdate m);
+}
+
+/// <summary>A character in game, as the presence scan saw it.</summary>
+internal readonly record struct CarriedPresence(EntityId Entity, CharacterKey Key, string Name, bool Local, ICarriedLink? Link);
+
+internal static class CarriedSync
+{
+    internal const string ChannelName = "kiln:carried-items";
+    internal const string ChannelVersion = "1";
+    internal const int Format = CarriedSnapshot.Schema;
+    internal const int MaxText = 4096;  // a reason text from the other side, read as untrusted input
+    private const ushort MsgHello = 1, MsgOffer = 2, MsgResult = 3, MsgUpdate = 4, MsgAck = 5;
+
+    /// <summary>Steps (one per 25 ticks, about a second) a visit waits for the player's offer, and for the world's join
+    /// pass of the character after it.</summary>
+    internal const int OfferSteps = 15;
+
+    /// <summary>An update not acknowledged goes again (same id) every <see cref="RetrySteps"/>, at most <see cref="MaxTries"/> times.</summary>
+    internal const int RetrySteps = 5, MaxTries = 6;
+
+    /// <summary>Steps a closed visit still receives its character's leave save.</summary>
+    internal const int LeavingSteps = 120;
+
+    private static NetChannel? _channel;
+    private static bool _started;
+    private static ulong _ticks, _steps;
+    private static readonly Dictionary<uint, Visit> Visits = new();
+    private static readonly List<Visit> Leaving = new();
+
+    // client side: the visit the server named last
+    private static Guid _clientCharacter, _clientVisit;
+
+    internal sealed class Visit(CarriedPresence p, ulong step)
+    {
+        public readonly CharacterKey Key = p.Key;
+        public readonly EntityId Entity = p.Entity;
+        public readonly string Name = p.Name;
+        public readonly bool Local = p.Local;
+        public readonly Guid Token = Guid.NewGuid();
+        public readonly ulong Started = step;
+        public ICarriedLink? Link = p.Link;
+        public bool HelloSent, Imports = true, ServerHeld;
+
+        /// <summary>The join's carried pairs, and the item refs the join built, by entity id (read once, at the start).</summary>
+        public CarriedMap? Join;
+        public string JoinWhy = "not read yet";
+        public readonly Dictionary<uint, InstanceItem> Built = [];
+
+        public bool OfferCame;
+        public ulong OfferAt;
+        public byte[]? Offer;
+        public string? Withheld;
+
+        /// <summary>The largest message the player's game takes on the channel, as its offer said (0: unknown).</summary>
+        public int PeerMax;
+
+        /// <summary>Why this world's last snapshot could not go to the player (null: nothing stops it): over the message
+        /// limit of the connection.</summary>
+        public string? Blocked;
+
+        public bool Decided, Older, TimedOut, Participates;
+        public CarriedVerdict Verdict = CarriedVerdict.Missing;
+        public string Reason = "";
+
+        /// <summary>What went to the player's copy last, and what it acknowledged.</summary>
+        public CarriedSnapshot? Sending;
+        public string? AckedId;
+        public int Tries;
+        public ulong NextTry, LeavingUntil;
+        public bool Closed;
+
+        public override string ToString() => $"{Name} character {Key}";
+    }
+
+    /// <summary>Counters for the log and the admin command.</summary>
+    internal static long Imports, Parked, Refused, Updates, Acks;
+
+    internal static void EnsureStarted()
+    {
+        if (_started) return;
+        _started = true;
+        SavesRuntime.Store.Carried.Published = Published;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;  // the channel and the tick are Kiln's, not the calling mod's
+        try
+        {
+            if (Network.Available)
+                _channel = Network.Channel(ChannelName, ChannelVersion, required: false)  // kiln.net's own message limit
+                    .Register<CarriedHello>(MsgHello, static (m, w) => m.Encode(w), static (ref NetReader r) => CarriedHello.Decode(ref r), OnHello, NetDirection.ToClient)
+                    .Register<CarriedOffer>(MsgOffer, static (m, w) => m.Encode(w), static (ref NetReader r) => CarriedOffer.Decode(ref r), OnOffer, NetDirection.ToServer)
+                    .Register<CarriedResult>(MsgResult, static (m, w) => m.Encode(w), static (ref NetReader r) => CarriedResult.Decode(ref r), OnResult, NetDirection.ToClient)
+                    .Register<CarriedUpdate>(MsgUpdate, static (m, w) => m.Encode(w), static (ref NetReader r) => CarriedUpdate.Decode(ref r), OnUpdate, NetDirection.ToClient)
+                    .Register<CarriedAck>(MsgAck, static (m, w) => m.Encode(w), static (ref NetReader r) => CarriedAck.Decode(ref r), OnAck, NetDirection.ToServer);
+            ServiceTick.Add("carried items", Tick);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: channel {ChannelName}: {e.Message}");
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+    }
+
+    /// <summary>The test kit: a fresh process.</summary>
+    internal static void ResetForTests()
+    {
+        Visits.Clear();
+        Leaving.Clear();
+        _steps = _ticks = 0;
+        _clientCharacter = _clientVisit = Guid.Empty;
+        Imports = Parked = Refused = Updates = Acks = 0;
+        SavesRuntime.Store.Carried.Published = Published;
+    }
+
+    // ---------------------------------------------------------------------------------------------- server side ----
+
+    private static void Tick(in TickInfo tick)
+    {
+        if (++_ticks % 25 != 0 || !Lifecycle.IsServerRunning || !Players.Available) return;
+        if (!SavesRuntime.WorldDataReady) return;
+        var present = new List<CarriedPresence>();
+        foreach (var p in Players.All)
+        {
+            if (!p.InGame || p.Entity.IsNone) continue;
+            var key = CharacterStore.KeyOf(p);
+            if (key.IsNone || key.IsAccountOnly) continue;
+            var local = !ServerCharacters.Enabled && Client.Available && Client.IsHosting && (p.Slot == 0 || Client.LocalPlayer == p.Entity);
+            present.Add(new CarriedPresence(p.Entity, key, p.Name, local, local || _channel is null ? null : new PeerLink(_channel, p.Entity)));
+        }
+        Step(present);
+    }
+
+    /// <summary>One step of every visit (about once a second): who is in game, hellos, admissions, timeouts, retries.</summary>
+    internal static void Step(IReadOnlyList<CarriedPresence> present)
+    {
+        _steps++;
+        var seen = new HashSet<uint>();
+        foreach (var p in present)
+        {
+            seen.Add(p.Entity.Value);
+            if (Visits.TryGetValue(p.Entity.Value, out var v))
+            {
+                if (v.Key == p.Key)
+                {
+                    v.Link = p.Link ?? v.Link;
+                    continue;
+                }
+                Close(v);
+                Visits.Remove(p.Entity.Value);
+            }
+            Begin(Visits[p.Entity.Value] = new Visit(p, _steps));
+        }
+        foreach (var gone in Visits.Keys.Where(e => !seen.Contains(e)).ToArray())
+        {
+            Close(Visits[gone]);
+            Visits.Remove(gone);
+        }
+        Leaving.RemoveAll(l => _steps > l.LeavingUntil);
+        foreach (var landed in CarriedCompanion.Landed()) Landed(landed.Id, landed.SnapshotId, landed.Ok);
+        foreach (var v in Visits.Values)
+        {
+            try
+            {
+                Advance(v);
+            }
+            catch (Exception e) when (e is InvalidOperationException or InvalidDataException or ArgumentException or KilnUnavailableException)
+            {
+                Decide(v, CarriedVerdict.Refused, $"the visit failed here: {e.Message}", participates: false);
+            }
+        }
+        foreach (var v in Leaving) Retry(v);
+    }
+
+    private static void Begin(Visit v)
+    {
+        var store = SavesRuntime.Store;
+        if (ServerCharacters.Enabled)
+        {
+            v.ServerHeld = true;
+            Decide(v, CarriedVerdict.Missing, "server-held characters keep carried values on this server: nothing travels", participates: false);
+            return;
+        }
+        if (store.Storage.Native is not { } native)
+        {
+            Decide(v, CarriedVerdict.Missing, "kiln.items' player-storage persistence is not bound here: nothing travels", participates: false);
+            return;
+        }
+        if (native.CarriedPairsOff is { } off)
+        {
+            Decide(v, CarriedVerdict.Missing, $"nothing travels: {off}", participates: false);
+            return;
+        }
+        v.Imports = CharacterSettings.Load().ImportProgress;
+        ReadJoin(v);
+        SavesRuntime.Log(LogLevel.Info, $"carried: {v} in game{(v.Local ? " (this machine's player)" : "")}; " +
+                                        $"imports {(v.Imports ? "allowed" : "refused here")}; join pairs {(v.Join is null ? $"none ({v.JoinWhy})" : $"{v.Join.Pairs.Count}")}");
+    }
+
+    /// <summary>The join's carried pairs and the item entities the join built, read while kiln.items still holds the map.</summary>
+    private static void ReadJoin(Visit v)
+    {
+        if (v.Join is not null || SavesRuntime.Store.Storage.Native is not { } native) return;
+        var map = native.CarriedJoin(v.Entity, out var why);
+        if (map is null)
+        {
+            v.JoinWhy = why;
+            return;
+        }
+        if (map.Character != v.Key.Id || map.Account != v.Key.Account)
+        {
+            v.JoinWhy = "the join's carried pairs are of another character";
+            return;
+        }
+        v.Join = map;
+        v.JoinWhy = "";
+        if (SavesRuntime.Store.Instances.World is not { } world) return;
+        var wanted = map.Pairs.Where(p => p.Entity != 0).Select(p => p.Entity).ToHashSet();
+        foreach (var item in world.ReadHolder(v.Entity, out _))
+            if (wanted.Contains(item.Ref.Entity.Id.Value)) v.Built[item.Ref.Entity.Id.Value] = item;
+    }
+
+    private static void Advance(Visit v)
+    {
+        if (v.Decided)
+        {
+            Retry(v);
+            return;
+        }
+        ReadJoin(v);
+        if (v.Local)
+        {
+            if (!v.OfferCame) LocalOffer(v);
+        }
+        else if (v.Link is { Ready: true } link)
+        {
+            if (!link.Speaks)
+            {
+                v.Older = true;
+                Decide(v, CarriedVerdict.Missing, "the player's game has no Kiln with carried item data (none, or an older one): nothing comes from it " +
+                                                  "and nothing is sent to it", participates: false);
+                return;
+            }
+            if (!v.HelloSent)
+            {
+                v.HelloSent = true;
+                link.Send(new CarriedHello(v.Key.Id, v.Token, Format, link.MaxBytes, v.Imports));
+            }
+        }
+        if (v.OfferCame)
+        {
+            if (SavesRuntime.Store.Instances.JoinMatched(v.Key, v.Entity))
+            {
+                Admit(v);
+                return;
+            }
+            if (_steps - v.OfferAt > OfferSteps)
+                Decide(v, CarriedVerdict.Missing, "the world's own records of the character were not matched to its items in time: the player's copy " +
+                                                  "is not taken and stays as it is", participates: false, timedOut: true);
+            return;
+        }
+        if (_steps - v.Started > OfferSteps)
+            Decide(v, CarriedVerdict.Missing, $"no answer from the player's Kiln within {OfferSteps} seconds: nothing is taken, nothing is sent this visit",
+                participates: false, timedOut: true);
+    }
+
+    private static void LocalOffer(Visit v)
+    {
+        v.OfferCame = true;
+        v.OfferAt = _steps;
+        var file = CarriedCompanion.Load(v.Key.Id);
+        switch (file.State)
+        {
+            case CarriedCompanion.State.Ok:
+                v.Offer = file.Bytes;
+                break;
+            case CarriedCompanion.State.Unknown:
+                v.Withheld = file.Why;
+                break;
+        }
+    }
+
+    /// <summary>A visit's offer is decided here (tick thread): validated whole, against this world's ledger, the join's pairs
+    /// and the live items now.</summary>
+    private static void Admit(Visit v)
+    {
+        var store = SavesRuntime.Store.Carried;
+        if (v.Withheld is { } kept)
+        {
+            Decide(v, CarriedVerdict.Missing, $"the player's Kiln kept its copy back ({kept}): it stays as it is, nothing is sent", participates: false);
+            return;
+        }
+        if (!v.Imports)
+        {
+            Decide(v, CarriedVerdict.Refused, "this world takes no carried data from players (importProgress in kiln/config/characters.json): " +
+                                              "the player's copy stays as it is", participates: false);
+            return;
+        }
+        var record = store.RecordOf(v.Key);
+        if (record.Unreadable is not null)
+        {
+            Decide(v, CarriedVerdict.Refused, "this world's record of the character is unreadable: nothing is taken or sent for it", participates: false);
+            return;
+        }
+        if (v.Offer is not { } bytes)
+        {
+            Decide(v, CarriedVerdict.Missing, "the player has no carried values yet", participates: true);
+            return;
+        }
+        var text = System.Text.Encoding.UTF8.GetString(bytes);
+        var snapshot = CarriedCodec.Decode(bytes, v.Key.Id, out var why, out var unknown);
+        if (snapshot is null)
+        {
+            store.Park(v.Key, text, why, Source(v));
+            // a copy of another format is the player's newer Kiln's: never replaced; a broken one is replaced (kept here and in .prev)
+            Decide(v, unknown ? CarriedVerdict.Parked : CarriedVerdict.Refused, $"the player's copy is not taken: {why}", participates: !unknown);
+            return;
+        }
+        if (v.Join is not { } join)
+        {
+            store.Park(v.Key, text, $"no carried pairs of the join: {v.JoinWhy}", Source(v));
+            Decide(v, CarriedVerdict.Parked, $"the player's copy is kept, not taken: kiln.items gave no carried pairs of the join ({v.JoinWhy})", participates: false);
+            return;
+        }
+        var d = record.Ledger.Decide(snapshot, v.Key.Id, join.Witness);
+        switch (d.Verdict)
+        {
+            case CarriedVerdict.Same:
+                v.AckedId = snapshot.Id;  // the player's copy is this world's last already
+                Decide(v, CarriedVerdict.Same, d.Reason, participates: true, revision: snapshot.Revision);
+                return;
+            case CarriedVerdict.Accept:
+                Accept(v, snapshot, text, join, record);
+                return;
+            case CarriedVerdict.Stale:
+                store.Park(v.Key, text, d.Reason, Source(v));
+                Decide(v, CarriedVerdict.Stale, d.Reason, participates: true);
+                return;
+            case CarriedVerdict.Parked:
+                store.Park(v.Key, text, d.Reason, Source(v));
+                // a snapshot of another inventory than the character's save is no longer the player's (it can never attach): this world's
+                // replaces it; a conflict of two lineages leaves the player's copy alone (both are kept)
+                Decide(v, CarriedVerdict.Parked, d.Reason, participates: snapshot.Witness != join.Witness);
+                return;
+            default:
+                store.Park(v.Key, text, d.Reason, Source(v));
+                Decide(v, d.Verdict, d.Reason, participates: false);
+                return;
+        }
+    }
+
+    private static string Source(Visit v) => v.Local ? "this machine's player" : $"player {v.Name}";
+
+    private static void Accept(Visit v, CarriedSnapshot snapshot, string text, CarriedMap join, CarriedStore.Record record)
+    {
+        var store = SavesRuntime.Store;
+        var (attach, left) = CarriedPairing.Attach(join, snapshot);
+        // the live checks: the item entity the join built is still there, still the player's and still that item
+        var proven = new List<(InstanceItem Item, List<CarriedEntry> Entries)>();
+        foreach (var group in attach.GroupBy(a => a.Entity))
+        {
+            var entries = group.Select(a => a.Entry).ToList();
+            InstanceItem? now = v.Built.TryGetValue(group.Key, out var built) ? store.Instances.World?.Read(built.Ref) : null;
+            string? why = now is not { } item ? (built.Ref.Entity.Id.Value == 0 ? "the join's item entity was not among the player's items" : "its item is gone")
+                : item.Place.Holder != v.Entity ? "its item is no longer in the player's inventory"
+                : item.Fields.Item.Value != entries[0].Item ? "its item is another item now"
+                : null;
+            if (why is null) proven.Add((now!.Value, entries));
+            else left.AddRange(entries.Select(e => (e, why)));
+        }
+        var candidates = proven.SelectMany(p => p.Entries.Select(e => new CarriedCandidate(p.Item.Ref, e.Mod, e.Key, e.Json))).ToList();
+        var (display, source) = Names(v);
+        if (Events.HasSubscribers<CarriedItemsImportingEvent>())
+        {
+            var ev = new CarriedItemsImportingEvent(v.Key, v.Entity, display, source, snapshot.Revision, record.Ledger.LastRevision, candidates);
+            Events.Post(ev);
+            if (ev.Canceled)
+            {
+                store.Carried.Park(v.Key, text, $"a mod refused the import: {ev.Reason}", Source(v));
+                Decide(v, CarriedVerdict.Parked, $"a mod refused the import: {ev.Reason}; the player's copy is kept here and stays as it is",
+                    participates: false);
+                return;
+            }
+        }
+        var applied = new List<CarriedCandidate>();
+        foreach (var (item, entries) in proven)
+        {
+            var listed = entries.Select(e => (e.Mod, e.Key)).ToHashSet();
+            foreach (var e in entries)
+            {
+                if (store.Instances.PutCarried(item.Ref, e.Mod, e.Key, e.Json) is { } why) left.Add((e, why));
+                else applied.Add(new CarriedCandidate(item.Ref, e.Mod, e.Key, e.Json));
+            }
+            foreach (var (mod, key) in store.Instances.CarriedKeysOf(item.Ref).ToArray())
+                if (!listed.Contains((mod, key))) store.Instances.PutCarried(item.Ref, mod, key, null);
+        }
+        // a proven item the snapshot lists nothing for carries nothing now (it was removed where the character was)
+        var listedPlaces = snapshot.Entries.Select(e => (e.Place, e.Index)).ToHashSet();
+        foreach (var pair in join.Pairs)
+        {
+            if (pair.Ambiguous || pair.Entity == 0 || listedPlaces.Contains((pair.Place, pair.Index))) continue;
+            if (!v.Built.TryGetValue(pair.Entity, out var built) || store.Instances.World?.Read(built.Ref) is not { } now || now.Place.Holder != v.Entity) continue;
+            foreach (var (mod, key) in store.Instances.CarriedKeysOf(built.Ref).ToArray()) store.Instances.PutCarried(built.Ref, mod, key, null);
+        }
+        store.Carried.Took(v.Key, snapshot);
+        if (left.Count > 0)
+            store.Carried.Park(v.Key, text, $"{left.Count} value(s) not attached: " +
+                                            string.Join("; ", left.Take(8).Select(l => $"{l.Entry}: {l.Why}")) + (left.Count > 8 ? "; ..." : ""), Source(v));
+        Imports++;
+        v.AckedId = snapshot.Id;  // the player's copy is this snapshot
+        var taken = $"taken: revision {snapshot.Revision}, {snapshot.Entries.Count} value(s)";
+        Decide(v, CarriedVerdict.Accept, left.Count == 0 ? taken : $"{taken}; {left.Count} value(s) kept here, not attached", participates: true,
+            revision: snapshot.Revision);
+        if (Events.HasSubscribers<CarriedItemsImportedEvent>())
+            Events.Post(new CarriedItemsImportedEvent(v.Key, v.Entity, display, source, snapshot.Revision, applied, left.Count));
+    }
+
+    private static (string Name, DisplayNameSource Source) Names(Visit v) =>
+        string.IsNullOrWhiteSpace(v.Name) ? ($"Carried item data of character {v.Key.Text}", DisplayNameSource.Derived)
+            : ($"Carried item data of {v.Name}", DisplayNameSource.Game);
+
+    private static void Decide(Visit v, CarriedVerdict verdict, string reason, bool participates, bool timedOut = false, ulong? revision = null)
+    {
+        v.Decided = true;
+        v.Verdict = verdict;
+        v.Reason = reason;
+        v.Participates = participates && !v.Older && !v.ServerHeld;
+        v.TimedOut = timedOut;
+        if (verdict is CarriedVerdict.Parked or CarriedVerdict.Stale) Parked++;
+        if (verdict == CarriedVerdict.Refused) Refused++;
+        var level = verdict is CarriedVerdict.Accept or CarriedVerdict.Same or CarriedVerdict.Missing ? LogLevel.Info : LogLevel.Warn;
+        SavesRuntime.Log(level, $"carried: {v}: {verdict}: {reason}{(v.Participates ? "" : " (no updates this visit)")}");
+        if (!v.Local && v.HelloSent && v.Link is { } link)
+            link.Send(new CarriedResult(v.Key.Id, v.Token, verdict, reason,
+                revision ?? SavesRuntime.Store.Carried.RecordOf(v.Key).Ledger.LastRevision));
+        // what was published while the visit was being decided goes now
+        if (v.Participates && SavesRuntime.Store.Carried.Committed(v.Key) is { } newest) Deliver(v, newest);
+    }
+
+    /// <summary>The character left: a decided visit stays for its leave save (staged, and sent when it takes updates).</summary>
+    private static void Close(Visit v)
+    {
+        v.Closed = true;
+        Leaving.RemoveAll(l => l.Key == v.Key);
+        if (!v.Decided)
+        {
+            SavesRuntime.Log(LogLevel.Info, $"carried: {v} left before its copy was decided: nothing was taken, its leave save makes no snapshot");
+            return;
+        }
+        v.LeavingUntil = _steps + LeavingSteps;
+        Leaving.Add(v);
+    }
+
+    /// <summary>A snapshot of <paramref name="character"/> is on disk with its world file (CarriedStore.Published): it goes
+    /// to the player's copy of every visit of the character that takes updates, a leaving one included.</summary>
+    private static void Published(CharacterKey character, CarriedSnapshot snapshot)
+    {
+        foreach (var v in Visits.Values.Concat(Leaving))
+            if (v.Key == character && v.Decided && v.Participates) Deliver(v, snapshot);
+    }
+
+    private static void Deliver(Visit v, CarriedSnapshot snapshot)
+    {
+        if (v.AckedId == snapshot.Id || (v.Sending is { } s && s.Id == snapshot.Id)) return;
+        v.Sending = snapshot;
+        v.Tries = 0;
+        Send(v);
+    }
+
+    private static void Send(Visit v)
+    {
+        if (v.Sending is not { } s) return;
+        v.Tries++;
+        v.NextTry = _steps + RetrySteps;
+        var bytes = CarriedCodec.Encode(s);
+        Updates++;
+        if (v.Local)
+        {
+            CarriedCompanion.WriteLater(v.Key.Id, bytes, s.Id, SavesRuntime.WorldId);
+            return;
+        }
+        var update = new CarriedUpdate(v.Key.Id, v.Token, s.Id, bytes, v.Closed);
+        if (Limit(v) is > 0 and var limit && SizeOf(update.Encode) is var size && size > limit)
+        {
+            // the connection carries no message this big (kiln.net's maxMessageBytes on this world or the player's game)
+            v.Blocked = $"this world's snapshot {s.Id[..12]} is {size} bytes as a message, over the {limit}-byte kiln.net message limit " +
+                        "between this world and the player (maxMessageBytes in the network settings): this world keeps it, the player's copy " +
+                        "stays as it is";
+            v.Sending = null;
+            SavesRuntime.Log(LogLevel.Warn, $"carried: {v}: {v.Blocked}");
+            return;
+        }
+        v.Blocked = null;
+        var sent = v.Link is { } link && link.Send(update);
+        if (!sent)
+            SavesRuntime.Log(LogLevel.Warn, $"carried: {v}: snapshot {s.Id[..12]} could not be sent (try {v.Tries} of {MaxTries}); this world keeps it");
+    }
+
+    /// <summary>The largest message both ends of the visit's connection take (0: unknown).</summary>
+    private static int Limit(Visit v)
+    {
+        var own = v.Link?.MaxBytes ?? 0;
+        return own > 0 && v.PeerMax > 0 ? Math.Min(own, v.PeerMax) : Math.Max(own, v.PeerMax);
+    }
+
+    private static int SizeOf(Action<NetWriter> encode)
+    {
+        var w = new NetWriter();
+        encode(w);
+        return w.WrittenSpan.Length;
+    }
+
+    private static void Retry(Visit v)
+    {
+        if (v.Sending is not { } s || v.AckedId == s.Id || v.Local) return;
+        if (_steps < v.NextTry) return;
+        if (v.Tries >= MaxTries)
+        {
+            if (v.Tries == MaxTries)
+            {
+                v.Tries++;
+                SavesRuntime.Log(LogLevel.Warn, $"carried: {v}: snapshot {s.Id[..12]} was not acknowledged after {MaxTries} tries: the next save sends again");
+                v.Sending = null;
+            }
+            return;
+        }
+        Send(v);
+    }
+
+    private static void Landed(Guid character, string snapshotId, bool ok)
+    {
+        foreach (var v in Visits.Values.Concat(Leaving))
+        {
+            if (!v.Local || v.Key.Id != character || v.Sending?.Id != snapshotId) continue;
+            if (ok)
+            {
+                v.AckedId = snapshotId;
+                Acks++;
+            }
+            else v.Sending = null;  // CarriedCompanion retries it at the next save and close; the next publish sends again
+        }
+    }
+
+    /// <summary>The player's Kiln acknowledged an update (on its disk). Only the visit's own peer, character, token and the
+    /// id last sent count.</summary>
+    internal static void Ack(EntityId from, CarriedAck m)
+    {
+        foreach (var v in Visits.Values.Concat(Leaving))
+        {
+            if (v.Entity != from || v.Local || v.Key.Id != m.Character || v.Token != m.Visit) continue;
+            if (v.Sending?.Id != m.Id) return;
+            v.AckedId = m.Id;
+            Acks++;
+            return;
+        }
+    }
+
+    /// <summary>The player's Kiln answered the hello. Only the visit's own peer, character and token, once, before it was decided.</summary>
+    internal static void Offered(EntityId from, CarriedOffer m)
+    {
+        if (!Visits.TryGetValue(from.Value, out var v) || v.Local || v.Key.Id != m.Character || v.Token != m.Visit) return;
+        if (v.Decided || v.OfferCame || !v.HelloSent) return;  // late, again, or never asked: ignored
+        v.OfferCame = true;
+        v.OfferAt = _steps;
+        v.PeerMax = Math.Max(0, m.MaxBytes);
+        if (m.Format != Format && m.Snapshot is not null) v.Withheld = $"format {m.Format} is not this world's {Format}";
+        else
+        {
+            v.Offer = m.Snapshot;
+            v.Withheld = m.Withheld is null ? null : m.Withheld.Length > 200 ? m.Withheld[..200] : m.Withheld;
+        }
+    }
+
+    /// <summary>A save is coming: a hosted player's writes still waiting go again (also on a world's close).</summary>
+    internal static void OnWorldSaving() => CarriedCompanion.RetryPending();
+
+    /// <summary>A hosted world closed after its save: the next world starts over. Its last published snapshot was written
+    /// (or queued) before this; the writer drains it at the close.</summary>
+    internal static void OnWorldClosing()
+    {
+        foreach (var v in Visits.Values) Close(v);
+        Visits.Clear();
+        Leaving.Clear();
+        CarriedCompanion.RetryPending();
+    }
+
+    // ---- what mods see ----
+
+    /// <summary>The visit of the player entity now (null: none).</summary>
+    internal static Visit? VisitOf(EntityId player) => Visits.GetValueOrDefault(player.Value);
+
+    /// <summary>Why the carried values of items held by <paramref name="holder"/> cannot be used yet (null: they can): its
+    /// visit's copy is still being decided. A player in game whose visit has not begun counts as one being decided.</summary>
+    internal static string? PendingReason(EntityId holder, InstanceStore store)
+    {
+        if (holder.IsNone) return null;
+        if (Visits.TryGetValue(holder.Value, out var v))
+            return v.Decided ? null : $"the carried item data of {v} is still being decided (its player's copy is on its way, up to {OfferSteps} seconds): try again";
+        if (store.World is not { } world) return null;
+        var who = world.Holder(holder);
+        return who.Kind == HolderKind.Player && !who.Character.IsNone && !who.Character.IsAccountOnly && !ServerCharacters.Enabled
+            ? $"the carried item data of character {who.Character.Text} is not decided yet (the player just joined): try again"
+            : null;
+    }
+
+    /// <summary>Why <paramref name="character"/> is not staged with a carried snapshot at this save (null: it is): a visit
+    /// not decided, or none. A snapshot made then would read items whose values are not this visit's yet.</summary>
+    internal static string? Unsettled(CharacterKey character)
+    {
+        foreach (var v in Visits.Values)
+            if (v.Key == character) return v.Decided ? null : "its visit's carried values are still being decided";
+        foreach (var v in Leaving)
+            if (v.Key == character) return null;
+        return "no visit of the character was decided here";
+    }
+
+    // ---------------------------------------------------------------------------------------------- client side ----
+
+    /// <summary>The player's side of a hello: the player's copy, or why it is kept back. Never sends values to a world that
+    /// does not take them. <paramref name="ownMax"/>: the largest message this game takes on the channel (0: unknown).</summary>
+    internal static CarriedOffer ClientHello(CarriedHello m, int ownMax)
+    {
+        _clientCharacter = m.Character;
+        _clientVisit = m.Visit;
+        ownMax = Math.Max(0, ownMax);
+        if (m.Format != Format) return new CarriedOffer(m.Character, m.Visit, Format, ownMax, null, $"this Kiln reads carried format {Format}, not {m.Format}");
+        if (!m.Imports) return new CarriedOffer(m.Character, m.Visit, Format, ownMax, null, "the world takes no carried data");
+        var file = CarriedCompanion.Load(m.Character);
+        var offer = file.State switch
+        {
+            CarriedCompanion.State.Ok => new CarriedOffer(m.Character, m.Visit, Format, ownMax, file.Bytes, null),
+            CarriedCompanion.State.Unknown => new CarriedOffer(m.Character, m.Visit, Format, ownMax, null, file.Why),
+            _ => new CarriedOffer(m.Character, m.Visit, Format, ownMax, null, null),
+        };
+        var limit = ownMax > 0 && m.MaxBytes > 0 ? Math.Min(ownMax, m.MaxBytes) : Math.Max(ownMax, m.MaxBytes);
+        if (offer.Snapshot is not null && limit > 0 && SizeOf(offer.Encode) is var size && size > limit)
+            return offer with
+            {
+                Snapshot = null,
+                Withheld = $"the copy is {size} bytes as a message, over the {limit}-byte kiln.net message limit between the player and the world " +
+                           "(maxMessageBytes in the network settings): it stays with the player",
+            };
+        return offer;
+    }
+
+    /// <summary>The player's side of an update: validated, written through to the player's disk, then acknowledged. Null:
+    /// not this visit's, not valid, or not written (no ack: the world sends it again).</summary>
+    internal static CarriedAck? ClientUpdate(CarriedUpdate m)
+    {
+        if (m.Character != _clientCharacter || m.Visit != _clientVisit || m.Character == Guid.Empty) return null;
+        var snapshot = CarriedCodec.Decode(m.Snapshot, m.Character, out var why, out _);
+        if (snapshot is null || snapshot.Id != m.Id)
+        {
+            SavesRuntime.Log(LogLevel.Warn, $"carried: an update of character {m.Character} is not valid ({(snapshot is null ? why : "its id")}): not written");
+            return null;
+        }
+        if (CarriedCompanion.Load(m.Character) is { State: CarriedCompanion.State.Ok, Bytes: { } have } && have.AsSpan().SequenceEqual(m.Snapshot))
+            return new CarriedAck(m.Character, m.Visit, m.Id);  // written already (a lost ack)
+        if (!CarriedCompanion.Write(m.Character, m.Snapshot, out why))
+        {
+            SavesRuntime.Log(LogLevel.Warn, $"carried: character {m.Character}'s copy not written ({why}): the world keeps its own");
+            return null;
+        }
+        SavesRuntime.Log(LogLevel.Info, $"carried: character {m.Character}'s copy is {snapshot}");
+        return new CarriedAck(m.Character, m.Visit, m.Id);
+    }
+
+    private static void OnHello(CarriedHello m, NetContext ctx) => ctx.Reply(ClientHello(m, _channel?.MaxMessageBytes ?? 0));
+
+    private static void OnUpdate(CarriedUpdate m, NetContext ctx)
+    {
+        if (ClientUpdate(m) is { } ack) ctx.Reply(ack);
+    }
+
+    private static void OnResult(CarriedResult m, NetContext ctx)
+    {
+        if (m.Character != _clientCharacter || m.Visit != _clientVisit) return;
+        SavesRuntime.Log(m.Verdict is CarriedVerdict.Accept or CarriedVerdict.Same or CarriedVerdict.Missing ? LogLevel.Info : LogLevel.Warn,
+            $"carried: the world's answer for character {m.Character}: {m.Verdict}: {m.Reason}");
+    }
+
+    private static void OnOffer(CarriedOffer m, NetContext ctx)
+    {
+        if (ctx.Sender.Player.IsNone) return;
+        Offered(ctx.Sender.Player, m);
+    }
+
+    private static void OnAck(CarriedAck m, NetContext ctx)
+    {
+        if (ctx.Sender.Player.IsNone) return;
+        Ack(ctx.Sender.Player, m);
+    }
+
+    private sealed class PeerLink(NetChannel channel, EntityId player) : ICarriedLink
+    {
+        private NetPeer? Peer => Network.PeerOf(player);
+
+        public bool Ready => Peer is { State: NetPeerState.Ready };
+
+        public bool Speaks => Peer is { } p && p.HasChannel(ChannelName);
+
+        public int MaxBytes => channel.MaxMessageBytes;
+
+        public bool Send(CarriedHello m) => Peer is { } p && channel.SendTo(p, m);
+
+        public bool Send(CarriedResult m) => Peer is { } p && channel.SendTo(p, m);
+
+        public bool Send(CarriedUpdate m) => Peer is { } p && channel.SendTo(p, m);
+    }
+}
+
+/// <summary>One carried value a player's Kiln offered, on the item it would go to (Persist.Carried). Since 1.0.0.</summary>
+[ServerOnly]
+public sealed class CarriedCandidate
+{
+    internal CarriedCandidate(ItemInstanceRef item, string mod, string key, string json)
+    {
+        Item = item;
+        Mod = mod;
+        Key = key;
+        Json = json;
+        DisplayName = $"{mod}:{key} on item {item.Item}";
+    }
+
+    /// <summary>The live item in the player's inventory the value goes to.</summary>
+    public ItemInstanceRef Item { get; }
+
+    /// <summary>The mod id and the key's name.</summary>
+    public string Mod { get; }
+
+    public string Key { get; }
+
+    /// <summary>The value as JSON, as the player's Kiln offered it (editable there: check it).</summary>
+    public string Json { get; }
+
+    /// <summary>"mod:key on item id". Never null or empty.</summary>
+    public string DisplayName { get; }
+
+    /// <summary>Always <see cref="DisplayNameSource.Derived"/>: Kiln made the name from the key and the item id.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNameSource.Derived;
+
+    public override string ToString() => DisplayName;
+}
+
+/// <summary>A player's Kiln offered carried item values (<see cref="Persist.Carried"/>) that this world would take: a first
+/// visit, or a descendant of the last snapshot this world made or took. Tick thread, before anything is applied, after
+/// Kiln's own checks (the character, the visit, the record of each value's place, the live item now). Cancel keeps the
+/// whole offer for inspection on this world and leaves the player's copy alone. Not raised when imports are off
+/// (<c>importProgress</c>). Since 1.0.0.</summary>
+[ServerOnly]
+public sealed class CarriedItemsImportingEvent : CancelableEvent
+{
+    internal CarriedItemsImportingEvent(CharacterKey character, EntityId player, string displayName, DisplayNameSource source, ulong revision,
+        ulong worldRevision, IReadOnlyList<CarriedCandidate> values)
+    {
+        Character = character;
+        Player = player;
+        DisplayName = string.IsNullOrWhiteSpace(displayName) ? "Carried item data" : displayName;
+        DisplayNameSource = source;
+        Revision = revision;
+        WorldRevision = worldRevision;
+        Values = values;
+    }
+
+    /// <summary>"Carried item data of" the player's name (or the character's id). Never null or empty.</summary>
+    public string DisplayName { get; }
+
+    /// <summary><see cref="DisplayNameSource.Game"/> for the player's name, <see cref="DisplayNameSource.Derived"/> otherwise.</summary>
+    public DisplayNameSource DisplayNameSource { get; }
+
+    public CharacterKey Character { get; }
+
+    public EntityId Player { get; }
+
+    /// <summary>The offered snapshot's revision, and this world's last (0: none).</summary>
+    public ulong Revision { get; }
+
+    public ulong WorldRevision { get; }
+
+    /// <summary>The values that would go on items now. Values of items that changed, of look-alikes or of places the join
+    /// did not rebuild are not here: they are kept on this world, not attached.</summary>
+    public IReadOnlyList<CarriedCandidate> Values { get; }
+
+    /// <summary>Shown in the log and sent to the player's Kiln when canceled.</summary>
+    public string Reason { get; set; } = "canceled by a handler";
+}
+
+/// <summary>A player's carried item values (<see cref="Persist.Carried"/>) are on their items here: the snapshot is this
+/// world's last, and the next save descends from it. Tick thread. Not cancelable. Since 1.0.0.</summary>
+[ServerOnly]
+public sealed class CarriedItemsImportedEvent : KilnEvent
+{
+    internal CarriedItemsImportedEvent(CharacterKey character, EntityId player, string displayName, DisplayNameSource source, ulong revision,
+        IReadOnlyList<CarriedCandidate> applied, int kept)
+    {
+        Character = character;
+        Player = player;
+        DisplayName = string.IsNullOrWhiteSpace(displayName) ? "Carried item data" : displayName;
+        DisplayNameSource = source;
+        Revision = revision;
+        Applied = applied;
+        Kept = kept;
+    }
+
+    /// <summary>"Carried item data of" the player's name (or the character's id). Never null or empty.</summary>
+    public string DisplayName { get; }
+
+    /// <summary><see cref="DisplayNameSource.Game"/> for the player's name, <see cref="DisplayNameSource.Derived"/> otherwise.</summary>
+    public DisplayNameSource DisplayNameSource { get; }
+
+    public CharacterKey Character { get; }
+
+    public EntityId Player { get; }
+
+    /// <summary>The snapshot's revision.</summary>
+    public ulong Revision { get; }
+
+    /// <summary>The values now on items.</summary>
+    public IReadOnlyList<CarriedCandidate> Applied { get; }
+
+    /// <summary>Values of the snapshot kept on this world for inspection, not attached (InstanceData.CarriedStatus counts them).</summary>
+    public int Kept { get; }
+}

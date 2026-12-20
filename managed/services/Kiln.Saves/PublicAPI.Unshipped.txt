@@ -1,4 +1,30 @@
 #nullable enable
+Kiln.CarriedCandidate
+Kiln.CarriedCandidate.DisplayName.get -> string!
+Kiln.CarriedCandidate.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedCandidate.Item.get -> Kiln.ItemInstanceRef
+Kiln.CarriedCandidate.Json.get -> string!
+Kiln.CarriedCandidate.Key.get -> string!
+Kiln.CarriedCandidate.Mod.get -> string!
+Kiln.CarriedItemsImportedEvent
+Kiln.CarriedItemsImportedEvent.Applied.get -> System.Collections.Generic.IReadOnlyList<Kiln.CarriedCandidate!>!
+Kiln.CarriedItemsImportedEvent.Character.get -> Kiln.CharacterKey
+Kiln.CarriedItemsImportedEvent.DisplayName.get -> string!
+Kiln.CarriedItemsImportedEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemsImportedEvent.Kept.get -> int
+Kiln.CarriedItemsImportedEvent.Player.get -> Kiln.EntityId
+Kiln.CarriedItemsImportedEvent.Revision.get -> ulong
+Kiln.CarriedItemsImportingEvent
+Kiln.CarriedItemsImportingEvent.Character.get -> Kiln.CharacterKey
+Kiln.CarriedItemsImportingEvent.DisplayName.get -> string!
+Kiln.CarriedItemsImportingEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemsImportingEvent.Player.get -> Kiln.EntityId
+Kiln.CarriedItemsImportingEvent.Reason.get -> string!
+Kiln.CarriedItemsImportingEvent.Reason.set -> void
+Kiln.CarriedItemsImportingEvent.Revision.get -> ulong
+Kiln.CarriedItemsImportingEvent.Values.get -> System.Collections.Generic.IReadOnlyList<Kiln.CarriedCandidate!>!
+Kiln.CarriedItemsImportingEvent.WorldRevision.get -> ulong
+override Kiln.CarriedCandidate.ToString() -> string!
 Kiln.CarriedItemStatus
 Kiln.CarriedItemStatus.<Clone>$() -> Kiln.CarriedItemStatus!
 Kiln.CarriedItemStatus.CanTravel.get -> bool

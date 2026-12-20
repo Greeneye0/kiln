@@ -6,7 +6,9 @@
 // with StorageNative.UseForTests (Install). A test plays the game: Join (the struct reader at a join: W_g), JoinApply,
 // Capture (the game's capture of a character in a save: Kiln freezes its storages), CapturesDone (the per-player save step
 // ends: the batch completes and the persistence owner's stage function runs), Step (the next sim step: queued restores,
-// registrations, parks, returns), Leave, Die, Revoke (an owner goes away).
+// registrations, parks, returns), Leave, Die, Revoke (an owner goes away). The carried_map row appended in 1.0.0 (the table is
+// 136 bytes; CarriedRow false gives v1's 128-byte header, an older kiln-items.dll): the fake has no record converters, so a
+// test scripts each slot's carried pairs (CarriedPairs) and a capture or a join apply copies them into its map.
 // Not modelled: the game's record converter and codec (records are written in the game's layout from the fields the fake
 // knows: slot, item, count, flags, level; other flagged fields are kept as given), threads (every call is the test's
 // thread), the game's tombstone (Die names it), item entities, or native parked-return temporary holders and tracker
@@ -202,8 +204,32 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
     private delegate* unmanaged[Cdecl]<uint, void*, void> _stage;
     private void* _stageUser;
     private ulong _captures, _restores;
+    private readonly Dictionary<ulong, (StorageNative.CarriedMap Head, StorageNative.CarriedPair[] Pairs)> _carriedCaptures = [];  // by capture seq
+    private readonly Dictionary<uint, (StorageNative.CarriedMap Head, StorageNative.CarriedPair[] Pairs)> _carriedJoins = [];      // by player slot
+    private bool _carriedRow = true;
 
     public ItemsStorageFake(IStorageFakeWorld? world = null) => World = world ?? new StorageFakeMemory();
+
+    /// <summary>The table has the carried_map row (136-byte header, since 1.0.0); false: v1's 128 bytes, an older kiln-items.dll.</summary>
+    public bool CarriedRow
+    {
+        get => _carriedRow;
+        set
+        {
+            _carriedRow = value;
+            if (ReferenceEquals(_current, this)) Table->Header.Size = (uint)(value ? TableBytes : sizeof(StorageNative.Table));
+        }
+    }
+
+    /// <summary>items.storage.carried (status.carried); off: the row answers UNAVAILABLE.</summary>
+    public bool CarriedOn { get; set; } = true;
+
+    /// <summary>The carried pairs the records of each slot's character give now (Size is set by the fake); a capture and a
+    /// join apply copy them into their map. Absent: none (an empty, complete map).</summary>
+    public Dictionary<uint, StorageNative.CarriedPair[]> CarriedPairs { get; } = [];
+
+    /// <summary>The maps of the next captures and join applies are refused with this KIS_MAP_REASON_* while set.</summary>
+    public uint? CarriedRefuse { get; set; }
 
     /// <summary>Holders and items.</summary>
     public IStorageFakeWorld World { get; }
@@ -238,6 +264,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
         lock (_lock)
         {
             if (_joins.TryGetValue(slot, out var old) && !old.Left) DropHolders(old);
+            _carriedJoins.Remove(slot);  // a newer join replaces the slot's map
             var j = new Join { Slot = slot, Serial = _nextJoin++, WitnessG = witness, Account = account, Character = character, Step = StepNow,
                 ExtraMainPages = extraMainPages };
             _joins[slot] = j;
@@ -288,6 +315,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
             var j = Need(slot);
             j.Player = player;
             j.Applied = true;
+            _carriedJoins[slot] = CarriedMapOf(j, StorageNative.CarriedJoin, j.WitnessG, 0, 0);
             if (j.Restored && !j.Built) Build(j);
         }
     }
@@ -314,6 +342,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
             else entries = Freeze(j, ref head);
             j.Captured = witness;
             j.CaptureSeq = head.Seq;
+            _carriedCaptures[head.Seq] = CarriedMapOf(j, StorageNative.CarriedCapture, witness, head.Seq, b.Tag);
             b.Captures.Add(new Capture { Head = head, Entries = entries });
             b.LastStep = StepNow;
             if (b.Captures.Count == 1) b.FirstStep = StepNow;
@@ -734,6 +763,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
         lock (_lock)
         {
             if (!Persisting(owner)) return StorageNative.Unavailable;
+            foreach (var seq in _carriedCaptures.Where(c => c.Value.Head.Tag == tag).Select(c => c.Key).ToArray()) _carriedCaptures.Remove(seq);
             return _batches.RemoveAll(b => b.Tag == tag) > 0 ? StorageNative.Ok : StorageNative.NotFound;
         }
     }
@@ -1197,6 +1227,56 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
         for (var i = 0; i < bytes.Length && i < StorageNative.RecordMax; i++) out_->Data[i] = bytes[i];
     }
 
+    // ---- carried pairs (since 1.0.0) ----
+
+    private (StorageNative.CarriedMap Head, StorageNative.CarriedPair[] Pairs) CarriedMapOf(Join j, uint kind, ulong witness, ulong seq, ulong tag)
+    {
+        var pairs = (CarriedPairs.GetValueOrDefault(j.Slot) ?? []).Select(p => p with { Size = (uint)sizeof(StorageNative.CarriedPair) }).ToArray();
+        var head = new StorageNative.CarriedMap
+        {
+            Size = (uint)sizeof(StorageNative.CarriedMap), Kind = kind, Join = j.Serial, Seq = seq, Tag = tag, Witness = witness, Account = j.Account,
+            Player = j.Player, Slot = j.Slot,
+        };
+        if (CarriedRefuse is { } reason)
+        {
+            head.Flags = StorageNative.MapRefused;
+            head.Reason = reason;
+            pairs = [];
+        }
+        else head.Flags = StorageNative.MapComplete;
+        StorageNative.SetCharacter(head.Character, j.Character);
+        head.PairCount = (uint)pairs.Length;
+        return (head, pairs);
+    }
+
+    private int CarriedMapRow(uint kind, ulong id, StorageNative.CarriedMap* out_, StorageNative.CarriedPair* pairs, uint capacity)
+    {
+        if (out_ == null) return StorageNative.InvalidArgument;
+        lock (_lock)
+        {
+            if (!CarriedOn) return StorageNative.Unavailable;
+            (StorageNative.CarriedMap Head, StorageNative.CarriedPair[] Pairs) map;
+            if (kind == StorageNative.CarriedCapture)
+            {
+                if (!_carriedCaptures.TryGetValue(id, out map)) return StorageNative.NotFound;
+            }
+            else if (kind == StorageNative.CarriedJoin)
+            {
+                var found = _carriedJoins.Values.Where(m => m.Head.Join == id).ToArray();
+                if (found.Length == 0) return StorageNative.NotFound;
+                map = found[0];
+            }
+            else return StorageNative.InvalidArgument;
+            *out_ = map.Head;
+            out_->Size = (uint)sizeof(StorageNative.CarriedMap);
+            out_->PairCount = (uint)map.Pairs.Length;
+            if (capacity < map.Pairs.Length || (map.Pairs.Length > 0 && pairs == null)) return StorageNative.BufferTooSmall;
+            if (map.Pairs.Length > 0 && pairs[0].Size != (uint)sizeof(StorageNative.CarriedPair)) return StorageNative.InvalidArgument;
+            for (var i = 0; i < map.Pairs.Length; i++) pairs[i] = map.Pairs[i];
+            return StorageNative.Ok;
+        }
+    }
+
     // ---- the unmanaged table ----
 
     private static StorageNative.Table* _table;
@@ -1211,8 +1291,9 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
         get
         {
             if (_table != null) return _table;
-            var t = (StorageNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(StorageNative.Table));
-            t->Header = new ServiceHeader { Size = (uint)sizeof(StorageNative.Table), Version = StorageNative.Version };
+            var t = (StorageNative.Table*)NativeMemory.AllocZeroed((nuint)TableBytes);
+            t->Header = new ServiceHeader { Size = (uint)TableBytes, Version = StorageNative.Version };
+            *(delegate* unmanaged[Cdecl]<ulong, uint, ulong, StorageNative.CarriedMap*, StorageNative.CarriedPair*, uint, int>*)((byte*)t + StorageNative.CarriedMapOffset) = &CCarriedMap;
             t->RegisterStorage = &CRegister;
             t->Holder = &CHolder;
             t->GetState = &CState;
@@ -1237,8 +1318,12 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
     {
         _ = Table;
         _current = this;
+        Table->Header.Size = (uint)(_carriedRow ? TableBytes : sizeof(StorageNative.Table));
         return this;
     }
+
+    /// <summary>v1's 128 bytes and the appended carried_map row.</summary>
+    public static int TableBytes => StorageNative.CarriedMapOffset + sizeof(void*);
 
     /// <summary>Activates this fake and answers Kiln.Items' StorageNative.T with its table, without a backend (Kiln.Saves.Tests).
     /// Dispose undoes it.</summary>
@@ -1312,6 +1397,10 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int CReleaseFrozen(ulong owner, ulong tag) => With(f => f.ReleaseFrozenRow(owner, tag));
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CCarriedMap(ulong owner, uint kind, ulong id, StorageNative.CarriedMap* out_, StorageNative.CarriedPair* pairs, uint capacity) =>
+        With(f => f.CarriedMapRow(kind, id, out_, pairs, capacity));
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int CWitness(ulong owner, uint slot, StorageNative.Witness* out_) => With(f => f.WitnessRow(owner, slot, out_));

@@ -34,14 +34,26 @@ public sealed class InstanceApiTests : IDisposable
         Assert.Throws<ArgumentException>(() => _h.Declare<Kills>("none", new InstanceKeyOptions { Items = [] }));
     }
 
-    [Fact]
-    public void CarriedIsRefusedByName()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0.2.60")]
+    [InlineData("0.99.0")]
+    public void CarriedIsRefusedByNameToAModMadeBeforeIt(string? builtFor)
     {
+        _h.Mod.BuiltForApi = builtFor is null ? null : Version.Parse(builtFor);
         var e = Assert.Throws<KilnUnavailableException>(() => _h.Declare<Kills>("travels", new InstanceKeyOptions { Persist = Persist.Carried }));
         Assert.Equal("saves.instance_data.carried", e.Capability);
         Assert.Contains("Persist.World", e.Reason);
         Assert.Contains("player's inventory", e.Reason);
-        Assert.Contains("not available yet", e.Reason);
+        Assert.Contains("1.0.0", e.Reason);
+    }
+
+    [Fact]
+    public void CarriedIsDeclaredByAModMadeForIt()
+    {
+        _h.Mod.BuiltForApi = new Version(1, 0, 0);
+        var key = _h.Declare<Kills>("travels", new InstanceKeyOptions { Persist = Persist.Carried });
+        Assert.Equal(Persist.Carried, key.Persist);
     }
 
     [Fact]

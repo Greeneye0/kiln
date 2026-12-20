@@ -125,6 +125,9 @@ internal sealed unsafe partial class WorldStore
     /// "character-instances/&lt;character&gt;/&lt;mod&gt;" of the same generation.</summary>
     internal readonly InstanceStore Instances;
     internal readonly PlayerStorageStore Storage;
+
+    /// <summary>Each character's carried values (Persist.Carried): bundles "carried-items/&lt;character&gt;" (CarriedStore.cs).</summary>
+    internal readonly CarriedStore Carried;
     internal readonly OwnedRecordStore OwnedRecords;
     internal int Session => _epoch;
 
@@ -133,6 +136,7 @@ internal sealed unsafe partial class WorldStore
         Entities = new EntityTable();
         Instances = new InstanceStore(this);
         Storage = new PlayerStorageStore(this);
+        Carried = new CarriedStore(this);
         OwnedRecords = new OwnedRecordStore(this);
     }
 
@@ -276,6 +280,7 @@ internal sealed unsafe partial class WorldStore
         Entities.Clear();
         Instances.Clear();
         Storage.Clear();
+        Carried.Clear();
         OwnedRecords.Clear();
         GateRecords.Clear();
         ServiceEntityData.RaiseWorldChanged();  // services drop what they keep per entity id (Kiln.World's waiting scales)
@@ -764,6 +769,9 @@ internal sealed unsafe partial class WorldStore
         // go in their bundle, before any bundle or item record is captured (PaidChanges.cs)
         if (ReferenceEquals(this, SavesRuntime.Store)) PaidChanges.Stage(this, settled: !late && (snapshot || reason == SaveReason.Shutdown));
         Storage.Stage(gen);
+        // Persist.Carried: the captures-done staging turns each captured character's carried values into its snapshot, read
+        // from the same settled store state this staging writes (CarriedStore.cs), before the bundles are serialized
+        if (capturesDone && !late) Carried.Stage(gen, _json);
         // Kiln's services write their per-character records now (19d §4.7: the final snapshot staging re-reads live state first)
         if (ReferenceEquals(this, SavesRuntime.Store)) ServiceCharacterData.RaiseStaging();
         ServiceCharacters.RaiseStaging(gen, snapshot, late, _epoch);
@@ -795,6 +803,7 @@ internal sealed unsafe partial class WorldStore
         _stagedGens.Add(gen);
         Generation = gen;
         Storage.Track(job);
+        Carried.Track(job);
         if (!late && WorldId is { } worldId) job.OwnedRecords = OwnedRecords.Stage(gen, worldId, bundles);
         Writer.Stage(job);
     }
@@ -940,6 +949,7 @@ internal sealed unsafe partial class WorldStore
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         Writer.Commit(job);
         Storage.Committed(rev);
+        Carried.Committed(rev);
     }
 
     // ---- files ----

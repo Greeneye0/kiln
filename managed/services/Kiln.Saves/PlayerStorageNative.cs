@@ -27,6 +27,7 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
         if (table == null) return false;
         // A remote client carries its sidecar even though only the server can bind persistence.
         CharacterSync.EnsureStarted();
+        CarriedSync.EnsureStarted();  // and its carried item data (Persist.Carried)
         if (_bound is { } existing && existing._table == table)
         {
             SavesRuntime.Store.Storage.Native = existing;
@@ -118,6 +119,7 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
             for (var i = 0; i < captures.Length; i++)
             {
                 var capture = c + i;
+                CarriedCaptured(capture, batch.Revision);  // before the release below takes the capture's carried pairs with it
                 if ((capture->Flags & (StorageNative.CaptureUnrestored | StorageNative.CaptureLocked | StorageNative.CaptureRefused)) != 0) continue;
                 if ((ulong)capture->FirstEntry + capture->EntryCount > (ulong)entries.Length) throw new InvalidDataException("capture entry range invalid");
                 var character = new CharacterKey(capture->Account, StorageNative.CharacterOf(capture->Character));
@@ -128,6 +130,54 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
         // Taking the batch transfers retention to Saves. The queued job and the in-memory document retain the pair on a
         // disk failure. The existing native stage barrier holds the world write/publication until it finishes or times out.
         if (_table->ReleaseFrozen(0, tag) != StorageNative.Ok) SavesRuntime.Log(LogLevel.Warn, $"player-storage: batch {tag} was staged but not released");
+    }
+
+    /// <summary>Persist.Carried (CarriedStore.cs): the carried pairs of one capture of the batch, read while the batch is
+    /// held. Nothing when kiln.items gives no carried pairs at all (the row says why); a refusal of this capture's pairs is
+    /// handed over as one, so the character keeps its last good snapshot.</summary>
+    private void CarriedCaptured(StorageNative.Capture* capture, uint revision)
+    {
+        var character = new CharacterKey(capture->Account, StorageNative.CharacterOf(capture->Character));
+        if (character.IsNone || character.IsAccountOnly) return;
+        var map = CarriedNative.Read(_table, StorageNative.CarriedCapture, capture->Seq, out var why, out var off);
+        if (off) return;
+        if (map is not null && (map.Character != character.Id || map.Account != character.Account || map.Witness != capture->Witness))
+        {
+            why = "kiln.items' carried pairs of the capture name another character or inventory than the capture";
+            map = null;
+        }
+        SavesRuntime.Store.Carried.Captured(character, revision, map, why);
+    }
+
+    /// <summary>kiln.items' row of its carried pairs (native/services/items/storage.cpp).</summary>
+    internal const string CarriedCapability = "items.storage.carried";
+
+    public string? CarriedPairsOff
+    {
+        get
+        {
+            if (CarriedNative.Absent(_table) is { } absent) return absent;
+            var row = Capabilities.Get(CarriedCapability);
+            return row is { State: CapabilityState.Unavailable, Reason: not CapabilityReason.Unknown }
+                ? $"{CarriedCapability} is off: {(row.ReasonText.Length > 0 ? row.ReasonText : row.Reason.ToString())}"
+                : null;
+        }
+    }
+
+    public CarriedMap? CarriedJoin(EntityId player, out string why)
+    {
+        if (Witness(player) is not { } w)
+        {
+            why = "the player has no join kiln.items read";
+            return null;
+        }
+        var map = CarriedNative.Read(_table, StorageNative.CarriedJoin, w.Join, out why);
+        if (map is not null && (map.Character != StorageNative.CharacterOf(w.Character) || map.Account != w.Account || map.Player != player.Value))
+        {
+            why = "kiln.items' carried pairs of the join name another character or player than the join";
+            return null;
+        }
+        return map;
     }
 
     private static readonly string[] RefNames = ["rangedWeapon", "arrow", "spell", "fishingBait"];

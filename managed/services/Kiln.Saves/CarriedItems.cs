@@ -2,9 +2,9 @@
 // Item data between worlds (Persist.Carried), the parts that need no game, disk or network: the snapshot a world makes of
 // a character's carried values at a save, its codec, the ledger and reducer that decide what an arriving snapshot does on
 // this world, and the pairing of snapshot entries with the item entities kiln.items saw saved (capture) or rebuilt (join)
-// through its carried pairs (CarriedNative.cs, native/services/items/carried_map.h). Delivery (the channel to the player's
-// Kiln and the companion file next to the character) is not built yet: saves.instance_data.carried stays unavailable and
-// CarriedStatus says CanTravel false. docs/kiln/services/saves.md "Carried values".
+// through its carried pairs (CarriedNative.cs, native/services/items/carried_map.h). The world's record of them and its
+// staging with the save are CarriedStore.cs, the delivery to the player's Kiln (channel kiln:carried-items and the
+// companion file next to the character) CarriedSync.cs and CarriedCompanion.cs. docs/kiln/services/saves.md "Carried values".
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -87,6 +87,11 @@ internal sealed class CarriedSnapshot
 
     public string Id { get; }
 
+    /// <summary>True when <paramref name="witness"/> and <paramref name="entries"/> (sorted) are this snapshot's: a save
+    /// that changed nothing carried makes no new revision.</summary>
+    public bool Holds(ulong witness, IReadOnlyList<CarriedEntry> entries) =>
+        Witness == witness && Entries.Count == entries.Count && Entries.SequenceEqual(entries);
+
     public override string ToString() =>
         $"snapshot {Id[..12]} of character {Character} revision {Revision} from {World} generation {Generation}: {Entries.Count} value(s)";
 }
@@ -94,7 +99,11 @@ internal sealed class CarriedSnapshot
 /// <summary>The snapshot's wire and file form: canonical JSON, read with budgets (the bytes come from a player's machine).</summary>
 internal static class CarriedCodec
 {
-    public const int MaxBytes = 4 * 1024 * 1024, MaxEntries = 4096, MaxAncestry = 32, MaxName = 200, MaxIndex = 4096;
+    /// <summary>The largest snapshot read or written: kiln.net's largest message (the ceiling of its maxMessageBytes setting),
+    /// the only way a snapshot reaches another world. The byte budget also bounds how many values a snapshot can hold.</summary>
+    public const int MaxBytes = 16 * 1024 * 1024;
+
+    public const int MaxAncestry = 32, MaxName = 200, MaxIndex = 4096;
 
     /// <summary>A value may nest as deep as the store lets it (System.Text.Json's 64), under the snapshot's own 4 levels.</summary>
     public const int MaxDepth = 64 + 8;
@@ -192,7 +201,6 @@ internal static class CarriedCodec
             if (ancestry.Distinct(StringComparer.Ordinal).Count() != ancestry.Count) return Fail("an ancestor twice", out why);
             var witness = Word(o["witness"], "witness");
             var list = o["entries"] as JsonArray ?? throw new FormatException("no entries");
-            if (list.Count > MaxEntries) return Fail($"{list.Count} values, over {MaxEntries}", out why);
             var entries = new List<CarriedEntry>(list.Count);
             foreach (var n in list)
             {
@@ -311,6 +319,38 @@ internal sealed class CarriedLedger
     {
         var ancestry = LastId is null ? [] : new[] { LastId }.Concat(LastAncestry);
         return new CarriedSnapshot(character, world, generation, LastRevision + 1, ancestry, witness, entries);
+    }
+
+    /// <summary>A copy, so a staging can advance it while the world's in-memory ledger stays as it was.</summary>
+    public CarriedLedger Clone()
+    {
+        var c = new CarriedLedger { LastId = LastId, LastRevision = LastRevision, LastAncestry = LastAncestry.ToArray() };
+        c.Known.AddRange(Known);
+        return c;
+    }
+
+    /// <summary>The ledger as the world's carried record keeps it.</summary>
+    public JsonObject Write() => new()
+    {
+        ["last"] = LastId,
+        ["revision"] = LastRevision,
+        ["ancestry"] = new JsonArray(LastAncestry.Select(a => (JsonNode?)a).ToArray()),
+        ["known"] = new JsonArray(Known.Select(a => (JsonNode?)a).ToArray()),
+    };
+
+    /// <summary>Reads <see cref="Write"/> back. FormatException when it is not one: a damaged ledger never authorizes an
+    /// arriving snapshot (the caller keeps the record as it is and refuses imports for the character).</summary>
+    public static CarriedLedger Read(JsonObject o)
+    {
+        static string Id(JsonNode? n) => n?.GetValue<string>() is { Length: 64 } s && s.All(char.IsAsciiHexDigitLower)
+            ? s : throw new FormatException("a ledger id is not a snapshot id");
+        var l = new CarriedLedger();
+        if (o["last"] is { } last) l.LastId = Id(last);
+        l.LastRevision = o["revision"]?.GetValue<ulong>() ?? 0;
+        if ((l.LastId is null) != (l.LastRevision == 0)) throw new FormatException("a ledger with a revision and no snapshot, or the reverse");
+        l.LastAncestry = (o["ancestry"] as JsonArray ?? []).Select(Id).Take(CarriedCodec.MaxAncestry).ToArray();
+        l.Known.AddRange((o["known"] as JsonArray ?? []).Select(Id).Take(MaxKnown));
+        return l;
     }
 
     /// <summary>The rules of a visit: what <paramref name="offer"/> does here, for <paramref name="character"/> whose

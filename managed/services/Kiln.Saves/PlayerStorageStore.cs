@@ -23,6 +23,15 @@ internal interface IPlayerStoragePersistence
     void Lock(EntityId player) { }
     IReadOnlyDictionary<string, EntityId> Holders(EntityId player) => new Dictionary<string, EntityId>();
     IReadOnlyList<StorageInstanceHolder> InstanceHolders(EntityId player) => Holders(player).Select(h => new StorageInstanceHolder(h.Key, h.Value)).ToArray();
+    /// <summary>Why kiln.items gives no carried pairs at all now (Persist.Carried, since 1.0.0); null: it gives them.</summary>
+    string? CarriedPairsOff => "this item source gives no carried pairs";
+    /// <summary>The carried pairs of <paramref name="player"/>'s current join (Persist.Carried, since 1.0.0), or null with
+    /// <paramref name="why"/>.</summary>
+    CarriedMap? CarriedJoin(EntityId player, out string why)
+    {
+        why = CarriedPairsOff ?? "no carried pairs";
+        return null;
+    }
 }
 
 /// <summary>A storage restore that cannot run in this service step (the writer is busy): try again at the next one.</summary>
