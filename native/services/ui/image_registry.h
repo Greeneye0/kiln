@@ -83,8 +83,8 @@ KilnHandle image_load_rgba_reloadable(KilnOwner owner, const uint8_t* rgba, uint
 bool image_room();
 bool image_has_idle(KilnOwner owner);
 // Parks an idle reloadable image of `owner` (unused for kIdleMs and kIdleFrames, failed first then least recently used).
-// Returns its handle (0: none idle). Its texture goes at the next frame (a freed image's way); it draws nothing
-// until refilled.
+// Returns its handle (0: none idle). Like a freed image, its texture retires after outstanding draws complete.
+// It draws nothing until refilled.
 KilnHandle image_park_idle(KilnOwner owner);
 // A reloadable image whose upload got no descriptor set (state failed) gives its texture back and is parked, so its owner
 // can refill it later under the same handle. False: not such an image.

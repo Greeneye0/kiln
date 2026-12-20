@@ -90,7 +90,7 @@ class Registry {
     std::vector<Flight> flights_;
     uint64_t next_ = 0, counter_ = 0, serial_ = 0, built_ = 0, generation_ = 0;
     VkDevice frame_device_ = VK_NULL_HANDLE;
-    bool in_frame_ = false, sampled_ = false;
+    bool in_frame_ = false, sampled_ = false, tracks_images_ = false;
 
     static void say(char (&out)[112], const char* text) { std::snprintf(out, sizeof out, "%s", text ? text : ""); }
     static bool holds(const Entry& e) { return e.set || (e.own_view && e.view); }
@@ -280,12 +280,16 @@ public:
         }
     }
     // A frame of the overlay begins on `device`: textures sampled until end_frame get its serial.
-    uint64_t begin_frame(VkDevice device) {
+    uint64_t begin_frame(VkDevice device, img::FrameProgress* images = nullptr) {
         std::lock_guard lk(mu_);
         serial_ = ++counter_;
         frame_device_ = device;
         in_frame_ = true;
         sampled_ = false;
+        // collect already polled the fences. Share one conservative snapshot
+        // with the overlay's pixel images, without polling under their lock.
+        tracks_images_ = images != nullptr;
+        if (images) *images = {serial_, low_locked()};
         return serial_;
     }
     // Inside a frame: a ready texture's descriptor set (as ImGui's texture id), and the texture's last use is this frame.
@@ -310,7 +314,7 @@ public:
     void end_frame(bool faulted) {
         std::lock_guard lk(mu_);
         if (!in_frame_) return;
-        if (faulted && sampled_) flights_.push_back({serial_, frame_device_, VK_NULL_HANDLE, nullptr});
+        if (faulted && (sampled_ || tracks_images_)) flights_.push_back({serial_, frame_device_, VK_NULL_HANDLE, nullptr});
         built_ = serial_;
         in_frame_ = false;
         sampled_ = false;

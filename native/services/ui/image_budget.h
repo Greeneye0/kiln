@@ -15,6 +15,14 @@
 
 namespace kui::img {
 
+// vk.cpp passes the overlay's existing submission markers to style_frame_begin
+// under its draw lock. Renderers without asynchronous draws leave both at zero.
+struct FrameProgress {
+    uint64_t serial = 0;
+    uint64_t completed = 0;  // every submission through this serial is done
+};
+inline FrameProgress overlay_frame;
+
 constexpr uint32_t kDescriptorPoolSize = 1024;  // ImGui_ImplVulkan_InitInfo.DescriptorPoolSize (vk.cpp)
 constexpr uint32_t kReserved = 64;              // ImGui's own textures: the fonts' atlas and its re-creations
 constexpr uint32_t kMaxImages = kDescriptorPoolSize - kReserved;  // Kiln's images at once (freed ones until destroyed)

@@ -808,7 +808,7 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
         g_ext.prepare(ops);
     }
     if (g_failed.load(std::memory_order_acquire)) return false;
-    g_frame_serial = capture.serial = g_ext.begin_frame(d.device);
+    g_frame_serial = capture.serial = g_ext.begin_frame(d.device, &img::overlay_frame);
     // ImGui frame (callbacks run here)
     ImGui_ImplVulkan_NewFrame();
     if (!build_frame(static_cast<float>(s->extent.width), static_cast<float>(s->extent.height), dpi)) return false;

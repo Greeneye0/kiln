@@ -213,12 +213,23 @@ void residency_and_reload() {
     for (int i = 0; i < 2; ++i) draw_frame({c});
     expect(texture_of(c, &got) && got == pc, "and draws its own");
     expect(user_textures() == users0 + 3, "the freed image's texture went, the three stay");
-    // freed in every state: textures leave the list, records go
+    // Only a is sampled by a pending submission. Empty frames alone may
+    // retire b and c, but cannot release a while its draw is in flight.
+    kui::img::overlay_frame = {1, 0};
+    draw_frame({a});
     kui::image_free(a);
     expect(kui::image_park_idle(kui::g_owner) == 0, "nothing idle");
     kui::image_free(b);
     kui::image_free(c);
+    for (int i = 0; i < 6; ++i) {
+        ++kui::img::overlay_frame.serial;
+        draw_frame({});
+    }
+    expect(user_textures() == users0 + 1 && kui::image_stats().dying == 1,
+           "style retains the single sampled texture until its draw completes");
+    kui::img::overlay_frame.completed = 1;
     for (int i = 0; i < 6; ++i) draw_frame({});
+    kui::img::overlay_frame = {};
     expect(user_textures() == users0, "every texture left ImGui's list");
     expect(kui::image_state(a) == kui::img::kUnknown && residency(c) == Residency::unknown, "freed handles are unknown");
     const auto st = kui::image_stats();

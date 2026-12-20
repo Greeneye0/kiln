@@ -27,6 +27,7 @@
 
 #include "fake_image_backend.h"
 #include "image_registry_core.h"
+#include "vk_external.h"
 
 using namespace kui;
 using namespace kui::imgreg;
@@ -185,6 +186,61 @@ void published_state() {
     img::Rect r;
     check(w.reg.size(h, &iw, &ih) && iw == 4 && ih == 4 && w.reg.opaque_rect(h, &r) && r.w() == 4, "size and opaque bounds");
     check(w.b.foreign == 0, "no backend state touched off the render thread");
+}
+
+// Exercise the same frame tracker as vk.cpp. Empty frames advance ImGui's
+// UnusedFrames without waiting on the swapchain fence of the submitted draw.
+VkResult VKAPI_CALL unfinished(VkDevice, VkFence) { return VK_NOT_READY; }
+void pending_draw() {
+    World w(3);
+    vkext::Registry flights;
+    const auto device = reinterpret_cast<VkDevice>(uintptr_t{1});
+    const auto fence = reinterpret_cast<VkFence>(uintptr_t{2});
+    const auto begin = [&] {
+        w.now += 100;
+        img::FrameProgress progress;
+        flights.begin_frame(device, &progress);
+        w.reg.frame_begin(nullptr, progress);
+    };
+    const auto empty = [&] {
+        begin();
+        w.b.render_frame();
+        flights.end_frame(false);
+    };
+    const auto a = w.load(kOwner, 2, 2, 1, false);
+    const auto b = w.load(kOwner, 2, 2, 2, true);
+    const auto other = w.load(kOwner, 2, 2, 3, false);
+    empty();
+    begin();
+    check(w.drawn(a) && w.drawn(b), "both pictures enter the submitted draw");
+    w.reg.free(a);
+    w.reg.free(other);
+    w.b.render_frame();
+    flights.submitted(device, fence, &unfinished);
+    flights.end_frame(false);
+    for (int i = 0; i < 32; ++i) empty();
+    check(w.reg.park_idle(kOwner, w.now) == b, "idle picture can park while the GPU is behind");
+    for (int i = 0; i < 6; ++i) empty();
+    check(w.reg.stats().dying == 1 && w.res(b) == Residency::parking,
+          "freed and parked pictures retain their descriptors until the draw fence signals");
+    check(w.reg.stats().slots == 2 && w.b.released == 1,
+          "only the unused texture releases its slot during a pending draw");
+    flights.fence_waited(fence);
+    for (int i = 0; i < 4; ++i) empty();
+    check(w.reg.stats().slots == 0 && w.b.released == 3, "retirement drains after completion");
+    check(w.refill(b, 2, 2, 2) == Refill::ok, "the parked handle still accepts its pixels");
+    empty();
+    begin();
+    check(w.drawn(b), "the original picture draws under the same handle");
+    w.reg.free(b);
+    w.b.render_frame();
+    flights.end_frame(true);  // a fault can hide the submit from the tracker
+    for (int i = 0; i < 6; ++i) empty();
+    check(w.reg.stats().dying == 1, "a faulted draw stays protected even without external textures");
+    flights.forget_device(nullptr, device, "test device gone");
+    w.b.lose_device();
+    for (int i = 0; i < 4; ++i) empty();
+    check(!w.reg.stats().slots && w.b.released == 4, "device teardown releases the faulted draw");
 }
 
 void no_descriptor_set() {
@@ -534,6 +590,7 @@ int main(int argc, char** argv) {
         {"admission counts live, dying and parking images", &admission},
         {"uploads per frame, in order, retried after a throw", &uploads_per_frame},
         {"other threads see the state published at the frame's begin", &published_state},
+        {"a pending draw protects freed and parked textures through empty frames", &pending_draw},
         {"an upload without a descriptor set fails, and can be parked and refilled", &no_descriptor_set},
         {"only idle reloadable images of the owner are parked, oldest use first", &parking_rules},
         {"refills: same size and pixels only, cancel, wait for the old texture, room", &refills},

@@ -1539,7 +1539,7 @@ void style_frame_begin() {
     // for other threads (only here does the registry read what the backend writes: this thread, between its frames), and
     // new textures are made (at most img::kUploadsPerFrame a frame: the backend submits each without waiting)
     imgreg::Registry<imgreg::ImGuiTextures>::FrameNote note;
-    images().frame_begin(&note);
+    images().frame_begin(&note, img::overlay_frame);
     static bool s_failed_logged = false;
     if (note.no_set && !s_failed_logged) {
         s_failed_logged = true;

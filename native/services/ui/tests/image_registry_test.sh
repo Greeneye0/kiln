@@ -14,6 +14,6 @@ if [[ ${1:-} == --tsan ]]; then
     shift
 fi
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror "${san[@]}" -I"$native/services/ui" -I"$native/core/abi" \
-    "$here/image_registry_test.cpp" -o "$out/$name"
+    -I"$native/third_party/imgui/vulkan-headers/include" "$here/image_registry_test.cpp" -o "$out/$name"
 echo "image_registry_test: built ($name, ${san[*]})"
 TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" "$out/$name" "$@"

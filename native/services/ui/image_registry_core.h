@@ -169,7 +169,10 @@ public:
         d.opaque = i->opaque;
         if (i->kind != Kind::pixels) return d;
         d.wake = use_locked(i, now);
-        if (drawable_locked(i)) d.tex = i->tex;
+        if (drawable_locked(i)) {
+            i->last_draw = serial_;
+            d.tex = i->tex;
+        }
         return d;
     }
 
@@ -219,7 +222,7 @@ public:
     }
 
     // An idle reloadable image of `owner` (failed first, then oldest use): parked (0: none). Its texture is
-    // retired at the next frame_begin; from now on it draws nothing until refilled.
+    // retired by frame_begin once its last draw completes. It draws nothing until refilled.
     KilnHandle park_idle(KilnOwner owner, uint64_t now) noexcept {
         std::lock_guard lk(mu_);
         Image* best = idle_locked(owner, now);
@@ -281,10 +284,14 @@ public:
 
     // The render thread, before the frame (under vk.cpp's lock, where the backend changes textures): freed and parked
     // textures go once destroyed, states are published, new textures are created (at most kUploadsPerFrame).
-    void frame_begin(FrameNote* note = nullptr) noexcept {
+    void frame_begin(FrameNote* note = nullptr, img::FrameProgress progress = {}) noexcept {
         FrameNote n;
         std::lock_guard lk(mu_);
         ++frame_;
+        // Empty frames advance ImGui's UnusedFrames even if the last draw's
+        // fence hasn't signalled. Start backend retirement only after that draw
+        // completes. The backend still guards its own asynchronous uploads.
+        serial_ = progress.serial;
         for (Image** link = &dead_; Image* d = *link;) {
             if (gpu_.state(d->tex) == TexState::destroyed) {
                 gpu_.release(d->tex);
@@ -294,15 +301,17 @@ public:
                 ++n.released;
                 continue;
             }
-            gpu_.retire(d->tex);
+            if (d->last_draw <= progress.completed) gpu_.retire(d->tex);
             link = &d->dead_next;
         }
         for (Image* i = tx_.head; i;) {
             Image* next = i->tx_next;
-            if (i->retire) {  // parked since the last frame: its texture goes the freed images' way
-                i->retire = false;
-                i->tex_dying = true;
-                gpu_.retire(i->tex);
+            if (i->retire) {
+                if (i->last_draw <= progress.completed) {
+                    i->retire = false;
+                    i->tex_dying = true;
+                    gpu_.retire(i->tex);
+                }
             } else if (i->tex_dying) {
                 if (gpu_.state(i->tex) == TexState::destroyed) {
                     gpu_.release(i->tex);
@@ -384,6 +393,7 @@ private:
         Wake wake = nullptr;           // reloadable
         uint64_t digest = 0;
         uint64_t used_ms = 0, used_frame = 0, woke_ms = 0;
+        uint64_t last_draw = 0;  // overlay submission that may still sample this texture
         bool in_up = false, in_tx = false;
         Image *up_prev = nullptr, *up_next = nullptr;  // waiting for an upload (arrival order)
         Image *tx_prev = nullptr, *tx_next = nullptr;  // holding a texture
@@ -490,6 +500,7 @@ private:
     Image* dead_ = nullptr;
     size_t parked_ = 0, dying_ = 0;
     uint64_t frame_ = 0;  // frames begun (kIdleFrames)
+    uint64_t serial_ = 0;  // current overlay submission, separate from the idle frame count
     uint64_t parks_ = 0, refills_ = 0, wakes_ = 0, uploads_ = 0;
 };
 
