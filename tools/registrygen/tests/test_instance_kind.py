@@ -350,12 +350,13 @@ class InstanceKind(unittest.TestCase):
         self.assertIn("`hard` (bool, optional)", page)
         self.assertIn("Kiln.Gate: `CreatureState.PokeWith(key, ...)` with its arguments; `CreatureState.Poke(key)` builds the "
                       "request with none", page)
-        # the freeze: appended optional arguments and a new receipt are additive; the C# names are not lock contract
+        # The wire contract stays additive. The separate C# binding belongs to the registry's names in format 2.
         import freeze
         add, brk = freeze.actions_change(freeze.action_contracts(reg0), freeze.action_contracts(reg1))
         self.assertEqual(brk, [])
         self.assertIn("action poke: argument how (optional)", add)
         self.assertNotIn("csBuilder", json.dumps(freeze.action_contracts(reg1)))
+        self.assertEqual(freeze.csharp_names(reg1)["builders"]["poke"]["name"], "PokeWith")
 
         def bad(change, needle):
             s = copy.deepcopy(typed)
@@ -365,6 +366,12 @@ class InstanceKind(unittest.TestCase):
         poke = lambda s: s["actions"]["poke"]  # noqa: E731
         bad(lambda s: poke(s).update(csBuilder="Poke"), "csBuilder Poke is the name of the action's key-only builder")
         bad(lambda s: poke(s).update(csBuilder="poke-with"), "csBuilder is the C# name of the action's typed builder")
+        # A final newline is C# whitespace and must not hide a collision with Poke(key), another type or a local.
+        bad(lambda s: poke(s).update(csBuilder="Poke\n"), "csBuilder is the C# name of the action's typed builder")
+        bad(lambda s: s.update(typeName="PokeWith\n"), "typeName must be a C# type name")
+        bad(lambda s: s["fields"]["attributes"].update(csName="PokeWith\n"), "csName must be a C# member name")
+        for arg in ("a\n", "key\n", "keyArgument\n", "class\n"):
+            bad(lambda s: poke(s)["arguments"].update({arg: {"type": "int", "required": False}}), "not a Kiln name")
         bad(lambda s: poke(s).update(csBuilder=7), "csBuilder is the C# name of the action's typed builder")
         bad(lambda s: poke(s).update(arguments={}), "csBuilder names a builder of the action's arguments: the action has none")
         bad(lambda s: poke(s)["arguments"]["how"].pop("required"), "csRequired is for an argument the wire keeps optional")
