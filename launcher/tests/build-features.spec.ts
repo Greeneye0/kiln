@@ -425,6 +425,36 @@ test("a pushed server status replaces a failed poll and its old build pack", asy
   await expect(panel).not.toContainText("Not in this version");
 });
 
+test("Keep running replaces a failed poll, and the poll under way does not bring its notice back", async ({ page }) => {
+  const panel = await open(page, "server", reservedOnly);
+  await expect(panel).toContainText("0 features off");
+  await page.evaluate(async () => {
+    const mock = (window as unknown as { __kilnMock: {
+      planCommand: (cmd: string, plan: unknown) => void;
+      emit: (name: string, event: unknown) => void;
+    } }).__kilnMock;
+    const api = await import("/src/api/commands.ts");
+    const status = await api.serverStatus("lab");
+    const still = { ...status, stillRunning: { pid: status.pid, started: null, why: "noRecord" } };
+    mock.planCommand("server_status", { error: { code: "io", message: "Cannot refresh this server" } });
+    mock.planCommand("server_status", { gate: "old-poll", result: still });
+    mock.planCommand("server_keep_running", { result: status });
+    mock.emit("kiln://server", { serverId: "lab", status: still });
+  });
+  const keep = page.getByRole("button", { name: "Keep running", exact: true });
+  await expect(keep).toBeVisible();
+  await expect(panel).toContainText("Cannot refresh this server");
+  await keep.click();
+  await expect(panel).toContainText("0 features off");
+  await expect(panel).not.toContainText("Cannot refresh this server");
+  await expect(keep).toHaveCount(0);
+  await page.evaluate(async () => {
+    (window as unknown as { __kilnMock: { openGate: (name: string) => void } }).__kilnMock.openGate("old-poll");
+    await new Promise((done) => setTimeout(done, 250));
+  });
+  await expect(keep).toHaveCount(0);
+});
+
 test("a first server status read that fails says why, and a pushed status replaces it", async ({ page }) => {
   await page.goto("/#/");
   await page.locator(".k-splash").waitFor({ state: "detached" });
