@@ -55,8 +55,15 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static uint _revision, _unix, _features, _side, _session, _state;
     private static int _itemDefineRc;
 
-    // the core's copy
-    private static readonly List<JsonObject> Copies = [];
+    // the core's copy: the requests, added by the pool thread that runs the copy (read them through Copies)
+    private static readonly List<JsonObject> Asked = [];
+    private static List<JsonObject> Copies
+    {
+        get
+        {
+            lock (Asked) return [.. Asked];
+        }
+    }
     private static string _answer = "";
     private static int _copyRc;
     private static ManualResetEventSlim? _disk;  // not set: the copy waits, as on a slow disk
@@ -77,7 +84,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         _backupDir = Directory.CreateDirectory(Path.Combine(_root, "backups")).FullName;
         Templates.Clear();
         Items.Clear();
-        Copies.Clear();
+        lock (Asked) Asked.Clear();
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
         _copyRc = _itemDefineRc = ContentNative.Ok;
         _disk = null;
@@ -160,7 +167,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static void StartServer(Guid world, uint revision, bool loads = true)
     {
         EndProcess();
-        Copies.Clear();
+        lock (Asked) Asked.Clear();
         (_world, _revision, _unix) = (world, revision, revision == 0 ? 0 : 1000 + revision);
         Ready();
         if (loads) Loaded(world, revision);
@@ -170,7 +177,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static void StartClient()
     {
         EndProcess();
-        Copies.Clear();
+        lock (Asked) Asked.Clear();
         (_side, _session, _state) = (1, 0, 0);
         _features |= SavesNative.ClientHosted;
         (_world, _revision, _unix) = (Guid.Empty, 0, 0);
@@ -237,11 +244,23 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         SavesRuntime.Store.Writer.Drain("a test's save");
     }
 
-    private static JsonObject OneCopy()
+    private static JsonObject OneCopy(Task<GameDataMissing.CopyAnswer>? asked = null)
     {
-        Assert.NotNull(GameDataMissing.CopyOfLoadedWorld);
-        Assert.True(GameDataMissing.CopyOfLoadedWorld!.Wait(TimeSpan.FromSeconds(20)));
+        var copy = asked ?? GameDataMissing.CopyOfLoadedWorld;
+        Assert.NotNull(copy);
+        Assert.True(copy!.Wait(TimeSpan.FromSeconds(20)));
         return Assert.Single(Copies);
+    }
+
+    /// <summary>Steps until a copy is asked (at most <paramref name="steps"/>), and that copy. The copy of a world Kiln could not
+    /// tell apart is forgotten in the first step after it ends (its end is told then): stepping on first, a test finds none
+    /// whenever the copy's pool thread is the quicker.</summary>
+    private static Task<GameDataMissing.CopyAnswer> StepUntilACopy(int steps)
+    {
+        for (var i = 0; i < steps && GameDataMissing.CopyOfLoadedWorld is null; i++) Tick(_step++);
+        var copy = GameDataMissing.CopyOfLoadedWorld;
+        Assert.NotNull(copy);
+        return copy!;
     }
 
     private static void NoCopy()
@@ -829,8 +848,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Run(40);
         Assert.Empty(Copies);
         _answer = """{"outcome":"nothing"}""";
-        Run(100);
-        var copy = OneCopy();
+        var copy = OneCopy(StepUntilACopy(100));  // taken when asked: once its end is told, it is forgotten
         Assert.Equal("", (string?)copy["world"]);
         Assert.Equal(_worldFile, (string?)copy["file"]);
         Assert.True((bool?)copy["unknown"]);  // the same at every start of this world: the first such copy is kept like a loss
@@ -1101,7 +1119,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         var q = (JsonObject)JsonNode.Parse(request.ToString())!;
         _disk?.Wait(TimeSpan.FromSeconds(30));
-        lock (Copies) Copies.Add(q);  // a pool thread
+        lock (Asked) Asked.Add(q);  // a pool thread
         return _copyRc != ContentNative.Ok ? _copyRc : Text(_answer, buf, cap, len);
     }
 
