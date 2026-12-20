@@ -83,6 +83,7 @@ from . import cookpaths as CP, features as FT, material as MB, physics as PH, st
 
 OPS = ("model", "visual", "worn")
 TOOL = "modelcook"
+MATERIAL_SELECTION_VERSION = 2  # Older reports could use a rejected block's vertex format.
 HIERARCHY = "keen::ModelHierarchyResource"
 KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 
@@ -246,6 +247,19 @@ def report_name(doc):
     return "cook-report.json" if doc.get("tool", TOOL) == TOOL else f"cook-report.{TOOL}.json"
 
 
+def _check_grid_owner(doc, mod_dir, steps):
+    # A recipe can supply an id without a manifest. Once installed, kiln.vfx always
+    # takes the owner from kiln.mod.json. A conflicting override would name a different
+    # resource, possibly a Pbr of another mod, with the Grid vertex format.
+    if not doc.get("mod") or not any(step.get("usesGridBlock") for step in steps):
+        return
+    if not (mod_dir / "kiln.mod.json").is_file():
+        return
+    owner = MB.mod_id({}, mod_dir)
+    if doc["mod"] != owner:
+        raise RecipeError(f'transparent material: recipe mod {doc["mod"]!r} must match kiln.mod.json id {owner!r}')
+
+
 def needs_cook(path, given=None):
     """True when the outputs are missing or the report does not match this recipe (no game access needed)."""
     p = Path(path)
@@ -271,9 +285,11 @@ def needs_cook(path, given=None):
     # supplies an explicit model GUID and every block still has the same bytes.
     if "materialMod" in r or any(st["op"] == "model" and _names_blocks(st) for _, st in own_steps(doc)):
         try:
-            if r.get("materialMod") != MB.mod_id(doc, _mod_dir(p)):
+            mod_dir = _mod_dir(p)
+            if r.get("materialSelectionVersion") != MATERIAL_SELECTION_VERSION or r.get("materialMod") != MB.mod_id(doc, mod_dir):
                 return True
-        except (MB.MaterialError, KeyError, ValueError):
+            _check_grid_owner(doc, mod_dir, r.get("steps", []))
+        except (RecipeError, MB.MaterialError, KeyError, ValueError):
             return True
     if any(f not in sources and f not in made for f in _material_files(doc, p)):
         return True
@@ -596,6 +612,9 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
             deferred_files.update(entry["file"] for entry in e)
         reports.append(r)
 
+    if own is not None:
+        _check_grid_owner(doc, mod_dir, reports)
+
     unused = sorted(set(physics.models) - with_physics)
     if unused:
         mp = physics.models[unused[0]]
@@ -678,6 +697,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
     }
     if own is not None:
         report["materialMod"] = own["mod"]
+        report["materialSelectionVersion"] = MATERIAL_SELECTION_VERSION
     if own_files:
         report["materialOutputs"] = {os.path.relpath(f, base_dir.resolve()): S.sha256(data) for f, data in own_files.items()}
     if turned_on:

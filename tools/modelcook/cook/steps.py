@@ -379,6 +379,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     report.update({"op": "model", "guid": out_guid, "mode": mode, "base": base_key.guid if base_key else None, "bin": fb, "blob": fo,
                    "bin_size": len(data), "blob_size": len(blob), "content_hash": desc["renderData"]["hash"],
                    "materials": materials, "warnings": warnings})
+    if any(m["renderEffectId"] == "Grid" and m["material"] in own_guids for m in materials):
+        report["usesGridBlock"] = True
     if cloth:
         report["cloth"] = {"meshes": [{"particles": m["data"]["fabric"]["numParticles"], "renderVertices": len(m["data"]["renderPositions"]),
                                        "phases": len(m["data"]["fabric"]["sets"]), "pinned": len(m["data"]["skinnedVertexIndices"])} for m in cloth["data"]["meshes"]],

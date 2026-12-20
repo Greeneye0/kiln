@@ -21,8 +21,6 @@ internal static partial class Compiler
         ctx.Need(ClientsLevel.Mod, null, "a new material has to be on every player's game: the server does not send assets");
         CheckMaterial(ctx, m);
         var mod = ctx.Mod.Id;
-        if (m.Replaces != null && !Guid.TryParse(m.Replaces, out _)) throw new BlockError(ctx.Block, "replaces", $"\"{m.Replaces}\" is not the GUID of one of the game's materials");
-        if (m.Replaces != null && m.Was != null) throw new BlockError(ctx.Block, "replaces", "a material that replaces one of the game's has that one's id: \"was\" has no meaning here");
         // A replacement is served under this mod's lifetime by kiln.vfx: the mod's owner (passed with the definition) unloading takes it off.
         var guid = m.Replaces != null ? Guid.Parse(m.Replaces) : BlockIds.Derive(mod, "material", m.Was ?? name);
         // cook_mods admits only one block per material id. A second name could pair the wrong mesh
@@ -126,7 +124,7 @@ internal static partial class Compiler
     }
 
     // The builder's rules, for the side that has no builder: a mistake should not wait for someone to start a client. The words are the builder's.
-    private static void CheckMaterial(BlockContext ctx, MaterialBlock m)
+    internal static void CheckMaterial(BlockContext ctx, MaterialBlock m)
     {
         void Fail(string field, string text) => throw new BlockError(ctx.Block, field, text);
         void Unit(string field, double? x)
@@ -181,6 +179,8 @@ internal static partial class Compiler
         if (m.UvScale is { } uv && (uv.U < 0 || uv.V < 0)) Fail("uvScale", "must be 0 or more");
         if (m.Shader != null) Fail("shader", "a surface shader draws a material of kind \"transparent\": this one draws with the game's own shaders. Take it out, or make the kind transparent");
         if (m.ShaderConstants != null) Fail("shaderConstants", "goes with a surface shader, which only kind \"transparent\" takes");
+        if (m.Replaces != null && !Guid.TryParse(m.Replaces, out _)) Fail("replaces", $"\"{m.Replaces}\" is not the GUID of one of the game's materials");
+        if (m.Replaces != null && m.Was != null) Fail("replaces", "a material that replaces one of the game's has that one's id: \"was\" has no meaning here");
     }
 
     /// <summary>The most numbers a transparent material's surface hook reads (the builder's kSurfaceMaxConstants).</summary>

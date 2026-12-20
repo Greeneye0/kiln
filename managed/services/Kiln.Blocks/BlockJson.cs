@@ -101,6 +101,7 @@ internal static class BlockJson
         if (!Directory.Exists(dir)) return;
         var docs = data.Docs;
         var entries = data.Entries;
+        var unsupportedFormat = new HashSet<string>();
         // A mod's folder is input from the internet. The bounds are the ones kiln.vfx's boot reader has for the same
         // files (native/services/vfx/generated.h), so both sides refuse the same folders: the listing stops at
         // MaxEntries (never the whole listing of a folder with millions of names), at most MaxFiles JSON files of
@@ -207,6 +208,9 @@ internal static class BlockJson
                         Fail(mod, $"{rel}: \"{p.Name}\" is {shape}, not an object of block name -> block: none of its blocks are read");
                         continue;
                     }
+                    if (p.Name == "materials" && doc.RootElement.TryGetProperty("format", out var format) &&
+                        (format.ValueKind != JsonValueKind.Number || !format.TryGetInt32(out var version) || version != 1))
+                        unsupportedFormat.Add(rel);
                     foreach (var b in p.Value.EnumerateObject())
                     {
                         var entry = new DataEntry(mod, rel, p.Name, b.Name, b.Value, kind.Make);
@@ -224,14 +228,22 @@ internal static class BlockJson
             }
         }
 
-        // A glTF default and an authored surface can name the same material. Both modelcook
-        // and kiln.vfx take the first in file order. Keep early lookups and the full pass on
-        // that same entry without changing redefinition of ordinary blocks or code.
+        // Boot reads one JSON object per file (last value of a repeated key), then takes
+        // the first valid definition across files. A particle can precede even the first
+        // rejected definition. Select its pending material without registering anything.
         foreach (var group in entries.Where(e => e.Section == "materials").GroupBy(e => e.Name))
         {
             if (group.Count() < 2 || !group.Any(e => e.IsSurface)) continue;
-            mod.Pending[group.Key] = group.First().Compile;
-            foreach (var entry in group) entry.KeepFirstMaterial = true;
+            DataEntry? selected = null;
+            foreach (var file in group.GroupBy(e => e.File))
+            {
+                foreach (var shadowed in file.SkipLast(1)) shadowed.ShadowedMaterial = true;
+                var entry = file.Last();
+                entry.KeepFirstMaterial = true;
+                if (selected == null && entry.CanSelectMaterial(unsupportedFormat.Contains(entry.File))) selected = entry;
+            }
+            if (selected != null) mod.Pending[group.Key] = selected.Compile;
+            else mod.Pending.TryRemove(group.Key, out _);
         }
     }
 
@@ -291,7 +303,7 @@ internal static class BlockJson
         {
             var (file, section, name) = (entry.File, entry.Section, entry.Name);
             each?.Invoke(section, name);
-            if (entry.KeepFirstMaterial && selected.Contains(name)) continue;
+            if (entry.ShadowedMaterial || entry.KeepFirstMaterial && selected.Contains(name)) continue;
             try
             {
                 mod.Compiling.Add(name);
@@ -319,7 +331,10 @@ internal static class BlockJson
             finally
             {
                 mod.Compiling.Remove(name);
-                mod.Pending.TryRemove(name, out _);
+                // A rejected earlier file must not remove the later pending winner.
+                if (!entry.KeepFirstMaterial || selected.Contains(name) ||
+                    (mod.Pending.TryGetValue(name, out var pending) && pending.Target == entry))
+                    mod.Pending.TryRemove(name, out _);
             }
         }
         return n;
@@ -383,11 +398,47 @@ internal static class BlockJson
     {
         internal readonly string File = file, Section = section, Name = name;
         internal readonly JsonElement Value = value;
-        internal bool KeepFirstMaterial;
+        internal bool KeepFirstMaterial, ShadowedMaterial;
         internal bool IsSurface => Section == "materials" && Value.ValueKind == JsonValueKind.Object &&
             Value.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String && kind.ValueEquals("transparent");
         internal Func<ModBlocks, string, JsonElement, BlockHandle> Make = make;
         private BlockHandle? _done;
+
+        internal bool CanSelectMaterial(bool unsupportedFormat)
+        {
+            // Keep the ordinary data pass responsible for reporting errors. Preserve
+            // boot's JSON distinctions that the C# record and converters would lose.
+            bool Reject(string problem)
+            {
+                Make = (_, _, _) => throw new JsonException(problem);
+                return false;
+            }
+            if (unsupportedFormat) return Reject("this Kiln reads format 1");
+            try
+            {
+                var block = Value.Deserialize<MaterialBlock>(Options) ?? throw new JsonException("null");
+                foreach (var field in Value.EnumerateObject())
+                    if (field.Name != "comment" && field.Value.ValueKind == JsonValueKind.Null)
+                        return Reject($"{field.Name}: omit the field instead of writing null");
+                if (block.Kind is { } kind && Value.TryGetProperty("kind", out var raw) &&
+                    (raw.ValueKind != JsonValueKind.String || !Enum.IsDefined(kind) || !raw.ValueEquals(JsonNamingPolicy.CamelCase.ConvertName(kind.ToString()))))
+                    return Reject("kind: expected the material's lower-case name");
+                if (block.Was == "") return Reject("was: expected the block's old name");
+                if (block.Replaces != null && !Guid.TryParseExact(block.Replaces, "D", out _))
+                    return Reject("replaces: expected a game material GUID with dashes");
+                // define.cpp uses kHuge for scales and checks the raw number before converting constants to floats.
+                if (block.UvScale is { U: > 1e6f } or { V: > 1e6f } || block.Emissive?.Strength > 1e6f || block.Dissolve?.NoiseTiling > 1e6f)
+                    return Reject("uvScale, emissive.strength and dissolve.noiseTiling must be at most 1000000");
+                if (block.ShaderConstants != null && Value.GetProperty("shaderConstants").EnumerateArray().Any(x => Math.Abs(x.GetDouble()) > 1e30))
+                    return Reject("shaderConstants: expected numbers within -1e30..1e30");
+                Compiler.CheckMaterial(new BlockContext(mod, $"material {Name}"), block);
+                return true;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                return false; // the ordinary data pass reports the original block and field
+            }
+        }
 
         internal BlockHandle Compile()
         {

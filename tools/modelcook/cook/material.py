@@ -113,20 +113,100 @@ def block_files(mod_dir, gltf_files=()):
         yield from sorted(files.union(planned), key=lambda f: f.name.encode("utf-16-be", "surrogatepass"))
 
 
+def _material_candidate(b):
+    """Match the definition check before cook_mods reserves a name (define.cpp, parse_material).
+
+    Only needed when a duplicate can change a Grid pairing. The standalone model tools
+    have no VFX builder. Texture reads and hook checks happen *after* name selection.
+    """
+    def constant(x):
+        return type(x) in (int, float) and -1e30 <= x <= 1e30
+
+    def number(x, lo=0, hi=1, *, positive=False):
+        if not constant(x):
+            return False
+        f, = struct.unpack("<f", struct.pack("<f", x))
+        return lo <= f <= hi and (not positive or f > 0)
+
+    def color(x):
+        return isinstance(x, str) and re.fullmatch(r"#?(?:[a-fA-F0-9]{3}){1,2}", x)
+
+    def path(x):
+        return isinstance(x, str) and bool(x)
+
+    def fields(obj, rules):
+        return isinstance(obj, dict) and all(k == "comment" or k in rules and rules[k](v) for k, v in obj.items())
+
+    if not isinstance(b, dict) or not isinstance(b.get("kind", "opaque"), str) or b.get("kind", "opaque") not in KINDS:
+        return False
+    if "was" in b and not path(b["was"]):
+        return False
+    if "tint" in b and not color(b["tint"]):
+        return False
+    common = {"kind", "was", "tint", "comment"}
+    if effect_of(b) == "Grid":
+        shader, constants = b.get("shader"), b.get("shaderConstants", [])
+        return (b.keys() <= common | {"shader", "shaderConstants"} and path(shader) and len(shader) > 4 and shader.lower().endswith(".spv")
+                and isinstance(constants, list) and len(constants) <= 16 and all(map(constant, constants)))
+
+    if "params" in b and ("metallicRoughness" in b or "occlusion" in b):
+        return False
+
+    def flag(x):
+        return isinstance(x, bool)
+
+    def scale(x):
+        return number(x, 0, 1e6)
+
+    def normal(x):
+        return path(x) or fields(x, {"map": path, "strength": lambda v: number(v, 0, 16), "yDown": flag}) and "map" in x
+
+    def emissive(x):
+        if isinstance(x, str):
+            return not x.startswith("#") or color(x)
+        return fields(x, {"map": path, "color": color, "strength": scale, "exposure": number})
+
+    def dissolve(x):
+        return flag(x) or fields(x, {"color": color, "width": lambda v: number(v, positive=True), "noiseTiling": scale, "noiseBlend": number})
+
+    return fields({k: v for k, v in b.items() if k not in common}, {
+        "albedo": path, "normal": normal, "params": path, "metallicRoughness": path, "occlusion": path,
+        "roughness": number, "metallic": number, "reflectance": lambda x: number(x) or x == "params" and "params" in b,
+        "emissive": emissive, "alphaTest": lambda x: flag(x) or number(x, positive=True),
+        "doubleSided": flag, "shadows": flag, "contactShadows": flag, "frost": flag, "snow": flag, "wetness": flag,
+        "vertexColor": flag, "translucent": number, "dissolve": dissolve,
+        "uvScale": lambda x: scale(x) or isinstance(x, list) and len(x) == 2 and all(map(scale, x)),
+        "replaces": lambda x: "was" not in b and isinstance(x, str) and GUID.fullmatch(x),
+    })
+
+
 def read_blocks(mod_dir, gltf_blocks=None):
-    """Every material block of a mod: {name: (block, file)}. The first definition wins at boot."""
-    blocks = {}
+    """Every material block of a mod: {name: (block, file)}. The first parsed definition wins at boot."""
+    candidates = {}
     gltf_blocks = gltf_blocks or {}
     for f in block_files(mod_dir, gltf_blocks):
         materials = gltf_blocks.get(f)
+        version = 1
         if materials is None:
             try:
                 doc = json.loads(_relaxed(f.read_text()))
             except ValueError as e:
                 raise MaterialError(f"{f}: {e}") from e
             materials = doc.get("materials") or {}
+            version = doc.get("format", 1)
         for name, block in materials.items():
-            blocks.setdefault(name, (block, f))
+            candidates.setdefault(name, []).append((block, f, version))
+    blocks = {}
+    for name, choices in candidates.items():
+        block, file, _ = choices[0]
+        if len(choices) > 1 and any(isinstance(b, dict) and b.get("kind") == "transparent" for b, _, _ in choices):
+            for b, f, version in choices:
+                if type(version) is int and version == 1 and _material_candidate(b):
+                    block, file = b, f
+                    break
+            else:
+                continue
+        blocks[name] = (block, file)
     return blocks
 
 

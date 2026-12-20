@@ -265,6 +265,37 @@ class Transparent(Base):
         self.assertEqual(self.model_of(p, "s")["materials"][0]["material"], block_guid("pane", "renamed-mod"))
         self.assertFalse(recipe.needs_cook(p))
 
+    def test_a_cached_mesh_from_before_definition_selection_must_be_rebuilt(self):
+        p = self.mod("old-report", [dict(self.STEP, material="veil")], {"veil": {"roughness": 2}})
+        (p.parent.parent / "blocks/z.json").write_text(json.dumps({"materials": {"veil": self.VEIL}}))
+        report = self.run_recipe(p)
+        self.assertFalse(recipe.needs_cook(p))
+        del report["materialSelectionVersion"]
+        (p.parent / "cooked/cook-report.json").write_text(json.dumps(report))
+        self.assertTrue(recipe.needs_cook(p))
+
+    def test_a_recipe_override_cannot_redirect_a_grid_to_another_mod(self):
+        p = self.mod("owner", [dict(self.STEP, material="veil")], {"veil": dict(self.VEIL, was="pane")})
+        p.write_text(json.dumps(dict(json.loads(p.read_text()), mod="mat-mod")))
+        self.run_recipe(p)
+        self.assertFalse(recipe.needs_cook(p))
+        manifest = p.parent.parent / "kiln.mod.json"
+        manifest.write_text(json.dumps(dict(json.loads(MANIFEST), id="renamed-mod")))
+        self.assertTrue(recipe.needs_cook(p))
+        with self.assertRaisesRegex(recipe.RecipeError, "transparent material.*mat-mod.*kiln.mod.json.*renamed-mod"):
+            recipe.run(p, self.kfc, TYPES)
+        # The pre-existing ordinary override, and authoring without a manifest, still work.
+        blocks = p.parent.parent / "blocks/m.json"
+        blocks.write_text(json.dumps({"materials": {"veil": {"kind": "metal", "was": "pane"}}}))
+        self.run_recipe(p)
+        self.assertEqual(self.model_of(p, "s")["materials"][0]["material"], block_guid("pane"))
+        self.assertFalse(recipe.needs_cook(p))
+        manifest.unlink()
+        blocks.write_text(json.dumps({"materials": {"veil": self.VEIL}}))
+        self.run_recipe(p)
+        self.assertEqual(self.model_of(p, "s")["materials"][0]["material"], block_guid("veil"))
+        self.assertFalse(recipe.needs_cook(p))
+
     def test_editing_an_external_lod_buffer_invalidates_the_half_stream(self):
         p = self.mod("buffer", [dict(self.STEP, material="veil", lods=["src/low.gltf"])], {"veil": self.VEIL})
         doc = doc_for({"name": "blade"})
@@ -604,10 +635,10 @@ FLAGS = ["Tessellated", "AlphaTested", "DoubleSided", "DisableShadows", "CanDiss
 
 @unittest.skipUnless(vfxcook(), "kiln-vfxcook isn't built")
 class AgainstTheBuilder(Base):
-    def cook(self, mod_dir):
+    def cook(self, mod_dir, expected=0):
         out = Path(self.tmp.name) / ("out-" + Path(mod_dir).name)
         p = subprocess.run([str(vfxcook()), "cook", "--mod", str(mod_dir), "--out", str(out)], capture_output=True, text=True)
-        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.returncode, expected, p.stderr)
         return json.loads((out / "report.json").read_text())
 
     def test_the_flags_a_model_is_cooked_with_are_the_ones_the_builder_writes(self):
@@ -639,6 +670,32 @@ class AgainstTheBuilder(Base):
         self.assertEqual((model[block_guid("veil")]["renderEffectId"], model[block_guid("veil")]["materialFlags"]), ("Grid", []))
         self.assertNotIn("effect", built["steel"])
         self.assertEqual(model[block_guid("steel")]["renderEffectId"], "Pbr")
+
+    def test_rejected_declarations_do_not_choose_a_later_materials_vertex_format(self):
+        grid = dict(Transparent.VEIL, was="pane")
+        metal = {"kind": "metal"}
+        step = dict(ByName.STEP, material="veil", lods=["src/frost_sword.gltf"], pixelSizes=[0, 0.02])
+        for i, (first, second, version) in enumerate([
+            ({"kind": "transparent"}, metal, 1), (dict(grid, albedo="a.png"), metal, 1),
+            (dict(grid, shaderConstants=[1.00000001e30]), metal, 1), (grid, metal, 2),
+            (dict(metal, shader=None), grid, 1), (dict(metal, roughness=2), grid, 1),
+            (dict(grid, kind="Transparent"), grid, 1), (dict(metal, normal={"map": "a.png", "strength": 18}), grid, 1),
+            (dict(metal, typo=True), grid, 1), (dict(metal, tint="blue"), grid, 1),
+            (dict(metal, was=""), grid, 1), (dict(metal, uvScale=[1, 1000001]), grid, 1),
+        ]):
+            with self.subTest(first=first, version=version):
+                p = self.mod(f"rejected{i}", [step], block_text=json.dumps({"format": version, "materials": {"veil": first, "grip": {}}}))
+                root = p.parent.parent
+                (root / "blocks/z.json").write_text(json.dumps({"materials": {"veil": second}}))
+                report = self.cook(root, expected=1)
+                self.assertTrue(report["errors"])
+                built = next(m for m in report["materials"] if m["name"] == "veil")
+                self.run_recipe(p)
+                model = self.model_of(p, "s")
+                self.assertEqual({(m["material"], m["renderEffectId"]) for m in model["materials"]}, {(built["guid"], built.get("effect", "Pbr"))})
+                self.assertEqual(len(model["lods"]), 2)
+                self.assertEqual({m["vertexStride"] for m in model["meshes"]}, {8 if second == grid else 24})
+                self.assertFalse(recipe.needs_cook(p))
 
     def test_sdk_materials_follow_boot_precedence_and_invalidate_the_pair(self):
         p = self.mod("baked", [dict(ByName.STEP, materialMap={"blade": "veil", "grip": "steel"})], {"steel": {}})

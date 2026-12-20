@@ -88,6 +88,8 @@ In a model step of `assets/cook.json`, `material` and `materialMap` take a block
 ```
 The model needs no `base`. The step looks for a name in `blocks/*.json` first, then in the SDK's `blocks/generated/*.json`, just as the game does at startup. For a C# material, run the recipe against the mod folder that contains the bake. A definition saved at runtime for the next start cannot supply a model step. Changing a block's `kind` can change both the flags and the vertex format, so cook again when `modelcook.py recipe --check` reports a change. Transparent materials require a rigid model.
 
+If you set `mod` in the recipe, it must match the `id` in `kiln.mod.json` when the model uses a transparent block. The id determines which material the mesh draws with. If files give the same name to a transparent block and another material, the first valid definition wins. Kiln still reports a malformed definition. A valid transparent block keeps its name and tint even if Kiln cannot load its shader.
+
 ### From a glTF's own materials
 `"materials": "gltf"` makes a block of every glTF material the step doesn't otherwise map:
 ```json
