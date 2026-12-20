@@ -8,10 +8,10 @@
 //   tm chest K N      N more rubble (fewer when N < 0) in Magic chest K = 1|2, or in the ordinary chest K = 0 (async)
 //   tm snap [entity]  the snapshot of the running bot (or of that entity) and the ground truth read apart from it: the
 //                     player's inventories (Items.Read), the base at the player (Bases.At), the base's list
-//                     (Bases.Storage) and each container's count, the ordinary chest, the user group's bit and the live
+//                     (Bases.Storage), each container's count and Bases.Stock, the ordinary chest, the group bit and live
 //                     BasicPlayerInfos byte (Players.Diagnostics.RawSlot)
 //   tm tool brush|item  TrySnapshot with the family's brush, or with the pool item itself, as the tool (never a tool)
-//   tm state | tm cleanup
+//   tm state | tm cleanup (async, reports any props still present after removal)
 // Replies are JSON split into "tm " lines at chat boundaries (also logged as "tool-materials-test: ..."), so the script compares numbers.
 // Only a live lab bot on a lab server (LabBots) may run `tm`: anyone else gets "tm refused" and nothing is placed or given.
 // A lab-only mod: tools/deploy-server.sh must keep it off every server whose policy is not "any" (lab_only_mods).
@@ -116,7 +116,7 @@ public sealed class ToolMaterialsTestMod : Mod
                     : ctx.Source.IsPlayer ? ctx.Source.Player : EntityId.None),
                 "tool" when ctx.Count >= 2 && ctx.Source.IsPlayer => NotATool(ctx.Source.Player, ctx.Args[1]),
                 "state" => Json(_state),
-                "cleanup" => Cleanup(),
+                "cleanup" => Start("cleanup", Cleanup),
                 _ => Json(new { error = "tm setup | chest 0|1|2 N | hold | material | away INDEX | snap [entity] | tool brush|item | state | cleanup" }),
             };
         }
@@ -180,9 +180,18 @@ public sealed class ToolMaterialsTestMod : Mod
         var chests = new[] { _magic1, _magic2, _plain };
         for (var k = 0; k < chests.Length; k++)
         {
+            // InBases permits placement inside a base. Check the result, especially for the unlisted control.
+            var template = chests[k] == _plain ? PlainChest : MagicChest;
+            if (Spawn.Lookup(template) is not { } expected || Build.Prop(chests[k])?.Template != expected.Id ||
+                Bases.Of(chests[k])?.Id != home.Id)
+                throw new InvalidOperationException($"expected {template} {chests[k]} inside base {home.Id}");
             foreach (var (item, n) in new[] { (rubble, Fill[k].Rubble), (stone, Fill[k].Stone) })
-                if (n > 0 && await Items.Give(chests[k], item, n) is { Status: not ItemsStatus.Done } r)
-                    throw new InvalidOperationException($"give {n} x {item} to {chests[k]}: {r.Status} {r.Message}");
+            {
+                if (n == 0) continue;
+                var r = await Items.Give(chests[k], item, n);
+                if (r.Status != ItemsStatus.Done || r.Done != n || Count(chests[k], item) != n)
+                    throw new InvalidOperationException($"give {n} x {item} to {chests[k]}: {r.Status} {r.Done} {r.Message}");
+            }
         }
         // A spot outside every base: east of the bot, far enough that no base covers it.
         WorldPosition? outside = null;
@@ -305,6 +314,8 @@ public sealed class ToolMaterialsTestMod : Mod
                 held = equipment.Held.Id, hotbar = equipment.HotbarIndex, terrain,
                 backpack_rubble = Count(actor, rubble), backpack_stone = Count(actor, stone), access,
                 position = Pos(pos), base_id = home?.Id.ToString(), storage_count = storage.Length,
+                placed_in_stock = new[] { storage.Contains(_magic1), storage.Contains(_magic2), storage.Contains(_plain) },
+                stock_rubble = home is null ? 0 : Bases.Stock(home.Id, rubble),
                 storage_rubble = storage.Sum(c => (long)Count(c, rubble)), storage_stone = storage.Sum(c => (long)Count(c, stone)),
                 plain_rubble = Count(_plain, rubble), magic1_rubble = Count(_magic1, rubble), magic2_rubble = Count(_magic2, rubble),
             },
@@ -318,15 +329,17 @@ public sealed class ToolMaterialsTestMod : Mod
         return Json(new { tool = item.Value, ok, rows = snap?.Entries.Count });
     }
 
-    private string Cleanup()
+    private async Task<object> Cleanup()
     {
         var targets = _placed.Append(_altar).Where(e => !e.IsNone).ToArray();
         var removed = 0;
         foreach (var e in targets)
             try { if (World.Exists(e) && Build.RemoveProp(e, Altars)) removed++; } catch (Exception x) { L($"remove {e}: {x.Message}"); }
+        for (var i = 0; i < 120 && targets.Any(World.Exists); i++) await Context.Scheduler.NextTick();
+        var remaining = targets.Where(World.Exists).Select(e => e.Value).ToArray();
         _placed.Clear();
         _altar = _magic1 = _magic2 = _plain = EntityId.None;
         _state["setup"] = "cleaned up";
-        return Json(new { expected = targets.Length, removed });
+        return new { expected = targets.Length, removed, remaining };
     }
 }

@@ -22,6 +22,7 @@ Checks, each printed as one JSON line {"check": ..., ...}; the first failure exi
   left         B leaves: its snapshot is refused at once; B logs in again (same name): available, a new revision, the old
                entity refused if different, access granted, both bots see the same stock change with separate bags
   selection    A selects the brush and rubble via PlayerInput, then switches away. Check equipment and SlotSelection.
+  loss         B rejoins without access. The next Magic chest addition reaches only A, with B still in the stocked base.
 
 Cleanup: `tm cleanup` removes the placed props (and a spawned altar), the bots leave; the lab itself is disposable.
 """
@@ -91,7 +92,8 @@ def verify_counts(sample, actor, setup, backpack, chests, *, inside=True, access
     assert truth["access"]["in_game"] and truth["access"]["live_bit"] is access, truth
     assert truth["base_id"] == (setup["base_id"] if inside else None), truth
     assert r["backpack"] == truth["backpack_rubble"] == actor.count(RUBBLE) == backpack, sample
-    assert truth["storage_rubble"] == chests, truth
+    assert truth["placed_in_stock"] == [inside, inside, False], truth
+    assert truth["storage_rubble"] == truth["stock_rubble"] == chests, truth
     assert r["chests"] == (chests if access else 0), sample
 
 
@@ -112,9 +114,10 @@ def leave(bot):
         f"logout ended in {result['phase']}: {result['reason']}")
 
 
-def change_chest(a, which, delta, expected):
-    tm(a, f"chest {which} {delta}")
+def change_chest(a, setup, which, delta, expected):
+    assert tm(a, f"chest {which} {delta}")["started"] == "chest"
     result = step_result(a, "chest")
+    assert result["chest"] == setup[("plain", "magic1", "magic2")[which]] and result["delta"] == delta, result
     assert result["status"] == "Done" and result["done"] == abs(delta) and result["now"] == expected, result
 
 
@@ -186,7 +189,7 @@ def run(port, out):
             check("capability", cap=first["cap"], snapshot=first)
 
             setup_ran = True
-            tm(a, "setup")
+            assert tm(a, "setup")["started"] == "setup"
             s = step_result(a, "setup")
             assert first["session"] and first["tool"] == s["tool"] and first["revision"], first
             s["session"] = first["session"]
@@ -230,19 +233,19 @@ def run(port, out):
 
             # Changes: each source moves alone; the ordinary chest moves nothing.
             rev = sa["revision"]
-            change_chest(a, 1, 5, 25)
+            change_chest(a, s, 1, 5, 25)
             sa = until(a, None, lambda x: x["ok"] and row(x)["chests"] == before + 28, "Magic chest 1 +5 not seen")
             assert row(sa)["backpack"] == a0 + 15 and sa["revision"] > rev, sa
             rev = sa["revision"]
             verify_counts(sa, a, s, a0 + 15, before + 28)
             check("Magic chest +5", snapshot=sa)
-            change_chest(a, 2, -3, 0)
+            change_chest(a, s, 2, -3, 0)
             sa = until(a, None, lambda x: x["ok"] and row(x)["chests"] == before + 25, "Magic chest 2 -3 not seen")
             assert sa["revision"] > rev, sa
             rev = sa["revision"]
             verify_counts(sa, a, s, a0 + 15, before + 25)
             check("Magic chest -3", snapshot=sa)
-            change_chest(a, 0, 100, 1099)
+            change_chest(a, s, 0, 100, 1099)
             time.sleep(SETTLE)
             sa = snap(a)
             assert sa["ok"] and row(sa)["chests"] == before + 25 and sa["revision"] == rev, sa
@@ -273,47 +276,58 @@ def run(port, out):
                 assert n["ok"] is False and n["rows"] is None, n
                 check(f"the {which} is not a tool", result=n)
 
-            # Leaving and a new login.
+            # Keep the current bot in the finally block's reach even if a rejoin or its checks fail.
+            def rejoin(group, previous, stock):
+                nonlocal b
+                access = group == "admin"
+                old_entity = b.entity
+
+                def refused():
+                    gone = snap(a, old_entity)
+                    assert gone["actor"] == old_entity and gone.get("left") and gone["ok"] is False and gone["rows"] is None, gone
+                    check("B left, old entity refused", snapshot=gone)
+
+                leave(b)
+                b = None
+                refused()
+                b = fixture_bot(lab, f"TM Birch {tag}", group=group)
+                b.ready()
+                spawned(b)
+                info = b.info()
+                assert (info["account"], info["character"]) == (ib["account"], ib["character"]), "B identity changed"
+                assert bool(info["permissions"] & 2) is access, f"B did not receive the required {group} permissions"
+                assert b.entity and b.entity != a.entity and {p["entity"] for p in lab.players()} == {a.entity, b.entity}
+                b.move_to(inside[0] + 1, inside[1], inside[2] + 1)
+                kit = b.count(RUBBLE)
+                extra = next(n for n in (6, 7, 8) if kit + n not in (a0 + 17, row(previous)["backpack"]))
+                give(b, RUBBLE, extra)
+                current = until(a, b.entity, lambda x: x["ok"] and row(x)["backpack"] == kit + extra,
+                                "B's new login has no fresh inventory")
+                assert current["revision"] > previous["revision"], (previous, current)
+                assert current["truth"]["access"]["joined"] > previous["truth"]["access"]["joined"], (previous, current)
+                verify_counts(current, b, s, kit + extra, stock, access=access)
+                if b.entity != old_entity:
+                    refused()
+                check("B rejoined", group=group, snapshot=current, entity=b.entity, old_entity=old_entity, kit=kit, given=extra)
+                return current, kit + extra
+
             old = snap(a, eb)
             verify_counts(old, b, s, b0 + 3, before + 25, access=False)
             assert old["truth"]["access"]["joined"] == sb["truth"]["access"]["joined"], old
             check("B still denied after changes", snapshot=old)
-            leave(b)
-            b = None
-            gone = snap(a, eb)
-            assert gone.get("left") and gone["ok"] is False and gone["rows"] is None, gone
-            check("B left: refused at once", snapshot=gone)
-            b = fixture_bot(lab, f"TM Birch {tag}", group="admin")
-            b.ready()
-            spawned(b)
-            ib2 = b.info()
-            assert (ib2["account"], ib2["character"]) == (ib["account"], ib["character"]), "B identity changed"
-            assert ib2["permissions"] & 2, "B did not regain inventory access"
-            eb2 = b.entity
-            assert eb2 and eb2 != a.entity and {p["entity"] for p in lab.players()} == {a.entity, eb2}
-            b.move_to(inside[0] + 1, inside[1], inside[2] + 1)
-            b1 = b.count(RUBBLE)
-            extra = 6 if b1 + 6 != a0 + 17 else 7
-            give(b, RUBBLE, extra)
-            sb = until(a, eb2, lambda x: x["ok"] and row(x)["backpack"] == b1 + extra and row(x)["chests"] == before + 25,
-                       "B's new login has no fresh inventory and shared stock")
-            assert sb["revision"] > old["revision"] and sb["truth"]["access"]["joined"] > old["truth"]["access"]["joined"], (old, sb)
-            verify_counts(sb, b, s, b1 + extra, before + 25)
-            if eb2 != eb:
-                gone = snap(a, eb)
-                assert gone.get("left") and gone["ok"] is False and gone["rows"] is None, gone
-            check("B rejoined with access", snapshot=sb, entity=eb2, old_entity=eb, kit=b1, given=extra)
+            sb, granted_bag = rejoin("admin", old, before + 25)
 
             # The same mutation must reach two permitted players, with different backpack counts.
-            change_chest(a, 2, 4, 4)
-            for actor, last, bag in ((a, sa, a0 + 17), (b, sb, b1 + extra)):
+            change_chest(a, s, 2, 4, 4)
+            for actor, last, bag in ((a, sa, a0 + 17), (b, sb, granted_bag)):
                 both = until(a, actor.entity, lambda x: x["ok"] and row(x)["chests"] == before + 29,
                              "shared chest +4 missing")
                 verify_counts(both, actor, s, bag, before + 29)
+                assert both["truth"]["access"]["joined"] == last["truth"]["access"]["joined"], both
                 assert both["revision"] > last["revision"] and both["truth"]["magic2_rubble"] == 4, both
                 check("shared chest +4", snapshot=both)
 
-            tm(a, "hold")
+            assert tm(a, "hold")["started"] == "hold"
             held = step_result(a, "hold")
             assert held["brush"] == s["brush"] and held["index"] != held["away"], held
             wait_for(lambda: snap(a), lambda x: x["truth"]["held"] == s["brush"] and x["truth"]["hotbar"] == held["index"],
@@ -324,8 +338,8 @@ def run(port, out):
             verify_counts(chosen, a, s, a0 + 17, before + 29)
             assert chosen["truth"]["held"] == s["brush"] and chosen["truth"]["hotbar"] == held["index"], chosen
             check("brush and rubble selected", snapshot=chosen)
-            other = snap(a, eb2)
-            verify_counts(other, b, s, b1 + extra, before + 29)
+            other = snap(a, b.entity)
+            verify_counts(other, b, s, granted_bag, before + 29)
             assert other["selected_item"] is None, other
             check("B has no selection", snapshot=other)
             assert tm(a, f"away {held['away']}")["value"] == held["away"]
@@ -334,12 +348,26 @@ def run(port, out):
             verify_counts(away, a, s, a0 + 17, before + 29)
             assert away["truth"]["held"] not in (s["brush"], s["tool"]) and away["revision"] > chosen["revision"], away
             check("switched away", snapshot=away)
+
+            # The same account loses access on its next login. It still stands in the same stocked base.
+            denied, denied_bag = rejoin("least", other, before + 29)
+            change_chest(a, s, 2, 1, 5)
+            updated = until(a, None, lambda x: x["ok"] and row(x)["chests"] == before + 30,
+                            "A did not see the chest change after B lost access")
+            verify_counts(updated, a, s, a0 + 17, before + 30)
+            assert updated["revision"] > away["revision"] and updated["truth"]["magic2_rubble"] == 5, updated
+            check("Magic chest +1 after B lost access", snapshot=updated)
+            final = snap(a, b.entity)
+            verify_counts(final, b, s, denied_bag, before + 30, access=False)
+            assert final["truth"]["access"]["joined"] == denied["truth"]["access"]["joined"], final
+            check("B remains denied after shared stock changed", snapshot=final)
         finally:
             try:
                 if setup_ran:
-                    cleaned = tm(a, "cleanup")
+                    assert tm(a, "cleanup")["started"] == "cleanup"
+                    cleaned = step_result(a, "cleanup")
                     check("cleanup", result=cleaned)
-                    assert cleaned["removed"] == cleaned["expected"], cleaned
+                    assert cleaned["removed"] == cleaned["expected"] and cleaned["remaining"] == [], cleaned
                     if s is not None:
                         assert cleaned["removed"] == 3 + bool(s["altar"]), cleaned
             finally:
