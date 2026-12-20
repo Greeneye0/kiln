@@ -143,12 +143,15 @@ internal sealed class CarriedStore(WorldStore owner)
     {
         if (_records.TryGetValue(character, out var r)) return r;
         r = new Record();
-        if (owner.FindBundle(Scope(character))?.Keys.GetValueOrDefault(Key)?.Json is { } json)
+        if (owner.FindBundle(Scope(character)) is { } bundle)
         {
-            try { Read(json, character, r); }
+            // A legacy world has no bundle. A bundle without its record has lost the
+            // lineage needed to admit an offer. Preserve all its original keys.
+            var json = bundle.Keys.GetValueOrDefault(Key)?.Json;
+            try { Read(json ?? throw new FormatException("missing carried record"), character, r); }
             catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or ArgumentException)
             {
-                r = new Record { Unreadable = json };
+                r = new Record { Unreadable = json ?? "" };
                 SavesRuntime.Log(LogLevel.Warn, $"carried: the record of character {character} is unreadable and kept as it is " +
                                                 $"(no snapshot is made or taken for it here): {e.Message}");
             }

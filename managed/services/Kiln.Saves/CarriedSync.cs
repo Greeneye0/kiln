@@ -1101,7 +1101,7 @@ public sealed class CarriedCandidate
 public sealed class CarriedItemsImportingEvent : CancelableEvent
 {
     internal CarriedItemsImportingEvent(CharacterKey character, EntityId player, string displayName, DisplayNameSource source, ulong revision,
-        ulong worldRevision, IReadOnlyList<CarriedCandidate> values)
+        ulong worldRevision, List<CarriedCandidate> values)
     {
         Character = character;
         Player = player;
@@ -1109,7 +1109,7 @@ public sealed class CarriedItemsImportingEvent : CancelableEvent
         DisplayNameSource = source;
         Revision = revision;
         WorldRevision = worldRevision;
-        Values = values;
+        Values = values.AsReadOnly();
     }
 
     /// <summary>"Carried item data of" the player's name (or the character's id). Never null or empty.</summary>
@@ -1141,14 +1141,14 @@ public sealed class CarriedItemsImportingEvent : CancelableEvent
 public sealed class CarriedItemsImportedEvent : KilnEvent
 {
     internal CarriedItemsImportedEvent(CharacterKey character, EntityId player, string displayName, DisplayNameSource source, ulong revision,
-        IReadOnlyList<CarriedCandidate> applied, int kept)
+        List<CarriedCandidate> applied, int kept)
     {
         Character = character;
         Player = player;
         DisplayName = string.IsNullOrWhiteSpace(displayName) ? "Carried item data" : displayName;
         DisplayNameSource = source;
         Revision = revision;
-        Applied = applied;
+        Applied = applied.AsReadOnly();
         Kept = kept;
     }
 

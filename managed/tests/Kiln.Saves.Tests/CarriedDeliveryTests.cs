@@ -2533,4 +2533,288 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Null(RecordHere().Last);
         Assert.Empty(Store.Instances.CarriedKeysOf(_h.World.At(b, 3)));
     }
+
+    [Theory]
+    [InlineData("read", false)]
+    [InlineData("rename", false)]
+    [InlineData("rename", true)]
+    public unsafe void CarriedRoundFourFinalHostWriteRetriesABoundedNumberOfTimesBeforeExit(string operation, bool permanent)
+    {
+        var (_, first) = FirstVisit();
+        var world = Guid.NewGuid();
+        var host = Join(Enter(_rootB, world.ToString(), null));
+        Step((host, null));
+        Written();
+        Step((host, null));
+        SetTravels(_h.World.At(host, 3), 42);
+        using var native = new FakeSavesTable();
+        void Dispatch(uint kind, ulong seq)
+        {
+            var ev = new SavesNative.Event
+            {
+                Kind = kind, Seq = seq, Revision = 1, SaveSeq = kind == SavesNative.EvSaving ? 0UL : 10UL, WorldUnix = 1001,
+                Reason = (uint)SaveReason.Shutdown, Flags = SavesNative.FlagHasGuid,
+            };
+            Assert.True(world.TryWriteBytes(new Span<byte>(ev.Guid, 16)));
+            typeof(SavesRuntime).GetMethod("Dispatch", AnyHidden)!.Invoke(null, [ev]);
+        }
+        _fake.WorldGuid = world;
+        _fake.SaveRevision = 1;
+        _fake.SavesSeq = 10;
+        _fake.CarriedPairs[0] = PairsOf(_h.World, host);
+        _h.World.SendCharacter(host);
+        Dispatch(SavesNative.EvSaving, 10);
+        Dispatch(SavesNative.EvSnapshot, 11);
+        _fake.CaptureOf(0, WitnessOf(_h.World, host));
+        _fake.CapturesDone();
+        Written();
+        // OnServerStopping closes the visits before draining a queued Written event.
+        CarriedSync.OnWorldClosing();
+        int calls = 0;
+        WorldStore.IoHook = op =>
+        {
+            if (op == operation && Environment.StackTrace.Contains(nameof(CarriedCompanion)) && (++calls == 1 || permanent))
+                throw new IOException("file lock");
+        };
+        try
+        {
+            Dispatch(SavesNative.EvWritten, 12);
+            Assert.True(SaveWriter.Shared.Idle);
+            Store.CloseWorld();
+        }
+        finally { WorldStore.IoHook = _hook; }
+        CarriedCompanion.ResetForTests();  // a new process only sees the durable bytes
+        Assert.Equal(permanent ? SidecarFiles.WriteAttempts : 2, calls);
+        Assert.Contains(permanent ? "t7" : "t42", Assert.Single(Copy()!.Entries).Json);
+        Assert.Equal(first.Wire, File.ReadAllBytes(CarriedCompanion.PathOf(Hero.Id) + (permanent ? "" : ".prev")));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    [InlineData("{}", true)]
+    [InlineData("null", true)]
+    [InlineData("[]", false)]
+    [InlineData("""{"format":2,"future":[7]}""", true)]
+    public void CarriedRoundFourAPresentBundleWithNoUsableRecordSurvivesTwoRestarts(string? record, bool otherKey)
+    {
+        var (_, first) = FirstVisit();
+        var descendant = new CarriedSnapshot(Hero.Id, "world-b", 2, 2, [first.Id], first.Witness, Dispute(first, 44).Entries);
+        Assert.True(CarriedCompanion.Write(Hero.Id, descendant.Wire, out _));
+        var home = Join(Enter(_h.Root, "world-a", 1));
+        var scope = CarriedStore.Scope(Hero);
+        var bundle = Store.FindBundle(scope)!;
+        if (record is null) bundle.Keys.Remove(CarriedStore.Key);
+        else bundle.Keys[CarriedStore.Key].Json = record;
+        if (otherKey) bundle.Keys["other"] = new WorldStore.Slot { Json = "123" };
+        Store.Carried.Clear();
+        for (uint revision = 2; revision <= 3; ++revision)
+        {
+            var link = new TestLink(home);
+            Step((home, link));
+            Assert.False(CarriedSync.VisitOf(home)!.Participates);
+            Assert.NotNull(RecordHere().Unreadable);
+            Assert.Equal(7, Travels(_h.World.At(home, 3)));
+            Save(home, revision);
+            Assert.Empty(link.Of<CarriedUpdate>());
+            Assert.Equal(descendant.Id, Copy()!.Id);
+            home = Join(Enter(_h.Root, "world-a", revision));
+            Assert.NotNull(RecordHere().Unreadable);
+            var preserved = Store.FindBundle(scope)!;
+            if (record is null) Assert.False(preserved.Keys.ContainsKey(CarriedStore.Key));
+            else Assert.Equal(record, preserved.Keys[CarriedStore.Key].Json);
+            if (otherKey) Assert.Equal("123", preserved.Keys["other"].Json);
+        }
+    }
+
+    [Fact]
+    public void CarriedRoundFourLegacyWorldCanTakeAValueAndPublishAnEmptySnapshot()
+    {
+        FirstVisit();
+        Enter(_rootB, "world-b", null);
+        _h.Save(1);
+        var b = Join(Enter(_rootB, "world-b", 1));
+        Assert.Null(Store.FindBundle(CarriedStore.Scope(Hero)));
+        Step((b, new TestLink(b)));
+        var sword = _h.World.At(b, 3);
+        Assert.Equal(7, Travels(sword));
+        Assert.True(TestMods.As(_h.Mod, () => sword.Remove(_travels)));
+        Save(b, 2);
+        Assert.Empty(Copy()!.Entries);
+        for (uint revision = 1; revision <= 2; ++revision)
+        {
+            var a = Join(Enter(_h.Root, "world-a", revision));
+            Step((a, new TestLink(a)));
+            Assert.True(CarriedSync.VisitOf(a)!.Participates);
+            Assert.Equal(-1, Travels(_h.World.At(a, 3)));
+            Save(a, revision + 1);
+            Assert.Empty(Copy()!.Entries);
+        }
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("known")]
+    [InlineData("ancestry")]
+    public void CarriedRoundFourAnIncompleteLedgerCannotAdmitAnOffer(string fault)
+    {
+        var (_, first) = FirstVisit();
+        var next = new CarriedSnapshot(Hero.Id, "world-b", 2, 2, [first.Id], first.Witness, Dispute(first, 44).Entries);
+        Assert.True(CarriedCompanion.Write(Hero.Id, next.Wire, out _));
+        var a = Join(Enter(_h.Root, "world-a", 1));
+        var slot = Store.FindBundle(CarriedStore.Scope(Hero))!.Keys[CarriedStore.Key];
+        var doc = JsonNode.Parse(slot.Json!)!.AsObject();
+        if (fault == "empty")
+        {
+            doc.Remove("snapshot");
+            doc["ledger"] = new JsonObject();
+        }
+        else doc["ledger"]![fault] = false;
+        var original = slot.Json = doc.ToJsonString();
+        Store.Carried.Clear();
+        Step((a, new TestLink(a)));
+        Assert.Equal(original, RecordHere().Unreadable);
+        Assert.Equal(7, Travels(_h.World.At(a, 3)));
+        Save(a, 2);
+        Enter(_h.Root, "world-a", 2);
+        Assert.Equal(original, RecordHere().Unreadable);
+        Assert.Equal(next.Id, Copy()!.Id);
+    }
+
+    [Theory]
+    [InlineData("last", 63)]
+    [InlineData("last", 65)]
+    [InlineData("known", 63)]
+    [InlineData("ancestry", 65)]
+    [InlineData("known", -1)]
+    [InlineData("ancestry", -1)]
+    [InlineData("known", 0)]
+    [InlineData("ancestry", 0)]
+    [InlineData("revision", 0)]
+    [InlineData("last", 0)]
+    public void CarriedRoundFourLedgerReadsExactlyWhatWasSaved(string member, int length)
+    {
+        var empty = new CarriedLedger().Write();
+        Assert.True(JsonNode.DeepEquals(empty, CarriedLedger.Read(empty).Write()));
+        var ledger = new CarriedLedger();
+        ledger.Take(FirstVisit().S1);
+        var doc = ledger.Write();
+        if (length == 0) doc.Remove(member);
+        else if (member == "last") doc[member] = new string('a', length);
+        else if (length > 0) doc[member]!.AsArray().Add(new string('a', length));
+        else
+        {
+            var ids = doc[member]!.AsArray();
+            int limit = member == "known" ? CarriedLedger.MaxKnown : CarriedCodec.MaxAncestry;
+            for (int i = 0; i < limit; ++i) ids.Add(i.ToString("x64"));
+            Assert.True(JsonNode.DeepEquals(doc, CarriedLedger.Read(doc).Write()));
+            ids.Add(limit.ToString("x64"));
+        }
+        Assert.Throws<FormatException>(() => CarriedLedger.Read(doc));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void CarriedRoundFourCompactInputMustFitAfterCanonicalEncoding(int excess)
+    {
+        var (_, first) = FirstVisit();
+        // Measure the frame, then distribute the padding so that each individual value fits.
+        CarriedSnapshot Make(int padding) => new(Hero.Id, "world-b", 2, 2, [first.Id], first.Witness,
+            Enumerable.Range(0, 256).Select(i => first.Entries[0] with
+            {
+                Key = $"entry-{i:D3}", Json = "\"é" + new string('x', padding / 256 + (i < padding % 256 ? 1 : 0)) + "\"",
+            }));
+        var source = Make(CarriedCodec.MaxBytes + excess - Make(0).Wire.Length);
+        Assert.Equal(CarriedCodec.MaxBytes + excess, source.Wire.Length);
+        var compact = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(source.Wire).Replace("\\u00E9", "é"));
+        Assert.True(compact.Length < CarriedCodec.MaxBytes);
+        var decoded = CarriedCodec.Decode(compact, Hero.Id, out var why, out _);
+        if (excess == 0)
+        {
+            Assert.Equal(source.Id, decoded?.Id);
+            return;
+        }
+        Assert.Null(decoded);
+        Assert.Contains(CarriedCodec.MaxBytes.ToString(), why);
+    }
+
+    [Fact]
+    public void CarriedRoundFourARefusedHostedWriteCannotHideANewerFormatOnTheNextVisit()
+    {
+        var (_, first) = FirstVisit();
+        var path = CarriedCompanion.PathOf(Hero.Id);
+        const string newer = """{"schema":2}""";
+        File.WriteAllText(path, newer);
+        int reads = 0;
+        WorldStore.IoHook = op => { if (op == "read") reads++; };
+        try
+        {
+            CarriedCompanion.WriteLater(Hero.Id, first.Wire, first.Id, "world-a");
+            Written();
+            Assert.False(Assert.Single(CarriedCompanion.Landed()).Ok);
+            CarriedCompanion.RetryPending();
+            Written();
+        }
+        finally { WorldStore.IoHook = _hook; }
+        Assert.Equal(newer, File.ReadAllText(path));
+        Assert.Equal(CarriedCompanion.State.Unknown, CarriedCompanion.Load(Hero.Id).State);
+        Assert.Equal(1, reads);
+        var visit = Guid.NewGuid();
+        var reply = AnswerHello(new(Hero.Id, visit, CarriedSync.Format, 0, true), 0);
+        Assert.Null(reply.Snapshot);
+        Assert.Contains("schema 2", reply.Withheld);
+        Assert.False(CarriedSync.ClientUpdate(new(Hero.Id, visit, first.Id, first.Wire, false)));
+        Assert.Equal(newer, File.ReadAllText(path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriedRoundFourAnEarlierListenerCannotHideCandidatesFromAVeto(bool claim)
+    {
+        var (a, first) = FirstVisit();
+        var player = claim ? a : Join(Enter(_rootB, "world-b", null));
+        var sword = _h.World.At(player, 3);
+        int observed = -1;
+        using var earlier = Events.On<CarriedItemsImportingEvent>(e =>
+        {
+            if (e.Values is IList<CarriedCandidate> { IsReadOnly: false } editable) editable.Clear();
+        }, EventPriority.Highest);
+        using var check = Events.On<CarriedItemsImportingEvent>(e =>
+        {
+            observed = e.Values.Count;
+            if (e.Values.Any(c => c.Mod == _travels.Mod && c.Key == _travels.Name)) e.Cancel();
+        }, EventPriority.Lowest);
+        if (claim)
+        {
+            var d = Dispute(first, 77);
+            Assert.True(Store.Carried.Park(Hero, d.Wire, d.Entries, 1, "conflict", "test").Kept);
+            TestMods.As(_h.Mod, () => sword.Remove(_travels));
+            var kept = Assert.Single(KeptHere());
+            Assert.False(TestMods.As(_h.Mod, () => InstanceData.Claim(kept, sword)).Ok);
+        }
+        else Step((player, new TestLink(player)));
+        Assert.Equal(1, observed);
+        Assert.Equal(-1, Travels(sword));
+        Assert.Single(KeptHere());
+        Assert.Equal(first.Id, Copy()!.Id);
+    }
+
+    [Fact]
+    public void CarriedRoundFourResultListenersSeeTheSameAppliedValues()
+    {
+        FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", null));
+        IReadOnlyList<CarriedCandidate>? observed = null;
+        using var earlier = Events.On<CarriedItemsImportedEvent>(e =>
+        {
+            if (e.Applied is IList<CarriedCandidate> { IsReadOnly: false } editable) editable.Clear();
+        }, EventPriority.Highest);
+        using var check = Events.On<CarriedItemsImportedEvent>(e => observed = e.Applied, EventPriority.Lowest);
+        Step((b, new TestLink(b)));
+        var sword = _h.World.At(b, 3);
+        Assert.Equal(7, Travels(sword));
+        Assert.Equal(sword, Assert.Single(observed!).Item);
+    }
 }

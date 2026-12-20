@@ -130,7 +130,7 @@ internal static class CarriedCompanion
         return first.State == State.Damaged ? first : older.State == State.Damaged ? older : new Read(State.None, null, "");
     }
 
-    private static Read Classify(string path, Guid id)
+    private static Read Classify(string path, Guid id, bool writing = false)
     {
         byte[] bytes;
         try
@@ -145,7 +145,7 @@ internal static class CarriedCompanion
         {
             return new Read(State.None, null, "");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (!writing && (e is IOException or UnauthorizedAccessException))
         {
             // Do not report a missing copy, rotate it, or disclose a local path to the server.
             SavesRuntime.Log(LogLevel.Warn, $"carried: {Path.GetFileName(path)} could not be read: {e.Message}");
@@ -164,14 +164,17 @@ internal static class CarriedCompanion
     /// <summary>Writes <paramref name="bytes"/> (a snapshot of this format) as the character's copy, through to the disk,
     /// keeping the one before as <c>.prev</c>. False with <paramref name="why"/> when it was not written: the file is of a
     /// newer format (kept), or the disk refused. Any thread; one write of the folder at a time.</summary>
-    internal static bool Write(Guid id, byte[] bytes, out string why)
+    internal static bool Write(Guid id, byte[] bytes, out string why) => Write(id, bytes, out why, out _, retryIo: false);
+
+    private static bool Write(Guid id, byte[] bytes, out string why, out bool deferred, bool retryIo)
     {
+        deferred = false;
         var path = PathOf(id);
         lock (Writing)
         {
             try
             {
-                var now = Classify(path, id);
+                var now = Classify(path, id, writing: true);
                 if (now.State == State.Unknown)
                 {
                     why = $"{Path.GetFileName(path)} is {now.Why}: it is kept as it is";
@@ -188,8 +191,9 @@ internal static class CarriedCompanion
                 why = "";
                 return true;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (!retryIo && (e is IOException or UnauthorizedAccessException))
             {
+                deferred = true;
                 why = e.Message;
                 return false;
             }
@@ -219,26 +223,34 @@ internal static class CarriedCompanion
         Queue(path, world);
     }
 
-    private static void Queue(string path, string? world) =>
+    private static void Queue(string path, string? world)
+    {
+        // RunFile retries I/O exceptions, including at shutdown. Only the last attempt reports a
+        // failed write to the tick. Each retry picks up the latest pending job for this path.
+        var attempt = 0;
         SaveWriter.Shared.Background(new SaveWriter.FileJob
         {
-            Epoch = 0, Root = "", WorldId = world, What = $"carried items {Path.GetFileName(path)}", Work = () => Flush(path),
+            Epoch = 0, Root = "", WorldId = world, What = $"carried items {Path.GetFileName(path)}",
+            Work = () => Flush(path, retryIo: ++attempt < SidecarFiles.WriteAttempts),
         });
+    }
 
-    private static DiskTime Flush(string path)
+    private static DiskTime Flush(string path, bool retryIo)
     {
         Job? job;
         lock (Pending)
             if (!Pending.TryGetValue(path, out job)) return new DiskTime();
-        var ok = job.Valid(out var revision, out var why) && Write(job.Id, job.Bytes, out why);
+        var deferred = false;
+        var ok = job.Valid(out var revision, out var why) && Write(job.Id, job.Bytes, out why, out deferred, retryIo);
         lock (Pending)
         {
             if (ok && job.Visit != Guid.Empty) _landed = (job.Id, job.Visit, revision, job.SnapshotId);
-            // written, or a world's update that does not read (never written): the job is done; a hosted write that failed waits
-            if (Pending.TryGetValue(path, out var now) && ReferenceEquals(now, job) && (ok || job.Visit != Guid.Empty)) Pending.Remove(path);
+            // Only a hosted I/O failure waits. A format refusal must never mask a newer file on the next visit.
+            if ((!deferred || job.Visit != Guid.Empty) && Pending.TryGetValue(path, out var now) && ReferenceEquals(now, job)) Pending.Remove(path);
         }
         if (!ok) SavesRuntime.Log(LogLevel.Warn, $"carried: {Path.GetFileName(path)} not written ({why}); " +
-                                                 (job.Visit == Guid.Empty ? "the next save tries again" : "not acknowledged: the world sends it again"));
+                                                 (job.Visit != Guid.Empty ? "not acknowledged: the world sends it again"
+                                                     : deferred ? "the next save tries again" : "the player's copy stays as it is"));
         if (job.Visit == Guid.Empty) Done.Enqueue((job.Id, job.SnapshotId, ok));
         else ClientDone.Enqueue((job.Id, job.Visit, job.SnapshotId, ok, why));
         return new DiskTime();

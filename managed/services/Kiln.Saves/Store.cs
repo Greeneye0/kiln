@@ -898,7 +898,8 @@ internal sealed unsafe partial class WorldStore
         var frozen = new List<Bundle>();
         foreach (var b in BundlesWithPrefix(CarriedStore.Prefix))
         {
-            if (b.Keys.Count == 0) continue;
+            // An empty carried bundle marks a missing record. Dropping it makes a
+            // damaged ledger look like a first visit on the next load.
             var copy = new Bundle(b.Scope, b.Mod);
             foreach (var (key, slot) in b.Keys) copy.Keys[key] = new Slot { Json = slot.Json };
             frozen.Add(copy);

@@ -270,6 +270,9 @@ internal static class CarriedCodec
                 entries.Add(entry);
             }
             var s = new CarriedSnapshot(ch, world, generation, revision, ancestry, witness, entries);
+            // The world's record stores this canonical form and reads it back through this same codec.
+            // Escaping UTF-8 text can make it larger than the incoming bytes.
+            if (s.Wire.Length > MaxBytes) return Fail($"canonical snapshot is {s.Wire.Length} bytes, over {MaxBytes}", out why);
             var stated = o["id"]?.GetValue<string>();
             if (!string.Equals(stated, s.Id, StringComparison.Ordinal)) return Fail("damaged: its id does not match its contents", out why);
             return s;
@@ -394,12 +397,19 @@ internal sealed class CarriedLedger
     {
         static string Id(JsonNode? n) => n?.GetValue<string>() is { Length: 64 } s && s.All(char.IsAsciiHexDigitLower)
             ? s : throw new FormatException("a ledger id is not a snapshot id");
+        // Every version of Write includes all four fields, even before the first snapshot.
+        // Missing history cannot stand in for an empty ledger or be silently truncated.
+        if (!o.ContainsKey("last") || o["revision"] is null || o["ancestry"] is not JsonArray ancestry || o["known"] is not JsonArray known)
+            throw new FormatException("incomplete carried ledger");
+        if (ancestry.Count > CarriedCodec.MaxAncestry || known.Count > MaxKnown)
+            throw new FormatException("too many ids in the carried ledger");
         var l = new CarriedLedger();
         if (o["last"] is { } last) l.LastId = Id(last);
-        l.LastRevision = o["revision"]?.GetValue<ulong>() ?? 0;
+        l.LastRevision = o["revision"]!.GetValue<ulong>();
         if ((l.LastId is null) != (l.LastRevision == 0)) throw new FormatException("a ledger with a revision and no snapshot, or the reverse");
-        l.LastAncestry = (o["ancestry"] as JsonArray ?? []).Select(Id).Take(CarriedCodec.MaxAncestry).ToArray();
-        l.Known.AddRange((o["known"] as JsonArray ?? []).Select(Id).Take(MaxKnown));
+        if (l.LastId is null && (ancestry.Count != 0 || known.Count != 0)) throw new FormatException("a ledger with history and no snapshot");
+        l.LastAncestry = ancestry.Select(Id).ToArray();
+        l.Known.AddRange(known.Select(Id));
         return l;
     }
 

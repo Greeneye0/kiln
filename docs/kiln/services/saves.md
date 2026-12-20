@@ -593,8 +593,9 @@ process's.
 - **The snapshot** a world sends with the character: schema 1, the character, the world and save generation that
   made it, a revision, the ids it descends from (up to 32), the inventory witness of the captured record, and the
   values sorted by place, each with the record's item id and hash. Its id is the SHA-256 of its canonical JSON. It is
-  read with budgets (16 MB, kiln.net's largest message; 64 KB a value; names up to 200 characters); a snapshot over
-  one, damaged, of another character or unsorted is refused whole, and one of an unknown schema is kept as it is.
+  limited to 16 MiB (kiln.net's largest message) both on receipt and in the canonical form the world saves.
+  Each value can take up to 64 KiB and names can have up to 200 characters. Kiln refuses the entire snapshot
+  if it exceeds a limit, is damaged or unsorted, or belongs to another character. It preserves unknown schemas.
 - **The visit rules.** No snapshot is never an empty snapshot. The same snapshot is nothing to do (the live values
   stay: they can be newer). A first visit takes one made with the inventory the join read. A world takes a newer
   snapshot only when it descends from the last one it took or made (A to B and back, or A to B to C and back). An
@@ -611,6 +612,9 @@ process's.
 **Staging and publishing.** At each save, after the game captured its characters (kiln.items' captures-done staging),
 each captured character's snapshot is made from the same settled values the save writes and staged into the
 generation as the bundle `carried-items/<character key>` (mod `kiln-carried`). Unchanged values make no new snapshot.
+A world with no bundle can accept a first visit. If the bundle exists but its record is missing or its ledger is
+unreadable, Kiln preserves the bundle and skips imports and publication for that character. An empty bundle
+keeps this protection across saves. A valid snapshot with no entries still records an explicit removal.
 A snapshot uses the exact serialized values in that staging. A failed or oversized value retains the prior snapshot.
 Publication requires both a durable staging and a successful world write for the same world session, generation and
 save sequence, in either order. A replacement staging supersedes the previous capture. A save before a visit was
@@ -639,6 +643,7 @@ companion together within the writer's close deadline. The game's save format do
 4. `CarriedItemsImportingEvent` (cancelable, server side; `Values` lists every candidate, `Reason` says why) comes
    before anything is applied: a mod that cancels it refuses the whole offer, which is kept here, and the player's copy
    stays as it is. `CarriedItemsImportedEvent` lists what was applied and how many values were kept.
+   Each listener sees the same read-only list of candidates or applied values.
 5. The world tells the player its verdict, and while the visit takes part sends every published snapshot as an
    update. The player's Kiln hands it to Kiln.Saves' writer, off the tick: the writer reads it and checks it (character,
    visit, id), and writes it atomically through to the disk the way character data's file is written (the copy before
@@ -649,7 +654,8 @@ companion together within the writer's close deadline. The game's save format do
    A delayed retry cannot displace a newer update waiting for the writer or roll back a newer write from the
    same visit. A new visit checks any pending update before offering it. The player uses a valid older copy if
    the current one is damaged. If neither copy is readable or the disk is temporarily inaccessible, the player
-   withholds the offer and takes no updates.
+   withholds the offer and takes no updates. The save writer retries transient file errors during replacement,
+   including at hosted shutdown. A newer file format stops the write and remains visible to the next visit.
 
 A visit takes part only when this world's lineage replaces the player's copy: the copy was taken, was the same, was
 older, was missing, or was made on another character save. A conflicting lineage, a mod's veto, imports off, a copy
