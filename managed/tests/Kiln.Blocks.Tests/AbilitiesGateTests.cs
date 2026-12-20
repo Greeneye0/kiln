@@ -190,6 +190,18 @@ public sealed unsafe class AbilitiesGateTests
         }), call);
         Assert.Equal(1.5f, attack);
         Assert.Equal(9f, call.Cut);
+
+        // the cancel reads back on the call (33.23)
+        bool before = true, after = false;
+        using var canceled = new FakeCall(Abilities.DamageHash);
+        Dispatch(Plain, Abilities.DamageWrap((ref DamageCall d) =>
+        {
+            before = d.Canceled;
+            d.Cancel();
+            after = d.Canceled;
+        }), canceled);
+        Assert.False(before);
+        Assert.True(after);
     }
 
     [Fact]

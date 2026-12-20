@@ -137,6 +137,8 @@ public unsafe ref struct NativeCall
     public bool Decided => _c->OriginalCalled != 0 || _c->OutError != 0xFF;
     // the game's native ran (CallOriginal, or the dispatcher after the Before handlers)
     internal bool OriginalRan => _c->OriginalCalled != 0;
+    // a handler replaced the native with 0 (Cancel, or Return(0)) and the game's native has not run: DamageCall.Canceled
+    internal bool CanceledByHandler => _c->OriginalCalled == 0 && _c->OutError == 0 && _c->OutValue == 0;
     /// <summary>The value the program gets so far: the game's native's result, or the value a handler
     /// returned.</summary>
     public byte ResultValue => _c->OutValue;
@@ -434,7 +436,13 @@ public unsafe ref struct DamageCall
     }
 
     /// <summary>The hit does not happen: the program gets 0 and the game's applyDamage does not run.</summary>
+    /// <seealso cref="Canceled"/>
     public void Cancel() => _call.Cancel();
+
+    /// <summary>True once a handler canceled the hit (<see cref="Cancel"/>, this handler's or an earlier one's): the game's
+    /// applyDamage will not run. False while the hit still happens, and after the game's applyDamage ran. Since
+    /// 0.2.0-dev.33.23.</summary>
+    public bool Canceled => _call.CanceledByHandler;
 }
 
 /// <summary>A handler of <see cref="Abilities.OnDamage(DamageHandler, int)"/>: runs synchronously on the game's job
