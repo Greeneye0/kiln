@@ -8362,49 +8362,49 @@
     },
     {
       "title": "More room for VFX",
-      "text": "Kiln could make room for more VFX in a game, so mods' effects stop running out of space.",
+      "text": "Kiln could make room for more VFX in a game, so mods' effects stop running out of space; today mods can see how much room is left.",
       "area": "core",
-      "note": "Not in a release yet"
+      "note": "Not scheduled yet"
     },
     {
       "title": "Fog and light",
-      "text": "Mods could set fog and light; today only the weather can be chosen.",
+      "text": "Mods could set the world's light (sun, sky, night brightness) and change the fog while the game runs; the fog's look can already be set when the game starts.",
       "area": "content",
-      "note": "Not in a release yet"
+      "note": "Fog's look since dev.32.2; light not scheduled yet"
     },
     {
       "title": "Weather in one place",
-      "text": "Mods could place a weather phenomenon where they want it, not only start it in its region.",
+      "text": "Mods could place a weather phenomenon where they want it, not only start it somewhere in its region.",
       "area": "content",
-      "note": "Not in a release yet"
+      "note": "Not scheduled yet"
     },
     {
       "title": "Writes in the client world",
-      "text": "Mods could make tracked writes in the player's own game world, as they already can on the server.",
+      "text": "Mods could make tracked writes in the player's own game world on a server they joined, with the same checks as on the server; a mod's own program can already write there, untracked.",
       "area": "api",
-      "note": "Not in a release yet"
+      "note": "Partly since dev.29"
     },
     {
       "title": "More event filters",
       "text": "Mods could filter events by template or component, not only by entity.",
       "area": "api",
-      "note": "Not in a release yet"
+      "note": "Not scheduled yet"
     },
     {
-      "title": "Loot and icons sent to players",
-      "text": "Servers could send loot tables and mods' PNG icons to joined players, so fewer mods need to be installed on both sides.",
+      "title": "Mod icons sent to players",
+      "text": "Servers could send mods' PNG icons to joined players, so a mod's new items look right without the mod on their game; the items and recipes themselves are already sent.",
       "area": "servers",
-      "note": "Not in a release yet"
+      "note": "Not scheduled yet"
     },
     {
       "title": "Item data between worlds",
-      "text": "Data a mod keeps on one item could travel with the character to another world.",
+      "text": "Data a mod keeps on one item could travel with the character to another world; today it stays with the world it was saved in.",
       "area": "api",
       "note": "Not scheduled yet"
     },
     {
       "title": "More affix kinds",
-      "text": "Rolled item modifiers could get the kinds they do not have yet.",
+      "text": "Rolled item modifiers could add flat damage to hits, a share of health or stamina, effects on a hit, and roll by themselves on new items.",
       "area": "content",
       "note": "Not scheduled yet"
     },
@@ -8416,40 +8416,84 @@
     },
     {
       "title": "Screen effects under the UI",
-      "text": "Screen effects could draw under the game's UI, or as a pass with depth, several mods in a chain.",
+      "text": "Screen effects could draw under the game's UI, or as a pass with the scene's depth; today they draw over everything.",
       "area": "content",
       "note": "If there is demand"
     },
     {
-      "title": "Particles that draw models",
-      "text": "A mod's particles could draw a model, not only a sprite.",
-      "area": "content",
-      "note": "Not built yet"
-    },
-    {
       "title": "Chests and doors of your own",
-      "text": "Mods' chests could come with contents and lids, and doors on a mod's own model could open.",
+      "text": "A chest's lid or a door on a mod's own model could open with an animation the mod makes; chests with contents and lids and doors on the game's models already work.",
       "area": "content",
-      "note": "Not built yet"
+      "note": "Partly since dev.20"
     },
     {
       "title": "New regions in world generation",
-      "text": "Mods could add whole generated regions; terrain overlays placed over the world come first.",
+      "text": "Mods could add whole generated regions and change biomes; today a mod adds ground in patches up to 128 m across.",
       "area": "content",
-      "note": "Not scheduled yet"
+      "note": "Terrain overlays since dev.28; regions not scheduled yet"
     },
     {
       "title": "Ragdoll deaths",
-      "text": "Creatures could fall as ragdolls; today a creature has a death state only.",
+      "text": "Creatures could fall as ragdolls; today a creature plays a death animation.",
       "area": "content",
-      "note": "Needs physics in the game client"
+      "note": "Needs physics in the game client; not planned"
     }
   ],
   "milestones": [
     {
       "title": "Kiln 1.0",
       "after": null,
-      "text": "The planned releases lead to Kiln 1.0. At 1.0 the C# modding API is frozen as API 1.0.0."
+      "text": "The planned releases lead to Kiln 1.0. At 1.0 the C# modding API is frozen as API 1.0.0: from then on it only grows, so mods built for 1.0 keep working. This is what has to happen first.",
+      "items": [
+        {
+          "title": "Registries frozen",
+          "text": "Kiln's registries, from items, loot and creatures to the player's map, camera and UI, leave experimental, and from then on they change only by additions.",
+          "area": "api",
+          "note": "Planned"
+        },
+        {
+          "title": "No switched-off API in the freeze",
+          "text": "API that is there but switched off today, such as item data between worlds, a material's own shader, villager tasks at a place or a station, and baked terrain and biomes, is finished or clearly set aside.",
+          "area": "api",
+          "note": "Planned"
+        },
+        {
+          "title": "Experimental API settled",
+          "text": "The parts still marked experimental, such as the in-game UI kit and the spell preview's numbers, leave experimental with their names settled or stay out of the freeze on purpose.",
+          "area": "api",
+          "note": "Planned"
+        },
+        {
+          "title": "Character looks finished",
+          "text": "The API for characters' looks (presets, body shape and the game's own creator) is finished, so it can leave experimental.",
+          "area": "api",
+          "note": "In progress"
+        },
+        {
+          "title": "Every feature seen in a real game",
+          "text": "Every released feature still marked \"Game test pending\" on this page is confirmed in a real game, or fixed.",
+          "area": "core",
+          "note": "In progress"
+        },
+        {
+          "title": "Riding and flight switched on",
+          "text": "Riding, creature flight and the other features held back until their game test are switched on for everyone.",
+          "area": "content",
+          "note": "Waiting for a game test"
+        },
+        {
+          "title": "A smaller launcher download",
+          "text": "The launcher downloads the Kiln runtime, compressed, when it needs it instead of carrying it in every download, and Linux gets a slimmer AppImage.",
+          "area": "launcher",
+          "note": "Planned"
+        },
+        {
+          "title": "Kiln Setup for Windows and smaller updates",
+          "text": "A small Kiln Setup for Windows installs the newest Kiln, and updates download only what changed; the Nexus Mods page keeps the full offline files.",
+          "area": "launcher",
+          "note": "Planned"
+        }
+      ]
     }
   ]
 }

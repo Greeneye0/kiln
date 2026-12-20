@@ -70,6 +70,8 @@ HELDS = ("all", "hosted")
 RELEASED_KEYS = ("version", "date", "title", "summary", "patch", "note", "features")
 UPCOMING_KEYS = ("version", "status", "title", "summary", "patch", "note", "features")
 FEATURE_KEYS = ("title", "text", "area", "kind", "gamePending", "held", "groundwork")
+PLANNED_KEYS = ("title", "text", "area", "note")  # a "later" item, and an item of a milestone
+MILESTONE_KEYS = ("title", "after", "text", "items")
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-dev\.(\d+)(?:\.(\d+))?)?$")
 
 
@@ -223,16 +225,40 @@ def validate(data):
             errors.append(f"upcoming: {upcoming[0]['version']} is not newer than the newest released {released[0]['version']}")
     except (RoadmapError, KeyError, TypeError):
         pass  # reported above
-    for i, item in enumerate(data["later"] if isinstance(data["later"], list) else []):
-        text(item.get("title"), f"later {i + 1} title")
-        text(item.get("text"), f"later {i + 1} text")
+    def planned(item, where):
+        """A feature with no release: a "later" item, or an item a milestone needs."""
+        if not isinstance(item, dict):
+            errors.append(f"{where} is not an object")
+            return
+        for key in item:
+            if key not in PLANNED_KEYS:
+                errors.append(f'{where}: unknown field "{key}"')
+        text(item.get("title"), f"{where} title")
+        text(item.get("text"), f"{where} text")
         if item.get("area") not in AREAS:
-            errors.append(f'later {i + 1}: unknown area "{item.get("area")}"')
+            errors.append(f'{where}: unknown area "{item.get("area")}"')
+        if "note" in item:
+            text(item["note"], f"{where} note")
+
+    for i, item in enumerate(data["later"] if isinstance(data["later"], list) else []):
+        planned(item, f"later {i + 1}")
     for i, m in enumerate(data["milestones"] if isinstance(data["milestones"], list) else []):
+        if not isinstance(m, dict):
+            errors.append(f"milestone {i + 1} is not an object")
+            continue
+        for key in m:
+            if key not in MILESTONE_KEYS:
+                errors.append(f'milestone {i + 1}: unknown field "{key}"')
         text(m.get("title"), f"milestone {i + 1} title")
         text(m.get("text"), f"milestone {i + 1} text")
         if m.get("after") is not None and m.get("after") not in seen:
             errors.append(f'milestone {i + 1}: "after" names {m.get("after")}, which is not on the roadmap')
+        if "items" in m:
+            if not isinstance(m["items"], list) or not m["items"]:
+                errors.append(f'milestone {i + 1}: "items" is a list of at least one item (leave it out when it has none)')
+            else:
+                for j, item in enumerate(m["items"]):
+                    planned(item, f"milestone {i + 1} item {j + 1}")
     if errors:
         raise RoadmapError("the roadmap is not well-formed:\n  " + "\n  ".join(errors))
 

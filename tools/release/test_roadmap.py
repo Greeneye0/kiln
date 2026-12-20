@@ -72,12 +72,37 @@ class Format(unittest.TestCase):
             lambda d: d["released"].reverse(),
             lambda d: d["milestones"][0].update(after="0.2.0-dev.99"),
             lambda d: d["released"][0]["features"][0].update(title="  "),
+            lambda d: d["later"][0].update(note=3),
+            lambda d: d["later"][0].update(status="next"),
+            lambda d: d["milestones"][0].update(colour="red"),
+            lambda d: d["milestones"][0].update(items=[]),
+            lambda d: d["milestones"][0].update(items={"title": "One", "text": "Two", "area": "api"}),
+            lambda d: d["milestones"][0].update(items=[{"title": "One", "text": "Two", "area": "nowhere"}]),
+            lambda d: d["milestones"][0].update(items=[{"title": "One", "text": " ", "area": "api"}]),
+            lambda d: d["milestones"][0].update(items=[{"title": "One", "text": "Two", "area": "api", "note": ""}]),
+            lambda d: d["milestones"][0].update(items=[{"title": "One", "text": "Two", "area": "api", "kind": "fix"}]),
         ]
         for i, change in enumerate(bad):
             d = seeded()
             change(d)
             with self.assertRaises(roadmap.RoadmapError, msg=i):
                 roadmap.validate(d)
+
+    def test_a_milestone_may_list_what_it_needs(self):
+        d = seeded()
+        d["milestones"][0]["items"] = [
+            {"title": "Registries frozen", "text": "They change only by additions.", "area": "api", "note": "Planned"},
+            {"title": "A smaller download", "text": "The launcher fetches the runtime.", "area": "launcher"},
+        ]
+        roadmap.validate(d)
+        self.assertEqual(roadmap.dump(json.loads(roadmap.dump(d))), roadmap.dump(d))
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp)
+            (site / "src/lib").mkdir(parents=True)
+            (site / "src/lib/kilnRoadmap.ts").write_text("// stub\n")
+            self.assertTrue(roadmap.write_site(d, site))
+            self.assertEqual(json.loads((site / roadmap.SITE_FILE).read_text())["milestones"][0]["items"],
+                             d["milestones"][0]["items"])
 
 
 class Check(unittest.TestCase):
@@ -157,6 +182,13 @@ class Ship(unittest.TestCase):
         self.assertEqual(d["upcoming"][0]["status"], "next")
         self.assertFalse(any(r["version"] == "0.2.0-dev.30.1" for r in d["released"] + d["upcoming"]),
                          "no patch slot is invented")
+
+    def test_shipping_leaves_the_milestones_and_their_items_alone(self):
+        d = seeded()
+        d["milestones"][0]["items"] = [{"title": "Registries frozen", "text": "Additions only.", "area": "api"}]
+        before = copy.deepcopy(d["milestones"])
+        self.assertTrue(roadmap.ship(d, "0.2.0-dev.29.19", "2026-11-20"))
+        self.assertEqual(d["milestones"], before)
 
     def test_a_patch_slot_the_source_lists_becomes_next_after_its_major(self):
         d = seeded()
