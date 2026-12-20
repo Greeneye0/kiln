@@ -190,7 +190,7 @@
     "native/core/src/services/game_functions_service.cpp:666": "KILN_SERVICE(game_functions",
     "native/core/src/services/gate_net_abi.h:1-12": "/* SPDX-License-Identifier",
     "native/core/src/services/gate_save_abi.h:1-12": "/* SPDX-License-Identifier",
-    "native/core/src/services/gate_service.cpp:178": "g_owner = reg::owner_create",
+    "native/core/src/services/gate_service.cpp:179": "g_owner = reg::owner_create",
     "native/core/src/services/hooks.cpp:1-20": "// SPDX-License-Identifier",
     "native/core/src/services/hooks.cpp:223-299": "KilnResult KILN_CALL h_read(",
     "native/core/src/services/hooks.cpp:233-261": "KilnResult KILN_CALL h_write(",

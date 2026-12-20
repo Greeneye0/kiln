@@ -973,6 +973,14 @@ struct Gate::Impl {
         uint32_t world = 0;
         uint32_t pending_epoch = 0;  // the world session at dispatch, even if the binder completes after a stop
         uint64_t pending_leader = 0;
+        // an action's record watches it (watch_action); absent otherwise. Written with the final outcome under rmu, so
+        // before any reader or notice sees that outcome
+        std::shared_ptr<std::atomic<ActionDecision>> decision;
+        void decide(bool answered = false) {
+            if (!decision) return;
+            decision->store({r.outcome, answered}, std::memory_order_release);
+            decision.reset();  // once; a notice's copy of the slot needs none
+        }
     };
     std::mutex rmu;
     std::unordered_map<uint64_t, Slot> results;
@@ -1291,6 +1299,7 @@ struct Gate::Impl {
                 if (f.has_after) r.after = f.after;
                 set_reason(r.reason, f.reason);
                 if (!f.ref.empty()) it->second.ref = std::move(f.ref);
+                it->second.decide();
                 if (batch) batch->push_back(it->second);
                 else snapshot_notice_locked(it->second);
             }
@@ -1319,6 +1328,7 @@ struct Gate::Impl {
             if (slot.r.outcome == KILN_GATE_PENDING && expired &&
                 (!slot.pending_leader || worlds[slot.world].binding_ticket.load(std::memory_order_acquire) != slot.pending_leader)) {
                 it->second.r.outcome = KILN_GATE_UNCERTAIN;
+                it->second.decide();
                 it->second.effect.reset();  // world teardown must not cancel an already finished effect
                 set_reason(it->second.r.reason, "gate:no_binder: the binder never said what became of the write");
                 snapshot_notice_locked(it->second);  // the ticket's world delivers it, whichever turn pruned it
@@ -1335,6 +1345,7 @@ struct Gate::Impl {
         Slot& slot = it->second;
         if (slot.r.outcome != KILN_GATE_QUEUED && slot.r.outcome != KILN_GATE_PENDING) return;
         slot.r.outcome = KILN_GATE_DROPPED;
+        slot.decide();
         set_reason(slot.r.reason, reason);
         snapshot_notice_locked(slot);
     }
@@ -5239,6 +5250,16 @@ KilnResult Gate::set_removal(KilnOwner owner, uint32_t field, const KilnGateKey*
     return impl_->set_removal(owner, field, key, removal);
 }
 
+std::shared_ptr<const std::atomic<ActionDecision>> Gate::watch_action(uint64_t ticket) {
+    std::lock_guard l(impl_->rmu);
+    auto it = impl_->results.find(ticket);
+    if (it == impl_->results.end()) return {};
+    Impl::Slot& slot = it->second;
+    if (slot.r.outcome != KILN_GATE_QUEUED && slot.r.outcome != KILN_GATE_PENDING) return {};
+    if (!slot.decision) slot.decision = std::make_shared<std::atomic<ActionDecision>>();
+    return slot.decision;
+}
+
 KilnResult Gate::result(uint64_t ticket, KilnGateResult* out) {
     return impl_->read_result(ticket, out, false);
 }
@@ -6240,6 +6261,14 @@ KilnResult Gate::Impl::complete(uint64_t ticket, const KilnGateResult* r, std::u
             member.reason[sizeof member.reason - 1] = 0;
         };
         settle(s);
+        // An action changes no cell and no removal row, so its answer takes no turn lock: a binder may answer under a lock
+        // its handler takes inside the turn (kiln.client.game_input's list, on any thread), and neither waits for the other
+        const bool action = it->second.decision != nullptr;
+        it->second.decide(true);
+        if (action) {
+            snapshot_notice_locked(it->second);
+            return KILN_OK;
+        }
         auto followers = std::move(it->second.followers);
         notices.reserve(1 + followers.size());
         notices.push_back(it->second);

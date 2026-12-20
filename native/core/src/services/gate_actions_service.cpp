@@ -39,6 +39,7 @@ bool init() {
     env.field_by_name = &a_field_by_name;
     env.now_us = &a_now_us;
     env.log = &a_log;
+    env.watch_action = [](void*, uint64_t ticket) { return watch_action(ticket); };
     g_store = new ActionStore(env);  // process lifetime: binders keep the internal table until exit
     return true;
 }
