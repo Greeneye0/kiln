@@ -358,7 +358,11 @@
           "routines.decisions",
           "kiln.types",
           "kiln.world",
-          "kiln.spawn"
+          "kiln.spawn",
+          "routines.keep_home",
+          "kiln.queries",
+          "queries.voxel_ray",
+          "identity.entities"
         ]
       },
       "writes": [
@@ -386,10 +390,10 @@
           "literals": [
             "native/services/routines/engine.h:56 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
             "native/services/routines/engine.h:58 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
-            "native/services/routines/hooks.cpp:683 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/hooks.cpp:702 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
             "native/services/routines/routines.cpp:333 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:432-448"
+          "at": "native/services/routines/hooks.cpp:433-449"
         }
       ],
       "api": [
@@ -399,15 +403,21 @@
       ],
       "evidence": [
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:118-141",
-        "native/services/routines/routines.cpp:844-846",
-        "native/services/routines/routines.cpp:565-581",
-        "native/services/routines/routines.cpp:911-917",
-        "native/services/routines/state.cpp:239-307",
+        "native/services/routines/routines.cpp:850-852",
+        "native/services/routines/routines.cpp:568-587",
+        "native/services/routines/routines.cpp:590-610",
+        "native/services/routines/surface.h:12-32",
+        "native/services/routines/routines.cpp:917-923",
+        "native/services/routines/state.cpp:256-341",
         "native/services/routines/state.cpp:54-59",
-        "native/services/routines/hooks.cpp:432-448"
+        "native/services/routines/hooks.cpp:433-449",
+        "native/services/routines/hooks.cpp:616-657",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:263-290",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:592-622",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:794-798"
       ],
       "confidence": "checked",
-      "note": "Kiln.Blocks reports the row from kiln.routines' travel_flags: on while the service serves routines.decisions and keen::ecs::TeleportCount.counter is in the game's reflection (ActiveNpcStateSaved.spawnPosition only names a teleport his way home). The arrival is judged at Pre from the server's position (kiln.spawn's entity_info) and TeleportCount, never from the walk, a timeout or a teleport. Live arrival proof pending: mods/tests/routines-travel-test."
+      "note": "Travel requires routines.decisions, home protection, the server transform, TeleportCount and voxel queries. Arrival checks support at both points and the segment above them. Prop colliders are outside the voxel query. Live proof pending in mods/tests/routines-travel-test."
     },
     "routines.jobs": {
       "kind": "managed-row",
@@ -427,7 +437,14 @@
           "routines.decisions",
           "kiln.types",
           "kiln.world",
-          "kiln.spawn"
+          "kiln.spawn",
+          "routines.keep_home",
+          "kiln.queries",
+          "queries.voxel_ray",
+          "identity.entities",
+          "kiln.time",
+          "kiln.items",
+          "kiln.saves"
         ]
       },
       "writes": [
@@ -455,10 +472,10 @@
           "literals": [
             "native/services/routines/engine.h:56 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
             "native/services/routines/engine.h:58 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
-            "native/services/routines/hooks.cpp:683 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/hooks.cpp:702 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
             "native/services/routines/routines.cpp:333 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:432-448"
+          "at": "native/services/routines/hooks.cpp:433-449"
         }
       ],
       "api": [
@@ -471,19 +488,30 @@
       ],
       "evidence": [
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:118-141",
-        "native/services/routines/routines.cpp:844-846",
-        "native/services/routines/routines.cpp:565-581",
-        "native/services/routines/routines.cpp:911-917",
-        "native/services/routines/state.cpp:239-307",
+        "native/services/routines/routines.cpp:850-852",
+        "native/services/routines/routines.cpp:568-587",
+        "native/services/routines/routines.cpp:590-610",
+        "native/services/routines/surface.h:12-32",
+        "native/services/routines/routines.cpp:917-923",
+        "native/services/routines/state.cpp:256-341",
         "native/services/routines/state.cpp:54-59",
-        "native/services/routines/hooks.cpp:432-448",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:249-287",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:373-436",
-        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:454-465",
-        "native/services/routines/routines.cpp:839-842"
+        "native/services/routines/hooks.cpp:433-449",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:304-352",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:483-555",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:565-586",
+        "native/services/routines/routines.cpp:845-848",
+        "native/services/routines/hooks.cpp:616-657",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:263-290",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:592-622",
+        "native/services/routines/state.cpp:795-818",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:387-405",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:800-817",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:794-798",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:215-245",
+        "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:298-304"
       ],
       "confidence": "checked",
-      "note": "Kiln.Blocks reports the row from kiln.routines' travel_flags: on while the service serves routines.decisions and keen::ecs::TeleportCount.counter is in the game's reflection (ActiveNpcStateSaved.spawnPosition only names a teleport his way home). The arrival is judged at Pre from the server's position (kiln.spawn's entity_info) and TeleportCount, never from the walk, a timeout or a teleport. Exactly once: a job's id is saved with the world before its effect runs and replayed after a restart (RoutineJob.Replay). Live proof pending: mods/tests/routines-travel-test."
+      "note": "Travel requires routines.decisions, home protection, the server transform, TeleportCount and voxel queries. Arrival checks support at both points and the segment above them. Prop colliders are outside the voxel query. Dispatch verifies the current worker and inventory. A save during Work retains the job id for replay. Durable effects require idempotence by that id. Live proof pending in mods/tests/routines-travel-test."
     },
     "saves.instance_data": {
       "kind": "managed-row",
