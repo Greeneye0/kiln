@@ -137,7 +137,7 @@ internal static class BlockJson
             var rel = $"blocks/{fileName}";
             try
             {
-                var text = BakedFiles.Read(directory, rel, MaxFileBytes, followLinks);
+                var text = ReadFile(directory, rel, followLinks);
                 if (text is null)
                 {
                     Fail(mod, $"{rel} is not read: it is larger than {MaxFileBytes >> 20} MiB, reached through a link, or could not be opened");
@@ -259,6 +259,13 @@ internal static class BlockJson
         }
     }
 
+    // A byte order mark (some Windows editors write one) is not part of the JSON: kiln.vfx skips it at boot, JsonDocument refuses it in a string.
+    private static string? ReadFile(string directory, string rel, bool followLinks)
+    {
+        var text = BakedFiles.Read(directory, rel, MaxFileBytes, followLinks);
+        return text is ['\uFEFF', ..] ? text[1..] : text;
+    }
+
     /// <summary>How many blocks <see cref="Read"/> would make an entry for in a mod's blocks/*.json, for progress.json's count only: the same
     /// files, order, bounds and sections (<see cref="Kinds"/>), no side effect, no log line. A file it cannot read or that has another
     /// shape counts 0; any failure of the whole, out of memory included, is the caller's to catch (BlocksStartup: no total).</summary>
@@ -285,7 +292,7 @@ internal static class BlockJson
         {
             try
             {
-                var text = BakedFiles.Read(directory, $"blocks/{fileName}", MaxFileBytes, followLinks);
+                var text = ReadFile(directory, $"blocks/{fileName}", followLinks);
                 if (text is null) continue;
                 if ((total += text.Length) > MaxTotalBytes) break;
                 using var doc = JsonDocument.Parse(text, Doc);
