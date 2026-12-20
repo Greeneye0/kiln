@@ -332,6 +332,7 @@ void managed_names_resolve() {
         if (!ok) std::fprintf(stderr, "  %s (%s): Kiln's managed code asks for it, the managed host view never resolves it\n",
                               m.name, m.where);
         check(ok, "every Kiln-internal name Kiln's managed code asks for resolves in the managed host view");
+        check(api_service(n, 1) == nullptr, "managed internal tables stay hidden from the public plugin view");
     }
     g_published.clear();
     g_service_owners.clear();

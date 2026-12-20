@@ -398,8 +398,8 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 // kiln-content accepts the registry stage's load order (native/services/content/include/kiln_registry_host.h).
 // kiln-ui shares its HUD panel registry with Kiln.Ui.
 // kiln-world receives creature visual requests from Kiln.Blocks (native/services/world/creature_visual.h).
-// kiln-visuals receives Kiln.Visuals' body physics and camera factors (kiln.internal.body_physics).
 // The host passes the calling mod's owner to that table, which checks it again in the server program.
+// kiln-visuals receives Kiln.Visuals' body physics and camera factors (kiln.internal.body_physics).
 // Every other internal name stays unresolved.
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
 constexpr std::string_view kRegistryNumbersService = "kiln.internal.registry.numbers";
