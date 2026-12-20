@@ -312,6 +312,9 @@ All are posted on the tick thread in **Pre** (before the sim step) and only buil
 | `EntityDeathEvent` | LivingDeathEvent | the Pre after the game's death program marked the actor dead | observe only (see below). `Killer`/`Source` = the killing blow's, `Origin` Game/Kiln/Other |
 | `EntityDropsEvent` | LivingDropsEvent | a loot container appeared within 4 m of a corpse within 30 s of the death (one event per container, for the nearest such corpse, the latest death on a tie; about 1 s after it appeared, or at a player's first open when that comes first; most enemy containers fill on that open, see below) | `Cancel()` = the container is destroyed; change items with Kiln.Items on `Container`; dev.32.37+: `LootLevel`, `LootNode`, `LootTier` (what it fills with, before `Filled`) |
 | `PlayerRespawnEvent` | PlayerRespawnEvent | a dead player is alive again (respawn or revive) | observe only |
+| `PlayerDownedEvent` | (none) | since 0.2.0-dev.33.23: a player went down (the game marked them Dead), with their `EntityDeathEvent`; they wait for a revive or their own respawn (`Players.IsDowned` reads it) | observe only. `Player`, `Killer`, `Source`, `Origin`, `Position`, `Step` |
+| `PlayerRevivedEvent` | (none) | since 0.2.0-dev.33.23: a downed player was revived: the game's RevivedPlayerEvent, which a friend's finished revive and [`Players.Revive`](players.md#revive-a-downed-player-since-020-dev3323) both send; the Pre after it. A `PlayerRespawnEvent` comes too, as before | observe only. `Player`, `Reviver` (None: a revive without one), `Health`, `HealthMax`, `Position`, `Step` |
+| `PlayerGaveUpEvent` | (none) | since 0.2.0-dev.33.23: a downed player came back without a revive (they respawned): the downed state cleared and no revive came within `PlayerGaveUpEvent.WindowSteps` (12) steps, so about half a second after its `PlayerRespawnEvent`. A downed player brought back by `Combat.SetHealth` counts too | observe only. `Player`, `Health`, `HealthMax`, `Position` (the respawn point), `Step`, `DownedStep` |
 
 Fields of the hit events (`PendingHitEvent`): `Target` (the creature, not its weakspot), `Part` (what the hit landed on),
 `Attacker` (root source: the player for player hits), `Source` (weapon/projectile), `OwnerPlayer` (direct player
@@ -603,6 +606,17 @@ kinds it wants next (`KILN_COMBAT_MASK`); asking for HURT, HEAL or KNOCKBACK tur
 `step`; the managed listener checks `size`), `KilnCombatStatus` grew (falls/regen/attribute flags and counters; the
 service accepts the older size). Sigdb features `combat.falls`, `combat.regen`, `combat.attr_heals` (mid hooks; boot
 log `mid hooks: fall_damage_infliction on, health_recharge on, changeAttributeValue on`).
+
+**Revives (since 0.2.0-dev.33.23):** `KILN_COMBAT_REVIVED` (9) reports the game's RevivedPlayerEvent in Pre: `target` =
+the revived player, `attacker` = `source` = the reviver (0 for none), `health_after`/`health_max`, `position`,
+`is_player`; observe only. kiln.combat reads the event from the game's own queue with a registered ECS program
+(`kiln_combat_revives`, events in `RevivedPlayerEvent`, host only), as it reads deaths; the event's size and its
+`targetEntityId`/`sourceEntityId` offsets come from the build's reflection (`keen::ecs::RevivedPlayerEvent`, 8 bytes on
+every build in sigdb). It rides on `combat.deaths` (the same queue layout); no feature of its own. `KilnCombatStatus.revives`
+is 1 when the program is registered (capability `combat.revives`, `CombatStatus.Revives`). Boot log:
+`program kiln_combat_revives registered through kiln.world (RevivedPlayerEvent in iterator slot N)`, or a warning
+that ends `no revive events` with the reason. RESPAWNED still fires for
+a revive (the dead state cleared); REVIVED tells it apart.
 
 **Attributes (v2, appended after `status`; check `header.size >= offsetof(KilnCombatApi, attribute_add) + sizeof(void*)`):**
 `attribute_ids(kind, KilnAttributeIds*)` runs on any thread. It maps `KILN_ATTR_HEALTH/STAMINA/MANA/BODY_HEAT/OXYGEN`

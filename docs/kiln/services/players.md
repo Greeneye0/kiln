@@ -75,6 +75,43 @@ settings no longer put a change back (since 0.2.0-dev.33.4): Kiln holds the slot
 copy of those settings ([a player with a game client](player-state.md#a-player-with-a-game-client-since-020-dev334)).
 `player.ReleaseGear(slots)` hands slots back to the player's own settings and stops restoring them on join.
 
+## Revive a downed player (since 0.2.0-dev.33.23)
+
+A player whose health reaches 0 goes **down**: the game marks them Dead and they wait, for a friend to hold Interact on
+them (the game's revive) or for their own respawn at a Flame Altar or bed ("give up"). In a world of one only the
+respawn is there.
+
+```csharp
+if (Players.IsDowned(target))                       // the game's Dead state (PlayerStateId.Dead)
+{
+    var r = await Players.Revive(target, 0.5f, caster); // half their maximum health, credited to the caster
+    if (!r.Ok) Log.Info($"no revive: {r.Reason}");
+}
+
+[Subscribe] void Down(PlayerDownedEvent e) { }      // went down (with its EntityDeathEvent)
+[Subscribe] void Up(PlayerRevivedEvent e) { }       // revived: a friend's hold, or Players.Revive; e.Reviver
+[Subscribe] void Home(PlayerGaveUpEvent e) { }      // came back without a revive: respawned
+```
+
+| Member | What it does |
+|---|---|
+| `Players.IsDowned(player)` | True while the game marks the player Dead. False for anyone else and when it cannot be read |
+| `Players.Revive(player, healthShare, reviver = None)` | The game's own revive outcome, as when a friend has finished holding revive, with no hold: Health = `healthShare` x maximum (at least 1) through the game's attribute system; with a `reviver` in the world the player also takes the reviver's shroud time, body heat and oxygen, as the game's revive does. The game then clears the downed state; `PlayerRevivedEvent` follows. Server, tick thread; capability `players.revive`. The result (`PlayerReviveResult`: `Ok`, `Reason`, `Health`, `HealthMax`) comes about two steps later |
+| `PlayerReviveResult.Reason` | Not downed (they respawned, or another revive came first), not a player in the game, the server world closed, or Kiln's program could not run |
+
+It runs on the server, so it works for every player in the world, the host of a hosted world too. `healthShare` is
+more than 0 and at most 1 (`ArgumentOutOfRangeException` otherwise). Kiln sets no other limit: who may revive whom,
+how often and at what cost is the mod's choice. A block's `"revives": { "health": 0.5 }` effect calls it for each downed
+player its area or zone reaches ([blocks.md](../modding/blocks.md)). In a unit test, `KilnHarness.Combat.Revive(player,
+health, reviver)` plays the game's revive for the events (the kit has no player state, so `IsDowned` is false there).
+
+How it works: Kiln runs an Impact program at the player (`managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp`)
+with the same natives as the game's revive program after its hold: still Dead and Health below 1, then Health =
+HealthMax x share (`setAttribute`), the reviver's attributes copied, `SendRevivedPlayerEvent(target, reviver)`. It runs in
+the game's `impact_simulation` program on the server step, as the game's revive does; a respawn or another revive that
+came first makes it stand down ("not downed"). Details and the race with a give-up: `docs/re/combat.md` "Revive".
+The pets' revive (the Gate's pet work) is a different thing: this is players only.
+
 ## What you get
 
 `Player` (a record, as of the start of the current server-world step):

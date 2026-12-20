@@ -1485,6 +1485,46 @@
       ],
       "confidence": "guess",
       "note": "the same field and size the game's altar action writes (static evidence, server 27235125 and client 27234833); not run in a game yet: the altar menu's mark, an actual respawn there and persistence after a restart are unobserved"
+    },
+    "players.revive": {
+      "kind": "managed-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "Kiln.Abilities",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "abilities.buffs",
+          "kiln.players",
+          "kiln.playerstate",
+          "kiln.world"
+        ]
+      },
+      "writes": [
+        {
+          "what": "one revive (Players.Revive, the blocks' revives effect): Kiln's Impact program revive_player spawned at the downed player through Abilities.RunProgram; the game's natives isInState(Dead), fetchAttribute, mul and setAttribute (Health = HealthMax x the share; the reviver's FogResistance, BodyHeat and Oxygen copied) and SendRevivedPlayerEvent, as the game's revive program bde68244 runs them after its hold",
+          "literals": [
+            "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:31 61f22138-a061-4b3f-a15e-35953e731112",
+            "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:32 99d04119-2cee-41c0-b886-c1d69c48963d",
+            "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:33 50749714-f3d5-47ea-aa42-c94e8c63af90",
+            "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:34 13197077-3e8c-4216-a16a-d09649a2fe0b",
+            "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:35 ca75e932-51df-4789-99e7-f1d31bc5ceaf",
+            "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:30 actor.StateFlag Dead"
+          ],
+          "at": "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs:118-135"
+        }
+      ],
+      "api": [
+        "Players.Revive",
+        "Players.ReviveCapability"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs:281-291",
+        "managed/services/Kiln.Players/PlayerRevive.cs:101"
+      ],
+      "confidence": "checked",
+      "note": "the attribute GUIDs and the Dead flag are the game's revive program's own (docs/re/combat.md \"Revive\"); a native the build lacks makes kiln.abilities refuse the program at registration and Players.Revive answers why"
     }
   }
 }

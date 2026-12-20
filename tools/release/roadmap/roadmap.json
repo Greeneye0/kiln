@@ -8276,6 +8276,13 @@
           "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
           "area": "core",
           "kind": "fix"
+        },
+        {
+          "title": "Revive a downed friend from a mod",
+          "text": "Mods can revive a downed player with part of their health, as when you hold Interact on them but without the wait, for example with a resurrection spell. It works for every player in the world, the host of a world you host too. Mods can also tell when a player goes down, is revived or gives up. Thanks to sailia for the idea, for More Spells.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
         }
       ]
     }

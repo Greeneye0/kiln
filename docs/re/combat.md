@@ -294,6 +294,50 @@ players and reports RESPAWNED when the bit clears. live (lab switch `kiln/data/k
 non-players too): `revived D … respawn event 2545 health 119/119`, and the revived Vukah could be killed again
 (`a revived entity can die again: killer 2544`). A real player's respawn: client checklist.
 
+## Revive (Players.Revive, PlayerRevivedEvent; since 0.2.0-dev.33.23; server 27410843, exe `8fbc801b…`) [static]
+A friend holding Interact on a downed (Dead) player starts the game's revive, an **Impact program** under the reviver:
+GUID `bde68244-f183-4001-a4d5-4831b3f66e57` (id `0x385bfa41`), the only program of the build that calls the native
+`SendRevivedPlayerEvent` (hash `0xbe0e869d`; found by scanning every program's calls). Its code, after its hold:
+
+| Step | What |
+|---|---|
+| parent | `getParent` = the reviver; it waits the reviver's revive time (FetchWaitTime, attribute `91216372…`) |
+| target | `getLockedTarget(Interaction)` = the downed player; `isInState(Dead, target)` or `dself` (already back: nothing) |
+| health | `fetchAttribute` Revive_Healing (`4c8abd88…`, float) from the reviver, HealthMax (`99d04119…`) from the target, `mul(sint32, Mul, hpMax, pct)`, `setAttribute` Health (`61f22138…`) on the target |
+| copies | the reviver's FogResistance / shroud time (`50749714…`), BodyHeat (`13197077…`) and Oxygen (`ca75e932…`) set on the target |
+| event | `SendRevivedPlayerEvent(target, reviver)`, then `dself` |
+
+**Thread:** Impact programs run in the game's `impact_simulation` ECS program (events_out `RevivedPlayerEvent`;
+update `0x19afd0` on 27410843), on the server's simulation step: the tick thread Kiln's managed side runs on. The death
+program (`death`, above) clears the Dead bit at its next run because Health > 0, so the player is back a step later
+(RESPAWNED). `RevivedPlayerEvent` is 8 bytes, `targetEntityId` +0, `sourceEntityId` +4 (reflection, all 6 client and 5
+server type dumps); no game program on the server or client walks its queue (`player_control_not_predicted` lists it
+among its events_in and walks only `DeclinedInteraction`), so the event has no game-side outcome of its own: the
+outcome is the attribute writes.
+
+**Kiln's revive** (`managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp`, GUID `6b696c6e-7265-7669-8000-000000000001`)
+is the same outcome with no hold and no Interaction lock: run with `Abilities.RunProgram` at the target, configs Target,
+Reviver, Share (in place of Revive_Healing) and CopyReviver; `isInState(Dead, Target)`, Health < 1, then the same
+`fetchAttribute`/`mul`/`setAttribute` (at least 1 health), the copies when a reviver is in the world, and
+`SendRevivedPlayerEvent(Target, Reviver)`. It reports Done/Revived in two bool variables Kiln reads from the instance.
+The natives it calls (`isInState`, `fetchAttribute`, `mul`, `setAttribute`, `SendRevivedPlayerEvent`) are in the
+native tables of servers 26430253, 27054986, 27094742, 27235125, 27410843 and clients 26430625, 27054636, 27063612,
+27093864, 27234833, 27410447 with the same argument counts (checked statically; no binaries here for server 26404334
+and client 26404966). A native that does not resolve makes kiln.abilities refuse the program at registration: the
+result says why, nothing runs.
+
+**The race with a give-up.** The respawn (the Respawn input and its action sequence) was not pinned to a function. What
+is certain: both outcomes end in the same place (Health >= 1, then `death` clears the Dead bit). Kiln's program checks
+Dead and Health < 1 at the step it runs, inside `impact_simulation`, so a respawn that set health first makes it stand
+down (result "not downed", no event), and two revives in one step write once. When Kiln's revive runs first, the
+player is back with the share; whether a respawn input already queued in that step still moves them to the altar is
+not known statically (lab).
+
+**Events.** kiln.combat reads `RevivedPlayerEvent` with its own SYSTEM program `kiln_combat_revives` (events_in, the same
+queue layout as `EntityDiedEvent` above; the record's size and offsets from reflection) and reports `KILN_COMBAT_REVIVED`
+in Pre. A give-up is the downed state clearing with no revive for that player within 12 listener calls
+(`PlayerGaveUpEvent`); the two reports reach Pre from different places in the step, so either may come first.
+
 ## God mode
 Hits: dropped in the applyHitToEntity detour (live `blocked 1`, also for a held game hit). Other losses (fall damage
 writes Health directly in #390, after `death` #38 in the same step): restored in the next Pre, before the next death

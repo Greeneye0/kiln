@@ -1,12 +1,5 @@
 # Players (Kiln.Players): part 2 of 2
 
-## PlayerKickedEvent `0.2.2` — Kiln kicked a player: `Players.Kick`, a ban, or a `PlayerLoginEvent` handler that refused.
-- `Banned { get; } -> bool` — True when Kiln's ban list refused the connection.
-- `By { get; } -> string?` — The mod that kicked; null for Kiln (a ban, a login refusal) or the console.
-- `Name { get; } -> string` — The player's name, "" when unknown.
-- `Player { get; } -> PlayerRef` — The player (Steam id 0 when the connection named only an account).
-- `Reason { get; } -> string` — What the player was told.
-
 ## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
 - `Player { get; } -> Player` — The player who left, as they were last seen in game.
 - `Sequence { get; } -> ulong` — kiln.players' running event number.
@@ -56,6 +49,14 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `Request { get; } -> ulong` — The Kiln request (`ProgressionResult.Request`).
 - `What { get; } -> string` — `Experience` or `SkillPoints`.
 
+## PlayerReviveResult `upcoming` — Outcome of `Players.Revive`.
+- `DisplayName { get; } -> string` — In words, never null or empty: "Revived" or "Not revived".
+- `Health { get; } -> int` — The player's health when the result was read (-1 when it could not be read).
+- `HealthMax { get; } -> int` — The player's maximum health when the result was read (-1 when it could not be read).
+- `Ok { get; } -> bool` — True when the game's revive outcome ran on the player: its Health was set and RevivedPlayerEvent sent.
+- `Player { get; } -> EntityId` — The player that was to be revived.
+- `Reason { get; } -> string?` — Why the player was not revived; null when `PlayerReviveResult.Ok`.
+
 ## Players — Who is on the server (kiln.players).
 - `static AimPoint(EntityId player, double maxRange = 50) -> AimTarget?` `0.2.56` — Where `player` aims, including the ground ring and creatures or other players in the way.
 - `static All { get; } -> IReadOnlyList<Player>` — Players in game, in slot order.
@@ -70,6 +71,7 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `static FindPerson(PlayerRef person) -> Player?` `0.2.2` — The person `person` as a player in game now (their current session, whatever slot it has), or null while they are...
 - `static GroundAimPoint(EntityId player, double maxRange = 50) -> AimTarget?` `0.2.57` — Where a player aims for placement, ignoring creatures and other players.
 - `static InGameplayAvailable { get; } -> bool` `0.2.45` — True when kiln.players reads each in-game player's ready flag (`Player.IsInGameplay`): the capability row...
+- `static IsDowned(EntityId player) -> bool` `upcoming` — True when the player is downed now: the game marked them Dead (`PlayerStateId.Dead`) and they wait for a friend's...
 - `static IsInvisible(EntityId player) -> bool` `0.2.56` — The player is held invisible now (`Players.SetInvisible` of any mod, or a status).
 - `static IsPlayer(EntityId entity) -> bool` — True if the entity is a player in game.
 - `static Joined -> Action<Player>` — A player logged in (their entity exists).
@@ -81,6 +83,8 @@ enum: None, KickBan, AccessInventories, EditBase, EditWorld, ExtendBase, Receive
 - `static PositionOf(EntityId entity) -> WorldPosition?` — The player's position now (tick thread) or at the last step (other threads); null if the entity is not a player in...
 - `static PreferredRespawnAltar() -> RespawnAltar?` `0.2.61` — The world's preferred spawn altar (since 0.2.0-dev.33.3): the Flame Altar the altar menu's "Set as preferred spawn...
 - `static RespawnPointOf(EntityId player) -> RespawnPoint?` `0.2.56` — Where `player` respawns (since 0.2.0-dev.32.37): the respawn point the game keeps for the character (a Flame Altar...
+- `static Revive(EntityId player, float healthShare, EntityId reviver = default(EntityId)) -> Task<PlayerReviveResult>` `upcoming` — Revives a downed player: the game's own revive outcome, as when a friend has finished holding revive, with no hold...
+- `const ReviveCapability = "players.revive" -> string` `upcoming` — The row of `Players.Revive`: Kiln's revive program can run (reported by Kiln.Abilities).
 - `static SetInvisible(EntityId player, bool invisible) -> void` `0.2.56` — Makes `player` invisible to everyone, or visible again (since 0.2.0-dev.32.37): the game's own invisibility, so...
 - `static SetRespawnAltar(EntityId player, EntityId altar) -> Task<RespawnChoiceResult>` `0.2.61` — Makes `altar` the world's preferred spawn altar on behalf of `player`, as the altar menu's "Set as preferred spawn...
 - `static Source { get; } -> PlayerSource` — Where the data comes from on this build.

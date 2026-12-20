@@ -177,6 +177,7 @@ enum: Game, Kiln, Other
 - `Regeneration { get; init; } -> bool` — Natural regeneration reaches `EntityHealEvent`.
 - `RegenSeen { get; init; } -> ulong` — Natural regeneration events kiln.combat saw (see `EntityHealEvent`).
 - `RepeatHits { get; init; } -> ulong` — Held hits not reported because they repeat an impact on a target that the engine skips.
+- `Revives { get; init; } -> bool` `upcoming` — The game's revives are read on this build: `PlayerRevivedEvent` and `PlayerGaveUpEvent` are posted (since...
 
 ## CostEvent `0.2.56` — One usage cost as the game reads it (`Combat.OnCost`): who pays, from which pool, the game's amount, and the `CostEvent.Amount` the game pays or checks.
 - `Amount { get; set; } -> int` — What the game pays or checks: starts at `CostEvent.GameAmount`, or at what the handler before this one left.
@@ -556,6 +557,25 @@ enum: Value, Base, Multiplier, Adder
 - `Target { get; } -> EntityId` — The entity whose health changes (a creature, not its weakspot).
 - `WeaponCategory { get; } -> byte` — The engine's weapon category of the hit, as the raw number the game uses.
 
+## PlayerDownedEvent `upcoming` — A player went down (since 0.2.0-dev.33.23): the game marked them Dead.
+- `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): the player, the killer or the source.
+- `Killer { get; } -> EntityId` — Root attacker of the killing blow when it was a hit Kiln saw; None otherwise (a fall, drowning, the shroud...
+- `Origin { get; } -> CombatOrigin` — Game/Kiln: the killing blow was a hit of that origin; Other: no hit.
+- `Player { get; } -> EntityId` — The player that went down.
+- `Position { get; } -> WorldPosition` — Where the player went down (metres).
+- `Source { get; } -> EntityId` — The killing blow's direct source (weapon, projectile).
+- `Step { get; } -> ulong` — The sim step the death was reported for.
+
+## PlayerGaveUpEvent `upcoming` — A downed player came back without a revive (since 0.2.0-dev.33.23): they gave up and respawned (at a flame altar or bed), the only way back in a world of one.
+- `DownedStep { get; } -> ulong` — The sim step the player went down.
+- `Health { get; } -> int` — The player's health when they were back (-1 unknown).
+- `HealthMax { get; } -> int` — The player's maximum health (-1 unknown).
+- `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): the player.
+- `Player { get; } -> EntityId` — The player.
+- `Position { get; } -> WorldPosition` — Where the player was when they were back (metres): the respawn point.
+- `Step { get; } -> ulong` — The sim step the player was back.
+- `const WindowSteps = 12 -> int` — The steps Kiln waits after a downed player is back for a revive that would make it a revive.
+
 ## PlayerHostility `0.2.30` — Which players' attacks can hit which players.
 - `static Available { get; } -> bool` — The wraps are in (capability `combat.pvp`).
 - `static Clear() -> void` — Withdraws every group and pair of this mod.
@@ -583,6 +603,15 @@ enum: Value, Base, Multiplier, Adder
 - `Player { get; } -> EntityId` — The player that is alive again.
 - `Position { get; } -> WorldPosition` — Where the player is (metres).
 - `Step { get; } -> ulong` — The sim step the respawn was reported for.
+
+## PlayerRevivedEvent `upcoming` — A downed player was revived (since 0.2.0-dev.33.23): the game's RevivedPlayerEvent, which its revive sends when a friend has finished holding revive, and Kiln's...
+- `Health { get; } -> int` — The player's health when the revive was reported (-1 unknown).
+- `HealthMax { get; } -> int` — The player's maximum health (-1 unknown).
+- `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): the player or the reviver.
+- `Player { get; } -> EntityId` — The revived player.
+- `Position { get; } -> WorldPosition` — Where the player is (metres).
+- `Reviver { get; } -> EntityId` — Who revived them: the friend who held revive, the reviver a mod named; None for a revive without one.
+- `Step { get; } -> ulong` — The sim step the revive was reported for.
 
 ## RegenEvent `0.2.56` — One step of a pool's regeneration (`Combat.OnRegen`): whose pool, the game's rate now, and the `RegenEvent.Rate` the game applies.
 - `DeltaSeconds { get; } -> float` — The step's length in seconds (the game multiplies `RegenEvent.Rate` by it).

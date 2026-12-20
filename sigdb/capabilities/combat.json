@@ -349,6 +349,40 @@
         ]
       }
     },
+    "combat.revives": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Combat",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "combat.deaths"
+        ],
+        "capabilities": [
+          "kiln.combat",
+          "kiln.world"
+        ],
+        "layouts": [
+          "keen::ecs::RevivedPlayerEvent@size",
+          "keen::ecs::RevivedPlayerEvent.targetEntityId",
+          "keen::ecs::RevivedPlayerEvent.sourceEntityId"
+        ]
+      },
+      "api": [
+        "PlayerRevivedEvent",
+        "PlayerGaveUpEvent",
+        "CombatStatus.Revives"
+      ],
+      "evidence": [
+        "native/services/combat/combat.cpp:3874-3910",
+        "managed/services/Kiln.Combat/CombatCapabilities.cs:82-92"
+      ],
+      "confidence": "checked",
+      "note": "kiln.combat's program kiln_combat_revives reads the game's RevivedPlayerEvent queue (events in, the combat.deaths queue layout; the record's size and ids from kiln.types); reads only. Off: no PlayerRevivedEvent or PlayerGaveUpEvent (PlayerDownedEvent stays)"
+    },
     "combat.falls": {
       "kind": "sigdb-feature",
       "sides": [

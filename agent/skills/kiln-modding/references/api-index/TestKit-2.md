@@ -158,6 +158,7 @@
 - `Hits { get; } -> IReadOnlyList<TestKit.FakeHit>` — Every hit, mods' and the game's, in the order they were dealt.
 - `HitWithImpact(EntityId target, int amount, EntityId attacker, EntityId source, uint impactId) -> ulong` `0.2.51` — The game deals a hit with an explicit impact id (for matching gem and ability impacts in tests).
 - `Respawn(EntityId entity, int health) -> void` — A dead player (or creature) is alive again with `health`: `PlayerRespawnEvent` at the next step.
+- `Revive(EntityId player, int health, EntityId reviver = default(EntityId)) -> void` `upcoming` — The game's revive of a dead player, as when a friend has finished holding revive (since 0.2.0-dev.33.23): `health`...
 - `SetHealth(EntityId entity, int current, int max) -> void` — Gives an entity health, as the game's Health component holds it (no event).
 
 ## TestKit.HarnessComponentChanges `0.2.4` — The fake kiln.component_changes of a harness (`KilnHarness.ComponentChanges`): Kiln.World's own consumer of `ComponentChanges.Watch` runs on it.
