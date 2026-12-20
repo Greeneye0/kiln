@@ -430,7 +430,8 @@ work folder went and the release built again from nothing. Two things prevent th
 **The preflight.** Everything that can stop a release and needs no build of the release runs first, before the export
 and any compile, with the same messages as before: the roadmap entry (`roadmap.py check`), the release notes (`--notes
 FILE` must exist and not be empty; a first line other than `# Kiln <name>` and a missing `--notes` while
-`docs/kiln/release-notes/<version>.md` exists are warnings), `VERSION` in the commit, the API gate and
+`docs/kiln/release-notes/<version>.md` exists are warnings), `VERSION` in the commit, for a stable release the release
+before it with its SDK and its registries ("A stable release and the release before it" below), the API gate and
 `KILN_API_BASELINE`, the agent API index, and the doc gate: the managed projects with a `PublicAPI.Shipped.txt` (the
 SDK's assemblies) are built for their XML docs as `pack.sh` builds them, in `<work>/preflight` from an export of their
 own, then `tools/docs-site/build.sh --gate-only` with `KILN_DOCS_STRICT=1` judges them (about two minutes). The
@@ -485,7 +486,8 @@ changes a stage's files besides its inputs: the version and name, build id, chan
 Authenticode settings' digest (never their contents), and `tooling`: `commit` when the checkout's `tools/release` is
 the commit's, else a digest of the difference (the release scripts run from the checkout, not the export). Unset and
 explicitly empty environment values are distinct. The SDK's key adds a digest of `KILN_API_BASELINE`, so replacing a
-baseline at the same path reruns the compatibility gate. The folder's key adds `--out`, the notes' digest, the feed's
+baseline at the same path reruns the compatibility gate (for a stable release that is the checked copy, which every run
+makes anew from the baseline it is given). The folder's key adds `--out`, the notes' digest, the feed's
 address, and digests of the MCP bundle's external wiki pages and known problems. Input roots that are symlinks are
 resolved before hashing their contents. `KILN_BUILD_REMOTE*` is not in it: kiln-win1 builds the same files. While a
 stage runs it has `<stage>.started`; a failure through `die` turns it into
@@ -536,7 +538,8 @@ again and a reused one keeps its signature, which still matches its bytes; the u
 stage, so for every commit.
 
 **Always run** (not stamped: cheap, or the check is the point): the preflight's gates (the agent API index and the doc
-gate are reused only for the very commit that passed them, stamps `api-index` and `preflight-docs`), the environment
+gate are reused only for the very commit that passed them, stamps `api-index` and `preflight-docs`; a stable release's
+comparison with the release before it runs on every run, `--resume` too), the environment
 and the pinned downloads, the Linux build image (Docker's cache makes it a second), `bun install` and `npm ci`, the
 pinned Python's check, the stage/bundle gate, the sample projects' output folders, the name check, the Nexus dry run.
 The API record's promote runs once per commit (stamp `api-record`): a resumed run after it says so and does not run it
@@ -553,6 +556,42 @@ When a stage reads a new path (a new `include_str!`, a new folder stage.sh packs
 Tests: `python3 -I tools/release/test_resume.py` (the stamps, half-written and damaged outputs, the plan with a scratch
 git repository's changed paths, the export sync, the preflight's place before any compile, release.sh's stage glue and
 its new options' first checks; nothing is built).
+
+### A stable release and the release before it
+A 0.x release that has nothing to compare with goes on with a warning: no previous `v*` tag means no API gate, an unset
+`KILN_API_BASELINE` means no API compat gate, and the registries are compared with whatever `git describe` finds, or
+with nothing. A stable release must not ship like that. It is a full build (not `--worktree`, `--beta` or
+`--launcher-only`, which ship no SDK) of a commit that ships the stable mod API (the API gate's 1.0 rule applies to it:
+`apigate.py rule_for`) or of a 1.x or later version. For it the preflight (`tools/release/lib/release_guard.py`) refuses
+the build, before anything is compiled, unless it can compare the release with the one right before it:
+
+- **The release tags.** `git fetch --tags origin` must succeed (a 0.x release only warns): a runner's or a fresh
+  clone's short history may lack the newest release tag.
+- **The release before it.** The release tag (`apihistory.release_tags`: `vX.Y.Z`, `vX.Y.Z-dev.N[.M]`; a test build's
+  `v<version>-beta.<n>` never) with the highest version below this one (`apihistory.release_key`), which must be in the
+  selected commit's history (`--commit`, not the checkout) and be another commit. The API gate needs its mod API and the
+  registry check its `schema/registry/ids.lock.json`. `git describe`'s nearest tag is only compared with it: when it
+  differs the release says so and uses the newest one. The first stable release (1.0.0) is compared with the last 0.x
+  release, as any other release is with the one before it.
+- **Its SDK.** `KILN_API_BASELINE` set to that release's `Kiln.Api.<its version>.nupkg` (`sdk/` of its release folder),
+  or that package unzipped (its top folder holds `Kiln.Api.nuspec`; NuGet's packages-folder copy also works). It is
+  copied first, regular files only, to `<work>/preflight/release-guard/api-baseline/`, and the copy is what is checked
+  and what `pack.sh` reads: the input changing at the same path during the build changes nothing, and the SDK stage's
+  digest (above) is the copy's. Checked: a readable package, nuspec id `Kiln.Api` and the release's version, one
+  `lib/<framework>/Kiln.Api.dll` and every other `Kiln.*.dll` in `kiln/lib/`, each a nonempty assembly stamped with that
+  version, `Kiln.Api.dll` holding the release's mod API, and every reference assembly the release's tree builds (pack.sh's
+  list: Kiln.Api, Kiln.Testing, Kiln.Game, `managed/services/*`). A package in a release folder is checked against that
+  folder's `SHA256SUMS` too; when the sums confirm it, an assembly that release did not ship is a note, otherwise a
+  refusal. A refused copy is removed.
+- **Its registries.** The selected commit's own `tools/registrygen/registrygen.py --check --baseline-dir`, run on
+  release.sh's export of the commit (`export_tree`) against the release's `schema/registry` (exported from its resolved
+  commit), never on the checkout, `git describe` or `KILN_REGISTRY_BASELINE[_DIR]`.
+
+Then the API gate and the default notes start at that release, and `pack.sh` compares the SDK with the checked copy.
+Every problem is named at once. A `--resume` runs all of it again: a baseline that is gone, unset or changed is refused
+or checked anew, and a changed one rebuilds the SDK stage. The 0.x rules, the test builds and `--launcher-only` are
+unchanged. Tests: `python3 -I tools/release/test_release_guard.py` (scratch repositories, made-up packages stamped like
+the real ones, a stand-in registrygen, and release.sh `--preflight-only` with a local origin; nothing is built).
 
 ## Linux builds (the Ubuntu 22.04 container)
 Every Linux ELF file of a release (the launcher's AppImage, deb and rpm, `kilnctl`, `kiln`) is compiled and bundled
@@ -678,7 +717,9 @@ Each release:
 1. Commit and push the release commit (`main`). For a stable release, `VERSION` is `X.Y.Z-dev`.
 2. `V=$(tools/release/version.sh dev)` (or `stable`).
 3. `tools/release/release.sh $V --notes docs/kiln/release-notes/$V.md --preflight-only` (a few minutes: the roadmap,
-   the notes, the API gate, the agent API index and the doc gate, nothing built), then the same without
+   the notes, the API gate, the agent API index and the doc gate, nothing built; for a stable release
+   `KILN_API_BASELINE=<the last release folder>/sdk/Kiln.Api.<its version>.nupkg` is required: "A stable release and
+   the release before it"), then the same without
    `--preflight-only` → `~/Kiln-release/kiln-$V/`. All checks must say PASS. Read README.txt and RELEASE-NOTES.md, try
    the AppImage and the setup. When the build stops (a failure, a crash), fix what it says, commit if the fix is in the
    repository, and run the same command with `--resume`: it reuses what is done ("The preflight, and resuming a
