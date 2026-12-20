@@ -1252,6 +1252,73 @@ void short_windows() {
     }
 }
 
+// A partial pass always starting on the last step of a version gets turns but never a result.
+// Every watch here can finish on its own at each version, although all three cannot fit together.
+void mixed_windows() {
+    constexpr auto budget = local::kBudget;
+    for (uint32_t width : {2u, 3u, 5u}) {
+        local::Book b;
+        Game g;
+        auto qs = many((width - 1) * budget + 1);
+        uint64_t small = 0, big = 0, full = 0;
+        CHECK(b.add(1, qs.data(), 1, 0, &small) == KILN_OK);
+        CHECK(b.add(2, qs.data(), qs.size(), 0, &big) == KILN_OK);
+        CHECK(b.add(3, qs.data(), budget, 0, &full) == KILN_OK);
+        for (uint32_t v = 1; v <= 24; ++v) {
+            g.met_below = v & 1 ? 0x10000 : 0;
+            for (uint32_t i = 0; i < width; ++i) step(b, g, in_world(v));
+        }
+        for (auto id : {small, big, full}) {
+            std::vector<uint8_t> states;
+            auto info = info_of(b, id, &states);
+            CHECK(info.passes > 1 && info.knowledge_version >= 20);
+            CHECK(states == all(info.count, info.knowledge_version & 1 ? KILN_KNOW_LOCAL_MET : KILN_KNOW_LOCAL_UNMET));
+        }
+    }
+}
+
+// A crowd of tiny watches fits in the final slice. They should not each take the first
+// step of a separate version while the same longer read keeps restarting.
+void busy_windows() {
+    local::Book b;
+    Game g;
+    auto qs = many(local::kBudget + 1);
+    std::vector<uint64_t> small(128);
+    for (auto& id : small) CHECK(b.add(1, qs.data(), 1, 0, &id) == KILN_OK);
+    uint64_t big = 0;
+    CHECK(b.add(2, qs.data(), qs.size(), 0, &big) == KILN_OK);
+    for (uint32_t v = 1; v <= 8; ++v) {
+        step(b, g, in_world(v));
+        step(b, g, in_world(v));
+    }
+    CHECK(info_of(b, big).passes > 1 && info_of(b, big).knowledge_version >= 7);
+    for (auto id : small) CHECK(info_of(b, id).knowledge_version >= 7);
+}
+
+// A changing version can prevent a long read. Once it settles, even a mod replacing an entire
+// budget of other work every step must not keep a persistent watch from finishing.
+void stable_under_load() {
+    local::Book b;
+    Game g;
+    auto qs = many(local::kMaxQueriesTotal + 1);
+    uint64_t big = 0, small = 0, transient = 0;
+    CHECK(b.add(1, qs.data(), qs.size(), 0, &big) == KILN_OK);
+    CHECK(b.add(2, qs.data(), 12, 0, &small) == KILN_OK);
+    auto tick = [&](uint32_t version) {
+        if (transient) CHECK(b.remove(transient) == KILN_OK);
+        CHECK(b.add(3, qs.data(), local::kBudget, 0, &transient) == KILN_OK);
+        step(b, g, in_world(version));
+    };
+    for (uint32_t v = 1; v <= 30; ++v) tick(v);
+    CHECK(!info_of(b, big).passes && info_of(b, small).knowledge_version >= 27);
+    g.met_below = 0x10000;
+    for (int i = 0; i < 40; ++i) tick(31);
+    std::vector<uint8_t> states;
+    auto info = info_of(b, big, &states);
+    CHECK(info.passes == 1 && info.knowledge_version == 31 && states == all(qs.size(), KILN_KNOW_LOCAL_MET));
+    CHECK(info_of(b, small).knowledge_version == 31);
+}
+
 // Use a second independent sample, as the real Post does. Recheck every result in the batch before
 // publishing any of it, including when the getter faults or a world changes during that second sample.
 void confirmation() {
@@ -1361,6 +1428,82 @@ void post_reentry() {
     CHECK(c.samples == 3 && c.calls == local::kBudget);
 }
 
+// Both entry points share one budget. A pre-sampled frame arriving during the initial getter
+// may invalidate the outer frame, but cannot run a second batch of queries.
+void nested_sample() {
+    struct Client : Game {
+        uint32_t samples = 0;
+        static local::Frame sample(void* user) {
+            auto& c = *static_cast<Client*>(user);
+            auto f = in_world(1);
+            if (++c.samples == 1) c.book->step(f, &eval, user);
+            return f;
+        }
+    };
+    local::Book b;
+    Client c;
+    c.book = &b;
+    auto qs = many(local::kBudget + 1);
+    uint64_t id = 0;
+    CHECK(b.add(1, qs.data(), qs.size(), 0, &id) == KILN_OK);
+    b.post(&Client::sample, &eval, &c);
+    CHECK(c.samples == 2 && c.calls == local::kBudget && !info_of(b, id).passes);
+    c.on_call_at = c.calls + 1;
+    c.on_call = [&] { b.post(&Client::sample, &eval, &c); };
+    CHECK(step(b, c, in_world(1)) == 1 && c.samples == 2 && info_of(b, id).passes == 1);
+}
+
+// If a getter is already in progress, its old sample must not undo a stop or a newer
+// observation before the evaluator even starts. No session has been heard at first use.
+void stale_first_sample() {
+    struct Client : Game {
+        bool stop = false;
+        uint32_t samples = 0;
+        static local::Frame sample(void* user) {
+            auto& c = *static_cast<Client*>(user);
+            if (++c.samples == 1) {
+                if (c.stop) c.book->world_stopped();
+                else c.book->step(in_world(2, 0x4001), &eval, user);
+            }
+            return in_world(1);
+        }
+    };
+    for (bool stop : {true, false}) {
+        local::Book b;
+        Client c;
+        c.book = &b;
+        c.stop = stop;
+        uint64_t id = 0;
+        auto one = q(1);
+        CHECK(b.add(1, &one, 1, 0, &id) == KILN_OK);
+        b.post(&Client::sample, &eval, &c);
+        CHECK(c.calls == 0 && c.samples == 1);
+        CHECK(info_of(b, id).status == (stop ? KILN_KNOW_LOCAL_NO_WORLD : KILN_KNOW_LOCAL_READING));
+        if (stop) CHECK(step(b, c, in_world(1)) == 0);  // no new session yet
+        b.world_started(1);
+        CHECK(step(b, c, in_world(2, 0x4001, 1)) == 1 && info_of(b, id).passes == 1);
+    }
+}
+
+// Two confirmed windows can be separated by a change during evaluation and a second change
+// before the next step. The intervening version never had a usable step.
+void interrupted_windows() {
+    local::Book b;
+    Game g;
+    auto qs = many(2 * local::kBudget + 1);
+    uint64_t a = 0, c = 0;
+    CHECK(b.add(1, qs.data(), qs.size(), 0, &a) == KILN_OK);
+    CHECK(b.add(2, qs.data(), qs.size(), 0, &c) == KILN_OK);
+    for (uint32_t version = 1; version < 25; version += 2) {
+        auto f = in_world(version);
+        for (int i = 0; i < 3; ++i) step(b, g, f);
+        g.on_call_at = g.calls + 1;
+        g.on_call = [&] { ++f.version; };
+        step(b, g, f);
+    }
+    CHECK(info_of(b, a).passes > 1 && info_of(b, c).passes > 1);
+}
+
 struct Test {
     const char* name;
     void (*run)();
@@ -1398,14 +1541,21 @@ const Test kTests[] = {
     {"evaluator_exception", evaluator_exception},
     {"idle_work", idle_work},
     {"short_windows", short_windows},
+    {"mixed_windows", mixed_windows},
+    {"busy_windows", busy_windows},
+    {"stable_under_load", stable_under_load},
     {"confirmation", confirmation},
     {"lifetime_and_forget", lifetime_and_forget},
     {"post_reentry", post_reentry},
+    {"nested_sample", nested_sample},
+    {"stale_first_sample", stale_first_sample},
+    {"interrupted_windows", interrupted_windows},
 };
 
 }  // namespace
 
 int main(int argc, char** argv) {
+    static_assert(local::kBudget == 4096, "the shared journal budget is 4096 evaluations per client step");
     static_assert(sizeof(KilnKnowledgeLocalInfo) == 40, "KilnKnowledgeLocalInfo is 40 bytes");
     unsigned groups = 0;
     for (const Test& t : kTests) {

@@ -2884,8 +2884,17 @@ void report_share_rows() {
 KilnResult KILN_CALL t_local_watch(KilnOwner owner, const KilnKnowledgeQuery* queries, uint32_t count, uint32_t mode,
                                    uint64_t* out_id) {
     if (out_id) *out_id = 0;
-    if (owner && share_owner_check(owner) == KILN_ERR_REVOKED) return KILN_ERR_REVOKED;
-    return local_watch(owner, queries, count, mode, out_id);
+    try {
+        if (owner) {
+            const auto rc = share_owner_check(owner);
+            if (rc == KILN_ERR_REVOKED) return rc;
+            // Without the observer or a confirmed live owner we cannot end this watch at unload.
+            if (rc != KILN_OK) return KILN_ERR_INTERNAL;
+        }
+        return local_watch(owner, queries, count, mode, out_id);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
 }
 
 const KilnKnowledgeApi kTable = {

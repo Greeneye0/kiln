@@ -12,3 +12,13 @@ ASAN_OPTIONS=detect_leaks=1 "$out/local_journal_test"
 ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread \
     -I"$here/.." -I"$here/../../../core/abi" "$here/local_journal_test.cpp" -o "$out/local_journal_test_tsan"
 "$out/local_journal_test_tsan"
+
+# Link the journal entry point from the service table with the real book. Keep only the paths used
+# here so unrelated game services need no stubs. Each process gets a fresh retirement subscription.
+${CXX:-g++} -std=c++23 -O1 -pthread -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers \
+    -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -I"$here/host" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    -I"$here/../../../third_party/safetyhook" "$here/local_journal_owner_test.cpp" "$here/../local_journal.cpp" \
+    -o "$out/local_journal_owner_test"
+"$out/local_journal_owner_test"
+"$out/local_journal_owner_test" failed-subscription

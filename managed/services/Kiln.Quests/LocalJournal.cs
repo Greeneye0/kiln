@@ -197,8 +197,8 @@ public static unsafe class LocalJournal
     /// pages use <see cref="KnowledgeMode.Shared"/> and its player quests use <see cref="KnowledgeMode.Personal"/>.
     /// Throws <see cref="ArgumentException"/> for no queries, an id of 0 or a
     /// type / comparison none of the enums' names (or, from an older kiln.knowledge, more than <see cref="MaxQueries"/>
-    /// queries); <see cref="InvalidOperationException"/> when the mod is unloading, kiln.knowledge has no memory for the
-    /// copy, or an older kiln.knowledge refuses (64 watches per mod, 65536 queries for all mods);
+    /// queries); <see cref="InvalidOperationException"/> when the mod is unloading, kiln.knowledge cannot allocate the
+    /// watch or track mod unloads, or an older kiln.knowledge refuses (64 watches per mod, 65536 queries for all mods);
     /// <see cref="KilnUnavailableException"/> when kiln.knowledge is missing, older than 0.2.0-dev.33.17, or its reads
     /// faulted. The watch belongs to the calling mod also when called from the mod's own thread or task, so it ends when
     /// that mod unloads.</summary>
@@ -246,7 +246,7 @@ public static unsafe class LocalJournal
             KnowledgeNative.BufferTooSmall => throw new InvalidOperationException($"LocalJournal.Watch: {name}: an older " +
                 "kiln.knowledge holds at most 64 watches per mod and 65536 queries for all mods; dispose watches no longer needed"),
             KnowledgeNative.Internal => throw new InvalidOperationException($"LocalJournal.Watch: {name}: kiln.knowledge " +
-                $"could not copy its {list.Length} queries (out of memory)"),
+                $"could not register its {list.Length} queries (out of memory or unable to track mod unloads)"),
             KnowledgeNative.Revoked => throw new InvalidOperationException($"LocalJournal.Watch: {name}: the mod is unloading"),
             _ => throw ServiceCaps.Unavailable(QuestsCaps.Service,
                 $"LocalJournal.Watch: {name}: the client's journal reads are off ({KnowledgeNative.Code(rc)}): the game's " +

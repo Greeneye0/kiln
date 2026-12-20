@@ -317,10 +317,12 @@ public sealed unsafe class LocalJournalTests
         Assert.Equal((uint)LocalJournal.MaxQueries + 1, _lastCount);
         Assert.Contains("older kiln.knowledge", m);
         Assert.Contains("4096", m);
-        // kiln.knowledge could not copy the queries (out of memory): not mistaken for an earlier fault
+        // INTERNAL can also mean the native side could not register for mod unloads.
         Reset(watchRc: KnowledgeNative.Internal);
         e = With(Full, () => Record.Exception(() => LocalJournal.Watch(Lore)));
-        Assert.Contains("out of memory", Assert.IsType<InvalidOperationException>(e).Message);
+        m = Assert.IsType<InvalidOperationException>(e).Message;
+        Assert.Contains("out of memory", m);
+        Assert.Contains("mod unload", m);
         Assert.Empty(_live);
     }
 }

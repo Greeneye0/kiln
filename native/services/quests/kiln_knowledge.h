@@ -804,9 +804,9 @@ typedef struct KilnKnowledgeApi {
      *   knowledge version. All watches share 4096 query evaluations per client step. Larger watches take several
      *   steps. Repeated version changes can leave a watch READING indefinitely, or READY with the last complete
      *   pass and its older knowledge_version. A query the game cannot answer
-     *   (its error byte) reads UNKNOWN. INVALID_ARGUMENT: a bad query, count 0 or mode; INTERNAL: no memory for the
-     *   copy; UNAVAILABLE: the evaluator faulted (a watch on a dedicated server or a build without the symbols is
-     *   accepted and reads OFF, so a mod can tell why); REVOKED: the owner is unloading or unloaded. An owner's
+     *   (its error byte) reads UNKNOWN. INVALID_ARGUMENT: a bad query, count 0 or mode. INTERNAL: watch allocation
+     *   or owner tracking failed. UNAVAILABLE: the evaluator faulted. A watch on a dedicated server or a build
+     *   without the symbols is accepted and reads OFF. REVOKED: the owner is unloading or unloaded. An owner's
      *   watches end when it unloads. An older kiln.knowledge (since 0.2.0-dev.33.17) refused more than 4096 queries a
      *   watch (INVALID_ARGUMENT) and an owner's 65th watch or a query past 65536 in all (BUFFER_TOO_SMALL).
      * local_read: copies the states (one byte each, KILN_KNOW_LOCAL_UNKNOWN / UNMET / MET, in the watch's order) and

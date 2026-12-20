@@ -63,6 +63,8 @@ struct Frame {
     uint32_t session = 0;                         // its KilnWorldEvent.session (STARTED), 0 when not heard
     bool version_ok = false;                      // the version getter answered
     uint32_t version = 0;                         // the copy's version
+
+    bool operator==(const Frame&) const = default;
 };
 
 // One evaluation: KILN_KNOW_LOCAL_UNKNOWN / UNMET / MET, or kFault when the game faulted.
@@ -108,7 +110,9 @@ public:
             auto pos = ix.turns.insert(ix.ready, w);
             try {
                 ix.by_id.emplace(w->id, pos);
+                w->first_turn = ix.first_turns.insert(ix.first_turns.end(), pos);
             } catch (...) {
+                ix.by_id.erase(w->id);
                 ix.turns.erase(pos);
                 throw;
             }
@@ -213,37 +217,55 @@ public:
         off_locked(why);
     }
 
-    // Guard the entire Post, including the first getter. A callback from the getter itself must not recursively
-    // enter the game. Lifecycle notifications still invalidate immediately, and the final sample checks for changes.
     void post(Sample sample, Eval eval, void* user) {
-        if (idle() || faulted() || posting_.exchange(true, std::memory_order_acq_rel)) return;
-        try {
-            step(sample(user), eval, user, sample);
-        } catch (...) {
-            set_off(KILN_KNOW_LOCAL_WHY_FAULTED);
-        }
-        posting_.store(false, std::memory_order_release);
+        if (!idle() && !faulted()) run(nullptr, eval, user, sample);
     }
 
-    // An already sampled nested frame can invalidate this read but cannot spend a second budget. In the
-    // absence of a getter, the supplied frame itself is the source for the second sample.
+    // Without a getter, the supplied frame itself is the source for the second sample.
     void step(const Frame& source, Eval eval, void* user, Sample sample = nullptr) {
-        const Frame f = source;
-        std::vector<Job> jobs;
-        uint64_t epoch;
-        try {
-            std::lock_guard lk(mu_);
-            if (!observe(f) || stepping_ || !index_ || index_->turns.begin() == index_->ready) return;
-            epoch = pass_epoch_.load();
-            plan(jobs, epoch);
-            stepping_ = true;
-        } catch (...) {
-            return;  // unable to allocate the job list; leave the queue intact for the next step
+        run(&source, eval, user, sample);
+    }
+
+    static bool valid(const KilnKnowledgeQuery& q) {
+        return q.id != 0 && q.compare <= KILN_KNOW_CMP_EQUALS && q.type <= KILN_KNOW_Q_FLAG;
+    }
+
+private:
+    // Share one guard from the initial getter through publication. An already sampled nested frame can
+    // invalidate this read, but neither entry point can call back into the game or spend another budget.
+    void run(const Frame* source, Eval eval, void* user, Sample sample) {
+        if (stepping_.exchange(true, std::memory_order_acq_rel)) {
+            if (source) {
+                std::lock_guard lk(mu_);
+                observe(*source);
+            }
+            return;
         }
         struct Done {
             std::atomic<bool>& stepping;
             ~Done() { stepping.store(false, std::memory_order_release); }
         } done{stepping_};
+        const uint64_t before_sample = pass_epoch_.load();
+        Frame f;
+        try {
+            f = source ? *source : sample(user);
+        } catch (...) {
+            set_off(KILN_KNOW_LOCAL_WHY_FAULTED);
+            return;
+        }
+        std::vector<Job> jobs;
+        uint64_t epoch;
+        try {
+            std::lock_guard lk(mu_);
+            // A nested observation or lifecycle change during the initial getter takes precedence over
+            // its stale return value. A fault reported by the getter still turns the book off.
+            if (before_sample != pass_epoch_.load() && f.why_off == KILN_KNOW_LOCAL_WHY_NONE && f != frame_) return;
+            if (!observe(f) || !index_ || index_->turns.begin() == index_->ready) return;
+            epoch = pass_epoch_.load();
+            plan(jobs, epoch);
+        } catch (...) {
+            return;  // unable to allocate the job list; leave the queue intact for the next step
+        }
         try {
             uint8_t out[kBudget];
             for (const Job& j : jobs) {
@@ -259,7 +281,7 @@ public:
                 }
             }
             if (pass_epoch_.load(std::memory_order_acquire) != epoch) return;
-            const Frame after = sample ? sample(user) : source;
+            const Frame after = sample ? sample(user) : *source;
             std::lock_guard lk(mu_);
             if (after.why_off == KILN_KNOW_LOCAL_WHY_FAULTED) off_locked(after.why_off);
             if (pass_epoch_.load() != epoch) return;
@@ -275,13 +297,13 @@ public:
         }
     }
 
-    static bool valid(const KilnKnowledgeQuery& q) {
-        return q.id != 0 && q.compare <= KILN_KNOW_CMP_EQUALS && q.type <= KILN_KNOW_Q_FLAG;
-    }
+    struct Watch;
+    using Turns = std::list<std::shared_ptr<Watch>>;
+    using FirstTurns = std::list<Turns::iterator>;
 
-private:
     struct Watch {
         uint64_t id = 0;
+        FirstTurns::iterator first_turn;
         KilnOwner owner = 0;
         uint32_t mode = 0;
         std::atomic<bool> removed{false};
@@ -300,16 +322,25 @@ private:
     // A queue of waiting watches followed by the ones already read at this version. List iterators survive
     // splice. Moving the boundary to end() makes everyone eligible again in constant time.
     struct Index {
-        using Turns = std::list<std::shared_ptr<Watch>>;
         using ById = std::map<uint64_t, Turns::iterator>;
         Turns turns;
         Turns::iterator ready = turns.end();
         ById by_id;
+        // A turn late in every version can be useless to a large watch. Keep a separate queue for the
+        // first turn of each version. Taking that turn or completing a read goes to the back. Starting
+        // a slice late in a version keeps the watch's place, even as other watches are added.
+        FirstTurns first_turns;
+
+        void restart() {
+            ready = turns.end();
+            if (!first_turns.empty()) turns.splice(turns.begin(), turns, first_turns.front());
+        }
 
         void erase(ById::iterator it) {
             const auto pos = it->second;
             (*pos)->removed.store(true, std::memory_order_release);
             if (pos == ready) ++ready;
+            first_turns.erase((*pos)->first_turn);
             turns.erase(pos);
             by_id.erase(it);
         }
@@ -328,10 +359,12 @@ private:
 
     void invalidate_passes() {
         ++pass_epoch_;
-        previous_steps_ = steps_at_version_;
+        // A change during the last batch, then another before the next step, leaves an intermediate
+        // version with no confirmed steps. Keep the duration of the last usable version for turn credit.
+        if (steps_at_version_) previous_steps_ = steps_at_version_;
         steps_at_version_ = 0;
         continue_next_ = 0;
-        if (index_) index_->ready = index_->turns.end();
+        if (index_) index_->restart();
     }
 
     void off_locked(uint32_t why) {
@@ -345,7 +378,7 @@ private:
         if (f.why_off != KILN_KNOW_LOCAL_WHY_NONE) off_locked(f.why_off);
         if (why_off_ != KILN_KNOW_LOCAL_WHY_NONE) return false;
         if (lifecycle_session_ && (stopped_ || f.session != lifecycle_session_)) return false;
-        if (stopped_ && stopped_session_ && f.session == stopped_session_) return false;
+        if (stopped_ && (!f.session || f.session == stopped_session_)) return false;
         stopped_ = false;
         if (frame_.world != f.world || frame_.knowledge != f.knowledge || frame_.session != f.session ||
             frame_.version_ok != f.version_ok) {
@@ -372,7 +405,7 @@ private:
     void plan(std::vector<Job>& jobs, uint64_t epoch) {
         // With two large watches and short stretches at one version, alternating slices can leave both
         // perpetually unfinished. Let one continue, but only within the same version. A version change always
-        // cancels this preference and restores the queue order, with the last watch served at the back.
+        // cancels this preference. Index::restart decides who gets the first turn of the next version.
         uint32_t left = kBudget;
         if (continue_next_) {
             const auto it = index_->by_id.find(continue_next_);
@@ -424,6 +457,8 @@ private:
         auto& dst = w.pending.empty() ? w.states : w.pending;
         std::memcpy(dst.data() + j.start, out, j.count);
         w.done += j.count;
+        if ((steps_at_version_ == 1 && !j.offset) || w.done == w.states.size())
+            ix.first_turns.splice(ix.first_turns.end(), ix.first_turns, w.first_turn);
         if (w.done < w.states.size()) {
             ix.turns.splice(ix.ready, ix.turns, pos);
             // A last slice can always finish on the next step. Otherwise rotate after this watch's turn.
@@ -453,7 +488,7 @@ private:
     std::optional<std::unordered_set<KilnOwner>> gone_;
     bool recheck_owners_ = false;
     std::atomic<size_t> live_{0};
-    std::atomic<bool> faulted_{false}, posting_{false}, stepping_{false};
+    std::atomic<bool> faulted_{false}, stepping_{false};
     std::atomic<uint64_t> pass_epoch_{1};
     uint64_t next_id_ = 0, world_epoch_ = 1, continue_next_ = 0;
     uint32_t steps_at_version_ = 0, previous_steps_ = 0;
