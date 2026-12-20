@@ -854,7 +854,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.True((bool?)copy["unknown"]);  // the same at every start of this world: the first such copy is kept like a loss
         Run(300);
         Assert.Single(Copies);
-        Assert.Contains(Lines("Info"), l => l.Contains("no copy is needed", StringComparison.Ordinal));
+        Assert.Contains(Lines("Info"), l => l.Contains("Kiln has no record of things from mods in its last save, so no copy is made", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1066,8 +1066,10 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Save();
         Assert.True((bool?)OneCopy()["unknown"]);
         Assert.Contains(Lines("Warn"), l => l.Contains("cannot be read", StringComparison.Ordinal) &&
-                                            l.Contains("if it was last saved with things from mods", StringComparison.Ordinal));
-        Assert.Contains(Lines("Info"), l => l.Contains("was last saved with nothing from mods: no copy is needed", StringComparison.Ordinal));
+                                            l.Contains("if Kiln's record of its last save holds things from mods", StringComparison.Ordinal));
+        Assert.Contains(Lines("Info"), l => l.Contains("Kiln has no record of things from mods in its last save, so no copy is made", StringComparison.Ordinal));
+        // it says what Kiln knows: not that the save held nothing from mods (the core answers the same with no record of that save)
+        Assert.DoesNotContain(AllLines(), l => l.Contains("saved with nothing from mods", StringComparison.Ordinal));
         Assert.Empty(Lines("Error"));
         Assert.DoesNotContain(AllLines(), l => l.Contains("NOT copied", StringComparison.Ordinal));
     }

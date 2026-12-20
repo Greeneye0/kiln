@@ -194,8 +194,8 @@ internal static unsafe partial class GameDataMissing
                                 "there is not known, and the world is NOT copied before its first save");
             return;
         }
-        Log(LogLevel.Warn, $"Kiln cannot tell which world the game loaded, only its file ({file}): it is copied before its first save if it " +
-                           "was last saved with things from mods");
+        Log(LogLevel.Warn, $"Kiln cannot tell which world the game loaded, only its file ({file}): it is copied before its first save if " +
+                           "Kiln's record of its last save holds things from mods");
         // unknown: nothing is compared, and it is so at every start of this world: the core keeps the first such copy like a loss
         _blind = (file, StartCopy(new JsonObject { ["world"] = "", ["revision"] = 0, ["file"] = file, ["note"] = "Made because Kiln could not tell which world was loaded", ["unknown"] = true }));
     }
@@ -203,7 +203,7 @@ internal static unsafe partial class GameDataMissing
     private static void TellBlind(string file, CopyAnswer a)
     {
         if (a.Kept) Log(LogLevel.Warn, $"{file} as it was loaded is copied in {CopyFolder(a)} ({a.Ms:F0} ms)");
-        else if (a.Outcome == "nothing") Log(LogLevel.Info, $"{file} was last saved with nothing from mods: no copy is needed");
+        else if (a.Outcome == "nothing") Log(LogLevel.Info, $"{file}: Kiln has no record of things from mods in its last save, so no copy is made");
         else Log(LogLevel.Error, $"{file} is NOT copied ({WhyNot(a)})");
     }
 
@@ -472,13 +472,14 @@ internal static unsafe partial class GameDataMissing
         var what = new List<string>(2);
         if (placed.Count > 0) what.Add($"placeable things: {ByMod(placed)}");
         if (items.Count > 0) what.Add($"items that may have been in its chests: {ByMod(items)}");
-        // these two: the core copies the world only if Kiln's record of that save holds things from mods (save_backup.cpp run_world)
+        // these two: the core copies the world only if Kiln's record of that save holds things from mods (save_backup.cpp run_world);
+        // it reads the record's files itself. No record of that save (the game saved the world without Kiln since) is no copy
         if (w.Doubt is { } doubt)
             Log(LogLevel.Error, $"world {w.Id} {doubt}: whether everything mods placed in it is still there is not known, so it is copied " +
-                                "before its first save if it was last saved with things from mods");
+                                "before its first save if Kiln's record of its last save holds things from mods");
         else if (w.Unread)
-            Log(LogLevel.Warn, $"Kiln's record of world {w.Id ?? "(not known)"} cannot be read, so whether something from a mod is missing is not known: the world " +
-                               "is copied before its first save if it was last saved with things from mods");
+            Log(LogLevel.Warn, $"Kiln's record of world {w.Id ?? "(not known)"} cannot be read now, so whether something from a mod is missing is not known: the world " +
+                               "is copied before its first save if Kiln's record of its last save holds things from mods");
         else if (w.Unlisted)
             Log(LogLevel.Info, $"world {w.Id} was last saved by a Kiln before 0.2.0-dev.33.23, which did not note what mods placed in it: whether " +
                                "all of it is still there is not known, so the world is copied once, before its first save");
@@ -543,8 +544,9 @@ internal static unsafe partial class GameDataMissing
         var a = w.Copy!.Result;
         // nothing is known to be missing from these: the copy is all there is to say
         var id = w.Id ?? "(not known)";
+        // "nothing": Kiln's record of that save holds nothing from mods, or there is no record of that save (not that it held nothing)
         if ((w.Unread || w.Doubt is not null) && a.Outcome == "nothing")
-            Log(LogLevel.Info, $"world {id} was last saved with nothing from mods: no copy is needed");
+            Log(LogLevel.Info, $"world {id}: Kiln has no record of things from mods in its last save, so no copy is made");
         else if (w.Unlisted || w.Unread || w.Doubt is not null)
             Log(a.Kept ? LogLevel.Info : LogLevel.Error, a.Kept
                 ? $"world {id} as it was loaded (revision {w.Revision}) is copied in {CopyFolder(a)} ({a.Ms:F0} ms)"
