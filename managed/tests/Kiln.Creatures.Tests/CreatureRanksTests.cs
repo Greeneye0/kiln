@@ -99,14 +99,31 @@ public sealed class CreatureRanksTests
             using (CreatureRanks.AddNotElite("Enemy_Probe_Rank_Elite_Melee"))
                 Assert.Equal(CreatureRank.Ordinary, CreatureRanks.RankOfEntity(new EntityId(5002)));
             Assert.Equal(CreatureRank.Elite, CreatureRanks.RankOfEntity(new EntityId(5002)));
+            // mods read the same rank (CreatureRanks.Of, since 0.2.0-dev.33.23): what a block's elite and boss damage parts use
+            Assert.Equal(CreatureRank.Boss, CreatureRanks.Of(new EntityId(5001)));
+            Assert.Equal(CreatureRank.Elite, CreatureRanks.Of(new EntityId(5002)));
+            Assert.Null(CreatureRanks.Of(new EntityId(5005)));
+            Assert.Equal(CreatureRank.Boss, CreatureRanks.Of(bossElite));
+            Assert.Equal(CreatureRank.Elite, CreatureRanks.Of(elite));
+            Assert.Equal(CreatureRank.Ordinary, CreatureRanks.Of(plain));
             // a read that fails is "not known", never an exception on the programs' thread
             CreatureRanks.TemplateOfEntity = _ => throw new KilnUnavailableException("world.concurrent", "off on this build");
             Assert.Null(CreatureRanks.RankOfEntity(new EntityId(5001)));
+            Assert.Null(CreatureRanks.Of(new EntityId(5001)));
         }
         finally
         {
             (CreatureRanks.TemplateOfEntity, CreatureRanks.TemplateById) = (ofEntity, byId);
             CreatureRanks.ForgetRanks();
         }
+    }
+
+    [Fact]
+    public void A_rank_has_a_name_for_players()
+    {
+        Assert.Equal("Ordinary", CreatureRank.Ordinary.DisplayName());
+        Assert.Equal("Elite", CreatureRank.Elite.DisplayName());
+        Assert.Equal("Boss", CreatureRank.Boss.DisplayName());
+        Assert.False(string.IsNullOrEmpty(((CreatureRank)9).DisplayName()));
     }
 }

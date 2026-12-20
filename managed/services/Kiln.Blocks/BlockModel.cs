@@ -301,6 +301,18 @@ public sealed record DamageBlock
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MaxHealthPart? Boss { get; init; }
 
+    /// <summary>The damage <see cref="MaxHealthShare"/> adds to one hit on a target with <paramref name="maxHealth"/> maximum health that is
+    /// <paramref name="rank"/>, per kind: the share of the part that rank takes (<see cref="Elite"/>, <see cref="Boss"/>, else the ordinary
+    /// one), within its cap, before the caster's damage bonuses and the target's resistances and armour, as a hit computes it when it lands.
+    /// Only the kinds' numbers are set; 0 without a share or a maximum. With <c>Combat.GetHealth(target)?.Max</c> and
+    /// <c>CreatureRanks.Of(target)</c> it says what the next hit on that target adds. Since 0.2.0-dev.33.23.</summary>
+    /// <param name="maxHealth">The target's maximum health.</param>
+    /// <param name="rank">What the target is (<c>CreatureRanks.Of</c>); null when that is not known: kind by kind the smallest of the
+    /// ordinary, elite and boss parts, as a hit takes then.</param>
+    /// <exception cref="ArgumentException">A share or a cap is negative or not a number (the block would not compile); the message names
+    /// its field.</exception>
+    public DamageBlock MaxHealthShareFor(int maxHealth, CreatureRank? rank) => MaxHealthShares.For(this, maxHealth, rank);
+
     /// <summary>The kinds that hurt, added up.</summary>
     [JsonIgnore] public float Total => Cut + Pierce + Blunt + Fire + Ice + Shroud + Lightning + Poison;
 

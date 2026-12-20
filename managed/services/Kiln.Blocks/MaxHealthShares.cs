@@ -71,7 +71,10 @@ internal static class MaxHealthShares
     // ---- compile time ------------------------------------------------------------------------------------------------
 
     /// <summary>The block's share resolved and checked, or null when the damage has none. <paramref name="path"/> names the damage.</summary>
-    internal static Spec? SpecOf(BlockContext ctx, DamageBlock? d, string path)
+    internal static Spec? SpecOf(BlockContext ctx, DamageBlock? d, string path) => Read(ctx, d, path);
+
+    // ctx null: a mod's read (DamageBlock.MaxHealthShareFor): a wrong number is an ArgumentException, a share-less cap is no share
+    private static Spec? Read(BlockContext? ctx, DamageBlock? d, string path)
     {
         if (d is null) return null;
         if (d.MaxHealthShare is null && d.MaxHealthCap is null && d.Elite is null && d.Boss is null) return null;
@@ -79,30 +82,42 @@ internal static class MaxHealthShares
         var elite = Below(ctx, d.Elite, ordinary, $"{path}.elite");
         var boss = Below(ctx, d.Boss, elite, $"{path}.boss");
         var spec = new Spec(ordinary, elite, boss);
-        if (!spec.Any)
+        if (!spec.Any && ctx is not null)
             throw new BlockError(ctx.Block, $"{path}.maxHealthShare",
                 "a cap, or an elite's or a boss's part, bounds a share of maximum health: give the share too (\"maxHealthShare\": { \"poison\": 0.02 })");
         return spec;
     }
 
-    private static Part Below(BlockContext ctx, MaxHealthPart? part, Part next, string path) => part is null ? next : new Part(
+    private static Exception Wrong(BlockContext? ctx, string path, string why) =>
+        ctx is null ? new ArgumentException($"{path}: {why}") : new BlockError(ctx.Block, path, why);
+
+    private static Part Below(BlockContext? ctx, MaxHealthPart? part, Part next, string path) => part is null ? next : new Part(
         part.MaxHealthShare is { } s ? Shares(ctx, s, $"{path}.maxHealthShare") : next.Shares,
         part.MaxHealthCap is { } c ? Cap(ctx, c, $"{path}.maxHealthCap") : next.Cap);
 
-    private static float[] Shares(BlockContext ctx, DamageShares? s, string path)
+    private static float[] Shares(BlockContext? ctx, DamageShares? s, string path)
     {
         if (s is null) return new float[Kinds];
         float[] v = [s.Cut, s.Pierce, s.Blunt, s.Fire, s.Ice, s.Shroud, s.Lightning, s.Poison];
         string[] names = ["cut", "pierce", "blunt", "fire", "ice", "shroud", "lightning", "poison"];
         for (var i = 0; i < Kinds; i++)
             if (!float.IsFinite(v[i]) || v[i] < 0)
-                throw new BlockError(ctx.Block, $"{path}.{names[i]}", $"{v[i]} is no share: 0 or more (0.02 is 2% of the target's maximum health)");
+                throw Wrong(ctx, $"{path}.{names[i]}", $"{v[i]} is no share: 0 or more (0.02 is 2% of the target's maximum health)");
         return v;
     }
 
-    private static float? Cap(BlockContext ctx, float? cap, string path) => cap is { } c && (!float.IsFinite(c) || c < 0)
-        ? throw new BlockError(ctx.Block, path, $"{c} is no cap: 0 or more (the most the share deals in one hit)")
+    private static float? Cap(BlockContext? ctx, float? cap, string path) => cap is { } c && (!float.IsFinite(c) || c < 0)
+        ? throw Wrong(ctx, path, $"{c} is no cap: 0 or more (the most the share deals in one hit)")
         : cap;
+
+    /// <summary><see cref="DamageBlock.MaxHealthShareFor"/>: the share's numbers for one hit, as the native adds them.</summary>
+    internal static DamageBlock For(DamageBlock d, int maxHealth, CreatureRank? rank)
+    {
+        if (Read(null, d, "damage") is not { } spec) return new DamageBlock();
+        Span<float> v = stackalloc float[Kinds];
+        Amounts(spec, rank, maxHealth, v);
+        return new DamageBlock { Cut = v[0], Pierce = v[1], Blunt = v[2], Fire = v[3], Ice = v[4], Shroud = v[5], Lightning = v[6], Poison = v[7] };
+    }
 
     /// <summary>Refuses a share where no program deals the damage (a spell's or a weapon's own item damage).</summary>
     internal static void Refuse(BlockContext ctx, DamageBlock? d, string path)

@@ -113,10 +113,41 @@ public static class CreatureRanks
         var version = Volatile.Read(ref _version);
         if (RankByTemplate.TryGetValue(template, out var known) && known.Version == version) return known.Rank;
         if (TemplateById(template) is not { } t) return null;
-        var rank = t.IsBoss ? CreatureRank.Boss : IsElite(t) ? CreatureRank.Elite : CreatureRank.Ordinary;
+        var rank = Of(t);
         RankByTemplate[template] = (version, rank);
         return rank;
     }
+
+    /// <summary>What <paramref name="entity"/> is for the elite and boss values of a block's damage (<c>DamageBlock.Elite</c>, <c>Boss</c>),
+    /// read as a hit reads it: <see cref="CreatureRank.Boss"/> when its template has the game's <c>Boss</c> component,
+    /// <see cref="CreatureRank.Elite"/> when <see cref="IsElite"/> says so, else <see cref="CreatureRank.Ordinary"/> (a player too). Null when
+    /// it cannot be told (no such entity, a template the creature catalog does not know, kiln.world's reads off on this build); a hit then
+    /// takes the smallest of the parts. Any thread; it never throws. Since 0.2.0-dev.33.23.</summary>
+    /// <param name="entity">A creature, a player or any entity.</param>
+    [AnyThread]
+    public static CreatureRank? Of(EntityId entity) => RankOfEntity(entity);
+
+    /// <summary>What a creature of <paramref name="template"/> is: <see cref="CreatureRank.Boss"/> when the template has the game's
+    /// <c>Boss</c> component (<see cref="CreatureTemplate.IsBoss"/>; a boss named elite is a boss), <see cref="CreatureRank.Elite"/> when
+    /// <see cref="IsElite"/> says so, else <see cref="CreatureRank.Ordinary"/>. Since 0.2.0-dev.33.23.</summary>
+    /// <param name="template">A creature template.</param>
+    [AnyThread]
+    public static CreatureRank Of(CreatureTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        return template.IsBoss ? CreatureRank.Boss : IsElite(template) ? CreatureRank.Elite : CreatureRank.Ordinary;
+    }
+
+    /// <summary>The rank's name for players, in English, never null or empty ("Ordinary", "Elite", "Boss"). Since 0.2.0-dev.33.23.</summary>
+    /// <param name="rank">A rank.</param>
+    [AnyThread]
+    public static string DisplayName(this CreatureRank rank) => rank switch
+    {
+        CreatureRank.Ordinary => "Ordinary",
+        CreatureRank.Elite => "Elite",
+        CreatureRank.Boss => "Boss",
+        _ => $"Rank {(byte)rank}",
+    };
 
     /// <summary>Tests: forgets the ranks cached per template.</summary>
     internal static void ForgetRanks() => RankByTemplate.Clear();
@@ -201,8 +232,10 @@ public static class CreatureRanks
     }
 }
 
-/// <summary>What a creature is for the elite and boss values of a hit (Kiln.Blocks' max-health shares): <see cref="CreatureRanks.RankOfEntity"/>.</summary>
-internal enum CreatureRank : byte
+/// <summary>What a creature is for the elite and boss values of a block's damage (<c>DamageBlock.Elite</c> and <c>Boss</c>) and a status's
+/// <c>"stunImmune": "elite"</c>: <see cref="CreatureRanks.Of(EntityId)"/>, <see cref="CreatureRanks.Of(CreatureTemplate)"/>; its name for
+/// players is <see cref="CreatureRanks.DisplayName(CreatureRank)"/>. Since 0.2.0-dev.33.23.</summary>
+public enum CreatureRank : byte
 {
     /// <summary>Neither an elite nor a boss (a player too).</summary>
     Ordinary = 0,

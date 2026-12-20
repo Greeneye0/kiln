@@ -1,1 +1,8 @@
 #nullable enable
+Kiln.CreatureRank
+Kiln.CreatureRank.Boss = 2 -> Kiln.CreatureRank
+Kiln.CreatureRank.Elite = 1 -> Kiln.CreatureRank
+Kiln.CreatureRank.Ordinary = 0 -> Kiln.CreatureRank
+static Kiln.CreatureRanks.DisplayName(this Kiln.CreatureRank rank) -> string!
+static Kiln.CreatureRanks.Of(Kiln.CreatureTemplate! template) -> Kiln.CreatureRank
+static Kiln.CreatureRanks.Of(Kiln.EntityId entity) -> Kiln.CreatureRank?

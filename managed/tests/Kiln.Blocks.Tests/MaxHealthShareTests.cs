@@ -120,6 +120,33 @@ public sealed class MaxHealthShareTests : IDisposable
     }
 
     [Fact]
+    public void A_mod_reads_what_the_share_adds_to_a_hit_on_a_target()
+    {
+        // MaxHealthShareFor (since 0.2.0-dev.33.23): the same numbers the native adds, as a DamageBlock of the kinds
+        var gas = Gas with { Boss = new MaxHealthPart { MaxHealthCap = 40 }, Elite = new MaxHealthPart { MaxHealthShare = new DamageShares { Poison = 0.01f } } };
+        Assert.Equal(20f, gas.MaxHealthShareFor(1000, CreatureRank.Ordinary).Poison, 3);
+        Assert.Equal(80f, gas.MaxHealthShareFor(9000, CreatureRank.Ordinary).Poison, 3);   // the cap
+        Assert.Equal(40f, gas.MaxHealthShareFor(9000, CreatureRank.Boss).Poison, 3);       // the boss cap
+        Assert.Equal(10f, gas.MaxHealthShareFor(1000, CreatureRank.Elite).Poison, 3);      // the elite share
+        Assert.Equal(10f, gas.MaxHealthShareFor(1000, null).Poison, 3);                    // not known: the smallest
+        var two = new DamageBlock { MaxHealthShare = new DamageShares { Fire = 0.03f, Poison = 0.01f }, MaxHealthCap = 20 };
+        var r = two.MaxHealthShareFor(1000, CreatureRank.Ordinary);
+        Assert.Equal(15f, r.Fire, 3);
+        Assert.Equal(5f, r.Poison, 3);
+        // only the kinds' numbers: the share's own fields stay out, as does everything else
+        Assert.Null(r.MaxHealthShare);
+        Assert.Null(r.MaxHealthCap);
+        Assert.Equal(0f, r.Cut + r.Pierce + r.Blunt + r.Ice + r.Shroud + r.Lightning);
+        // nothing without a share or a maximum
+        Assert.Equal(0f, new DamageBlock { Poison = 6 }.MaxHealthShareFor(1000, CreatureRank.Ordinary).Total);
+        Assert.Equal(0f, gas.MaxHealthShareFor(0, CreatureRank.Ordinary).Total);
+        Assert.Equal(0f, new DamageBlock { MaxHealthCap = 5 }.MaxHealthShareFor(1000, CreatureRank.Ordinary).Total);
+        // a share the block would refuse is refused here too, naming its field
+        var e = Assert.Throws<ArgumentException>(() => new DamageBlock { MaxHealthShare = new DamageShares { Poison = -1 } }.MaxHealthShareFor(1000, CreatureRank.Ordinary));
+        Assert.Contains("maxHealthShare.poison", e.Message);
+    }
+
+    [Fact]
     public void A_wrong_share_or_cap_is_a_block_error_naming_its_field()
     {
         string Field(DamageBlock d) => Assert.Throws<BlockError>(() => MaxHealthShares.SpecOf(Ctx(), d, "onTick[0].damage")).Field;
