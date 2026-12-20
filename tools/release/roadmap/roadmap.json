@@ -8204,7 +8204,7 @@
     {
       "title": "Kiln 1.0",
       "after": null,
-      "text": "Kiln 1.0.0 will end early access and freeze the C# modding API at 1.0.0. Future releases will add to the API while keeping mods built for 1.0 working. The goal is for compatible 0.x mods to load without repackaging.",
+      "text": "Kiln 1.0.0 will end early access and freeze the C# modding API at 1.0.0. Future releases can add to the API while keeping mods built for 1.0 working. The goal is for compatible 0.x mods to load without repackaging. Kiln will still check explicit version ranges, required features, game build compatibility and dependencies.",
       "items": [
         {
           "title": "Which registries become stable",
