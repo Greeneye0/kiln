@@ -83,6 +83,7 @@ public static unsafe class Factions
         var mod = CallerMod("Factions.RelatePair");
         AiRuntime.Watch(mod);
         AiNative.Check(t->PairSet(AiNative.Owner(mod), who.Value, other.Value, (uint)relation, (float)seconds), $"Factions.RelatePair({who}, {other}, {relation})");
+        AiRuntime.Related(mod, who, other);
     }
 
     /// <summary>Gives back every pair the calling mod set for <paramref name="who"/> with <see cref="RelatePair(EntityId, EntityId, Relation, double)"/>

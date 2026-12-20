@@ -1452,7 +1452,8 @@ public sealed unsafe class VillagerMindTrackingTests : IDisposable
         queued();
         Assert.Equal(0, calls);
         AiRuntime.DetachVillager(old, One, true);
-        Assert.Equal(["51/99211/on", "51/99211/off", "51/99211/clear"], Writes);
+        // a body that went took its settings with it: a clear would reach the body that has its id now
+        Assert.Equal(change == "despawned" ? ["51/99211/on"] : ["51/99211/on", "51/99211/off", "51/99211/clear"], Writes);
     }
 
     // ---- a creature block (its variant's definition) ----
@@ -1521,5 +1522,62 @@ public sealed unsafe class VillagerMindTrackingTests : IDisposable
         Assert.Same(bat, Live[Two.Value]);
         AiRuntime.Redefined();
         Assert.Empty(Writes);
+    }
+
+    [Fact]
+    public void A_filter_defined_again_keeps_what_it_ignores_until_it_has_looked()
+    {
+        Spawn("imp", One);
+        Live[One.Value].Refused.Add(77);
+        Writes.Clear();
+        AiRuntime.Attach(Creature("imp"), Senses());
+        AiRuntime.Redefined();
+        // giving the pair back here would let it take 77 for an enemy until the next look
+        Assert.DoesNotContain(Writes, w => w.Contains("/77="));
+        Assert.Contains(77u, Live[One.Value].Refused);
+        // and the new definition's own end still gives it back
+        Writes.Clear();
+        AiRuntime.Attach(Creature("imp"), new AIBlock());
+        AiRuntime.Redefined();
+        Assert.Contains($"53/{One.Value}/77={(uint)Relation.Game}", Writes);
+    }
+
+    [Fact]
+    public void A_pair_the_mod_sets_is_its_own_and_no_longer_its_filters()
+    {
+        Spawn("imp", One);
+        Live[One.Value].Refused.UnionWith([77, 78]);
+        var outer = HostAccess.Current;
+        HostAccess.Current = _context;
+        try { Factions.RelatePair(One, new EntityId(77), Relation.Hostile); }
+        finally { HostAccess.Current = outer; }
+        Writes.Clear();
+        AiRuntime.Attach(Creature("imp"), new AIBlock());
+        AiRuntime.Redefined();
+        Assert.Equal([$"53/{One.Value}/off", $"53/{One.Value}/78={(uint)Relation.Game}"], Writes);
+    }
+
+    [Fact]
+    public void A_filter_that_throws_gives_back_its_own_answers_only()
+    {
+        Spawn("imp", One);
+        Live[One.Value].Refused.Add(77);
+        Writes.Clear();
+        AiRuntime.Ask(Live[One.Value], (_, _) => throw new InvalidOperationException("broken"), new EntityId(78), 2);
+        Assert.True(Live[One.Value].FilterFailed);
+        Assert.Equal([$"53/{One.Value}/77={(uint)Relation.Game}"], Writes);
+    }
+
+    [Fact]
+    public void A_body_that_takes_over_an_entity_id_keeps_what_was_set_for_it()
+    {
+        Spawn("imp", One);
+        _life = 2;
+        Writes.Clear();
+        var bat = Creature("bat");
+        AiRuntime.Attach(bat, Senses());
+        AiRuntime.Spawned(bat, One);
+        // the old body's row and pairs went with it; a clear now would take the new body's
+        Assert.Equal([$"53/{One.Value}/on"], Writes);
     }
 }
