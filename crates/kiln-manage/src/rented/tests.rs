@@ -373,7 +373,7 @@ fn a_rented_servers_plan_takes_only_the_runtime_its_caller_checked() {
     let (f, t, layout, dirs, v2) = kiln_host(false);
     let two = crate::bundle::find(&dirs, &v2).unwrap();
     let checked = crate::bundle::read(&two.file).unwrap();
-    let mut plan = |file: &Path| super::kiln::plan_file("gtx", layout.clone(), &mut session(&f), file, Some(&checked), &mut NoProgress);
+    let plan = |file: &Path| super::kiln::plan_file("gtx", layout.clone(), &mut session(&f), file, Some(&checked), &mut NoProgress);
     assert_eq!(plan(&two.file).unwrap().title, plan(&two.file).unwrap().title);
     // the same version with other files took its place
     let twin = t.path().join("twin");
