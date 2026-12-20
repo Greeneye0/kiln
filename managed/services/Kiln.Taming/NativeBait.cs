@@ -20,6 +20,10 @@ internal static class NativeBaitRuntime
     internal const double Below = 4.0;
     /// <summary>How long the animal's sensor has to name a placed bait: the game senses no new bait for 10 s after the
     /// animal's last one, reacts 0.5 s after it sensed one, and Kiln looks every 5 steps.</summary>
+    /// <remarks>Kiln's own waiting budget, not the game's: no game memory is read or bound by it. It only outlasts those
+    /// game times (taming.md 11); were a build to lengthen them, a placement would end NotSensed early (the bait taken
+    /// back, none answered), never misread anything.</remarks>
+    // kiln-game-value: not a game value: Kiln's own wait for the animal's sensor (outlasts the game's 10 s + 0.5 s)
     internal const double SenseSeconds = 15;
     /// <summary>How long a named bait may lie with no animal after it (its path failed, it fled, it forgot it) before Kiln
     /// takes it back: nothing of Kiln's is left lying, unpickable, for the session.</summary>
