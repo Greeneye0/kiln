@@ -356,37 +356,50 @@ bool release_image(KilnHandle image) {
 
 // Reads the bundle: 2 read, 0 not listed yet (ask again), 3 not available; `why` when not read.
 int read_bundle(const char*& why) {
+    // A provider call may outlast the exit wait. Stop between calls, before
+    // borrowing more game data or allocating the payload for a completed probe.
+    if (!drawing()) return 0;
     const auto* tp = types();
     if (!tp) return why = "kiln.types unavailable", 3;
+    if (!drawing()) return 0;
     const auto* a = assets();
     if (!a || a->header.size < offsetof(KilnAssetsApi, resource_list) + sizeof(void*) || !a->resource_list || !a->resource_read)
         return why = "kiln.assets unavailable", 3;
     static const char kBundle[] = "keen::FbUiBundle";
+    if (!drawing()) return 0;
     const KilnType* bundle = tp->type_by_name(KilnStr{kBundle, sizeof(kBundle) - 1});
     if (!bundle) return why = "the game's reflection has no keen::FbUiBundle", 3;
     KilnTypeInfo bi{};
     bi.size = sizeof bi;
+    if (!drawing()) return 0;
     if (tp->type_info(bundle, &bi) != KILN_OK) return why = "keen::FbUiBundle unreadable", 3;
     constexpr size_t kMaxBundleBytes = 16u << 20;
     KilnAssetKey keys[4]{};
     size_t n = 0;
     const uint32_t hash = bi.hash ? bi.hash : look::fnv1a(kBundle);
+    if (!drawing()) return 0;
     auto listed = a->resource_list(hash, keys, std::size(keys), &n);
     // resource_list includes keys added by mods, after the game's own. A short
     // buffer returns the required count, without writing even the first key.
     if (listed == KILN_ERR_BUFFER_TOO_SMALL && n > std::size(keys) && n <= kMaxBundleBytes / sizeof(KilnAssetKey)) {
+        if (!drawing()) return 0;
         std::vector<KilnAssetKey> all(n);
+        if (!drawing()) return 0;
         listed = a->resource_list(hash, all.data(), all.size(), &n);
         if (listed == KILN_OK && n) keys[0] = all.front();
     }
     if (listed != KILN_OK || !n) return why = "no keen::FbUiBundle resource yet", 0;
     size_t len = 0;
+    if (!drawing()) return 0;
     const auto probe = a->resource_read(&keys[0], nullptr, 0, &len);
     if (probe == KILN_ERR_NOT_FOUND || probe == KILN_ERR_INTERNAL) return why = "keen::FbUiBundle not readable yet", 0;
     if ((probe != KILN_ERR_BUFFER_TOO_SMALL && probe != KILN_OK) || !len || len < bi.type_size || len > kMaxBundleBytes)
         return why = "keen::FbUiBundle unreadable", 3;
+    if (!drawing()) return 0;
     std::vector<uint8_t> res(len);
+    if (!drawing()) return 0;
     const auto read = a->resource_read(&keys[0], res.data(), res.size(), &len);
+    if (!drawing()) return 0;
     if (read == KILN_ERR_NOT_FOUND || read == KILN_ERR_INTERNAL || read == KILN_ERR_BUFFER_TOO_SMALL)
         return why = "keen::FbUiBundle not readable yet", 0;
     if (read != KILN_OK || !len || len < bi.type_size || len > res.size()) return why = "keen::FbUiBundle unreadable", 3;
@@ -410,12 +423,15 @@ bool field_ref(const std::string& path, uint64_t* at_out, uint32_t* size_out) {
         bool found = false;
         int bases = 0;
         for (const KilnType* cur = t; cur && !found && bases < 16; ++bases) {
+            if (g_exiting) return false;
             KilnTypeInfo info{};
             info.size = sizeof info;
             if (g_tp->type_info(cur, &info) != KILN_OK) return false;
             for (uint32_t i = 0; i < info.field_count && i < 4096; ++i) {
+                if (g_exiting) return false;
                 KilnTypeField f{};
                 if (g_tp->type_field(cur, i, &f) != KILN_OK || !f.name.ptr || f.name.len != name.size()) continue;
+                if (g_exiting) return false;  // the name is borrowed from the provider
                 if (std::memcmp(f.name.ptr, name.data(), name.size()) == 0) {
                     at += f.offset;
                     next = f.type;
@@ -432,6 +448,7 @@ bool field_ref(const std::string& path, uint64_t* at_out, uint32_t* size_out) {
     }
     KilnTypeInfo leaf{};
     leaf.size = sizeof leaf;
+    if (g_exiting) return false;
     if (g_tp->type_info(t, &leaf) != KILN_OK) return false;
     *at_out = at;
     *size_out = leaf.type_size;
@@ -478,6 +495,7 @@ Resolved resolve(const std::string& asked, Kind kind) {
     if (field(path + ".border.left", 4, &b[0]) && field(path + ".border.top", 4, &b[1]) && field(path + ".border.right", 4, &b[2]) &&
         field(path + ".border.bottom", 4, &b[3]) && art::sane_border(b))
         std::memcpy(e.border, b, sizeof b);
+    if (!drawing()) return r;
     const auto* a = assets();
     if (!a || a->header.size < offsetof(KilnAssetsApi, texture_rgba) + sizeof(void*) || !a->texture_rgba) {
         e.state = KILN_UI_ART_FAILED;
@@ -508,7 +526,9 @@ Resolved resolve(const std::string& asked, Kind kind) {
     std::memcpy(key.guid, e.guid, 16);
     key.type = KILN_ASSET_TYPE_UI_TEXTURE;
     uint32_t w = 0, h = 0;
+    if (!drawing()) return for_now();
     const KilnResult probe = a->texture_rgba(&key, 0, nullptr, 0, &w, &h);
+    if (!drawing()) return for_now();
     if ((probe != KILN_OK && probe != KILN_ERR_BUFFER_TOO_SMALL) || !w || !h || w > kMaxTextureSide || h > kMaxTextureSide) {
         const bool again = probe != KILN_OK && probe != KILN_ERR_BUFFER_TOO_SMALL && passes(probe);
         const uint32_t n = g_logged_failed.fetch_add(1);
@@ -524,6 +544,7 @@ Resolved resolve(const std::string& asked, Kind kind) {
     if (w > kMaxSide || h > kMaxSide) {  // a smaller level of a big texture
         min_side = kMaxSide;
         const KilnResult level = a->texture_rgba(&key, min_side, nullptr, 0, &w, &h);
+        if (!drawing()) return for_now();
         if (level != KILN_ERR_BUFFER_TOO_SMALL || !w || !h || w > kMaxTextureSide || h > kMaxTextureSide) {
             if (level != KILN_OK && level != KILN_ERR_BUFFER_TOO_SMALL && passes(level)) return for_now();
             e.state = KILN_UI_ART_FAILED;
@@ -531,6 +552,7 @@ Resolved resolve(const std::string& asked, Kind kind) {
         }
     }
     std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4);  // out of memory: work() makes it FAILED for now
+    if (!drawing()) return for_now();
     const KilnResult read = a->texture_rgba(&key, min_side, rgba.data(), rgba.size(), &w, &h);
     if (read != KILN_OK) {
         if (passes(read)) return for_now();
@@ -626,6 +648,7 @@ void reload_body(KilnHandle image) {
         });
     }
     {
+        if (!drawing()) return settle([](Picture& p) { p.want = false; });
         const auto* a = assets();
         bool again = false;
         {
@@ -650,7 +673,9 @@ void reload_body(KilnHandle image) {
         k.type = KILN_ASSET_TYPE_UI_TEXTURE;
         uint32_t w = pw, h = ph;
         std::vector<uint8_t> rgba(static_cast<size_t>(pw) * ph * 4);
+        if (!drawing()) return settle([](Picture& p) { p.want = false; });
         const KilnResult read = a->texture_rgba(&k, level, rgba.data(), rgba.size(), &w, &h);
+        if (!drawing()) return settle([](Picture& p) { p.want = false; });
         if (read != KILN_OK || w != pw || h != ph) {
             // Even an incompatible override can go away. Never replace a published
             // picture, but allow a later request to recover its original pixels.
@@ -814,6 +839,11 @@ void work_loop() {
             }
             st = read_bundle(why);
             std::lock_guard lk(g_mu);
+            if (!active_locked()) {
+                g_data = 3;
+                g_note = "UI drawing stopped";
+                continue;  // settle the cancelled queue without scheduling a retry
+            }
             if (st == 2) {
                 g_data = 2;
                 g_note = "";

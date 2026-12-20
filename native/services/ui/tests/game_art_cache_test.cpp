@@ -275,6 +275,8 @@ std::atomic<bool> g_list_missing{false}, g_bundle_late{false}, g_bad_mip{false},
 std::atomic<bool> g_bundle_oom{false};
 std::atomic<bool> g_more_keys{false}, g_changed_pixels{false};
 std::atomic<bool> g_pause_read{false}, g_reading{false};
+std::atomic<bool> g_pause_probe{false}, g_probing{false};
+std::atomic<size_t> g_bundle_reads{0};
 std::atomic<size_t> g_lists{0};
 KilnResult KILN_CALL list_bundle(uint32_t type, KilnAssetKey* out, size_t cap, size_t* n) {
     ++g_lists;
@@ -289,6 +291,11 @@ KilnResult KILN_CALL list_bundle(uint32_t type, KilnAssetKey* out, size_t cap, s
     return a_list(type, out, cap, n);
 }
 KilnResult KILN_CALL read_bundle(const KilnAssetKey* key, void* data, size_t cap, size_t* len) {
+    ++g_bundle_reads;
+    if (!data && g_pause_probe) {
+        g_probing = true;
+        g_pause_probe.wait(true);
+    }
     if (data && g_bundle_late.exchange(false)) return KILN_ERR_NOT_FOUND;
     return a_read(key, data, cap, len);
 }
@@ -298,6 +305,10 @@ KilnResult KILN_CALL count_field(const KilnType* t, uint32_t i, KilnTypeField* o
 }
 KilnResult KILN_CALL count_tex(const KilnAssetKey* k, uint32_t min_side, uint8_t* rgba, size_t cap, uint32_t* w, uint32_t* h) {
     ++g_tex_calls;
+    if (!rgba && g_pause_probe) {
+        g_probing = true;
+        g_pause_probe.wait(true);
+    }
     if (rgba && g_pause_read) {
         g_reading = true;
         g_pause_read.wait(true);
@@ -748,6 +759,28 @@ void malformed() {
     ask("kiln.mip");
     drain();
     check(g_tex_calls == after, "malformed dimensions stay failed");
+}
+
+// The provider may return after the bounded wait. An interrupted size probe must
+// not then start another provider call for the payload while the process exits.
+void exit_during_probe(bool bundle) {
+    if (!bundle) settle("kiln.fresh");
+    const size_t before = g_tex_calls;
+    g_pause_probe = true;
+    ask("kiln.a");
+    check(wait_for([] { return g_probing.load(); }), "provider entered the size probe");
+    ask("kiln.wait");
+    const auto start = std::chrono::steady_clock::now();
+    kui::art_exit();
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    check(elapsed >= std::chrono::milliseconds(200) && elapsed < std::chrono::seconds(2),
+          "an outstanding provider gets a bounded cooperative wait");
+    g_pause_probe = false;
+    g_pause_probe.notify_all();
+    kui::art_exit();  // wait for that call to return and cleanup to finish
+    check(g_bundle_reads == (bundle ? 1u : 2u), "no bundle payload read starts after exit");
+    check(g_tex_calls == before + (bundle ? 0u : 1u), "no texture decode starts after exit");
+    check(fake::live_count() == (bundle ? 0u : 1u), "no new or queued picture is admitted during exit");
 }
 
 void cancellation(std::string_view mode) {
@@ -1258,6 +1291,7 @@ int main(int argc, char** argv) {
         const std::string_view mode = argv[1];
         std::printf("game_art_cache_test: %s\n", argv[1]);
         if (mode == "cancel" || mode == "retire" || mode == "exit") cancellation(mode);
+        else if (mode == "exit-bundle" || mode == "exit-texture") exit_during_probe(mode == "exit-bundle");
         else if (mode == "bundle") temporary_bundle_failure();
         else if (mode == "delayed") delayed_bundle();
         else if (mode == "truncated") malformed_bundle();
