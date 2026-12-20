@@ -2055,6 +2055,65 @@ public sealed class PresetPartsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    public void A_later_server_hairstyle_keeps_the_unrelated_approved_skin(bool submitted, bool bodyPart, bool written)
+    {
+        var original = Game(0).Look with { Hair = Game(1).Look.Hair };
+        var preset = ModPresetOf(Tiefling, "tiefling", TieflingParts);
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id;
+        ModLooks.Register(new ModStyle("races", "braid", ModLooksTests.Braid, LookItemKind.Hair, preset.Look.Hair.Value, [], null, LookUnlock.Always));
+        ModLooks.Register(preset with { Look = preset.Look with { Hair = new(ModLooksTests.Braid), Skin = skin } });
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            var pick = original.WithPreset(new(Tiefling)) with { NewProportions = !original.NewProportions };
+            CharacterEditor.SetDraft(pick);
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            var first = FirstBarberStep(original, game);
+            Assert.NotEqual(first.Hair, game.Hair);
+            Assert.NotEqual(first.Skin, game.Skin);
+            _host.Setups[P.Value] = Component(first);
+            _host.RejectWrites = !submitted;
+            _host.FailSubmittedWrite = submitted;
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(pick.Hair, Appearance.Of(P)!.Hair);
+            _host.RejectWrites = _host.FailSubmittedWrite = false;
+
+            // Unlike revealing the underlying hair, a third style requires a
+            // tracked write. Neither slot API makes a choice about skin.
+            var hair = CharacterCatalog.HairStyles.First(h => !h.IsMod && !h.Id.IsNone && h.Id != first.Hair && h.Id != game.Hair).Id;
+            _host.HeldWrite = new();
+            Assert.True(bodyPart ? AppearanceRuntime.WearPart(P, BodyPartSlot.Hair, hair, "BodyParts.Wear")
+                : AppearanceRuntime.WearStyle(P, hair.Value, beard: false));
+            Assert.Equal(hair, Appearance.Of(P)!.Hair);
+            Assert.Equal(first with { Hair = hair }, Appearance.GameLook(P));
+            _host.HeldWrite.SetResult(written);
+            _host.HeldWrite = null;
+            if (written) _host.Setups[P.Value] = Component(first with { Hair = hair });
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(written ? hair : first.Hair, Appearance.GameLook(P)!.Hair);
+
+            // The game now delivers its whole set of seven styles and colours.
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+            SameParts(pick.Parts, _host.Store[Key]);
+            var expected = written ? hair : game.Hair;
+            Assert.Equal(pick with { Hair = expected }, Appearance.Of(P));
+            Assert.Equal(game with { Hair = expected }, Appearance.GameLook(P));
+            Vanilla(CharacterLook.Decode(_host.GameLook(P.Value).Encode()));
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

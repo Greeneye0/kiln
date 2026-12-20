@@ -463,6 +463,14 @@ internal static class AppearanceRuntime
     private sealed record DraftUpdate(long Opening, CharacterLook Game, CharacterLook? Accepted = null,
         CharacterLook? Pending = null, CharacterLook? Target = null)
     {
+        // A tracked hair or beard edit decides only that slot. Keep the other
+        // approved fields pending, and adopt the edit only if the write lands.
+        internal DraftUpdate? AfterSlotWrite { get; init; }
+
+        internal DraftUpdate EditSlots(CharacterLook before, CharacterLook after, CharacterLook game) =>
+            new(Opening, Game, Seen.ApplyEdits(Accepted!, before, after, game),
+                Target: Target is null ? null : Seen.ApplyEdits(Target, before, after, game));
+
         // A successful server write or a matching first step does not mean the
         // game consumed Apply. Keep recognizing retries even if the result matched
         // at the time. A later server selection must survive them too.
@@ -659,13 +667,17 @@ internal static class AppearanceRuntime
                 if (!w.Done.IsCompleted) return (byte[])w.Bytes.Clone();
                 Writing.Remove(entity.Value);
                 if (!w.Done.IsCompletedSuccessfully || !w.Done.Result) failedInput = w.Before;
-                else if (SeenPlayers.TryGetValue(entity.Value, out var seen))
+                if (SeenPlayers.TryGetValue(entity.Value, out var seen))
                 {
-                    seen.Correction = null;
+                    if (failedInput is null) seen.Correction = null;
                     // A slot edit can write only the preset or style base
                     // over old fields. Only the chosen setup settles Apply.
-                    if (seen.LateDraft is { Accepted: not null, Pending: null } draft && draft.Target == seen.Game)
-                        seen.LateDraft = draft.Completed();
+                    if (seen.LateDraft is { Accepted: not null, Pending: null } draft)
+                    {
+                        if (draft.AfterSlotWrite is { } edited)
+                            draft = failedInput is null ? edited : draft with { AfterSlotWrite = null };
+                        seen.LateDraft = failedInput is null && draft.Target == seen.Game ? draft.Completed() : draft;
+                    }
                 }
             }
         }
@@ -965,20 +977,8 @@ internal static class AppearanceRuntime
     /// <summary>Barber.Wear's way in (D2): the hairstyle or beard of the character's look; a mod's goes into the overlay.
     /// False off the server world (a joined client), with no character setup, or when a handler canceled. From a handler of
     /// the character's own CharacterLookChanging: an edit of that change's hairstyle or beard.</summary>
-    internal static bool WearStyle(EntityId entity, uint item, bool beard)
-    {
-        try { VisualsRuntime.RequireServerTick("Barber.Wear"); }
-        catch (InvalidOperationException) { return false; }
-        if (entity.IsNone) return false;
-        var style = new LookItemRef(item);
-        if (Pending(entity) is { } pending)
-        {
-            pending.Look = beard ? pending.Look with { Beard = style } : pending.Look with { Hair = style };
-            return !pending.Canceled;
-        }
-        if (Of(entity) is not { } current) return false;
-        return SetCore(entity, beard ? current with { Beard = style } : current with { Hair = style }, LookChangeSource.Mod);
-    }
+    internal static bool WearStyle(EntityId entity, uint item, bool beard) =>
+        WearPart(entity, beard ? BodyPartSlot.Beard : BodyPartSlot.Hair, new LookItemRef(item), "Barber.Wear");
 
     /// <summary>CharacterBody.Set: the look with <paramref name="shape"/>, through <see cref="SetCore"/>. From a handler of
     /// the character's own CharacterLookChanging: an edit of that change's shape.</summary>
@@ -1008,13 +1008,14 @@ internal static class AppearanceRuntime
             return !pending.Canceled;
         }
         if (Of(entity) is not { } current) return false;
-        return SetCore(entity, item is { } i ? current.WithPart(part, i) : current.WithoutPart(part), LookChangeSource.Mod);
+        return SetCore(entity, item is { } i ? current.WithPart(part, i) : current.WithoutPart(part), LookChangeSource.Mod, slotEdit: true);
     }
 
-    private static bool SetCore(EntityId entity, CharacterLook look, LookChangeSource source) =>
-        DecideAndWrite(entity, look, source, draft: null, retry: true) == true;
+    private static bool SetCore(EntityId entity, CharacterLook look, LookChangeSource source, bool slotEdit = false) =>
+        DecideAndWrite(entity, look, source, draft: null, retry: true, slotEdit: slotEdit) == true;
 
-    private static bool? DecideAndWrite(EntityId entity, CharacterLook look, LookChangeSource source, LookOverlayValue? draft, bool retry, long opening = 0)
+    private static bool? DecideAndWrite(EntityId entity, CharacterLook look, LookChangeSource source, LookOverlayValue? draft, bool retry,
+        long opening = 0, bool slotEdit = false)
     {
         var bytes = ReadCurrent(entity, out var key, drafting: draft is not null, retry: retry);
         if (GameOf(bytes) is not { } game) return null;
@@ -1097,7 +1098,7 @@ internal static class AppearanceRuntime
         // dispatch, its captured vanilla base is still the fallback for this pick.
         if (draft is { Preset: not 0 } && look.Preset.Value == draft.Preset && CharacterCatalog.IsGamePreset(accepted.Preset))
             game = accepted;
-        var saved = Write(entity, key, bytes!, game, look, out var effective, out var target, incoming);
+        var saved = Write(entity, key, bytes!, game, look, out var effective, out var target, incoming, slotEdit);
         if (held is not null && mayRepeat)
             held.LateDraft = new(opening, submitted);
         if (held is not null && awaitingGame && held.LateDraft is null)
@@ -1117,7 +1118,7 @@ internal static class AppearanceRuntime
     /// for another character) and the Kiln-drawn hair and beard. <paramref name="effective"/> is the resulting look.
     /// <paramref name="target"/> is the requested game setup before any fallback on refusal.</summary>
     private static bool Write(EntityId entity, CharacterKey key, byte[] bytes, CharacterLook game, CharacterLook look,
-        out CharacterLook effective, out CharacterLook target, CharacterLook? incoming = null)
+        out CharacterLook effective, out CharacterLook target, CharacterLook? incoming = null, bool slotEdit = false)
     {
         var (newGame, overlay) = Split(look, game);
         target = newGame;
@@ -1175,9 +1176,16 @@ internal static class AppearanceRuntime
                         // An overlay edit already succeeded. Keep the fields it
                         // changed while the rest of the approved setup arrives.
                         if (look.WithoutParts() != current.WithoutParts())
-                            s.LateDraft = Writing.ContainsKey(entity.Value)
-                                ? priorDraft with { Target = newGame }
-                                : priorDraft with { Accepted = Seen.ApplyEdits(priorDraft.Accepted, current, look, newGame) };
+                        {
+                            if (!Writing.ContainsKey(entity.Value))
+                                s.LateDraft = priorDraft.EditSlots(current, look, newGame);
+                            else if (slotEdit)
+                                s.LateDraft = priorDraft with
+                                {
+                                    AfterSlotWrite = (priorDraft.AfterSlotWrite ?? priorDraft).EditSlots(current, look, newGame),
+                                };
+                            else s.LateDraft = priorDraft with { Target = newGame, AfterSlotWrite = null };
+                        }
                     }
                 }
                 s.Bytes = newBytes;
