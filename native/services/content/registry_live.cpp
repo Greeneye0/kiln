@@ -5451,11 +5451,33 @@ bool exclude_refused_entries(const std::vector<registry::Refusal>& refused) {
             if (r.source.rfind(prefix, 0) == 0) rows.push_back(&r);
         if (rows.empty() || std::any_of(rows.begin(), rows.end(), [](const auto* r) { return r->id.empty(); })) continue;
         if (change.except_world != g.world) change.world_except.clear(), change.world_rows.clear(), change.except_world = g.world;
-        for (const auto* r : rows)
-            if (change.world_except[{r->source, r->n}].insert(r->id).second) {
-                change.world_rows.push_back(*r);
+        auto exclude = [&](const registry::Refusal& r) {
+            if (change.world_except[{r.source, r.n}].insert(r.id).second) {
+                change.world_rows.push_back(r);
                 any = true;
             }
+        };
+        for (const auto* r : rows) {
+            exclude(*r);
+            if (r->registry != "fog" || !fog_height_field(r->field)) continue;
+            const auto field = g.in->result.fields.find({"fog", "game:fog", r->field});
+            if (field == g.in->result.fields.end()) continue;
+            const auto* bad = unsupported_height_step(r->field, field->second);
+            if (!bad || bad->source != r->source || bad->n != r->n) continue;
+            // The renderer rejects game-base steps independently of their input. Exclude the
+            // other selected steps of that kind from this batch in the same pass, with a row
+            // for each. Recompose before judging other authors' claims or dependent selectors.
+            std::set<uint32_t> conditional;
+            for (const auto& batch : change.batches) if (batch.source == r->source)
+                for (const auto& edit : batch.edits) if (!edit.select.where.empty()) conditional.insert(edit.n);
+            auto sibling = *r;
+            for (const auto& step : field->second.chain) {
+                if (!registry::is_live_registry_row(step) || !step.op.base_game || step.source != r->source ||
+                    step.n == r->n || conditional.contains(step.n)) continue;
+                sibling.n = step.n;
+                exclude(sibling);
+            }
+        }
     }
     return any;
 }

@@ -3039,11 +3039,11 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:176-242",
         "native/services/content/content.cpp:1726",
-        "native/services/content/registry_live.cpp:8472-8497",
+        "native/services/content/registry_live.cpp:8494-8519",
         "native/services/content/fog_live.cpp:141-195",
         "native/services/content/fog_live.cpp:198-231",
         "native/services/content/registry/fog_render.cpp:406-491",
-        "native/services/content/registry_live.cpp:6663-6674",
+        "native/services/content/registry_live.cpp:6685-6696",
         "native/services/content/tests/fog_live_sigdb_test.py:231-302"
       ],
       "confidence": "checked",
@@ -3117,11 +3117,11 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:243-285",
         "native/services/content/content.cpp:1726",
-        "native/services/content/registry_live.cpp:8472-8497",
+        "native/services/content/registry_live.cpp:8494-8519",
         "native/services/content/fog_live.cpp:141-195",
         "native/services/content/fog_live.cpp:198-231",
         "native/services/content/registry/fog_render.cpp:406-491",
-        "native/services/content/registry_live.cpp:6675-6679",
+        "native/services/content/registry_live.cpp:6697-6701",
         "native/services/content/tests/fog_live_sigdb_test.py:231-302"
       ],
       "confidence": "checked",

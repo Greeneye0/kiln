@@ -923,9 +923,11 @@ void generation_order() {
 
 // A per-entry WorldLoad refusal belongs to the unrenderable operation, even with later writers on the same field.
 void prepared_height_refusal() {
+    static unsigned binding_checks;
     static const auto hooks = [] {
         auto h = kFake;
         h.check = [](const FogFields& fields, std::map<std::string, std::string>* refused) {
+            ++binding_checks;
             for (const auto& [name, fo] : fields) if (fog_height_field(name))
                 for (const auto& row : fo->chain) if (row.op.base_game) (*refused)[name] = "unsupported height base";
         };
@@ -976,6 +978,42 @@ void prepared_height_refusal() {
               is(last("weather.rain"), 1.75, 1), supported ? "a valid exclusive height still wins" :
               "a refused exclusive height cannot block the following author");
     }
+
+    // Repeated bad steps from one batch must not force a full registry replay for each one.
+    // Use diagnostic numbers out of order, interleave good edits and keep an existing layer.
+    start();
+    g.in->generations["stack"] = 1;
+    check(change({{"cloud.density", "0.75"}}).outcome == RegistryLiveOutcome::PendingResource, "retain cloud layer");
+    auto many = registry::json::parse(one);
+    auto bad = many["edits"][0];
+    bad["exclusive"] = true;
+    std::set<uint32_t> expected;
+    for (unsigned i = 0; i < 32; ++i) {
+        bad["n"] = 100 - i;
+        expected.insert(100 - i);
+        many["edits"].push_back(bad);
+        if (i == 15) many["edits"].push_back({{"registry", "fog"}, {"select", "game:fog"},
+                                              {"field", "height.extinction"}, {"op", 0.875}});
+    }
+    // The rejected steps make this selector true only on the trial composition.
+    // On retry it should disappear without another refusal.
+    bad["n"] = 200;
+    bad["select"] = {{"id", "game:fog"}, {"where", {{"height.density", 1}}}};
+    many["edits"].push_back(bad);
+    expected.insert(0);
+    binding_checks = 0;
+    check(registry_live_prepare({{77, "change", KILN_REGISTRY_LIVE_WORLD_LOAD, many.dump()},
+                                 {113, "stack", KILN_REGISTRY_LIVE_WORLD_LOAD, two.dump()}},
+                                {}, registry_live_epoch(), &ticket, &stale) == KILN_OK && !stale &&
+          registry_live_install_turn(ticket, 0, &replies, &handles, &stale) == KILN_OK && !stale, "repeated height refusals");
+    std::set<uint32_t> rejected;
+    for (const auto& r : g.changes.at(handles.at(0)).world_rows) rejected.insert(r.n);
+    check(rejected == expected && replies.at(0).refused == expected.size() && !replies.at(1).refused &&
+          replies.at(0).outcome == RegistryLiveOutcome::PendingResource && replies.at(1).outcome == RegistryLiveOutcome::PendingResource,
+          "each selected unsupported step is refused once for its own author");
+    check(is(last("height.density"), 2, 1) && is(last("height.extinction"), 0.875, 1) && is(last("cloud.density"), 0.75, 1) &&
+          is(last("weather.snow"), 1.25, 1) && is(last("weather.rain"), 1.75, 1), "unrelated fields and existing layers survive");
+    check(binding_checks == 2, "one trial and one final binding, got " + std::to_string(binding_checks));
 }
 
 // World end and the next world: world 0 is handed over (every owned value goes back); a process change comes back with the
