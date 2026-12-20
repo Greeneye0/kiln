@@ -906,7 +906,7 @@
         "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:89-90"
       ],
       "confidence": "checked",
-      "note": "Always reported unavailable (the client prompt is not built); touches nothing."
+      "note": "Always reported unavailable (reserved: the client prompt is not built in this version); touches nothing."
     },
     "gameplay.queues": {
       "kind": "sigdb-feature",

@@ -17,7 +17,7 @@ that every build can use it.
 | What | What stands in the way | Meanwhile | Status |
 |---|---|---|---|
 | Canceling any animation sequence before it starts | `SequenceStartedEvent` observes a sequence after the game starts it; it is not cancelable. | `Abilities.PlaySequence` starts a sequence; weapon moves and cast animations choose sequences in their own paths ([abilities](../services/abilities.md), [animations](animations.md)). | No general cancelable sequence-start API. |
-| Baked terrain regions and new biomes at run time | `terrain.baked` and `terrain.biomes` are unavailable by policy. Reading and cooking a tile is not installing it in the running world's generation. | Use bounded terrain overlays ([terrain](../services/terrain.md), [terrain tiles](terrain-tiles.md)). | Not built. |
+| Baked terrain regions and new biomes at run time | `terrain.baked` and `terrain.biomes` are unavailable (`reserved`). Mods can read and cook a tile. Installing it into world generation at runtime is unsupported. | Use bounded terrain overlays ([terrain](../services/terrain.md), [terrain tiles](terrain-tiles.md)). | Not built. |
 | Ragdoll control | The public creature/body API has no ragdoll controller. A creature's dead animation state is not a physics ragdoll. | Use the body's existing animation states ([NPC blocks](npc-blocks.md)). | No public API. |
 
 ## There, but limited

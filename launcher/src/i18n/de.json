@@ -121,6 +121,12 @@
       "one": "{count} Funktion",
       "other": "{count} Funktionen"
     },
+    "notInVersion": "Nicht in dieser Version",
+    "notInVersionScope": "Diese Kiln-Version enthält diese Funktionen nicht. Es sind keine Fehler oder Einschränkungen, und an deiner Installation oder deinem Spiel-Build muss nichts behoben werden.",
+    "notInVersionCount": {
+      "one": "{count} Funktion",
+      "other": "{count} Funktionen"
+    },
     "pending": "{count} warten auf die Sitzung",
     "missing": "Der Funktionsstatus ist nicht verfügbar. Starte mit Kiln, um die Funktionen dieses Laufs zu sehen.",
     "missingRun": "Der Funktionsstatus ist nicht verfügbar. Kiln hat die Funktionen dieses Laufs nicht gemeldet.",

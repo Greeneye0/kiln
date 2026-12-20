@@ -121,6 +121,12 @@
       "one": "{count} recurso",
       "other": "{count} recursos"
     },
+    "notInVersion": "Não incluídos nesta versão",
+    "notInVersionScope": "Esta versão do Kiln não inclui estes recursos. Não são erros nem restrições, e não há nada a corrigir na sua instalação ou na build do jogo.",
+    "notInVersionCount": {
+      "one": "{count} recurso",
+      "other": "{count} recursos"
+    },
     "pending": "{count} aguardando a sessão",
     "missing": "O estado dos recursos não está disponível. Inicie com Kiln para ver os recursos desta execução.",
     "missingRun": "O estado dos recursos não está disponível. O Kiln não informou os recursos desta execução.",

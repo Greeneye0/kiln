@@ -123,6 +123,14 @@
       "many": "Liczba funkcji: {count}",
       "other": "Liczba funkcji: {count}"
     },
+    "notInVersion": "Brak w tej wersji",
+    "notInVersionScope": "Ta wersja Kiln nie zawiera tych funkcji. To nie są błędy ani ograniczenia i nie trzeba niczego naprawiać w instalacji ani w wersji gry.",
+    "notInVersionCount": {
+      "one": "{count} funkcja",
+      "few": "Liczba funkcji: {count}",
+      "many": "Liczba funkcji: {count}",
+      "other": "Liczba funkcji: {count}"
+    },
     "pending": "Oczekujące na sesję: {count}",
     "missing": "Stan funkcji jest niedostępny. Uruchom z Kiln, aby zobaczyć funkcje tego uruchomienia.",
     "missingRun": "Stan funkcji jest niedostępny. Kiln nie zgłosił funkcji tego uruchomienia.",

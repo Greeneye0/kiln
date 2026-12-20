@@ -1263,8 +1263,8 @@ void decide(bool hooks, const std::string& safe_idle) {
     if (client) {
         rows.push_back({"mods.boot.client", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
                         "boot mods on a game client, for the hosted world and the client"});
-        rows.push_back({"mods.boot.vfx", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
-                        "not in this build: a client builds VFX and material files at start; staging them into a boot generation comes later"});
+        rows.push_back({"mods.boot.vfx", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_RESERVED,
+                        "not in this version: a client builds VFX and material files at start; staging them into a boot generation is not built"});
     } else {
         rows.push_back({"mods.boot.client", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE,
                         "boot mods on a game client (hosted and joined); a dedicated server's are mods.boot"});

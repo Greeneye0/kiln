@@ -389,8 +389,8 @@ void rules() {
               rep(0, "t.bad", U, KILN_CAP_REASON_POLICY) == KILN_ERR_INVALID_ARGUMENT &&
               rep(b, "t.bad", U, KILN_CAP_REASON_POLICY) == KILN_ERR_REVOKED && get("t.bad").rc == KILN_ERR_NOT_FOUND,
           "bad arguments: state, NONE exactly with available, UNKNOWN, owner 0; a revoked owner");
-    CHECK(rep(d, "t.future", U, 13, "a newer code") == KILN_OK && is("t.future", U, 13),
-          "an unnamed reason after NOT_APPLICABLE is kept for newer callers");
+    CHECK(rep(d, "t.future", U, 14, "a newer code") == KILN_OK && is("t.future", U, 14),
+          "an unnamed reason after RESERVED is kept for newer callers");
     KilnCapRow small{};
     small.size = sizeof(KilnCapRow) - 1;
     KilnCapRow out{};
@@ -1379,8 +1379,9 @@ void json_file() {
     caps::core_rows(false, false, "the game image cannot be parsed");
     const KilnOwner o = owner("host");
     rep(o, "items.moves", P, KILN_CAP_REASON_SESSION, "no world is loaded yet");
-    rep(o, "z.future", U, 13, "bad \xFF byte");
+    rep(o, "z.future", U, 14, "bad \xFF byte");
     rep(o, "z.unread", U, KILN_CAP_REASON_NOT_APPLICABLE, "no reader of movement.slide.lateralAcceleration on this build");
+    rep(o, "z.reserved", U, KILN_CAP_REASON_RESERVED, "this version of Kiln does not build it");
     rep(o, "z.conflict", U, KILN_CAP_REASON_CONFLICT, "symbol items/Find: changed by find.dll [greeneye/find/find.dll]");
     rep(o, "a.ok", A, 0, "v3");
     json doc = json::parse(caps::render(kMustEnd));
@@ -1408,7 +1409,7 @@ void json_file() {
               row("a.ok")["reason"] == "none" && !row("a.ok").contains("session") &&
               row("kiln.caps")["source"] == "core",
           "json: state and reason names, session only on session rows");
-    CHECK(row("z.future")["reason"] == "other-13" && row("z.future")["state"] == "unavailable" &&
+    CHECK(row("z.future")["reason"] == "other-14" && row("z.future")["state"] == "unavailable" &&
               row("z.future")["reasonText"].get<std::string>().find("bad ") == 0,
           "json: a code with no name is other-<n>; a bad UTF-8 byte does not stop the file");
     // kiln#265: another module's change to code a capability needs, as the launcher's Conflicts page reads it
@@ -1429,6 +1430,16 @@ void json_file() {
               rep(o, "z.unread2", KILN_CAP_PENDING, KILN_CAP_REASON_NOT_APPLICABLE, "x") == KILN_ERR_INVALID_ARGUMENT &&
               get("z.unread2").rc == KILN_ERR_NOT_FOUND,
           "caps: a not-applicable row can only be stored unavailable");
+    // 0.2.0-dev.33.22: a feature this version of Kiln does not build, appended after not-applicable (12)
+    CHECK(row("z.reserved")["reason"] == "reserved" && row("z.reserved")["state"] == "unavailable" &&
+              row("z.reserved")["reasonText"] == "this version of Kiln does not build it" &&
+              KILN_CAP_REASON_RESERVED == 13 && KILN_CAP_REASON_NOT_APPLICABLE == 12,
+          "json: reason 13 is reserved, appended after not-applicable, with its text as reported");
+    CHECK(get("z.reserved").reason == KILN_CAP_REASON_RESERVED && get("z.reserved").state == U &&
+              rep(o, "z.reserved2", A, KILN_CAP_REASON_RESERVED, "x") == KILN_ERR_INVALID_ARGUMENT &&
+              rep(o, "z.reserved2", KILN_CAP_PENDING, KILN_CAP_REASON_RESERVED, "x") == KILN_ERR_INVALID_ARGUMENT &&
+              get("z.reserved2").rc == KILN_ERR_NOT_FOUND && kiln_caps_held(T, ks("z.reserved")) == 0,
+          "caps: a reserved row can only be stored unavailable, and it is no gate hold");
     // Since 0.2.0-dev.32.17: the boot the report belongs to, as boot.json says it. boot.cpp names it before anything is
     // written; without it (a host test, an older core) the fields are left out, never empty.
     CHECK(!doc.contains("bootId") && !doc.contains("bootStarted"), "json: no boot named, no bootId or bootStarted");
@@ -1929,6 +1940,10 @@ void client_gate(const std::filesystem::path& dir) {
     CHECK(rep(svc, "camera.fov", A, KILN_CAP_REASON_NONE, "v1") == KILN_OK && is("camera.fov", U, KILN_CAP_REASON_POLICY) &&
               get("camera.fov").text == "game test pending: 03-c11",
           "gate: a service's 'available' does not show while the name is held");
+    CHECK(rep(svc, "camera.fov", U, KILN_CAP_REASON_RESERVED, "not in this version") == KILN_OK &&
+              is("camera.fov", U, KILN_CAP_REASON_POLICY) && get("camera.fov").text == "game test pending: 03-c11" &&
+              get("camera.fov").source == "core" && kiln_caps_held(T, ks("camera.fov")) == 1,
+          "gate: a service's 'reserved' cannot replace the hold a reader sees (the core's gate report wins)");
     CHECK(kiln_caps_held(T, ks("camera.fov")) == 1 && kiln_caps_held(T, ks("items.fuel")) == 1 &&
               kiln_caps_held(T, ks("net.kick")) == 0 && kiln_caps_held(T, ks("no.such.row")) == 0 &&
               kiln_caps_held(nullptr, ks("camera.fov")) == 0,

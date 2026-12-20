@@ -680,7 +680,7 @@ pub fn read_capabilities_for(game_dir: &Path, boot: &BootJson) -> Option<Capabil
     let exe = boot.exe.as_ref()?;
     let sha = exe.sha256.as_deref().filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))?;
     if boot.format != 1 || c.format != 1 || c.generation == 0 || c.pid == 0 || c.pid != boot.pid || c.side != boot.side
-        || c.kiln != boot.kiln || !c.exe.sha256.as_deref()?.eq_ignore_ascii_case(sha) || c.exe.verified != exe.verified {
+        || c.kiln != boot.kiln || !c.exe.sha256.as_deref()?.eq_ignore_ascii_case(sha) || c.exe.verified? != exe.verified? {
         return None;
     }
     match (boot.boot_id.as_deref(), c.boot_id.as_deref()) {

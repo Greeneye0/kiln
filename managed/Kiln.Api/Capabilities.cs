@@ -76,12 +76,22 @@ public enum CapabilityReason
     /// per-build record of the absent reader gives this reason. Unproven rows without that evidence keep
     /// <see cref="SymbolMissing"/> or <see cref="Policy"/>. A pending capability cannot have this reason.</summary>
     NotApplicable = 12,
+
+    /// <summary><c>reserved</c> (since 0.2.0-dev.33.22) means this version of Kiln has no implementation of what the row names
+    /// on this side, on any game build: the feature is not in this version. A later version may build it. The row stays
+    /// <see cref="CapabilityState.Unavailable"/> and the member behind it keeps refusing; check
+    /// <see cref="Capabilities.Is"/> as for any other row. It is not a failure, a hold or a missing part of this install:
+    /// a feature that is built but switched off, held for a game test, faulted, unproven, on the wrong game build or
+    /// side, or waiting for something keeps that reason, and a hold of the same name still shows as the hold. The
+    /// launcher lists these rows under "Not in this version". A pending capability cannot have this reason.</summary>
+    Reserved = 13,
 }
 
 /// <summary>Names of <see cref="CapabilityReason"/> for players and logs.</summary>
 public static class CapabilityReasons
 {
-    /// <summary>The reason's name for players, in English, never null or empty ("Symbol missing", "Not applicable"). A
+    /// <summary>The reason's name for players, in English, never null or empty ("Symbol missing", "Not applicable",
+    /// "Not in this version"). A
     /// code this Kiln has no name for reads "Other reason (&lt;code&gt;)". Any thread.</summary>
     /// <param name="reason">The reason code.</param>
     /// <returns>A short label.</returns>
@@ -101,6 +111,7 @@ public static class CapabilityReasons
         CapabilityReason.Unknown => "Unknown capability",
         CapabilityReason.Conflict => "Conflict",
         CapabilityReason.NotApplicable => "Not applicable",
+        CapabilityReason.Reserved => "Not in this version",
         _ => "Other reason (" + ((int)reason).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
     };
 }
@@ -335,8 +346,8 @@ public static unsafe class Capabilities
     /// <param name="name">1 to 96 bytes of <c>[A-Za-z0-9._/-]</c>.</param>
     /// <param name="state">The new state. <see cref="CapabilityState.Pending"/> makes the name session-dependent for good.</param>
     /// <param name="reason"><see cref="CapabilityReason.None"/> exactly when <paramref name="state"/> is available; never
-    /// <see cref="CapabilityReason.Unknown"/>; <see cref="CapabilityReason.NotApplicable"/> only with
-    /// <see cref="CapabilityState.Unavailable"/>.</param>
+    /// <see cref="CapabilityReason.Unknown"/>; <see cref="CapabilityReason.NotApplicable"/> and
+    /// <see cref="CapabilityReason.Reserved"/> only with <see cref="CapabilityState.Unavailable"/>.</param>
     /// <param name="text">The reason in words (cut at 512 bytes).</param>
     /// <exception cref="ArgumentException">A bad name, state or reason, or <see cref="CapabilityState.Pending"/> for a
     /// name the core reports itself (a sigdb feature, <c>kiln.&lt;service&gt;</c>).</exception>
@@ -433,6 +444,7 @@ public static unsafe class Capabilities
         CapabilityReason.Unknown => "unknown",
         CapabilityReason.Conflict => "conflict",
         CapabilityReason.NotApplicable => "not-applicable",
+        CapabilityReason.Reserved => "reserved",
         _ => "other-" + ((int)reason).ToString(System.Globalization.CultureInfo.InvariantCulture),  // as capabilities.json writes a code it has no name for
     };
 
@@ -694,10 +706,10 @@ public static unsafe class Capabilities
             throw new ArgumentException($"{(int)state} is not a capability state", nameof(state));
         if (reason == CapabilityReason.Unknown)
             throw new ArgumentException("Unknown is never reported: it is what Capabilities.Get answers for a name with no row", nameof(reason));
-        if (reason is < CapabilityReason.None or > CapabilityReason.NotApplicable)
+        if (reason is < CapabilityReason.None or > CapabilityReason.Reserved)
             throw new ArgumentException($"{(int)reason} is not a capability reason", nameof(reason));
-        if (state == CapabilityState.Pending && reason == CapabilityReason.NotApplicable)
-            throw new ArgumentException("NotApplicable requires an unavailable capability", nameof(reason));
+        if (state == CapabilityState.Pending && reason is CapabilityReason.NotApplicable or CapabilityReason.Reserved)
+            throw new ArgumentException($"{reason} requires an unavailable capability", nameof(reason));
         if ((state == CapabilityState.Available) != (reason == CapabilityReason.None))
             throw new ArgumentException(state == CapabilityState.Available
                 ? $"an available capability has reason None, not {reason}"

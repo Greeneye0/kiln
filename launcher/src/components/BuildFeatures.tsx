@@ -27,18 +27,27 @@ export function BuildFeatures({ view, compact = false }: { view: PartialMode; co
   </section>;
 }
 
-/** What the panel says under its head: safe idle, the off list (or why there is none), the other side's features. */
+/** What the panel says under its head: safe idle, the off list (or why there is none), the features this version of
+ *  Kiln does not build (0.2.0-dev.33.22, collapsed and apart from holds), the other side's features. */
 function BuildFeaturesBody({ view, open = false }: { view: PartialMode; open?: boolean }) {
   const t = useT();
   const count = view.off?.length;
   return <>
     {view.safeIdle && <p>{t("buildFeatures.safeIdle", { reason: view.safeIdle })}</p>}
-    {view.off === null ? <p>{view.live ? t("buildFeatures.missingRun") : t("buildFeatures.missing")}</p> : !!count && <details open={open || undefined}>
+    {view.readError && <p>{view.readError}</p>}
+    {view.off === null && !view.readError && <p>{view.live ? t("buildFeatures.missingRun") : t("buildFeatures.missing")}</p>}
+    {view.off && !!count && <details open={open || undefined}>
       <summary>{t("buildFeatures.off", { count })} <span>{t("buildFeatures.details")}</span></summary>
       <p>{t("buildFeatures.scope")}</p>
       <FeatureRows rows={view.off} />
     </details>}
     {view.side === "server" && view.pending > 0 && <p>{t("buildFeatures.pending", { count: view.pending })}</p>}
+    {view.notInVersion.length > 0 && <details>
+      <summary>{t("buildFeatures.notInVersion")}
+        <span>{t("buildFeatures.notInVersionCount", { count: view.notInVersion.length })}</span></summary>
+      <p>{t("buildFeatures.notInVersionScope")}</p>
+      <FeatureRows rows={view.notInVersion} />
+    </details>}
     {view.otherSide.length > 0 && <details>
       <summary>{t(view.side === "server" ? "buildFeatures.clientFeatures" : "buildFeatures.serverFeatures")}
         <span>{t("buildFeatures.otherSideCount", { count: view.otherSide.length })}</span></summary>
@@ -56,7 +65,7 @@ function BuildFeaturesRow({ view, label }: { view: PartialMode; label: string })
   const btn = useRef<HTMLButtonElement>(null);
   const popId = useId();
   const count = view.off?.length ?? null;
-  const tone = view.safeIdle ? "err" : view.state === "verified" && !count ? "ok" : "warn";
+  const tone = view.safeIdle || view.readError != null ? "err" : view.state === "verified" && count === 0 ? "ok" : "warn";
   const value = count ? t("buildFeatures.off", { count })
     : view.off === null ? t("buildFeatures.notReported")
     : view.side !== "server" && view.pending > 0 ? t("buildFeatures.pending", { count: view.pending })
@@ -100,7 +109,7 @@ function FeatureRows({ rows }: { rows: CapabilityRow[] }) {
   return <ul className="k-build-features-list">
     {rows.map((row) => <li key={row.name}>
       <div><b>{featureDisplayName(row.name)}</b><code>{row.name}</code></div>
-      <p>{row.reasonText || t("buildFeatures.noReason", { reason: row.reason })}</p>
+      <p>{row.reasonText?.trim() ? row.reasonText : t("buildFeatures.noReason", { reason: row.reason })}</p>
     </li>)}
   </ul>;
 }

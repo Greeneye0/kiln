@@ -7,6 +7,7 @@ import { listen as tauriListen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "../../api/commands";
+import { acceptStatus } from "../../api/hooks";
 import type { ServerId, ServerInstance, ServerMod, ServerSettings, ServerSpec, ServerStatus } from "../../api/commands";
 import { t } from "../../i18n";
 import { flowRunning } from "./serverActions";
@@ -89,7 +90,7 @@ export function useServerEvents() {
     let off: (() => void) | undefined;
     let gone = false;
     api.onKilnEvent("kiln://server", (e) => {
-      qc.setQueryData(sk.status(e.serverId), e.status);
+      acceptStatus(qc, sk.status(e.serverId), e.status);
       qc.invalidateQueries({ queryKey: sk.list });
       qc.invalidateQueries({ queryKey: sk.settings(e.serverId) });
     }).then((f) => (gone ? f() : (off = f)), () => {});

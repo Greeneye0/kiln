@@ -1,7 +1,7 @@
 // One opt-in offer per user operation. Nothing here runs when a profile is read, refreshed or launched.
 import type { QueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
-import { qk } from "../api/hooks";
+import { acceptStatus, qk } from "../api/hooks";
 import { greeneyeText } from "./mods";
 import { GREENEYE_DLL, GREENEYE_PART } from "./parts";
 import { t } from "../i18n";
@@ -91,8 +91,11 @@ export async function offerGreeneye(qc: QueryClient, game: api.GameInstall, item
   const names = greeneyeBatch(items);
   if (!names.length) return;
   try {
+    const key = qk.gameStatus(game.id);
+    const seen = qc.getQueryState(key)?.dataUpdateCount;
     const status = await api.gameStatus(game.id);
-    qc.setQueryData(qk.gameStatus(game.id), status);
+    // a status that arrived during this read stays
+    if (qc.getQueryState(key)?.dataUpdateCount === seen) acceptStatus(qc, key, status);
     const offer = greeneyeOffer(status, names);
     if (!offer) return;
     const { issue, version, detail, action, canApply } = offer;

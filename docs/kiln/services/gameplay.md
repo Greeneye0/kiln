@@ -289,7 +289,7 @@ var lockHandle = Gameplay.ProtectObject(new ProtectedObject
   sub-entity of a protected object (a bed's lie point) is refused as the object's. A prop comes back with a new entity id after a restart: find
   it again (`Spawn.Find` by template near its position) and protect it again.
 - `Gameplay.ProtectedObjects` lists every mod's protections. Capability `gameplay.objects`; `gameplay.objects.client`
-  (a Kiln client showing the prompt as locked) is not in 0.2.30: the server's refusal is the authority.
+  is `reserved`. The client lacks a locked prompt for protected objects. The server still enforces protection.
 - A locked chest in a base whose stations are open to others still feeds their crafts.
 
 ## Lab results (mods/tests/protect-test, two lab bots, since 0.2.0-dev.31.33)
@@ -437,7 +437,7 @@ its range helper and posted in a later Pre; cancel it to keep the item on the gr
 
 Player build edits: `BuildEvent` still reports them after the fact, and `Gameplay.Protect` zones refuse them natively
 (also terraforming). A managed cancelable event for player pieces (`events.build.pieces`) is not available in 0.2.0-dev.32.9, and
-managed terraform cancel (`events.build.terraform`) is not part of V1.
+managed terraform cancel (`events.build.terraform`) is not in this version (`reserved`).
 
 ### First use of the building hooks
 

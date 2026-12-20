@@ -6,7 +6,7 @@
 // health, uptime, versions), one line about each section, who is online and the console. Kiln missing from the folder:
 // the Install Kiln banner first.
 import { BuildFeatures } from "../../components/BuildFeatures";
-import { serverPartialMode } from "../../shell/partialMode";
+import { featureRead, partialMode, serverPartialMode } from "../../shell/partialMode";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useParams } from "react-router-dom";
@@ -43,8 +43,13 @@ export default function ServerOverviewPage() {
   // in Steady it sits beside OpenWebPanel (key={id}), and two siblings with one key left every older panel in the page,
   // frozen at its old counts (the owner's two blocks, 0.2.0-dev.32.15, a server with Kilnwarden).
   const local = s && s.runner !== "remote" && s.kind !== "remote" && s.runner !== "rented" && s.runner !== "control";
-  const panel = local && status && hasKiln(s, status)
-    ? <BuildFeatures view={serverPartialMode(status, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })} /> : null;
+  const report = featureRead(st);
+  // A first read that fails has no status yet: the page's head only says "Reading", so the panel says why. It stays while
+  // the next poll reads again (React Query drops the error then).
+  const panel = local && (status || report.error != null || st.errorUpdateCount > 0) && hasKiln(s, status)
+    ? <BuildFeatures view={report.data
+      ? serverPartialMode(report.data, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })
+      : { ...partialMode(null, null), readError: report.error }} /> : null;
   return startFlow || status?.state === "starting" ? <Starting id={id} flow={startFlow} panel={panel} /> : <Steady id={id} panel={panel} />;
 }
 
@@ -173,7 +178,7 @@ function Steady({ id, panel }: { id: string; panel: ReactNode }) {
       )}
       {panel}
       {/* (0.2.0-dev.32.15) a build pack stands in for Kiln's data of this server's game build, or Kiln withdrew one */}
-      {!noKiln && <BuildPackNote pack={status?.pack} />}
+      {!noKiln && <BuildPackNote pack={featureRead(st).data?.pack} />}
       {/* the only keyed child here: a second sibling keyed by the id keeps stale copies of it in the page */}
       {webPanel && <OpenWebPanel key={id} id={id} />}
       <dl className="k-sstats">

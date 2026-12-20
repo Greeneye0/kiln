@@ -10,6 +10,7 @@
 | `session` | waits for the session |
 | `conflict` | another module changed code the feature needs |
 | `not-applicable` | This build never reads the field. An edit would have no effect, so the row stays unavailable (code 12). |
+| `reserved` | This version of Kiln does not build the feature, so the row stays unavailable; the launcher lists it under "Not in this version" (code 13). |
 
 ## Rows added in 0.2.0-dev.31.30 / mod API 0.2.28 (action speed)
 

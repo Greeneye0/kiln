@@ -8,6 +8,7 @@ import { qk, useGame, useGameStatus, useSettings } from "../../../api/hooks";
 import { BuildPackNote, StartModal, UnknownBuild, useStartWord } from "../../../components/GameStart";
 import { ShroudForgeCard } from "../../../components/ShroudForgeSettings";
 import { useT } from "../../../i18n";
+import { featureRead } from "../../../shell/partialMode";
 import { Badge, Button, ConfirmDanger, EmptyState, IconButton, NumberInput, PathPicker, SchemaForm, Select, Skeleton, TextInput, Toggle, errorText, pickPaths, toast } from "../../../ui";
 import { useKilnJson } from "../kilnJson";
 import { CardGroup, Group, KilnNotInstalled, SettingRow, useSettingsView, useShown } from "../parts";
@@ -130,6 +131,7 @@ function GameRow({ game: g, onForget, onStart }: { game: api.GameInstall; onForg
   const word = useStartWord();
   const custom = g.kind === "client" && g.source === "manual" && !g.library;
   const s = status.data;
+  const read = featureRead(status);
   return (
     <div className="k-list-item" data-testid={`game-row-${g.id}`}>
       <span className="k-stack" style={{ gap: 1, flex: 1, minWidth: 0 }}>
@@ -139,8 +141,9 @@ function GameRow({ game: g, onForget, onStart }: { game: api.GameInstall; onForg
           {s?.start && <button type="button" className="k-link" onClick={onStart} title={t("settings.games.startTip")}>{t("play.startsVia", { how: word(s.start) })}</button>}
         </span>
         <span className="k-item-sub k-mono k-ellipsis" title={g.path}>{g.path}</span>
-        <UnknownBuild build={s?.build} compact />
-        <BuildPackNote pack={s?.build?.pack} compact />
+        {read.error != null && <span className="k-item-sub">{read.error}</span>}
+        <UnknownBuild build={read.data?.build} compact />
+        <BuildPackNote pack={read.data?.build?.pack} compact />
       </span>
       <IconButton label={t("settings.games.forget")} size="s" icon={<Trash2 />} onClick={onForget} />
     </div>

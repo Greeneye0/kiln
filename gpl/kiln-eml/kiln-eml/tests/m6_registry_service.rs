@@ -871,7 +871,7 @@ fn publication_registers_the_same_table_and_truthful_capabilities() {
     // The attribute group and its three member rows
     assert_eq!(rows.get("eml.archive.attributes"), Some(&available));
     assert_eq!(rows.keys().filter(|n| n.starts_with("eml.archive.attributes.")).count(), 3);
-    assert_eq!(rows.get("eml.archive.codec").map(|r| r.0), Some(KILN_CAP_UNAVAILABLE));
+    assert_eq!(rows.get("eml.archive.codec"), Some(&(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_RESERVED)));
     assert!(!rows.keys().any(|n| n.starts_with("eml.archive.codec.")));
     assert_eq!(rows.keys().filter(|n| n.starts_with("eml.archive.read.")).count(), 6);
     assert_eq!(rows.len(), 20);

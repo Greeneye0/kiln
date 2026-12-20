@@ -17,7 +17,7 @@ pub enum Rows {
     /// None: the counts only (the default).
     None,
     All,
-    /// Every row not available (pending, missing, failed, other side, an unknown state).
+    /// Every row except available with reason none, including reserved and contradictory rows.
     NotOk,
     Missing,
     Failed,
@@ -79,26 +79,30 @@ enum Class {
     Missing,
     /// unavailable, wrong-side: a capability of the other side (a client one on a server), as expected
     OtherSide,
-    /// a state this launcher does not know (a newer Kiln)
+    /// unavailable, reserved (0.2.0-dev.33.22): this version of Kiln does not build it; not a fault or a hold
+    NotInVersion,
+    /// A future state or a contradictory claim of availability.
     Other,
 }
 
 fn class(row: &Value) -> Class {
     let reason = row["reason"].as_str().unwrap_or("");
     match row["state"].as_str().unwrap_or("") {
-        "available" => Class::Ok,
+        "available" if reason == "none" => Class::Ok,
         "pending" => Class::Pending,
         "unavailable" if reason == "faulted" => Class::Failed,
         "unavailable" if reason == "wrong-side" => Class::OtherSide,
+        "unavailable" if reason == "reserved" => Class::NotInVersion,
         "unavailable" => Class::Missing,
         _ => Class::Other,
     }
 }
 
-/// The counts of a capability report's rows: total, ok, pending, missing, failed, otherSide, other, and how many of the
-/// rows that are not ok have each reason.
+/// The counts of a capability report's rows: total, ok, pending, missing, failed, otherSide, notInVersion, other, and how
+/// many of the rows that are not ok have each reason.
 pub fn counts(rows: &[Value]) -> Value {
     let (mut ok, mut pending, mut missing, mut failed, mut other_side, mut other) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+    let mut not_in_version = 0u64;
     let mut by_reason: std::collections::BTreeMap<String, u64> = Default::default();
     for r in rows {
         let c = class(r);
@@ -108,6 +112,7 @@ pub fn counts(rows: &[Value]) -> Value {
             Class::Missing => missing += 1,
             Class::Failed => failed += 1,
             Class::OtherSide => other_side += 1,
+            Class::NotInVersion => not_in_version += 1,
             Class::Other => other += 1,
         }
         if c != Class::Ok && c != Class::Pending {
@@ -115,7 +120,7 @@ pub fn counts(rows: &[Value]) -> Value {
         }
     }
     json!({"total": rows.len(), "ok": ok, "pending": pending, "missing": missing, "failed": failed, "otherSide": other_side,
-           "other": other, "byReason": by_reason})
+           "notInVersion": not_in_version, "other": other, "byReason": by_reason})
 }
 
 /// A status's `capabilities` (the report, or null: none for this run) with its rows replaced by their counts, and the
@@ -263,6 +268,27 @@ mod tests {
     }
 
     #[test]
+    fn contradictory_success_stays_in_not_ok_and_out_of_the_task_success_count() {
+        let mut st = status();
+        st["capabilities"]["capabilities"] = json!([
+            {"name":"a", "state":"available", "reason":"none"},
+            {"name":"b", "state":"available", "reason":"policy"},
+            {"name":"c", "state":"available", "reason":"faulted"},
+            {"name":"d", "state":"available", "reason":"service-missing"},
+            {"name":"e", "state":"available", "reason":"other-14"},
+            {"name":"f", "state":"unavailable", "reason":"reserved"}
+        ]);
+        let task = server(&st, None);
+        let report = with_capabilities(st, Rows::NotOk);
+        let counts = &report["capabilities"]["counts"];
+        assert_eq!(*counts, task["capabilities"]["counts"]);
+        assert_eq!(counts["ok"], 1);
+        assert_eq!(counts["other"], 4);
+        assert_eq!(counts["notInVersion"], 1);
+        assert_eq!(report["capabilities"]["rows"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
     fn a_server_tasks_result_is_a_summary_without_the_rows() {
         let st = status();
         assert!(serde_json::to_string_pretty(&st).unwrap().len() > 200 * 1024);
@@ -319,5 +345,31 @@ mod tests {
             let e = Rows::from_arg(Some(&bad)).unwrap_err();
             assert!(e.code == kiln_manage::ErrorCode::InvalidArgument && e.message.contains("\"capabilities\""), "{bad}: {e:?}");
         }
+    }
+
+    /// 0.2.0-dev.33.22: a feature this version of Kiln does not build (`unavailable`, reason `reserved`) is counted apart, as the
+    /// launcher's Build & features panel lists it under "Not in this version": not `missing`, still in `not_ok`. Only that
+    /// exact state and reason; a newer reason or an unknown state stays where it was.
+    #[test]
+    fn rows_not_in_this_version_are_counted_apart_from_missing_ones() {
+        let row = |name: &str, state: &str, reason: &str| json!({"name": name, "state": state, "reason": reason, "reasonText": "", "source": "core"});
+        let rows = vec![row("a", "unavailable", "reserved"), row("b", "unavailable", "reserved"), row("c", "unavailable", "policy"),
+                        row("d", "unavailable", "other-14"), row("e", "future", "reserved"), row("f", "unavailable", "Reserved"),
+                        row("g", "available", "none"), row("h", "pending", "session")];
+        let c = counts(&rows);
+        assert_eq!((c["total"].as_u64(), c["ok"].as_u64(), c["pending"].as_u64(), c["missing"].as_u64(), c["notInVersion"].as_u64(), c["other"].as_u64()),
+                   (Some(8), Some(1), Some(1), Some(3), Some(2), Some(1)));
+        assert_eq!(c["byReason"], json!({"reserved": 3, "policy": 1, "other-14": 1, "Reserved": 1}));
+        let mut st = status();
+        st["capabilities"]["capabilities"] = Value::Array(rows);
+        let names = |r: Rows| with_capabilities(st.clone(), r)["capabilities"]["rows"].as_array().unwrap().iter()
+            .map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(names(Rows::Missing), ["c", "d", "f"]);
+        assert_eq!(names(Rows::NotOk), ["a", "b", "c", "d", "e", "f", "h"]);
+        assert_eq!(class(&row("bad", "available", "reserved")), Class::Other);
+        assert_eq!(class(&row("waiting", "pending", "reserved")), Class::Pending);
+        assert_eq!(class(&row("old", "unavailable", "other-13")), Class::Missing);
+        // the 870-row report of an older Kiln has none
+        assert_eq!(counts(status()["capabilities"]["capabilities"].as_array().unwrap())["notInVersion"], 0);
     }
 }

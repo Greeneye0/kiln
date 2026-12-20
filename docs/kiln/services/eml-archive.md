@@ -104,7 +104,7 @@ The authority is FINAL `eml-assets-types` (202 inventory rows, not test count), 
 ## kiln-eml's attribute group
 
 kiln-eml's provider implements the metadata, read, attribute and error groups; the codec slots are null and
-`eml.archive.codec` is reported unavailable. Its attribute group answers from ShroudForge's attribute catalog of the
+`eml.archive.codec` is reported unavailable with reason `reserved`. Its attribute group answers from ShroudForge's attribute catalog of the
 generation's **reference** archive (the same catalog the startup pass's `runtime.ecs.get_attributes` reads), built once
 per generation on the first attribute call and kept with it, its failure too:
 

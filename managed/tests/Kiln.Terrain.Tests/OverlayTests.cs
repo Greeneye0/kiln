@@ -842,8 +842,8 @@ public sealed class FacadeTests
         kiln.Step(2);
         Assert.True(kiln.Run(() => Capabilities.Is("kiln.terrain")));
         Assert.True(kiln.Run(() => Capabilities.Is("terrain.overlays")), kiln.Run(() => Capabilities.Why("terrain.overlays")));
-        Assert.False(kiln.Run(() => Capabilities.Is("terrain.baked")));
-        Assert.False(kiln.Run(() => Capabilities.Is("terrain.biomes")));
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.Reserved), kiln.Run(() => (Capabilities.Get("terrain.baked").State, Capabilities.Get("terrain.baked").Reason)));
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.Reserved), kiln.Run(() => (Capabilities.Get("terrain.biomes").State, Capabilities.Get("terrain.biomes").Reason)));
 
         var events = new List<TerrainChangedEvent>();
         void On(TerrainChangedEvent e) => events.Add(e);

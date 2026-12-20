@@ -1,5 +1,6 @@
 // Read-only view of a current boot and its capabilities (since 0.2.0-dev.32.15).
 import type { BootJson, BuildCheck, CapabilitiesJson, CapabilityRow, ServerStatus } from "../api/commands";
+import { toKilnError } from "../api/shared";
 
 export interface PartialMode {
   state: "verified" | "unverified" | "holds" | "unknown";
@@ -8,8 +9,12 @@ export interface PartialMode {
   pending: number;
   /** Expected on the opposite executable side, not gaps on this side. */
   otherSide: CapabilityRow[];
+  /** (0.2.0-dev.33.22) Rows this version of Kiln does not build at all (`unavailable` + `reserved`): listed apart, never counted
+   *  as off or as a hold. Empty whenever `off` is null: an unpaired report certifies nothing. */
+  notInVersion: CapabilityRow[];
   side?: "client" | "server";
   safeIdle: string | null;
+  readError?: string;
   /** A current Kiln boot was given: a missing count means this run did not report, not "start with Kiln". */
   live: boolean;
 }
@@ -39,6 +44,13 @@ const legacyClientServices = new Set([
   "kiln.ui.snapshot", "kiln.map", "kiln.render", "kiln.preview", "kiln.vfx", "kiln.audio", "kiln.screen", "kiln.npcspeech",
   "kiln.steamguard",
 ]);
+
+/** Kiln 0.2.0-dev.33.22 and later report a feature this version does not build as `unavailable` with reason `reserved` (code 13):
+ * not a failure or a hold. Pending stays pending. Another spelling, an older core's `other-13` or an unknown reason
+ * on an unavailable row stays off, and a gate hold of the same name reports policy. */
+function notInThisVersion(row: CapabilityRow): boolean {
+  return row.state === "unavailable" && row.reason === "reserved";
+}
 
 function expectedOnOtherSide(row: CapabilityRow, caps: CapabilitiesJson): boolean {
   // Unknown states/reasons fail closed, even when the name looks like a client feature.
@@ -70,20 +82,36 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
   current?: Pick<BuildCheck, "sha256" | "known"> | null): PartialMode {
   const sameBuild = !current || (!!boot?.exe?.sha256 && boot.exe.sha256.toLowerCase() === current.sha256.toLowerCase());
   const identified = boot?.format === 1 && /^[a-f0-9]{64}$/i.test(boot.exe?.sha256 ?? "");
-  const verified = current?.known ?? (identified ? boot?.exe?.verified : undefined);
+  // A current check can identify a different install. It cannot upgrade this run's explicit unverified result.
+  const bootVerified = sameBuild && identified ? boot?.exe?.verified : undefined;
+  const verified = bootVerified === false ? false : current?.known ?? bootVerified;
   const state = verified === true ? "verified" : verified === false ? "unverified" : "unknown";
-  const empty: PartialMode = { state, off: null, pending: 0, otherSide: [], side: boot?.side,
-    safeIdle: sameBuild ? boot?.safeIdle ?? null : null, live: !!boot };
-  if (!sameBuild || !boot || boot.format !== 1 || !caps || caps.format !== 1 || caps.generation < 1 || caps.pid < 1
+  // A live boot can enter safe idle before it can hash the image. Its warning needs no capability pair.
+  const bootIdle = sameBuild || (boot?.format === 1 && !boot.exe?.sha256) ? boot?.safeIdle ?? null : null;
+  const empty: PartialMode = { state, off: null, pending: 0, otherSide: [], notInVersion: [], side: boot?.side,
+    safeIdle: bootIdle, live: !!boot };
+  if (!sameBuild || !identified || !boot || !caps || caps.format !== 1 || caps.generation < 1 || caps.pid < 1
     || caps.pid !== boot.pid || caps.side !== boot.side || caps.kiln !== boot.kiln
-    || !/^[a-f0-9]{64}$/i.test(boot.exe?.sha256 ?? "")
-    || caps.exe.sha256?.toLowerCase() !== boot.exe?.sha256?.toLowerCase() || caps.exe.verified !== boot.exe?.verified
+    || typeof caps.exe?.verified !== "boolean" || caps.exe.verified !== bootVerified
+    || caps.exe.sha256?.toLowerCase() !== boot.exe?.sha256?.toLowerCase()
     || !samePair(boot, caps)) return empty;
   const otherSide = caps.capabilities.filter((r) => expectedOnOtherSide(r, caps));
-  const off = caps.capabilities.filter((r) => r.state !== "available" && r.state !== "pending" && !expectedOnOtherSide(r, caps));
+  const notInVersion = caps.capabilities.filter(notInThisVersion);
+  const off = caps.capabilities.filter((r) => {
+    // kiln.caps has always required NONE for success. Keep contradictory reasons visible.
+    if (r.state === "available") return r.reason !== "none";
+    return r.state !== "pending" && !expectedOnOtherSide(r, caps) && !notInThisVersion(r);
+  });
   return { state: state === "verified" && off.length ? "holds" : state,
-    off, otherSide, side: caps.side, pending: caps.capabilities.filter((r) => r.state === "pending").length,
-    safeIdle: caps.safeIdle ?? boot.safeIdle ?? null, live: true };
+    off, otherSide, notInVersion, side: caps.side, pending: caps.capabilities.filter((r) => r.state === "pending").length,
+    safeIdle: caps.safeIdle?.trim() ? caps.safeIdle : bootIdle, live: true };
+}
+
+/** Like Conflicts, ignore cached data when a read fails, including during retries. Play reads
+ * the running game and the installed executable independently. Either one can still succeed. */
+export function featureRead<T>(query: { data: T; failureReason: unknown; error: unknown }) {
+  const error = query.failureReason ?? query.error;
+  return error == null ? { data: query.data } : { error: toKilnError(error).message };
 }
 
 /** One selection for both starting and steady Overview. The backend rejects stale disk files using the

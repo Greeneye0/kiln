@@ -1,0 +1,66 @@
+{
+  "boot": {
+    "format": 1,
+    "kiln": "0.2.0-dev.33.21",
+    "pid": 412,
+    "written": "2026-12-20T16:00:00Z",
+    "side": "client",
+    "bootId": "7c1e2a9f40b3d5e86a1f4c0b9d2e7a35",
+    "bootStarted": "2026-12-20T15:59:58.120Z",
+    "exe": {
+      "name": "enshrouded.exe",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "verified": true
+    },
+    "hooks": true,
+    "profile": {
+      "mode": "legacy"
+    },
+    "chain": []
+  },
+  "capabilities": {
+    "format": 1,
+    "kiln": "0.2.0-dev.33.21",
+    "pid": 412,
+    "written": "2026-12-20T16:00:01Z",
+    "bootId": "7c1e2a9f40b3d5e86a1f4c0b9d2e7a35",
+    "bootStarted": "2026-12-20T15:59:58.120Z",
+    "side": "client",
+    "exe": {
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "verified": true
+    },
+    "hooks": true,
+    "generation": 3,
+    "capabilities": [
+      {
+        "name": "events.build.terraform",
+        "state": "unavailable",
+        "reason": "reserved",
+        "reasonText": "Managed terraform cancel is not built in this version.",
+        "source": "service:kiln-decisions.dll"
+      },
+      {
+        "name": "items.fuel",
+        "state": "available",
+        "reason": "none",
+        "reasonText": "",
+        "source": "sigdb"
+      },
+      {
+        "name": "items.moves",
+        "state": "pending",
+        "reason": "session",
+        "reasonText": "Waiting for a world.",
+        "source": "host"
+      },
+      {
+        "name": "terrain.baked",
+        "state": "unavailable",
+        "reason": "reserved",
+        "reasonText": "Baked terrain regions are not built in this version.",
+        "source": "kiln"
+      }
+    ]
+  }
+}

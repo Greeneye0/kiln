@@ -108,6 +108,7 @@ int main(int argc,char** argv) {
  api.on_world_thread=on_thread; api.subscribe_world=sub_world; api.subscribe_world_tick=sub_tick;
  KilnPluginInfo info{}; CHECK(kiln_plugin_main(&api,service_owner,&info)==KILN_OK); CHECK(pre==nullptr); info.on_ready(nullptr);
  CHECK(camera && camera->header.size==88 && camera->header.version==1);
+ CHECK(rows["camera.resource_profile"].state==KILN_CAP_UNAVAILABLE && rows["camera.resource_profile"].reason==KILN_CAP_REASON_RESERVED);
  uint64_t mask=0; CHECK(camera->capabilities(KILN_CAMERA_SERVER_MODE,0,&mask)==KILN_OK);
  if(!observer || old_world) { CHECK(mask==0); CHECK(submits==0); std::printf("camera service fail-closed: PASS (%d checks)\n",checks); return 0; }
  if(mode_arg=="bridge") {

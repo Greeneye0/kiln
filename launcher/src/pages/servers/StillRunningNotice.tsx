@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import * as api from "../../api/commands";
 import type { StillRunning } from "../../api/commands";
+import { acceptStatus } from "../../api/hooks";
 import { formatLocale, useT } from "../../i18n";
 import { Banner, Button, toast } from "../../ui";
 import { sk, useServer, useServerStatus } from "./serverApi";
@@ -60,7 +61,7 @@ export function StillRunningNotice({ id }: { id: string }) {
   const keep = async () => {
     setKeeping(true);
     try {
-      qc.setQueryData(sk.status(id), await api.serverKeepRunning(id, still.pid));
+      acceptStatus(qc, sk.status(id), await api.serverKeepRunning(id, still.pid));
     } catch (e) {
       toast.error(e, t("servers.still.keepFailed"));
       void qc.invalidateQueries({ queryKey: sk.status(id) });

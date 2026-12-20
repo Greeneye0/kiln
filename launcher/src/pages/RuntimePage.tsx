@@ -10,6 +10,7 @@ import { qk, useGame, useGameStatus, useLaunchState, useRuntimeChanges, type Run
 import { coreStep } from "../shell/chainCore";
 import { applyRuntimeGreeneye, runtimeGreeneyeAction, type RuntimeGreeneyeAction } from "../shell/greeneye";
 import { GREENEYE_DLL, GREENEYE_PART, installedParts, isDefault, partRows, partsFor, resolveParts, selectParts, type PartState } from "../shell/parts";
+import { featureRead } from "../shell/partialMode";
 import { installBundle, isOlder, runRuntimeChange } from "../shell/runtimeChange";
 import { ANTIVIRUS_DOCS, fewPaths, fileProblems } from "../shell/runtimeFiles";
 import { RuntimeFailure, WithoutPart } from "../shell/RuntimeFailure";
@@ -199,7 +200,7 @@ export default function RuntimePage() {
       )}
 
       <Card title={t("runtime.chainTitle")} sub={live ? t("runtime.chainLive") : t("runtime.chainNotLive")}>
-        {status.isLoading ? <Skeleton lines={2} /> : status.error ? <EmptyState title={t("runtime.stateUnreadable")} hint={errorText(status.error)} /> : <ChainView st={st} boot={boot.data?.boot ?? null} live={live} build={currentBuild(game, status.data)} />}
+        {status.isLoading ? <Skeleton lines={2} /> : status.error ? <EmptyState title={t("runtime.stateUnreadable")} hint={errorText(status.error)} /> : <ChainView st={st} boot={boot.data?.boot ?? null} live={live} build={currentBuild(game, featureRead(status).data)} />}
       </Card>
 
       {st?.receipt && (

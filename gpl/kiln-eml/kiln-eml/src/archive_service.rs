@@ -33,7 +33,7 @@ use kiln_abi::{
     KILN_ERR_INTERNAL, KILN_OK, KilnOwner, KilnResult, KilnServiceHeader, KilnStr,
     services::{
         kiln_caps::{
-            KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, KILN_CAP_REASON_SERVICE_OLDER, KILN_CAP_UNAVAILABLE, KilnCapsApi,
+            KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, KILN_CAP_REASON_RESERVED, KILN_CAP_UNAVAILABLE, KilnCapsApi,
         },
         kiln_eml_archive::{KILN_EML_ARCHIVE_VERSION, KilnEmlArchiveApiV1},
     },
@@ -180,13 +180,13 @@ pub fn publish(
                 };
             }
         } else {
-            let text = format!("kiln-eml does not implement {} yet", members.join(", "));
+            let text = format!("not in this version: kiln-eml does not implement {}", members.join(", "));
             let _ = unsafe {
                 report(
                     owner,
                     kstr(group),
                     KILN_CAP_UNAVAILABLE as u32,
-                    KILN_CAP_REASON_SERVICE_OLDER as u32,
+                    KILN_CAP_REASON_RESERVED as u32,
                     kstr(&text),
                 )
             };

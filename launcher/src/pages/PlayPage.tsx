@@ -1,5 +1,5 @@
 import { BuildFeatures } from "../components/BuildFeatures";
-import { partialMode } from "../shell/partialMode";
+import { featureRead, partialMode } from "../shell/partialMode";
 import { StoppedStartNotice } from "../shell/StoppedStartNotice";
 import { ModStartNotice } from "../shell/ModStartNotice";
 import { noticeFailures, startKey, useDismissedStart } from "../shell/startFailures";
@@ -217,8 +217,11 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const s = status.data;
   const direct = s?.start === "direct";
   const v = ctl.view;
+  const run = featureRead(state);
+  const install = featureRead(status);
   const boot = state.data?.boot ?? null;
-  const fresh = !!boot && !state.data?.stale;
+  // The historical Last boot can still show the cached record. Live warnings and counts need a successful read.
+  const fresh = !!run.data?.boot && !run.data.stale;
   // what kiln-eml does before the game's window exists (fingerprinting the game's data files): said instead of "Waiting"
   const prep = usePreStart(game.id, (ctl.starting || ctl.running) && !fresh).data ?? null;
   const list = profiles.data ?? [];
@@ -265,7 +268,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     : rt?.upgradeAvailable ? { text: t("play.kilnNote.ready"), tone: "warn", title: t("play.kilnNote.readyTip", { version: rt.upgradeAvailable }) } : null;
   // (0.2.0-dev.32.7) the build as Steam says it now and Kiln's check of the exe as it is now (the banner's), not the
   // install record's build id and the last boot's word: both stale after a game update (shell/gameBuild.ts)
-  const cb = currentBuild(game, s);
+  const cb = currentBuild(game, install.data);
   const build = buildLine(cb, "play") ?? t("play.buildUnknown");
   // only a profile other than the default is named on the main screen in Classic; New Look always surfaces a profile pill
   const other = rt?.installed && cur && !isDefaultProfile(cur) ? cur : null;
@@ -310,6 +313,11 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, modUpdates.data) : 0,
     [newLook, modUpdates.data, mods.rows]);
   const doctorFindings = useDoctorAttention(newLook ? game.id : null);
+  const buildView = rt?.installed ? {
+    ...partialMode(fresh ? boot : null, fresh ? run.data?.capabilities : null, install.data?.build),
+    readError: run.error && install.error && run.error !== install.error
+      ? `${run.error} · ${install.error}` : run.error ?? install.error,
+  } : null;
 
   if (newLook) {
     // (33.17, HTR) `card`: the Play card alone, centred (Kiln not in the game, or the game's status not read yet); `setup`:
@@ -366,8 +374,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     // why another profile cannot load now (the pills' and the list's tooltip), null when it can
     const profileBlocked = !rt?.installed ? t("profilesSettings.installKiln") : starting || ctl.running ? t("profilesSettings.closeGame")
       : loadProfile.isPending ? t("contextMenu.busy") : null;
-    const buildView = rt?.installed ? partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build) : null;
-    const showBuildAlert = !!buildView && (buildView.state !== "verified" || !!buildView.safeIdle || (buildView.off?.length ?? 0) > 0 || buildView.pending > 0);
+    const showBuildFeatures = !!buildView && (buildView.state !== "verified" || !!buildView.safeIdle || buildView.readError != null ||
+      (buildView.off === null ? buildView.live : buildView.off.length > 0) || buildView.pending > 0 || buildView.notInVersion.length > 0);
 
     return (
       <>
@@ -493,7 +501,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                 </button>
 
                 {/* (33.12 owner review) the build's features: one row here, its list in a popover, never a strip above */}
-                {showBuildAlert && <BuildFeatures key={game.id} view={buildView} compact />}
+                {showBuildFeatures && <BuildFeatures key={game.id} view={buildView} compact />}
 
                 <div className="k-d6-stat">
                   <i className={`k-d6-dot ${healthDotTone}`} aria-hidden />
@@ -646,7 +654,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
             )}
           </div>
         )}
-        {rt?.installed && <BuildFeatures key={game.id} view={partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build)} />}
+        {buildView && <BuildFeatures key={game.id} view={buildView} />}
         {showList && !ctl.timeline && <MainList game={game} mods={mods} running={ctl.running} />}
         <dl className="k-hero-facts">
           <div>
@@ -821,9 +829,10 @@ function Banners({ game, ctl, pending, onOffer, boot, state, nameOf }: { game: G
     );
   }
   // (dev.29.17) the exe's build is one Kiln has no verified record of: Kiln starts with the game and stays idle
-  if (s?.build && !s.build.known) out.push(<UnknownBuild key="build" build={s.build} />);
+  const build = featureRead(status).data?.build;
+  if (build && !build.known) out.push(<UnknownBuild key="build" build={build} />);
   // (0.2.0-dev.32.15) a build pack stands in for Kiln's data of this build, or Kiln withdrew one at the last index read
-  if (s?.build?.pack) out.push(<BuildPackNote key="build-pack" pack={s.build.pack} />);
+  if (build?.pack) out.push(<BuildPackNote key="build-pack" pack={build.pack} />);
   if (direct && setup.data?.problem && !ctl.running) {
     out.push(<Banner key="start-problem" tone="err" title={t("gameStart.cannotStart")}>{setup.data.problem}</Banner>);
   }

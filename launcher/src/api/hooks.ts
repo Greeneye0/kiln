@@ -254,6 +254,20 @@ function invalidateBootFiles(qc: QueryClient, g: GameId, skipStatus: boolean) {
   for (const k of keys) qc.invalidateQueries({ queryKey: k });
 }
 
+/** Stores a complete status read that did not come from the query itself (a backend event, a direct call). It replaces
+ *  an older poll still in flight, and clears that poll's failure: setQueryData alone keeps `failureReason`, so a page
+ *  that asks whether the last read failed (shell/partialMode.ts featureRead) would go on showing the old error.
+ *  Nothing says whether this status or the poll it replaces looked later (events are delivered after they are computed),
+ *  so a replaced poll is read again: a newer status, or a failure that is still there, shows after all. */
+export function acceptStatus(qc: QueryClient, queryKey: readonly ["game_status" | "server_status", string], status: api.GameStatus | api.ServerStatus) {
+  const query = qc.getQueryCache().find({ queryKey });
+  const reading = !!query && query.state.fetchStatus !== "idle";
+  if (reading) void query.cancel({ revert: true });
+  qc.setQueryData(queryKey, status);
+  if (query?.state.fetchFailureCount) query.setState({ fetchFailureCount: 0, fetchFailureReason: null });
+  if (reading) void qc.invalidateQueries({ queryKey, exact: true });
+}
+
 /** Mount once (the shell): backend events refresh queries. */
 export function useBackendEvents() {
   const qc = useQueryClient();
@@ -303,7 +317,7 @@ export function useBackendEvents() {
         qc.setQueryData<api.StartTimeline | null | undefined>(["launch_progress", e.gameId], (old) => (old?.preferSystem32 ? null : old));
         qc.setQueryData<api.BootState | undefined>(qk.launchState(e.gameId), (old) => (old?.preferSystem32 ? { ...old, preferSystem32: null } : old));
       }
-      if (e.status) qc.setQueryData(qk.gameStatus(e.gameId), e.status);
+      if (e.status) acceptStatus(qc, qk.gameStatus(e.gameId), e.status);
       // An event's own status spares the game_status refetch only where the active-game tracker took that status as
       // is. "started" and "stopped" mark the game running or stopped whatever their status says, and a late one (a
       // "started" after the game already stopped) is corrected by the refetch's fetchGameStatus (KR-PQ84): they keep it.

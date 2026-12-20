@@ -55,8 +55,8 @@ Ordinary chests are not an extra source.
 Generated programs default to an invalid, inert terrain mode and zero damage. Without the matching native
 binding, after its owner unregisters, or when any mandatory hook is missing, they do not perform a generic
 edit. Arbitrary callback registration is not supported: the reserved `register_action` ABI
-slot returns `Unavailable`, retains no delegate and reports `tools.callbacks` as `Policy`, with the reason
-“declarative tool actions only in this release” (0.2.0-dev.32.9). There is no managed `ToolActions.Register` facade.
+slot returns `Unavailable` and retains no delegate. Since 0.2.0-dev.33.22, `tools.callbacks` reports `Reserved` (previously
+`Policy` since 0.2.0-dev.32.9). Tool actions are declarative. There is no managed `ToolActions.Register` facade.
 
 ## Refusals and lifetime
 
