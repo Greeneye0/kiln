@@ -1504,6 +1504,67 @@ void interrupted_windows() {
     CHECK(info_of(b, a).passes > 1 && info_of(b, c).passes > 1);
 }
 
+// Both reads have time to finish individually in every long window. Short versions in
+// between must not permanently assign all the usable starts to just one of them.
+void periodic_windows() {
+    for (uint32_t period : {2u, 3u, 4u}) {
+        for (uint32_t width : {2u, 3u, 5u}) {
+            local::Book b;
+            Game g;
+            auto qs = many((width - 1) * local::kBudget + 1);
+            uint64_t ids[2]{};
+            for (auto& id : ids) CHECK(b.add(1, qs.data(), qs.size(), 0, &id) == KILN_OK);
+            for (uint32_t v = 1; v <= 16 * period; ++v) {
+                g.met_below = v % period ? 0 : 0x10000;
+                for (uint32_t i = 0; i < (v % period ? 1 : width); ++i) step(b, g, in_world(v));
+            }
+            for (auto id : ids) {
+                std::vector<uint8_t> states;
+                auto info = info_of(b, id, &states);
+                CHECK(info.passes > 1 && info.knowledge_version > 8 * period);
+                CHECK(info.knowledge_version % period == 0 && states == all(qs.size(), KILN_KNOW_LOCAL_MET));
+            }
+        }
+    }
+}
+
+// A missing singleton or a new world cancels the answers, but a series of three-step
+// opportunities must still allow a three-step watch to finish and the next one to take a turn.
+void lifecycle_windows() {
+    for (bool sessions : {false, true}) {
+        local::Book b;
+        Game g;
+        auto qs = many(2 * local::kBudget + 1);
+        uint64_t ids[2]{};
+        uint32_t finished[2]{};
+        for (auto& id : ids) CHECK(b.add(1, qs.data(), qs.size(), 0, &id) == KILN_OK);
+        for (uint32_t i = 1; i <= 16; ++i) {
+            if (sessions) b.world_started(i);
+            auto f = in_world(7, 0x4000, sessions ? i : 1);
+            g.met_below = i & 1 ? 0x10000 : 0;
+            for (int j = 0; j < 3; ++j) step(b, g, f);
+            for (int j = 0; j < 2; ++j) {
+                std::vector<uint8_t> states;
+                if (info_of(b, ids[j], &states).passes) {
+                    ++finished[j];
+                    CHECK(states == all(qs.size(), i & 1 ? KILN_KNOW_LOCAL_MET : KILN_KNOW_LOCAL_UNMET));
+                }
+            }
+            if (sessions) b.world_stopped(i);
+            else {
+                f.knowledge = 0;
+                f.version_ok = false;
+                CHECK(step(b, g, f) == 0);
+            }
+            for (auto id : ids) {
+                std::vector<uint8_t> states;
+                CHECK(!info_of(b, id, &states).passes && states == all(qs.size(), KILN_KNOW_LOCAL_UNKNOWN));
+            }
+        }
+        CHECK(finished[0] > 1 && finished[1] > 1);
+    }
+}
+
 struct Test {
     const char* name;
     void (*run)();
@@ -1550,6 +1611,8 @@ const Test kTests[] = {
     {"nested_sample", nested_sample},
     {"stale_first_sample", stale_first_sample},
     {"interrupted_windows", interrupted_windows},
+    {"periodic_windows", periodic_windows},
+    {"lifecycle_windows", lifecycle_windows},
 };
 
 }  // namespace

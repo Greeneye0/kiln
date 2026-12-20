@@ -2885,13 +2885,17 @@ KilnResult KILN_CALL t_local_watch(KilnOwner owner, const KilnKnowledgeQuery* qu
                                    uint64_t* out_id) {
     if (out_id) *out_id = 0;
     try {
+        // The book can repeat this check under its lock if it could not remember a retirement.
+        // UNAVAILABLE from the owner registry is a tracking failure, not a fault of the journal.
+        const auto check_owner = [](KilnOwner id) -> KilnResult {
+            const auto rc = share_owner_check(id);
+            if (rc == KILN_OK || rc == KILN_ERR_REVOKED) return rc;
+            return KILN_ERR_INTERNAL;
+        };
         if (owner) {
-            const auto rc = share_owner_check(owner);
-            if (rc == KILN_ERR_REVOKED) return rc;
-            // Without the observer or a confirmed live owner we cannot end this watch at unload.
-            if (rc != KILN_OK) return KILN_ERR_INTERNAL;
+            if (const auto rc = check_owner(owner); rc != KILN_OK) return rc;
         }
-        return local_watch(owner, queries, count, mode, out_id);
+        return local_watch(owner, queries, count, mode, out_id, check_owner);
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }

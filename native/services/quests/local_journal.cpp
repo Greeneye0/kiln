@@ -17,7 +17,6 @@
 #include <cstdint>
 #include <cstring>
 
-#include "../../core/src/owners_internal.h"
 #include "game_functions/quests.g.h"
 #include "knowledge_internal.h"
 #include "local_journal_core.h"
@@ -37,6 +36,7 @@ local::Book& book() {
 }
 std::atomic<bool> g_local_symbols{false};
 std::atomic<bool> g_local_fault_logged{false};
+std::atomic<bool> g_poll_session{false};
 
 // A fault of the game's journal code (either function): logged once, and the capability row goes off with it.
 void local_fault(const char* what, uint32_t id, uint32_t type, int status) {
@@ -76,6 +76,22 @@ uint8_t eval_one(uintptr_t knowledge, const KilnKnowledgeQuery& q, uint32_t mode
     return (out[8] & 0x04) ? KILN_KNOW_LOCAL_MET : KILN_KNOW_LOCAL_UNMET;
 }
 
+// If lifecycle registration failed, the core's any-thread session query still distinguishes a new
+// world at the same address. A failed lookup cannot confirm a slice or a previously published read.
+local::Frame poll_session() noexcept {
+    KilnSessionInfo s{};
+    s.size = sizeof s;
+    try {
+        if (g_api->session(&s) != KILN_OK || s.state == KILN_SESSION_NONE || !s.sessions[KILN_WORLD_CLIENT]) return {};
+    } catch (...) {
+        return {};
+    }
+    local::Frame f;
+    f.world = s.worlds[KILN_WORLD_CLIENT];
+    f.session = s.sessions[KILN_WORLD_CLIENT];
+    return f;
+}
+
 // Sample once at entry and once after a non-empty batch, before publishing any of it. Neither the version
 // getter nor the evaluator runs under the book lock.
 local::Frame sample_frame(void*) {
@@ -86,7 +102,8 @@ local::Frame sample_frame(void*) {
     } else if (qb::layout_set() && !qb::layout().query_ok()) {
         f.why_off = KILN_KNOW_LOCAL_WHY_NO_LAYOUT;
     } else {
-        f.world = g_api->world(KILN_WORLD_CLIENT);
+        if (g_poll_session.load(std::memory_order_acquire)) f = poll_session();
+        else f.world = g_api->world(KILN_WORLD_CLIENT);
         f.knowledge = f.world && qb::layout_set() ? g_api->singleton(f.world, kstr(kKnowledgeName)) : 0;
         if (f.knowledge) {
             const auto v = gf::quests::localKnowledgeVersion::call(g_owner, reinterpret_cast<void*>(f.knowledge));
@@ -105,16 +122,6 @@ void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
     book().post(&sample_frame, &eval_one, nullptr);
 }
 
-// Usually drop_owner can remember a retiring owner. If it ran out of memory, repeat the core liveness check
-// at the point of admission. The registry releases its lock before calling retirement observers.
-KilnResult recheck_owner(KilnOwner owner) {
-    const auto* owners = static_cast<const KilnOwnersInternalApi*>(g_api->service(kstr(KILN_OWNERS_INTERNAL_SERVICE), 1));
-    if (!owners || owners->header.size < offsetof(KilnOwnersInternalApi, grants) + sizeof(void*) || !owners->grants)
-        return KILN_ERR_INTERNAL;
-    uint32_t grants = 0;
-    return owners->grants(owner, &grants);
-}
-
 // The client world's lifecycle: STARTED gives the new world's session (a world at the old address is still a new one),
 // STOPPING ends what was read at once (the main menu has no client step to notice). Any thread.
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
@@ -126,10 +133,11 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
 }  // namespace
 
 KilnResult KILN_CALL local_watch(KilnOwner owner, const KilnKnowledgeQuery* queries, uint32_t count, uint32_t mode,
-                                 uint64_t* out_id) {
-    return book().add(owner, queries, count, mode, out_id, &recheck_owner);
+                                 uint64_t* out_id, KilnResult (*check_owner)(KilnOwner)) {
+    return book().add(owner, queries, count, mode, out_id, check_owner);
 }
 KilnResult KILN_CALL local_read(uint64_t id, uint8_t* states, uint32_t cap, KilnKnowledgeLocalInfo* out) {
+    if (g_poll_session.load(std::memory_order_acquire)) book().refresh_session(&poll_session);
     return book().read(id, states, cap, out);
 }
 KilnResult KILN_CALL local_unwatch(uint64_t id) { return book().remove(id); }
@@ -148,18 +156,32 @@ void local_journal_main() {
         KI("joined-client journal reads off: feature quests.local_journal is off on this build");
         return;
     }
+    // Both subscriptions can allocate in the core. Handle an exception like a failed registration.
     KilnHandle h = 0;
-    if (g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &on_client_post, nullptr, &h) != KILN_OK) {
+    bool ticking = false;
+    try {
+        ticking = g_api->subscribe_world_tick && g_api->subscribe_world_tick(
+            g_owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &on_client_post, nullptr, &h) == KILN_OK;
+    } catch (...) {}
+    if (!ticking) {
         g_local_symbols.store(false, std::memory_order_release);
         book().set_off(KILN_KNOW_LOCAL_WHY_NO_SYMBOLS);
         KW("joined-client journal reads off: no client world step");
         return;
     }
-    // without the lifecycle (an older core) the book tells worlds apart by address and knowledge only, and keeps the
-    // last world's states (READY) in the main menu until the next world steps
     KilnHandle w = 0;
-    if (!g_api->subscribe_world || g_api->subscribe_world(g_owner, &on_world, nullptr, &w) != KILN_OK)
-        KW("joined-client journal: no client world lifecycle events; a watch keeps the last world's states in the main menu");
+    bool events = false;
+    try {
+        events = g_api->subscribe_world && g_api->subscribe_world(g_owner, &on_world, nullptr, &w) == KILN_OK;
+    } catch (...) {}
+    if (!events) {
+        if (g_api->size >= offsetof(KilnApi, session) + sizeof(g_api->session) && g_api->session) {
+            g_poll_session.store(true, std::memory_order_release);
+            KW("joined-client journal: no client world lifecycle events, checking the session at each read and step");
+        } else {
+            KW("joined-client journal: no lifecycle events or session lookup, only world and knowledge addresses available");
+        }
+    }
     KI("joined-client journal reads on (quests.local_journal)");
 }
 

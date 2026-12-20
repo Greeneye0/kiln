@@ -212,6 +212,16 @@ public:
         return !stopped_ && why_off_ == KILN_KNOW_LOCAL_WHY_NONE;
     }
 
+    // Without world events a read in the menu may be the first indication of a stop. Poll the core
+    // outside the lock. A slow reader cannot clear a newer Post's observation with an old sample.
+    void refresh_session(Frame (*poll)() noexcept) {
+        const auto epoch = pass_epoch_.load();
+        const auto now = poll();
+        std::lock_guard lk(mu_);
+        if (epoch == pass_epoch_.load() && frame_.world &&
+            (frame_.world != now.world || frame_.session != now.session)) reset_world();
+    }
+
     void set_off(uint32_t why) {
         std::lock_guard lk(mu_);
         off_locked(why);
@@ -315,7 +325,7 @@ private:
         std::vector<uint8_t> pending;  // only for a watch read in slices; swaps with states on completion
         uint64_t pass_epoch = 0;
         uint32_t done = 0;
-        uint32_t extra_steps = 0;  // consecutive slices earned by interrupted reads in this world
+        uint32_t extra_steps = 0;  // scheduling credit only, independent of any world's answers
         bool pass_changed = false, pass_known = false;
     };
 
@@ -330,6 +340,8 @@ private:
         // first turn of each version. Taking that turn or completing a read goes to the back. Starting
         // a slice late in a version keeps the watch's place, even as other watches are added.
         FirstTurns first_turns;
+        Turns::iterator leader = turns.end();  // unfinished watch given this version's first step
+        size_t retries = 0;
 
         void restart() {
             ready = turns.end();
@@ -340,6 +352,7 @@ private:
             const auto pos = it->second;
             (*pos)->removed.store(true, std::memory_order_release);
             if (pos == ready) ++ready;
+            if (pos == leader) leader = turns.end();
             first_turns.erase((*pos)->first_turn);
             turns.erase(pos);
             by_id.erase(it);
@@ -359,8 +372,26 @@ private:
 
     void invalidate_passes() {
         ++pass_epoch_;
-        // A change during the last batch, then another before the next step, leaves an intermediate
-        // version with no confirmed steps. Keep the duration of the last usable version for turn credit.
+        if (index_ && index_->leader != index_->turns.end()) {
+            auto& ix = *index_;
+            auto& w = **ix.leader;
+            // Credit the interrupted first turn here, before a read or world change can clear its slices.
+            // Grow by one step at a time, only up to a duration that actually occurred. A shorter window
+            // does not undo that progress. Never carry answers or a continuation across the boundary.
+            const auto required = 1 + static_cast<uint32_t>(w.queries.size() - 1) / kBudget;
+            if (w.extra_steps + 1 < std::min(required, steps_at_version_)) ++w.extra_steps;
+            // A long version followed by a short one can repeatedly deny the same watch a usable
+            // start. Give that watch one retry. Always retrying merely shifts the problem to another
+            // period. Skip one retry per queue length so the starting position moves by one over
+            // each group of N identical cycles with N watches. Consecutive short versions rotate.
+            if (steps_at_version_ < required && previous_steps_ >= required) {
+                if (++ix.retries < ix.turns.size())
+                    ix.first_turns.splice(ix.first_turns.begin(), ix.first_turns, w.first_turn);
+                else ix.retries = 0;
+            }
+            ix.leader = ix.turns.end();
+        }
+        // Ignore intermediate versions without a confirmed step when comparing durations.
         if (steps_at_version_) previous_steps_ = steps_at_version_;
         steps_at_version_ = 0;
         continue_next_ = 0;
@@ -398,7 +429,7 @@ private:
         w.world_epoch = world_epoch_;
         if (w.known) ++w.revision;
         w.known = false;
-        w.done = w.extra_steps = 0;
+        w.done = 0;
         w.passes = w.read_version = 0;
     }
 
@@ -423,14 +454,6 @@ private:
             if (w.id == continue_next_) continue;
             sync_world(w);
             if (w.pass_epoch != epoch) {
-                // Let an interrupted watch use one more consecutive step next time. The most useful turn
-                // is one pass, and the previous version's duration bounds it even when other watches took
-                // most of those steps. A version changing every step cannot build up credit.
-                if (w.done) {
-                    const auto whole = static_cast<uint32_t>(w.queries.size() - 1) / kBudget;
-                    const auto available = previous_steps_ ? previous_steps_ - 1 : 0;
-                    w.extra_steps = std::min<uint32_t>({w.extra_steps + 1, whole, available});
-                }
                 w.pass_epoch = epoch;
                 w.done = 0;
             }
@@ -460,11 +483,13 @@ private:
         if ((steps_at_version_ == 1 && !j.offset) || w.done == w.states.size())
             ix.first_turns.splice(ix.first_turns.end(), ix.first_turns, w.first_turn);
         if (w.done < w.states.size()) {
+            if (steps_at_version_ == 1 && !j.offset) ix.leader = pos;
             ix.turns.splice(ix.ready, ix.turns, pos);
             // A last slice can always finish on the next step. Otherwise rotate after this watch's turn.
             if (w.states.size() - w.done <= kBudget || w.done / kBudget <= w.extra_steps) continue_next_ = w.id;
             return;
         }
+        if (pos == ix.leader) ix.leader = ix.turns.end();
         if (!w.passes || w.pass_changed) ++w.revision;
         if (!w.pending.empty()) w.states.swap(w.pending);
         w.known = w.pass_known;

@@ -22,3 +22,11 @@ ${CXX:-g++} -std=c++23 -O1 -pthread -Wall -Wextra -Wno-unused-function -Wno-miss
     -o "$out/local_journal_owner_test"
 "$out/local_journal_owner_test"
 "$out/local_journal_owner_test" failed-subscription
+
+# Start the real client step against a synthetic Gate and core, including failed lifecycle registration.
+${CXX:-g++} -std=c++23 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
+    -I"$here/host" -I"$here/.." -I"$here/../../../core/abi" "$here/local_journal_client_test.cpp" \
+    "$here/../local_journal.cpp" "$here/../questbuild.cpp" -o "$out/local_journal_client_test"
+for scenario in events no-events throw-events throw-tick; do
+    ASAN_OPTIONS=detect_leaks=1 "$out/local_journal_client_test" "$scenario"
+done
