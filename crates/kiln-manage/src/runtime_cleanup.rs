@@ -279,11 +279,24 @@ pub struct Cleaned {
     pub freed: u64,
 }
 
-/// The newest two for each side, of runtimes listed newest first.
+/// The newest two versions for each side, of runtimes listed newest first: a second file of one version (a copy under
+/// another name, the version in other capitals) is that version, not the next one.
 pub(crate) fn newest_two<'a>(list: impl Iterator<Item = (&'a str, &'a [RunSide])> + Clone) -> BTreeSet<&'a str> {
-    [RunSide::Client, RunSide::Server].into_iter()
-        .flat_map(|side| list.clone().filter(move |(_, sides)| sides.contains(&side)).take(2).map(|(v, _)| v))
-        .collect()
+    let mut out = BTreeSet::new();
+    for side in [RunSide::Client, RunSide::Server] {
+        let mut two: Vec<&str> = Vec::new();
+        for (v, _) in list.clone().filter(|(_, sides)| sides.contains(&side)) {
+            let known = two.iter().any(|x| same(x, v));
+            if !known && two.len() == 2 {
+                continue;
+            }
+            if !known {
+                two.push(v);
+            }
+            out.insert(v);
+        }
+    }
+    out
 }
 
 struct Found {
@@ -389,8 +402,10 @@ pub fn remove(dirs: &DataDirs, picks: &[Pick], keep: &dyn Fn() -> Keep) -> Resul
 }
 
 fn remove_with(dirs: &DataDirs, picks: &[Pick], keep: &dyn Fn() -> Keep, rm: &dyn Fn(&Path) -> std::io::Result<()>) -> Result<Cleaned> {
-    // a download that ends now puts its file in place and writes its note first
-    let _notes = Ledger::lock_if_any(dirs)?;
+    // a download that ends now puts its file in place and writes its note first. A lock that cannot be had (its folder is
+    // in the way, cannot be written) is no reason to stay: no download runs then, it works in that folder, and a note
+    // that is not struck out names a file that is not there, which the next automatic cleaning drops
+    let _notes = Ledger::lock_if_any(dirs).ok().flatten();
     let mut out = Cleaned::default();
     let mut seen = BTreeSet::new();
     for pick in picks.iter().filter(|p| seen.insert(p.file.as_str())) {
@@ -616,6 +631,48 @@ mod tests {
             lab.add_for(n, sides);
         }
         assert_eq!(say(&plan(&lab.dirs, &Keep::default())), said(&[("6", "-"), ("5", "-"), ("4", "x"), ("3", "-"), ("2", "-"), ("1", "x")]));
+    }
+
+    #[test]
+    fn the_newest_two_are_two_versions_not_two_files() {
+        let lab = Lab::new("copies");
+        let v: Vec<String> = (1..=3).map(|n| lab.add(n)).collect();
+        // a second file of the newest version, under another name
+        std::fs::copy(lab.file(&bundle::file_name(&v[2])), lab.file("my copy.zip")).unwrap();
+        assert_eq!(say(&plan(&lab.dirs, &Keep::default())), said(&[("3", "-"), ("3", "-"), ("2", "-"), ("1", "x")]));
+        // the automatic cleaning asks the same, also when a version is written in other capitals
+        let up = v[1].to_uppercase();
+        let client: &[RunSide] = &[RunSide::Client];
+        let list: Vec<(&str, &[RunSide])> = [v[2].as_str(), v[2].as_str(), up.as_str(), v[1].as_str(), v[0].as_str()].into_iter().map(|v| (v, client)).collect();
+        assert_eq!(newest_two(list.iter().copied()), BTreeSet::from([v[2].as_str(), up.as_str(), v[1].as_str()]));
+    }
+
+    #[test]
+    fn a_download_folder_that_is_in_the_way_does_not_stop_a_removal() {
+        let lab = Lab::new("in-the-way");
+        let f = bundle::file_name(&lab.add(1));
+        lab.add(2);
+        lab.add(3);
+        // no download can run then: it works in that folder
+        std::fs::write(lab.dirs.runtime().join(notes::WORK), b"not a folder").unwrap();
+        let out = remove(&lab.dirs, &picks(&plan(&lab.dirs, &Keep::default()), &[&f]), &Keep::default).unwrap();
+        assert_eq!((out.removed.len(), out.stayed.len()), (1, 0), "{out:?}");
+        assert!(!lab.file(&f).exists());
+    }
+
+    /// A zip copied from a read-only place (a disc, a file set read-only by hand) keeps that: the player asked for it to go.
+    #[test]
+    fn a_read_only_runtime_goes_too() {
+        let lab = Lab::new("read-only");
+        let f = bundle::file_name(&lab.add(1));
+        lab.add(2);
+        lab.add(3);
+        let mut perms = std::fs::metadata(lab.file(&f)).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(lab.file(&f), perms).unwrap();
+        let out = remove(&lab.dirs, &picks(&plan(&lab.dirs, &Keep::default()), &[&f]), &Keep::default).unwrap();
+        assert_eq!((out.removed.len(), out.stayed.len()), (1, 0), "{out:?}");
+        assert!(!lab.file(&f).exists());
     }
 
     #[test]
