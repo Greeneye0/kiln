@@ -239,46 +239,26 @@ Verdict nearby(const KilnAttachmentKey& key, const KilnVec3& at, size_t index, C
     return Verdict::Clear;
 }
 
-// A voluntary exit the look ahead could not allow yet says why in kiln.log, once per reason and rider (a player asking
-// again with the same result adds nothing). The rider stays seated and protected.
-void look_refused(const KilnAttachmentKey& r, const char* why, size_t index) {
-    static KilnEntity last_rider = 0;
-    static const char* last_why = nullptr;
-    if (last_rider == r.entity && last_why == why) return;
-    last_rider = r.entity;
-    last_why = why;
-    if (index < landing::nearby_offsets.size())
-        KW_I("rider recovery: rider %u voluntary exit not allowed yet: nearby candidate %zu of %zu: %s", r.entity,
-             index + 1, landing::nearby_offsets.size(), why && *why ? why : "unknown");
-    else
-        KW_I("rider recovery: rider %u voluntary exit not allowed yet: %s", r.entity, why && *why ? why : "unknown");
-}
-
 // Only a fully checked local destination permits voluntary detachment. Keep just the offset cursor
 // across budget waits, never a cached clearance or position. Placement after removal repeats every check.
 bool KILN_CALL can_place(const KilnAttachmentKey* r, Destination route, uint32_t) {
     if (!r || route != Destination::Nearby || !phase_ok()) return false;
     KilnVec3 at{};
-    if (!landing::rider_position(*r, &at)) return look_refused(*r, "the rider's position is unavailable", ~size_t{}), false;
+    if (!landing::rider_position(*r, &at)) return false;
     auto* a = agent_for(*r, true);
-    if (!a) return look_refused(*r, "no free recovery agent", ~size_t{}), false;
-    const char* last = "no nearby ground checked";
-    size_t last_index = ~size_t{};
+    if (!a) return false;
     for (; a->look_index < landing::nearby_offsets.size(); ++a->look_index) {
         Candidate c{};
         const char* why = "";
         auto v = nearby(*r, at, a->look_index, c, &why);
         if (v == Verdict::Clear) v = landing::check(c, &why);
-        if (v == Verdict::Pending) return look_refused(*r, why, a->look_index), false;
+        if (v == Verdict::Pending) return false;
         if (v == Verdict::Clear && c.voxel_support) {
             a->look_index = 0;
             return true;
         }
-        last = v == Verdict::Clear ? "no voxel support under the candidate" : why;
-        last_index = a->look_index;
     }
     a->look_index = 0;
-    look_refused(*r, last, last_index);
     return false;
 }
 

@@ -3,11 +3,9 @@
 """A player-source ride on a disposable lab WITHOUT the mortal-admission marker (0.2.0-dev.33.20 player carry).
 
 kiln.world admits the bot through the player source there (its in-game player record), as it admits any real player.
-Kiln checks landing ground with voxel rays, and the lab's spawn sits on a stone floor it cannot check, so the rider walks
-(teleports) out to natural ground first, trying a few spots. At the first spot that allows it the rider boards a stock
-Sit seat and gets off voluntarily, then boards again and is thrown off by an admin's `rides end` into Kiln's bounded
-recovery. Each exit must leave it standing with its health unchanged and the seat closed. A spot where the voluntary
-exit is refused (kiln.log says why) is left after an admin `rides end`; the check fails only if no spot allows it."""
+The rider boards a stock Sit seat and gets off voluntarily: getting off needs no ground check, so it must be allowed at
+the first ask even on the lab's stone spawn floor. It boards again and an admin's `rides end` throws it off into Kiln's
+bounded recovery. Each exit must leave it standing with its health unchanged and the seat closed."""
 import argparse
 import os
 import time
@@ -51,17 +49,15 @@ def forced(lab, bot, session, before, what):
     assert after["hp"] == before["hp"], (before, after)
 
 
-# Kiln's bounded recovery: a 5 s deadline plus up to 1 s to settle. A rider still in recovery is not admitted again.
+# Kiln's bounded recovery: a 5 s deadline plus up to 1 s to settle (a voluntary exit's fall protection lasts at most
+# 2 s once off). A rider still in an earlier ride's recovery is not admitted again.
 RECOVERY_SECONDS = 7
 
 FIXTURE = "Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed"
-SPOTS = [(12, 0), (-12, 0), (0, 12), (0, -12), (24, 0), (-24, 0), (0, 24), (0, -24)]
 
 
-def dismount(lab, bot, session, seconds=20):
-    """Ask to get off until Kiln accepts. A voluntary exit first needs checked ground beside the rider; until the look
-    ahead finds it the rider stays seated and asks again (docs/re/rider-recovery.md), as a player pressing the key
-    again would."""
+def dismount(lab, bot, session, seconds=6):
+    """Ask to get off until Kiln accepts (it should at the first ask: there is no ground check)."""
     tries = []
     end = time.monotonic() + seconds
     while True:
@@ -123,61 +119,32 @@ def main():
             report("admission row", playerCarry=first.get("playerCarry"), available=first.get("playerCarryAvailable"))
             assert first.get("playerCarryAvailable") is True, first
 
-            def carry_open():
-                try:
-                    return wait_for(lambda: seat(lab, rider), lambda st: st.get("playerCarryAvailable") is True,
-                                    "attachments.player available", seconds=RECOVERY_SECONDS * 2)
-                except AssertionError as held:
-                    report("carry held", error=str(held)[:300])
-                    return None
+            place_fixture()
 
-            refusals = []
-            for dx, dz in SPOTS:
-                remove_fixture()
-                x, y, z = before["position"]
-                rider.move_to(x + dx, y + 1.5, z + dz)
-                try:
-                    spot = standing(rider)
-                except AssertionError as no_ground:
-                    report("spot skipped", spot=[dx, dz], error=str(no_ground)[:300])
-                    continue
-                if spot["hp"] != before["hp"] or carry_open() is None:
-                    report("spot skipped", spot=[dx, dz], motion=spot)
-                    continue
-                place_fixture()
+            # 1. Board, then get off voluntarily, right here on the stone spawn floor.
+            boards += 1
+            ride = board(lab, rider, fixture["target"], boards)
+            ended, tries = dismount(lab, rider, ride["id"])
+            report("voluntary end", result=ended, asks=len(tries))
+            assert len(tries) == 1, tries
+            _, row = closed(lab, rider, ride["id"], "voluntary")
+            after = standing(rider)
+            report("voluntary exit", attempt=row, motion=after)
+            assert row["reason"] == "Voluntary" and after["hp"] == before["hp"], (row, before, after)
+            time.sleep(RECOVERY_SECONDS)
+            again = seat(lab, rider)
+            report("after the voluntary exit", playerCarry=again.get("playerCarry"),
+                   available=again.get("playerCarryAvailable"))
+            assert again.get("playerCarryAvailable") is True, again
 
-                # 1. Board, then get off voluntarily: the look ahead must find checked ground beside the mount.
-                # A rider still in an earlier ride's recovery is not admitted again: let any recovery finish.
-                time.sleep(RECOVERY_SECONDS)
-                boards += 1
-                ride = board(lab, rider, fixture["target"], boards)
-                try:
-                    ended, tries = dismount(lab, rider, ride["id"], seconds=6)
-                except AssertionError as refused:
-                    refusals.append({"spot": [dx, dz], "error": str(refused)})
-                    report("voluntary end refused", spot=[dx, dz], error=str(refused))
-                    forced(lab, rider, ride["id"], spot, f"spot {dx},{dz} after the refused voluntary exit")
-                    continue
-                report("voluntary end", spot=[dx, dz], result=ended, asks=len(tries), refusals=sorted(set(tries[:-1])))
-                _, row = closed(lab, rider, ride["id"], "voluntary")
-                after = standing(rider)
-                report("voluntary exit", spot=[dx, dz], attempt=row, motion=after)
-                assert after["hp"] == spot["hp"], (spot, after)
-
-                # 2. Board again on the same ground, then an admin ends the ride: a forced exit into the recovery.
-                time.sleep(RECOVERY_SECONDS)
-                assert carry_open() is not None, "attachments.player did not come back after the voluntary exit"
-                boards += 1
-                ride = board(lab, rider, fixture["target"], boards)
-                forced(lab, rider, ride["id"], after, f"spot {dx},{dz}")
-                time.sleep(RECOVERY_SECONDS)
-                final = seat(lab, rider)
-                report("after the forced exit", playerCarry=final.get("playerCarry"),
-                       available=final.get("playerCarryAvailable"))
-                assert final.get("playerCarryAvailable") is True, final
-                break
-            else:
-                raise AssertionError(f"no spot allowed a voluntary exit: {refusals}")
+            # 2. Board again, then an admin ends the ride: a forced exit into Kiln's bounded recovery.
+            boards += 1
+            ride = board(lab, rider, fixture["target"], boards)
+            forced(lab, rider, ride["id"], before, "second ride")
+            time.sleep(RECOVERY_SECONDS)
+            final = seat(lab, rider)
+            report("after the forced exit", playerCarry=final.get("playerCarry"),
+                   available=final.get("playerCarryAvailable"))
         finally:
             try:
                 remove_fixture()

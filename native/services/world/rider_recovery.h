@@ -15,6 +15,9 @@ namespace kw::recover {
 inline constexpr uint32_t DeadlineClocks = 300;
 // A displacement accepted before the deadline may still settle or fail within this extra second.
 inline constexpr uint32_t SettleGraceClocks = 60;
+// A voluntary exit (the player gets off) keeps fall protection for the drop from the mount: until the rider verifies
+// standing, or once it is off the mount until two seconds after the exit.
+inline constexpr uint32_t VoluntaryLandingClocks = 120;
 
 struct Key {
     KilnEntity child;
@@ -47,9 +50,10 @@ inline constexpr uint32_t MaxMoves = static_cast<uint32_t>(Ladder.size());
 // displacement was submitted.
 enum class Place : uint32_t { Refused, Pending, Accepted };
 
-// Every way a recovery ends. Standing: native verified standing at a Kiln-checked destination; protection is
-// released. Ended: the exact player died, left, was replaced or the world stopped; protection is released and the
-// next life or session never inherits anything. LateStanding: placement was exhausted but the rider later verified
+// Every way a recovery ends. Standing: native verified standing at a Kiln-checked destination (or, after a voluntary
+// exit, where the rider got off); protection is released. Ended: the exact player died, left, was replaced or the world
+// stopped, or a voluntary exit's landing window passed; protection is released and the next life or session never
+// inherits anything. LateStanding: placement was exhausted but the rider later verified
 // standing where it was; released, reported as a recovery failure. Stranded: placement is exhausted or the deadline
 // passed while the exact rider lives and is not standing; Kiln never moves it again, keeps only fall protection
 // (ordinary damage applies) until LateStanding or Ended, and holds new mortal admissions while any rider remains
@@ -58,8 +62,9 @@ enum class Outcome : uint32_t { None, Standing, Ended, LateStanding, Stranded };
 
 // Owns the protection token from successful attachment admission through a terminal outcome. A placement backend
 // revalidates inside place() and carries the exact key, realm and proof to the actual displacement, then verifies
-// natively that the body stands without overlap (settled) or reports the failure (placement_refused). can_place()
-// is only the voluntary exit's look ahead. No mod callback owns or services these slots.
+// natively that the body stands without overlap (settled) or reports the failure (placement_refused). Only a forced
+// exit is placed: a voluntary exit (the player gets off) needs nothing but the exact rider, is never moved, never
+// strands and never holds new carry. No mod callback owns or services these slots.
 class Recovery {
     enum class Phase { Riding, Detaching, Seeking, Settling, Stranded, Terminal };
 
@@ -242,11 +247,11 @@ public:
     bool prepare(KilnHandle token, bool forced, uint32_t clock, Game& game) {
         auto* slot = find(token);
         if (!slot) return false;
-        if (slot->phase != Phase::Riding) {
-            if (forced) slot->voluntary = false; // upgrade without restarting the deadline
-            return true;
-        }
-        if (!forced && (!valid(token, game) || !game.can_place(slot->rider, Destination::Nearby, clock))) return false;
+        // A rider who already chose to get off stays off: a later forced end (the mount dies, the owner unloads) does
+        // not start placement for it. A forced end that came first is never downgraded.
+        if (slot->phase != Phase::Riding) return true;
+        // Getting off is the player's choice: only the exact admitted rider is needed, no ground check.
+        if (!forced && !valid(token, game)) return false;
         slot->voluntary = !forced;
         start_detaching(*slot, clock);
         return true;
@@ -312,6 +317,19 @@ public:
                 continue;
             }
             const uint32_t elapsed = clock - slot.since;
+            // A voluntary exit (the player got off): no destination search, no move, never stranded. Fall protection
+            // covers the drop from the mount until the rider stands or the landing window passes once it is off (at
+            // the latest the deadline). Losing protection itself is still the system fault it is for any recovery.
+            if (slot.voluntary) {
+                const bool protected_now = game.protected_now(slot.protection);
+                if (!protected_now) faulted_ = true;
+                if (protected_now && live == Live::Same && slot.detached && game.standing_here(slot.rider))
+                    finish(slot, game, Outcome::Standing);
+                else if (!protected_now || elapsed >= DeadlineClocks ||
+                         (slot.detached && elapsed >= VoluntaryLandingClocks))
+                    finish(slot, game, Outcome::Ended);
+                continue;
+            }
             if (live != Live::Same) {
                 // An unknown identity is never displaced. Its deadline seals admissions; protection stays.
                 // Withdraw even a previously submitted move if we can no longer identify its rider.
@@ -346,12 +364,7 @@ public:
                 if (elapsed >= DeadlineClocks) strand(slot, game);
                 continue;
             }
-            // A voluntary exit may recheck nearby ground but never selects a remote pad or an escape.
             while (slot.rung < MaxMoves) {
-                if (slot.voluntary && Ladder[slot.rung] != Destination::Nearby) {
-                    ++slot.rung;
-                    continue;
-                }
                 const auto result = game.place(slot.rider, Ladder[slot.rung], slot.since, slot.protection);
                 if (result == Place::Pending) break;
                 ++slot.rung;

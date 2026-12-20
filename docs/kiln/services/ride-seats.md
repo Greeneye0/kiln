@@ -81,9 +81,9 @@ surface directly below the body before voluntary attachment release. While landi
 place. When native landing confirms `FlightPhase.Grounded` (`FlightResult.Accepted`), Kiln requests voluntary attachment
 teardown and closes with `RideReason.Voluntary`. If controlled landing cannot start (unloaded floor, altitude above
 32 m, takeoff in progress, or unready velocity store) or aborts (`LandingAborted`), the session stays `Active` with
-the rider still seated, protected and back in flight control. If voluntary attachment release is vetoed or refused by
-recovery lookahead (`RideReason.ProtectionUnavailable`) after touchdown, the rider stays safely seated on the grounded
-flyer and may retry `RideSeats.End` or hold `Jump` to take off again in the same locked flight mode. Forced exits
+the rider still seated, protected and back in flight control. If voluntary attachment release is vetoed or refused
+(`RideReason.ProtectionUnavailable`: the rider is no longer the exact admitted rider) after touchdown, the rider stays
+safely seated on the grounded flyer and may retry `RideSeats.End` or hold `Jump` to take off again in the same locked flight mode. Forced exits
 (`rides end`, preemption, disconnect, owner unload, hold loss, target loss, or a fatal controller timeout/outage)
 cancel any pending landing, revoke the flight lease immediately without emitting `StopFlyingEvent` at altitude, and
 force-end the attachment into core bounded mandatory recovery.
@@ -106,7 +106,8 @@ attachment is verified and the ground or flight controller accepts the first ste
 or lets native flight input expire. The broker checks the winning transition again when the native drive program
 consumes a command.
 
-`RideSeats.End` asks for voluntary exit. A veto, aborted controlled landing or unavailable checked destination can leave
+`RideSeats.End` asks for voluntary exit: the rider gets off where it is, with no ground check, and keeps fall
+protection for the drop (see `docs/re/rider-recovery.md`). A veto or an aborted controlled landing (flight) can leave
 that session active. Preemption, disconnect, owner unload and forced operator exit seal drive authority and turn over
 to the native recovery path. Kiln keeps the action hold while it can still observe a pending native attachment. Core
 recovery owns fall protection beyond removal of the attachment.

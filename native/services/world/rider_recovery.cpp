@@ -181,15 +181,15 @@ bool terminal_rider_loss(uint32_t reason) {
            reason == KILN_ATTACH_DISCONNECTED || reason == KILN_ATTACH_WORLD_ENDED;
 }
 
-// A voluntary exit Kiln could not allow yet says why in kiln.log, once per reason and rider (asking again with the same
-// result adds nothing). The rider stays seated and protected; the provider logs its own look-ahead reasons.
+// A voluntary exit Kiln refused says why in kiln.log, once per reason and rider (asking again with the same result adds
+// nothing). Getting off needs only the exact admitted rider; there is no ground check.
 void voluntary_refused(uint32_t rider, const char* why) {
     static uint32_t last_rider = 0;
     static const char* last_why = nullptr;
     if (!rider || (last_rider == rider && last_why == why)) return;
     last_rider = rider;
     last_why = why;
-    KW_I("rider recovery: rider %u voluntary exit not allowed yet: %s", rider, why);
+    KW_I("rider recovery: rider %u voluntary exit refused: %s", rider, why);
 }
 
 KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
@@ -211,10 +211,8 @@ KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
         return KILN_ERR_UNAVAILABLE;
     }
     if (recovery.prepare(token, forced, clock, game)) return KILN_OK;
-    // A refused voluntary exit: either the exact admitted rider is not valid now (valid() already revoked or ended
-    // it, and asking again changes nothing), or the provider's look ahead found no checked ground (it logs why).
-    if (!forced && !recovery.valid(token, game))
-        voluntary_refused(rider, "the rider is not the exact admitted rider with fall protection now");
+    // A refused voluntary exit: the exact admitted rider is not valid now (valid() already revoked or ended it).
+    if (!forced) voluntary_refused(rider, "the rider is not the exact admitted rider with fall protection now");
     return KILN_ERR_UNAVAILABLE;
 }
 

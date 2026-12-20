@@ -9,7 +9,7 @@ A forced exit invalidates carry authority immediately and keeps fall protection 
 3. The engine destination uses a stock spawn pad (`PlayerSpawnPoint`) and its stock landing offset within 2 km. A closer invalid pad does not hide a valid one. A pad above a platform still needs fresh voxel support at the destination. In the earlier lab world the stock target was above its support, so the move was refused.
 4. Nearby again: a fresh search around wherever the rider is now (for example on top of the prop the resolver lifted it onto).
 
-The first exit starts a 300-clock deadline (5 seconds at 60 Hz). Repeated requests cannot reset the deadline. A move accepted before the deadline has up to 60 more clocks to settle. A voluntary exit first checks for reachable ground beside the rider. If that fails, the rider stays seated and can ask again. Only the two nearby searches are available during a voluntary exit. Confirmed mount loss converts it into a forced exit with the original deadline. Each rung accepts at most one move, including moves refused at final revalidation. A budget refusal allows up to three retries of the same destination within that rung.
+The first exit starts a 300-clock deadline (5 seconds at 60 Hz). Repeated requests cannot reset the deadline. A move accepted before the deadline has up to 60 more clocks to settle. A voluntary exit (the player gets off) needs only the exact admitted rider: since 0.2.0-dev.33.20 there is no ground check, no search and no move, so the rider gets off where it is, wherever it is. Fall protection covers the drop from the mount until the rider verifies standing, or until 120 clocks (2 seconds) after the exit once it is off the mount (at the latest the deadline); a voluntary exit never strands and never holds new carry. A forced end after the player chose to get off (the mount dies, the owner unloads) does not start placement for it. Only forced exits use the ladder below. Each rung accepts at most one move, including moves refused at final revalidation. A budget refusal allows up to three retries of the same destination within that rung.
 
 ## Checks, the move and verification
 
@@ -47,8 +47,8 @@ A positive overlap, displacement or a lift fails the move and takes the next run
 
 ## Terminal outcomes
 
-- **Standing**: native verified standing at a Kiln-checked destination. Protection released.
-- **Ended**: the exact player died, left, was replaced, or the world stopped. Protection released; the next life or session never inherits anything. A death ends the recovery even before the attachment confirms the removal: a respawn keeps the entity, generation and session, so a recovery kept open would carry its protection and moves into the next life.
+- **Standing**: native verified standing at a Kiln-checked destination, or where the rider got off after a voluntary exit. Protection released.
+- **Ended**: the exact player died, left, was replaced, or the world stopped, or a voluntary exit's landing window passed. Protection released; the next life or session never inherits anything. A death ends the recovery even before the attachment confirms the removal: a respawn keeps the entity, generation and session, so a recovery kept open would carry its protection and moves into the next life.
 - **LateStanding**: placement was exhausted (or the deadline passed) but the rider later verified standing where it was, without a move. Protection released; reported as a recovery failure.
 - **Stranded**: placement exhausted or the deadline passed while the exact rider lives and is not standing. The provider is told at once: it drops its search and any same-destination resubmission, and a move still in flight is refused at its final revalidation (or, in that step, by the worker). Kiln never moves it again, keeps only fall protection (ordinary damage applies) until LateStanding or Ended, and seals new mortal admissions for the rest of the server session.
 

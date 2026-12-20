@@ -549,6 +549,15 @@ static void player_service_path() {
     svc_safety->complete_end(again, KILN_ATTACH_DISCONNECTED);
     pre();
     assert(svc_cap_state == KILN_CAP_AVAILABLE);
+    // Getting off: the player's voluntary end needs no checked ground (this provider's look ahead answers no), nothing
+    // is moved, carry stays available for everyone, and protection goes once the landing window has passed.
+    KilnHandle off_mount = 0;
+    assert(svc_safety->begin(7, 205, &r, &off_mount) == KILN_OK && off_mount);
+    const auto riding = svc_releases;
+    assert(svc_safety->prepare_end(off_mount, KILN_ATTACH_VOLUNTARY) == KILN_OK && !svc_safety->valid(off_mount));
+    svc_safety->complete_end(off_mount, KILN_ATTACH_VOLUNTARY);
+    for (uint32_t i = 0; i < kw::recover::VoluntaryLandingClocks / 2 + 1; ++i) pre();
+    assert(svc_releases == riding + 1 && svc_cap_state == KILN_CAP_AVAILABLE);
     // Player carry off: nobody is admitted, and the row names the setting.
     svc_admission = {false, false};
     KilnHandle off = 0;
@@ -669,21 +678,58 @@ int main() {
         service.tick(101, game);
         assert(game.moves.empty() && !service.worker_valid(token));
     }
-    // Voluntary exits stay local if the route disappears. Only an explicit upgrade unlocks the forced ladder.
+    // Getting off needs no checked ground. The rider is never moved, never stranded and holds no carry: fall
+    // protection covers the drop until it stands or the landing window passes. A forced end after the player chose to
+    // get off (the mount dies, the owner unloads) does not start placement for it.
     for (bool upgrade : {false, true}) {
         Recovery service;
         Game game;
         const auto token = service.begin(rider, 1, game);
-        game.nearby = Place::Refused;
-        assert(!service.prepare(token, false, 99, game));
-        game.nearby = Place::Accepted;
+        game.nearby = game.escape = game.engine = Place::Refused;
         assert(service.prepare(token, false, 100, game));
         if (upgrade) assert(service.prepare(token, true, 101, game));
-        game.nearby = Place::Refused;
         service.detached(token);
-        service.tick(102, game);
-        if (upgrade) assert(game.moves.size() == 1 && game.moves.front() == Destination::Escape);
-        else assert(game.moves.empty() && service.outcome(token) == Outcome::Stranded);
+        for (uint32_t clock = 102; clock < 100 + VoluntaryLandingClocks; ++clock) service.tick(clock, game);
+        assert(game.moves.empty() && game.releases == 0 && service.outcome(token) == Outcome::None);
+        assert(!service.faulted());
+        service.tick(100 + VoluntaryLandingClocks, game);
+        assert(game.moves.empty() && game.releases == 1 && service.outcome(token) == Outcome::Ended);
+        assert(!service.faulted() && service.empty() && service.begin(rider, 2, game));
+    }
+    // A voluntary exit that never confirms the detach ends at the deadline, unmoved and never stranded.
+    {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        assert(service.prepare(token, false, 100, game));
+        service.tick(100 + VoluntaryLandingClocks, game);
+        assert(game.releases == 0 && service.outcome(token) == Outcome::None);
+        service.tick(100 + DeadlineClocks, game);
+        assert(game.moves.empty() && game.releases == 1 && service.outcome(token) == Outcome::Ended);
+        assert(!service.faulted());
+    }
+    // Only the exact admitted rider gets off this way: an unknown or replaced identity is refused, nothing moves.
+    for (Live state : {Live::Unknown, Live::Replaced}) {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        game.state = state;
+        assert(!service.prepare(token, false, 100, game));
+        assert(game.moves.empty());
+        assert(state == Live::Replaced ? service.outcome(token) == Outcome::Ended && game.releases == 1
+                                       : game.releases == 0);
+    }
+    // Losing fall protection during a voluntary exit is the system fault it is for any recovery: the slot ends and
+    // new mortal carry is sealed; the rider is still never moved.
+    {
+        Recovery service;
+        Game game;
+        const auto token = service.begin(rider, 1, game);
+        assert(service.prepare(token, false, 100, game));
+        service.detached(token);
+        game.protection_ok = false;
+        service.tick(101, game);
+        assert(game.moves.empty() && service.outcome(token) == Outcome::Ended && service.faulted());
     }
     // Admission needs qualification and protection; nothing moves or releases on a refusal.
     {
@@ -699,7 +745,7 @@ int main() {
         assert(service.begin(rider, 1, game) == 0);
         assert(game.moves.empty() && game.releases == 0);
     }
-    // Voluntary exit looks ahead; a forced exit revokes at once and never displaces an attached rider.
+    // A voluntary exit revokes carry at once and never displaces the rider; it ends when the rider stands.
     {
         Recovery service;
         Game game;
@@ -708,23 +754,20 @@ int main() {
         std::thread([&] { assert(service.worker_valid(token)); }).join();
         assert(service.begin(rider, 2, game) == 0);
         game.nearby = game.engine = Place::Refused;
-        assert(!service.prepare(token, false, 100, game));
-        assert(service.valid(token, game));
-        game.nearby = Place::Accepted;
         assert(service.prepare(token, false, 101, game));
         assert(!service.valid(token, game));
         std::thread([&] { assert(!service.worker_valid(token)); }).join();
         service.tick(102, game);
-        assert(game.moves.empty());  // still attached
+        assert(game.moves.empty() && game.here_calls == 0);  // still attached: standing is not asked yet
         service.detached(token);
         service.tick(103, game);
-        assert(game.moves.size() == 1 && game.moves[0] == Destination::Nearby && game.releases == 0);
-        game.landed = true;
+        assert(game.moves.empty() && game.releases == 0);
+        game.here = true;
         service.tick(104, game);
-        assert(game.releases == 1 && service.outcome(token) == Outcome::Standing);
+        assert(game.moves.empty() && game.releases == 1 && service.outcome(token) == Outcome::Standing);
         service.detached(token);
         service.tick(105, game);
-        assert(game.moves.size() == 1 && game.releases == 1);
+        assert(game.moves.empty() && game.releases == 1);
     }
     // The ladder: nearby, escape above the blocker, the engine destination, then a fresh nearby search around where
     // the rider is now. A refused route is
