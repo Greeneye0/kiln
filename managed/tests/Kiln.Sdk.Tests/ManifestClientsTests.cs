@@ -39,7 +39,7 @@ public sealed class ManifestClientsTests
                   </Target>
                 </Project>
                 """);
-            var (code, text) = StubMsBuild.Run(Path.Combine(dir, "stub.proj"), ["-t:Manifest"]);
+            var (code, text) = StubMsBuild.Run(Path.Combine(dir, "stub.proj"), ["-t:Manifest", "-warnaserror"]);
             var json = File.Exists(output) ? JsonNode.Parse(File.ReadAllText(output)) as JsonObject : null;
             return (code, text, json);
         }
@@ -62,12 +62,12 @@ public sealed class ManifestClientsTests
         Assert.NotNull(manifest);
         Assert.Equal(side, (string?)manifest!["side"]);
         Assert.Equal(written, (string?)manifest["clients"]);
-        Assert.DoesNotContain("KILN003", output);
     }
 
     private const string PngItem = """{ "items": { "gem": { "name": "Gem", "visual": { "icon": "gem.png" } } } }""";
 
-    // Before 1.0 an item's PNG icon alone made the level "mod". Now it stays "kiln", which an author who left it to the build has to hear about.
+    // Before 1.0 an item's PNG icon alone made the level "mod". Now it stays "kiln", and the build tells an author who left it to the build: no warning, as a
+    // build that stops on warnings (-warnaserror, Generate) must not stop over a new SDK.
     [Theory]
     [InlineData("both", "", PngItem, null, null, "kiln", true)]
     [InlineData("both", "", null, """{ "items": { "add": [ { "name": "Gem", "icon": "gem.png" } ] } }""", null, "kiln", true)]
@@ -75,6 +75,7 @@ public sealed class ManifestClientsTests
     [InlineData("both", "kiln", PngItem, null, null, "kiln", false)]                        // said: nothing more to say
     [InlineData("both", "mod", PngItem, null, null, "mod", false)]
     [InlineData("client", "", PngItem, null, null, null, false)]
+    [InlineData("server", "", PngItem, null, null, "kiln", false)]                          // never loads in a game that joins: "mod" would show nobody the picture
     [InlineData("both", "", """{ "items": { "gem": { "name": "Gem", "visual": { "icon": "item:Hat" } } } }""", null, null, "kiln", false)]
     [InlineData("both", "", """{ "items": { "gem": { "name": "Gem", "visual": { "icon": "gem.png", "vfx": "glow" } } } }""", null, null, "mod", false)]
     public void An_author_who_leaves_the_level_to_the_build_hears_who_sees_an_items_png_icon(string side, string clients, string? blocks, string? content, string? metadata, string? written, bool told)
@@ -82,6 +83,6 @@ public sealed class ManifestClientsTests
         var (code, output, manifest) = Generate(side, clients, "kiln", blocks, content, metadata);
         Assert.True(code == 0, output);
         Assert.Equal(written, (string?)manifest!["clients"]);
-        Assert.Equal(told, output.Contains("warning KILN003: clients is \"kiln\"", StringComparison.Ordinal));
+        Assert.Equal(told, output.Contains("clients is \"kiln\"", StringComparison.Ordinal));
     }
 }

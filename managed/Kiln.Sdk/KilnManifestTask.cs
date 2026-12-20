@@ -157,11 +157,12 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         if (manifest.Icon is { } icon && ProjectDirectory.Length > 0 && IconProblem(Path.Combine(ProjectDirectory, icon)) is { } why)
             Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0,
                 $"kiln.mod.json: icon '{icon}' {why}: the mod shows the default Kiln emblem (docs/kiln/modding/manifest.md, \"icon\")");
-        // before 1.0 an item's PNG icon made the build say "mod": a mod rebuilt since then is no longer one players are asked to install
-        if (!own && Clients.Trim().Length == 0 && manifest.Clients == ManifestClients.Kiln && ItemPng())
-            Log.LogWarning(null, "KILN003", null, null, 0, 0, 0, 0,
-                "clients is \"kiln\", so players can join without this mod, and then they see another icon in place of its items' PNG icons (before Kiln 1.0 such an icon made it \"mod\"). " +
-                "Say which you want: <KilnClients>kiln</KilnClients>, or <KilnClients>mod</KilnClients> to have every player install the mod (docs/kiln/modding/blocks.md, \"A PNG icon of your own\")");
+        // before 1.0 an item's PNG icon made the build say "mod": a mod rebuilt since then is no longer one players are asked to install. That is what most
+        // mods want, so it's no warning: -warnaserror would stop their builds over an SDK update. A side server mod never loads in a game that joins.
+        if (!own && Clients.Trim().Length == 0 && manifest is { Clients: ManifestClients.Kiln, Side: not ManifestSide.Server } && ItemPng())
+            Log.LogMessage(MessageImportance.High,
+                "kiln.mod.json: clients is \"kiln\": players can join without this mod, and then see another icon in place of its items' PNG icons. Before Kiln 1.0 such an icon made it \"mod\". " +
+                "<KilnClients>mod</KilnClients> has every player install the mod, <KilnClients>kiln</KilnClients> ends this message (docs/kiln/modding/blocks.md, \"A PNG icon of your own\")");
         if (!SemVersion.TryParse(manifest.Version, out var v) || manifest.Version.Split('-')[0].Split('.').Length != 3)
             Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0,
                 $"version '{manifest.Version}' is not a full semantic version (MAJOR.MINOR.PATCH); Kiln reads it as {v}");

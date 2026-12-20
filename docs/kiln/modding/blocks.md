@@ -731,7 +731,7 @@ The build works it out from the blocks, the lowest level that works. `KilnClient
 An ability that only acts on its caster works with `none` too: say so with `KilnClients`. A compiled block type says its level with `[BlockClients]`, and a field that can name the mod's own files with `[ClientsModWhen]`. A code mod gets the level from a generator at compile time. The build also reads the mod's data files (`blocks/*.json`, and the `skills`, `quests`, `content` and `assets` folders) and takes the higher of the two. In a data file, talents, a talent tree, an NPC, a building material, a blueprint, a new VFX or material, an ability's key, or a field that names the mod's own file (a cue, a model, an NPC's body or clips, a PNG icon that isn't an item's) asks `mod`; a new item, spell, status or perk, an ability that places something, or a game VFX by name asks `kiln`. Data files that ask no more than `none` still get `kiln` in a mod with `Blocks`: say `none` with `KilnClients`. `kiln lint` checks what a manifest says.
 
 ### A PNG icon of your own
-The server never sends the picture. A player who has the mod sees it. A player who hasn't gets the item all the same, with the icon it would have without the PNG: that of the item its look is `Like`, else the game item the block starts from. So name an item in `Like` that looks close. If every player should see the picture, set `<KilnClients>mod</KilnClients>`, and the server's modpack delivers the mod.
+The server never sends the picture. A player who has the mod sees it (with `KilnSide` `server` only the host of a world does, since such a mod doesn't load in a game that joins). A player who hasn't gets the item all the same, with the icon it would have without the PNG: that of the item its look is `Like`, else the game item the block starts from. So name an item in `Like` that looks close. If every player should see the picture, set `<KilnClients>mod</KilnClients>`, and the server's modpack delivers the mod.
 
 | A PNG as the icon of | The mod needs |
 |---|---|
@@ -745,7 +745,7 @@ Another file of the mod's own in the same block, a model or a cue, still asks `m
 - It says `mod`: every player has it, and they see the PNG.
 - It says `kiln`: they see the game icon behind the PNG, even if they have that other mod. The server names the game item, because Kiln before 1.0 follows a borrowed icon only one item further.
 
-**Rebuilding a mod from before 1.0.** A PNG icon asked `mod` then. A mod that leaves `KilnClients` out and has no other file of its own now gets `kiln`: players are no longer asked to install it, and those without it see the other icon. The build says so (warning `KILN003`) until you choose: `<KilnClients>mod</KilnClients>` keeps it as it was, `<KilnClients>kiln</KilnClients>` takes the new rule. A mod you don't rebuild stays as it is.
+**Rebuilding a mod from before 1.0.** A PNG icon asked `mod` then. A mod that leaves `KilnClients` out and has no other file of its own now gets `kiln`: players are no longer asked to install it, and those without it see the other icon. `<KilnClients>mod</KilnClients>` in the project keeps it as it was. The build prints a message about it, not a warning, until you set `KilnClients` to `mod` or `kiln`. `dotnet build` shows it with `-tl:off`; its default terminal view hides it, so check `KilnClients` when you rebuild. A mod you don't rebuild stays as it is.
 
 ## Going below a block
 A block doesn't cover every game field. `Tweak` sets the rest on what it made, and wins over what the block sets ([typed-fields.md](typed-fields.md)):

@@ -90,8 +90,8 @@ validates it and copies it. Either way the result is parsed by **the loader's ow
 `managed/Kiln.Host/Manifest.cs`), so a manifest that builds is a manifest Kiln accepts. Errors: `KILN001` invalid
 manifest (the message names the field), `KILN002` `entryAssembly` is not the built assembly, `KILN004` unknown
 service in `KilnServices`; warning `KILN003` (unknown keys, short versions, id differs from `KilnModId`, a hand-written
-`built` that is not this build's, and since 1.0 an item's [PNG icon](blocks.md#a-png-icon-of-your-own) in a mod that leaves `clients` to the build, which says `kiln`:
-set `KilnClients` to `kiln` or `mod`). Both output copies get `kilnBuild`, `gate` and (since 0.2.0-dev.32.17) `built`,
+`built` that is not this build's). Since 1.0 the build also prints a message, not a warning, when an item has a [PNG icon](blocks.md#a-png-icon-of-your-own) and `clients` is left to the
+build, which says `kiln`: `KilnClients` `mod` has every player install the mod (`dotnet build -tl:off` shows it; the default terminal view hides it). Both output copies get `kilnBuild`, `gate` and (since 0.2.0-dev.32.17) `built`,
 the newest artifact time of the assembly and the project's own `sigdb/client.json` and `sigdb/server.json` (omitted
 without inputs). No-op builds keep it unchanged; the source manifest is not edited. Artifact dates do not declare
 game compatibility and do not trigger launcher warnings ([manifest.md](manifest.md#built)).
