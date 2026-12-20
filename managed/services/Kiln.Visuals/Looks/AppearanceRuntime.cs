@@ -586,6 +586,11 @@ internal static class AppearanceRuntime
         internal DraftUpdate? EditedDraft = previous?.EditedDraft;
         internal bool Succeeded => Done.IsCompletedSuccessfully && Done.Result;
 
+        // The draft as this write leaves it when it lands. A write from before the
+        // draft, or the decision's own, has no edit of it. Then nothing changed yet.
+        internal DraftUpdate DraftFrom(DraftUpdate draft) =>
+            EditedDraft is { } edited && ReferenceEquals(edited.Game, draft.Game) ? edited : draft;
+
         internal (SetupWrite Write, bool Pending) Latest()
         {
             var write = this;
@@ -709,7 +714,7 @@ internal static class AppearanceRuntime
                     // over old fields. Only the chosen setup settles Apply.
                     if (seen.LateDraft is { Accepted: not null, Pending: null } draft)
                     {
-                        if (w.EditedDraft is { } edited && ReferenceEquals(edited.Game, draft.Game)) draft = edited;
+                        draft = w.DraftFrom(draft);
                         seen.LateDraft = draft.Target == seen.Game ? draft.Completed() : draft;
                     }
                 }
@@ -749,7 +754,8 @@ internal static class AppearanceRuntime
         {
             if (SeenPlayers.TryGetValue(entity.Value, out var s))
             {
-                game = s.Accepted(game);
+                // Kiln's write in flight holds no refused field, even where a mod chose the same value.
+                if (Writing.GetValueOrDefault(entity.Value)?.Latest() is not { Pending: true }) game = s.Accepted(game);
                 return s.Overlay;
             }
             if (Others.TryGetValue(entity.Value, out var o)) return o.Overlay;
@@ -1115,7 +1121,9 @@ internal static class AppearanceRuntime
             look = BarberDraftLook(overlay, before, draft, draftGame);
             // Compare the actual component before an old undo or a handler can change
             // the effective base. A preset can share that base and still change a colour.
-            awaitingGame = draft.HasPresetOrParts ? submitted != component : submitted.Preset != game.Preset;
+            // A write in flight can hold the same setup already. The game still sends its own.
+            awaitingGame = draft.HasPresetOrParts ? submitted != component || submitted != GameOf(_host.ReadSetup(entity)) :
+                submitted.Preset != game.Preset;
             if (draft.HasPresetOrParts && held is not null && held.MatchesDraft(component, submitted, out var firstStep))
             {
                 // When all seven styles already match, the first step looks
@@ -1238,23 +1246,23 @@ internal static class AppearanceRuntime
                         // A tracked edit takes precedence when the write succeeds.
                         // An overlay edit already succeeded. Keep the fields it
                         // changed while the rest of the approved setup arrives.
-                        var edits = look.WithoutParts() != current.WithoutParts();
+                        // Parts and the size are the layer's alone. Changing just those chooses no setup.
+                        var edits = look.WithoutParts() with { Shape = current.Shape } != current.WithoutParts();
                         if (submitted is not null)
                             submitted.EditedDraft = edits && !slotEdit ? priorDraft with { Target = newGame } :
-                                (submitted.EditedDraft ?? priorDraft).EditSlots(current, look, newGame, CharacterLook.DecodeComponent(bytes));
+                                submitted.DraftFrom(priorDraft).EditSlots(current, look, newGame, CharacterLook.DecodeComponent(bytes));
                         else if (edits)
                         {
                             // The layer already changed, regardless of which older
                             // setup lands. Carry just those edits through each outcome.
                             s.LateDraft = priorDraft.EditSlots(current, look, newGame);
                             for (var w = Writing.GetValueOrDefault(entity.Value); w is not null; w = w.Previous)
-                                if (w.EditedDraft is { } edited && ReferenceEquals(edited.Game, priorDraft.Game))
-                                {
-                                    // A later write can hold the base of this edit. Without it the
-                                    // older setup keeps its own field, or it would look unfinished.
-                                    var holds = Seen.ApplyEdits(look, CharacterLook.DecodeComponent(w.Bytes), newGame, current);
-                                    w.EditedDraft = edited.EditSlots(current, holds, newGame);
-                                }
+                            {
+                                // A later write can hold the base of this edit. Without it the
+                                // older setup keeps its own field, or it would look unfinished.
+                                var holds = Seen.ApplyEdits(look, CharacterLook.DecodeComponent(w.Bytes), newGame, current);
+                                w.EditedDraft = w.DraftFrom(priorDraft).EditSlots(current, holds, newGame);
+                            }
                         }
                     }
                 }
@@ -1688,7 +1696,9 @@ internal static class AppearanceRuntime
             if (matches && draft.Opening == CharacterEditorRuntime.BarberOpening)
             {
                 (CharacterLook Previous, CharacterLook Applied)? notice = null;
-                if (draft.Accepted is null) UndoBarber(p, s, bytes, game);
+                // Failed writes or an overlay edit can leave the chosen setup in place too.
+                var settled = draft.Accepted is null || draft.Pending is null && draft.Target == s.Game;
+                if (settled) UndoBarber(p, s, bytes, game);
                 else
                 {
                     // Complete the original split. A submitted write saved the
@@ -1702,7 +1712,7 @@ internal static class AppearanceRuntime
                 // The styles can still arrive after the preset. Never apply
                 // the pending layer or raise its change notice a second time.
                 if (firstStep)
-                    s.LateDraft = game == draft.Game || game == draft.Target
+                    s.LateDraft = settled || game == draft.Game || game == draft.Target
                         ? draft.Completed() : draft with { Pending = null };
                 // A Changed handler can itself select another preset. Finish
                 // updating this decision before handing control back to mods.
