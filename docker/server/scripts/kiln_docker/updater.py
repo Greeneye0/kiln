@@ -481,7 +481,53 @@ def is_server_exe_verified(server_dir: Path, kiln_version: str | None = None) ->
     return False, sha
 
 
+def kiln_half_installed(server_dir: Path) -> bool:
+    """kiln_manage::install::half_refusal: an install stopped in `server_dir` and could not put every file back, or the
+    program installing was closed meanwhile (the container stopped). The install writes `kiln/.install.changing`, with the
+    SHA-256 of `kiln/.install.json` as it began (null: there was none), before its first change and removes it when it ends
+    whole. While the mark stands and the receipt is still the one it names, `kilnctl run` refuses to start the folder. A
+    mark or receipt that cannot be read counts as half installed; a receipt written since is an install that went through."""
+    mark = server_dir / "kiln" / ".install.changing"
+    if not os.path.lexists(mark):
+        return False
+    try:
+        doc = json.loads(mark.read_bytes().removeprefix(b"\xef\xbb\xbf"))
+    except (OSError, ValueError):
+        return True
+    said = doc.get("receipt") if isinstance(doc, dict) else 0
+    if said is not None and not isinstance(said, str):
+        return True
+    try:
+        now: str | None = sha256_file(server_dir / "kiln" / ".install.json")
+    except FileNotFoundError:
+        now = None
+    except OSError:
+        return True
+    return said == now
+
+
 def evaluate_update_plan(
+    server_dir: Path,
+    state_dir: Path,
+    remote_game_build: str | None,
+    target_kiln_version: str | None,
+    target_kiln_folder: str | None,
+    target_runtime_zip: Path | None,
+    packs_index: dict[str, Any] | None,
+    environ: dict[str, str] | None = None,
+) -> UpdatePlan:
+    """Compute coordinated Kiln + Steam game update decisions without mutating disk. A Kiln an install left half installed
+    (kiln_half_installed) is installed again, also when it is the target's version: `kilnctl run` does not start it."""
+    plan = _evaluate_update_plan(server_dir, state_dir, remote_game_build, target_kiln_version, target_kiln_folder,
+                                 target_runtime_zip, packs_index, environ)
+    if plan.has_game and kiln_half_installed(server_dir):
+        plan.kiln_needs_update = True
+        plan.notes.insert(0, "Kiln is only partly installed in the server folder (an install stopped before it finished, or "
+                             "the container stopped while it ran): installing it again")
+    return plan
+
+
+def _evaluate_update_plan(
     server_dir: Path,
     state_dir: Path,
     remote_game_build: str | None,

@@ -161,6 +161,47 @@ class UpdaterTests(unittest.TestCase):
             )
             self.assertEqual(plan_offline.game_update_action, "offline_skip")
 
+    def test_a_half_installed_kiln_is_installed_again(self) -> None:
+        """An install stopped in the server folder and could not put every file back, or the container stopped while it
+        ran (kiln/.install.changing names the receipt as it was, kiln_manage::install::half_refusal): `kilnctl run`
+        refuses to start that folder, so the update cycle installs Kiln again even when the version is already the
+        target's. A receipt written since is an install that went through."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env = make_env_for_root(root)
+            server_dir = root / "server"
+            state_dir = root / "state"
+            bundle = make_runtime_zip(root / "runtime.zip", "0.2.0-dev.32.33", ["11111111"])
+            (server_dir / "enshrouded_server.exe").write_bytes(b"MZ")
+            (server_dir / "dinput8.dll").write_bytes(b"stub")
+            (server_dir / "steamapps").mkdir(parents=True, exist_ok=True)
+            (server_dir / "steamapps" / "appmanifest_2278520.acf").write_text('"buildid" "11111111"\n')
+            (server_dir / "kiln").mkdir(parents=True, exist_ok=True)
+            receipt = server_dir / "kiln" / ".install.json"
+            receipt.write_text(json.dumps({"runtime": {"version": "0.2.0-dev.32.33"}}))
+            mark = server_dir / "kiln" / ".install.changing"
+
+            def plan():
+                return updater.evaluate_update_plan(server_dir, state_dir, "11111111", "0.2.0-dev.32.33", "dev.32.33", bundle, None, env)
+
+            self.assertFalse(plan().kiln_needs_update, "the same version, nothing stopped")
+            # the install began over this receipt and did not end
+            mark.write_text(json.dumps({"receipt": hashlib.sha256(receipt.read_bytes()).hexdigest()}))
+            half = plan()
+            self.assertTrue(half.kiln_needs_update, "a half-installed Kiln of the target's version")
+            self.assertTrue(any("partly installed" in n for n in half.notes), half.notes)
+            # a first install that stopped (no receipt then), and a mark nobody can read
+            mark.write_text(json.dumps({"receipt": None}))
+            receipt.unlink()
+            self.assertTrue(plan().kiln_needs_update)
+            receipt.write_text(json.dumps({"runtime": {"version": "0.2.0-dev.32.33"}}))
+            mark.write_text("{")
+            self.assertTrue(plan().kiln_needs_update)
+            # an install went through since: the receipt it wrote is another
+            mark.write_text(json.dumps({"receipt": "0" * 64}))
+            self.assertFalse(plan().kiln_needs_update)
+            self.assertEqual(updater.kiln_half_installed(server_dir), False)
+
     def test_apply_coordinated_update_holds_game_and_deploys_kiln_only(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
