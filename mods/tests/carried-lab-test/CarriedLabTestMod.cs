@@ -7,7 +7,7 @@
 //                            state and instance ref. SelectedCell reads the actual worn and reference selections.
 //   cl equip SLOT WHERE TOKEN  Items.Equip of the item in SLOT (hex id from snap) to EquipmentSlot WHERE
 //   cl move SLOT TO TOKEN      Items.Move of the stack in SLOT to the bot's own slot TO (hex)
-//   cl take SLOT TOKEN         Items.TakeSlot: the stack in SLOT is removed
+//   cl take SLOT TOKEN         Items.TakeChecked on the stamped gear in the preceding j2-live read
 //   cl save TOKEN              Saves.Request: a world save (the captures of every player in game)
 // The answer comes at once ("cl ... started"); the outcome of equip, move, take and save is a kiln.log line
 // carried-lab: {"event": ..., "token": TOKEN, "ok": ..., ...} when it ended. Synthetic data of a lab bot only: no names
@@ -20,6 +20,7 @@ namespace CarriedLabTest;
 public sealed class CarriedLabTestMod : Mod
 {
     private IDisposable? _cmd;
+    private (int Visit, InventoryContents Inventory)? _takeSource;
 
     public override void OnLoad()
     {
@@ -28,7 +29,11 @@ public sealed class CarriedLabTestMod : Mod
         Log.Info("carried-lab-test: /cl ready (lab bots only)");
     }
 
-    public override void OnUnload() => _cmd?.Dispose();
+    public override void OnUnload()
+    {
+        _takeSource = null;
+        _cmd?.Dispose();
+    }
 
     private void Run(CommandContext c)
     {
@@ -68,11 +73,18 @@ public sealed class CarriedLabTestMod : Mod
                     break;
                 case "take" when a.Count == 3:
                     var from = Slot(a[1]);
-                    var slot = Items.Read(bot)?.Slots.FirstOrDefault(s => s.Slot == from && !s.IsEmpty)
-                               ?? throw new ArgumentException($"slot {a[1]} holds nothing");
+                    var source = _takeSource;
+                    _takeSource = null;
+                    if (source is not { } read || read.Visit != visit || read.Inventory.Entity != bot)
+                        throw new InvalidOperationException("take needs this visit's j2-live snapshot");
+                    var slot = read.Inventory.Slots.FirstOrDefault(s => s.Slot == from && !s.IsEmpty && !s.Ref.IsNone)
+                               ?? throw new ArgumentException("no stamped item at that slot in j2-live");
                     Later(visit, a[2], "take", async o =>
                     {
-                        var r = await Items.TakeSlot(bot, slot);
+                        var r = await Items.TakeChecked(bot, slot);
+                        o["slot"] = slot.Slot.Value.ToString("x");
+                        o["entity"] = slot.ItemEntity.Value;
+                        o["serial"] = slot.Ref.Entity.Serial;
                         o["ok"] = r.Succeeded;
                         o["status"] = r.Status.ToString();
                         o["done"] = r.Done;
@@ -129,6 +141,7 @@ public sealed class CarriedLabTestMod : Mod
 
     private int Snap(EntityId bot, int visit, string label)
     {
+        _takeSource = null;
         var inv = Items.Read(bot) ?? throw new InvalidOperationException("the bot has no inventory");
         if (!inv.Initialized || inv.Entity != bot) throw new InvalidOperationException("inventory not ready");
         var selected = new JsonObject();
@@ -162,6 +175,7 @@ public sealed class CarriedLabTestMod : Mod
             ["event"] = "snap", ["label"] = label, ["bot"] = visit, ["selected"] = selected, ["entity"] = bot.Value, ["generic"] = inv.GenericSlots, ["available"] = inv.AvailableSlots,
             ["inventories"] = inventories, ["slots"] = slots,
         });
+        if (label == "j2-live") _takeSource = (visit, inv);
         return slots.Count;
     }
 
