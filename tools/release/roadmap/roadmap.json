@@ -8127,6 +8127,60 @@
   ],
   "later": [
     {
+      "title": "More room for VFX",
+      "text": "Mods could register more effects before the game runs out of VFX slots; today mods can see how many are left.",
+      "area": "core",
+      "note": "Not scheduled yet"
+    },
+    {
+      "title": "World light",
+      "text": "Mods could adjust sunlight, sky light and indirect light on your own screen.",
+      "area": "content",
+      "note": "Not scheduled yet"
+    },
+    {
+      "title": "Tracked writes in the client world",
+      "text": "Mods could make checked writes in the player's own game world after joining a server and see what changed; a mod's own program can already write there, untracked.",
+      "area": "api",
+      "note": "Partly since dev.29"
+    },
+    {
+      "title": "More event filters",
+      "text": "Mods could filter events by template or component as well as by entity.",
+      "area": "api",
+      "note": "Not scheduled yet"
+    },
+    {
+      "title": "More affix kinds",
+      "text": "Mods could roll bonuses on newly made gear, add flat damage to a weapon, boost health or stamina by a share of its base, or trigger an effect on a hit.",
+      "area": "content",
+      "note": "Not scheduled yet"
+    },
+    {
+      "title": "Opaque shaders of your own",
+      "text": "Mods could change the colour and glow of opaque materials with shaders of their own.",
+      "area": "content",
+      "note": "After transparent shaders"
+    },
+    {
+      "title": "Screen effects under the UI",
+      "text": "Mods could tint or grade the world under the game's UI and choose how far from the camera an effect appears; today effects draw over everything, in order.",
+      "area": "content",
+      "note": "If there is demand"
+    },
+    {
+      "title": "Weather in one place",
+      "text": "Mods could start a storm at a point they choose and keep it there or let it drift, within the game's weather regions; today mods choose a region's weather and the game picks where it starts.",
+      "area": "content",
+      "note": "Not scheduled yet"
+    },
+    {
+      "title": "New regions in world generation",
+      "text": "Mods could generate landscapes inside the existing world and paint the game's biomes onto them; today a mod adds ground in patches up to 128 m across.",
+      "area": "content",
+      "note": "Terrain overlays since dev.28; regions not scheduled yet"
+    },
+    {
       "title": "Browsing Nexus Mods in the launcher",
       "area": "launcher",
       "text": "Browsing Nexus Mods in the launcher, signing in and Mod Manager Download links come back once Nexus Mods approves Kiln's sign-in.",
@@ -8137,78 +8191,6 @@
       "text": "A small Kiln Setup for Windows installs the newest Kiln, and updates download only what changed; the Nexus Mods page keeps the full offline files.",
       "area": "launcher",
       "note": "Not scheduled yet"
-    },
-    {
-      "title": "More room for VFX",
-      "text": "Kiln could make room for more VFX in a game, so mods' effects stop running out of space; today mods can see how much room is left.",
-      "area": "core",
-      "note": "Not scheduled yet"
-    },
-    {
-      "title": "Fog and light",
-      "text": "Mods could set the world's light (sun, sky, night brightness) and change the fog while the game runs; the fog's look can already be set when the game starts.",
-      "area": "content",
-      "note": "Fog's look since dev.32.2; light not scheduled yet"
-    },
-    {
-      "title": "Weather in one place",
-      "text": "Mods could place a weather phenomenon where they want it, not only start it somewhere in its region.",
-      "area": "content",
-      "note": "Not scheduled yet"
-    },
-    {
-      "title": "Writes in the client world",
-      "text": "Mods could make tracked writes in the player's own game world on a server they joined, with the same checks as on the server; a mod's own program can already write there, untracked.",
-      "area": "api",
-      "note": "Partly since dev.29"
-    },
-    {
-      "title": "More event filters",
-      "text": "Mods could filter events by template or component, not only by entity.",
-      "area": "api",
-      "note": "Not scheduled yet"
-    },
-    {
-      "title": "Mod icons sent to players",
-      "text": "Servers could send mods' PNG icons to joined players, so a mod's new items look right without the mod on their game; the items and recipes themselves are already sent.",
-      "area": "servers",
-      "note": "Not scheduled yet"
-    },
-    {
-      "title": "Item data between worlds",
-      "text": "Data a mod keeps on one item could travel with the character to another world; today it stays with the world it was saved in.",
-      "area": "api",
-      "note": "Not scheduled yet"
-    },
-    {
-      "title": "More affix kinds",
-      "text": "Rolled item modifiers could add flat damage to hits, a share of health or stamina, effects on a hit, and roll by themselves on new items.",
-      "area": "content",
-      "note": "Not scheduled yet"
-    },
-    {
-      "title": "Custom surface shaders",
-      "text": "Mods could draw models with shaders of their own: transparent shaders first, opaque ones after.",
-      "area": "content",
-      "note": "Researched, not built"
-    },
-    {
-      "title": "Screen effects under the UI",
-      "text": "Screen effects could draw under the game's UI, or as a pass with the scene's depth; today they draw over everything.",
-      "area": "content",
-      "note": "If there is demand"
-    },
-    {
-      "title": "Chests and doors of your own",
-      "text": "A chest's lid or a door on a mod's own model could open with an animation the mod makes; chests with contents and lids and doors on the game's models already work.",
-      "area": "content",
-      "note": "Partly since dev.20"
-    },
-    {
-      "title": "New regions in world generation",
-      "text": "Mods could add whole generated regions and change biomes; today a mod adds ground in patches up to 128 m across.",
-      "area": "content",
-      "note": "Terrain overlays since dev.28; regions not scheduled yet"
     },
     {
       "title": "Ragdoll deaths",
@@ -8231,7 +8213,7 @@
         },
         {
           "title": "No switched-off API in the freeze",
-          "text": "API that is there but switched off today, such as item data between worlds, a material's own shader, villager tasks at a place or a station, and baked terrain and biomes, is finished or clearly set aside.",
+          "text": "API that is there but switched off today, such as villager tasks at a place or a station and a few reserved values, is finished or clearly set aside; baked terrain and biomes wait for new regions after 1.0.",
           "area": "api",
           "note": "Planned"
         },
@@ -8246,6 +8228,36 @@
           "text": "The API for characters' looks (presets, body shape and the game's own creator) is finished, so it can leave experimental.",
           "area": "api",
           "note": "In progress"
+        },
+        {
+          "title": "Item data between worlds",
+          "text": "Data a mod keeps on an item travels with the gear a character saves to another world, and the receiving world chooses whether to accept it; today it stays with the world it was saved in.",
+          "area": "api",
+          "note": "Planned"
+        },
+        {
+          "title": "Transparent shaders of your own",
+          "text": "Mods can draw rigid models with transparent shaders of their own; a material's own shader is reserved in the API today.",
+          "area": "content",
+          "note": "Planned"
+        },
+        {
+          "title": "Live fog",
+          "text": "Mods can change fog while you play, height fog included; today a fog change takes a restart and leaves height fog alone.",
+          "area": "content",
+          "note": "Planned"
+        },
+        {
+          "title": "Chests and doors on a mod's own model",
+          "text": "A mod can animate a lid or a swinging door on a model it makes, with its own opening and closing clips; chests with contents, and lids and doors on the game's models, already work.",
+          "area": "content",
+          "note": "Planned"
+        },
+        {
+          "title": "Mod icons sent to players",
+          "text": "Servers send a mod's item icons to players who have Kiln, so they see the right pictures without installing the mod. How a mod declares its icons is settled before 1.0; the sending can follow. Items and recipes already travel.",
+          "area": "servers",
+          "note": "Planned"
         },
         {
           "title": "A smaller launcher download",

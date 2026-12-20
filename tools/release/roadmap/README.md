@@ -61,7 +61,8 @@ the commit. Tests: `python3 -I tools/release/test_roadmap.py`.
 - **milestones**: `title`, `after` (a version on the roadmap, or `null`), `text`, and optional `items`: what has to
   happen before the milestone, in the shape of `later` items (`title`, `text`, `area`, optional `note`: "Planned", "In
   progress", "Not decided yet", ...); leave `items` out when there are none. "Kiln 1.0" lists what must be done before
-  the C# API is frozen as 1.0.0: API that is switched off or still experimental, and product work planned for 1.0. Anything that only adds and can come after the freeze goes in `later`.
+  the C# API is frozen as 1.0.0: API that is switched off or still experimental, features that settle API that already
+  shipped, and product work planned for 1.0. Anything that only adds and can come after the freeze goes in `later`.
   Key order: `title`, `after`, `text`, `items`. `ship` never touches milestones.
 
 `roadmap.py check` validates all of it (what the site's `src/lib/kilnRoadmap.ts` rejects, plus one `next`, first, and
