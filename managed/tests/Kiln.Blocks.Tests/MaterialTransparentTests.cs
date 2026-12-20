@@ -145,6 +145,36 @@ public sealed class MaterialTransparentTests
         Assert.Empty(mod.Pending);
     }
 
+    // What every reader of a mod's materials is held to; a file of blocks/generated is the game start's own, and not read here.
+    private static readonly JsonObject Shared = JsonNode.Parse(File.ReadAllText(Path.Combine(BlockRangeTests.Repo(), "schema/fixtures/material-readers.json")))!.AsObject();
+    public static TheoryData<string> SharedCases() => new(Shared["cases"]!.AsArray().Select(c => (string)c!["say"]!));
+
+    [Theory]
+    [MemberData(nameof(SharedCases))]
+    public void A_mods_materials_mean_what_the_games_start_makes_of_them(string say)
+    {
+        var c = Shared["cases"]!.AsArray().Single(x => (string)x!["say"]! == say)!;
+        using var dir = new TemporaryBlocks();
+        foreach (var (file, text) in c["files"]!.AsObject())
+            if (!file.Contains('/')) dir.Write(file, (string)text!);
+        var mod = new ModBlocks((string)Shared["mod"]!, 1);
+        BlockJson.Read(mod, dir.Root);
+        var served = c["serves"]!.AsObject().Where(x => c["files"]!.AsObject().Any(f => !f.Key.Contains('/') && ((string)f.Value!).Contains($"\"{x.Key}\""))).ToArray();
+        Assert.NotEmpty(served);
+        foreach (var (name, m) in served) Assert.Equal((string)m!["effect"]! == "Grid", BlockJson.IsTransparentMaterial(mod, name));
+        BlockJson.LoadMod(mod, dir.Root);
+        foreach (var (name, m) in served)
+        {
+            var id = (string)m!["id"]!;
+            var h = Assert.IsType<MaterialBlockHandle>(mod.Handles[name]);
+            Assert.Equal((string)m["effect"]! == "Grid", h.Block.Kind == MaterialKind.Transparent);
+            Assert.Equal(id == (string)Shared["gameMaterial"]! ? Guid.Parse(id) : BlockIds.Derive(mod.Id, "material", id), h.Guid);
+        }
+        // a name the start refuses for its id may still have a handle here; no other name may
+        var refused = c["refused"]?.AsArray().Select(n => (string)n!) ?? [];
+        Assert.Equal(served.Select(x => x.Key).Order(StringComparer.Ordinal), mod.Handles.Keys.Except(refused).Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData("""{"width":false,"width":0.1}""", false)]
     [InlineData("""{"color":null}""", true)]
