@@ -424,13 +424,13 @@ template-and-position identity once bound a tag to the wrong sword after a resta
 items.
 
 `Sync` says which players get a value on their game (above); `Persist` says where a value is kept. `Persist.World` (the default) keeps the value on this world's save, the item in a
-player's inventory included. `Persist.Session` keeps it until the server stops. **`Persist.Carried` is not in this
-release:** data that travels with a character between worlds is not available yet, and declaring such a key throws
-`KilnUnavailableException("saves.instance_data.carried")` saying so. `InstanceData.CarriedStatus(player)` (since
-1.0.0) answers per player whether carried values can travel now, and why not (`CanTravel` false for everyone in this
-release). Keep in mind what Carried will mean: the value is stored on the carrier's own machine, readable and editable
-there, even with `Sync = InstanceSync.None` (`Sync` only decides who sees the live value). Never put secrets, ownership
-or currency in it. A paid change (`InstanceChanges`) refuses a Carried key.
+player's inventory included. `Persist.Session` keeps it until the server stops. **`Persist.Carried`** (since 1.0.0, for
+a mod made for mod API 1.0.0 or later) travels with the character between worlds on the player's own Kiln; a mod made
+before still gets `KilnUnavailableException("saves.instance_data.carried")` and keeps `Persist.World`. The values on a
+joining player's items wait (up to 15 s; "try again") until the visit's copy is decided; `InstanceData.CarriedStatus(player)`
+says per player whether they travel now and why not ([saves.md](../services/saves.md#carried-values-persistcarried)).
+The value is stored on the carrier's own machine, readable and editable there, even with `Sync = InstanceSync.None`
+(`Sync` only decides who sees the live value). Never put secrets, ownership or currency in it. A paid change refuses one.
 
 ### How a value finds its item again
 The game keeps no id for an item: every load and every join makes new item entities from compact save records. Kiln
@@ -550,7 +550,7 @@ void PutBack(ItemInstanceRef item, ItemUid uid)                  // on the serve
   (`InstanceKeyOptions.Sync`, above), for example the id's text. Players without Kiln notice nothing.
 - **Limits, the same as for item data:** a plain stack (wood, arrows) has no item entity, so no id (`GetUid` on a none ref
   throws `ArgumentException`); two identical items swapped where no Kiln watched trade their ids (the one case nobody can
-  detect, above); an id does not travel to another world (`Persist.Carried` is not available): the item is a new item there;
+  detect, above); an id does not travel to another world (it is this world's, never `Persist.Carried`): the item is new there;
   an uncertain match after a load is set aside, never guessed. Where `InstanceData` keeps a value (the table in "Which API"
   above), an id is kept too.
 

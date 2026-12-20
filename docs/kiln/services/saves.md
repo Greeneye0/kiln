@@ -240,7 +240,7 @@ lab has no real player, so that half rests on unit tests against the fake and on
 | Capability | Means |
 |---|---|
 | `saves.instance_data` | `InstanceData` works: kiln.saves, kiln.items' item instances (`items.instances`), kiln.spawn's holder inspection/search/metadata, and the world's data open (`Saves.WorldDataReady`) |
-| `saves.instance_data.carried` | `Persist.Carried`: always unavailable (`policy`); declaring such a key throws `KilnUnavailableException` |
+| `saves.instance_data.carried` | `Persist.Carried` (since 1.0.0): values that travel with a character between worlds. Needs `saves.instance_data` and kiln.items' carried pairs at a save's captures (`items.storage.carried`) |
 | `saves.instance_data.sync` (dev.27) | the channel `kiln:instance` can open in this process (kiln.net is there): a server sends the values of keys with `Sync`, a client receives them. Off: `InstanceData.Synced` throws `KilnUnavailableException`; a key with `Sync` still declares and works on the server, its values just stay there |
 
 Both are rows of the [capability registry](caps.md), reported by Kiln.Saves; `Capabilities.Get` and
@@ -254,16 +254,28 @@ Kiln.Saves' start, in its pump (about once a second) and when the item source is
 | pending | `session` | `the hosted world's data opens when the game loads it (Saves.WorldDataReady)` | the world's data is not open: a hosted world between its start and the game's load, and again after a hosted world closed |
 | available | `none` | | otherwise |
 
-`saves.instance_data.carried` is unavailable, reason `policy`, with the sentence below.
+`saves.instance_data.carried` is decided at the same times:
+
+| State | Reason | Text | When |
+|---|---|---|---|
+| unavailable | the reason of `saves.instance_data` | `needs saves.instance_data: <its text>` | instance data is off |
+| unavailable | `service-missing` | `needs kiln.items' player-storage persistence (items.storage.persist): ...` | kiln.items' player storage is not bound |
+| unavailable | `service-older` | `kiln.items stages no save after the game's character captures on this build` | no captures-done staging |
+| unavailable | the reason of `items.storage.carried` when it is unavailable, else `service-older` | `this kiln-items.dll has no carried pairs (older than 1.0.0)`, or `items.storage.carried is off: <why>` | kiln.items' table has no carried pairs row (its 128-byte v1 header), or the row is off |
+| pending | `session` | as `saves.instance_data` | the world's data is not open |
+| available | `none` | | otherwise |
 
 **The row exists only once Kiln.Saves has started.** A managed service's row is registered at its first use, after the
 manifests were checked, and `saves.instance_data` can be pending, so a manifest's `features` cannot require it. A mod
 asks `Capabilities.Is("saves.instance_data")` (or `Capabilities.Why` for a log line) at run time, or catches the
 `KilnUnavailableException` the calls throw.
 
-**`Persist.Carried` is not available yet.** `Persist.World` keeps the value on this world's save, the item in a player's
-inventory included; data that travels with a character between worlds is not available yet. Declaring a key with
-`Persist.Carried` throws `KilnUnavailableException("saves.instance_data.carried")` with that text as its reason.
+**A mod made before 1.0.0 keeps the 0.x answer.** For a mod made for a mod API before 1.0.0 (`kilnBuild.api`, else
+the lowest version its `apiVersion` admits; none counts as before), declaring a key with `Persist.Carried` throws
+`KilnUnavailableException("saves.instance_data.carried")`: "Persist.Carried needs a mod made for mod API 1.0.0 or
+later; for this mod, Persist.World keeps the value on this world's save, the item in a player's inventory included".
+Such a mod could only have caught that and used `Persist.World`; it keeps doing so, and never meets the visit rule
+below. A mod made for 1.0.0 or later declares a Carried key whatever the row says; using one follows the row.
 
 Errors follow [the contract](../modding/contract.md): a none ref, a ref without a stamp, a stale ref (the item is gone,
 or its id belongs to another item now), an item type the key does not allow, a value over 64 KB as JSON at `Set`:
@@ -544,11 +556,19 @@ server), and the client's file changes only when the server sends the character 
 - **Hosted worlds:** the instance data closes and opens with the world, as the rest of the mod data.
 
 ### Carried values (`Persist.Carried`)
-Not available in this release: declaring a Carried key throws, and using one is refused, both with
-`saves.instance_data.carried` (`policy`). `InstanceData.CarriedStatus(player)` (since 1.0.0) returns a
-`CarriedItemStatus` (never-null `DisplayName` and `Reason`, `CanTravel`, `Pending`, `Revision`, `ParkedCount`); in this
-release `CanTravel` is false for every player with the reason. What exists since 1.0.0, so that delivery can be added
-without changing a saved byte:
+Since 1.0.0 a Carried value travels with the character from world to world: each world's save makes a snapshot of the
+character's Carried values, the player's Kiln keeps it next to the character, and the next world takes it at the join.
+`saves.instance_data.carried` says whether this process can (above). `InstanceData.CarriedStatus(player)` returns a
+`CarriedItemStatus` (never-null `DisplayName` and `Reason`, `CanTravel`, `Pending`, `Revision`, `ParkedCount`): whether
+the values on this player's items travel now, and why not (an older or vanilla client, imports off, a conflict kept
+here, a server-held character, a snapshot over the connection's message limit, ...). It is per visit; the row is the
+process's.
+- **Using.** While the row is unavailable, `Get`, `TryGet`, `Has`, `Set` and `Remove` of a Carried key throw
+  `KilnUnavailableException("saves.instance_data.carried")` with its text (while the world's data is not open, every
+  InstanceData call throws for `saves.instance_data`, as before). On an item in the inventory of a player
+  whose visit is still being decided (the copy is on its way, up to 15 seconds after the join), they throw the same
+  with a reason that ends "try again": the values there are not this visit's yet. Everywhere else (a chest, the ground,
+  a player whose visit was decided) a Carried value works as a World value does, and stays on this world's save too.
 - **Scope per value.** Each value keeps its scope with it: a record's `"carried"` list names the keys whose value is
   Carried; a record without one (every record written before) is World. The scope follows the value through saves,
   parking, claims, Build's journal and a mod's unload. A key declared again with the other kind (World against Carried)
@@ -559,26 +579,69 @@ without changing a saved byte:
   record's hash. At a join: the item entity the game built from each record of the character it read. A pair is never
   inferred from a name, a slot or a look-alike; twins worn at two ordinals that the join cannot tell apart are marked
   ambiguous and get nothing.
-- **The snapshot** a world would send with the character: schema 1, the character, the world and save generation that
+- **The snapshot** a world sends with the character: schema 1, the character, the world and save generation that
   made it, a revision, the ids it descends from (up to 32), the inventory witness of the captured record, and the
   values sorted by place, each with the record's item id and hash. Its id is the SHA-256 of its canonical JSON. It is
-  read with budgets (4 MB, 4096 values, 64 KB a value, names up to 200 characters); a snapshot over one, damaged, of
-  another character or unsorted is refused whole, and one of an unknown schema is kept as it is.
-- **The visit rules.** No snapshot is never an empty snapshot. The same snapshot is nothing to do. A first visit takes
-  one made with the inventory the join read. A world takes a newer snapshot only when it descends from the last one
-  it took or made (A to B and back, or A to B to C and back). An older snapshot never rolls values back; the same
-  revision with other contents, lost ancestry, or a character save that is not the snapshot's are kept for inspection
-  and attach nothing. A complete empty snapshot removes the character's carried values.
+  read with budgets (16 MB, kiln.net's largest message; 64 KB a value; names up to 200 characters); a snapshot over
+  one, damaged, of another character or unsorted is refused whole, and one of an unknown schema is kept as it is.
+- **The visit rules.** No snapshot is never an empty snapshot. The same snapshot is nothing to do (the live values
+  stay: they can be newer). A first visit takes one made with the inventory the join read. A world takes a newer
+  snapshot only when it descends from the last one it took or made (A to B and back, or A to B to C and back). An
+  older snapshot never rolls values back; the same revision with other contents, lost ancestry, or a character save
+  that is not the snapshot's are kept for inspection and attach nothing. A complete empty snapshot removes the
+  character's carried values.
 - **Attaching.** An entry goes only to the item entity the join built at its own place, with the same item id and
-  record hash; everything else is kept with its reason. A failed capture never becomes an empty snapshot.
+  record hash, still in the player's inventory when the offer is decided; everything else is kept with its reason
+  (`ParkedCount`). A failed capture never becomes an empty snapshot. Values of a mod that is not loaded are kept on the
+  item unread and travel on with the next snapshot.
+
+**Staging and publishing.** At each save, after the game captured its characters (kiln.items' captures-done staging),
+each captured character's snapshot is made from the same settled values the save writes and staged into the
+generation as the bundle `carried-items/<character key>` (mod `kiln-carried`). Unchanged values make no new snapshot.
+A snapshot is published (sent to the player) only when both the generation's staging is on disk and the game wrote the
+world file of that generation, in either order; a staging that failed, or a world write that never came, publishes
+nothing, and the last published snapshot stays. A save before a visit was decided makes no snapshot for that
+character. The leave save of a player who just left still goes to that player (a closed visit waits up to 2 minutes
+for it). The game's save format does not change.
+
+**Delivery** (`kiln:carried-items` v1, the world and the player's Kiln over kiln.net):
+1. At the join, the world sends a hello: the character, the visit's token, the format, its message limit and whether
+   it takes carried data (the server's `importProgress` setting).
+2. The player's Kiln answers once with its copy (`kiln/data/characters/items/<character>.json`), no copy (none yet:
+   never an empty one), or why it keeps it back (another format, the world takes none, over the message limit, a newer
+   schema). It never sends values to a world that takes none.
+3. The world decides when its join pass matched the character. Only an offer of the visit's own peer, character and
+   token counts, once; a broken one is refused whole and kept. No answer within 15 seconds decides "no copy", and
+   nothing is taken or sent that visit. A client's copy is never proof of anything on the server: it is checked
+   against this world's own ledger, the join's pairs and the live items.
+4. `CarriedItemsImportingEvent` (cancelable, server side; `Values` lists every candidate, `Reason` says why) comes
+   before anything is applied: a mod that cancels it refuses the whole offer, which is kept here, and the player's copy
+   stays as it is. `CarriedItemsImportedEvent` lists what was applied and how many values were kept.
+5. The world tells the player its verdict, and while the visit takes part sends every published snapshot as an
+   update. The player's Kiln checks it (character, visit, id), writes it atomically through to the disk (the copy
+   before as `.prev`, an unreadable file moved aside, never lost), and acknowledges only then. An update not
+   acknowledged goes again, the same id and bytes, every 5 seconds up to 6 times, and again at the next publish.
+
+A visit takes part only when this world's lineage replaces the player's copy: the copy was taken, was the same, was
+older, was missing, or was made on another character save. A conflicting lineage, a mod's veto, imports off, a copy
+kept back, a client without the channel (no Kiln, or one before 1.0.0: it is sent nothing) or no answer leaves the
+player's copy untouched. A hosted world's own player reads and writes the copy directly, without the channel.
+
+A message is never larger than kiln.net carries on the channel: the smaller of the world's and the player's limit
+(`maxMessageBytes` in each side's network settings, 256 KB by default, at most 16 MB). A copy over it stays with the
+player (its offer says why); a snapshot over it stays on the world, and `CarriedStatus` says so until one fits.
+
+Offers this world kept: up to 4 per character, the oldest going first (logged). They come from players' machines; the
+bound stops a client that sends a new one at every join from growing the world's save without end.
 
 Privacy, before anyone relies on it: a Carried value has to leave the server. It is stored on the carrier's machine,
 readable and editable there, whatever `Sync` says (Sync is the live view only), and the next world takes it from that
 machine, subject to its own import rules. It is for progress a player may keep, never for secrets, ownership or
 currency. Server-held characters keep carried values on their server, and Kiln never sends ordinary keys.
 
-Not built (the next pass): the `kiln:carried-items` channel and the companion file next to the character, staging with
-the world's save, acknowledgement and retry, the offer window, the import events and `CharacterSettings.ImportProgress`.
+Not proven yet: no lab or game run has carried a value between two real worlds. The A to B to A round trip runs in unit
+tests through the production save, staging, publishing, channel messages (encoded and decoded) and the companion file,
+with kiln.items' carried pairs from the test kit's fake.
 
 ### Caps and cleanup
 - At most 256 records per holder per mod (on an item, waiting and set aside together). Over that, the oldest waiting or

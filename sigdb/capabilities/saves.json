@@ -111,13 +111,25 @@
       "producer": "Kiln.Saves",
       "class": 1,
       "game": false,
+      "inputs": {
+        "capabilities": [
+          "saves.instance_data",
+          "items.storage.persist",
+          "items.storage.carried"
+        ]
+      },
+      "api": [
+        "InstanceData.CarriedStatus"
+      ],
       "evidence": [
-        "managed/services/Kiln.Saves/InstanceCapabilities.cs:103-112",
-        "managed/services/Kiln.Saves/InstanceData.cs:124-127",
-        "managed/services/Kiln.Saves/InstanceData.cs:132"
+        "managed/services/Kiln.Saves/InstanceCapabilities.cs:107-125",
+        "managed/services/Kiln.Saves/InstanceData.cs:127",
+        "managed/services/Kiln.Saves/InstanceData.cs:141-149",
+        "managed/services/Kiln.Saves/CarriedStore.cs:145",
+        "managed/services/Kiln.Saves/CarriedSync.cs:179"
       ],
       "confidence": "checked",
-      "note": "Unavailable by policy (CapabilityReason.Policy) until delivery to the player's Kiln exists: declaring a Carried key throws, and a Carried key's use is refused while InstanceData.CarriedOpen is false. The store already keeps each value's scope and kiln.items pairs records with item entities (items.storage.carried). It reads and writes nothing of the game."
+      "note": "Persist.Carried (since 1.0.0): available with saves.instance_data when kiln.items' player-storage persistence is bound, stages at the captures-done point and has its carried pairs row (items.storage.carried); else unavailable with that input's reason. A mod made for a mod API before 1.0.0 cannot declare a Carried key whatever the row says. Snapshots are staged into Kiln's own generation (carried-items/<character>) and delivered on kiln:carried-items; it reads and writes nothing of the game itself."
     },
     "saves.load": {
       "kind": "sigdb-feature",
@@ -167,16 +179,16 @@
       "writes": [
         {
           "what": "gives a joining player's saved storage pairs back into the game through kiln.items.storage's Restore (the native side writes the inventories)",
-          "at": "managed/services/Kiln.Saves/PlayerStorageNative.cs:327"
+          "at": "managed/services/Kiln.Saves/PlayerStorageNative.cs:377"
         }
       ],
       "api": [
         "Saves.PlayerStoragePersistenceFailure"
       ],
       "evidence": [
-        "managed/services/Kiln.Saves/PlayerStorageStore.cs:64-75",
+        "managed/services/Kiln.Saves/PlayerStorageStore.cs:73-84",
         "managed/services/Kiln.Saves/PlayerStorageNative.cs:24-42",
-        "managed/services/Kiln.Saves/PlayerStorageNative.cs:327"
+        "managed/services/Kiln.Saves/PlayerStorageNative.cs:377"
       ],
       "confidence": "checked",
       "note": "Its own code has no layouts; the write's layouts are kiln.items.storage's (items.storage.persist)."
