@@ -2,15 +2,16 @@
 // Lab only (0.2.0-dev.33.23). Once a lab bot is in the world (drive.py sends one), this mod prints
 // "maxhealth-share-test: PASS|FAIL|INFO ..." and "maxhealth-share-test: done". The bot is the caster of every hit.
 // For an ordinary enemy (a Vukah), an elite and a boss, each:
-//  - its poison resistance, measured: one tick of a status block's fixed 100 poison (the block's own typed hit), so
-//    s = health lost / 100;
-//  - Combat.Damage(target, 100, DamageType.Poison, bot), the typed C# hit: it loses what the block's 100 poison took (the
-//    same resistance), and Combat.Damage(target, 100) (true damage, no kind) 100;
+//  - how poison hurts it, measured: one tick each of two status blocks' fixed 20 and 60 poison (the block's own typed hit), so
+//    health lost = a x poison - b (a: its poison resistance, b: what it takes off any hit; both small enough not to kill);
+//  - Combat.Damage(target, 20 / 60, DamageType.Poison, bot), the typed C# hit: it loses what the block's 20 / 60 poison took
+//    (the same resistance); Combat.Damage(target, 60, DamageType.Fire, bot) and Combat.Damage(target, 60) (true damage) for
+//    comparison; the game's Health_Max attribute next to its health's maximum;
 //  - a status whose onTick deals { poison: 6, maxHealthShare: { poison: 0.1 }, elite: { maxHealthCap: 20 },
-//    boss: { maxHealthCap: 15 } }: each tick loses (6 + 10% of its maximum health then, at most 20 on an elite and 15 on a
-//    boss) x s.
+//    boss: { maxHealthCap: 15 } }: each tick loses a x (6 + 10% of its maximum health then, at most 20 on an elite and 15 on
+//    a boss) - b.
 // Then the ordinary enemy's maximum health is raised (a status that modifies max-health) and the share ticks again: each
-// tick takes 10% of the new maximum.
+// tick takes 10% of the new maximum. An elite that takes no poison (a skeleton) is skipped for the next one.
 using System.Diagnostics;
 using Kiln;
 
@@ -19,10 +20,12 @@ namespace MaxHealthShareTest;
 public sealed class MaxHealthShareTestMod : Mod
 {
     private const float Share = 0.1f, EliteCap = 20, BossCap = 15, Fixed = 6;
+    private const int Low = 20, High = 60;
+    private const uint HealthMaxAttribute = 0xDC8358BE;   // the game's Health_Max, the attribute the program reads
     private int _pass, _fail;
     private readonly List<EntityDamagedEvent> _damaged = [];
     private readonly List<EntityId> _spawned = [];
-    private BlockHandle<StatusBlock>? _gas, _probe, _bulk;
+    private BlockHandle<StatusBlock>? _gas, _probeLow, _probeHigh, _bulk;
 
     public override void OnLoad()
     {
@@ -41,10 +44,15 @@ public sealed class MaxHealthShareTestMod : Mod
                 Flinch = Flinch.None,
             }],
         });
-        _probe = Blocks.Define("probe", new StatusBlock
+        _probeLow = Blocks.Define("probe-low", new StatusBlock
         {
-            Name = "Lab Poison Probe", Kind = StatusKind.Debuff, Seconds = 1.5, TickEvery = 1,
-            OnTick = [new EffectBlock { Damage = new DamageBlock { Poison = 100, Flat = true }, Flinch = Flinch.None }],
+            Name = "Lab Poison Probe 20", Kind = StatusKind.Debuff, Seconds = 1.5, TickEvery = 1,
+            OnTick = [new EffectBlock { Damage = new DamageBlock { Poison = Low, Flat = true }, Flinch = Flinch.None }],
+        });
+        _probeHigh = Blocks.Define("probe-high", new StatusBlock
+        {
+            Name = "Lab Poison Probe 60", Kind = StatusKind.Debuff, Seconds = 1.5, TickEvery = 1,
+            OnTick = [new EffectBlock { Damage = new DamageBlock { Poison = High, Flat = true }, Flinch = Flinch.None }],
         });
         _bulk = Blocks.Define("bulk", new StatusBlock
         {
@@ -118,22 +126,37 @@ public sealed class MaxHealthShareTestMod : Mod
                 await Steps(15);
             }
             if (bot.IsNone) { Check(false, "a lab bot joined (no player came within 15 minutes)"); return; }
-            Info($"bot {bot} at {at}; gas {_gas?.Guid} probe {_probe?.Guid} bulk {_bulk?.Guid}");
+            Info($"bot {bot} at {at}; gas {_gas?.Guid} probes {_probeLow?.Guid} {_probeHigh?.Guid} bulk {_bulk?.Guid}");
             Info($"capabilities: abilities natives sync {Capabilities.Get("abilities.natives.sync")}; abilities.programs {Capabilities.Get("abilities.programs")}");
             await Steps(120);
 
             var grunt = await Make("Enemy_Vukah_Melee", new WorldPosition(at.X + 6, at.Y + 0.5, at.Z));
+            _names[grunt] = "Enemy_Vukah_Melee";
             await Steps(30);
-            var s = await Ordinary(bot, grunt);
-            if (s is { } sv) await Raised(bot, grunt, sv);
+            if (await Model(bot, grunt, "ordinary") is { } m)
+            {
+                await Gas(bot, grunt, "ordinary", m, null);
+                await Raised(bot, grunt, m);
+            }
             Gone(grunt);
 
-            var elite = await First(Elites(), new WorldPosition(at.X - 6, at.Y + 0.5, at.Z));
-            if (Check(!elite.IsNone, $"an elite spawned ({Name(elite)})")) await Ranked(bot, elite, "elite", EliteCap);
+            var elite = EntityId.None;
+            (double A, double B)? em = null;
+            foreach (var name in Elites())
+            {
+                var e = await First([name], new WorldPosition(at.X - 6, at.Y + 0.5, at.Z));
+                if (e.IsNone) continue;
+                em = await Model(bot, e, "elite");
+                if (em is not null) { elite = e; break; }
+                Gone(e);
+            }
+            if (Check(!elite.IsNone && em is not null, $"an elite that poison hurts spawned ({Name(elite)})"))
+                await Capped(bot, elite, "elite", EliteCap, em!.Value);
             Gone(elite);
 
             var boss = await First(Bosses(), new WorldPosition(at.X, at.Y + 0.5, at.Z + 10));
-            if (Check(!boss.IsNone, $"a boss spawned ({Name(boss)})")) await Ranked(bot, boss, "boss", BossCap);
+            if (Check(!boss.IsNone, $"a boss spawned ({Name(boss)})") && await Model(bot, boss, "boss") is { } bm)
+                await Capped(bot, boss, "boss", BossCap, bm);
             Gone(boss);
         }
         catch (Exception e)
@@ -152,7 +175,8 @@ public sealed class MaxHealthShareTestMod : Mod
     private string Name(EntityId e) => _names.TryGetValue(e, out var n) ? n : "none";
 
     private static IEnumerable<string> Elites() =>
-        new[] { "Enemy_Skeleton_Elite_Melee01_Dungeon", "Enemy_Scavenger_Melee_Elite", "Enemy_Skeleton_Melee_Elite", "Enemy_Vukah_Melee_Elite_Armored" }
+        new[] { "Enemy_Vukah_Melee_Elite_Armored", "Enemy_Scavenger_Melee_Elite", "Enemy_Scavenger_Melee_EliteArmored01",
+                "Enemy_Wildbeast_Boar_Summon_Shaman_Elite_Beast", "Enemy_Skeleton_Elite_Melee01_Dungeon", "Enemy_Skeleton_Melee_Elite" }
             .Where(n => Creatures.Template(n) is { IsElite: true, IsBoss: false });
 
     private static IEnumerable<string> Bosses() =>
@@ -182,96 +206,99 @@ public sealed class MaxHealthShareTestMod : Mod
         return EntityId.None;
     }
 
-    // The target's poison resistance as the share: health lost to one 100-poison tick of a block / 100. Also checks the typed
-    // Combat.Damage against it.
-    private async Task<double?> Resistance(EntityId bot, EntityId target, string who)
+    // One tick of a probe status: the health it took (0: none).
+    private async Task<int> Probe(EntityId bot, EntityId target, BlockHandle<StatusBlock> probe, string who)
     {
         Full(target);
         var since = Mark();
-        await Abilities.ApplyBuff(target, _probe!.Guid, source: bot);
+        await Abilities.ApplyBuff(target, probe.Guid, source: bot);
         await Steps(150);
-        var probe = On(target, since);
-        Info($"{who}: the probe's ticks: {Show(probe)}");
-        if (!Check(probe.Count > 0, $"{who}: a block's 100 poison hit it ({probe.Count} tick(s))")) return null;
-        var lost = probe[0].Amount;
-        var s = lost / 100.0;
-        Info($"{who}: 100 poison from a block took {lost}: poison counts {s:0.###}x on it");
-
-        Full(target);
-        since = Mark();
-        var typed = await Combat.Damage(target, 100, DamageType.Poison, bot);
-        await Steps(10);
-        Info($"{who}: Combat.Damage(100, Poison): {typed}; events {Show(On(target, since))}");
-        Check(typed.Applied && Math.Abs(typed.HealthBefore - typed.HealthAfter - lost) <= 1,
-            $"{who}: Combat.Damage(target, 100, DamageType.Poison, bot) took what the block's 100 poison took ({typed.HealthBefore - typed.HealthAfter} vs {lost}): the same resistance");
-
-        Full(target);
-        since = Mark();
-        var fire = await Combat.Damage(target, 100, DamageType.Fire, bot);
-        await Steps(10);
-        Info($"{who}: Combat.Damage(100, Fire): {fire} (its own fire resistance)");
-
-        Full(target);
-        var plain = await Combat.Damage(target, 100, bot);
-        await Steps(10);
-        Info($"{who}: Combat.Damage(100) without a kind (true damage): {plain}");
-        Full(target);
-        return s;
+        var ticks = On(target, since);
+        Info($"{who}: {probe.Block.Name}: {Show(ticks)}");
+        return ticks.Count > 0 ? ticks[0].Amount : 0;
     }
 
-    // Each tick of the gas: (6 + 10% of the maximum then, capped) x s.
-    private async Task<List<EntityDamagedEvent>> Gas(EntityId bot, EntityId target, string who, double s, float? cap)
+    private async Task<int> Typed(EntityId bot, EntityId target, int amount, DamageType type, string who)
     {
         Full(target);
+        var since = Mark();
+        var r = await Combat.Damage(target, amount, type, bot);
+        await Steps(10);
+        Info($"{who}: Combat.Damage({amount}, {type}): {r}; events {Show(On(target, since))}");
+        return r.Applied ? r.HealthBefore - r.HealthAfter : -1;
+    }
+
+    // How poison hurts the target: lost = a x poison - b from a block's 20 and 60 poison; checks the typed C# hit against them.
+    private async Task<(double A, double B)?> Model(EntityId bot, EntityId target, string who)
+    {
+        var health = Combat.GetHealth(target);
+        var attr = Attributes.Get(target, HealthMaxAttribute);
+        var max = Combat.GetMaxHealth(target);
+        Info($"{who} {Name(target)}: health {health}; Health_Max attribute {attr}; GetMaxHealth {max}");
+        var low = await Probe(bot, target, _probeLow!, who);
+        var high = await Probe(bot, target, _probeHigh!, who);
+        if (low <= 0 && high <= 0) { Info($"{who}: a block's poison does not hurt {Name(target)} (immune)"); return null; }
+        Check(high > 0 && low > 0, $"{who}: a block's {Low} and {High} poison hit it ({low}, {high})");
+        var a = (high - low) / (double)(High - Low);
+        var b = a * Low - low;
+        Info($"{who}: poison hurts it {a:0.###}x, less {b:0.##} a hit ({Low} -> {low}, {High} -> {high})");
+        var tl = await Typed(bot, target, Low, DamageType.Poison, who);
+        var th = await Typed(bot, target, High, DamageType.Poison, who);
+        Check(Math.Abs(tl - low) <= 1 && Math.Abs(th - high) <= 1,
+            $"{who}: Combat.Damage(target, {Low} / {High}, DamageType.Poison, bot) took what the block's {Low} / {High} poison took ({tl} vs {low}, {th} vs {high}): the same resistance");
+        var fire = await Typed(bot, target, High, DamageType.Fire, who);
+        Full(target);
+        var plain = await Combat.Damage(target, High, bot);
+        await Steps(10);
+        Info($"{who}: {High} fire took {fire}, {High} without a kind (true damage) {plain.HealthBefore - plain.HealthAfter}");
+        Full(target);
+        return (a, b);
+    }
+
+    // Each tick of the gas: a x (6 + 10% of the maximum then, capped) - b.
+    private async Task<List<EntityDamagedEvent>> Gas(EntityId bot, EntityId target, string who, (double A, double B) m, float? cap)
+    {
+        Full(target);
+        var attr = Attributes.Get(target, HealthMaxAttribute);
         var since = Mark();
         await Abilities.ApplyBuff(target, _gas!.Guid, source: bot);
         await Steps(300);
         var ticks = On(target, since);
-        Info($"{who}: the gas's ticks: {Show(ticks)}");
+        Info($"{who}: the gas's ticks: {Show(ticks)}; Health_Max attribute {attr}");
         Check(ticks.Count >= 2, $"{who}: the gas ticked ({ticks.Count} tick(s))");
         foreach (var t in ticks)
         {
             var share = Share * t.HealthMax;
             var raw = Fixed + (cap is { } c ? Math.Min(c, share) : share);
-            var want = raw * s;
-            Check(Math.Abs(t.Amount - want) <= 1.5 + want * 0.02,
-                $"{who}: a tick took {t.Amount} = (6 + {(cap is { } cc && share > cc ? $"the cap {cc}" : $"10% of {t.HealthMax}")}) x {s:0.###} = {want:0.#}");
+            var want = m.A * raw - m.B;
+            var rawSeen = (t.Amount + m.B) / m.A;
+            Check(Math.Abs(t.Amount - want) <= 1.5,
+                $"{who}: a tick took {t.Amount} = {m.A:0.###} x (6 + {(cap is { } cc && share > cc ? $"the cap {cc}" : $"10% of {t.HealthMax}")}) - {m.B:0.##} = {want:0.#} (the hit it took: {rawSeen:0.#} poison)");
         }
         Full(target);
         return ticks;
     }
 
-    private async Task<double?> Ordinary(EntityId bot, EntityId grunt)
-    {
-        Info($"ordinary: {grunt}, health {Combat.GetHealth(grunt)}");
-        var s = await Resistance(bot, grunt, "ordinary");
-        if (s is not { } sv || sv <= 0) return null;
-        await Gas(bot, grunt, "ordinary", sv, null);
-        return sv;
-    }
-
-    private async Task Raised(EntityId bot, EntityId grunt, double s)
+    private async Task Raised(EntityId bot, EntityId grunt, (double A, double B) m)
     {
         var before = Combat.GetHealth(grunt)?.Max ?? 0;
         await Abilities.ApplyBuff(grunt, _bulk!.Guid, source: bot);
         await Steps(30);
         var after = Combat.GetHealth(grunt)?.Max ?? 0;
-        Info($"raised: maximum health {before} -> {after}");
+        Info($"raised: maximum health {before} -> {after}; Health_Max attribute {Attributes.Get(grunt, HealthMaxAttribute)}");
         if (after <= before) { Info("raised: the max-health status did not raise this creature's maximum; the changed-maximum case is not shown"); return; }
-        var ticks = await Gas(bot, grunt, "raised", s, null);
+        var ticks = await Gas(bot, grunt, "raised", m, null);
         Check(ticks.Count > 0 && ticks.All(t => t.HealthMax == after), $"raised: every tick saw the new maximum ({string.Join(", ", ticks.Select(t => t.HealthMax))})");
         await Abilities.RemoveBuff(grunt, BuffId.Of(_bulk.Guid));
     }
 
-    private async Task Ranked(EntityId bot, EntityId target, string who, float cap)
+    private async Task Capped(EntityId bot, EntityId target, string who, float cap, (double A, double B) m)
     {
-        var s = await Resistance(bot, target, who);
-        if (s is not { } sv || sv <= 0) { Info($"{who}: no resistance measured, no gas"); return; }
         var max = Combat.GetHealth(target)?.Max ?? 0;
         if (Share * max <= cap) Info($"{who}: 10% of its {max} is under the cap {cap}: the cap is not reached");
-        var ticks = await Gas(bot, target, who, sv, cap);
+        var ticks = await Gas(bot, target, who, m, cap);
         if (Share * max > cap)
-            Check(ticks.Count > 0 && ticks.All(t => t.Amount < (Fixed + Share * t.HealthMax) * sv - 2),
-                $"{who}: every tick is under the uncapped {(Fixed + Share * max) * sv:0.#}: the {who} cap {cap} held");
+            Check(ticks.Count > 0 && ticks.All(t => t.Amount < m.A * (Fixed + Share * t.HealthMax) - m.B - 2),
+                $"{who}: every tick is under the uncapped {m.A * (Fixed + Share * max) - m.B:0.#}: the {who} cap {cap} held");
     }
 }
