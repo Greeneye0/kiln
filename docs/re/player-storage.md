@@ -289,7 +289,10 @@ it passes in `r9b` is a running counter, not the ordinal. The page walker is cal
 (`inc qword ptr [rdi + 8]`), then passes the new last element (`imul rdx, len, 0x38; add rdx, [rdi]`) as the record; when
 growing fails it passes no record (`xor edx, edx`). So a record's address alone names its place: inside the 16 optionals
 (at an exact stride) or an element of the list as it is at that call. The stack's third u32 is the item entity (0 for a
-stack without one).
+stack without one). Kiln checks the stack's item type against the converted record. For both directions it captures
+each nonzero entity's instance stamp and the tracker epoch at conversion. A repeat of an entity, a changed stamp or
+a different epoch invalidates the map before copy-out. The stamps stay inside kiln.items. The appended row and its
+callers keep the same layout.
 
 **Join.** JoinApply reads the uploaded character into its frame at `rbp + 0x680` on every checked build. The main and
 backpack page builds get a view `{ptr, len}` copied from that character's own list (`[rbp + 0x24d0]`, `[rbp + 0x24d8]`)

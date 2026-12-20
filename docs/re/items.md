@@ -659,8 +659,9 @@ item's holder, flat slot, item id, the fingerprint of its save record (level, pe
 ratios) and the holder's whole item list, and after a load or a join it gives a record back only to the one item that
 certainly is it. When that is not certain the record is set aside and reported, never attached by itself. `EntityData`
 on an item entity stays session-only. Limits:
-- `Persist.Carried` (data that travels with a character between worlds) is not available: declaring such a key throws
-  `KilnUnavailableException("saves.instance_data.carried")`.
+- Since 1.0.0, mods built for that API can opt into [carried values](../kiln/services/saves.md#carried-values-persistcarried).
+  Check `InstanceData.CarriedStatus(player)` for the visit. A declaration from a 0.x or unknown build still throws
+  `KilnUnavailableException("saves.instance_data.carried")`, so its existing World fallback keeps working.
 - Two identical items (equal item id, level, perks, gem, dye, durability and fuel) whose slots were swapped where Kiln
   did not see (in another world, edited offline) come back by slot on the newest exact load and trade their data;
   nothing reports it.

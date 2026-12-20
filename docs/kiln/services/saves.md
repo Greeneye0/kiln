@@ -572,8 +572,9 @@ process's.
   `KilnUnavailableException("saves.instance_data.carried")` with its text (while the world's data is not open, every
   InstanceData call throws for `saves.instance_data`, as before). On an item in the inventory of a player
   whose visit is still being decided (the copy is on its way, up to 15 seconds after the join), they throw the same
-  with a reason that ends "try again": the values there are not this visit's yet. Everywhere else (a chest, the ground,
-  a player whose visit was decided) a Carried value works as a World value does, and stays on this world's save too.
+  with a retry reason. `All` also waits for affected values, and live sync skips them until the decision.
+  A player inventory needs a stable character key. On other holders and after the visit decision, a Carried value
+  works as a World value does and stays on this world's save too.
 - **Scope per value.** Each value keeps its scope with it: a record's `"carried"` list names the keys whose value is
   Carried; a record without one (every record written before) is World. The scope follows the value through saves,
   parking, claims, Build's journal and a mod's unload. A key declared again with the other kind (World against Carried)
@@ -587,7 +588,8 @@ process's.
   At a capture: the saved record at each worn ordinal and main/extra position, the item entity it came from, and the
   record's hash. At a join: the item entity the game built from each record of the character it read. A pair is never
   inferred from a name, a slot or a look-alike; twins worn at two ordinals that the join cannot tell apart are marked
-  ambiguous and get nothing.
+  ambiguous and get nothing. Kiln reads the player's physical inventory independently of extra storage and waits
+  for it to initialize. It checks the stamped item and its holder again after import handlers return.
 - **The snapshot** a world sends with the character: schema 1, the character, the world and save generation that
   made it, a revision, the ids it descends from (up to 32), the inventory witness of the captured record, and the
   values sorted by place, each with the record's item id and hash. Its id is the SHA-256 of its canonical JSON. It is
@@ -607,11 +609,12 @@ process's.
 **Staging and publishing.** At each save, after the game captured its characters (kiln.items' captures-done staging),
 each captured character's snapshot is made from the same settled values the save writes and staged into the
 generation as the bundle `carried-items/<character key>` (mod `kiln-carried`). Unchanged values make no new snapshot.
-A snapshot is published (sent to the player) only when both the generation's staging is on disk and the game wrote the
-world file of that generation, in either order; a staging that failed, or a world write that never came, publishes
-nothing, and the last published snapshot stays. A save before a visit was decided makes no snapshot for that
-character. The leave save of a player who just left still goes to that player (a closed visit waits up to 2 minutes
-for it). The game's save format does not change.
+A snapshot uses the exact serialized values in that staging. A failed or oversized value retains the prior snapshot.
+Publication requires both a durable staging and a successful world write for the same world session, generation and
+save sequence, in either order. A replacement staging supersedes the previous capture. A save before a visit was
+decided makes no snapshot for that character. A closed visit can receive its leave save for up to two minutes while
+its connection lasts. A new visit never inherits the delivery. On hosted shutdown Kiln drains the final staging and
+companion together within the writer's close deadline. The game's save format does not change.
 
 **Delivery** (`kiln:carried-items` v1, the world and the player's Kiln over kiln.net):
 1. At the join, the world sends a hello: the character, the visit's token, the format, its message limit and whether
@@ -654,7 +657,8 @@ world changed after the character's last snapshot) is kept here, and the player'
 - **Where.** Its values become set-aside records of that character (the parked records of instance data: one per item
   place, `Aside`, a reason naming the offer), so `/instances`, `InstanceData.Parked`, `Claim` and `Discard` show and
   resolve them. An offer that does not read as carried values is kept as its exact bytes under its id (16 hex
-  characters), listed by `/instances`. The same offer again is kept once.
+  characters), listed by `/instances`. A disputed empty snapshot is kept this way too. The same offer again is kept
+  once. Each new set-aside record posts `InstanceDataParkedEvent` for its affected mods after the decision.
 - **First on disk.** While a kept offer is not yet in a generation on disk, nothing replaces the player's copy; a later
   arrival never resolves an older offer: only its claim or discard does. A value this world changed after the
   character's last snapshot while the character was away (a paid change settled or recovered then) marks the record:
@@ -662,16 +666,16 @@ world changed after the character's last snapshot) is kept here, and the player'
 - **Claim.** A kept value goes only onto an item of the record's type in that character's inventory, under the rules
   of its visit: imports on, not a server-held character, a visit decided and not refused by the progress decision, the
   key still Carried and allowed on that item, and `CarriedItemsImportingEvent` not canceled (a claim is an import).
-  Keeping runs no mod code (the values are stored as they came; a mod reads one only by asking, `InstanceData.Parked`),
-  and nothing else is ever attached in a kept value's place. `/instances claim` and
+  Only the declaring mod can resolve its part through the mod API. Kiln stores the JSON without running a mod's converter. `InstanceData.Parked` reads a copy only for a matching
+  declaration. Claiming or discarding one mod's part leaves the others parked. `/instances claim` and
   `/instances discard` of a kept offer's record need a reason after the command; an opaque offer is only discarded, by
   its id with a reason. A claimed value is Carried again and travels with the next snapshot.
-- **Bound.** Up to 4 unresolved offers per account, across its characters, and each holder's existing bound of 256
-  records per mod (an offer whose records would pass it is refused; that bound's cleanup never drops a kept offer's
-  records). Offers come from players' machines, and the bound stops a client that sends a new one at every join
-  from growing the world's save without end; it is a storage bound, not a quota on mods or players. Nothing kept is
-  dropped for a new one: the next offer is refused (nothing of it is applied, the player's copy stays theirs, the log
-  and the visit's reason say so), and claiming or discarding one makes room. Kept offers stay through a restart.
+- **Storage bound.** Kiln retains up to four unresolved offers across an account's characters. At the channel
+  ceiling they can represent 64 MiB of input before JSON and record overhead. Per holder and mod the archive can
+  hold up to 256 separate item records. These are accounted separately from the ordinary 256 so a dispute cannot
+  evict live data. If the next offer would exceed either bound, Kiln refuses the whole offer, logs why and leaves
+  the player's copy and existing records intact. Resolving an offer makes room. Kept offers survive a restart.
+  New character records follow the existing `maxCharactersPerAccount` setting. Lowering it leaves existing records usable.
 
 Privacy, before anyone relies on it: a Carried value has to leave the server. It is stored on the carrier's machine,
 readable and editable there, whatever `Sync` says (Sync is the live view only), and the next world takes it from that
