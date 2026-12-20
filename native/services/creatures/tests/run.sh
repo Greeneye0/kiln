@@ -21,7 +21,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
 TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" "$KILN_OUT/creatures-tests/rules-queue-test-tsan"
 # Kiln's rule entries from a mod's JSON (arsenal.cpp) to the job threads: any condition slot, any handler id, the whole argument
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
-    -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" -I"$here/../../../core/abi" \
+    -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -I"$here/stubs" -I"$here/../../../core/abi" \
     -I"$here/../../../core/src" -I"$here/../../../core/src/services" -I"$here/../../../third_party" \
     "$here/rule_kinds_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
     -o "$KILN_OUT/creatures-tests/rule-kinds-test"

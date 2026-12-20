@@ -10,6 +10,7 @@
 // or removes the entry. Old blocks are freed some steps later.
 // Types and field names come from the game's reflection on the running build, as for private AI copies.
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 #include "internal.h"
@@ -520,10 +521,17 @@ bool u32_of(const json& j, const char* key, uint32_t* out) {
     return *out = it->get<uint32_t>(), true;
 }
 
+// A job's argument as the mod wrote it, in 32 bits: an integer wraps, a fraction is cut off, and a number no integer holds is 0.
+uint32_t arg_of(const json& at) {
+    if (at.is_number_integer()) return static_cast<uint32_t>(at.get<int64_t>());
+    const double d = at.get<double>();
+    return std::isfinite(d) && std::fabs(d) < 9.2e18 ? static_cast<uint32_t>(static_cast<int64_t>(d)) : 0;
+}
+
 bool job_of(const json& j, uint32_t* id, uint32_t* index, uint32_t* arg, std::string* err) {
     if (!u32_of(j, "id", id) || !*id) return *err = "a job entry needs \"id\", a whole number from 1 up: " + j.dump(), false;
     const auto at = j.find("arg");
-    *arg = at != j.end() && at->is_number() ? static_cast<uint32_t>(at->get<int64_t>()) : 0;
+    *arg = at != j.end() && at->is_number() ? arg_of(*at) : 0;
     *index = rules_job_index(*id);
     return true;
 }

@@ -510,6 +510,15 @@ int test_no_table_is_full() {
     for (uint32_t s = 0; s < 1000; ++s)
         if (s != 301) right &= holds(KILN_RC_CONDITION, s, 1) == value(s);
     check(right && asked().empty(), "its neighbours keep theirs");
+    // one a full queue dropped has no value yet: a row published meanwhile does not answer it with false for good
+    g_work.assign(kMaxQueue, Work{});
+    const bool dropped = !holds(KILN_RC_CONDITION, 5'000'000, 1);
+    rules_pre_work();
+    g_work.clear();
+    g_dirty = true;
+    rules_publish();
+    check(dropped && !holds(KILN_RC_CONDITION, 5'000'000, 1) && asked() == std::vector<uint32_t>{5'000'000},
+          "one a full queue dropped is asked again after its row was published");
 
     // ---- buffs: every one a creature has ----
     for (uint32_t i = 0; i < 38; ++i) g_tracks[1].buffs.push_back(900 + i);

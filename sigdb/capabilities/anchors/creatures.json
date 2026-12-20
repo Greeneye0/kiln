@@ -21,7 +21,7 @@
     "native/core/abi/services/kiln_creatures.h:27": "#define KILN_CREATURES_SERVICE",
     "native/services/creatures/ai.cpp:133-143": {"text": "bool ai_hooks_on() {", "offset": 2},
     "native/services/creatures/ai.cpp:140": "gf::creatures::handleCondition::tap_entry::observe",
-    "native/services/creatures/arsenal.cpp:975-984": "void arsenal_init() {",
+    "native/services/creatures/arsenal.cpp:983-992": "void arsenal_init() {",
     "native/services/creatures/creatures.cpp:77-137": {"text": "void resolve() {", "offset": 1},
     "native/services/creatures/creatures.cpp:84-96": "if (feat(\"creatures.slots",
     "native/services/creatures/creatures.cpp:94-109": "if (feat(\"creatures.ai",

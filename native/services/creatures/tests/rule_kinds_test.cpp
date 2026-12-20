@@ -139,6 +139,15 @@ int main() {
             Variant v;
             check(!encode(bad, action, &v) && err.find("\"id\", a whole number from 1 up") != std::string::npos, std::string(bad) + ": " + err);
         }
+    // an argument in 32 bits: an integer wraps, a fraction is cut off, and a number no integer holds is 0 (no undefined cast)
+    for (const auto& [text, want] : std::vector<std::pair<std::string, uint32_t>>{
+             {"7.9", 7u}, {"-1", 4'294'967'295u}, {"-2.5", 4'294'967'294u}, {"1e30", 0u}, {"-1e30", 0u}}) {
+        Variant act;
+        check(encode(("{\"kiln\":\"job\",\"id\":64,\"arg\":" + text + "}").c_str(), true, &act), "a job action with the argument " + text + ": " + err);
+        g_calls.clear();
+        run(act);
+        check(g_calls == std::vector<Call>{{1, 64, want, &tag}}, "the argument " + text + " is " + std::to_string(want));
+    }
 
     rules_close_owner(7);
     rules_lifetime_unload(nullptr);

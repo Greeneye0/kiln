@@ -88,14 +88,14 @@
             "creatures/arsenals.map_keys",
             "creatures/arsenals.map_values"
           ],
-          "at": "native/services/creatures/arsenal.cpp:975-984"
+          "at": "native/services/creatures/arsenal.cpp:983-992"
         }
       ],
       "api": [
         "CreatureRules.Arsenal"
       ],
       "evidence": [
-        "native/services/creatures/arsenal.cpp:975-984"
+        "native/services/creatures/arsenal.cpp:983-992"
       ],
       "confidence": "guess",
       "note": "the write itself is elsewhere in arsenal.cpp; arsenal_writer_ready gates it on the map layout and the reflection"
