@@ -8088,18 +8088,12 @@
     {
       "version": "0.2.0-dev.33.20",
       "status": "next",
-      "title": "Fixes as they are reviewed",
-      "summary": "Fixes from players' reports, small additions and changes to creature flight, character saves and loading mods on Windows 11.",
+      "title": "Held features switched on, body shapes at their height, server tool presets and mods' hit changes fixed",
+      "summary": "Creature flight, things mods save with your character in hosted and solo worlds, and mod files on Windows 11 are now on for everyone. Also fixes body shapes from mods, servers' own tool presets ignoring data pack and mod changes, and mods' hit changes on the current game build.",
       "patch": true,
       "features": [
         {
-          "title": "Fixes from players' reports",
-          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Creature flight",
+          "title": "Switched on: creature flight, character saves and mod files on Windows 11",
           "text": "Mods can make creatures fly without a rider. Things a mod saves with your character can return when you host or play alone. On Windows 11, Kiln uses a file for mod content by default when the game supports it.",
           "area": "content",
           "kind": "improved",
