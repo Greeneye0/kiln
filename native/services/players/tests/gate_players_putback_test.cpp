@@ -689,7 +689,7 @@ struct Random {
     std::vector<Open> open;           // a list change whose answer is not here
     std::set<std::pair<bool, uint32_t>> late;  // an entry with a change that may wait: nothing else touches it until it is answered
     std::map<std::string, int> resting;  // a removed mod: steps until it may come back
-    std::map<std::string, int> reloaded;  // a mod's last reload: the step
+    std::set<std::string> again;          // a mod reloaded in this step that reloads again in the next
     std::set<uint32_t> crossed;           // knowledge a list's +1 was made over a value given in the same step first
     int steps_run = 0;
     Player away;
@@ -711,7 +711,7 @@ struct Random {
             else if (p.nodes.insert(id.second); f.game.node_max.count(id.second)) p.levels[id.second] = v;
             model[id].start = v;
         }
-        for (const char* m : {"a", "b", "c"}) live[m] = f.mod(m), reloaded[m] = -10;
+        for (const char* m : {"a", "b", "c"}) live[m] = f.mod(m);
         f.game.on_know = [this](const Game::KReq& k) {
             if (!k.direct && k.op == KILN_KNOW_OP_GRANT && k.before) crossed.insert(k.knowledge);
         };
@@ -837,14 +837,14 @@ struct Random {
             say("its record arrives");
         }
         for (auto& [m, o] : live) {
-            if (o && roll(25) == 0) {  // removed, or reloaded
-                const bool reload = here() && roll(3) == 0;
-                // A reload again before the last one's grace turn passed loses the rows the first one left orphaned (the
-                // Gate core's expire_orphans, reported in REVIEW-2): not asked of the binder here
-                if (reload && steps_run < reloaded[m] + 2) continue;
-                if (reload) reloaded[m] = steps_run;
+            // a reload comes again in the next step now and then, before the last one's grace turn passed: what that one left
+            // is the next instance's too (the Gate core keeps it through a reload that begins meanwhile)
+            const bool twice = again.erase(m) && o && here();
+            if (o && (twice || roll(25) == 0)) {  // removed, or reloaded
+                const bool reload = twice || (here() && roll(3) == 0);
                 say(reload ? "reload " + m : "remove " + m);
                 if (reload) {
+                    if (roll(4) == 0) again.insert(m);
                     f.g->mod_reload(ks(m), KILN_GATE_RELOAD_BEGIN);
                     f.core.revoke(o);
                     f.turn();
