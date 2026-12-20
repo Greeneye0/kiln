@@ -191,7 +191,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnGateActionsApi — 40 bytes
 - kiln_gate_actions.h `KilnGateActionsApi.catalog_json` @8 `0.2.33` — every action of every registered binder, as JSON: [{"action": "creatureState.damage", "ref"...
 - kiln_gate_actions.h `KilnGateActionsApi.find` @16 `0.2.33` — one action by name ("creatureState.damage") or, with name empty, by its field handle (out->size set).
-- kiln_gate_actions.h `KilnGateActionsApi.receipt_json` @24 `0.2.33` — one call's receipt as JSON (what the game did), kept as long as the ticket's result (10 minutes, or until...
+- kiln_gate_actions.h `KilnGateActionsApi.receipt_json` @24 `0.2.33` — one call's receipt as JSON, kept independently of result reads for up to 10 minutes (latest 16,384).
 - kiln_gate_actions.h `KilnGateActionsApi.records_json` @32 `0.2.33` — the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"...
 
 ## services/kiln_gate_functions.h — service `kiln.gate.functions`
@@ -390,7 +390,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_received.h `KilnItemsReceivedApi.listen_v3` @40 `0.2.40` — v3 (0.2.0-dev.32.12; check header.size): listen with KilnItemsReceivedV3 rows (the source's origin)....
 
 ## services/kiln_items_storage.h — service `kiln.items.storage`
-### KilnItemsStorageApi — 128 bytes
+### KilnItemsStorageApi — 136 bytes
 - kiln_items_storage.h `KilnItemsStorageApi.register_storage` @8 `0.2.16` — Registers one storage for every player.
 - kiln_items_storage.h `KilnItemsStorageApi.holder` @16 `0.2.16` — The player's holder of a registration.
 - kiln_items_storage.h `KilnItemsStorageApi.state` @24 `0.2.16` — The player's state of a registration (any status).
@@ -406,6 +406,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_storage.h `KilnItemsStorageApi.restore` @104 `0.2.16` — Restores the chosen document for join 'join' of slot 'slot' (once per join, at any time after the game...
 - kiln_items_storage.h `KilnItemsStorageApi.park` @112 `0.2.16` — Parks the player's storage 'key' in the next sim step: its holder's contents are frozen into a PARKED...
 - kiln_items_storage.h `KilnItemsStorageApi.unpark` @120 `0.2.16` — Puts the player's parked records of 'key' (any reason) back into its holder in the next sim step: each...
+- kiln_items_storage.h `KilnItemsStorageApi.carried_map` @128 `upcoming` — Carried pairs (items.storage.carried; the persistence owner only).
 
 ## services/kiln_jump.h — service `kiln.jump`
 ### KilnJumpApi — 32 bytes

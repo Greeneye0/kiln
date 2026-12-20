@@ -70,7 +70,8 @@ enum: Alpha, Additive
 - `Reflectance { get; init; } -> MaterialReflectance?` — Non-metal specular, 0 to 1, or `MaterialReflectance.FromParams`.
 - `Replaces { get; init; } -> string?` — The GUID of one of the game's materials: this block draws in its place on every model that uses it, items, props and...
 - `Roughness { get; init; } -> float?` — 0 to 1: the value without a map, a factor with one.
-- `Shader { get; init; } -> string?` — Reserved for surface shaders, which aren't built yet.
+- `Shader { get; init; } -> string?` — For `MaterialKind.Transparent`, and required there: its compiled surface hook, a `.spv` in your mod's folder by a...
+- `ShaderConstants { get; init; } -> IReadOnlyList<float>?` `upcoming` — For `MaterialKind.Transparent`: up to 16 finite numbers its `MaterialBlock.Shader` reads, in order.
 - `Shadows { get; init; } -> bool?` — Casts a shadow.
 - `Snow { get; init; } -> bool?` — Takes snow.
 - `Tint { get; init; } -> string?` — `#rrggbb`, sRGB: multiplies the albedo.
@@ -84,7 +85,7 @@ enum: Alpha, Additive
 - `Status { get; } -> VfxBlockStatus` — Whether this game has it now.
 
 ## MaterialKind — What a material is.
-enum: Opaque, Metal, Cutout, Foliage, Cloth, Emissive, Dithered
+enum: Opaque, Metal, Cutout, Foliage, Cloth, Emissive, Dithered, Transparent `upcoming`
 
 ## MaterialRef — A material of this mod: its name, or the handle from `Blocks.Define`.
 - `MaterialRef()`

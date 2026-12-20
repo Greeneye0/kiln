@@ -279,11 +279,26 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Takeoff { get; init; } -> string?` — A one-shot takeoff state.
 - `Touchdown { get; init; } -> string?` — A one-shot touchdown state.
 
+## GoToTask `upcoming` — Walk to a place and stay there for the window (capability `routines.anchors`).
+- `GoToTask(string Anchor, double Radius, double Height)`
+- `Anchor { get; init; } -> string` — The place's name, a local name (letters, digits, '-', '_', '.').
+- `DisplayName { get; } -> string` — "Go to market".
+- `Height { get; init; } -> double` — Metres up or down within which he has arrived (more than 0, at most 2147483.647).
+- `Radius { get; init; } -> double` — Metres across within which he has arrived (more than 0, at most 2147483.647).
+
 ## IdleTask `0.2.17` — Stand idle, for the time the game's villager rolls for an idle.
 
 ## INpcBlock — The blocks of a creature: what `Blocks.Define` takes for them asks players' games for no more than the parts need.
 
 ## InspectTask `0.2.17` — Find something nearby to look at or work on, walk to it and interact (the game's "inspect").
+
+## JobTask `upcoming` — Walk to a station's place and work there (capability `routines.jobs`).
+- `JobTask(string Station, double Radius, double Height, int Minutes)`
+- `DisplayName { get; } -> string` — "Work at mill".
+- `Height { get; init; } -> double` — Metres up or down within which he stands at it.
+- `Minutes { get; init; } -> int` — Game minutes of work before the job's effect (0 or more): the mod's own pace.
+- `Radius { get; init; } -> double` — Metres across within which he stands at it.
+- `Station { get; init; } -> string` — The station's name, a local name.
 
 ## LayerBlock — An animation played over the states: always, or each time an overlay fires (the engine fires `hit` on a hit reaction).
 - `Blend { get; init; } -> BlendSpace?` — Several animations mixed by an input, in place of `LayerBlock.Clip`.
@@ -318,9 +333,9 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Stiffness { get; init; } -> double` — One stiffness for stretch and bend, above 0 and at most 1.
 
 ## NpcBlock — A friendly NPC: a creature with a conversation (`NpcBlock.Talk`, the quests' `DialogueDefinition`), wares and a place in the roster.
-- `AI { get; init; } -> PartRef<AIBlock>?` — A villager keeps the game's AI.
+- `AI { get; init; } -> PartRef<AIBlock>?` — Tunes the enemy brain his `NpcBlock.Combat` body gives him, as `AIBlock` tunes a creature's: its values and feature...
 - `Animation { get; init; } -> PartRef<AnimationBlock>?` — Only with an authored roster body (`BodyBlock.Model`): its cooked clips and graph.
-- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — A villager keeps the game's behaviour.
+- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — Decides for him while he fights: a `BehaviourBlock.Brain` drives him (moves, faces, attacks) from the moment a fight...
 - `Body { get; init; } -> PartRef<BodyBlock>` — The body, as a block or the name of one defined once: a game NPC's (`Bodies.Villager`, `Bodies.Fisher`), or an...
 - `Combat { get; init; } -> NpcCombat?` `0.2.63` — Give this clone a combat body at startup.
 - `Motions { get; init; } -> PartRef<NpcMotionsBlock>?` `0.2.17` — The authored graph states for this roster body's sit, sleep, dialogue and navigation motions.
@@ -343,3 +358,24 @@ Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`), not 
 - `Act.Effect(EffectRef effect, NpcEffectOn on = NpcEffectOn.Target) -> RuleAction` — Runs an effect block: on the creature's combat target (it did it), or on itself.
 - `Blocks.Spawn(string creature, WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null) -> Task<EntityId>` — Spawns a creature block of this mod (or `"other-mod:name"`) with all its parts.
 - `Blocks.Target(string name, Func<NpcView, EntityId> pick) -> void` — A target picker for data files: `"pickTarget": "name"`.
+
+## NpcBodies `0.2.17` — The build status of NPC blocks with a body of their own (`body.model`): whether this start's boot build made it, why not, or whether it waits for a restart.
+- `static Status(BlockHandle<NpcBlock> npc) -> NpcBodyBuildResult` — The status of the NPC block `npc`.
+- `static Status(string qualifiedBlockKey) -> NpcBodyBuildResult` — The status of the NPC block `qualifiedBlockKey`, `mod:block`: also for a block whose definition failed (no handle).
+
+## NpcBodyBuildChangedEvent `0.2.17` — An NPC body's build status changed (`NpcBodies`): one event per change of state or generation, Failed and RemovalPendingRestart included.
+- `After { get; } -> NpcBodyBuildResult` — The status now.
+- `Before { get; } -> NpcBodyBuildResult` — The status before the change.
+- `ClientSide { get; } -> bool` — Raised on a game client's main thread (else on a dedicated server's tick thread).
+
+## NpcBodyBuildResult `0.2.17` — An NPC body's build status.
+- `NpcBodyBuildResult(bool Ok, string? Reason, NpcBodyBuildState State, string ModId, string BlockKey, Guid Template, Guid Model, Guid Graph, ulong Generation)`
+- `BlockKey { get; init; } -> string` — The NPC block's key, `mod:block`.
+- `Generation { get; init; } -> ulong` — The boot build's generation for the body; 0 when none.
+- `Graph { get; init; } -> Guid` — The animation graph the build used; empty when it has none.
+- `Model { get; init; } -> Guid` — The model the build used; empty when it has none.
+- `ModId { get; init; } -> string` — The id of the mod that defines the NPC block.
+- `Ok { get; init; } -> bool` — True only when `State` is `NpcBodyBuildState.Ready`.
+- `Reason { get; init; } -> string?` — Why the body is not ready (the boot build's refusal, `NoDefinition`, or a restart it waits for); null when Ok.
+- `State { get; init; } -> NpcBodyBuildState` — Where the body stands: ready, failed, waiting for a restart, or removed.
+- `Template { get; init; } -> Guid` — The clone the build used; empty when it has none.

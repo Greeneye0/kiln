@@ -6,7 +6,7 @@
 - `static GetCapabilities(CameraEndpoint endpoint, EntityId player = default(EntityId)) -> CameraCapability` — What the camera service can do for `endpoint`.
 - `static GetVisual() -> CameraVisualResult` — The camera the newest frame was drawn with.
 - `static Set(EntityId player, CameraOverride request) -> Task<CameraResult>` — A camera request of the server for `player`: a mode lock (see `Camera.SetMode`), or visual parts for a player whose...
-- `static SetLocal(CameraOverride request) -> Task<CameraResult>` — A render-only camera for this client's own player: a path, a follow profile, a lens, a shake.
+- `static SetLocal(CameraOverride request) -> Task<CameraResult>` — A camera for this client's own player: a path, a follow profile, a lens, a shake.
 - `static SetMode(EntityId player, CameraMode mode, TimeSpan duration, CameraTransitionOverride transition = CameraTransitionOverride.None, int priority = 0) -> Task<CameraResult>` — Locks `player`'s camera to one of the game's own modes for `duration`.
 - `static Update(CameraLease lease, CameraOverride replacement, CameraUpdateTiming timing = CameraUpdateTiming.Preserve) -> Task<CameraResult>` — Replaces the whole request of a lease (not a merge).
 
@@ -16,7 +16,7 @@
 - `Out { get; init; } -> TimeSpan` — The fade back to the game's own view over the duration's last part (and after `Camera.End`).
 
 ## CameraCapability `0.2.17` — What the camera service can do here; one bit per capability row `camera.*`.
-enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile
+enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedSnapshot, Remote, ResourceProfile, LocalAim `upcoming`
 
 ## CameraChange `0.2.17` — A lease was applied, updated or ended (`Camera.Changed`).
 - `CameraChange(CameraLease Lease, ulong Revision, CameraChangeKind Kind, CameraEndReason EndReason, CameraReason ReasonCode, string? Reason, ulong Frame)`

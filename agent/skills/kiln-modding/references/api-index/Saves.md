@@ -13,6 +13,43 @@
 - `WorldId { get; init; } -> string` — The world's GUID as text.
 - `WorldUnix { get; init; } -> uint` — The save time in the world file's header (UTC seconds, 0 when unknown).
 
+## CarriedCandidate `upcoming` — One carried value a player's Kiln offered, on the item it would go to (Persist.Carried).
+- `DisplayName { get; } -> string` — "mod:key on item id".
+- `DisplayNameSource { get; } -> DisplayNameSource` — Always `DisplayNameSource.Derived`: Kiln made the name from the key and the item id.
+- `Item { get; } -> ItemInstanceRef` — The live item in the player's inventory the value goes to.
+- `Json { get; } -> string` — The value as JSON, as the player's Kiln offered it (editable there: check it).
+- `Key { get; } -> string`
+- `Mod { get; } -> string` — The mod id and the key's name.
+
+## CarriedItemsImportedEvent `upcoming` — A player's carried item values (`Persist.Carried`) are on their items here: the snapshot is this world's last, and the next save descends from it.
+- `Applied { get; } -> IReadOnlyList<CarriedCandidate>` — The values now on items.
+- `Character { get; } -> CharacterKey`
+- `DisplayName { get; } -> string` — "Carried item data of" the player's name (or the character's id).
+- `DisplayNameSource { get; } -> DisplayNameSource` — `DisplayNameSource.Game` for the player's name, `DisplayNameSource.Derived` otherwise.
+- `Kept { get; } -> int` — Values of the snapshot kept on this world for inspection, not attached (InstanceData.CarriedStatus counts them).
+- `Player { get; } -> EntityId`
+- `Revision { get; } -> ulong` — The snapshot's revision.
+
+## CarriedItemsImportingEvent `upcoming` — A player's Kiln offered carried item values (`Persist.Carried`) that this world would take: a first visit, or a descendant of the last snapshot this world made or took.
+- `Character { get; } -> CharacterKey`
+- `DisplayName { get; } -> string` — "Carried item data of" the player's name (or the character's id).
+- `DisplayNameSource { get; } -> DisplayNameSource` — `DisplayNameSource.Game` for the player's name, `DisplayNameSource.Derived` otherwise.
+- `Player { get; } -> EntityId`
+- `Reason { get; set; } -> string` — Shown in the log and sent to the player's Kiln when canceled.
+- `Revision { get; } -> ulong` — The offered snapshot's revision, and this world's last (0: none).
+- `Values { get; } -> IReadOnlyList<CarriedCandidate>` — The values that would go on items now.
+- `WorldRevision { get; } -> ulong`
+
+## CarriedItemStatus `upcoming` — The answer to `InstanceData.CarriedStatus`: whether a player's `Persist.Carried` values can travel with their character now.
+- `CanTravel { get; } -> bool` — True when the character's carried values go with it at the next confirmed save.
+- `Character { get; } -> CharacterKey` — The player's character (none when the entity is no player with a known character).
+- `DisplayName { get; } -> string` — A name to show: "Carried item data of" the player's or character's name.
+- `DisplayNameSource { get; } -> DisplayNameSource` — `DisplayNameSource.Game` when the name is the player's, `DisplayNameSource.Derived` when Kiln made it from the...
+- `ParkedCount { get; } -> int` — Unresolved offers of the character kept here, not attached (stale, refused, conflicting, or values that did not fit...
+- `Pending { get; } -> bool` — True while this visit's carried values are still being decided (a snapshot on its way): carried values of the...
+- `Reason { get; } -> string` — Why not, or what is pending; "" when `CarriedItemStatus.CanTravel` and nothing is pending.
+- `Revision { get; } -> ulong` — The revision of the last snapshot of the character's carried values this world took or made (0: none).
+
 ## CharAck — Client to server: an update was written to the client's sidecar.
 - `CharAck(Guid Character, long Revision)`
 - `Character { get; init; } -> Guid` — The game's character id.
@@ -194,6 +231,7 @@ enum: None, Exact, Staged, Older
 
 ## InstanceData — Values that stay with one item: `sword.Get(Kills).Count++`, and the count follows that sword through moves between chests and players, saves, restarts, `kill -9` and...
 - `static All<T>(InstanceKey<T> key) -> IReadOnlyList<(ItemInstanceRef Item, T Value)>` — Every item in this session that carries a value of `key`, with the value (the live object).
+- `static CarriedStatus(EntityId player) -> CarriedItemStatus` `upcoming` — Whether `player`'s carried values (`Persist.Carried`) can travel with their character now, and if not, why.
 - `static Claim<T>(ParkedInstance<T> parked, ItemInstanceRef item) -> InstanceClaimResult` `0.2.2` — Puts a parked record of the key's mod on `item`: every value the mod has in that record (all its keys, not only this...
 - `static ClaimUid(ParkedItemUid parked, ItemInstanceRef item) -> ItemUidClaimResult` `0.2.54` — Puts a parked item id (`InstanceData.ParkedUids`) on `item`, as if its record had been matched to it: the item...
 - `static Discard<T>(ParkedInstance<T> parked) -> bool` `0.2.2` — Drops a parked record of the key's mod: every value the mod has in that record goes (other mods' values stay parked).

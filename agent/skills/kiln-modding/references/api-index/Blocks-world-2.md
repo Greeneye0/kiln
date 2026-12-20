@@ -1,22 +1,19 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
+## MaterialTweakBlock — Changes a game material in place: `Material = GameMaterials.StoneRough, Strength = new() { Hardness = Hardness.Unbreakable }`.
+- `Material { get; init; } -> string` — The game material: a `GameMaterials` name, `Cell<id>`, or the material's GUID.
+- `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it.
+- `Surface { get; init; } -> PartRef<SurfaceBlock>?` — New pictures for it: a layer written here replaces the game's, the rest stays.
+
+## MenuBlock — The crafting menu a station opens.
+- `Like { get; init; } -> StationKind?` — The station whose menu it opens.
+- `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like`, and sets of...
+
 ## MenuDefinitionResult `0.2.17` — What `StationMenus.Define` answered.
 - `Generation { get; init; } -> ulong` — The generation of this game's station menus after the call.
 - `Ok { get; init; } -> bool` — The layout is stored and shows on the station's menu.
 - `Reason { get; init; } -> string` — Why not, a word first: `PendingContent` (a recipe it lists is not in the game yet: try again after the next content...
 - `Registration { get; init; } -> StationMenuRegistration?` — The layout, to take it off again.
-
-## Place `0.2.32` — A named place of the game's world (`Places`): its name as players see it, its kind, and the space the game counts as being there (the range in which a player...
-- `Category { get; } -> string` — What it is, as the admin map's categories name it: "area" (a region), "village", "camp", "farm", "mine", "cave"...
-- `Contains(WorldPosition position) -> bool` — The position is in the space the game counts as this place: within a sphere's radius of its middle, or inside its...
-- `DebugName { get; } -> string` — The game's name of the template ("8kMapLabel_deepforest_Town_04_Peasap"; "BigDungeon" for a big dungeon's box)...
-- `DisplayName { get; } -> string` — The name players see, never null or empty (as every Kiln type's `DisplayName`, docs/kiln/modding/display-names.md)...
-- `DisplayNameIn(string? language) -> string` — The name in `language` ("de-de"; null or "" for the game's text language), as `Place.DisplayName`.
-- `DisplayNameSource { get; } -> DisplayNameSource` — Where `Place.DisplayName` comes from.
-- `Kind { get; } -> PlaceKind` — Region, dungeon or point of interest.
-- `NameTag { get; } -> uint` — The game's loca tag of its name (FNV-1a of the name's GUID), 0 when it has none.
-- `Position { get; } -> WorldPosition` — Where the game places its map marker (the space it covers is around it, see `Place.Contains`).
-- `Radius { get; } -> double` — How far the place reaches from its middle, in metres: a sphere's radius, a box's longest half size.
 
 ## PlaceChangedEvent `0.2.32` — A player walked into another place: the most specific place their position is in (`Places.At`) is now `PlaceChangedEvent.To` (null: none), and was...
 - `From { get; } -> Place?` — The place they were in (null: none).
