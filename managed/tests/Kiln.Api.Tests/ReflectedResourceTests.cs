@@ -682,6 +682,21 @@ public class ReflectedResourceTests : KilnTest
         Assert.Equal(13L, Res(Made)["stack"]);
     }
 
+    // A client's server-side mods unload with the hosted world and load again with the next one: no reload, so no ModReloadedEvent.
+    [Fact]
+    public void EditsMoveToTheBytesAModRegistersForTheNextHostedWorld()
+    {
+        var mod = NewMod("editor");
+        _game.Register(1, Made, MadeItem());
+        As(mod, () => Edit(false, "stack", 20));
+        _game.Revoke(1);
+        _game.Register(2, Made, MadeItem(12, "Another world's"));
+        Events.Post(new ServerStartingEvent(1));
+        IsEdited(20, _game.Handle(Made), 12, "Another world's");
+        mod.Retire();
+        Assert.Equal(MadeItem(12, "Another world's"), _game.Served(Made));
+    }
+
     // 33.21 answered Applied here, so a mod that does it loaded: it still has to.
     [Fact]
     public void AnEditOfAResourceWhoseModIsGoneIsLoggedAndWaits()
