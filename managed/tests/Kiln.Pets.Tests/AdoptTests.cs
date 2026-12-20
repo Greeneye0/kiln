@@ -101,6 +101,19 @@ public sealed class AdoptTests : IDisposable
         Assert.True(_world.Sources.ContainsKey(5005));
     }
 
+    // the record is the adoption: a fault while the animal's own body goes is logged, never "Failed" for a pet that was made
+    [Fact]
+    public void A_fault_removing_the_animal_never_denies_the_pet_that_was_made()
+    {
+        _world.Sources[5000] = new PetSourceReading(true, false, false, Dog, 30, 60);
+        _world.Faulty.Add("source");
+        var r = Adopt(5000);
+        Assert.True(r.Ok, r.Reason);
+        Assert.Single(_roster.Of(_a));
+        Step(10);
+        Assert.Equal(PetPresence.Live, _roster.Get(r.Pet!.Id)!.Presence);
+    }
+
     [Fact]
     public void The_options_keep_the_animal_or_its_full_health_and_leave_the_pet_unsummoned()
     {

@@ -208,6 +208,20 @@ internal sealed partial class GamePetWorld : IPetWorld
             reason = "SpawnRefused: the body is not a counter-range entity";
             return null;
         }
+        try { return Bind(e, request, decor, definer, out reason); }
+        catch (Exception)
+        {
+            // a fault no refusal below names: the creature is in the world already and is no pet's body, so it goes
+            Spawn.Destroy(e);
+            PetsRuntime.BodyGone(e);
+            throw;
+        }
+    }
+
+    // a creature just spawned becomes a staging body, or is destroyed with the reason
+    private PetBody? Bind(EntityId e, PetBodyRequest request, bool decor, ModContext definer, out string? reason)
+    {
+        reason = null;
         // the players' side, at once (the guard's rows and the broker's lease come with packages 3 and 5)
         try
         {

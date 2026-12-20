@@ -54,8 +54,10 @@ and committed with the world's other mod data). A random `PetId`, the definition
 - `PetPresence`: Absent, Live (a body), RecoveryAnchor (a downed pet's spot: no entity, no collision, never a target),
   Retiring.
 - `PetTransition`: what is happening (Spawning, Downing, Dismissing, Reviving, Releasing); requests meanwhile are `Busy`.
+  They are too while the body of a pet whose owner or mod left is not gone yet (a rider getting off).
 - `WantsSummoned`: set by Summon, cleared by Dismiss, kept through logout (the next login brings the pet back; a downed
-  one comes back as its anchor, never its health).
+  one comes back as its anchor, never its health). One that a mod dismisses as its owner joins stays away. One whose place
+  another summon took by then (`Capacity`) stays away too; its wish is kept for the next login.
 
 Saved: id, definition, life, wish, order (an attack order is saved as follow), level, health share, last maximum,
 anchor, state revision. Never saved: bodies, leases, targets, transitions, the HUD. A record whose definition is not
@@ -127,14 +129,26 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   channel runs in simulation time (leaving range, the owner leaving or going down always cancel; moving past
   `MaxOwnerDisplacement` and being hurt when the definition says so); at completion everything is checked again, an inert
   preview body is prepared (invulnerable, harmless), the cost is taken exactly once, and only then is the pet Ready and
-  Live. A channel cut by a logout or an unload while its debit settles waits for the exact receipt and answers
-  `CanceledCostCommitted` with it. The cost goes through the exact-cost adapter (`kiln.item_costs`, Kiln.Items'
-  `ItemCosts`, [item-costs.md](item-costs.md)): `ItemCosts.Take` from one slot, all or nothing, under one request id per
-  revive request and world. One way to pay: the definition's `PetRevivePolicy.Cost` says what a revive costs, and the
+  Live. A channel cut by a logout or an unload once its debit was submitted waits for the exact receipt and answers
+  `CanceledCostCommitted` with it. When the server world ends meanwhile, the answer is `WorldEnded`, also with that
+  receipt (`Costs` empty: nothing was taken); the pet stays downed. The wait is at most 600 steps: a cost with no receipt by
+  then (a hosting client back in its menu settles none until it hosts a world again) is answered as not known, with an
+  uncertain receipt that holds the debit's `RequestId`; an `ItemCostSettledEvent` of that id still tells what it did when it
+  settles later. The cost goes through the exact-cost adapter
+  (`kiln.item_costs`, Kiln.Items' `ItemCosts`, [item-costs.md](item-costs.md)): `ItemCosts.Take` from one slot, all or
+  nothing, under one request id per revive request and world. One way to pay: the definition's `PetRevivePolicy.Cost` says what a revive costs, and the
   request's `selection` (Kiln.Items' `ItemSelection`) only says which slot pays it (as `Taming.Advance` takes the slot that
   pays a feed step): the owner's plain stack of the cost's item holding at least the cost, and only that slot pays; with none, the first slot holding a plain stack of the
   whole cost pays (`ItemCosts.Choose`: a cost split over two stacks is not taken). An uncertain receipt (a fault inside the
   game's change) answers `UncertainCommit` with that receipt and the pet stays Downed.
+- **A request always ends.** A fault of Kiln's or the game's inside a request under way is tried again for a few steps;
+  then the request ends, the body it was making goes and the pet is as it was, never left busy: `Failed` (a revive: nothing
+  was taken), `ReviveFailedCostCommitted` or `UncertainCommit` with the receipt after the debit, `RetireFailed` for a
+  dismiss or release (the pet keeps its body) and for a revive whose lying body cannot be removed (nothing was taken). A logout or an unload while a summon's body is being made ends it the same
+  way (`OwnerLeft`, `DefinitionUnloaded`), and the pet is summoned again at the next login when its owner wanted it out.
+  A fault in reading, holding or moving one pet's body outside any request is logged once and stops nobody's requests.
+- **The live limits** (`PetLimits.LivePerCharacter`, `LivePerWorld`) are looked at when a summon starts; a revive looks at
+  `LivePerCharacter` when it starts and when its channel completes, and its pet counts as live from then on.
 - **Events:** every change is a `PetChangeEvent` (subscribe to the base for all): Granted, TransitionChanged, Summoned,
   Dismissed, CommandChanged, RecoveryAnchorChanged, BodyRetired, BodyLost, Downed, ReviveStarted, ReviveCanceled,
   Revived, Released, StatsChanged, ProtectionLost. Also `PetDowningEvent` (the outcome), `PetRevivingEvent` (cancelable),
@@ -633,7 +647,10 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   pets, `Down(pet)` lands a lethal hit, and `HostilePairs` lists the pairs `Pets.SetHostile` declared. There are no game
   bodies, no walking and no save receipts.
 - Managed, offline: `managed/tests/Kiln.Pets.Tests` (definitions, the life table, receipts, the broker's leases on the
-  kit's broker, following, the target rule, revive, the view and the bar); `Kiln.Blocks.Tests/PetBlockTests.cs`;
+  kit's broker, following, the target rule, revive, the view and the bar; `RequestEndTests.cs`: every way a revive can end
+  with what it took, a cost that never settles, a fault at every step, a logout or an unload while a body is made;
+  `RequestModelTests.cs`: seeded runs of any requests, logouts, unloads, downs, saves, world ends and faults, with the rules
+  that hold whatever came, also when the owners leave and come back; `KILN_PETS_MODEL_RUNS` and `KILN_PETS_MODEL_SEED` make a longer hunt); `Kiln.Blocks.Tests/PetBlockTests.cs`;
   `Kiln.Saves.Tests/ServiceCharactersTests.cs`.
 - Native, host: `native/services/creature_control/tests/run.sh` (`pets_test.cpp`: rows, death and hit policies, pairs,
   withdrawal, worker reads under ASan and UBSan).

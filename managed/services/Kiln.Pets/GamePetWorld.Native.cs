@@ -113,7 +113,9 @@ internal sealed unsafe partial class GamePetWorld
     {
         var t = Native;
         if (t == null) return;
-        var online = OnlineOwners().ToDictionary(o => o.Key, o => o.Entity.Id.Value);
+        // should a character be listed twice, the first counts, as in OnlineOwner
+        var online = new Dictionary<CharacterKey, uint>();
+        foreach (var o in OnlineOwners()) online.TryAdd(o.Key, o.Entity.Id.Value);
         var want = new HashSet<(uint, uint)>();
         foreach (var (a, b) in pairs)
             if (online.TryGetValue(a, out var ea) && online.TryGetValue(b, out var eb) && ea != eb) want.Add(ea < eb ? (ea, eb) : (eb, ea));

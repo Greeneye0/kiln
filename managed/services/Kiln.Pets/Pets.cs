@@ -361,8 +361,9 @@ public static partial class Pets
     /// the whole cost (<see cref="ItemCosts.Choose"/>; a cost split over two stacks is not taken).</param>
     /// <returns>Ok with the revived pet and the cost receipts; else <c>RecoveryNotSummoned</c>, <c>OutOfRange</c>,
     /// <c>ReviveNotAllowed</c>, <c>CostUnavailable</c>, <c>RefusedByMod</c> (a mod), <c>CanceledNoCost</c>,
-    /// <c>CanceledCostCommitted</c> or <c>ReviveFailedCostCommitted</c> (with the receipts of what was taken), or
-    /// <c>UncertainCommit</c> (with the receipt of a cost that may have been taken; the pet stays downed).</returns>
+    /// <c>CanceledCostCommitted</c> or <c>ReviveFailedCostCommitted</c> (with the receipts of what was taken),
+    /// <c>UncertainCommit</c> (with the receipt of a cost that may have been taken; the pet stays downed), or
+    /// <c>WorldEnded</c> (with the receipt when the cost was, or may have been, taken before the world ended).</returns>
     /// <exception cref="ArgumentException">No pet, no owner, or an empty request id.</exception>
     /// <exception cref="KilnUnavailableException">The capability the call needs is off (named in its message).</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>

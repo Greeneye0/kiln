@@ -94,7 +94,8 @@ public enum PetRefusal
     ProtectionRefused = 39,
     /// <summary>The body's protection went away.</summary>
     ProtectionLost = 40,
-    /// <summary>The body could not be removed; it stays protected and the record is kept.</summary>
+    /// <summary>The body could not be removed; it stays protected and the record is kept. Of a revive: the body lying at the
+    /// anchor (<see cref="PetDownedOutcome.Body"/>), and nothing was taken.</summary>
     RetireFailed = 41,
     /// <summary>The pet has no body to order.</summary>
     NotSummoned = 42,

@@ -20,6 +20,18 @@ internal sealed class FakeWorld : IPetWorld
     public readonly Dictionary<CharacterKey, PetOwner> Online = [];
     public readonly Dictionary<uint, FakeBody> Bodies = [];
     public readonly List<string> Log = [];
+    /// <summary>The calls that throw while they are named here, every time (a fault no request caused): create, poll,
+    /// activate, read, retire, order, hostility, health, ground, source, decor, hold. <see cref="FakeBody.Faulty"/>: the same for one
+    /// body.</summary>
+    public readonly HashSet<string> Faulty = [];
+    public readonly Dictionary<string, int> Faults = [];
+    public readonly List<FakeBody> Made = [];   // every body there ever was, also those gone
+    private void At(string call, PetBody? of = null)
+    {
+        if (!Faulty.Contains(call) && !(of?.Tag is FakeBody { Faulty: { } own } && own.Contains(call))) return;
+        Faults[call] = Faults.GetValueOrDefault(call) + 1;
+        throw new NullReferenceException($"{call}, in the test");
+    }
     private uint _next = 2000;
     private ulong _sessions = 100;
     private ulong _gen;
@@ -34,6 +46,9 @@ internal sealed class FakeWorld : IPetWorld
         public int ReadyIn;
         public bool Active;
         public PetBodyRequest Request = null!;
+        public HashSet<string>? Faulty;   // calls about this body that throw
+        public bool RetireRefuses;        // the game does not let go of this one
+        public int Riders;                // retirements that only put the rider down first, as the game's do
     }
 
     public PetOwner Join(CharacterKey key, WorldPosition at = default, int level = 10)
@@ -57,13 +72,16 @@ internal sealed class FakeWorld : IPetWorld
     {
         reason = null;
         foreach (var o in Online.Values)
-            if (o.Entity.Id == who.Entity.Id) return o;
+            if (o.Entity.Id == who.Entity.Id) return o.Key == OwnerFault ? throw new NullReferenceException("in the test") : o;
         reason = "OwnerOffline: the owner is not in game";
         return null;
     }
 
     public int OnlineOwnersCalls;
-    public PetOwner? OnlineOwner(CharacterKey key) => Online.TryGetValue(key, out var o) ? o : null;
+    /// <summary>The owner whose lookup throws (a fault no request caused).</summary>
+    public CharacterKey? OwnerFault { get; set; }
+    public PetOwner? OnlineOwner(CharacterKey key) =>
+        key == OwnerFault ? throw new NullReferenceException("in the test") : Online.TryGetValue(key, out var o) ? o : null;
     public IReadOnlyList<PetOwner> OnlineOwners() { OnlineOwnersCalls++; return Online.Values.ToList(); }
 
     /// <summary>A decorative body's parts, as the game makes them with a creature (lab: a wolf's hookshot and weak-spot
@@ -74,23 +92,27 @@ internal sealed class FakeWorld : IPetWorld
 
     public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner)
     {
+        At("ground");
         if (DecorPartsSeconds >= 0 && (Decors.Any(Bodies.ContainsKey) || Now < _partsUntil)) return null;
         return GroundOn ? new WorldPosition(near.X + Math.Max(minRadius, 1), near.Y, near.Z) : null;
     }
 
     public PetBody? CreateBody(PetBodyRequest request, out string? reason)
     {
+        At("create");
         reason = CreateRefusal;
         if (reason is not null) return null;
         var b = new FakeBody { Entity = _next++, Position = request.Position, ReadyIn = ReadySteps, Request = request };
         b.Health = Math.Clamp(PetRecord.HealthOf(request.HealthFraction, b.Max), 1, b.Max);
         Bodies[b.Entity] = b;
+        Made.Add(b);
         Log.Add($"create {b.Entity} for {request.Pet}");
         return new PetBody(new EntityRef(new EntityId(b.Entity), 7), WorldEpoch, ++_gen) { Tag = b };
     }
 
     public PetBodyPoll Poll(PetBody body, double since, out string? reason)
     {
+        At("poll", body);
         reason = null;
         if (!Bodies.TryGetValue(body.Entity.Id.Value, out var b))
         {
@@ -109,27 +131,44 @@ internal sealed class FakeWorld : IPetWorld
         return PetBodyPoll.Ready;
     }
 
+    /// <summary>The next activations that throw.</summary>
+    public int ActivateFaults { get; set; }
+
     public bool Activate(PetBody body, out string? reason)
     {
+        At("activate", body);
         reason = null;
+        if (ActivateFaults > 0 && ActivateFaults-- > 0) throw new NullReferenceException("in the test");
         Bodies[body.Entity.Id.Value].Active = true;
         return true;
     }
 
-    public PetBodyReading Read(PetBody body) =>
-        Bodies.TryGetValue(body.Entity.Id.Value, out var b) && body.WorldEpoch == WorldEpoch
+    public PetBodyReading Read(PetBody body)
+    {
+        At("read", body);
+        return Bodies.TryGetValue(body.Entity.Id.Value, out var b) && body.WorldEpoch == WorldEpoch
             ? new PetBodyReading(true, b.Health, b.Max, b.Dead, b.DownPending, b.Position, b.ProtectionLost, b.ControlLost, b.NoHealth)
             : new PetBodyReading(false, 0, 0, false, false, default);
+    }
 
     public readonly Dictionary<CharacterKey, int> OwnerHp = [];
-    public int? OwnerHealth(PetOwner owner) => OwnerHp.TryGetValue(owner.Key, out var h) ? h : 100;
+    public int? OwnerHealth(PetOwner owner)
+    {
+        At("health");
+        return OwnerHp.TryGetValue(owner.Key, out var h) ? h : 100;
+    }
     public readonly Dictionary<uint, PetTargetInfo> Targets = [];
     public readonly List<List<(CharacterKey A, CharacterKey B)>> HostilitySyncs = [];
     public PetTargetInfo Classify(EntityRef target) => Targets.TryGetValue(target.Id.Value, out var t) ? t : default;
-    public void SyncHostility(IReadOnlyCollection<(CharacterKey A, CharacterKey B)> pairs) => HostilitySyncs.Add(pairs.ToList());
+    public void SyncHostility(IReadOnlyCollection<(CharacterKey A, CharacterKey B)> pairs)
+    {
+        At("hostility");
+        HostilitySyncs.Add(pairs.ToList());
+    }
 
     public bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason)
     {
+        At("order", body);
         reason = OrderRefusal;
         if (reason is not null) return false;
         Orders.Add((body.Entity.Id.Value, order));
@@ -142,10 +181,12 @@ internal sealed class FakeWorld : IPetWorld
 
     public PetBody? CreateDecor(PetBodyRequest request, out string? reason)
     {
+        At("decor");
         reason = DecorRefusal;
         if (reason is not null) return null;
         var b = new FakeBody { Entity = _next++, Position = request.Position, Request = request };
         Bodies[b.Entity] = b;
+        Made.Add(b);
         Decors.Add(b.Entity);
         Log.Add($"decor {b.Entity} for {request.Pet}");
         return new PetBody(new EntityRef(new EntityId(b.Entity), 7), WorldEpoch, ++_gen) { Tag = b };
@@ -153,6 +194,7 @@ internal sealed class FakeWorld : IPetWorld
 
     public bool HoldDecor(PetBody decor)
     {
+        At("hold", decor);
         if (!Bodies.ContainsKey(decor.Entity.Id.Value)) return false;
         Holds++;
         return true;
@@ -165,6 +207,7 @@ internal sealed class FakeWorld : IPetWorld
 
     public bool RemoveSource(EntityRef creature)
     {
+        At("source");
         if (RemoveRefuses || !Sources.Remove(creature.Id.Value)) return false;
         Removed.Add(creature.Id.Value);
         return true;
@@ -172,7 +215,13 @@ internal sealed class FakeWorld : IPetWorld
 
     public bool Retire(PetBody body, PetChangeCause cause)
     {
-        if (RetireRefuses) return false;
+        At("retire", body);
+        if (RetireRefuses || (body.Tag is FakeBody { RetireRefuses: true } && Bodies.ContainsKey(body.Entity.Id.Value))) return false;
+        if (body.Tag is FakeBody { Riders: > 0 } ridden && body.WorldEpoch == WorldEpoch)
+        {
+            ridden.Riders--;
+            return false;
+        }
         if (DecorPartsSeconds >= 0 && Decors.Contains(body.Entity.Id.Value) && Bodies.ContainsKey(body.Entity.Id.Value)) _partsUntil = Now + DecorPartsSeconds;
         Bodies.Remove(body.Entity.Id.Value);
         Log.Add($"retire {body.Entity.Id.Value} {cause}");
