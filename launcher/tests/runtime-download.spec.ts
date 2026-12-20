@@ -172,7 +172,7 @@ test("the download's errors are in the player's language", async ({ page }) => {
     detail: { runtimeFile: { why: "full", kiln: "0.2.0-dev", free: 52_428_800, need: 209_715_200 } },
   } });
   const door = page.locator(".k-door");
-  await expect(door).toHaveAccessibleName(/Spielen/);
+  await expect(door).toHaveAccessibleName(/ spielen$/);
   await door.click();
   await mock(page, "openGate", "download");
   const said = errors(page).filter({ hasText: "Für den Download von Kiln 0.2.0-dev ist nicht genug Platz" });

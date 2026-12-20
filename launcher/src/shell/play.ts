@@ -430,7 +430,7 @@ export async function switchBackFirst(gameId: string, req: api.LaunchRequest): P
  *  first, through the ordinary install of the game's own Kiln version with InstallOptions.add (its receipt, backup and
  *  refusals; a hand copy of the part's own mod is backed up and replaced, a player's own mod in its folder refuses).
  *  The install reads the runtime zip in the launcher's data folder; it downloads one only when that zip is gone and this
- *  launcher's own runtime is the game's version. The player sees it: a notice while it runs, one when it is done, and it is
+ *  launcher's own runtime is the game's version. The player sees it: a notice when it starts, one when it is done, and it is
  *  the game's runtime change meanwhile, so a download has its progress and its Cancel on the Deck too. When it cannot be
  *  done, the start stops and says why (a game started without the part would run the mods that need it half set up); after
  *  the player's own Cancel it just stops. Resolves true when it installed. */
@@ -445,7 +445,8 @@ export async function partsFirst(gameId: string, req: api.LaunchRequest): Promis
   if (!parts.length) return false;
   const names = parts.join(", ");
   const version = receipt.runtime.version;
-  const notice = toast.info(t("shell.play.partsAdding", { parts: names }), t("shell.play.partsAddedDetail"), { ms: 0 });
+  // a short notice: one that stays is a dialog on the Deck, over the progress and its Cancel
+  const notice = toast.info(t("shell.play.partsAdding", { parts: names }), t("shell.play.partsAddedDetail"));
   const { put, clear } = useRuntimeChanges.getState();
   const change: RuntimeChange = { what: t("shell.play.partsAdding", { parts: names }), version, taskId: null, state: "running", error: null, at: Date.now() };
   put(gameId, change);

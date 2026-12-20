@@ -602,7 +602,7 @@ if [[ $1 == release && $2 == view && " $* " == *" --json assets "* ]]; then
     n=${{f##*/}}
     [[ -n ${{STUB_DRAFT_GONE:-}} && $n == *"$STUB_DRAFT_GONE" ]] && continue
     sum=${{STUB_DRAFT_SUM:-$(sha256sum <"$f" | cut -d' ' -f1)}}
-    if [[ -n ${{STUB_DRAFT_CUT:-}} && $n == *"$STUB_DRAFT_CUT" ]]; then echo "1 $n"; else echo "$(stat -c %s "$f") $n sha256:$sum"; fi
+    if [[ -n ${{STUB_DRAFT_CUT:-}} && $n == *"$STUB_DRAFT_CUT" ]]; then echo "1 $n"; elif [[ " $* " == *.digest* ]]; then echo "$(stat -c %s "$f") $n sha256:$sum"; else echo "$(stat -c %s "$f") $n"; fi
   done
   exit 0
 fi

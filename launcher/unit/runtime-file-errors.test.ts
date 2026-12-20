@@ -1,8 +1,12 @@
 // What the backend says in parts about the runtime's file (kiln_manage bundle::SAID, detail.runtimeFile) is said in every
 // language the launcher has, with the names and sizes in it; anything else keeps the backend's own message.
 import { afterAll, expect, test } from "bun:test";
-import { ensureLanguage, languages, setLanguage } from "../src/i18n";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { registerLocale, resetLocalesForTests, setLanguage } from "../src/i18n";
 import { errorText, fmtBytes, inWords } from "../src/ui/format";
+
+const I18N = join(import.meta.dir, "../src/i18n");
 
 const SAID = {
   offline: { kiln: "1.2.3" },
@@ -17,14 +21,14 @@ const SAID = {
 };
 const error = (why: string, parts: object) => ({ code: "network" as const, message: "backend words", detail: { system: "os words", runtimeFile: { why, ...parts } } });
 
-afterAll(() => setLanguage("en"));
+afterAll(() => { resetLocalesForTests(); setLanguage("en"); });
 
-test("every reason is said in every language, with its names and sizes", async () => {
+test("every reason is said in every language, with its names and sizes", () => {
   const english: Record<string, string> = {};
-  const tags = ["en", ...languages().map((l) => l.tag).filter((tag) => tag !== "en")];
-  expect(tags.length).toBeGreaterThanOrEqual(11);
-  for (const tag of tags) {
-    await ensureLanguage(tag);
+  const others = readdirSync(I18N).filter((f) => f.endsWith(".json") && f !== "en.json").map((f) => f.slice(0, -".json".length));
+  expect(others.length).toBeGreaterThanOrEqual(10);
+  for (const tag of ["en", ...others]) {
+    if (tag !== "en") registerLocale(tag, JSON.parse(readFileSync(join(I18N, `${tag}.json`), "utf8")));
     setLanguage(tag);
     for (const [why, parts] of Object.entries(SAID)) {
       const text = errorText(error(why, parts));
