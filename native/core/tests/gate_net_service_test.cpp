@@ -44,7 +44,7 @@ void check(bool ok, const char* what) {
     ok ? ++g_pass : ++g_fail;
 }
 
-// ---- a stand-in of the core (gate_host.h, the internal table's owner_info, the public table's result) ----
+// ---- a stand-in of the core (gate_host.h and the internal table's owner_info) ----
 kiln::gate::RequestSink g_sink = nullptr;
 void* g_sink_user = nullptr;
 std::vector<std::pair<uint64_t, KilnGateResult>> g_completed;
@@ -85,6 +85,7 @@ void set_request_sink(RequestSink fn, void* user) {
     g_sink_user = user;
 }
 void complete_request(uint64_t ticket, const KilnGateResult& r) { g_completed.emplace_back(ticket, r); }
+KilnResult accepted_result(uint64_t ticket, KilnGateResult* out) { return result_of(ticket, out); }
 KilnResult apply_request(KilnOwner accepting, const KilnGateWrite& w, std::string_view source, uint64_t* ticket) {
     g_applied.push_back({accepting, std::string(w.ref.ptr, w.ref.len), std::string(source), w.kind, w.value.f});
     *ticket = 9001;
@@ -126,7 +127,6 @@ kiln::gate::Record held(uint64_t entity, const char* mod, double lo) {
 int main() {
     using namespace kiln::gate_net;
     g_internal.owner_info = &owner_info;
-    g_public.result = &result_of;
     HostNetCore core;
     set_core(&core);
     const KilnGateNetApi* t = table();

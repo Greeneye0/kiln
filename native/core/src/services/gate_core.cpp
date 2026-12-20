@@ -966,6 +966,7 @@ struct Gate::Impl {
         KilnOwner owner = 0;
         uint64_t created = 0;
         uint32_t reads = 0;
+        bool awaiting_reply = false;  // accepted requests have a server reader independent of the two public reads
         std::shared_ptr<EffectPending> effect;  // leader only; absent for all existing fields
         std::vector<uint64_t> followers;  // other tickets waiting for this same binder write
         std::string ref;
@@ -1208,13 +1209,14 @@ struct Gate::Impl {
 
     // ============================================================================================ results + notices ==
 
-    uint64_t new_ticket(KilnOwner owner, uint32_t field, uint32_t world, uint32_t flags = 0, const KilnGateKey* key = nullptr) {
+    uint64_t new_ticket(KilnOwner owner, uint32_t field, uint32_t world, uint32_t flags = 0, const KilnGateKey* key = nullptr,
+                        bool accepted = false) {
         const uint64_t created = env.now_us(env.user);
         std::lock_guard l(rmu);
-        return new_ticket_locked(owner, field, world, flags, key, created);
+        return new_ticket_locked(owner, field, world, flags, key, created, accepted);
     }
     uint64_t new_ticket_locked(KilnOwner owner, uint32_t field, uint32_t world, uint32_t flags, const KilnGateKey* key,
-                               uint64_t created) {
+                               uint64_t created, bool accepted = false) {
         const uint64_t t = next_ticket.fetch_add(1, std::memory_order_relaxed);
         Slot s;
         if (key) s.key = *key;
@@ -1226,12 +1228,29 @@ struct Gate::Impl {
         s.owner = owner;
         s.created = created;
         s.world = world;
+        s.awaiting_reply = accepted;
         results.emplace(t, std::move(s));
         result_order.emplace_back(t, created);
         return t;
     }
 
-    // a ticket's result is known: stored, counted, and (when finished) handed to the notices of its world's next delivery
+    KilnResult read_result(uint64_t ticket, KilnGateResult* out, bool reply) {
+        if (!out || out->size < sizeof(KilnGateResult) || !ticket) return KILN_ERR_INVALID_ARGUMENT;
+        std::lock_guard l(rmu);
+        auto it = results.find(ticket);
+        if (it == results.end()) return KILN_ERR_NOT_FOUND;
+        Slot& slot = it->second;
+        if (reply ? !slot.awaiting_reply : slot.reads >= 2) return KILN_ERR_NOT_FOUND;
+        *out = slot.r;
+        out->size = sizeof *out;
+        if (out->outcome != KILN_GATE_QUEUED && out->outcome != KILN_GATE_PENDING) {
+            if (reply) slot.awaiting_reply = false;
+            else ++slot.reads;
+            if (!slot.awaiting_reply && slot.reads >= 2) results.erase(it);
+        }
+        return KILN_OK;
+    }
+
     // a ticket's result is known. Inside a turn the results are stored once at its end (one lock for the turn, flush_results),
     // elsewhere at once; either way counted, and handed to the notices of the world's next delivery
     void finish(uint32_t world, uint64_t ticket, uint32_t outcome, const Value* before, const Value* after,
@@ -1279,7 +1298,7 @@ struct Gate::Impl {
         W.fins.clear();
     }
 
-    // results are kept 10 minutes or until read twice (DESIGN 1.5), and at most cfg.results_max finished ones: the oldest
+    // Results are kept 10 minutes or until read twice (plus any server reply), at most cfg.results_max finished ones. The oldest
     // go first. Open ones are never dropped: a QUEUED one waits in a queue or a transaction (both bounded); a PENDING one
     // whose binder never answered within the keep time becomes UNCERTAIN (then kept as a finished one). Cost: the expired
     // front of the creation order only.
@@ -1878,7 +1897,7 @@ struct Gate::Impl {
             if (worlds[wk].txn_stopped) why = "gate:no_world: the action's world has stopped";
         }
         if (!why.empty()) {
-            *ticket = new_ticket(owner, field, refusal_world);
+            *ticket = new_ticket(owner, field, refusal_world, 0, nullptr, e.accepted);
             refuse_now(refusal_world, *ticket, owner, why, space,
                        !invalid_key_ref.empty() ? std::move(invalid_key_ref) : field ? ref_text(field, key) : std::string());
             return KILN_OK;
@@ -1912,7 +1931,7 @@ struct Gate::Impl {
             return KILN_OK;
         }
         e.txn_epoch = submission_epoch;
-        e.ticket = new_ticket(owner, field, wk, 0, &key);
+        e.ticket = new_ticket(owner, field, wk, 0, &key, e.accepted);
         const uint64_t t = e.ticket;
         if (const KilnResult rc = push(worlds[wk], std::move(e), true)) {
             std::lock_guard l(rmu);
@@ -5221,15 +5240,11 @@ KilnResult Gate::set_removal(KilnOwner owner, uint32_t field, const KilnGateKey*
 }
 
 KilnResult Gate::result(uint64_t ticket, KilnGateResult* out) {
-    if (!out || out->size < sizeof(KilnGateResult) || !ticket) return KILN_ERR_INVALID_ARGUMENT;
-    std::lock_guard l(impl_->rmu);
-    auto it = impl_->results.find(ticket);
-    if (it == impl_->results.end()) return KILN_ERR_NOT_FOUND;
-    *out = it->second.r;
-    out->size = sizeof *out;
-    const bool open = out->outcome == KILN_GATE_QUEUED || out->outcome == KILN_GATE_PENDING;
-    if (!open && ++it->second.reads >= 2) impl_->results.erase(it);  // kept until read twice
-    return KILN_OK;
+    return impl_->read_result(ticket, out, false);
+}
+
+KilnResult Gate::accepted_result(uint64_t ticket, KilnGateResult* out) {
+    return impl_->read_result(ticket, out, true);
 }
 
 KilnResult Gate::txn_begin(KilnOwner owner, uint64_t* txn) {

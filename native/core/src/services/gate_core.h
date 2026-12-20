@@ -164,6 +164,7 @@ public:
     void set_request_sink(RequestSink fn, void* user);
     void complete_request(uint64_t ticket, const KilnGateResult& r);
     KilnResult apply_request(KilnOwner accepting, const KilnGateWrite& w, std::string_view source, uint64_t* ticket);
+    KilnResult accepted_result(uint64_t ticket, KilnGateResult* out);
     void for_each_hold(uint32_t world_kind, const std::function<void(const HoldView&)>& fn);
     uint64_t change_serial(uint32_t world_kind);
     void set_view(uint32_t field, const KilnGateKey& key, const std::vector<HoldView>& holds);

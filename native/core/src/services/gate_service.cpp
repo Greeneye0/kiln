@@ -227,6 +227,9 @@ void complete_request(uint64_t t, const KilnGateResult& r) {
 KilnResult apply_request(KilnOwner a, const KilnGateWrite& w, std::string_view src, uint64_t* t) {
     return g_gate ? g_gate->apply_request(a, w, src, t) : KILN_ERR_UNAVAILABLE;
 }
+KilnResult accepted_result(uint64_t ticket, KilnGateResult* out) {
+    return g_gate ? g_gate->accepted_result(ticket, out) : KILN_ERR_UNAVAILABLE;
+}
 void for_each_hold(uint32_t w, const std::function<void(const HoldView&)>& fn) {
     if (g_gate) g_gate->for_each_hold(w, fn);
 }
