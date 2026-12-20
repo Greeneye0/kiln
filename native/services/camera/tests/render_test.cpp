@@ -1544,6 +1544,26 @@ void test_aim_too_teardown() {
         CHECK(r->r.ok && aim.held);
         return l;
     };
+    for (bool takeover : {false, true}) {
+        for (bool shown : {false, true}) {
+            // A visual-only revision can already have drawn over aim before the next Pre.
+            FakeAim aim;
+            Rig g(kAimRows);
+            g.backend.set_aim(&aim);
+            Result r, pending, end;
+            auto lease = start(g, aim, 30, &r);
+            auto visual = g.lens(45, 100);
+            visual.priority = 100;
+            if (takeover) lease = g.apply(31, visual, &pending);
+            else CHECK(g.core.update(30, lease, KILN_CAMERA_RESTART_TIMELINE, &visual, &on_done, &pending, kOnClient) == KILN_OK);
+            if (shown) g.frame();
+            CHECK(g.core.end(takeover ? 31 : 30, lease, &on_done, &end, kOnClient) == KILN_OK);
+            g.pre();
+            CHECK(pending.seen && pending.r.reason_code == KILN_CAMERA_REASON_CANCELLED);
+            CHECK(bool(pending.r.flags & KILN_CAMERA_MAY_HAVE_APPLIED) == shown);
+            CHECK(bool(aim.held) == (takeover && !shown));
+        }
+    }
     {   // expiry
         FakeAim aim;
         Rig g(kAimRows);

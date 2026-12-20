@@ -113,10 +113,10 @@ internal sealed class ClientBinding
     private long _lastAuthority;
     private PendingRemote? _pending;
     private Active? _active;
-    // serial -> (ACK bytes, when), oldest first; lease -> when ended
+    // serial -> (ACK bytes, when), oldest first; lease -> when ended and any end notice
     private readonly Dictionary<ulong, (byte[] Ack, long At)> _acks = [];
     private readonly Queue<ulong> _ackOrder = new();
-    private readonly Dictionary<ulong, long> _tombstones = [];
+    private readonly Dictionary<ulong, (long At, EndedMessage? Notice)> _tombstones = [];
     private readonly Queue<ulong> _tombOrder = new();
 
     public ClientBinding(ClientBindingOptions options)
@@ -347,9 +347,9 @@ internal sealed class ClientBinding
     {
         if (_state != ClientBindingState.Bound || _active is not { } a || a.Lease != lease) return;
         _active = null;
-        Tombstone(lease, _o.Clock());
-        _o.Send(CameraMessage.Ended, CameraWire.Ended(new EndedMessage(
-            new WireHeader(_binding, a.Owner, a.Lease, 0, _highestSerial, a.Revision), endReason, reason, frame)));
+        var notice = new EndedMessage(new WireHeader(_binding, a.Owner, a.Lease, 0, _highestSerial, a.Revision), endReason, reason, frame);
+        Tombstone(lease, _o.Clock(), notice);
+        _o.Send(CameraMessage.Ended, CameraWire.Ended(notice));
     }
 
     // A heartbeat covers the server's candidate while its ACK is still in flight. It can arrive
@@ -366,9 +366,15 @@ internal sealed class ClientBinding
         if (hb.Sequence <= _heartbeatSequence) return;
         _heartbeatSequence = hb.Sequence;
         _heartbeatSerial = Math.Max(_heartbeatSerial, hb.HighestSerial);
-        // A different nonzero lease from an unseen request may still be in transit or
-        // need a retry. It neither withdraws nor renews the holder. Zero still withdraws.
-        if (hb.HighestSerial > _highestSerial && hb.Lease != 0 && _active is { } held && held.Lease != hb.Lease) return;
+        // A superseded lease cannot be an unseen new request. If its Ended was lost,
+        // replay it while the server still names that revision. A heartbeat covering
+        // a later withdrawal can then release the replacement even if its End was lost.
+        if (_tombstones.TryGetValue(hb.Lease, out var gone) && gone.Notice is { } ended)
+        {
+            if (ended.Header.Revision == hb.Revision) _o.Send(CameraMessage.Ended, CameraWire.Ended(ended));
+        }
+        else if (hb.HighestSerial > _highestSerial && hb.Lease != 0 && _active is { } held && held.Lease != hb.Lease)
+            return;  // an unseen candidate in transit neither withdraws nor renews the holder
         var now = _o.Clock();
         _lastAuthority = now;
         // the server's authority covers one lease (or none). Acted on only once the server has sent everything this client
@@ -410,7 +416,7 @@ internal sealed class ClientBinding
             if (p.Request.Kind == CameraMessage.Apply) Tombstone(p.Request.Lease, now);
             Answer(p.Header, false, CameraReasons.NoCameraFrame, 0, CameraWireAbi.FlagMayHaveApplied, "no camera frame within 1 s");
         }
-        if (now - _lastAuthority >= AuthorityTimeoutMs) ClearRemote(CameraEndReasons.AuthorityTimeout);
+        if (now - _lastAuthority >= AuthorityTimeoutMs) ClearRemote(CameraEndReasons.AuthorityTimeout, notify: true);
         if (_active is { } a && now - a.T0 >= a.DurationMs)
         {
             // the client expires at Duration by itself, also when the server's End was lost
@@ -428,7 +434,7 @@ internal sealed class ClientBinding
     }
 
     // The remote leases of this binding end locally (authority lost, a new binding, world stop, peer gone).
-    private void ClearRemote(byte endReason)
+    private void ClearRemote(byte endReason, bool notify = false)
     {
         var now = _o.Clock();
         if (_pending is { } p)
@@ -439,9 +445,15 @@ internal sealed class ClientBinding
         }
         if (_active is { } a)
         {
-            _active = null;
             _o.Endpoint.Release(a.Lease, endReason);
-            Tombstone(a.Lease, now);
+            // Heartbeats can be lost in just one direction. The live binding can still
+            // tell the server to retire the lease, unlike a disconnect or rebind.
+            if (notify) LocalEnded(a.Lease, endReason, CameraReasons.None, 0);
+            else
+            {
+                _active = null;
+                Tombstone(a.Lease, now);
+            }
         }
     }
 
@@ -456,9 +468,9 @@ internal sealed class ClientBinding
         _o.Send(CameraMessage.Ack, ack);
     }
 
-    private void Tombstone(ulong lease, long now)
+    private void Tombstone(ulong lease, long now, EndedMessage? notice = null)
     {
-        if (lease == 0 || !_tombstones.TryAdd(lease, now)) return;
+        if (lease == 0 || !_tombstones.TryAdd(lease, (now, notice))) return;
         _tombOrder.Enqueue(lease);
         while (_tombstones.Count > TombstoneSize && _tombOrder.TryDequeue(out var oldest)) _tombstones.Remove(oldest);
     }
@@ -473,9 +485,9 @@ internal sealed class ClientBinding
         }
         while (_tombOrder.TryPeek(out var l))
         {
-            if (_tombstones.TryGetValue(l, out var at) && now - at < CacheTtlMs) break;
+            if (_tombstones.TryGetValue(l, out var gone) && now - gone.At < CacheTtlMs) break;
             _tombOrder.Dequeue();
-            if (_tombstones.TryGetValue(l, out at) && now - at >= CacheTtlMs) _tombstones.Remove(l);
+            _tombstones.Remove(l);
         }
     }
 }

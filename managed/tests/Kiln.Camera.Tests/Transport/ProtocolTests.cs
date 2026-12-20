@@ -759,6 +759,27 @@ public sealed class ProtocolTests
         Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), Assert.Single(rig.Endpoint.Released));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Aim_authority_loss_retires_the_server_holder_when_delivery_recovers(bool loseEnd)
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Tick();
+        rig.DropToClient = (id, _) => id == CameraMessage.Heartbeat;
+        rig.DropToServer = (id, _) => loseEnd && id == CameraMessage.Ended;
+        rig.Advance(ClientBinding.AuthorityTimeoutMs);
+        Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), Assert.Single(rig.Endpoint.Released));
+        Assert.Equal(loseEnd ? 0 : 1, rig.Ended.Count);
+        rig.DropToClient = rig.DropToServer = (_, _) => false;
+        rig.Advance(ServerBinding.HeartbeatIntervalMs * 2);
+        Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), (Assert.Single(rig.Ended).Lease, rig.Ended[0].EndReason));
+        Assert.True(CameraWire.TryHeartbeat(rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body, out var hb));
+        Assert.Equal(0ul, hb.Lease);
+        Assert.Single(rig.Endpoint.Started);
+    }
+
     [Fact]
     public void Aim_in_a_new_client_world_survives_a_delayed_Hello_from_the_previous_world()
     {

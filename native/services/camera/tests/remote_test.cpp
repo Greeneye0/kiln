@@ -358,6 +358,28 @@ void interrupted_remote_aim() {
             }
         }
     }
+    for (bool takeover : {false, true}) {
+        for (bool sent : {false, true}) {
+            Rig rig;
+            auto lease = apply(rig, kAuthorA, q, kA);
+            rig.pre();
+            answer(g_sent.back(), true, 0, 0, 5);
+            rig.pre();
+            g_log.clear();
+            auto visual = lens(kGuest);
+            visual.priority = 100;
+            if (takeover) lease = apply(rig, kAuthorB, visual, kB);
+            else CHECK(rig.core.update(kAuthorA, lease, KILN_CAMERA_RESTART_TIMELINE, &visual, &on_done, kU, kOnServer) == KILN_OK);
+            if (sent) {
+                rig.pre();
+                answer(g_sent.back(), true, 0, 0, 6);
+            }
+            CHECK(rig.core.end(takeover ? kAuthorB : kAuthorA, lease, &on_done, kE, kOnServer) == KILN_OK);
+            rig.pre();
+            CHECK(saw(std::string("done ") + (takeover ? kB : kU) + " lease=" + std::to_string(lease) + " ok=0 reason=24 rev=" +
+                      (takeover ? "0" : "1") + " flags=" + (sent ? "1" : "0") + " scope=0 frame=0"));
+        }
+    }
     // A negative answer is conclusive when the bridge refused before any client could draw.
     Rig rig;
     const auto lease = apply(rig, kAuthorA, q, kA);

@@ -211,7 +211,7 @@ internal sealed class LocalEndpoint : IRemoteCameraEndpoint
 /// The host's own player (§4.4, §4.6): a server request for the player of this hosting client goes from the SERVER Pre to
 /// the CLIENT Pre through a queue, into the native LOCAL endpoint, and its answer comes back the same way. No packet, no
 /// handshake, no heartbeat; the host's local part rows decide. The two halves run on two threads (the server world's
-/// and the client world's): they share only the two queues.
+/// and the client world's). The server can withdraw a queued request before the client takes it.
 /// </summary>
 internal sealed class HostSelfRoute
 {
@@ -224,11 +224,12 @@ internal sealed class HostSelfRoute
         public required Action<TransportResult> Done;
         public required long SentAt;
         public uint DurationMs;
+        public volatile bool Withdrawn;  // the only field read by the client thread
     }
 
     private readonly Func<long> _clock;
     internal readonly record struct Target(uint Player, uint ClientWorld, uint ServerWorld);
-    private readonly System.Collections.Concurrent.ConcurrentQueue<(Target Target, RemoteRequest Request)> _toClient = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(Target Target, RemoteRequest Request, Waiting? Pending)> _toClient = new();
     private readonly System.Collections.Concurrent.ConcurrentQueue<(ulong Serial, NativeOutcome Outcome, ulong Lease, byte EndReason, ushort Reason)> _toServer = new();
     // server half
     private readonly Dictionary<ulong, Waiting> _pending = [];
@@ -253,10 +254,15 @@ internal sealed class HostSelfRoute
     public void Submit(Target target, TransportOp op, ulong ownerToken, ulong lease, ulong revision, CameraWireRequest? request, Action<TransportResult> done)
     {
         var serial = ++_serial;
-        _pending[serial] = new Waiting { Op = op, Lease = lease, Revision = revision, Done = done, SentAt = _clock(), DurationMs = request?.DurationMs ?? 0 };
+        // An End can be queued before the client resumes. Do not start the withdrawn
+        // apply or update even briefly, especially if the native End queue is full.
+        if (op == TransportOp.End)
+            foreach (var previous in _pending.Values)
+                if (previous.Lease == lease && previous.Op != TransportOp.End) previous.Withdrawn = true;
+        var pending = _pending[serial] = new Waiting { Op = op, Lease = lease, Revision = revision, Done = done, SentAt = _clock(), DurationMs = request?.DurationMs ?? 0 };
         var kind = op switch { TransportOp.Apply => CameraMessage.Apply, TransportOp.End => CameraMessage.End, _ => CameraMessage.Update };
         var timing = op == TransportOp.UpdateRestart ? CameraWireAbi.TimingRestart : CameraWireAbi.TimingPreserve;
-        _toClient.Enqueue((target, new RemoteRequest(kind, serial, lease, revision, ownerToken, timing, request)));
+        _toClient.Enqueue((target, new RemoteRequest(kind, serial, lease, revision, ownerToken, timing, request), pending));
     }
 
     /// <summary>The answers of the client half, the answer deadline; then the outcomes are handed over in order.</summary>
@@ -282,13 +288,14 @@ internal sealed class HostSelfRoute
         {
             if (now - p.SentAt < AnswerDeadlineMs) continue;
             // the client world did not answer (it does not step): honest uncertainty, and the lease is let go there
+            if (p.Op != TransportOp.End) p.Withdrawn = true;
             _pending.Remove(serial);
             var held = _active.Remove(p.Lease, out var was);
             _results.Add((p.Done, TransportResult.Refused(p.Op == TransportOp.End ? CameraReasons.None : CameraReasons.TransportTimeout, p.Lease, p.Revision,
                 p.Op == TransportOp.End ? 0 : CameraWireAbi.FlagMayHaveApplied, "the host's client world did not answer within 3 s")));
             if (p.Op != TransportOp.End)
             {
-                _toClient.Enqueue((default, new RemoteRequest(CameraMessage.End, 0, p.Lease, p.Revision, 0, 0, null)));
+                _toClient.Enqueue((default, new RemoteRequest(CameraMessage.End, 0, p.Lease, p.Revision, 0, 0, null), null));
                 // an update of the applied lease: it ends here as well (TransportTimeout), as on a guest's route (review S8 M1)
                 if (held) _ends.Add(new RemoteEnded(p.Lease, was.Revision, CameraEndReasons.TransportTimeout, CameraReasons.TransportTimeout, 0));
             }
@@ -301,12 +308,15 @@ internal sealed class HostSelfRoute
     public void Close(byte endReason)
     {
         foreach (var p in _pending.Values)
+        {
+            p.Withdrawn = true;
             _results.Add((p.Done, TransportResult.Refused(CameraReasons.PeerUnavailable, p.Lease, p.Revision, CameraWireAbi.FlagMayHaveApplied, "the host's own route closed")));
+        }
         _pending.Clear();
         foreach (var (lease, held) in _active) OnEnded?.Invoke(new RemoteEnded(lease, held.Revision, endReason, CameraReasons.PeerUnavailable, 0));
         _active.Clear();
         while (_toServer.TryDequeue(out _)) { }
-        _toClient.Enqueue((default, new RemoteRequest(CameraMessage.End, 0, 0, 0, 0, 0, null)));  // the client half: release everything
+        _toClient.Enqueue((default, new RemoteRequest(CameraMessage.End, 0, 0, 0, 0, 0, null), null));  // the client half: release everything
         Deliver();
     }
 
@@ -346,7 +356,8 @@ internal sealed class HostSelfRoute
             }
             // LOCAL_VISUAL resolves player zero on the client thread. Never retarget a queued request
             // when a new player or world has stepped before the server noticed the replacement.
-            var refused = item.Target == current && current.Player != 0 && current.ClientWorld != 0 && current.ServerWorld != 0
+            var refused = item.Pending is { Withdrawn: true } ? CameraReasons.Cancelled :
+                item.Target == current && current.Player != 0 && current.ClientWorld != 0 && current.ServerWorld != 0
                 ? endpoint.Start(r) : CameraReasons.PeerUnavailable;
             if (refused != CameraReasons.None) _toServer.Enqueue((r.Serial, new NativeOutcome(false, refused, CameraWireAbi.CommitNone, 0, 0), 0, 0, 0));
             else _started.Add(r.Serial);

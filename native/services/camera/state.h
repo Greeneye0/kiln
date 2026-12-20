@@ -59,9 +59,12 @@ constexpr uint32_t kMaxPendingWithEnds = 2 * KILN_CAMERA_MAX_PENDING;
 struct Stored {
     KilnCameraRequest req{};  // req.keys points into `keys` (or is null)
     std::vector<KilnCameraKey> keys;
-    // Shared by a pending AimToo operation and its backend. The first local renderer write
-    // or remote handoff competes with cancellation before the receipt arrives.
+    // The first renderer write or remote handoff competes with cancellation. Leaving
+    // AimToo can also change the displayed view before the new revision is confirmed.
     std::shared_ptr<std::atomic<bool>> first_write;
+    void track_aim_change(bool replacing_aim) {
+        if (replacing_aim || req.input_policy == KILN_CAMERA_AIM_TOO) first_write = std::make_shared<std::atomic<bool>>(false);
+    }
 };
 
 // The request's shape and numbers (chapter 03, 4.4 and 5.2). False: KILN_ERR_INVALID_ARGUMENT. Reads `r` and its keys
@@ -193,6 +196,7 @@ private:
         uint32_t endpoint = 0, player = 0, epoch = 0;
         int32_t priority = 0;
         State state = Staged;
+        bool aim_too = false;        // policy of the committed revision
         uint64_t revision = 0;       // the applied revision; 0 before the first commit
         uint64_t next_revision = 1;  // never handed out twice
         std::unique_ptr<Op> end_op;  // Ending

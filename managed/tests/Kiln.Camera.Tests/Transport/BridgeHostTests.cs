@@ -340,6 +340,122 @@ public sealed class BridgeHostTests
         Assert.Equal(lost == (int)CameraMessage.Ack ? 1 : 2, _results.Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Aim_end_before_the_retried_ACK_retires_the_confirmed_revision_once(bool update)
+    {
+        var p = NewPair();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        if (update)
+        {
+            p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Lens(), _results.Add);
+            p.Pump();
+            Answer(p.Client, p.ClientLocal);
+            p.Pump(2);
+        }
+        var revision = update ? 2ul : 1ul;
+        p.Server.Submit(11, update ? TransportOp.UpdateRestart : TransportOp.Apply, 7, revision, Guest, aim, _results.Add);
+        p.Pump();
+        p.UpLost = true;
+        Answer(p.Client, p.ClientLocal, frame: 42, from: _results.Count);
+        p.Pump(2);
+        p.UpLost = false;
+        Assert.True(CameraWire.TryAck(p.ClientNet.Sent.Last(m => m.Id == CameraMessage.Ack).Body, out var ack));
+        var h = ack.Header with { RequestId = 0 };
+        foreach (var stale in new[] { h with { OwnerToken = h.OwnerToken + 1 }, h with { Serial = h.Serial + 1 },
+            h with { Revision = h.Revision + 1 }, h with { Lease = h.Lease + 1 } })
+            p.Server.OnRaw(p.PeerKey, true, (ushort)CameraMessage.Ended,
+                CameraWire.Ended(new EndedMessage(stale, CameraEndReasons.Expired, 0, 0)));
+        p.Client.LocalChanged(p.ClientLocal.Calls[^1].Lease, 3, CameraEndReasons.TargetLost, CameraReasons.TargetUnavailable, 43);
+        p.Pump(2);
+        Assert.Empty(_ended); // Ended alone cannot prove the frame or interrupt the previous revision.
+        Assert.Equal(update ? 1 : 0, _results.Count);
+        p.ClientNet.Deliver = (_, id, body) =>
+        {
+            if (id == (ushort)CameraMessage.Ack) p.Server.OnRaw(p.PeerKey, true, id, body);
+        };
+        _now += ServerBinding.RetryIntervalMs;
+        p.Pump(2);
+        Assert.Equal((true, revision, 42ul), (_results[^1].Ok, _results[^1].Revision, _results[^1].Frame));
+        Assert.Equal(0, p.Server.RouteCount);
+        Assert.Equal(new RemoteEnded(7, revision, CameraEndReasons.TargetLost, CameraReasons.TargetUnavailable, 43), Assert.Single(_ended));
+        var ended = p.ClientNet.Sent.Last(m => m.Id == CameraMessage.Ended);
+        p.Server.OnRaw(p.PeerKey, true, (ushort)ended.Id, ended.Body);
+        p.Pump();
+        Assert.Single(_ended);
+    }
+
+    [Fact]
+    public void Aim_withdrawal_after_a_lost_handover_releases_the_new_holder()
+    {
+        var p = NewPair();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, aim, _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        p.UpLost = true; // both the end of 7 and the ACK for 8 are lost
+        p.Server.Submit(12, TransportOp.Apply, 8, 1, Guest, aim with { Priority = 100 }, _results.Add);
+        p.Pump();
+        p.Client.LocalChanged(p.ClientLocal.Calls[0].Lease, 3, CameraEndReasons.Superseded, 0, 42);
+        Answer(p.Client, p.ClientLocal, from: 1, frame: 42);
+        _now += ServerBinding.HeartbeatIntervalMs;
+        p.Pump(2);
+        Assert.Equal(8ul, p.Client.ClientBinding!.ActiveLease); // still waiting for its ACK
+        p.ServerNet.Deliver = (_, id, body) =>
+        {
+            if (id != (ushort)CameraMessage.End) p.Client.OnRaw(p.LinkKey, false, id, body);
+        };
+        p.UpLost = false;
+        p.Server.Submit(12, TransportOp.End, 8, 1, Guest, null, _results.Add);
+        _now += ServerBinding.HeartbeatIntervalMs;
+        p.Pump(2); // the heartbeat now covers the lost End and names the already superseded 7
+        Assert.Equal(0ul, p.Client.ClientBinding.ActiveLease);
+        Assert.Equal(("end", p.ClientLocal.Calls[1].Lease), (p.ClientLocal.Calls[^1].Op, p.ClientLocal.Calls[^1].Lease));
+        Assert.Equal(7ul, Assert.Single(_ended).Lease); // the client repeated the missing end notice
+        Assert.Equal(0, p.Server.RouteCount);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Aim_withdrawn_in_the_host_queue_never_starts_on_resume(bool update, bool timeout)
+    {
+        var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };
+        var local = new FakeLocal();
+        var host = NewHost(net, local);
+        host.ServerPump();
+        host.ClientPump();
+        if (update)
+        {
+            host.Submit(11, TransportOp.Apply, 7, 1, Host, Lens(60000), _results.Add);
+            host.ClientPump();
+            Answer(host, local);
+            host.ClientPump();
+            host.ServerPump();
+        }
+        var before = local.Calls.Count;
+        host.Submit(11, update ? TransportOp.UpdateRestart : TransportOp.Apply, 7, update ? 2ul : 1ul, Host,
+            Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo }, _results.Add);
+        if (timeout) _now += HostSelfRoute.AnswerDeadlineMs;
+        else host.Submit(11, TransportOp.End, 7, 1, Host, null, _results.Add);
+        host.ServerPump();
+        local.EndRc = 5; // a full native queue cannot undo a stale start immediately
+        host.ClientPump();
+        Assert.DoesNotContain(local.Calls.Skip(before), c => c.Op != "end");
+        if (update) Assert.Equal(("end", local.Calls[0].Lease), (local.Calls[^1].Op, local.Calls[^1].Lease));
+        local.EndRc = 0;
+        host.ClientPump();
+        Answer(host, local, from: before);
+        host.ClientPump();
+        host.ServerPump();
+        Assert.Equal(0, host.RouteCount);
+        Assert.Equal(timeout ? CameraReasons.TransportTimeout : CameraReasons.Cancelled, _results[before].Reason);
+    }
+
     [Fact]
     public void Aim_is_released_on_the_client_when_the_host_server_world_changes_first()
     {

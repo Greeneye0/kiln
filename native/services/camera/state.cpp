@@ -138,7 +138,6 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
     q.key_count = static_cast<uint32_t>(out->keys.size());
     q.keys = out->keys.empty() ? nullptr : out->keys.data();
     out->req = q;
-    out->first_write = !is_mode(q.parts) && q.input_policy == KILN_CAMERA_AIM_TOO ? std::make_shared<std::atomic<bool>>(false) : nullptr;
     return true;
 }
 
@@ -625,6 +624,7 @@ KilnResult Core::apply(KilnOwner owner, const KilnCameraRequest* request, KilnCa
         st.owner = owner;
         st.epoch = lease.epoch;
         st.replaces = replaces;
+        stored->track_aim_change(replaces && leases_.at(replaces).aim_too);
         st.alive = lease.alive;
         st.request = stored.get();
         if (!b->stage(st, &reason, &text) && !reason) reason = KILN_CAMERA_REASON_BUSY;
@@ -701,6 +701,7 @@ KilnResult Core::update(KilnOwner owner, KilnCameraLease id, uint32_t timing, co
             st.epoch = lease->epoch;
             st.update = true;
             st.timing = timing;
+            stored->track_aim_change(lease->aim_too);
             st.alive = lease->alive;
             st.request = stored.get();
             if (!b->stage(st, &reason, &text) && !reason) reason = KILN_CAMERA_REASON_BUSY;
@@ -848,6 +849,7 @@ bool Core::committed(KilnCameraLease id, uint64_t revision, uint64_t frame) {
         lease.state = Lease::Active;
     }
     lease.revision = revision;
+    lease.aim_too = op->request && op->request->req.input_policy == KILN_CAMERA_AIM_TOO;
     lease.priority = op->request ? op->request->req.priority : lease.priority;
     queue_done(w, *op, true, KILN_CAMERA_REASON_NONE, 0, scope_of(lease.endpoint), lease.endpoint, lease.player, lease.epoch, revision, frame, nullptr);
     queue_event(lease, op->type == Op::Apply ? KILN_CAMERA_APPLIED : KILN_CAMERA_UPDATED, KILN_CAMERA_END_NONE, KILN_CAMERA_REASON_NONE, frame, nullptr);

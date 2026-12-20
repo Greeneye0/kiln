@@ -220,8 +220,9 @@ For a pose, an `Ok` apply or update with `CameraCommitScope.ClientFrame` require
    The next client Pre can now confirm that revision and identify the frame it used. A foreign replacement,
    failed copy or missing confirmation cannot produce a successful apply. A frame may already have been visible
    on a refusal with `MayHaveApplied`. This includes a shown request interrupted by `End`, a world stop or
-   the previous lease expiring while the update still waits for input. On the server, cancelling an
-   `AimToo` request after handing it to the transport also sets `MayHaveApplied` while the server
+   the previous lease expiring while the update still waits for input. The flag also covers a switch
+   out of `AimToo` if the replacement may already have drawn. On the server, cancelling a request
+   into or out of `AimToo` after handing it to the transport sets `MayHaveApplied` while the server
    still awaits the answer. Cancelling before handoff leaves the flag clear.
 
 The writer normally runs before client Pre, so the input trails the displayed view. There is no fixed frame
@@ -314,17 +315,21 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
   the current lease alive if every copy of the request is lost. Their serial is lower than the replacement's,
   so a client that already switched keeps its new view. Once a later heartbeat confirms withdrawal, a
   delayed copy of the withdrawn request cannot start it again. Either the client's end notice or the
-  replacement's successful acknowledgement retires the old route.
-  The client reports its own end, which arrives as
-  `Changed` `Ended` with the client's reason (`Expired`, `TargetLost`, `SafetyRejected` ...). A player who leaves ends
+  replacement's successful acknowledgement retires the old route. If a heartbeat still names a
+  recently ended revision, the client repeats its end notice. If that notice arrives before the
+  acknowledgement, the server waits for the matching frame result before reporting the confirmed
+  revision and its end. An end notice alone cannot confirm a frame.
+  The client reports its own end, including `AuthorityTimeout` when heartbeats stop on a live connection.
+  A delivered notice raises `Changed` `Ended` with the client's reason. A player who leaves ends
   the lease `PeerDisconnected`. Kiln.Network takes up to its handshake timeout (`HandshakeTimeoutSeconds`, 20 s by
   default) to call a client vanilla; until then a request for a vanilla player is refused `Negotiation`, after it
   `RequiresKilnClient`.
 - **The host's own player** uses a local queue between the server and client worlds. This needs no packet or
   handshake. Both queued requests and active leases stay tied to that player and both world sessions. A change
-  to either session starts releasing the old lease on the next client step. The host's own `camera.local_*` rows
-  decide. It also needs `camera.remote` because the bridge carries this route too and binds only when kiln.net is
-  there (chapter 03 §4.4's host row, a deviation the coordinator accepted).
+  to either session starts releasing the old lease on the next client step. An apply or update
+  withdrawn by `End` or a timeout while still queued never starts on the client. The host's own
+  `camera.local_*` rows decide. It also needs `camera.remote` because the bridge carries this route too
+  and binds only when kiln.net is there (chapter 03 §4.4's host row, a deviation the coordinator accepted).
 - **Refusals** (`Ok = false`, never a silent stock fallback): a vanilla client, or a Kiln without `kiln.camera`,
   `RequiresKilnClient`; a client without a part the request needs (its `camera.local_*` row is off there)
   `ClientCapability`; a client that does not finish the camera handshake within 2 s `Negotiation`; no such player

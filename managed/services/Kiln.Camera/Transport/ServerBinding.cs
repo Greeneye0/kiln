@@ -90,6 +90,7 @@ internal sealed class ServerBinding
         public byte[]? Bytes;          // null while parked (no binding yet)
         public long FirstSentAt, LastSentAt, ParkedAt;
         public int Retries;
+        public RemoteEnded? EndBeforeAck;
     }
 
     private readonly ServerBindingOptions _o;
@@ -393,9 +394,17 @@ internal sealed class ServerBinding
                     _ends.Add(new RemoteEnded(prior.Lease, prior.Revision, CameraEndReasons.Superseded, CameraReasons.None, ack.Frame));
                 // a Preserve update keeps the lease's timeline (and so its start); Apply and Restart begin a new one
                 if (p.Op != TransportOp.UpdatePreserve || _active is not { } cur || cur.Lease != p.Lease) _activeSince = now;
-                _active = (p.Lease, p.Revision, p.Owner, bound);
-                _activeHeard = now;
-                _activeRemaining = remaining;
+                if (p.EndBeforeAck is { } ended)
+                {
+                    _active = null;
+                    _ends.Add(ended);  // deliver the confirmed revision first, then its end
+                }
+                else
+                {
+                    _active = (p.Lease, p.Revision, p.Owner, bound);
+                    _activeHeard = now;
+                    _activeRemaining = remaining;
+                }
                 scope = CameraWireAbi.CommitClientFrame;  // a successful remote visual result is ClientFrame committed (§4.6)
             }
         }
@@ -405,10 +414,18 @@ internal sealed class ServerBinding
 
     private void OnEnded(EndedMessage ended)
     {
-        // checked against the lease, revision and owner the server has: a stale notification changes nothing
-        if (_active is not { } a || ended.Header.Lease != a.Lease || ended.Header.Revision != a.Revision || ended.Header.OwnerToken != a.Owner) return;
-        _active = null;
-        _o.OnEnded?.Invoke(new RemoteEnded(a.Lease, a.Revision, ended.EndReason, ended.Reason, ended.Frame));
+        var h = ended.Header;
+        var note = new RemoteEnded(h.Lease, h.Revision, ended.EndReason, ended.Reason, ended.Frame);
+        if (_active is { } a && h.Lease == a.Lease && h.Revision == a.Revision && h.OwnerToken == a.Owner)
+        {
+            _active = null;
+            _o.OnEnded?.Invoke(note);
+        }
+        // An Ended can overtake a lost ACK. Remember it only for that exact attempt.
+        // It cannot confirm a frame, end the previous revision or survive a refusal.
+        else if (_pending is { Bytes: not null, Op: not TransportOp.End } p && h.Serial == p.Serial &&
+            h.Lease == p.Lease && h.Revision == p.Revision && h.OwnerToken == p.Owner)
+            p.EndBeforeAck ??= note;
     }
 
     // ---- time ----
