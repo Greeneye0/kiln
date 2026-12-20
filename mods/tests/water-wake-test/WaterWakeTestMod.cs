@@ -37,8 +37,7 @@ public sealed partial class WaterWakeTestMod : Mod
         var what = c.Args.Count > 0 ? c.Args[0] : "";
         double N(int i) => double.Parse(c.Args[i], CultureInfo.InvariantCulture);
         if (_busy) { Say($"FAIL {what} busy"); return; }
-        _busy = true;
-        _ = Finish(what, what switch
+        var work = what switch
         {
             "ground" => GroundAt(N(1), N(2)),
             "base" => Base(N(1), N(2)),
@@ -47,7 +46,9 @@ public sealed partial class WaterWakeTestMod : Mod
             "level" => Task.FromResult(Level()),
             "reset" => Task.FromResult(Reset(N(1))),
             _ => throw new CommandException("ground | base | pits | pour | level | reset"),
-        });
+        };
+        _busy = true;
+        _ = Finish(what, work);
         c.Reply("started");
     }
 
@@ -111,7 +112,7 @@ public sealed partial class WaterWakeTestMod : Mod
             {
                 if (_pits.ContainsKey((cx, cz))) continue;
                 double x = (cx + 0.5) * ChunkSize, z = (cz + 0.5) * ChunkSize;
-                if (!Build.IsLoaded(Build.BoxAround(zone.Center with { X = x, Z = z }, PitHalf, 1, PitHalf))) { Because("not loaded"); continue; }
+                if (!await Build.Load(Build.BoxAround(zone.Center with { X = x, Z = z }, PitHalf, 1, PitHalf), TimeSpan.FromSeconds(5))) { Because("not loaded"); continue; }
                 double lo = double.MaxValue, hi = double.MinValue;
                 foreach (var (dx, dz) in new[] { (0.0, 0.0), (-2, -2), (2, -2), (-2, 2), (2, 2) })
                 {

@@ -90,7 +90,9 @@ def counts(quiet=False):
 
 def ww(line, wait=60, must=True):
     start, what, end = size(), line.split()[0], time.time() + wait
-    bot.command("ww " + line)
+    rep = bot.command("ww " + line)
+    if rep.get("denied") or not rep.get("found", True) or rep.get("error"):
+        raise SystemExit(f"ww {line}: {json.dumps(rep)}")
     while time.time() < end:
         for ln in since(start):
             m = re.search(rf"water-wake-test: (DONE|FAIL) {what} ?(.*)", ln)
