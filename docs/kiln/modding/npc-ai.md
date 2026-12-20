@@ -104,8 +104,8 @@ World lifecycle support must be available, and all five checks must resolve and 
 installation is not retried each tick. Revoked links stay allocated until process exit (kiln.hooks never frees one), so concurrent calls can finish safely.
 Per-creature overrides also require an entity-destruction observer. When it is unavailable those overrides are refused. The observer invalidates
 lifetime tokens before storage is reused (a refused destroy conservatively drops overrides too). World stops clear entity state and the world table; register persistent host-world relations from `ServerStartedEvent`. Native workers
-read retained immutable snapshots and atomic table cells. A creature's row and pair changes reach the hooks at the next Pre. A friendly fighter is a creature block with `Faction = Faction.PlayerAlly` (an `NpcBlock` villager has no
-combat AI to change).
+read retained immutable snapshots and atomic table cells. A creature's row and pair changes reach the hooks at the next Pre. A friendly fighter is a creature block with `Faction = Faction.PlayerAlly`. An `NpcBlock` villager's `ai` tunes the
+enemy brain of his combat body ([npc-blocks.md](npc-blocks.md#ai-and-behaviour-for-a-villager)).
 
 ## BehaviourBlock rules
 `RuleBlock { On, Every, Cooldown, Chance, When, Do }` sits in the game's own rule list (arsenal data): the game's rule walker decides when, a rule

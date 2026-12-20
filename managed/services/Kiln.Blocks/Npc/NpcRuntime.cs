@@ -368,6 +368,9 @@ public sealed class NpcHandle : BlockHandle<NpcBlock>
 
     /// <summary>The NPC's name as players read it, in English (<see cref="NpcBlock.Name"/>).</summary>
     public string DisplayName => Block.Name;
+
+    /// <summary>His fighting mind (<see cref="NpcBlock.AI"/>, <see cref="NpcBlock.Behaviour"/>) as it was compiled; null without one.</summary>
+    internal VillagerMind? Mind { get; init; }
 }
 
 /// <summary>A creature block as the runtime knows it.</summary>
@@ -734,6 +737,19 @@ internal static class NpcRuntime
             NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
             previous.Restore();
         }
+    }
+
+    /// <summary>Stops the brain that drives <paramref name="e"/>, if one does: its lease ends (the broker gives the body back its
+    /// SteeringAgent and the game's AI) and its <see cref="NpcBrain.Stop"/> runs. A villager's fighting mind (VillagerMinds) drives him only
+    /// while he fights. False: no brain drove it.</summary>
+    internal static bool Stop(EntityId e)
+    {
+        (NpcControl Control, NpcBrain Brain) d;
+        lock (Gate)
+            if (!Driven.TryGetValue(e.Value, out d))
+                return false;
+        Release(d.Control, d.Brain);
+        return true;
     }
 
     // ---- brain pets (PetMovementMode.Brain) ----

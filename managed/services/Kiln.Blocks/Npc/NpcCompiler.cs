@@ -6,7 +6,8 @@
 //   BehaviourBlock      an arsenal (kiln.creatures' writer): attacks with a generated sequence each (a clone of a game attack whose state is the attack's, and
 //                       whose spawn event places the hit), rules with Kiln's kinds
 //   Brain               the game's AI off for each creature, NpcRuntime drives it
-//   NpcBlock            the quests' NPC (QuestNpcDefinition, DialogueDefinition: as they are), vendor recipes, and its roster entry for the boot build
+//   NpcBlock            the quests' NPC (QuestNpcDefinition, DialogueDefinition: as they are), vendor recipes, and its roster entry for the boot build;
+//                       its ai and behaviour, the fighting mind of a villager with a combat body (NpcCompiler.Villager.cs, VillagerMinds)
 // docs/kiln/modding/npc-blocks.md.
 using System.Reflection;
 using System.Text.Json;
@@ -21,7 +22,7 @@ internal static partial class Compiler
         block is INpcBlock ? NpcCompiler.Define(ctx, low, name, block) : null;
 }
 
-internal static class NpcCompiler
+internal static partial class NpcCompiler
 {
     // The game attack every generated attack is a clone of: a SetAnimationEvent at 0, a spawn event, turning to the target, nothing that names a state but its own.
     internal const string AttackBase = "Enemy_Vukah_Melee_Attack_ThrowStone";
@@ -1107,14 +1108,14 @@ internal static class NpcCompiler
             if (n.Animation != null || n.Motions != null)
                 throw new BlockError(ctx.Block, n.Animation != null ? "animation" : "motions", "a game NPC body uses its own graph and motions; authored motions need a body.model of this mod");
         }
-        if (n.AI != null || n.Behaviour != null)
-            throw new BlockError(ctx.Block, n.AI != null ? "ai" : "behaviour", "a villager moves, decides and talks as the game's villagers do; a friendly fighter is a creature block with ai.faction = PlayerAlly");
         if (n.Talk != null && n.TalkName != null) throw new BlockError(ctx.Block, "talk", "a dialogue from code or by name, not both");
         ctx.Need(ClientsLevel.Mod, null, "an NPC, its lines and its place in the roster are built by every player's game at start, from the mod");
 
         var fromData = ctx.Mod.Compiling.Contains(name);   // a data file's block compiles under its name; one from code does not
         var cloneGuid = BlockIds.Derive(mod, "npc", key);
         var cloneName = $"Kiln_{mod}_{key}";
+        // ai and behaviour: his fighting mind, the enemy brain of his combat body (NpcCompiler.Villager.cs); null without them
+        var mind = VillagerMindOf(ctx, low, name, key, n, cloneName, cloneGuid);
         var names = new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = n.Name };
         foreach (var (lang, text) in n.Names ?? new Dictionary<string, string>()) names[lang] = text;
         // Native dialogue compilation runs per mod at startup: an NPC can use only this mod's dialogue definitions.
@@ -1174,6 +1175,7 @@ internal static class NpcCompiler
             }
             def.ModId = mod;
             Quests.DefineNpc(def);
+            VillagerMinds.Register(mod, key, mind);   // none: an earlier definition's mind goes
             // one of a data file the game's start-up build reads from the mod's folder itself (native_pack.cpp): only one from code is written for
             // the next start, and never one with a body of its own: this version builds those from blocks/*.json only (NpcBodies.CodeReason, its status)
             if (!fromData && ownBody == null) NpcFiles.Put(mod, key, file);
@@ -1185,7 +1187,7 @@ internal static class NpcCompiler
                 BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod}: npc {name}: {NpcBodies.CodeReason}");
             }
         });
-        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points, body.Block.VisualBounds);
+        return new NpcHandle(mod, name, cloneGuid, cloneName, n, points, body.Block.VisualBounds) { Mind = mind };
     }
 
     /// <summary>The NPC in the quests' file format, for the boot build: what QuestNpcDefinition has, and its roster entry.</summary>

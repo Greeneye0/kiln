@@ -713,9 +713,16 @@ public sealed record NpcBlock : INpcBlock
     public PartRef<AnimationBlock>? Animation { get; init; }
     /// <summary>The authored graph states for this roster body's sit, sleep, dialogue and navigation motions. Required with <see cref="BodyBlock.Model"/>.</summary>
     public PartRef<NpcMotionsBlock>? Motions { get; init; }
-    /// <summary>A villager keeps the game's AI. Use <see cref="Combat"/> for a villager that can fight.</summary>
+    /// <summary>Tunes the enemy brain his <see cref="Combat"/> body gives him, as <see cref="AIBlock"/> tunes a creature's: its values and
+    /// feature switches go on his entity at once (those a fight order writes too wait while he has one), and his faction and
+    /// <see cref="AIBlock.PickTarget"/> apply while he fights. Needs <see cref="Combat"/>. His villager day (talk, work, sleep, routine) is not affected. The template is his brain's
+    /// (<see cref="NpcCombat.Brain"/>) and fields that need a state his graph does not have are refused by field. Only the server runs it.
+    /// See docs/kiln/modding/npc-blocks.md, "AI and behaviour for a villager".</summary>
     public PartRef<AIBlock>? AI { get; init; }
-    /// <summary>A villager keeps the game's behaviour. Use <see cref="Combat"/> for a villager that can fight.</summary>
+    /// <summary>Decides for him while he fights: a <see cref="BehaviourBlock.Brain"/> drives him (moves, faces, attacks) from the moment a
+    /// fight order makes him fight until it ends, and <see cref="BehaviourBlock.PickAttack"/> names which of <see cref="BehaviourBlock.Attacks"/>
+    /// (game sequences, with range, cooldown and chance) his own brain plays. Needs <see cref="Combat"/>. Generated attacks, rules and phases are
+    /// refused: a villager fights with his fight style's arsenal. Only the server runs it.</summary>
     public PartRef<BehaviourBlock>? Behaviour { get; init; }
     /// <summary>What it says: a dialogue (<c>Dialogues.Define</c>), or the handle of a <see cref="DialogueBlock"/>: <c>Talk = Blocks.Define("tobin-talk", new DialogueBlock { ... })</c>.</summary>
     [JsonIgnore]

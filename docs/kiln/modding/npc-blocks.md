@@ -306,8 +306,8 @@ error (`behaviour.perception`) on a behaviour without a brain: the game's own AI
 `Sight`, `SightAngle`, `Aggro`, `Leash` (its home zone's radius), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
 by path (`["combatSetup.preferedDistance"] = "3"`). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
 have no neutral value. A body of your own runs that creature's AI program; a friendly fighter is a creature with `Faction = Faction.PlayerAlly`.
-An `NpcBlock` villager keeps the game's own AI and refuses `ai` and `behaviour`. Give a villager
-[a combat body](#a-combat-body-for-one-villager) to let it take orders.
+On an `NpcBlock` villager, `ai` and `behaviour` tune the enemy brain of his
+[combat body](#a-combat-body-for-one-villager) and need one: [AI and behaviour for a villager](#ai-and-behaviour-for-a-villager).
 `Sight` is how far it sees a target by day (`combatCommitmentSetup.view.range`, the field the game's sight check reads; at night times the AI's
 `nightRangeFactor`, the Vukah's 0.6: 18 m by day, 11 m at night), `SightAngle` half its view cone (`combatCommitmentSetup.view.coneHalfAngle`), `Aggro`
 the distance within which a target it sees is engaged at once (`combatCommitmentSetup.gain.inRange.range`). `aggroSetup` is not its sight on this game
@@ -394,6 +394,63 @@ An empty `"combat": {}` uses the companion brain and sword and shield. The
 Use a game villager on the player's skeleton, such as `Bodies.Villager` or `Bodies.Fisher`.
 An authored `body.model` uses its own graph and cannot take these moves. A clone of an original that already
 has a combat body inherits it once. Omit `combat` in that case or choose the same brain.
+
+### AI and behaviour for a villager
+
+A villager has [two brains](../services/villager-combat.md#the-two-brains). His villager worker runs his day: talk,
+work, sleep, his `routine` and the way home. The enemy brain of his combat body runs only while a mod's
+[order](../services/villager-combat.md) makes him fight. On an `NpcBlock` with `combat`, `ai` and `behaviour` tune that
+second brain as they tune a creature's. His day, dialogue, wares, roster entry, summoning, inventory and saves are
+unchanged, and so is the npc file the game's start-up build reads. Without `combat` they are an error by field (`ai`,
+`behaviour`). A clone that inherits its original's combat body names it with `combat` and the same brain.
+
+```json
+"tobin": {
+  "name": "Tobin", "body": "fisher", "combat": {},
+  "ai": { "like": "companion", "sight": 25, "aggro": 6, "pickTarget": "nearest-raider", "pickEvery": 0.5 },
+  "behaviour": { "attacks": [ { "name": "jab", "sequence": "<a game sequence GUID>", "range": 3 } ], "pickAttack": "tobin-jabs" }
+}
+```
+
+```csharp
+Blocks.Define("tobin", new NpcBlock
+{
+    Name = "Tobin", Body = Bodies.Fisher, Combat = new NpcCombat(),
+    AI = AIs.Companion with { Sight = 25, Aggro = 6, PickTargetName = "nearest-raider", PickEvery = 0.5 },
+    Behaviour = new BehaviourBlock { Attacks = [new AttackBlock { Name = "jab", Sequence = jab, Range = 3 }], PickAttackName = "tobin-jabs" },
+});
+```
+
+What each part does on a villager:
+
+| Part | On a villager |
+| --- | --- |
+| `ai` values (`Sight`, `SightAngle`, `Aggro`, night sight, hearing, roaming, `Flee` min/max/seconds, `Tune`) and feature switches (`Enable`, `Disable`) | layers on his entity, on at once. The fields a fight order writes too (`Aggro`, its guard distances, post radius and health scale) wait while he has an order, so the order's own stay on top; when it ends, his show. `Moves = false` turns off Move, Roaming, Patrol and Run. |
+| `ai.Faction`, `ai.PickTarget` | while he fights: his faction, and the target picker every `PickEvery` seconds (0.25 by default). Both end with the fight. |
+| `ai.Relations`, `ai.SenseFilter` | who he fights, as for a creature ([npc-ai.md](npc-ai.md)). |
+| `behaviour.Brain` | a brain of yours drives him (moves, faces, attacks) from the moment he starts fighting until the fight ends. Then his own brains have him back. `Perception` is that brain's. |
+| `behaviour.PickAttack`, `behaviour.Attacks` | asked each time his brain starts an attack ([Choosing each attack](../services/villager-combat.md#choosing-each-attack)). The picker names one of `Attacks`, each a game sequence (`Sequence`) with `Range`, `MinRange`, `Cooldown` and `Chance`. Null, an attack out of range, cooling down or not rolled lets his fight style choose. |
+
+`ai.Template` is his brain's (`combat.brain`): another creature's AI has no body to run in. These are refused by field, with
+the reason:
+- `ai.fights = false`, `Combat` in `ai.disable` or `ai.enable`: he fights when an order says so, and only then.
+- `ai.callsForHelp`, and in `ai.enable` the switches that play a motion his graph (the player's) does not have
+  (taunt, block, spawn show, idle turn, sleep) or start the enemy brain's own interactions.
+- `ai.leash`, unless it is his brain's own (the `heavy` brain's 40 m, already in his body): a villager body has no chase
+  leash, and the field a leash sets (`homeZoneSetup.radius`) only says how far from home his walk home ends. Set that by
+  name with `tune` (`"homeZoneSetup.radius"`).
+- `ai.flee.below`, `behaviour.rules`, `behaviour.phases`, `behaviour.template`, an attack without `sequence` and an
+  attack `style` other than `Normal`: a villager fights with his fight style's arsenal, which takes no block's rules or
+  generated attacks in this version.
+- `behaviour.attacks` with nothing that chooses them, and `pickAttack` with no attacks.
+
+Only the server world runs his mind. A second definition replaces it. When his mod unloads or he is defined again,
+everything the old mind put on him is taken off, and a world that stops takes it along. A new incarnation (summoned,
+loaded again) gets the mind afresh. A start without his combat body (another boot mod, a game update) leaves the mind
+waiting, with one warning in the log. A brain that throws is logged and stopped, and his own brain decides for the rest
+of that fight. A picker that throws is logged once, and his own brain decides each time it throws. While any
+villager's `pickAttack` is registered, Kiln's chooser is asked for every fighting villager. It answers `Default` for all
+but its own, and the mod that ordered him chooses first.
 
 ### Authored roster bodies and motions
 
