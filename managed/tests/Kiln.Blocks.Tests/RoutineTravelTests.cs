@@ -311,6 +311,58 @@ public sealed class RoutineTravelTests : IDisposable
     }
 
     [Fact]
+    public void A_failed_walk_yields_the_only_spot_and_a_teleport_retry_cannot_monopolize_it()
+    {
+        Assign(Mills(), 1, 2);
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Work = _ => throw new InvalidOperationException("Nobody arrived"),
+        });
+        Step();
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.None, RoutineTaskState.Chosen));
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Chosen, RoutineTaskState.Started));
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Refused, "Unreachable"));
+        Step();
+        Assert.Equal((2u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), _places.Last());
+        RoutineTravelDriver.Observe(Task(2, 12, Mill, RoutineTaskState.None, RoutineTaskState.Chosen));
+        RoutineTravelDriver.Observe(Task(2, 12, Mill, RoutineTaskState.Chosen, RoutineTaskState.Refused, "Teleported"));
+        Step();
+        Assert.Equal((1u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), _places.Last());
+        _places.Clear();
+        // An old refusal cannot take the spot from the new approach.
+        RoutineTravelDriver.Observe(Task(1, 13, Mill, RoutineTaskState.None, RoutineTaskState.Chosen));
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Refused, "Unreachable"));
+        Step();
+        Assert.Empty(_places);
+        Assert.Empty(_settles);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_safety_interrupt_on_the_way_releases_the_last_item_or_output_slot(bool item)
+    {
+        Assign(Mills(), 1, 2);
+        _stock[(Chest, Log)] = 1;
+        _free[Shelf] = 1;
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA, SpotB],
+            Needs = item ? [new(Chest, Log, 1)] : [],
+            Room = item ? [] : [new(Shelf, 1)],
+            Work = _ => throw new InvalidOperationException("Nobody arrived"),
+        });
+        Step();
+        Assert.Equal(item ? RoutineNative.WhyNoIngredients : RoutineNative.WhyNoOutputSpace, _places.Last().Why);
+        _places.Clear();
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Chosen, RoutineTaskState.Started));
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Suspended, "SafetyInterrupt"));
+        Step();
+        Assert.Contains((2u, "mill", (WorldPosition?)SpotB, RoutineNative.WhyNone), _places);
+        Assert.Empty(_settles);
+    }
+
+    [Fact]
     public void An_interrupted_job_has_no_effect_and_its_reservation_goes_to_the_next_job()
     {
         Assign(Mills(), 1);

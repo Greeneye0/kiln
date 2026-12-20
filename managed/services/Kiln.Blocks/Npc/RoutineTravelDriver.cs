@@ -64,6 +64,7 @@ internal static unsafe class RoutineTravelDriver
         public readonly Station Station = station;
         public readonly int Spot = spot;
         public Hold? Hold;  // for his next job, or the one at work
+        public ulong Approach;  // invocation walking to this reservation, before Working
         public Job? Job;
         public uint Sent = NotSent;  // what his place says: WhyNone (the spot) or why he waits
     }
@@ -374,6 +375,7 @@ internal static unsafe class RoutineTravelDriver
         {
             Holds.Remove(w.Hold);
             w.Hold = null;
+            w.Approach = 0;
             w.Job = null;
         }
         if (w.Sent != why)
@@ -457,16 +459,35 @@ internal static unsafe class RoutineTravelDriver
         if (!Workers.TryGetValue(e.NpcId, out var w) || e.Task is not JobTask task || task.Station != w.Station.Name ||
             RoutineIdentity.ModOf(e.Key) != w.Station.Mod.Info.Id)
             return;
-        if (e.To == RoutineTaskState.Working)
+        // A failed walk never reaches Working. Rotate its claim too, or an unreachable worker can
+        // keep the only spot, ingredient or output slot for the entire window.
+        if (e.To is RoutineTaskState.Chosen or RoutineTaskState.Started or RoutineTaskState.Working)
         {
+            if (e.Invocation <= Last.GetValueOrDefault(e.NpcId) || e.Invocation < w.Approach ||
+                w.Job?.Invocation >= e.Invocation || w.Job?.Effect != null ||
+                w.Sent != RoutineNative.WhyNone || w.Hold == null) return;
             if (Book()?.Find(e.NpcId) is not { ManualSuspended: false } row || row.Key != e.Key ||
                 row.PlanVersion != e.PlanVersion || row.Revision != e.Revision) return;
-            if (e.Invocation == 0 || e.Invocation <= Last.GetValueOrDefault(e.NpcId) ||
-                w.Job?.Invocation == e.Invocation || w.Job?.Effect != null || w.Sent != RoutineNative.WhyNone || w.Hold == null) return;
+            if (e.To != RoutineTaskState.Working)
+            {
+                w.Job = null;
+                w.Approach = e.Invocation;
+                return;
+            }
+            w.Approach = 0;
             w.Job = new Job(Guid.NewGuid(), w.Station, w.NpcId, w.Spot, e.Invocation, task.Minutes, w.Hold);
+        }
+        else if (w.Job == null && e.Invocation != 0 && w.Approach == e.Invocation &&
+                 e.To is RoutineTaskState.Refused or RoutineTaskState.Suspended)
+        {
+            Last[e.NpcId] = e.Invocation;
+            w.Approach = 0;
+            Read.Clear();
+            Yield(w);
         }
         else if (e.From == RoutineTaskState.Working && w.Job is { } stopped && stopped.Invocation == e.Invocation)
         {
+            Last[e.NpcId] = e.Invocation;
             if (stopped.Effect != null)
             {
                 // An interrupted asynchronous effect still owns its reservation and spot until it finishes.
