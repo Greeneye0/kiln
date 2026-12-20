@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../owner_retire.h"
 #include "text.h"
 
 namespace kmk {
@@ -387,6 +388,12 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
     const std::string k(key);
 
     std::lock_guard g(mu_);
+    // owner_retiring marks the owner before release_owner takes this lock.
+    // The store binding can still exist after the server layers have gone.
+    if (kiln::retire::gone(owner)) {
+        std::snprintf(r->reason, sizeof r->reason, "the marker publisher is unloading");
+        return KILN_ERR_REVOKED;
+    }
     if (!live_) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: there is no server world");
     Link* to = nullptr;
     if (recipient) {

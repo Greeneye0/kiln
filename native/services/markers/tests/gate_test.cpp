@@ -569,6 +569,45 @@ void send_action() {
     kmk_test::end("gate.playerMarkers_send");
 }
 
+void send_during_retirement() {
+    kmk_test::begin();
+    constexpr KilnOwner owner = 36;
+    F.mods[owner] = "mod.retiring";
+    auto received = [] {
+        settle();
+        std::vector<kmk::ClientRow> rows;
+        g_store.snapshot_client(&rows);
+        for (const auto& r : rows)
+            if (r.source == KILN_MARKER_RECEIVED && r.ns == "mod.retiring") return true;
+        return false;
+    };
+    CHECK_EQ(send(owner, 100, R"({"key":"before","position":[1,2,3],"text":"Before","surfaces":2})").outcome, KILN_GATE_APPLIED);
+    CHECK(received());
+    const auto accepted = sent_to(100);
+
+    // Pause owner_retiring after it cleared the server layers. An in-flight call
+    // can still see the binding, but must not recreate a layer during this gap.
+    kiln::retire::mark(owner);
+    g_subs.close_owner(owner);
+    kmk::link_release_owner(owner);
+    CHECK(g_store.publisher(owner, nullptr, nullptr));
+    g_recs.clear();
+    auto g = send(owner, 100, R"({"key":"late","position":[1,2,3],"text":"Late","surfaces":2})");
+    CHECK(g.outcome == KILN_GATE_REFUSED && has(g.reason, "gate:revoked") && g_recs.size() == 1 &&
+          g_recs[0].owner == owner && g_recs[0].ticket == g_ticket && g_recs[0].receipt.empty());
+    auto s = base_spec("legacy", "Late legacy");
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    CHECK_EQ(F.markers->send(owner, 100, &s, &r), KILN_ERR_REVOKED);
+    CHECK(!r.committed && !r.queued && g_recs.size() == 2 && g_recs[1].owner == owner &&
+          g_recs[1].outcome == KILN_GATE_REFUSED && (g_recs[1].flags & KILN_GATE_ACTION_NOTED));
+    g_store.retire(owner);
+    kmk::anchors_release_owner(owner);
+    CHECK(!received());
+    CHECK_EQ(sent_to(100), accepted);
+    kmk_test::end("gate.playerMarkers_send_during_retirement");
+}
+
 void recipient_identity() {
     kmk_test::begin();
     const auto& d = F.kinds.at("playerMarkers");
@@ -649,6 +688,7 @@ int main() {
     setup();
     set_action();
     send_action();
+    send_during_retirement();
     recipient_identity();
     return kmk_test::finish("gate_test");
 }
