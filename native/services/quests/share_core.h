@@ -102,6 +102,7 @@ struct CatchUp {
     uint64_t id = 0;
     KilnOwner owner = 0;
     KilnEntity target = 0;
+    uint64_t session = 0;  // the character it raises (knowledge.cpp session_of; 0: not known)
     uint32_t flags = 0, per_step = kDefaultPerStep, queue_below = 0;
     std::vector<KilnKnowledgeEntry> entries;
     uint32_t cursor = 0;  // the next entry
@@ -248,13 +249,14 @@ public:
     }
 
     // A new catch-up (WAITING): BUFFER_TOO_SMALL with kMaxLive live ones.
-    KilnResult add(KilnOwner owner, const KilnKnowledgeCatchUpRequest* r, uint64_t step, uint64_t* out_id) {
+    KilnResult add(KilnOwner owner, const KilnKnowledgeCatchUpRequest* r, uint64_t step, uint64_t* out_id, uint64_t session = 0) {
         if (const KilnResult rc = check(r); rc != KILN_OK) return rc;
         if (live_.size() >= kMaxLive) return KILN_ERR_BUFFER_TOO_SMALL;
         auto c = std::make_unique<CatchUp>();
         c->id = next_++;
         c->owner = owner;
         c->target = r->target;
+        c->session = session;
         c->flags = r->flags;
         c->per_step = r->per_step ? r->per_step : kDefaultPerStep;
         c->queue_below = r->queue_below;

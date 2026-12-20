@@ -55,7 +55,7 @@ async Task Reward(Player p)
 | Member | Threads | Notes |
 |---|---|---|
 | `Progression.Available`, `Status` | any | what works on this build (`Levels`, `Skills`, `SkillKnowledge`, `ExperienceEvents`, `Program`, since 0.2.0-dev.32.13 `ExperienceGains`), counters, `Reason` |
-| `Progression.Get(EntityId)` / `player.Progression.Read()` | tick thread: live; elsewhere: the snapshot taken every 8 steps (`IsSnapshot`) | `ProgressionSnapshot`: `Level`, `LevelCap`, `Experience`, `ExperienceNeeded`, `ExperiencePending`, `SkillPoints` (unspent), `SkillPointsTotal/Spent/FromLevel/FromKnowledge/PerLevel`, `UnlockedNodes`, `GivableSkillPoints`, `AtLevelCap`, `OverBudget`; null for a player not in game |
+| `Progression.Get(EntityId)` / `player.Progression.Read()` | tick thread: live; elsewhere: the snapshot taken every 8 steps (`IsSnapshot`) | `ProgressionSnapshot`: `Level`, `LevelCap`, `Experience`, `ExperienceNeeded`, `ExperiencePending`, `SkillPoints` (unspent), `SkillPointsTotal/Spent/FromLevel/FromKnowledge/PerLevel`, `UnlockedNodes`, `GivableSkillPoints`, `AtLevelCap`, `OverBudget`; null for a player not in game, and in the snapshot until the character was sampled for the first time |
 | `player.Progression.Level`, `Experience`, `ExperienceNeeded`, `SkillPoints`, `UnlockedNodes` | as `Read()` | shortcuts |
 | `SetLevel(level)` | any (completes on the tick thread) | 1..cap (clamped, `Reason` says so). As the game's admin command: experience 0, granted 0; needed as for a level reached by playing |
 | `AddExperience(amount, source)` | any | granted += amount like a quest reward, `XPGainedEvent` to the client (source shown there). One level-up per step: big amounts settle over several steps |
@@ -76,6 +76,12 @@ in the next server-world step and the task completes two steps later (~80 ms) wi
 reasons (player left, cap, unknown or unlinked node, nothing left to give) come back as `Ok = false`, never as an
 exception. Arguments out of range throw `ArgumentException`; an unavailable part completes with `Status
 "unavailable"`.
+
+A request belongs to the character that plays the entity when it is made. If that player leaves first, it completes with
+`Ok = false` ("the player left before the change"), also when another character gets the same entity right after. If the
+player leaves or the world closes after the game made the change, the result stays `Ok`; what nobody could read any more is
+missing: `After` is null, and `Reason` says so unless it already says something about the change (a level set to the cap, for
+example).
 
 ### Unlock's price
 Since 0.2.0-dev.32.11 (owner 12-02: "the way the game does") `Progression.Unlock` without force, the admin `skill_unlock`
@@ -274,3 +280,6 @@ and experience as kiln.progression requests, skill points read-only, nodes and k
 unlocks and grants are its layer, put back at its removal), Kiln's per-player rules, and the character's creature values as
 aliases of creatureState (one stack). submit keeps its behaviour and tells the Gate once the game ran a request: SetLevel and
 SetExperience are the caller's ONCE values, the other operations its noted actions. Keys: Kiln.Gate's `PlayerKeys.Of(PlayerRef)`; Kiln.Gate's statics are `CharacterState.<Field>` (Kiln.Players' `PlayerState` enum keeps its name).
+The binder's answers carry only values that were read: a `level` or `experience` write the game made just before the
+character left or the world closed is `APPLIED` with no value after it (never `CLAMPED` to a value nobody read), and an
+action's receipt then leaves out what was not read (`addExperience` without `level` and `experience`).

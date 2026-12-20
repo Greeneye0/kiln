@@ -162,6 +162,8 @@ applied in the next server-world step inside the game's knowledge update, comple
 (~40-80 ms; while the world loads, at its first knowledge update). Game reasons (player left, already set: `Changed` false) come back in the result; unknown ids, missing
 flags, query names and bad arguments throw. Requests still queued when the world stops complete with an unavailable
 result; new submissions after the stop are refused as unavailable rather than left waiting in the queue.
+A request and a catch-up belong to the character that plays the entity when they are made: if it leaves first, they end with
+"player left", also when another character gets the same entity right after.
 
 ### The journal on a joined client (since 0.2.0-dev.33.17, experimental)
 Everything above reads the server world, so it works on a dedicated server or the host. A client that joined someone
