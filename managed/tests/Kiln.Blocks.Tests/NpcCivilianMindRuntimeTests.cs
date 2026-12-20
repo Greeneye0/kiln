@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: MIT
+// The mind of a villager without a combat body at run time (VillagerMinds.Civilian.cs) against the fake game of VillagerMindRuntimeTests:
+// his values and side for as long as his mind has him, and a brain of the mod's whenever nothing before it wants him.
+using Xunit;
+
+namespace Kiln.BlockTests;
+
+public sealed partial class VillagerMindRuntimeTests
+{
+    private static VillagerMind Civilian(PartRef<AIBlock>? ai = null, bool brain = false) =>
+        ((NpcHandle)Compiler.Lower(new ModBlocks("village", 1) { ManifestClients = "mod" }, "tobin", new NpcBlock
+        {
+            Name = "Tobin", Body = Bodies.Fisher, AI = ai, Behaviour = brain ? (PartRef<BehaviourBlock>)new BehaviourBlock { Brain = () => new Idle() } : null,
+        }).Handle).Mind!;
+
+    private VillagerMind Lives(VillagerMind m, EntityId e)
+    {
+        _game.Villagers[m.Clone] = e;  // and no combat body
+        VillagerMinds.Register(m.Mod, m.Key, m);
+        return m;
+    }
+
+    private string[] Took()
+    {
+        var calls = _game.Calls.ToArray();
+        _game.Calls.Clear();
+        return calls;
+    }
+
+    [Fact]
+    public void A_civilians_values_and_side_go_on_at_once_and_stay_until_his_mind_goes()
+    {
+        var m = Lives(Civilian(AIs.Still with { Faction = Faction.PlayerAlly }), Him);
+        Steps(1);
+        Assert.Equal(["civilian 40 PlayerAlly " + string.Join(",", m.Values.Select(x => $"{x.Key}={x.Value}"))], Took());
+        Steps(100);
+        Fight(Him, VillagerCombatMode.Fighting);  // not his mind's matter
+        Steps(100);
+        Assert.Empty(_game.Calls);
+        Assert.Empty(_game.Logs);                 // no word of a combat body
+        VillagerMinds.Register(m.Mod, m.Key, null);
+        Steps(1);
+        Assert.Equal(["clear 40"], Took());
+        // another body: again
+        Lives(m, Him);
+        Steps(1);
+        Took();
+        _game.Life++;
+        Steps(1);
+        Assert.Single(Took(), c => c.StartsWith("civilian 40", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_roaming_range_saved_with_him_goes_before_the_blocks_and_the_log_says_so_once()
+    {
+        _game.Saved = 7.5;
+        Lives(Civilian(new AIBlock { Roam = new RoamBlock { FromHome = 25 } }), Him);
+        Steps(100);
+        var line = Assert.Single(_game.Logs);
+        Assert.Contains("ai.roam.fromHome (25 m)", line);
+        Assert.Contains("a roaming range of 7.5 m is saved with him", line);
+        // a block that asks for no range, then one that does on a villager with none saved: nothing to say
+        Lives(Civilian(AIs.Still), Again);
+        Steps(2);
+        _game.Saved = null;
+        Lives(Civilian(new AIBlock { Roam = new RoamBlock { FromHome = 25 } }), Him);
+        Steps(2);
+        Assert.Single(_game.Logs);
+    }
+
+    [Fact]
+    public void A_mind_with_nothing_to_say_touches_nothing()
+    {
+        Lives(Civilian(new AIBlock { Fights = false }), Him);
+        Steps(60);
+        Assert.Empty(_game.Calls);
+    }
+
+    [Fact]
+    public void His_brain_drives_him_whenever_he_is_its_and_a_new_one_starts_each_time()
+    {
+        Lives(Civilian(brain: true), Him);
+        Steps(3);
+        Assert.Equal(["hold 40"], Took());  // his worker is not at rest yet
+        _game.Has = true;
+        Steps(1);
+        Assert.Equal(["brain+ 40"], Took());
+        var first = _game.BrainCurrent!;
+        Assert.True(first());
+        Steps(50);
+        Assert.Empty(_game.Calls);
+        // a command, a Follow, a fight, a routine: the first step he is another's, and in that step already the brain may do nothing
+        _game.Has = false;
+        Assert.False(first());
+        Steps(1);
+        Assert.Equal(["brain- 40"], Took());
+        Steps(1);
+        _game.Has = true;
+        Steps(1);
+        Assert.Contains("brain+ 40", Took());
+        Assert.False(first());              // the control of the one before
+        Assert.True(_game.BrainCurrent!());
+    }
+
+    [Fact]
+    public void His_hold_is_asked_for_again_while_he_is_not_the_brains()
+    {
+        Lives(Civilian(brain: true), Him);
+        Steps(10);
+        Assert.Equal(["hold 40"], Took());
+        _game.NowMs += VillagerMinds.AskMs;
+        Steps(10);
+        Assert.Equal(["hold 40"], Took());  // the same hold: nothing changes, and one the world dropped is back
+    }
+
+    [Fact]
+    public void Without_a_lease_he_goes_on_with_his_day_and_the_brain_is_tried_again()
+    {
+        Lives(Civilian(brain: true), Him);
+        _game.Has = true;
+        _game.Lease = false;
+        Steps(2);
+        Assert.Equal(["hold 40", "brain+ 40", "brain- 40", "free 40"], Took());
+        Steps(100);
+        _game.NowMs += VillagerMinds.RetryMs - 1;
+        Steps(100);
+        Assert.Empty(_game.Calls);
+        _game.NowMs++;
+        _game.Lease = true;
+        Steps(2);
+        Assert.Equal(["hold 40", "brain+ 40"], Took());
+        var control = _game.BrainCurrent!;
+        Assert.True(control());
+        _game.Lease = false;                // it fails while he is driven
+        Steps(1);
+        Assert.Equal(["brain- 40", "free 40"], Took());
+        Assert.False(control());            // it is over for that brain, though nothing else wants him
+        _game.NowMs += VillagerMinds.RetryMs;
+        Steps(2);
+        Assert.Equal(["hold 40", "brain+ 40", "brain- 40", "free 40"], Took());
+        Assert.Single(_game.Logs);
+        Assert.Contains("goes on with his day", _game.Logs[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_brain_that_throws_is_not_started_again_on_him()
+    {
+        var m = Lives(Civilian(brain: true), Him);
+        _game.Has = true;
+        Steps(2);
+        Took();
+        _game.Threw!();
+        _game.Lease = false;                // NpcRuntime let him go
+        _game.NowMs += 60_000;
+        Steps(200);
+        Assert.Equal(["brain- 40", "free 40"], Took());
+        _game.Lease = true;
+        VillagerMinds.Register(m.Mod, m.Key, Civilian(brain: true));  // its mod defined him anew
+        Steps(2);
+        Assert.Contains("brain+ 40", Took());
+        // one that cannot even be made
+        _game.Starting = () => _game.Threw!();
+        _game.Life++;
+        Steps(2);
+        Assert.Equal(["brain- 40", "free 40", "hold 40", "brain+ 40", "brain- 40", "free 40"], Took());
+        _game.NowMs += 60_000;
+        Steps(200);
+        Assert.Empty(_game.Calls);
+    }
+
+    [Fact]
+    public void A_build_that_cannot_rest_his_worker_is_named_once_and_his_values_stay()
+    {
+        Lives(Civilian(AIs.Still, brain: true), Him);
+        _game.HoldWhy = "routines.rest_worker is off";
+        for (var i = 0; i < 20; i++)
+        {
+            _game.NowMs += VillagerMinds.AskMs;
+            Steps(1);
+        }
+        Assert.DoesNotContain(_game.Calls, c => c.StartsWith("brain", StringComparison.Ordinal));
+        Assert.Single(_game.Calls, c => c.StartsWith("civilian", StringComparison.Ordinal));
+        Assert.Contains("routines.rest_worker is off", Assert.Single(_game.Logs), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void His_brain_and_his_hold_go_with_his_mind_his_body_and_his_world()
+    {
+        _game.Has = true;
+        var m = Lives(Civilian(AIs.Still, brain: true), Him);
+        Steps(2);
+        Took();
+        _game.Dead.Add(m.Mod);              // the mod unloads
+        Steps(1);
+        Assert.Equal(["brain- 40", "free 40", "clear 40"], Took());
+
+        _game.Dead.Clear();
+        Lives(m, Him);
+        Steps(2);
+        Took();
+        _game.Gone.Add(Him);                // he is gone: nothing of his is written to the id
+        _game.Villagers.Clear();
+        Steps(1);
+        Assert.Equal(["brain- 40", "free 40"], Took());
+
+        _game.Gone.Clear();
+        _game.Villagers[m.Clone] = Him;
+        Steps(2);
+        Took();
+        _game.Session++;                    // the next world: the holds of the last went with it, and the id is another's now
+        _game.Villagers[m.Clone] = Again;
+        Steps(1);
+        Assert.Equal("brain- 40", _game.Calls[0]);
+        Assert.DoesNotContain("free 40", Took());
+    }
+
+    private sealed partial class FakeGame
+    {
+        public bool Has, Lease = true;
+        public double? Saved;
+        public string? HoldWhy;
+        public Action? Threw;
+
+        public Villager? Of(EntityId e) => Exists(e) ? new Villager(e, 7) : null;
+        public void ApplyCivilian(VillagerMind m, EntityId e) =>
+            Calls.Add($"civilian {e.Value} {m.Faction?.ToString() ?? "-"} {string.Join(",", m.Values.Select(x => $"{x.Key}={x.Value}"))}");
+        public double? SavedRange(EntityId e) => Saved;
+        public string? Hold(VillagerMind m, Villager v)
+        {
+            if (HoldWhy == null) Calls.Add($"hold {v.Entity.Value}");
+            return HoldWhy;
+        }
+        public void EndHold(Villager v) => Calls.Add($"free {v.Entity.Value}");
+        public bool BrainHas(EntityId e) => Has;
+        public bool Drive(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody, Action threw)
+        {
+            Threw = threw;
+            StartBrain(m, e, current, sameBody);
+            return Lease;
+        }
+        public bool Drives(VillagerMind m, EntityId e) => Lease;
+    }
+}

@@ -449,7 +449,11 @@ internal sealed partial class VillagerHolds
     /// (the layer written last is the one the game reads), or is made now when the new ranges no longer reach the spot.</summary>
     public void RangesChanged(EntityId e)
     {
-        if (_held.TryGetValue(e, out var h) && h.Session == Session() && h.Spot is { } s) Reach(s);
+        if (_held.TryGetValue(e, out var h) && h.Session == Session())
+        {
+            if (h.Spot is { } s) Reach(s);
+            if (h.Brain is { } b) b.NextMs = 0;  // at the next pump
+        }
         Villagers.Walks.RangesChanged(e);
     }
 

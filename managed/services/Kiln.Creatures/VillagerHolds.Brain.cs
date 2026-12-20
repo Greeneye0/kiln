@@ -49,6 +49,8 @@ internal sealed partial class VillagerHolds
     {
         Game.AssertTickThread();
         if (BrainOff() is { } why) return why;
+        // the entity id was another villager's, whose brain nobody ended yet
+        if (_held.TryGetValue(v.Entity, out var was) && was.NpcId != v.NpcId) Drop(v.Entity, ForBrain);
         Retain(v.Entity, v.NpcId, ForBrain);
         var h = _held[v.Entity];
         if (h.Reasons == ForBrain && !h.Native)
@@ -62,7 +64,10 @@ internal sealed partial class VillagerHolds
         return null;
     }
 
-    public void EndBrain(EntityId e) => Drop(e, ForBrain);
+    public void EndBrain(Villager v)
+    {
+        if (_held.TryGetValue(v.Entity, out var h) && h.NpcId == v.NpcId) Drop(v.Entity, ForBrain);
+    }
 
     /// <summary>The brain may act on him in this step: nothing before it holds him, his worker rests, and no command of Kiln's is on its
     /// way to it. Ask in every step; the answer is never kept.</summary>

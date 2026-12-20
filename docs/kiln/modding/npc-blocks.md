@@ -397,12 +397,71 @@ has a combat body inherits it once. Omit `combat` in that case or choose the sam
 
 ### AI and behaviour for a villager
 
-A villager has [two brains](../services/villager-combat.md#the-two-brains). His villager worker runs his day: talk,
+`ai` and `behaviour` work on every villager. What they can do depends on `combat`:
+
+| | Without `combat` | With `combat` |
+| --- | --- | --- |
+| `ai` | His side, how far he wanders, whether he walks about or goes to places of work, and any field of his own components | All of it, as on a creature, for the time he fights. The exceptions are listed below |
+| `behaviour` | A brain of yours drives him whenever nothing else wants him | A brain, attacks, rules, phases and an attack picker, while he fights |
+| A field that needs a fighter | An error that names the field and says to add `combat` | Works |
+
+His day, dialogue, wares, roster entry, summoning, inventory and saves are unchanged either way, and so is the npc file
+the game's start-up build reads. Only the server runs `ai` and `behaviour`.
+
+#### Without combat
+
+```json
+"mara": {
+  "name": "Mara", "body": "villager",
+  "ai": { "roam": { "fromHome": 25 } },
+  "behaviour": { "brain": "mara-greeter" }
+}
+```
+
+```csharp
+Blocks.Brain("mara-greeter", () => new Greeter());
+Blocks.Define("mara", new NpcBlock
+{
+    Name = "Mara", Body = Bodies.Villager,
+    AI = new AIBlock { Roam = new RoamBlock { FromHome = 25 } },
+    Behaviour = new BehaviourBlock { BrainName = "mara-greeter" },
+});
+```
+
+| Setting | What he does |
+| --- | --- |
+| `ai.faction` | His side, all the time. |
+| `ai.roam.fromHome` | How far from home he wanders, in metres. 0: he doesn't wander. A range that is saved with him goes before it: one a player chose for him in the game, or the `wanderRadius` of `NpcCopies.Spawn`. kiln.log says so. |
+| `ai.moves: false` | He stands where he is: no wandering, no walks to a place of work or a seat. He still goes to bed, steps out of water, answers a neighbour's call for a chat, goes where a command or a routine sends him, and walks home after a talk. |
+| `ai.enable`, `ai.disable` | `Roaming` (wandering), `Interact` (walks to places of work) and `Move` (both, and seats). |
+| `ai.like: "still"` | The same as `moves: false`. |
+| `ai.tune` | Any field of a component he has, with the component's name: `"ActiveNpcState.decisionSetup.sitWeight": "9"`. A field he doesn't have, or a value it doesn't take, is named in kiln.log and stays as his body has it. Don't set `ActiveNpcState.roamingSetup.maxRadiusFromSpawn` to 0: the game then drops every walk of his at once, a `GoTo` too. |
+| `behaviour.brain` | Your brain drives him: it moves, turns and poses him through `NpcControl`. |
+| `behaviour.perception`, `ai.sight` | How that brain sees (`NpcControl.Seen`). Without a brain they are an error, since his own brain looks for no one. |
+
+**When the brain has him.** Everything else goes first: a talk with a player, a command (`GoTo`, `Teleport`, a player's
+summon), `Follow`, `Stay`, `HoldAt`, `WalkTo`, and a [fight order](../services/villager-combat.md) if his body can fight.
+The brain stops (`Stop`) when one of them starts, and a new one starts (`Start`) when it is over. So keep what it has to remember
+outside the brain. A routine never lets go of him, so a brain together with `routine` is an error.
+
+- While the brain drives him, his own day rests. He doesn't work, sit, go to bed, avoid water or step aside for a player who
+  builds, unless your brain does it.
+- A villager no player has been near since the world loaded is not started by the game yet. His brain starts once a player
+  comes near.
+- When the brain's mod unloads, when the brain throws, or when the server can't give it his movement, he goes on with his day.
+  kiln.log says why. A brain that threw is not started on him again until the NPC is defined again or the world loads again.
+- `NpcControl.Attack` is always false and `NpcControl.Effect` throws: attacks and the effects of rules need `combat`. To run an effect
+  from his place, call `Abilities.RunImpact`.
+
+None of this has been watched in a running game yet. It follows from the game's code and data
+([evidence](../../re/villager-combat.md#17-a-villager-without-a-combat-body-what-his-own-brain-reads-static)).
+
+#### With combat
+
+A villager who can fight has [two brains](../services/villager-combat.md#the-two-brains). His villager worker runs his day: talk,
 work, sleep, his `routine` and the way home. The enemy brain of his combat body runs only while a mod's
-[order](../services/villager-combat.md) makes him fight. On an `NpcBlock` with `combat`, `ai` and `behaviour` tune that
-second brain as they tune a creature's. His day, dialogue, wares, roster entry, summoning, inventory and saves are
-unchanged, and so is the npc file the game's start-up build reads. Without `combat` they are an error by field (`ai`,
-`behaviour`). A clone that inherits its original's combat body names it with `combat` and the same brain.
+[order](../services/villager-combat.md) makes him fight. With `combat`, `ai` and `behaviour` tune that
+second brain as they tune a creature's. A clone that inherits its original's combat body names it with `combat` and the same brain.
 
 ```json
 "tobin": {

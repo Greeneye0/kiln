@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// A villager's fighting mind at run time (NpcBlock.AI and NpcBlock.Behaviour, lowered in NpcCompiler.Villager.cs). The server world's tick
+// A villager's mind at run time (NpcBlock.AI and NpcBlock.Behaviour). Here: which villager it is for, and the fighting mind of one with a
+// combat body (NpcCompiler.Villager.cs); the mind of one without: VillagerMinds.Civilian.cs. The server world's tick
 // thread only (a dedicated server's, or the world a client hosts). For each NPC block with one, the villager of its clone template:
 //   at once                  his mind's AI values and feature switches go on once per villager, as layers of the NPC's own owner
 //                            ("blocks:<mod>:npc:<key>"). A field a fight order also writes (VillagerMind.OrderPaths: guard distances, post
@@ -24,12 +25,17 @@ namespace Kiln;
 /// <summary>An attack a villager's mind can name: a game sequence, and when it may be chosen.</summary>
 internal sealed record VillagerMindAttack(Guid Sequence, double Range, double? MinRange, double? Cooldown, double? Chance);
 
-/// <summary>A villager's fighting mind as NpcCompiler lowered it.</summary>
+/// <summary>A villager's mind as NpcCompiler lowered it.</summary>
 internal sealed class VillagerMind
 {
     public required string Mod;
     public required string Name;
     public required string Key;
+    /// <summary>He has no combat body: the mind is for the one brain he has, the villagers' worker (NpcCompiler.Civilian.cs;
+    /// VillagerMinds.Civilian.cs runs it).</summary>
+    public bool Civilian;
+    /// <summary>A civilian's roaming range when the block gives one: the game's way home must leave him that far.</summary>
+    public double? Wanders;
     /// <summary>His clone template: the world has at most one villager of it.</summary>
     public required Guid Clone;
     /// <summary>What his brain and his layers run with (the NPC's own owner, context, sight, faction, perception, attack sequences).</summary>
@@ -85,6 +91,8 @@ internal interface IVillagerMindGame
     bool Alive(VillagerMind m);
     /// <summary>The villager of a clone template now; None when the world has none.</summary>
     EntityId Find(Guid clone);
+    /// <summary>The villager an entity is now; null when it is none.</summary>
+    Villager? Of(EntityId e);
     bool Exists(EntityId e);
     /// <summary>His combat body is in this start (villagers.combat.body): his enemy brain is there to tune.</summary>
     bool HasBody(EntityId e);
@@ -105,6 +113,20 @@ internal interface IVillagerMindGame
     void DropOwn(VillagerMind m, EntityId e, bool sameWorld);
     void StartBrain(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody);
     void StopBrain(VillagerMind m, EntityId e);
+    /// <summary>A civilian's values as his own layers, his side, and room for his roaming range.</summary>
+    void ApplyCivilian(VillagerMind m, EntityId e);
+    /// <summary>The roaming range saved with him, which the game takes before his template's: a player chose it, or a mod placed him with
+    /// it. Null when there is none.</summary>
+    double? SavedRange(EntityId e);
+    /// <summary>His worker is to rest whenever nothing before the brain wants him (VillagerHolds.StartBrain). Null, or why not.</summary>
+    string? Hold(VillagerMind m, Villager v);
+    void EndHold(Villager v);
+    /// <summary>The brain may act on him in this step (VillagerHolds.BrainHas).</summary>
+    bool BrainHas(EntityId e);
+    /// <summary>Starts the block's brain on a civilian; <paramref name="threw"/> is called once if it throws. False: it did not start.</summary>
+    bool Drive(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody, Action threw);
+    /// <summary>The block's brain still has him (its lease has not ended).</summary>
+    bool Drives(VillagerMind m, EntityId e);
     /// <summary>His npcai row and sense filter (AiRuntime), for this incarnation.</summary>
     bool Track(VillagerMind m, EntityId e, Func<bool> current);
     void Untrack(VillagerMind m, EntityId e, bool sameWorld);
@@ -117,7 +139,7 @@ internal interface IVillagerMindGame
     void Log(LogLevel level, string text);
 }
 
-internal static class VillagerMinds
+internal static partial class VillagerMinds
 {
     // kiln-game-value: not a game value: how often (in steps) the world is searched for a mind's villager, and his fight order read
     internal const ulong FindEvery = 24, FightEvery = 6;
@@ -133,6 +155,7 @@ internal static class VillagerMinds
         public EntityId PickedTarget;
         public object? Generation, PickedFor, Obsolete;
         public bool Applied, HeldOn, Tracked, Driven, Preferred, Owned;
+        public Civil? Civil;  // a civilian's brain (VillagerMinds.Civilian.cs)
         public long NextPick, PickedUntil, LastStart = long.MinValue;
         public string? Picked;
         public readonly HashSet<string> Warned = new(StringComparer.Ordinal);
@@ -230,7 +253,7 @@ internal static class VillagerMinds
         l.Incarnation != 0 && Game.Incarnation(e) == l.Incarnation;
 
     private static bool Current(Live l, EntityId e) =>
-        Registered(l) && Game.Alive(l.Mind) && SameBody(l, e) && Game.HasBody(e);
+        Registered(l) && Game.Alive(l.Mind) && SameBody(l, e) && (l.Mind.Civilian || Game.HasBody(e));
 
     // WalkView supplies the actual order generation, even for a Fight reusing the very same order object.
     // Mode alone also includes the interval where the worker is still waking up.
@@ -267,6 +290,11 @@ internal static class VillagerMinds
             }
         }
         var v = l.Villager;
+        if (m.Civilian)
+        {
+            if (!v.IsNone) StepCivilian(l, v, now);
+            return;
+        }
         if (v.IsNone || step % FightEvery != 0 && l.Generation == null && l.Applied) return;
         if (!Game.HasBody(v))
         {
@@ -381,6 +409,7 @@ internal static class VillagerMinds
         l.Generation = null;
         if (l.Tracked) Game.Untrack(l.Mind, v, l.Session == Game.Session);
         if (l.Driven) Game.StopBrain(l.Mind, v);
+        EndCivilian(l);
         if (l.Owned) Game.DropOwn(l.Mind, v, SameBody(l, v));  // his order's arsenal without them first, then they go
         if (SameBody(l, v) && (l.Applied || l.Tracked)) Game.Clear(l.Mind, v);
         Reset(l);
@@ -400,6 +429,7 @@ internal static class VillagerMinds
         l.Incarnation = 0;
         l.Applied = l.HeldOn = l.Driven = l.Preferred = l.Tracked = l.Owned = false;
         l.HeldDone.Clear();
+        l.Civil = null;
         l.LastStart = long.MinValue;  // a cooldown is his body's: a new body starts without one
         ResetPick(l);
     }
@@ -434,7 +464,7 @@ internal static class VillagerMinds
         try { run(); }
         catch (Exception x) when (x is ArgumentException or InvalidOperationException or NotSupportedException or KeyNotFoundException or KilnUnavailableException)
         {
-            Warn(l, what + x.GetType().Name, LogLevel.Error, $"blocks: {l.Mind.Mod}: npc {l.Mind.Name}: his fighting mind could not {what} on {l.Villager}: {x.Message}");
+            Warn(l, what + x.GetType().Name, LogLevel.Error, $"blocks: {l.Mind.Mod}: npc {l.Mind.Name}: his mind could not {what} on {l.Villager}: {x.Message}");
         }
     }
 
@@ -541,7 +571,7 @@ internal static class VillagerMinds
 }
 
 /// <summary>The game behind <see cref="VillagerMinds"/>.</summary>
-internal sealed class GameVillagerMinds : IVillagerMindGame
+internal sealed partial class GameVillagerMinds : IVillagerMindGame
 {
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
@@ -557,6 +587,7 @@ internal sealed class GameVillagerMinds : IVillagerMindGame
         (m.Definition != null || Mods.IsLoaded(m.Mod) && (m.Instance == null || ReferenceEquals(Mods.Get(m.Mod)?.Info, m.Instance)));
 
     public EntityId Find(Guid clone) => Villagers.Find(clone)?.Entity ?? default;
+    public Villager? Of(EntityId e) => Villagers.Of(e);
     public bool Exists(EntityId e) => World.Exists(e);
     public bool HasBody(EntityId e) => Villagers.Of(e) is { } v && VillagerCombat.Fights.CanFight(v);
     public VillagerWalks.Fight? Fight(EntityId e)
@@ -593,7 +624,11 @@ internal sealed class GameVillagerMinds : IVillagerMindGame
 
     public void PreferTarget(VillagerMind m, EntityId e, EntityId target, double seconds) => Of(m, e).PreferTarget(target, seconds);
     public void ReleaseTarget(VillagerMind m, EntityId e) => Of(m, e).ReleaseTarget();
-    public void Clear(VillagerMind m, EntityId e) => Of(m, e).Reset();
+    public void Clear(VillagerMind m, EntityId e)
+    {
+        Of(m, e).Reset();
+        if (m.Civilian) Villagers.RangesChanged(e);  // Kiln's own leash layer (Follow, Stay, HoldAt, a brain) is on top again if he needs it
+    }
     public void AddOwn(VillagerMind m, EntityId e, Func<bool> current) => VillagerArsenals.Bind(e, m.Own!, current);
     public void DropOwn(VillagerMind m, EntityId e, bool sameWorld) => VillagerArsenals.Unbind(e, m.Own!, sameWorld);
     public void StartBrain(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody) => NpcRuntime.Spawned(m.Info, e, current, sameBody);

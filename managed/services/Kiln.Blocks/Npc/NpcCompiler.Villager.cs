@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// NpcBlock.AI and NpcBlock.Behaviour (1.0): a villager's fighting mind. A villager has two brains (docs/kiln/services/villager-combat.md,
+// NpcBlock.AI and NpcBlock.Behaviour (1.0) on a villager with a combat body: his fighting mind (without one: NpcCompiler.Civilian.cs). He has two brains (docs/kiln/services/villager-combat.md,
 // "The two brains"): his villager worker, which runs his day (routine, work, sleep, talk, the way home) and which nothing here touches, and
 // the enemy brain his combat body (NpcCombat) gives him, which runs only while a mod's order makes him fight. These fields tune that second
 // brain as they tune a creature's: its AI values and feature switches as layers on his entity, his faction and a target picker while he
@@ -25,19 +25,13 @@ internal static partial class NpcCompiler
     // What a flee plays: the brains' own is a state of their creature's graph. His has Walk, as a body of a mod's own does (TemplateFields).
     private const string FleeMotion = "fleeSetup.fleeAnimation";
 
-    /// <summary>His fighting mind, or null when the block has neither <c>ai</c> nor <c>behaviour</c>.</summary>
+    /// <summary>His mind, or null when the block has neither <c>ai</c> nor <c>behaviour</c>.</summary>
     private static VillagerMind? VillagerMindOf(BlockContext ctx, Lowered low, string name, string key, NpcBlock n, string cloneName, Guid cloneGuid)
     {
         if (n.AI == null && n.Behaviour == null) return null;
-        if (n.Combat is not { } combat)
-            throw new BlockError(ctx.Block, n.AI != null ? "ai" : "behaviour",
-                "a villager's ai and behaviour tune the enemy brain his combat body gives him, which runs while a mod's order makes him fight: " +
-                "give him one (combat), or leave them out. His day, his walks and his place are his routine's (routine); a friendly fighter of " +
-                "your own is a creature block with ai.faction = PlayerAlly");
+        if (n.Combat is not { } combat) return CivilianMindOf(ctx, low, name, key, n, cloneName, cloneGuid);  // his one brain: NpcCompiler.Civilian.cs
         var mod = ctx.Mod.Id;
-        static ModContext? Context(string id) => ModContext.CurrentMod is { } current && current.Info.Id == id
-            ? current : Mods.Get(id)?.Info is { } info ? ModContext.FindLive(info) : null;
-        var live = Context(mod);
+        var live = ContextOf(mod);
         ModContext? targetContext = null, filterContext = null, attackContext = null, brainContext = null;
         // DefineNpc checked the brain is one of VillagerCombatBlock.Brains, each an AIs premade
         var brainAi = AIs.All.First(p => p.Key == combat.Brain.ToLowerInvariant());
@@ -53,7 +47,7 @@ internal static partial class NpcCompiler
         {
             var part = PartOf<AIBlock>(ctx, n.AI, null, name, "ai");
             ai = part.Block;
-            var source = Context(part.Mod);
+            var source = ContextOf(part.Mod);
             if (ai.PickTarget != null && ai.PickTargetName != null)
                 throw new BlockError(ctx.Block, "ai.pickTarget", "a target picker from code or by name, not both");
             if (ai.SenseFilterName is { } filterName && ai.SenseFilter == null)
@@ -106,7 +100,7 @@ internal static partial class NpcCompiler
         {
             var part = PartOf<BehaviourBlock>(ctx, n.Behaviour, null, name, "behaviour");
             bh = part.Block;
-            var source = Context(part.Mod);
+            var source = ContextOf(part.Mod);
             // An unqualified attack inside a library's behaviour is local to the library. CheckBehaviour
             // and the sequence map must resolve exactly the same part, even on a name collision.
             if (part.Mod != mod && bh.Attacks is { Count: > 0 } nested)

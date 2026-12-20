@@ -47,6 +47,8 @@ public sealed class NpcControl
     internal NpcCreature Block { get; }
     internal Func<bool>? VillagerCurrent { get; init; }
     internal Func<bool>? VillagerBody { get; init; }
+    /// <summary>The brain threw and drives him no more: only its mod can mend that, so it is not started again on him.</summary>
+    internal Action? VillagerThrew { get; init; }
     internal bool Started;
     private Creatures.OwnerKey _brainOwner;
     internal bool CanAct => VillagerCurrent == null || NpcRuntime.Drives(this) && VillagerCurrent();
@@ -413,6 +415,10 @@ internal sealed class NpcCreature
     public NpcPerceptionPolicy Perception = new();
     /// <summary>The mod instance that defined it: its brain's callbacks and its sight run as that mod.</summary>
     public ModContext? Context;
+    /// <summary>A villager without a combat body: no arsenal, so no rules and no attacks of his.</summary>
+    public bool NoRules;
+    /// <summary>Why a villager's movement lease was refused last; null once one was given.</summary>
+    public string? LeaseWhy;
     public Dictionary<string, uint> States = new(StringComparer.Ordinal);
     public GaitProfile? Gaits;
     public Dictionary<string, Guid> AttackSequences = new(StringComparer.Ordinal);
@@ -581,7 +587,10 @@ internal static class NpcRuntime
 
     internal static void RunEffect(NpcCreature c, string effect, EntityId by, EntityId on)
     {
-        if (!c.Effects.TryGetValue(effect, out var p)) throw new KeyNotFoundException($"creature {c.Name} has no effect \"{effect}\": name it in one of its rules");
+        if (!c.Effects.TryGetValue(effect, out var p))
+            throw new KeyNotFoundException(c.NoRules
+                ? $"npc {c.Name} has no effect \"{effect}\": a villager without a combat body has no rules to name one in. Run it with Abilities.RunImpact, or add combat and name it in a rule of his behaviour"
+                : $"creature {c.Name} has no effect \"{effect}\": name it in one of its rules");
         RunProgram(c, p.Program, p.On, by, on);
     }
 
@@ -622,7 +631,7 @@ internal static class NpcRuntime
     }
 
     /// <summary>A creature of a block appeared (spawned by the block, or found by the poll).</summary>
-    internal static void Spawned(NpcCreature c, EntityId e, Func<bool>? villagerCurrent = null, Func<bool>? villagerBody = null)
+    internal static void Spawned(NpcCreature c, EntityId e, Func<bool>? villagerCurrent = null, Func<bool>? villagerBody = null, Action? villagerThrew = null)
     {
         if (c.Brain == null) return;
         // a pet's body is Kiln.Pets': its brain runs only as a brain pet's (PetBrainHost.Start, under the pet's lease), never
@@ -638,12 +647,13 @@ internal static class NpcRuntime
         catch (Exception x)
         {
             BlocksBridge.Log(LogLevel.Error, $"blocks: creature {c.Name}: its brain could not be made: {x.Message}");
+            villagerThrew?.Invoke();
             return;
         }
         if (villagerCurrent != null && !villagerCurrent()) return; // the factory can change the order
         lock (Gate)
             if (Driven.ContainsKey(e.Value)) return; // the factory may have installed another controller
-        var ctl = new NpcControl(e, c) { VillagerCurrent = villagerCurrent, VillagerBody = villagerBody };
+        var ctl = new NpcControl(e, c) { VillagerCurrent = villagerCurrent, VillagerBody = villagerBody, VillagerThrew = villagerThrew };
         // The body's movement belongs to kiln.creature_control: a base lease (PetFollow) under Kiln.Blocks' own owner, for the mod
         // that defined the creature. The broker holds the game's AI off (perception included: the target pass checks the same
         // switch) and removes the SteeringAgent that overwrote every input write, so MoveTo walks; it gives both back when the
@@ -708,9 +718,12 @@ internal static class NpcRuntime
         else why = Capabilities.Is("creature_control") ? "kiln.creature_control is not loaded" : Capabilities.Why("creature_control");
         if (villagerCurrent != null && !NpcInput.Leases.ContainsKey(e.Value))
         {
-            BlocksBridge.Log(LogLevel.Warn, $"blocks: npc {c.Name}: movement lease refused for {e} ({why}), keeping the game in control");
+            // once for each reason: a civilian's brain is tried again every few seconds
+            if (c.LeaseWhy != why) BlocksBridge.Log(LogLevel.Warn, $"blocks: npc {c.Name}: movement lease refused for {e} ({why}), keeping the game in control");
+            c.LeaseWhy = why;
             return;
         }
+        c.LeaseWhy = null;
         if (why != null)
             try
             {
@@ -791,6 +804,7 @@ internal static class NpcRuntime
             {
                 BlocksBridge.Log(LogLevel.Error, $"blocks: creature {ctl.Name}: its brain threw, and is stopped for {ctl.Entity}: {x}");
                 Release(ctl, brain);
+                ctl.VillagerThrew?.Invoke();
             }
             finally { previous.Restore(); }
         }
@@ -867,6 +881,12 @@ internal static class NpcRuntime
                 return false;
         Release(d.Control, d.Brain);
         return true;
+    }
+
+    /// <summary>A brain of <paramref name="owner"/> drives <paramref name="e"/>, or waits for its lease.</summary>
+    internal static bool Driving(NpcCreature owner, EntityId e)
+    {
+        lock (Gate) return Driven.TryGetValue(e.Value, out var d) && ReferenceEquals(d.Control.Block, owner);
     }
 
     // ---- brain pets (PetMovementMode.Brain) ----

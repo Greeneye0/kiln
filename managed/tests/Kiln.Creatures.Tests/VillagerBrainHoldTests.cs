@@ -91,7 +91,7 @@ public sealed class VillagerBrainHoldTests : IDisposable
         Assert.True(r.H.BrainHas(E));
         Assert.False(r.H.IsHeld(E));  // Villager.IsHeld is HoldAt's and Follow's
         Assert.False(r.H.SkipsWorker(E));
-        r.H.EndBrain(E);
+        r.H.EndBrain(V);
         Assert.False(r.H.BrainHas(E));
         Assert.Null(r.Native);
         Assert.Equal(0, r.H.Count);
@@ -120,7 +120,7 @@ public sealed class VillagerBrainHoldTests : IDisposable
         Assert.True(r.H.BrainHas(E));
         // and the brain goes while the other stays
         r.H.Retain(E, Npc, other);
-        r.H.EndBrain(E);
+        r.H.EndBrain(V);
         Assert.Equal(flags, r.Native);
         r.H.Drop(E, other);
         Assert.Null(r.Native);
@@ -134,7 +134,7 @@ public sealed class VillagerBrainHoldTests : IDisposable
         q.H.Drop(E, other);
         Assert.Equal(Rest, q.Native);
         Assert.True(q.H.BrainHas(E));
-        q.H.EndBrain(E);
+        q.H.EndBrain(V);
         Assert.Null(q.Native);
     }
 
@@ -255,7 +255,7 @@ public sealed class VillagerBrainHoldTests : IDisposable
         r.H.Retain(E, Npc, VillagerHolds.ForSpot);
         r.H.Drop(E, VillagerHolds.ForSpot);
         Assert.Equal(["brain 256", "brain 512"], r.Log);
-        r.H.EndBrain(E);
+        r.H.EndBrain(V);
         Assert.Equal("release", r.Log[^1]);
         Assert.Contains("brain narrow", r.Log);
         // refused: said once, and he is still the brain's

@@ -405,11 +405,11 @@
       "writes": [
         {
           "what": "villagers held at a place through kiln.routines (routines.decisions)",
-          "at": "managed/services/Kiln.Creatures/VillagerHolds.cs:107-109"
+          "at": "managed/services/Kiln.Creatures/VillagerHolds.cs:109-111"
         }
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerHolds.cs:107-109"
+        "managed/services/Kiln.Creatures/VillagerHolds.cs:109-111"
       ],
       "confidence": "checked"
     },

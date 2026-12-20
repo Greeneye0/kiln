@@ -230,18 +230,6 @@ public sealed class NpcVillagerMindTests : IDisposable
     // ---- what is refused, by field ----
 
     [Fact]
-    public void Without_a_combat_body_there_is_no_mind_to_tune()
-    {
-        var ai = Refused(Tobin(new AIBlock { Sight = 25 }, fights: false));
-        Assert.Equal("ai", ai.Field);
-        Assert.Contains("combat", ai.Problem, StringComparison.Ordinal);
-        Assert.Contains("routine", ai.Problem, StringComparison.Ordinal);
-        var bh = Refused(Tobin(behaviour: new BehaviourBlock { BrainName = "x" }, fights: false));
-        Assert.Equal("behaviour", bh.Field);
-        Assert.Contains("combat", bh.Problem, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void An_ai_of_another_creature_than_his_brain_is_refused()
     {
         var e = Refused(Tobin(AIs.Vukah));
@@ -504,7 +492,7 @@ public sealed class NpcVillagerMindTests : IDisposable
 
 /// <summary>A villager's fighting mind at run time (VillagerMinds) against a fake game: when his layers go on and off, his brain, faction and
 /// target picker while he fights, a new incarnation, the mod's unload, a stopped world, and the attack picker.</summary>
-public sealed class VillagerMindRuntimeTests : IDisposable
+public sealed partial class VillagerMindRuntimeTests : IDisposable
 {
     private readonly NpcFixtureScope _npc = new();
     private readonly IVillagerMindGame _real = VillagerMinds.Game;
@@ -1263,7 +1251,7 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         public override void Stop(NpcControl npc) => Stops++;
     }
 
-    private sealed class FakeGame : IVillagerMindGame
+    private sealed partial class FakeGame : IVillagerMindGame
     {
         public bool ServerNow { get; set; } = true;
         public bool WorldGone { get; set; }

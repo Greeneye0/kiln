@@ -174,6 +174,29 @@ read with `tools/kfc`. A state's id is the FNV-1a of its GUID. The merge copies 
   arsenal's enable and disable actions move the bit between the two masks (`0x121e71`, `0x121259`) [static].
 - None of these motions has been seen live on a villager.
 
+### 1.7 A villager without a combat body: what his own brain reads [static]
+Server 27410843 (`8fbc801b…`) and its game data. Nothing in this section was run in a game.
+
+- His worker (`npc_active_behavior`) reads `ActiveNpcState`, `NpcState`, `PathWalker` and `MovementColliderConfig`, each through his own
+  template slot, so a per-entity value counts. It has no senses, target, health, arsenal or flight.
+- DecideTask (`0x1ff3c0`) takes what is asked of him first: scripted flags, sleep, a pending target. Then comes the weighted draw
+  (`0x1ff460`-`0x1ff4fb`, picker `0x4a260`) over `decisionSetup`: idle 2, inspect 6, sit 3, roam 1 on all 58 villager templates [data]. The
+  action he did last counts 0. With every weight at 0 the picker answers error 0x16 and he stays in DecideTask, standing; commands, sleep,
+  talks and water still come first. A neighbour's call is taken only in Idle or Roam.
+- `roamingSetup` (shortest distance from where he is, farthest from his spawn place): (2, 10) on 31 templates, (4, 30) on 17, (4, 10) on 8,
+  (1.5, 10) and (5, 30) on one each [data].
+- The Roam state (`0x200f60`) uses the range saved on him (`ActiveNpcStateSaved` +0x10, when the flag at +0xc is set), else his template's.
+  The server writes that range from a player's input: `0x1feb15` sets the flag and `0x1feb50` the value, taken from
+  `ClientPlayerInputData.npcInputAction.roamingRange` (+0x1c0) when its `targetNpc` (+0x1bc) is the id of this villager (`0x1feade`). Besides
+  it only the reader of saved worlds (`0x717420`, `0x6e41a0`) writes both. The roster's `NpcResource.npcRoamingRange` is not copied into
+  them there.
+  **A range of 0 ends the state at once** (`0x20108a` to FinishState `0x1fb250`). A GoTo is a Roam too, so with a range of 0 it ends as well.
+  After a talk the game puts him in Roam by itself.
+- `Faction` is on all 58 templates (`Player`) and is read on others by `impact_simulation`, `movement_collider`, `friend_sensor`, `flee_sensor`
+  and `player_target_selector` [data] [static].
+- A mod's brain needs no enemy brain: Kiln's movement lease works on any body with the input components. Both it and the worker write the same
+  movement, so the worker rests meanwhile ([routines.md](../kiln/services/routines.md)).
+
 ### 1.8 The chase leash [static] [data]
 Server 27410843 and client 27410447. Nothing in this section was run in a game.
 
@@ -191,6 +214,16 @@ Server 27410843 and client 27410447. Nothing in this section was run in a game.
   layers back at the first Pre after that step.
 - The game's own use [data]: 544 of 552 enemy templates have `homeZoneSetup.radius` 10. 108 templates carry `EnemySettings`, all of them
   spawners, all with leash 0. 58 of the 4,249 placed spawn points set one, 20 to 200 m.
+
+### 1.9 What wakes a villager's worker [static]
+Server 27410843.
+
+- Reset and GoTo reach him only through the event list in the worker's context; nothing but the worker takes them. While Kiln rests it for
+  a mod's brain, Kiln therefore looks into that list before each update and runs the whole worker when a command for him is there, or when the
+  list does not look as expected ([routines.md](../kiln/services/routines.md); `sigdb/capabilities/routines.json`, `routines.rest_worker`).
+- Calling the game's own command function (`routines/ProcessCommands`) by itself is no way to do it: the worker seeds its random numbers from
+  the entity id and the frame first, so on its own it would draw from a generator that was never set.
+- A talk is read from his interaction state (turning, greeting, playing a sequence), which the worker also ends.
 
 ## 2. The lab proof (server only, no player, readiness forced)
 
