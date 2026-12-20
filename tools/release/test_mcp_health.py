@@ -643,6 +643,7 @@ esac
         self.key.sign(setup, bid)
         files = [
             f"runtime/kiln-runtime-{version}.zip",
+            f"runtime/kiln-runtime-{version}.tar.zst",
             f"runtime/kiln-server-{version}.zip",
             "runtime/INSTALL-RUNTIME.txt",
             "runtime/kilnctl",

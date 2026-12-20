@@ -15,7 +15,9 @@
              above a limit (objdump -p version references), so the builds run on older distros (Steam Deck, Ubuntu 22.04)
   updater    look inside launcher builds (AppImage, deb, NSIS setup, an installed exe) for the self-update: its update
              feeds, the updater key, the updater plugin. --absent: the Nexus Mods build must have none of it;
-             --present: a direct build must have it all
+             --present: a direct build must have it all. And for the Kiln runtime: the Nexus Mods build carries it
+             (--runtime ZIP: that very one) and nothing that downloads it; a direct build downloads it (--runtime-pin
+             FILE: the release's pin is in every launcher binary) and carries none
 """
 import argparse
 import base64
@@ -496,6 +498,8 @@ def archive_kind(path, data):
         return "zip"
     if data[:2] == b"\x1f\x8b" and (n.endswith(".tar.gz") or n.endswith(".tgz")):
         return "tgz"
+    if data[:4] == b"\x28\xb5\x2f\xfd" and n.endswith(".tar.zst"):
+        return "tzst"
     if data[:8] == b"!<arch>\n" and n.endswith(".deb"):
         return "deb"
     if data[:4] == b"\xed\xab\xee\xdb":
@@ -527,6 +531,14 @@ def extract(kind, path, dest):
     elif kind == "tgz":
         with tarfile.open(path) as t:
             t.extractall(dest, filter="data")
+    elif kind == "tzst":
+        # the zstd program, not the tarfile module's: that one needs Python 3.14
+        with subprocess.Popen(["zstd", "-dcq", "--long=27", "--", os.path.abspath(path)], stdout=subprocess.PIPE) as z:
+            with tarfile.open(fileobj=z.stdout, mode="r|") as t:
+                t.extractall(dest, filter="data")
+            z.stdout.read()
+        if z.returncode != 0:
+            raise ValueError(f"zstd exit {z.returncode}")
     elif kind == "deb":
         for name, data in ar_members(path):
             if name.startswith(("control.tar", "data.tar")):
@@ -604,6 +616,17 @@ BUILD_MARKERS = {
     "direct": b"KILN-LAUNCHER-DISTRIBUTION:direct:self-update=1",
     "nexus": b"KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0",
 }
+# Where a launcher gets its Kiln runtime (launcher/src-tauri/src/distribution.rs runtime_marker): the direct build
+# downloads the one it is paired with and carries none; the Nexus Mods build carries it and downloads none.
+RUNTIME_MARKERS = {"direct": b"KILN-LAUNCHER-RUNTIME:fetch", "nexus": b"KILN-LAUNCHER-RUNTIME:carried"}
+# what the download leaves in a binary (crates/kiln-manage/src/runtime_fetch.rs, runtime_pack.rs; the pin names the pack)
+RUNTIME_FETCH = [
+    ("the runtime's download (its build marker)", re.compile(re.escape(RUNTIME_MARKERS["direct"]))),
+    ("the runtime's download (its network rules)", re.compile(rb"Kiln's runtime downloads")),
+    ("the runtime's download address", re.compile(rb"github\.com/frostdev-ops/kiln/releases/download/v")),
+    ("a runtime pin", re.compile(rb"kiln-runtime-[0-9][0-9A-Za-z.-]*\.tar\.zst")),
+]
+RUNTIME_MANIFEST = "kiln-runtime.json"
 
 
 def updater_needles(pubkey_file=None, *, pubkey=None):
@@ -626,9 +649,21 @@ def updater_needles(pubkey_file=None, *, pubkey=None):
     return needles
 
 
-def updater_scan(path, label, needles, tmp, depth=0, out=None, root=None, seen=None):
-    """{"binaries": [where], "found": [(what, where)]} for one launcher build and everything inside it."""
-    out = out if out is not None else {"binaries": [], "found": [], "markers": {}, "problems": []}
+def is_runtime_bundle(path):
+    """A Kiln runtime bundle by what is in it, whatever its name."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            return RUNTIME_MANIFEST in z.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def updater_scan(path, label, needles, tmp, depth=0, out=None, root=None, seen=None, pin=None):
+    """{"binaries": [where], "found": [(what, where)]} for one launcher build and everything inside it; also the launcher
+    binaries' build markers, which of them hold PIN (the bytes of the release's runtime pin), what else belongs to the
+    runtime's download ("fetch"), and the runtime bundles inside ("runtimes": {where: sha256})."""
+    out = out if out is not None else {"binaries": [], "found": [], "markers": {}, "problems": [], "package": False,
+                                       "runtime_markers": {}, "pinned": set(), "fetch": [], "runtimes": {}}
     root = os.path.realpath(root or os.path.dirname(os.path.abspath(path)))
     seen = seen if seen is not None else set()
     if os.path.islink(path):
@@ -650,6 +685,15 @@ def updater_scan(path, label, needles, tmp, depth=0, out=None, root=None, seen=N
     if is_launcher:
         out["binaries"].append(label)
         out["markers"][label] = {dist for dist, marker in BUILD_MARKERS.items() if marker in data}
+        out["runtime_markers"][label] = {dist for dist, marker in RUNTIME_MARKERS.items() if marker in data}
+        if pin and pin in data:
+            out["pinned"].add(label)
+    if is_bin:
+        out["fetch"] += [(what, label) for what, rx in RUNTIME_FETCH if rx.search(data)]
+    if kind and depth == 0:
+        out["package"] = True
+    if kind == "zip" and is_runtime_bundle(path):
+        out["runtimes"][label] = hashlib.sha256(data).hexdigest()
     for what, needle, binary_only in needles:
         if (is_bin or not binary_only) and (needle in data or needle.decode("ascii").encode("utf-16le") in data):
             out["found"].append((what, label))
@@ -675,7 +719,7 @@ def updater_scan(path, label, needles, tmp, depth=0, out=None, root=None, seen=N
                     p = os.path.join(base, n)
                     if not os.path.islink(p) and not os.path.isfile(p):
                         continue
-                    updater_scan(p, f"{label}!{os.path.relpath(p, d)}", needles, tmp, depth + 1, out, d, seen)
+                    updater_scan(p, f"{label}!{os.path.relpath(p, d)}", needles, tmp, depth + 1, out, d, seen, pin)
         except Exception as e:  # noqa: BLE001
             out["problems"].append(f"{label}: cannot inspect {kind}: {e}")
         finally:
@@ -701,19 +745,46 @@ def updater_problems(r, label, needles, absent):
     return problems
 
 
+def runtime_problems(r, label, absent, pin=None, runtime_sha=None):
+    """Where the build gets its Kiln runtime. absent (the Nexus Mods build): it carries one, the released one when
+    RUNTIME_SHA names it (an installed .exe alone has none inside), and nothing of the download. The direct build: every
+    launcher binary downloads the runtime and holds the release's PIN; no runtime is in the package."""
+    problems, want = [], "nexus" if absent else "direct"
+    for binary in r["binaries"]:
+        if r["runtime_markers"][binary] != {want}:
+            problems.append(f"{binary}: missing or conflicting runtime marker (expected {RUNTIME_MARKERS[want].decode()})")
+        if not absent and pin and binary not in r["pinned"]:
+            problems.append(f"{binary}: the launcher does not hold this release's runtime pin")
+    if not absent:
+        return problems + [f"{where}: a Kiln runtime in a launcher that downloads it" for where in sorted(r["runtimes"])]
+    problems += [f"{where}: {what}" for what, where in sorted(set(r["fetch"]))]
+    if r["package"] and runtime_sha and set(r["runtimes"].values()) != {runtime_sha}:
+        problems.append(f"{label}: it does not carry this release's Kiln runtime (found {', '.join(sorted(r['runtimes'])) or 'none'})")
+    return problems
+
+
 def cmd_updater(a):
     needles = updater_needles(a.pubkey)
+    pin = None
+    if a.runtime_pin:
+        with open(a.runtime_pin, "rb") as f:
+            pin = f.read()
+        if not pin.strip():
+            sys.exit(f"updater: {a.runtime_pin} is empty")
+    runtime_sha = sha256_file(a.runtime) if a.runtime else None
     tmp = tempfile.mkdtemp(prefix="kiln-updater-", dir=a.tmp)
     problems = []
     try:
         for f in a.files:
-            r = updater_scan(f, f, needles, tmp)
+            r = updater_scan(f, f, needles, tmp, pin=pin)
             found = sorted(set(r["found"]))
             print(f"{f}: launcher binaries {', '.join(r['binaries']) or 'none'}")
             for what, _, _ in needles:
                 hits = [w for x, w in found if x == what]
                 print(f"  found  {what}: {', '.join(hits[:4])}" if hits else f"  absent {what}")
             problems.extend(updater_problems(r, f, needles, a.absent))
+            problems.extend(runtime_problems(r, f, a.absent, pin, runtime_sha))
+            print(f"  Kiln runtime inside: {', '.join(sorted(r['runtimes'])) or 'none'}")
         for d in a.no_sig or []:
             for base, _, files in os.walk(d):
                 problems += [f"{os.path.join(base, n)}: an updater signature (.sig) in a build without self-update"
@@ -724,7 +795,8 @@ def cmd_updater(a):
         for p in problems:
             print(f"updater: {p}", file=sys.stderr)
         sys.exit(1)
-    print("updater: " + ("none of the self-update in these builds" if a.absent else "every build has its self-update"))
+    print("updater: " + ("none of the self-update and of the runtime's download in these builds" if a.absent
+                         else "every build has its self-update and downloads its runtime"))
 
 
 # ---------------------------------------------------------------- glibc
@@ -818,6 +890,8 @@ class GlibcScan:
             return "zip"
         if head[257:262] == b"ustar":
             return "tar"
+        if head[:4] == b"\x28\xb5\x2f\xfd" and path.lower().endswith(".tar.zst"):
+            return "tzst"
         if head.startswith((b"\x1f\x8b", b"BZh", b"\xfd7zXZ\x00", b"\x28\xb5\x2f\xfd", b"070701", b"070702", b"070707")):
             return "packed"  # gzip/bzip2/xz/zstd and cpio, also inside an RPM
         return None
@@ -954,6 +1028,8 @@ def main():
     how = u.add_mutually_exclusive_group(required=True)
     how.add_argument("--absent", action="store_true", help="the Nexus Mods build: none of the self-update may be in it")
     how.add_argument("--present", action="store_true", help="a direct build: its launcher binary has the feeds and the key")
+    u.add_argument("--runtime-pin", help="with --present: the release's kiln-runtime-pin.json, which every launcher binary must hold")
+    u.add_argument("--runtime", help="with --absent: the release's runtime zip, which every package must carry")
     u.add_argument("--no-sig", action="append", help="a folder that must hold no .sig files (repeatable)")
     u.add_argument("--tmp", default=None)
     u.set_defaults(fn=cmd_updater)

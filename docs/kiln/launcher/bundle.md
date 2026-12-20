@@ -278,7 +278,68 @@ turned-off parts required by another selected part. Runtime shows them and offer
   back byte-identically, also across an upgrade), Linux and Windows (cargo xwin + Wine).
 
 ## The bundle a launcher ships
+A launcher and its runtime belong together, one to one. A release's direct launchers (frostdev.io, GitHub) carry no
+runtime: they download theirs ("The runtime a direct launcher downloads", below). The Nexus Mods launchers carry it and
+never download one.
+
 `tools/launcher/build-{linux,windows}.sh` put one bundle in the app's resources as `runtime/kiln-runtime.zip`: `--runtime ZIP`, or one
-built from the tree with `tools/package/package.sh`; `--runtime none` ships none. At start the launcher copies it into
+built from the tree with `tools/package/package.sh`; `--runtime none` ships none. At start a launcher that carries one copies it into
 `<data>/runtime/` unless that version is already there (`bundle::import_shipped`), so Play's **Install Kiln** works with no download.
-A launcher update with a newer bundle shows **Update** on Runtime; nothing installs by itself. A dropped zip still works, for rollback or a test build.
+A launcher update with a newer bundle shows **Update** on Runtime. A dropped zip still works, for rollback or a test build.
+
+## The runtime a direct launcher downloads
+Cargo feature `runtime-fetch` (a default of the launcher, off in the Nexus build together with `self-update`:
+`tools/launcher/shipped-runtime.sh` `nexus_features`). Without it the download code, the addresses and the pin are not
+compiled in.
+
+**The pin** (`kiln-runtime-pin.json`, `kiln_manage::runtime_pack::RuntimePin`) is made from the finished runtime zip and
+baked into the launcher by `launcher/src-tauri/build.rs` (`KILN_LAUNCHER_RUNTIME_PIN=<file>`). It never changes after that,
+and the launcher asks no server which runtime is the newest. It holds two identities:
+- `release`: the release's name (`0.2.0-dev.33.21`, a test build `0.2.0-dev.33.21-beta.2`), which is where the files are;
+- `version`: the bundle's whole version with its build metadata (`<kiln>+<yyyymmdd>.<git>`), which says which runtime it
+  is. Two builds of one Kiln version are equal in SemVer precedence and are still different runtimes.
+
+With them: size and SHA-256 of the zip, of the `.tar.zst` and of `kiln-runtime.json`; the addresses of both files; and
+what the manifest says without its file list (`about`: parts, sides, known game builds), so the launcher offers the
+runtime before it is there exactly as it does afterwards. `build.rs` refuses a pin of another release or version, a
+release build of a direct launcher without one, a pin in a launcher without the feature, and a pin beside a carried runtime.
+A developer's build without a pin downloads nothing and takes the zips the player adds.
+
+**The download** (`kiln-runtime-<v>.tar.zst`, `cargo run -p kiln-manage --features runtime-pack --example runtime-pack -- make
+ZIP --release NAME --out DIR`) holds the bundle's files as they are, `kiln-runtime.json` first and the rest in the zip's
+order, as one tar in one zstd frame. The launcher makes the zip again from it (the entry order, times and deflate level
+are fixed, "Building one") and the result must have the published zip's size and SHA-256. A PC where it differs downloads the
+zip itself. So what lands in `<data>/runtime/` is always the published zip, and everything after that (install, rollback,
+repair) is the same as with a zip added by hand. `tools/release/lib/runtimepack.py` checks the format on its own, without Kiln's code.
+
+**Getting it** (`kiln_manage::runtime_fetch`):
+1. Files come from `https://frostdev.io/kiln/downloads/<release>/runtime/<file>`, then from
+   `https://github.com/frostdev-ops/kiln/releases/download/v<release>/<file>`: the pack from both, then the zip from both.
+   The launcher's network rules apply (`kiln_manage::net::Policy`): only these hosts and GitHub's file hosts, https, no
+   credential.
+2. An interrupted download goes on where it stopped, also at the other address and after a restart of the launcher
+   (`Range`; a server that answers with the whole file starts it over). A file is used only with the pinned size and SHA-256.
+3. One launcher downloads at a time per data folder. A second request waits and takes what the first one brought.
+4. Until the checked zip is moved into `<data>/runtime/` in one rename, everything is in `<data>/runtime/.download/`:
+   canceling, a failure or a crash changes no bundle and no game folder.
+5. Right before each install the paired runtime is read and checked again, every byte. A file that only has its name is not
+   it: it is downloaded again. An earlier download of Kiln's own is replaced; any other file goes to `<data>/runtime/replaced/`.
+
+**When** (`launcher/src-tauri/src/pair.rs`): when the player installs, updates, rolls back or repairs with it, and once after a
+start when a game or server that has Kiln is offered it (after a launcher update, or after going back from a test build). The
+second one also runs while the game runs. The runtime goes into a game only while the game is closed.
+
+**By hand, offline:** the launcher's Runtime page names the zip. A zip that says it is the paired version must be that very file
+(`hash_mismatch` otherwise); every other version imports as before.
+
+**Cleaning up:** after a download succeeded, earlier downloads go that nothing uses. Only files noted in
+`<data>/runtime/fetched.json` when Kiln downloaded them are looked at, and only while size, time and SHA-256 are still the ones
+noted. Kept: the paired runtime, the newest two of each side, every version a known game, local server or rented server's copy
+has (by its receipt, or the launcher's copy of it when the game's folder is not there), and what an install uses right now. When
+one of those cannot be read, nothing is removed. **A zip the player imported is never removed**, whatever its name or version, also
+when Kiln had downloaded the same file before: the import takes the note away. Bundles an earlier launcher brought have no note
+and stay too.
+
+Tests: `cargo test -p kiln-manage --features full,runtime-fetch --test runtime_fetch` (a fake transport; the small release in
+`tests/fixtures/runtime-pack/`, which the launcher's and the release scripts' tests read too), `cargo test -p kiln-launcher pair`,
+`bun x playwright test tests/runtime-download.spec.ts`, `python3 -I tools/release/test_runtime_pack.py`.

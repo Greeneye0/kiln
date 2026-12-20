@@ -55,7 +55,8 @@
 # The folder: README.txt, RELEASE-NOTES.md, SHA256SUMS, LICENSE, CREDITS.md, THIRD-PARTY-NOTICES.txt,
 #   linux/    the AppImage (+ .sig, the updater signature), .deb, .rpm
 #   windows/  the NSIS setup (+ .sig)
-#   runtime/  kiln-runtime-VERSION.zip, kilnctl, kilnctl.exe, INSTALL-RUNTIME.txt, kiln-server-VERSION.zip (the server
+#   runtime/  kiln-runtime-VERSION.zip, kiln-runtime-VERSION.tar.zst (the same runtime, as the launchers of linux/ and
+#             windows/ download it), kilnctl, kilnctl.exe, INSTALL-RUNTIME.txt, kiln-server-VERSION.zip (the server
 #             pack: the server components as a flat zip to unzip into a server folder, lib/serverpack.py), and the
 #             systemd units for kilnctl (kiln@.service, kiln-backup@.service, kiln-backup@.timer,
 #             kiln-control@.service)
@@ -193,6 +194,8 @@ if [[ -n $beta ]]; then
 fi
 # baked into the launcher by build.rs (empty: the channel follows the version); never inherited from the caller
 export KILN_LAUNCHER_CHANNEL=${beta:+beta} KILN_LAUNCHER_BETA=$beta KILN_LAUNCHER_BASE_RELEASE=""
+# the runtime the direct launchers download (4. below makes its pin); never inherited either
+unset KILN_LAUNCHER_RUNTIME_PIN
 # the Nexus Mods build: never for a test build (test builds go to frostdev.io and GitHub only)
 nexus_build=1
 [[ $channel == beta ]] && nexus_build=0
@@ -900,8 +903,12 @@ win=x86_64-pc-windows-msvc
 if stage_run cli; then
   step "kilnctl and kiln (Linux, Windows)"
   (cd "$src" && quiet linux cargo build --release --locked -p kilnctl -p kiln-cli)
+  # the tool that makes the runtime's download and its pin (4. below; not shipped): built alone, so that its cargo
+  # features never reach kilnctl and kiln
+  (cd "$src" && quiet linux cargo build --release --locked -p kiln-manage --features runtime-pack --example runtime-pack)
   (cd "$src" && quiet low cargo xwin build --release --locked -p kilnctl -p kiln-cli --target $win)
   rm -rf "$linux_bin" "$win_bin" && mkdir -p "$linux_bin" "$win_bin"
+  install -m 755 "$lin_target/release/examples/runtime-pack" "$linux_bin/runtime-pack"
   for f in kilnctl kiln; do
     [[ -s $lin_target/release/$f ]] || die "no $f in $lin_target/release after the build"
     install -m 755 "$lin_target/release/$f" "$linux_bin/$f"
@@ -909,7 +916,7 @@ if stage_run cli; then
     install -m 644 "$CARGO_TARGET_DIR/$win/release/$f.exe" "$win_bin/$f.exe"
   done
   ((skip_windows)) || sign_pe "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"
-  stage_done cli -- "$linux_bin/kilnctl" "$linux_bin/kiln" "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"
+  stage_done cli -- "$linux_bin/kilnctl" "$linux_bin/kiln" "$linux_bin/runtime-pack" "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"
 fi
 kilnctl=$linux_bin/kilnctl
 # the stage/bundle gate with this run's kilnctl (tools/check.sh runs it without one unless a kilnctl is built): stage.sh's
@@ -973,6 +980,15 @@ while IFS= read -r -d '' pdb; do
   mv "$pdb" "$work/symbols/$rel"
 done < <(find "$stage" -name '*.pdb' -print0)
 note "native symbols (PDBs) kept out of the release: $(find "$work/symbols" -name '*.pdb' | wc -l) in $work/symbols"
+# The assemblies' XML docs stay out of the runtime too: editors read them, and mod authors get them with the SDK (its
+# nupkgs, the modding site). The managed PDBs stay in: a crash report's line numbers come from them.
+xml_docs=0
+while IFS= read -r -d '' xml; do
+  [[ -f ${xml%.xml}.dll ]] && grep -q '<doc>' "$xml" || continue
+  rm -- "$xml"
+  xml_docs=$((xml_docs + 1))
+done < <(find "$stage" -type f -name '*.xml' -print0)
+note "XML docs kept out of the runtime: $xml_docs files"
 step "third-party notices"
 mapfile -t assets < <(find "$KILN_OUT/dotnet/obj" -name project.assets.json -not -path '*Tests*' 2>/dev/null | sort)
 nuget_args=()
@@ -1043,16 +1059,28 @@ runtime_zip=$(ls "$work"/dist/kiln-runtime-*.zip)
 if ! python3 -I "$lib/plugins.py" check --src "$src" "$runtime_zip" 2>&1 | tee -a "$log"; then
   die "the runtime misses plugins (see above)"
 fi
+# what the direct launchers download: the same runtime as a .tar.zst, proven to give this very zip back, and the pin of
+# both (kiln_manage::runtime_pack) that is baked into those launchers
+step "runtime download (.tar.zst) and its pin"
+quiet "$linux_bin/runtime-pack" make "$runtime_zip" --release "$name" --out "$work/dist"
 install -m 644 "$notices" "$runtime_notices"
 stage_done runtime -- "$work/dist" "$stage" "$work/symbols" "$runtime_notices"
 fi
 runtime_zip=$(ls "$work"/dist/kiln-runtime-*.zip)
 runtime_version=$(basename "$runtime_zip" .zip); runtime_version=${runtime_version#kiln-runtime-}
-note "runtime $runtime_version"
+runtime_pack=$work/dist/kiln-runtime-$version.tar.zst
+runtime_pin=$work/dist/kiln-runtime-pin.json
+[[ -s $runtime_pack && -s $runtime_pin ]] || die "the runtime's download or its pin is missing in $work/dist"
+note "runtime $runtime_version ($(du -h "$runtime_zip" | cut -f1) zip, $(du -h "$runtime_pack" | cut -f1) download)"
 
 # ---------------------------------------------------------------- 5. launcher
 resources() { python3 -c 'import json,sys; print(json.dumps({"bundle":{"resources":{sys.argv[1]:"THIRD-PARTY-NOTICES.txt",sys.argv[2]:"LICENSE.txt"}}}))' "$1" "$src/LICENSE"; }
 lin=$KILN_OUT/bundles/linux
+# Two kinds of launcher. The direct ones (frostdev.io, GitHub) carry no runtime: the release's pin is baked in
+# (KILN_LAUNCHER_RUNTIME_PIN, launcher/src-tauri/build.rs; set by `env` in front of those builds only, inside the
+# container too) and they download that runtime when a player installs Kiln.
+# The Nexus Mods ones carry the runtime and get no pin: nothing in them downloads it.
+direct=(env "KILN_LAUNCHER_RUNTIME_PIN=$runtime_pin")
 if stage_run launcher-linux; then
 step "launcher: Linux"
 # the notices as the runtime stage wrote them: the AppImage's libraries are added to them below
@@ -1061,12 +1089,12 @@ install -m 644 "$runtime_notices" "$notices"
 bundles=appimage,deb
 [[ $channel == stable ]] && bundles+=,rpm
 rm -rf "$lin_target/release/bundle" "$lin"
-if ! (cd "$src" && linux tools/launcher/build-linux.sh --bundles $bundles --runtime "$runtime_zip" --version "$version" \
+if ! (cd "$src" && linux "${direct[@]}" tools/launcher/build-linux.sh --bundles $bundles --runtime none --version "$version" \
     --config "$(resources "$notices")" >>"$log" 2>&1); then
   [[ $bundles == *,rpm ]] || die "the Linux launcher build failed (see $log)"
   note "the build with rpm failed; building AppImage and deb only"
   bundles=appimage,deb
-  (cd "$src" && quiet linux tools/launcher/build-linux.sh --bundles $bundles --runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")")
+  (cd "$src" && quiet linux "${direct[@]}" tools/launcher/build-linux.sh --bundles $bundles --runtime none --version "$version" --config "$(resources "$notices")")
 fi
 appimage=$(ls -t "$lin"/*.AppImage | head -1)
 # the AppImage carries system libraries (GTK, WebKitGTK, ...): add them to the notices, then rebundle the AppImage.
@@ -1120,15 +1148,15 @@ windows_launchers() {
   local log=$work/launcher-windows.log made
   : >"$log"
   step "launcher: Windows (NSIS)"
-  wargs=(--runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")" --config "$win_dist")
+  wargs=(--version "$version" --config "$(resources "$notices")" --config "$win_dist")
   ((signing)) && wargs+=(--config "{\"bundle\":{\"windows\":{\"signCommand\":{\"cmd\":\"$here/authenticode.sh\",\"args\":[\"sign\",\"%1\"]}}}}")
   rm -rf "$CARGO_TARGET_DIR/$win/release/bundle" "$KILN_OUT/bundles/windows" "$KILN_OUT/bundles/windows-nexus"
-  (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh "${wargs[@]}")
+  (cd "$src" && quiet low "${win_env[@]}" "${direct[@]}" tools/launcher/build-windows.sh --runtime none "${wargs[@]}")
   made=("$KILN_OUT/bundles/windows/kiln-launcher-setup.exe")
   if ((nexus_build)); then
     step "launcher: Nexus Mods build, Windows (no self-update)"
     rm -rf "$CARGO_TARGET_DIR/$win/release/bundle"
-    (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh --nexus "${wargs[@]}")
+    (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh --nexus --runtime "$runtime_zip" "${wargs[@]}")
     made+=("$KILN_OUT/bundles/windows-nexus/kiln-launcher-setup.exe")
   fi
   stage_done launcher-windows -- "${made[@]}"
@@ -1143,14 +1171,14 @@ if ((!skip_windows)) && stage_run launcher-windows; then
     note "launcher: the Windows builds run beside the Linux ones (log: $work/launcher-windows.log)"
   fi
 fi
-# the AppImage again, with the complete notices; and the Nexus Mods build: the same launcher, runtime and notices
-# without the self-update. Nexus Mods does not allow programs that update themselves, so it has no self-update feature
+# the AppImage again, with the complete notices; and the Nexus Mods build: the same launcher and notices, with the
+# runtime in it and without the self-update. Nexus Mods does not allow programs that update themselves, so it has no self-update feature
 # (cargo --no-default-features: no updater plugin, no update feeds) and no updater key in its config
 # (launcher/src-tauri/tauri.nexus.conf.json); it is never signed for the updater and has no manifest. The bundle
 # folders are emptied first: the direct build's files must not be taken.
 if stage_run launcher-linux-final; then
 step "launcher: Linux, the AppImage with the complete notices"
-(cd "$src" && quiet linux tools/launcher/build-linux.sh --bundles appimage --runtime "$runtime_zip" --version "$version" --config "$(resources "$notices")")
+(cd "$src" && quiet linux "${direct[@]}" tools/launcher/build-linux.sh --bundles appimage --runtime none --version "$version" --config "$(resources "$notices")")
 made=("$(ls -t "$lin"/*.AppImage | head -1)")
 if ((nexus_build)); then
 step "launcher: Nexus Mods build, Linux (no self-update)"
@@ -1325,6 +1353,7 @@ cp "$deb" "$out/linux/$D"
 [[ -n $rpm ]] && cp "$rpm" "$out/linux/$R"
 [[ -n $setup ]] && cp "$setup" "$out/windows/$S"
 cp "$runtime_zip" "$out/runtime/kiln-runtime-$version.zip"
+cp "$runtime_pack" "$out/runtime/kiln-runtime-$version.tar.zst"
 # the server pack: the components kilnctl deploy --bundle installs on a server (without .exe files, which rented hosts
 # block), as a flat zip a rented host's owner
 # unzips into the server folder over FTP (docs/kiln/dedicated-servers.md); deterministic, like the runtime zip
