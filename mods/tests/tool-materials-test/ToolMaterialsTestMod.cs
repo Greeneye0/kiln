@@ -12,7 +12,7 @@
 //                     BasicPlayerInfos byte (Players.Diagnostics.RawSlot)
 //   tm tool brush|item  TrySnapshot with the family's brush, or with the pool item itself, as the tool (never a tool)
 //   tm state | tm cleanup
-// Every reply is one line "tm {json}" (also logged as "tool-materials-test: ..."), so the script compares numbers.
+// Replies are JSON split into "tm " lines at chat boundaries (also logged as "tool-materials-test: ..."), so the script compares numbers.
 // Only a live lab bot on a lab server (LabBots) may run `tm`: anyone else gets "tm refused" and nothing is placed or given.
 // A lab-only mod: tools/deploy-server.sh must keep it off every server whose policy is not "any" (lab_only_mods).
 // Observation only: the snapshot never pays or edits anything. Stone (Build_TerrainMaterial_T1_Stone) is not in the pool:
@@ -65,7 +65,17 @@ public sealed class ToolMaterialsTestMod : Mod
 
     private ItemId ToolItem => new(_tool?.Id ?? 0);
     private static ItemId Item(string name) => Items.Lookup(name)?.Id ?? default;
-    private static int Count(EntityId e, ItemId item) => e.IsNone ? 0 : Items.Read(e)?.Count(item) ?? -1;
+    private static int Count(EntityId e, ItemId item)
+    {
+        if (e.IsNone) return 0; // setup has not placed its controls yet
+        var inventory = Items.Read(e);
+        if (inventory is not { Initialized: true } || inventory.Entity != e || inventory.Slots.Count != 8 * inventory.Inventories.Count)
+            throw new InvalidOperationException($"incomplete ground truth for inventory {e}");
+        return inventory.Count(item);
+    }
+
+    private static bool LiveBot(Player player) => player.InGame && LabBots.All().Any(b => b.InGame &&
+        b.Entity == player.Entity && b.Connection == player.Handle && b.Account == player.AccountId);
 
     // A live lab bot's own command on a lab server, and nothing else (the props and items setup makes are a lab's).
     private static string? Refusal(CommandContext ctx)
@@ -74,8 +84,7 @@ public sealed class ToolMaterialsTestMod : Mod
         try
         {
             if (!LabBots.Status().Available) return "not a lab server with bots";
-            var bot = ctx.Source.Player;
-            return LabBots.All().Any(b => !b.Ended && b.InGame && b.Entity == bot) ? null : "only a live lab bot runs tm";
+            return Players.Find(ctx.Source.Player) is { } player && LiveBot(player) ? null : "only a live lab bot runs tm";
         }
         catch (KilnUnavailableException e)
         {
@@ -114,7 +123,9 @@ public sealed class ToolMaterialsTestMod : Mod
             L($"{what} failed: {e}");
         }
         L($"{string.Join(' ', ctx.Args)} -> {reply}");
-        ctx.Reply("tm " + reply);
+        // CommandContext.Reply clips each line at 1024 UTF-8 bytes. JsonSerializer escapes non-ASCII by default.
+        // Keep delimiters outside the payload so Chat.Lines.TrimEnd cannot drop a trailing space in a JSON string.
+        foreach (var part in reply.Chunk(1000)) ctx.Reply("tm " + new string(part) + "|");
     }
 
     // An async step: the reply says it started; `tm state` has its result under its name once it ends.
@@ -149,7 +160,7 @@ public sealed class ToolMaterialsTestMod : Mod
         var stone = Item(Stone);
         if (rubble == default || stone == default) throw new InvalidOperationException("rubble or stone is not in the item catalog");
         // What the base's storage held before (the save's own Magic chests count too: they are the base's).
-        var before = Bases.Storage(home.Id).Sum(c => Count(c, rubble));
+        var before = Bases.Storage(home.Id).Distinct().Sum(c => (long)Count(c, rubble));
         _magic1 = Place(MagicChest, at with { X = at.X + 2, Z = at.Z + 2 });
         _magic2 = Place(MagicChest, at with { X = at.X + 2, Z = at.Z - 2 });
         _plain = Place(PlainChest, at with { X = at.X - 2, Z = at.Z + 2 });
@@ -174,7 +185,7 @@ public sealed class ToolMaterialsTestMod : Mod
             magic1 = _magic1.Value, magic2 = _magic2.Value, plain = _plain.Value,
             inside = Pos(at), outside = outside is { } o ? Pos(o) : null,
             rubble = rubble.Value, stone = stone.Value, tool = ToolItem.Value, brush = _brush?.Id ?? 0,
-            base_rubble_before = before, base_rubble_after = Bases.Storage(home.Id).Sum(c => Count(c, rubble)),
+            base_rubble_before = before, base_rubble_after = Bases.Storage(home.Id).Distinct().Sum(c => (long)Count(c, rubble)),
             fill = Fill.Select(f => new[] { f.Rubble, f.Stone }).ToArray(),
         };
     }
@@ -201,24 +212,28 @@ public sealed class ToolMaterialsTestMod : Mod
         if (actor.IsNone) return Json(new { error = "no actor" });
         var rubble = Item(Rubble);
         var stone = Item(Stone);
-        var ok = ToolMaterials.TrySnapshot(actor, ToolItem, out var snap);
-        var cap = Capabilities.Get("tools.material_snapshot");
-        // Ground truth, read apart from kiln.tools' producer.
         var player = Players.Find(actor);
-        object? access = null;
-        if (player is not null)
+        if (player is { InGame: true } && !LiveBot(player))
+            throw new InvalidOperationException("only a lab bot may be observed");
+        var ok = ToolMaterials.TrySnapshot(actor, ToolItem, out var snap);
+        if (player is not { InGame: true })
+            return Json(new { actor = actor.Value, ok, rows = snap?.Entries.Count, left = true });
+        var cap = Capabilities.Get("tools.material_snapshot");
+        // Ground truth from this login. Missing permission evidence is not a denied permission.
+        if (!player.PermissionsKnown || Players.Diagnostics.RawSlot(player.Slot) is not { } raw ||
+            raw.State != 3 || raw.Entity != actor.Value || raw.Handle != player.Handle || raw.AccountId != player.AccountId ||
+            raw.InfoEntity != actor.Value || raw.InfoHandle != player.Handle)
+            throw new InvalidOperationException("no matching live player and access record");
+        var access = new
         {
-            var raw = Players.Diagnostics.RawSlot(player.Slot);
-            access = new
-            {
-                group_bit = (player.Permissions & PlayerPermissions.AccessInventories) != 0,
-                live_bit = raw is { } s && s.InfoEntity == actor.Value && (s.InfoAdminByte & 0x02) != 0,
-                slot = player.Slot, in_game = player.InGame,
-            };
-        }
-        var pos = World.Position(actor);
-        var home = pos is { } p ? Bases.At(p) : null;
-        var storage = home is null ? Array.Empty<EntityId>() : Bases.Storage(home.Id).ToArray();
+            group_bit = player.Can(PlayerPermissions.AccessInventories),
+            live_bit = (raw.InfoAdminByte & 0x02) != 0,
+            slot = player.Slot, in_game = player.InGame, joined = player.JoinedStep,
+        };
+        var pos = World.Position(actor) ?? throw new InvalidOperationException("no position for the observed bot");
+        var home = Bases.At(pos);
+        var storage = home is null ? Array.Empty<EntityId>() : Bases.Storage(home.Id).Distinct().ToArray();
+        if (storage.Any(c => c.IsNone || c.IsPlayer)) throw new InvalidOperationException("invalid storage list");
         return Json(new
         {
             actor = actor.Value, tool = ToolItem.Value, ok,
@@ -229,8 +244,8 @@ public sealed class ToolMaterialsTestMod : Mod
             truth = new
             {
                 backpack_rubble = Count(actor, rubble), backpack_stone = Count(actor, stone), access,
-                position = pos is { } q ? Pos(q) : null, base_id = home?.Id.ToString(), storage = storage.Select(c => c.Value).ToArray(),
-                storage_rubble = storage.Sum(c => Count(c, rubble)), storage_stone = storage.Sum(c => Count(c, stone)),
+                position = Pos(pos), base_id = home?.Id.ToString(), storage_count = storage.Length,
+                storage_rubble = storage.Sum(c => (long)Count(c, rubble)), storage_stone = storage.Sum(c => (long)Count(c, stone)),
                 plain_rubble = Count(_plain, rubble), magic1_rubble = Count(_magic1, rubble), magic2_rubble = Count(_magic2, rubble),
             },
         });

@@ -43,14 +43,19 @@ SETTLE = 1.0  # seconds: dozens of server steps, several 4-step refreshes; check
 def tm(bot, line):
     """Runs `tm line` as the bot; returns the reply's JSON."""
     rep = bot.command("tm " + line)
-    if not rep.get("found") or rep.get("denied"):
+    if not rep.get("done") or not rep.get("found") or rep.get("denied"):
         raise AssertionError(f"tm {line}: {rep}")
+    parts = []
     for text in rep.get("output", []):
-        if "tm refused" in text:  # the mod runs only for a live lab bot on a lab server
+        if "tm refused" in text:
             raise AssertionError(f"tm {line}: {text}")
-        if "tm {" in text:
-            return json.loads(text[text.index("tm {") + 3:])
-    raise AssertionError(f"tm {line}: no reply line: {rep}")
+        if text.startswith("tm "):
+            assert text.endswith("|"), f"tm {line}: truncated output: {text}"
+            parts.append(text[3:-1])
+    assert parts, f"tm {line}: no reply line: {rep}"
+    answer = json.loads("".join(parts))
+    assert "error" not in answer, f"tm {line}: {answer}"
+    return answer
 
 
 def step_result(a, name, seconds=120):
@@ -67,6 +72,24 @@ def row(snap):
     rows = snap.get("rows") or []
     assert len(rows) == 1, f"one pool entry expected: {snap}"
     return rows[0]
+
+
+def verify_counts(sample, actor, setup, backpack, chests, *, inside=True, access=True):
+    r, truth = row(sample), sample["truth"]
+    assert sample["actor"] == actor.entity and sample["tool"] == setup["tool"], sample
+    assert sample["session"] and sample["revision"] and sample["cap"]["state"] == "Available", sample
+    assert (r["item"], r["cell"], r["rate"]) == (setup["rubble"], 8, 16), sample
+    assert truth["access"]["in_game"] and truth["access"]["live_bit"] is access, truth
+    assert truth["base_id"] == (setup["base_id"] if inside else None), truth
+    assert r["backpack"] == truth["backpack_rubble"] == actor.count(RUBBLE) == backpack, sample
+    assert truth["storage_rubble"] == chests, truth
+    assert r["chests"] == (chests if access else 0), sample
+
+
+def change_chest(a, which, delta, expected):
+    tm(a, f"chest {which} {delta}")
+    result = step_result(a, "chest")
+    assert result["status"] == "Done" and result["done"] == abs(delta) and result["now"] == expected, result
 
 
 def snap(a, entity=None):
@@ -86,26 +109,32 @@ def main():
     args.add_argument("--out", default=os.environ.get("KILN_LAB_OUT"),
                       help="also write every check to DIR/tool-materials.jsonl (default: $KILN_LAB_OUT)")
     opts = args.parse_args()
-    lines = []
     if opts.out:
         os.makedirs(opts.out, exist_ok=True)
-    out = open(os.path.join(opts.out, "tool-materials.jsonl"), "w") if opts.out else None
+        with open(os.path.join(opts.out, "tool-materials.jsonl"), "w") as out:
+            run(opts.port, out)
+    else:
+        run(opts.port, None)
+
+
+def run(port, out):
 
     def check(name, **fields):
         report(name, **fields)
-        lines.append(dict(check=name, **fields))
         if out:
             out.write(json.dumps(dict(check=name, **fields), sort_keys=True) + "\n")
             out.flush()
 
     tag = str(int(time.time()) % 100000)
-    with Lab(opts.port, name="tool-materials-driver") as lab:
+    with Lab(port, name="tool-materials-driver") as lab:
         check("lab", status=lab.status())
-        a = fixture_bot(lab, f"TM Alder {tag}", group="admin")
-        b = fixture_bot(lab, f"TM Birch {tag}", group="least")
+        a = b = None
         setup_ran = False
         try:
+            a = fixture_bot(lab, f"TM Alder {tag}", group="admin")
+            b = fixture_bot(lab, f"TM Birch {tag}", group="least")
             eb = b.entity
+            assert eb and a.entity and eb != a.entity, "two different live players required"
             first = wait_for(lambda: snap(a), lambda s: s["cap"]["state"] == "Available" and s["ok"],
                              "tools.material_snapshot is not available with a family defined", seconds=60)
             check("capability", cap=first["cap"], snapshot=first)
@@ -129,10 +158,9 @@ def main():
             # A: both sources, apart; the ordinary chest and the stone never count.
             sa = until(a, None, lambda x: x["ok"] and row(x)["backpack"] == a0 + 15 and row(x)["chests"] == before + 23,
                        "A's snapshot does not show 15 more in the backpack and the base's 23 more in the Magic chests")
-            r, t = row(sa), sa["truth"]
-            assert (r["item"], r["cell"], r["rate"]) == (s["rubble"], 8, 16), r
-            assert r["backpack"] == t["backpack_rubble"] == a.count(RUBBLE), (r, t)
-            assert r["chests"] == t["storage_rubble"], (r, t)
+            t = sa["truth"]
+            verify_counts(sa, a, s, a0 + 15, before + 23)
+            assert (t["magic1_rubble"], t["magic2_rubble"]) == (20, 3), t
             assert t["access"]["group_bit"] and t["access"]["live_bit"], t["access"]
             assert t["plain_rubble"] == 999 and t["backpack_stone"] == a0s + 4 and t["storage_stone"] >= 5, t
             assert all(x["item"] != s["stone"] for x in sa["rows"]), sa["rows"]
@@ -140,39 +168,40 @@ def main():
 
             # B: in the same base, without CanAccessInventories: its backpack, and a known 0 for the chests.
             sb = until(a, eb, lambda x: x["ok"] and row(x)["backpack"] == b0 + 3, "B's snapshot does not show its 3 rubble")
-            assert row(sb)["backpack"] == sb["truth"]["backpack_rubble"] == b.count(RUBBLE), sb
             tb = sb["truth"]
             if tb["access"]["live_bit"] or tb["access"]["group_bit"]:
                 raise AssertionError("precondition: the lab's least-rights user group grants canAccessInventories; give "
                                      f"one group no inventory access (enshrouded_server.json userGroups): {tb['access']}")
             assert tb["base_id"] == t["base_id"] and tb["storage_rubble"] > 0, f"B is not in A's stocked base: {tb}"
             assert row(sb)["chests"] == 0, f"B has no inventory access, yet counts Magic chests: {sb}"
+            verify_counts(sb, b, s, b0 + 3, before + 23, access=False)
             check("B in the base, no access", snapshot=sb)
 
             # Changes: each source moves alone; the ordinary chest moves nothing.
             rev = sa["revision"]
-            tm(a, "chest 1 5")
-            step_result(a, "chest")
+            change_chest(a, 1, 5, 25)
             sa = until(a, None, lambda x: x["ok"] and row(x)["chests"] == before + 28, "Magic chest 1 +5 not seen")
             assert row(sa)["backpack"] == a0 + 15 and sa["revision"] > rev, sa
             rev = sa["revision"]
+            verify_counts(sa, a, s, a0 + 15, before + 28)
             check("Magic chest +5", snapshot=sa)
-            tm(a, "chest 2 -3")
-            step_result(a, "chest")
+            change_chest(a, 2, -3, 0)
             sa = until(a, None, lambda x: x["ok"] and row(x)["chests"] == before + 25, "Magic chest 2 -3 not seen")
             assert sa["revision"] > rev, sa
             rev = sa["revision"]
+            verify_counts(sa, a, s, a0 + 15, before + 25)
             check("Magic chest -3", snapshot=sa)
-            tm(a, "chest 0 100")
-            step_result(a, "chest")
+            change_chest(a, 0, 100, 1099)
             time.sleep(SETTLE)
             sa = snap(a)
             assert sa["ok"] and row(sa)["chests"] == before + 25 and sa["revision"] == rev, sa
             assert sa["truth"]["plain_rubble"] == 1099, sa["truth"]
+            verify_counts(sa, a, s, a0 + 15, before + 25)
             check("ordinary chest +100 counts nowhere", snapshot=sa)
             a.give(RUBBLE, 2)
             sa = until(a, None, lambda x: x["ok"] and row(x)["backpack"] == a0 + 17, "backpack +2 not seen")
             assert row(sa)["chests"] == before + 25 and sa["revision"] > rev, sa
+            verify_counts(sa, a, s, a0 + 17, before + 25)
             check("backpack +2", snapshot=sa)
 
             # Outside every base: a known 0 for the chests; back inside: the base's sum.
@@ -180,9 +209,11 @@ def main():
             sa = until(a, None, lambda x: x["ok"] and x["truth"]["base_id"] is None and row(x)["chests"] == 0,
                        "outside the base, A's chests are not a known 0")
             assert row(sa)["backpack"] == a0 + 17, sa
+            verify_counts(sa, a, s, a0 + 17, 0, inside=False)
             check("A outside every base", snapshot=sa)
             a.move_to(*inside)
             sa = until(a, None, lambda x: x["ok"] and row(x)["chests"] == before + 25, "back inside, the chests are not counted")
+            verify_counts(sa, a, s, a0 + 17, before + 25)
             check("A back inside", snapshot=sa)
 
             for which in ("brush", "item"):
@@ -194,34 +225,36 @@ def main():
             old = sb
             b.leave()
             gone = snap(a, eb)
-            assert gone["ok"] is False and gone["rows"] is None, gone
+            assert gone.get("left") and gone["ok"] is False and gone["rows"] is None, gone
             check("B left: refused at once", snapshot=gone)
             b = fixture_bot(lab, f"TM Birch {tag}", group="least")  # the same name: the same account, a new login
             eb2 = b.entity
             b.move_to(inside[0] + 1, inside[1], inside[2] + 1)
             sb = until(a, eb2, lambda x: x["ok"], "B's new login has no snapshot")
             assert row(sb)["chests"] == 0 and sb["revision"] > old["revision"], (old, sb)
-            assert row(sb)["backpack"] == sb["truth"]["backpack_rubble"], sb
+            assert sb["truth"]["access"]["joined"] > old["truth"]["access"]["joined"], (old, sb)
+            verify_counts(sb, b, s, b.count(RUBBLE), before + 25, access=False)
             if eb2 != eb:
                 gone = snap(a, eb)
-                assert gone["ok"] is False and gone["rows"] is None, gone
+                assert gone.get("left") and gone["ok"] is False and gone["rows"] is None, gone
             check("B rejoined: a new observation", snapshot=sb, entity=eb2, old_entity=eb)
 
             check("selection (recorded: a bot sends no terrain-material choice)",
                   a=dict(item=sa["selected_item"], material=sa["selected_material"]))
-            check("done", passed=True)
         finally:
             try:
                 if setup_ran:
-                    check("cleanup", result=tm(a, "cleanup"))
+                    cleaned = tm(a, "cleanup")
+                    check("cleanup", result=cleaned)
             finally:
                 for bot in (b, a):
+                    if bot is None:
+                        continue
                     try:
                         bot.leave()
                     except LabBotError:
                         pass
-                if out:
-                    out.close()
+    check("done", passed=True)
 
 
 if __name__ == "__main__":
