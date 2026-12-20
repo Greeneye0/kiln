@@ -30,7 +30,7 @@
 //                            dog put back within reach of the next bait, as the first one is spawned (lab positioning only)
 // Added by v1-bait (NativeTaming.PlaceBait's lab proof; docs/re/taming.md 11; out/v1-bait/scripts/bait_lab.py):
 //   tf placebait ID [D]      NativeTaming.PlaceBait(ID, null, D = 2.5): the API under test (lab switch: a lab server with
-//                            kiln/control/taming-bait.lab); its answer is logged as "taming-flow: BAIT placebait ..."
+//                            kiln/control/taming-bait.lab); read the task with baitresult or proof
 //   tf placebaitat ID X Y Z  NativeTaming.PlaceBait(ID, the spot): kept exactly as given
 //   tf baitresult            the last placebait's task: running, bait N, none, or what it threw
 //   tf oldbait ID [D]        the old dev.32 path (docs/re/taming.md 6), the comparison: Spawn.Entity of its favourite
@@ -62,6 +62,7 @@ public sealed class TamingFlowTestMod : Mod
         return process.StartTime.ToUniversalTime().Ticks;
     }
 
+    private WorldLoadedEvent? _loaded;
     private double _seconds;
     private int _notices;
     private object? _last;
@@ -70,14 +71,22 @@ public sealed class TamingFlowTestMod : Mod
 
     private static ConcurrentEntity Open(EntityId id)
     {
+        if (!Capabilities.Is("world.entity_incarnation")) throw new CommandException("entity lifetimes unavailable");
         var read = WorldConcurrent.Open(id);
-        return read.IsOk && !read.Value.IsNone ? read.Value : throw new CommandException($"no live identity for {id}: {read.Status}");
+        return read.IsOk && !read.Value.IsNone && read.Value.Id == id && read.Value.Session != 0 && read.Value.Generation != 0
+            ? read.Value : throw new CommandException($"no live identity for {id}: {read.Status}");
     }
 
     private bool Mine(EntityId id) => _spawned.TryGetValue(id, out var original) &&
-        WorldConcurrent.Open(id) is { IsOk: true, Value: var now } && original.Session == now.Session && original.Generation == now.Generation;
+        Capabilities.Is("world.entity_incarnation") && WorldConcurrent.Open(id) is { IsOk: true, Value: var now } &&
+        now.Id == id && original.Session == now.Session && original.Generation == now.Generation;
 
-    private bool Remove(EntityId id) => Mine(id) && _spawned.Remove(id) && Spawn.Destroy(id);
+    private bool Remove(EntityId id)
+    {
+        if (!Mine(id) || !Spawn.Destroy(id)) return false;
+        _spawned.Remove(id);
+        return true;
+    }
 
     private EntityId Dog(EntityId id) => id == _dog && Mine(id) ? id : throw new CommandException("the lab dog is absent or replaced");
     private Task<EntityId>? _placed;
@@ -90,6 +99,7 @@ public sealed class TamingFlowTestMod : Mod
 
     public override void OnLoad()
     {
+        Events.On<WorldLoadedEvent>(e => _loaded = e);
         Context.Tick.Pre += (in TickInfo t) => _seconds += t.ClockDeltaTime.TotalSeconds;
         Events.On<EntitySpawnedEvent>(e =>
         {
@@ -105,9 +115,16 @@ public sealed class TamingFlowTestMod : Mod
 
     public override void OnUnload()
     {
-        if (_placed is { IsCompleted: false }) Log.Info($"taming-flow: BAIT pending on unload {_load}");
-        _hook?.Dispose();
-        foreach (var id in _spawned.Keys.ToArray()) Remove(id);
+        try
+        {
+            if (_placed is { IsCompleted: false } && Mine(_dog) && NativeTaming.Read(_dog) is { Bait.IsNone: true })
+                Log.Info($"taming-flow: BAIT pending on unload {_load} dog {_dog} unclaimed");
+        }
+        finally
+        {
+            _hook?.Dispose();
+            foreach (var id in _spawned.Keys.ToArray()) Remove(id);
+        }
     }
 
     private static string Who(PlayerRef? p) => p is { } x ? $"{x} (entity {x.Entity.Id})" : "nobody";
@@ -120,7 +137,7 @@ public sealed class TamingFlowTestMod : Mod
         var bot = c.Source.Player;
         if (bot.IsNone || !World.TryGetPosition(bot, out var me)) throw new CommandException("run it as a player in game");
 #pragma warning disable KILNX001 // Only the authenticated lab transport's in-game bots may drive this test mod.
-        if (!Capabilities.Is("labbot.join") || !LabBots.All().Any(b => b.InGame && b.Entity == bot))
+        if (!Lifecycle.IsServerRunning || Game.IsHost || !Capabilities.Is(LabBots.Capability) || !LabBots.All().Any(b => b.InGame && b.Entity == bot))
             throw new CommandException("this driver requires an in-game LABBOT");
 #pragma warning restore KILNX001
         string reply = a[0] switch
@@ -130,7 +147,7 @@ public sealed class TamingFlowTestMod : Mod
             "dog" => _dog.IsNone ? $"dog none ({_dogNote})" : $"dog {_dog.Value} at {P(_dogAt)}",
             "state" => State(Id(a)),
             "pet" => Pet(bot, Id(a)),
-            "petstep" => PetStep(bot, Id(a)),
+            "petstep" => PetStep(bot, Dog(Id(a))),
             "petstep0" => PetStep0(Id(a)),
             "pethost" => PetHost(bot, Id(a)),
             "actor" => Actor(bot),
@@ -151,7 +168,7 @@ public sealed class TamingFlowTestMod : Mod
             "baitresult" => BaitResult(),
             "oldbait" => OldBait(Dog(Id(a)), a.Length > 2 ? D(a, 2) : 2.5),
             "tplbait" => TemplateBait(Dog(Id(a)), a.Length > 2 ? D(a, 2) : 2.5, a.Length > 3 ? a[3] : null),
-            "proof" => Proof(),
+            "proof" => ProofLines(Proof()),
             _ => throw new CommandException($"unknown op {a[0]}"),
         };
         Log.Info($"taming-flow: {line} -> {reply}");
@@ -304,9 +321,6 @@ public sealed class TamingFlowTestMod : Mod
             _placed = t;
             _placedNote = "running";
             var asked = at is { } p ? $"at {P(p)}" : $"{distance:0.##} m in front";
-            t.ContinueWith(r => Log.Info($"taming-flow: BAIT placebait {dog} {asked} -> " +
-                (r.IsCompletedSuccessfully ? r.Result.IsNone ? "none" : $"bait {r.Result.Value}" : r.Exception?.GetBaseException().Message)),
-                TaskContinuationOptions.ExecuteSynchronously);
             return $"placebait {dog} {asked} submitted ({(t.IsCompleted ? "answered at once" : "waiting for the dog's sensor")})";
         }
         catch (Exception x) when (x is KilnUnavailableException or ArgumentException or InvalidOperationException)
@@ -363,24 +377,29 @@ public sealed class TamingFlowTestMod : Mod
 
     private static double[] Xyz(WorldPosition p) => [p.X, p.Y, p.Z];
 
-    // Observe the real server. No synthetic progress or movement. The script checks the executable
-    // against the server record for these lab-only DynamicWildlife offsets before sending any command.
+    // CommandContext.Reply trims each line and clips it to 1024 UTF-8 bytes. Compact JSON is
+    // ASCII here. Escape spaces inside strings so a line break cannot lose one in the task result.
+    private static string ProofLines(string json) =>
+        string.Join('\n', json.Replace(" ", "\\u0020").Chunk(1024).Select(part => new string(part)));
+
+    // Read the extra witnesses by reflected field name, alongside NativeTaming's own reading.
     private string Proof()
     {
         object? dog = null;
         if (!_dog.IsNone && Mine(_dog))
         {
             var s = NativeTaming.Read(_dog) ?? throw new CommandException("no wildlife state");
-            if (World.ReadBytes(_dog, "DynamicWildlife") is not { Length: >= 0x90 } w ||
-                !World.TryGetPosition(_dog, out var pos)) throw new CommandException("incomplete dog observation");
+            if (Reflected.Component(_dog, "keen::ecs::DynamicWildlife") is not { } w || !World.TryGetPosition(_dog, out var pos))
+                throw new CommandException("incomplete dog observation");
             var body = Open(_dog);
             dog = new
             {
                 id = _dog.Value, session = body.Session, generation = body.Generation, at = Xyz(pos),
                 yaw = World.Transform(_dog)?.YawDegrees, favourite = s.BaitTemplate, range = s.SensorRangeMeters,
-                state = w[0], bait = s.Bait.Value, progress = s.Progress, sensed = w[0x8c], ate = w[0x8d],
-                needy = BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(0x78)),
-                timer = BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(0x60)) / 1e9,
+                state = s.RawState, bait = s.Bait.Value, progress = s.Progress,
+                sensed = w.Get<bool>("hasSensedFoodBait"), ate = w.Get<bool>("hasFullyAtenFoodBait"),
+                needy = w.Get<long>("foodBaitNeedinessTimeStamp.value"),
+                timer = w.Get<long>("foodBaitEatTimer.value") / 1e9,
                 duration = s.EatDuration.TotalSeconds, phase = s.Phase.ToString(), last = s.LastStepBy?.Entity.Id.Value,
             };
         }
@@ -406,7 +425,9 @@ public sealed class TamingFlowTestMod : Mod
         {
             load = _load, process = Environment.ProcessId, started = _started, seconds = _seconds, version = Game.KilnVersion,
             policy = row.State.ToString(), reason = row.Reason.ToString(), notices = _notices, spawn = _last,
-            dog, baits = rows, world = save?.WorldId, revision = save?.Revision, writes = save?.Written, accepted = save?.Accepted, failures = save?.Failed,
+            dog, baits = rows, result = BaitResult(), world = save?.WorldId, revision = save?.Revision,
+            loadedWorld = _loaded?.WorldId, loadedRevision = _loaded?.Revision, newWorld = _loaded?.NewWorld,
+            writes = save?.Written, accepted = save?.Accepted, failures = save?.Failed,
         });
     }
 
