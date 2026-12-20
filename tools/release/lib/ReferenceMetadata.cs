@@ -1,5 +1,6 @@
 #:property PublishAot=false
 #:property NuGetAudit=false
+#:property DisableTransitiveFrameworkReferenceDownloads=true
 #:property RestoreSources=$(MSBuildThisFileDirectory)
 // SPDX-License-Identifier: MIT
 // release_guard.py supplies only the reference DLLs of the checked copy. Read metadata without loading

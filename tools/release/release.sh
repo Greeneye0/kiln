@@ -102,15 +102,16 @@
 # The doc gate: the API reference build (tools/docs-site/build.sh, in the assemble step) runs with KILN_DOCS_STRICT=1: a public name with no XML
 #   summary fails the release (undocumented-baseline.txt names none). tools/check.sh holds it current in every commit (stage `docs`),
 #   and the preflight runs the same gate before anything is compiled (--preflight-only above).
-# KILN_API_BASELINE: the last release's Kiln.Api .nupkg (or it unzipped) for pack.sh's API compat gate; unset: a loud
+# KILN_API_BASELINE: the last full release's Kiln.Api .nupkg (or it unzipped) for pack.sh's API compat gate; unset: a loud
 #   warning, at the start and in the closing text, and the release goes on. Not for a stable release, below.
 # A stable release (a full build of a commit that ships the stable mod API, or of a 1.x version; lib/release_guard.py,
 #   releasing.md "A stable release and the release before it"): the preflight stops it unless the release tags were
 #   fetched and confirmed with origin, the previous non-beta release is in the selected commit's history (the gate and
-#   the notes start there), KILN_API_BASELINE is that release's Kiln.Api package (its version, assemblies and mod API;
-#   copied into <work>/preflight/release-guard and checked there, the copy is what pack.sh compares with), and the
-#   commit's registries pass its own registrygen held to that release's schema/registry. Test builds (--worktree,
-#   --beta) and --launcher-only (no SDK) keep the rules above.
+#   the notes start there), KILN_API_BASELINE is the last full release's Kiln.Api package (the checked copy in
+#   <work>/preflight/release-guard goes to pack.sh), and the commit's registries pass its own registrygen.
+#   Keep README.txt and SHA256SUMS of intervening launcher-only patches in kiln-<version>/ beside --out. Each is
+#   still checked by both API gates and registrygen. Test builds (--worktree, --beta) and --launcher-only (no SDK)
+#   keep the rules above.
 # Builds run one at a time (they share Cargo's build directory); KILN_RELEASE_NICE=1 runs them at the lowest priority.
 # The sample mods build in one MSBuild run (the shared projects once, the samples side by side), zipped one by one; when
 #   that run fails, each sample builds alone as before and a failing one is left out.
@@ -379,7 +380,7 @@ fi
 # commit that ships the stable mod API (the API gate's 1.0 rule applies to it) or of a 1.x version. It is compared with
 # the release right before it, and every comparison must run, where a 0.x release only warns: the release tags fetched
 # from origin, the release before it found among them (the highest non-beta release tag below $version, in the
-# commit's history, not git describe's nearest tag), KILN_API_BASELINE set to that release's Kiln.Api package (its
+# commit's history, not git describe's nearest tag), KILN_API_BASELINE set to the last full release's Kiln.Api package (its
 # version, assemblies and mod API checked, and copied: pack.sh reads the copy), and the commit's registries held to that
 # release's (the commit's own registrygen on export_tree's export of it, against the tag's schema/registry). The API gate
 # below and the default notes use that resolved commit. Test builds (--worktree, --beta) and --launcher-only keep
@@ -397,8 +398,8 @@ if ((stable_release)); then
   [[ -z ${KILN_RELEASE_OVERLAY:-} ]] || die "KILN_RELEASE_OVERLAY would replace the checked export of a stable release"
   ((tags_fetched)) || die "a stable release needs the release tags of origin, and git fetch --tags origin failed: without them the release before this one cannot be confirmed (fetch them, then run again)"
   export_tree "$guard/candidate"
-  python3 -I "$lib/release_guard.py" check --origin --repo "$repo" --commit "$full" --version "$version" --previous "$prev" \
-    --baseline "${KILN_API_BASELINE:-}" --candidate "$guard/candidate" --work "$guard" 2>&1 | tee -a "$log" || guard_ok=0
+  python3 -I "$lib/release_guard.py" check --origin --releases "$(dirname "$out")" --repo "$repo" \
+    --commit "$full" --version "$version" --previous "$prev" --baseline "${KILN_API_BASELINE:-}" --candidate "$guard/candidate" --work "$guard" 2>&1 | tee -a "$log" || guard_ok=0
   rm -rf -- "$guard/candidate"
   ((guard_ok)) || die "a stable release is compared with the release before it, and that cannot be done as it is (above)"
   prev=$(sed -n 's/^previous=//p' "$guard/result")
@@ -409,12 +410,22 @@ if ((stable_release)); then
   note "KILN_API_BASELINE: the checked copy $stable_baseline of ${KILN_API_BASELINE:-} (pack.sh reads the copy)"
   export KILN_API_BASELINE=$stable_baseline
 fi
-if [[ -z $prev ]]; then
-  note "WARNING: no previous v* tag: the API gate has nothing to compare with (removed API and the API version are not checked)"
-else
+compare_public_api() {
+  local prev=$1 gate_old=$2
   step "API gate: the public API since $prev"
   "$here/api-gate.sh" removed "$gate_old" "${gate_new[@]}" 2>&1 | tee -a "$log" || die "shipped API was removed since $prev (above): the mod API is additive"
   "$here/api-gate.sh" version-rule "$gate_old" "${gate_new[@]}" 2>&1 | tee -a "$log" || die "new API needs a higher API version (above)"
+}
+if [[ -z $prev ]]; then
+  note "WARNING: no previous v* tag: the API gate has nothing to compare with (removed API and the API version are not checked)"
+else
+  compare_public_api "$prev" "$gate_old"
+  if ((stable_release)); then
+    # A launcher-only release has a runtime but no package. Also protect the previous full SDK release.
+    while read -r prior revision; do
+      if [[ $prior == also_compare=* ]]; then compare_public_api "${prior#also_compare=}" "$revision"; fi
+    done <"$guard/result"
+  fi
 fi
 # The API compat gate in pack.sh (tools/release/apicompat.sh) compares the SDK's assemblies with the last release's:
 # KILN_API_BASELINE, a folder (an unzipped Kiln.Api.<ver>.nupkg) or that .nupkg. A wrong one stops here, not an hour
@@ -551,8 +562,17 @@ if [[ -n ${KILN_RELEASE_OVERLAY:-} ]]; then
 fi
 export_key=$stamps/export.key
 printf 'version=%s\nsrc=%s\noverlay=%s\n' "$version" "$src" "$overlay_sum" >"$export_key"
+# A stable preflight checked a fresh export. Before reusing or syncing the build tree, verify its
+# API, registry and comparison inputs too. Older stamps covered only the tarballs and file list.
+guarded_sources=()
+if ((stable_release)); then
+  printf 'guarded_sources=1\n' >>"$export_key"
+  guarded_sources=("$src/managed" "$src/schema" "$src/crates/kiln-manage/src"
+                   "$src/tools/release/apicompat.sh" "$src/tools/release/apicompat-report")
+fi
 export_mode=full export_from=""
-if ((resume)); then
+# export-base normally allows an interrupted sync to restart without validating the stamp.
+if ((resume)) && { ((!stable_release)) || [[ ! -e $stamps/export.pending ]]; }; then
   export_from=$(resume_py export-base --work "$work" --key "$export_key") || die "cannot read the export's stamp"
   if [[ $export_from == "$full" ]]; then export_mode=reuse; elif [[ -n $export_from ]]; then export_mode=sync; fi
 fi
@@ -632,7 +652,7 @@ if [[ $export_mode == full ]]; then
   fresh_mtimes "$src" "$(date +%s)" || die "cannot set the export's file times ($src)"
 fi
 if [[ $export_mode != reuse ]] && ((!worktree)); then
-  resume_py done --work "$work" --stage export --commit "$full" --key "$export_key" -- "$work/source" "$work/src-files" \
+  resume_py done --work "$work" --stage export --commit "$full" --key "$export_key" -- "$work/source" "$work/src-files" "${guarded_sources[@]}" \
     || die "cannot stamp the export"
 fi
 

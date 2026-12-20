@@ -308,6 +308,20 @@ class Predecessor(Base):
         with self.assertRaisesRegex(rg.Refused, "rollback"):
             rg.predecessor(self.r.root, head, "1.1.0-dev.3")
 
+    def test_stable_hotfix_requires_separate_dev_history_and_no_newer_stable(self):
+        base = self.r.commit(tree("1.0.0-dev", "1.0.0"), tag="v1.0.0")
+        self.r.commit(tree("1.1.0-dev", "1.1.0"), tag="v1.1.0-dev.1")
+        behind = self.r.commit(tree("1.0.1-dev", "1.0.0"))
+        with self.assertRaisesRegex(rg.Refused, "rollback"):
+            rg.predecessor(self.r.root, behind, "1.0.1")
+        self.r.git("checkout", "-q", "-b", "hotfix", base)
+        self.r.commit(tree("1.0.1-dev", "1.0.0"), tag="v1.0.1")
+        patch = self.r.commit(tree("1.0.2-dev", "1.0.0"))
+        self.assertEqual(rg.predecessor(self.r.root, patch, "1.0.2")[0], "v1.0.1")
+        self.r.commit(tree("1.0.3-dev", "1.0.0"), tag="v1.0.3")
+        with self.assertRaisesRegex(rg.Refused, "v1.0.3.*rollback"):
+            rg.predecessor(self.r.root, patch, "1.0.2")
+
     def test_known_release_in_the_candidate_ledger_prevents_a_stale_predecessor(self):
         self.history()
 
@@ -736,7 +750,7 @@ class Check(Base):
 # ---------------------------------------------------------------- release.sh --preflight-only
 
 
-COPIED = ("release.sh", "version.sh", "api-gate.sh", "lib", "linux-build/paths.sh")
+COPIED = ("release.sh", "version.sh", "nexus.py", "api-gate.sh", "lib", "linux-build/paths.sh")
 
 
 class ReleaseSh(Base):
@@ -924,6 +938,108 @@ class ReleaseSh(Base):
         self.assertIn("Kiln.Testing.dll", out)
         self.assertNotIn("API gate: the public API", out)
 
+    def quick_fix(self, version, revision):
+        """The retained metadata of release.sh --launcher-only, beside the new --out."""
+        root = self.home / "Kiln-release" / f"kiln-{version}"
+        root.mkdir(parents=True, exist_ok=True)
+        readme = root / "README.txt"
+        readme.write_text(f"Kiln {version}\nBuilt 2026-01-01 from commit {revision[:7]} (stable channel).\n"
+                          "Mod authors:\n  This quick fix ships the launcher and the runtime only: "
+                          "keep the SDK of the release before it\n")
+        sums = root / "SHA256SUMS"
+        sums.write_text(f"{rg.sha256_file(readme)}  README.txt\n")
+        return sums
+
+    def test_full_release_after_launcher_only_patches(self):
+        full = self.history()
+        self.r.git("tag", "v1.0.0")
+        ids = {**FIRST_IDS, "items.icon": 3}
+        for patch in ("1.0.1", "1.0.2"):
+            last = self.commit(tree(patch + "-dev", "1.0.0", ids), tag="v" + patch)
+            sums = self.quick_fix(patch, last)
+        new = self.commit(tree("1.0.3-dev", "1.0.0", ids))
+        self.push()
+        baseline = self.baseline("1.0.0", "1.0.0")
+        code, out = self.release("1.0.3", baseline=baseline)
+        self.assertEqual(code, 0, out)
+        for tag, rev in (("v1.0.0", full), ("v1.0.2", last)):
+            self.assertIn(f"held to {tag}", out)
+            self.assertIn(f"since {rev} at {new}", out)
+        self.assertIn("Kiln.Api.1.0.0.nupkg", out)
+        # A full release of the same mod API cannot be skipped, even with an older, valid SDK.
+        original = sums.read_text()
+        for proof in (original.replace(original[:64], "0" * 64), original + "0" * 64 + "  sdk/Kiln.Api.1.0.2.nupkg\n",
+                      None):
+            if proof is None:
+                sums.unlink()
+            else:
+                sums.write_text(proof)
+            code, out = self.release("1.0.3", "--resume", baseline=baseline)
+            self.assertEqual(code, 1, out)
+            self.assertNotIn("preflight: passed", out)
+
+    def test_quick_fix_cannot_hide_a_missing_full_release_tag_or_name_another_commit(self):
+        old = self.commit(tree("0.2.0-dev", "0.2.69"), tag="v0.2.0-dev.2")
+        patch = self.commit(tree("0.2.0-dev", "0.2.69"), tag="v0.2.0-dev.4")
+        directory = self.quick_fix("0.2.0-dev.4", old).parent.parent
+        candidate = self.commit(tree("1.0.0-dev", "1.0.0"))
+        with self.assertRaisesRegex(rg.Refused, "cannot confirm"):
+            rg.predecessors(self.r.root, candidate, "1.0.0", releases=directory)
+        self.quick_fix("0.2.0-dev.4", patch)
+        row = ("managed", "Kiln.Api", "Kiln.A", "0.2.0-dev.3", "0.2.69")
+        candidate = self.commit({rg.apihistory.LEDGER: rg.apihistory.render([row])})
+        with self.assertRaisesRegex(rg.Refused, "0.2.0-dev.3.*missing release tag"):
+            rg.predecessors(self.r.root, candidate, "1.0.0", releases=directory)
+
+    def test_first_full_sdk_after_a_runtime_only_cutover(self):
+        cut = self.history()
+        self.r.git("tag", "v1.0.0")
+        self.quick_fix("1.0.0", cut)
+        self.commit(tree("1.0.1-dev", "1.0.0", {**FIRST_IDS, "items.icon": 3}))
+        self.push()
+        code, out = self.release("1.0.1", baseline=self.baseline())
+        self.assertEqual(code, 0, out)
+        self.assertIn("held to v1.0.0", out)
+        self.assertIn("held to v0.2.0-dev.2", out)
+
+    def test_a_trial_overlay_is_not_quick_fix_evidence(self):
+        self.history()
+        patch = self.commit(tree("1.0.0-dev", "1.0.0"), tag="v1.0.0")
+        sums = self.quick_fix("1.0.0", patch)
+        readme = sums.parent / "README.txt"
+        readme.write_text(readme.read_text().replace(" (stable channel)",
+                          " with build scripts from /tmp/trial (a test build, not a release) (stable channel)"))
+        sums.write_text(f"{rg.sha256_file(readme)}  README.txt\n")
+        with self.assertRaisesRegex(rg.Refused, "cannot confirm"):
+            rg.launcher_only(sums.parent.parent, "v1.0.0", patch)
+
+    def test_launcher_only_before_cutover_still_protects_published_registries(self):
+        self.commit(tree("0.2.0-dev", "0.2.69"), tag="v0.2.0-dev.2")
+        ids = {**FIRST_IDS, "items.icon": 3}
+        patch = self.commit(tree("0.2.0-dev", "0.2.69", ids), tag="v0.2.0-dev.3")
+        self.quick_fix("0.2.0-dev.3", patch)
+        self.commit(tree("1.0.0-dev", "1.0.0", ids))
+        self.push()
+        baseline = self.baseline()
+        code, out = self.release("1.0.0", baseline=baseline)
+        self.assertEqual(code, 0, out)
+        self.commit(tree("1.0.0-dev", "1.0.0"))
+        code, out = self.release("1.0.0", "--resume", baseline=baseline)
+        self.assertEqual(code, 1, out)
+        self.assertIn("published ids changed or removed: items.icon", out)
+
+    def test_stable_hotfix_while_a_newer_dev_is_out(self):
+        # releasing.md documents --no-dev-channel when another line is already on dev.
+        full = self.history()
+        self.r.git("tag", "v1.0.0")
+        self.commit(tree("1.1.0-dev", "1.1.0"), tag="v1.1.0-dev.1")
+        self.r.git("checkout", "-q", "-b", "hotfix", full)
+        self.commit(tree("1.0.1-dev", "1.0.0", {**FIRST_IDS, "items.icon": 3}))
+        self.push()
+        code, out = self.release("1.0.1", baseline=self.baseline("1.0.0", "1.0.0"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("held to v1.0.0", out)
+
     def test_overlay_cannot_replace_the_checked_stable_export(self):
         self.history()
         overlay = self.tmp / "overlay"
@@ -1005,6 +1121,40 @@ class ReleaseSh(Base):
         code, out = self.release("1.0.0", "--worktree", "--out", self.tmp / "trial" / "kiln-1.0.0")
         self.assertEqual(code, 0, out)
         self.assertNotIn("release-guard:", out)
+
+    def test_resume_rechecks_the_export_that_will_run_pack(self):
+        # Exercise release.sh's real export stamp and reuse decision in isolation. The source archive
+        # and file list can both be intact while the cached build tree differs from the guarded commit.
+        src = self.work / "src"
+        for name in ("managed/Kiln.Sdk/pack.sh", "schema/registry/ids.lock.json", "tools/release/apicompat.sh",
+                     "tools/release/apicompat-report/Program.cs", "crates/kiln-manage/src/profile.rs"):
+            path = src / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("original")
+        (self.work / "stamps").mkdir()
+        (self.work / "src-files").write_text("list")
+        (self.work / "source").mkdir()
+        text = (HERE / "release.sh").read_text()
+        decide = text[text.index("export_key=$stamps/export.key"):text.index("# source_tarball PARENT")]
+        stamp = text[text.index('if [[ $export_mode != reuse ]] && ((!worktree)); then'):text.index("export KILN_OUT=$work/out CARGO_TARGET_DIR")]
+        def mode(write=False, rev="a"):
+            script = ('set -eu\nresume=1 stable_release=1 version=1.0.0 worktree=0 overlay_sum=""\n'
+                      'src=$work/src stamps=$work/stamps\nresume_py() { python3 -I "$lib/resume.py" "$@"; }\n'
+                      'die() { echo "$*" >&2; exit 1; }\n' + decide + (stamp if write else "") + 'echo "$export_mode"')
+            return subprocess.run(["bash", "-c", script], check=True, text=True, capture_output=True, env={
+                "PATH": os.environ["PATH"], "lib": str(HERE / "lib"), "work": str(self.work), "full": rev
+            }).stdout.strip()
+        self.assertEqual(mode(write=True), "full")
+        self.assertEqual(mode(), "reuse")
+        self.assertEqual(mode(rev="b"), "sync")
+        pack = src / "managed/Kiln.Sdk/pack.sh"
+        pack.write_text("changed")
+        self.assertEqual(mode(), "full")
+        self.assertEqual(mode(rev="b"), "full")
+        pack.write_text("original")
+        (self.work / "stamps/export.pending").write_text(json.dumps({
+            "base": "a", "commit": "b", "key": resume.read_stamp(self.work, "export")["key"], "paths": ["managed/x"]}))
+        self.assertEqual(mode(), "full")
 
     def test_the_check_runs_before_the_gate_and_the_sdk_stamp_digests_the_copy(self):
         script = (HERE / "release.sh").read_text(encoding="utf-8")

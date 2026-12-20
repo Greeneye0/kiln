@@ -519,8 +519,10 @@ run `release.sh $V --commit <the fix> --resume` (or the default `--commit HEAD`)
 brought from the commit it holds to the new one file by file: a pristine export of the new commit is made beside it,
 the paths `git diff --name-only` lists are copied from it (or removed) and get the time of now, the rest keep theirs,
 so the incremental builds see exactly the change. The source tarball is made again from the pristine export. A sync
-cut off is redone (`<work>/stamps/export.pending` names its paths until the export is stamped again). ShroudForge's
-export is made again only when its pin changed. Then the plan above decides per stage. A fix in `docs/` or the release
+cut off is redone (`<work>/stamps/export.pending` names its paths until the export is stamped again). Stable full
+builds start with a fresh export after an interrupted sync or if the cached managed sources, schemas, kiln-manage
+sources or ApiCompat tools differ from their export stamp. An intact sync keeps ShroudForge's export when its pin
+is unchanged. Then the plan above decides per stage. A fix in `docs/` or the release
 notes builds the folder and the checks again and nothing else (about 15 of 32.13's 52 minutes); a doc comment in
 `managed/` is an input of the runtime, so the cook tools, kilnctl/kiln and the archive inspector are reused and the rest
 is built (which is why the preflight checks the doc comments before any of it).
@@ -564,7 +566,7 @@ is 1.x or later. A 1.x product must carry a stable mod API. Test runs (`--worktr
 and releases still on both a 0.x product and a 0.x API keep their existing checks. For example, a missing
 `KILN_API_BASELINE` still gives a warning on a 0.x release.
 
-For a stable release, set `KILN_API_BASELINE` to the previous release's `sdk/Kiln.Api.<version>.nupkg` or the
+For a stable release, set `KILN_API_BASELINE` to the last full release's `sdk/Kiln.Api.<version>.nupkg` or the
 directory containing its extracted `Kiln.Api.nuspec`. The NuGet packages folder's lowercase spelling works too.
 Keep the original input outside the work folder. Leave `KILN_RELEASE_OVERLAY` unset so the build uses the
 sources that passed preflight.
@@ -574,17 +576,28 @@ sources that passed preflight.
    It ignores beta tags and local-only tags. The most recent earlier release must be a distinct ancestor
    of the selected commit. The 1.0.0 cut can use the final 0.x release. Later versions require a stable API
    predecessor. Preflight stops for a newer published version, a conflicting tag for this version or a ledger
-   entry showing a missing later release.
-   Both API comparisons and the default notes use the resolved predecessor commit.
+   entry showing a missing later release. A stable hotfix may follow its own X.Y line while a higher dev
+   version is out on a separate branch. The branches must share a stable release on that line. Publish that
+   hotfix with `--no-dev-channel`. The default notes use the resolved predecessor commit.
+
+   A `--launcher-only` quick fix has a tag and runtime but no SDK. Keep its original `README.txt` and
+   `SHA256SUMS` in `kiln-<version>/` beside the new output folder (by default under `~/Kiln-release/`).
+   With a custom `--out`, put those trusted files beside that folder in the same layout, including for
+   `--preflight-only`. Do this for each quick fix since the last full release. Preflight checks the notice,
+   version, commit, README checksum and absence of SDK entries. Missing evidence leaves the requirement for
+   that tag's own SDK in place. Both source API gates and the registry check run against the last full
+   release and each intervening quick fix.
+
 2. **Check the SDK.** Preflight copies the input to `<work>/preflight/release-guard/api-baseline/`. It verifies the
-   package identity, unique paths and the complete set of reference assemblies from the predecessor's projects,
-   including Kiln.Testing, Kiln.Game and the services. The .NET 10 SDK runs a small metadata reader that checks
-   each assembly name and version and reads the actual `Kiln.Mods.ApiVersion`, `Kiln.Build` and `Kiln.BuildCreated`
-   from Kiln.Api. An older build stamp is accepted only for an ancestor with unchanged SDK inputs under the
-   resume rules. In a release folder, `SHA256SUMS` must list the package exactly once and match the copied bytes.
+   package identity, unique paths and the complete set of reference assemblies from the last full release's
+   projects, including Kiln.Testing, Kiln.Game and the services. The metadata reader runs offline with the .NET 10
+   SDK and its installed .NET reference pack. It checks each assembly name and version and reads the actual
+   `Kiln.Mods.ApiVersion`, `Kiln.Build` and `Kiln.BuildCreated` from Kiln.Api. An older build stamp is accepted
+   only for an ancestor with unchanged SDK inputs under the resume rules. In a release folder,
+   `SHA256SUMS` must list the package exactly once and match the copied bytes.
    A standalone package or extracted directory has no independent release checksum. Supply a trusted copy.
 3. **Check the registries.** The selected commit's `registrygen.py --check --baseline-dir` runs on the export
-   of that commit against `schema/registry` exported from the same predecessor. The guard clears
+   of that commit against `schema/registry` exported from each resolved predecessor commit. The guard clears
    `KILN_REGISTRY_BASELINE` and `KILN_REGISTRY_BASELINE_DIR` for this comparison.
 
 Every `--resume` repeats these checks. The SDK stage fingerprints the checked copy and `pack.sh` reads it.
@@ -719,7 +732,7 @@ Each release:
 2. `V=$(tools/release/version.sh dev)` (or `stable`).
 3. `tools/release/release.sh $V --notes docs/kiln/release-notes/$V.md --preflight-only` (a few minutes: the roadmap,
    the notes, the API gate, the agent API index and the doc gate, nothing built; for a stable release
-   `KILN_API_BASELINE=<the last release folder>/sdk/Kiln.Api.<its version>.nupkg` is required: "A stable release and
+   `KILN_API_BASELINE=<the last full release folder>/sdk/Kiln.Api.<its version>.nupkg` is required: "A stable release and
    the release before it"), then the same without
    `--preflight-only` → `~/Kiln-release/kiln-$V/`. All checks must say PASS. Read README.txt and RELEASE-NOTES.md, try
    the AppImage and the setup. When the build stops (a failure, a crash), fix what it says, commit if the fix is in the

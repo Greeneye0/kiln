@@ -29,9 +29,11 @@ run: release.sh refuses the build instead of skipping a check.
       (release.sh's export_tree), the tag's schema/registry is exported (git archive) into the work folder, then the
       candidate's own tools/registrygen/registrygen.py --root <candidate> --check --baseline-dir <tag's export>: the
       tag's resolved commit, never git describe or KILN_REGISTRY_BASELINE[_DIR].
-  release_guard.py check [--origin] --repo R --commit SHA --version V [--previous TAG] [--baseline PATH] --candidate DIR --work DIR
+  release_guard.py check [--origin] [--releases DIR] --repo R --commit SHA --version V [--previous TAG] [--baseline PATH] --candidate DIR --work DIR
       release.sh requires --origin to confirm the fetched tag. Offline diagnostics use local tags.
-      On success DIR/result holds previous=, previous_commit=, api_baseline= (the copy) for release.sh.
+      --releases names the parent of release folders with evidence of launcher-only quick fixes.
+      On success WORK/result holds previous=, previous_commit=, api_baseline= (the copy) and any additional source
+      comparisons for release.sh.
 Exit codes: 0 passed, 1 refused (each reason printed), 2 bad arguments or an unreadable repository.
 Tests: python3 -I tools/release/test_release_guard.py"""
 import argparse
@@ -124,10 +126,20 @@ def origin_releases(repo):
     return advertised
 
 
-def predecessor(repo, commit, version, described=None, *, origin=False):
-    """(tag, commit, notes): the release right before VERSION that COMMIT builds on. Refused when there is none, when a
-    newer one below VERSION is not in COMMIT's history (a release made elsewhere, history reset or reverted past it,
-    or the tags not fetched), or when the release before COMMIT in its history is not older than VERSION."""
+def release_commit(repo, tag, advertised):
+    ref = f"refs/tags/{tag}"
+    if advertised is not None:
+        if apigate.git(str(repo), "rev-parse", "--verify", ref).strip() != advertised[tag]:
+            raise Refused([f"the fetched tag {tag} disagrees with origin"])
+        ref = advertised[tag]  # peel the verified object, even for annotated tags
+    sha = commit_of(repo, ref)
+    if sha is None:
+        raise Refused([f"the release tag {tag} does not name a commit"])
+    return sha
+
+
+def predecessors(repo, commit, version, described=None, *, origin=False, releases=None):
+    """Newest first, through the last full release. A quick fix still shipped its runtime and registries."""
     key = apihistory.release_key(version)
     notes, problems = [], []
     advertised = origin_releases(repo) if origin else None
@@ -139,13 +151,25 @@ def predecessor(repo, commit, version, described=None, *, origin=False):
             raise Refused([f"release tags missing after fetch: {sorted(missing)}"])
         tags = [(tag, release) for tag, release in tags if tag in advertised]
     older = [t for t, r in tags if apihistory.release_key(r) < key]
-    if tags:
-        latest, release = tags[-1]
-        if apihistory.release_key(release) >= key:
-            # A rebuild of the same tagged commit still needs an independent, earlier release.
-            ref = advertised[latest] if origin else f"refs/tags/{latest}"
-            if release != version or commit_of(repo, ref) != commit:
-                problems.append(f"the latest release {latest} is not older than {version}: refusing a rollback")
+    patch_bases = [t for t in reversed(older) if "-" not in t and apihistory.release_key(t[1:])[0][:2] == key[0][:2]]
+    for tag, release in reversed(tags):
+        other = apihistory.release_key(release)
+        if other < key:
+            break
+        sha = release_commit(repo, tag, advertised)
+        if release == version and sha == commit:
+            continue  # a rebuild still needs an independent, earlier release
+        # publishing with --no-dev-channel: a stable hotfix can follow the last stable release
+        # while a newer dev line is out. Never use this to rebuild an old commit or roll back dev.
+        if (key[1] and not other[1] and patch_bases
+                and not ancestor(repo, sha, commit) and not ancestor(repo, commit, sha)):
+            # Multiple patches can follow the fork. Require a shared stable release on this line.
+            bases = (release_commit(repo, t, advertised) for t in patch_bases)
+            if any(ancestor(repo, base, commit) and ancestor(repo, base, sha) for base in bases):
+                notes.append(f"stable hotfix while {tag} is on a separate dev branch (publish with --no-dev-channel)")
+                continue
+        problems.append(f"release {tag} is not older than {version}: refusing a rollback")
+        break
     if described and not origin:
         named = release_of(described)
         if named is None:
@@ -159,36 +183,22 @@ def predecessor(repo, commit, version, described=None, *, origin=False):
                         f"release is compared with the release before it (its API, SDK and registries), and with none "
                         f"nothing would be compared")
         raise Refused(problems, notes)
-    tag = older[-1]
-    ref = f"refs/tags/{tag}"
-    if origin:
-        if apigate.git(str(repo), "rev-parse", "--verify", ref).strip() != advertised[tag]:
-            raise Refused([f"the fetched tag {tag} disagrees with origin"])
-        ref = advertised[tag]  # peel the verified object, even for annotated tags
-    sha = commit_of(repo, ref)
-    if sha is None:
-        raise Refused(problems + [f"the release tag {tag} does not name a commit"], notes)
-    if sha == commit:
-        problems.append(f"the release tag {tag} names the candidate {commit[:10]} itself: the release before it must "
-                        f"be another commit")
-    elif not ancestor(repo, sha, commit):
-        problems.append(f"the release right before {version} is {tag} ({sha[:10]}), and {commit[:10]} does not build on "
-                        f"it (not in its history: a release made from another branch, history reset or reverted past "
-                        f"it): merge it first, so its API, SDK and registries are what this release is compared with")
+    selected = []
+    following = version
+    for tag in reversed(older):
+        sha = release_commit(repo, tag, advertised)
+        selected.append((tag, sha))
+        problems.extend(release_problems(repo, commit, following, tag, sha))
+        if not launcher_only(releases, tag, sha):
+            break
+        # Only the transition to 1.0.0 can use a 0.x API. The cut itself might be runtime-only.
+        following = tag[1:]
+        notes.append(f"{tag} shipped the launcher and runtime only: keeping its source checks and looking back for the SDK")
+    else:
+        problems.append("no earlier full release with an SDK")
+    tag = selected[0][0]
     if described and described != tag and not problems:
         notes.append(f"git describe found {described}; the release right before {version} is {tag}: compared with {tag}")
-    t = apigate.tree(str(repo), sha, False)
-    has, text, v = apigate.api_state(t)
-    if v is None:
-        problems.append(f"the API gate cannot use {tag}: {apigate.unreadable(t, has, text)}")
-    elif apihistory.release_key(tag[1:])[0][0] >= 1 and v < apigate.FREEZE:
-        problems.append(f"{tag} has a pre-freeze mod API {text}")
-    elif key[0] > (1, 0, 0) and v < apigate.FREEZE:
-        problems.append(f"{version} is after the 1.0.0 cutover: missing stable release history after {tag}")
-    if (t.read("VERSION") or "").strip().split("-")[0] != tag[1:].split("-")[0]:
-        problems.append(f"VERSION at {sha[:10]} does not match release tag {tag}")
-    if "schema/registry/ids.lock.json" not in t.files():
-        problems.append(f"the registry check cannot use {tag}: it has no schema/registry/ids.lock.json")
     candidate = apigate.tree(str(repo), commit, False)
     if key[0][0] >= 1 and (apigate.api_state(candidate)[2] or ()) < apigate.FREEZE:
         problems.append(f"{version} requires a stable mod API in {apigate.MODS_CS} at {commit[:10]}")
@@ -200,12 +210,44 @@ def predecessor(repo, commit, version, described=None, *, origin=False):
         else:
             # This candidate may already be promoted. An intervening release rules out a stale baseline.
             history = {apihistory.bare(row[3]) for row in rows} - {version}
+            history.difference_update(t[1:] for t, _ in selected)
+            full = selected[-1][0]
             last = max(history, key=apihistory.release_key, default=None)
-            if last and apihistory.release_key(last) > apihistory.release_key(tag[1:]):
-                problems.append(f"{apihistory.LEDGER} records {last} after {tag}: missing release tag")
+            if last and apihistory.release_key(last) > apihistory.release_key(full[1:]):
+                problems.append(f"{apihistory.LEDGER} records {last} after {full}: missing release tag")
     if problems:
         raise Refused(problems, notes)
-    return tag, sha, notes
+    return selected, notes
+
+
+def release_problems(repo, commit, version, tag, sha):
+    problems = []
+    if sha == commit:
+        problems.append(f"the release tag {tag} names the candidate {commit[:10]} itself: the release before it must "
+                        f"be another commit")
+    elif not ancestor(repo, sha, commit):
+        problems.append(f"the release right before {version} is {tag} ({sha[:10]}), and {commit[:10]} does not build on "
+                        f"it (not in its history: a release made from another branch, history reset or reverted past "
+                        f"it): merge it first, so its API, SDK and registries are what this release is compared with")
+    t = apigate.tree(str(repo), sha, False)
+    has, text, v = apigate.api_state(t)
+    if v is None:
+        problems.append(f"the API gate cannot use {tag}: {apigate.unreadable(t, has, text)}")
+    elif apihistory.release_key(tag[1:])[0][0] >= 1 and v < apigate.FREEZE:
+        problems.append(f"{tag} has a pre-freeze mod API {text}")
+    elif apihistory.release_key(version)[0] > (1, 0, 0) and v < apigate.FREEZE:
+        problems.append(f"{version} is after the 1.0.0 cutover: missing stable release history after {tag}")
+    if (t.read("VERSION") or "").strip().split("-")[0] != tag[1:].split("-")[0]:
+        problems.append(f"VERSION at {sha[:10]} does not match release tag {tag}")
+    if "schema/registry/ids.lock.json" not in t.files():
+        problems.append(f"the registry check cannot use {tag}: it has no schema/registry/ids.lock.json")
+    return problems
+
+
+def predecessor(repo, commit, version, described=None, *, origin=False):
+    """The immediate predecessor for local diagnostics, without release-folder evidence."""
+    selected, notes = predecessors(repo, commit, version, described, origin=origin)
+    return (*selected[0], notes)
 
 
 # ---------------------------------------------------------------- the SDK of the release before it
@@ -272,16 +314,50 @@ def release_checksum(package, version):
             raise Refused([f"release folder is missing {sums}"])
         return None, f"no {sums} to check it with"
     want = f"sdk/{package.name}"
+    return listed_hash(sums, want), str(sums)
+
+
+def listed_hash(sums, want, *, without_sdk=False):
     hashes = []
     for line in sums.read_text(encoding="utf-8").splitlines():
         match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line)
         if not match:
             raise Refused([f"{sums} contains a malformed checksum"])
-        if match.group(2).removeprefix("./") == want:
+        name = match.group(2).removeprefix("./")
+        if without_sdk and (name.startswith("sdk/") or name.lower().endswith(".nupkg")):
+            raise Refused([f"{sums} lists SDK files for a launcher-only release"])
+        if name == want:
             hashes.append(match.group(1).lower())
     if len(hashes) != 1:
         raise Refused([f"{sums} must list {want} exactly once"])
-    return hashes[0], str(sums)
+    return hashes[0]
+
+
+def launcher_only(releases, tag, sha):
+    """Only a release.sh quick-fix notice bound to this release can explain a gap in SDK versions.
+    Neither an unchanged API number nor the absence of a package is evidence."""
+    if not releases:
+        return False
+    root = Path(releases) / f"kiln-{tag[1:]}"
+    readme = root / "README.txt"
+    if not readme.is_file():
+        return False
+    text = readme.read_text(encoding="utf-8")
+    if "Mod authors:\n  This quick fix ships the launcher and the runtime only: keep the SDK of the release before it\n" not in text:
+        return False
+    # Same commit reader as the release tooling. Only the local README is read.
+    scripts = str(Path(__file__).resolve().parent.parent)
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    from nexus import built_from_commit
+    sums = root / CHECKSUMS
+    built = built_from_commit(root)
+    if (not text.startswith(f"Kiln {tag[1:]}\n") or "(a test build, not a release)" in text
+            or not built or not sha.startswith(built)
+            or (root / "sdk").exists() or not sums.is_file()
+            or listed_hash(sums, "README.txt", without_sdk=True) != sha256_file(readme)):
+        raise Refused([f"cannot confirm {tag} ({sha[:10]}) as a launcher-only release from {root}"])
+    return True
 
 
 def _copy_tree(src, dst):
@@ -595,9 +671,10 @@ def cmd_check(a):
     result = work / "result"
     result.unlink(missing_ok=True)
     commit = _commit(a)
-    tag, sha, notes = predecessor(a.repo, commit, a.version, a.previous, origin=a.origin)
+    selected, notes = predecessors(a.repo, commit, a.version, a.previous, origin=a.origin, releases=a.releases)
     say(*notes)
-    say(f"the release before {a.version}: {tag} ({sha[:10]}): the API gate, the SDK and the registries compare with it")
+    tag, sha = selected[-1]
+    say(f"the previous full release before {a.version}: {tag} ({sha[:10]}): the API gate, the SDK and the registries compare with it")
     problems, copy = [], None
     try:
         copy, _, notes = sdk_baseline(a.repo, tag, sha, a.baseline, work / "api-baseline")
@@ -605,16 +682,19 @@ def cmd_check(a):
     except Refused as e:
         say(*e.notes)
         problems += e.problems
-    try:
-        say(registry(a.repo, commit, tag, sha, a.candidate, work))
-        say(f"registries: {commit[:10]} held to {tag} ({sha[:10]})")
-    except Refused as e:
-        say(*e.notes)
-        problems += e.problems
+    for prior, revision in selected:
+        try:
+            say(registry(a.repo, commit, prior, revision, a.candidate, work))
+            say(f"registries: {commit[:10]} held to {prior} ({revision[:10]})")
+        except Refused as e:
+            say(*e.notes)
+            problems += e.problems
     if problems:
         raise Refused(problems)
     tmp = work / "result.tmp"
-    tmp.write_text(f"previous={tag}\nprevious_commit={sha}\napi_baseline={copy}\n", encoding="utf-8")
+    previous, previous_commit = selected[0]
+    also = "".join(f"also_compare={t} {rev}\n" for t, rev in selected[1:])
+    tmp.write_text(f"previous={previous}\nprevious_commit={previous_commit}\napi_baseline={copy}\n{also}", encoding="utf-8")
     tmp.replace(result)
     say(f"passed: {tag} ({sha[:10]}), its SDK ({copy}) and its registries")
     return 0
@@ -630,6 +710,7 @@ def main(argv=None):
         for arg in args:
             s.add_argument(f"--{arg}", required=arg not in ("previous", "baseline"))
         if name == "check":
+            s.add_argument("--releases", help="parent of retained release folders")
             s.add_argument("--origin", action="store_true", help="require origin to confirm the release (release.sh)")
         s.set_defaults(fn=fn)
 
