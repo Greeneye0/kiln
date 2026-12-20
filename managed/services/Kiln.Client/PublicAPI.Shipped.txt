@@ -123,7 +123,9 @@ Kiln.GameInputPlayer.Options.get -> Kiln.GameInputOptions
 Kiln.GameInputPlayer.Press(Kiln.GameAction action, System.Numerics.Vector2 direction, int samples = 1) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
 Kiln.GameInputPlayer.Press(Kiln.GameAction action, int samples = 1) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
 Kiln.GameInputPlayer.Release(Kiln.GameAction action) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputPlayer.SelectAmmo(int index) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
 Kiln.GameInputPlayer.SelectSlot(int slot) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
+Kiln.GameInputPlayer.StepAmmo(int step) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
 Kiln.GameInputPlayer.StepSlot(int step) -> System.Threading.Tasks.Task<Kiln.GameInputResult!>!
 Kiln.GameInputRefusal
 Kiln.GameInputRefusal.Blocked = 8 -> Kiln.GameInputRefusal

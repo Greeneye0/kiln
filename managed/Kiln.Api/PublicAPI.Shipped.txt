@@ -200,6 +200,7 @@ Kiln.CapabilityReason.None = 0 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.NotApplicable = 12 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.Offline = 8 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.Policy = 6 -> Kiln.CapabilityReason
+Kiln.CapabilityReason.Reserved = 13 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.ServiceMissing = 2 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.ServiceOlder = 3 -> Kiln.CapabilityReason
 Kiln.CapabilityReason.Session = 9 -> Kiln.CapabilityReason
