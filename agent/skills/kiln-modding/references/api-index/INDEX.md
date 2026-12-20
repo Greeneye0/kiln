@@ -1,4 +1,4 @@
-# Kiln mod API index (mod API 0.2.69)
+# Kiln mod API index (mod API 0.2.70)
 
 Every public type and member of the mod API, one line each, to grep: a name (`BlockAt`), a word of what it does (`refusal`), a mod API (`0.2.15` finds what that release added). Then open that assembly's file: its name is the `KilnServices` entry (`Items.md` needs `<KilnServices>Items</KilnServices>`; `Api.md` needs none). A file that was too large is a map (`Blocks.md`) of its parts (`Blocks-items.md`).
 
@@ -17,7 +17,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Kiln.Build | `Build` | World edits the game saves and replicates: cells, shapes, schematics, block queries and breaking | [api-world.md](../api-world.md) | `services/build.md`, `services/build-blocks.md` | 93 | 813 | [Build.md](Build.md) (83 KB) |
 | Kiln.Camera | `Camera` | Camera overrides as leases: stock camera modes the server holds, visual cameras on Kiln clients, projection | - | `services/camera.md` | 29 | 225 | [Camera.md](Camera.md) (16 KB) |
 | Kiln.Chat | `Chat` | Chat lines, commands and selectors | [api-events.md](../api-events.md) | `services/chat.md` | 47 | 349 | [Chat.md](Chat.md) (37 KB) |
-| Kiln.Client | `Client` | The local player's side: BuildingInput, the game's crosshair hit, client ticks and posts (SteamGuard is experimental) | [api-network.md](../api-network.md) | `services/client-building-input.md`, `services/client-crosshair.md`, `services/steamguard.md` | 24 | 161 | [Client.md](Client.md) (16 KB) |
+| Kiln.Client | `Client` | The local player's side: BuildingInput, the game's crosshair hit, client ticks and posts (SteamGuard is experimental) | [api-network.md](../api-network.md) | `services/client-building-input.md`, `services/client-crosshair.md`, `services/steamguard.md` | 24 | 163 | [Client.md](Client.md) (16 KB) |
 | Kiln.Combat | `Combat` | Health, damage, healing, kills, god mode, combat events and attributes | [api-world.md](../api-world.md) | `services/combat.md` | 64 | 614 | [Combat.md](Combat.md) (67 KB) |
 | Kiln.Content | `Content` | Registries and data packs: items, recipes, texts, gear stats, crafting groups | [api-content.md](../api-content.md), [api-gear.md](../api-gear.md) | `services/content.md` | 116 | 775 | [Content.md](Content.md) (90 KB) |
 | Kiln.CreatureControl | `CreatureControl` | Leases that take control of one creature | [api-content.md](../api-content.md) | `services/creature-control.md` | 21 | 139 | [CreatureControl.md](CreatureControl.md) (12 KB) |
