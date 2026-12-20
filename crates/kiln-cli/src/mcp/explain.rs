@@ -236,18 +236,27 @@ pub fn explain(text: &str) -> Explained {
                     continue;
                 }
                 if let Some(why) = after(m, " not loaded: ") {
+                    let nested = why.starts_with("dependency ");
                     let (fid, fix): (&'static str, &str) = if why.contains("needs a newer Kiln runtime") {
                         ("missing-member", MISSING_FIX)
                     } else if why.contains("apiVersion") || why.contains("mod API") || why.contains("needs Kiln API ") {
-                        if why.starts_with("dependency ") {
+                        if nested {
                             ("api-version", "check the failed dependency's apiVersion with kiln_versions. Install a version of that dependency compatible with this Kiln")
                         } else {
                             ("api-version", "check apiVersion with kiln_versions. Stable Kiln 1.x accepts a bare 0.x floor up to the last 0.x mod API. Explicit ranges keep their bounds. Update Kiln for a newer API or choose a mod release compatible with this Kiln")
                         }
                     } else if why.contains("needs Kiln ") {
-                        ("kiln-range", "the manifest's `kiln` dependency does not accept this Kiln: update Kiln, or widen the range (kiln_versions checks one)")
+                        ("kiln-range", if nested {
+                            "check the failed dependency's `kiln` range with kiln_versions. Choose a release of that dependency compatible with this Kiln"
+                        } else {
+                            "check the manifest's `kiln` range with kiln_versions. Choose compatible releases of Kiln and the mod"
+                        })
                     } else if why.contains("unavailable") || why.contains("features") || why.contains("capabilit") {
-                        ("capability-off", "a `features` entry of the manifest is off here: kiln_capabilities says why and what to do")
+                        ("capability-off", if nested {
+                            "check the failed dependency's `features` with kiln_capabilities to see what this game build provides"
+                        } else {
+                            "a `features` entry of the manifest is off here: kiln_capabilities says why and what to do"
+                        })
                     } else {
                         ("mod-refused", "the reason names the field or the dependency: fix the manifest, then `kiln deploy --reload`")
                     };
@@ -458,6 +467,18 @@ mod tests {
         assert_eq!(dep.id, "api-version");
         assert!(dep.fix.as_deref().unwrap().contains("dependency"), "{dep:?}");
         assert!(e.findings.iter().any(|f| f.id == "kiln-range" && f.text.contains("core-pinned")));
+    }
+
+    #[test]
+    fn explains_the_dependency_whose_core_or_feature_requirement_was_rejected() {
+        for (reason, id) in [
+            ("needs Kiln ^0.2; this is Kiln 1.0.0", "kiln-range"),
+            ("needs feature tick, unavailable on this game build", "capability-off"),
+        ] {
+            let e = explain(&format!("[E 10:00:01.300] [host] mod client not loaded: dependency base * did not load (failed: {reason})"));
+            let dep = e.findings.iter().find(|f| f.id == id).unwrap();
+            assert!(dep.fix.as_deref().unwrap().contains("failed dependency"), "{dep:?}");
+        }
     }
 
     #[test]

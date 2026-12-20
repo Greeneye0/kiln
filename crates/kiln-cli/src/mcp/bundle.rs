@@ -99,7 +99,9 @@ fn project_cutoff(meta: &mut Value, recorded: Option<&str>) {
 /// metadata and conflicts with the bundle's version table. A frozen binary always knows its own cutoff.
 fn versions_cutoff(meta: &Value, rows: &[VersionRow], recorded: Option<&str>, stamp: &str) -> Option<SemVersion> {
     let local = semver::zero_api_cutoff(recorded, stamp)?;
-    if recorded.is_none() && post_zero(meta)
+    // The 0.x train may record its current stamp and then ship another 0.x patch.
+    // zero_api_cutoff already rejects nonzero records and unrecorded post-0.x stamps.
+    if recorded.is_none_or(|value| value == stamp) && post_zero(meta)
         && let Some(text) = meta["finalZeroApi"].as_str()
         && let Some(v) = semver::zero_api_cutoff(Some(text), stamp)
         && v.to_string() == text && v.compare(&local).is_gt()
@@ -216,6 +218,8 @@ pub struct Bundle {
     pub types: Vec<ApiType>,
     /// api-history.tsv: the entry as written there -> (release, mod API).
     pub history: Vec<(String, String, String)>,
+    /// Distinct release and API pairs for builds outside the versions.md table.
+    pub release_apis: Vec<(SemVersion, SemVersion)>,
     /// `Type` / `Type.Member` -> (release, mod API) that added it (the earliest overload).
     pub since: HashMap<String, (String, String)>,
     /// capability-members.tsv / member-attrs: `Type.Member` -> attributes (`capability:x`, `experimental:KILNX031`).
@@ -277,6 +281,7 @@ impl Bundle {
             assemblies: vec![],
             types: vec![],
             history: vec![],
+            release_apis: vec![],
             since: HashMap::new(),
             attrs: HashMap::new(),
             caps: vec![],
@@ -315,6 +320,15 @@ impl Bundle {
                 }
             }
         }
+        // Many members share one release. Parse each distinct pair once per bundle.
+        b.release_apis = b.history.iter().map(|(_, release, api)| (release, api))
+            .collect::<std::collections::BTreeSet<_>>().into_iter()
+            .filter_map(|(release, api)| {
+                let release = SemVersion::try_parse(release.trim_start_matches("<="))?;
+                let api = SemVersion::try_parse(api.trim_start_matches("<="))?;
+                Some((release, api))
+            })
+            .collect();
         b.since = since_index(&b.history);
         if let Some(t) = files.get("member-attrs.tsv") {
             for line in utf8(t).lines() {
@@ -1185,6 +1199,19 @@ fn declared(code: &str) -> Option<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_cutoff_is_provisional_while_the_record_is_the_zero_stamp() {
+        let rows = parse_versions("| dev.33.99 | 0.2.71 | dev.33.99 | last API |\n| 1.0.0 | 1.0.0 | 1.0.0 | freeze |");
+        let meta = json!({"kiln":"1.0.0","modApi":"1.0.0","finalZeroApi":"0.2.71"});
+        let cutoff = |stamp| versions_cutoff(&meta, &rows, Some("0.2.69"), stamp);
+        let local = SemVersion::try_parse("0.2.69");
+        // A matching record can be present on a train that continues. A contradictory
+        // record or a post-cutover binary must never take a replacement from a bundle.
+        assert_eq!(cutoff("0.2.70"), local);
+        assert_eq!(cutoff("1.0.0"), local);
+        assert_eq!(cutoff("0.2.69"), SemVersion::try_parse("0.2.71"));
+    }
 
     #[test]
     fn versions_cutoff_respects_the_frozen_binary_and_validates_bundle_metadata() {
