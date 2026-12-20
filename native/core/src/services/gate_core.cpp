@@ -2648,7 +2648,7 @@ struct Gate::Impl {
             for (HoldRec* h : dropped) {
                 const std::string ref = b.ok ? b.reg() + "[" + key_text_bind(b, to) + "]." + b.nm() : "?";
                 removed_row(W, h->mod, ref, "dropped: its mod holds the item's new key already", {});
-                if (h->orphan && W.orphans) --W.orphans;
+                if (h->orphan) take_orphan(W, h->orphan, h->deadline);
                 if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_DROPPED, nullptr, nullptr, "gate:no_hold: replaced");
                 const KilnHandle handle = h->handle;
                 {
@@ -3416,13 +3416,15 @@ struct Gate::Impl {
                         effect->rows.push_back({x.o().mod, r.last_order, !prior && same(x.below, current), &x == last_write, prior});
                     } else row->order = r.last_order, row->after = &x == last_write;
                 }
-                // the value beneath this owner's first write: same-turn writes journal as if one came after the other
-                if (r.writes == 0 || r.orphan) r.before = x.below;
+                // the value beneath this owner's first write: same-turn writes journal as if one came after the other. An
+                // orphan the mod takes again (its reloaded instance in the grace, a late load over a restored row) keeps its
+                // before: the row stays the mod's, and its real removal puts back the value before the mod's first write
+                if (r.writes == 0) r.before = x.below;
                 r.after = &x == last_write ? out : x.v;
                 r.flags = x.e->flags;
                 r.value = x.e->value, r.op = x.e->wop, r.step = W.step, r.wall_us = W.turn_wall;
                 r.removal = x.e->removal, r.source = x.e->source, r.owner = x.e->owner;
-                if (r.orphan) { r.orphan = false; if (W.orphans) --W.orphans; }
+                if (r.orphan) take_orphan(W, r.orphan, r.deadline);
                 ++r.writes;
                 ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, r.after, effect ? effect->revision : 0);
             }
@@ -3656,7 +3658,7 @@ struct Gate::Impl {
             std::lock_guard l(W.tmx);
             OwnerRow& r = row_of_locked(W, c, o, kRowHold);
             r.value = h.lo, r.step = W.step, r.removal = h.removal, r.source = h.source, r.owner = h.owner;
-            if (r.orphan) { r.orphan = false; if (W.orphans) --W.orphans; }
+            if (r.orphan) take_orphan(W, r.orphan, r.deadline);
             ++r.writes;
             ring_push(c, W.step, kRowHold, o.label, cur, h.lo);
         }
@@ -3680,8 +3682,16 @@ struct Gate::Impl {
         return true;
     }
 
+    // an orphan row or hold ends (taken again by its mod, replaced, dropped): one orphan less, and one waiting less when it
+    // waited for its mod or its key (kInfTurn: expire_orphans looks at those every 32 turns while all orphans wait)
+    static void take_orphan(World& W, bool& orphan, uint64_t deadline) {
+        orphan = false;
+        if (W.orphans) --W.orphans;
+        if (deadline == kInfTurn && W.waiting) --W.waiting;
+    }
+
     void remove_hold_rec(World& W, Cell& c, HoldRec* h, bool forget, const char* why = "gate:no_hold: replaced") {
-        if (h->orphan && W.orphans) --W.orphans;
+        if (h->orphan) take_orphan(W, h->orphan, h->deadline);
         const KilnHandle handle = h->handle;
         if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_DROPPED, nullptr, nullptr, why);
         {
@@ -4232,7 +4242,7 @@ struct Gate::Impl {
             if (!after_json.empty()) set_json(W, row.after_json, std::move(after_json));
             row.flags = e.flags;
             row.step = W.step, row.source = e.source, row.owner = e.owner, row.removal = e.removal;
-            if (row.orphan) { row.orphan = false; if (W.orphans) --W.orphans; }
+            if (row.orphan) take_orphan(W, row.orphan, row.deadline);
             ++row.writes;
             ring_push(c, W.step, KILN_GATE_ONCE, o.label, Value{}, Value{});
             c.touched = W.step;
@@ -4766,9 +4776,15 @@ struct Gate::Impl {
             std::lock_guard l(omu);
             return reloading.count(mod) != 0;
         };
-        // a reload ended (mod_reload END): the grace runs from now; restored rows wait for the mod's live owner
+        // a reload ended (mod_reload END): the grace runs from now; restored rows wait for the mod's live owner. The mod
+        // reloaded again (BEGIN) before an earlier removal's or reload's grace passed: what is still an orphan of it waits for
+        // this reload's END too. Its last instance, the live owner the grace was waiting for, is gone with this reload, and
+        // the next one is not there yet (gate_internal.h: between BEGIN and END its holds stay armed, its ONCE and list rows stay)
         auto settle = [&](const std::string& mod, uint64_t& deadline, KilnOwner& owner, bool& orphan) {
-            if (deadline == kReloadTurn && !reloading_now(mod)) deadline = W.turn_no + cfg.reload_grace_turns;
+            if (deadline != kInfTurn) {
+                if (reloading_now(mod)) deadline = kReloadTurn;
+                else if (deadline == kReloadTurn) deadline = W.turn_no + cfg.reload_grace_turns;
+            }
             if (deadline == kInfTurn) {
                 if (const KilnOwner n = live_of(mod)) {
                     owner = n;

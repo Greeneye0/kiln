@@ -448,6 +448,35 @@ void test_reload_keeps_raw() {
         check(f.u32(d, 1000) == 0, "...and the reloaded mod's removal reverts it");
     }
     {
+        // reloaded again before the first reload's grace turn passed (finding 21 of the player Gate review): the old
+        // instance's raw write is still an orphan then; it stays through the second reload and is the third instance's
+        Fixture f;
+        d = f.mem.data;
+        const KilnOwner o1 = f.core.make("mod:twice");
+        std::memcpy(d + 1200, le32(0x33).data(), 4);
+        f.g->note_raw(o1, note(at(1200), le32(0), le32(0x33)));
+        f.turn();
+        f.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(o1);
+        f.turn();
+        const KilnOwner o2 = f.core.make("mod:twice");
+        introduce(*f.g, o2);
+        f.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_END);
+        f.turn();
+        f.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(o2);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.u32(d, 1200) == 0x33, "reloaded twice in quick succession: the raw write stays through the second reload");
+        const KilnOwner o3 = f.core.make("mod:twice");
+        introduce(*f.g, o3);
+        f.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.u32(d, 1200) == 0x33 && f.g->stats(KILN_WORLD_SERVER).orphans == 0, "...and is the third instance's after it");
+        f.core.revoke(o3);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 1200) == 0, "...whose real removal reverts it");
+    }
+    {
         // a reload whose mod did not come back (its load failed): the write goes, as an unload's (holds and ONCE alike)
         Fixture f;
         d = f.mem.data;
