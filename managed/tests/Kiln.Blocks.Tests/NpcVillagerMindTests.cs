@@ -1578,15 +1578,18 @@ public sealed unsafe class VillagerMindTrackingTests : IDisposable
     [Fact]
     public void A_pair_the_mod_sets_is_its_own_and_no_longer_its_filters()
     {
-        Spawn("imp", One);
-        Live[One.Value].Refused.UnionWith([77, 78]);
         var outer = HostAccess.Current;
-        HostAccess.Current = _context;
-        try { Factions.RelatePair(One, new EntityId(77), Relation.Hostile); }
+        HostAccess.Current = _context;  // the mod defines its creature and sets the pair
+        try
+        {
+            Spawn("imp", One);
+            Live[One.Value].Refused.UnionWith([77, 78]);
+            Factions.RelatePair(One, new EntityId(77), Relation.Hostile);
+            Writes.Clear();
+            AiRuntime.Attach(Creature("imp"), new AIBlock());
+            AiRuntime.Redefined();
+        }
         finally { HostAccess.Current = outer; }
-        Writes.Clear();
-        AiRuntime.Attach(Creature("imp"), new AIBlock());
-        AiRuntime.Redefined();
         Assert.Equal([$"53/{One.Value}/off", $"53/{One.Value}/78={(uint)Relation.Game}"], Writes);
     }
 

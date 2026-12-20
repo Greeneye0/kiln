@@ -164,7 +164,8 @@ public sealed unsafe class CreatureRuleQueueTests
         _arsenal = id;
         Asks.Enqueue(42);
         RulePump.Pump();
-        Assert.Equal((["old"], ["42 set"]), (asked, Overrides));
+        Assert.Equal(["old"], asked);
+        Assert.Equal(["42 set"], Overrides);
         Overrides.Clear();
         Arsenals.DefineFor(id, Spec("new"), owner, "pick-test", "pick-test");
         Assert.Equal(["42 clear"], Overrides);  // the old picker's answer goes, so the creature asks again
