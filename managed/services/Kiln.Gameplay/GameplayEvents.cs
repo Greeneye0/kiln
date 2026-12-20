@@ -251,7 +251,8 @@ public enum BuildOutcome
 {
     /// <summary>The game did it.</summary>
     Done,
-    /// <summary>The game refused it itself (no room, collision, missing materials, ...).</summary>
+    /// <summary>The game refused it itself (no room, collision, ...). A block or prop placement the game refuses earlier, for an
+    /// invalid spot or missing materials, posts no event.</summary>
     RefusedByGame,
     /// <summary>A protection zone refused it (the game rolled the inventory back and told the client it failed).</summary>
     DeniedByZone,
