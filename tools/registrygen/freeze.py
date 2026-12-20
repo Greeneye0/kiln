@@ -54,8 +54,8 @@ import registrygen as rg
 FORMAT = 2
 DECLARED_DIR = "schema/registry/kiln"
 MIGRATIONS_DIR = "schema/registry/migrations"
-# The 33.x releases shipped these declarations outside the format-1 lock. Keep the minimum manifest
-# here until the previous release itself has a declared section. New declarations remain additive.
+# The 33.x releases shipped these declarations outside the format-1 lock. A partial export can
+# drop both a schema and its lock record, so this remains a minimum even after conversion.
 LEGACY_DECLARED = {"kiln:" + n for n in ("clearance", "gemSockets", "itemCosts", "lootTables", "modValues",
                                           "movementProfiles", "playerRules", "rarityRolls", "stationMenus", "toolFamilies")}
 FREEZE_TO = "1.0.0"
@@ -77,7 +77,7 @@ LOCK_DOC = ("Every registry and field name Kiln's registry schemas have publishe
 FIELD_EXTRAS = ("registry", "holds", "cadence", "holdLimit", "save", "replicates", "transactional",
                 "unit", "formula", "nullValue", "modAttributeKeys")
 FUNCTION_EXTRAS = ("capability", "tapCapabilities", "callingConvention", "sret", "parameterOptions", "tapOptions", "order")
-DECLARED_EXTRAS = ("registry", "default", "unit")
+DECLARED_EXTRAS = ("registry", "default", "unit", "elementUnit")
 FIELD_KEYS = rg.CONTRACT_KEYS + FIELD_EXTRAS
 FUNCTION_KEYS = rg.FUNCTION_CONTRACT_KEYS + FUNCTION_EXTRAS
 DECLARED_KEYS = rg.CONTRACT_KEYS + DECLARED_EXTRAS
@@ -191,6 +191,11 @@ def field_contract(row, reg=None):
 def declared_field_contract(row):
     """A declared field's contract: format 1's keys, its ref target and its default (a library's number pin names it)."""
     c = field_contract(row)
+    # DeclaredSchemas.Row exposes the list's own unit. Keep the element's unit separately.
+    if row.kind == "list" and row.element != "struct" and "unit" in c:
+        c["elementUnit"] = c.pop("unit")
+    if "unit" in row.spec:
+        c["unit"] = row.spec["unit"]
     if "default" in row.spec:
         c["default"] = row.spec["default"]
     return c
@@ -505,10 +510,10 @@ def actions_change(old, new):
     return add, brk
 
 
-def registry_changes(lr, reg):
+def registry_changes(lr, reg, contract):
     """[(what, additive, breaking)] of a registry's own contract and actions against its format-2 lock entry."""
     published = set(lr.get("fields") or {}) | set(lr.get("retired") or {})
-    out = [("contract", *registry_change(lr.get("contract") or {}, registry_contract(reg), published))]
+    out = [("contract", *registry_change(lr.get("contract") or {}, contract, published))]
     if reg.instance or "actions" in lr:
         out.append(("actions", *actions_change(lr.get("actions") or {}, action_contracts(reg))))
     return out
@@ -751,6 +756,8 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors):
             errors.append(f"{q}: side is one of both, server, client")
         if "readOnly" in spec and not isinstance(spec["readOnly"], bool):
             errors.append(f"{q}: readOnly is true or false")
+        if "unit" in spec and not isinstance(spec["unit"], str):
+            errors.append(f"{q}: unit is text")
         if "typeName" in spec and not _declared_type_name(spec["typeName"]):
             errors.append(f"{q}: typeName must be a C# type name")
         if "optional" in spec and (t != "ref" or type(spec["optional"]) is not bool):
@@ -1112,6 +1119,7 @@ class Baseline:
     _regs: dict = dc_field(default_factory=dict)
     _declared: dict = dc_field(default_factory=dict)
     tagged_head: "Baseline | None" = None
+    missing_predecessor: bool = False
 
     @property
     def v2(self):
@@ -1170,7 +1178,7 @@ def stable_api(root):
     mods = Path(root) / "managed/Kiln.Api/Mods.cs"
     if not mods.is_file():
         return False
-    return any(major(v) >= 1 for v in re.findall(r'^\s*public const string ApiVersion = "([^"]+)";',
+    return any(major(v) >= 1 for v in re.findall(r'^\s*public\s+const\s+string\s+ApiVersion\s*=\s*"([^"]+)"\s*;',
                                                   mods.read_text(encoding="utf-8"), re.M))
 
 
@@ -1192,9 +1200,9 @@ def checked_baseline(model, lock, ref=None, directory=None, *, ci=False):
             previous, head = release_tags(root)
             if previous or head:
                 base = baseline_from_git(root, previous or head)
-                if required and not previous and all(base.lock.get(k) == lock.get(k)
-                                                     for k in ("format", "registries", "retiredRegistries", "declared")):
-                    raise rg.LockError("missing registry baseline: the only tag is HEAD with the candidate's own lock")
+                # Compare dirty edits with HEAD for diagnostics, but never let a second edit
+                # make the candidate tag the sole evidence for the changes committed in it.
+                base.missing_predecessor = required and not previous
                 if previous and head:
                     # A dirty guide or a reformatted lock must not mask changes committed in the candidate tag.
                     base.tagged_head = baseline_from_git(root, head)
@@ -1369,6 +1377,8 @@ def baseline_errors(model, lock, base):
     """What the tree (its schemas, `model`, and its lock) does to the published baseline `base`."""
     errs = []
     label = base.label
+    if base.missing_predecessor:
+        errs.append("missing registry baseline: the only tag is HEAD, supply the previous release ref or export")
     if base.tagged_head is not None:
         errs += [f"also checked {base.tagged_head.label}: {e}" for e in baseline_errors(model, lock, base.tagged_head)]
     if base.v2 and lock.get("format") != FORMAT:
@@ -1411,8 +1421,8 @@ def _publication_errors(name, old_version, old_fields, old_retired, current, lab
         for path, f in current.get(part, {}).items():
             if path in old_retired:
                 continue
-            if part == "retired" and rg.vtuple(f.get("retiredIn")) <= rg.vtuple(old_version):
-                errs.append(f"{name}.{path}: retiredIn {f.get('retiredIn')} predates its retirement since {label}")
+            if part == "retired" and not rg.is_breaking_step(old_version, f.get("retiredIn")):
+                errs.append(f"{name}.{path}: retiredIn {f.get('retiredIn')} needs a breaking step after {old_version} in {label}")
             if path not in old_fields and "since" in f and rg.vtuple(f["since"]) <= rg.vtuple(old_version):
                 errs.append(f"{name}.{path}: since {f['since']} but absent at {old_version} in {label}")
     return errs
@@ -1515,9 +1525,9 @@ def _compare_registry(name, olr, clr, reg, base):
 def _compare_declared(model, lock, base):
     errs, label = [], base.label
     # An incomplete offline export would otherwise make a published declaration look brand new.
-    if not base.v2 and (Path(model.root) / "managed/Kiln.Api/Mods.cs").is_file():
+    if (Path(model.root) / "managed/Kiln.Api/Mods.cs").is_file():
         for name in sorted(LEGACY_DECLARED - base.declared.keys()):
-            errs.append(f"{name}: missing from format 1 baseline {label}, supply the complete {DECLARED_DIR} tree")
+            errs.append(f"{name}: missing from format {base.lock['format']} baseline {label}, supply the complete {DECLARED_DIR} tree")
     old_lock = base.lock.get("declared") or {}
     cur_lock = lock.get("declared") or {}
     for name, odoc in sorted(base.declared.items()):
@@ -1548,16 +1558,11 @@ def _compare_declared(model, lock, base):
             if ch[:len(oh)] != oh:
                 errs.append(f"{name}: the history {_versions(oh)} published in {label} is now {_versions(ch)}: a history "
                             f"only grows")
-        if cl is not None:
-            steps = [h for h in (cl.get("history") or []) if rg.vtuple(h.get("version", "0.0.0")) > rg.vtuple(o_ver)]
-            lv = cl.get("version", o_ver)
-            # Before conversion there was no declared history. Its initial version may already be
-            # on a new experimental line relative to the format-1 release.
-            converted_break = old is None and major(cl["since"]) == 0 and rg.is_breaking_step(o_ver, cl["since"])
-            took_break = converted_break or any(h.get("breaking") for h in steps) or \
-                (rg.is_breaking_step(lv, d.version) and not is_freeze_step(lv, d.version))
-        else:
-            took_break = rg.is_breaking_step(o_ver, d.version) and not is_freeze_step(o_ver, d.version)
+        # Format 1 published no declared history. Conversion may start on a new minor,
+        # but a step from an older minor into the published line cannot excuse a break.
+        versions = _versions(cl["history"]) if cl is not None else []
+        took_break = any(rg.is_breaking_step(o_ver, v) and not is_freeze_step(o_ver, v)
+                         for v in [*versions, d.version])
         if o_stab == "stable" and took_break:
             errs.append(f"{name}: stable in {label}: a breaking step since ({o_ver} -> {d.version}) is refused")
         broke = took_break and o_stab != "stable"

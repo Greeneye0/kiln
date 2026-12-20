@@ -1282,7 +1282,7 @@ def contract_change(old, new):
             add.append(f"min {a} -> {b}")
         elif k == "max" and a is not None and b is not None and b > a:
             add.append(f"max {a} -> {b}")
-        elif k == "maxItems" and a is not None and b is not None and b > a:
+        elif k == "maxItems" and a is not None and (b is None or b > a):
             add.append(f"maxItems {a} -> {b}")
         elif k == "minItems" and a is not None and (b is None or b < a):
             add.append(f"minItems {a} -> {b}")
@@ -1302,6 +1302,16 @@ def contract_change(old, new):
         else:
             brk.append(f"{k} {a!r} -> {b!r}")
     return add, brk
+
+
+def migration_names(lr, frm, to):
+    """A migration can refer to older published names, but its destination must exist at that step."""
+    records = lr["retired"] | lr["fields"]
+    before, after = vtuple(frm), vtuple(to)
+    old = {p for p, f in records.items() if vtuple(f["since"]) <= before}
+    new = {p for p, f in records.items() if vtuple(f["since"]) <= after
+           and (p not in lr["retired"] or vtuple(f["retiredIn"]) > after)}
+    return old, new
 
 
 def migration_errors(root, name, frm, to, old_names, new_names):
@@ -1324,7 +1334,7 @@ def migration_errors(root, name, frm, to, old_names, new_names):
     for old, new in m["fields"].items():
         if old not in old_names:
             errs.append(f"{name}: schema/registry/{rel}: field {old!r} was not published before {to}")
-        if new not in new_names:
+        if not isinstance(new, str) or new not in new_names:
             errs.append(f"{name}: schema/registry/{rel}: field {old!r} -> {new!r}: the schema {to} has no field {new!r}")
     return errs
 
@@ -1370,12 +1380,12 @@ def transition(model, lock):
         fields, retired = lr.get("fields", {}), lr.get("retired", {})
         was, ver = lr.get("version", "0.0.0"), reg.version
         history = lr.get("history", [{"version": was}])
-        old_names = set(fields) | set(retired)
         new_names = {r.path for r in reg.rows}
         # every breaking step of the history ships its migration
         for a, b in zip(history, history[1:]):
             if b.get("breaking"):
-                refuse += migration_errors(model.root, name, a["version"], b["version"], old_names, old_names | new_names)
+                frm, to = a["version"], b["version"]
+                refuse += migration_errors(model.root, name, frm, to, *migration_names(lr, frm, to))
         if vtuple(ver) < vtuple(was):
             refuse.append(f"{name}: version {ver} is below the published {was}")
             continue
@@ -1388,7 +1398,7 @@ def transition(model, lock):
             refuse.append(f"{name}: a stable registry takes no breaking step ({was} -> {ver}), with a migration or without: a "
                           f"change that needs one is a new registry")
         elif step:
-            refuse += migration_errors(model.root, name, was, ver, old_names, new_names)
+            refuse += migration_errors(model.root, name, was, ver, set(fields) | set(retired), new_names)
         changed = False
         for r in reg.rows:
             if r.path in retired:
@@ -1420,7 +1430,8 @@ def transition(model, lock):
                     changed = True
                     pending.append(f"{r.qualified}: changed ({'; '.join(add + brk)}): run tools/registrygen/registrygen.py lock")
         if v2:  # the registry's own contract and its actions (format 2 records them)
-            for what, add, brk in fz.registry_changes(lr, reg):
+            contract_now = fz.registry_contract(reg)
+            for what, add, brk in fz.registry_changes(lr, reg, contract_now):
                 if brk and (stable or freeze):
                     refuse.append(fz.breaking_refusal(f"{name} ({what})", brk, freeze, stable))
                 elif brk and not step:
@@ -1429,6 +1440,13 @@ def transition(model, lock):
                 if add or brk:
                     changed = True
                     pending.append(f"{name}: the {what} changed ({'; '.join(add + brk)}): run tools/registrygen/registrygen.py lock")
+                elif what == "contract" and lr["contract"] != contract_now:
+                    # A redundant csName or reordered text slots change the record, not the API.
+                    # Keep the exact record readable as the next release's baseline.
+                    pending.append(f"{name}: refresh the contract in ids.lock.json (run tools/registrygen/registrygen.py lock)")
+        if reg.instance and isinstance(reg.doc.get("actions"), dict):
+            for action in sorted(reg.doc["actions"].keys() & retired.keys()):
+                refuse.append(f"{name}.{action}: the action reuses a retired field name")
         for p, _ in alias_rows(reg):  # EMBER Q2: an alias is a name too, and a retired name is never used again
             if p in retired:
                 refuse.append(f"{name}.{p}: the alias reuses a name retired in {retired[p].get('retiredIn')}: never reused")

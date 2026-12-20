@@ -263,10 +263,38 @@ class RepoFreeze(unittest.TestCase):
             errors = fz.baseline_errors(self.model, self.lock1, base)
             self.assertTrue(any("kiln:playerRules" in e and "baseline" in e for e in errors), errors)
             path.write_bytes(original)
-        self.upgraded()
+        candidate = self.upgraded()
         path.unlink()
         with self.assertRaisesRegex(rg.LockError, "declared schemas disagree"):
             fz.baseline_from_dir(self.c.root)
+        # A truncated export may omit the lock entry and its schema together.
+        lock = self.c.lock()
+        del lock["declared"]["kiln:playerRules"]
+        rg.write_lock(self.c.root, lock)
+        errors = fz.baseline_errors(self.model, candidate, fz.baseline_from_dir(self.c.root))
+        self.assertTrue(any("kiln:playerRules" in e and "baseline" in e for e in errors), errors)
+
+    def test_legacy_declared_patch_is_not_a_break_before_graduation(self):
+        if self.lock1["format"] != 1:
+            self.skipTest("the repository has already converted, legacy fixtures run in test_freeze")
+        base = fz.baseline_from_dir(REPO)
+        path = self.c.declared()["kiln:itemCosts"]
+        d = json.loads(path.read_text())
+        d["fields"]["count"]["max"] -= 1
+        major, minor, patch = rg.vtuple(d["version"])
+        d["version"] = f"{major}.{minor}.{patch + 1}"
+        path.write_text(json.dumps(d))
+        self.upgraded()
+        self.freeze_all()
+        lock = rg.update_lock(self.c.root)
+        decl = lock["declared"]["kiln:itemCosts"]
+        decl["since"] = "0.0.1"
+        decl["history"][0]["breaking"] = True
+        decl["history"].insert(0, {"version": decl["since"]})
+        rg.write_lock(self.c.root, lock)
+        model = rg.load(self.c.root)
+        errors = rg.lock_errors(model, lock) + fz.baseline_errors(model, lock, base)
+        self.assertTrue(any("kiln:itemCosts.count" in e for e in errors), errors)
 
     def test_a_rewritten_lock_does_not_get_round_the_baseline(self):
         base = fz.baseline_from_dir(REPO)

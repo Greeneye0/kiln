@@ -679,6 +679,15 @@ class FreezeStep(Base):
         t.write(bump(MINI, "0.2.1", lambda s: s["fields"]["size"].__setitem__("max", 4) or s["fields"].pop("color")))
         self.assertRefused(t, "0.3.0")   # still one breaking line at a time
 
+    def test_an_action_cannot_reuse_a_retired_gate_field(self):
+        t = self.upgraded(instance=CREATURE)
+        creature = bump(CREATURE, "0.2.0", lambda d: d["fields"].pop("health"))
+        creature["actions"]["health"] = {"doc": "Now an action."}
+        t.write(creature, "creatureState")
+        migration(t, "0.1.0", "0.2.0", name="creatureState")
+        rg.retire(t.root, "creatureState.health", "0.2.0")
+        self.assertRefused(t, "creatureState.health")
+
     def test_new_registries_in_format_2(self):
         t = self.upgraded()
         other = copy.deepcopy(MINI)
@@ -699,8 +708,15 @@ class FreezeStep(Base):
 # ---------------------------------------------------------------- Kiln's own declared registries
 
 class Declared(Base):
+    def test_a_declared_list_keeps_its_managed_unit(self):
+        d = copy.deepcopy(DECLARED)
+        d["fields"]["items"].update(unit="metres", of={"type": "float", "min": 0, "max": 50})
+        t = self.frozen(declared=d)
+        t.declare(bump(stable(d), "1.0.1", lambda s: s["fields"]["items"].update(unit="feet")))
+        self.assertRefused(t, "unit")
+
     def test_invalid_declared_records_cannot_pass_as_additions(self):
-        for path, values in (("speed", {"default": True}), ("speed", {"default": 11}),
+        for path, values in (("speed", {"default": True}), ("speed", {"default": 11}), ("items", {"unit": 1}),
                              ("speed", {"optional": True}), ("speed", {"typeName": "bad"}),
                              ("mode", {"default": "gone"}), ("items", {"maxItems": 4097}),
                              ("items", {"ops": "indexed"}), ("items", {"lengthOffset": 1}),
@@ -848,6 +864,26 @@ class Migrations(Base):
 # ---------------------------------------------------------------- hand-edited locks
 
 class Integrity(Base):
+    def test_migration_names_belong_to_the_versions_of_the_step(self):
+        t = self.tree()
+        rg.update_lock(t.root)
+        rg.update_lock(t.root, fmt=2)
+        s = copy.deepcopy(MINI)
+        for before, after, src, dst in (("0.1.0", "0.2.0", "size", "height"),
+                                        ("0.2.0", "0.3.0", "height", "length")):
+            s["version"] = after
+            s["fields"][dst] = s["fields"].pop(src)
+            t.write(s)
+            rg.retire(t.root, f"things.{src}", after)
+            migration(t, before, after, fields={src: dst})
+            self.assertAccepted(t)
+        t.write(stable(s))
+        self.assertAccepted(t)  # the first destination was itself retired by the second step
+        for src, dst in (("length", "height"), ("size", "length"), ("size", "size")):
+            with self.subTest(src=src, dst=dst):
+                migration(t, "0.1.0", "0.2.0", fields={src: dst})
+                self.assertRefused(t, "things-0.1.0-0.2.0.json")
+
     def test_a_pending_retirement_cannot_skip_its_breaking_step(self):
         t = self.tree(declared=DECLARED)
         rg.update_lock(t.root)
@@ -894,6 +930,63 @@ class Integrity(Base):
 # ---------------------------------------------------------------- the published baseline
 
 class Baseline(Base):
+    def test_an_older_declared_minor_cannot_turn_a_patch_into_a_break(self):
+        t, base = self.published()
+        narrowed = bump(DECLARED, "0.1.1", lambda d: d["fields"]["speed"].update(max=8))
+        t.declare(narrowed)
+        rg.update_lock(t.root, fmt=2)
+        t.declare(stable(narrowed))
+        lock = rg.update_lock(t.root)
+        # A rewritten history crosses a minor, but both the published and converted
+        # declarations were on 0.1.x. No breaking step followed the published schema.
+        d = lock["declared"]["kiln:demo"]
+        d["since"] = "0.0.1"
+        d["history"][0]["breaking"] = True
+        d["history"].insert(0, {"version": d["since"]})
+        t.put_lock(lock)
+        self.assertEqual(t.errs(), [])
+        self.assertTrue(any("kiln:demo.speed" in e for e in self.compare(t, base)))
+
+    def test_removing_a_list_maximum_widens_the_contract(self):
+        t, base = self.published()
+        rg.update_lock(t.root, fmt=2)
+        t.write(bump(stable(MINI), "1.0.0", lambda d: d["fields"]["tags"].pop("maxItems")))
+        t.declare(bump(stable(DECLARED), "1.0.0", lambda d: d["fields"]["items"].pop("maxItems")))
+        self.assertAccepted(t)
+        self.assertEqual(self.compare(t, base), [])
+        t.write(stable(MINI, "1.0.1"))
+        t.declare(stable(DECLARED, "1.0.1"))
+        for name in ("things.tags", "kiln:demo.items"):
+            self.assertRefused(t, name)
+
+    def test_a_later_minor_cannot_excuse_a_declared_retirement_in_a_patch(self):
+        t, base = self.published()
+        rg.update_lock(t.root, fmt=2)
+        t.declare(bump(DECLARED, "0.2.0", lambda d: d["fields"].pop("speed")))
+        rg.retire(t.root, "kiln:demo.speed", "0.2.0")
+        lock = rg.update_lock(t.root)
+        self.assertEqual(self.compare(t, base), [])
+        d = lock["declared"]["kiln:demo"]
+        d["since"] = "0.0.1"
+        d["history"][:1] = [{"version": d["since"]}, {"version": "0.1.1", "breaking": True}]
+        d["retired"]["speed"]["retiredIn"] = "0.1.1"
+        t.put_lock(lock)
+        self.assertEqual(t.errs(), [])
+        self.assertTrue(any("retiredIn" in e for e in self.compare(t, base)))
+
+    def test_a_current_lock_must_be_readable_by_the_next_release(self):
+        s = copy.deepcopy(MINI)
+        s["entry"]["texts"] = ["name", "description"]
+        t = self.frozen(schema=s)
+        reordered = stable(s)
+        reordered["entry"]["texts"].reverse()
+        reordered["fields"]["size"]["csName"] = "Size"
+        t.write(reordered)
+        self.assertEqual(t.refusals(), [])  # no change of contract, no version bump
+        self.assertTrue(any("refresh the contract" in e for e in t.errs()))
+        self.assertAccepted(t)
+        rg._freeze().baseline_from_dir(t.root)
+
     def test_format_2_records_cannot_override_format_1_schemas(self):
         t, _ = self.published(schema=stable(MINI, "0.1.0"))
         original = t.lock()
@@ -1265,6 +1358,8 @@ class ReleaseBaseline(Base):
         self.assertIn("format 2", self.check(t, env={"KILN_REGISTRY_BASELINE": ""}))
         mods.write_text('    public const string ApiVersion = "1.1.0";\n')
         self.assertIn("format 2", self.check(t, "--release-baseline"))
+        mods.write_text('    public const string ApiVersion="1.1.0";\n')
+        self.assertIn("format 2", self.check(t, "--release-baseline"))
         mods.unlink()
         (t.root / "VERSION").write_text("1.0.0-dev\n")
         self.assertIn("format 2", self.check(t))
@@ -1278,6 +1373,29 @@ class ReleaseBaseline(Base):
         self.assertIn("baseline", self.check(t, "--release-baseline", env={"KILN_REGISTRY_BASELINE": "absent"}))
         rg.update_lock(t.root, fmt=2)
         self.assertIn("missing registry baseline", self.check(t, "--release-baseline"))
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_a_dirty_lock_cannot_make_the_only_candidate_tag_independent(self):
+        t = self.frozen()
+        lock = t.lock()
+        lock["registries"]["things"]["fields"]["size"]["id"] = 42
+        t.put_lock(lock)
+        self.prepare(t)
+        git = ["git", "-C", str(t.root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        for args in (["init", "-q"], ["add", "--", "schema"], ["commit", "-qm", "candidate", "--only", "--", "schema"],
+                     ["tag", "v1.0.0"]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        # The ID change is already in the tag. Neither an extra key nor an independent
+        # additive working copy edit can make that tag a predecessor of itself.
+        lock["registries"]["things"]["note"] = "review"
+        t.put_lock(lock)
+        with self.subTest(edit="ignored metadata"):
+            self.assertIn("missing registry baseline", self.check(t, "--release-baseline"))
+        t.write(bump(stable(MINI), "1.0.1", lambda d: d["fields"]["size"].update(max=20)))
+        rg.update_lock(t.root)
+        self.prepare(t)
+        with self.subTest(edit="additive"):
+            self.assertIn("missing registry baseline", self.check(t))
 
     @unittest.skipUnless(shutil.which("git"), "git is not installed")
     def test_tagged_candidate_and_beta_are_not_predecessors(self):
@@ -1298,7 +1416,7 @@ class ReleaseBaseline(Base):
         lock["registries"]["things"]["fields"]["size"]["id"] = 42
         t.put_lock(lock)
         self.prepare(t)
-        # An uncommitted change on a published tag has a real previous tree at HEAD.
+        # Still diagnose a dirty ID change against tagged HEAD, even without its predecessor.
         self.assertIn("field id", self.check(t, "--release-baseline"))
         git("commit", "-qm", "beta", "--only", "--", rg.LOCK)
         git("tag", "v1.0.1-beta.1")
