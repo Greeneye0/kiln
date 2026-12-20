@@ -152,6 +152,7 @@ public sealed class NetPeer
     internal uint NextSeq;
     internal int HelloAttempts;
     internal volatile string HelloChannels = "";  // client role: the channels (name, version) the last HELLO named
+    internal string? HelloLanguage;  // client role: the game language the last HELLO named (PlayerLanguage, kiln.language)
     internal bool BootShared;          // server role: its boot content is compared without personal resource patches (BootGate, EMBER #11)
     internal bool OfferLeftOutLogged;  // client role: a HELLO went without that offer (the frame) and the log said so
     internal DateTime NextHelloAt, LastHelloAt;

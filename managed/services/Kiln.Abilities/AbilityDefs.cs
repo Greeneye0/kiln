@@ -63,6 +63,13 @@ public sealed class AbilityDefinition
     /// there.</summary>
     public string? Description { get; init; }
 
+    /// <summary>Texts per language: <c>["fr"] = new ItemTexts { Name = "Boule de feu", Description = "…" }</c>, <c>["de"] = …</c> (keys as an item's:
+    /// <c>"fr"</c>, <c>"pt-BR"</c>, <c>"*"</c>). Only <see cref="ItemTexts.Name"/> and <see cref="ItemTexts.Description"/> are read, by
+    /// <see cref="NameIn"/> and <see cref="DescriptionIn"/>: a player's game shows them in its language (the Keys page, the cooldown line, a refused
+    /// cast), and Kiln's chat replies to a cast answer in the caster's (<see cref="Players.LanguageOf"/>). <see cref="DisplayName"/> and
+    /// <see cref="Description"/> are the English texts, which every language without its own shows. Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
+
     /// <summary>The client's default key ("G", "Shift+F"); null = no key binding. Players remap it in the Kiln menu.</summary>
     public string? DefaultKey { get; init; }
 
@@ -101,6 +108,27 @@ public sealed class AbilityDefinition
 
     /// <summary><see cref="DisplayName"/>, or <see cref="Id"/> when it has none.</summary>
     public string Name => DisplayName ?? Id;
+
+    private UiText? _names, _descriptions;
+
+    /// <summary>Its name in a game language (<c>"fr-fr"</c>, <c>"de"</c>: <see cref="Game.Language"/> on a client, <see cref="Players.LanguageOf"/> for
+    /// a player on the server): its <see cref="Texts"/> of that language, of its primary language (<c>"pt"</c> for <c>"pt-br"</c>), of <c>"en"</c>, of
+    /// <c>"*"</c>, else <see cref="Name"/>. Null or an unknown language: the English one. As an item's texts are chosen. Any thread. Since
+    /// 0.2.0-dev.33.23.</summary>
+    public string NameIn(string? language) => (_names ??= TextsOf(Name, t => t.Name)).For(language ?? "");
+
+    /// <summary>Its description in a game language, chosen as <see cref="NameIn"/> chooses: its <see cref="Texts"/>, else <see cref="Description"/>.
+    /// Null when it has no <see cref="Description"/>: a language's description is read beside the English one, which the other languages show.
+    /// Any thread. Since 0.2.0-dev.33.23.</summary>
+    public string? DescriptionIn(string? language) => Description is null ? null : (_descriptions ??= TextsOf(Description, t => t.Description)).For(language ?? "");
+
+    private UiText TextsOf(string english, Func<ItemTexts, string?> of)
+    {
+        var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["*"] = english };
+        foreach (var (language, t) in Texts ?? new Dictionary<string, ItemTexts>())
+            if (t is not null && of(t) is { } text && !string.IsNullOrWhiteSpace(text)) all[language] = text;
+        return new UiText(all);
+    }
 }
 
 /// <summary>One cast of an ability (server, tick thread).</summary>
@@ -201,8 +229,12 @@ internal static class AbilityRegistry
         public KeyBinding? Key;
         public HudLine? Hud;
         public IDisposable? Command;
+        public Action? Relabel;           // client: the Keys page's text again in the game's language (KilnLanguage.Changed)
         public long LocalCooldownUntil;  // client: from the server's reply
     }
+
+    /// <summary>What the Keys page says of an ability's key, in a game language: its description, else its name.</summary>
+    internal static string KeyText(AbilityDefinition d, string? language) => d.DescriptionIn(language) ?? d.NameIn(language);
 
     private static readonly ConcurrentDictionary<string, Entry> All = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<(uint, string), long> Cooldowns = new();
@@ -227,8 +259,15 @@ internal static class AbilityRegistry
         // client: key binding + HUD cooldown line (needs Kiln.Ui; a dedicated server has none)
         if (d.DefaultKey is { Length: > 0 } key && Ui.Available)
         {
-            e.Key = KeyBindings.Register(d.Id, key, () => RequestCast(d.Id), d.Description ?? d.Name);
+            e.Key = KeyBindings.Register(d.Id, key, () => RequestCast(d.Id), KeyText(d, Game.Language));
             e.Hud = Hud.Show($"{d.Id}.cooldown", () => HudText(e), HudAnchor.BottomRight);
+            if (d.Texts is { Count: > 0 })
+            {
+                // the game's language is known once its UI drew a frame, and the player may change it: KilnLanguage.Changed follows it (ui.language "auto")
+                var binding = e.Key;
+                e.Relabel = () => binding.Description = KeyText(d, Game.Language);
+                KilnLanguage.Changed += e.Relabel;
+            }
         }
         // the ability's own chat command (server)
         if (d.ChatCommand is { Length: > 0 })
@@ -249,6 +288,7 @@ internal static class AbilityRegistry
     public static void Remove(string id)
     {
         if (!All.TryRemove(id, out var e)) return;
+        if (e.Relabel is not null) KilnLanguage.Changed -= e.Relabel;
         e.Key?.Dispose();
         e.Hud?.Dispose();
         e.Command?.Dispose();
@@ -263,7 +303,7 @@ internal static class AbilityRegistry
     private static string HudText(Entry e)
     {
         var left = e.LocalCooldownUntil - Environment.TickCount64;
-        return left > 0 ? KilnText.T("abilities.cooldown", ("ability", e.Def.Name), ("key", e.Key?.Key), ("seconds", left / 1000.0)) : "";
+        return left > 0 ? KilnText.T("abilities.cooldown", ("ability", e.Def.NameIn(Game.Language)), ("key", e.Key?.Key), ("seconds", left / 1000.0)) : "";
     }
 
     // ---- services: channel, /cast, tick ----
@@ -314,7 +354,7 @@ internal static class AbilityRegistry
     {
         if (All.TryGetValue(m.Ability, out var e))
             e.LocalCooldownUntil = Environment.TickCount64 + Math.Max(0, m.CooldownMs);
-        if (!m.Ok) Hud.Toast($"{e?.Def.Name ?? m.Ability}: {m.Reason}", ToastKind.Warning, 2.5);
+        if (!m.Ok) Hud.Toast($"{e?.Def.NameIn(Game.Language) ?? m.Ability}: {m.Reason}", ToastKind.Warning, 2.5);
     }
 
     internal static void RequestCast(string id)
@@ -339,7 +379,15 @@ internal static class AbilityRegistry
             caster = players[0];
         }
         var r = CastNow(caster, id, CastOrigin.Command);
-        ctx.Reply(r.Ok ? $"{Get(id)?.Name ?? id}: cast" : $"{Get(id)?.Name ?? id}: {r.Reason}");
+        ctx.Reply(CastReplyText(Get(id), id, r, Players.LanguageOf(caster)));
+    }
+
+    /// <summary>The chat's answer to a cast by command: the ability's name in the caster's game language (<see cref="Players.LanguageOf"/>; null, an older
+    /// client or none: English), and what happened.</summary>
+    internal static string CastReplyText(AbilityDefinition? d, string id, CastResult r, string? language)
+    {
+        var name = d?.NameIn(language) ?? id;
+        return r.Ok ? $"{name}: cast" : $"{name}: {r.Reason}";
     }
 
     // ---- casting (server, tick thread) ----

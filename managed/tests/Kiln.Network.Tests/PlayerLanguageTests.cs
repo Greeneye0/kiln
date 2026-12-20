@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Collections.Concurrent;
+using System.Reflection;
 using Xunit;
 
 namespace Kiln.Network.Tests;
@@ -62,6 +63,7 @@ public sealed class PlayerLanguageTests : IDisposable
         NetEngine.TestServerRole = null;
         Lifecycle.ModsLoaded = _modsLoaded;
         GameLanguageSource.Override = null;
+        PlayerLanguage.ClientOverride = null;
     }
 
     /// <summary>The client connects and sends its HELLO; the server's view of it.</summary>
@@ -86,5 +88,74 @@ public sealed class PlayerLanguageTests : IDisposable
     {
         var p = Connect();
         Assert.Equal("de-de", p.Properties.GetValueOrDefault("kiln.language"));
+    }
+
+    [Fact]
+    public void Players_LanguageOf_reads_the_language_of_the_players_own_game()
+    {
+        PlayerLanguage.Start();
+        Assert.Null(Players.LanguageOf(new EntityId(Entity)));   // before its game connected
+        var p = Connect();
+        Assert.Equal(new EntityId(Entity), p.Player);
+        Assert.Equal("de-de", Players.LanguageOf(new EntityId(Entity)));
+        Assert.Null(Players.LanguageOf(new EntityId(Entity + 1)));   // a player with no Kiln game of its own here
+        Assert.Null(Players.LanguageOf(EntityId.None));               // the server's own console
+    }
+
+    [Fact]
+    public void A_client_whose_hello_has_no_language_gives_null()
+    {
+        // a Kiln older than 0.2.0-dev.33.23 sends no "kiln.language"
+        PlayerLanguage.Start();
+        PlayerLanguage.ClientOverride = () => null;
+        var p = Connect();
+        Assert.False(p.Properties.ContainsKey(PlayerLanguage.Key));
+        Assert.Null(Players.LanguageOf(new EntityId(Entity)));
+    }
+
+    [Fact]
+    public void A_language_the_player_changes_reaches_the_server_at_the_next_ping()
+    {
+        PlayerLanguage.Start();
+        var p = Connect();
+        int Hellos() => _loop.Sent.Count(s => s.To == NetNative.PeerServer && Wire.TryHeader(s.Frame, out var t) && t == Wire.Type.Hello);
+        var link = NetEngine.ServerLink!;
+        var timers = typeof(NetEngine).GetMethod("ClientTimers", BindingFlags.Static | BindingFlags.NonPublic)!;
+        void Ping()
+        {
+            link.PingSentAt = DateTime.UtcNow.AddSeconds(-11);
+            timers.Invoke(null, null);
+            _loop.Pump();
+        }
+
+        var before = Hellos();
+        Ping();
+        Assert.Equal(before, Hellos());   // the same language: no HELLO again
+        _language = "fr-FR";
+        Ping();
+        Assert.Equal(before + 1, Hellos());
+        Assert.Equal("fr-fr", Players.LanguageOf(new EntityId(Entity)));
+        Assert.Equal(NetPeerState.Ready, p.State);
+    }
+
+    [Theory]
+    [InlineData("de-DE", "de-de")]
+    [InlineData(" pt_BR ", "pt-br")]
+    [InlineData("zh-hans-cn", "zh-hans-cn")]
+    [InlineData("x", null)]
+    [InlineData("-de", null)]
+    [InlineData("1de", null)]
+    [InlineData("de de", null)]
+    [InlineData("<b>de</b>", null)]
+    [InlineData("abcdefghijklm", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void What_a_peer_says_reaches_mods_only_as_a_language_key(string? said, string? read)
+    {
+        Assert.Equal(read, PlayerLanguage.Normalize(said));
+        PlayerLanguage.Start();
+        var p = Connect();
+        p.Properties = new Dictionary<string, string> { [PlayerLanguage.Key] = said ?? "" };   // a peer's properties are its own word
+        Assert.Equal(read, Players.LanguageOf(new EntityId(Entity)));
     }
 }

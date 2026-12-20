@@ -293,6 +293,11 @@ public sealed record PerkBlock : IBlock, ITweakable
     public required string Name { get; init; }
     /// <summary>The perk's description in its tooltip. Null: the stats <see cref="Modifies"/> changes when it has more than one, else none (not the starter's text).</summary>
     public string? Description { get; init; }
+    /// <summary>Texts per language, shown in its tooltip in each player's game language: <c>["fr"] = new ItemTexts { Name = "Gel profond", Description = "…" }</c>,
+    /// <c>["de"] = …</c>. Only <see cref="ItemTexts.Name"/> and <see cref="ItemTexts.Description"/> are read. A language without its own text, and a text a
+    /// language leaves out, show <see cref="Name"/> and <see cref="Description"/> (English). Keys as an item's: <c>"fr"</c>, <c>"pt-BR"</c>, <c>"*"</c>.
+    /// Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>The number the tooltip shows in front of the name: <c>"5%"</c>, <c>"12"</c>, <c>"2.5"</c>, <c>"8s"</c>. Null or empty: no number
     /// (since 0.2.0-dev.32.37; before, a single <see cref="Modifies"/> entry's or on-hit chance's number was shown, which for a mod attribute
     /// could be any number, such as "+800%"). <c>kiln lint</c> warns (KL342) about a perk that changes a stat or has a chance and no value.</summary>
@@ -330,6 +335,12 @@ public sealed record AbilityBlock : IBlock
     public required string Name { get; init; }
     /// <summary>What the ability does, as players read it. Null: none.</summary>
     public string? Description { get; init; }
+    /// <summary>Texts per language: <c>["fr"] = new ItemTexts { Name = "Boule de feu", Description = "…" }</c>, <c>["de"] = …</c>. A player's game shows them
+    /// in its language (the Keys page, the cooldown line, a refused cast), and the server's chat replies to a cast answer in the caster's
+    /// (<see cref="Players.LanguageOf"/>). Only <see cref="ItemTexts.Name"/> and <see cref="ItemTexts.Description"/> are read. A language without its own text,
+    /// and a text a language leaves out, show <see cref="Name"/> and <see cref="Description"/> (English). Keys as an item's: <c>"fr"</c>, <c>"pt-BR"</c>, <c>"*"</c>.
+    /// Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>The default key ("G", "Shift+F"); players remap it in the Kiln menu. Binding it needs the mod on the player's game. Null: no key.</summary>
     [ClientsModWhen(".")]
     public string? Key { get; init; }

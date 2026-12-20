@@ -316,6 +316,11 @@ public sealed record StatusBlock : IBlock, ITweakable
     public required string Name { get; init; }
     /// <summary>What the status does, as players read it. Null: none, not the look's.</summary>
     public string? Description { get; init; }
+    /// <summary>Texts per language, shown in the buff bar in each player's game language: <c>["fr"] = new ItemTexts { Name = "Engelure", Description = "…" }</c>,
+    /// <c>["de"] = …</c>. Only <see cref="ItemTexts.Name"/> and <see cref="ItemTexts.Description"/> are read. A language without its own text, and a text a
+    /// language leaves out, show <see cref="Name"/> and <see cref="Description"/> (English). Keys as an item's: <c>"fr"</c>, <c>"pt-BR"</c>, <c>"*"</c>.
+    /// Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>Seconds it lasts unless whoever applies it says otherwise. Needed unless <see cref="While"/> says when it ends.</summary>
     public double Seconds { get; init; }
     /// <summary>A player has it for as long as they are in this state: any of the game's, <c>PlayerStateId.Gliding</c>, in JSON a name such as <c>"Gliding"</c> or <c>"HangGliding"</c>.</summary>
@@ -547,6 +552,11 @@ public sealed record SpellBlock : IBlock, ITweakable
     public required string Name { get; init; }
     /// <summary>What the spell does, as players read it on its item. Null: none, not the starter's.</summary>
     public string? Description { get; init; }
+    /// <summary>Texts per language, shown on its item in each player's game language: <c>["fr"] = new ItemTexts { Name = "Rayon de givre", Description = "…" }</c>,
+    /// <c>["de"] = …</c>. Only <see cref="ItemTexts.Name"/> and <see cref="ItemTexts.Description"/> are read. A language without its own text, and a text a
+    /// language leaves out, show <see cref="Name"/> and <see cref="Description"/> (English). Keys as an item's: <c>"fr"</c>, <c>"pt-BR"</c>, <c>"*"</c>.
+    /// Its <see cref="EternalSpell"/> has texts of its own (<see cref="EternalSpell.Texts"/>). Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>How it is cast: animation, timing, costs. On a spell <see cref="Like"/> a game spell, a null <see cref="CastBlock.Animation"/> and
     /// <see cref="CastBlock.ChargeSeconds"/> keep that spell's cast and charge time.</summary>
     public required CastBlock Cast { get; init; }
@@ -605,6 +615,11 @@ public sealed record EternalSpell
     public string? Name { get; init; }
     /// <summary>What it does, as players read it. Null: the spell's description.</summary>
     public string? Description { get; init; }
+    /// <summary>Texts per language, as the spell's (<see cref="SpellBlock.Texts"/>): <c>["fr"] = new ItemTexts { Name = "Rayon de givre éternel" }</c>. A language
+    /// without its own name shows <see cref="Name"/> (English: "Eternal " and the spell's name when that is null). With no <see cref="Description"/> of its own, a
+    /// language without its own description shows the spell's description in that language (<see cref="SpellBlock.Texts"/>), else the English one.
+    /// Since 0.2.0-dev.33.23.</summary>
+    public IReadOnlyDictionary<string, ItemTexts>? Texts { get; init; }
     /// <summary>The game's eternal spell it starts from, by item name or GUID (it brings the item of its own and the flags of an eternal). Null:
     /// <see cref="DefaultStarter"/>.</summary>
     public string? Like { get; init; }
