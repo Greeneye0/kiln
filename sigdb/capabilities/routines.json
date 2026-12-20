@@ -82,11 +82,11 @@
             "keen::ecs::ActiveNpcState@size"
           ],
           "literals": [
-            "native/services/routines/engine.h:41 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
-            "native/services/routines/engine.h:43 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
+            "native/services/routines/engine.h:56 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
+            "native/services/routines/engine.h:58 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
             "native/services/routines/routines.cpp:333 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:342"
+          "at": "native/services/routines/hooks.cpp:373"
         },
         {
           "what": "keep-awake prefix of SleepCheck: the game's MarkWritten marks, then clears the forced-sleep bit in NpcCommon.interactionStates once the wake hour passed",
@@ -111,11 +111,11 @@
             "keen::ecs::NpcCommon@size"
           ],
           "literals": [
-            "native/services/routines/hooks.cpp:540 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/hooks.cpp:683 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
             "native/services/routines/routines.cpp:355 a record's write tracker = its pointer + 0x28",
             "native/services/routines/routines.cpp:333 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:576"
+          "at": "native/services/routines/hooks.cpp:719"
         },
         {
           "what": "puts a held villager's home back after the game's base adoption moved it: MarkWritten on ActiveNpcStateSaved's tracker, then 12 bytes of the record restored",
@@ -132,11 +132,11 @@
           ],
           "literals": [
             "native/services/routines/routines.cpp:406 ActiveNpcStateSaved = 48 bytes",
-            "native/services/routines/hooks.cpp:58 the home = the record's first 12 bytes",
+            "native/services/routines/hooks.cpp:67 the home = the record's first 12 bytes",
             "native/services/routines/routines.cpp:429 ActiveNpcStateSaved's tracker = ctx.saved + 0x28",
-            "native/services/routines/hooks.cpp:540 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
+            "native/services/routines/hooks.cpp:683 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
           ],
-          "at": "native/services/routines/hooks.cpp:233"
+          "at": "native/services/routines/hooks.cpp:248"
         }
       ],
       "api": [
@@ -144,8 +144,8 @@
         "Routines (Kiln.Blocks.Npc)"
       ],
       "evidence": [
-        "native/services/routines/routines.cpp:806-863",
-        "native/services/routines/routines.cpp:776-796"
+        "native/services/routines/routines.cpp:885-950",
+        "native/services/routines/routines.cpp:855-875"
       ],
       "confidence": "checked"
     },
@@ -236,11 +236,11 @@
             "keen::ecs::ActiveNpcState@size"
           ],
           "literals": [
-            "native/services/routines/engine.h:41 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
-            "native/services/routines/engine.h:43 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
+            "native/services/routines/engine.h:56 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
+            "native/services/routines/engine.h:58 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
             "native/services/routines/routines.cpp:333 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:342"
+          "at": "native/services/routines/hooks.cpp:373"
         },
         {
           "what": "keep-awake prefix of SleepCheck: the game's MarkWritten marks, then clears the forced-sleep bit in NpcCommon.interactionStates once the wake hour passed",
@@ -265,11 +265,11 @@
             "keen::ecs::NpcCommon@size"
           ],
           "literals": [
-            "native/services/routines/hooks.cpp:540 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/hooks.cpp:683 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
             "native/services/routines/routines.cpp:355 a record's write tracker = its pointer + 0x28",
             "native/services/routines/routines.cpp:333 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:576"
+          "at": "native/services/routines/hooks.cpp:719"
         }
       ],
       "api": [
@@ -277,11 +277,11 @@
         "Routines (Kiln.Blocks.Npc)"
       ],
       "evidence": [
-        "native/services/routines/routines.cpp:776-796",
+        "native/services/routines/routines.cpp:855-875",
         "native/services/routines/routines.cpp:337-399",
         "native/services/routines/routines.cpp:273-306",
-        "native/services/routines/hooks.cpp:288-356",
-        "native/services/routines/hooks.cpp:547-578"
+        "native/services/routines/hooks.cpp:303-387",
+        "native/services/routines/hooks.cpp:690-721"
       ],
       "confidence": "checked",
       "note": "routines/MarkWritten (called on both write paths) is a rel32 capture inside the routines/SetDecision pattern with no symbol entry in sigdb, so it is not in via. The state and decision numbers of engine.h are compiled in (only the state count is checked against reflection)."
@@ -327,11 +327,11 @@
           ],
           "literals": [
             "native/services/routines/routines.cpp:406 ActiveNpcStateSaved = 48 bytes",
-            "native/services/routines/hooks.cpp:58 the home = the record's first 12 bytes",
+            "native/services/routines/hooks.cpp:67 the home = the record's first 12 bytes",
             "native/services/routines/routines.cpp:429 ActiveNpcStateSaved's tracker = ctx.saved + 0x28",
-            "native/services/routines/hooks.cpp:540 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
+            "native/services/routines/hooks.cpp:683 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
           ],
-          "at": "native/services/routines/hooks.cpp:233"
+          "at": "native/services/routines/hooks.cpp:248"
         }
       ],
       "api": [
@@ -340,7 +340,7 @@
       "evidence": [
         "native/services/routines/routines.cpp:417-445",
         "native/services/routines/routines.cpp:446-455",
-        "native/services/routines/hooks.cpp:197-235"
+        "native/services/routines/hooks.cpp:212-250"
       ],
       "confidence": "checked",
       "note": "routines/MarkWritten is a capture with no symbol entry (see routines.decisions)."

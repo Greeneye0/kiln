@@ -29,7 +29,7 @@
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:63-82": "if (Interlocked.Exchange",
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:72-73": "catch (Exception e) when (e is InvalidOperationException or ArgumentException",
     "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:83-90": "internal const string NpcBody",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:112-136": "RoutineAnchors = \"routines",
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:118-141": "internal static Row TravelRow",
     "managed/services/Kiln.Blocks/Kinds/BlockKinds.cs:36-48": "public enum BuiltInBlockProductKind",
     "managed/services/Kiln.Blocks/Kinds/KindApply.cs:294-331": "private static void TryCommit",
     "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:12-26": "internal const string",
@@ -43,6 +43,9 @@
     "managed/services/Kiln.Blocks/Notices/NoticeHud.cs:116-130": "/// draw, a banner as",
     "managed/services/Kiln.Blocks/Notices/Notices.cs:108": "public const string Capability",
     "managed/services/Kiln.Blocks/Notices/Notices.cs:466-490": "/// <summary>The row",
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:249-287": "private static void Seat",
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:373-436": "private static void Work",
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:454-465": "private static void Replay",
     "managed/services/Kiln.Blocks/ProgramBuilder.cs:120": "public int VSlot(string",
     "managed/services/Kiln.Blocks/ProgramBuilder.cs:150": "if (!VfxSlots.TryNative",
     "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs:11": "internal const string",
@@ -84,6 +87,17 @@
     "managed/services/Kiln.Saves/InstanceCapabilities.cs:1-60": "// SPDX-License-Identifier",
     "managed/services/Kiln.Saves/InstanceStore.cs:271": "internal const string Capability",
     "managed/services/Kiln.Saves/InstanceSync.cs:805-837": "internal static void ReportCapability",
-    "managed/services/Kiln.Saves/InstanceSynced.cs:143": "internal const string"
+    "managed/services/Kiln.Saves/InstanceSynced.cs:143": "internal const string",
+    "native/services/routines/engine.h:56": "enum : uint8_t { Start",
+    "native/services/routines/engine.h:58": "enum : uint8_t { WantsRoam",
+    "native/services/routines/hooks.cpp:432-448": "bool Engine::walk(void",
+    "native/services/routines/hooks.cpp:683": "game.mark_written(t,",
+    "native/services/routines/routines.cpp:333": "constexpr uint32_t kActiveSize",
+    "native/services/routines/routines.cpp:565-581": "bool decide_travel(std",
+    "native/services/routines/routines.cpp:839-842": "KilnResult KILN_CALL settle_job",
+    "native/services/routines/routines.cpp:844-846": "uint32_t KILN_CALL travel_flags",
+    "native/services/routines/routines.cpp:911-917": "if (decide_travel(&g_travel_off",
+    "native/services/routines/state.cpp:54-59": "bool at_place(const float",
+    "native/services/routines/state.cpp:239-307": "void Book::judge(uint32_t"
   }
 }

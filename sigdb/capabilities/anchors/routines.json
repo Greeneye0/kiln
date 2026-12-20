@@ -3,16 +3,16 @@
   "area": "routines",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/routines.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "native/services/routines/engine.h:41": "enum : uint8_t { Start",
-    "native/services/routines/engine.h:43": "enum : uint8_t { WantsRoam",
-    "native/services/routines/hooks.cpp:58": "uint8_t home[12] = {};",
-    "native/services/routines/hooks.cpp:197-235": "void Engine::snapshot_home",
-    "native/services/routines/hooks.cpp:233": "std::memcpy(rec, t_auth",
-    "native/services/routines/hooks.cpp:288-356": "void Engine::on_decide",
-    "native/services/routines/hooks.cpp:342": "game.set_decision(ctx, native::WantsIdle",
-    "native/services/routines/hooks.cpp:540": "game.mark_written(t,",
-    "native/services/routines/hooks.cpp:547-578": "void Engine::keep_awake",
-    "native/services/routines/hooks.cpp:576": "if (common) common[l",
+    "native/services/routines/engine.h:56": "enum : uint8_t { Start",
+    "native/services/routines/engine.h:58": "enum : uint8_t { WantsRoam",
+    "native/services/routines/hooks.cpp:67": "uint8_t home[12] = {};",
+    "native/services/routines/hooks.cpp:212-250": "void Engine::snapshot_home",
+    "native/services/routines/hooks.cpp:248": "std::memcpy(rec, t_auth",
+    "native/services/routines/hooks.cpp:303-387": "void Engine::on_decide",
+    "native/services/routines/hooks.cpp:373": "game.set_decision(ctx, native::WantsIdle);\ngame.set_state(ctx, native::Idle);\nbreak;",
+    "native/services/routines/hooks.cpp:683": "game.mark_written(t,",
+    "native/services/routines/hooks.cpp:690-721": "void Engine::keep_awake",
+    "native/services/routines/hooks.cpp:719": "if (common) common[l",
     "native/services/routines/routines.cpp:273-306": "// Tick thread. The subscriptions",
     "native/services/routines/routines.cpp:287": "auto sub_wrk_a = gf::",
     "native/services/routines/routines.cpp:333": "constexpr uint32_t kActiveSize",
@@ -23,7 +23,7 @@
     "native/services/routines/routines.cpp:429": "if (tracker != saved",
     "native/services/routines/routines.cpp:446-455": "void ensure_keep_link() {",
     "native/services/routines/routines.cpp:448": "auto sub = gf::routines",
-    "native/services/routines/routines.cpp:776-796": "bool decide(std::string",
-    "native/services/routines/routines.cpp:806-863": "void KILN_CALL on_ready"
+    "native/services/routines/routines.cpp:855-875": "bool decide(std::string",
+    "native/services/routines/routines.cpp:885-950": "void KILN_CALL on_ready"
   }
 }

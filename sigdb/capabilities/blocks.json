@@ -347,13 +347,67 @@
         "server"
       ],
       "producer": "Kiln.Blocks",
-      "class": 1,
-      "game": false,
+      "class": 4,
+      "inputs": {
+        "layouts": [
+          "keen::ecs::TeleportCount.counter",
+          "keen::ecs::ActiveNpcStateSaved.spawnPosition"
+        ],
+        "capabilities": [
+          "kiln.routines",
+          "routines.decisions",
+          "kiln.types",
+          "kiln.world",
+          "kiln.spawn"
+        ]
+      },
+      "writes": [
+        {
+          "what": "walks a villager of a goTo task to its window's place as the game's GoTo command does: SetDecision(WantsRoam), SetState(Roam), then MarkWritten on NpcCommon's tracker and the 12 bytes of its target; the interrupt pass aims a moved place again the same way, and a withdrawn place or a dropped target stands him in the game's Idle (SetDecision(WantsIdle), SetState(Idle))",
+          "via": [
+            "routines/DecideTask",
+            "routines/SetDecision",
+            "routines/SetState",
+            "routines/SleepCheck",
+            "routines/VillagerWorker"
+          ],
+          "constants": [
+            "routines/ctx.dynamic",
+            "routines/dynamic.state",
+            "routines/dynamic.decision",
+            "routines/ctx.common",
+            "routines/ctx.commonTracker",
+            "routines/common.targetPosition"
+          ],
+          "layouts": [
+            "keen::ecs::NpcCommon.currentTargetPosition",
+            "keen::ecs::NpcCommon@size"
+          ],
+          "literals": [
+            "native/services/routines/engine.h:56 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
+            "native/services/routines/engine.h:58 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
+            "native/services/routines/hooks.cpp:683 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/routines.cpp:333 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
+          ],
+          "at": "native/services/routines/hooks.cpp:432-448"
+        }
+      ],
+      "api": [
+        "Routines.SetPlace",
+        "Routines.ClearPlace",
+        "GoToTask"
+      ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:112-136"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:118-141",
+        "native/services/routines/routines.cpp:844-846",
+        "native/services/routines/routines.cpp:565-581",
+        "native/services/routines/routines.cpp:911-917",
+        "native/services/routines/state.cpp:239-307",
+        "native/services/routines/state.cpp:54-59",
+        "native/services/routines/hooks.cpp:432-448"
       ],
       "confidence": "checked",
-      "note": "reserved name: always unavailable (Policy, not in this version); nothing behind it."
+      "note": "Kiln.Blocks reports the row from kiln.routines' travel_flags: on while the service serves routines.decisions and keen::ecs::TeleportCount.counter is in the game's reflection (ActiveNpcStateSaved.spawnPosition only names a teleport his way home). The arrival is judged at Pre from the server's position (kiln.spawn's entity_info) and TeleportCount, never from the walk, a timeout or a teleport. Live arrival proof pending: mods/tests/routines-travel-test."
     },
     "routines.jobs": {
       "kind": "managed-row",
@@ -362,13 +416,74 @@
         "server"
       ],
       "producer": "Kiln.Blocks",
-      "class": 1,
-      "game": false,
+      "class": 4,
+      "inputs": {
+        "layouts": [
+          "keen::ecs::TeleportCount.counter",
+          "keen::ecs::ActiveNpcStateSaved.spawnPosition"
+        ],
+        "capabilities": [
+          "kiln.routines",
+          "routines.decisions",
+          "kiln.types",
+          "kiln.world",
+          "kiln.spawn"
+        ]
+      },
+      "writes": [
+        {
+          "what": "walks a worker of a job task to his station spot (the same write as routines.anchors) and stands him there in the game's Idle while he works; the job's effect is the mod's own Work callback, run once per job by Kiln.Blocks and settled through settle_job (no game write of Kiln's)",
+          "via": [
+            "routines/DecideTask",
+            "routines/SetDecision",
+            "routines/SetState",
+            "routines/SleepCheck",
+            "routines/VillagerWorker"
+          ],
+          "constants": [
+            "routines/ctx.dynamic",
+            "routines/dynamic.state",
+            "routines/dynamic.decision",
+            "routines/ctx.common",
+            "routines/ctx.commonTracker",
+            "routines/common.targetPosition"
+          ],
+          "layouts": [
+            "keen::ecs::NpcCommon.currentTargetPosition",
+            "keen::ecs::NpcCommon@size"
+          ],
+          "literals": [
+            "native/services/routines/engine.h:56 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
+            "native/services/routines/engine.h:58 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
+            "native/services/routines/hooks.cpp:683 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/routines.cpp:333 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
+          ],
+          "at": "native/services/routines/hooks.cpp:432-448"
+        }
+      ],
+      "api": [
+        "Routines.DefineStation",
+        "Routines.RemoveStation",
+        "Routines.SettleJob",
+        "JobTask",
+        "RoutineStation",
+        "RoutineJob"
+      ],
       "evidence": [
-        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:112-136"
+        "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:118-141",
+        "native/services/routines/routines.cpp:844-846",
+        "native/services/routines/routines.cpp:565-581",
+        "native/services/routines/routines.cpp:911-917",
+        "native/services/routines/state.cpp:239-307",
+        "native/services/routines/state.cpp:54-59",
+        "native/services/routines/hooks.cpp:432-448",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:249-287",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:373-436",
+        "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:454-465",
+        "native/services/routines/routines.cpp:839-842"
       ],
       "confidence": "checked",
-      "note": "reserved name: always unavailable (Policy, not in this version); nothing behind it."
+      "note": "Kiln.Blocks reports the row from kiln.routines' travel_flags: on while the service serves routines.decisions and keen::ecs::TeleportCount.counter is in the game's reflection (ActiveNpcStateSaved.spawnPosition only names a teleport his way home). The arrival is judged at Pre from the server's position (kiln.spawn's entity_info) and TeleportCount, never from the walk, a timeout or a teleport. Exactly once: a job's id is saved with the world before its effect runs and replayed after a restart (RoutineJob.Replay). Live proof pending: mods/tests/routines-travel-test."
     },
     "saves.instance_data": {
       "kind": "managed-row",
