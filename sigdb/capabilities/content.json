@@ -3039,7 +3039,7 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:176-242",
         "native/services/content/content.cpp:1726",
-        "native/services/content/registry_live.cpp:8547-8572",
+        "native/services/content/registry_live.cpp:8551-8576",
         "native/services/content/fog_live.cpp:141-195",
         "native/services/content/fog_live.cpp:198-231",
         "native/services/content/registry/fog_render.cpp:406-491",
@@ -3117,7 +3117,7 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:243-285",
         "native/services/content/content.cpp:1726",
-        "native/services/content/registry_live.cpp:8547-8572",
+        "native/services/content/registry_live.cpp:8551-8576",
         "native/services/content/fog_live.cpp:141-195",
         "native/services/content/fog_live.cpp:198-231",
         "native/services/content/registry/fog_render.cpp:406-491",
