@@ -257,11 +257,13 @@ int main() {
                   "the next write replaces its bytes, and the game keeps the handle: " + read(added));
         gate_write(d, added_ref, R"("retex-d:file/item.bin")");
         turn();
-        gt::check(read(added) == "C-TWO" && by_key() == h, "another mod's override of it is skipped and hides nothing: " + read(added));
-        op_revert_owner(c);
+        gt::check(read(added) == "D-ITEM" && by_key() == h && by_handle(h) == "D-ITEM", "another mod's override of it is served under its handle: " + read(added));
         op_revert_owner(d);
-        g_core.revoke(c);
         g_core.revoke(d);
+        turn();
+        gt::check(read(added) == "C-TWO" && by_key() == h, "that mod gone, the first one's bytes are served again: " + read(added));
+        op_revert_owner(c);
+        g_core.revoke(c);
         turn();
     }
 
