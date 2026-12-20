@@ -34,6 +34,8 @@ internal enum CapReason
     Conflict = 11,
     /// <summary>The game build provably never reads what the row names (since 0.2.0-dev.33.3).</summary>
     NotApplicable = 12,
+    /// <summary>This version of Kiln has no implementation of what the row names (since Kiln 1.0): "Not in this version".</summary>
+    Reserved = 13,
 }
 
 /// <summary>One row (SHAPE.md <c>Capability</c>).</summary>
@@ -116,6 +118,7 @@ internal sealed class OfflineCapabilities : ICapabilityRegistry
         CapReason.WrongSide => "wrong-side",
         CapReason.NeedsKilnClient => "needs-kiln-client",
         CapReason.NotApplicable => "not-applicable",
+        CapReason.Reserved => "reserved",
         _ => reason.ToString().ToLowerInvariant(),
     };
 
@@ -123,8 +126,8 @@ internal sealed class OfflineCapabilities : ICapabilityRegistry
     {
         ArgumentException.ThrowIfNullOrEmpty(owner);
         ArgumentException.ThrowIfNullOrEmpty(name);
-        if (reason == CapReason.NotApplicable && state != CapState.Unavailable)
-            throw new ArgumentException("NotApplicable requires an unavailable capability", nameof(reason));
+        if (reason is CapReason.NotApplicable or CapReason.Reserved && state != CapState.Unavailable)
+            throw new ArgumentException($"{reason} requires an unavailable capability", nameof(reason));
         if (state == CapState.Available) reason = CapReason.None;
         else if (reason == CapReason.None) throw new ArgumentException($"{name}: a row that is not available needs a reason", nameof(reason));
         if (reason == CapReason.Unknown) throw new ArgumentException("Unknown is never reported, it is the answer for a name with no row", nameof(reason));

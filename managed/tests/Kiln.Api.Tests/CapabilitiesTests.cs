@@ -574,13 +574,58 @@ public sealed class CapabilitiesTests : KilnTest
     }
 
     [Fact]
+    public void CapabilityReason_reserved_is_reported_read_and_explained_and_is_no_hold()
+    {
+        using var caps = Native();
+        const string text = "managed terraform cancel is not built in this version";
+        Capabilities.Report("events.build.terraform", CapabilityState.Unavailable, CapabilityReason.Reserved, text);
+        var row = Capabilities.Get("events.build.terraform");
+        Assert.Equal(CapabilityReason.Reserved, row.Reason);
+        Assert.Equal(CapabilityState.Unavailable, row.State);
+        Assert.False(row.IsAvailable);
+        Assert.False(row.IsHeld);
+        Assert.False(Capabilities.Is("events.build.terraform"));
+        Assert.False(Capabilities.IsHeld("events.build.terraform"));
+        Assert.Contains($"unavailable: {text} (reserved", Capabilities.Why("events.build.terraform"));
+        // only an unavailable row carries it
+        Assert.Contains("reason None", Assert.Throws<ArgumentException>(() =>
+            Capabilities.Report("events.x", CapabilityState.Available, CapabilityReason.Reserved)).Message);
+        Assert.Contains("Reserved requires an unavailable capability", Assert.Throws<ArgumentException>(() =>
+            Capabilities.Report("events.x", CapabilityState.Pending, CapabilityReason.Reserved)).Message);
+        Assert.Equal(CapabilityReason.Unknown, Capabilities.Get("events.x").Reason);
+        // the core's own report (a gate hold, safe idle) is read as it is; a reserved row from the core reads reserved
+        caps.Core("camera.resource_profile", CapabilityState.Unavailable, CapabilityReason.Reserved, "not in kiln.camera v1", "core");
+        Assert.Equal(CapabilityReason.Reserved, Capabilities.Get("camera.resource_profile").Reason);
+        Assert.False(Capabilities.IsHeld("camera.resource_profile"));
+        caps.Core("camera.fov", CapabilityState.Unavailable, CapabilityReason.Policy, "game test pending: 03-c11", "core");
+        Assert.True(Capabilities.IsHeld("camera.fov"));
+        Assert.Equal(12, (int)CapabilityReason.NotApplicable);
+        Assert.Equal(13, (int)CapabilityReason.Reserved);
+    }
+
+    [Fact]
+    public void A_reason_code_newer_than_this_Kiln_reads_unavailable_with_its_number()
+    {
+        using var caps = Native();
+        caps.Core("future.row", CapabilityState.Unavailable, (CapabilityReason)14, "a newer core's reason", "core");
+        var row = Capabilities.Get("future.row");
+        Assert.Equal(14, (int)row.Reason);
+        Assert.False(Capabilities.Is("future.row"));
+        Assert.False(row.IsHeld);
+        Assert.Equal("Other reason (14)", row.Reason.DisplayName());
+        Assert.Equal("other-14", Capabilities.CodeName(row.Reason));
+        Assert.Contains("(other-14", Capabilities.Why("future.row"));
+    }
+
+    [Fact]
     public void CapabilityReason_display_names_are_never_empty()
     {
-        for (var i = 0; i <= 14; i++)
+        for (var i = 0; i <= 15; i++)
             Assert.False(string.IsNullOrWhiteSpace(((CapabilityReason)i).DisplayName()));
         Assert.Equal("Not applicable", CapabilityReason.NotApplicable.DisplayName());
+        Assert.Equal("Not in this version", CapabilityReason.Reserved.DisplayName());
         Assert.Equal("Symbol missing", CapabilityReason.SymbolMissing.DisplayName());
-        Assert.Equal("Other reason (13)", ((CapabilityReason)13).DisplayName());
+        Assert.Equal("Other reason (14)", ((CapabilityReason)14).DisplayName());
     }
 
     [Fact]
@@ -603,7 +648,7 @@ public sealed class CapabilitiesTests : KilnTest
         Assert.Contains("never reported", Assert.Throws<ArgumentException>(() =>
             Capabilities.Report("items.x", CapabilityState.Unavailable, CapabilityReason.Unknown)).Message);
         Assert.Contains("not a capability reason", Assert.Throws<ArgumentException>(() =>
-            Capabilities.Report("items.x", CapabilityState.Unavailable, (CapabilityReason)13)).Message);
+            Capabilities.Report("items.x", CapabilityState.Unavailable, (CapabilityReason)14)).Message);
         Assert.Contains("reason None", Assert.Throws<ArgumentException>(() =>
             Capabilities.Report("items.x", CapabilityState.Available, CapabilityReason.Policy)).Message);
         Assert.Contains("needs a reason", Assert.Throws<ArgumentException>(() => Capabilities.Report("items.x", CapabilityState.Unavailable)).Message);
@@ -861,10 +906,11 @@ public sealed class CapabilitiesTests : KilnTest
     public void Reason_codes_have_the_headers_names()
     {
         string[] names = ["none", "symbol-missing", "service-missing", "service-older", "wrong-side", "needs-kiln-client",
-            "policy", "faulted", "offline", "session", "unknown", "conflict", "not-applicable"];
+            "policy", "faulted", "offline", "session", "unknown", "conflict", "not-applicable", "reserved"];
         for (var i = 0; i < names.Length; i++) Assert.Equal(names[i], Capabilities.CodeName((CapabilityReason)i));
         Assert.Equal(11, (int)CapabilityReason.Conflict);  // kiln_caps.h KILN_CAP_REASON_CONFLICT, appended after unknown (10, never stored)
         Assert.Equal(12, (int)CapabilityReason.NotApplicable);  // kiln_caps.h KILN_CAP_REASON_NOT_APPLICABLE, appended after conflict
+        Assert.Equal(13, (int)CapabilityReason.Reserved);  // kiln_caps.h KILN_CAP_REASON_RESERVED, appended after not-applicable
         Assert.Equal("other-42", Capabilities.CodeName((CapabilityReason)42));
     }
 

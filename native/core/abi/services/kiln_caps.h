@@ -122,6 +122,16 @@ enum {
                                               proof the usual reasons apply. Only UNAVAILABLE accepts this code and an
                                               edit is still refused. A reader that does not know 12 treats it as "unavailable for
                                               another reason" and shows the text. */
+    KILN_CAP_REASON_RESERVED = 13,         /* "reserved" (since Kiln 1.0): this version of Kiln has no implementation of what
+                                              the row names on this side, on any game build, so it is never on here; a later
+                                              version may build it. It is not a failure, a hold or a missing piece
+                                              of this install: a row that is built but switched off, held, faulted, unproven,
+                                              on the wrong build or side, or waiting for something keeps that reason. Only
+                                              UNAVAILABLE accepts this code; a gate hold of the same name still shows (the
+                                              core's report wins) and kiln_caps_held() never says yes to it. The launcher
+                                              lists such rows under "Not in this version", apart from holds. A reader that
+                                              does not know 13 (an older core writes "other-13") treats it as "unavailable
+                                              for another reason" and shows the text. */
 };
 
 /* KilnCapRow.flags */
