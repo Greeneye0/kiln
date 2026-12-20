@@ -1,0 +1,253 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.decisions, the build-piece producer (kind 32, events.build.pieces): the event loop heads of the two placement programs (player_building_blueprints for blocks and blueprints, player_building_place_prop for props), where the program has collected its window's sequence events into a local array and has not looked at the first one, and the frame facts the hook reads there. The game's cursor transform selector is captured from both programs' calls (the captures must agree); the hook calls it through the Gate (decisions.buildCursorTransform). The client composes this file unchanged (its programs are the server's). Resolves on servers 27054986..27410843 and clients 27054636..27410447; the block loop of server 26430253 / client 26430625 has another shape and the feature stays off there. Evidence and the reviewed addresses of every build: tools/sigport/tests/test_decisions_build.py; the producer: native/services/decisions/build_core.h.",
+  "symbols": {
+    "events/BuildBlockCollect": {
+      "comment": "player_building_blueprints: the setup of the window's event array (data, count, capacity locals) and the call of the sequence event collector. data is captured twice (the collector's argument and the inline buffer's store) and must agree",
+      "find": [
+        {
+          "pattern": "48 8D 85 ?? ?? ?? ?? 48 8B 55 ?? 48 8D 8D {events/build.block.data:d32} 48 89 85 {events/build.block.data:d32} 45 33 C9 48 8D 44 24 ?? 4C 89 B5 ?? ?? ?? ?? 48 89 44 24 20 4C 89 B5 {events/build.block.count:d32} 48 C7 85 {events/build.block.capacity:d32} ?? ?? ?? ?? 48 89 9D ?? ?? ?? ?? C6 44 24 ?? 00 E8"
+        }
+      ]
+    },
+    "events/BuildBlockHead": {
+      "comment": "The block loop's head (cmp qword [rbp+count], 0): rsi is the material ItemInfo the three paths before it chose (the material item, none, or the piece itself), r15 the ProgramContext, rbp the frame. Nothing of the attempt has run here",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildBlockCollect",
+            "size": 1024
+          },
+          "pattern": "48 8B 70 08 EB 08 49 8B F6 EB 03 48 8B F3 48 83 BD {events/build.block.count:d32} 00 4D 8B EE 0F 86",
+          "offset": 14
+        }
+      ]
+    },
+    "@events/BuildBlockLoop": {
+      "comment": "The loop's first instructions (after the head's alignment padding): event = data[r13], its type id (PlaceVoxelObjectEvent) compared at +0",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildBlockHead",
+            "size": 64
+          },
+          "pattern": "48 8B 85 {events/build.block.data:d32} 4A 8B 3C E8 81 3F {events/build.block.event:d32} 0F 85"
+        }
+      ]
+    },
+    "@events/BuildBlockMode": {
+      "comment": "The block loop's mode test: the byte at event + *(i32*)(event + mode_field) + mode_at; anything but 0 goes to the build-finish refusal, 0 is a placement attempt",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildBlockHead",
+            "size": 1024
+          },
+          "pattern": "48 63 47 {events/build.mode_field:d8} 85 C0 75 07 B8 ?? ?? ?? ?? EB 07 48 83 C0 {events/build.mode_at:d8} 48 03 C7 0F B6 00 84 C0 41 0F 94 C4 84 C0 0F 85"
+        }
+      ]
+    },
+    "@events/BuildBlockItem": {
+      "comment": "The block program's read of the piece: ServerCursor [rbp+cursor_slot] (a negative displacement, d8 sign-extended), its currentBuildingItemInstance.itemId at +cursor_item, looked up in the item registry",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildBlockCollect",
+            "size": 256
+          },
+          "pattern": "48 8B 4D {events/build.block.cursor_slot:d8} 48 8B D3 8B 49 {events/build.cursor_item:d8} E8"
+        }
+      ]
+    },
+    "@events/BuildBlockTransform": {
+      "comment": "The block program's cursor transform: the selector (out, actor [rbp+actor_slot], PlayerInput [rbp+input_slot]) and the 0x38-byte copy of its result (three 16-byte moves and an 8-byte one) the placement uses",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildBlockCollect",
+            "size": 512
+          },
+          "pattern": "4C 8B 45 {events/build.block.input_slot:d8} 48 8D 8D ?? ?? ?? ?? 48 8B 55 {events/build.block.actor_slot:d8} E8 {events/BuildCursorTransform:rel32} 48 8D 95 ?? ?? ?? ?? 49 8B CF 0F 10 00 0F 11 85 ?? ?? ?? ?? 0F 10 48 10 0F 11 8D ?? ?? ?? ?? 0F 10 40 20 0F 11 85 ?? ?? ?? ?? F2 0F 10 48 30"
+        }
+      ]
+    },
+    "events/BuildPropCollect": {
+      "comment": "player_building_place_prop: the setup of the window's event array and the call of the sequence event collector (as events/BuildBlockCollect, other registers)",
+      "find": [
+        {
+          "pattern": "48 8D 85 ?? ?? ?? ?? 48 8B 55 ?? 48 8D 8D {events/build.prop.data:d32} 48 89 85 {events/build.prop.data:d32} 45 33 C9 48 8D 45 ?? 4C 89 A5 ?? ?? ?? ?? 48 89 44 24 20 4C 89 A5 {events/build.prop.count:d32} 48 C7 85 {events/build.prop.capacity:d32} ?? ?? ?? ?? 48 89 9D ?? ?? ?? ?? 44 88 65 ?? E8"
+        }
+      ]
+    },
+    "events/BuildPropHead": {
+      "comment": "The prop loop's head (cmp qword [rbp+count], r12 = 0), right after the program's call with rcx = r15 (the ProgramContext); rbp the frame",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildPropCollect",
+            "size": 256
+          },
+          "pattern": "48 8D 54 24 ?? 49 8B CF E8 ?? ?? ?? ?? 4D 8B F4 4C 39 A5 {events/build.prop.count:d32} 0F 86",
+          "offset": 16
+        }
+      ]
+    },
+    "@events/BuildPropLoop": {
+      "comment": "The prop loop's first instructions: event = data[r14], its type id (the prop placement event) compared at +0",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildPropHead",
+            "size": 64
+          },
+          "pattern": "48 8B 85 {events/build.prop.data:d32} 4A 8B 0C F0 81 39 {events/build.prop.event:d32} 0F 85"
+        }
+      ]
+    },
+    "@events/BuildPropMode": {
+      "comment": "The prop loop's first mode tests (the same event layout as the block's): 0 and one other mode skip the event silently",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildPropHead",
+            "size": 256
+          },
+          "pattern": "48 63 41 {events/build.mode_field:d8} 85 C0 75 07 BE ?? ?? ?? ?? EB 07 48 8D 70 {events/build.mode_at:d8} 48 03 F1 0F B6 06 84 C0 0F 84 ?? ?? ?? ?? 3C ?? 0F 84"
+        }
+      ]
+    },
+    "@events/BuildPropItem": {
+      "comment": "The prop program's read of the piece (as @events/BuildBlockItem)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildPropHead",
+            "size": 256
+          },
+          "pattern": "48 8B 4D {events/build.prop.cursor_slot:d8} 48 8B D3 8B 49 {events/build.cursor_item:d8} E8"
+        }
+      ]
+    },
+    "@events/BuildPropPlace": {
+      "comment": "After the cursor check (out, actor, ServerCursor): the mode the prop loop places with (cmp byte [rsi], place_mode; rsi still the mode byte's address); any other mode ends in the build-finish refusal",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildPropHead",
+            "size": 2048
+          },
+          "pattern": "4C 8B 45 ?? 48 8D 8D ?? ?? ?? ?? 48 8B 55 ?? E8 ?? ?? ?? ?? 80 3E {events/build.prop.place_mode:d8} 0F 85"
+        }
+      ]
+    },
+    "@events/BuildPropTransform": {
+      "comment": "The prop loop's cursor transform: the same selector with actor [rbp+actor_slot] and PlayerInput [rbp+input_slot], and the 0x38 bytes of its result the placement reads",
+      "find": [
+        {
+          "scope": {
+            "symbol": "events/BuildPropHead",
+            "size": 2048
+          },
+          "pattern": "4C 8B 45 {events/build.prop.input_slot:d8} 48 8D 4C 24 ?? 48 8B 55 {events/build.prop.actor_slot:d8} E8 {events/BuildCursorTransform:rel32} 44 0F 10 00 0F 10 70 10 0F 10 78 20 F2 0F 10 40 30"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "events/build.block.data": {
+      "min_votes": 1
+    },
+    "events/build.block.count": {
+      "min_votes": 1
+    },
+    "events/build.block.capacity": {
+      "min_votes": 1
+    },
+    "events/build.block.event": {
+      "min_votes": 1
+    },
+    "events/build.block.cursor_slot": {
+      "min_votes": 1
+    },
+    "events/build.block.actor_slot": {
+      "min_votes": 1
+    },
+    "events/build.block.input_slot": {
+      "min_votes": 1
+    },
+    "events/build.prop.data": {
+      "min_votes": 1
+    },
+    "events/build.prop.count": {
+      "min_votes": 1
+    },
+    "events/build.prop.capacity": {
+      "min_votes": 1
+    },
+    "events/build.prop.event": {
+      "min_votes": 1
+    },
+    "events/build.prop.cursor_slot": {
+      "min_votes": 1
+    },
+    "events/build.prop.actor_slot": {
+      "min_votes": 1
+    },
+    "events/build.prop.input_slot": {
+      "min_votes": 1
+    },
+    "events/build.prop.place_mode": {
+      "min_votes": 1
+    },
+    "events/build.cursor_item": {
+      "min_votes": 1
+    },
+    "events/build.mode_field": {
+      "min_votes": 1
+    },
+    "events/build.mode_at": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "events.build.pieces": {
+      "symbols": [
+        "events/BuildBlockCollect",
+        "events/BuildBlockHead",
+        "@events/BuildBlockLoop",
+        "@events/BuildBlockMode",
+        "@events/BuildBlockItem",
+        "@events/BuildBlockTransform",
+        "events/BuildPropCollect",
+        "events/BuildPropHead",
+        "@events/BuildPropLoop",
+        "@events/BuildPropMode",
+        "@events/BuildPropItem",
+        "@events/BuildPropPlace",
+        "@events/BuildPropTransform",
+        "events/BuildCursorTransform"
+      ],
+      "constants": [
+        "events/build.block.data",
+        "events/build.block.count",
+        "events/build.block.capacity",
+        "events/build.block.event",
+        "events/build.block.cursor_slot",
+        "events/build.block.actor_slot",
+        "events/build.block.input_slot",
+        "events/build.prop.data",
+        "events/build.prop.count",
+        "events/build.prop.capacity",
+        "events/build.prop.event",
+        "events/build.prop.cursor_slot",
+        "events/build.prop.actor_slot",
+        "events/build.prop.input_slot",
+        "events/build.prop.place_mode",
+        "events/build.cursor_item",
+        "events/build.mode_field",
+        "events/build.mode_at"
+      ]
+    }
+  }
+}
