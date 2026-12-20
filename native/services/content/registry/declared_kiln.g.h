@@ -493,7 +493,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "registry": "kiln:playerRules",
   "declaredBy": "kiln",
   "typeName": "KilnPlayerRules",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "backend": "binder",
