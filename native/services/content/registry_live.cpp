@@ -5122,6 +5122,19 @@ void late_check() {
     if (g.late_next >= g.late_slots.size()) g.late_wait = kLateWaitMs;  // a whole look found nothing changed
 }
 
+// Replaying GameStart can select a new fog field after a pack reload or repeat a failed boot write.
+// Only the typed rows the boot writer kept can be the base of a live layer. Raw paths are independent.
+void discard_unwritten_fog(registry::Result& stage) {
+    for (auto it = stage.fields.lower_bound({"fog", "game:fog", ""}); it != stage.fields.end() && it->first.registry == "fog";) {
+        if (registry::is_raw_field(it->first.field) || g.in->boot_fields.contains(it->first)) ++it;
+        else it = stage.fields.erase(it);
+    }
+}
+void snapshot_stage() {
+    discard_unwritten_fog(g.in->result);
+    g.stage_result = std::make_shared<const registry::Result>(g.in->result);
+}
+
 // Each committed transaction is a later composition turn. Preserve claims and chains rather than flattening values.
 void rebuild_entry_stage() {
     auto mods = g.in->mods;
@@ -5147,6 +5160,7 @@ void rebuild_entry_stage() {
     auto result = registry::compose(*g.in->schema, g.in->base, g.in->old, mods);
     result.refused.insert(result.refused.end(), world_refused.begin(), world_refused.end());
     result.refused.insert(result.refused.begin(), g.in->pre_refused.begin(), g.in->pre_refused.end());
+    discard_unwritten_fog(result);
     for (const auto& [ref, field] : g.in->boot_fields) result.fields[ref] = field;
     g.stage_result = std::make_shared<const registry::Result>(std::move(result));
     g.prepared.reset();  // built again at its first need (prepared_base)
@@ -5766,7 +5780,6 @@ void recompose(const std::vector<RegistrySection>& sections) {
             const FieldSpec* sp = rs ? rs->field(fr.field) : nullptr;
             if (sp && sp->applies == registry::Applies::Restart) restart_refs.insert(fr);
         }
-    bool new_fog = false;
     for (const registry::FieldRef& fr : restart_refs) {
         const auto now = next.fields.find(fr);
         const auto& prior = fr.registry == "fog" ? g.in->boot_fields : g.in->result.fields;
@@ -5775,7 +5788,6 @@ void recompose(const std::vector<RegistrySection>& sections) {
         const registry::FieldOutcome* old_fo = old == prior.end() ? nullptr : &old->second;
         if (now_fo && old_fo && now_fo->result == old_fo->result) continue;
         if (!now_fo && !old_fo) continue;
-        if (fr.registry == "fog" && !old_fo) new_fog = true;
         LOGI("registry: %s changes at the next start (a restart field)", fr.text().c_str());
         const registry::ChainRow* by = restart_writer(now_fo);
         if (!by) by = restart_writer(old_fo);  // the reloaded section no longer edits it: named for the edit it had
@@ -5800,11 +5812,6 @@ void recompose(const std::vector<RegistrySection>& sections) {
         return sp && sp->applies == registry::Applies::Restart;
     });
     for (const auto& [fr, fo] : g.in->boot_fields) next.fields[fr] = fo;
-    // Entry rebuilds replay mods and overlay boot_fields. A newly edited fog field has no boot row to overlay.
-    if (new_fog) for (auto& m : mods) for (auto& batch : m.batches) if (is_data(batch.source))
-        std::erase_if(batch.edits, [](const auto& e) {
-            return e.registry == "fog" && e.raw.empty() && !g.in->boot_fields.contains({"fog", "game:fog", e.field});
-        });
     g.in->mods = std::move(mods);
     g.in->pre_refused = std::move(kept);
     ++g.epoch;
@@ -5829,7 +5836,12 @@ void index_base() {
 }
 // Under store_mutex: install a prepared copied base.
 void install_live_base(registry::stage::LiveData&& data) {
-    g.stage_result = std::make_shared<const registry::Result>(data.result); g.in->result = std::move(data.result);
+    // A deferred full base composes the original inputs again, before the boot writer's decisions.
+    g.in->result = std::move(data.result);
+    const auto& boot = g.in->boot_fields;
+    for (auto it = boot.lower_bound({"fog", "game:fog", ""}); it != boot.end() && it->first.registry == "fog"; ++it)
+        g.in->result.fields[it->first] = it->second;
+    snapshot_stage();
     g.in->base = std::move(data.base); g.in->old = std::move(data.old);
     g.in->ids = std::move(data.ids); g.in->nums = std::move(data.nums); g.in->decoded = std::move(data.decoded);
     g.in->partial_base = false;  // the whole base now
@@ -5844,7 +5856,7 @@ void install_live_base(registry::stage::LiveData&& data) {
     }
     // G6: the older front-ends' definitions, now that the whole base is here; live changes compose over the result with them
     if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
-    if (g.in->adopt && g.in->adopt(g.in.get())) g.stage_result = std::make_shared<const registry::Result>(g.in->result);
+    if (g.in->adopt && g.in->adopt(g.in.get())) snapshot_stage();
     index_base();
     ++g.epoch, ++g.bind_epoch;
 }
@@ -5981,7 +5993,7 @@ void registry_live_install(RegistryLive in) {
     if (g.world) fog_disarm();
     g.in = std::make_shared<RegistryLive>(std::move(in));
     ++g.epoch, ++g.bind_epoch;
-    g.stage_result = std::make_shared<const registry::Result>(g.in->result);
+    snapshot_stage();
     g.entry_catalog = g.stage_result->definitions;
     g.entry_failures.clear(); g.removal_failures.clear();
     g.prepared.reset();  // the second index of the base: built at the first live change's need (prepared_base), never at install
@@ -6374,7 +6386,7 @@ void registry_live_publish() {
                 // a base the partial base cannot name: the whole base, which adopts again (as at a world's begin)
                 if (g.in->partial_base && g.in->adopt_unresolved > 0 && prepare_live_base()) ++g.epoch, ++g.bind_epoch;
                 if (adopted_now) {
-                    g.stage_result = std::make_shared<const registry::Result>(g.in->result);
+                    snapshot_stage();
                     g.prepared.reset();
                     index_base();
                     ++g.epoch, ++g.bind_epoch;
@@ -6719,8 +6731,8 @@ FogRoute fog_route(const registry::Edit& edit, const FieldSpec* field, const reg
         *reason = "RestartRequired: fog." + field->name + " is read at game start (live fog is off here: " + off + ")";
         return FogRoute::Restart;
     }
-    *reason = "fog." + field->name + ": the game sets the height fog in every frame from its weather, so only live fog writes it, "
-              "and live fog is off here: " + off + "; this edit was not applied";
+    *reason = "fog." + field->name + ": live fog is off here: " + off +
+              ". Height fog needs a fresh weather sample each frame";
     return FogRoute::Refused;
 }
 bool fog_height_routed(const registry::Edit& edit, const RegistryLive& in) {
@@ -7054,6 +7066,12 @@ void admit(std::vector<Admit*>& cs, size_t stage_refusals, const std::function<c
     std::erase_if(cs, [](const Admit* c) { return !c->go; });
 }
 
+// Managed callers see the commit reply. Keep the first fog refusal when other edits can still proceed.
+std::string fog_refusal_or(const LiveState::Change& change, const char* fallback) {
+    for (const auto& row : change.refused)
+        if (row.registry == "fog" && !registry::client_only_skip(row)) return row.reason;
+    return fallback;
+}
 // A draft's first look as a turn takes it (registry_live_commit's): a change that cannot commit now (a restart, no edits, no
 // world) gets its reply and true; its rows go to *early.
 bool refused_before_turn(const LiveState::Change& change, bool world_now, RegistryLiveReply* reply, std::vector<registry::Refusal>* early,
@@ -7087,6 +7105,7 @@ bool refused_before_turn(const LiveState::Change& change, bool world_now, Regist
         reply->outcome = RegistryLiveOutcome::WorldRequired; reply->reason = "a world is required, or the draft's world has ended";
         return true;
     }
+    if (world_now && reply->refused && reply->reason.empty()) reply->reason = fog_refusal_or(change, "");
     return false;
 }
 
@@ -7173,7 +7192,7 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
         }
         for (Candidate& c : cs) {
             c.admit.reply->outcome = RegistryLiveOutcome::PendingWorld;
-            c.admit.reply->reason = "the copied change will apply when a world loads";
+            c.admit.reply->reason = fog_refusal_or(*c.change, "the copied change will apply when a world loads");
         }
         if (replaced.empty()) {
             g.refused.insert(g.refused.end(), early.begin(), early.end());
@@ -7942,7 +7961,7 @@ void registry_live_world_begin(uint32_t kind) {
     if (g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt) {
         if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
         if (g.in->adopt(g.in.get())) {
-            g.stage_result = std::make_shared<const registry::Result>(g.in->result);
+            snapshot_stage();
             g.prepared.reset();
             index_base();
         }

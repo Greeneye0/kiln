@@ -317,6 +317,15 @@ void route_off() {
     check(r.outcome == RegistryLiveOutcome::RestartRequired && has(r.reason, "live fog is off here: the render link failed"),
           "an uncarried resource field: RestartRequired, saying why live fog is off: " + r.reason);
     check(change({{"weather.rain", "0.5"}}).outcome == RegistryLiveOutcome::PendingResource, "another field of the same build is carried");
+    r = change({{"height.extinction", "0.5"}, {"weather.rain", "0.25"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
+    check(r.outcome == RegistryLiveOutcome::PendingResource && r.accepted == 1 && r.refused == 1 &&
+          has(r.reason, "height.extinction") && has(r.reason, "render.fog_height") && is(last("weather.rain"), 0.25, 2),
+          "a pending WorldLoad commit keeps the height refusal and both valid rain layers");
+    registry_live_world_stop();
+    r = change({{"weather.snow", "0.5"}, {"height.density", "0.75"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_MOD_LOAD);
+    check(r.outcome == RegistryLiveOutcome::PendingWorld && r.accepted == 1 && r.refused == 1 &&
+          has(r.reason, "RestartRequired: fog.weather.snow") && has(r.reason, "the render link failed"),
+          "a pre-world commit keeps the resource field's restart reason");
 }
 
 // The snapshot cannot carry a composition: the change fails whole at binding, and nothing of it reaches the renderer.
@@ -502,6 +511,42 @@ void pack_reload() {
     RegistryLiveReply reply;
     check(registry_live_revert(77, h, &reply) == KILN_OK && is(last("cloud.density"), 0.5, 0) &&
           !g.in->result.fields.contains({"fog", "game:fog", "weather.rain"}), "revert exposes only the actual startup rows");
+
+    // A GameStart code selector can first match the proposed pack, with no rain row written at startup.
+    auto conditional = gamestart(boot.id, "weather.rain", 0.25).batches.front();
+    conditional.source = "code";
+    conditional.stage = registry::Stage::Final;
+    conditional.edits.front().select.where = {{"cloud.density", 0.75}};
+    boot.batches.push_back(conditional);
+    start({boot});
+    reload(0.5, false);
+    check(!g.in->boot_fields.contains({"fog", "game:fog", "weather.rain"}) &&
+          change({{"weather.rain", R"({"mul":2})"}}, &h).outcome == RegistryLiveOutcome::PendingResource,
+          "rain starts from the game base when the code selector did not match");
+    reload(0.75, false);
+    g.entry_failures[{"items", "packmod:absent"}] = "entry unavailable in this world";
+    reload(0.75, false);
+    check(is(last("weather.rain"), 2, 1), "replaying startup code cannot change live rain before a restart");
+    check(registry_live_revert(77, h, &reply) == KILN_OK && !g.in->result.fields.contains({"fog", "game:fog", "weather.rain"}),
+          "revert never reveals the newly selected GameStart value");
+}
+
+void deferred_base() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start({gamestart("packmod", "cloud.density", 0.5)});
+    // A deferred decode sees a different cloud value and a rain write the boot writer refused.
+    registry::stage::LiveData data;
+    data.base = g.in->base;
+    data.decoded = g.in->decoded;
+    data.result = registry::compose(*g.in->schema, data.base, {},
+        {gamestart("packmod", "cloud.density", 0.75), gamestart("other", "weather.rain", 0.25)});
+    {
+        std::lock_guard lock(store_mutex());
+        install_live_base(std::move(data));
+    }
+    check(change({{"cloud.density", R"({"mul":2})"}, {"weather.rain", R"({"mul":2})"}}).outcome ==
+          RegistryLiveOutcome::PendingResource && is(last("cloud.density"), 1, 1) && is(last("weather.rain"), 2, 1),
+          "the full base keeps the written cloud value and leaves the refused rain field at its game value");
 }
 
 void hosted_reauthor() {
@@ -1110,7 +1155,8 @@ int main() {
                                                          {"refused_at_binding", &refused_at_binding}, {"mixed_owners", &mixed_owners},
                                                          {"world_load", &world_load}, {"selector_order", &selector_order}, {"client_draft", &client_draft},
                                                          {"startup_label", &startup_label}, {"hosted_reauthor", &hosted_reauthor},
-                                                         {"pack_reload", &pack_reload}, {"prepared_height_refusal", &prepared_height_refusal},
+                                                         {"pack_reload", &pack_reload}, {"deferred_base", &deferred_base},
+                                                         {"prepared_height_refusal", &prepared_height_refusal},
                                                          {"retired_on_restart", &retired_on_restart}, {"render_report", &render_report},
                                                          {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending},
                                                          {"gate_mixed_owners", &gate_mixed_owners}, {"generation_order", &generation_order},
