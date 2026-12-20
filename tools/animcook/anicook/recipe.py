@@ -27,7 +27,7 @@ from kfc.archive import ResourceKey
 from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
 
-from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, graphgen as G, retarget as RT, skeleton as K
+from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, furniture as F, graphgen as G, retarget as RT, skeleton as K
 from .gltfdoc import Doc
 
 TOOL = "animcook"
@@ -36,7 +36,7 @@ KNOWN_TOOLS = ("modelcook", "soundcook", "animcook")
 STEP_KEYS = {
     "skeleton": {"tool", "op", "comment", "name", "gltf", "skin", "root", "guid", "mode"},
     "clips": {"tool", "op", "comment", "skeleton", "gltf", "clips", "tolerance", "retarget"},  # gltf: needed by clips without "from"
-    "graph": {"tool", "op", "comment", "name", "skeleton", "guid", "mode", "slots", "entry", "states", "layers", "raw", "flightRoles"},
+    "graph": {"tool", "op", "comment", "name", "skeleton", "guid", "mode", "slots", "entry", "states", "layers", "raw", "flightRoles", "furniture"},
 }
 CLIP_KEYS = {"animation", "loop", "rootMotion", "events", "guid", "mode", "tolerance", "comment"} | CO.KEYS
 HIER = "keen::ModelHierarchyResource"
@@ -120,7 +120,12 @@ def load(path):
                     raise RecipeError(f"step {i}, {e}") from e
             if "gltf" not in st and any("from" not in c for c in st["clips"].values()):
                 raise RecipeError(f"step {i} (clips): gltf missing (only a step whose clips all have \"from\" needs none)")
-        if op == "graph" and not st.get("states") and "raw" not in st:
+        if op == "graph" and "furniture" in st:
+            try:
+                F.check(st)
+            except G.GraphError as e:
+                raise RecipeError(f"step {i} (graph): {e}") from e
+        elif op == "graph" and not st.get("states") and "raw" not in st:
             raise RecipeError(f"step {i} (graph): states missing")
     return doc
 
@@ -415,7 +420,9 @@ class Run:
             info = {"states": {}, "raw": st["raw"], "warnings": [], "nodes": len(value.get("nodeDefinitions", []))}
             masks = []
         else:
-            comp = G.Compiler(self.mod, name, st, sk, {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"})
+            clips = {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"}
+            comp = (F.Compiler(self.mod, name, st, sk, clips, self.__dict__.get("clip_sources", {})) if "furniture" in st
+                    else G.Compiler(self.mod, name, st, sk, clips))
             if st.get("flightRoles") is not None:
                 try:
                     B.check_flight_roles(st["flightRoles"], st["states"], comp.clips, f"graph {name}")
@@ -430,9 +437,20 @@ class Run:
         self.emit(f"graph_{name}", GRAPH, guid, raw, st.get("mode", "new"))
         for mname, mg, mv in masks:
             self.emit(f"mask_{mname}", "keen::anim_graph::BoneMaskResource", mg, self.encode("keen::anim_graph::BoneMaskResource", mv))
+        if "furniture" in st:
+            info["furniture"] = self.furniture(comp, st, sk, guid, raw)
         side = dict(info, format=1, tool=TOOL, guid=guid, skeleton=sk.guid, mod=self.mod)
         self.files[f"{self.out}/{name}.graph.json"] = json.dumps(side, indent=1).encode() + b"\n"
         return {"op": "graph", "name": name, "guid": guid, "bytes": len(raw), "ok": True, **{k: info[k] for k in ("nodes", "warnings") if k in info}, "states": len(info.get("states", {})), "nested": info.get("nested", False)}
+
+    def furniture(self, comp, st, sk, guid, raw):
+        """What Kiln.Blocks checks of a lid's or a door's graph (furniture.metadata): the bytes this cook made for it, and from what."""
+        made = {(e["type"], e["guid"]): self.files[e["file"]] for e in self.entries}
+        parts = [("graph", GRAPH, guid, raw)]
+        for role, kind, g in [("skeleton", HIER, sk.guid)] + [(f"clip {c}", JOINT_ANIM, comp.clips[c]["guid"]) for c in F.clip_names(st["furniture"])]:
+            if (kind, g) in made:  # a skeleton of the game is served by the game
+                parts.append((role, kind, g, made[kind, g]))
+        return F.metadata(comp, sk, parts, F.source_hash(self.mod, st, [s for _, s in own_steps(self.doc)], self.inputs, self.dir))
 
     def flight_roles(self, graph, states, clips):
         name, mapping = graph["name"], graph["flightRoles"]

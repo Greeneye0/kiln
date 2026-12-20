@@ -1,0 +1,37 @@
+{
+  "description": "The furniture form of a graph step: a lid and a door pass; a door without its leaf, a lid with a door's fields, a way without its close and furniture beside states are told.",
+  "diagnostics": [
+    {
+      "code": "KL104",
+      "col": 59,
+      "file": "assets/cook.json",
+      "line": 9,
+      "message": "furniture: a lid has \"closed\" and \"lid\"; a door has \"closed\", \"leaf\" and \"front\", \"back\" or both",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 116,
+      "file": "assets/cook.json",
+      "line": 10,
+      "message": "not allowed here",
+      "severity": "error"
+    },
+    {
+      "code": "KL104",
+      "col": 108,
+      "file": "assets/cook.json",
+      "line": 11,
+      "message": "missing \"close\"",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 5,
+      "file": "assets/cook.json",
+      "line": 12,
+      "message": "furniture makes the states itself: leave out states, entry, raw and flightRoles",
+      "severity": "error"
+    }
+  ]
+}

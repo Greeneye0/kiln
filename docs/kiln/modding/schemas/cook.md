@@ -173,6 +173,28 @@ tools/impact/impact/patch.py: set, config, var, swap, insert, replace, remove, s
 | `var` | string |  |  |
 | `with` | string |  |  |
 
+## furniture
+
+A chest's lid or a door, instead of states: the clips of the closed pose and of each way it opens. The game decides when it opens and closes (docs/kiln/modding/world-blocks.md).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `back` | [furnitureWay](#furnitureway) |  | door: how it opens for someone who stands behind it. |
+| `blend` | number |  | Seconds one clip fades into the next. Default `0.3`. min 0 max 60 |
+| `closed` | string | yes | The clip of the closed pose, also what it looks like before anyone touched it. min length 1 |
+| `front` | [furnitureWay](#furnitureway) |  | door: how it opens for someone who stands in front of it. |
+| `kind` | `"lid"` \| `"door"` | yes | lid: a container's. door: a door's. |
+| `leaf` | string or object |  | door: the joint its solid part follows. A double door names both of its slots: { "FootL": joint, "FootR": joint }. |
+| `lid` | [furnitureWay](#furnitureway) |  | lid: how it opens and closes. |
+
+## furnitureWay
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `close` | string | yes | The clip that closes it; plays once. min length 1 |
+| `open` | string | yes | The clip that opens it; plays once. min length 1 |
+| `opened` | string | yes | The clip it holds while open. min length 1 |
+
 ## game
 
 Informational: the side and build the recipe was written on.

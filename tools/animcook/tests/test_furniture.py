@@ -1,0 +1,258 @@
+# SPDX-License-Identifier: MIT
+"""The "furniture" form of a graph step: the states, edges, slots and sidecar of a lid and of a door, played by a small evaluator of the
+game's rules, and every refusal. No game files. `python3 -m unittest discover -s tools/animcook/tests -v`."""
+import copy
+import hashlib
+import json
+import math
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_animcook import GRAPH, ROOT, TYPES
+from anicook import furniture as F, graphgen as G, recipe as R
+from kfc.animgraph import STATE_INPUT, fnv_guid
+from kfc.blob import Decoder
+
+import make_furniture  # noqa: E402  (tests/test_animcook puts samples/ on the path)
+
+SHUT, FRONT, BACK = (fnv_guid(F.STATES[k]) for k in ("shut", "front", "back"))
+LID = {"kind": "lid", "closed": "shut", "lid": {"open": "lift", "opened": "lifted", "close": "lower"}}
+DOOR = {"kind": "door", "closed": "shut", "leaf": "Hinge", "front": {"open": "push", "opened": "pushed", "close": "pullBack"},
+        "back": {"open": "pull", "opened": "pulled", "close": "pushBack"}}
+CLIPS = {"chest": {"shut": "Shut", "lift": "Lift", "lifted": "Lifted", "lower": "Lower"},
+         "door": {"shut": "Shut", "push": "Push", "pushed": "Pushed", "pullBack": "PullBack", "pull": "Pull", "pulled": "Pulled", "pushBack": "PushBack"}}
+CLIPS["gate"] = CLIPS["door"]
+
+
+class Cooked:
+    """A cooked lid or door: its graph value, its sidecar and the files."""
+
+    def __init__(self, root):
+        self.root = root / "assets"
+        self.side = json.loads((self.root / "cooked/swing.graph.json").read_text())
+        self.value = Decoder(TYPES).decode(TYPES.get(GRAPH), (self.root / "cooked/graph_swing.bin").read_bytes())
+        self.nodes = {n["value"]["id"]["value"]: n["value"] for n in self.value["nodeDefinitions"]}
+        self.machine = next(n for n in self.nodes.values() if n["type"] == "StateMachine")
+        self.states = {i["value"]: self.nodes[i["value"]] for i in self.machine["states"]}
+        self.edges = [self.nodes[i["value"]] for i in self.machine["transitions"]]
+        self.entry = self.states[self.machine["entryState"]["value"]]
+
+    def clip(self, state):
+        return self.nodes[self.nodes[state["poseResult"]["value"]]["input"]["value"]]
+
+    def holds(self, edge, value):
+        c = self.nodes.get(edge["conditionNode"]["value"])
+        if c is None:
+            return False
+        assert c["parameterHash"]["value"] == STATE_INPUT
+        return value in ([v["value"] for v in c["values"]] if "values" in c else [c["value"]["value"]])
+
+    def play(self, inputs):
+        """The states passed through for [(seconds, state id)]: an edge is taken when its id is set, an automatic one when the clip ends."""
+        at, left, trace = self.entry, 0.0, [self.entry["debugName"]]
+        for seconds, value in inputs:
+            left_in = seconds
+            while True:
+                edge = next((e for e in self.edges if self.states[e["fromState"]["value"]] is at and not e["autoTransition"] and self.holds(e, value)), None)
+                auto = next((e for e in self.edges if self.states[e["fromState"]["value"]] is at and e["autoTransition"]), None)
+                if edge is None and auto is not None and left <= left_in:
+                    left_in -= left
+                    edge = auto
+                if edge is None:
+                    left -= left_in
+                    break
+                at = self.states[edge["toState"]["value"]]
+                left = self.clip(at)["animationDuration"]
+                trace.append(at["debugName"])
+        return trace
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def recipe(self, kind, furniture, where=None, clips=None, **more):
+        root = where or self.root
+        (root / "assets").mkdir(parents=True, exist_ok=True)
+        (root / "kiln.mod.json").write_text('{"id": "furniture-test"}')
+        make_furniture.write(root / "assets/model.glb", kind)
+        doc = {"format": 1, "tool": "animcook", "steps": [
+            {"op": "skeleton", "name": "rig", "gltf": "model.glb"},
+            {"op": "clips", "skeleton": "rig", "gltf": "model.glb", "clips": clips or {k: {"animation": a} for k, a in CLIPS[kind].items()}},
+            dict({"op": "graph", "name": "swing", "skeleton": "rig", "furniture": furniture}, **more)]}
+        path = root / "assets/cook.json"
+        path.write_text(json.dumps(doc))
+        return path
+
+    def cook(self, *a, where=None, **k):
+        rep = R.Run(self.recipe(*a, where=where, **k), TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        return Cooked(where or self.root)
+
+    def refused(self, kind, furniture, pattern, **k):
+        with self.assertRaisesRegex(R.RecipeError, pattern):
+            R.Run(self.recipe(kind, furniture, **k), TYPES).run()
+        self.assertFalse((self.root / "assets/cooked/swing.graph.json").exists())
+
+
+class Lid(Base):
+    def test_opens_stays_open_and_closes(self):
+        c = self.cook("chest", LID)
+        self.assertEqual(["closed", "lid.open", "lid.opened", "lid.close", "closed"], c.play([(1, SHUT), (5, FRONT), (5, SHUT)]))
+        self.assertEqual("closed", c.entry["debugName"])
+        self.assertEqual({"shut", "lid"}, set(c.side["states"]))
+        self.assertEqual({"lid": F.STATES["lid"]}, c.side["furniture"]["ways"])
+        self.assertEqual({}, c.side["furniture"]["leaf"])
+
+    def test_shut_in_the_middle_of_the_opening_ends_closed(self):
+        c = self.cook("chest", LID)
+        self.assertEqual(["closed", "lid.open", "lid.opened", "lid.close", "closed"], c.play([(0.2, FRONT), (9, SHUT)]))
+
+    def test_the_games_quick_deposit_layer_goes_over_it(self):
+        c = self.cook("chest", LID, layers=[{"name": "drop", "mode": "additive", "reference": "shut", "clip": "lower", "overlay": "0x33b60461"}])
+        self.assertEqual({"drop": "0x33b60461"}, c.side["overlays"])
+
+
+class Door(Base):
+    def test_both_ways_with_their_own_close(self):
+        c = self.cook("door", DOOR)
+        self.assertEqual(["closed", "front.open", "front.opened", "front.close", "closed", "back.open", "back.opened", "back.close", "closed"],
+                         c.play([(5, FRONT), (5, SHUT), (5, BACK), (5, SHUT)]))
+        self.assertEqual({SHUT, FRONT, BACK}, {int(s["id"], 16) for s in c.side["states"].values()})
+        self.assertEqual({SHUT, FRONT, BACK}, {x["value"] for x in c.value["usedInputIds"]["parameterIds"]})
+
+    def test_a_shut_missed_between_two_evaluations_still_ends_at_the_side_the_game_names(self):
+        c = self.cook("door", DOOR)
+        self.assertEqual(["closed", "front.open", "front.opened", "front.close", "closed", "back.open", "back.opened"], c.play([(5, FRONT), (9, BACK)]))
+
+    def test_one_way_only(self):
+        one = {k: v for k, v in DOOR.items() if k != "back"}
+        c = self.cook("door", one)
+        self.assertEqual(["closed"], c.play([(5, BACK)]))
+        self.assertEqual({"front": F.STATES["front"]}, c.side["furniture"]["ways"])
+
+    def test_the_leaf_is_the_slot_the_game_moves_the_solid_part_with(self):
+        c = self.cook("door", DOOR)
+        self.assertEqual({"Chest": "Hinge"}, c.side["slotJoints"])
+        self.assertEqual(1, c.value["slotBoneIndexMapping"][G.SLOTS.index("Chest")])
+        leaf = c.side["furniture"]["leaf"]["Chest"]
+        self.assertEqual([-0.75, 1.516, 0.0], leaf["position"])  # glTF (0.75, 1.516, 0): the game's x is mirrored
+        self.assertEqual([0, 0, 0, 1], [abs(round(x, 4)) for x in leaf["rotation"]])
+
+    def test_a_double_door_has_two_leaves(self):
+        c = self.cook("gate", dict(DOOR, leaf={"FootL": "HingeL", "FootR": "HingeR"}))
+        self.assertEqual({"FootL": "HingeL", "FootR": "HingeR"}, c.side["slotJoints"])
+        self.assertEqual({"FootL", "FootR"}, set(c.side["furniture"]["leaf"]))
+
+    def test_blends(self):
+        c = self.cook("door", dict(DOOR, blend=2))
+        for e in c.edges:
+            clip = c.clip(c.states[e["fromState"]["value"]])
+            self.assertLessEqual(e["duration"], clip["animationDuration"] if e["autoTransition"] else 2)
+
+
+class Sidecar(Base):
+    def test_names_every_resource_with_its_hash(self):
+        c = self.cook("door", DOOR)
+        entries = {(e["type"], e["guid"]): e["file"] for e in json.loads((c.root / "assets.json").read_text())["entries"]}
+        parts = c.side["furniture"]["resources"]
+        self.assertEqual(["graph", "skeleton", "clip shut", "clip push", "clip pushed", "clip pullBack", "clip pull", "clip pulled", "clip pushBack"],
+                         [p["role"] for p in parts])
+        for p in parts:
+            self.assertEqual(p["sha256"], hashlib.sha256((c.root / entries[p["type"], p["guid"]]).read_bytes()).hexdigest())
+
+    def test_the_source_hash_is_of_the_authors_files_only(self):
+        a = self.cook("door", DOOR).side["furniture"]["source"]
+        other = self.root / "another folder"
+        self.recipe("door", DOOR, where=other)
+        path = other / "assets/cook.json"
+        doc = json.loads(path.read_text())
+        (other / "assets/src").mkdir()
+        shutil.move(other / "assets/model.glb", other / "assets/src/door.glb")
+        for st in doc["steps"]:
+            st["comment"] = "no game sees this"
+            if "gltf" in st:
+                st["gltf"] = "src/door.glb"
+        doc["inputs"] = {"wood": {"type": "keen::RenderTexture", "guid": "00000000-0000-0000-0000-00000000000a"}}
+        path.write_text(json.dumps(doc))
+        self.assertTrue(R.Run(path, TYPES).run(update_manifest=True)["ok"])
+        self.assertEqual(a, Cooked(other).side["furniture"]["source"])
+
+    def test_the_source_hash_follows_the_leaf_the_clips_and_the_file(self):
+        seen = {self.cook("door", DOOR).side["furniture"]["source"]}
+        cases = [dict(furniture=dict(DOOR, leaf="Handle")), dict(furniture=dict(DOOR, blend=0.1)),
+                 dict(furniture=DOOR, clips=dict({k: {"animation": a} for k, a in CLIPS["door"].items()}, pushed={"animation": "Pulled"}))]
+        for i, case in enumerate(cases):
+            c = self.cook("door", case.pop("furniture"), where=self.root / str(i), **case)
+            seen.add(c.side["furniture"]["source"])
+        self.assertEqual(4, len(seen))
+
+    def test_poses_that_do_not_meet_are_told(self):
+        clips = dict({k: {"animation": a} for k, a in CLIPS["door"].items()}, pushed={"animation": "Pulled"})
+        c = self.cook("door", DOOR, clips=clips)
+        self.assertTrue(any("push ends and pushed starts" in w and "Hinge is 180.0 degrees" in w for w in c.side["warnings"]), c.side["warnings"])
+        self.assertEqual([], self.cook("door", DOOR, where=self.root / "good").side["warnings"])
+
+
+class Refused(Base):
+    def test_missing_parts_are_named(self):
+        def without(spec, *path):
+            spec = copy.deepcopy(spec)
+            at = spec
+            for k in path[:-1]:
+                at = at[k]
+            del at[path[-1]]
+            return spec
+        for kind, spec, pattern in [
+                ("chest", without(LID, "closed"), r"furniture\.closed: missing"),
+                ("chest", without(LID, "lid"), r"furniture\.lid: missing"),
+                ("chest", without(LID, "lid", "close"), r"furniture\.lid\.close: missing: the clip that closes"),
+                ("door", without(DOOR, "leaf"), r"furniture\.leaf: missing: the joint"),
+                ("door", without(DOOR, "back", "opened"), r"furniture\.back\.opened: missing"),
+                ("door", without(without(DOOR, "front"), "back"), r"furniture\.front: missing: a door opens"),
+                ("door", without(DOOR, "kind"), r"furniture\.kind: None is not"),
+                ("chest", dict(LID, leaf="Lid"), r"furniture\.leaf: not a field of a lid"),
+                ("chest", dict(LID, front=LID["lid"]), r"furniture\.front: not a field of a lid"),
+                ("door", dict(DOOR, front=dict(DOOR["front"], slam="push")), r"furniture\.front\.slam: not a role"),
+                ("door", dict(DOOR, leaf={"Trunk": "Hinge"}), r"furniture\.leaf\.Trunk: not a slot"),
+                ("door", dict(DOOR, leaf="Wing"), r"furniture\.leaf: joint 'Wing' is not in the skeleton \(it has Root, Hinge, Handle"),
+                ("door", dict(DOOR, blend=True), r"furniture\.blend: True is not"),
+                ("door", dict(DOOR, front=dict(DOOR["front"], open="shove")), r"furniture\.front\.open: no clip 'shove'")]:
+            with self.subTest(pattern):
+                self.refused(kind, spec, pattern)
+
+    def test_a_leaf_that_stands_still_would_block_an_open_door(self):
+        self.refused("door", dict(DOOR, leaf="Root"), "leaf: Root stands still in front.open .*look open and still block")
+
+    def test_clips_that_never_end_or_walk_away(self):
+        clips = {k: {"animation": a} for k, a in CLIPS["door"].items()}
+        self.refused("door", DOOR, r"front\.open: clip 'push' loops", clips=dict(clips, push={"animation": "Push", "loop": True}))
+        self.refused("door", DOOR, r"back\.close: clip 'pushBack' has root motion", clips=dict(clips, pushBack={"animation": "PushBack", "rootMotion": True}))
+
+    def test_one_way_to_say_the_states(self):
+        for key, value in (("states", {"a": {"clip": "shut"}}), ("raw", "graph.json"), ("entry", "shut"), ("flightRoles", {})):
+            with self.subTest(key):
+                self.refused("chest", LID, f"makes the states itself: leave out {key}", **{key: value})
+
+
+class Schema(Base):
+    """schema/cook.schema.json, which editors and the launcher use, says the same."""
+
+    def test_the_schema_has_the_fields_the_cook_reads(self):
+        defs = json.loads((ROOT.parents[1] / "schema/cook.schema.json").read_text())["$defs"]
+        f, way = defs["furniture"], defs["furnitureWay"]
+        self.assertEqual({"comment", "kind", "closed", "leaf", "blend", *(w for ways in F.WAYS.values() for w in ways)}, set(f["properties"]))
+        self.assertEqual(list(F.WAYS), f["properties"]["kind"]["enum"])
+        self.assertEqual(F.DEFAULT_BLEND, f["properties"]["blend"]["default"])
+        self.assertEqual({"comment", *F.ROLES}, set(way["properties"]))
+        self.assertEqual(set(F.ROLES), set(way["required"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

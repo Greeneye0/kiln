@@ -411,8 +411,10 @@
           "then": {
             "description": "States, blends and layers -> <out>/graph_<name>.bin (AnimationGraphResource2_0) and <name>.graph.json. More than 34 states nest by themselves.",
             "required": ["name", "skeleton"],
-            "anyOf": [ { "required": ["states"] }, { "required": ["raw"] } ],
+            "anyOf": [ { "required": ["states"] }, { "required": ["raw"] }, { "required": ["furniture"] } ],
             "not": { "required": ["raw", "flightRoles"] },
+            "allOf": [ { "not": { "required": ["furniture"], "anyOf": [ { "required": ["states"] }, { "required": ["entry"] }, { "required": ["raw"] }, { "required": ["flightRoles"] } ] },
+                         "x-kiln-message": "furniture makes the states itself: leave out states, entry, raw and flightRoles" } ],
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "name": { "type": "string", "minLength": 1 },
@@ -422,6 +424,7 @@
               "slots": { "type": "object", "description": "keen::AttachmentSlot name -> joint.", "additionalProperties": { "type": "string" } },
               "entry": { "type": "string", "description": "The first state. Default: the engine's Idle, else the first." },
               "raw": { "$ref": "#/$defs/path", "description": "A graph as tools/kfc decodes it, for what states cannot say." },
+              "furniture": { "$ref": "#/$defs/furniture" },
               "flightRoles": {
                 "type": "object",
                 "description": "Exact cooked state names for native flight animation roles. Requires a graph compiled from declared states.",
@@ -479,6 +482,44 @@
           }
         }
       ]
+    },
+    "furniture": {
+      "description": "A chest's lid or a door, instead of states: the clips of the closed pose and of each way it opens. The game decides when it opens and closes (docs/kiln/modding/world-blocks.md).",
+      "type": "object",
+      "required": ["kind", "closed"],
+      "oneOf": [
+        { "properties": { "kind": { "const": "lid" }, "leaf": false, "front": false, "back": false }, "required": ["lid"] },
+        { "properties": { "kind": { "const": "door" }, "lid": false }, "required": ["leaf"], "anyOf": [ { "required": ["front"] }, { "required": ["back"] } ] }
+      ],
+      "x-kiln-message": "furniture: a lid has \"closed\" and \"lid\"; a door has \"closed\", \"leaf\" and \"front\", \"back\" or both",
+      "properties": {
+        "comment": {},
+        "kind": { "enum": ["lid", "door"], "description": "lid: a container's. door: a door's." },
+        "closed": { "type": "string", "minLength": 1, "description": "The clip of the closed pose, also what it looks like before anyone touched it." },
+        "lid": { "$ref": "#/$defs/furnitureWay", "description": "lid: how it opens and closes." },
+        "front": { "$ref": "#/$defs/furnitureWay", "description": "door: how it opens for someone who stands in front of it." },
+        "back": { "$ref": "#/$defs/furnitureWay", "description": "door: how it opens for someone who stands behind it." },
+        "leaf": {
+          "description": "door: the joint its solid part follows. A double door names both of its slots: { \"FootL\": joint, \"FootR\": joint }.",
+          "anyOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "blend": { "type": "number", "minimum": 0, "maximum": 60, "default": 0.3, "description": "Seconds one clip fades into the next." }
+      },
+      "additionalProperties": false
+    },
+    "furnitureWay": {
+      "type": "object",
+      "required": ["open", "opened", "close"],
+      "properties": {
+        "comment": {},
+        "open": { "type": "string", "minLength": 1, "description": "The clip that opens it; plays once." },
+        "opened": { "type": "string", "minLength": 1, "description": "The clip it holds while open." },
+        "close": { "type": "string", "minLength": 1, "description": "The clip that closes it; plays once." }
+      },
+      "additionalProperties": false
     },
     "soundName": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}$", "x-kiln-message": "a name of letters, digits, _ . - (up to 96; unique per op)" },
     "positional": {

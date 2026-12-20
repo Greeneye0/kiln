@@ -296,9 +296,13 @@ class Compiler:
         top, nested = self.base_machine(leaves, entry)
         for ls in spec.get("layers") or []:
             top = self.layer(top, ls)
+        return self.finish(top, entry, nested, spec.get("slots") or {})
+
+    def finish(self, top, entry, nested, slot_joints):
+        """The resource around a compiled pose, and what its sidecar says. `slot_joints`: {slot: joint name}."""
         root = self.n.pose("pose.root", top)
         slots = {}
-        for slot, joint in (spec.get("slots") or {}).items():
+        for slot, joint in slot_joints.items():
             if slot not in SLOTS:
                 raise self.err(f"slot {slot!r} (known: {', '.join(SLOTS[:16])}, Generic00..19)")
             if joint not in self.skeleton.index:

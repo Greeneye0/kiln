@@ -1,0 +1,15 @@
+{
+  "format": 1, "tool": "animcook", "mod": "fixture-furniture",
+  "steps": [
+    { "op": "skeleton", "name": "rig", "gltf": "source.gltf" },
+    { "op": "clips", "skeleton": "rig", "gltf": "source.gltf", "clips": { "shut": { "animation": "Shut" }, "out": { "animation": "Out" }, "away": { "animation": "Away" }, "in": { "animation": "In" } } },
+    { "op": "graph", "name": "lid", "skeleton": "rig", "furniture": { "kind": "lid", "closed": "shut", "lid": { "open": "out", "opened": "away", "close": "in" } } },
+    { "op": "graph", "name": "gate", "skeleton": "rig", "furniture": { "kind": "door", "closed": "shut", "leaf": { "FootL": "L", "FootR": "R" }, "blend": 0.2,
+      "back": { "open": "out", "opened": "away", "close": "in" } } },
+    { "op": "graph", "name": "noLeaf", "skeleton": "rig", "furniture": { "kind": "door", "closed": "shut", "front": { "open": "out", "opened": "away", "close": "in" } } },
+    { "op": "graph", "name": "lidLeaf", "skeleton": "rig", "furniture": { "kind": "lid", "closed": "shut", "leaf": "L", "lid": { "open": "out", "opened": "away", "close": "in" } } },
+    { "op": "graph", "name": "noClose", "skeleton": "rig", "furniture": { "kind": "lid", "closed": "shut", "lid": { "open": "out", "opened": "away" } } },
+    { "op": "graph", "name": "both", "skeleton": "rig", "states": { "shut": { "clip": "shut" } },
+      "furniture": { "kind": "lid", "closed": "shut", "lid": { "open": "out", "opened": "away", "close": "in" } } }
+  ]
+}

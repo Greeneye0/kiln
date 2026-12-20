@@ -192,7 +192,10 @@ def _inv(m):
 
 
 def write(path, as_gltf=False):
-    doc, blob = build(as_matrices=as_gltf)
+    save(path, *build(as_matrices=as_gltf), as_gltf)
+
+
+def save(path, doc, blob, as_gltf=False):
     if as_gltf:
         doc["buffers"][0]["uri"] = "data:application/octet-stream;base64," + base64.b64encode(blob).decode()
         with open(path, "w") as f:
