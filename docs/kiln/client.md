@@ -146,6 +146,9 @@ started the game: the Kiln Launcher, Steam's Play button, or a server's own star
 - **No copy is made by Kiln** when Kiln itself does not run: a vanilla start (the launcher backs up before one it makes), Kiln
   removed, or its `dinput8.dll` or `kiln/kiln-core.dll` gone. An idle start doesn't copy a world that was last saved without
   Kiln either: what mods had added is gone from it already.
+- **Not checked:** a world Kiln has no record of in this game folder (it was never saved with Kiln here, a second game folder
+  plays the same Steam saves, or the saves were moved without `kiln/data`). A world saved without this Kiln since its last
+  record is checked against that record only. kiln.log says so in both cases, and the world is not copied.
 
 ## Profiles, chain loading, native mods
 On a client, the Kiln Launcher activates a **profile** by writing `<client>/kiln/profile.json`: the managed, native,

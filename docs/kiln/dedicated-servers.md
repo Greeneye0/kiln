@@ -512,6 +512,8 @@ first, before that save, whoever started the server:
   `kiln/backups/new-build/<UTC time>-no-mods/`, before the server opens one.
 - `kiln.log` names the missing things and the folder. If the copy could not be made, it says so and why, as an error, and the
   server goes on.
+- A world whose Kiln records are not there is not checked: move `kiln/data` with the savegame folder when you move a server.
+  `kiln.log` says so when it loads such a world.
 
 The Backups page lists these copies and restores them like those above. Install the mod again first, then restore: a start
 without it loses the things again. Limits and settings are the client's

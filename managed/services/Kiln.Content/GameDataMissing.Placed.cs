@@ -48,8 +48,12 @@ internal static unsafe partial class GameDataMissing
         public List<string> Missing = [];
         /// <summary>Copied only because nothing was noted at its last save, not because something is missing.</summary>
         public bool Unlisted;
+        /// <summary>Copied because the comparison failed (why, in words): whether something is missing is not known.</summary>
+        public string? Doubt;
         public Task<CopyAnswer>? Copy;
         public bool Told;
+        /// <summary>A save waited for the copy already: the saves after it do not wait again.</summary>
+        public bool Waited;
     }
 
     internal sealed record CopyAnswer(string Outcome, string? Folder, string? Reason, double Ms)
@@ -253,7 +257,10 @@ internal static unsafe partial class GameDataMissing
             else if (Content.GD != null) return;  // not known what the game has: the record stays as it is
             else _live.Clear();                   // no game data service in this run: no mod's template is in the game
         }
-        foreach (var key in rec.Placed.Keys.Where(k => !_live.Contains(k)).ToList()) rec.Placed.Remove(key);
+        // a template the game still has stays, whatever Kiln's list says of it now (a reload refused its new definition): the save
+        // keeps its placed things
+        foreach (var key in rec.Placed.Keys.Where(k => !_live.Contains(k)).ToList())
+            if (!Guid.TryParse(key, out var g) || TemplateOf(g) is not { LoadedByGame: true }) rec.Placed.Remove(key);
         rec.PlacedAt = revision;
     }
 
@@ -270,6 +277,19 @@ internal static unsafe partial class GameDataMissing
         }
         if (!Content.TryGameDataDefinitions(out var defs) && Content.GD != null && !force) return;
         w.Checked = true;
+        try
+        {
+            Compare(w, defs);
+        }
+        catch (Exception e)
+        {
+            w.Doubt = $"could not be compared with its last save ({e.Message})";
+            StartCopy(w, [], []);
+        }
+    }
+
+    private static void Compare(LoadedWorld w, IReadOnlyList<GameDataDefinition> defs)
+    {
         var rec = AsKiln(() => WorldData.Get<Record>(Key));
         var here = new HashSet<Guid>(defs.Where(InGame).Select(d => d.Guid));
         bool Gone(Guid g) => !here.Contains(g) && TemplateOf(g) is not { LoadedByGame: true };
@@ -286,7 +306,23 @@ internal static unsafe partial class GameDataMissing
         }
         if (placed.Count == 0 && items.Count == 0)
         {
-            if (rec.PlacedAt != 0 || WorldData.Loaded == DataMatch.None) return;  // noted and all there, or never saved with Kiln
+            var match = WorldData.Loaded;
+            if (match == DataMatch.None)
+            {
+                Log(LogLevel.Info, $"world {w.Id}: Kiln has no record of its saves (it was never saved with Kiln in this game folder, or its " +
+                                   "kiln/data folder was not kept with it), so whether things from mods are missing from it is not known; it is " +
+                                   "NOT copied before its first save");
+                return;
+            }
+            if (rec.PlacedAt != 0)
+            {
+                // noted and all there; a record of an earlier save only knows what was there then
+                if (match == DataMatch.Older)
+                    Log(LogLevel.Info, $"world {w.Id} was saved without this Kiln since Kiln's last record of it (from another game folder, or " +
+                                       "without Kiln): nothing that record names is missing, what mods placed after it is not known, and the world " +
+                                       "is NOT copied before its first save");
+                return;
+            }
             w.Unlisted = true;
         }
         StartCopy(w, placed, items);
@@ -322,7 +358,10 @@ internal static unsafe partial class GameDataMissing
         var what = new List<string>(2);
         if (placed.Count > 0) what.Add($"{placed.Count} kind(s) of placed things ({Names(placed)})");
         if (items.Count > 0) what.Add($"{items.Count} item(s) that may lie in its chests ({Names(items)})");
-        if (w.Unlisted)
+        if (w.Doubt is { } doubt)
+            Log(LogLevel.Error, $"world {w.Id} {doubt}: whether everything mods placed in it is still there is not known, so it is copied " +
+                                "before its first save");
+        else if (w.Unlisted)
             Log(LogLevel.Info, $"world {w.Id} was last saved by a Kiln before 0.2.0-dev.33.23, which did not note what mods placed in it: whether " +
                                "all of it is still there is not known, so the world is copied once, before its first save");
         else
@@ -338,8 +377,9 @@ internal static unsafe partial class GameDataMissing
             ["world"] = w.Id ?? "",
             ["revision"] = w.Revision,
             ["file"] = file,
-            ["note"] = w.Unlisted ? "Made once, before the first save by a Kiln that notes what mods placed in a world"
-                                  : $"Made before this world was saved without: {Names(w.Missing)}",
+            ["note"] = w.Doubt is not null ? "Made because Kiln could not tell whether things from mods are missing from this world"
+                : w.Unlisted ? "Made once, before the first save by a Kiln that notes what mods placed in a world"
+                : $"Made before this world was saved without: {Names(w.Missing)}",
             ["missing"] = new JsonArray([.. w.Missing.Select(m => (JsonNode)m)]),
         });
     }
@@ -358,10 +398,12 @@ internal static unsafe partial class GameDataMissing
 
     // At most SaveWaitLimit, and only in the first save after a load that missed something. Past it the save goes on, and the
     // game writes over the file in place while the copy may still read it: the copy reads the file a second time at its end
-    // (save_backup.cpp run_world), so one that was overtaken is thrown away and said to have failed.
+    // (save_backup.cpp run_world), so one that was overtaken is thrown away and said to have failed. The saves after that one
+    // do not wait again: the file they write over is not the loaded one any more.
     private static void WaitForCopy()
     {
-        if (_loadedWorld is not { Told: false, Copy: { } copy } w) return;
+        if (_loadedWorld is not { Told: false, Waited: false, Copy: { } copy } w) return;
+        w.Waited = true;
         var began = System.Diagnostics.Stopwatch.GetTimestamp();
         if (!copy.IsCompleted && !copy.Wait(SaveWaitLimit))
         {
@@ -377,8 +419,8 @@ internal static unsafe partial class GameDataMissing
     {
         w.Told = true;
         var a = w.Copy!.Result;
-        if (w.Unlisted)
-            Log(a.Kept ? LogLevel.Info : LogLevel.Warn, a.Kept
+        if (w.Unlisted || w.Doubt is not null)
+            Log(a.Kept ? LogLevel.Info : w.Doubt is not null ? LogLevel.Error : LogLevel.Warn, a.Kept
                 ? $"world {w.Id} as it was loaded (revision {w.Revision}) is copied in {a.Folder} ({a.Ms:F0} ms)"
                 : $"world {w.Id} is NOT copied ({WhyNot(a)})");
         else if (a.Kept)

@@ -24,8 +24,9 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static readonly Guid ChestItem = Guid.Parse("dddddddd-1111-4111-8111-111111111111");
     private static readonly Guid Gem = Guid.Parse("eeeeeeee-1111-4111-8111-111111111111");
 
+    /// <param name="GameHas">Whether the game's own template map has it; null: as its State says (registered, orphaned).</param>
     private sealed record Template(Guid Guid, string Name, string Mod = "chestmod", string State = "registered", string Family = "Container",
-        bool? NeverSaved = false, bool Expires = false);
+        bool? NeverSaved = false, bool Expires = false, bool? GameHas = null);
 
     private sealed record Item(Guid Guid, string Name, string Mod = "chestmod", string Definition = "{\"base\":\"Base_Item\"}");
 
@@ -113,7 +114,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Backend.Tables[GameDataMissing.CopyTable.Service] = (nint)boot;
 
         // the game's own template map: what was registered into it
-        Spawn.TemplateOverride = id => Templates.FirstOrDefault(t => t.Guid == id && t.State is "registered" or "orphaned") is { } t
+        Spawn.TemplateOverride = id => Templates.FirstOrDefault(t => t.Guid == id && (t.GameHas ?? t.State is "registered" or "orphaned")) is { } t
             ? new TemplateInfo(id, t.Name, t.Name, TemplateKind.Other, false, true, t.NeverSaved, t.Expires) { Family = t.Family }
             : null;
         EndProcess();
@@ -690,6 +691,96 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Run(2);
         Assert.Empty(Copies);
         Assert.Contains("NOT copied", Assert.Single(Lines("Error")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_copy_that_does_not_end_holds_the_first_save_only()
+    {
+        WorldWithTheChest(WorldA);
+        Templates.Clear();
+        _disk = new ManualResetEventSlim(false);
+        StartServer(WorldA, 5);
+        GameDataMissing.SaveWaitLimit = TimeSpan.FromMilliseconds(200);
+        Save();
+        Run(30);
+        Save();
+        Save();
+        Assert.Single(Lines("Error"), l => l.Contains("is not finished", StringComparison.Ordinal));
+        _disk.Set();
+        Assert.True(GameDataMissing.CopyOfLoadedWorld!.Wait(TimeSpan.FromSeconds(20)));
+    }
+
+    // ---- what the record keeps, and what Kiln cannot tell ----
+
+    [Fact]
+    public void A_block_refused_on_a_reload_while_the_game_keeps_it_stays_in_the_record()
+    {
+        WorldWithTheChest(WorldA);
+        StartServer(WorldA, 5);
+        NoCopy();
+        // a pack reload refuses the chest's new definition; the game keeps the template it registered before, and the chests
+        Templates[0] = Templates[0] with { State = "error", GameHas = true };
+        GameDataMissing.OnReady(reload: true);
+        Run(120);
+        Save();
+        // the next start has not got it at all
+        Templates.Clear();
+        StartServer(WorldA, 6);
+        Assert.Equal(["chestmod:big_chest"], Missing(OneCopy()));
+    }
+
+    [Fact]
+    public void An_error_while_comparing_copies_the_world_all_the_same()
+    {
+        WorldWithTheChest(WorldA);
+        Templates.Clear();
+        Spawn.TemplateOverride = _ => throw new ArgumentException("the template list cannot be read");
+        StartServer(WorldA, 5);
+        var copy = OneCopy();
+        Assert.Equal(5u, (uint)copy["revision"]!);
+        Run(2);
+        Assert.Contains(Lines("Error"), l => l.Contains("the template list cannot be read", StringComparison.Ordinal) &&
+                                             l.Contains("is copied", StringComparison.Ordinal));
+        Assert.Contains(Lines("Info"), l => l.Contains("1-missing-mods", StringComparison.Ordinal));
+        Save();
+        Assert.Single(Copies);
+    }
+
+    [Fact]
+    public void A_world_Kiln_has_no_record_of_is_said_not_to_be_checked()
+    {
+        Templates.Add(new Template(Chest, "big_chest"));
+        StartServer(WorldA, 5);  // saved before, never with this Kiln: no record of it at all
+        NoCopy();
+        Assert.Contains(Lines("Info"), l => l.Contains("no record", StringComparison.Ordinal) && l.Contains("NOT copied", StringComparison.Ordinal));
+        Save();
+
+        // saved without this Kiln since its last record (another game folder, or no Kiln): what that record names is all there
+        StartServer(WorldA, 8);
+        NoCopy();
+        Assert.Contains(Lines("Info"), l => l.Contains("saved without this Kiln", StringComparison.Ordinal) &&
+                                            l.Contains("NOT copied", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Hosted_the_first_save_waits_for_the_copy_of_a_world_whose_chests_lost_items()
+    {
+        Items.Add(new Item(Gem, "star_gem", Mod: "gemmod"));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+        Items.Clear();
+        StartClient();
+        _disk = new ManualResetEventSlim(false);
+        Host(WorldA, 5);
+        Run(10);
+        Assert.False(GameDataMissing.CopyOfLoadedWorld!.IsCompleted);
+        using var later = new Timer(_ => _disk.Set(), null, 200, Timeout.Infinite);
+        Save();
+        Assert.True(GameDataMissing.CopyOfLoadedWorld!.IsCompleted);
+        Assert.Equal(["gemmod:star_gem"], Missing(Assert.Single(Copies)));
+        Assert.Equal(_worldFile, (string?)Copies[0]["file"]);
+        Assert.Equal(5u, (uint)Copies[0]["revision"]!);
     }
 
     // ---- the fakes ----
