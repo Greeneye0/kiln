@@ -234,7 +234,8 @@ bool ActionStore::settle_open_locked(uint64_t ticket, bool evict) {
 
 void ActionStore::prune_open_locked(bool adding) {
     // Settled calls go from both ends: a long hold at the front keeps none of the newer ones. The middle is swept for a
-    // report, and at the bound only when an answer came since the last sweep (else nothing there can go).
+    // report, and at the bound only when an answer came since the last sweep (else only what the Gate expired behind a newer
+    // ticket could go: it expires the oldest tickets first).
     while (!open_order_.empty() && settle_open_locked(open_order_.front())) open_order_.pop_front();
     while (!open_order_.empty() && settle_open_locked(open_order_.back())) open_order_.pop_back();
     if (!adding || (open_order_.size() >= kReceipts && answers_)) {
@@ -285,7 +286,7 @@ KilnResult ActionStore::record(const KilnGateActionRecord* r) {
         if (auto it = open_.find(r->ticket); it != open_.end()) {
             Open& o = it->second;
             if (completion || o.recorded) {  // the answer of the call: not another one
-                if (o.answer != KILN_GATE_PENDING) return KILN_ERR_NOT_FOUND;  // the first answer stands
+                if (o.answer != KILN_GATE_PENDING) return KILN_GATE_ACTION_ERR_ANSWERED;  // the first answer stands
                 o.answer = r->outcome, o.step = r->step, o.at_us = now();
                 o.reason = cut(sv(r->reason), 160), o.receipt = cut(sv(r->receipt), actions::kMaxReceipt);
                 ++answers_;
