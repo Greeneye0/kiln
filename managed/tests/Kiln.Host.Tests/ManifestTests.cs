@@ -6,13 +6,20 @@ namespace Kiln.Host.Tests;
 
 public sealed class ManifestTests
 {
-    [Fact]
-    public void Reads_a_v1_manifest_unchanged()
+    [Theory]
+    [InlineData("0.2.69", true)]
+    [InlineData("1.0.0", false)]
+    public void Reads_a_v1_manifest_unchanged(string runtime, bool inOriginalRange)
     {
         var m = Manifest.Parse("""{"id":"hello","name":"Hello Kiln","version":"0.1.0","apiVersion":"0.1","entryAssembly":"Hello.dll","side":"server"}""");
         Assert.Equal(("hello", "Hello Kiln", "0.1.0", "Hello.dll"), (m.Id, m.Name, m.Version, m.EntryAssembly));
         Assert.Equal(ManifestSide.Server, m.Side);
-        Assert.True(m.ApiRange.Satisfies(SemVersion.Parse(Kiln.Mods.RuntimeApiVersion)), "a 0.1 mod loads on API 0.2");
+        var api = SemVersion.Parse(runtime);
+        Assert.Equal(inOriginalRange, m.ApiRange.Satisfies(api));
+        Assert.True(ApiRequirement.Admits(m, api));
+        Assert.Equal("0.1", m.ApiVersion);
+        Assert.Equal(new Version(0, 1, 0), ModApiBuiltFor.Of(m));
+        Assert.Equal(0, GateGeneration.Of(m));
         Assert.Empty(m.Dependencies);
         Assert.Empty(m.Warnings);
     }

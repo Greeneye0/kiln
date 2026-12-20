@@ -101,19 +101,23 @@ public sealed class ResolverTests
         Assert.StartsWith("dependency c * did not load (skipped: side 'client'", Why(r, "app"));
     }
 
-    [Fact]
-    public void Duplicates_api_features_and_kiln_version()
+    [Theory]
+    [InlineData("0.2.69", "1.0")]
+    [InlineData("1.0.0", "2.0")]
+    public void Duplicates_api_features_and_kiln_version(string runtime, string future)
     {
         var dup = new ModCandidate { Directory = "/mods/copy", Manifest = Mod("a").Manifest };
-        var r = Resolve(Mod("a"), dup,
-            new ModCandidate { Directory = "/mods/api", Manifest = Manifest.Parse("""{"id":"api","version":"1","apiVersion":"1.0","entryAssembly":"M.dll"}""") },
+        var env = new ResolveEnvironment(SemVersion.Parse("0.1.0-dev"), SemVersion.Parse(runtime), ManifestSide.Server,
+            f => f != "missing.feature", ResolveEnvironment.NoneLoaded);
+        var r = Resolver.Resolve([Mod("a"), dup,
+            new ModCandidate { Directory = "/mods/api", Manifest = Manifest.Parse($$"""{"id":"api","version":"1","apiVersion":"{{future}}","entryAssembly":"M.dll"}""") },
             Mod("feat", extra: ""","features":["tick","missing.feature"]"""),
             Mod("newkiln", extra: ""","dependencies":{"kiln":">=0.5"}"""),
             Mod("devkiln", extra: ""","dependencies":{"kiln":"^0.1"}"""),
-            new ModCandidate { Directory = "/mods/broken", Error = "kiln.mod.json: id 'Bad' must match" });
+            new ModCandidate { Directory = "/mods/broken", Error = "kiln.mod.json: id 'Bad' must match" }], env);
         Assert.Equal(["a", "devkiln"], Order(r));
         Assert.Contains("duplicate mod id 'a' (also in folder a)", r.Rejected.Single(x => x.Candidate.Directory == "/mods/copy").Reason);
-        Assert.Equal($"needs Kiln API 1.0; this Kiln provides API {Mods.RuntimeApiVersion}", Why(r, "api"));  // the running API, whatever the release
+        Assert.Equal($"needs Kiln API {future}; this Kiln provides API {runtime}", Why(r, "api"));
         Assert.Equal("needs feature missing.feature, unavailable on this game build", Why(r, "feat"));
         Assert.Equal("needs Kiln >=0.5; this is Kiln 0.1.0-dev", Why(r, "newkiln"));
         Assert.Equal("kiln.mod.json: id 'Bad' must match", Why(r, "broken"));
