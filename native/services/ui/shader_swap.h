@@ -15,6 +15,7 @@
 #pragma once
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
@@ -326,76 +327,82 @@ public:
         if (live_count_.load(std::memory_order_acquire) == 0 || !infos || count == 0 || !pipelines)
             return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
 
-        std::vector<Match> matched;
+        std::vector<Match> matched, originals;
         std::vector<Key> batch_keys;
         try {
             for (uint32_t i = 0; i < count; ++i) {
                 if (!infos[i].pStages) continue;
                 for (uint32_t s = 0; s < infos[i].stageCount; ++s) {
                     const VkShaderModule m = infos[i].pStages[s].module;
-                    if (Entry* e = find_live_module(device, m)) {
-                        matched.push_back({m, e, i});
-                        bool dup = false;
-                        for (const Key& k : batch_keys)
-                            if (k == e->key) dup = true;
-                        if (!dup) batch_keys.push_back(e->key);
-                    }
+                    if (Entry* e = find_live_module(device, m)) matched.push_back({m, e, i});
                 }
             }
+            originals.reserve(matched.size());
+            batch_keys.reserve(matched.size());
         } catch (...) {
             for (uint32_t i = 0; i < count; ++i) pipelines[i] = VK_NULL_HANDLE;
             return VK_ERROR_OUT_OF_HOST_MEMORY;
         }
         if (matched.empty()) return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
 
-        // A matched entry put on the off list since its module was made: the batch gets the game's modules.
-        bool all_usable = true;
-        for (const auto& m : matched)
-            if (!m.entry->usable.load(std::memory_order_acquire)) all_usable = false;
-        // Never forward the patched batch without a marker, even if creating the originals fails.
+        // Preserve batch order and basePipelineIndex. Each retry replaces only refused variants, including
+        // handles created before a refusal. Keep a crash marker for every variant still being patched.
         for (uint32_t i = 0; i < count; ++i) pipelines[i] = VK_NULL_HANDLE;
-        if (!all_usable) return remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, false, matched);
-
-        if (!marker_begin(batch_keys)) {
-            // No crash marker, so no patched compile: the game's shader for this start's batches.
-            bool first = false;
-            {
-                std::lock_guard<std::mutex> lk(mu_);
-                first = !said_marker_;
-                said_marker_ = true;
+        bool made = false;
+        for (;;) {
+            batch_keys.clear();
+            for (const auto& m : matched) {
+                if (std::find(batch_keys.begin(), batch_keys.end(), m.entry->key) != batch_keys.end()) continue;
+                if (m.entry->usable.load(std::memory_order_acquire)) batch_keys.push_back(m.entry->key);
             }
-            if (first) {
-                say(KILN_LOG_WARN, "kiln/state/%s cannot be written: the game's own %s is used for this start", c_.trying_file, c_.what);
-                marker_failed();
+            std::erase_if(matched, [&](const Match& m) {
+                if (std::find(batch_keys.begin(), batch_keys.end(), m.entry->key) != batch_keys.end()) return false;
+                originals.push_back(m);
+                return true;
+            });
+            bool submitted = false;
+            if (!matched.empty() && !marker_begin(batch_keys)) {
+                // No marker means no patched stages may be sent to the driver.
+                bool first = false;
+                {
+                    std::lock_guard<std::mutex> lk(mu_);
+                    first = !said_marker_;
+                    said_marker_ = true;
+                }
+                if (first) {
+                    say(KILN_LOG_WARN, "kiln/state/%s cannot be written: the game's own %s is used for this start", c_.trying_file, c_.what);
+                    marker_failed();
+                }
+                originals.insert(originals.end(), matched.begin(), matched.end());
+                return remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, made, originals, submitted);
             }
-            return remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, false, matched);
-        }
 
-        const VkResult r = real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
-        marker_end(batch_keys);
-        if (r == VK_SUCCESS) {
-            for (const auto& m : matched) runs(*m.entry);
+            submitted = originals.empty();
+            const VkResult r = originals.empty()
+                ? real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines)
+                : remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, made, originals, submitted);
+            if (!matched.empty()) marker_end(batch_keys);
+            if (!submitted || r == VK_ERROR_DEVICE_LOST) return r;
+            made = true;
+
+            // A null output with a negative result is a refusal. Positive compile-required results can
+            // include successful pipelines too. Each replay removes at least one key from the patched set.
+            bool failed = false;
+            if (r < VK_SUCCESS) {
+                for (const auto& m : matched) {
+                    if (pipelines[m.pipeline] != VK_NULL_HANDLE) continue;
+                    failed = true;
+                    if (m.entry->usable.exchange(false, std::memory_order_acq_rel)) {
+                        refused(*m.entry, r);
+                        add_off(m.entry->key);
+                    }
+                }
+            }
+            if (failed) continue;
+            for (const auto& m : matched)
+                if (pipelines[m.pipeline] != VK_NULL_HANDLE) runs(*m.entry);
             return r;
         }
-        // A positive status (VK_PIPELINE_COMPILE_REQUIRED) or a lost device is not the driver refusing the shader.
-        if (r > VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) return r;
-
-        // A batch can include stock, glow and Grid pipelines. A non-null output succeeded, so don't blame its
-        // shader for another pipeline's failure or destroy a caller-owned partial success just to retry that failure.
-        bool failed = false;
-        for (const auto& m : matched) {
-            if (pipelines[m.pipeline] != VK_NULL_HANDLE) continue;
-            failed = true;
-            if (m.entry->usable.exchange(false, std::memory_order_acq_rel)) {
-                refused(*m.entry, r);
-                add_off(m.entry->key);
-            }
-        }
-        if (!failed) {
-            for (const auto& m : matched) runs(*m.entry);
-            return r;
-        }
-        return remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, true, matched);
     }
 
     uint32_t candidates() const { return candidates_.load(std::memory_order_acquire); }
@@ -488,7 +495,7 @@ private:
 
     VkResult remake_with_game_modules(const Real& real, VkDevice device, VkPipelineCache cache, uint32_t count,
                                       const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* allocator, VkPipeline* pipelines,
-                                      bool made, const std::vector<Match>& matched) {
+                                      bool made, const std::vector<Match>& matched, bool& submitted) {
         if (!real.gdpa || !real.create_shader_module || !real.create_graphics_pipelines) return VK_ERROR_INITIALIZATION_FAILED;
         const auto destroy_pipeline = reinterpret_cast<PFN_vkDestroyPipeline>(real.gdpa(device, "vkDestroyPipeline"));
         const auto destroy_module = reinterpret_cast<PFN_vkDestroyShaderModule>(real.gdpa(device, "vkDestroyShaderModule"));
@@ -540,6 +547,7 @@ private:
             if (made && pipelines[i] != VK_NULL_HANDLE) destroy_pipeline(device, pipelines[i], allocator);
             pipelines[i] = VK_NULL_HANDLE;
         }
+        submitted = true;
         const VkResult result = real.create_graphics_pipelines(device, cache, count, copy_infos.data(), allocator, pipelines);
         for (const auto& [_, m] : replacements) destroy_module(device, m, allocator);
         return result;

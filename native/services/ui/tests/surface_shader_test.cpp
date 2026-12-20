@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "../surface_shader.cpp"
+#include "../mesh_glow_shader.h"
+#include "mesh_glow_fixture.h"
 
 namespace kui {
 const KilnApi* g_api = nullptr;
@@ -169,7 +171,7 @@ std::string key_record(const std::vector<uint32_t>& original, const std::vector<
 // ---- Fake Vulkan driver ----
 struct Driver {
     struct ModuleCall { std::vector<uint32_t> code; VkShaderModule handle; VkResult result; };
-    struct PipeCall { std::vector<VkShaderModule> modules; std::string marker; VkResult result; };
+    struct PipeCall { std::vector<VkShaderModule> modules; std::string marker, glow_marker; VkResult result; };
     std::vector<ModuleCall> modules;
     std::vector<PipeCall> pipelines;
     std::vector<VkShaderModule> destroyed_modules;
@@ -215,7 +217,7 @@ VkResult VKAPI_CALL fake_create_pipelines(VkDevice, VkPipelineCache, uint32_t co
         for (uint32_t s = 0; s < infos[i].stageCount; ++s) mods.push_back(infos[i].pStages[s].module);
     const std::string marker = text_of(g_state / "surface-patch.trying");
     const VkResult r = D.pipeline_result(call, count, out);
-    D.pipelines.push_back({mods, marker, r});
+    D.pipelines.push_back({mods, marker, text_of(g_state / "mesh-glow-patch.trying"), r});
     return r;
 }
 
@@ -228,7 +230,13 @@ PFN_vkVoidFunction fake_gdpa(VkDevice, const char* name) {
     return nullptr;
 }
 
-const SurfaceReal kReal = {&fake_create_module, &fake_create_pipelines, &fake_gdpa};
+// vk.cpp nests the two graphics layers. Only the mixed case enables mesh glow.
+const MeshGlowReal kGlow = {&fake_create_module, &fake_create_pipelines, &fake_gdpa};
+VkResult VKAPI_CALL glow_layer(VkDevice dev, VkPipelineCache cache, uint32_t count, const VkGraphicsPipelineCreateInfo* infos,
+                               const VkAllocationCallbacks* allocator, VkPipeline* out) {
+    return mesh_glow_create_graphics_pipelines(kGlow, dev, cache, count, infos, allocator, out);
+}
+const SurfaceReal kReal = {&fake_create_module, &glow_layer, &fake_gdpa};
 
 VkShaderModuleCreateInfo info_of(const std::vector<uint32_t>& w) {
     VkShaderModuleCreateInfo i{};
@@ -238,10 +246,11 @@ VkShaderModuleCreateInfo info_of(const std::vector<uint32_t>& w) {
     return i;
 }
 
-// As vk.cpp's hk_create_shader_module, without the other patches.
+// As vk.cpp's hk_create_shader_module, without fog.
 VkResult create_module_via_hook(const std::vector<uint32_t>& code, VkShaderModule* out_mod, VkDevice dev = kDev) {
     const VkShaderModuleCreateInfo info = info_of(code);
     VkResult r = VK_SUCCESS;
+    if (mesh_glow_shader_on() && mesh_glow_create_shader_module(kGlow, dev, &info, nullptr, out_mod, &r)) return r;
     if (surface_shader_on() && surface_create_shader_module(kReal, dev, &info, nullptr, out_mod, &r)) return r;
     r = fake_create_module(dev, &info, nullptr, out_mod);
     if (r == VK_SUCCESS && out_mod && *out_mod != VK_NULL_HANDLE && surface_shader_on()) surface_destroy_shader_module(dev, *out_mod);
@@ -541,6 +550,48 @@ void case_partial_other_failure() {
     EXPECT(reported(KILN_VFX_SURFACE_RUNS) == 1);
 }
 
+void case_mixed_variants() {
+    unsetenv("KILN_MESH_GLOW_PATCH");
+    mesh_glow_shader_start();
+    const auto good = spv(), bad = spv(true, 40, 1), glow = mesh_glow_fixture::build_gbuffer_spv();
+    VkShaderModule a{}, b{}, g{};
+    EXPECT(create_module_via_hook(good, &a) == VK_SUCCESS && is_grafted(D.modules.back().code));
+    EXPECT(create_module_via_hook(bad, &b) == VK_SUCCESS && is_grafted(D.modules.back().code));
+    EXPECT(create_module_via_hook(glow, &g) == VK_SUCCESS && D.modules.back().code != glow);
+    D.pipeline_result = [](size_t call, uint32_t count, VkPipeline* out) {
+        for (uint32_t i = 0; i < count; ++i)
+            if (call || i != 2) out[i] = reinterpret_cast<VkPipeline>(static_cast<uintptr_t>(0x7100 + i));
+        return call ? VK_SUCCESS : VK_ERROR_UNKNOWN;
+    };
+    std::vector<VkPipeline> pipes(3);
+    // The initial refusal and subsequent use of the same live handles both keep the other variants.
+    for (int n = 0; n < 2; ++n) {
+        EXPECT(create_pipe_via_hook({a, g, b}, pipes) == VK_SUCCESS);
+        const auto& last = D.pipelines.back();
+        EXPECT(last.modules[0] == a && last.modules[1] == g && last.modules[2] != b);
+        EXPECT(last.marker == key_record(good, grafted_of(good)) + "\n" && last.glow_marker != "(none)");
+        EXPECT(D.modules.back().code == bad && D.destroyed_modules.back() == last.modules[2]);
+    }
+    EXPECT(D.pipelines.size() == 3 && D.destroyed_pipelines.size() == 2 && D.destroyed_modules.size() == 2);
+    EXPECT(text_of(g_state / "surface-patch.off") == key_record(bad, grafted_of(bad)) + "\n");
+    EXPECT(reported(KILN_VFX_SURFACE_RUNS) == 1 && reported(KILN_VFX_SURFACE_OFF) == 1);
+    EXPECT(mesh_glow_shaders_patched() && !fs::exists(g_state / "mesh-glow-patch.off"));
+    EXPECT(!fs::exists(g_state / "surface-patch.trying") && !fs::exists(g_state / "mesh-glow-patch.trying"));
+}
+
+void case_compile_required_partial_success() {
+    VkShaderModule m{};
+    EXPECT(create_module_via_hook(spv(), &m) == VK_SUCCESS);
+    D.pipeline_result = [](size_t, uint32_t, VkPipeline* out) {
+        out[0] = reinterpret_cast<VkPipeline>(static_cast<uintptr_t>(0x7777));
+        return VK_PIPELINE_COMPILE_REQUIRED;
+    };
+    std::vector<VkPipeline> pipes(2);
+    EXPECT(create_pipe_via_hook({m, m}, pipes) == VK_PIPELINE_COMPILE_REQUIRED);
+    EXPECT(D.pipelines.size() == 1 && pipes[0] && !pipes[1]);
+    EXPECT(reported(KILN_VFX_SURFACE_RUNS) == 1 && !reported(KILN_VFX_SURFACE_OFF));
+}
+
 void case_watch() {
     const auto w = spv();
     presents(kPresentsWatched - 1);
@@ -598,6 +649,8 @@ int main(int argc, char** argv) {
         {"live_handles", case_live_handles},
         {"fallback_device_lost", case_fallback_device_lost},
         {"partial_other_failure", case_partial_other_failure},
+        {"mixed_variants", case_mixed_variants},
+        {"compile_required_partial_success", case_compile_required_partial_success},
         {"grafted_runs", case_grafted_runs},
         {"not_grid_asked_once", case_not_grid_asked_once},
         {"no_module_this_start", case_no_module_this_start},

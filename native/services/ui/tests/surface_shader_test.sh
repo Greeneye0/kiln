@@ -11,5 +11,5 @@ mkdir -p "$out"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -DVK_NO_PROTOTYPES '-D__declspec(x)=' \
     -I"$here/fog_host" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     -I"$here/../../../third_party/imgui/vulkan-headers/include" \
-    "$here/surface_shader_test.cpp" -o "$out/surface_shader_test"
+    "$here/surface_shader_test.cpp" "$here/../mesh_glow_shader.cpp" "$here/../mesh_glow_patch.cpp" -o "$out/surface_shader_test"
 "$out/surface_shader_test" "$out"
