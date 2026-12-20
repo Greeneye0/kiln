@@ -26,12 +26,13 @@ cp "$work/current/library-check/manifest.json" "$out/"
 python3 -I tools/release/lib/release.py glibc "$work/current" --max 2.35 --tmp "$work"
 python3 -I tools/release/lib/release.py scan "$work/current" --tmp "$work"
 
-# Use a genuinely different assembly stamp. Removing the manifest alone
-# must never turn the stale checker into a matching development checker.
-old=0.2.0-dev.33.5
-[[ "$version" != "$old" ]]
-bash "$tool" stage "$work/different" --version "$old" --skip-windows --artifacts "$work/old-build"
-bash "$tool" check "$work/different" "$old" --platforms linux-x86_64
+# Use a different product build that can still carry this tree's mod API.
+# Removing the manifest must not turn it into a matching development checker.
+other=$(bash tools/release/version.sh dev 1)
+if [[ "$version" == "$other" ]]; then other=$(bash tools/release/version.sh dev 2); fi
+bash "$tool" stage "$work/different" --version "$other" --skip-windows --artifacts "$work/other-build"
+bash "$tool" check "$work/different" "$other" --platforms linux-x86_64
+"$work/different/library-check/Kiln.LibraryCheck" --identity
 bash mods/samples/Community/Local/pack.sh "$work/quotes"
 bash mods/samples/Community/Local/pack-blocks.sh "$work/blocks"
 cargo test --locked -p kiln-cli --test libraries -- --ignored --exact \
