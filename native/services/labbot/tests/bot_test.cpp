@@ -238,7 +238,7 @@ struct FakeGame : Engine {
     uint8_t login_char[16] = {};
     int login_new = -1;                  // the login's new-character byte
     std::vector<uint8_t> uploaded;       // the whole character upload the game took
-    bool creator_instead = false;
+    bool creator_instead = false, repeat_generation = false;
     bool copy_fails = false;             // save_copy: this build copies nothing
     uint32_t copy_skew = 0;              // save_copy: the copy is of another version
     // the character the fake server saves: a body tagged with its version and final flag (a test stand-in for the
@@ -348,7 +348,7 @@ struct FakeGame : Engine {
         }
         c.ok = true;
         c.version = r.version + copy_skew;
-        c.generation = r.version;
+        c.generation = repeat_generation ? 1 : r.version;
         c.final = r.sending_final;
         c.upload = body_of(r.version, r.sending_final, body_extra);
         c.entity_bytes = uint32_t(c.upload.size());
@@ -1267,6 +1267,14 @@ void t_kept_saves() {
         CHECK(b.kept.ok && !b.final_acked, "periodic saves kept, no final one");
         CHECK(k2.find(7, b.character, b.account, nullptr, nullptr, &why) == Kept::Incomplete && why.find("no confirmed final save") != std::string::npos,
               "no final save: %s", why.c_str());
+    }
+    {
+        KeptSaves k2;
+        FakeGame g;
+        g.repeat_generation = true;
+        const Bot b = keeping_join(g, k2, false);
+        CHECK(b.final_acked && !b.final_confirmed && k2.find(7, b.character, b.account, nullptr, nullptr, &why) == Kept::Refused,
+              "a new wire version of the previous generation cannot confirm a final save");
     }
     // refused: the final save was acknowledged but this build copies nothing (or a copy of another version)
     {

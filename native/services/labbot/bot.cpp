@@ -486,6 +486,12 @@ void Bot::ack_saves(Engine& g) {
         kept = SaveCopy{};
         return;
     }
+    // Save2 may send another version of a publication. Only a new generation can belong to the final request.
+    if (copy.final && kept.ok && copy.generation == kept.generation) {
+        keep_why = "the final reply repeats a previous save generation";
+        kept = SaveCopy{};
+        return;
+    }
     keep_why.clear();
     kept = std::move(copy);
     final_confirmed = final_sent && phase == Phase::Leaving && kept.final && final_acked && !kept.upload.empty();
