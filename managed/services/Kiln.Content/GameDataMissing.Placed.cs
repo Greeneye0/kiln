@@ -472,12 +472,13 @@ internal static unsafe partial class GameDataMissing
         var what = new List<string>(2);
         if (placed.Count > 0) what.Add($"placeable things: {ByMod(placed)}");
         if (items.Count > 0) what.Add($"items that may have been in its chests: {ByMod(items)}");
+        // these two: the core copies the world only if Kiln's record of that save holds things from mods (save_backup.cpp run_world)
         if (w.Doubt is { } doubt)
             Log(LogLevel.Error, $"world {w.Id} {doubt}: whether everything mods placed in it is still there is not known, so it is copied " +
-                                "before its first save");
+                                "before its first save if it was last saved with things from mods");
         else if (w.Unread)
             Log(LogLevel.Warn, $"Kiln's record of world {w.Id ?? "(not known)"} cannot be read, so whether something from a mod is missing is not known: the world " +
-                               "is copied before its first save");
+                               "is copied before its first save if it was last saved with things from mods");
         else if (w.Unlisted)
             Log(LogLevel.Info, $"world {w.Id} was last saved by a Kiln before 0.2.0-dev.33.23, which did not note what mods placed in it: whether " +
                                "all of it is still there is not known, so the world is copied once, before its first save");
@@ -542,7 +543,9 @@ internal static unsafe partial class GameDataMissing
         var a = w.Copy!.Result;
         // nothing is known to be missing from these: the copy is all there is to say
         var id = w.Id ?? "(not known)";
-        if (w.Unlisted || w.Unread || w.Doubt is not null)
+        if ((w.Unread || w.Doubt is not null) && a.Outcome == "nothing")
+            Log(LogLevel.Info, $"world {id} was last saved with nothing from mods: no copy is needed");
+        else if (w.Unlisted || w.Unread || w.Doubt is not null)
             Log(a.Kept ? LogLevel.Info : LogLevel.Error, a.Kept
                 ? $"world {id} as it was loaded (revision {w.Revision}) is copied in {CopyFolder(a)} ({a.Ms:F0} ms)"
                 : $"world {id} is NOT copied ({WhyNot(a)})");

@@ -110,7 +110,8 @@ struct WorldCopy {
     std::string note;                // the manifest's "note": why, for the player (the launcher shows it)
     std::vector<std::string> missing;  // what is missing, as "mod:name" (the manifest's record, for a support report)
     bool unknown = false;            // Kiln could not tell what is missing (its record of the world cannot be read, or the
-                                     // comparison failed): pruned like a copy made for a loss (missingContent.unknown)
+                                     // comparison failed): copied only if Kiln's record of that save holds things from mods
+                                     // (else Nothing), and its first such copy is kept (missingContent.unknown)
 };
 Result run_world(const Env& env, const WorldCopy& w);
 inline constexpr size_t kKeepPerWorld = 10;  // copies of a world these two keep, newest first (kiln-manage's KEEP), besides its

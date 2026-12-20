@@ -1040,6 +1040,21 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [Fact]
+    public void A_world_Kiln_cannot_judge_whose_save_had_nothing_from_mods_needs_no_copy()
+    {
+        StartClient();
+        Host(WorldA, 5, loads: false);
+        _answer = """{"outcome":"nothing"}""";  // the core: Kiln's record of that save holds nothing from mods (no mods, say)
+        Save();
+        Assert.True((bool?)OneCopy()["unknown"]);
+        Assert.Contains(Lines("Warn"), l => l.Contains("cannot be read", StringComparison.Ordinal) &&
+                                            l.Contains("if it was last saved with things from mods", StringComparison.Ordinal));
+        Assert.Contains(Lines("Info"), l => l.Contains("was last saved with nothing from mods: no copy is needed", StringComparison.Ordinal));
+        Assert.Empty(Lines("Error"));
+        Assert.DoesNotContain(AllLines(), l => l.Contains("NOT copied", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_name_written_on_two_lines_stays_on_the_one_line_the_Doctor_reads()
     {
         Assert.Equal("Big Chest", GameDataMissing.Friendly("Big\nChest", "chestmod", "chestmod.big_chest.prop"));

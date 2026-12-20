@@ -1063,6 +1063,7 @@ static void test_a_copy_kiln_could_not_judge_counts_as_a_loss() {
         a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
         a.unknown = i > 0;  // the first: the copy once after the update; then every start could not judge the world
         put(a.file, world_bytes(kWorldA, a.revision, 0, i == 1 ? "A with the chest" : "A"));
+        record(m.data / "worlds", kWorldA, a.revision, 0, kItems, nullptr);  // saved with things from mods
         g_now += 3600;
         const Result r = run_world(m.env, a);
         CHECK_MSG(r.outcome == Outcome::Made, log.all());
@@ -1075,6 +1076,62 @@ static void test_a_copy_kiln_could_not_judge_counts_as_a_loss() {
               "the first copy Kiln could not judge was pruned");
     CHECK(fs::exists(made[0] / "backup.json") && !fs::exists(made[2]) && !fs::exists(made[3]));
     CHECK(backups_in(m.env.root).size() == 2 + 10);
+}
+
+// A world copied at a start Kiln could not judge, and at another start for a known loss, in either order: the first copy of
+// each kind stays. Each may be the only copy with what a mod took at its start, and neither takes the other's place (the copy
+// that names the missing mod went after ten more when an earlier start had not been judged).
+static void test_the_first_unknown_and_the_first_loss_both_stay() {
+    for (const bool unknown_first : {true, false}) {
+        reset_hooks();
+        Log log;
+        Modded m = modded_fixture(unknown_first ? "unknown-then-loss" : "loss-then-unknown", &log);
+        const auto bytes = [](uint32_t i) { return world_bytes(kWorldA, 60 + i, 0, i == 1 || i == 2 ? "A with chest " + std::to_string(i) : "A"); };
+        std::vector<fs::path> made;
+        for (uint32_t i = 0; i < 15; ++i) {
+            WorldCopy a;
+            a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
+            // 0: the copy once after the update; 1 and 2: the first of each kind; then starts Kiln could not judge
+            if (i == (unknown_first ? 2u : 1u)) a.missing = {"chestmod:big_chest"};
+            else a.unknown = i > 0;
+            put(a.file, bytes(i));
+            record(m.data / "worlds", kWorldA, a.revision, 0, kItems, nullptr);
+            g_now += 3600;
+            const Result r = run_world(m.env, a);
+            CHECK_MSG(r.outcome == Outcome::Made, log.all());
+            made.push_back(r.folder);
+        }
+        for (const uint32_t i : {0u, 1u, 2u})
+            CHECK_MSG(fs::exists(made[i] / "backup.json") && read(made[i] / "steam-111" / "world0.ksd") == bytes(i),
+                      std::string(unknown_first ? "unknown first: " : "loss first: ") + "copy " + std::to_string(i) + " was pruned");
+        CHECK(!fs::exists(made[3]) && !fs::exists(made[4]));
+        CHECK_MSG(backups_in(m.env.root).size() == 3 + 10, std::to_string(backups_in(m.env.root).size()));
+    }
+}
+
+// Kiln.Content could not judge a world (its record could not be read or compared there): the core reads Kiln's record of that
+// save itself, as for a world Kiln could not tell apart. Nothing from mods in it (a player without mods), or no record of that
+// save: no copy, so such starts neither fill the disk nor keep a copy for good.
+static void test_a_world_kiln_could_not_judge_is_copied_only_with_things_from_mods() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("could-not-judge-nothing", &log);
+    WorldCopy b;  // B: saved by Kiln, with nothing from mods
+    b.world = kWorldB, b.revision = 7, b.unix_s = 2000, b.file = m.remote / "world1.ksd", b.unknown = true;
+    Result r = run_world(m.env, b);
+    CHECK_MSG(r.outcome == Outcome::Nothing && log.has("no record of things from mods"), log.all());
+    WorldCopy c;  // C: saved by the game without Kiln since Kiln's record of it
+    c.world = kWorldC, c.revision = 6, c.file = m.c.saved / "keen games" / "Enshrouded" / "default" / "world2.ksd", c.unknown = true;
+    CHECK_MSG(run_world(m.env, c).outcome == Outcome::Nothing, log.all());
+    CHECK(backups_in(m.env.root).empty());
+    WorldCopy a;  // A: saved with things from mods
+    a.world = kWorldA, a.revision = 40, a.unix_s = 1000, a.file = m.remote / "world0.ksd", a.unknown = true;
+    r = run_world(m.env, a);
+    CHECK_MSG(r.outcome == Outcome::Made, log.all());
+    if (r.outcome == Outcome::Made) CHECK(json::parse(read(r.folder / "backup.json"))["missingContent"]["unknown"] == true);
+    // what Kiln.Content judged is not asked again: a known loss of B is copied
+    b.unknown = false, b.missing = {"chestmod:big_chest"};
+    CHECK_MSG(run_world(m.env, b).outcome == Outcome::Made, log.all());
 }
 
 int main() {
@@ -1104,6 +1161,8 @@ int main() {
     test_the_two_kinds_keep_their_own();
     test_the_first_copy_of_a_loss_stays();
     test_a_copy_kiln_could_not_judge_counts_as_a_loss();
+    test_the_first_unknown_and_the_first_loss_both_stay();
+    test_a_world_kiln_could_not_judge_is_copied_only_with_things_from_mods();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

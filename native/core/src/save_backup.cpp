@@ -428,28 +428,36 @@ std::set<std::string> copied_worlds(const json& manifest) {
     return worlds;
 }
 
-// Whether a copy was made because things from mods were going: a start without mods (withoutMods), a world that missed
-// some (missingContent.missing names them), or one Kiln could not judge (missingContent.unknown: its record could not be read
-// or compared, and that may repeat at every start). Not the copy once after an update, which knew of nothing missing.
+// Whether a copy was made because things from mods were going: a start without mods (withoutMods), or a world that missed
+// some (missingContent.missing names them). Not the copy once after an update, which knew of nothing missing, nor one Kiln
+// could not judge (could_not_judge).
 bool made_for_a_loss(const json& manifest) {
     const json& mc = manifest["missingContent"];
-    return manifest.contains("withoutMods") || (mc.contains("missing") && mc["missing"].is_array() && !mc["missing"].empty()) ||
-           (mc.contains("unknown") && mc["unknown"].is_boolean() && mc["unknown"].get<bool>());
+    return manifest.contains("withoutMods") || (mc.contains("missing") && mc["missing"].is_array() && !mc["missing"].empty());
+}
+
+// Whether a copy was made because Kiln could not judge the world (missingContent.unknown: Kiln.Content could not read or
+// compare its record of it, and that may repeat at every start). Only `true` counts; an older manifest has no such key.
+bool could_not_judge(const json& manifest) {
+    const json& mc = manifest["missingContent"];
+    return mc.contains("unknown") && mc["unknown"].is_boolean() && mc["unknown"].get<bool>();
 }
 
 // Keeps the newest kKeepPerWorld copies of each world made before mod content went missing: a copy goes only when every
-// world in it has that many newer ones. The first copy of a world and the first made for a loss of it always stay: a loss
-// that repeats (a mod that is there at one start and not at the next) makes a copy at every start without it, and only the
-// first of them still has what the first start without it took. Every other backup stays.
+// world in it has that many newer ones. The first copy of a world, the first made for a loss of it and the first made because
+// Kiln could not judge it always stay, each kind on its own (one never takes the other's place): a loss that repeats (a mod
+// that is there at one start and not at the next) makes a copy at every start without it, a world Kiln cannot judge is copied
+// at every start after a save, and only the first of them still has what the first such start took. Every other backup stays.
 std::string prune_missing(const Env& env, const std::string& made) {
     const std::vector<Listed> all = listed_backups(env.root);  // newest first
-    std::map<std::string, std::string> first, first_loss;
+    std::map<std::string, std::string> first, first_loss, first_unknown;
     for (const Listed& b : all) {
         if (!missing_content_kind(b.manifest)) continue;
-        const bool loss = made_for_a_loss(b.manifest);
+        const bool loss = made_for_a_loss(b.manifest), unknown = could_not_judge(b.manifest);
         for (const std::string& w : copied_worlds(b.manifest)) {
             first[w] = b.id;
             if (loss) first_loss[w] = b.id;
+            if (unknown) first_unknown[w] = b.id;
         }
     }
     std::map<std::string, size_t> newer;
@@ -457,8 +465,9 @@ std::string prune_missing(const Env& env, const std::string& made) {
     for (const Listed& b : all) {
         if (!missing_content_kind(b.manifest)) continue;
         const std::set<std::string> worlds = copied_worlds(b.manifest);
-        const bool kept_first =
-            std::any_of(worlds.begin(), worlds.end(), [&](const std::string& w) { return first[w] == b.id || first_loss[w] == b.id; });
+        const bool kept_first = std::any_of(worlds.begin(), worlds.end(), [&](const std::string& w) {
+            return first[w] == b.id || first_loss[w] == b.id || first_unknown[w] == b.id;
+        });
         const bool spare = b.id != made && !kept_first && !worlds.empty() &&
                            std::all_of(worlds.begin(), worlds.end(), [&](const std::string& w) { return newer[w] >= kKeepPerWorld; });
         if (spare) remove_backup(b, &failed);
@@ -941,6 +950,16 @@ Result run_world_inner(const Env& env, const WorldCopy& w) {
     };
     std::string why;
     if (!same_save(w.file, &why)) return fail(why);
+    if (w.unknown && !w.world.empty()) {
+        // Kiln.Content could not judge the world: Kiln's record of this save says whether it holds things from mods, as for a
+        // world it could not tell apart. Nothing recorded: nothing from mods to keep (a world without mods is not copied at
+        // every start, nor kept for good as the first copy Kiln could not judge)
+        const Folder* kept = folder_of(env, "kiln-worlds");
+        if (!kept || recorded_mod_content(kept->path, at.header) == Recorded::No) {
+            say(env, Level::Info, name + " is not copied: Kiln has no record of things from mods in its save (revision " + std::to_string(revision) + ")");
+            return refused(Outcome::Nothing, {});
+        }
+    }
     std::error_code ec;
     at.file.size = fs::file_size(w.file, ec);
     if (ec) return fail(native8(w.file) + " cannot be read (" + ec.message() + ")");
