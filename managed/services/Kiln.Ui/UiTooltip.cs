@@ -405,6 +405,7 @@ internal static unsafe class UiTooltipNative
             UiValueEvents.ProviderChanged(gone, UiValueProviderChange.Removed);
         });
         UiValueEvents.ProviderChanged(reg, UiValueProviderChange.Added);
+        UiGateRemoval.EnsureBound();  // localUi.provider: Kiln.Ui's disposer, bound once per process
         if (mod is not null)
         {
             mod.Retiring += () => reg.Public.Dispose();
@@ -616,6 +617,16 @@ internal static unsafe class UiTooltipNative
         var t = UiValuesNative.T;
         if (t != null && reg.Handle != 0) t->Unsubscribe(reg.Handle);
         UiValueEvents.ProviderChanged(reg, UiValueProviderChange.Faulted);
+    }
+
+    // localUi.provider (UiGateRemoval): this bridge's accepted registration of a native handle, from its own records (kiln.ui.values
+    // never reuses a handle); null when it keeps none
+    internal static UiValueBridge.Reg? GateFind(ulong handle)
+    {
+        if (handle == 0) return null;
+        foreach (var (_, reg) in Regs)
+            if (reg.Handle == handle && reg.Public is not null) return reg;
+        return null;
     }
 
     internal static void ResetForTests() => Regs.Clear();

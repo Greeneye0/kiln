@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// v1-gate-local: localPlayer.input's typed builder (csBuilder PlayInput) beside the published key-only LocalPlayer.Input.
-// The key-only builder keeps its one signature, its method group and its {} (GateActionsTests checks those); PlayInput takes
-// the step first, then the optional arguments in the schema's order, and leaves a null one out of the request.
+// v1-gate-local: the typed builders beside the published key-only ones: localPlayer.input's PlayInput, localUi.provider's
+// RemoveProvider and localUi.gemForge's SetGemForgeSockets (csBuilder). The key-only builders keep their one signature, their
+// method group and their {} (GateActionsTests checks those); a typed one takes its needed argument first, then the optional
+// ones in the schema's order, and leaves a null one out of the request.
 using Kiln;
 using Xunit;
 
@@ -33,5 +34,34 @@ public sealed class LocalGateBuildersTests
         Func<GateKey, string, string?, long?, double?, double?, long?, bool?, bool?, GateAction> play = LocalPlayer.PlayInput;
         Assert.Equal(new GateAction("localPlayer[world].input", "{}"), input(world));
         Assert.Equal(LocalPlayer.PlayInput(world, "press", "jump"), play(world, "press", "jump", null, null, null, null, null, null));
+    }
+
+    [Fact]
+    public void RemoveProviderCarriesTheHandleAsFullPrecisionText()
+    {
+        var world = GateKey.World;
+        // a kiln.ui.values handle is (0x5576 << 48) | sequence: above 2^53, so it travels as decimal text, never a JSON number
+        const ulong handle = (0x5576ul << 48) | 1;
+        Assert.Equal(new GateAction("localUi[world].provider", """{"handle":"6158109540475731969"}"""),
+            LocalUi.RemoveProvider(world, handle.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Equal(new GateAction("localUi[world].provider", """{"handle":"18446744073709551615"}"""),
+            LocalUi.RemoveProvider(world, ulong.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var provider = LocalUi.Provider;
+        Func<GateKey, string, GateAction> remove = LocalUi.RemoveProvider;
+        Assert.Equal(new GateAction("localUi[world].provider", "{}"), provider(world));  // the old call: refused for its missing handle
+        Assert.Equal(LocalUi.RemoveProvider(world, "7"), remove(world, "7"));
+    }
+
+    [Fact]
+    public void SetGemForgeSocketsCarriesTheCategoryMask()
+    {
+        var world = GateKey.World;
+        Assert.Equal(new GateAction("localUi[world].gemForge", """{"categories":5}"""), LocalUi.SetGemForgeSockets(world, 5));
+        Assert.Equal(new GateAction("localUi[world].gemForge", """{"categories":0}"""), LocalUi.SetGemForgeSockets(world, 0));
+        Assert.Equal(new GateAction("localUi[world].gemForge", """{"categories":16383}"""), LocalUi.SetGemForgeSockets(world, 16383));
+        var gemForge = LocalUi.GemForge;
+        Func<GateKey, long, GateAction> set = LocalUi.SetGemForgeSockets;
+        Assert.Equal(new GateAction("localUi[world].gemForge", "{}"), gemForge(world));
+        Assert.Equal(LocalUi.SetGemForgeSockets(world, 2), set(world, 2));
     }
 }

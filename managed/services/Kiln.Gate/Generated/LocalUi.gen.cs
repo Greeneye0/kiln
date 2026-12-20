@@ -13,16 +13,30 @@ public static class LocalUi
     public static readonly global::Kiln.GateField<int> Providers = new("localUi", "providers");
     /// <summary>Kiln's tooltip details window is open. (read-only)</summary>
     public static readonly global::Kiln.GateField<bool> DetailsOpen = new("localUi", "detailsOpen");
-    /// <summary>A mod's provider of the game's UI (a value, a scale, tooltip lines, a tint, a chest button): code, registered through Kiln.Ui. Old calls are recorded here with their mod.</summary>
+    /// <summary>Removes one of the calling mod's live UI providers by its UiValueRegistration.Handle, as disposing that registration does: Kiln.Ui takes it out of its records, kiln.ui.values out of the game's UI, and ProviderChanged says so once. For the providers of Ui.Values (bars and HUD pairs) and Ui.Tooltip (lines, values, details); any other handle (a slot or Gem Forge observer, a tint, a chest button, a native plugin's own registration) is refused with nothing changed, its registration disposed where it was made. Registering one stays code through Kiln.Ui; old registrations are recorded here with their mod.</summary>
     public static global::Kiln.GateAction Provider(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();
         return global::Kiln.GateActions.Of(Name, key, "provider", a);
     }
-    /// <summary>The Gem Forge's grid as a mod sets it (sockets, sources). Old calls are recorded here with their mod.</summary>
+    /// <summary>Removes one of the calling mod's live UI providers by its UiValueRegistration.Handle, as disposing that registration does: Kiln.Ui takes it out of its records, kiln.ui.values out of the game's UI, and ProviderChanged says so once. For the providers of Ui.Values (bars and HUD pairs) and Ui.Tooltip (lines, values, details); any other handle (a slot or Gem Forge observer, a tint, a chest button, a native plugin's own registration) is refused with nothing changed, its registration disposed where it was made. Registering one stays code through Kiln.Ui; old registrations are recorded here with their mod. Provider(key) builds the request with no arguments.</summary>
+    public static global::Kiln.GateAction RemoveProvider(global::Kiln.GateKey key, string handle)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("handle", handle);
+        return global::Kiln.GateActions.Of(Name, key, "provider", a);
+    }
+    /// <summary>Sets the item categories the calling mod lets the Gem Forge socket, as Kiln.Abilities' Gems.AllowSockets does (kiln.ui.values gemforge_sockets): the grid shows gems for the categories any mod allows, plus the game's own weapons. 0 takes the calling mod's back. Sources, payers and linked stock stay code. Old calls are recorded here with their mod.</summary>
     public static global::Kiln.GateAction GemForge(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();
+        return global::Kiln.GateActions.Of(Name, key, "gemForge", a);
+    }
+    /// <summary>Sets the item categories the calling mod lets the Gem Forge socket, as Kiln.Abilities' Gems.AllowSockets does (kiln.ui.values gemforge_sockets): the grid shows gems for the categories any mod allows, plus the game's own weapons. 0 takes the calling mod's back. Sources, payers and linked stock stay code. Old calls are recorded here with their mod. GemForge(key) builds the request with no arguments.</summary>
+    public static global::Kiln.GateAction SetGemForgeSockets(global::Kiln.GateKey key, long categories)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("categories", categories);
         return global::Kiln.GateActions.Of(Name, key, "gemForge", a);
     }
     /// <summary>Closes Kiln's tooltip details window (kiln.ui.values close_tooltip_details).</summary>

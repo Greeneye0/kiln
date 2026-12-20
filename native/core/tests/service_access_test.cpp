@@ -39,6 +39,7 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
 #include "../src/tickstats_internal.h"  // kiln.internal.tickstats and kiln.internal.tickstats.host (Kiln-internal)
 #include "../src/tick_post_internal.h"  // kiln.internal.tick.post (Kiln-internal)
 #include "../src/client_aim_internal.h"  // kiln.internal.client.aim (Kiln-internal)
+#include "../src/ui_values_host.h"  // kiln.internal.ui.values.host (Kiln-internal, the managed host's view)
 
 namespace {
 int checks = 0, failures = 0;
@@ -125,6 +126,12 @@ const KilnClientAimInternalApi aim_own{{sizeof(KilnClientAimInternalApi), KILN_C
                                        nullptr, nullptr, nullptr, nullptr};
 const KilnClientAimInternalApi* internal_table() { return &aim_own; }
 }  // namespace client_aim
+namespace uivalues {
+// stands for services/ui_values.cpp's kiln.internal.ui.values.host table (NULL on a server)
+const KilnUiValuesHostApi ui_host{{sizeof(KilnUiValuesHostApi), KILN_UI_VALUES_HOST_VERSION}, nullptr};
+bool client_side = true;
+const KilnUiValuesHostApi* host_table() { return client_side ? &ui_host : nullptr; }
+}  // namespace uivalues
 namespace caps {
 const void* table() { return nullptr; }
 int published = 0;
@@ -184,6 +191,22 @@ void managed_host_view() {
     check(api_register_service_services(1, dyn_host, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
           api_register_service(2, dyn_host, &spoof) == KILN_ERR_INVALID_ARGUMENT,
           "nobody can register or spoof kiln.internal.game_functions.host, not even a signed service");
+    // v1-gate-local: Kiln.Ui's Gate disposer binding, the managed host's only
+    const KilnStr ui_host{KILN_UI_VALUES_HOST_SERVICE, std::strlen(KILN_UI_VALUES_HOST_SERVICE)};
+    check(api_service_managed_host(ui_host, 1) == &uivalues::ui_host && !api_service_managed_host(ui_host, 2) &&
+              !api_service(ui_host, 1) && !api_service_services(ui_host, 1),
+          "only the managed host sees kiln.internal.ui.values.host v1");
+    g_hooks = false;
+    check(!api_service_managed_host(ui_host, 1), "safe idle withholds kiln.internal.ui.values.host");
+    g_hooks = true;
+    uivalues::client_side = false;
+    check(!api_service_managed_host(ui_host, 1), "a server has no kiln.internal.ui.values.host (kiln.ui.values is client only)");
+    uivalues::client_side = true;
+    check(api_register_service_services(1, ui_host, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(2, ui_host, &spoof) == KILN_ERR_INVALID_ARGUMENT,
+          "nobody can register or spoof kiln.internal.ui.values.host, not even a signed service");
+    check(api_service_managed_host(ui_host, 1) == &uivalues::ui_host && !api_service(ui_host, 1) && !api_service_services(ui_host, 1),
+          "kiln.internal.ui.values.host: the views say the same after the attempts");
     check(api_service(host, 1) == nullptr, "the plugins' view never resolves it");
     check(api_service_services(host, 1) == nullptr, "the services' view never resolves it");
     check(api_register_service_services(1, host, &spoof) == KILN_ERR_INVALID_ARGUMENT &&

@@ -626,6 +626,17 @@ that is off throws `KilnUnavailableException` naming it, a refusal comes back as
 inventory header or character sheet, pet bars, values for a chest a player only opened (`InstanceData` Holder sync
 covers the holder only). Lines inside the game's own tooltip: `Ui.Tooltip` below.
 
+**Removing one through the Gate.** `LocalUi.RemoveProvider(key, handle)` (registry `localUi`, action `provider`,
+client-owned) disposes one of the calling mod's own registrations at the client's Gate turn, as its `Dispose` does:
+Kiln.Ui drops it, kiln.ui.values takes it out of the game's UI, and `UiValueProviderChangedEvent` says `Removed` once.
+`handle` is `UiValueRegistration.Handle` as decimal text (`reg.Handle.ToString()`): a handle is above 2^53, which a JSON
+number cannot hold. The receipt is `{"removed": true}`. It takes the providers of `Ui.Values` (bars, HUD pairs, the Item
+details lines) and of `Ui.Tooltip` (lines and values). Everything else is refused with nothing changed: another mod's
+registration, a handle no live provider has (disposed already, its mod unloaded), a slot or Gem Forge observer, and a
+native plugin's own registration (dispose those where they were made). A request without `handle` (the key-only
+`LocalUi.Provider(key)` sends none) is refused `gate:range`. Registering a provider stays code. The action stays
+unproven, refused `gate:unproven`, until a game client has shown it.
+
 ### Lines and numbers inside the game's item detail view (Ui.Tooltip, equipment wave)
 `Ui.Tooltip` draws lines into the game's **own** item detail view, and scales the numbers its stats block draws, on
 this client. Native: `tooltip_lines_native` and `tooltip_values` in `kiln_ui_values.h` (since 0.2.0-dev.29.19); the game

@@ -32,16 +32,41 @@
   },
   "actions": {
     "provider": {
-      "doc": "A mod's provider of the game's UI (a value, a scale, tooltip lines, a tint, a chest button): code, registered through Kiln.Ui. Old calls are recorded here with their mod.",
-      "arguments": {},
+      "doc": "Removes one of the calling mod's live UI providers by its UiValueRegistration.Handle, as disposing that registration does: Kiln.Ui takes it out of its records, kiln.ui.values out of the game's UI, and ProviderChanged says so once. For the providers of Ui.Values (bars and HUD pairs) and Ui.Tooltip (lines, values, details); any other handle (a slot or Gem Forge observer, a tint, a chest button, a native plugin's own registration) is refused with nothing changed, its registration disposed where it was made. Registering one stays code through Kiln.Ui; old registrations are recorded here with their mod.",
+      "csBuilder": "RemoveProvider",
+      "arguments": {
+        "handle": {
+          "type": "string",
+          "doc": "The registration's handle, UiValueRegistration.Handle as decimal text (its full 64 bits; a JSON number cannot hold them). Needed: a request without it is refused (gate:range).",
+          "required": false,
+          "csRequired": true
+        }
+      },
+      "receipt": {
+        "removed": "bool"
+      },
       "state": "unproven",
-      "reason": "performed through Kiln.Ui (its calls are recorded here with their mod); not a Gate action yet"
+      "reason": "a Gate request disposes the calling mod's own registration through Kiln.Ui as Dispose does (host tests); not yet proven in a game client"
     },
     "gemForge": {
-      "doc": "The Gem Forge's grid as a mod sets it (sockets, sources). Old calls are recorded here with their mod.",
-      "arguments": {},
+      "doc": "Sets the item categories the calling mod lets the Gem Forge socket, as Kiln.Abilities' Gems.AllowSockets does (kiln.ui.values gemforge_sockets): the grid shows gems for the categories any mod allows, plus the game's own weapons. 0 takes the calling mod's back. Sources, payers and linked stock stay code. Old calls are recorded here with their mod.",
+      "csBuilder": "SetGemForgeSockets",
+      "arguments": {
+        "categories": {
+          "type": "int",
+          "min": 0,
+          "max": 16383,
+          "doc": "The categories, bit 1 << Kiln.ItemCategory for each (bits 0 to 13), as one mask; it replaces the calling mod's last one. Needed: a request without it is refused (gate:range).",
+          "required": false,
+          "csRequired": true
+        }
+      },
+      "receipt": {
+        "categories": "int",
+        "effective": "int"
+      },
       "state": "unproven",
-      "reason": "performed through Kiln.Ui's GemForge (its calls are recorded here with their mod); not a Gate action yet"
+      "reason": "a Gate request sets the calling mod's Gem Forge sockets through kiln.ui.values as Gems.AllowSockets does (host tests); not yet proven in a game client"
     },
     "closeDetails": {
       "doc": "Closes Kiln's tooltip details window (kiln.ui.values close_tooltip_details).",

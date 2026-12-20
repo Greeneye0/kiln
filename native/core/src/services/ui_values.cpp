@@ -25,6 +25,7 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "ui_values_gate.h"
 #include "ui_values_internal.h"
 
 namespace kiln::uivalues {
@@ -564,6 +565,82 @@ KilnResult remove(KilnHandle h) {
     return removed ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
+// ---- localUi.provider: a mod's own provider out through Kiln.Ui's Dispose (v1-gate-local, ui_values_gate.h) ----
+namespace {
+struct Disposer {
+    std::mutex mu;
+    KilnUiGateDisposeFn fn = nullptr;  // Kiln.Ui's (kiln.internal.ui.values.host bind_gate_disposer): process lifetime
+    void* user = nullptr;
+};
+Disposer& disposer() {
+    static auto* d = new Disposer;  // never destroyed, as the registry
+    return *d;
+}
+// 0: no live provider has h; 1: the requester's; 2: another owner's
+int provider_of(KilnHandle h, KilnOwner requester) {
+    std::lock_guard lk(g_reg->mu);
+    for (const auto& list : g_reg->all)
+        for (const auto& p : list)
+            if (p->handle == h) return p->owner == requester ? 1 : 2;
+    return 0;
+}
+}  // namespace
+
+KilnResult gate_disposer_bind(KilnUiGateDisposeFn fn, void* user) {
+    if (!env().client_side || !env().client_side()) return KILN_ERR_UNAVAILABLE;
+    if (!fn) return KILN_ERR_INVALID_ARGUMENT;
+    Disposer& d = disposer();
+    std::lock_guard lk(d.mu);
+    if (d.fn == fn && d.user == user) return KILN_OK;  // the same bind again
+    if (d.fn) {
+        logf(KILN_LOG_WARN, "ui.values: a second Gate disposer refused (the first bind stays for the process)");
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    d.fn = fn, d.user = user;
+    return KILN_OK;
+}
+
+void gate_disposer_reset_for_tests() {
+    Disposer& d = disposer();
+    std::lock_guard lk(d.mu);
+    d.fn = nullptr, d.user = nullptr;
+}
+
+GateRemove remove_for_gate(KilnOwner requester, KilnHandle h) {
+    if (!h || (h & ~kHandleMask) != kHandleTag) return GateRemove::NotFound;
+    prune_if_moved();
+    switch (provider_of(h, requester)) {
+        case 0: return GateRemove::NotFound;
+        case 2: return GateRemove::NotOwn;
+        default: break;
+    }
+    KilnUiGateDisposeFn fn = nullptr;
+    void* user = nullptr;
+    {
+        Disposer& d = disposer();
+        std::lock_guard lk(d.mu);
+        if (!d.fn) return GateRemove::NoDisposer;
+        fn = d.fn, user = d.user;
+    }
+    // outside every lock: Dispose takes the registry's lock itself (unsubscribe), runs Kiln.Ui's own removal and its
+    // ProviderChanged (mod code, which may register or remove providers itself)
+    int32_t rc = -1;
+    try {
+        rc = fn(requester, h, user);
+    } catch (...) {
+        rc = -1;
+    }
+    if (rc == 2) return GateRemove::NotOwn;  // Kiln.Ui's own record names another mod: nothing done
+    const bool live = provider_of(h, requester) != 0;
+    if (rc < 0) {
+        logf(KILN_LOG_WARN, "ui.values: Kiln.Ui's disposal of provider 0x%llx for the Gate faulted (%s)",
+             static_cast<unsigned long long>(h), live ? "still live" : "gone");
+        return GateRemove::Faulted;
+    }
+    if (rc > 0) return live ? GateRemove::Kept : GateRemove::Removed;
+    return live ? GateRemove::Unbridged : GateRemove::Raced;
+}
+
 std::shared_ptr<const ProviderList> providers(uint32_t list) {
     if (list >= kLists) return empty_list();
     if (g_count[list].load(std::memory_order_acquire) == 0) {
@@ -906,6 +983,16 @@ CallScope::~CallScope() { t_call = prev; }
 
 const KilnUiTextOps* text_ops() { return &kTextOps; }
 const KilnUiValuesApi* table() { return &kTable; }
+
+// kiln.internal.ui.values.host (ui_values_host.h): the managed host's view only (api.cpp api_service_managed_host)
+namespace {
+KilnResult KILN_CALL h_bind_gate_disposer(KilnUiGateDisposeFn fn, void* user) {
+    return guarded("bind_gate_disposer", [&] { return gate_disposer_bind(fn, user); });
+}
+const KilnUiValuesHostApi kHostTable = {{sizeof(KilnUiValuesHostApi), KILN_UI_VALUES_HOST_VERSION}, &h_bind_gate_disposer};
+}  // namespace
+const KilnUiValuesHostApi* host_table() { return env().client_side && env().client_side() ? &kHostTable : nullptr; }
+
 KilnResult KILN_CALL subscribe_slots_v2(KilnOwner owner, uint32_t record_size, KilnUiSlotsFnV2 fn, void* user, KilnUiRegistration* out) {
     if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
     clear_registration(out);
@@ -944,6 +1031,7 @@ void reset_for_tests() {  // host tests only: nothing dispatches while it runs
     sources_reset_for_tests();
     lines_reset_for_tests();
     tooltip_reset_for_tests();
+    gate_disposer_reset_for_tests();
 }
 
 }  // namespace kiln::uivalues

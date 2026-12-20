@@ -5,7 +5,8 @@
 // (kiln.render's outline of an entity in the game's own highlight) and clearOutlines. The old kiln.render outline members
 // keep their immediate behaviour and record each call with the Gate under its caller (a removal under the outline's owner);
 // Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, the popups, the scrolling pause menu)
-// are recorded once each, under kiln.ui, when they go in (gameUi). No game memory here: outline.cpp and game.cpp touch it.
+// are recorded once each, under kiln.ui, when they go in (gameUi; a request for them is refused in plain words,
+// gate_game_ui.h). No game memory here: outline.cpp and game.cpp touch it.
 #include <windows.h>
 
 #include <mutex>
@@ -14,6 +15,7 @@
 
 #include "../../core/src/gate_schema.g.h"
 #include "../../core/src/services/client_gate.h"
+#include "gate_game_ui.h"
 #include "ui.h"
 
 namespace kui {
@@ -87,6 +89,7 @@ void gate_attach(const KilnApi* api, KilnOwner owner) {
     cg::Kind& k = kind();
     k.table().on(gs::kLocalRenderActOutline, &gate_outline, nullptr);
     k.table().on(gs::kLocalRenderActClearOutlines, &gate_clear, nullptr);
+    k.table().on(gs::kLocalRenderActGameUi, &gate_game_ui_request, nullptr);
     const auto* gate = static_cast<const KilnGateInternalApi*>(api->service(cg::str(KILN_GATE_INTERNAL_SERVICE), KILN_GATE_INTERNAL_VERSION));
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(
         api->service(cg::str(KILN_GATE_ACTIONS_INTERNAL_SERVICE), KILN_GATE_ACTIONS_INTERNAL_VERSION));

@@ -129,6 +129,16 @@ without Kiln (or without the mod) see vanilla lists: their players cannot use th
 still work for them (the effect runs on the server). The Gem Forge snapshot (`ui.gemforge.inspect`) accepts the widened
 carrier rows.
 
+**Through the Gate** (registry `localUi`, action `gemForge`, client-owned): `LocalUi.SetGemForgeSockets(key, categories)`
+sets the calling mod's mask of item categories for the forge's two lists (bit `1 << Kiln.ItemCategory` for each, bits 0
+to 13), as `Gems.AllowSockets` does on a client (kiln.ui.values `gemforge_sockets`): it replaces the mod's last mask, 0
+takes it back, and the lists show the categories any mod allows plus the game's weapons. The receipt is `categories`
+(this mod's mask) and `effective` (every mod's masks together, without the weapons bit the game lists anyway). The server's part of `AllowSockets` (which gear may hold a
+socket, the roll) is not in it. A request without `categories` (the key-only `LocalUi.GemForge(key)` sends none) is
+refused `gate:range`; where the row `gems.sockets` is off (a server, this game build, its hooks) it is refused
+`gate:unavailable`. Sources, payers and linked stock stay code. The action stays unproven, refused `gate:unproven`,
+until a game client has shown it.
+
 ## Tooltips
 
 The item tooltip and the item details draw the gem row (the gem, or an empty socket) for any item whose socket flag is

@@ -29,7 +29,7 @@ public static class LocalRender
         var a = new global::Kiln.GateArgs();
         return global::Kiln.GateActions.Of(Name, key, "clearOutlines", a);
     }
-    /// <summary>Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. No mod asks for them.</summary>
+    /// <summary>Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. A record of what Kiln shows: no mod's request runs them, so a request is refused.</summary>
     public static global::Kiln.GateAction GameUi(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();

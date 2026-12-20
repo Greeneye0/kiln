@@ -4,7 +4,8 @@
 //    (values, scales, tooltip lines, tints, chest buttons, slot and change observers; the Gem Forge's grid; Kiln's details
 //    window). Views: live providers, whether the details window is open. Every provider a mod registers is recorded with
 //    its owner when it registers (provider), the Gem Forge's grid when a mod sets it (gemForge); closeDetails is an
-//    action for Kiln.Gate too;
+//    action for Kiln.Gate too, and so are a mod's Gem Forge sockets (gemForge) and the removal of its own live provider
+//    through Kiln.Ui's Dispose (provider; v1-gate-local, ui_gate_actions.h);
 //  - localMap (schema/registry/localMap.json): kiln.map's view of the game's world map, read on any thread.
 // Both exist only in a game client's own Gate (kiln.ui.values is client only): nothing of them is sent or saved. The
 // registration waits for the Gate's tables (an in-core service of its own, maybe initialised after this one) and is tried
@@ -18,6 +19,7 @@
 #include "client_gate.h"
 #include "gate_host.h"
 #include "service.h"
+#include "ui_gate_actions.h"
 #include "services/kiln_map.h"
 #include "ui_values_internal.h"
 
@@ -72,6 +74,8 @@ cg::Kind& map_kind() {
     return k;
 }
 
+gateact::Service g_actions{&sockets_set, &sockets_effective, &remove_for_gate};  // v1-gate-local
+
 void close_details(void*, kiln::gate::actions::Call& c) {
     const KilnResult rc = tooltip_close(c.w.owner);
     if (rc != KILN_OK) return c.refuse(rc == KILN_ERR_REVOKED ? "gate:revoked: the owner is gone" : "gate:unavailable: kiln.ui.values is off here");
@@ -84,6 +88,8 @@ bool attach_now() {
     if (!gate || !g_gate_owner) return false;  // the Gate's service has not started yet: tried again later
     const auto* acts = static_cast<const KilnGateActionsInternalApi*>(svc::find(KILN_GATE_ACTIONS_INTERNAL_SERVICE, KILN_GATE_ACTIONS_INTERNAL_VERSION));
     ui_kind().table().on(gs::kLocalUiActCloseDetails, &close_details, nullptr);
+    ui_kind().table().on(gs::kLocalUiActGemForge, &gateact::gem_forge, &g_actions);
+    ui_kind().table().on(gs::kLocalUiActProvider, &gateact::remove_provider, &g_actions);
     std::string a, b;
     const bool ok = ui_kind().attach(gate, acts, g_gate_owner, &a) && map_kind().attach(gate, nullptr, g_gate_owner, &b);
     if (ok) KLOG_I("ui.values: localUi and localMap are client-owned kinds of the Gate");

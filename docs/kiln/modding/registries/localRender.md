@@ -16,4 +16,4 @@ What Kiln draws over or into this client's frames (kiln.ui: outlines of entities
 |---|---|---|
 | `outline` | `entity` (int, 1..4294967295), `rgba` (int, 1..4294967295), `priority` (int, optional, -1000000..1000000), `durationMs` (int, optional, 1..86400000) | Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline). Receipt: `outline` (int). |
 | `clearOutlines` | - | Removes every outline of the calling mod. Receipt: `cleared` (bool). |
-| `gameUi` | - | Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. No mod asks for them. Unproven: refused (Kiln's own lines (kiln.ui puts them in at start and records them under kiln.ui); not an action a mod asks for). |
+| `gameUi` | - | Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. A record of what Kiln shows: no mod's request runs them, so a request is refused. Unproven: refused (a record of Kiln's own lines (kiln.ui puts them in at start); a request for them is refused, since no mod runs them). |

@@ -1296,7 +1296,7 @@ inline constexpr KilnGateFieldDesc kLocalRenderFields[] = {
      1.0, 0.0, {"", 0}},
     {{"gameUi", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"Kiln's own lines (kiln.ui puts them in at start and records them under kiln.ui); not an action a mod asks for", 109}},
+     1.0, 0.0, {"a record of Kiln's own lines (kiln.ui puts them in at start); a request for them is refused, since no mod runs them", 115}},
 };
 inline constexpr uint32_t kLocalRenderFieldCount = sizeof(kLocalRenderFields) / sizeof(kLocalRenderFields[0]);
 // localRender's actions (kiln::gate::actions::Table; field kLocalRenderField<Name>, table index kLocalRenderAct<Name>)
@@ -1317,7 +1317,7 @@ inline constexpr KilnGateActionDesc kLocalRenderActions[] = {
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 3, {"clearOutlines", 13}, {"Removes every outline of the calling mod.", 41}, {"{\"cleared\":\"bool\"}", 18}, nullptr, 0u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 4, {"gameUi", 6}, {"Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. No mod asks for them.", 161}, {nullptr, 0}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 4, {"gameUi", 6}, {"Kiln's own lines in the game's menus and popups (the menu footer, the Kiln page, popups), recorded once each under kiln.ui when they go in. A record of what Kiln shows: no mod's request runs them, so a request is refused.", 221}, {nullptr, 0}, nullptr, 0u,
      KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalRenderActionCount = sizeof(kLocalRenderActions) / sizeof(kLocalRenderActions[0]);
@@ -1399,10 +1399,10 @@ inline constexpr KilnGateFieldDesc kLocalUiFields[] = {
      1.0, 0.0, {"", 0}},
     {{"provider", 8}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"performed through Kiln.Ui (its calls are recorded here with their mod); not a Gate action yet", 93}},
+     1.0, 0.0, {"a Gate request disposes the calling mod's own registration through Kiln.Ui as Dispose does (host tests); not yet proven in a game client", 136}},
     {{"gemForge", 8}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"performed through Kiln.Ui's GemForge (its calls are recorded here with their mod); not a Gate action yet", 104}},
+     1.0, 0.0, {"a Gate request sets the calling mod's Gem Forge sockets through kiln.ui.values as Gems.AllowSockets does (host tests); not yet proven in a game client", 150}},
     {{"closeDetails", 12}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}},
@@ -1411,15 +1411,21 @@ inline constexpr uint32_t kLocalUiFieldCount = sizeof(kLocalUiFields) / sizeof(k
 // localUi's actions (kiln::gate::actions::Table; field kLocalUiField<Name>, table index kLocalUiAct<Name>)
 inline constexpr uint32_t kLocalUiFieldProvider = 2;
 inline constexpr uint32_t kLocalUiActProvider = 0;
+inline constexpr KilnGateActionArg kLocalUiProviderArgs[] = {
+    {{"handle", 6}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"The registration's handle, UiValueRegistration.Handle as decimal text (its full 64 bits; a JSON number cannot hold them). Needed: a request without it is refused (gate:range).", 175}},
+};
 inline constexpr uint32_t kLocalUiFieldGemForge = 3;
 inline constexpr uint32_t kLocalUiActGemForge = 1;
+inline constexpr KilnGateActionArg kLocalUiGemForgeArgs[] = {
+    {{"categories", 10}, KILN_GATE_ARG_INT, 0u, 0.0, 16383.0, {nullptr, 0}, {"The categories, bit 1 << Kiln.ItemCategory for each (bits 0 to 13), as one mask; it replaces the calling mod's last one. Needed: a request without it is refused (gate:range).", 174}},
+};
 inline constexpr uint32_t kLocalUiFieldCloseDetails = 4;
 inline constexpr uint32_t kLocalUiActCloseDetails = 2;
 inline constexpr KilnGateActionDesc kLocalUiActions[] = {
-    {sizeof(KilnGateActionDesc), 2, {"provider", 8}, {"A mod's provider of the game's UI (a value, a scale, tooltip lines, a tint, a chest button): code, registered through Kiln.Ui. Old calls are recorded here with their mod.", 170}, {nullptr, 0}, nullptr, 0u,
-     KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 3, {"gemForge", 8}, {"The Gem Forge's grid as a mod sets it (sockets, sources). Old calls are recorded here with their mod.", 101}, {nullptr, 0}, nullptr, 0u,
-     KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 2, {"provider", 8}, {"Removes one of the calling mod's live UI providers by its UiValueRegistration.Handle, as disposing that registration does: Kiln.Ui takes it out of its records, kiln.ui.values out of the game's UI, and ProviderChanged says so once. For the providers of Ui.Values (bars and HUD pairs) and Ui.Tooltip (lines, values, details); any other handle (a slot or Gem Forge observer, a tint, a chest button, a native plugin's own registration) is refused with nothing changed, its registration disposed where it was made. Registering one stays code through Kiln.Ui; old registrations are recorded here with their mod.", 605}, {"{\"removed\":\"bool\"}", 18}, kLocalUiProviderArgs, 1u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
+    {sizeof(KilnGateActionDesc), 3, {"gemForge", 8}, {"Sets the item categories the calling mod lets the Gem Forge socket, as Kiln.Abilities' Gems.AllowSockets does (kiln.ui.values gemforge_sockets): the grid shows gems for the categories any mod allows, plus the game's own weapons. 0 takes the calling mod's back. Sources, payers and linked stock stay code. Old calls are recorded here with their mod.", 348}, {"{\"categories\":\"int\",\"effective\":\"int\"}", 38}, kLocalUiGemForgeArgs, 1u,
+     KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 4, {"closeDetails", 12}, {"Closes Kiln's tooltip details window (kiln.ui.values close_tooltip_details).", 76}, {"{\"closed\":\"bool\"}", 17}, nullptr, 0u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };

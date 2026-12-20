@@ -43,6 +43,7 @@
 #include "gate_internal.h"  // KILN_GATE_INTERNAL_SERVICE: the core's own in-core table (services/gate_service.cpp)
 #include "client_aim_internal.h"  // KILN_CLIENT_AIM_INTERNAL_SERVICE: kiln.client's input camera (services/client.cpp)
 #include "services/game_functions_host.h"
+#include "ui_values_host.h"  // KILN_UI_VALUES_HOST_SERVICE: Kiln.Ui's disposer for localUi.provider (services/ui_values.cpp)
 
 // kiln.caps, the capability registry (services/caps.cpp)
 namespace kiln::caps {
@@ -341,14 +342,14 @@ const void* KILN_CALL api_service_services(KilnStr name, uint32_t min_version) {
 }
 
 // The core's own tables for the managed host (api_service_managed_host): the task lease table, the mod-values
-// backend and (since 0.2.0-dev.32.17) the tick-stats note of its slowest handler. Nobody publishes these names, not
-// even a Kiln service.
+// backend, (since 0.2.0-dev.32.17) the tick-stats note of its slowest handler and (v1-gate-local) kiln.ui.values' Gate
+// disposer binding (ui_values_host.h). Nobody publishes these names, not even a Kiln service.
 constexpr std::string_view kLibraryObservationsService = "kiln.internal.library.observations";
 constexpr std::string_view kGameFunctionsHostService = "kiln.internal.game_functions.host";
 bool managed_host_name(std::string_view name) {
     return name == KILN_TASKS_HOST_SERVICE || name == KILN_MOD_VALUES_BACKEND_SERVICE ||
            name == KILN_TICKSTATS_HOST_SERVICE || name == KILN_BOOT_INTERNAL_SERVICE ||
-           name == kLibraryObservationsService || name == kGameFunctionsHostService;
+           name == kLibraryObservationsService || name == kGameFunctionsHostService || name == KILN_UI_VALUES_HOST_SERVICE;
 }
 
 // Registration is split like lookup. The owner is whatever the caller passes (owner IDs are small sequential integers),
@@ -438,6 +439,10 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
     if (sv(name) == kGameFunctionsHostService)
         return g_hooks && min_version <= 1 ? gate::game_functions::dynamic_host_table() : nullptr;
     if (sv(name) == kRegistryNumbersService) return number_reader(name, min_version);
+    // kiln.internal.ui.values.host (ui_values_host.h): Kiln.Ui binds its disposer for localUi.provider; the core's own
+    // table, a client's only (NULL on a server and in safe idle)
+    if (sv(name) == KILN_UI_VALUES_HOST_SERVICE)
+        return g_hooks && min_version <= KILN_UI_VALUES_HOST_VERSION ? uivalues::host_table() : nullptr;
     if (sv(name) == kRegistryHostService ||
         sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
         sv(name) == kCreatureVisualsHostService)
