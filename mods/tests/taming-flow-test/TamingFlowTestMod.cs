@@ -33,13 +33,11 @@
 //                            kiln/control/taming-bait.lab); its answer is logged as "taming-flow: BAIT placebait ..."
 //   tf placebaitat ID X Y Z  NativeTaming.PlaceBait(ID, the spot): kept exactly as given
 //   tf baitresult            the last placebait's task: running, bait N, none, or what it threw
-//   tf oldbait ID [D]        the old dev.32 path (docs/re/taming.md 6), the negative control: Spawn.Entity of its favourite
-//                            D m in front at the dog's own height, no ground snap, no pickup guard, no watch
-//   tf tplbait ID [D] [NAME] a bait template (its favourite, or NAME) on the ground D m in front, exactly where PlaceBait
-//                            puts it, but no guard and no watch: the position control (FoodBait_T2_Cat: wrong favourite)
-//   tf baits X Z R           bait entities within R m of (X, bot y, Z): id, template, position, UsedItem (the item use
-//                            adds it), whether a protection holds it
-//   tf pickup ID             the bot accepts the bait's offer (its pickup, as a player's E): a Kiln bait must be refused
+//   tf oldbait ID [D]        the old dev.32 path (docs/re/taming.md 6), the comparison: Spawn.Entity of its favourite
+//                            D m in front at the dog's own height, without a ground query or sensor watch
+//   tf tplbait ID [D] [FoodBait_T2_Cat]  the grounded template comparison or the wrong favourite
+//   tf proof                 JSON evidence for the running world, last spawn notification, dog and bait identities
+// The pickup scenario uses labbot's regular accept command against the current offer.
 // Kiln.Taming's native events are logged as "taming-flow: EVENT ..." (with who the game's own state says made the step).
 using System.Buffers.Binary;
 using Kiln;
@@ -55,7 +53,33 @@ public sealed class TamingFlowTestMod : Mod
     private const int InputHost = 0x08 + 0x78, InputHostType = 0x08 + 0x80, InputOffer = 0x08 + 0x88;
 
     private const string Scraps = "Material_T1_Metal_Scraps", Bait = "Food_T2_Dog_Bait";
-    private readonly List<EntityId> _spawned = new();
+    private readonly Dictionary<EntityId, ConcurrentEntity> _spawned = new();
+    private readonly Guid _load = Guid.NewGuid();
+    private readonly long _started = ProcessStart();
+    private static long ProcessStart()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return process.StartTime.ToUniversalTime().Ticks;
+    }
+
+    private double _seconds;
+    private int _notices;
+    private object? _last;
+    private bool _placing;
+    private static readonly SpawnOptions Transient = new() { Flags = SpawnFlags.Transient | SpawnFlags.NoTrack };
+
+    private static ConcurrentEntity Open(EntityId id)
+    {
+        var read = WorldConcurrent.Open(id);
+        return read.IsOk && !read.Value.IsNone ? read.Value : throw new CommandException($"no live identity for {id}: {read.Status}");
+    }
+
+    private bool Mine(EntityId id) => _spawned.TryGetValue(id, out var original) &&
+        WorldConcurrent.Open(id) is { IsOk: true, Value: var now } && original.Session == now.Session && original.Generation == now.Generation;
+
+    private bool Remove(EntityId id) => Mine(id) && _spawned.Remove(id) && Spawn.Destroy(id);
+
+    private EntityId Dog(EntityId id) => id == _dog && Mine(id) ? id : throw new CommandException("the lab dog is absent or replaced");
     private Task<EntityId>? _placed;
     private string _placedNote = "none yet";
     private readonly List<Task<CostReceipt>> _paid = new(), _refunds = new();
@@ -66,6 +90,13 @@ public sealed class TamingFlowTestMod : Mod
 
     public override void OnLoad()
     {
+        Context.Tick.Pre += (in TickInfo t) => _seconds += t.ClockDeltaTime.TotalSeconds;
+        Events.On<EntitySpawnedEvent>(e =>
+        {
+            if (!_placing) return;
+            _notices++;
+            _last = new { id = e.Entity.Value, template = e.Template, origin = e.Origin, at = Xyz(e.Position) };
+        });
         Events.On<NativeTamingProgressEvent>(e => Log.Info($"taming-flow: EVENT progress {e} by {Who(e.By)} creature {e.CreatureId}"));
         Events.On<NativeTamedEvent>(e => Log.Info($"taming-flow: EVENT tamed {e} by {Who(e.TamedBy)} creature {e.CreatureId}"));
         Events.On<NativeBaitEatenEvent>(e => Log.Info($"taming-flow: EVENT bait {e}"));
@@ -74,8 +105,9 @@ public sealed class TamingFlowTestMod : Mod
 
     public override void OnUnload()
     {
+        if (_placed is { IsCompleted: false }) Log.Info($"taming-flow: BAIT pending on unload {_load}");
         _hook?.Dispose();
-        foreach (var e in _spawned) Spawn.Destroy(e);
+        foreach (var id in _spawned.Keys.ToArray()) Remove(id);
     }
 
     private static string Who(PlayerRef? p) => p is { } x ? $"{x} (entity {x.Entity.Id})" : "nobody";
@@ -87,6 +119,10 @@ public sealed class TamingFlowTestMod : Mod
         if (a.Length == 0) throw new CommandException("tf ground|setup|dog|state|pet|petstep|actor|destroy");
         var bot = c.Source.Player;
         if (bot.IsNone || !World.TryGetPosition(bot, out var me)) throw new CommandException("run it as a player in game");
+#pragma warning disable KILNX001 // Only the authenticated lab transport's in-game bots may drive this test mod.
+        if (!Capabilities.Is("labbot.join") || !LabBots.All().Any(b => b.InGame && b.Entity == bot))
+            throw new CommandException("this driver requires an in-game LABBOT");
+#pragma warning restore KILNX001
         string reply = a[0] switch
         {
             "ground" => Ground(new WorldPosition(D(a, 1), me.Y + (a.Length > 3 ? D(a, 3) : 8), D(a, 2))),
@@ -98,7 +134,7 @@ public sealed class TamingFlowTestMod : Mod
             "petstep0" => PetStep0(Id(a)),
             "pethost" => PetHost(bot, Id(a)),
             "actor" => Actor(bot),
-            "destroy" => Spawn.Destroy(Id(a)) ? "destroyed" : "not destroyed",
+            "destroy" => Remove(Id(a)) ? "destroyed" : "not destroyed",
             "accept" => Accept(bot, Id(a)),
             "petfor" => PetFor(Id(a), ulong.Parse(a.Length > 2 ? a[2] : throw new CommandException("a Steam id is missing"))),
             "hook" => HookAs(a.Length > 1 ? a[1] : "keep"),
@@ -110,13 +146,12 @@ public sealed class TamingFlowTestMod : Mod
             "refund" => RefundOf(a),
             "receipt" => Receipt(a),
             "place" => Place(Id(a), D(a, 2), D(a, 3), (float)D(a, 4), me),
-            "placebait" => PlaceBait(Id(a), null, a.Length > 2 ? D(a, 2) : 2.5),
-            "placebaitat" => PlaceBait(Id(a), new WorldPosition(D(a, 2), D(a, 3), D(a, 4)), 2.5),
+            "placebait" => PlaceBait(Id(a).IsNone ? EntityId.None : Dog(Id(a)), null, a.Length > 2 ? D(a, 2) : 2.5),
+            "placebaitat" => PlaceBait(Dog(Id(a)), new WorldPosition(D(a, 2), D(a, 3), D(a, 4)), double.NaN),
             "baitresult" => BaitResult(),
-            "oldbait" => OldBait(Id(a), a.Length > 2 ? D(a, 2) : 2.5),
-            "tplbait" => TemplateBait(Id(a), a.Length > 2 ? D(a, 2) : 2.5, a.Length > 3 ? a[3] : null),
-            "baits" => Baits(new WorldPosition(D(a, 1), me.Y, D(a, 2)), a.Length > 3 ? D(a, 3) : 20),
-            "pickup" => Pickup(bot, Id(a)),
+            "oldbait" => OldBait(Dog(Id(a)), a.Length > 2 ? D(a, 2) : 2.5),
+            "tplbait" => TemplateBait(Dog(Id(a)), a.Length > 2 ? D(a, 2) : 2.5, a.Length > 3 ? a[3] : null),
+            "proof" => Proof(),
             _ => throw new CommandException($"unknown op {a[0]}"),
         };
         Log.Info($"taming-flow: {line} -> {reply}");
@@ -138,10 +173,11 @@ public sealed class TamingFlowTestMod : Mod
 
     private string Setup(WorldPosition me, double dx, double dz, float yaw)
     {
-        // the ground below a point just above the bot's feet (the lab's start is the vault, under a roof); else the bot's height
+        // the ground below a point just above the bot's feet (the lab's start is the vault, under a roof)
         var from = new WorldPosition(me.X + dx, me.Y + 1.5, me.Z + dz);
         var g = Queries.GroundBelow(from, 20);
-        var at = g is { Ok: true, Hit: { } h } ? new WorldPosition(h.Position.X, h.Position.Y + 0.3, h.Position.Z) : new WorldPosition(from.X, me.Y + 0.5, from.Z);
+        if (g is not { Ok: true, Hit: { } h }) throw new CommandException("the dog needs loaded ground");
+        var at = h.Position with { Y = h.Position.Y + 0.3 };
         _dog = EntityId.None;
         _dogNote = "spawning";
         _ = Make();
@@ -151,8 +187,8 @@ public sealed class TamingFlowTestMod : Mod
         {
             try
             {
-                var e = await Spawn.Entity(DogTemplate, at, yaw, new SpawnOptions { Flags = SpawnFlags.Transient });
-                _spawned.Add(e);
+                var e = await Spawn.Entity(DogTemplate, at, yaw, Transient);
+                _spawned[e] = Open(e);
                 _dog = e;
                 _dogAt = at;
                 _dogNote = "ok";
@@ -261,6 +297,9 @@ public sealed class TamingFlowTestMod : Mod
     {
         try
         {
+            _notices = 0;
+            _last = null;
+            _placing = true;
             var t = NativeTaming.PlaceBait(dog, at, distance);
             _placed = t;
             _placedNote = "running";
@@ -276,6 +315,7 @@ public sealed class TamingFlowTestMod : Mod
             _placedNote = $"threw {x.GetType().Name}: {x.Message}";
             return $"placebait refused: {_placedNote}";
         }
+        finally { _placing = false; }
     }
 
     private string BaitResult() => _placed is not { } t ? $"baitresult {_placedNote}"
@@ -289,58 +329,85 @@ public sealed class TamingFlowTestMod : Mod
     private static WorldPosition Front(EntityId dog, double distance)
     {
         if (!World.TryGetPosition(dog, out var p)) throw new CommandException($"{dog} has no position");
-        var yaw = (World.Transform(dog)?.YawDegrees ?? 0) * Math.PI / 180;
+        var yaw = (World.Transform(dog)?.YawDegrees ?? throw new CommandException("no facing")) * Math.PI / 180;
         return new WorldPosition(p.X + Math.Sin(yaw) * distance, p.Y, p.Z + Math.Cos(yaw) * distance);
     }
 
-    // the old path exactly (NativeTaming.PlaceBait before v1-bait): the template at the dog's height, nothing else
+    // The old template and height. Both comparisons omit the spawn tracker like the placement under test.
     private string OldBait(EntityId dog, double distance)
     {
         var tpl = Favourite(dog);
         var at = Front(dog, distance);
-        Spawn.Entity(tpl, at, options: new SpawnOptions { Flags = SpawnFlags.Transient }).ContinueWith(r =>
-        {
-            if (r.IsCompletedSuccessfully) _spawned.Add(r.Result);
-            Log.Info($"taming-flow: BAIT oldbait {dog} at {P(at)} -> {(r.IsCompletedSuccessfully ? $"bait {r.Result.Value}" : r.Exception?.GetBaseException().Message)}");
-        }, TaskContinuationOptions.ExecuteSynchronously);
-        return $"oldbait {tpl} at {P(at)} submitted";
+        var t = Spawn.Entity(tpl, at, options: Transient);
+        if (!t.IsCompletedSuccessfully) throw new CommandException(t.Exception?.GetBaseException().Message ?? "spawn still pending");
+        _spawned[t.Result] = Open(t.Result);
+        return $"oldbait {tpl} bait {t.Result.Value} at {P(at)}";
     }
 
-    // the same spot PlaceBait picks (the ground below, from 1.5 m above down to 4 m below the dog, 0.05 m up), no guard
+    // The same query and lift as PlaceBait, without the sensor watch.
     private string TemplateBait(EntityId dog, double distance, string? name)
     {
+        if (name is not (null or "FoodBait_T2_Cat")) throw new CommandException("unknown comparison");
         var tpl = name is null ? Favourite(dog)
             : Spawn.Templates.FirstOrDefault(t => t.Name == name)?.Id ?? throw new CommandException($"no template {name}");
         var front = Front(dog, distance);
-        var g = Queries.GroundBelow(front with { Y = front.Y + 1.5 }, 5.5);
+        var range = NativeTaming.Read(dog)?.SensorRangeMeters ?? throw new CommandException("no sensor range");
+        var g = Queries.GroundBelow(front with { Y = front.Y + 1.5 }, Math.Min(Queries.MaxRayLength, range + 1.55));
         if (g is not { Ok: true, Hit: { } h }) return $"tplbait: no ground ({g.Reason})";
-        var at = h.Position with { Y = h.Position.Y + 0.05 };
-        var r = Spawn.TryEntity(tpl, at, 0, new SpawnOptions { Flags = SpawnFlags.Transient });
+        var at = front with { Y = h.Position.Y + 0.05 };
+        var r = Spawn.TryEntity(tpl, at, 0, Transient);
         if (!r.Ok) return $"tplbait refused: {r.Reason}";
-        _spawned.Add(r.Entity.Id);
+        _spawned[r.Entity.Id] = Open(r.Entity.Id);
         return $"tplbait {name ?? "favourite"} {tpl} bait {r.Entity.Id.Value} at {P(at)}";
     }
 
-    private static string Baits(WorldPosition near, double radius)
-    {
-        var rows = new List<string>();
-        var guarded = Gameplay.ProtectedObjects.Select(p => p.Object.Entity).ToHashSet();
-        foreach (var t in Spawn.Templates.Where(t => t.Name.StartsWith("FoodBait_", StringComparison.Ordinal)))
-            foreach (var e in Spawn.Find(t.Id, near, radius))
-                rows.Add($"{e.Value}={t.Name}@{(World.TryGetPosition(e, out var p) ? P(p) : "?")} used {World.Has(e, "UsedItem")} guarded {guarded.Contains(e)}");
-        return $"baits {rows.Count}: {string.Join(" | ", rows)}";
-    }
+    private static double[] Xyz(WorldPosition p) => [p.X, p.Y, p.Z];
 
-    private static string Pickup(EntityId bot, EntityId bait)
+    // Observe the real server. No synthetic progress or movement. The script checks the executable
+    // against the server record for these lab-only DynamicWildlife offsets before sending any command.
+    private string Proof()
     {
-        if (World.ReadBytes(bait, "InteractionOfferRuntime") is not { Length: >= 0x30 } o) return "pickup: the bait has no offer";
-        var offer = BinaryPrimitives.ReadUInt32LittleEndian(o.AsSpan(0x28));
-        try
+        object? dog = null;
+        if (!_dog.IsNone && Mine(_dog))
         {
-            Gameplay.Inject.Interact(bot, bait, offer);
-            return $"pickup injected (offer {offer:x8}); read tf inv and tf exists next";
+            var s = NativeTaming.Read(_dog) ?? throw new CommandException("no wildlife state");
+            if (World.ReadBytes(_dog, "DynamicWildlife") is not { Length: >= 0x90 } w ||
+                !World.TryGetPosition(_dog, out var pos)) throw new CommandException("incomplete dog observation");
+            var body = Open(_dog);
+            dog = new
+            {
+                id = _dog.Value, session = body.Session, generation = body.Generation, at = Xyz(pos),
+                yaw = World.Transform(_dog)?.YawDegrees, favourite = s.BaitTemplate, range = s.SensorRangeMeters,
+                state = w[0], bait = s.Bait.Value, progress = s.Progress, sensed = w[0x8c], ate = w[0x8d],
+                needy = BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(0x78)),
+                timer = BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(0x60)) / 1e9,
+                duration = s.EatDuration.TotalSeconds, phase = s.Phase.ToString(), last = s.LastStepBy?.Entity.Id.Value,
+            };
         }
-        catch (Exception x) { return $"pickup not injected: {x.Message}"; }
+
+        var rows = new List<object>();
+        foreach (var name in new[] { "FoodBait_T2_Dog", "FoodBait_T2_Cat" })
+        {
+            var t = Spawn.Lookup(name) ?? throw new CommandException($"missing template {name}");
+            if (t.Name != name) throw new CommandException($"ambiguous template {name}");
+            foreach (var id in Spawn.Find(t.Id, max: int.MaxValue))
+            {
+                var body = Open(id);
+                var info = Spawn.Inspect(id) ?? throw new CommandException("bait disappeared during scan");
+                if (info.Template != t.Id || !World.TryGetPosition(id, out var at)) throw new CommandException("incomplete bait");
+                rows.Add(new { id = id.Value, session = body.Session, generation = body.Generation, name,
+                    serial = EntityRef.Of(id).Serial, template = t.Id, at = Xyz(at), used = World.Has(id, "UsedItem"),
+                    item = info.ItemId, tracked = info.IsTracked, transient = World.Has(id, "DoNotSave") });
+            }
+        }
+        var row = Capabilities.Get(NativeTaming.BaitCapability);
+        var save = Saves.Status;
+        return System.Text.Json.JsonSerializer.Serialize(new
+        {
+            load = _load, process = Environment.ProcessId, started = _started, seconds = _seconds, version = Game.KilnVersion,
+            policy = row.State.ToString(), reason = row.Reason.ToString(), notices = _notices, spawn = _last,
+            dog, baits = rows, world = save?.WorldId, revision = save?.Revision, writes = save?.Written, accepted = save?.Accepted, failures = save?.Failed,
+        });
     }
 
     private static string Accept(EntityId bot, EntityId dog)
