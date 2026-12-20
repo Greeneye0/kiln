@@ -125,11 +125,15 @@ struct Plan {
                (!alive || alive->load(std::memory_order_acquire)) && !refusal.load(std::memory_order_acquire) &&
                !end_reason.load(std::memory_order_acquire) && !released.load(std::memory_order_acquire);
     }
-    bool expired(int64_t now) const {
+    int64_t expires_at() const {
         // A Preserve update already has a running clock before its first frame.
         const int64_t first = first_ns.load(std::memory_order_acquire);
         const int64_t start = first ? first : t0_ns;
-        return start && now - start >= static_cast<int64_t>(request.req.duration_ms) * 1'000'000;
+        return start ? start + static_cast<int64_t>(request.req.duration_ms) * 1'000'000 : 0;
+    }
+    bool expired(int64_t now) const {
+        const int64_t end = expires_at();
+        return end && now >= end;
     }
     uint32_t sample_target(uint32_t live_epoch, int64_t now) const {
         return usable(live_epoch) && !release_ns.load(std::memory_order_acquire) && !expired(now) ? follow() : 0;
@@ -241,6 +245,7 @@ private:
     void retire(std::shared_ptr<Plan>& p);
     void flush(std::vector<Report>& reports);
     bool aim_fresh(const Plan& p, int64_t now) const;  // the newest confirmed pose is p's and within its window
+    int64_t aim_deadline(const Plan& p) const;
     bool aim_publish(const Plan& p);                    // hands it to the sink; true: taken
     bool aim_settle(int64_t now, std::vector<Report>& reports);  // the active plan's pose to the input, or its end; true: ended it
     void aim_clear();
@@ -267,6 +272,7 @@ private:
     AimSink* aim_ = nullptr;
     Frames::Outcome aim_pose_{};
     uint64_t aim_sent_frame_ = 0;  // the frame of the pose last handed over
+    int64_t aim_sent_until_ = 0;  // the same frame can gain time once its update commits
     uint64_t aim_gen_ = 0;
     uint64_t c_aim_published_ = 0, c_aim_cleared_ = 0;
 

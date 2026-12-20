@@ -525,6 +525,11 @@ int main(int argc, char** argv) {
         record[72] = 0x55;
         ci::visit(input, address, 2, {0, 0});
         CHECK(!record[36]);
+        ci::set_consumer(+[](uintptr_t, uintptr_t, uintptr_t, KilnEntity, uint32_t, uint32_t) { ci::publish(2, 7); });
+        ci::visit(input, address, 1, {0, 0});
+        CHECK(!record[36]);  // a preceding callback changed the selection
+        ci::set_consumer(nullptr);
+        ci::publish(1, 7);
         ci::visit(input, address, 1, {0, 0});
         CHECK(!std::memcmp(record + 32, &renderer[4616872], 40) && record[72] == 0x55);
         ca::message({address, 1, 7, world_step}, now_ns(), input_layout, ci::guarded_memory());

@@ -55,9 +55,11 @@ void visit(uintptr_t input, uintptr_t record, KilnEntity entity, const Site& sit
     if (const Consumer c = g_skill_consumer.load(std::memory_order_acquire); c && s.entity && s.session && entity == s.entity)
         c(record, input, world, entity, s.session, step);
     observe(record, entity, step);
-    // last: the input camera (kiln.internal.client.aim), which none of the above reads or writes
-    if (const Consumer c = g_aim_consumer.load(std::memory_order_acquire); c && s.entity && s.session && entity == s.entity)
-        c(record, input, world, entity, s.session, step);
+    // Recheck the selection after callbacks before handing the input camera to kiln.internal.client.aim.
+    if (const Consumer c = g_aim_consumer.load(std::memory_order_acquire); c && s.entity && s.session && entity == s.entity) {
+        const Selection current = selection();
+        if (current.entity == entity && current.session == s.session) c(record, input, world, entity, s.session, step);
+    }
 }
 
 void set_consumer(Consumer consumer) { g_consumer.store(consumer, std::memory_order_release); }

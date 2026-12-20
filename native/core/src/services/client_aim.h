@@ -33,7 +33,7 @@ constexpr uint32_t kPositionBytes = 24, kRotationBytes = 16;
 // The publisher's side (any thread). bound: the observation link is in (publish refuses otherwise).
 KilnResult publish(const KilnClientAimPose& pose, bool bound, KilnEntity player);
 void clear(uint64_t generation);
-// The client world ended (kiln.client's KILN_WORLD_STOPPING, main thread): the pending pose and every record Kiln
+// The client world stopped or its replacement reached the writer first (main thread). The pose and every record Kiln
 // wrote are forgotten; the records are gone with the world, so nothing is written back.
 void session_ended();
 

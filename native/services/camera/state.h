@@ -244,6 +244,7 @@ private:
     void erase_lease(KilnCameraLease id);
     // Ends a holder (Active or Ending): its waiting work is answered, it becomes a tombstone, one ENDED is queued.
     void finish_holder(Lease& lease, uint32_t end_reason, uint32_t reason_code, uint64_t frame, const char* text, uint32_t pending_reason, bool silent_owner);
+    void withdraw_owner(KilnOwner owner);  // synchronous barrier across both worlds on retirement or callback fault
     void cleanup_owner(KilnOwner owner, World world);
     void stop_world(World world);
     void fault(KilnOwner owner, World world, const char* what);

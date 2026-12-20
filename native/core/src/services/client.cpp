@@ -398,9 +398,9 @@ int64_t aim_now() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-void aim_visit(uintptr_t record, uintptr_t, uintptr_t, KilnEntity entity, uint32_t session, uint32_t step) {
-    if (session == live_client_session())
-        client_aim::visit({record, entity, session, step}, aim_now(), g_aim_layout, client_input::guarded_memory());
+void aim_visit(uintptr_t record, uintptr_t, uintptr_t world, KilnEntity entity, uint32_t session, uint32_t step) {
+    if (world != worldinfo::world(KILN_WORLD_CLIENT)) return client_aim::session_ended();  // replacement before its first Pre
+    if (session == live_client_session()) client_aim::visit({record, entity, session, step}, aim_now(), g_aim_layout, client_input::guarded_memory());
 }
 
 uint32_t KILN_CALL aim_ready(const char** why) {

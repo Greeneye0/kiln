@@ -110,7 +110,7 @@ void clear(uint64_t generation) {
 }
 
 void session_ended() {
-    clear(0);
+    g_pending.store(0, std::memory_order_release);  // unconditional withdrawal, also on the nonblocking writer path
     g_last = {};
     g_confirmed = g_failed = 0;
 }

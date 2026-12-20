@@ -155,7 +155,8 @@ struct FakeRenderer : RendererMem {
 
 struct Env : kcam::Env {
     std::vector<std::string> lines;
-    bool call_done(KilnCameraDone fn, const KilnCameraResult& r, void* user) override { fn(&r, user); return true; }
+    bool done_ok = true;
+    bool call_done(KilnCameraDone fn, const KilnCameraResult& r, void* user) override { fn(&r, user); return done_ok; }
     bool call_changed(KilnCameraChanged fn, const KilnCameraChange& c, void* user) override { fn(&c, user); return true; }
     void log_line(const std::string& s) { lines.push_back(s); }
     void log(int32_t, const std::string&) override {}
@@ -1243,13 +1244,14 @@ void test_aim_pending_input() {
 }
 
 void test_aim_input_receipts() {
-    {   // A restart update still waiting for its first matching input when the old lease expires.
+    for (bool confirmed : {false, true}) {  // Restart cannot outlive its holder until the new input commits.
         FakeAim aim;
         Rig g(kAimRows);
         g.backend.set_aim(&aim);
         Result first, update;
         const auto lease = g.apply(30, g.lens(45, 100), &first);
         g.frame();
+        const auto expires = g.clock.now + 100'000'000;
         g.pre();
         std::vector<KilnCameraKey> path = {key(0, 2, 3, 4)};
         const auto q = aim_too(g.path(path));
@@ -1257,8 +1259,29 @@ void test_aim_input_receipts() {
         g.frame();
         g.pre();
         CHECK(aim.held && !update.seen);
+        CHECK(aim.pubs.back().until <= expires);  // input runs before the expiry Pre
+        if (confirmed) {
+            aim.input();
+            g.pre();
+            CHECK(update.seen && update.r.ok && aim.pubs.back().until == g.clock.now + kWindowNs);
+        }
         g.pre(100);
-        CHECK(update.seen && !update.r.ok && !aim.held && !g.core.live_leases());
+        if (confirmed) CHECK(aim.held && g.core.live_leases() == 1);
+        else CHECK(update.seen && !update.r.ok && !aim.held && !g.core.live_leases());
+    }
+    {   // Even a fresh frame near the end of the confirmation window cannot authorize a late input.
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        std::vector<KilnCameraKey> path = {key(0, 2, 3, 4)};
+        Result r;
+        const auto deadline = g.clock.now + kFrameDeadlineNs;
+        g.apply(30, aim_too(g.path(path)), &r);
+        g.frame(950);
+        g.pre();
+        CHECK(aim.held && !r.seen && aim.pubs.back().until == deadline);
+        g.pre(51);
+        CHECK(r.seen && !r.r.ok && !aim.held);
     }
     {   // A mount mod ends its follow camera on dismount. No aim remains for the next step.
         FakeAim aim;
@@ -1607,6 +1630,34 @@ void test_aim_too_teardown() {
         g.frame();
         g.pre();
         CHECK(g.env.lines.back().find("end=11 code=18") != std::string::npos && aim.held == 0 && aim.clears.size() == 1);
+    }
+    {   // A host mod also has server callbacks. A fault there retires its aim before any client Pre.
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r, unknown;
+        start(g, aim, 30, &r);
+        g.core.world_started(kServer, 1);
+        CHECK(g.core.end(30, 999, &on_done, &unknown, kOnServer) == KILN_OK);
+        g.env.done_ok = false;
+        g.core.pre(kServer);
+        CHECK(unknown.seen && !aim.held);
+        g.frame();
+        CHECK(g.pose_is_stock());
+        g.pre();
+        CHECK(!g.core.live_leases());
+    }
+    {   // A new world can start without STOPPING. Its first Pre can already have a fresh request.
+        FakeAim aim;
+        Rig g(kAimRows);
+        g.backend.set_aim(&aim);
+        Result r;
+        start(g, aim, 30, &r);
+        g.core.world_started(kClient, 2);
+        g.frames.world_started(2, kWorld);
+        Result fresh;
+        start(g, aim, 30, &fresh);
+        CHECK(aim.pubs.back().session == 2 && aim.clears.size() == 1);
     }
     {   // the world stops: its plan and its pose are forgotten; the next world starts from the game's input
         FakeAim aim;

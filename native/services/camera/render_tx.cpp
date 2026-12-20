@@ -366,12 +366,12 @@ bool LocalBackend::aim_fresh(const Plan& p, int64_t now) const {
 
 bool LocalBackend::aim_publish(const Plan& p) {
     if (!aim_ || !p.live() || p.epoch != frames_->epoch() || world_->local_player() != p.request.req.player_entity) return false;
-    if (aim_gen_ == p.gen && aim_sent_frame_ == aim_pose_.frame) return true;  // handed over already
-    const int64_t end = p.first_ns.load(std::memory_order_acquire) + static_cast<int64_t>(p.request.req.duration_ms) * 1'000'000;
-    const int64_t until = std::min(aim_pose_.captured_ns + kSnapshotValidNs, end);
+    const int64_t until = aim_deadline(p);
+    if (aim_gen_ == p.gen && aim_sent_frame_ == aim_pose_.frame && aim_sent_until_ == until) return true;
     if (!aim_->publish(p.epoch, p.gen, aim_pose_.position, aim_pose_.rotation, until)) return false;
     aim_gen_ = p.gen;
     aim_sent_frame_ = aim_pose_.frame;
+    aim_sent_until_ = until;
     ++c_aim_published_;
     return true;
 }
@@ -427,11 +427,22 @@ bool LocalBackend::aim_settle(int64_t now, std::vector<Report>& reports) {
     return changed;
 }
 
+int64_t LocalBackend::aim_deadline(const Plan& p) const {
+    int64_t until = std::min(aim_pose_.captured_ns + kSnapshotValidNs, p.expires_at());
+    if (&p == staged_.get()) {
+        // The writer runs before Pre can reject a timed-out candidate or cancel an expired holder's update.
+        until = std::min(until, p.staged_ns + kFrameDeadlineNs);
+        if (p.update && active_) until = std::min(until, active_->expires_at());
+    }
+    return until;
+}
+
 void LocalBackend::aim_clear() {
     if (!aim_gen_) return;
     if (aim_) aim_->clear(aim_gen_);
     aim_gen_ = 0;
     aim_sent_frame_ = 0;
+    aim_sent_until_ = 0;
     ++c_aim_cleared_;
 }
 

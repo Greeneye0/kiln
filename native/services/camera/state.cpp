@@ -396,14 +396,18 @@ void Core::world_stopping(World w, uint32_t epoch) {
     deliver(w);  // no Pre of this world comes any more: its open answers go out on this thread
 }
 
-void Core::owner_retiring(KilnOwner owner) {
-    if (!owner) return;
-    std::unique_lock<std::mutex> lock(m_);
-    dead_.emplace(owner, Dead{});  // the gate: from here no callback into it is reserved; each world drops its leases at its next Pre
+void Core::withdraw_owner(KilnOwner owner) {
     for (auto& [id, lease] : leases_)
         if (lease.owner == owner) lease.alive->store(false, std::memory_order_release);
     // The input writer precedes the next Pre. Withdraw the local mailbox now, without touching game memory.
     if (Backend* local = backend(KILN_CAMERA_LOCAL_VISUAL)) local->owner_gone(owner);
+}
+
+void Core::owner_retiring(KilnOwner owner) {
+    if (!owner) return;
+    std::unique_lock<std::mutex> lock(m_);
+    dead_.emplace(owner, Dead{});  // the gate: from here no callback into it is reserved; each world drops its leases at its next Pre
+    withdraw_owner(owner);
     // Calls into it that started before the gate closed: wait (the lock is let go while waiting) until those of other
     // threads returned. This thread's own (a retirement from inside the owner's callback) are not waited for.
     const uint32_t own = mine(owner);
@@ -494,6 +498,7 @@ void Core::fault(KilnOwner owner, World w, const char* what) {
     Dead d;
     d.cleaned[w] = true;
     dead_.emplace(owner, d);
+    withdraw_owner(owner);  // a host may fault in the other world before the next local input
     env_->log(KILN_LOG_ERROR, std::string("camera: a ") + what + " callback of owner " + std::to_string(owner) +
                                   " faulted: it gets no more callbacks and its leases end");
     cleanup_owner(owner, w);
