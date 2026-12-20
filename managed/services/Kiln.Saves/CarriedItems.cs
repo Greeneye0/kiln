@@ -388,7 +388,8 @@ internal sealed class CarriedLedger
     {
         if (offer is null) return new(CarriedVerdict.Missing, "no snapshot came with the character: nothing changes");
         if (offer.Character != character) return new(CarriedVerdict.Refused, $"a snapshot of character {offer.Character}, not of {character}");
-        if (offer.Id == LastId) return new(CarriedVerdict.Same, "the snapshot this world has already");
+        if (offer.Id == LastId && offer.Witness == joinWitness)
+            return new(CarriedVerdict.Same, "the snapshot this world has already");
         if (Known.Contains(offer.Id)) return new(CarriedVerdict.Stale, "an older snapshot this world had before: values never roll back");
         if (offer.Witness != joinWitness)
             return new(CarriedVerdict.Parked, "the character's saved inventory is not the one the snapshot was made with " +

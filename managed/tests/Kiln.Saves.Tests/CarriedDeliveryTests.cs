@@ -1923,4 +1923,30 @@ public sealed class CarriedDeliveryTests : IDisposable
         Store.Carried.PollWrites();
         Assert.Contains("t21", Assert.Single(Copy()!.Entries).Json);
     }
+
+    [Fact]
+    public void CarriedReviewRecheckSameIdStillNeedsTheJoinedInventory()
+    {
+        var (_, first) = FirstVisit();
+        var again = Join(Enter(_h.Root, "world-a", 1), witness: first.Witness ^ 1);
+        Step((again, new TestLink(again)));
+        Assert.Equal(CarriedVerdict.Parked, CarriedSync.VisitOf(again)!.Verdict);
+        Assert.Equal(7, Assert.Single(KeptHere()).Value!.Count);
+        Assert.Equal(first.Id, Copy()!.Id);
+    }
+
+    [Fact]
+    public void CarriedReviewRecheckMissingScopeOnKeptRecordCannotCreateAWorldValue()
+    {
+        var (a, s) = FirstVisit();
+        var d = Dispute(s, 300);
+        Assert.True(Store.Carried.Park(Hero, CarriedCodec.Encode(d), d.Entries, 1, "conflict", "test").Kept);
+        var parked = Assert.Single(KeptHere());
+        parked.Record!.Values.ByMod[_travels.Mod][_travels.Name].Carried = false;
+        var sword = _h.World.At(a, 3);
+        TestMods.As(_h.Mod, () => sword.Remove(_travels));
+        Assert.False(TestMods.As(_h.Mod, () => InstanceData.Claim(parked, sword)).Ok);
+        Assert.Equal(parked.RecordId, Assert.Single(KeptHere()).RecordId);
+        Assert.Equal(-1, Travels(sword));
+    }
 }

@@ -187,6 +187,8 @@ internal sealed partial class InstanceStore
         foreach (var (mod, keys) in parts)
         {
             if (mod.Contains(':')) return $"owner {mod} is Kiln's own: it never travels";
+            if (keys.Values.Any(slot => !slot.Carried || slot.Session))
+                return $"the record of {mod} is missing its carried scope: it stays set aside";
             foreach (var key in keys.Keys)
                 if (KeyOf(mod, key) is { } info)
                 {
