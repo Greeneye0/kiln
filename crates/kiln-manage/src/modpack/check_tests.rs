@@ -889,7 +889,10 @@ fn stored_pack_with_or_without_an_explicit_admin_passes() {
         let (ixp, files) = stored(&d, &mods, None, &[]);
         let r = check(Input::Stored { index: &ixp, files: &files }, &opts(&d)).unwrap();
         std::fs::remove_dir_all(&d).ok();
-        assert!(r.complete && r.ok && r.findings.is_empty(), "{:#?}", r.findings);
+        assert!(r.complete && r.ok, "{:#?}", r.findings);
+        // the explicit copy passes, with the one warning that a local dedicated server refuses it
+        let warned: Vec<&str> = r.findings.iter().map(|f| f.code.as_str()).collect();
+        assert_eq!(warned, if mods.len() == 2 { vec!["server-install"] } else { vec![] }, "{:#?}", r.findings);
         assert_eq!(r.mods.len(), mods.len());
         assert_eq!(r.mods.iter().find(|m| m.id == "kiln-admin").map(|m| m.version.as_str()), (mods.len() == 2).then_some("0.2.0"));
     }
@@ -1009,4 +1012,202 @@ fn a_client_without_a_mod_that_needs_kiln_admin_is_unchanged() {
     // on a server Kiln.Admin is there, so the incompatibility counts (as it does in the game)
     let (_, found) = check_sides("server-incompatible", &[(&shy, server_only())]);
     assert_eq!(found, [(Level::Error, format!("shy does not load on servers: incompatible with kiln-admin {} (declared in its incompatible list)", kilns_admin().version))]);
+}
+
+/// The warning for a pack whose server part brings its own Kiln.Admin (code `server-install`).
+const ADMIN_SERVER_INSTALL: &str = "A local dedicated server won't install this pack while it includes kiln-admin. \
+    Remove the bundled copy or exclude it from the server side. Kiln supplies its own.";
+
+/// A pack checked, then put through the local dedicated server install's preview on an empty server folder
+/// (pack::plan_server: server_part's default selection, then server::manage::exact_plan; nothing is placed).
+struct OnServer {
+    report: CheckReport,
+    /// The report's server-install findings.
+    warned: Vec<Finding>,
+    /// Its resolve findings, as check_sides gives them.
+    resolve: Vec<(Level, String)>,
+    /// The preview's refused items (id, reason): any of them makes server::manage::exact refuse the whole placement.
+    refused: Vec<(String, String)>,
+    /// What the preview leaves out as made for the game client only (not refused), by id.
+    not_needed: Vec<String>,
+}
+
+fn on_server(tag: &str, mods: &[&Mod], layer: Option<&Mod>, edit: impl Fn(&mut Value)) -> OnServer {
+    let d = tmp(tag);
+    let mut ix = index(mods, layer, json!({}));
+    edit(&mut ix);
+    let p = d.join("p.kilnpack");
+    whole(&p, &ix, mods, layer, &[]);
+    let report = check(Input::Pack(&p), &opts(&d)).unwrap();
+    let server = d.join("server");
+    std::fs::create_dir_all(server.join("kiln/mods")).unwrap();
+    let inst = crate::server::instance::steam_instance("pack-check", &server, None);
+    let req = crate::modpack::pack::ServerInstallRequest { source: crate::modpack::ModpackSource::Path { path: p, sha256: None }, consent: true,
+        allow_http: false, optional: BTreeMap::new(), settings: false, modpack_out: None, answers: Default::default() };
+    let plan = crate::modpack::pack::plan_server(&crate::paths::DataDirs::at(d.join("data")), &inst, &req, &mut crate::task::NoProgress);
+    std::fs::remove_dir_all(&d).ok();
+    let plan = plan.unwrap_or_else(|e| panic!("{tag}: the server install's preview failed: {e:?}"));
+    OnServer {
+        warned: report.findings.iter().filter(|f| f.code == "server-install").cloned().collect(),
+        resolve: report.findings.iter().filter(|f| f.code == "resolve").map(|f| (f.level, f.message.clone())).collect(),
+        refused: plan.plan.refused.iter().map(|i| (i.entry.id.clone(), i.reason.clone().unwrap_or_default())).collect(),
+        not_needed: plan.plan.not_needed.iter().map(|i| i.entry.id.clone()).collect(),
+        report,
+    }
+}
+
+impl OnServer {
+    /// The check warns, once, exactly when the server install refuses the pack because of its Kiln.Admin copy.
+    fn agrees(&self, tag: &str) {
+        let admin = self.refused.iter().any(|(id, why)| id == "kiln-admin" && why.starts_with("Kiln.Admin is part of Kiln"));
+        assert_eq!(!self.warned.is_empty(), admin, "{tag}: warned {:#?}, refused {:?}", self.warned, self.refused);
+        assert!(self.warned.len() <= 1, "{tag}: once per pack: {:#?}", self.warned);
+    }
+}
+
+fn set(v: &mut Value, with: Value) {
+    for (k, x) in with.as_object().unwrap() {
+        v[k] = x.clone();
+    }
+}
+
+fn admin_warning() -> Finding {
+    Finding { level: Level::Warning, code: "server-install".into(), message: ADMIN_SERVER_INSTALL.into(), mod_id: Some("kiln-admin".into()), file: None }
+}
+
+/// The install refusal of a pack's own Kiln.Admin (server::manage::kiln_owned), which the preview shows.
+const ADMIN_REFUSED: &str = "Kiln.Admin is part of Kiln: it is installed and updated with Kiln, not from the Library.";
+
+/// A pack that ships a working Kiln.Admin passes, with one warning: a local dedicated server's install of it refuses the
+/// whole pack (server_part takes the copy, server::manage::exact refuses it).
+#[test]
+fn a_pack_with_its_own_kiln_admin_is_ok_and_warned_that_a_local_server_refuses_it() {
+    let admin = kiln("kiln-admin", &[], json!({"version": kilns_admin().version, "side": "server", "clients": "none"}));
+    let warden = server_mod("kilnwarden", json!({"kiln-admin": "*"}));
+    let c = on_server("admin-warn", &[&warden, &admin], None, |_| {});
+    assert!(c.report.ok && c.report.complete, "{:#?}", c.report.findings);
+    assert_eq!(c.report.summary, Summary { errors: 0, warnings: 1, notes: 0 });
+    assert_eq!(c.report.findings, [admin_warning()]);
+    assert_eq!(c.refused, [("kiln-admin".to_string(), ADMIN_REFUSED.to_string())]);
+    c.agrees("admin-warn");
+    // for servers only, or optional and on by default: the same
+    for (tag, entry) in [
+        ("admin-warn-server-only", json!({"env": {"client": "unsupported", "server": "required"}})),
+        ("admin-warn-optional", json!({"dep": "optional"})),
+        ("admin-warn-optional-on", json!({"dep": "optional", "default": true})),
+    ] {
+        let c = on_server(tag, &[&warden, &admin], None, |ix| set(&mut ix["mods"][1], entry.clone()));
+        assert!(c.report.ok, "{tag}: {:#?}", c.report.findings);
+        assert_eq!(c.warned, [admin_warning()], "{tag}");
+        c.agrees(tag);
+    }
+}
+
+/// No warning when the server install takes no Kiln.Admin from the pack: the copy is not for servers (env), off by
+/// default, made for the game client only (its manifest's side: the install leaves it out, not refused), or not
+/// shipped at all (the mod that needs it gets the one that comes with Kiln).
+#[test]
+fn no_server_install_warning_when_a_local_server_takes_no_kiln_admin_from_the_pack() {
+    let v = kilns_admin().version;
+    let admin = kiln("kiln-admin", &[], json!({"version": v, "side": "server", "clients": "none"}));
+    let warden = server_mod("kilnwarden", json!({"kiln-admin": "*"}));
+    for (tag, entry) in [
+        ("admin-not-for-servers", json!({"env": {"client": "required", "server": "unsupported"}})),
+        ("admin-off-by-default", json!({"dep": "optional", "default": false})),
+    ] {
+        let c = on_server(tag, &[&warden, &admin], None, |ix| set(&mut ix["mods"][1], entry.clone()));
+        assert!(c.report.ok, "{tag}: {:#?}", c.report.findings);
+        assert!(c.report.findings.is_empty(), "{tag}: {:#?}", c.report.findings);
+        assert!(c.refused.is_empty(), "{tag}: {:?}", c.refused);
+        c.agrees(tag);
+    }
+    // only needed, not shipped: the server pass resolves with Kiln's own copy, and nothing is refused
+    for (tag, env) in [("admin-needed-server", server_only()), ("admin-needed-both", None)] {
+        let c = on_server(tag, &[&warden], None, |ix| if let Some(e) = &env { ix["mods"][0]["env"] = e.clone() });
+        assert!(c.report.ok && c.report.findings.is_empty(), "{tag}: {:#?}", c.report.findings);
+        assert!(c.refused.is_empty(), "{tag}: {:?}", c.refused);
+        c.agrees(tag);
+    }
+    // a readable manifest that says side "client": the install marks it not needed before Kiln.Admin's refusal
+    // (server::add::plan_one), so the placement goes ahead; the resolve findings stay as they were
+    let client_admin = kiln("kiln-admin", &[], json!({"version": v, "side": "client"}));
+    let c = on_server("admin-side-client", &[&warden, &client_admin], None, |_| {});
+    assert!(c.warned.is_empty(), "{:#?}", c.report.findings);
+    assert!(c.refused.is_empty(), "{:?}", c.refused);
+    assert_eq!(c.not_needed, ["kiln-admin"]);
+    assert_eq!(c.resolve, [(Level::Error,
+        "kilnwarden does not load on servers: dependency kiln-admin * did not load (skipped: side 'client': not loaded on a server)".to_string())]);
+    assert_eq!(c.report.findings.len(), 1, "{:#?}", c.report.findings);
+    c.agrees("admin-side-client");
+}
+
+/// A broken or mismatched copy keeps its findings exactly; the warning follows the server install, which selects and
+/// refuses the entry by the index's id and the manifest's side alone, so such a copy is warned of too.
+#[test]
+fn a_broken_or_mismatched_kiln_admin_keeps_its_errors_and_is_warned_of_too() {
+    let api = crate::profile::KILN_API;
+    let warden = server_mod("kilnwarden", json!({"kiln-admin": "*"}));
+    let broken = kiln("kiln-admin", &[], json!({"side": "server", "clients": "none", "apiVersion": "9.0"}));
+    let c = on_server("admin-broken-warn", &[&warden, &broken], None, |_| {});
+    assert_eq!(c.resolve, [
+        (Level::Error, format!("kilnwarden does not load on servers: dependency kiln-admin * did not load (failed: needs Kiln API 9.0; this Kiln provides API {api})")),
+        (Level::Warning, format!("kiln-admin does not load on servers: needs Kiln API 9.0; this Kiln provides API {api}")),
+    ]);
+    assert!(!c.report.ok);
+    assert_eq!(c.warned, [admin_warning()]);
+    c.agrees("admin-broken-warn");
+    let old = kiln("kiln-admin", &[], json!({"side": "server", "clients": "none", "version": "0.1.0"}));
+    let warden_new = server_mod("kilnwarden", json!({"kiln-admin": ">=0.2.0"}));
+    let c = on_server("admin-old-warn", &[&warden_new, &old], None, |_| {});
+    assert_eq!(c.resolve, [(Level::Error, "kilnwarden does not load on servers: needs kiln-admin >=0.2.0, found kiln-admin 0.1.0".to_string())]);
+    assert_eq!(c.warned, [admin_warning()]);
+    c.agrees("admin-old-warn");
+    // listed as kiln-admin, its manifest another mod: the install refuses it by the listed id
+    let mislabeled = kiln("kiln-admin", &[], json!({"id": "other-mod", "side": "server", "clients": "none"}));
+    let c = on_server("admin-mislabeled-warn", &[&warden, &mislabeled], None, |ix| {
+        for i in 0..2 { ix["mods"][i]["env"] = server_only().unwrap(); }
+    });
+    assert_eq!(c.resolve, [(Level::Error, "kilnwarden does not load on servers: missing dependency kiln-admin *".to_string())]);
+    assert_eq!(c.warned, [admin_warning()]);
+    c.agrees("admin-mislabeled-warn");
+}
+
+/// One warning per pack, however often it names kiln-admin: a Kiln mod and a native mod of that id (the index allows
+/// one of each kind; only the Kiln mod is Kiln.Admin), a layer and mods that need it. A Kiln mod listed twice is an
+/// index error: the pack is not read, and no server installs it.
+#[test]
+fn kiln_admin_named_more_than_once_is_warned_of_once() {
+    let admin = kiln("kiln-admin", &[], json!({"version": kilns_admin().version, "side": "server", "clients": "none"}));
+    let warden = server_mod("kilnwarden", json!({"kiln-admin": "*"}));
+    let dll = crate::pe::build_test_import_dll(&[("kernel32.dll", &["GetTickCount"])], false);
+    let native = Mod { kind: "native", id: "kiln-admin".into(), files: vec![
+        ("native.json".into(), content(json!({"id": "kiln-admin", "version": "1.0.0", "side": "server", "dlls": ["kiln_admin.dll"]}))),
+        ("kiln_admin.dll".into(), dll),
+    ] };
+    let c = on_server("admin-twice-kinds", &[&warden, &admin, &native], None, |_| {});
+    assert_eq!(c.warned, [admin_warning()]);
+    assert_eq!(c.refused.len(), 1, "{:?}", c.refused);
+    c.agrees("admin-twice-kinds");
+    // the native mod alone is not Kiln.Admin
+    let c = on_server("admin-native-only", &[&warden, &native], None, |_| {});
+    assert!(c.warned.is_empty() && c.refused.is_empty(), "{:#?} {:?}", c.warned, c.refused);
+    c.agrees("admin-native-only");
+    // a layer and two mods that need it
+    let layer = kiln("pack.test-pack", &[], json!({"dependencies": {"kiln-admin": "*"}, "loadAfter": ["kiln-admin"]}));
+    let other = server_mod("warden-addon", json!({"kiln-admin": "*", "kilnwarden": "*"}));
+    let c = on_server("admin-twice-layer", &[&warden, &other, &admin], Some(&layer), |_| {});
+    assert!(c.report.ok, "{:#?}", c.report.findings);
+    assert_eq!(c.warned, [admin_warning()]);
+    c.agrees("admin-twice-layer");
+    // listed twice: the index is refused
+    let d = tmp("admin-twice-listed");
+    let mut ix = index(&[&warden, &admin], None, json!({}));
+    let entry = ix["mods"][1].clone();
+    ix["mods"].as_array_mut().unwrap().push(entry);
+    let p = d.join("p.kilnpack");
+    whole(&p, &ix, &[&warden, &admin], None, &[]);
+    let r = check(Input::Pack(&p), &opts(&d)).unwrap();
+    std::fs::remove_dir_all(&d).ok();
+    assert!(!r.complete && r.findings.iter().any(|f| f.level == Level::Error && f.message.contains("mod kiln-admin is listed twice")), "{:#?}", r.findings);
+    assert!(r.findings.iter().all(|f| f.code != "server-install"), "{:#?}", r.findings);
 }

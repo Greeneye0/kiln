@@ -3724,17 +3724,35 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
 /// layer into the Library; the pack, what was imported, the entries for the server and the ids a server does not take.
 fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>, Vec<LibraryRef>, Vec<String>)> {
     let (zip_file, sha, _) = fetch(dirs, &req.source, req.allow_http, progress)?;
-    let takes = |k: ModKind| matches!(k, ModKind::Kiln | ModKind::Native)
-        || (k.is_engine() && k != ModKind::Xhl && crate::engine_mods::server_root(k, Path::new("")).is_some());
     let choices = req.optional.clone();
-    let wanted = |m: &PackMod| m.env().server != Need::Unsupported && m.on(&choices) && takes(m.kind);
+    let wanted = |m: &PackMod| placed_on_server(m, &choices);
     let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, progress)?;
-    let left_out: Vec<String> = r.index.mods.iter().filter(|m| m.env().server != Need::Unsupported && m.on(&choices) && !takes(m.kind)).map(|m| m.id.clone()).collect();
-    let mut refs: Vec<LibraryRef> = r.index.mods.iter().filter(|m| wanted(m)).map(PackMod::library_ref).collect();
-    if let Some(l) = &r.index.layer {
-        refs.push(LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() });
-    }
+    let left_out: Vec<String> = r.index.mods.iter().filter(|m| m.env().server != Need::Unsupported && m.on(&choices) && !server_takes(m.kind)).map(|m| m.id.clone()).collect();
+    let refs: Vec<LibraryRef> = server_entries(&r.index, &choices).into_iter().map(|(e, _)| e).collect();
     Ok((r, imported, refs, left_out))
+}
+
+/// The kinds [`server_part`] puts on a server: Kiln and native mods, and other engines' mods with a server folder
+/// (not XHL).
+fn server_takes(k: ModKind) -> bool {
+    matches!(k, ModKind::Kiln | ModKind::Native) || (k.is_engine() && k != ModKind::Xhl && crate::engine_mods::server_root(k, Path::new("")).is_some())
+}
+
+/// (0.2.0-dev.33.21) A mod of the pack that [`server_part`] puts on a server: env.server not unsupported, switched on
+/// under `choices` (empty: each mod's default), a kind a server takes.
+pub(crate) fn placed_on_server(m: &PackMod, choices: &BTreeMap<String, bool>) -> bool {
+    m.env().server != Need::Unsupported && m.on(choices) && server_takes(m.kind)
+}
+
+/// (0.2.0-dev.33.21) What [`server_part`] gives [`crate::server::manage::exact`] from the pack's index under `choices`,
+/// in its order: the [`placed_on_server`] mods, then the layer. Each comes with its folder in the pack. The pack check
+/// reads it with the default switches (modpack::check, code `server-install`).
+pub(crate) fn server_entries<'a>(ix: &'a PackIndex, choices: &BTreeMap<String, bool>) -> Vec<(LibraryRef, &'a str)> {
+    let mut out: Vec<(LibraryRef, &str)> = ix.mods.iter().filter(|m| placed_on_server(m, choices)).map(|m| (m.library_ref(), m.path.as_str())).collect();
+    if let Some(l) = &ix.layer {
+        out.push((LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() }, l.path.as_str()));
+    }
+    out
 }
 
 /// (0.2.0-dev.32.25) What [`install_server`] would change on the server (the preview): the mods that go on or are

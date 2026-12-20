@@ -461,6 +461,42 @@ pub(super) fn missing_item(r: &LibraryRef) -> ServerAddItem {
     }
 }
 
+/// (0.2.0-dev.33.21) Why [`plan_one`] turns an entry away before it looks at the server folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TurnedAway {
+    /// Servers take no mod of this kind: refused (a package for Enshrouded ModLoader is also made for the game client).
+    Kind,
+    /// Made for the game client only (its manifest's side): `client_only`, which [`super::manage::exact_plan`] lists as
+    /// not needed instead of refusing the placement.
+    ClientOnly,
+    /// Its id cannot be a folder name: refused.
+    Id,
+}
+
+/// (0.2.0-dev.33.21) [`plan_one`]'s first checks, in its order. They need only the entry and its manifest's side as the
+/// Library records it (`None` when unreadable). `None` means the entry goes on to the server folder.
+pub(crate) fn turned_away(kind: ModKind, id: &str, side: Option<Side>) -> Option<TurnedAway> {
+    if !control::server_kinds().any(|k| k == kind) {
+        Some(TurnedAway::Kind)
+    } else if side == Some(Side::Client) {
+        Some(TurnedAway::ClientOnly)
+    } else if !control::folder_ok(id) {
+        Some(TurnedAway::Id)
+    } else {
+        None
+    }
+}
+
+/// (0.2.0-dev.33.21) Whether [`plan_one`] refuses the entry as Kiln.Admin ([`super::manage::kiln_owned`]), so that
+/// [`super::manage::exact`] refuses the whole placement. The entry passes [`turned_away`], then its id, or the folder or
+/// package name it gets there (`<id>`, `<id>.kiln`), names Kiln.Admin ([`control::is_admin_mod`]). Between the two,
+/// nothing in the entry can stop a Kiln mod first: its folder is under kiln/mods, never the Enshwick loader's, and it is
+/// not another engine's mod. The pack check warns of it (modpack::check, code `server-install`).
+#[cfg_attr(not(feature = "zip"), allow(dead_code))]
+pub(crate) fn refused_as_kiln_admin(kind: ModKind, id: &str, side: Option<Side>) -> bool {
+    turned_away(kind, id, side).is_none() && control::is_admin_mod(kind, id, Path::new(id))
+}
+
 pub(super) fn plan_one(server: &Path, copies: &control::EngineCopies, r: &LibraryRef, rec: &library::ImportRecord, running: bool)
             -> Result<ServerAddItem> {
     let name = rec.name.clone().unwrap_or_else(|| r.id.clone());
@@ -470,30 +506,31 @@ pub(super) fn plan_one(server: &Path, copies: &control::EngineCopies, r: &Librar
         by_hand: false, also_replaces: Vec::new(), effects: Default::default(),
     };
     let refuse = |mut item: ServerAddItem, why: String| { item.reason = Some(why); Ok(item) };
-    if !control::server_kinds().any(|k| k == r.kind) {
-        let why = match r.kind {
-            ModKind::Dllmod => {
-                item.client_only = true;
-                "A package for Enshrouded ModLoader, which runs in the game client only: a dedicated server does not load it.".to_string()
-            }
-            ModKind::Xhl => control::root(server, r.kind).err().map(|e| e.message).unwrap_or_default(),
-            ModKind::Plugin => "Kiln plugin DLLs are not placed on servers from here.".to_string(),
-            ModKind::Emf => "EMF mods are not placed on servers from here.".to_string(),
-            k => format!("{} mods are not placed on servers.", k.as_str()),
-        };
-        return refuse(item, why);
-    }
-    if rec.side == Some(Side::Client) {
-        item.client_only = true;
-        let why = if r.kind == ModKind::Native {
-            "Made for the game client only (its native.json says side \"client\"; a DLL dropped without a native.json counts as one): a dedicated server does not run it."
-        } else {
-            "Made for the game client only: a dedicated server does not run it."
-        };
-        return refuse(item, why.into());
-    }
-    if !control::folder_ok(&r.id) {
-        return refuse(item, format!("Its id {:?} cannot be a folder name.", r.id));
+    match turned_away(r.kind, &r.id, rec.side) {
+        Some(TurnedAway::Kind) => {
+            let why = match r.kind {
+                ModKind::Dllmod => {
+                    item.client_only = true;
+                    "A package for Enshrouded ModLoader, which runs in the game client only: a dedicated server does not load it.".to_string()
+                }
+                ModKind::Xhl => control::root(server, r.kind).err().map(|e| e.message).unwrap_or_default(),
+                ModKind::Plugin => "Kiln plugin DLLs are not placed on servers from here.".to_string(),
+                ModKind::Emf => "EMF mods are not placed on servers from here.".to_string(),
+                k => format!("{} mods are not placed on servers.", k.as_str()),
+            };
+            return refuse(item, why);
+        }
+        Some(TurnedAway::ClientOnly) => {
+            item.client_only = true;
+            let why = if r.kind == ModKind::Native {
+                "Made for the game client only (its native.json says side \"client\"; a DLL dropped without a native.json counts as one): a dedicated server does not run it."
+            } else {
+                "Made for the game client only: a dedicated server does not run it."
+            };
+            return refuse(item, why.into());
+        }
+        Some(TurnedAway::Id) => return refuse(item, format!("Its id {:?} cannot be a folder name.", r.id)),
+        None => {}
     }
     let root = control::root(server, r.kind)?;
     let mut target = root.join(&r.id);

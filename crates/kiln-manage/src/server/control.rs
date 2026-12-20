@@ -777,15 +777,22 @@ fn mods_of(instance: &ServerInstance) -> Result<Vec<ServerMod>> {
 /// Kiln's own admin mod (`kiln-admin`): Kiln.Admin serves the launcher's live pages and the update ops; it comes and goes
 /// with Kiln, never on its own (0.2.0-dev.32.25: refused here too, not only on the page). `enabled`: the switch.
 pub(super) fn refuse_admin_mod(kind: ModKind, id: &str, path: &Path, switching: bool) -> Result<()> {
-    let named = |n: &str| n.eq_ignore_ascii_case(super::manage::ADMIN_ID);
-    let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if kind == ModKind::Kiln && (named(id) || named(file) || named(file.trim_end_matches(".kiln"))) {
+    if is_admin_mod(kind, id, path) {
         let what = if switching { "switched off" } else { "removed" };
         return Err(Error::new(ErrorCode::Refused, format!(
             "Kiln.Admin can't be {what}: it is part of Kiln. It runs the launcher's live pages (players, console, configs) and Kiln's updates on \
              this server, and it is installed and updated with Kiln.")));
     }
     Ok(())
+}
+
+/// (0.2.0-dev.33.21) Whether a Kiln mod is Kiln.Admin by its id or by its folder or package file name (`kiln-admin`,
+/// `kiln-admin.kiln`, any case): what [`refuse_admin_mod`] refuses. The pack check asks it through
+/// [`super::add::refused_as_kiln_admin`].
+pub(crate) fn is_admin_mod(kind: ModKind, id: &str, path: &Path) -> bool {
+    let named = |n: &str| n.eq_ignore_ascii_case(super::manage::ADMIN_ID);
+    let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    kind == ModKind::Kiln && (named(id) || named(file) || named(file.trim_end_matches(".kiln")))
 }
 
 /// `.disabled` on (enabled false) or off. Works for any folder under kiln/mods or kiln/native (an empty marker file;

@@ -44,7 +44,8 @@ pub enum Level {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
     pub level: Level,
-    /// zip | index | hash | size | missing-file | blocked | secret | resolve | code | capability | KLxxx (lint) | ...
+    /// zip | index | hash | size | missing-file | blocked | secret | resolve | server-install | code | capability |
+    /// KLxxx (lint) | ...
     pub code: String,
     pub message: String,
     #[serde(default, rename = "mod", skip_serializing_if = "Option::is_none")]
@@ -431,6 +432,7 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
         if let (Some(r), Some(root)) = (&read, root) {
             secrets(r, root, &mut out);
             resolve(ix, root, opts, &mut out)?;
+            server_install(ix, root, &mut out);
             let (conf, cat) = data_conflicts(ix, root, opts);
             for c in &conf {
                 out.add(Level::Warning, crate::lint::codes::DATA_CONFLICT, c.message(), Some(&c.later.mod_id), Some(&c.later.file));
@@ -1119,6 +1121,30 @@ fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out) -> R
         }
     }
     Ok(())
+}
+
+/// The warning for a pack whose server part brings its own Kiln.Admin ([`server_install`]).
+const ADMIN_ON_SERVER: &str = "A local dedicated server won't install this pack while it includes kiln-admin. \
+    Remove the bundled copy or exclude it from the server side. Kiln supplies its own.";
+
+/// (0.2.0-dev.33.21) A pack whose server part brings its own kiln-admin. A local dedicated server's install
+/// (`kilnctl pack server`, the launcher's server install: pack::install_server) refuses that copy as part of Kiln
+/// (server::manage::kiln_owned), and with it the whole placement (server::manage::exact). One warning per pack, never an
+/// error: the copy is still checked as a candidate ([`resolve`]), and game clients take it.
+///
+/// The install's own rules decide. pack::server_entries is server_part's selection under the default switches (the
+/// layer included), and server::add::refused_as_kiln_admin follows server::add::plan_one's order on the listed id and
+/// the manifest's side, read as the Library records it (unreadable: no side). So a copy whose manifest says side
+/// "client" is not warned of: the install leaves it out as not needed, which refuses nothing. A broken or mismatched copy
+/// that the install still selects (another API or version, another id in its manifest) is warned of, beside its
+/// unchanged findings.
+fn server_install(ix: &PackIndex, root: &Path, out: &mut Out) {
+    let side = |path: &str| crate::manifest::read_kiln(&root.join(path)).ok().map(|k| k.side);
+    let admin = pack::server_entries(ix, &BTreeMap::new()).into_iter()
+        .find(|(e, path)| crate::server::add::refused_as_kiln_admin(e.kind, &e.id, side(path)));
+    if let Some((e, _)) = admin {
+        out.add(Level::Warning, "server-install", ADMIN_ON_SERVER, Some(&e.id), None);
+    }
 }
 
 /// Kiln mods' data packs in load order (the creator's order, else the index's), the layer last.
