@@ -118,14 +118,14 @@ layer (owner pick 2026-12-18): the game's bytes never hold it, so a save and pla
 ```csharp
 CharacterBody.Set(player.Entity, new BodyShape { Height = 1.2f });        // 1.2 times as tall and as wide
 var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;          // null until the character is set up
-CharacterBody.Set(player.Entity, shape with { Width = 0.9f });            // slimmer, same height
+CharacterBody.Set(player.Entity, shape with { Camera = 1f });            // camera at the game's height
 CharacterBody.Reset(player.Entity);                                       // the game's size
 ```
 
 | Factor | Effect |
 |---|---|
-| `Height` | The drawn body's height, about its feet; also the default for any other factor left null. Drawn on every Kiln client (`visuals.body_scale`). |
-| `Width` | The drawn body's X and Z; null follows `Height` (`visuals.body_scale`). A width other than the height keeps held weapons, shields and other slot items in the hand (`visuals.body_attach`). |
+| `Height` | The drawn body's size on every axis, about its feet, with its worn gear and held items; also the default for any other factor left null. Drawn on every Kiln client (`visuals.body_scale`). |
+| `Width` | The body's X and Z; null follows `Height`. Kept, carried, saved and sent, but **not drawn** on any game build yet: the game draws each model at one scale (its largest axis), so Kiln clients draw the body, worn gear and held items at `Height` and say so once in kiln.log. On 0.2.0-dev.33.18 and .19 a width other than the height left the body as it was and moved only the held items (bug-body-scale-3319). |
 | `Labels` | The heights of the nameplate, health bar and interaction prompt over the character (`UiOffsets`); null follows `Height` (`visuals.body_labels`). |
 | `Colliders` | Server Jolt hit/push colliders (`visuals.body_colliders`) and server/client movement collider width and height (`visuals.body_step`), without writing `CurrentTransform.scale`; null follows `Height`. |
 | `Step` | Maximum step-up height over voxels and props on the server and Kiln client movement prediction (`visuals.body_step`); null follows `Height`. |

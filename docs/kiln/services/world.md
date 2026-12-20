@@ -202,8 +202,10 @@ Events.On<EntityScaleChangedEvent>(e => Log.Info(e.ToString()));
 - **What it is not.** A promise about physics. The game's own code reads this scale in more places than the drawing
   (read in the bytes, not tested: [character-editor-body.md](../../re/character-editor-body.md) R4): collider shapes
   follow its uniform part (`scale.x`) at creation and on every move, and on a client held items and slot attachments draw
-  at the holder's scale. With unequal axes the game tilts a held item out of the hand: a Kiln client keeps it in the
-  hand (`visuals.body_attach` in [visuals.md](visuals.md#body-shapes-since-020-dev3318-experimental-kilnx037)); players
+  at the holder's scale. With unequal axes the game draws the model at its largest axis (its GPU instance has one scale;
+  character-editor-body.md 3.1) while held items hang at the per-axis hands, so they sit off the drawn hand; the game also
+  tilts them: a Kiln client turns them back along the hand (`visuals.body_attach` in
+  [visuals.md](visuals.md#body-shapes-since-020-dev3318-experimental-kilnx037)), the offset stays; players
   without Kiln still see it tilted, and the server's own uses of a slot (colliders on a slot, things spawned at a hand,
   fishing, entities carried on a slot) still take the game's tilted result. `ScaleComponent`, step height and the camera
   do not follow it. A creature's uniform size is

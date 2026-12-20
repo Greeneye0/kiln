@@ -487,7 +487,7 @@
             "keen::ecs::RenderTransform.transform",
             "keen::WorldTransform.scale"
           ],
-          "at": "native/services/visuals/body_scale.cpp:141"
+          "at": "native/services/visuals/body_scale.cpp:144"
         }
       ],
       "api": [
@@ -500,8 +500,8 @@
         "KilnVisualsApi.body_shapes"
       ],
       "evidence": [
-        "native/services/visuals/body_scale.cpp:145",
-        "native/services/visuals/body_scale.cpp:248",
+        "native/services/visuals/body_scale.cpp:148",
+        "native/services/visuals/body_scale.cpp:253",
         "docs/re/character-editor-body.md:38",
         "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:484"
       ],
@@ -564,7 +564,7 @@
         "sigdb/symbols/client.d/body-attach.json:1",
         "native/services/visuals/body_attach.cpp:143",
         "native/services/visuals/body_attach.cpp:288",
-        "docs/re/character-editor-body.md:259"
+        "docs/re/character-editor-body.md:283"
       ],
       "confidence": "checked",
       "note": "body-width-attach (0.2.0-dev.33.18): observe tap with memory writes (visuals.slotAttachment.slotWorld) on the success branch after the client slot attachment step's SlotToWorld, linked only while the client program kiln_visuals_body_attach_scan (every 20 client steps; 60 while linked) finds a holder drawn with unequal scale axes (World.SetTransformScale, BodyShape Width != Height, a rider on such a mount). Static proof on six client builds (body_attach_sigdb_test.py) and host tests of the rebuilt chain (body_attach_test.cpp); not seen in a real client."
@@ -589,6 +589,7 @@
       "evidence": [
         "native/core/abi/services/kiln_body_physics.h:59",
         "native/services/visuals/body_physics.cpp:595",
+        "native/core/src/api.cpp:434-444",
         "native/services/visuals/visuals.cpp:1531",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
@@ -804,7 +805,7 @@
             "keen::ecs::Offset.localOffset",
             "keen::ecs::Offset.worldOffset"
           ],
-          "at": "native/services/visuals/body_scale_core.h:277"
+          "at": "native/services/visuals/body_scale_core.h:301"
         }
       ],
       "api": [
@@ -813,8 +814,8 @@
         "KilnVisualsApi.body_shapes"
       ],
       "evidence": [
-        "native/services/visuals/body_scale.cpp:155",
-        "native/services/visuals/body_scale_core.h:294",
+        "native/services/visuals/body_scale.cpp:158",
+        "native/services/visuals/body_scale_core.h:318",
         "docs/re/character-editor-body.md:37"
       ],
       "confidence": "checked",

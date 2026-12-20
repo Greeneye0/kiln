@@ -36,6 +36,7 @@ Evidence marks, per claim:
 | R4: camera pivot source | The camera program reads no transform scale. Pivot, offset and distance come from the per-`CameraId` profile. | read, C 0x2b8ec0; the guess is confirmed |
 | R4: `UiOffsets` readers | 14 programs read the entity's own `UiOffsets`, none writes it, none reads the template's. | read, both program catalogs |
 | R4: hand `visualEntity` scale | On the client the slot matrices carry the holder's drawn scale, so held items and every slot attachment draw at the holder's scale, times the attached entity's own `ScaleComponent` when it has one. | read, C 0xfa29b0, 0x3202b0, 0x3254f0 |
+| R4: the drawn model's scale | The GPU instance (`keen::RenderInstanceData`) carries one float scale: the largest axis of the `RenderTransform` scale (by magnitude when the axes differ). The slot matrices keep all three axes, so under unequal axes the body draws at its largest axis while held items sit at the per-axis hands. Kiln's drawn body shape is uniform since bug-body-scale-3319; a separate drawn width needs another path (3.1, 7). | read, C 0x118b60, 0x1175c0 (+0xc at 0x11790c), 0xf9d960; seen, requiredfield 33.19 |
 | R4: held items under unequal axes | `speed/SlotToWorld`'s split keeps the slot's z row and builds y from z × x, so under a holder scale with unequal axes the item's y axis (the grip line, a sword's blade) turns away from the sheared hand's: up to 30° at (1.3, 0.75, 1.3), 4.6° at (1.3, 1.2, 1.3), none when the axes are equal. The grip point (the position) is exact. Armour, hair and other skinned parts follow the shear exactly. Kiln's `visuals.body_attach` replaces the split's orientation and scale for sheared slots (3.8). | read, C 0x3254f0, 0xfa4350, 0xfa45d0; host test |
 | R4: scale under replication and prediction | Not settled statically. `CurrentTransform` replicates and carries the scale (known); the codec's scale handling and the local prediction's writes are not traced. Needs a real client. | open |
 | R5: the retarget nodes | Three `RetargetSolver` nodes in the player graph's post-process chain, chosen by two bool inputs: "new proportions" and "female". Old proportions + male has **no** retarget (the raw pose). | read, graph `21319e83-...` |
@@ -120,9 +121,32 @@ keeps drawing the game's colours (D1).
 ### 3.1 The drawn size **[read, C 27410447]**
 
 `body/RenderTransformMatrix` C 0xfa29b0 builds the world matrix from `RenderTransform` and multiplies the rotation's three
-rows by `scale +0x28`, `+0x2c` and `+0x30`. All three axes count, so a non-uniform scale draws non-uniformly (a `Width`
-separate from `Height` is possible for the drawn body). `update_animation_graph_slots_2` (C 0x3202b0) builds the 36 slot
-matrices from that scaled matrix.
+rows by `scale +0x28`, `+0x2c` and `+0x30`. `update_animation_graph_slots_2` (C 0x3202b0) builds the 36 slot matrices from
+that scaled matrix, so the slots (and everything hung on them) take all three axes.
+
+**The drawn model takes ONE scale [read, C 27410447; seen, requiredfield 0.2.0-dev.33.19] (bug-body-scale-3319).** This
+section said before that "all three axes count, so a non-uniform scale draws non-uniformly"; that is true of the slot
+matrices only. The model itself:
+- `render_equipment_models_ag2`'s worker (C 0x38e520) hands the row's `RenderTransform.transform` (its context +0x68) to
+  the render scene's set-instance-transforms (C 0xf75e0 → C 0x10ea40 → C 0x118b60, the call at C 0x38e9d3; `move_model`
+  calls it at C 0x3155db, the preview at C 0x2473a0 and C 0x2474b9). C 0x118b60 copies the whole 56-byte WorldTransform
+  into the instance (+0x38..+0x6f) and marks it dirty (C 0xf9b50, flag 2).
+- The GPU upload (the per-instance packer C 0x1175c0; copy C 0x117830..0x117851) fills the 128-byte
+  `keen::RenderInstanceData` with the position (three int32, world position >> 15) at +0, **one float scale at +0xc**
+  (C 0x11790c) and the orientation at +0x10 (C 0x11791b). Nothing else in the 128 bytes holds a scale (+0x20 colour and
+  gradient, +0x30 and +0x40 from instance +0x88 and +0x84, the slot colours at +96..+104).
+- That one scale is the largest axis when C 0xf9d960 calls the three uniform (|max − min| ≤ max(0.001 · max(|max|, |min|),
+  0.001)), else the largest magnitude; the packer also writes it back over the three lanes of its copy (C 0x117869 ..
+  0x117897).
+
+So an uneven `RenderTransform` scale draws the body, its armour and hair at the **largest axis**, while the slots keep
+the per-axis size: the held item sits at the hand of a body that is not drawn. Seen: requiredfield's `BodyShape` Height 0.8,
+Width 1.048 on 33.19 drew the body unchanged (1.048, about 5 % larger) with the sword at a 0.8-high hand beside the knee;
+`BodyShape.Uniform(0.8)` drew right. It also accounts for the 33.17 `World.SetTransformScale` reports in 3.8 better than
+the tilt alone: at (1.3, 0.75, 1.3) the body draws at 1.3 and the hand slot at 0.75 ("down by the feet"); at (1.3, 1.2,
+1.3) the body draws at 1.3 and the slot at 1.2 ("slightly low"). Kiln's `visuals.body_scale` therefore writes one scale on
+all three axes since bug-body-scale-3319 (`body_scale_core.h` `drawn_scale`): the scale the game would draw the entity at,
+times the shape's height; a `Width` is not drawn (that needs a pose-level path, section 7).
 
 ### 3.2 Colliders: they already follow the scale **[read, S 27410843, C 27410447]**
 
@@ -283,10 +307,12 @@ keep the held sword in the hand; X/Z 1.3 with Y 0.75 puts it "far lower than the
    uniform scale); then the offset's rotation (+0x18) is composed into the orientation. The item is drawn with
    `RenderTransformMatrix` again.
 
-**The body [read].** The skinned palette is in model space (uploaded by `update_animation_graph_pose_2`), and the body's
-render instances take the holder's whole `RenderTransform` (C 0x118b60; matrix by the same rows-times-scale code
-C 0xfa2710; C 0xf9d960 only asks whether the scale is uniform, for the bounds). So the hand's vertices and bone 94 are at
-v × L × E, the same matrix the slot holds: the grip point the split returns is on the drawn hand under any scale.
+**The body [read; corrected in bug-body-scale-3319].** The skinned palette is in model space (uploaded by
+`update_animation_graph_pose_2`), and the body's render instances take the holder's whole `RenderTransform` (C 0x118b60).
+This lane read that the instance is drawn with the full matrix, so that the hand's vertices sit at v × L × E like the
+slot. **Wrong:** the GPU instance carries one scale, the largest axis (3.1). Under unequal axes the drawn hand is at
+v × L × (m·R) with m the largest axis, not at the slot's v × L × E: the grip point the split returns is off the drawn hand,
+by (s − m) per axis. The tilt below is real in the slot's math, but it is the smaller error.
 
 **Where they disagree: the split.** With the holder's scale S = diag(sx, sy, sz) and the bone's unit axes a_k (rows of L),
 the slot's rows are r_k = (a_k ⊙ s) × R. The sheared hand carries the item's axis k to r_k. The split keeps z on r2 but
@@ -346,7 +372,7 @@ handle (and the item's per-axis scale) unless a real client shows the origin its
 
 | What | Path | Under unequal axes |
 |---|---|---|
-| Armour, body parts, hair, beard, headgear | skinned `RenderEquipment` instances (worker C 0x38e520, instance transform C 0x118b60) | follow the shear exactly |
+| Armour, body parts, hair, beard, headgear | skinned `RenderEquipment` instances (worker C 0x38e520, instance transform C 0x118b60) | drawn at the largest axis, uniformly (3.1; this row said "follow the shear exactly" before bug-body-scale-3319) |
 | Held weapons, shields (`ArmL`), torches and lights (`Visuals_Ring_Of_Light`), back and hip items | `slot_attachment` / `slot_attachment_init` → C 0x3254f0 → `SlotToWorld` | tilted by the split; Kiln fixes it (below) |
 | Ammunition on the bow | `slot_attachment_ammunition(_init)` → C 0x3254f0 | the same; fixed |
 | Riders and seats (`EntityAttachment`) | `client_entity_attachment` C 0x309200: the parent's whole `RenderTransform` (position, orientation, scale), then the offset rotated, not scaled (C 0x96c870) | the rider is drawn with the mount's unequal axes (the game's behaviour); its own held items then take the slot step above (fixed). The seat offset is never scaled, also with a uniform scale. |
@@ -506,7 +532,14 @@ feature turns off when its bytes change.
   fishing, `server_slot_attachment`, target points, `GetSlotTransform`) still take the game's split (3.8): a weapon's hit
   shape tilts like the old drawn item. Gameplay, not drawing; unchanged. On the client, `collider_client` and
   `animated_camera` take it too, for a `BodyShape` with `Width != Height` as well.
-- Whether a real client shows any offset of the grip point itself under unequal axes (3.8 finds none in the code).
+- Whether a real client shows any offset of the grip point itself under unequal axes: yes, it must (3.1, corrected): the
+  body draws at the largest axis and the slot at each axis. `BodyShape` no longer makes an uneven drawn scale; under
+  `World.SetTransformScale` with unequal axes the game's own drawing still puts held items at the per-axis hand, and
+  `visuals.body_attach` only turns them (open: make the drawn `RenderTransform` uniform for such holders too, then retire
+  the tap).
+- A drawn `Width` separate from the height: the game has no per-axis model scale (3.1). Candidates: a model-space scale of
+  the skinning palette (the copy into the ring buffer, models.md "How the client poses it") together with the same scale
+  on the slot matrices' bone part (C 0x92b3f0), both per entity, on the client.
 - Slot items modelled along another axis than +y under unequal axes (3.8). Weapons and tools run along +y (models.md),
   which Kiln's y-first split keeps on the hand's line. The game's split keeps z exact instead, so an item whose long axis
   is z or x (bow ammunition, back items, shields: not checked) may now lean off its slot's line by up to the angle the

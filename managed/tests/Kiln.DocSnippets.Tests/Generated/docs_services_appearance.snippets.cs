@@ -69,7 +69,7 @@ namespace DocSnippets.docs_services_appearance_4
 #line 119 "docs/kiln/services/appearance.md"
 CharacterBody.Set(player.Entity, new BodyShape { Height = 1.2f });        // 1.2 times as tall and as wide
 var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;          // null until the character is set up
-CharacterBody.Set(player.Entity, shape with { Width = 0.9f });            // slimmer, same height
+CharacterBody.Set(player.Entity, shape with { Camera = 1f });            // camera at the game's height
 CharacterBody.Reset(player.Entity);                                       // the game's size
 #line default
         }
