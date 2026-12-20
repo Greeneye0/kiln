@@ -253,10 +253,10 @@ Activation requires independent review and server proof, including ordinary pick
 world. Record the live untracked bait during successful writes. After restart verify the world id, revision, new
 process start, loaded area and absence of bait. An empty scan after mod reload alone cannot establish this.
 
-What is tameable is registry data, the creatures registry's `tameable` (read only), `tamingSteps` (live: every animal of
-the entry, at once) and `favoriteBait` (read only) fields ([registries/creatures.md](../modding/registries/creatures.md),
-[docs/re/taming.md](../../re/taming.md) 8). A mod changes how many pettings an animal takes there, never through a game
-member.
+Server mods can change `tameable`, `tamingSteps` and `favoriteBait` in the [creatures registry](../modding/registries/creatures.md).
+Changes apply to animals already in the world. Enabling taming requires a creature with the game's pet interaction
+and farm animal support. The favourite must name a bait template. The lab version of `PlaceBait` reads the animal's
+current settings on each call. See [the taming research](../../re/taming.md) for the field mappings.
 
 **Who made a step** (`taming.native_observe`). The game keeps no owner, but while a step happens its own state names the
 petting player ([docs/re/taming.md](../../re/taming.md) 9): the guest whose acceptance of the animal's offer is new
