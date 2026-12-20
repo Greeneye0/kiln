@@ -1619,39 +1619,60 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// <summary>A reload's refusal before anything unloads: the new version in one of <paramref name="directories"/> (the mod's, then
     /// its dependents', in the order of their ids in <paramref name="leaving"/>) cannot load in this process whatever else is
     /// installed, by the resolver's own checks. Before, the resolver said so after the unload, and the mod stayed unloaded. What the
-    /// unload or another mod can still change is left to the load: the dependencies on mods, and a row that one of the
-    /// <paramref name="leaving"/> mods itself holds off. A dependent that is gone from disk (<see cref="SourceGone"/>) or switched off
-    /// there (<c>.disabled</c>) refuses nothing. Null: the reload goes ahead.</summary>
+    /// unload or another mod can still change is left to the load: the dependencies on mods, a row that one of the
+    /// <paramref name="leaving"/> mods itself holds off, and for a dependent every row that another of them has or may register as it
+    /// loads (a library and the mod that uses it are updated together). A dependent that is gone from disk (<see cref="SourceGone"/>)
+    /// or switched off there (<c>.disabled</c>) refuses nothing. Null: the reload goes ahead.</summary>
     private string? NewLoadRefusal(IReadOnlyList<string> directories, IReadOnlyList<string> leaving,
         IReadOnlyDictionary<string, ModCandidate>? snapshots = null)
     {
         var env = EnvironmentFor(Hosting);
         var start = env;  // what the next start would see
         var checking = "";  // the mod whose new version is checked
+        var i = 0;  // its place: 0 the mod itself, then its dependents
         if (env.Capability is { } rows)
         {
             static Capability On(string name) => new(name, CapabilityState.Available, CapabilityReason.None, "", "");
-            // Its report goes with the mod, and the row then shows the next worst one. A session row stays refused either way:
-            // the flag holds until the process ends.
+            // The mod of this reload whose symbol fragment has this name ("sig/<id>/<Name>", or "<id>/<Name>" for one of the
+            // fragment's own features). Those rows are there only while the mod runs (kiln.hooks load_symbols, from its OnLoad).
+            // Kiln's own area, or a native mod, of that id stays.
+            string? FragmentOf(string name)
+            {
+                var at = name.StartsWith("sig/", StringComparison.Ordinal) ? 4 : 0;
+                var slash = name.IndexOf('/', at);
+                return slash > at && name[at..slash] is var id && (id == checking || leaving.Contains(id)) &&
+                    !env.HasFeature(name) && !NativeModNamed(id) ? id : null;
+            }
+            string? ReportedBy(Capability row) => row.Source is { } source && source.StartsWith("mod:", StringComparison.Ordinal) &&
+                leaving.Contains(source[4..]) ? source[4..] : null;
+            // Without what the leaving mods have there. A fragment's row goes (the registry's answer for a name it does not have), and
+            // so does a mod's own report: the row then shows the next worst one. A session row stays refused: the flag holds until
+            // the process ends.
             Capability Left(string name)
             {
-                // The symbols of its own fragment are rows only while it runs (kiln.hooks load_symbols, from its OnLoad), so no load
-                // finds them: the registry's answer for a name it does not have. Kiln's own area, or a native mod, of that id stays.
-                var own = $"sig/{checking}/";
-                if (name.StartsWith(own, StringComparison.Ordinal) && !env.HasFeature(name) && !NativeModNamed(checking)) return rows(own);
+                if (FragmentOf(name) is { } mod) return rows($"sig/{mod}/");
                 var row = rows(name);
-                return row is { State: CapabilityState.Unavailable, SessionDependent: false, Source: { } source } &&
-                    source.StartsWith("mod:", StringComparison.Ordinal) && leaving.Contains(source[4..]) ? On(name) : row;
+                return row is { State: CapabilityState.Unavailable, SessionDependent: false } && ReportedBy(row) is not null ? On(name) : row;
+            }
+            // What a dependent needs and another mod of this reload registers, or may register as it loads: a symbol of that mod's
+            // fragment, a row or a service of its own, a name nobody has registered yet (but not "<id>.<thing>", the dependent's own).
+            bool FromAnother(string name)
+            {
+                if (i == 0) return false;
+                if (FragmentOf(name) is { } mod) return mod != checking;
+                var row = rows(name);
+                return ReportedBy(row) is { } reporter ? reporter != checking
+                    : row.Reason == CapabilityReason.Unknown && !name.StartsWith(checking + ".", StringComparison.Ordinal);
             }
             // The core keeps a game build's own rows static, but for the three whose hook the first listener installs (caps.cpp
             // c_report: events.death, events.pickup, events.build.pieces). The next start checks the manifests before any listener,
-            // so it clears those. It does not help with a row only a service reports (items.moves).
+            // so it clears those. It does not help with a row only a service reports (items.moves), or one a mod registers.
             Capability AtStart(string name) => Left(name) is var row && (row.SessionDependent || row.State == CapabilityState.Pending) &&
                 env.HasFeature(name) ? On(name) : row;
-            env = env with { Capability = Left };
+            env = env with { Capability = name => FromAnother(name) ? On(name) : Left(name) };
             start = env with { Capability = AtStart };
         }
-        for (var i = 0; i < directories.Count; i++)
+        for (; i < directories.Count; i++)
         {
             var dir = directories[i];
             if (i > 0 && (SourceGone(dir, snapshots) || File.Exists(System.IO.Path.Combine(dir, ".disabled")))) continue;

@@ -302,23 +302,131 @@ public sealed class ReloadRefusalTests : ModsFixture
         Assert.Null(mods.Find("fuel-off"));
     }
 
-    // The symbols a mod ships are rows from its OnLoad until it unloads: no load of it ever finds them.
-    [Fact]
-    public void A_new_version_that_needs_a_symbol_only_its_running_version_registered_is_refused_before_the_unload()
+    // The symbols a mod ships, and the features its symbol file names, are rows from its OnLoad until it unloads: no load of it ever
+    // finds them. Nor does it find those of a mod that depends on it, which loads after it.
+    [Theory]
+    [InlineData("sig/heater/Warm")]
+    [InlineData("heater/Warm")]
+    [InlineData("sig/heater-dep/Warm")]
+    public void A_new_version_that_needs_a_symbol_only_the_unloading_mods_registered_is_refused_before_the_unload(string name)
     {
         var host = new FakeHost();
         Mod("heater", "1.0.0");
+        Mod("heater-dep", "1.0.0", dependsOn: "\"heater\": \"*\"");
         using var mods = Manager(host);
         mods.LoadAll();
-        var running = mods.Find("heater")!;
-        _rows["sig/heater/Warm"] = new("sig/heater/Warm", CapabilityState.Available, CapabilityReason.None, "", "sigdb");
-        host.OnLine = line => { if (line.StartsWith("mod heater unloaded", StringComparison.Ordinal)) _rows.Remove("sig/heater/Warm"); };
-        Mod("heater", "1.1.0", "\"sig/heater/Warm\"");
+        var before = mods.Mods.ToArray();
+        _rows[name] = new(name, CapabilityState.Available, CapabilityReason.None, "", "sigdb");
+        host.OnLine = line => { if (line.Contains(" unloaded", StringComparison.Ordinal)) _rows.Remove(name); };
+        Mod("heater", "1.1.0", $"\"{name}\"");
         var r = mods.ReloadCore("heater");
         Assert.False(r.Ok);
-        Assert.Equal("mod heater 1.1.0 not loaded: needs feature sig/heater/Warm, unavailable: no capability of this name is registered [unknown]" +
+        Assert.Equal($"mod heater 1.1.0 not loaded: needs feature {name}, unavailable: no capability of this name is registered [unknown]" +
                      Stays, r.Message);
-        StayedLoaded(mods, host, running);
+        StayedLoaded(mods, host, before);
+    }
+
+    // A library and the mod that uses it are updated together, and the user's new version names something that only the library's new
+    // version registers. The reload is not refused for it. The load checks features before it loads the first mod, so the user does
+    // not come back with this reload (as before), the reply says so, and its own reload then brings it in.
+    [Theory]
+    [InlineData("sig/lib/New", null)]
+    [InlineData("sig/lib/Fixed", "sigdb")]  // a symbol the running version ships, whose pattern only the new one has right
+    [InlineData("lib/Ready", null)]
+    [InlineData("lib.api", null)]           // a service
+    [InlineData("heat.source", null)]       // any name nobody registered yet
+    [InlineData("heat.source", "mod:lib")]
+    public void A_dependent_that_needs_what_the_librarys_new_version_registers_does_not_hold_it_up(string name, string? off)
+    {
+        var host = new FakeHost();
+        Mod("lib", "1.0.0");
+        Mod("user", "1.0.0", dependsOn: "\"lib\": \"*\"");
+        using var mods = Manager(host);
+        mods.LoadAll();
+        if (off is not null) _rows[name] = new(name, CapabilityState.Unavailable, CapabilityReason.SymbolMissing, "0 matches", off);
+        host.OnLine = line =>
+        {
+            if (line.StartsWith("mod lib unloaded", StringComparison.Ordinal)) _rows.Remove(name);
+            if (line.StartsWith("mod lib 1.1.0 loaded", StringComparison.Ordinal))
+                _rows[name] = new(name, CapabilityState.Available, CapabilityReason.None, "", off ?? "mod:lib");
+        };
+        Mod("lib", "1.1.0");
+        Mod("user", "1.1.0", $"\"{name}\"", "\"lib\": \"*\"");
+        var r = mods.ReloadCore("lib");
+        Assert.Equal("1.1.0", mods.Find("lib")!.Manifest.Version);
+        Assert.False(r.Ok);
+        Assert.Equal("reloaded lib, but not all dependents came back: user", r.Message);
+        Assert.StartsWith($"needs feature {name}, unavailable: ", Kiln.Mods.Get("user")!.Error);
+
+        r = mods.ReloadCore("user");
+        Assert.True(r.Ok, r.Message);
+        Assert.Equal("1.1.0", mods.Find("user")!.Manifest.Version);
+    }
+
+    // A row the library reported pending is refused for the rest of the process, but that is the library's doing, not its user's.
+    [Fact]
+    public void A_dependent_that_needs_a_session_row_of_the_library_does_not_hold_it_up()
+    {
+        var host = new FakeHost();
+        Mod("lib", "1.0.0");
+        Mod("user", "1.0.0", dependsOn: "\"lib\": \"*\"");
+        using var mods = Manager(host);
+        mods.LoadAll();
+        _rows["lib.ready"] = new("lib.ready", CapabilityState.Pending, CapabilityReason.Session, "no world", "mod:lib") { SessionDependent = true };
+        Mod("lib", "1.1.0");
+        Mod("user", "1.1.0", "\"lib.ready\"", "\"lib\": \"*\"");
+        var r = mods.ReloadCore("lib");
+        Assert.Equal("reloaded lib, but not all dependents came back: user", r.Message);
+        Assert.Equal("1.1.0", mods.Find("lib")!.Manifest.Version);
+    }
+
+    // The library that has the row is itself a dependent of the mod that reloads.
+    [Fact]
+    public void A_dependents_need_of_another_dependent_is_left_to_the_load()
+    {
+        var host = new FakeHost();
+        Mod("base", "1.0.0");
+        Mod("mid", "1.0.0", dependsOn: "\"base\": \"*\"");
+        Mod("top", "1.0.0", dependsOn: "\"mid\": \"*\"");
+        using var mods = Manager(host);
+        mods.LoadAll();
+        Mod("base", "1.1.0");
+        Mod("mid", "1.1.0", dependsOn: "\"base\": \"*\"");
+        Mod("top", "1.1.0", "\"sig/mid/New\"", "\"mid\": \"*\"");
+        var r = mods.ReloadCore("base");
+        Assert.Equal("reloaded base, but not all dependents came back: top", r.Message);
+        Assert.Equal(["base 1.1.0", "mid 1.1.0"], mods.Mods.Select(m => $"{m.Id} {m.Manifest.Version}"));
+    }
+
+    // What no other mod of the reload can bring still refuses it, and only that is named. The library's part would be missing at the
+    // next start too, so no restart is promised.
+    [Theory]
+    [InlineData("\"sig/user/Own\"", "needs feature sig/user/Own, unavailable: ")]
+    [InlineData("\"user/Own\"", "needs feature user/Own, unavailable: ")]
+    [InlineData("\"user.ready\"", "needs feature user.ready, unavailable: ")]
+    [InlineData("\"sig/lib/New\", \"items.fuel\"", "needs feature items.fuel, unavailable: symbol items/FuelTick: find[0]: 0 matches [symbol-missing]. It depends")]
+    [InlineData("\"sig/lib/New\", \"events.build.pieces\"", "requires events.build.pieces, which depends on the session")]
+    [InlineData("\"sig/lib/New\", \"heat.source\"", "needs feature heat.source, unavailable: switched off [faulted]. It depends")]
+    public void A_dependent_that_can_never_load_for_its_own_reasons_still_refuses_the_reload(string features, string reason)
+    {
+        var host = new FakeHost();
+        Mod("lib", "1.0.0");
+        Mod("user", "1.0.0", dependsOn: "\"lib\": \"*\"");
+        Mod("other", "1.0.0");
+        using var mods = Manager(host);
+        mods.LoadAll();
+        var before = mods.Mods.ToArray();
+        _rows["events.build.pieces"] = _rows["events.build.pieces"] with { SessionDependent = true };
+        _rows["heat.source"] = new("heat.source", CapabilityState.Unavailable, CapabilityReason.Faulted, "switched off", "mod:other");
+        Mod("lib", "1.1.0");
+        Mod("user", "1.1.0", features, "\"lib\": \"*\"");
+        var r = mods.ReloadCore("lib");
+        Assert.False(r.Ok);
+        Assert.StartsWith("mod user 1.1.0 not loaded: " + reason, r.Message);
+        Assert.EndsWith(". It depends on lib, so lib is not reloaded: the running versions stay loaded", r.Message);
+        Assert.DoesNotContain("restart", r.Message);
+        Assert.DoesNotContain("sig/lib/New", r.Message);
+        StayedLoaded(mods, host, before);
     }
 
     // A mod named like one of Kiln's own symbol areas, or like a native mod beside it: those rows stay when the mod unloads.

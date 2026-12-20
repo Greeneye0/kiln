@@ -26,12 +26,12 @@ public sealed class PackageReloadTests : ModsFixture
     }
 
     /// <summary>A package of a manifest alone (a mod without code), moved into place like a finished download.</summary>
-    private string PackData(string id, string version, string dependencies = "", string features = "")
+    private string PackData(string id, string version, string dependencies = "", string features = "", string side = "server")
     {
         var staged = Path.Combine(Root, "next.kiln");
         using (var zip = ZipFile.Open(staged, ZipArchiveMode.Create))
         using (var entry = new StreamWriter(zip.CreateEntry(Manifest.FileName).Open()))
-            entry.Write($$"""{ "id": "{{id}}", "name": "{{id}}", "version": "{{version}}", "apiVersion": "0.2", "features": [{{features}}], "dependencies": { {{dependencies}} } }""");
+            entry.Write($$"""{ "id": "{{id}}", "name": "{{id}}", "version": "{{version}}", "side": "{{side}}", "apiVersion": "0.2", "features": [{{features}}], "dependencies": { {{dependencies}} } }""");
         var path = Path.Combine(ModsDir, id + ".kiln");
         File.Move(staged, path, true);
         return path;
@@ -109,6 +109,63 @@ public sealed class PackageReloadTests : ModsFixture
         Assert.True(mods.Find("engine")?.Manifest.Version == "1.1.0", host.Dump());
         Assert.Equal(engine is null ? null : "1.2.0", mods.Find("user")?.Manifest.Version);
         Assert.Null(Kiln.Mods.Get("engine")!.Error);
+    }
+
+    // The same refused files seen again: the retry asks once more and says nothing new.
+    [Fact]
+    public void A_refused_update_that_is_tried_again_is_reported_once_and_the_retries_end()
+    {
+        while (PackageFileNotices.Pending.TryDequeue(out _)) { }
+        PackData("engine", "1.0.0", side: "both");
+        PackData("user", "1.0.0", OnEngine, side: "both");
+        var host = new FakeHost();
+        using var mods = NewManager(host, new ModManagerOptions { Side = ManifestSide.Client, HasFeature = name => name != "no.such.feature" });
+        mods.LoadAll();
+        var before = mods.Mods.ToArray();
+        Assert.Equal(2, before.Length);
+        int Said() { lock (host.Lines) return host.Lines.Count(l => l.Contains("mod user 1.1.0 not loaded", StringComparison.Ordinal)); }
+        for (var round = 0; round < 2; round++)
+        {
+            PackData("engine", "1.1.0", side: "both");
+            PackData("user", "1.1.0", OnEngine, "\"no.such.feature\"", side: "both");
+            Run(mods, () => false, max: 160, sleepMs: 5);  // both files, and the retry the second one asks for
+            Assert.Equal(2, Said());  // one for each file
+        }
+        Assert.Equal(2, PackageFileNotices.Pending.Count);
+        Assert.Equal(before, mods.Mods);
+        lock (host.Lines) host.Lines.Clear();
+        Run(mods, () => false, max: 160, sleepMs: 5);
+        Assert.Empty(host.Lines);  // nothing left to try
+        while (PackageFileNotices.Pending.TryDequeue(out _)) { }
+    }
+
+    // Both files are updated, and the user's new version needs a symbol that engine's new version ships. Seen first, the user's update
+    // waits. Then engine's goes in with it, which is what brings the symbol.
+    [Fact]
+    public void An_update_goes_in_when_a_dependents_update_needs_what_it_registers()
+    {
+        const string symbol = "sig/engine/New";
+        var there = false;
+        PackData("engine", "1.0.0");
+        PackData("user", "1.0.0", OnEngine);
+        var host = new FakeHost { Feature = _ => false };
+        using var mods = NewManager(host, new ModManagerOptions
+        {
+            Capability = name => there && name == symbol ? new(name, CapabilityState.Available, CapabilityReason.None, "", "sigdb")
+                : new(name, CapabilityState.Unavailable, CapabilityReason.Unknown, "no capability of this name is registered", ""),
+        });
+        mods.LoadAll();
+        var before = mods.Mods.ToArray();
+        host.OnLine = line => there |= line.StartsWith("mod engine 1.1.0 loaded", StringComparison.Ordinal);
+        PackData("user", "1.1.0", OnEngine, $"\"{symbol}\"");
+        Run(mods, () => Kiln.Mods.Get("user")!.Error is not null, max: 1000, sleepMs: 5);
+        Assert.Equal(before, mods.Mods);
+        PackData("engine", "1.1.0");
+        Run(mods, () => mods.Find("engine")?.Manifest.Version == "1.1.0", max: 1000, sleepMs: 5);
+        Assert.True(mods.Find("engine")?.Manifest.Version == "1.1.0", host.Dump());
+        Assert.True(host.Has("reload engine: reloaded engine, but not all dependents came back: user"), host.Dump());
+        Assert.True(mods.Reload("user", out var error), error);
+        Assert.Equal("1.1.0", mods.Find("user")!.Manifest.Version);
     }
 
     [Fact]

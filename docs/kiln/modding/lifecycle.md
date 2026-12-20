@@ -186,8 +186,11 @@ this process can never load one of them, the reload is refused and the running v
 read, an `apiVersion` or `kiln` range this Kiln is not in, or a `features` name that is off or depends on the session. The
 reply gives the reason, and says so when a restart of the game or server clears it. A missing dependency, an
 incompatible mod, and an `OnLoad` that throws are found after the unload, so they leave the mod unloaded. Fix the
-new version, then use `reload <id>` again. An update of a `.kiln` package that was refused because of a dependent package
-is tried again by itself when that dependent's package changes or is removed.
+new version, then use `reload <id>` again. A `features` name that a dependent needs and another mod of the same reload
+registers is also left to the load. The dependent then stays out, and the reply says so:
+`reloaded engine, but not all dependents came back: ui`. `reload ui` loads it once `engine` runs. An update of a `.kiln`
+package that was refused because of a dependent package is tried again by itself when that dependent's package changes or
+is removed.
 
 A dependent whose folder or package you deleted while it ran does not hold up the reload. It unloads with the others and
 stays unloaded, and the reply says so: `reloaded engine 1.1.0 with ui; extras stays unloaded: its files are gone from disk`.
