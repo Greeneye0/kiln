@@ -412,6 +412,18 @@ class InstanceKind(unittest.TestCase):
                                                    "class": {"type": "string", "required": False}})
         self.assertEqual(self.errors_of(ok), [])
 
+    def test_play_input_stands_beside_the_published_input(self):
+        """localPlayer.input: Input(key) keeps its one signature and its empty request, PlayInput takes the arguments."""
+        real = rg.load(REPO)
+        self.assertEqual(real.errors, [])
+        cs = rg.render(real, rg.read_lock(REPO))[f"{rg.GATE_CS_DIR}/LocalPlayer.gen.cs"]
+        self.assertEqual(cs.count("GateAction Input("), 1)
+        self.assertIn("    public static global::Kiln.GateAction Input(global::Kiln.GateKey key)\n"
+                      "    {\n        var a = new global::Kiln.GateArgs();\n"
+                      "        return global::Kiln.GateActions.Of(Name, key, \"input\", a);\n    }\n", cs)
+        self.assertEqual(cs.count("GateAction PlayInput("), 1)
+        self.assertIn("GateAction PlayInput(global::Kiln.GateKey key, string step, string? action = null, ", cs)
+
     def test_no_regmap_rows(self):
         t = self.tree()
         try:

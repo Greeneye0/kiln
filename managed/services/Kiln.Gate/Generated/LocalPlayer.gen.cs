@@ -43,10 +43,24 @@ public static class LocalPlayer
         if (target != null) a.Set("target", target.Value);
         return global::Kiln.GateActions.Of(Name, key, "build", a);
     }
-    /// <summary>Game input Kiln emits for a mod (kiln.client game input). Old calls are recorded here with their mod.</summary>
+    /// <summary>Plays one step of game input for the calling mod through Kiln's own input path (kiln.client.game_input plays, as Kiln.Client's GameInputPlayer Press, Hold, Release, SelectSlot and SelectAmmo): the game sees it as a key of the local player. The game decides the step at a later sample (a hold: at its release), then it is applied with the samples Kiln wrote, or refused with the reason GameInputResult gives. Old calls (GameInput repeats, holds and players) are recorded here with their mod. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction Input(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();
+        return global::Kiln.GateActions.Of(Name, key, "input", a);
+    }
+    /// <summary>Plays one step of game input for the calling mod through Kiln's own input path (kiln.client.game_input plays, as Kiln.Client's GameInputPlayer Press, Hold, Release, SelectSlot and SelectAmmo): the game sees it as a key of the local player. The game decides the step at a later sample (a hold: at its release), then it is applied with the samples Kiln wrote, or refused with the reason GameInputResult gives. Old calls (GameInput repeats, holds and players) are recorded here with their mod. The game finishes it in a later step (its result is pending first). Input(key) builds the request with no arguments.</summary>
+    public static global::Kiln.GateAction PlayInput(global::Kiln.GateKey key, string step, string? action = null, long? samples = null, double? directionX = null, double? directionY = null, long? slot = null, bool? relative = null, bool? whileUnfocused = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("step", step);
+        if (action != null) a.Set("action", action);
+        if (samples != null) a.Set("samples", samples.Value);
+        if (directionX != null) a.Set("directionX", directionX.Value);
+        if (directionY != null) a.Set("directionY", directionY.Value);
+        if (slot != null) a.Set("slot", slot.Value);
+        if (relative != null) a.Set("relative", relative.Value);
+        if (whileUnfocused != null) a.Set("whileUnfocused", whileUnfocused.Value);
         return global::Kiln.GateActions.Of(Name, key, "input", a);
     }
 }

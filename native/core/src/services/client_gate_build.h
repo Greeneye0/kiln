@@ -10,6 +10,7 @@
 
 #include "../gate_actions.h"
 #include "services/kiln_client.h"
+#include "services/kiln_client_game_input.h"
 
 namespace kiln::clientgate {
 
@@ -57,5 +58,12 @@ void client_gate_start();
 // a dedicated server: names the client-owned kinds no service of a server registers (client_gate_server.h)
 void client_gate_server_start();
 void client_gate_noted(KilnOwner owner, uint32_t action, const char* source, KilnResult rc, uint32_t request);
+// localPlayer.input (v1-gate-local, client_gate_input.h): kiln.client.game_input's plays as its binder calls them, without the
+// public table's record (client_game_input_service.cpp), and a revoked owner's open requests answered before the service
+// ends its plays without a done (client_gate_kinds.cpp)
+KilnResult game_input_play(KilnOwner owner, uint32_t flags, KilnGameInputDoneFn done, KilnHandle* out);
+KilnResult game_input_play_step(KilnHandle play, const KilnGameInputStep* step, void* user, KilnGameInputResult* out);
+KilnResult game_input_unsubscribe(KilnHandle handle);
+void client_gate_input_owner_gone(KilnOwner owner);
 
 }  // namespace kiln::clientgate

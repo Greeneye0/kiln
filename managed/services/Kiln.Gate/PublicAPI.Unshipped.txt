@@ -1,1 +1,2 @@
 #nullable enable
+[KILNX032]static Kiln.LocalPlayer.PlayInput(Kiln.GateKey key, string! step, string? action = null, long? samples = null, double? directionX = null, double? directionY = null, long? slot = null, bool? relative = null, bool? whileUnfocused = null) -> Kiln.GateAction!
