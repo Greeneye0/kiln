@@ -93,7 +93,8 @@ composed over before), never over their own result: a hold that goes takes its c
 
 **Transactions:** writes with `txn` set wait for `txn_commit` and then apply in one turn, all or nothing. A refusal refuses
 them all. A binder refusal halfway rolls back the cells already written, and the rollback leaves no trace: no journal row,
-no published value, one notice per ticket. A field can participate when its binder declares synchronous writes and rollback
+no published value, one notice per ticket, and an orphan row the batch had taken again is an orphan again, so it still
+reverts on time. A field can participate when its binder declares synchronous writes and rollback
 with `KILN_GATE_FIELD_TRANSACTIONAL` in its field descriptor (instance registry schema `"transactional": true`).
 The Gate refuses the batch before applying any member if a field lacks this capability. Individual writes can still use
 deferred binders. At most 4,096 writes per transaction and 64 open transactions per owner.

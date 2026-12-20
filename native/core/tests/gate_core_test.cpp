@@ -2052,6 +2052,72 @@ void test_taken_again() {
     }
 }
 
+// A transaction of the mod that rolls back after one of its writes took an orphan row of that mod again (its reloaded
+// instance in the grace, or a late load over a row the save restored): the rollback puts the row back as it was, an orphan,
+// so the orphan counts go back too. They stayed one short: with no other orphan, expire_orphans never looked again, the
+// row was never the mod's again, and the mod's real removal (which skips orphans) never reverted it
+void test_txn_rollback_orphan() {
+    for (const bool restored : {false, true}) {
+        const std::string how = restored ? " (a row the save restored)" : " (a reload's row)";
+        Fixture f;
+        KilnOwner mod = 0;
+        uint32_t field = 0;
+        KilnContentValue game{}, theirs{}, asked{};
+        if (restored) {
+            f.g->world_stopping(KILN_WORLD_SERVER);
+            f.g->world_started(KILN_WORLD_SERVER, 2);
+            for (uint64_t e = 1; e <= 8; ++e) f.cr.spawn(e);
+            kiln::gate::Record r;
+            r.world_kind = 0, r.field = f.cr.field(1), r.key = Creatures::key(3), r.registry = "creatureState", r.field_name = "stamina";
+            r.mod = "txo", r.generation = 1, r.base = vf(50), r.last = vf(80);
+            {
+                std::lock_guard l(f.cr.mu);
+                f.cr.ents[3].stamina = 80;  // the save holds the mod's value
+            }
+            std::string why;
+            check(f.g->restore(r, &why) == KILN_OK, "txn rollback: a restored row of a mod not loaded yet" + how);
+            f.turn();
+            mod = f.mod("txo");
+            field = 1, game = vf(50), theirs = vf(80), asked = vf(85);
+        } else {
+            KilnGateOwnerInfo info{};
+            info.size = sizeof info;
+            const double before = f.cr.get(3).stamina;
+            const KilnOwner q1 = f.core.make("mod:txo");
+            f.put(q1, 1, 3, vf(80));
+            f.turn();
+            f.g->mod_reload(ks("txo"), KILN_GATE_RELOAD_BEGIN);
+            f.core.revoke(q1);
+            f.turn();
+            mod = f.core.make("mod:txo");
+            f.g->owner_info(mod, &info);
+            f.g->mod_reload(ks("txo"), KILN_GATE_RELOAD_END);
+            field = 1, game = vf(before), theirs = vf(80), asked = vf(85);
+        }
+        check(f.g->stats(KILN_WORLD_SERVER).orphans == 1, "txn rollback: the row is an orphan of the mod" + how);
+        // the mod's transaction: the orphan's field, and another its binder refuses
+        uint64_t txn = 0, u1 = 0, u2 = 0, ut = 0;
+        f.g->txn_begin(mod, &txn);
+        KilnGateWrite x1 = wr(f.cr.field(field), Creatures::key(3), asked);
+        x1.txn = txn;
+        KilnGateWrite x2 = wr(f.cr.field(0), Creatures::key(4), vi(444));
+        x2.txn = txn;
+        f.g->write(mod, &x1, &u1);
+        f.g->write(mod, &x2, &u2);
+        f.cr.refuse_key = 4;
+        f.g->txn_commit(mod, txn, &ut);
+        f.turn();
+        f.cr.refuse_key = 0;
+        check(res(*f.g, ut).outcome == KILN_GATE_REFUSED && f.cr.get(3).stamina == theirs.f, "txn rollback: nothing of it applies" + how);
+        check(f.g->stats(KILN_WORLD_SERVER).orphans == 1, "...the row is an orphan again, and counted again" + how);
+        for (int i = 0; i < 40; ++i) f.turn();
+        check(f.g->stats(KILN_WORLD_SERVER).orphans == 0, "...the mod's live instance takes it as after any reload or late load" + how);
+        f.core.revoke(mod);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(3).stamina == game.f, "...and the mod's real removal reverts it" + how);
+    }
+}
+
 // bugs-1206: a Greeneye generation replaced by one that never calls the Gate (no hold, no write, no owner_info, no
 // mod_reload). The replacement's owner exists in the core under the same core id ("greeneye:<id>", kiln-greeneye makes it
 // before the old one is revoked); the Gate has never met it. Its ONCE stays; the mod's real removal still reverts it.
@@ -3567,6 +3633,7 @@ int main() {
     test_reload_grace();
     test_reload_twice();
     test_taken_again();
+    test_txn_rollback_orphan();
     test_quiet_replacement();
     test_txn_unexpected_pending_completion();
     test_txn();
