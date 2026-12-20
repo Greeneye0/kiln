@@ -11,6 +11,8 @@ using Xunit;
 
 namespace Kiln.BlockTests;
 
+#pragma warning disable KILNX037   // body part blocks are experimental
+
 // The mod list, kiln.content's table and kiln.worldtables' answer are process-wide: nothing else runs meanwhile.
 [CollectionDefinition("item icons", DisableParallelization = true)]
 public sealed class ItemIconCollection;
