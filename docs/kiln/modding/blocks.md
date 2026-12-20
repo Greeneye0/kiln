@@ -741,9 +741,7 @@ The server never sends the picture. A player who has the mod sees it (with `Kiln
 
 Another file of the mod's own in the same block, a model or a cue, still asks `mod`.
 
-**An icon borrowed from a mod's item** (`Like` or `Icon = "item:<name>"` that names an item of your mod or another). A player who has your mod sees what that item shows: its PNG, or the icon it has without one. A player who hasn't gets your item from the server, and what they see depends on the other item's mod:
-- It says `mod`: every player has it, and they see the PNG.
-- It says `kiln`: they see the game icon behind the PNG, even if they have that other mod. The server names the game item, because Kiln before 1.0 follows a borrowed icon only one item further.
+**An icon borrowed from a mod's item** (`Like` or `Icon = "item:<name>"` that names an item of your mod or another). A player who has your mod sees what that item shows: its PNG, or the icon it has without one. A player who hasn't gets your item from the server with the game icon behind that item's PNG, even if they have the other mod. The server names the game item: a Kiln before 0.2.0-dev.33.22 follows a borrowed icon only one item further, the game stops on an icon it can't draw, and the server can't know which PNGs a player's game draws.
 
 **Rebuilding a mod from before 1.0.** A PNG icon asked `mod` then. A mod that leaves `KilnClients` out and has no other file of its own now gets `kiln`: players are no longer asked to install it, and those without it see the other icon. `<KilnClients>mod</KilnClients>` in the project keeps it as it was. The build prints a message about it, not a warning, until you set `KilnClients` to `mod` or `kiln`. `dotnet build` shows it with `-tl:off`; its default terminal view hides it, so check `KilnClients` when you rebuild. A mod you don't rebuild stays as it is.
 

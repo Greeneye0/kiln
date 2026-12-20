@@ -1221,16 +1221,17 @@ public static unsafe class ContentSync
     {
         count = 0;
         if (!NewContent.Available) return json;
-        var here = NewContent.Definitions().Where(d => d.State != "orphaned" && d.DefinitionJson != null && d.Worlds.Contains("server")).ToList();
-        bool Goes(ContentDefinition d) => d.IsPlaceholder || d.Mod is { } mod && eligible.Contains(mod);
-        if (!here.Any(Goes)) return json;
+        // every definition, as an icon may be borrowed from one that isn't sent (orphaned, in no world, or of a mod players have themselves)
+        var all = NewContent.Definitions().Where(d => d.DefinitionJson != null).ToList();
+        bool Goes(ContentDefinition d) => d.State != "orphaned" && d.Worlds.Contains("server") && (d.IsPlaceholder || d.Mod is { } mod && eligible.Contains(mod));
+        if (!all.Any(Goes)) return json;
         if (JsonNode.Parse(json) is not JsonObject doc) return json;
         var arr = new JsonArray();
-        var bodies = here.Select(d => (Definition: d, Body: JsonNode.Parse(d.DefinitionJson!) as JsonObject)).Where(x => x.Body != null).ToList();
+        var bodies = all.Select(d => (Definition: d, Body: JsonNode.Parse(d.DefinitionJson!) as JsonObject)).Where(x => x.Body != null).ToList();
         // a PNG icon is a file on the server: clients show the icon the item has without it
         var icons = new SharedIcons();
         foreach (var (d, body) in bodies)
-            if (d.Kind == ContentKind.Items) icons.Add(d.Guid, body!, Goes(d));
+            if (d.Kind == ContentKind.Items) icons.Add(d.Guid, body!);
         foreach (var (d, body) in bodies)
         {
             if (!Goes(d)) continue;

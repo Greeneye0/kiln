@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // The icons of the item definitions a server sends (ContentSync's "@definitions"). A PNG stays where it is: its path names nothing on a player's game,
 // and nothing of it is sent. A player without the mod sees the icon the item has without the PNG: that of the item its look is like, else its base's.
-// That item can be a mod's too. A Kiln before 1.0 looks an icon up one item further and no more, and the game stops on a key its UI cache has never
-// heard of, as a mod item's own is wherever its PNG isn't served. So the icon that goes out is the one at the end of the line: a game item's, or that
-// of an item every player has from its own mod, PNG and all.
+// That item can be a mod's too. A Kiln before 0.2.0-dev.33.22 looks an icon up one item further and no more, and the game stops on a key its UI cache has never
+// heard of, as a mod item's own is wherever its PNG isn't served. So the icon that goes out is the one at the end of the line, a game item's: past
+// items that aren't sent too, and past a PNG a player has from their own copy of a mod, as the server can't know that their game serves it (on a
+// start where the game keeps its own file loading, none is).
 using System.Globalization;
 using System.Text.Json.Nodes;
 
@@ -16,11 +17,10 @@ internal sealed class SharedIcons
     private readonly Dictionary<uint, JsonObject> _byId = [];
     private readonly Dictionary<string, JsonObject> _byName = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>An item definition this server has, as kiln.content lists it. The oldest of a name has it, as there. One that isn't
-    /// <paramref name="sent"/> is the players' own, from its mod: with a PNG it's the end of the line, as their games have the file.</summary>
-    public void Add(Guid guid, JsonObject definition, bool sent)
+    /// <summary>An item definition this server has, as kiln.content lists it, sent or not, in a world or not: the oldest of a name has it,
+    /// as there.</summary>
+    public void Add(Guid guid, JsonObject definition)
     {
-        if (!sent && NewContent.IsPng(Text(definition, "icon"))) return;
         _byId.TryAdd(NewContent.IdOf(guid), definition);
         if (Text(definition, "name") is { } name) _byName.TryAdd(name, definition);
     }

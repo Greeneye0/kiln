@@ -452,8 +452,9 @@ another machine or over the internet.
   defines them as the "server sync" owner and sets them aside on leave (kiln.content A5). Their names and texts travel
   with the definitions. A PNG icon does not: the item goes out with the icon it has without the PNG, and a client that has
   the mod too keeps its own definition, with the picture. An icon taken from another mod item goes out as the game
-  item at the end of that line, because a Kiln before 1.0 looks one item further and no more. It stops earlier only at an
-  item with a PNG whose mod the players have themselves (it isn't sent). Changing only a PNG is no new
+  item at the end of that line, because a Kiln before 0.2.0-dev.33.22 looks one item further and no more. That holds for items that
+  aren't sent too, and past their PNGs: a player may have that item's mod, but the server can't know that their game
+  serves the picture (on a start where the game keeps its own file loading, none is). Changing only a PNG is no new
   content state. Code: `managed/services/Kiln.Content/SharedIcons.cs`.
 - The Impact programs a mod made at load and its clones name (a buff's `impact`, a template's `Impact.program`, a sequence's
   `SpawnImpact`) travel as `@programs` (`{guid, data}`, base64): only programs the server serves as new, never the game's.
