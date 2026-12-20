@@ -34,5 +34,9 @@
     <ProjectReference Include="../Kiln.Gate/Kiln.Gate.csproj" Private="false" />
     <!-- the owners' views of their attempts: channel kiln:taming -->
     <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />
+    <!-- NativeTaming.PlaceBait: the ground under the bait (Queries.GroundBelow) and its pickup refused (Gameplay.ProtectObject);
+         Kiln.Creatures already references both, so no new dependency enters the graph -->
+    <ProjectReference Include="../Kiln.Queries/Kiln.Queries.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Gameplay/Kiln.Gameplay.csproj" Private="false" />
   </ItemGroup>
 </Project>
