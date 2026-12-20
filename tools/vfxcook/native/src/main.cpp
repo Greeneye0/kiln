@@ -107,7 +107,7 @@ Args parse(int argc, char** argv, int from) {
     return a;
 }
 
-// kiln.mod.json + blocks/*.json + a pending folder (kiln/data/vfx/pending/<id>/*.json), as boot.cpp reads them.
+// Data, SDK bake, then pending definitions, in boot.cpp's first-definition-wins order.
 bool read_mod(const std::string& dir, const std::string& pending, ModInput* m, std::string* why) {
     const fs::path d = fs::path(dir);
     const fs::path mf = d / "kiln.mod.json";
@@ -133,6 +133,7 @@ bool read_mod(const std::string& dir, const std::string& pending, ModInput* m, s
         for (const fs::path& f : files) m->documents.emplace_back(prefix + "/" + u8(f.filename()), slurp(f));
     };
     add_folder(d / "blocks", "blocks");
+    add_folder(d / "blocks" / "generated", "blocks/generated");
     if (!pending.empty()) add_folder(fs::path(pending) / m->id, "pending");
     return true;
 }

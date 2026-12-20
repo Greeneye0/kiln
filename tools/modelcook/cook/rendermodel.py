@@ -290,7 +290,7 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
         for pi, p in enumerate(lod):
             ci = cloth_of.get(pi, 0) if li == 0 else 0
             half = materials[p["material_slot"]]["renderEffectId"] in HALF_EFFECTS
-            if half and (skin or ci or (morphs and p.get("morphs"))):
+            if half and (skin or ci or p.get("morphs")):
                 raise CookError(f"LOD {li} primitive {pi}: a transparent material draws on rigid, unskinned meshes only (no skeleton, cloth or blend shapes)")
             vb = encode_half_group(p, f"LOD {li} primitive {pi}") if half else encode_group(p, off, sc)
             sb = S.encode_stream(p["influences"], model_index) if skin else b""

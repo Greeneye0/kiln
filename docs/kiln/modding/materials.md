@@ -34,7 +34,7 @@ var steel = Blocks.Define("frost_steel", new MaterialBlock
 });
 ```
 
-**Use the data file for anything a model names.** The game lists the textures of every material once at start, before mod code runs. So a block in `blocks/*.json` is there at once, and one from C# is kept and is there from the next start: `handle.Status` says which, and a toast tells you. A mod built with Kiln.Sdk has its C# materials at the first start too: the build bakes them into `blocks/generated/<mod>.json` ([baked.md](baked.md)). Until then a model that names it doesn't draw.
+**Use a data file or an SDK bake for anything a model names.** The game lists the textures of every material once at start, before mod code runs. A block in `blocks/*.json` is there at once. Kiln.Sdk can also bake C# materials into `blocks/generated/<mod>.json` for the first start ([baked.md](baked.md)). A material first defined at runtime is kept for the next start. Check `handle.Status` or the toast. Until the material is available, a model that names it doesn't draw.
 
 A mod with a material needs `"clients": "mod"`: every player has to have the textures. `kiln lint` says so (KL211).
 
@@ -86,14 +86,14 @@ In a model step of `assets/cook.json`, `material` and `materialMap` take a block
 { "op": "model", "gltf": "src/frost_sword.gltf", "guid": "<a fixed GUID>", "mode": "new", "name": "frost_sword", "stem": "frost_sword",
   "materialMap": { "blade": "frost_steel", "grip": "frost_grip" } }
 ```
-Rigid and skinned models work the same way. The model needs no `base`. The step reads the block for its flags, so changing the block's `kind` means cooking again; `modelcook.py recipe --check` notices.
+The model needs no `base`. The step looks for a name in `blocks/*.json` first, then in the SDK's `blocks/generated/*.json`, just as the game does at startup. For a C# material, run the recipe against the mod folder that contains the bake. A definition saved at runtime for the next start cannot supply a model step. Changing a block's `kind` can change both the flags and the vertex format, so cook again when `modelcook.py recipe --check` reports a change. Transparent materials require a rigid model.
 
 ### From a glTF's own materials
 `"materials": "gltf"` makes a block of every glTF material the step doesn't otherwise map:
 ```json
 { "op": "model", "gltf": "src/ember_sword.gltf", "guid": "<a fixed GUID>", "mode": "new", "stem": "ember_sword", "materials": "gltf" }
 ```
-It writes `blocks/<stem>.materials.json`, with blocks named `<stem>.<glTF material>`, and any PNGs embedded in the glTF to `<out>/materials/<stem>/`. A PNG beside the glTF stays where it is, and has to be inside the mod. Copy a block into your own file and name it in `materialMap` when you want to change it.
+It writes `blocks/<stem>.materials.json`, with blocks named `<stem>.<glTF material>`, and any PNGs embedded in the glTF to `<out>/materials/<stem>/`. A PNG beside the glTF stays where it is, and has to be inside the mod. Files in `blocks/` are read in filename order and the first definition of a name wins. To change a block, copy it into your own file under a distinct name and use that name in `materialMap`.
 
 That blocks file is the one thing a model's cook writes outside `assets/cooked`. It is made from your glTF alone (no game data), so it is the same bytes on a server and in every player's game, and a cook only writes it when it differs. Ship it with the mod (cook before you pack): then a cook changes nothing of your mod on any machine ([models.md](models.md), "What a cook writes").
 
@@ -202,10 +202,10 @@ The data pass currently starts only when some loaded mod has a `blocks/` folder 
 ## Limits
 | What | Room | Over it |
 |---|---|---|
-| Materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | The whole mod is refused, by name |
+| Pbr materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | The whole mod is refused, by name |
 | Streamed textures | 16,384 slots, and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
 
-In the log: `vfx: built 4 Kiln material(s): materials 3471+4 of 4096, streamed textures 14169+12 of 16383`, and `vfx: <mod>: over the game's limits, ...` for a refusal. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
+For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 16383` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
 
 **Walls, floors and terrain aren't materials like these.** They are slots in tables of their own, drawn by other shaders (`docs/re/building.md`). A `MaterialBlock` draws on models: items, props, creatures.
 

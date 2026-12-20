@@ -38,7 +38,7 @@ def _material_entry(k, t, guid, base_materials, own=None):
         except MB.MaterialError as e:
             raise StepError(str(e)) from e
         if got is None:
-            raise StepError(f"material {guid!r} is neither a GUID nor a block in this mod's blocks/*.json \"materials\"")
+            raise StepError(f"material {guid!r} is neither a GUID nor a block in the \"materials\" section of this mod's blocks/*.json or blocks/generated/*.json")
         return got
     guid = _norm_guid(guid)
     for m in base_materials:

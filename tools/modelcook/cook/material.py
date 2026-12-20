@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Materials of a model step. A model draws with a game material by GUID, with a MaterialBlock of the mod by name (the "materials" section of
-blocks/*.json, docs/kiln/modding/materials.md), or with blocks made here from the glTF's own materials (`"materials": "gltf"`).
+blocks/*.json or blocks/generated/*.json, docs/kiln/modding/materials.md), or with blocks made here from the glTF's own materials (`"materials": "gltf"`).
 
 kiln.vfx builds the blocks at boot from the same JSON. A model only needs a block's GUID and the flags that pick its pipeline, so they are worked out
 here; tools/modelcook/tests holds this table to the builder's.
@@ -104,15 +104,26 @@ def mod_id(doc, mod_dir):
     return json.loads(_relaxed(manifest.read_text()))["id"]
 
 
-def read_blocks(mod_dir):
-    """Every material block of a mod's blocks/*.json: {name: (block, file)}."""
+def block_files(mod_dir, gltf_files=()):
+    """Match kiln.vfx read_mod: authored data first, then the SDK bake, sorted within each folder."""
+    root = Path(mod_dir) / "blocks"
+    yield from sorted(set(root.glob("*.json")).union(gltf_files), key=lambda f: f.name)
+    yield from sorted((root / "generated").glob("*.json"), key=lambda f: f.name)
+
+
+def read_blocks(mod_dir, gltf_blocks=None):
+    """Every material block of a mod: {name: (block, file)}. The first definition wins at boot."""
     blocks = {}
-    for f in sorted((Path(mod_dir) / "blocks").glob("*.json")):
-        try:
-            doc = json.loads(_relaxed(f.read_text()))
-        except ValueError as e:
-            raise MaterialError(f"{f}: {e}") from e
-        for name, block in (doc.get("materials") or {}).items():
+    gltf_blocks = gltf_blocks or {}
+    for f in block_files(mod_dir, gltf_blocks):
+        materials = gltf_blocks.get(f)
+        if materials is None:
+            try:
+                doc = json.loads(_relaxed(f.read_text()))
+            except ValueError as e:
+                raise MaterialError(f"{f}: {e}") from e
+            materials = doc.get("materials") or {}
+        for name, block in materials.items():
             blocks.setdefault(name, (block, f))
     return blocks
 

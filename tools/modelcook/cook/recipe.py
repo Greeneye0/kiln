@@ -263,7 +263,15 @@ def needs_cook(path, given=None):
         # a server's cook of 0.2.0-dev.26: it marked the models' entries in assets.json, which made the server's copy another mod than the
         # players'. This cook takes the marks out
         return True
-    for src, h in r.get("sources", {}).items():
+    # A new file can take precedence over a previous block and change the vertex format
+    # even if every recorded source still matches. A glTF's own blocks are outputs.
+    sources = r.get("sources", {})
+    made = r.get("materialOutputs", {})
+    if any(f not in sources and f not in made for f in _material_files(doc, p)):
+        return True
+    if any(not CP.matches(p.parent / f, h) for f, h in made.items()):
+        return True
+    for src, h in sources.items():
         f = p.parent / src
         if not f.exists() or S.sha256(f.read_bytes()) != h:
             return True
@@ -385,30 +393,34 @@ def own_material_guids(path):
 
 def _names_blocks(st):
     """Whether a step may name MaterialBlocks."""
+    if st.get("materials") == "gltf":
+        return True
     values = [st.get("material")] + list(st.get("materialMap", {}).values())
     return any(isinstance(v, str) and not v.startswith("@") and not MB.GUID.match(v) for v in values)
+
+
+def _material_files(doc, path):
+    if path is None or not any(st["op"] == "worn" or (st["op"] == "model" and _names_blocks(st)) for _, st in own_steps(doc)):
+        return []
+    base = Path(path).resolve().parent
+    return [os.path.relpath(f, base) for f in MB.block_files(_mod_dir(path))]
 
 
 def sources_of(doc, path=None):
     """The files a cook of this recipe's own steps reads, relative to the recipe: a change in one means a new cook."""
     out = set(doc.get("blocksSources", []))
+    out.update(_material_files(doc, path))
     for _, st in own_steps(doc):
         if st.get("op") == "worn" and path is not None:
             mod_dir = _mod_dir(path)
             base = Path(path).resolve().parent
             for f in [st["model"], *st.get("lods", [])]:
                 out.add(os.path.relpath(mod_dir / f, base))
-            for f in sorted((mod_dir / "blocks").glob("*.json")):
-                out.add(os.path.relpath(f, base))  # the look's fields and its materials
             continue
         if st.get("op") != "model":
             continue
         out.add(st["gltf"])
         out.update(st.get("lods", []))
-        if path is not None and _names_blocks(st):
-            base = Path(path).resolve().parent
-            for f in sorted((_mod_dir(path) / "blocks").glob("*.json")):
-                out.add(os.path.relpath(f, base))
         sk = _skeleton_step(doc, st.get("skeleton"))
         if sk:
             out.add(sk["gltf"])
@@ -491,11 +503,20 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         raise RecipeError(str(error)) from error
     if body_specs:
         _checked(p, CP.npc_manifest)
-    own = None
+    # Resolve the files boot will see, including blocks written by a later step. A different
+    # winner for the same name can switch the mesh between Pbr and Grid.
+    steps = [(i, W.as_model_step(st, base_dir.resolve(), mod_dir) if st["op"] == "worn" else st) for i, st in own_steps(doc)]
+    gltf_files, gltf_maps = {}, {}
     mod_files = {}  # what goes in the mod's folder rather than beside the recipe: blocks made from a glTF, and PNGs that were embedded in it
-    for i, st in own_steps(doc):
-        if st["op"] == "worn":
-            st = W.as_model_step(st, base_dir.resolve(), mod_dir)
+    for i, st in steps:
+        if st["op"] == "model" and st.get("materials") == "gltf":
+            stem = st.get("stem") or st.get("name") or Path(st["gltf"]).stem
+            names, blocks, made, warnings = S.gltf_blocks(str(base_dir / st["gltf"]), mod_dir, stem, Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix())
+            gltf_files[mod_dir / "blocks" / f"{stem}.materials.json"] = blocks
+            gltf_maps[i] = names, warnings
+            mod_files.update(made)
+    own = None
+    for i, st in steps:
         op = st["op"]
         try:
             deferred = AB.body_step(p, st, body_specs) if AB is not None else False
@@ -515,19 +536,15 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
             mm = {n: _resolve(g, inputs) for n, g in st.get("materialMap", {}).items()}
             material = _resolve(st.get("material"), inputs)
             from_gltf = []
-            if st.get("materials") == "gltf" or _names_blocks(st):
-                if own is None:
-                    try:
-                        own = {"mod": MB.mod_id(doc, mod_dir), "blocks": MB.read_blocks(mod_dir)}
-                    except MB.MaterialError as e:
-                        raise RecipeError(f"step {i} (model): {e}") from e
-            if st.get("materials") == "gltf":
-                stem = st.get("stem") or st.get("name") or Path(st["gltf"]).stem
-                names, blocks, made, from_gltf = S.gltf_blocks(gl[0], mod_dir, stem, Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix())
+            if _names_blocks(st) and own is None:
+                try:
+                    own = {"mod": MB.mod_id(doc, mod_dir), "blocks": MB.read_blocks(mod_dir, gltf_files)}
+                except MB.MaterialError as e:
+                    raise RecipeError(f"step {i} (model): {e}") from e
+            if i in gltf_maps:
+                names, from_gltf = gltf_maps[i]
                 for key, name in names.items():
                     mm.setdefault(key, name)
-                own["blocks"] = {**own["blocks"], **{n: (b, f"blocks/{stem}.materials.json") for n, b in blocks.items()}}
-                mod_files.update(made)
             if server and op in CLIENT_ONLY_OPS:
                 # no model is made here, and its entries in assets.json are still the ones a client's cook writes: the manifest is one file for both sides
                 stem = _stem_of(st)
@@ -636,6 +653,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
                          **({"legacyMarks": True} if legacy and marked else {})),
         "steps": reports,
     }
+    if own_files:
+        report["materialOutputs"] = {os.path.relpath(f, base_dir.resolve()): S.sha256(data) for f, data in own_files.items()}
     if turned_on:
         report["features"] = sorted(turned_on)
         warning = FT.warning(turned_on)

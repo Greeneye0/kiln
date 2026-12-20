@@ -1323,12 +1323,13 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         const kvb::Capacity& cap = r.capacity;
         if (!r.materials.empty()) {
             const auto replacing = static_cast<unsigned>(std::count_if(r.materials.begin(), r.materials.end(), [](const kvb::BuiltMaterialBlock& m) { return m.replaces; }));
-            KV_I("vfx: built %u Kiln material(s): materials %u+%u of %u, streamed textures %u+%u of %u", r.used_materials, g_game.materials, r.used_materials, cap.materials,
+            KV_I("vfx: built %u Kiln material(s): Pbr %u+%u of %u, Grid %u (shared pool of %u), streamed textures %u+%u of %u",
+                 static_cast<unsigned>(r.materials.size()), g_game.materials, r.used_materials, cap.materials, r.used_grid_materials, cap.grid_materials,
                  g_game.streamed_textures, r.used_streamed_textures, cap.streamed_textures);
             if (replacing) KV_I("vfx: %u material(s) of mods draw in place of the game's own (\"replaces\")", replacing);
             if (!r.surface_module.empty())
-                KV_I("vfx: %u transparent material(s) of mods have their shaders verified and linked (%u distinct, %llu bytes); the game's grid pass "
-                     "doesn't run them in this build, so they draw its grid in their tints",
+                KV_I("vfx: verified and linked shaders for %u transparent material(s) (%u distinct, %llu bytes). "
+                     "See vfx.surface_transparent for Grid pipeline availability",
                      r.surface.cases, r.surface.hooks, static_cast<unsigned long long>(r.surface_module.size()));
         }
         if (r.blocks.empty()) return;

@@ -240,6 +240,24 @@ class Transparent(Base):
         with self.assertRaisesRegex(steps.StepError, "can't replace"):
             recipe.run(p, self.kfc, TYPES)
 
+    def test_a_grid_primitive_with_morph_targets_is_not_silently_flattened(self):
+        p = self.mod("morph", [dict(self.STEP, material="veil")], {"veil": self.VEIL})
+        doc = doc_for({"name": "pane"})
+        doc["meshes"][0]["primitives"][0]["targets"] = [{"POSITION": 0}]
+        (p.parent / self.STEP["gltf"]).write_text(json.dumps(doc))
+        with self.assertRaisesRegex(RM.CookError, "blend shapes"):
+            recipe.run(p, self.kfc, TYPES)
+
+    def test_an_added_grid_definition_invalidates_a_cached_pbr_mesh(self):
+        p = self.mod("new-grid", [dict(self.STEP, material="veil")], {"veil": {}})
+        self.run_recipe(p)
+        self.assertFalse(recipe.needs_cook(p))
+        # Boot reads a.json before m.json. No previously recorded file changed.
+        (p.parent.parent / "blocks/a.json").write_text(json.dumps({"materials": {"veil": self.VEIL}}))
+        self.assertTrue(recipe.needs_cook(p))
+        self.run_recipe(p)
+        self.assertEqual({ms["vertexFormat"] for ms in self.model_of(p, "s")["meshes"]}, {"P"})
+
     def test_a_grid_id_must_belong_to_one_block_even_when_only_one_is_drawn(self):
         for i, other in enumerate(({}, self.VEIL)):
             blocks = {"pane": other, "veil": dict(self.VEIL, was="pane")}
@@ -315,6 +333,34 @@ class FromGltf(Base):
         p = self.mod("b", [dict(self.STEP, materialMap={"grip": "@mat"})])
         self.run_recipe(p)
         self.assertEqual([m["material"] for m in self.model_of(p, "ember")["materials"]], [block_guid("ember.blade"), GAME_MATERIAL])
+
+    def test_gltf_blocks_follow_boot_order_without_invalidating_their_own_cook(self):
+        p = self.mod("mixed", [self.STEP])
+        self.run_recipe(p)
+        self.assertFalse(recipe.needs_cook(p))
+        # A file before ember.materials.json changes the block that boot serves.
+        first = p.parent.parent / "blocks/a.json"
+        first.write_text(json.dumps({"materials": {"ember.blade": Transparent.VEIL}}))
+        self.assertTrue(recipe.needs_cook(p))
+        self.run_recipe(p)
+        got = {m["material"]: m["renderEffectId"] for m in self.model_of(p, "ember")["materials"]}
+        self.assertEqual(got, {block_guid("ember.blade"): "Grid", block_guid("ember.grip"): "Pbr"})
+        self.assertFalse(recipe.needs_cook(p))
+        first.unlink()
+        self.assertTrue(recipe.needs_cook(p))
+        self.run_recipe(p)
+        self.assertFalse(recipe.needs_cook(p))
+        (first.parent / "ember.materials.json").unlink()
+        self.assertTrue(recipe.needs_cook(p))
+
+    def test_a_later_gltf_step_can_supply_the_first_steps_material(self):
+        p = self.mod("later", [dict(ByName.STEP, material="ember.blade"), self.STEP])
+        baked = p.parent.parent / "blocks/generated/mat-mod.json"
+        baked.parent.mkdir(parents=True)
+        baked.write_text(json.dumps({"materials": {"ember.blade": Transparent.VEIL}}))
+        self.run_recipe(p)
+        self.assertEqual({m["renderEffectId"] for m in self.model_of(p, "s")["materials"]}, {"Pbr"})
+        self.assertFalse(recipe.needs_cook(p))
 
     def test_a_cook_twice_is_the_same_and_not_its_own_source(self):
         p = self.mod("c", [self.STEP])
@@ -505,6 +551,33 @@ class AgainstTheBuilder(Base):
         self.assertEqual((model[block_guid("veil")]["renderEffectId"], model[block_guid("veil")]["materialFlags"]), ("Grid", []))
         self.assertNotIn("effect", built["steel"])
         self.assertEqual(model[block_guid("steel")]["renderEffectId"], "Pbr")
+
+    def test_sdk_materials_follow_boot_precedence_and_invalidate_the_pair(self):
+        p = self.mod("baked", [dict(ByName.STEP, materialMap={"blade": "veil", "grip": "steel"})], {"steel": {}})
+        root = p.parent.parent
+        baked = root / "blocks/generated/mat-mod.json"
+        baked.parent.mkdir()
+        baked.write_text(json.dumps({"format": 1, "materials": {"veil": dict(Transparent.VEIL, was="pane"), "steel": Transparent.VEIL}}))
+        report = self.cook(root)
+        built = {m["name"]: m for m in report["materials"]}
+        self.assertEqual(set(built), {"veil", "steel"})
+        self.assertNotIn("effect", built["steel"])  # the data file wins
+        self.assertEqual((built["veil"]["effect"], built["veil"]["guid"]), ("Grid", block_guid("pane")))
+        self.assertFalse(built["veil"]["hook"])  # missing file keeps the tinted material
+        self.assertTrue(any("shaders/veil.spv" in w for w in report["warnings"]))
+        self.run_recipe(p)
+        d = self.model_of(p, "s")
+        self.assertEqual({m["material"]: m["renderEffectId"] for m in d["materials"]}, {block_guid("pane"): "Grid", block_guid("steel"): "Pbr"})
+        self.assertEqual({ms["vertexStride"] for ms in d["meshes"]}, {8, 24})
+        self.assertFalse(recipe.needs_cook(p))
+        baked.write_text(json.dumps({"format": 1, "materials": {"veil": {"was": "pane"}}}))
+        self.assertTrue(recipe.needs_cook(p))
+        self.run_recipe(p)
+        self.assertEqual({ms["vertexStride"] for ms in self.model_of(p, "s")["meshes"]}, {24})
+        baked.unlink()
+        self.assertTrue(recipe.needs_cook(p))
+        with self.assertRaisesRegex(steps.StepError, "'veil' is neither.*blocks/generated"):
+            recipe.run(p, self.kfc, TYPES)
 
     def test_blocks_made_from_a_gltf_build(self):
         p = self.mod("made", [FromGltf.STEP])
