@@ -473,6 +473,7 @@ internal static partial class KilnApis
         "M:Kiln.Crops.All(System.Nullable{Kiln.WorldPosition},System.Double)", // Crops.All(WorldPosition?, double): via CropReads.Ready(string)
         "M:Kiln.Crops.IsPlanted(Kiln.EntityId)", // Crops.IsPlanted(EntityId): via Crops.Of(EntityId)
         "M:Kiln.Crops.Of(Kiln.EntityId)", // Crops.Of(EntityId): via CropReads.Ready(string)
+        "M:Kiln.DamageBlock.MaxHealthShareFor(Kiln.EntityId)", // DamageBlock.MaxHealthShareFor(EntityId): via MaxHealthShares.For(DamageBlock, EntityId)
         "M:Kiln.Decisions.LabDecide(Kiln.EntityId,System.Nullable{System.Boolean})", // Decisions.LabDecide(EntityId, bool?): via DecisionBroker.LabDecide(EntityId, bool?, out int)
         "M:Kiln.Decisions.ReevaluatePickup(Kiln.EntityId,Kiln.EntityId)", // Decisions.ReevaluatePickup(EntityId, EntityId): Services.RequireTickThread
         "M:Kiln.Dialogues.ApplyOption(Kiln.EntityId,Kiln.EntityId,System.String,System.String,System.Int32)", // Dialogues.ApplyOption(EntityId, EntityId, string, string, int): Game.AssertTickThread
