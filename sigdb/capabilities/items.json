@@ -231,8 +231,8 @@
           ],
           "literals": [
             "native/services/items/stations.cpp:619 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
-            "native/services/items/engine.cpp:1570 tx accessor words w[1] items, w[2] balancing",
-            "native/services/items/engine.cpp:1573 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
+            "native/services/items/engine.cpp:1572-1587 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1575-1587 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
             "native/services/items/stations.cpp:1024 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:1068 player permission bit 2 CanAccessInventories",
             "native/services/items/stations.cpp:6093 blueprint frame: return slot at ctx-0x58, transaction within 0x8000 of ctx"
@@ -688,8 +688,8 @@
           ],
           "literals": [
             "native/services/items/stations.cpp:619 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
-            "native/services/items/engine.cpp:1570 tx accessor words w[1] items, w[2] balancing",
-            "native/services/items/engine.cpp:1573 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
+            "native/services/items/engine.cpp:1572-1587 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1575-1587 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
             "native/services/items/stations.cpp:1024 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:1068 player permission bit 2 CanAccessInventories",
             "native/services/items/stations.cpp:6915 RespecPaid within 0x21a of the payer"
@@ -845,8 +845,8 @@
           ],
           "literals": [
             "native/services/items/stations.cpp:619 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
-            "native/services/items/engine.cpp:1570 tx accessor words w[1] items, w[2] balancing",
-            "native/services/items/engine.cpp:1573 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
+            "native/services/items/engine.cpp:1572-1587 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1575-1587 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
             "native/services/items/stations.cpp:1024 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:1068 player permission bit 2 CanAccessInventories"
           ],
@@ -2600,7 +2600,7 @@
             "native/services/items/stations.cpp:5444 InteractionLock mask +0x18 bit 0 Consume",
             "native/services/items/stations.cpp:1024 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:1068 player permission bit 2 CanAccessInventories",
-            "native/services/items/engine.cpp:2041 access_from_tx_reads fixed accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
+            "native/services/items/engine.cpp:2043-2053 access_from_tx_reads fixed accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
           ],
           "at": "native/services/items/stations.cpp:5360-5456"
         },
@@ -3963,8 +3963,8 @@
           ],
           "literals": [
             "native/services/items/stations.cpp:619 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
-            "native/services/items/engine.cpp:1570 tx accessor words w[1] items, w[2] balancing",
-            "native/services/items/engine.cpp:1573 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
+            "native/services/items/engine.cpp:1572-1587 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1575-1587 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
           ],
           "at": "native/services/items/stations.cpp:6584-6595"
         }
@@ -4518,8 +4518,8 @@
           ],
           "literals": [
             "native/services/items/stations.cpp:619 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
-            "native/services/items/engine.cpp:1570 tx accessor words w[1] items, w[2] balancing",
-            "native/services/items/engine.cpp:1573 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
+            "native/services/items/engine.cpp:1572-1587 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1575-1587 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
           ],
           "at": "native/services/items/stations.cpp:1393-1577"
         }
