@@ -43,7 +43,7 @@ The world save holds **no** per-player progress (`docs/re/quests.md` section 4 s
 | Your mod's data | your choice: `CharacterData` or `CharacterData.Carried` | your choice |
 | Character-owned entity records (`OwnedEntityRecords`) | this world, this character | no |
 | Your mod's data on one item in the character's inventory (`InstanceData`, `Persist.World`) | this world's record of the character (`character-instances/<key>/<mod>`) | **no**: the item's data stays with this world |
-| The same with `Persist.Carried` | (would be `CharacterData.Carried`) | always unavailable (`policy`) |
+| The same with `Persist.Carried` | (would be a companion file next to the character) | unavailable (`policy`) until delivery exists; `InstanceData.CarriedStatus` says why per player |
 | `WorldData`, `PlayerData`, `EntityData` | this world | no. `EntityData` on a player entity is `PlayerData`: per Steam id, not per character |
 
 So one character on two worlds has separate quests and the same talents, and two characters on one world have separate everything.
@@ -98,7 +98,11 @@ follows the item, and an item in a player's inventory belongs to the character:
   stays away. An item trashed while the player is still in game is dropped (`Destroyed`).
 - **In `Carried`** (data that travels to other worlds with the character): not available yet.
   `InstanceData.Key(name, new() { Persist = Persist.Carried })` throws `KilnUnavailableException("saves.instance_data.carried")`:
-  `Persist.World` keeps the value on this world's save, the item in a player's inventory included.
+  `Persist.World` keeps the value on this world's save, the item in a player's inventory included. What is built for it
+  (since 1.0.0): kiln.items pairs each saved record of the character with the item entity it came from at a capture, and
+  each rebuilt item entity with its record at a join (`items.storage.carried`); the store keeps each value's scope; the
+  snapshot, its visit rules and the pairing are tested without a game. The delivery to the player's Kiln is not built.
+  [saves.md](saves.md#carried-values-persistcarried) has the rules.
 - A character without an id on this build (account-only key) keeps its items' data for the session only.
 
 What a real client must still confirm (the guided client checks in `mods/tests/instances-test/ClientChecks.cs`; none

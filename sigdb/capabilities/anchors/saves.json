@@ -4,7 +4,8 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/saves.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "managed/services/Kiln.Saves/InstanceCapabilities.cs:103-112": "internal static void ReportCarried",
-    "managed/services/Kiln.Saves/InstanceData.cs:118-121": "internal const string CarriedCapability",
+    "managed/services/Kiln.Saves/InstanceData.cs:124-127": "internal const string CarriedCapability",
+    "managed/services/Kiln.Saves/InstanceData.cs:132": "internal static bool CarriedOpen",
     "managed/services/Kiln.Saves/PlayerStorageNative.cs:24-42": "internal static bool",
     "managed/services/Kiln.Saves/PlayerStorageNative.cs:327": "var code = _table->Restore",
     "managed/services/Kiln.Saves/PlayerStorageStore.cs:64-75": "SavesRuntime.Log(LogLevel.Error",

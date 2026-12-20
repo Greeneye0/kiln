@@ -200,9 +200,9 @@ internal sealed partial class InstanceStore
     }
 
     /// <summary>Why a Build restore of these values would give an id a live item already carries; null when it would not.</summary>
-    private string? UidTakenBy(IReadOnlyList<(string Mod, string Key, string? Json, bool Session)> values, ItemInstanceRef source)
+    private string? UidTakenBy(IReadOnlyList<(string Mod, string Key, string? Json, bool Session, bool Carried)> values, ItemInstanceRef source)
     {
-        foreach (var (mod, key, json, _) in values)
+        foreach (var (mod, key, json, _, _) in values)
             if (mod == UidOwner && key == UidKeyName && TryReadUid(json, out var id) && LiveWithUid(id) is { } other && other.Ref.Entity != source.Entity)
                 return $"the item's id is already on another item ({other.Ref})";
         return null;

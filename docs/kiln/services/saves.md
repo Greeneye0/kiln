@@ -352,7 +352,8 @@ a rejoin only if the player's link tree comes back the same; that is not proven 
       "state": "live",        // live (on its item at the save), waiting, aside
       "why": "<reason>", "missed": 0, "since": 3011, "gone": true,
       "alt": [ [2147483649, 10], [3010, 11] ],   // a player's: its slot at the other states the client may come back as (-1 not there, -3 not known, -2 the same from a Kiln before 0.2.0-dev.32.18; a state with no witness: its list was not read)
-      "keys": { "<key>": <the value as JSON> } } ] } ] }
+      "keys": { "<key>": <the value as JSON> },
+      "carried": [ "<key>", ... ] } ] } ] }   // since 1.0.0: the keys whose value is Persist.Carried (omitted: all World)
 ```
 A witness is the holder's whole list of item entities at that save (also those without data). Each mod's bundle carries
 the holders and records of that mod; a reader joins records with the same id, slot, fields and `seen`. A witness written
@@ -541,6 +542,43 @@ server), and the client's file changes only when the server sends the character 
 - **A mod's unload:** its live objects are written out as JSON and every reference to its types goes (keys included);
   a reload of the same mod id declares its keys again and reads the same data.
 - **Hosted worlds:** the instance data closes and opens with the world, as the rest of the mod data.
+
+### Carried values (`Persist.Carried`)
+Not available in this release: declaring a Carried key throws, and using one is refused, both with
+`saves.instance_data.carried` (`policy`). `InstanceData.CarriedStatus(player)` (since 1.0.0) returns a
+`CarriedItemStatus` (never-null `DisplayName` and `Reason`, `CanTravel`, `Pending`, `Revision`, `ParkedCount`); in this
+release `CanTravel` is false for every player with the reason. What exists since 1.0.0, so that delivery can be added
+without changing a saved byte:
+- **Scope per value.** Each value keeps its scope with it: a record's `"carried"` list names the keys whose value is
+  Carried; a record without one (every record written before) is World. The scope follows the value through saves,
+  parking, claims, Build's journal and a mod's unload. A key declared again with the other kind (World against Carried)
+  never reads the old bytes: `Get`, `TryGet` and `Set` throw `InvalidDataException`, the value stays as it was, and
+  `Remove` is the mod's explicit choice. A paid change refuses a Carried key (its record keeps no scope).
+- **Pairing at both ends** (kiln.items, `items.storage.carried`, [player-storage RE](../../re/player-storage.md#carried-pairs)).
+  At a capture: the saved record at each worn ordinal and main/extra position, the item entity it came from, and the
+  record's hash. At a join: the item entity the game built from each record of the character it read. A pair is never
+  inferred from a name, a slot or a look-alike; twins worn at two ordinals that the join cannot tell apart are marked
+  ambiguous and get nothing.
+- **The snapshot** a world would send with the character: schema 1, the character, the world and save generation that
+  made it, a revision, the ids it descends from (up to 32), the inventory witness of the captured record, and the
+  values sorted by place, each with the record's item id and hash. Its id is the SHA-256 of its canonical JSON. It is
+  read with budgets (4 MB, 4096 values, 64 KB a value, names up to 200 characters); a snapshot over one, damaged, of
+  another character or unsorted is refused whole, and one of an unknown schema is kept as it is.
+- **The visit rules.** No snapshot is never an empty snapshot. The same snapshot is nothing to do. A first visit takes
+  one made with the inventory the join read. A world takes a newer snapshot only when it descends from the last one
+  it took or made (A to B and back, or A to B to C and back). An older snapshot never rolls values back; the same
+  revision with other contents, lost ancestry, or a character save that is not the snapshot's are kept for inspection
+  and attach nothing. A complete empty snapshot removes the character's carried values.
+- **Attaching.** An entry goes only to the item entity the join built at its own place, with the same item id and
+  record hash; everything else is kept with its reason. A failed capture never becomes an empty snapshot.
+
+Privacy, before anyone relies on it: a Carried value has to leave the server. It is stored on the carrier's machine,
+readable and editable there, whatever `Sync` says (Sync is the live view only), and the next world takes it from that
+machine, subject to its own import rules. It is for progress a player may keep, never for secrets, ownership or
+currency. Server-held characters keep carried values on their server, and Kiln never sends ordinary keys.
+
+Not built (the next pass): the `kiln:carried-items` channel and the companion file next to the character, staging with
+the world's save, acknowledgement and retry, the offer window, the import events and `CharacterSettings.ImportProgress`.
 
 ### Caps and cleanup
 - At most 256 records per holder per mod (on an item, waiting and set aside together). Over that, the oldest waiting or

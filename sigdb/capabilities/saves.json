@@ -113,10 +113,11 @@
       "game": false,
       "evidence": [
         "managed/services/Kiln.Saves/InstanceCapabilities.cs:103-112",
-        "managed/services/Kiln.Saves/InstanceData.cs:118-121"
+        "managed/services/Kiln.Saves/InstanceData.cs:124-127",
+        "managed/services/Kiln.Saves/InstanceData.cs:132"
       ],
       "confidence": "checked",
-      "note": "Always unavailable by policy (CapabilityReason.Policy); it reads and writes nothing of the game."
+      "note": "Unavailable by policy (CapabilityReason.Policy) until delivery to the player's Kiln exists: declaring a Carried key throws, and a Carried key's use is refused while InstanceData.CarriedOpen is false. The store already keeps each value's scope and kiln.items pairs records with item entities (items.storage.carried). It reads and writes nothing of the game."
     },
     "saves.load": {
       "kind": "sigdb-feature",

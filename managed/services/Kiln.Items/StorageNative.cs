@@ -58,6 +58,12 @@ internal static unsafe class StorageNative
     public const uint EventPaired = 1, EventLive = 2;
     // KIS_STAGE_*: StageFn-only hints, never raw event kinds (those remain EventParked/EventRestored).
     public const uint StageParked = 0x100, StageRestored = 0x101;
+    // carried pairs (since 1.0.0): KIS_CARRIED_*, KIS_PLACE_*, KIS_MAP_*, KIS_PAIR_*, KIS_CARRIED_MAX_PAIRS
+    public const uint CarriedCapture = 1, CarriedJoin = 2;
+    public const uint PlaceWorn = 1, PlaceMain = 2, PlaceExtra = 3;
+    public const uint MapComplete = 1, MapRefused = 2;
+    public const uint PairAmbiguous = 1;
+    public const uint CarriedMaxPairs = 264;
     // the two kiln.items values the header defines
     public const uint FindPlayerStorage = 0x10;
     public const uint ItemsFiltered = 10;
@@ -211,6 +217,36 @@ internal static unsafe class StorageNative
         public delegate* unmanaged[Cdecl]<ulong, uint, ulong, Doc*, int> Restore;
         public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, uint, int> Park;
         public delegate* unmanaged[Cdecl]<ulong, uint, NativeStr, int> Unpark;
+    }
+
+    /// <summary>KilnCarriedPair (40 bytes; since 1.0.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CarriedPair
+    {
+        public uint Size, Place, Index, Flags, Item, Count, Entity, Slot;
+        public ulong Record;
+    }
+
+    /// <summary>KilnCarriedMap (88 bytes; since 1.0.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CarriedMap
+    {
+        public uint Size, Kind, Flags, Reason;
+        public ulong Join, Seq, Tag, Witness, Account;
+        public fixed byte Character[16];
+        public uint Player, Slot, PairCount, Reserved;
+    }
+
+    /// <summary>Where the carried_map row sits: appended after v1's 128 bytes (since 1.0.0), outside <see cref="Table"/>,
+    /// whose size an older kiln-items.dll's header must still reach.</summary>
+    public const int CarriedMapOffset = 128;
+
+    /// <summary>The table's carried_map row (since 1.0.0), or null when <paramref name="table"/> is null, or its header is
+    /// v1's 128 bytes (an older kiln-items.dll), or the row is empty.</summary>
+    public static delegate* unmanaged[Cdecl]<ulong, uint, ulong, CarriedMap*, CarriedPair*, uint, int> CarriedMapRow(Table* table)
+    {
+        if (table == null || table->Header.Size < (uint)(CarriedMapOffset + sizeof(void*))) return null;
+        return (delegate* unmanaged[Cdecl]<ulong, uint, ulong, CarriedMap*, CarriedPair*, uint, int>)*(void**)((byte*)table + CarriedMapOffset);
     }
 
     private static Table* _table;

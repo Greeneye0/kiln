@@ -197,7 +197,7 @@ internal sealed partial class InstanceStore
         var key = GateKey;
         if (!values.ByMod.TryGetValue(key.ModId, out var keys))
             values.ByMod[key.ModId] = keys = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
-        if (!keys.TryGetValue(key.Name, out var slot)) keys[key.Name] = slot = new InstanceSlot { Session = key.Persist == Persist.Session };
+        if (!keys.TryGetValue(key.Name, out var slot)) keys[key.Name] = slot = InstanceSlot.For(key);
         slot.Json ??= "{}";
     }
 

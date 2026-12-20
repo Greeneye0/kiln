@@ -143,6 +143,7 @@ public sealed class DisplayNameContractTests
     [InlineData(typeof(VoxelMaterial))]
     [InlineData(typeof(PlacedProp))]
     [InlineData(typeof(SchematicProp))]
+    [InlineData(typeof(CarriedItemStatus))]
     public void A_new_DisplayName_is_a_non_null_string_with_its_source(Type type)
     {
         Assert.Equal(NullabilityState.NotNull, Read(type, "DisplayName"));

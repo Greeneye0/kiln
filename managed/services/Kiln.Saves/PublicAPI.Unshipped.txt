@@ -1,1 +1,18 @@
 #nullable enable
+Kiln.CarriedItemStatus
+Kiln.CarriedItemStatus.<Clone>$() -> Kiln.CarriedItemStatus!
+Kiln.CarriedItemStatus.CanTravel.get -> bool
+Kiln.CarriedItemStatus.Character.get -> Kiln.CharacterKey
+Kiln.CarriedItemStatus.DisplayName.get -> string!
+Kiln.CarriedItemStatus.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.CarriedItemStatus.Equals(Kiln.CarriedItemStatus? other) -> bool
+Kiln.CarriedItemStatus.ParkedCount.get -> int
+Kiln.CarriedItemStatus.Pending.get -> bool
+Kiln.CarriedItemStatus.Reason.get -> string!
+Kiln.CarriedItemStatus.Revision.get -> ulong
+override Kiln.CarriedItemStatus.Equals(object? obj) -> bool
+override Kiln.CarriedItemStatus.GetHashCode() -> int
+override Kiln.CarriedItemStatus.ToString() -> string!
+static Kiln.CarriedItemStatus.operator !=(Kiln.CarriedItemStatus? left, Kiln.CarriedItemStatus? right) -> bool
+static Kiln.CarriedItemStatus.operator ==(Kiln.CarriedItemStatus? left, Kiln.CarriedItemStatus? right) -> bool
+static Kiln.InstanceData.CarriedStatus(Kiln.EntityId player) -> Kiln.CarriedItemStatus!

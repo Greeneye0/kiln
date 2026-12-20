@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Kiln;
 
 internal sealed record JournalInstanceData(InstanceStore Store, int Session, ItemInstanceRef Source, string RecordId,
-    IReadOnlyList<(string Mod, string Key, string? Json, bool Session)> Values, IReadOnlyList<string> Why);
+    IReadOnlyList<(string Mod, string Key, string? Json, bool Session, bool Carried)> Values, IReadOnlyList<string> Why);
 
 internal sealed partial class InstanceStore
 {
@@ -19,7 +19,7 @@ internal sealed partial class InstanceStore
         if (live is null && _world is not null && _holders.Any(h => h.Records.Count > 0))
             live = Lookup(item, null, create: false);
         if (live is null || live.Values.IsEmpty) return null;
-        var values = new List<(string Mod, string Key, string? Json, bool Session)>();
+        var values = new List<(string Mod, string Key, string? Json, bool Session, bool Carried)>();
         var why = new List<string>();
         foreach (var (mod, keys) in live.Values.ByMod)
         {
@@ -39,7 +39,7 @@ internal sealed partial class InstanceStore
                     json = slot.Json;
                     why.Add($"instance data {mod}:{key} could not all be recorded ({e.Message}); its last saved value is kept");
                 }
-                values.Add((mod, key, json, slot.Session));
+                values.Add((mod, key, json, slot.Session, slot.Carried));
             }
         }
         return new(this, _cleared, item, live.RecordId, values, why);
@@ -66,10 +66,10 @@ internal sealed partial class InstanceStore
             Ref = item, RecordId = data.RecordId, Place = now.Place, Fields = now.Fields,
             Holder = HolderOf(w, now.Place.Holder), Follow = w.Follow(item),
         };
-        foreach (var (mod, key, json, session) in data.Values)
+        foreach (var (mod, key, json, session, carried) in data.Values)
         {
             if (!live.Values.ByMod.TryGetValue(mod, out var keys)) live.Values.ByMod[mod] = keys = new(StringComparer.Ordinal);
-            keys[key] = new InstanceSlot { Json = json, Session = session };
+            keys[key] = new InstanceSlot { Json = json, Session = session, Carried = carried };
         }
         BeginPass();
         try

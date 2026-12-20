@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: MIT
+// Item data between worlds (Persist.Carried), the parts that need no game, disk or network: the snapshot a world makes of
+// a character's carried values at a save, its codec, the ledger and reducer that decide what an arriving snapshot does on
+// this world, and the pairing of snapshot entries with the item entities kiln.items saw saved (capture) or rebuilt (join)
+// through its carried pairs (CarriedNative.cs, native/services/items/carried_map.h). Delivery (the channel to the player's
+// Kiln and the companion file next to the character) is not built yet: saves.instance_data.carried stays unavailable and
+// CarriedStatus says CanTravel false. docs/kiln/services/saves.md "Carried values".
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Kiln;
+
+/// <summary>Where a saved item record sits in the character's save (kiln.items' KIS_PLACE_*).</summary>
+internal enum CarriedPlace : uint
+{
+    /// <summary>Owned equipment: the index is the worn ordinal, 0 to 15.</summary>
+    Worn = 1,
+
+    /// <summary>The main inventory pages: the index is the position in that range.</summary>
+    Main = 2,
+
+    /// <summary>The extra (backpack) pages: the index is the position in that range.</summary>
+    Extra = 3,
+}
+
+/// <summary>One carried value of one saved item: the record's place, the item id and record hash kiln.items read there, and
+/// the value's JSON. The place and the hash bind the value to that saved record, never to a name or a look-alike.</summary>
+internal sealed record CarriedEntry(CarriedPlace Place, uint Index, uint Item, ulong Record, string Mod, string Key, string Json)
+{
+    internal static int Compare(CarriedEntry a, CarriedEntry b)
+    {
+        var c = a.Place.CompareTo(b.Place);
+        if (c == 0) c = a.Index.CompareTo(b.Index);
+        if (c == 0) c = string.CompareOrdinal(a.Mod, b.Mod);
+        if (c == 0) c = string.CompareOrdinal(a.Key, b.Key);
+        return c;
+    }
+
+    public override string ToString() => $"{CarriedCodec.PlaceName(Place)} {Index} item {Item}: {Mod}:{Key}";
+}
+
+/// <summary>A complete snapshot of one character's carried values, made by the world the character was saved on. Its id is
+/// the SHA-256 of its canonical form: equal snapshots, equal ids. <see cref="Ancestry"/> names the snapshots it descends
+/// from, newest first, so a world can tell a descendant from a rollback across several hops (A, B, C, back to A).</summary>
+internal sealed class CarriedSnapshot
+{
+    public const int Schema = 1;
+
+    public CarriedSnapshot(Guid character, string world, ulong generation, ulong revision, IEnumerable<string> ancestry, ulong witness,
+        IEnumerable<CarriedEntry> entries)
+    {
+        Character = character;
+        World = world;
+        Generation = generation;
+        Revision = revision;
+        Ancestry = ancestry.Take(CarriedCodec.MaxAncestry).ToArray();
+        Witness = witness;
+        var sorted = entries.ToList();
+        sorted.Sort(CarriedEntry.Compare);
+        Entries = sorted;
+        Id = CarriedCodec.IdOf(this);
+    }
+
+    /// <summary>The character's id (the game's character GUID).</summary>
+    public Guid Character { get; }
+
+    /// <summary>The world that made it, and that world's save generation.</summary>
+    public string World { get; }
+
+    public ulong Generation { get; }
+
+    /// <summary>One more than the snapshot it descends from (1: the first).</summary>
+    public ulong Revision { get; }
+
+    /// <summary>The ids of the snapshots it descends from, newest first (at most <see cref="CarriedCodec.MaxAncestry"/>).</summary>
+    public IReadOnlyList<string> Ancestry { get; }
+
+    /// <summary>The inventory witness of the character record the world captured (kiln.items' W): a join of that same record
+    /// reads the same value.</summary>
+    public ulong Witness { get; }
+
+    /// <summary>Sorted by place, index, mod and key. Empty: the character carries nothing (an explicit removal).</summary>
+    public IReadOnlyList<CarriedEntry> Entries { get; }
+
+    public string Id { get; }
+
+    public override string ToString() =>
+        $"snapshot {Id[..12]} of character {Character} revision {Revision} from {World} generation {Generation}: {Entries.Count} value(s)";
+}
+
+/// <summary>The snapshot's wire and file form: canonical JSON, read with budgets (the bytes come from a player's machine).</summary>
+internal static class CarriedCodec
+{
+    public const int MaxBytes = 4 * 1024 * 1024, MaxEntries = 4096, MaxAncestry = 32, MaxName = 200, MaxIndex = 4096;
+
+    /// <summary>A value may nest as deep as the store lets it (System.Text.Json's 64), under the snapshot's own 4 levels.</summary>
+    public const int MaxDepth = 64 + 8;
+
+    internal static string PlaceName(CarriedPlace p) => p switch
+    {
+        CarriedPlace.Worn => "worn",
+        CarriedPlace.Main => "main",
+        CarriedPlace.Extra => "extra",
+        _ => "?",
+    };
+
+    private static CarriedPlace? PlaceOf(string? name) => name switch
+    {
+        "worn" => CarriedPlace.Worn,
+        "main" => CarriedPlace.Main,
+        "extra" => CarriedPlace.Extra,
+        _ => null,
+    };
+
+    private static string Hex(ulong v) => v.ToString("x16", CultureInfo.InvariantCulture);
+
+    private static JsonObject Body(CarriedSnapshot s)
+    {
+        var entries = new JsonArray();
+        foreach (var e in s.Entries)
+            entries.Add(new JsonObject
+            {
+                ["place"] = PlaceName(e.Place),
+                ["index"] = e.Index,
+                ["item"] = e.Item,
+                ["record"] = Hex(e.Record),
+                ["mod"] = e.Mod,
+                ["key"] = e.Key,
+                ["value"] = JsonNode.Parse(e.Json),
+            });
+        return new JsonObject
+        {
+            ["schema"] = CarriedSnapshot.Schema,
+            ["character"] = s.Character.ToString("D"),
+            ["world"] = s.World,
+            ["generation"] = s.Generation,
+            ["revision"] = s.Revision,
+            ["ancestry"] = new JsonArray(s.Ancestry.Select(a => (JsonNode?)a).ToArray()),
+            ["witness"] = Hex(s.Witness),
+            ["entries"] = entries,
+        };
+    }
+
+    internal static string IdOf(CarriedSnapshot s) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Body(s).ToJsonString())));
+
+    public static byte[] Encode(CarriedSnapshot s)
+    {
+        var o = Body(s);
+        o["id"] = s.Id;
+        return Encoding.UTF8.GetBytes(o.ToJsonString());
+    }
+
+    /// <summary>Reads a snapshot. Null with <paramref name="why"/> when the bytes are not one: over a budget, damaged (the id
+    /// does not match the contents), unsorted or of another character. <paramref name="unknown"/>: another schema, kept
+    /// as it is by the caller, never rewritten.</summary>
+    public static CarriedSnapshot? Decode(ReadOnlySpan<byte> bytes, Guid character, out string why, out bool unknown)
+    {
+        unknown = false;
+        why = "";
+        if (bytes.Length > MaxBytes) return Fail($"{bytes.Length} bytes, over {MaxBytes}", out why);
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { MaxDepth = MaxDepth });
+        }
+        catch (JsonException e)
+        {
+            return Fail($"not JSON ({e.Message})", out why);
+        }
+        if (root is not JsonObject o) return Fail("not a JSON object", out why);
+        try
+        {
+            var schema = o["schema"]?.GetValue<int>() ?? 0;
+            if (schema != CarriedSnapshot.Schema)
+            {
+                unknown = true;
+                return Fail($"schema {schema}, this Kiln reads {CarriedSnapshot.Schema}", out why);
+            }
+            if (!Guid.TryParse(o["character"]?.GetValue<string>(), out var ch)) return Fail("no character", out why);
+            if (ch != character) return Fail($"a snapshot of character {ch}, not {character}", out why);
+            var world = Name(o["world"], "world");
+            var generation = o["generation"]?.GetValue<ulong>() ?? throw new FormatException("no generation");
+            var revision = o["revision"]?.GetValue<ulong>() ?? throw new FormatException("no revision");
+            if (revision == 0) return Fail("revision 0", out why);
+            var ancestry = (o["ancestry"] as JsonArray ?? throw new FormatException("no ancestry"))
+                .Select(a => Id(a?.GetValue<string>())).ToList();
+            if (ancestry.Count > MaxAncestry) return Fail($"{ancestry.Count} ancestors, over {MaxAncestry}", out why);
+            if (ancestry.Distinct(StringComparer.Ordinal).Count() != ancestry.Count) return Fail("an ancestor twice", out why);
+            var witness = Word(o["witness"], "witness");
+            var list = o["entries"] as JsonArray ?? throw new FormatException("no entries");
+            if (list.Count > MaxEntries) return Fail($"{list.Count} values, over {MaxEntries}", out why);
+            var entries = new List<CarriedEntry>(list.Count);
+            foreach (var n in list)
+            {
+                if (n is not JsonObject e) throw new FormatException("an entry is not an object");
+                var place = PlaceOf(e["place"]?.GetValue<string>()) ?? throw new FormatException("an entry has no known place");
+                var index = e["index"]?.GetValue<uint>() ?? throw new FormatException("an entry has no index");
+                if (index >= MaxIndex || (place == CarriedPlace.Worn && index >= 16)) throw new FormatException($"index {index} is out of range");
+                var item = e["item"]?.GetValue<uint>() ?? throw new FormatException("an entry has no item");
+                var mod = Name(e["mod"], "mod");
+                if (mod.Contains(':')) throw new FormatException($"owner {mod} is Kiln's own: it never travels");
+                var key = Name(e["key"], "key");
+                var value = e["value"] ?? throw new FormatException($"{mod}:{key} has no value");
+                var json = value.ToJsonString();  // parsed already, so within MaxDepth
+                if (Encoding.UTF8.GetByteCount(json) > InstanceStore.MaxValueBytes)
+                    throw new FormatException($"{mod}:{key} is over {InstanceStore.MaxValueBytes} bytes");
+                var entry = new CarriedEntry(place, index, item, Word(e["record"], "record"), mod, key, json);
+                if (entries.Count > 0 && CarriedEntry.Compare(entries[^1], entry) >= 0)
+                    throw new FormatException($"the values are not sorted, or {entry} is there twice");
+                entries.Add(entry);
+            }
+            var s = new CarriedSnapshot(ch, world, generation, revision, ancestry, witness, entries);
+            var stated = o["id"]?.GetValue<string>();
+            if (!string.Equals(stated, s.Id, StringComparison.Ordinal)) return Fail("damaged: its id does not match its contents", out why);
+            return s;
+        }
+        catch (Exception e) when (e is FormatException or InvalidOperationException or JsonException or OverflowException)
+        {
+            return Fail(e.Message, out why);
+        }
+    }
+
+    private static CarriedSnapshot? Fail(string text, out string why)
+    {
+        why = text;
+        return null;
+    }
+
+    private static string Name(JsonNode? n, string what)
+    {
+        var s = n?.GetValue<string>() ?? throw new FormatException($"no {what}");
+        if (s.Length == 0 || s.Length > MaxName) throw new FormatException($"{what} is empty or over {MaxName} characters");
+        return s;
+    }
+
+    private static string Id(string? s) =>
+        s is { Length: 64 } && s.All(char.IsAsciiHexDigitLower) ? s : throw new FormatException("an ancestor is not a snapshot id");
+
+    private static ulong Word(JsonNode? n, string what)
+    {
+        var s = n?.GetValue<string>() ?? throw new FormatException($"no {what}");
+        return s.Length == 16 && ulong.TryParse(s, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var v)
+            ? v : throw new FormatException($"{what} is not 16 hex digits");
+    }
+}
+
+/// <summary>What an arriving snapshot does on this world.</summary>
+internal enum CarriedVerdict
+{
+    /// <summary>No snapshot came: nothing changes. A missing snapshot is never an empty one.</summary>
+    Missing,
+
+    /// <summary>The snapshot this world has already: nothing to do.</summary>
+    Same,
+
+    /// <summary>Taken: a first visit, or a descendant of the last snapshot this world took or made.</summary>
+    Accept,
+
+    /// <summary>An older snapshot than this world's last: never a rollback. Kept for inspection.</summary>
+    Stale,
+
+    /// <summary>Not certain: the same revision with other contents, lost ancestry, or a character save that is not the one
+    /// the snapshot was made with. Kept for inspection, nothing attached.</summary>
+    Parked,
+
+    /// <summary>Not this character's, or not readable.</summary>
+    Refused,
+}
+
+internal readonly record struct CarriedDecision(CarriedVerdict Verdict, string Reason)
+{
+    public bool Takes => Verdict == CarriedVerdict.Accept;
+}
+
+/// <summary>One world's memory of one character's snapshots: the last one it took or made (and that one's ancestry, for the
+/// next), and the ids it knew before, so a returning older copy is recognised as a rollback.</summary>
+internal sealed class CarriedLedger
+{
+    public const int MaxKnown = 64;
+
+    public string? LastId { get; private set; }
+
+    public ulong LastRevision { get; private set; }
+
+    public IReadOnlyList<string> LastAncestry { get; private set; } = [];
+
+    /// <summary>Ids this world took or made before the last, newest first (at most <see cref="MaxKnown"/>).</summary>
+    public List<string> Known { get; } = [];
+
+    /// <summary>Records <paramref name="s"/> as this world's last: taken from a visit, or made at a save and staged.</summary>
+    public void Take(CarriedSnapshot s)
+    {
+        if (LastId is { } last && last != s.Id)
+        {
+            Known.Remove(last);
+            Known.Insert(0, last);
+            if (Known.Count > MaxKnown) Known.RemoveRange(MaxKnown, Known.Count - MaxKnown);
+        }
+        Known.Remove(s.Id);
+        LastId = s.Id;
+        LastRevision = s.Revision;
+        LastAncestry = s.Ancestry;
+    }
+
+    /// <summary>The snapshot of this world's next save: one revision on from the last, descending from it.</summary>
+    public CarriedSnapshot Next(Guid character, string world, ulong generation, ulong witness, IEnumerable<CarriedEntry> entries)
+    {
+        var ancestry = LastId is null ? [] : new[] { LastId }.Concat(LastAncestry);
+        return new CarriedSnapshot(character, world, generation, LastRevision + 1, ancestry, witness, entries);
+    }
+
+    /// <summary>The rules of a visit: what <paramref name="offer"/> does here, for <paramref name="character"/> whose
+    /// character record the join read with witness <paramref name="joinWitness"/>.</summary>
+    public CarriedDecision Decide(CarriedSnapshot? offer, Guid character, ulong joinWitness)
+    {
+        if (offer is null) return new(CarriedVerdict.Missing, "no snapshot came with the character: nothing changes");
+        if (offer.Character != character) return new(CarriedVerdict.Refused, $"a snapshot of character {offer.Character}, not of {character}");
+        if (offer.Id == LastId) return new(CarriedVerdict.Same, "the snapshot this world has already");
+        if (Known.Contains(offer.Id)) return new(CarriedVerdict.Stale, "an older snapshot this world had before: values never roll back");
+        if (offer.Witness != joinWitness)
+            return new(CarriedVerdict.Parked, "the character's saved inventory is not the one the snapshot was made with " +
+                                              "(a restored, edited or newer character save)");
+        if (LastId is null) return new(CarriedVerdict.Accept, "the character's first visit with carried values");
+        if (offer.Revision < LastRevision) return new(CarriedVerdict.Stale, $"revision {offer.Revision} is older than this world's {LastRevision}: values never roll back");
+        if (offer.Revision == LastRevision) return new(CarriedVerdict.Parked, $"revision {offer.Revision} again, with other contents");
+        if (offer.Ancestry.Contains(LastId)) return new(CarriedVerdict.Accept, "a descendant of the last snapshot this world took or made");
+        return new(CarriedVerdict.Parked, "the snapshot does not descend from the last one this world took or made (lost ancestry)");
+    }
+}
+
+/// <summary>One of kiln.items' carried pairs (KilnCarriedPair).</summary>
+internal readonly record struct CarriedPair(CarriedPlace Place, uint Index, bool Ambiguous, uint Item, uint Count, uint Entity, uint Slot, ulong Record);
+
+/// <summary>kiln.items' carried map of one capture or join (KilnCarriedMap): complete, or refused with a reason.</summary>
+internal sealed record CarriedMap(bool Join, bool Complete, uint Reason, ulong JoinId, ulong Seq, ulong Witness, ulong Account, Guid Character,
+    uint Player, IReadOnlyList<CarriedPair> Pairs)
+{
+    internal static string ReasonText(uint reason) => reason switch
+    {
+        1 => "a conversion failed, or its record could not be read",
+        2 => "a conversion wrote outside the character's records",
+        3 => "two conversions for one place",
+        4 => "a saved record without its conversion",
+        5 => "a converted record differs from the final one at its place",
+        6 => "more conversions than a character holds, or nested captures",
+        7 => "the character's layout could not be read",
+        8 => "the join apply failed or was cancelled",
+        _ => $"reason {reason}",
+    };
+}
+
+/// <summary>A value that a join's pairs put on a live item entity, before the live checks of admission.</summary>
+internal readonly record struct CarriedAttach(uint Entity, CarriedEntry Entry);
+
+/// <summary>Binding snapshot entries to item entities through kiln.items' carried pairs, at both ends.</summary>
+internal static class CarriedPairing
+{
+    /// <summary>A capture's entries: for every pair of the complete map whose stack had an item entity, that entity's carried
+    /// values (<paramref name="carriedOf"/>: mod, key, JSON). Null with <paramref name="why"/> when the map is not complete:
+    /// a failed capture never becomes an empty snapshot (which would remove everything).</summary>
+    public static List<CarriedEntry>? Export(CarriedMap capture, Func<uint, IEnumerable<(string Mod, string Key, string Json)>> carriedOf, out string why)
+    {
+        why = "";
+        if (capture.Join) return Fail("not a capture's map", out why);
+        if (!capture.Complete) return Fail($"the capture's pairs were refused: {CarriedMap.ReasonText(capture.Reason)}", out why);
+        var seen = new HashSet<uint>();
+        var entries = new List<CarriedEntry>();
+        foreach (var p in capture.Pairs)
+        {
+            if (p.Entity == 0) continue;  // a plain stack: no item entity, no instance data
+            if (!seen.Add(p.Entity)) return Fail($"item entity {p.Entity} is at two places", out why);
+            foreach (var (mod, key, json) in carriedOf(p.Entity))
+                entries.Add(new CarriedEntry(p.Place, p.Index, p.Item, p.Record, mod, key, json));
+        }
+        return entries;
+    }
+
+    /// <summary>A join's attachments: each entry of <paramref name="snapshot"/> goes to the item entity the game built from
+    /// the record at the same place, when that record's item id and hash are the entry's and the pair is not ambiguous.
+    /// Nothing attaches when the map is not complete, is of another character, or read another inventory than the one the
+    /// snapshot was made with. The rest is returned with its reason (kept for inspection, never put on a look-alike).</summary>
+    public static (List<CarriedAttach> Attach, List<(CarriedEntry Entry, string Why)> Left) Attach(CarriedMap join, CarriedSnapshot snapshot)
+    {
+        var attach = new List<CarriedAttach>();
+        var left = new List<(CarriedEntry, string)>();
+        string? all = !join.Join ? "not a join's map"
+            : !join.Complete ? $"the join's pairs were refused: {CarriedMap.ReasonText(join.Reason)}"
+            : join.Character != snapshot.Character ? "the join is of another character"
+            : join.Witness != snapshot.Witness ? "the joined character's inventory is not the one the snapshot was made with"
+            : null;
+        if (all is not null)
+        {
+            left.AddRange(snapshot.Entries.Select(e => (e, all)));
+            return (attach, left);
+        }
+        var at = new Dictionary<(CarriedPlace, uint), CarriedPair>();
+        var twice = new HashSet<(CarriedPlace, uint)>();
+        foreach (var p in join.Pairs)
+            if (!at.TryAdd((p.Place, p.Index), p)) twice.Add((p.Place, p.Index));
+        foreach (var e in snapshot.Entries)
+        {
+            var place = (e.Place, e.Index);
+            string? why = twice.Contains(place) ? "the join built two items at its place"
+                : !at.TryGetValue(place, out var p) ? "the join built no item at its place"
+                : p.Ambiguous ? "its worn record equals another worn record: which item it went to is not known"
+                : p.Entity == 0 ? "the join built no item entity for its record"
+                : p.Item != e.Item ? $"the record at its place is item {p.Item}, not {e.Item}"
+                : p.Record != e.Record ? "the record at its place is not the saved one (another level, perks, gem, dye, wear or count)"
+                : null;
+            if (why is null) attach.Add(new CarriedAttach(at[place].Entity, e));
+            else left.Add((e, why));
+        }
+        // one item entity takes the values of one place only
+        var doubled = attach.GroupBy(a => a.Entity).Where(g => g.Select(a => (a.Entry.Place, a.Entry.Index)).Distinct().Count() > 1)
+            .Select(g => g.Key).ToHashSet();
+        if (doubled.Count > 0)
+        {
+            left.AddRange(attach.Where(a => doubled.Contains(a.Entity)).Select(a => (a.Entry, "its item entity was built for two places")));
+            attach.RemoveAll(a => doubled.Contains(a.Entity));
+        }
+        return (attach, left);
+    }
+
+    private static List<CarriedEntry>? Fail(string text, out string why)
+    {
+        why = text;
+        return null;
+    }
+}

@@ -28,6 +28,46 @@ public sealed unsafe class StorageNativeLayoutTests
         Assert.Equal(208, sizeof(StorageNative.Status));
         Assert.Equal(208, sizeof(StorageNative.ReturnResult));
         Assert.Equal(128, sizeof(StorageNative.Table));
+        Assert.Equal(40, sizeof(StorageNative.CarriedPair));
+        Assert.Equal(88, sizeof(StorageNative.CarriedMap));
+    }
+
+    [Fact]
+    public void TheCarriedPairsSitAtTheHeadersOffsets()
+    {
+        Assert.Equal(128, StorageNative.CarriedMapOffset);  // after v1's rows: the table is 136 bytes since 1.0.0
+        Assert.Equal(16, Off<StorageNative.CarriedPair>("Item"));
+        Assert.Equal(24, Off<StorageNative.CarriedPair>("Entity"));
+        Assert.Equal(28, Off<StorageNative.CarriedPair>("Slot"));
+        Assert.Equal(32, Off<StorageNative.CarriedPair>("Record"));
+        Assert.Equal(16, Off<StorageNative.CarriedMap>("Join"));
+        Assert.Equal(40, Off<StorageNative.CarriedMap>("Witness"));
+        Assert.Equal(48, Off<StorageNative.CarriedMap>("Account"));
+        Assert.Equal(56, Off<StorageNative.CarriedMap>("Character"));
+        Assert.Equal(72, Off<StorageNative.CarriedMap>("Player"));
+        Assert.Equal(80, Off<StorageNative.CarriedMap>("PairCount"));
+        Assert.Equal((1u, 2u), (StorageNative.CarriedCapture, StorageNative.CarriedJoin));
+        Assert.Equal((1u, 2u, 3u), (StorageNative.PlaceWorn, StorageNative.PlaceMain, StorageNative.PlaceExtra));
+        Assert.Equal((1u, 2u, 1u, 264u), (StorageNative.MapComplete, StorageNative.MapRefused, StorageNative.PairAmbiguous, StorageNative.CarriedMaxPairs));
+    }
+
+    [Fact]
+    public void AV1TableHasNoCarriedRow()
+    {
+        var t = (StorageNative.Table*)NativeMemory.AllocZeroed(136);
+        try
+        {
+            t->Header.Size = 128;
+            *(nint*)((byte*)t + 128) = 1;  // a row past the header's size is never read
+            Assert.True(StorageNative.CarriedMapRow(t) == null);
+            t->Header.Size = 136;
+            Assert.True(StorageNative.CarriedMapRow(t) != null);
+            Assert.True(StorageNative.CarriedMapRow(null) == null);
+        }
+        finally
+        {
+            NativeMemory.Free(t);
+        }
     }
 
     [Fact]

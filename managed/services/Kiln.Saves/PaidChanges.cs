@@ -18,7 +18,8 @@ namespace Kiln;
 /// <summary>The instance data changes of one paid change: keys of one item set to values or removed, all applied in the same
 /// tick once the cost is committed, or none. Since 0.2.0-dev.32.35.</summary>
 /// <remarks>Each key at most once; at most <see cref="MaxChanges"/> changes; <see cref="Persist.Session"/> keys are refused
-/// (a paid change must outlive a restart). The values are read as JSON when <see cref="PaidChanges.Apply"/> is called: later
+/// (a paid change must outlive a restart), and so are <see cref="Persist.Carried"/> keys (since 1.0.0: a paid change's
+/// record keeps no scope, so its recovery could not give the value back as Carried). The values are read as JSON when <see cref="PaidChanges.Apply"/> is called: later
 /// edits to the objects do not count.</remarks>
 public sealed class InstanceChanges
 {
@@ -34,8 +35,8 @@ public sealed class InstanceChanges
 
     /// <summary>Sets <paramref name="key"/> to <paramref name="value"/> (replacing what the item has).</summary>
     /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="value"/> is null.</exception>
-    /// <exception cref="ArgumentException">A <see cref="Persist.Session"/> key, a key already in these changes, or more than
-    /// <see cref="MaxChanges"/> changes.</exception>
+    /// <exception cref="ArgumentException">A <see cref="Persist.Session"/> or <see cref="Persist.Carried"/> key, a key already
+    /// in these changes, or more than <see cref="MaxChanges"/> changes.</exception>
     public InstanceChanges Set<T>(InstanceKey<T> key, T value) where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -60,6 +61,9 @@ public sealed class InstanceChanges
     {
         if (info.Persist == Persist.Session)
             throw new ArgumentException($"instance key {info.ModId}:{info.Name} is Persist.Session: a paid change must outlive a restart", "key");
+        if (info.Persist == Persist.Carried)
+            throw new ArgumentException($"instance key {info.ModId}:{info.Name} is Persist.Carried: a paid change cannot carry a value " +
+                                        "between worlds (its record keeps no scope); use a Persist.World key", "key");
         if (List.Any(c => ReferenceEquals(c.Info, info) || (c.Info.ModId == info.ModId && c.Info.Name == info.Name)))
             throw new ArgumentException($"instance key {info.ModId}:{info.Name} is in these changes already", "key");
         if (List.Count >= MaxChanges) throw new ArgumentException($"at most {MaxChanges} changes in one paid change", "key");

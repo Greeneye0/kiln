@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+// kiln.items' carried pairs (its carried_map row, appended to kiln.items.storage since 1.0.0) read into CarriedMap
+// (CarriedItems.cs). Copies only: entity ids, places and record hashes, never a game pointer.
+namespace Kiln;
+
+internal static unsafe class CarriedNative
+{
+    /// <summary>The map of capture <paramref name="id"/> (<see cref="StorageNative.CarriedCapture"/>, the capture's seq) or
+    /// join <paramref name="id"/> (<see cref="StorageNative.CarriedJoin"/>, the witness's join), or null with
+    /// <paramref name="why"/>: no table, an older kiln-items.dll without the row, or the row's refusal.</summary>
+    internal static CarriedMap? Read(StorageNative.Table* table, uint kind, ulong id, out string why)
+    {
+        var row = StorageNative.CarriedMapRow(table);
+        if (row == null)
+        {
+            why = table == null ? "kiln.items.storage is not served" : "this kiln-items.dll has no carried pairs (older than 1.0.0)";
+            return null;
+        }
+        var map = new StorageNative.CarriedMap { Size = (uint)sizeof(StorageNative.CarriedMap) };
+        var pairs = new StorageNative.CarriedPair[StorageNative.CarriedMaxPairs];
+        int rc;
+        fixed (StorageNative.CarriedPair* p = pairs)
+        {
+            p[0].Size = (uint)sizeof(StorageNative.CarriedPair);
+            rc = row(0, kind, id, &map, p, StorageNative.CarriedMaxPairs);
+        }
+        if (rc != StorageNative.Ok)
+        {
+            why = rc switch
+            {
+                StorageNative.NotFound => "kiln.items kept no carried pairs for it",
+                StorageNative.Unavailable => "kiln.items' carried pairs are off (items.storage.carried)",
+                _ => $"kiln.items refused the carried pairs ({rc})",
+            };
+            return null;
+        }
+        if (map.Kind != kind || map.PairCount > StorageNative.CarriedMaxPairs || map.Size < (uint)sizeof(StorageNative.CarriedMap))
+        {
+            why = "kiln.items answered a carried map that is not the one asked for";
+            return null;
+        }
+        var list = new CarriedPair[map.PairCount];
+        for (var i = 0; i < list.Length; i++)
+        {
+            var q = pairs[i];
+            if (q.Place is < StorageNative.PlaceWorn or > StorageNative.PlaceExtra)
+            {
+                why = $"pair {i} has no known place ({q.Place})";
+                return null;
+            }
+            list[i] = new CarriedPair((CarriedPlace)q.Place, q.Index, (q.Flags & StorageNative.PairAmbiguous) != 0, q.Item, q.Count, q.Entity,
+                q.Slot, q.Record);
+        }
+        why = "";
+        return new CarriedMap(kind == StorageNative.CarriedJoin, (map.Flags & StorageNative.MapComplete) != 0 && (map.Flags & StorageNative.MapRefused) == 0,
+            map.Reason, map.Join, map.Seq, map.Witness, map.Account, new Guid(new ReadOnlySpan<byte>(map.Character, 16)), map.Player, list);
+    }
+}

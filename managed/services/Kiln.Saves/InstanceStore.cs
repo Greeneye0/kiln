@@ -44,6 +44,18 @@ internal sealed class InstanceSlot
     /// <summary><see cref="Persist.Session"/>: never written.</summary>
     public bool Session;
 
+    /// <summary><see cref="Persist.Carried"/>: this world's committed copy of a value that may leave with the character. The
+    /// scope is the value's, written with it (a record's <c>"carried"</c> list), so a key declared again with another
+    /// <see cref="Persist"/> never reads these bytes as its own. Old records have none: World.</summary>
+    public bool Carried;
+
+    /// <summary>The scope a key of <paramref name="info"/> gives a new slot.</summary>
+    internal static InstanceSlot For(InstanceKeyInfo info) =>
+        new() { Session = info.Persist == Persist.Session, Carried = info.Persist == Persist.Carried };
+
+    /// <summary>True when the stored scope is the one <paramref name="info"/> declares (Session aside: it is never stored).</summary>
+    internal bool ScopeOf(InstanceKeyInfo info) => Carried == (info.Persist == Persist.Carried);
+
     /// <summary>Bytes of the newest form that did not fit under the cap (0: it fits); its last form that fit is written.</summary>
     public int TooBig;
 
@@ -543,6 +555,7 @@ internal sealed partial class InstanceStore
 
     internal T Materialize<T>(InstanceSlot s, InstanceKeyInfo info, string record, bool create, bool markDirty = true) where T : class, new()
     {
+        CheckScope(s, info);
         if (s.Value is T t)
         {
             if (markDirty)
@@ -661,6 +674,16 @@ internal sealed partial class InstanceStore
             throw new ArgumentException($"instance key '{info.Name}' of {info.ModId} is only for {allowed.Count} item type(s); {item} is {actual}", nameof(item));
     }
 
+    /// <summary>Throws <see cref="InvalidDataException"/> when <paramref name="s"/> was stored under another scope than
+    /// <paramref name="info"/> declares now (World against Carried): the bytes stay as they were, for inspection.</summary>
+    internal static void CheckScope(InstanceSlot s, InstanceKeyInfo info)
+    {
+        if (s.ScopeOf(info)) return;
+        throw new InvalidDataException($"instance data {info.ModId} key '{info.Name}' was stored as Persist.{(s.Carried ? "Carried" : "World")} " +
+                                       $"and the key is declared Persist.{info.Persist} now: the stored value is kept as it was and is not read " +
+                                       "as the other kind (declare the key as before, or remove the value)");
+    }
+
     internal static InstanceSlot? SlotOf(LiveItem live, InstanceKeyInfo info, bool create)
     {
         if (!live.Values.ByMod.TryGetValue(info.ModId, out var keys))
@@ -670,7 +693,7 @@ internal sealed partial class InstanceStore
         }
         if (keys.TryGetValue(info.Name, out var s)) return s;
         if (!create) return null;
-        return keys[info.Name] = new InstanceSlot { Session = info.Persist == Persist.Session };
+        return keys[info.Name] = InstanceSlot.For(info);
     }
 
     internal bool Remove(LiveItem live, InstanceKeyInfo info)
@@ -2115,7 +2138,11 @@ internal sealed partial class InstanceStore
             {
                 if (!r.Values.ByMod.TryGetValue(mod, out var keys))
                     r.Values.ByMod[mod] = keys = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
-                foreach (var (k, v) in ks) keys[k] = new InstanceSlot { Json = v?.ToJsonString() ?? "null" };
+                // since 1.0.0: the keys of this record whose value is Persist.Carried; none (an older record): all World
+                var carried = ro["carried"] is JsonArray ca
+                    ? new HashSet<string>(ca.Select(c => c?.GetValue<string>() ?? throw new FormatException("carried entry")), StringComparer.Ordinal)
+                    : null;
+                foreach (var (k, v) in ks) keys[k] = new InstanceSlot { Json = v?.ToJsonString() ?? "null", Carried = carried?.Contains(k) == true };
             }
         }
     }
@@ -2610,7 +2637,7 @@ internal sealed partial class InstanceStore
                         if (slot.Session) continue;
                         // Converters and arbitrary mod objects remain tick-affine. Only their immutable JSON leaves
                         // this thread; the worker must never enumerate the live value or its dictionaries later.
-                        if (Serialize(slot, opts, mod, key, r.Id, force: true) is { } text) frozen[key] = new InstanceSlot { Json = text };
+                        if (Serialize(slot, opts, mod, key, r.Id, force: true) is { } text) frozen[key] = new InstanceSlot { Json = text, Carried = slot.Carried };
                     }
                     records.Add((r with { Values = new InstanceValues(), Alt = r.Alt.ToArray() }, frozen));
                 }
@@ -2695,12 +2722,14 @@ internal sealed partial class InstanceStore
         foreach (var (r, keys) in recs)
         {
             var ko = new JsonObject();
+            var carried = new JsonArray();
             foreach (var (k, s) in keys)
             {
                 if (s.Session) continue;
                 var text = s.Json;
                 if (text is null) continue;
                 ko[k] = JsonNode.Parse(text);
+                if (s.Carried) carried.Add(k);
             }
             if (ko.Count == 0) continue;
             var ro = new JsonObject
@@ -2720,6 +2749,7 @@ internal sealed partial class InstanceStore
             if (r.Alt.Count > 0)
                 ro["alt"] = new JsonArray(r.Alt.Select(a => (JsonNode?)new JsonArray(JsonValue.Create(a.Seen), JsonValue.Create(a.Slot))).ToArray());
             ro["keys"] = ko;
+            if (carried.Count > 0) ro["carried"] = carried;  // since 1.0.0; sorted, as the keys are
             ra.Add(ro);
         }
         o["records"] = ra;
