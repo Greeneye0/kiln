@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: MIT
 """A stable release's preflight (tools/release/lib/release_guard.py, release.sh; releasing.md "A stable release and the
 release before it"): the release right before it, its SDK (KILN_API_BASELINE) and its registries. Scratch git
-repositories, made-up Kiln.Api packages (stamped like the real ones) and a stand-in registrygen. release.sh runs here
+repositories, Kiln.Api packages with tiny compiled fixtures (.NET SDK 10) and a stand-in registrygen. release.sh runs here
 only with --preflight-only, from a copy of tools/release inside a scratch repository whose origin is a local bare
-repository: nothing is built, signed, published or fetched from the network.
+repository. No Kiln build, signing, publication or network access.
     python3 -I tools/release/test_release_guard.py"""
 import contextlib
+from functools import lru_cache
 import hashlib
 import importlib.util
 import io
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import warnings
 import zipfile
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +35,8 @@ rg = _load("kiln_release_guard_under_test", "lib/release_guard.py")
 resume = _load("kiln_resume_for_guard", "lib/resume.py")
 ag = rg.apigate
 
-GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t",
+GIT_ENV = {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t",
            "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
 API = "managed/Kiln.Api"
 LOCK = "schema/registry/ids.lock.json"
@@ -98,29 +101,42 @@ def tree(working, api, ids=FIRST_IDS):
     """A Kiln tree: VERSION (the working version), the API record, the packed projects, a registry lock and the
     stand-in registrygen."""
     return {"VERSION": working + "\n", **api_files(api), **PROJECTS, LOCK: json.dumps({"ids": ids}) + "\n",
+            "managed/Directory.Build.props": "<Project><PropertyGroup><TargetFramework>net10.0</TargetFramework>"
+                                             "</PropertyGroup></Project>",
             "tools/registrygen/registrygen.py": STUB_REGISTRYGEN}
 
 
-def dll(version, api=None, stamp=True, mz=True):
-    """A stand-in assembly: a PE header, the informational version as a custom attribute blob (01 00, length, UTF-8),
-    and for Kiln.Api the mod API constant (#Blob: byte length, UTF-16)."""
-    data = (b"MZ" if mz else b"ZM") + b"\0" * 62 + b"PE\0\0" + b"\0" * 32
-    if stamp:
-        s = version.encode()
-        data += b"\x01\x00" + bytes([len(s)]) + s + b"\x00\x00"
-    if api:
-        u = api.encode("utf-16-le")
-        data += bytes([len(u)]) + u
-    return data + b"\0" * 16
+@lru_cache(None)
+def dll(version, api=None, *, name="Kiln.Alpha", revision=None, mz=True):
+    """Tiny real managed fixtures. Use the installed SDK compiler and reference pack directly, no restore."""
+    if not mz:
+        return b"ZM"
+    root = Path(shutil.which("dotnet")).resolve().parent
+    compiler = max((root / "sdk").glob("10.*/Roslyn/bincore/csc.dll"))
+    runtime = max((root / "packs/Microsoft.NETCore.App.Ref").glob("10.*/ref/net10.0/System.Runtime.dll"))
+    with tempfile.TemporaryDirectory() as tmp:
+        output = Path(tmp) / (name + ".dll")
+        src = Path(tmp) / "Fixture.cs"
+        code = f'using System.Reflection; [assembly: AssemblyInformationalVersion("{version}")]\n'
+        code += f'[assembly: AssemblyVersion("{version.split("-")[0].split("+")[0]}.0")]\n'
+        if revision:
+            code += f'[assembly: AssemblyMetadata("Kiln.Build", "{version}+20260101.{revision[:7]}")]\n'
+            code += '[assembly: AssemblyMetadata("Kiln.BuildCreated", "2026-01-01T00:00:00Z")]\n'
+        if api:
+            code += f'namespace Kiln {{ public class Mods {{ public const string ApiVersion = "{api}"; }} }}'
+        src.write_text(code)
+        subprocess.run(["dotnet", str(compiler), "-noconfig", "-nostdlib", "-nologo", "-deterministic",
+                        "-target:library", f"-out:{output}", f"-r:{runtime}", str(src)], check=True, cwd=tmp)
+        return output.read_bytes()
 
 
-def package_entries(version, api, *, pid="Kiln.Api", names=PACKED):
+def package_entries(version, api, *, revision=None, pid="Kiln.Api", names=PACKED):
     entries = {"[Content_Types].xml": b"<Types/>", "_rels/.rels": b"<Relationships/>",
                "Kiln.Api.nuspec": NUSPEC.format(id=pid, version=version).encode("utf-8"),
-               "lib/net10.0/Kiln.Api.dll": dll(version, api), "lib/net10.0/Kiln.Api.xml": b"<doc/>",
+               "lib/net10.0/Kiln.Api.dll": dll(version, api, name="Kiln.Api", revision=revision), "lib/net10.0/Kiln.Api.xml": b"<doc/>",
                "kiln/lib/Kiln.Services.props": b"<Project/>"}
     for n in names:
-        entries[f"kiln/lib/{n}.dll"] = dll(version)
+        entries[f"kiln/lib/{n}.dll"] = dll(version, name=n)
         entries[f"kiln/lib/{n}.xml"] = b"<doc/>"
     return entries
 
@@ -285,9 +301,24 @@ class Predecessor(Base):
         self.r.commit(tree("1.1.0-dev", "1.1.0"), tag="v1.1.0-dev.10")
         head = self.r.commit(tree("1.1.0-dev", "1.1.0"))
         for version, want in (("1.1.0", "v1.1.0-dev.10"), ("1.1.0-dev.11", "v1.1.0-dev.10"),
-                              ("1.1.0-dev.10.1", "v1.1.0-dev.10"), ("1.1.0-dev.3", "v1.1.0-dev.2")):
+                              ("1.1.0-dev.10.1", "v1.1.0-dev.10")):
             with self.subTest(version=version):
                 self.assertEqual(rg.predecessor(self.r.root, head, version)[0], want)
+
+        with self.assertRaisesRegex(rg.Refused, "rollback"):
+            rg.predecessor(self.r.root, head, "1.1.0-dev.3")
+
+    def test_known_release_in_the_candidate_ledger_prevents_a_stale_predecessor(self):
+        self.history()
+
+        def ledger(release):
+            return {rg.apihistory.LEDGER: rg.apihistory.render([("managed", "Kiln.Api", "Kiln.A", release, "0.2.69")])}
+
+        stale = self.r.commit(ledger("0.2.0-dev.3"))
+        with self.assertRaisesRegex(rg.Refused, "missing release tag"):
+            rg.predecessor(self.r.root, stale, "1.0.0")
+        promoted = self.r.commit(ledger("1.0.0"))
+        self.assertEqual(rg.predecessor(self.r.root, promoted, "1.0.0")[0], "v0.2.0-dev.2")
 
     def test_no_release_tag_is_refused(self):
         head = self.r.commit(tree("1.0.0-dev", "1.0.0"))
@@ -359,7 +390,8 @@ class SdkBaseline(Base):
         self.snapshot = self.work / "api-baseline"
 
     def entries(self, **kw):
-        return package_entries(kw.pop("version", self.VERSION), kw.pop("api", "0.2.69"), **kw)
+        return package_entries(kw.pop("version", self.VERSION), kw.pop("api", "0.2.69"),
+                               revision=kw.pop("revision", self.sha), **kw)
 
     def check(self, baseline):
         return rg.sdk_baseline(self.r.root, self.tag, self.sha, str(baseline) if baseline else baseline, self.snapshot)
@@ -441,8 +473,9 @@ class SdkBaseline(Base):
 
     def test_assemblies_that_are_empty_not_pe_misplaced_or_twice_are_refused(self):
         for change, why in (({"kiln/lib/Kiln.Alpha.dll": b""}, "kiln/lib/Kiln.Alpha.dll is empty"),
-                            ({"kiln/lib/Kiln.Alpha.dll": dll(self.VERSION, mz=False)}, "no PE header"),
+                            ({"kiln/lib/Kiln.Alpha.dll": dll(self.VERSION, mz=False)}, "invalid assembly"),
                             ({"tools/Kiln.Extra.dll": dll(self.VERSION)}, "tools/Kiln.Extra.dll: a Kiln assembly outside"),
+                            ({"kiln/lib/Kiln.Host.dll": dll(self.VERSION, name="Kiln.Host")}, "Kiln.Host.dll is excluded"),
                             ({"lib/net9.0/Kiln.Api.dll": dll(self.VERSION, "0.2.69")}, "Kiln.Api.dll twice"),
                             ({"lib/net10.0/Kiln.Api.dll": None}, "has no lib/<framework>/Kiln.Api.dll"),
                             ({"kiln/lib/kiln.alpha.dll": dll(self.VERSION)}, "differing in case")):
@@ -450,23 +483,69 @@ class SdkBaseline(Base):
                 self.refused(write_nupkg(self.tmp / why[:8].replace("/", "_") / "Kiln.Api.nupkg",
                                          {**self.entries(), **change}), why)
 
-    def test_a_missing_assembly_is_refused_unless_the_release_folder_confirms_the_package(self):
+    def test_a_missing_assembly_is_refused_even_with_a_matching_checksum(self):
         entries = self.entries(names=("Kiln.Alpha", "Kiln.Testing", "Kiln.Game"))
         self.refused(write_nupkg(self.tmp / "b" / "Kiln.Api.nupkg", entries),
                      "Kiln.Gamma.dll (managed/services/Kiln.Beta at v0.2.0-dev.2) is not in the package",
                      "truncated or wrong baseline")
-        _, verified, notes = self.check(release_folder(self.tmp / "kiln-rel", self.VERSION, entries))
-        self.assertTrue(verified)
-        self.assertTrue(any("Kiln.Gamma.dll" in n and "did not ship it" in n for n in notes), notes)
+        self.refused(release_folder(self.tmp / "kiln-rel", self.VERSION, entries), "Kiln.Gamma.dll")
+
+    def test_expected_project_identity_uses_the_api_gates_msbuild_reader(self):
+        self.r.commit({"managed/services/Kiln.Beta/Kiln.Beta.csproj":
+                       "<Project><!-- <AssemblyName>Kiln.Old</AssemblyName> -->"
+                       "<PropertyGroup><assemblyname>Kiln.Gamma</assemblyname></PropertyGroup></Project>"})
+        project = ag.tree(str(self.r.root), "HEAD", False)
+        self.assertEqual(set(rg.expected_assemblies(project)), set(PACKED) | {"Kiln.Api"})
+
+    def test_wrong_framework_is_refused(self):
+        entries = self.entries()
+        entries["lib/net9.0/Kiln.Api.dll"] = entries.pop("lib/net10.0/Kiln.Api.dll")
+        self.refused(write_folder(self.tmp / "wrong", entries), "net10.0")
+
+    def test_release_sums_need_one_matching_entry(self):
+        pkg = release_folder(self.tmp / "release", self.VERSION, self.entries())
+        sums = pkg.parent.parent / "SHA256SUMS"
+        original = sums.read_text()
+        (sums.parent / "README.txt").write_text("Kiln release")
+        sums.unlink()
+        self.refused(pkg, "missing", "SHA256SUMS")
+        for broken in ("", "xyz  sdk/" + pkg.name, original * 2,
+                       original + "f" * 64 + "  sdk/" + pkg.name + "\n"):
+            with self.subTest(broken=broken):
+                sums.write_text(broken)
+                self.refused(pkg, "SHA256SUMS")
+
+    def test_duplicate_zip_member_and_ambiguous_nuspec_are_refused(self):
+        pkg = write_nupkg(self.tmp / "a.nupkg", self.entries())
+        with warnings.catch_warnings(), zipfile.ZipFile(pkg, "a") as z:
+            warnings.simplefilter("ignore", UserWarning)
+            z.writestr("kiln/lib/Kiln.Alpha.dll", self.entries()["kiln/lib/Kiln.Alpha.dll"])
+        self.refused(pkg, "twice")
+        entries = self.entries()
+        spec = "Kiln.Api.nuspec"
+        entries[spec] = entries[spec].replace(b"</id>", b"</id><id>Kiln.Sdk</id>")
+        self.refused(write_nupkg(pkg, entries), "id")
+
+    def test_unusable_assemblies_are_refused(self):
+        for payload in (b"MZ" + b"\x01\x00" + bytes([len(self.VERSION)]) + self.VERSION.encode(),
+                        self.entries()["kiln/lib/Kiln.Game.dll"], self.entries()["kiln/lib/Kiln.Alpha.dll"][:-1]):
+            with self.subTest(size=len(payload)):
+                self.refused(write_nupkg(self.tmp / "partial.nupkg",
+                                         {**self.entries(), "kiln/lib/Kiln.Alpha.dll": payload}), "Kiln.Alpha.dll")
+
+    def test_a_different_api_with_the_right_literal_is_refused(self):
+        data = self.entries(api="0.2.70")
+        data["lib/net10.0/Kiln.Api.dll"] += b"\x0c" + "0.2.69".encode("utf-16le")
+        self.refused(write_nupkg(self.tmp / "wrong.nupkg", data), "mod API 0.2.69")
 
     def test_a_package_the_release_folder_does_not_list_is_refused(self):
         pkg = release_folder(self.tmp / "kiln-rel", self.VERSION, self.entries())
-        write_nupkg(pkg, {**self.entries(), "kiln/lib/Kiln.Extra.dll": dll(self.VERSION)})  # replaced in place
+        write_nupkg(pkg, {**self.entries(), "kiln/lib/Kiln.Extra.dll": dll(self.VERSION, name="Kiln.Extra")})  # replaced in place
         self.refused(pkg, "is not the package", "SHA256SUMS lists")
 
     def test_an_extra_assembly_is_compared_and_noted(self):
         _, _, notes = self.check(write_nupkg(self.tmp / "e" / "Kiln.Api.nupkg",
-                                             {**self.entries(), "kiln/lib/Kiln.Extra.dll": dll(self.VERSION)}))
+                                             {**self.entries(), "kiln/lib/Kiln.Extra.dll": dll(self.VERSION, name="Kiln.Extra")}))
         self.assertTrue(any("Kiln.Extra.dll is in the package but not a project" in n for n in notes), notes)
 
     def test_unzipped_folders_need_their_nuspec_and_regular_files(self):
@@ -486,7 +565,7 @@ class SdkBaseline(Base):
         copy, _, _ = self.check(pkg)
         digest_a = resume.digest(copy)
         # replaced at the same path after the check: the copy (what pack.sh reads) keeps the checked bytes
-        write_nupkg(pkg, {**self.entries(), "kiln/lib/Kiln.Extra.dll": dll(self.VERSION)})
+        write_nupkg(pkg, {**self.entries(), "kiln/lib/Kiln.Extra.dll": dll(self.VERSION, name="Kiln.Extra")})
         self.assertEqual(copy.read_bytes(), first)
         # the next run (a --resume) checks and copies it again: the SDK stage's digest follows the new bytes
         copy, _, _ = self.check(pkg)
@@ -502,16 +581,28 @@ class SdkBaseline(Base):
         self.assertFalse(self.snapshot.exists())
 
     def test_the_version_stamp_is_the_whole_string(self):
-        v = "0.2.0-dev.2"
-        self.assertTrue(rg.carries_version(dll(v), v))
-        self.assertTrue(rg.carries_version(dll(v + "+abc1234"), v))     # the informational version with the commit
+        path = self.tmp / "baseline.nupkg"
         for other in ("0.2.0-dev.20", "0.2.0-dev.2.1", "10.2.0-dev.2"):
             with self.subTest(other=other):
-                self.assertFalse(rg.carries_version(dll(other), v))
-        self.assertFalse(rg.carries_version(b"MZ" + v.encode(), v))      # the text alone is no attribute
-        long = "0.2.0-dev.2+" + "x" * 200                                  # a two-byte length
-        s = long.encode()
-        self.assertTrue(rg.carries_version(b"MZ\x01\x00" + bytes([0x80 | len(s) >> 8, len(s) & 0xFF]) + s, v))
+                self.refused(write_nupkg(path, {**self.entries(), "kiln/lib/Kiln.Alpha.dll": dll(other)}),
+                             "is not stamped")
+        self.check(write_nupkg(path, {**self.entries(), "kiln/lib/Kiln.Alpha.dll": dll(self.VERSION + "+abc1234")}))
+
+    def test_same_version_wrong_build_and_missing_build_are_refused(self):
+        for rev in (None, self.r.git("rev-parse", "HEAD"), self.r.git("rev-parse", "v0.2.0-dev.1")):
+            with self.subTest(rev=rev):
+                self.refused(write_folder(self.tmp / "unpacked", self.entries(revision=rev)), "Kiln.Build")
+
+    def test_a_documentation_only_resume_can_reuse_the_sdk(self):
+        self.r.git("checkout", "-q", self.sha)
+        self.sha = self.r.commit({"docs/guide.md": "new docs"})
+        self.check(write_nupkg(self.tmp / "resume.nupkg", self.entries(revision=self.r.git("rev-parse", "HEAD^"))))
+
+    def test_cannot_recycle_the_copy_as_the_next_baseline(self):
+        pkg = write_nupkg(self.tmp / "valid.nupkg", self.entries())
+        copy = self.check(pkg)[0]
+        self.refused(copy, "separate")
+        self.assertEqual(copy.read_bytes(), pkg.read_bytes())
 
     def test_the_command_prints_the_copy(self):
         pkg = write_nupkg(self.tmp / "b" / f"Kiln.Api.{self.VERSION}.nupkg", self.entries())
@@ -611,7 +702,8 @@ class Check(Base):
 
     def test_a_good_candidate_writes_its_result(self):
         self.history()
-        pkg = release_folder(self.tmp / "kiln-rel", "0.2.0-dev.2", package_entries("0.2.0-dev.2", "0.2.69"))
+        entries = package_entries("0.2.0-dev.2", "0.2.69", revision=self.r.git("rev-parse", "v0.2.0-dev.2"))
+        pkg = release_folder(self.tmp / "kiln-rel", "0.2.0-dev.2", entries)
         code, out = self.run_check(baseline=pkg)
         self.assertEqual(code, 0, out)
         result = dict(line.split("=", 1) for line in (self.work / "result").read_text().splitlines())
@@ -622,7 +714,8 @@ class Check(Base):
 
     def test_every_problem_is_named_and_no_result_is_left(self):
         self.history()
-        pkg = release_folder(self.tmp / "kiln-rel", "0.2.0-dev.2", package_entries("0.2.0-dev.2", "0.2.69"))
+        entries = package_entries("0.2.0-dev.2", "0.2.69", revision=self.r.git("rev-parse", "v0.2.0-dev.2"))
+        pkg = release_folder(self.tmp / "kiln-rel", "0.2.0-dev.2", entries)
         self.assertEqual(self.run_check(baseline=pkg)[0], 0)
         self.r.commit({LOCK: json.dumps({"ids": {}}) + "\n"})
         code, out = self.run_check()
@@ -683,10 +776,12 @@ class ReleaseSh(Base):
         self.r.git("push", "-q", "--force", "origin", "main", "--tags")
 
     def baseline(self, version="0.2.0-dev.2", api="0.2.69"):
-        return release_folder(self.tmp / f"kiln-{version}", version, package_entries(version, api))
+        rev = self.r.git("rev-parse", "--verify", "--quiet", f"refs/tags/v{version}^{{commit}}", check=False)
+        return release_folder(self.tmp / f"kiln-{version}", version, package_entries(version, api, revision=rev))
 
-    def release(self, version, *args, baseline=None):
+    def release(self, version, *args, baseline=None, **extra_env):
         env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "KILN_GLIBC_DIR": str(self.tmp / "glibc"), **GIT_ENV}
+        env.update(extra_env)
         if baseline is not None:
             env["KILN_API_BASELINE"] = str(baseline)
         r = subprocess.run(["bash", str(self.r.root / "tools/release/release.sh"), version, "--preflight-only",
@@ -744,6 +839,99 @@ class ReleaseSh(Base):
         self.assertEqual(code, 1, out)
         self.assertIn("git fetch --tags origin failed", out)
 
+    def test_local_only_tag_cannot_supply_a_release(self):
+        self.commit(tree("0.2.0-dev", "0.2.69"))
+        self.commit(tree("1.0.0-dev", "1.0.0"))
+        self.push()
+        self.r.git("tag", "v0.2.0-dev.2", "HEAD^")
+        code, out = self.release("1.0.0", baseline=self.baseline())
+        self.assertEqual(code, 1, out)
+        self.assertIn("no release tag older", out)
+
+    def test_origin_wins_over_local_only_tags(self):
+        self.history()
+        self.r.git("tag", "v0.2.0-dev.3", "HEAD^")
+        code, out = self.release("1.0.0", baseline=self.baseline())
+        self.assertEqual(code, 0, out)
+        self.assertIn("passed: v0.2.0-dev.2", out)
+
+    def test_newer_release_elsewhere_blocks_rollback_even_on_resume(self):
+        good = self.history()
+        pkg = self.baseline()
+        self.assertEqual(self.release("1.0.0", baseline=pkg)[0], 0)
+        self.commit(tree("1.1.0-dev", "1.1.0"), tag="v1.1.0")
+        self.push()
+        self.r.put({"VERSION": "1.0.0-dev\n"})
+        code, out = self.release("1.0.0", "--commit", good, "--resume", baseline=pkg)
+        self.assertEqual(code, 1, out)
+        self.assertIn("v1.1.0", out)
+
+    def test_stable_product_cannot_restore_every_0x_stamp(self):
+        self.history()
+        self.commit(tree("1.0.0-dev", "0.2.69"))
+        code, out = self.release("1.0.0", baseline=self.baseline())
+        self.assertEqual(code, 1, out)
+        self.assertIn("mod API", out)
+
+    def test_a_patch_cannot_repeat_the_cutover_when_the_stable_tag_is_missing(self):
+        self.history()
+        self.commit(tree("1.0.1-dev", "1.0.0"))
+        code, out = self.release("1.0.1", baseline=self.baseline())
+        self.assertEqual(code, 1, out)
+        self.assertIn("missing stable release history", out)
+
+    def test_patch_and_selected_commit_use_the_real_stable_predecessor(self):
+        self.history()
+        self.r.git("tag", "-a", "v1.0.0", "-m", "stable")
+        old = self.r.git("rev-parse", "HEAD")
+        good = self.commit(tree("1.0.1-dev", "1.0.0", {**FIRST_IDS, "items.icon": 3}))
+        bad = self.commit({f"{API}/PublicAPI.Unshipped.txt": "#nullable enable\nKiln.NewMember\n"})
+        self.push()
+        pkg = self.baseline("1.0.0", "1.0.0")
+        code, out = self.release("1.0.1", "--commit", good, baseline=pkg)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"since {old} at {good}", out)
+        self.commit({f"{API}/PublicAPI.Unshipped.txt": "#nullable enable\n"})
+        code, out = self.release("1.0.1", "--commit", bad, "--resume", baseline=pkg)
+        self.assertEqual(code, 1, out)
+        self.assertIn("new API needs a higher API version", out)
+        code, out = self.release("1.0.1", "--commit", good, baseline=self.baseline())
+        self.assertEqual(code, 1, out)
+        self.assertIn("release before this one is v1.0.0", out)
+
+    def test_later_1x_and_resume_check_the_previous_patch_and_its_cutoff(self):
+        self.history()
+        self.r.git("tag", "v1.0.0")
+        ids = {**FIRST_IDS, "items.icon": 3}
+        self.commit(tree("1.0.1-dev", "1.0.0", ids), tag="v1.0.1")
+        files = tree("1.1.0-dev", "1.1.0", ids)
+        self.commit(files)
+        self.push()
+        pkg = self.baseline("1.0.1", "1.0.0")
+        unpacked = self.tmp / "prior sdk"
+        with zipfile.ZipFile(pkg) as z:
+            z.extractall(unpacked)
+        code, out = self.release("1.1.0", baseline=unpacked, KILN_API_GATE_REPO=str(self.tmp / "other-repo"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("held to v1.0.1", out)
+        self.commit({k: v.replace("0.2.69", "0.2.70") for k, v in files.items()})
+        code, out = self.release("1.1.0", "--resume", baseline=unpacked)
+        self.assertEqual(code, 1, out)
+        self.assertIn("final 0.x API changed", out)
+        (unpacked / "kiln/lib/Kiln.Testing.dll").unlink()
+        code, out = self.release("1.1.0", "--resume", baseline=unpacked)
+        self.assertEqual(code, 1, out)
+        self.assertIn("Kiln.Testing.dll", out)
+        self.assertNotIn("API gate: the public API", out)
+
+    def test_overlay_cannot_replace_the_checked_stable_export(self):
+        self.history()
+        overlay = self.tmp / "overlay"
+        overlay.mkdir()
+        code, out = self.release("1.0.0", baseline=self.baseline(), KILN_RELEASE_OVERLAY=str(overlay))
+        self.assertEqual(code, 1, out)
+        self.assertIn("KILN_RELEASE_OVERLAY", out)
+
     def test_the_stable_api_in_a_dev_release_is_held_to_it(self):
         self.commit(tree("0.2.0-dev", "0.2.69"), tag="v0.2.0-dev.2")
         self.commit(tree("0.2.0-dev", "1.0.0"))
@@ -772,7 +960,8 @@ class ReleaseSh(Base):
         first = resume.digest(copy)
         # replaced at the same path (another build of that release): the copy and its digest follow it
         sums = pkg.parent.parent / "SHA256SUMS"
-        write_nupkg(pkg, {**package_entries("0.2.0-dev.2", "0.2.69"), "kiln/lib/Kiln.Extra.dll": dll("0.2.0-dev.2")})
+        entries = package_entries("0.2.0-dev.2", "0.2.69", revision=self.r.git("rev-parse", "v0.2.0-dev.2"))
+        write_nupkg(pkg, {**entries, "kiln/lib/Kiln.Extra.dll": dll("0.2.0-dev.2", name="Kiln.Extra")})
         code, out = self.release("1.0.0", "--resume", baseline=pkg)
         self.assertEqual(code, 1, out)  # the release folder's SHA256SUMS does not list these bytes
         self.assertIn("is not the package", out)
@@ -823,10 +1012,12 @@ class ReleaseSh(Base):
         check = script.index('python3 -I "$lib/release_guard.py" check')
         exported = script.index("export KILN_API_BASELINE=$stable_baseline")
         self.assertLess(found, check)
+        self.assertIn('"$here/api-gate.sh" version-rule "$gate_old" "${gate_new[@]}"', script)
+        self.assertIn('${gate_old:+"$gate_old.."}"$full"', script)
         # the candidate is release.sh's own export of the selected commit (export_tree: git archive "$full")
         self.assertLess(script.index("export_tree() {"), script.index('export_tree "$guard/candidate"'))
         self.assertLess(script.index('export_tree "$guard/candidate"'), check)
-        self.assertLess(exported, script.index('"$here/api-gate.sh" removed "$prev"'))
+        self.assertLess(exported, script.index('"$here/api-gate.sh" removed "$gate_old"'))
         self.assertLess(exported, script.index("if [[ -n ${KILN_API_BASELINE:-} ]]; then\n  b=$(realpath"))
         self.assertLess(exported, script.index('baseline_sum=$(resume_py digest "$KILN_API_BASELINE")'))
 

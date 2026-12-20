@@ -106,9 +106,9 @@
 #   warning, at the start and in the closing text, and the release goes on. Not for a stable release, below.
 # A stable release (a full build of a commit that ships the stable mod API, or of a 1.x version; lib/release_guard.py,
 #   releasing.md "A stable release and the release before it"): the preflight stops it unless the release tags were
-#   fetched from origin, the release right before it is a non-beta release tag in the commit's history (the gate and
+#   fetched and confirmed with origin, the previous non-beta release is in the selected commit's history (the gate and
 #   the notes start there), KILN_API_BASELINE is that release's Kiln.Api package (its version, assemblies and mod API;
-#   checked, then copied into <work>/preflight/release-guard, the copy is what pack.sh compares with), and the
+#   copied into <work>/preflight/release-guard and checked there, the copy is what pack.sh compares with), and the
 #   commit's registries pass its own registrygen held to that release's schema/registry. Test builds (--worktree,
 #   --beta) and --launcher-only (no SDK) keep the rules above.
 # Builds run one at a time (they share Cargo's build directory); KILN_RELEASE_NICE=1 runs them at the lowest priority.
@@ -382,9 +382,9 @@ fi
 # commit's history, not git describe's nearest tag), KILN_API_BASELINE set to that release's Kiln.Api package (its
 # version, assemblies and mod API checked, and copied: pack.sh reads the copy), and the commit's registries held to that
 # release's (the commit's own registrygen on export_tree's export of it, against the tag's schema/registry). The API gate
-# below and the default notes then start at that release. Test builds (--worktree, --beta) and --launcher-only ship no
-# SDK and keep the 0.x rules.
-stable_release=0 stable_why=""
+# below and the default notes use that resolved commit. Test builds (--worktree, --beta) and --launcher-only keep
+# their existing rules.
+stable_release=0 stable_why="" gate_old=$prev
 if ((!worktree)) && [[ $channel != beta ]] && ((!launcher_only)); then
   stable_why=$(python3 -I "$lib/release_guard.py" applies --repo "$repo" --commit "$full" --version "$version") \
     || die "cannot tell whether $KILN_GIT ships the stable API (above)"
@@ -392,16 +392,20 @@ if ((!worktree)) && [[ $channel != beta ]] && ((!launcher_only)); then
 fi
 if ((stable_release)); then
   step "stable release: the release before it, its SDK and its registries (${stable_why#stable: })"
-  ((tags_fetched)) || die "a stable release needs the release tags of origin, and git fetch --tags origin failed: without them the release before this one cannot be confirmed (fetch them, then run again)"
   guard=$work/preflight/release-guard guard_ok=1
+  rm -f -- "$guard/result"
+  [[ -z ${KILN_RELEASE_OVERLAY:-} ]] || die "KILN_RELEASE_OVERLAY would replace the checked export of a stable release"
+  ((tags_fetched)) || die "a stable release needs the release tags of origin, and git fetch --tags origin failed: without them the release before this one cannot be confirmed (fetch them, then run again)"
   export_tree "$guard/candidate"
-  python3 -I "$lib/release_guard.py" check --repo "$repo" --commit "$full" --version "$version" --previous "$prev" \
+  python3 -I "$lib/release_guard.py" check --origin --repo "$repo" --commit "$full" --version "$version" --previous "$prev" \
     --baseline "${KILN_API_BASELINE:-}" --candidate "$guard/candidate" --work "$guard" 2>&1 | tee -a "$log" || guard_ok=0
   rm -rf -- "$guard/candidate"
   ((guard_ok)) || die "a stable release is compared with the release before it, and that cannot be done as it is (above)"
   prev=$(sed -n 's/^previous=//p' "$guard/result")
+  gate_old=$(sed -n 's/^previous_commit=//p' "$guard/result")
+  unset KILN_API_GATE_REPO  # api-gate.sh must use the same repository and the resolved commits
   stable_baseline=$(sed -n 's/^api_baseline=//p' "$guard/result")
-  [[ -n $prev && -e $stable_baseline ]] || die "the stable release check left no result in $guard/result"
+  [[ -n $prev && -n $gate_old && -e $stable_baseline ]] || die "the stable release check left no result in $guard/result"
   note "KILN_API_BASELINE: the checked copy $stable_baseline of ${KILN_API_BASELINE:-} (pack.sh reads the copy)"
   export KILN_API_BASELINE=$stable_baseline
 fi
@@ -409,8 +413,8 @@ if [[ -z $prev ]]; then
   note "WARNING: no previous v* tag: the API gate has nothing to compare with (removed API and the API version are not checked)"
 else
   step "API gate: the public API since $prev"
-  "$here/api-gate.sh" removed "$prev" "${gate_new[@]}" 2>&1 | tee -a "$log" || die "shipped API was removed since $prev (above): the mod API is additive"
-  "$here/api-gate.sh" version-rule "$prev" "${gate_new[@]}" 2>&1 | tee -a "$log" || die "new API needs a higher API version (above)"
+  "$here/api-gate.sh" removed "$gate_old" "${gate_new[@]}" 2>&1 | tee -a "$log" || die "shipped API was removed since $prev (above): the mod API is additive"
+  "$here/api-gate.sh" version-rule "$gate_old" "${gate_new[@]}" 2>&1 | tee -a "$log" || die "new API needs a higher API version (above)"
 fi
 # The API compat gate in pack.sh (tools/release/apicompat.sh) compares the SDK's assemblies with the last release's:
 # KILN_API_BASELINE, a folder (an unzipped Kiln.Api.<ver>.nupkg) or that .nupkg. A wrong one stops here, not an hour
@@ -447,7 +451,7 @@ fi
 api_index=$repo/agent/skills/kiln-modding/references/api-index api_index_xml=""
 if ((!launcher_only)) && ((!worktree)) && [[ $channel != beta ]] && [[ -f $repo/tools/docs-site/api_index.py ]]; then
   step "agent API index"
-  if [[ $(git -C "$repo" rev-parse HEAD) != "$(git -C "$repo" rev-parse --verify "$commit^{commit}" 2>/dev/null)" ]]; then
+  if [[ $(git -C "$repo" rev-parse HEAD) != "$full" ]]; then
     note "API index: $commit is not the checked-out commit: not regenerated, the committed index is exported"
   elif ! git -C "$repo" diff --quiet HEAD -- managed native/core/abi crates/sfi/kiln-abi agent/skills/kiln-modding tools/docs-site/api_index.py; then
     die "the working tree has uncommitted changes in the API inputs or the agent API index (git status): a release builds a commit, commit them first"
@@ -457,7 +461,7 @@ if ((!launcher_only)) && ((!worktree)) && [[ $channel != beta ]] && [[ -f $repo/
   else
     api_index_xml=${KILN_API_XML:-$work/api-index/artifacts/bin}
     # the release form: the mod API this release ships (its unshipped lines carry it; Codex R4-09)
-    api_release=$("$here/api-gate.sh" api-version "$commit") || die "no mod API in $commit's managed/Kiln.Api/Mods.cs"
+    api_release=$("$here/api-gate.sh" api-version "$full") || die "no mod API in $full's managed/Kiln.Api/Mods.cs"
     if [[ -n ${KILN_API_XML:-} ]]; then
       quiet low python3 -I "$repo/tools/docs-site/api_index.py" --xml "$KILN_API_XML" --release-api "$api_release"
     else
@@ -1439,10 +1443,10 @@ if [[ -n $notes ]]; then cp "$notes" "$out/RELEASE-NOTES.md"; else
     echo
     [[ $channel == beta ]] && { echo "Test build $beta of $version, for the beta channel: for testers, not a release."; echo; }
     if ((worktree)); then echo "Test build of the working tree at $KILN_GIT."; else
-      # $prev: the previous v* tag, found (after fetching the tags) for the API gate in 1.
+      # The same predecessor used by the API gate, pinned to its commit for a stable release.
       echo "Changes since ${prev:-the start of the project}:"
       echo
-      git -C "$repo" log --no-merges -n 60 --format='- %s' ${prev:+"$prev.."}"$full"
+      git -C "$repo" log --no-merges -n 60 --format='- %s' ${gate_old:+"$gate_old.."}"$full"
     fi
   } >"$out/RELEASE-NOTES.md"
 fi

@@ -558,40 +558,41 @@ git repository's changed paths, the export sync, the preflight's place before an
 its new options' first checks; nothing is built).
 
 ### A stable release and the release before it
-A 0.x release that has nothing to compare with goes on with a warning: no previous `v*` tag means no API gate, an unset
-`KILN_API_BASELINE` means no API compat gate, and the registries are compared with whatever `git describe` finds, or
-with nothing. A stable release must not ship like that. It is a full build (not `--worktree`, `--beta` or
-`--launcher-only`, which ship no SDK) of a commit that ships the stable mod API (the API gate's 1.0 rule applies to it:
-`apigate.py rule_for`) or of a 1.x or later version. For it the preflight (`tools/release/lib/release_guard.py`) refuses
-the build, before anything is compiled, unless it can compare the release with the one right before it:
 
-- **The release tags.** `git fetch --tags origin` must succeed (a 0.x release only warns): a runner's or a fresh
-  clone's short history may lack the newest release tag.
-- **The release before it.** The release tag (`apihistory.release_tags`: `vX.Y.Z`, `vX.Y.Z-dev.N[.M]`; a test build's
-  `v<version>-beta.<n>` never) with the highest version below this one (`apihistory.release_key`), which must be in the
-  selected commit's history (`--commit`, not the checkout) and be another commit. The API gate needs its mod API and the
-  registry check its `schema/registry/ids.lock.json`. `git describe`'s nearest tag is only compared with it: when it
-  differs the release says so and uses the newest one. The first stable release (1.0.0) is compared with the last 0.x
-  release, as any other release is with the one before it.
-- **Its SDK.** `KILN_API_BASELINE` set to that release's `Kiln.Api.<its version>.nupkg` (`sdk/` of its release folder),
-  or that package unzipped (its top folder holds `Kiln.Api.nuspec`; NuGet's packages-folder copy also works). It is
-  copied first, regular files only, to `<work>/preflight/release-guard/api-baseline/`, and the copy is what is checked
-  and what `pack.sh` reads: the input changing at the same path during the build changes nothing, and the SDK stage's
-  digest (above) is the copy's. Checked: a readable package, nuspec id `Kiln.Api` and the release's version, one
-  `lib/<framework>/Kiln.Api.dll` and every other `Kiln.*.dll` in `kiln/lib/`, each a nonempty assembly stamped with that
-  version, `Kiln.Api.dll` holding the release's mod API, and every reference assembly the release's tree builds (pack.sh's
-  list: Kiln.Api, Kiln.Testing, Kiln.Game, `managed/services/*`). A package in a release folder is checked against that
-  folder's `SHA256SUMS` too; when the sums confirm it, an assembly that release did not ship is a note, otherwise a
-  refusal. A refused copy is removed.
-- **Its registries.** The selected commit's own `tools/registrygen/registrygen.py --check --baseline-dir`, run on
-  release.sh's export of the commit (`export_tree`) against the release's `schema/registry` (exported from its resolved
-  commit), never on the checkout, `git describe` or `KILN_REGISTRY_BASELINE[_DIR]`.
+A full build needs the previous release whenever the selected commit ships a stable mod API or the product version
+is 1.x or later. A 1.x product must carry a stable mod API. Test runs (`--worktree`, `--beta`), `--launcher-only`
+and releases still on both a 0.x product and a 0.x API keep their existing checks. For example, a missing
+`KILN_API_BASELINE` still gives a warning on a 0.x release.
 
-Then the API gate and the default notes start at that release, and `pack.sh` compares the SDK with the checked copy.
-Every problem is named at once. A `--resume` runs all of it again: a baseline that is gone, unset or changed is refused
-or checked anew, and a changed one rebuilds the SDK stage. The 0.x rules, the test builds and `--launcher-only` are
-unchanged. Tests: `python3 -I tools/release/test_release_guard.py` (scratch repositories, made-up packages stamped like
-the real ones, a stand-in registrygen, and release.sh `--preflight-only` with a local origin; nothing is built).
+For a stable release, set `KILN_API_BASELINE` to the previous release's `sdk/Kiln.Api.<version>.nupkg` or the
+directory containing its extracted `Kiln.Api.nuspec`. The NuGet packages folder's lowercase spelling works too.
+Keep the original input outside the work folder. Leave `KILN_RELEASE_OVERLAY` unset so the build uses the
+sources that passed preflight.
+
+1. **Find the predecessor.** The release script fetches tags and confirms the advertised tag objects with
+   `git ls-remote` on origin. It uses the API history's version order for `vX.Y.Z` and `vX.Y.Z-dev.N[.M]`.
+   It ignores beta tags and local-only tags. The most recent earlier release must be a distinct ancestor
+   of the selected commit. The 1.0.0 cut can use the final 0.x release. Later versions require a stable API
+   predecessor. Preflight stops for a newer published version, a conflicting tag for this version or a ledger
+   entry showing a missing later release.
+   Both API comparisons and the default notes use the resolved predecessor commit.
+2. **Check the SDK.** Preflight copies the input to `<work>/preflight/release-guard/api-baseline/`. It verifies the
+   package identity, unique paths and the complete set of reference assemblies from the predecessor's projects,
+   including Kiln.Testing, Kiln.Game and the services. The .NET 10 SDK runs a small metadata reader that checks
+   each assembly name and version and reads the actual `Kiln.Mods.ApiVersion`, `Kiln.Build` and `Kiln.BuildCreated`
+   from Kiln.Api. An older build stamp is accepted only for an ancestor with unchanged SDK inputs under the
+   resume rules. In a release folder, `SHA256SUMS` must list the package exactly once and match the copied bytes.
+   A standalone package or extracted directory has no independent release checksum. Supply a trusted copy.
+3. **Check the registries.** The selected commit's `registrygen.py --check --baseline-dir` runs on the export
+   of that commit against `schema/registry` exported from the same predecessor. The guard clears
+   `KILN_REGISTRY_BASELINE` and `KILN_REGISTRY_BASELINE_DIR` for this comparison.
+
+Every `--resume` repeats these checks. The SDK stage fingerprints the checked copy and `pack.sh` reads it.
+Replacing the input at the same path changes the fingerprint on the next run if the contents changed.
+The independent compatibility gate in `pack.sh` still excludes Kiln.Game from the binary comparison.
+
+Run `python3 -I tools/release/test_release_guard.py` with the .NET 10 SDK for isolated repositories, tiny compiled
+reference fixtures and `release.sh --preflight-only` against a local origin.
 
 ## Linux builds (the Ubuntu 22.04 container)
 Every Linux ELF file of a release (the launcher's AppImage, deb and rpm, `kilnctl`, `kiln`) is compiled and bundled

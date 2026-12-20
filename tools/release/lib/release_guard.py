@@ -3,7 +3,7 @@
 """What a stable release needs before release.sh builds it (its preflight; docs/kiln/launcher/releasing.md, "A stable
 release and the release before it"). A stable release is one that ships the stable mod API (the API gate's 1.0 rule
 applies to its commit: lib/apigate.py rule_for) or has a 1.x (or later) version. Its full build (not --worktree, --beta
-or --launcher-only, which ship no SDK) is compared with the release right before it, and that comparison must really
+or --launcher-only) is compared with the release right before it, and that comparison must really
 run: release.sh refuses the build instead of skipping a check.
 
   release_guard.py applies --repo R --commit SHA --version V
@@ -21,21 +21,23 @@ run: release.sh refuses the build instead of skipping a check.
       or unsafe names), its nuspec id Kiln.Api and version = the tag's, lib/<tfm>/Kiln.Api.dll once, every other
       Kiln.*.dll in kiln/lib/ (apicompat.sh pairs DLLs by name anywhere below the baseline), each a nonempty PE whose
       metadata carries the release's version (managed/Directory.Build.props stamps it), Kiln.Api.dll holding the tag's
-      mod API (Kiln.Mods.ApiVersion), and the reference assemblies the tag's tree builds (Kiln.Api, managed/Kiln.Testing,
-      managed/Kiln.Game, managed/services/*: pack.sh's list) all present. A .nupkg in a release folder (<root>/sdk/)
-      is checked against <root>/SHA256SUMS too; when it matches, an assembly missing from it is a note (that release
-      did not ship it), otherwise a refusal (a truncated or wrong package would leave it uncompared). A refused copy is
-      removed.
+      mod API (Kiln.Mods.ApiVersion) and build stamp, and the reference assemblies the tag's tree builds (Kiln.Api,
+      managed/Kiln.Testing, managed/Kiln.Game, managed/services/*: pack.sh's list) all present. A checksum in the release
+      folder is additional evidence. It never excuses an incomplete set of assemblies.
   release_guard.py registry --repo R --commit SHA --previous TAG --candidate DIR --work DIR
       the registry freeze check of the candidate's own contents against the release's: DIR is the export of SHA
       (release.sh's export_tree), the tag's schema/registry is exported (git archive) into the work folder, then the
       candidate's own tools/registrygen/registrygen.py --root <candidate> --check --baseline-dir <tag's export>: the
       tag's resolved commit, never git describe or KILN_REGISTRY_BASELINE[_DIR].
-  release_guard.py check --repo R --commit SHA --version V [--previous TAG] [--baseline PATH] --candidate DIR --work DIR
-      all three; on success DIR/result holds previous=, previous_commit=, api_baseline= (the copy) for release.sh.
+  release_guard.py check [--origin] --repo R --commit SHA --version V [--previous TAG] [--baseline PATH] --candidate DIR --work DIR
+      release.sh requires --origin to confirm the fetched tag. Offline diagnostics use local tags.
+      On success DIR/result holds previous=, previous_commit=, api_baseline= (the copy) for release.sh.
 Exit codes: 0 passed, 1 refused (each reason printed), 2 bad arguments or an unreadable repository.
 Tests: python3 -I tools/release/test_release_guard.py"""
 import argparse
+from datetime import datetime, timezone
+import io
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -43,19 +45,23 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import apigate  # noqa: E402  (tree, rule_for, api_state: the API gate's reading of a commit and its 1.0 rule)
 import apihistory  # noqa: E402  (release_tags, release_key, TAG_RE: the release tags and their order)
+import feed  # noqa: E402
+import resume  # noqa: E402
 from release import sha256_file  # noqa: E402  (the hash of release.py sums, which writes SHA256SUMS)
 
 API_PACKAGE = "Kiln.Api"
 # managed/Kiln.Sdk/packages/Kiln.Api.Ref.csproj: these are staged but never packed
 NOT_PACKED = {"Kiln.Host", "Kiln.Sdk.Tasks"}
 # pack.sh: what it builds into the package besides Kiln.Api (the projects of the release's own tree)
-PACKED_ROOTS = ("managed/Kiln.Testing", "managed/Kiln.Game", "managed/services")
+PACKED_PROJECTS = {"managed/Kiln.Testing", "managed/Kiln.Game"}
 CHECKSUMS = "SHA256SUMS"
 
 
@@ -66,16 +72,16 @@ class Refused(Exception):
         self.problems, self.notes = list(problems), list(notes)
 
 
-def git(repo, *args, binary=False, check=True):
-    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
-    if check and r.returncode != 0:
-        raise apigate.Fail(f"git {' '.join(args)}: {r.stderr.decode(errors='replace').strip()}")
-    return r if not check else (r.stdout if binary else r.stdout.decode("utf-8"))
-
-
 def commit_of(repo, rev):
-    r = git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}", check=False)
-    return r.stdout.decode().strip() if r.returncode == 0 else None
+    try:
+        return apigate.git(str(repo), "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}").strip()
+    except apigate.Fail:
+        return None
+
+
+def ancestor(repo, old, new):
+    return subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", old, new],
+                          capture_output=True).returncode == 0
 
 
 def release_of(tag):
@@ -104,14 +110,43 @@ def stable_reasons(repo, commit, version):
 # ---------------------------------------------------------------- the release before it
 
 
-def predecessor(repo, commit, version, described=None):
+def origin_releases(repo):
+    """A successful fetch leaves local-only and deleted tags behind. Use origin's advertised tag objects."""
+    r = subprocess.run(["git", "-C", str(repo), "ls-remote", "--refs", "--tags", "origin", "v*"], capture_output=True)
+    if r.returncode:
+        raise Refused(["cannot confirm the release tags of origin"])
+    advertised = {}
+    for line in r.stdout.decode().splitlines():
+        oid, ref = line.split("\t")
+        tag = ref.removeprefix("refs/tags/")
+        if release_of(tag):
+            advertised[tag] = oid
+    return advertised
+
+
+def predecessor(repo, commit, version, described=None, *, origin=False):
     """(tag, commit, notes): the release right before VERSION that COMMIT builds on. Refused when there is none, when a
     newer one below VERSION is not in COMMIT's history (a release made elsewhere, history reset or reverted past it,
     or the tags not fetched), or when the release before COMMIT in its history is not older than VERSION."""
     key = apihistory.release_key(version)
     notes, problems = [], []
-    older = [t for t, r in apihistory.release_tags(str(repo)) if apihistory.release_key(r) < key]  # oldest first
-    if described:
+    advertised = origin_releases(repo) if origin else None
+    tags = apihistory.release_tags(str(repo))
+    if advertised is not None:
+        # Discovering a newer tag between fetch and this query must not fall back to an older one.
+        missing = advertised.keys() - {tag for tag, _ in tags}
+        if missing:
+            raise Refused([f"release tags missing after fetch: {sorted(missing)}"])
+        tags = [(tag, release) for tag, release in tags if tag in advertised]
+    older = [t for t, r in tags if apihistory.release_key(r) < key]
+    if tags:
+        latest, release = tags[-1]
+        if apihistory.release_key(release) >= key:
+            # A rebuild of the same tagged commit still needs an independent, earlier release.
+            ref = advertised[latest] if origin else f"refs/tags/{latest}"
+            if release != version or commit_of(repo, ref) != commit:
+                problems.append(f"the latest release {latest} is not older than {version}: refusing a rollback")
+    if described and not origin:
         named = release_of(described)
         if named is None:
             problems.append(f"the previous v* tag {described} (git describe) is not a release tag (vX.Y.Z or "
@@ -125,13 +160,18 @@ def predecessor(repo, commit, version, described=None):
                         f"nothing would be compared")
         raise Refused(problems, notes)
     tag = older[-1]
-    sha = commit_of(repo, tag)
+    ref = f"refs/tags/{tag}"
+    if origin:
+        if apigate.git(str(repo), "rev-parse", "--verify", ref).strip() != advertised[tag]:
+            raise Refused([f"the fetched tag {tag} disagrees with origin"])
+        ref = advertised[tag]  # peel the verified object, even for annotated tags
+    sha = commit_of(repo, ref)
     if sha is None:
         raise Refused(problems + [f"the release tag {tag} does not name a commit"], notes)
     if sha == commit:
         problems.append(f"the release tag {tag} names the candidate {commit[:10]} itself: the release before it must "
                         f"be another commit")
-    elif git(repo, "merge-base", "--is-ancestor", sha, commit, check=False).returncode != 0:
+    elif not ancestor(repo, sha, commit):
         problems.append(f"the release right before {version} is {tag} ({sha[:10]}), and {commit[:10]} does not build on "
                         f"it (not in its history: a release made from another branch, history reset or reverted past "
                         f"it): merge it first, so its API, SDK and registries are what this release is compared with")
@@ -141,8 +181,28 @@ def predecessor(repo, commit, version, described=None):
     has, text, v = apigate.api_state(t)
     if v is None:
         problems.append(f"the API gate cannot use {tag}: {apigate.unreadable(t, has, text)}")
-    if git(repo, "cat-file", "-e", f"{sha}:schema/registry/ids.lock.json", check=False).returncode != 0:
+    elif apihistory.release_key(tag[1:])[0][0] >= 1 and v < apigate.FREEZE:
+        problems.append(f"{tag} has a pre-freeze mod API {text}")
+    elif key[0] > (1, 0, 0) and v < apigate.FREEZE:
+        problems.append(f"{version} is after the 1.0.0 cutover: missing stable release history after {tag}")
+    if (t.read("VERSION") or "").strip().split("-")[0] != tag[1:].split("-")[0]:
+        problems.append(f"VERSION at {sha[:10]} does not match release tag {tag}")
+    if "schema/registry/ids.lock.json" not in t.files():
         problems.append(f"the registry check cannot use {tag}: it has no schema/registry/ids.lock.json")
+    candidate = apigate.tree(str(repo), commit, False)
+    if key[0][0] >= 1 and (apigate.api_state(candidate)[2] or ()) < apigate.FREEZE:
+        problems.append(f"{version} requires a stable mod API in {apigate.MODS_CS} at {commit[:10]}")
+    ledger = apihistory.read_ledger(candidate)
+    if ledger:
+        rows, errors = ledger
+        if errors:
+            problems.append(f"{apihistory.LEDGER}: {errors[0]}")
+        else:
+            # This candidate may already be promoted. An intervening release rules out a stale baseline.
+            history = {apihistory.bare(row[3]) for row in rows} - {version}
+            last = max(history, key=apihistory.release_key, default=None)
+            if last and apihistory.release_key(last) > apihistory.release_key(tag[1:]):
+                problems.append(f"{apihistory.LEDGER} records {last} after {tag}: missing release tag")
     if problems:
         raise Refused(problems, notes)
     return tag, sha, notes
@@ -151,82 +211,77 @@ def predecessor(repo, commit, version, described=None):
 # ---------------------------------------------------------------- the SDK of the release before it
 
 
-def _compressed(n):
-    if n < 0x80:
-        return bytes([n])
-    if n < 0x4000:
-        return bytes([0x80 | n >> 8, n & 0xFF])
-    return bytes([0xC0 | n >> 24, n >> 16 & 0xFF, n >> 8 & 0xFF, n & 0xFF])
-
-
-def carries_version(data, version):
-    """DATA (an assembly) holds a custom attribute whose string is exactly VERSION or VERSION+<build>: the stamp
-    managed/Directory.Build.props gives every Kiln assembly (its informational version). A custom attribute's blob is
-    the prolog 01 00, then the string: its compressed length, then UTF-8."""
-    v = version.encode()
-    at = data.find(v)
-    while at != -1:
-        for size in (1, 2):
-            if at - size - 2 < 0:
-                continue
-            first = data[at - size]
-            if size == 1 and first < 0x80:
-                n = first
-            elif size == 2 and first & 0xC0 == 0x80:
-                n = (first & 0x3F) << 8 | data[at - 1]
-            else:
-                continue
-            s = data[at:at + n]
-            if data[at - size - 2:at - size] == b"\x01\x00" and (s == v or s.startswith(v + b"+")):
-                return True
-        at = data.find(v, at + 1)
-    return False
-
-
-def holds_api_version(data, api):
-    """DATA (Kiln.Api.dll) holds the string API as a constant (#Blob: byte length, UTF-16) or as a literal (#US: byte
-    length + 1, UTF-16, a final byte): Kiln.Mods.ApiVersion of the release."""
-    u = api.encode("utf-16-le")
-    return _compressed(len(u)) + u in data or _compressed(len(u) + 1) + u in data
-
-
-def expected_assemblies(repo, sha):
-    """{assembly name: the project} the release's tree packs into Kiln.Api (pack.sh: Kiln.Api, Kiln.Testing, Kiln.Game
-    and every managed/services/*/*.csproj; never Kiln.Host or Kiln.Sdk.Tasks), and notes."""
-    files = git(repo, "ls-tree", "-r", "--name-only", sha, "--", *PACKED_ROOTS).splitlines()
-    projects = [p for p in files if p.endswith(".csproj") and (
-        re.fullmatch(r"managed/services/[^/]+/[^/]+\.csproj", p) or
-        re.fullmatch(r"managed/Kiln\.(Testing|Game)/[^/]+\.csproj", p))]
-    names, notes = {API_PACKAGE: "managed/Kiln.Api"}, []
-    for p in projects:
-        stem = PurePosixPath(p).stem
-        text = git(repo, "cat-file", "blob", f"{sha}:{p}", binary=True).decode("utf-8", "replace")
-        given = set(re.findall(r"<AssemblyName>\s*([^<]*?)\s*</AssemblyName>", text))
-        name = stem
-        if len(given) == 1 and "$(" not in next(iter(given)):
-            name = next(iter(given))
-        elif given:
-            notes.append(f"{p}: AssemblyName {sorted(given)} is not one plain name; expected as {stem}")
+def expected_assemblies(t):
+    """The projects pack.sh builds, with the API gate's interpretation of the release's MSBuild properties."""
+    names = {API_PACKAGE: "managed/Kiln.Api"}
+    for project in apigate.csprojs(t):
+        folder = apigate.project(project)
+        if folder not in PACKED_PROJECTS and str(PurePosixPath(folder).parent) != "managed/services":
+            continue
+        assemblies = apigate.assemblies(t, folder, [project], stable=True)
+        if not assemblies:
+            raise Refused([f"{project}: cannot establish AssemblyName for the release"])
+        name, = assemblies
         if name not in NOT_PACKED:
-            names[name] = str(PurePosixPath(p).parent)
-    return names, notes
+            names[name] = folder
+    return names
 
 
-def release_checksum(package):
+def metadata(pkg, dlls):
+    """Inspect the selected entries with .NET's PEReader. Never load or execute a reference assembly."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for base, rel in dlls.items():
+            (Path(tmp) / base).write_bytes(pkg.read(rel))
+        reader = Path(__file__).with_name("ReferenceMetadata.cs")
+        result = subprocess.run(["dotnet", "run", "--file", str(reader), "--", tmp], cwd=tmp, capture_output=True,
+                                text=True, env=dict(os.environ, DOTNET_NOLOGO="1", DOTNET_CLI_TELEMETRY_OPTOUT="1",
+                                                    DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="1"))
+        if result.returncode:
+            raise Refused([f"cannot read SDK assembly metadata (.NET SDK 10 required): {result.stdout}{result.stderr}"])
+        return json.loads((Path(tmp) / "metadata.json").read_text())
+
+
+def matches_build(repo, sha, version, fields):
+    """Directory.Build.targets records the UTC commit time and abbreviated object ID. A release may reuse
+    an older SDK on --resume, but only when the SDK's inputs (and all earlier stages' inputs) agree."""
+    match = re.fullmatch(re.escape(version) + r"\+(\d{8})\.([0-9a-f]{7,40})", fields.get("Kiln.Build") or "")
+    if not match:
+        return False
+    day, short = match.groups()
+    built = sha if sha.startswith(short) else commit_of(repo, short)
+    if built != sha:
+        if not built or not built.startswith(short) or not ancestor(repo, built, sha):
+            return False
+        paths = resume.changed(str(repo), built, sha)
+        if paths is None or any(resume.invalidates(p, "sdk") for p in paths):
+            return False
+    epoch = int(apigate.git(str(repo), "show", "-s", "--format=%ct", built))
+    date = datetime.fromtimestamp(epoch, timezone.utc)
+    return day == date.strftime("%Y%m%d") and fields.get("Kiln.BuildCreated") == date.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def release_checksum(package, version):
     """(the SHA-256 the release folder lists for PACKAGE, where) when PACKAGE is <root>/sdk/<name> and <root> has
     SHA256SUMS with a line for sdk/<name>; (None, why) otherwise. The lines are release.py sums's ("<sha256>  <path>",
     as sha256sum writes them); release.py sums --check checks a whole folder, this is one file of it."""
     if package.parent.name != "sdk":
         return None, f"{package} is not in a release folder's sdk/: no {CHECKSUMS} to check it with"
     sums = package.parent.parent / CHECKSUMS
-    if not sums.is_file():
+    if not sums.exists() and not sums.is_symlink():
+        if sums.parent.name == f"kiln-{version}" or (sums.parent / "README.txt").is_file():
+            raise Refused([f"release folder is missing {sums}"])
         return None, f"no {sums} to check it with"
     want = f"sdk/{package.name}"
-    for line in sums.read_text(encoding="utf-8", errors="replace").splitlines():
-        m = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line.strip())
-        if m and m.group(2).removeprefix("./") == want:
-            return m.group(1).lower(), str(sums)
-    return None, f"{sums} has no line for {want}"
+    hashes = []
+    for line in sums.read_text(encoding="utf-8").splitlines():
+        match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line)
+        if not match:
+            raise Refused([f"{sums} contains a malformed checksum"])
+        if match.group(2).removeprefix("./") == want:
+            hashes.append(match.group(1).lower())
+    if len(hashes) != 1:
+        raise Refused([f"{sums} must list {want} exactly once"])
+    return hashes[0], str(sums)
 
 
 def _copy_tree(src, dst):
@@ -255,14 +310,19 @@ class Package:
             try:
                 self.zip = zipfile.ZipFile(path)
                 bad = self.zip.testzip()
-            except (zipfile.BadZipFile, OSError, EOFError, ValueError) as e:
+            except (zipfile.BadZipFile, OSError, EOFError, ValueError, RuntimeError, zlib.error) as e:
+                self.close()
                 raise Refused([f"KILN_API_BASELINE {path} is not a readable .nupkg (a zip): {e}"])
             if bad is not None:
+                self.close()
                 raise Refused([f"KILN_API_BASELINE {path} is damaged: {bad} fails its checksum"])
             self.sizes = {}
             for i in self.zip.infolist():
                 if i.is_dir():
                     continue
+                if i.filename in self.sizes:
+                    self.close()
+                    raise Refused([f"the package holds the same name twice: {i.filename}"])
                 self.sizes[i.filename] = i.file_size
         else:
             self.sizes = {}
@@ -298,16 +358,21 @@ def sdk_baseline(repo, tag, sha, baseline, snapshot):
             raise Refused([f"KILN_API_BASELINE {src} is not an unzipped Kiln.Api package: its top folder must hold its "
                            f"Kiln.Api.nuspec (and nothing else ending .nuspec), found {sorted(roots) or 'none'}"])
     snapshot = Path(snapshot)
+    if snapshot.is_symlink():
+        raise Refused(["the preflight snapshot must not be a symlink"])
+    snapshot = snapshot.resolve()
+    if src == snapshot or snapshot in src.parents or src in snapshot.parents:
+        raise Refused(["KILN_API_BASELINE must be separate from the preflight snapshot"])
     if snapshot.exists():
         shutil.rmtree(snapshot)
     snapshot.mkdir(parents=True)
-    copy = snapshot / src.name
+    copy = snapshot / (f"{API_PACKAGE}.{version}.nupkg" if src.is_file() else "unpacked")
     notes, problems = [], []
     verified = False
     try:
         if src.is_file():
             shutil.copyfile(src, copy)
-            want, where = release_checksum(src)
+            want, where = release_checksum(src, version)
             if want is None:
                 notes.append(f"SDK baseline: {where}; checked against {tag}'s tree alone")
             elif sha256_file(copy) != want:
@@ -320,25 +385,25 @@ def sdk_baseline(repo, tag, sha, baseline, snapshot):
             _copy_tree(src, copy)
         pkg = Package(copy)
         try:
-            problems += _package_problems(repo, tag, sha, version, pkg, verified, notes)
+            problems += _package_problems(repo, tag, sha, version, pkg, notes)
         finally:
             pkg.close()
         if problems:
             raise Refused(problems, notes)
-    except Refused:
+    except Exception:
         shutil.rmtree(snapshot)  # nothing refused is left where pack.sh could be pointed at it
         raise
     return copy, verified, notes
 
 
-def _package_problems(repo, tag, sha, version, pkg, verified, notes):
+def _package_problems(repo, tag, sha, version, pkg, notes):
     problems = []
     names = list(pkg.sizes)
     folded = {}
     for n in names:
         folded.setdefault(n.casefold(), []).append(n)
         p = PurePosixPath(n)
-        if p.is_absolute() or ".." in p.parts or "\\" in n:
+        if p.is_absolute() or ".." in p.parts or "\\" in n or n != str(p) or "\n" in n or "\r" in n:
             problems.append(f"the package holds an unsafe name: {n}")
     dupes = sorted(v[0] for v in folded.values() if len(v) > 1)
     if dupes:
@@ -347,9 +412,19 @@ def _package_problems(repo, tag, sha, version, pkg, verified, notes):
     if len(nuspecs) != 1:
         return problems + [f"the package must hold one .nuspec at its top, found {nuspecs or 'none'}"]
     try:
-        meta = ET.fromstring(pkg.read(nuspecs[0])).find("{*}metadata")
-        pid, pver = meta.findtext("{*}id"), meta.findtext("{*}version")
-    except (ET.ParseError, AttributeError) as e:
+        source = pkg.path
+        if pkg.zip is None:
+            # Adapt the extracted nuspec to the feed reader without re-zipping the assemblies.
+            source = io.BytesIO()
+            with zipfile.ZipFile(source, "w") as z:
+                z.writestr(nuspecs[0], pkg.read(nuspecs[0]))
+        pid, pver, _, spec, _ = feed.read_nupkg(source)
+        # The feed reader accepts the last occurrence. A baseline needs one unambiguous identity.
+        root = ET.fromstring(spec)
+        if len(root.findall("{*}metadata")) != 1 or any(
+                len(root.findall("{*}metadata/{*}" + key)) != 1 for key in ("id", "version")):
+            return problems + ["expected one nuspec metadata section with a unique id and version"]
+    except (ET.ParseError, feed.Fail) as e:
         return problems + [f"{nuspecs[0]} cannot be read: {e}"]
     if (pid or "").strip().casefold() != API_PACKAGE.casefold():
         problems.append(f"the package is {pid!r}, not {API_PACKAGE}: KILN_API_BASELINE is the Kiln.Api package")
@@ -375,40 +450,49 @@ def _package_problems(repo, tag, sha, version, pkg, verified, notes):
     if api_dll is None:
         problems.append(f"the package has no lib/<framework>/{API_PACKAGE}.dll")
     t = apigate.tree(str(repo), sha, False)
-    _, api, _ = apigate.api_state(t)
-    unstamped = []
+    framework = apigate.msbuild_property(t.read("managed/Directory.Build.props") or "", "TargetFramework")
+    if api_dll and framework and api_dll != f"lib/{framework}/{API_PACKAGE}.dll":
+        problems.append(f"{api_dll}: expected lib/{framework}/{API_PACKAGE}.dll at {tag}")
+    _, api, parsed = apigate.api_state(t)
+    if parsed is None:
+        problems.append(f"cannot read the mod API at {tag}")
+    readable = {}
     for base, n in sorted(dlls.items()):
-        if pkg.sizes[n] < 2:
+        if not pkg.sizes[n]:
             problems.append(f"{n} is empty (a truncated package)")
+        else:
+            readable[base] = n
+    rows = metadata(pkg, readable) if readable else {}
+    unstamped = []
+    for base, n in readable.items():
+        fields = rows[base]
+        if fields.get("Name") != PurePosixPath(base).stem:
+            problems.append(f"{n}: invalid assembly or wrong name ({fields.get('Error') or fields.get('Name')})")
             continue
-        data = pkg.read(n)
-        if data[:2] != b"MZ":
-            problems.append(f"{n} is not an assembly (no PE header)")
-            continue
-        if not carries_version(data, version):
+        if (fields.get("InformationalVersion") or "").split("+")[0] != version or \
+                fields.get("Version") != version.split("-")[0] + ".0":
             unstamped.append(n)
-        if n == api_dll and api and not holds_api_version(data, api):
-            problems.append(f"{n} does not hold {tag}'s mod API {api} (Kiln.Mods.ApiVersion): built from another "
-                            f"commit than the release")
+        if n == api_dll:
+            if fields.get("ApiVersion") != api:
+                problems.append(f"{n} does not hold {tag}'s mod API {api} (Kiln.Mods.ApiVersion)")
+            if not matches_build(repo, sha, version, fields):
+                problems.append(f"{n}: Kiln.Build and Kiln.BuildCreated do not match {tag} ({sha[:10]})")
     if unstamped:
         more = f" and {len(unstamped) - 3} more" if len(unstamped) > 3 else ""
         problems.append(f"{', '.join(unstamped[:3])}{more} {'is' if len(unstamped) == 1 else 'are'} not stamped "
                         f"{version} (assemblies of another release, or a local build)")
-    expected, why = expected_assemblies(repo, sha)
-    notes += why
+    expected = expected_assemblies(t)
     present = {PurePosixPath(n).stem for n in dlls.values()}
     missing = sorted(set(expected) - present)
     extra = sorted(present - set(expected))
     for m in missing:
         what = f"{m}.dll ({expected[m]} at {tag}) is not in the package"
-        if verified:
-            notes.append(f"{what}: that release did not ship it (its SHA256SUMS confirms the package), so it is not "
-                         f"compared")
-        else:
-            problems.append(f"{what}: a truncated or wrong baseline would leave it uncompared (the package of the "
-                            f"release folder, with its SHA256SUMS, would show whether that release shipped it)")
+        problems.append(f"{what}: a truncated or wrong baseline would leave it uncompared")
     for e in extra:
-        notes.append(f"{e}.dll is in the package but not a project of {tag}'s tree: compared all the same")
+        if e in NOT_PACKED:
+            problems.append(f"{e}.dll is excluded from the Kiln.Api package")
+        else:
+            notes.append(f"{e}.dll is in the package but not a project of {tag}'s tree: compared all the same")
     if not problems:
         notes.append(f"SDK baseline: {API_PACKAGE} {version}, {len(dlls)} assemblies, mod API {api}")
     return problems
@@ -484,7 +568,7 @@ def cmd_predecessor(a):
 
 
 def _tag(a):
-    sha = commit_of(a.repo, a.previous) if release_of(a.previous) else None
+    sha = commit_of(a.repo, f"refs/tags/{a.previous}") if release_of(a.previous) else None
     if sha is None:
         raise Refused([f"{a.previous!r} is not a release tag of {a.repo}"])
     return a.previous, sha
@@ -511,7 +595,7 @@ def cmd_check(a):
     result = work / "result"
     result.unlink(missing_ok=True)
     commit = _commit(a)
-    tag, sha, notes = predecessor(a.repo, commit, a.version, a.previous)
+    tag, sha, notes = predecessor(a.repo, commit, a.version, a.previous, origin=a.origin)
     say(*notes)
     say(f"the release before {a.version}: {tag} ({sha[:10]}): the API gate, the SDK and the registries compare with it")
     problems, copy = [], None
@@ -545,6 +629,8 @@ def main(argv=None):
         s.add_argument("--repo", required=True)
         for arg in args:
             s.add_argument(f"--{arg}", required=arg not in ("previous", "baseline"))
+        if name == "check":
+            s.add_argument("--origin", action="store_true", help="require origin to confirm the release (release.sh)")
         s.set_defaults(fn=fn)
 
     command("applies", cmd_applies, "commit", "version")
