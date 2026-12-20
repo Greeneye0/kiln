@@ -44,7 +44,7 @@ internal sealed class Rig
     public readonly List<RemoteEnded> Ended = [];
     public ServerBinding Server;
     public ClientBinding Client;
-    private ulong _tokens = 0x7000;
+    public ulong Tokens = 0x7000;
 
     public Rig(ulong clientNonce = 0xC11E47, uint clientEpoch = 3, int clientMaxBody = CameraWireAbi.MaxBody,
         ulong clientCaps = CameraWireAbi.RemoteParts, int serverMaxBody = CameraWireAbi.MaxBody)
@@ -57,7 +57,7 @@ internal sealed class Rig
     {
         Clock = () => Now,
         Send = (id, body) => { SentToClient.Add((id, body)); ToClient.Enqueue((id, body)); },
-        Random = () => ++_tokens,
+        Random = () => ++Tokens,
         ServerNonce = 0x5E4E,
         ServerEpoch = 9,
         Player = 42,

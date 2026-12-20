@@ -116,6 +116,7 @@ internal sealed class ServerBinding
     // reported times are clamped to the Duration, and the bookkeeping never outlives _activeSince + Duration (+ grace)
     private (ulong Lease, ulong Revision, ulong Owner, uint DurationMs)? _active;
     private long _activeHeard, _activeSince;
+    private ulong _activeAfter;   // the last heartbeat sent before the client confirmed it: later ones name it
     private uint _activeRemaining;
     private readonly HashSet<ulong> _excluded = [];   // leases a timeout took out of the heartbeat
     // rate limit: a token bucket of RateBurst refilled at RatePerSecond (Apply and Update; End is never refused)
@@ -313,7 +314,15 @@ internal sealed class ServerBinding
                 OnEnded(ended);
                 break;
             case CameraMessage.Status when _state == ServerBindingState.Bound && CameraWire.TryStatus(body, out var status) && status.Binding == _binding:
-                if (_active is { } a && status.Lease == a.Lease && status.Revision == a.Revision)
+                if (_active is not { } a) break;
+                if (status.Lease != a.Lease && status.Sequence > _activeAfter)
+                {
+                    // It answers a heartbeat that named this lease, which the client had confirmed and holds no more.
+                    // Its Ended was lost, and after 10 s the client has nothing left to repeat.
+                    _active = null;
+                    _o.OnEnded?.Invoke(new RemoteEnded(a.Lease, a.Revision, CameraEndReasons.AuthorityTimeout, CameraReasons.None, 0));
+                }
+                else if (status.Lease == a.Lease && status.Revision == a.Revision)
                 {
                     // a client's number, so never more than the lease's own Duration (Tick also caps it at _activeSince + Duration)
                     _activeHeard = _o.Clock();
@@ -343,7 +352,8 @@ internal sealed class ServerBinding
         if (_state == ServerBindingState.Bound)
         {
             _helloRebindAt = now;
-            DropBinding(CameraEndReasons.PeerDisconnected);
+            // the same client world again: it let go after a silence (ClientBinding.Tick), and did not leave
+            DropBinding(_hello is { } before && before.ClientEpoch == hello.ClientEpoch ? CameraEndReasons.AuthorityTimeout : CameraEndReasons.PeerDisconnected);
         }
         Bind(hello);
     }
@@ -403,6 +413,7 @@ internal sealed class ServerBinding
                 _active = (p.Lease, p.Revision, p.Owner, bound);
                 _activeHeard = now;
                 _activeRemaining = remaining;
+                _activeAfter = _heartbeats;
             }
             scope = CameraWireAbi.CommitClientFrame;  // a successful remote visual result is ClientFrame committed (§4.6)
         }

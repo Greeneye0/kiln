@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The client half of the camera protocol (chapter 03 §4.6): Hello until Welcome, the binding it accepts, and the receiver
 // of the server's requests: serials (lower cannot mutate, equal replays its ACK), the 256 ACKs and 256 tombstones kept
-// for 10 s, End's exact lease and owner check, the 1 s confirming-frame deadline, the 3 s authority heartbeat, Status, and
-// the client's own expiry at Duration. The camera itself is the native LOCAL endpoint behind IRemoteCameraEndpoint (S8).
+// for 10 s, End's exact lease and owner check, the 1 s confirming-frame deadline, the 3 s authority heartbeat (a longer
+// silence starts the binding over with a new Hello), Status, and the client's own expiry at Duration. The camera itself is the native LOCAL endpoint behind IRemoteCameraEndpoint (S8).
 // No clock or network of its own; not thread-safe: S8 calls every member on CLIENT Pre (Close may come from a world-stop
 // thread and then runs nothing else).
 // Namespace Kiln.CameraTransport, not Kiln.Camera.Transport: a namespace Kiln.Camera would collide with S2's class Kiln.Camera.
@@ -57,7 +57,8 @@ internal sealed class ClientBindingOptions
     /// <summary>Sends one message to the server (NetChannel.SendRaw to Network.Server).</summary>
     public required Action<CameraMessage, byte[]> Send { get; init; }
     public required IRemoteCameraEndpoint Endpoint { get; init; }
-    /// <summary>This client world's random nonce (new for every world start, also when an epoch number repeats).</summary>
+    /// <summary>This client world's random nonce (new for every world start, also when an epoch number repeats). The binding
+    /// counts on from it when it starts over after a silence.</summary>
     public required ulong ClientNonce { get; init; }
     public required uint ClientEpoch { get; init; }
     public required uint LocalEntity { get; init; }
@@ -105,6 +106,7 @@ internal sealed class ClientBinding
 
     private readonly ClientBindingOptions _o;
     private ClientBindingState _state = ClientBindingState.Idle;
+    private ulong _nonce;   // this world's, counted on when the binding starts over
     private long _lastHello;
     private WireBinding _binding;
     private int _maxBody = CameraWireAbi.MaxBody, _maxKeys = CameraWireAbi.MaxKeys;
@@ -125,6 +127,7 @@ internal sealed class ClientBinding
         _o = options ?? throw new ArgumentNullException(nameof(options));
         if (options.ClientNonce == 0 || options.ClientEpoch == 0 || options.LocalEntity == 0)
             throw new ArgumentException("a client binding needs a nonzero nonce, epoch and local entity");
+        _nonce = options.ClientNonce;
     }
 
     public ClientBindingState State => _state;
@@ -150,7 +153,7 @@ internal sealed class ClientBinding
     private void SendHello(long now)
     {
         _lastHello = now;
-        _o.Send(CameraMessage.Hello, CameraWire.Hello(new HelloMessage(CameraWireAbi.Protocol, _o.ClientNonce, _o.ClientEpoch, _o.LocalEntity,
+        _o.Send(CameraMessage.Hello, CameraWire.Hello(new HelloMessage(CameraWireAbi.Protocol, _nonce, _o.ClientEpoch, _o.LocalEntity,
             _o.Caps & CameraWireAbi.RemoteParts, CameraWireAbi.MaxKeys, (uint)Math.Min(CameraWireAbi.MaxBody, Math.Max(1, _o.ChannelMaxBody)))));
     }
 
@@ -183,7 +186,7 @@ internal sealed class ClientBinding
 
     private void OnWelcome(WelcomeMessage w)
     {
-        if (w.ClientNonce != _o.ClientNonce || w.ClientEpoch != _o.ClientEpoch || w.Player != _o.LocalEntity) return;  // another world or player
+        if (w.ClientNonce != _nonce || w.ClientEpoch != _o.ClientEpoch || w.Player != _o.LocalEntity) return;  // another world or player
         if (!_welcomed.Remember(w.Token)) return;  // repeated or superseded Welcome
         // a new token: the old binding's remote owners go before the new one is accepted, and its caches reset
         ClearRemote(CameraEndReasons.PeerDisconnected);
@@ -367,6 +370,9 @@ internal sealed class ClientBinding
         if (hb.Sequence <= _heartbeatSequence) return;
         _heartbeatSequence = hb.Sequence;
         _heartbeatSerial = Math.Max(_heartbeatSerial, hb.HighestSerial);
+        // The server is there, whichever lease this speaks for: an Apply it overtook starts from here.
+        var now = _o.Clock();
+        _lastAuthority = now;
         // A superseded lease cannot be an unseen new request. If its Ended was lost,
         // replay it while the server still names that revision. A heartbeat covering
         // a later withdrawal can then release the replacement even if its End was lost.
@@ -376,8 +382,6 @@ internal sealed class ClientBinding
         }
         else if (hb.HighestSerial > _highestSerial && hb.Lease != 0 && _active is { } held && held.Lease != hb.Lease)
             return;  // an unseen candidate in transit neither withdraws nor renews the holder
-        var now = _o.Clock();
-        _lastAuthority = now;
         // the server's authority covers one lease (or none). Acted on only once the server has sent everything this client
         // holds (HighestSerial), so an answer still on its way never loses its lease. A heartbeat for a candidate keeps the
         // holder but does not renew it: a server that still authorizes the holder names it while the candidate waits.
@@ -422,7 +426,16 @@ internal sealed class ClientBinding
             if (p.Request.Kind == CameraMessage.Apply) Tombstone(p.Request.Lease, now);
             Answer(p.Header, false, CameraReasons.NoCameraFrame, 0, CameraWireAbi.FlagMayHaveApplied, "no camera frame within 1 s");
         }
-        if (now - _lastAuthority >= AuthorityTimeoutMs) ClearRemote(CameraEndReasons.AuthorityTimeout, notify: true);
+        if (now - _lastAuthority >= AuthorityTimeoutMs)
+        {
+            ClearRemote(CameraEndReasons.AuthorityTimeout, notify: true);
+            // Nothing sent before such a silence may act after it, so start over with a Hello of its own. The server then
+            // ends what it still holds, also when it missed the Ended or had gone back to a late Hello of an older world.
+            if (++_nonce == 0) _nonce = 1;
+            _state = ClientBindingState.Hello;
+            SendHello(now);
+            return;
+        }
         if (_active is { } a && (now - a.Authority >= AuthorityTimeoutMs || now - a.T0 >= a.DurationMs))
         {
             // the client expires at Duration by itself, also when the server's End was lost

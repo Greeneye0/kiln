@@ -773,6 +773,78 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public void Aim_a_heartbeat_that_overtakes_its_Apply_still_speaks_for_the_new_lease()
+    {
+        var rig = CancelledAfterItApplied();
+        // the End of 2000 is lost, and so is the heartbeat that would say nothing is held
+        rig.DropToClient = (id, body) => id == CameraMessage.Heartbeat || (id == CameraMessage.End &&
+            CameraWire.TryMutation(id, body, CameraWireAbi.MaxBody, CameraWireAbi.MaxKeys, out var end) && end!.Header.Lease == 2000);
+        rig.Advance(1950);
+        Assert.Equal(2000ul, rig.Client.ActiveLease);
+        // the first copy of the next Apply is lost: the heartbeat naming it comes before its retry
+        rig.DropToClient = (id, _) => id == CameraMessage.Apply;
+        rig.Submit(TransportOp.Apply, lease: 3000, owner: 7,
+            request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo, DurationMs = 60_000, Priority = 200 });
+        rig.Advance(500);
+        rig.DropToClient = (_, _) => false;
+        rig.Advance(1500);
+        Assert.Equal((true, 3000ul), (Last(rig).Ok, Last(rig).Lease));
+        Assert.Equal(3000ul, rig.Client.ActiveLease);
+        Assert.DoesNotContain(rig.Endpoint.Released, r => r.Lease == 3000);
+    }
+
+    [Fact]
+    public void Aim_the_client_let_go_of_long_ago_ends_on_the_server_once_it_hears_the_client_again()
+    {
+        var rig = Bound();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo, DurationMs = 60_000 };
+        rig.Submit(TransportOp.Apply, lease: 1000, request: aim);
+        rig.Tick();
+        // nothing reaches the server for a while, but its heartbeats arrive: the client never stops hearing it
+        rig.DropToServer = (_, _) => true;
+        rig.Endpoint.Auto = false;
+        rig.Submit(TransportOp.Apply, lease: 2000, request: aim);
+        rig.Pump();
+        rig.Client.LocalEnded(1000, CameraEndReasons.Superseded, CameraReasons.None, 600);
+        rig.Client.Complete(rig.Endpoint.Started[^1].Serial, new NativeOutcome(true, CameraReasons.None, CameraWireAbi.CommitClientFrame, 0, 600));
+        rig.Endpoint.Auto = true;
+        // long enough for the client to forget the lease and the Ended it repeats
+        rig.Advance(ServerBinding.AckDeadlineMs + ClientBinding.CacheTtlMs + 1000);
+        Assert.Equal((0ul, 0), (rig.Client.ActiveLease, rig.Client.TombstoneCount));
+        Assert.Equal(CameraReasons.TransportTimeout, Last(rig).Reason);
+        Assert.Empty(rig.Ended);
+        rig.DropToServer = (_, _) => false;
+        rig.Advance(2 * ServerBinding.HeartbeatIntervalMs);
+        Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), (Assert.Single(rig.Ended).Lease, rig.Ended[0].EndReason));
+        Assert.True(CameraWire.TryHeartbeat(rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body, out var hb));
+        Assert.Equal(0ul, hb.Lease);
+        Assert.Equal(1, rig.Count(CameraMessage.Welcome));
+    }
+
+    [Fact]
+    public void Aim_a_Status_from_before_the_lease_was_confirmed_does_not_end_it()
+    {
+        var rig = Bound();
+        rig.Advance(950);
+        byte[]? old = null;
+        rig.DropToServer = (id, body) =>
+        {
+            if (id == CameraMessage.Status) old ??= body;
+            return id == CameraMessage.Status;
+        };
+        rig.Advance(50);
+        rig.DropToServer = (_, _) => false;
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Tick();
+        Assert.True(CameraWire.TryStatus(old!, out var status));
+        Assert.Equal(0ul, status.Lease);
+        rig.Server.Receive(CameraMessage.Status, old!);
+        rig.Tick();
+        Assert.Empty(rig.Ended);
+        Assert.Equal(1000ul, rig.Client.ActiveLease);
+    }
+
+    [Fact]
     public void Aim_another_owners_lost_End_cannot_withdraw_the_holder()
     {
         var rig = Bound();
@@ -865,7 +937,8 @@ public sealed class ProtocolTests
         rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
         rig.Tick();
         rig.DropToClient = (id, _) => id == CameraMessage.Heartbeat;
-        rig.DropToServer = (id, _) => loseEnd && id == CameraMessage.Ended;
+        // the client's Hello after the silence tells the server too
+        rig.DropToServer = (id, _) => loseEnd && id is CameraMessage.Ended or CameraMessage.Hello;
         rig.Advance(ClientBinding.AuthorityTimeoutMs);
         Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), Assert.Single(rig.Endpoint.Released));
         Assert.Equal(loseEnd ? 0 : 1, rig.Ended.Count);
@@ -875,6 +948,53 @@ public sealed class ProtocolTests
         Assert.True(CameraWire.TryHeartbeat(rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body, out var hb));
         Assert.Equal(0ul, hb.Lease);
         Assert.Single(rig.Endpoint.Started);
+    }
+
+    [Fact]
+    public void Aim_works_again_after_a_Hello_the_server_never_took_comes_late()
+    {
+        var rig = Bound();
+        // a world that came and went: its Hello is still on the way when the next one binds
+        rig.Client.Close();
+        rig.DropToServer = (id, _) => id == CameraMessage.Hello;
+        rig.Client = rig.NewClient(0xB0B1, 4);
+        rig.Client.Start();
+        rig.Pump();
+        var late = rig.SentToServer[^1];
+        Assert.Equal(CameraMessage.Hello, late.Id);
+        rig.DropToServer = (_, _) => false;
+        rig.Client.Close();
+        rig.Client = rig.NewClient(0xB0B2, 5);
+        rig.Client.Start();
+        rig.Pump();
+        rig.Advance(ServerBinding.HelloRebindIntervalMs + 100);
+        rig.Server.Receive(late.Id, late.Body);
+        rig.Pump();
+        Assert.NotEqual(rig.Server.Binding, rig.Client.Binding);  // the server cannot tell which world is the newer one
+        rig.Advance(ClientBinding.AuthorityTimeoutMs + ClientBinding.HelloRetryMs);
+        Assert.Equal(rig.Server.Binding, rig.Client.Binding);
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Tick();
+        Assert.Equal((true, 1000ul), (Last(rig).Ok, rig.Client.ActiveLease));
+    }
+
+    [Fact]
+    public void Aim_requests_from_before_a_silence_never_act_after_it()
+    {
+        var rig = Bound();
+        rig.DropToClient = (_, _) => true;
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Pump();
+        var late = rig.SentToClient[^1];
+        Assert.Equal(CameraMessage.Apply, late.Id);
+        rig.Advance(ClientBinding.AuthorityTimeoutMs + 100);
+        rig.DropToClient = (_, _) => false;
+        rig.Client.Receive(late.Id, late.Body);
+        rig.Pump();
+        Assert.Empty(rig.Endpoint.Started);
+        rig.Advance(ClientBinding.HelloRetryMs);
+        Assert.Equal((ServerBindingState.Bound, ClientBindingState.Bound), (rig.Server.State, rig.Client.State));
+        Assert.Equal(rig.Server.Binding, rig.Client.Binding);
     }
 
     [Fact]
