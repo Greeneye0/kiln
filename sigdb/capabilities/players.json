@@ -315,7 +315,7 @@
         "native/plugins/emf/src/commands.cpp:288",
         "native/plugins/emf/src/commands.cpp:505",
         "native/plugins/emf/src/commands.cpp:721",
-        "native/plugins/emf/src/api_net.cpp:303",
+        "native/plugins/emf/src/api_net.cpp:314",
         "native/plugins/emf/src/net/net_service.cpp:270",
         "managed/services/Kiln.Skills/TreeNet.cs:298"
       ],
@@ -1520,8 +1520,8 @@
         "Players.ReviveCapability"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs:281-291",
-        "managed/services/Kiln.Players/PlayerRevive.cs:101"
+        "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs:282-292",
+        "managed/services/Kiln.Players/PlayerRevive.cs:103"
       ],
       "confidence": "checked",
       "note": "the attribute GUIDs and the Dead flag are the game's revive program's own (docs/re/combat.md \"Revive\"); a native the build lacks makes kiln.abilities refuse the program at registration and Players.Revive answers why"

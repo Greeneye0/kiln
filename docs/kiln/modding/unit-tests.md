@@ -307,7 +307,10 @@ false)`; the fake then answers as the native service does without it. The table 
   killing blow's attacker) follow at the next step, as the game's death check finds it (healed back before then, the
   entity lives; a player's health ends with that player); `SetHealth` to 0 kills without a killer, god mode drops damage
   and keeps 1 on a set, `Heal` adds up to the maximum, `kiln.Combat.Respawn(player, 150)` brings a dead player back
-  (`PlayerRespawnEvent`). `kiln.Combat.Health(e)` and `kiln.Combat.Hits` are the test's view. Not modelled, and
+  (`PlayerRespawnEvent`). Since 0.2.0-dev.33.23 a player's `PlayerDownedEvent` comes with the death, and
+  `PlayerRevivedEvent` and `PlayerGaveUpEvent` as in the game: `kiln.Combat.Revive(player, 75, friend)` is a friend's
+  revive (kind `Revive`), a heal of a downed player (`Combat.Heal`, `SetHealth`, `Respawn`) stands them up (kind `Heal`,
+  `PlayerGaveUpEvent.WindowSteps` steps later), and `kiln.Combat.GiveUp(player, 150)` is a respawn (`PlayerGaveUpEvent`). `kiln.Combat.Health(e)` and `kiln.Combat.Hits` are the test's view. Not modelled, and
   offline: the game's attributes (`combat.attributes`), the hold filter, fall damage, regeneration, attribute heals,
   knockback, loot drops, the game's damage formulas, armour and kill credit.
 

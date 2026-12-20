@@ -326,17 +326,29 @@ native tables of servers 26430253, 27054986, 27094742, 27235125, 27410843 and cl
 and client 26404966). A native that does not resolve makes kiln.abilities refuse the program at registration: the
 result says why, nothing runs.
 
+**Any heal stands a downed player up** (owner 12-20, and what `death` above does): the Dead bit clears at the death
+program's next run once Health > 0, whatever wrote it (a heal hit, `setAttribute`, Kiln's `Combat.Heal`/`SetHealth`,
+which write the Health component through `add_health_noted` with no dead check). The player gets up where they lay
+with that health; nothing else happens (no attribute copies, no RevivedPlayerEvent). The game's revive and Kiln's are
+that plus the reviver's copies and the event.
+
 **The race with a give-up.** The respawn (the Respawn input and its action sequence) was not pinned to a function. What
-is certain: both outcomes end in the same place (Health >= 1, then `death` clears the Dead bit). Kiln's program checks
-Dead and Health < 1 at the step it runs, inside `impact_simulation`, so a respawn that set health first makes it stand
-down (result "not downed", no event), and two revives in one step write once. When Kiln's revive runs first, the
-player is back with the share; whether a respawn input already queued in that step still moves them to the altar is
-not known statically (lab).
+is certain: every way back ends in the same place (Health >= 1, then `death` clears the Dead bit), and a respawn
+teleports the player to their altar or bed (a `Teleport` component, docs/re/gameplay.md section 7). Kiln's program checks
+Dead and Health < 1 at the step it runs, inside `impact_simulation`, so a respawn or a heal that set health first makes
+it stand down (result "not downed", no event), and two revives in one step write once. When Kiln's revive runs first,
+the player is back with the share; whether a respawn input already queued in that step still moves them to the altar is
+not known statically (the lab cannot press Respawn with a bot).
 
 **Events.** kiln.combat reads `RevivedPlayerEvent` with its own SYSTEM program `kiln_combat_revives` (events_in, the same
 queue layout as `EntityDiedEvent` above; the record's size and offsets from reflection) and reports `KILN_COMBAT_REVIVED`
-in Pre. A give-up is the downed state clearing with no revive for that player within 12 listener calls
-(`PlayerGaveUpEvent`); the two reports reach Pre from different places in the step, so either may come first.
+in Pre. Kiln.Combat tells the ways back apart (`PlayerReviveWatch`): REVIVED is a revive (`PlayerRevivedEvent`, kind
+`KilnRevive` when Kiln.Abilities started a `Players.Revive` of that player in the 24 calls before, else `Revive`); a
+teleport of the downed player (kiln.gameplay's `TeleportEvent`, observed at Monitor) before the dead state clears or
+within 12 listener calls after is a give-up (`PlayerGaveUpEvent`); a clear with neither within 12 calls is a heal
+(`PlayerRevivedEvent` kind `Heal`). The reports reach Pre from different places in the step, so they may come in any
+order. Not known statically: how long after the respawn's health write its teleport comes; a teleport later than 12
+calls after the clear would read as a heal (lab: a bot cannot press Respawn).
 
 ## God mode
 Hits: dropped in the applyHitToEntity detour (live `blocked 1`, also for a held game hit). Other losses (fall damage

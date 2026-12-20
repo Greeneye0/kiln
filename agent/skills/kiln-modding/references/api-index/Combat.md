@@ -566,15 +566,15 @@ enum: Value, Base, Multiplier, Adder
 - `Source { get; } -> EntityId` — The killing blow's direct source (weapon, projectile).
 - `Step { get; } -> ulong` — The sim step the death was reported for.
 
-## PlayerGaveUpEvent `upcoming` — A downed player came back without a revive (since 0.2.0-dev.33.23): they gave up and respawned (at a flame altar or bed), the only way back in a world of one.
+## PlayerGaveUpEvent `upcoming` — A downed player gave up and respawned (since 0.2.0-dev.33.23), at a flame altar or bed: the only way back in a world of one.
 - `DownedStep { get; } -> ulong` — The sim step the player went down.
 - `Health { get; } -> int` — The player's health when they were back (-1 unknown).
 - `HealthMax { get; } -> int` — The player's maximum health (-1 unknown).
 - `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): the player.
 - `Player { get; } -> EntityId` — The player.
-- `Position { get; } -> WorldPosition` — Where the player was when they were back (metres): the respawn point.
+- `Position { get; } -> WorldPosition` — Where the player was when the downed state cleared (metres): where they lay, or already the respawn point, depending...
 - `Step { get; } -> ulong` — The sim step the player was back.
-- `const WindowSteps = 12 -> int` — The steps Kiln waits after a downed player is back for a revive that would make it a revive.
+- `const WindowSteps = 12 -> int` — The steps Kiln waits after a downed player is back for a revive or a respawn teleport, before it calls it a heal...
 
 ## PlayerHostility `0.2.30` — Which players' attacks can hit which players.
 - `static Available { get; } -> bool` — The wraps are in (capability `combat.pvp`).
@@ -596,7 +596,7 @@ enum: Value, Base, Multiplier, Adder
 - `Natives { get; init; } -> bool` — isEnemy, isFriend and filterFriends are wrapped (direct hits).
 - `Reason { get; init; } -> string?` — Why a part is off, or null.
 
-## PlayerRespawnEvent — A dead player is alive again (Forge: PlayerRespawnEvent): respawned at a flame altar / bed or revived by another player.
+## PlayerRespawnEvent — A dead player is alive again (Forge: PlayerRespawnEvent): respawned at a flame altar / bed, revived by another player, or healed where they lay.
 - `Health { get; } -> int` — The player's health after the respawn.
 - `HealthMax { get; } -> int` — The player's maximum health.
 - `Involves(EntityId entity) -> bool` `0.2.2` — For event filters (`EventFilter`): the player.
@@ -604,14 +604,21 @@ enum: Value, Base, Multiplier, Adder
 - `Position { get; } -> WorldPosition` — Where the player is (metres).
 - `Step { get; } -> ulong` — The sim step the respawn was reported for.
 
-## PlayerRevivedEvent `upcoming` — A downed player was revived (since 0.2.0-dev.33.23): the game's RevivedPlayerEvent, which its revive sends when a friend has finished holding revive, and Kiln's...
+## PlayerRevivedEvent `upcoming` — A downed player is back up where they lay (since 0.2.0-dev.33.23), and `PlayerRevivedEvent.Kind` says how: the game's revive (a friend held revive), a mod's...
 - `Health { get; } -> int` — The player's health when the revive was reported (-1 unknown).
 - `HealthMax { get; } -> int` — The player's maximum health (-1 unknown).
 - `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): the player or the reviver.
+- `Kind { get; } -> PlayerReviveKind` — How they got back up: a friend's revive, a mod's revive, or a heal.
 - `Player { get; } -> EntityId` — The revived player.
 - `Position { get; } -> WorldPosition` — Where the player is (metres).
-- `Reviver { get; } -> EntityId` — Who revived them: the friend who held revive, the reviver a mod named; None for a revive without one.
-- `Step { get; } -> ulong` — The sim step the revive was reported for.
+- `Reviver { get; } -> EntityId` — Who revived them: the friend who held revive, the reviver a mod named; None for a revive without one and for a heal...
+- `Step { get; } -> ulong` — The sim step the revive was reported for (for a heal: the step the downed state cleared).
+
+## PlayerReviveKind `upcoming` — How a downed player got back up (`PlayerRevivedEvent.Kind`; since 0.2.0-dev.33.23).
+enum: Revive, KilnRevive, Heal
+
+## PlayerReviveKindNames `upcoming` — Names of `PlayerReviveKind` for players.
+- `static DisplayName(this PlayerReviveKind kind) -> string` — The kind as players read it, in English: "Revived by a friend", "Revived by a mod", "Healed back up".
 
 ## RegenEvent `0.2.56` — One step of a pool's regeneration (`Combat.OnRegen`): whose pool, the game's rate now, and the `RegenEvent.Rate` the game applies.
 - `DeltaSeconds { get; } -> float` — The step's length in seconds (the game multiplies `RegenEvent.Rate` by it).
