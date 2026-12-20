@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""sides.py parts: the list of a release's .d files has the same bytes whichever system wrote it."""
+"""sides.py compose and parts: a release's .d files and their list have the same bytes whichever system wrote them."""
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -32,6 +34,24 @@ class PartsList(unittest.TestCase):
             self.assertNotIn(b"\r", there)
             self.assertTrue(there.endswith(b"}\n"))
             self.assertEqual(json.loads(there), {"format": 1, "side": "server", "files": ["a.json", "b.json"]})
+
+
+class ComposedFiles(unittest.TestCase):
+    def test_the_files_and_their_list_have_unix_line_ends_on_windows_too(self):
+        def composed(folder):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(sides.main(["compose", "client", str(folder)]), 0)
+            return {p.relative_to(folder.parent).as_posix(): p.read_bytes() for p in folder.parent.rglob("*.json")}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            here = composed(Path(tmp) / "unix" / "client.d")
+            with mock.patch.object(Path, "write_text", windows_write):
+                there = composed(Path(tmp) / "windows" / "client.d")
+        self.assertIn("client.parts.json", here)
+        self.assertGreater(len(here), 2)
+        self.assertEqual(sorted(there), sorted(here))
+        self.assertEqual([n for n in here if there[n] != here[n]], [])
+        self.assertEqual([n for n in there if b"\r" in there[n]], [])
 
 
 if __name__ == "__main__":

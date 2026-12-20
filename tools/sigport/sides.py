@@ -124,7 +124,7 @@ def main(argv):
         for old in out.glob("*.json"):
             old.unlink()
         for name, doc, src in compose(argv[1]):
-            (out / name).write_text(json.dumps(doc, indent=2) + "\n")
+            (out / name).write_text(json.dumps(doc, indent=2) + "\n", newline="\n")
             print(f"{name:20s} {src}")
         if out.name == f"{argv[1]}.d":
             write_parts(out)
