@@ -31,6 +31,96 @@ uint8_t game_destroy(void*, uint32_t, uint8_t, uint8_t) {
     if (destroy_probe) destroy_saw_row = find_row(destroy_probe, &factions[1]) != nullptr;
     return 1;
 }
+
+// Since 1.0, KILN_REL_OVER: a mark on top of whatever pair is set for the two, which keeps its own value under it. Owner 1 is a
+// mod's, owner 2 the one that marks; entity 1 is a fighter of faction 3, 2 an enemy of faction 5, 3 another fighter of faction 3.
+void over_marks() {
+    constexpr uint32_t kOver = KILN_REL_NEUTRAL | KILN_REL_OVER, kBack = KILN_REL_GAME | KILN_REL_OVER;
+    const auto fights = [](int a, int b) { return call_hostile(&factions[a], &factions[b]); };
+    const auto sides = [](int a, int b) { return call_friend(&factions[a], &factions[b]) && call_friend_opt(&factions[a], &factions[b], nullptr); };
+    // alone: its answer, for these two in this direction only, and then the game's again
+    assert(pair_set(2, 1, 2, kOver, 0) == KILN_OK);
+    tick();
+    assert(!fights(1, 2) && !sides(1, 2));
+    assert(fights(2, 1) && fights(3, 2));
+    uint32_t h = 9, f = 9;
+    assert(query(1, 2, &h, &f) == KILN_OK && !h && !f);
+    KilnNpcAiStatus st{}; st.size = sizeof st;
+    assert(status(&st) == KILN_OK && st.pairs == 1);
+    assert(pair_set(2, 1, 2, kBack, 0) == KILN_OK);
+    tick(); assert(fights(1, 2) && g_installed == 0);
+    // over a mod's pair, set before it, changed under it, cleared under it, set under it: the mod's value comes back as it is then
+    assert(pair_set(1, 1, 2, KILN_REL_HOSTILE, 0) == KILN_OK && pair_set(1, 1, 3, KILN_REL_HOSTILE, 0) == KILN_OK);
+    assert(pair_set(2, 1, 2, kOver, 0) == KILN_OK && pair_set(2, 1, 3, kOver, 0) == KILN_OK);
+    tick(); assert(!fights(1, 2) && !fights(1, 3));
+    assert(pair_set(2, 1, 3, kBack, 0) == KILN_OK);
+    tick(); assert(!fights(1, 2) && fights(1, 3));  // 1 and 3 are of one faction: only the mod's pair makes them fight
+    assert(pair_set(1, 1, 3, KILN_REL_GAME, 0) == KILN_OK);
+    assert(pair_set(1, 1, 2, KILN_REL_FRIENDLY, 0) == KILN_OK);
+    tick(); assert(!fights(1, 2) && !sides(1, 2));
+    assert(pair_set(2, 1, 2, kBack, 0) == KILN_OK);
+    tick(); assert(!fights(1, 2) && sides(1, 2));
+    assert(pair_set(2, 1, 2, kOver, 0) == KILN_OK && pair_set(1, 1, 2, KILN_REL_GAME, 0) == KILN_OK);
+    tick(); assert(!fights(1, 2) && !sides(1, 2));
+    assert(pair_set(2, 1, 2, kBack, 0) == KILN_OK);
+    tick(); assert(fights(1, 2));
+    assert(pair_set(2, 1, 2, kOver, 0) == KILN_OK && pair_set(1, 1, 2, KILN_REL_FRIENDLY, 0.1f) == KILN_OK);
+    tick(); assert(!sides(1, 2));
+    test_now += 200; tick();  // the mod's own pair ran out under it
+    assert(pair_set(2, 1, 2, kBack, 0) == KILN_OK);
+    tick(); assert(fights(1, 2) && !sides(1, 2));
+    // a mod's row under it as well
+    uint8_t row[256]{};
+    row[5] = KILN_REL_FRIENDLY;
+    assert(entity_row(1, 1, row) == KILN_OK && pair_set(2, 1, 2, kOver, 0) == KILN_OK);
+    tick(); assert(!sides(1, 2) && !fights(1, 2));
+    assert(pair_set(2, 1, 2, kBack, 0) == KILN_OK);
+    tick(); assert(sides(1, 2));
+    entity_row(1, 1, nullptr);
+    // neither owner's clears reach the other's
+    assert(pair_set(1, 1, 2, KILN_REL_FRIENDLY, 0) == KILN_OK && pair_set(2, 1, 2, kOver, 0) == KILN_OK);
+    assert(pair_set(1, 1, 2, kBack, 0) == KILN_OK && pair_set(2, 1, 2, KILN_REL_GAME, 0) == KILN_OK);
+    tick(); assert(!sides(1, 2) && g_pairs.size() == 1 && g_overs.size() == 1);
+    assert(pair_clear(2, 1) == KILN_OK);
+    tick(); assert(sides(1, 2) && g_overs.empty());
+    assert(pair_set(2, 1, 2, kOver, 0) == KILN_OK && pair_set(2, 3, 2, kOver, 0) == KILN_OK);
+    assert(pair_clear(1, 1) == KILN_OK);
+    tick(); assert(g_pairs.empty() && g_overs.size() == 2 && !fights(1, 2) && !fights(3, 2));
+    assert(pair_clear(2, 1) == KILN_OK);
+    tick(); assert(fights(1, 2) && !fights(3, 2));  // the other fighter's stays
+    assert(pair_set(1, 1, 2, KILN_REL_FRIENDLY, 0) == KILN_OK && pair_set(2, 1, 2, kOver, 0) == KILN_OK);
+    owner_release(1);
+    tick(); assert(!fights(1, 2) && !sides(1, 2));
+    owner_release(2);
+    tick(); assert(fights(1, 2) && fights(3, 2) && g_installed == 0);
+    // a time of its own
+    assert(pair_set(2, 1, 2, kOver, 0.1f) == KILN_OK);
+    tick(); assert(!fights(1, 2));
+    test_now += 200; tick(); assert(fights(1, 2) && g_overs.empty() && g_installed == 0);
+    // either of the two goes, and the same id and components name another one at once: it has no mark
+    for (const uint32_t gone : {1u, 2u}) {
+        assert(pair_set(2, 1, 2, kOver, 0) == KILN_OK);
+        tick(); assert(!fights(1, 2));
+        died(gone);
+        assert(fights(1, 2));  // already in the step it goes
+        tick(); assert(fights(1, 2) && g_overs.empty());
+    }
+    exists[2] = false;
+    assert(pair_set(2, 1, 2, kOver, 0) == KILN_ERR_NOT_FOUND);
+    exists[2] = true;
+    // the world's end
+    assert(pair_set(2, 1, 2, kOver, 0) == KILN_OK);
+    tick(); assert(!fights(1, 2));
+    KilnWorldEvent ended{};
+    ended.kind = KILN_WORLD_SERVER; ended.event = KILN_WORLD_STOPPING;
+    on_world(&ended, nullptr);
+    assert(g_overs.empty() && fights(1, 2));
+    tick(); assert(fights(1, 2));
+    // only the one new bit, and only for a pair
+    assert(pair_set(2, 1, 2, KILN_REL_NEUTRAL | 0x200u, 0) == KILN_ERR_INVALID_ARGUMENT);
+    assert(pair_set(2, 1, 2, 4u | KILN_REL_OVER, 0) == KILN_ERR_INVALID_ARGUMENT);
+    assert(relation_set(2, 3, 5, kOver) == KILN_ERR_INVALID_ARGUMENT);
+}
 }
 
 int main() {
@@ -170,6 +260,9 @@ int main() {
         on_world(&early, nullptr);
         assert(g_installed == 0 && !g_destroy_h && !g_answering && gf_host.unsubscribes.load() == revokes0 + 6);
     }
+
+    over_marks();
+    owner_release(1); owner_release(2); tick(); assert(g_installed == 0);
 
     // After kMaxCycles sets, the subscriptions stay active through idle spells without answering.
     const int installs0 = gf_host.subscribes.load();

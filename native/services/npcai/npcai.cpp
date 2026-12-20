@@ -147,7 +147,9 @@ struct Pair {
     uint64_t until;  // GetTickCount64 ms; 0 = until cleared
     std::shared_ptr<Life> a, b;
 };
-std::map<PairKey, Pair> g_pairs;
+using Pairs = std::map<PairKey, Pair>;
+Pairs g_pairs;
+Pairs g_overs;  // since 1.0 (KILN_REL_OVER): marks on top of the pairs, which keep their own value under them
 
 // ------------------------------------------------------------------------------------- published map (job read) ----
 // Open addressing on the Faction component's address. A row slot points at its 256 relations; pairs hash both
@@ -545,12 +547,17 @@ size_t pow2(size_t n) {
 
 void publish() {
     const uint64_t now = GetTickCount64();
-    for (auto it = g_pairs.begin(); it != g_pairs.end();)
-        it = it->second.until && it->second.until <= now ? g_pairs.erase(it) : std::next(it);
+    for (Pairs* pairs : {&g_pairs, &g_overs})
+        for (auto it = pairs->begin(); it != pairs->end();)
+            it = (it->second.until && it->second.until <= now) || !it->second.a->alive.load(std::memory_order_acquire) ||
+                         !it->second.b->alive.load(std::memory_order_acquire) || !g_world->exists(it->first.a) || !g_world->exists(it->first.b)
+                     ? pairs->erase(it)
+                     : std::next(it);
+    const size_t pair_count = g_pairs.size() + g_overs.size();
     auto next = std::make_shared<Snapshot>();
     Snapshot& s = *next;
     s.rows.assign(g_rows.empty() ? 0 : pow2(g_rows.size()), Snapshot::RowSlot{});
-    s.pairs.assign(g_pairs.empty() ? 0 : pow2(g_pairs.size()), Snapshot::PairSlot{});
+    s.pairs.assign(pair_count ? pow2(pair_count) : 0, Snapshot::PairSlot{});
     const size_t shields = g_shielded.size() + g_sheltered.size();
     s.shields.assign(shields ? pow2(shields) : 0, Snapshot::ShieldSlot{});
     s.row_data.resize(g_rows.size() * 256);
@@ -583,24 +590,21 @@ void publish() {
         }
         ++it;
     }
-    for (auto it = g_pairs.begin(); it != g_pairs.end();) {
-        if (!it->second.a->alive.load(std::memory_order_acquire) || !it->second.b->alive.load(std::memory_order_acquire) ||
-            !g_world->exists(it->first.a) || !g_world->exists(it->first.b)) {
-            it = g_pairs.erase(it);
-            continue;
-        }
-        const uint8_t* a = fac(it->first.a);
-        const uint8_t* b = fac(it->first.b);
-        if (a && b) {
-            const size_t mask = s.pairs.size() - 1;
-            for (size_t i = (ptr_hash(a) * 31 + ptr_hash(b)) & mask;; i = (i + 1) & mask)
-                if (!s.pairs[i].a) {
-                    s.pairs[i] = {a, b, it->second.rel, it->second.a, it->second.b};
-                    break;
-                }
-        }
-        ++it;
-    }
+    // one slot for two entities: the mark where there is one, so the hooks look up one answer as before
+    auto pair_slot = [&](const PairKey& key, const Pair& pair) {
+        const uint8_t* a = fac(key.a);
+        const uint8_t* b = fac(key.b);
+        if (!a || !b) return;
+        const size_t mask = s.pairs.size() - 1;
+        for (size_t i = (ptr_hash(a) * 31 + ptr_hash(b)) & mask;; i = (i + 1) & mask)
+            if (!s.pairs[i].a) {
+                s.pairs[i] = {a, b, pair.rel, pair.a, pair.b};
+                return;
+            }
+    };
+    for (const auto& [key, over] : g_overs) pair_slot(key, over);
+    for (const auto& [key, pair] : g_pairs)
+        if (g_overs.empty() || !g_overs.count(key)) pair_slot(key, pair);
     auto shield = [&](const uint8_t* key, const std::shared_ptr<Life>& life) {
         const size_t mask = s.shields.size() - 1;
         for (size_t i = ptr_hash(key) & mask;; i = (i + 1) & mask) {
@@ -619,7 +623,7 @@ void publish() {
     for (const auto& [e, life] : g_sheltered)
         if (const uint8_t* key = fac(e)) shield(key, life);
     g_rows_n.store(static_cast<uint32_t>(g_rows.size()));
-    g_pairs_n.store(static_cast<uint32_t>(g_pairs.size()));
+    g_pairs_n.store(static_cast<uint32_t>(pair_count));
     g_live.store(std::move(next), std::memory_order_release);
     // Keep lifetime tokens until destruction; managed summons also use them without a relation row.
     for (auto it = g_lives.begin(); it != g_lives.end();)
@@ -632,7 +636,7 @@ void KILN_CALL on_pre(const KilnTickInfo*, void*) {
     if (g_world && server_world_ok()) villager_shields();
     if (g_world && server_world_ok()) sheltered_players();
     if (g_world && server_world_ok()) publish();
-    const bool want = g_table_n.load(std::memory_order_relaxed) || !g_rows.empty() || !g_pairs.empty() || !g_shielded.empty() ||
+    const bool want = g_table_n.load(std::memory_order_relaxed) || !g_rows.empty() || !g_pairs.empty() || !g_overs.empty() || !g_shielded.empty() ||
                       !g_sheltered.empty();
     if (want && !g_answering.load(std::memory_order_relaxed)) {
         if (!install()) {
@@ -663,7 +667,7 @@ KilnResult KILN_CALL owner_release(uint32_t owner) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     if (g_cells.erase(owner)) rebuild_table();
     for (auto it = g_rows.begin(); it != g_rows.end();) it = it->second.owner == owner ? g_rows.erase(it) : std::next(it);
-    for (auto it = g_pairs.begin(); it != g_pairs.end();) it = it->second.owner == owner ? g_pairs.erase(it) : std::next(it);
+    for (Pairs* pairs : {&g_pairs, &g_overs}) std::erase_if(*pairs, [owner](const auto& p) { return p.second.owner == owner; });
     return KILN_OK;
 }
 
@@ -709,24 +713,27 @@ KilnResult KILN_CALL entity_row(uint32_t owner, KilnEntity e, const uint8_t* row
 
 KilnResult KILN_CALL pair_set(uint32_t owner, KilnEntity e, KilnEntity other, uint32_t relation, float seconds) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    Pairs& pairs = relation & KILN_REL_OVER ? g_overs : g_pairs;
+    relation &= ~KILN_REL_OVER;
     if (!owner || !e || !other || relation > KILN_REL_NEUTRAL || !std::isfinite(seconds) || seconds < 0 || seconds > 86400) return KILN_ERR_INVALID_ARGUMENT;
     if (!usable() || g_install_failed.load()) return KILN_ERR_UNAVAILABLE;
     if (relation == KILN_REL_GAME) {
-        auto it = g_pairs.find(PairKey{e, other});
-        if (it != g_pairs.end() && it->second.owner == owner) g_pairs.erase(it);
+        auto it = pairs.find(PairKey{e, other});
+        if (it != pairs.end() && it->second.owner == owner) pairs.erase(it);
         return KILN_OK;
     }
     if (!entity_support()) return KILN_ERR_UNAVAILABLE;
     if (!g_world->exists(e) || !g_world->exists(other)) return KILN_ERR_NOT_FOUND;
     const uint64_t until = seconds > 0 ? GetTickCount64() + static_cast<uint64_t>(seconds * 1000.0f) : 0;
-    g_pairs[PairKey{e, other}] = Pair{owner, static_cast<uint8_t>(relation), until, life_of(e), life_of(other)};
+    pairs[PairKey{e, other}] = Pair{owner, static_cast<uint8_t>(relation), until, life_of(e), life_of(other)};
     return KILN_OK;
 }
 
 KilnResult KILN_CALL pair_clear(uint32_t owner, KilnEntity e) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
-    for (auto it = g_pairs.lower_bound(PairKey{e, 0}); it != g_pairs.end() && it->first.a == e;)
-        it = it->second.owner == owner ? g_pairs.erase(it) : std::next(it);
+    for (Pairs* pairs : {&g_pairs, &g_overs})
+        for (auto it = pairs->lower_bound(PairKey{e, 0}); it != pairs->end() && it->first.a == e;)
+            it = it->second.owner == owner ? pairs->erase(it) : std::next(it);
     return KILN_OK;
 }
 
@@ -836,6 +843,7 @@ void clear_entities() {
     g_life_index.store(nullptr);
     g_rows.clear();
     g_pairs.clear();
+    g_overs.clear();
     g_bodies.clear();
     g_shielded.clear();
     g_sheltered.clear();

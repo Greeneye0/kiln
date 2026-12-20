@@ -8555,7 +8555,7 @@
           "size": 72
         }
       },
-      "sha256": "01f0be1033aab372218b7867f525906d0dd494c079bea39ca6799c2ca5464c33"
+      "sha256": "69242b263c21b0616f7f9efcce1163452904a07acdddc2b5fa59c19ca4afb495"
     },
     "native/core/abi/services/kiln_npcspeech.h": {
       "function_macros": [],
@@ -16824,7 +16824,7 @@
     "src/services/kiln_native_image.rs": "29ca640c61b13b2ff6441de4609708fbaf6a7337d40088d7f1afca4a5714d487",
     "src/services/kiln_net.rs": "a80d9ff754549a78c03fdc6423f97a582bacbcc11a114ce68a75ecefd873b9ca",
     "src/services/kiln_net_holds.rs": "e8cc62ce376786acb56cabbeb9e47878dcade75684e46008acb1161223619ec5",
-    "src/services/kiln_npcai.rs": "479ad37b5babfc928b3cbb617ca391a623f64a11f3e4f8cf24e42e8a9241cdfa",
+    "src/services/kiln_npcai.rs": "8d1be32357b013e9c69c9926a7ebcdd0c25cd30f7ddea3c72660eb4affa1221b",
     "src/services/kiln_npcspeech.rs": "4c558200c0f57867b9917ac0fc24f37a04230ec2b56352f01e800f584d731388",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
     "src/services/kiln_pets.rs": "9e54aab4a164ba6b11df92f2857221b2c03519b652c6f210ebc24d0b37e60bbd",

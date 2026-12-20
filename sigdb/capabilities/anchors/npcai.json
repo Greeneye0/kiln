@@ -4,7 +4,7 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/npcai.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "native/core/abi/services/kiln_npcai.h:1-10": "/* SPDX-License-Identifier",
-    "native/services/npcai/npcai.cpp:340-353": "const char* const kNames",
-    "native/services/npcai/npcai.cpp:352": "if (gf::npcai::factionHostile"
+    "native/services/npcai/npcai.cpp:342-355": "const char* const kNames",
+    "native/services/npcai/npcai.cpp:354": "if (gf::npcai::factionHostile"
   }
 }

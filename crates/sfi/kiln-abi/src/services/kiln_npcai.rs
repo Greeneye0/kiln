@@ -8,6 +8,7 @@ pub const KILN_REL_FRIENDLY: u32 = 2;
 pub const KILN_REL_GAME: u32 = 0;
 pub const KILN_REL_HOSTILE: u32 = 1;
 pub const KILN_REL_NEUTRAL: u32 = 3;
+pub const KILN_REL_OVER: u32 = 256;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
