@@ -21,3 +21,52 @@ Kiln.ZoneBlock.MaxGroundOffset.init -> void
 Kiln.ZoneFacing
 Kiln.ZoneFacing.Aim = 0 -> Kiln.ZoneFacing
 Kiln.ZoneFacing.Level = 1 -> Kiln.ZoneFacing
+Kiln.DamageBlock.Boss.get -> Kiln.MaxHealthPart?
+Kiln.DamageBlock.Boss.init -> void
+Kiln.DamageBlock.Elite.get -> Kiln.MaxHealthPart?
+Kiln.DamageBlock.Elite.init -> void
+Kiln.DamageBlock.MaxHealthCap.get -> float?
+Kiln.DamageBlock.MaxHealthCap.init -> void
+Kiln.DamageBlock.MaxHealthShare.get -> Kiln.DamageShares?
+Kiln.DamageBlock.MaxHealthShare.init -> void
+Kiln.DamageShares
+Kiln.DamageShares.<Clone>$() -> Kiln.DamageShares!
+Kiln.DamageShares.Blunt.get -> float
+Kiln.DamageShares.Blunt.init -> void
+Kiln.DamageShares.Cut.get -> float
+Kiln.DamageShares.Cut.init -> void
+Kiln.DamageShares.DamageShares() -> void
+Kiln.DamageShares.Equals(Kiln.DamageShares? other) -> bool
+Kiln.DamageShares.Fire.get -> float
+Kiln.DamageShares.Fire.init -> void
+Kiln.DamageShares.Ice.get -> float
+Kiln.DamageShares.Ice.init -> void
+Kiln.DamageShares.Lightning.get -> float
+Kiln.DamageShares.Lightning.init -> void
+Kiln.DamageShares.Pierce.get -> float
+Kiln.DamageShares.Pierce.init -> void
+Kiln.DamageShares.Poison.get -> float
+Kiln.DamageShares.Poison.init -> void
+Kiln.DamageShares.Shroud.get -> float
+Kiln.DamageShares.Shroud.init -> void
+Kiln.DamageShares.Total.get -> float
+Kiln.MaxHealthPart
+Kiln.MaxHealthPart.<Clone>$() -> Kiln.MaxHealthPart!
+Kiln.MaxHealthPart.Equals(Kiln.MaxHealthPart? other) -> bool
+Kiln.MaxHealthPart.MaxHealthCap.get -> float?
+Kiln.MaxHealthPart.MaxHealthCap.init -> void
+Kiln.MaxHealthPart.MaxHealthPart() -> void
+Kiln.MaxHealthPart.MaxHealthShare.get -> Kiln.DamageShares?
+Kiln.MaxHealthPart.MaxHealthShare.init -> void
+override Kiln.DamageShares.Equals(object? obj) -> bool
+override Kiln.DamageShares.GetHashCode() -> int
+override Kiln.DamageShares.ToString() -> string!
+override Kiln.MaxHealthPart.Equals(object? obj) -> bool
+override Kiln.MaxHealthPart.GetHashCode() -> int
+override Kiln.MaxHealthPart.ToString() -> string!
+static Kiln.DamageShares.operator !=(Kiln.DamageShares? left, Kiln.DamageShares? right) -> bool
+static Kiln.DamageShares.operator ==(Kiln.DamageShares? left, Kiln.DamageShares? right) -> bool
+static Kiln.MaxHealthPart.operator !=(Kiln.MaxHealthPart? left, Kiln.MaxHealthPart? right) -> bool
+static Kiln.MaxHealthPart.operator ==(Kiln.MaxHealthPart? left, Kiln.MaxHealthPart? right) -> bool
+Kiln.DamageBlock.MaxHealthShareFor(int maxHealth, Kiln.CreatureRank? rank) -> Kiln.DamageBlock!
+Kiln.DamageBlock.MaxHealthShareFor(Kiln.EntityId target) -> Kiln.DamageBlock!

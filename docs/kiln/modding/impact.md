@@ -309,6 +309,11 @@ kiln.abilities states the same contract from the runtime side in docs/kiln/servi
     `"facing": "level"` or `"followsGround": true` calls: op 0 turns a `WorldTransform` to its heading alone, the other
     ops find and use the ground under a line's stretches
     ([kiln.abilities](../services/abilities.md#kilnzoneline-since-020-dev3323)). Kiln's blocks call it for you.
+  - `kiln.MaxHealthShare(hit, damage, target, maxHealth, spec)` (`0x5abbb6ec`, since 0.2.0-dev.33.23) is what a block's
+    `"maxHealthShare"` compiles to (docs/kiln/modding/blocks.md "Damage"): it copies the `impact.DamageSetup damage` into
+    `impact.DamageSetup hit` and adds the share of `sint32 maxHealth` (the target's `Health_Max`, read with the game's
+    `fetchOptionalAttribute` just before) that the block's `uint32 spec` names for the `ecs.EntityId target`'s rank (boss,
+    elite, ordinary). Kiln registers it when a block with a share compiles; a mod's program has no spec to pass. Pushes 1.
 
 ## Packaging (one pipeline: kiln.assets)
 ```

@@ -67,7 +67,7 @@ An effect is what happens. It has no resource of its own: it becomes statements 
 | `Vfx` | A VFX there: see [VFX](#vfx) |
 | `Sound` | A sound there, for everyone near who has Kiln: a cue of this mod (needs `clients: mod`), `"other-mod:name"`, or a cue's GUID |
 | `Screen` | A full-screen effect for the target when it is a player, or for players near the place: [screen-effects.md](screen-effects.md) |
-| `Damage`, `Knockback`, `Flinch` | A hit. `Damage.Ice(40) + Damage.Fire(10)`. `Wood`, `Stone`, `Metal` and `Explosion` (`"wood"`, `"stone"`, ...) are the game's damage to things, not creatures: `Stone` hurts terrain, rocks and structures only and takes no health from a creature or a player. An earth spell that should hurt creatures deals `Blunt` (and `Stone` beside it to break rock) |
+| `Damage`, `Knockback`, `Flinch` | A hit. `Damage.Ice(40) + Damage.Fire(10)`; plus a share of the target's maximum health, since 0.2.0-dev.33.23 (**Share of maximum health** below). `Wood`, `Stone`, `Metal` and `Explosion` (`"wood"`, `"stone"`, ...) are the game's damage to things, not creatures: `Stone` hurts terrain, rocks and structures only and takes no health from a creature or a player. An earth spell that should hurt creatures deals `Blunt` (and `Stone` beside it to break rock) |
 | `Heal`, `Restores` | `Restore.Mana(20) + Restore.Stamina(10)`. Less than 0 takes it away. A target without that attribute gets nothing: most creatures have no mana |
 | `Removes` | Statuses taken off: blocks by name, or `GameBuffs` constants |
 | `Cleanses` | Since 0.2.0-dev.32.37: every debuff of these kinds taken off, a step later on the server (`Abilities.RemoveBuffsTagged`): `Cleanses = [BuffTag.Poison]` is an antidote, JSON `"cleanses": ["poison"]`. Kinds: `poison`, `fire`, `frost`, `slow`, `bleed`, `shroud`, `stun`, `wet` (from the game's data, [abilities.md](../services/abilities.md)), or a mod's own tag. A status of that kind the same effect applies goes too |
@@ -121,6 +121,61 @@ damage event's actual amount, matched to the spell's item, then heals the caster
 ```
 
 **Damage numbers.** On a spell, the first `Damage` is its main hit: `Damage.Ice(40)` is the number in the tooltip, and the staff's power adds to it in a cast, as the game does. `Flat = true` makes it exactly the number written. Everything else is exactly the number written. The target's armour and the attacker's stats apply after, as for every hit.
+
+**Share of maximum health** (since 0.2.0-dev.33.23). A damage also takes a share of the target's maximum health, per kind,
+with a cap and an elite's and a boss's own share or cap:
+```json
+"onTick": [ { "damage": { "poison": 6, "flat": true, "maxHealthShare": { "poison": 0.02 }, "maxHealthCap": 80,
+                          "boss": { "maxHealthCap": 40 } } } ]
+```
+```csharp
+Damage = Damage.Poison(6) with { Flat = true, MaxHealthShare = new DamageShares { Poison = 0.02f }, MaxHealthCap = 80,
+                                 Boss = new MaxHealthPart { MaxHealthCap = 40 } }
+```
+- Each tick deals 6 poison plus 2% of the target's maximum health as poison: 26 on a 1,000-health wolf. The share is at most
+  80 for an ordinary target and at most 40 for a boss.
+- `maxHealthShare` takes `cut`, `pierce`, `blunt`, `fire`, `ice`, `shroud`, `lightning` and `poison` (0.02 is 2%).
+- `maxHealthCap` is the most the share part of one hit adds, all its kinds together, before resistances. Several kinds keep
+  their proportions under it. With no cap, the share has no other limit than 1,000,000,000 a hit (beyond any creature's
+  health: the game turns a hit's damage into whole health points).
+- The share is part of the same hit as the fixed numbers: one typed hit. So the target's resistance to the kind applies to
+  it, and its armour where the game armours that kind (cut, pierce, blunt, fire, ice and shroud: the game's armour step
+  leaves poison and lightning as they are); players see the game's own damage number of that kind, and the caster's damage
+  bonuses scale it as they scale the rest of the hit.
+- `elite` and `boss` each take their own `maxHealthShare` and/or `maxHealthCap`. What one leaves out comes from the next one
+  down: a boss without values takes the elite's, and an elite without them takes the ordinary ones.
+- Elites and bosses come from the game's data, not from a Kiln list. A boss is a creature whose template has the game's
+  `Boss` component (`CreatureTemplate.IsBoss`). An elite is a creature the game names an elite (`CreatureRanks.IsElite`, the
+  rule statuses' `"stunImmune": "elite"` uses); a mod adjusts it with `CreatureRanks.AddElite` and `AddNotElite`. When Kiln
+  cannot tell a target's rank (a prop, a dummy, or the game's reads are off), the hit takes the smallest of the three
+  values, kind by kind. A boss never gets an uncapped share by mistake.
+- The maximum is read when the hit lands: the game's `Health_Max`, which the target's health bar also shows. So each tick of
+  a status takes the share of the maximum the target has at that moment: one that grew or shrank (a buff, a level, another
+  mod's `MaxHealth`) takes the share of its new maximum. A target with no maximum health takes the fixed numbers only.
+- It is for an effect's damage: a delivery's effects, a status's `onTick`, `onApply` and `onExpire`, an `onHit`, an
+  `area`. A spell's or a weapon's own item damage (`SpellBlock.Damage` with a game delivery, `WeaponStats.Damage`,
+  `AmmoBlock.Damage`) is dealt by the game itself, so a share there is refused when the block compiles.
+- In the program it compiles to the game's `fetchOptionalAttribute(Health_Max)` and Kiln's native `kiln.MaxHealthShare`
+  ([impact.md](impact.md)), right before the hit's `applyDamage`. Where Kiln's synchronous natives are off on a game build
+  (`abilities.natives.sync` unavailable), the effect compiles without its share and the hit deals its fixed numbers only;
+  kiln.log says so once.
+- From C#, the same typed hit for one number is `Combat.Damage(target, amount, DamageType.Poison, attacker)`
+  ([combat.md](../services/combat.md)).
+- Reading it back: `d.MaxHealthShareFor(target)` (server, tick thread) is what the share of `DamageBlock d` adds to the next
+  hit on that target, per kind (a `DamageBlock` with only the kinds set), before the caster's bonuses and the target's
+  defences: its maximum health and rank now. `d.MaxHealthShareFor(maxHealth, rank)` is the same for numbers you have
+  (any thread), e.g. a tooltip's "2% of 1,000". `CreatureRanks.Of(target)` is the rank a hit uses (`CreatureRank.Ordinary`,
+  `Elite`, `Boss`; null when Kiln cannot tell), and `rank.DisplayName()` names it. What a hit really took, per kind, is
+  `EntityDamagedEvent.DamageByType[DamageType.Poison]`.
+  ```csharp
+  var gas = Damage.Poison(6) with { Flat = true, MaxHealthShare = new DamageShares { Poison = 0.02f }, MaxHealthCap = 80,
+                                    Boss = new MaxHealthPart { MaxHealthCap = 40 } };
+  float next = gas.MaxHealthShareFor(target).Poison;   // 2% of its maximum now, at most 80 (40 on a boss)
+  ```
+- `a + b` adds two damages' shares rank by rank: for an ordinary target, an elite and a boss, each side's share for that
+  rank adds kind by kind, and the caps add when both sides have a share there (one without a cap leaves it without one).
+  Several kinds under one summed cap keep their proportions, so the sum can split its cap a little differently than the two
+  hits apart would.
 
 ## Statuses
 A buff or debuff in the game's buff bar. `Seconds`, `Kind`, `Look` (its icon and body effect: `StatusLook.Frost`, the frost slow's snail; `Poison`; `Fire`, the game's Burning with flames on the chest; without one a debuff has a timer's icon and a buff a blessing's, and neither a body effect), `Refreshes`, the three triggers above, `TickEvery`, `Screen` (a [screen effect](screen-effects.md) on its player while it lasts), and:

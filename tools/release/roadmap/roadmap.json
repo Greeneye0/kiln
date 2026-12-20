@@ -8279,6 +8279,13 @@
           "gamePending": true
         },
         {
+          "title": "Damage as a share of maximum health",
+          "text": "Spell mods can deal poison, fire or any other kind of damage as a share of an enemy's maximum health, with a limit, and a lower one for bosses. Enemies' resistances apply and you see the game's own damage numbers. More Spells' gas spells are the first to use it. Thanks to sailia for the idea.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
           "title": "Mod spells, buffs, perks and abilities in your language",
           "text": "Mods can give their spells, eternal spells, buffs, perks and abilities a name and description in other languages, as they already could for items. Your game shows them in its language, and in English where a mod has none. A server mod can also answer each player in chat in the language of their game.",
           "area": "api",

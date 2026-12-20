@@ -1,0 +1,43 @@
+.kimp 1
+; Kiln's typed hit (Combat.Damage(target, amount, DamageType, attacker), since 0.2.0-dev.33.23): one hit of one damage kind on one
+; target, dealt with the game's own applyDamage, so the target's resistances to the kind and its armour apply and players see the
+; game's damage number of the kind. Kiln.Abilities' TypedHits runs it once per call with Abilities.RunProgram at the target,
+; Root = the attacker, configs { "Target::value" = the target, "Hit::damageSetup" = the amount in its kind's place,
+; "HitReaction::value", "Pushback::value" = the call's options }.
+; The attacker's stats do not scale it (no damage scale attribute, no attack factor), it cannot crit or be blocked (canCrit,
+; canBeBlocked unconnected), attack category unconnected (Other), as Harvest's hit (harvest_hit.kimp).
+; Its GUID is fixed: TypedHits.Program. Assemble (no game files needed):
+;   python3 tools/impact/impact.py asm typed_hit.kimp -o typed_hit.bin
+program 6b696c6e-7479-7064-8000-000000000001
+stack 256
+streams none
+
+var $Target::value          ecs.EntityId                         ; set by RunProgram's configs: the target
+var $Root::entityId         ecs.EntityId                         ; the attacker (getRoot: RunProgram's Root)
+var $Target::position       float3
+var $HitNormal::value       float3 = (0, 1, 0)
+var $HitDirection::value    impact.MajorDirection = BackToFront
+var $HitReaction::value     impact.HitReactionType = None        ; set by RunProgram's configs
+var $Pushback::value        impact.PushBackForce = None          ; set by RunProgram's configs
+var $Hit::damageSetup       impact.DamageSetup                   ; set by RunProgram's configs: the amount in its kind's place
+var $Linger::value          Time = 1s                            ; the entity stays until the hit has concluded
+
+code:
+        ecall getRoot($Root::entityId)
+        pop
+        ecall getTransform(_, $Target::position, $Target::value)
+        pop
+        ecall applyDamage(_, $Root::entityId, $Target::value, $Target::position, $HitNormal::value, $HitDirection::value, _, _, _, _, _, _, $Pushback::value, $HitReaction::value, $Hit::damageSetup, _, _, _, _, _, _, _, _, _, _)
+        pop
+        gload $Linger::value     ; end = now + linger, kept on the stack
+        ltime
+        iadd
+wait:   dup
+        ltime
+        ileq
+        brt done
+        rvm
+        br wait
+done:   pop
+        dself
+        halt

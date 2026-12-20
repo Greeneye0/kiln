@@ -84,7 +84,7 @@ public enum HitReaction : ushort
 [Flags]
 public enum AttackCategories : byte
 {
-    /// <summary>No kind: a <see cref="Combat.Damage"/> hit, or a hit the game gave none.</summary>
+    /// <summary>No kind: a <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hit (without a damage kind), or a hit the game gave none.</summary>
     None = 0,
     /// <summary>A melee attack: swords, axes, hammers, daggers, fists, and creatures' bites and swipes.</summary>
     Melee = 0x1,
@@ -239,7 +239,8 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
 /// <remarks>
 /// Game hits: while anything subscribes, Kiln holds every entity hit for one sim step (about 41 ms on a dedicated
 /// server) so the handlers run on the tick thread before it applies; with no subscriber hits are untouched.
-/// <see cref="Combat.Damage"/> hits fire this synchronously inside the call. Hits that bypass the hit pipeline are not
+/// <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hits fire this synchronously inside the call (a hit with a damage kind,
+/// <see cref="Combat.Damage(EntityId, int, DamageType, EntityId, DamageOptions)"/>, is a game hit, held like the others). Hits that bypass the hit pipeline are not
 /// seen: fall damage has its own <see cref="EntityFallEvent"/>; drowning and other direct losses only
 /// <see cref="EntityDeathEvent"/> / <see cref="Combat.SetInvulnerable"/>.
 /// Damage is "true damage" here: armour and resistances were already applied by the engine.
@@ -335,7 +336,7 @@ public sealed class EntityHealEvent : PendingHitEvent
 
 /// <summary>A hit is about to push an entity back or make it stagger (Forge: LivingKnockBackEvent). Posted after the
 /// hit's <see cref="EntityHurtEvent"/> (not at all when that was canceled), for the same held game hits, and inside
-/// <see cref="Combat.Damage"/> for Kiln hits with a push-back or reaction. Cancel: no push-back and no hit reaction
+/// <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> for Kiln hits with a push-back or reaction. Cancel: no push-back and no hit reaction
 /// (the damage still applies). <see cref="Strength"/>, <see cref="Direction"/> and <see cref="Reaction"/> are
 /// writable.</summary>
 /// <remarks>How far a strength pushes is up to the target's own logic (enemies turn it into an impulse, players into
@@ -398,7 +399,7 @@ public sealed class EntityKnockbackEvent : CancelableEvent, IEntityEvent
     public int OriginalStrength { get; }
 
     /// <summary>The hit direction the push follows (attacker → target). Writable; normalised when applied (a zero
-    /// vector keeps the original). Not used by <see cref="Combat.Damage"/> hits (they push away from the attacker).</summary>
+    /// vector keeps the original). Not used by <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hits (they push away from the attacker).</summary>
     public System.Numerics.Vector3 Direction { get; set; }
 
     /// <summary>The hit direction the engine produced, before any handler changed <see cref="Direction"/>.</summary>
@@ -543,7 +544,7 @@ public sealed class EntityDamagedEvent : KilnEvent, IEntityEvent
     public int PushBack { get; }
     /// <summary>The engine's attack category of the hit, as the raw number the game uses: its AttackCategoryMask, the same
     /// byte as the hit's <see cref="PendingHitEvent.AttackCategory"/> (typed: <see cref="Attacks"/>). 0 for a
-    /// <see cref="Combat.Damage"/> hit. Since 0.2.0-dev.32.37.</summary>
+    /// <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> hit. Since 0.2.0-dev.32.37.</summary>
     public byte AttackCategory { get; }
     /// <summary>The kinds of attack the hit belongs to: melee, ranged (a bow, a thrown weapon) or magic (a staff, a wand,
     /// a spell), and the game's other bits (<see cref="AttackCategories"/>). The same classification as the hit's

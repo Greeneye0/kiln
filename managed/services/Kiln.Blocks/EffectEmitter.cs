@@ -365,6 +365,7 @@ internal sealed partial class EffectEmitter
     private void Hit(EffectBlock e, int target, int id, string path)
     {
         var (damage, category, physical, primary) = DamagePart(e, id, path);
+        damage = MaxHealthShare(e, damage, target, id, path);
         var pos = PositionOf(target, id);
         var one = HitAttackMod(id, _attackMods.TryGetValue(id, out var am) ? am : _b.VFloat("one", 1), primary);  // a Run native's attackMod, or 1; a share and overcharge
         var zero = _b.VFloat("zero", 0);
@@ -381,6 +382,34 @@ internal sealed partial class EffectEmitter
             _b.V("material", ImpactType.Material), null, no, yes, no, _b.VByte("visceral", ImpactType.Visceral, 0), no, no);
         _b.Pop();
     }
+
+    /// <summary>The damage setup the hit deals: the effect's own, or with a share of maximum health (MaxHealthShares.cs) a copy that
+    /// kiln.MaxHealthShare fills right before the hit: the effect's numbers plus the share of the target's Health_Max, which the game's
+    /// own fetchOptionalAttribute reads here (0 first: in an area's loop the last target's maximum must not stay for one without health).</summary>
+    private int MaxHealthShare(EffectBlock e, int damage, int target, int id, string path)
+    {
+        if (MaxHealthShares.SpecOf(_ctx, e.Damage, $"{path}.damage") is not { } spec) return damage;
+        if (MaxHealthShares.NativesOff())
+        {
+            // no kiln.MaxHealthShare on this build: a call would stop the program, so the hit deals its own numbers
+            MaxHealthShares.Without(_ctx.Block);
+            return damage;
+        }
+        var specId = MaxHealthShares.Add(spec);
+        var maxHealth = _b.V($"maxHealth{id}", ImpactType.Sint32);
+        _b.Zero(maxHealth);
+        _b.Call("fetchOptionalAttribute", null, maxHealth, _b.VGuid("attrHealthMax", ImpactType.Attribute, MaxHealthShares.HealthMax), target);
+        _b.Pop();
+        var hit = _b.V($"hitDamage{id}", ImpactType.Damage);
+        _b.CallNative(MaxHealthShares.NativeName, MaxHealthShares.NativeHash, $"share{id}",
+            [hit, damage, target, maxHealth, _b.V($"shareSpec{id}", ImpactType.Uint32, BitConverter.GetBytes(specId))]);
+        _b.Pop();
+        Shares.Add(spec);
+        return hit;
+    }
+
+    /// <summary>The shares of maximum health this program's hits take, in the order their effects were compiled (tests read them).</summary>
+    internal List<MaxHealthShares.Spec> Shares { get; } = new();
 
     // The attack kinds of the hits this program deals, in the order their effects were compiled (tests read them).
     private readonly List<byte> _categories = new();
@@ -404,7 +433,10 @@ internal sealed partial class EffectEmitter
         BitConverter.GetBytes(d.Stone).CopyTo(bytes, 40);
         BitConverter.GetBytes(d.Metal).CopyTo(bytes, 44);
         BitConverter.GetBytes(d.Explosion).CopyTo(bytes, 48);
-        var physical = d.Cut + d.Pierce + d.Blunt > 0;
+        // a share of maximum health counts with the numbers (an effect that only has a cutting share is a physical hit)
+        static float Physical(DamageShares? s) => s is null ? 0 : s.Cut + s.Pierce + s.Blunt;
+        var physical = d.Cut + d.Pierce + d.Blunt > 0 ||
+            Physical(d.MaxHealthShare) + Physical(d.Elite?.MaxHealthShare) + Physical(d.Boss?.MaxHealthShare) > 0;
         // the main hit is the spell's blast (Magic, Area); any other is marked Other where the program's hits are marked (a trigger's, a
         // status's, an ability's), and is a plain hit of its kind in a spell's or an item's own delivery (debuff-perkhits, 32.37)
         var category = (byte)((physical ? Melee : Magic) | (main ? AoE : Marked ? Other : 0));

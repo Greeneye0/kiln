@@ -567,9 +567,12 @@ public static unsafe partial class WorldConcurrent
     /// <summary>The template the entity was spawned from. <see cref="ReadStatus.Absent"/> when it names none.</summary>
     /// <exception cref="ArgumentException"><paramref name="entity"/> is <c>default</c>.</exception>
     /// <exception cref="InvalidOperationException">Not inside a Kiln task or on the tick.</exception>
-    public static ConcurrentRead<Guid> Template(ConcurrentEntity entity)
+    public static ConcurrentRead<Guid> Template(ConcurrentEntity entity) => TemplateForService(Caller("WorldConcurrent.Template"), entity);
+
+    /// <summary><see cref="Template"/> for a Kiln service under its own owner, from any thread (since 0.2.0-dev.33.23: the elite and
+    /// boss values of Kiln.Blocks' max-health shares, read inside a program's synchronous native).</summary>
+    internal static ConcurrentRead<Guid> TemplateForService(ulong owner, ConcurrentEntity entity)
     {
-        var owner = Caller("WorldConcurrent.Template");
         var r = RefOf(entity);
         var t = Members();
         if (t == null) return new(ReadStatus.Unavailable, default);

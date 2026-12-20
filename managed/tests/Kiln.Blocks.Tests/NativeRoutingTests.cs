@@ -26,7 +26,7 @@ public sealed unsafe class NativeRoutingTests
     [Fact]
     public void The_routers_are_Kiln_owned_names_and_hashes()
     {
-        Assert.Equal(36, Abilities.Natives.KilnOwned.Length);  // kiln.AimPoint, kiln.ZoneGround, kiln.Summon, kiln.ZoneLine, 32 routers
+        Assert.Equal(37, Abilities.Natives.KilnOwned.Length);  // kiln.AimPoint, kiln.ZoneGround, kiln.Summon, kiln.ZoneLine, kiln.MaxHealthShare, 32 routers
         Assert.Throws<ArgumentException>(() => Abilities.Natives.RefuseKilnOwned("kiln.ZoneLine", "name"));
         Assert.Throws<ArgumentException>(() => Abilities.Natives.RefuseKilnOwned("kiln.ZoneGround", "name"));
         Assert.Equal(32, Abilities.Natives.Routers.Length);

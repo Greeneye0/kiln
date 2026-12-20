@@ -293,6 +293,7 @@ internal static partial class KilnApis
         "M:Kiln.Chat.TellRich(Kiln.EntityId,Kiln.ChatText)", // Chat.TellRich(EntityId, ChatText): Services.RequireTickThread
         "M:Kiln.Chat.TellRichIfOnline(Kiln.PlayerRef,Kiln.ChatText)", // Chat.TellRichIfOnline(PlayerRef, ChatText): Services.RequireTickThread
         "M:Kiln.Combat.AddHealingReceived(Kiln.EntityId,System.Double)", // Combat.AddHealingReceived(EntityId, double): Game.AssertTickThread
+        "M:Kiln.Combat.Damage(Kiln.EntityId,System.Int32,Kiln.DamageType,Kiln.EntityId,Kiln.DamageOptions)", // Combat.Damage(EntityId, int, DamageType, EntityId, DamageOptions?): Services.RequireTickThread
         "M:Kiln.Combat.Damage(Kiln.EntityId,System.Int32,Kiln.EntityId,Kiln.DamageOptions)", // Combat.Damage(EntityId, int, EntityId, DamageOptions?): via Combat.Hit(EntityId, int, EntityId, DamageOptions, bool)
         "M:Kiln.Combat.GetHealth(Kiln.EntityId)", // Combat.GetHealth(EntityId): via Combat.TryGetHealth(EntityId, out Health)
         "M:Kiln.Combat.GetMaxHealth(Kiln.EntityId)", // Combat.GetMaxHealth(EntityId): via Combat.MaxHealthCall(EntityId, Combat.MaxHealthOp, int, string)
@@ -472,6 +473,7 @@ internal static partial class KilnApis
         "M:Kiln.Crops.All(System.Nullable{Kiln.WorldPosition},System.Double)", // Crops.All(WorldPosition?, double): via CropReads.Ready(string)
         "M:Kiln.Crops.IsPlanted(Kiln.EntityId)", // Crops.IsPlanted(EntityId): via Crops.Of(EntityId)
         "M:Kiln.Crops.Of(Kiln.EntityId)", // Crops.Of(EntityId): via CropReads.Ready(string)
+        "M:Kiln.DamageBlock.MaxHealthShareFor(Kiln.EntityId)", // DamageBlock.MaxHealthShareFor(EntityId): via MaxHealthShares.For(DamageBlock, EntityId)
         "M:Kiln.Decisions.LabDecide(Kiln.EntityId,System.Nullable{System.Boolean})", // Decisions.LabDecide(EntityId, bool?): via DecisionBroker.LabDecide(EntityId, bool?, out int)
         "M:Kiln.Decisions.ReevaluatePickup(Kiln.EntityId,Kiln.EntityId)", // Decisions.ReevaluatePickup(EntityId, EntityId): Services.RequireTickThread
         "M:Kiln.Dialogues.ApplyOption(Kiln.EntityId,Kiln.EntityId,System.String,System.String,System.Int32)", // Dialogues.ApplyOption(EntityId, EntityId, string, string, int): Game.AssertTickThread

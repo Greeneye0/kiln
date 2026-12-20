@@ -254,12 +254,18 @@ enum: None, Kiln, Mod
 
 ## DamageBlock — Damage per kind.
 - `Blunt { get; init; } -> float` — Blunt damage.
+- `Boss { get; init; } -> MaxHealthPart?` `upcoming` — What a boss takes instead: its own share and/or cap (what it leaves out is `DamageBlock.Elite`'s, else the ordinary...
 - `Cut { get; init; } -> float` — Cutting damage.
+- `Elite { get; init; } -> MaxHealthPart?` `upcoming` — What an elite takes instead: its own `MaxHealthPart.MaxHealthShare` and/or `MaxHealthPart.MaxHealthCap` (what it...
 - `Explosion { get; init; } -> int` — Explosion damage, the game's own `explosionDamage` in the hit's damage distribution.
 - `Fire { get; init; } -> float` — Fire damage.
 - `Flat { get; init; } -> bool` — On a spell: exactly this number, with no share of the staff's power.
 - `Ice { get; init; } -> float` — Ice damage.
 - `Lightning { get; init; } -> float` — Lightning damage.
+- `MaxHealthCap { get; init; } -> float?` `upcoming` — The most the `DamageBlock.MaxHealthShare` part of one hit deals, all its kinds together (several kinds keep their...
+- `MaxHealthShare { get; init; } -> DamageShares?` `upcoming` — More damage of these kinds as a share of the target's maximum health, found when the hit lands (each tick of a...
+- `MaxHealthShareFor(EntityId target) -> DamageBlock` `upcoming` — The damage `DamageBlock.MaxHealthShare` adds to the next hit on `target`, per kind: its maximum health (the game's...
+- `MaxHealthShareFor(int maxHealth, CreatureRank? rank) -> DamageBlock` `upcoming` — The damage `DamageBlock.MaxHealthShare` adds to one hit on a target with `maxHealth` maximum health that is `rank`...
 - `Metal { get; init; } -> int` — Damage to metal, the game's own `metalDamage` in the hit's damage distribution.
 - `static operator +(DamageBlock a, DamageBlock b) -> DamageBlock` — Adds two damages kind by kind.
 - `Pierce { get; init; } -> float` — Piercing damage.
@@ -268,6 +274,17 @@ enum: None, Kiln, Mod
 - `Stone { get; init; } -> int` — Damage to stone, the game's own `stoneDamage` in the hit's damage distribution: it hurts terrain, rocks and...
 - `Total { get; } -> float` — The kinds that hurt, added up.
 - `Wood { get; init; } -> int` — Damage to wood, the game's own `woodDamage` in the hit's damage distribution.
+
+## DamageShares `upcoming` — A share of the target's maximum health per damage kind (`DamageBlock.MaxHealthShare`): `{ "poison": 0.02 }` is 2%.
+- `Blunt { get; init; } -> float` — Blunt damage.
+- `Cut { get; init; } -> float` — Cutting damage.
+- `Fire { get; init; } -> float` — Fire damage.
+- `Ice { get; init; } -> float` — Ice damage.
+- `Lightning { get; init; } -> float` — Lightning damage.
+- `Pierce { get; init; } -> float` — Piercing damage.
+- `Poison { get; init; } -> float` — Poison damage.
+- `Shroud { get; init; } -> float` — Shroud damage.
+- `Total { get; } -> float` — The shares added up.
 
 ## DigBlock `0.2.56` — A dig (`EffectBlock.Dig`): the ground at the effect's place is blasted out once, the way a bomb's crater is, by the game's own terraforming (its hardness rules, drops...
 - `Along { get; init; } -> bool` — True: a bore into the surface: from the place on, along the line from the caster's chest through it, blasts at most...
@@ -419,14 +436,3 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 - `static implicit operator ItemRef(BlockHandle handle) -> ItemRef` — The item that `Blocks.Define` returned, as the game's debug name (`BlockHandle.GameName`).
 - `static implicit operator ItemRef(string value) -> ItemRef` — An item by name: a `GameItems` constant, or the block name of an item this mod defines.
 - `Value { get; init; } -> string` — The item as written: a `GameItems` constant, an item of this mod by its block name, or (made from a handle) the...
-
-## ITweakable — A block that lets its author go below it: game fields it does not cover, set on what it made.
-- `Tweak { get; } -> FieldValues` — The game fields to set on what the block made.
-
-## Knockback — How far a hit pushes its target: the game's push-back strength, by its number.
-enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
-
-## LeechBlock `0.2.56` — Shares of the damage a hit actually dealt (what the target lost, after armour) that the caster gets back (`EffectBlock.Leech`): 0.25 is a quarter.
-- `Health { get; init; } -> float` — Share given back as health.
-- `Mana { get; init; } -> float` — Share given back as mana.
-- `Stamina { get; init; } -> float` — Share given back as stamina.

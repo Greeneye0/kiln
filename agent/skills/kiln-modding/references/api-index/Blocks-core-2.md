@@ -1,5 +1,20 @@
 # Blocks (Kiln.Blocks): core, part 2 of 2
 
+## ITweakable — A block that lets its author go below it: game fields it does not cover, set on what it made.
+- `Tweak { get; } -> FieldValues` — The game fields to set on what the block made.
+
+## Knockback — How far a hit pushes its target: the game's push-back strength, by its number.
+enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
+
+## LeechBlock `0.2.56` — Shares of the damage a hit actually dealt (what the target lost, after armour) that the caster gets back (`EffectBlock.Leech`): 0.25 is a quarter.
+- `Health { get; init; } -> float` — Share given back as health.
+- `Mana { get; init; } -> float` — Share given back as mana.
+- `Stamina { get; init; } -> float` — Share given back as stamina.
+
+## MaxHealthPart `upcoming` — An elite's or a boss's own share of maximum health and cap (`DamageBlock.Elite`, `DamageBlock.Boss`)...
+- `MaxHealthCap { get; init; } -> float?` — The cap, instead of the next one down's.
+- `MaxHealthShare { get; init; } -> DamageShares?` — The share of the target's maximum health per kind, instead of the next one down's.
+
 ## NpcCombat `0.2.63` — A combat body for one `NpcBlock` clone.
 - `Brain { get; init; } -> string` — The tuning premade his enemy brain comes from (`AIs`): `"companion"` (the default: the game's own player-ally...
 - `Styles { get; init; } -> IReadOnlyList<VillagerFightStyle>` — The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them.

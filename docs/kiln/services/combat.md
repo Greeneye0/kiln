@@ -94,6 +94,7 @@ Health? h = Combat.GetHealth(entity);            // Current, Max, Dead, HasActor
 int now = Combat.SetHealth(entity, 50);          // clamped 0..max, silent; 0 kills next step (no killer)
 int added = Combat.Heal(entity, 25);             // silent, up to max; fires EntityHealEvent first
 HitResult r = await Combat.Damage(target, 30, attacker, new DamageOptions { Reaction = HitReaction.Medium });
+HitResult p = await Combat.Damage(target, 20, DamageType.Poison, attacker);  // the game's own poison hit (since 0.2.0-dev.33.23)
 HitResult k = await Combat.Kill(target, attacker);   // a killing blow of exactly its health; credit to attacker
 Combat.SetInvulnerable(player);                  // god mode (per mod; ends when the mod unloads)
 Combat.SetInvulnerable(player, false);
@@ -104,6 +105,27 @@ Combat.SetInvulnerable(player, false);
   in the next Pre. Damage is "true damage" (armour and resistances are applied by the engine before hits are queued,
   so they do not apply to Kiln hits). `DamageOptions`: `Reaction`, `PushBack`, `Aggro`, `ForceInterrupt`, `Silent`
   (no HitEvent: no reaction, number or credit for this hit), `NoCredit`, `Source`, `AsGameHit` (see below).
+- **A hit of a damage kind** (since 0.2.0-dev.33.23): `Combat.Damage(target, amount, DamageType.Poison, attacker)` is
+  the game's own hit of that kind, not Kiln's true damage. Kiln.Abilities runs Kiln's small Impact program
+  (`TypedHits/programs/typed_hit.kimp`) at the target, which calls the game's `applyDamage` from the attacker with the
+  amount in the kind's place of the hit's `DamageSetup`. So the target's resistance to the kind
+  (`DamageSusceptibility`) applies, and its armour where the game armours the kind (cut, pierce, blunt, fire, ice and
+  shroud: the game's armour step leaves poison and lightning as they are, [docs/re/combat.md](../../re/combat.md)
+  "Damage computation"); players see the game's damage number of that kind, and the game's hit events and kill credit
+  follow. The kinds are `DamageType`'s (`Cut` .. `Explosion`, the game's order). The amount is
+  the number before the target's defences: the attacker's stats do not scale it, and it cannot crit or be blocked. A
+  share of the target's maximum health is `(int)(share * Combat.GetHealth(target)!.Max)`; blocks have it built in
+  ([blocks.md](../modding/blocks.md) "Share of maximum health"; `DamageBlock.MaxHealthShareFor(target)` reads what a
+  block's share adds to the next hit on a target). Of `DamageOptions`, only `Reaction` and `PushBack`
+  apply. This hit is always a game hit (`AsGameHit`): `EntityHurtEvent` handlers get it held, in the next Pre. `Silent`,
+  `NoCredit`, `ForceInterrupt`, `Source` and `Aggro` are refused with an `ArgumentException`. The task completes
+  `Applied` once the game reports the target's health change (`HealthBefore`, `HealthAfter`, `KillingBlow`; `Amount` is
+  the amount asked for). It completes `Dropped` when no health changed within 90 steps (the target resisted all of it,
+  god mode, it died or left first) or the target has no health. It needs Kiln.Abilities' programs too
+  (`KilnUnavailableException` without them). While the game's program registry is still loading, it throws
+  `InvalidOperationException`. The call without a kind is unchanged. Reading it back: the task's `HitResult` has the health
+  change, and the `EntityDamagedEvent` of the hit has what each kind took after the target's defences
+  (`e.DamageByType[DamageType.Poison]`; `e.ProgramId` is Kiln's typed-hit program).
 - **Kill credit.** The game gives a death's XP to the target's `ExperienceSource.lastHitPlayerId`: the last player whose
   hit landed (or whose summon or guard hit it), not whoever lands the killing blow. A hit with no attacker leaves it as
   it is, so `Kill(target)` alone still credits a player who hit the target earlier. `NoCredit` clears it first: with no
@@ -1255,7 +1277,7 @@ Combat.OnDamageCalculated((ref DamageCalculation hit) =>
   | `Hit` | Base + every percent bonus, each added as (bonus - 1) x Base: DamageMod (players), the Melee, Ranged or Magic DamageMod of the attack's category and its per-type parts, ToolDamageMod (wood, stone, metal), the skill-shot bonus, DamageModAgainst (melee, ranged or mage enemies, flying, a faction). `HitAmount` is its sum |
   | `PreTarget` | Hit + (`CritFactor` - 1) x Base when the crit roll landed, + the backstab, sneak or merciless increment |
   | `Susceptible` | PreTarget x the target's DamageSusceptibility (Physical or Magical, and the type's own) |
-  | `Final` | after the target's armour (a fraction, then armour points per type, not below 0); `GameAmount` is its sum |
+  | `Final` | after the target's armour (a fraction, then armour points per type, not below 0; cut, pierce, blunt, fire, ice and shroud only: poison and lightning pass unchanged); `GameAmount` is its sum |
 
   So a hit is Σ over types: raw x StatScale x WeaponScale x AttackMod x (crit + bonus + backstab), with crit 1 or
   `CritFactor`. What multiplies with the crit: the main stat (`StatScale`), the weapon category's attribute (`WeaponScale`:

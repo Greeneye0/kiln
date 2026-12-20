@@ -62,14 +62,14 @@ public static partial class Gems
     public static bool ClientDamageAttributionEnabled => GemDamageTracker.LocalClientAttributionSwitch;
 
     /// <summary>Runs <paramref name="action"/> with gem attribution for <paramref name="context"/> active so delayed or
-    /// follow-up <see cref="Combat.Damage"/> / <see cref="Abilities.ApplyBuff"/> calls carry <see cref="GemDamageKind.ModHandler"/>
+    /// follow-up <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> / <see cref="Abilities.ApplyBuff"/> calls carry <see cref="GemDamageKind.ModHandler"/>
     /// provenance. Tick thread only.</summary>
     [TickThreadOnly]
     public static void WithAttribution(GemTriggerContext context, Action action) =>
         GemDamageTracker.WithAttributionScope(context, action);
 
     /// <summary>Opens an attribution scope for <paramref name="context"/> until the returned handle is disposed, preserving
-    /// <see cref="GemDamageKind.ModHandler"/> provenance across <see cref="Combat.Damage"/> and <see cref="Abilities.ApplyBuff"/>
+    /// <see cref="GemDamageKind.ModHandler"/> provenance across <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> and <see cref="Abilities.ApplyBuff"/>
     /// calls (including across <see langword="await"/> continuations on the tick thread). Tick thread only.</summary>
     [TickThreadOnly]
     public static IDisposable BeginAttribution(GemTriggerContext context) =>

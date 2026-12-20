@@ -22,7 +22,8 @@ public readonly record struct Health(int Current, int Max, bool Dead, bool HasAc
     public override string ToString() => $"{Current}/{Max}{(Dead ? " dead" : "")}{(Invulnerable ? " god" : "")}";
 }
 
-/// <summary>Options for <see cref="Combat.Damage"/>.</summary>
+/// <summary>Options for <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>; a hit with a damage kind takes only
+/// <see cref="Reaction"/> and <see cref="PushBack"/>.</summary>
 public sealed record DamageOptions
 {
     /// <summary>Options with every setting at its default.</summary>
@@ -49,7 +50,8 @@ public sealed record DamageOptions
     public bool AsGameHit { get; init; }
 }
 
-/// <summary>Where a hit made by <see cref="Combat.Damage"/> or <see cref="Combat.Kill"/> stands.</summary>
+/// <summary>Where a hit made by <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> (with or without a damage kind) or
+/// <see cref="Combat.Kill"/> stands.</summary>
 public enum HitState
 {
     /// <summary>Waiting for the engine's next hit conclusion (or held for EntityHurtEvent handlers).</summary>
@@ -60,8 +62,9 @@ public enum HitState
     Dropped = 3,
 }
 
-/// <summary>Outcome of one <see cref="Combat.Damage"/> / <see cref="Combat.Kill"/> hit. A hit the game did not apply
-/// (<see cref="HitState.Dropped"/>) is the game's refusal: <see cref="Ok"/> false with <see cref="Reason"/>.</summary>
+/// <summary>Outcome of one <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> (with or without a damage kind) or
+/// <see cref="Combat.Kill"/> hit. A hit the game did not apply (<see cref="HitState.Dropped"/>) is the game's refusal:
+/// <see cref="Ok"/> false with <see cref="Reason"/>.</summary>
 /// <param name="State">Whether the hit is still waiting, was applied or was dropped.</param>
 /// <param name="Target">The entity the hit was aimed at.</param>
 /// <param name="Amount">The damage the hit asked for, after any <see cref="EntityHurtEvent"/> handler changed it. For a kill it is the target's health at the time (at least 1).</param>
@@ -102,7 +105,8 @@ public sealed record HitResult(HitState State, EntityId Target, int Amount, int 
 /// <param name="HitsReleased">Held hits let go to apply.</param>
 /// <param name="HitsCanceled">Held hits that handlers canceled.</param>
 /// <param name="HitsModified">Held hits whose amount a handler changed.</param>
-/// <param name="KilnHits">Hits from <see cref="Combat.Damage"/> and <see cref="Combat.Kill"/> that were applied.</param>
+/// <param name="KilnHits">Hits from <see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/> and <see cref="Combat.Kill"/> that
+/// were applied (a hit with a damage kind is a game hit, not counted here).</param>
 /// <param name="GodBlocked">Hits dropped because the target was invulnerable.</param>
 /// <param name="GodRestored">Other health losses that god mode took back.</param>
 /// <param name="DeathsSeen">Deaths that kiln.combat reported.</param>
@@ -397,7 +401,7 @@ public static unsafe partial class Combat
         return p.Source.Task;
     }
 
-    /// <summary>State of a hit by its native id (diagnostics; <see cref="Damage"/> already reports it).</summary>
+    /// <summary>State of a hit by its native id (diagnostics; <see cref="Damage(EntityId, int, EntityId, DamageOptions)"/> already reports it).</summary>
     internal static HitResult? Status_(ulong id, EntityId target, int amount)
     {
         var t = CombatNative.T;
@@ -489,12 +493,14 @@ public static unsafe partial class Combat
     private static void Retire(ModContext mod)
     {
         List<Pending> drop;
+        List<TypedPending> typed;
         HashSet<uint>? held;
         lock (Gate)
         {
             WatchedMods.Remove(mod);
             drop = PendingHits.Where(p => ReferenceEquals(p.Mod, mod)).ToList();
             PendingHits.RemoveAll(p => ReferenceEquals(p.Mod, mod));
+            typed = TakeTyped(mod);
             GodHolds.Remove(mod, out held);
         }
         var t = CombatNative.T;
@@ -513,6 +519,7 @@ public static unsafe partial class Combat
                         Changed(new EntityId(e), "Invulnerable", 1, 0, mod.Info.Id);
         }
         foreach (var p in drop) p.Source.TrySetCanceled();
+        foreach (var p in typed) p.Source.TrySetCanceled();
     }
 
     private static uint Interest()
@@ -520,7 +527,9 @@ public static unsafe partial class Combat
         uint m = 0;
         if (Events.HasSubscribers<EntityHurtEvent>()) m |= CombatNative.Mask(CombatNative.Hurt);
         if (Events.HasSubscribers<EntityHealEvent>()) m |= CombatNative.Mask(CombatNative.Heal);
-        if (Events.HasSubscribers<EntityDamagedEvent>() || Volatile.Read(ref _gemDamagedInterest)) m |= CombatNative.Mask(CombatNative.Damaged);
+        // (a typed hit waits for its damaged event: Combat.Damage with a kind, TypedHits.cs)
+        if (Events.HasSubscribers<EntityDamagedEvent>() || Volatile.Read(ref _gemDamagedInterest) || Volatile.Read(ref _typedCount) > 0)
+            m |= CombatNative.Mask(CombatNative.Damaged);
         if (Events.HasSubscribers<EntityDeathEvent>() || Volatile.Read(ref _gemDiedInterest)) m |= CombatNative.Mask(CombatNative.Died);
         if (Events.HasSubscribers<PlayerRespawnEvent>()) m |= CombatNative.Mask(CombatNative.Respawned);
         if (Events.HasSubscribers<EntityDropsEvent>()) m |= CombatNative.Mask(CombatNative.Drops);
@@ -644,8 +653,10 @@ public static unsafe partial class Combat
                 }
                 if (candidates is not null) gemPre(candidates);
             }
+            if (Volatile.Read(ref _typedCount) > 0) MatchTyped(events, count);
             for (uint i = 0; i < count; ++i) Dispatch(ref events[i]);
             CompleteHits();
+            if (Volatile.Read(ref _typedCount) > 0) ExpireTyped();
             HitWatch.Refresh();
             var interest = Interest();
             // kiln#244: EntityDropsEvent before a container's first open (DropsOpenGuard), while it has handlers

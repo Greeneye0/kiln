@@ -2147,7 +2147,7 @@ fn natives(out: &mut Out, m: &LMod, f: &LFile) {
             out.push(Diagnostic::new(&f.display, codes::NATIVE_HASH, a.span, &format!("argc {argc} but {} args are listed", args.len())));
         }
         // Keep in sync with kKilnOwnedNatives in kiln.abilities' natives_core.h.
-        if let Some(kiln) = ["kiln.AimPoint", "kiln.Summon", "kiln.ZoneGround", "kiln.ZoneLine"].into_iter().find(|k| *k != name && fnv1a(k.as_bytes()) == want) {
+        if let Some(kiln) = ["kiln.AimPoint", "kiln.Summon", "kiln.ZoneGround", "kiln.ZoneLine", "kiln.MaxHealthShare"].into_iter().find(|k| *k != name && fnv1a(k.as_bytes()) == want) {
             out.push(Diagnostic::new(&f.display, codes::NATIVE_HASH, name_node.span, &format!(
                 "FNV-1a(\"{name}\") = 0x{want:08x} matches the reserved hash of {kiln}. Rename the mod native before registering it."
             )));
