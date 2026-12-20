@@ -197,6 +197,12 @@ bool read_material(const uint8_t* p, size_t n, RenderMaterial* out, std::string*
 
 // ---- a MaterialDef to the game's flags ---------------------------------------------------------------------------------------------------
 void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block) {
+    // A transparent surface has none: with effect Grid any flag moves the draw off the one pass that takes it (docs/re/shaders.md 2).
+    if (is_surface(d)) {
+        *render = 0;
+        *block = 0;
+        return;
+    }
     // keen::RenderMaterialFlag. Foliage: on nearly all of the game's materials, weapons and armour included, and nothing reads it for pipelines.
     uint8_t r = kMatFoliage;
     uint32_t b = 0;
@@ -229,6 +235,11 @@ void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block) {
     if (!d.wetness) b |= kPbrDisableWetness;
     *render = r;
     *block = b;
+}
+
+std::vector<std::string> material_pipelines(uint8_t render, uint8_t effect) {
+    if (effect == kEffectGrid) return {"GridRfx_Transparent_GpuCulling2_Instanced"};
+    return material_pipelines(render);
 }
 
 std::vector<std::string> material_pipelines(uint8_t render) {
@@ -444,6 +455,69 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
     out->resource = write_material(m);
     out->render_flags = render;
     out->block_flags = block;
+    return true;
+}
+
+// ---- a transparent surface ----------------------------------------------------------------------------------------------------------------
+namespace {
+uint32_t float_bits(float f) {
+    uint32_t u;
+    std::memcpy(&u, &f, 4);
+    return u;
+}
+float bits_float(uint32_t u) {
+    float f;
+    std::memcpy(&f, &u, 4);
+    return f;
+}
+constexpr uint32_t kTagMask = (1u << kGridTagBits) - 1;
+float tagged(float value, uint32_t bits) { return bits_float((float_bits(value) & ~kTagMask) | (bits & kTagMask)); }
+}  // namespace
+
+Bytes grid_block(const MaterialDef& d, uint32_t tag) {
+    Bytes b(kGridBlockSize, 0);
+    set_f(b, kGridAxisSize, tagged(kGridFallbackAxis, tag));
+    set_f(b, kGridLineSize, tagged(kGridFallbackLine, tag >> kGridTagBits));
+    // The stock pattern blends premultiplied colours: the tint (linear, 0..1 from the parser) at two strengths, fine lines and every fifth.
+    const float alpha[2] = {kGridFallbackAlpha, std::min(1.0f, kGridFallbackAlpha * 1.5f)};
+    for (int c = 0; c < 2; ++c) {
+        const uint32_t at = c ? kGridColor1 : kGridColor0;
+        for (int k = 0; k < 3; ++k) set_f(b, at + 4 * k, std::clamp(std::isfinite(d.tint[k]) ? d.tint[k] : 1.0f, 0.0f, 1.0f) * alpha[c]);
+        set_f(b, at + 12, alpha[c]);
+    }
+    return b;
+}
+
+uint32_t grid_tag(const uint8_t* block, size_t n) {
+    if (n < kGridBlockSize) return 0;
+    for (uint32_t i = 0; i < kGridWords; ++i)
+        if (!std::isfinite(bits_float(rd32(block + 4 * i)))) return 0;
+    const uint32_t axis = rd32(block + kGridAxisSize), line = rd32(block + kGridLineSize);
+    if ((axis & ~kTagMask) != (float_bits(kGridFallbackAxis) & ~kTagMask) || (line & ~kTagMask) != (float_bits(kGridFallbackLine) & ~kTagMask)) return 0;
+    return (axis & kTagMask) | (line & kTagMask) << kGridTagBits;
+}
+
+bool build_surface_material(const MaterialDef& d, const std::string& mod, uint32_t tag, BuiltMaterial* out, std::string* why) {
+    if (!is_surface(d)) {
+        *why = "is not a transparent surface";
+        return false;
+    }
+    if (tag == 0 || tag > kGridMaxTag) {
+        *why = "more transparent materials than one start can tell apart (" + std::to_string(kGridMaxTag) + ")";
+        return false;
+    }
+    RenderMaterial m;
+    m.effect = kEffectGrid;
+    m.flags = 0;
+    m.signature = kGridSignature;
+    m.data = grid_block(d, tag);
+    m.debug_name = "kiln_" + mod + "_" + d.name;
+    // No images and no texture feedback: the Grid effect's record holds numbers only, as the game's own non-Pbr materials without textures do
+    // (TerraformingCursor: 48 in the archive, data and nothing else).
+    out->guid = material_guid(d, mod);
+    out->resource = write_material(m);
+    out->render_flags = 0;
+    out->block_flags = 0;
     return true;
 }
 

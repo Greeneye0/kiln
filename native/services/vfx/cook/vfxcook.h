@@ -6,6 +6,7 @@
 // Portable on purpose: no Windows, no game memory, no Kiln API. kiln-vfx.dll runs it at boot (boot.cpp) and tools/vfxcook/native builds
 // the same code as kiln-vfxcook, so what the offline tests prove about the bytes holds for what the game is served.
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -60,6 +61,9 @@ struct GameCounts {
     uint64_t mesh_bytes = 17567564;  // svn 1287369: the sum of every VfxMeshResource blob, all loaded at init
     uint32_t materials = 3403;            // RenderMaterialResources on the Pbr effect: the directory's count less kOtherEffectMaterials
     uint32_t streamed_textures = 13930;   // svn 1287369: distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
+    // RenderMaterialResources on the Grid effect in the archive: none (client 27410447 / kfc 1326332). The game makes Grid records by code at run time
+    // (the building grid) from the same pool, so what is left of it while a world runs is not known here (Budget::grid_room_known).
+    uint32_t grid_materials = 0;
 };
 struct Capacity {
     uint32_t vfx = 2048, meshes = 1024, curves = 16, sounds = 16;
@@ -67,6 +71,7 @@ struct Capacity {
     uint64_t mesh_margin = 16384;  // kept free: the allocator's own needs were not read
     uint32_t materials = 4096;            // Pbr materials alive at once (render system create, 0x103695). Over it a model silently doesn't draw
     uint32_t streamed_textures = 16383;   // 16,384 slots less slot 0. "too many streamed textures" is fatal at boot (0xb2fb0)
+    uint32_t grid_materials = 128;        // the Grid effect's pool (renderer init, client 27410447 0x104dd8). Over it a model with one doesn't draw (state 4)
 };
 constexpr uint32_t kOtherEffectMaterials = 55;  // svn 1287369: TerraformingCursor 48, SkyTexture 7
 struct BudgetNeed {
@@ -76,6 +81,7 @@ struct BudgetNeed {
     std::set<std::string> sounds;
     std::set<Guid> curves;
     uint32_t materials = 0;
+    uint32_t grid_materials = 0;              // transparent materials (effect Grid): their own pool, no textures
     std::set<std::string> streamed_textures;  // by content hash: the game shares a texture between materials the same way
 };
 class Budget {
@@ -88,6 +94,9 @@ public:
     uint32_t room_sounds() const { return left(cap_.sounds, game_.sounds + static_cast<uint32_t>(sounds_.size())); }
     uint32_t room_curves() const { return left(cap_.curves, game_.curves + static_cast<uint32_t>(curves_.size())); }
     uint32_t room_materials() const { return left(cap_.materials, game_.materials + materials_); }
+    // An upper bound: the game's own run-time Grid records (the building grid) share the pool, and how many it holds at once was not measured.
+    uint32_t room_grid_materials() const { return left(cap_.grid_materials, game_.grid_materials + grid_materials_); }
+    static constexpr bool grid_room_known = false;
     uint32_t room_streamed_textures() const { return left(cap_.streamed_textures, game_.streamed_textures + static_cast<uint32_t>(streamed_.size())); }
     uint64_t room_mesh_bytes() const;
     uint32_t used_vfx() const { return vfx_; }
@@ -95,6 +104,7 @@ public:
     uint32_t used_sounds() const { return static_cast<uint32_t>(sounds_.size()); }
     uint32_t used_curves() const { return static_cast<uint32_t>(curves_.size()); }
     uint32_t used_materials() const { return materials_; }
+    uint32_t used_grid_materials() const { return grid_materials_; }
     uint32_t used_streamed_textures() const { return static_cast<uint32_t>(streamed_.size()); }
     uint64_t used_mesh_bytes() const { return mesh_bytes_; }
     const GameCounts& game() const { return game_; }
@@ -104,7 +114,7 @@ private:
     static uint32_t left(uint32_t cap, uint32_t used) { return cap > used ? cap - used : 0; }
     GameCounts game_;
     Capacity cap_;
-    uint32_t vfx_ = 0, materials_ = 0;
+    uint32_t vfx_ = 0, materials_ = 0, grid_materials_ = 0;
     uint64_t mesh_bytes_ = 0;
     std::set<Guid> meshes_, curves_;
     std::set<std::string> sounds_, streamed_;
@@ -345,6 +355,25 @@ constexpr uint32_t kMaxMipRanges = 16;        // more is fatal in the texture sy
 constexpr uint32_t kMaxMaterialTextureSide = 4096;
 constexpr float kDefaultReflectance = 0.5028854608535767f;  // 3,070 of the game's 3,403
 
+// ---- transparent surfaces (docs/re/shaders.md 2) --------------------------------------------------------------------------------------
+// A material of kind "transparent" is a keen::GridRfxRenderMaterial on effect Grid with no flags: the one pair the game's model draws send to a
+// transparent pass (GridRfx_Transparent_GpuCulling2_Instanced; no other pass takes effect Grid). Its models' meshes are P/8/none (tools/modelcook).
+// The mod's surface shader runs in that pass once kiln.ui has qualified it (capability vfx.surface_transparent); until then, and whenever it cannot,
+// the pass draws the game's own grid pattern from the same record in the material's colour.
+constexpr uint8_t kEffectGrid = 6;                // keen::RenderEffectId::Grid
+constexpr uint32_t kGridSignature = 0x81ea927au;  // the layout hash of keen::GridRfxRenderMaterial
+constexpr uint32_t kGridBlockSize = 40;           // {float axisSize, float lineSize, float4 color0, float4 color1}
+constexpr uint32_t kGridAxisSize = 0, kGridLineSize = 4, kGridColor0 = 8, kGridColor1 = 0x18;
+constexpr uint32_t kGridWords = kGridBlockSize / 4;
+// Kiln's own choice, not a game value: the stock pattern a record draws when no surface shader runs (thin axis lines, 10 % lines every metre and every
+// five), before the tag goes into their low mantissa bits.
+constexpr float kGridFallbackAxis = 0.5f, kGridFallbackLine = 0.9f, kGridFallbackAlpha = 0.5f;
+// Bits of a record's axisSize and lineSize mantissas that carry its tag (kGridTagBits each): 2^(2 x kGridTagBits) - 1 transparent materials per start.
+// Changing either moves those two floats by at most 2^-15 of their value.
+constexpr uint32_t kGridTagBits = 8;
+constexpr uint32_t kGridMaxTag = (1u << (2 * kGridTagBits)) - 1;
+constexpr uint32_t kSurfaceMaxConstants = 16;  // shaderConstants: the hook ABI's constant block (4 float4), a format limit
+
 // keen::PixelFormat
 constexpr uint8_t kFormatBc1Unorm = 131, kFormatBc1Srgb = 132, kFormatBc4Unorm = 139, kFormatBc5Unorm = 141, kFormatBc7Unorm = 145, kFormatBc7Srgb = 146;
 // 8 bytes a 4x4 block (BC1, BC4), else 16; mips of the sRGB formats are averaged in linear light.
@@ -429,9 +458,12 @@ struct MaterialDef {
     float dissolve_color[3] = {1, 1, 1};
     float dissolve_width = 0.05f, dissolve_tiling = 0.5f, dissolve_fade = 0.3f;
     float uv_scale[2] = {1, 1};
-    std::string shader;                     // a ShaderBlock's name, for when surface shaders exist. Today: refused by name
+    std::string shader;                     // kind "transparent": the mod-relative path of its compiled surface hook (.spv). Any other kind: refused
+    std::vector<float> shader_constants;    // kind "transparent": finite numbers its hook reads, in order (kSurfaceMaxConstants at most)
     std::optional<Guid> replaces;           // a game material this one draws in place of: built under its GUID, served as an override
 };
+// The material is a transparent surface (effect Grid, a hook of its own) rather than one on the game's Pbr shaders.
+inline bool is_surface(const MaterialDef& d) { return d.kind == "transparent"; }
 // "6f…-…" (.NET Guid text) -> the game's byte order. false: not a GUID.
 bool parse_guid(const std::string& text, Guid* out);
 // The game's soft round glow (keen::RenderTextureResource, 2048x2048 BC7 sRGB, white fading to nothing at its edge in colour and
@@ -446,6 +478,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
 void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block);
 // What the game draws a material with, by the flags: names in renderer/renderer.gpc. For reports and tests.
 std::vector<std::string> material_pipelines(uint8_t render);
+std::vector<std::string> material_pipelines(uint8_t render, uint8_t effect);
 
 // A full mip chain in one block format, largest level first, with its streaming layout.
 struct EncodedChain {
@@ -493,6 +526,13 @@ struct BuiltMaterial {
     uint32_t block_flags = 0;
 };
 bool build_material(const MaterialDef& d, const std::string& mod, const std::vector<MaterialMap>& maps, BuiltMaterial* out, std::string* why);
+// A transparent surface's record: kGridBlockSize bytes, the stock pattern's sizes with `tag` (1..kGridMaxTag) in their low mantissa bits and the material's
+// tint as two premultiplied colours. Finite and positive in every word whatever the tint, so the stock pattern can draw it.
+Bytes grid_block(const MaterialDef& d, uint32_t tag);
+// The tag grid_block wrote into a record, or 0 when the record is not one of Kiln's (sizes other than the fallback's, or a word that is not finite).
+uint32_t grid_tag(const uint8_t* block, size_t n);
+// A transparent surface's RenderMaterialResource: effect Grid, no flags, keen::GridRfxRenderMaterial data, no textures.
+bool build_surface_material(const MaterialDef& d, const std::string& mod, uint32_t tag, BuiltMaterial* out, std::string* why);
 
 // ---- what comes out ------------------------------------------------------------------------------------------------------------
 struct ServedBlob {
@@ -583,6 +623,11 @@ struct BuiltMaterialBlock {
     uint32_t textures = 0;
     uint64_t definition = 0;
     bool replaces = false;  // built under a game material's GUID, served as an override
+    uint8_t effect = kEffectPbr;  // kEffectGrid: a transparent surface
+    uint32_t tag = 0;             // a transparent surface's tag in this start (grid_block), 1..kGridMaxTag; 0 for any other
+    std::string shader;           // a transparent surface's hook, as the block names it
+    std::vector<float> constants; // and the numbers it reads
+    std::array<uint32_t, kGridWords> record{};  // a transparent surface's keen::GridRfxRenderMaterial words, as served
 };
 // What one material block was built from and into (kiln-vfx's boot build records it): its definition (the hash of its block's JSON,
 // as BuiltMaterialBlock.definition), every file it read with the hash of that file's bytes, and what the build gave that a report or the
@@ -637,6 +682,11 @@ struct CookOptions {
     std::function<bool(const ContentHash&)> game_has_blob;  // empty: unknown, so what needs a game blob is refused
     std::function<bool(const Guid&)> game_has_material;  // boot: authoritative game keys, not the assets override map; empty: offline/unknown
     bool skip_vfx = false, skip_materials = false;          // what the fingerprint turned off
+    std::string skip_surfaces;                              // non-empty: why transparent materials are off this start (the fingerprint's surface layouts)
+    // A transparent surface's tag: one the boot build gave the same mod's block of the same definition (a definition from code then reports what is
+    // served), else the next from first_surface_tag. Empty: every tag is new. Tags are this start's: a record's tag says which hook draws it.
+    std::function<uint32_t(const std::string& mod, const std::string& name, uint64_t definition)> known_surface_tag;
+    uint32_t first_surface_tag = 1;
     bool skip_shaders = false;                              // kiln/config/vfx.json "shaders": false: mods' own modules fall back to Kiln's sprite
     // The modules for the game's binding layout (boot: the running build's, ModuleSet). Null: the committed modules. Not owned.
     const ModuleSet* modules = nullptr;
@@ -672,7 +722,7 @@ struct CookResult {
     std::map<std::string, std::vector<std::string>> mod_errors;  // mod id -> its errors and refusals (a boot generation's required mods)
     uint32_t mods_with_vfx = 0;
     uint32_t mod_modules = 0;                // mods' own particle modules served
-    uint32_t used_vfx = 0, used_meshes = 0, used_sounds = 0, used_curves = 0, used_materials = 0, used_streamed_textures = 0;
+    uint32_t used_vfx = 0, used_meshes = 0, used_sounds = 0, used_curves = 0, used_materials = 0, used_streamed_textures = 0, used_grid_materials = 0;
     uint32_t materials_built = 0, materials_reused = 0;  // built from their textures; taken from a MaterialRecord
     uint32_t materials_carried = 0;                      // maps from the texture cache by a carried MaterialRecord
     std::vector<std::string> carry_notes;                // why a material with a carried record was built in full
@@ -696,6 +746,9 @@ struct LayoutExpect {
 const std::vector<LayoutExpect>& expected_layouts();
 // The same for what materials are written against. A change here turns off new materials, and particles stay on.
 const std::vector<LayoutExpect>& material_layouts();
+// The same for transparent surfaces: the Grid record, the model, mesh and draw records its route reads, and the enums it is chosen by. A change here
+// turns off transparent materials only; Pbr materials and particles stay on.
+const std::vector<LayoutExpect>& surface_layouts();
 // GUID of vfx/vfx.gpc (its binding list: binding_layouts above)
 Guid vfx_gpc_guid();
 

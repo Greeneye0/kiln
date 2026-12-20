@@ -126,6 +126,11 @@ internal static partial class Compiler
             if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) Fail(field, $"\"{file}\" is not a PNG in your mod");
             if (file.StartsWith('/') || file.Contains("..", StringComparison.Ordinal) || file.Contains(':')) Fail(field, $"\"{file}\" must be relative, inside the mod's folder");
         }
+        if (m.Kind == MaterialKind.Transparent)
+        {
+            CheckSurface(m, Fail, Colour);
+            return;
+        }
         Png("albedo", m.Albedo);
         Colour("tint", m.Tint);
         Png("normal", m.Normal?.Map);
@@ -155,6 +160,38 @@ internal static partial class Compiler
             Unit("dissolve.noiseBlend", d.NoiseBlend);
         }
         if (m.UvScale is { } uv && (uv.U < 0 || uv.V < 0)) Fail("uvScale", "must be 0 or more");
-        if (m.Shader != null) Fail("shader", "surface shaders aren't built yet: a material draws with the game's own shaders. Take this out for now");
+        if (m.Shader != null) Fail("shader", "a surface shader draws a material of kind \"transparent\": this one draws with the game's own shaders. Take it out, or make the kind transparent");
+        if (m.ShaderConstants != null) Fail("shaderConstants", "goes with a surface shader, which only kind \"transparent\" takes");
+    }
+
+    /// <summary>The most numbers a transparent material's surface hook reads (the builder's kSurfaceMaxConstants).</summary>
+    internal const int SurfaceMaxConstants = 16;
+
+    // A transparent surface: what it takes is tint, shader and shaderConstants, as the builder's kSurfaceFields. A field of the game's shaders on one is an error, never ignored.
+    private static void CheckSurface(MaterialBlock m, Action<string, string> fail, Action<string, string?> colour)
+    {
+        const string Other = "a transparent material draws with its own shader, not the game's: this field has no meaning on one (it takes tint, shader and shaderConstants)";
+        foreach (var (field, set) in new (string, bool)[]
+                 {
+                     ("albedo", m.Albedo != null), ("normal", m.Normal != null), ("params", m.Params != null), ("metallicRoughness", m.MetallicRoughness != null),
+                     ("occlusion", m.Occlusion != null), ("roughness", m.Roughness != null), ("metallic", m.Metallic != null), ("reflectance", m.Reflectance != null),
+                     ("emissive", m.Emissive != null), ("alphaTest", m.AlphaTest != null), ("doubleSided", m.DoubleSided != null), ("shadows", m.Shadows != null),
+                     ("contactShadows", m.ContactShadows != null), ("frost", m.Frost != null), ("snow", m.Snow != null), ("wetness", m.Wetness != null),
+                     ("vertexColor", m.VertexColor != null), ("translucent", m.Translucent != null), ("dissolve", m.Dissolve != null), ("uvScale", m.UvScale != null),
+                 })
+            if (set) fail(field, Other);
+        if (m.Replaces != null)
+            fail("replaces", "a transparent material can't replace one of the game's: it draws on another effect, and the game's models carry meshes for the one they have");
+        colour("tint", m.Tint);
+        if (m.Shader == null) fail("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
+        else if (m.Shader.Length < 5 || !m.Shader.EndsWith(".spv", StringComparison.OrdinalIgnoreCase)) fail("shader", $"expected the path of a compiled .spv in your mod, got \"{m.Shader}\"");
+        else if (m.Shader.StartsWith('/') || m.Shader.StartsWith('\\') || m.Shader.Contains("..", StringComparison.Ordinal) || m.Shader.Contains(':'))
+            fail("shader", $"{m.Shader}: must be relative, inside the mod's folder");
+        if (m.ShaderConstants is { } k)
+        {
+            if (k.Count > SurfaceMaxConstants) fail("shaderConstants", $"{k.Count} numbers: a surface hook reads {SurfaceMaxConstants} at most");
+            for (var i = 0; i < k.Count; i++)
+                if (!float.IsFinite(k[i]) || MathF.Abs(k[i]) > 1e30f) fail($"shaderConstants[{i}]", $"{k[i]} is not a finite number within -1e30..1e30");
+        }
     }
 }

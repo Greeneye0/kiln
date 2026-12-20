@@ -719,7 +719,9 @@ void kind_defaults(MaterialDef* d) {
     }
 }
 
-const std::set<std::string> kMaterialKinds = {"opaque", "metal", "cutout", "foliage", "cloth", "emissive", "dithered"};
+const std::set<std::string> kMaterialKinds = {"opaque", "metal", "cutout", "foliage", "cloth", "emissive", "dithered", "transparent"};
+// What a transparent surface takes: the rest describes the game's Pbr shaders, which it doesn't draw with. Any of them on one is an error, never ignored.
+const std::set<std::string> kSurfaceFields = {"kind", "tint", "shader", "shaderConstants", "was", "comment"};
 
 void parse_emissive(P& p, const ojson& v, const std::string& path, MaterialDef* d) {
     auto read_colour = [&](const std::string& text, const std::string& where) {
@@ -761,7 +763,8 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         return false;
     }
     p.unknown(value, "", {"kind", "albedo", "tint", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
-                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "was", "replaces", "comment"});
+                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "shaderConstants", "was",
+                          "replaces", "comment"});
     MaterialDef def;
     def.name = name;
     def.id_name = name;
@@ -770,10 +773,8 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     if (it != value.end()) {
         if (it->is_string() && kMaterialKinds.count(it->get<std::string>())) {
             def.kind = it->get<std::string>();
-        } else if (it->is_string() && *it == "transparent") {
-            p.err("kind", "\"transparent\": the game draws no transparent surface from a material's data alone. It comes with ShaderBlock; until then, \"dithered\" has soft edges");
         } else {
-            p.err("kind", "expected opaque, metal, cutout, foliage, cloth, emissive or dithered, got " + it->dump());
+            p.err("kind", "expected opaque, metal, cutout, foliage, cloth, emissive, dithered or transparent, got " + it->dump());
         }
     }
     kind_defaults(&def);
@@ -868,9 +869,43 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
             p.err("uvScale", "expected a number or [u, v], got " + it->dump());
         }
     }
-    // The place for a surface shader. Nothing can run one yet, so a material that names one must not silently draw without it.
-    if ((it = value.find("shader")) != value.end())
-        p.err("shader", "surface shaders aren't built yet: a material draws with the game's own shaders. Take this out for now");
+    // A surface shader: the hook a transparent surface draws with. Another kind draws with the game's own shaders, so naming one there is an error rather than
+    // a material that silently draws without the shader it asks for (opaque surface shaders are not built).
+    if (is_surface(def)) {
+        for (auto f = value.begin(); f != value.end(); ++f)
+            if (f.key() == "replaces")
+                p.err("replaces", "a transparent material can't replace one of the game's: it draws on another effect, and the game's models carry meshes for the one they have");
+            else if (!kSurfaceFields.count(f.key()))
+                p.err(f.key(), "a transparent material draws with its own shader, not the game's: this field has no meaning on one (it takes tint, shader and shaderConstants)");
+        if ((it = value.find("shader")) == value.end()) {
+            p.err("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
+        } else if (const auto ends_spv = [](std::string t) {
+                       if (t.size() < 5) return false;
+                       for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                       return t.compare(t.size() - 4, 4, ".spv") == 0;
+                   };
+                   !it->is_string() || !ends_spv(it->get<std::string>())) {
+            p.err("shader", "expected the path of a compiled .spv in your mod, got " + it->dump());
+        } else {
+            def.shader = it->get<std::string>();
+        }
+        if ((it = value.find("shaderConstants")) != value.end()) {
+            if (!it->is_array()) {
+                p.err("shaderConstants", "expected an array of numbers, got " + it->dump());
+            } else if (it->size() > kSurfaceMaxConstants) {
+                p.err("shaderConstants", std::to_string(it->size()) + " numbers: a surface hook reads " + std::to_string(kSurfaceMaxConstants) + " at most");
+            } else {
+                for (size_t i = 0; i < it->size(); ++i) {
+                    float x = 0;
+                    if (p.number((*it)[i], "shaderConstants[" + std::to_string(i) + "]", -1.0e30f, 1.0e30f, &x)) def.shader_constants.push_back(x);
+                }
+            }
+        }
+    } else {
+        if ((it = value.find("shader")) != value.end())
+            p.err("shader", "a surface shader draws a material of kind \"transparent\": this one draws with the game's own shaders. Take it out, or make the kind transparent");
+        if ((it = value.find("shaderConstants")) != value.end()) p.err("shaderConstants", "goes with a surface shader, which only kind \"transparent\" takes");
+    }
     if ((it = value.find("replaces")) != value.end()) {
         Guid g;
         if (it->is_string() && parse_guid(it->get<std::string>(), &g)) def.replaces = g;

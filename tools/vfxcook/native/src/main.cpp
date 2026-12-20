@@ -13,7 +13,7 @@
 //   kiln-vfxcook fingerprint --exe EXE [--gpc FILE] [--kfc FILE]
 //        Layouts and bindings of this game against what the modules were made for (JSON). 0 = match. "bindings": the gpc's list is a
 //        layout of cook/bindings.json ("layout"), and Kiln's modules are valid on it ("ok"); --bindings FILE checks against another file.
-//   kiln-vfxcook budget [--kfc FILE] [--counts vfx=N,meshes=N,curves=N,sounds=N,meshBytes=N,materials=N,streamedTextures=N]
+//   kiln-vfxcook budget [--kfc FILE] [--counts vfx=N,meshes=N,curves=N,sounds=N,meshBytes=N,materials=N,streamedTextures=N,gridMaterials=N]
 //   kiln-vfxcook shader build --mod DIR [--glslang PATH] [--linked]
 //        Compiles DIR/shaders/*.hlsl against the hook kit into hook modules DIR/shaders/build/*.spv (glslangValidator -Od), stamps the hook ABI,
 //        verifies and links each into Kiln's sprite as the game would (and runs spirv-val on the result when it is installed). --linked also
@@ -163,6 +163,7 @@ GameCounts counts_of(const Args& a) {
         else if (k == "meshBytes") g.mesh_bytes = v;
         else if (k == "materials") g.materials = static_cast<uint32_t>(v);
         else if (k == "streamedTextures") g.streamed_textures = static_cast<uint32_t>(v);
+        else if (k == "gridMaterials") g.grid_materials = static_cast<uint32_t>(v);
     }
     return g;
 }
@@ -374,6 +375,22 @@ int cmd_fingerprint(const Args& a) {
             out["materialDifference"] = material_diff;
             rc = 1;
         }
+        // transparent surfaces: their own gate (a change turns off those alone)
+        const auto surface_found = read_layouts({image.data(), image.size(), base}, surface_layouts());
+        ojson sl = ojson::array();
+        for (const LayoutFound& f : surface_found) {
+            char e[16], g[16];
+            std::snprintf(e, sizeof e, "%08x", f.expected);
+            std::snprintf(g, sizeof g, "%08x", f.found);
+            sl.push_back({{"name", f.name}, {"expected", e}, {"found", g}, {"ok", f.found == f.expected}});
+        }
+        out["surfaceLayouts"] = sl;
+        const std::string surface_diff = compare_layouts(surface_found);
+        out["surfaceLayoutsOk"] = surface_diff.empty();
+        if (!surface_diff.empty()) {
+            out["surfaceDifference"] = surface_diff;
+            rc = 1;
+        }
         const std::string diff = compare_layouts(found);
         out["layoutsOk"] = diff.empty();
         if (!diff.empty()) {
@@ -425,6 +442,8 @@ int cmd_budget(const Args& a) {
     o["curves"] = {{"game", b.game().curves}, {"capacity", b.capacity().curves}, {"room", b.room_curves()}};
     o["materials"] = {{"game", b.game().materials}, {"capacity", b.capacity().materials}, {"room", b.room_materials()}};
     o["streamedTextures"] = {{"game", b.game().streamed_textures}, {"capacity", b.capacity().streamed_textures}, {"room", b.room_streamed_textures()}};
+    // an upper bound: the game's building grid takes records from the same pool while a world runs
+    o["gridMaterials"] = {{"game", b.game().grid_materials}, {"capacity", b.capacity().grid_materials}, {"room", b.room_grid_materials()}, {"roomKnown", Budget::grid_room_known}};
     std::cout << o.dump(1) << "\n";
     return 0;
 }

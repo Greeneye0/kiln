@@ -1026,12 +1026,35 @@ class Fingerprint(Base):
 
     def names(self):
         r = json.loads(run("fingerprint", "--exe", self._pe([("keen::Nothing", 1)]), ok=(1,)).stdout)
-        return [(x["name"], int(x["expected"], 16)) for x in r["layouts"] + r["materialLayouts"]]
+        seen = {}
+        for x in r["layouts"] + r["materialLayouts"] + r["surfaceLayouts"]:
+            seen.setdefault(x["name"], int(x["expected"], 16))
+        return list(seen.items())
 
     def test_all_found_and_matching(self):
         names = self.names()
         r = json.loads(run("fingerprint", "--exe", self._pe(names)).stdout)
         self.assertTrue(r["layoutsOk"])
+        self.assertTrue(r["materialLayoutsOk"])
+        self.assertTrue(r["surfaceLayoutsOk"])
+
+    def test_a_changed_grid_record_turns_off_transparent_surfaces_alone(self):
+        changed = [(n, (l ^ 1) if n == "keen::GridRfxRenderMaterial" else l) for n, l in self.names()]
+        r = json.loads(run("fingerprint", "--exe", self._pe(changed), ok=(1,)).stdout)
+        self.assertFalse(r["surfaceLayoutsOk"])
+        self.assertIn("keen::GridRfxRenderMaterial", r["surfaceDifference"])
+        self.assertTrue(r["layoutsOk"])
+        self.assertTrue(r["materialLayoutsOk"])
+
+    def test_the_surface_layouts_are_the_ones_its_route_reads(self):
+        r = json.loads(run("fingerprint", "--exe", self._pe([("keen::Nothing", 1)]), ok=(1,)).stdout)
+        got = {x["name"]: int(x["expected"], 16) for x in r["surfaceLayouts"]}
+        # client 27410447: the PE's reflection records (docs/re/shaders.md 2), and tools/modelcook's fixture types for the model records
+        self.assertEqual(got, {
+            "keen::GridRfxRenderMaterial": 0x81ea927a, "keen::RenderMaterialResource": 0x7804bc58, "keen::RenderModel": 0x0a4db420,
+            "keen::RenderModelMaterial": 0x8a5797d6, "keen::RenderModelMesh": 0xb24276ac, "keen::RenderMeshDrawData2": 0x13b47277,
+            "keen::RenderEffectId": 0x33988326, "keen::RenderVertexFormat": 0x24781e8c, "keen::VertexPositionQuantization": 0x11dcc037,
+            "keen::GpuCulling2PassType": 0xcd959817})
 
     def test_a_changed_layout_says_which(self):
         names = self.names()
@@ -1189,6 +1212,14 @@ def validate(node, schema, root, path="$"):
             return bad + [f"{path}: not {t}"]
     if "enum" in schema and node not in schema["enum"]:
         bad.append(f"{path}: {node!r} not in {schema['enum']}")
+    if "const" in schema and node != schema["const"]:
+        bad.append(f"{path}: {node!r} is not {schema['const']!r}")
+    if "not" in schema and not validate(node, schema["not"], root, path):
+        bad.append(f"{path}: matches what it must not")
+    if "if" in schema:
+        branch = schema.get("else") if validate(node, schema["if"], root, path) else schema.get("then")
+        if branch is not None:
+            bad += validate(node, branch, root, path)
     if isinstance(node, (int, float)) and not isinstance(node, bool):
         if "minimum" in schema and node < schema["minimum"]:
             bad.append(f"{path}: below {schema['minimum']}")

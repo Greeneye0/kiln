@@ -102,6 +102,11 @@ std::set<kvb::Guid> g_game_materials;  // original KFC keys only: resource_put a
 // bytes from here instead of decoding its textures again (kvb::MaterialRecord). Written once in on_ready, read under g_mu.
 std::map<std::pair<std::string, std::string>, kvb::MaterialRecord> g_material_records;
 kvb::GameCounts g_game;
+std::string g_skip_surfaces;  // why transparent materials are off this process (the boot's surface layouts), or empty; under g_mu after boot
+// Transparent surfaces the boot build served: (mod, block) -> {definition, tag}. A record's tag is what kiln.ui's surface pass tells them apart by,
+// so a definition from code reports the served one; a new one takes a tag after them (pending: served from the next start). Under g_mu.
+std::map<std::pair<std::string, std::string>, std::pair<uint64_t, uint32_t>> g_surface_tags;
+uint32_t g_next_surface_tag = 1;
 std::atomic<bool> g_off{false};           // the late check failed
 std::atomic<bool> g_late_done{true};      // nothing to check until something was built
 // Kiln's particle modules for this game's binding layout (cook/bindings.json): chosen in on_ready from the running build, used by every
@@ -493,6 +498,7 @@ kvb::ImageView own_image() {
 }
 std::string check_layouts() { return kvb::compare_layouts(kvb::read_layouts(own_image())); }
 std::string check_material_layouts() { return kvb::compare_layouts(kvb::read_layouts(own_image(), kvb::material_layouts())); }
+std::string check_surface_layouts() { return kvb::compare_layouts(kvb::read_layouts(own_image(), kvb::surface_layouts())); }
 
 bool game_has_blob(const kvb::ContentHash& hash) { return kvb::kfc_has_content(to_utf8(to_path(api_path(KILN_PATH_GAME)) / L"enshrouded.kfc"), hash); }
 
@@ -1119,6 +1125,17 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         opt.game_has_blob = game_has_blob;
         opt.skip_vfx = !diff.empty() || !vfx_admission_error.empty();
         opt.skip_materials = !material_diff.empty();
+        // Transparent surfaces have their own gate: a change in what their route is written for turns off those alone (Pbr materials and VFX stay on).
+        if (const std::string surface_diff = check_surface_layouts(); !surface_diff.empty()) {
+            KV_E("vfx: this game build changed what Kiln's transparent materials are written for: they are off until Kiln is updated, and models that name "
+                 "one don't draw; other materials still work. %s",
+                 surface_diff.c_str());
+            opt.skip_surfaces = "this game build changed what they are written for: " + surface_diff;
+        }
+        {
+            std::lock_guard lk(g_mu);
+            g_skip_surfaces = opt.skip_surfaces;
+        }
         shader_switches(&opt);
         const kvb::ModuleSet modules = modules_for_this_build(api);
         {
@@ -1267,6 +1284,10 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                 // Replacements share the game material's GUID across mods: they are known by mod and GUID.
                 if (m.replaces) g_reskin_defs[{m.mod, m.guid}] = m.definition;
                 else g_built[m.guid] = Built{m.definition, 0, m.mod + ":" + m.name};
+                if (m.effect == kvb::kEffectGrid) {
+                    g_surface_tags[{m.mod, m.name}] = {m.definition, m.tag};
+                    g_next_surface_tag = std::max(g_next_surface_tag, m.tag + 1);
+                }
             }
             for (const kvb::ServedResource& s : r.resources)
                 if (s.type == kvb::kTypeVfx)
@@ -1324,6 +1345,8 @@ void build_forget() {
     g_reskins.clear();
     g_reskin_defs.clear();
     g_material_records.clear();
+    g_surface_tags.clear();
+    g_next_surface_tag = 1;
     g_foreign.clear();
     g_own_checks.store(0);
     g_reskin_watch.store(false);
@@ -1562,6 +1585,16 @@ kvb::CookResult cook_code(kvb::ModInput m, bool lookup) {
     }
     opt.modules = &modules;
     opt.game = g_game;
+    {
+        std::lock_guard lk(g_mu);
+        opt.skip_surfaces = g_skip_surfaces;  // what the boot's fingerprint turned off stays off for a definition from code
+        opt.first_surface_tag = g_next_surface_tag;
+    }
+    opt.known_surface_tag = [](const std::string& mod, const std::string& name, uint64_t definition) -> uint32_t {
+        std::lock_guard lk(g_mu);
+        const auto it = g_surface_tags.find({mod, name});
+        return it != g_surface_tags.end() && it->second.first == definition ? it->second.second : 0;
+    };
     opt.game_has_material = [](const kvb::Guid& g) { return g_game_materials.count(g) != 0; };
     opt.read_file = &read_all;
     opt.cache = disk_cache();

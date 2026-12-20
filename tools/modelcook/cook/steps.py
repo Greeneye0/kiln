@@ -33,7 +33,10 @@ def _norm_guid(g):
 def _material_entry(k, t, guid, base_materials, own=None):
     """A model's RenderModelMaterial: a MaterialBlock of this mod by name (own: {"blocks", "mod"}), or a game material by GUID."""
     if not MB.GUID.match(str(guid)):
-        got = MB.entry(guid, own["blocks"], own["mod"]) if own else None
+        try:
+            got = MB.entry(guid, own["blocks"], own["mod"]) if own else None
+        except MB.MaterialError as e:
+            raise StepError(str(e)) from e
         if got is None:
             raise StepError(f"material {guid!r} is neither a GUID nor a block in this mod's blocks/*.json \"materials\"")
         return got
@@ -351,7 +354,10 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     if target is not None:
         bad_effect = [m["material"] for m in materials if m["renderEffectId"] != "Pbr"]
         if bad_effect:
-            raise StepError(f"material {bad_effect[0]} has effect {next(m['renderEffectId'] for m in materials if m['material'] == bad_effect[0])}: every skinned model of the game uses Pbr")
+            effect = next(m['renderEffectId'] for m in materials if m['material'] == bad_effect[0])
+            if effect in RM.HALF_EFFECTS:
+                raise StepError(f"material {bad_effect[0]} is transparent: a transparent material draws on rigid models only, and this step names a \"skeleton\"")
+            raise StepError(f"material {bad_effect[0]} has effect {effect}: every skinned model of the game uses Pbr")
         if global_scale is None:
             global_scale = base_desc["globalScale"] if base_desc.get("hierarchy") == target.guid else global_scale_of(k, t, target.guid) if k.by_guid(target.guid) else 1.0
         skin = {"hierarchy": target.guid, "hierarchyJointCount": len(target), "globalScale": global_scale}

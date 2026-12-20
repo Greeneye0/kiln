@@ -26,6 +26,7 @@ bool Budget::try_add(const BudgetNeed& need, std::string* why) {
     line("sounds in VFX", new_sounds, room_sounds());
     line("curves", new_curves, room_curves());
     line("materials", need.materials, room_materials());
+    line("transparent materials (the game's Grid pool, which its building grid shares)", need.grid_materials, room_grid_materials());
     line("streamed textures", new_streamed, room_streamed_textures());
     if (!over.empty()) {
         if (why) *why = over;
@@ -33,6 +34,7 @@ bool Budget::try_add(const BudgetNeed& need, std::string* why) {
     }
     vfx_ += need.vfx;
     materials_ += need.materials;
+    grid_materials_ += need.grid_materials;
     streamed_.insert(need.streamed_textures.begin(), need.streamed_textures.end());
     mesh_bytes_ += need.mesh_bytes;
     meshes_.insert(need.meshes.begin(), need.meshes.end());

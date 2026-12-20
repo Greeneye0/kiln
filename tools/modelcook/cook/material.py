@@ -26,7 +26,11 @@ KINDS = {
     "cloth": {"doubleSided": True},
     "emissive": {},
     "dithered": {"hashed": True},
+    "transparent": {},
 }
+# The effect a kind draws with. A transparent block is a keen::GridRfxRenderMaterial on effect Grid with no flags: of the game's model pipelines only its transparent
+# pass takes that pair (docs/re/shaders.md 2). Every other kind is Pbr. kiln.vfx's builder makes the same choice (material.cpp, material_effect).
+EFFECTS = {"transparent": "Grid"}
 
 
 class MaterialError(Exception):
@@ -37,8 +41,16 @@ def block_guid(mod, name):
     return str(uuid.uuid5(NAMESPACE, f"{mod}:material:{name}"))
 
 
+def effect_of(block):
+    """keen::RenderEffectId name of the material a block builds."""
+    return EFFECTS.get(block.get("kind", "opaque"), "Pbr")
+
+
 def flags_of(block):
-    """keen::RenderMaterialFlag names, as the builder sets them. Those that reach a model's pipelineBits decide what it draws with."""
+    """keen::RenderMaterialFlag names, as the builder sets them. Those that reach a model's pipelineBits decide what it draws with.
+    A transparent block has none: any flag moves its draw off the one pass that takes effect Grid."""
+    if effect_of(block) != "Pbr":
+        return []
     kind = KINDS.get(block.get("kind", "opaque"), {})
     alpha = block.get("alphaTest", kind.get("alphaTest", False))
     hashed = kind.get("hashed", False)
@@ -110,7 +122,11 @@ def entry(name, blocks, mod):
     if name not in blocks:
         return None
     block = blocks[name][0]
-    return {"material": block_guid(mod, block.get("was") or name), "renderEffectId": "Pbr", "materialFlags": flags_of(block)}
+    if not isinstance(block, dict):
+        raise MaterialError(f"material {name!r} in {blocks[name][1]}: expected an object, got {block!r}")
+    if block.get("replaces") is not None and effect_of(block) != "Pbr":
+        raise MaterialError(f"material {name!r} in {blocks[name][1]}: a transparent material can't replace one of the game's: it draws on another effect")
+    return {"material": block_guid(mod, block.get("was") or name), "renderEffectId": effect_of(block), "materialFlags": flags_of(block)}
 
 
 # ---- a glTF material -> a block ---------------------------------------------------------------------------------------------------------------

@@ -50,8 +50,7 @@ A kind says what the surface is, and where the other fields start from. A field 
 | `cloth` | Thin and rough, seen from both sides | `doubleSided`, roughness 0.85 | `_DoubleSided` |
 | `emissive` | Glows: with its own `emissive`, or else with its surface | emissive strength 4 | as opaque |
 | `dithered` | Soft edges from a dither pattern: hair, fur, thin things | hashed alpha test | `_HashedAlpha` |
-
-`transparent` isn't a kind yet: the game has no way to draw a transparent model from a material's data alone. It comes with surface shaders. Until then `dithered` is the nearest thing.
+| `transparent` | See-through, drawn by your own surface shader: glass, veils, force fields. Unlit, rigid models only. See [Transparent](#transparent) | the faint grid below | `GridRfx_Transparent` |
 
 ## Fields
 | Field | Value | Default |
@@ -73,7 +72,8 @@ A kind says what the surface is, and where the other fields start from. A field 
 | `translucent` | 0 to 1: light through from behind | by kind |
 | `dissolve` | `true` or `{"color", "width", "noiseTiling", "noiseBlend"}`: the game can fade it in and out with an edge glow | off |
 | `uvScale` | Repeats of every map: a number or `[u, v]`. Textures always wrap | 1 |
-| `shader` | Reserved for surface shaders. Naming one is an error for now | |
+| `shader` | `transparent` only, and required there: the compiled surface hook, a `.spv` relative to your mod's folder. Any other kind refuses it | |
+| `shaderConstants` | `transparent` only: up to 16 numbers the hook reads, in order | none |
 | `was` | The old name after a rename: the id stays | |
 
 PNGs are relative to your mod's folder, a power of two on both sides, 4 to 4096. What's missing is a small constant texture Kiln makes, shared by every material that needs the same one. Textures are compressed the first time and cached in `kiln/data/vfx/cache`: BC7 for colour, BC5 for normals, BC1 for the rest. Since 0.2.0-dev.27 `kiln/data/vfx/cache/index.json` also remembers which cached textures each material was made of: a later start whose material definition and PNGs are byte for byte the same takes them from the cache without decoding a PNG (kiln.log: "vfx: N material(s) taken as the last start built them, M built from their textures"). A changed PNG or definition, a new Kiln or game build, or a cache entry that is gone builds that material as before. Deleting the folder is always safe. The index is only a hint, checked against this start's files; the cache folder itself, like the cooked files, is trusted as part of the player's own data and is no barrier against code running under the player's account.
@@ -111,6 +111,18 @@ That blocks file is the one thing a model's cook writes outside `assets/cooked`.
 | `COLOR_0` that isn't all white | `vertexColor` |
 
 The cook refuses by name what can't work: an image that isn't a PNG, a size that isn't a power of two, a second UV set. A sampler that doesn't repeat, and `KHR_materials_unlit`, warn.
+
+## Transparent
+```json
+{ "materials": { "veil": { "kind": "transparent", "tint": "#80c0ff", "shader": "shaders/veil.spv", "shaderConstants": [0.4, 2] } } }
+```
+A transparent material is a record of the game's grid effect, the one effect its model draws send to the transparent pass (`GridRfx_Transparent_GpuCulling2_Instanced`: blended, no depth write, both faces). Kiln writes it with no flags and no textures, so it costs no streamed texture and no slot of the 693 above. It takes `tint`, `shader`, `shaderConstants`, `was` and `comment`. Every other field is an error, as is `replaces`: the game's models carry meshes for the effect they have.
+
+On a model, modelcook gives every primitive with a transparent material a position-only mesh (format P, half floats, local metres), which is all that pass reads. The model must be rigid: a skinned step, cloth or morph targets refuse it. One model can mix transparent and ordinary materials, in every LOD. A particle can't take a transparent material.
+
+**Status:** the material, its record and its model meshes are built and checked offline (byte for byte through the game's reflection, the pass routing table, every LOD). It has not been seen in the game. Your shader does not run yet: until the game's pass can run it (capability `vfx.surface_transparent`, not in this build), a transparent material draws the game's own grid pattern in its tint, a faint line every metre and a stronger one every five, aligned to the world. The `.spv` has to be there and be SPIR-V all the same, so a mod written now keeps working when the hook arrives.
+
+**Limit:** the game keeps 128 grid records alive at once, shared with the building grid it draws while you build. A mod over it is refused by name ("transparent materials (the game's Grid pool, which its building grid shares): needs N, M left"). How many the building grid takes while a world runs is not measured, so the room the builder reports is an upper bound. A game update that changes the grid record or the model records it is drawn from turns transparent materials off alone, with a line naming the type; Pbr materials and VFX stay on.
 
 ## On a particle
 A sprite draws with the game's transparent shaders, not a surface's, so a particle takes what fits: `"material": "frost_steel"` gives it the albedo as its texture, the tint in its colour, and `lit`. What the particle says itself wins. It names a material of its own mod.
@@ -163,7 +175,7 @@ In the log: `vfx: built 4 Kiln material(s): materials 3403+4 of 4096, streamed t
 
 ## Not yet
 - Two blended layers, height maps, anisotropy, player-dye masks and overlay normals. The writer carries them, since the game's own materials use them; a block can't say them yet.
-- Surface shaders. `shader` is the place for them. Transparent ones come next, then opaque.
+- Surface shaders that run: a transparent material's `shader` is checked and kept, and the pass draws its grid until the hook is qualified. Opaque surface shaders come after.
 - A particle that draws a model with a material needs a particle module of its own.
 
 The sample is `mods/samples/MaterialSample`. Format research: `docs/re/vfx.md` section 5.

@@ -9,6 +9,7 @@ code, the rules in kfc.material hold for every one of them, and what the budget 
 What this can't show: how a material looks in the game. tools/vfxcook/tests/material_gpu.py runs the game's own G-buffer shader over them on a real GPU, offscreen.
 """
 import json
+import math
 import os
 import struct
 import sys
@@ -23,6 +24,9 @@ from kfc.contenthash import content_hash
 
 MATERIAL = "keen::RenderMaterialResource"
 HOLE = "tex/hole.png"
+# The header of a SPIR-V module, all the builder reads of a surface hook here: what runs it is kiln.ui's to check when it links the hook.
+SPV = struct.pack("<5I", 0x07230203, 0x00010500, 0, 1, 0)
+GRID_PIPELINE = "GridRfx_Transparent_GpuCulling2_Instanced"
 
 
 def checker(w, h, a=255):
@@ -172,10 +176,156 @@ class Kinds(Base):
         self.assertAlmostEqual(params("r")[0], 0.0, 1)
         self.assertAlmostEqual(params("r")[1], 1.0, 1)
 
-    def test_transparent_says_where_it_comes_from(self):
+    def test_transparent_without_its_shader_says_where_it_comes_from(self):
         c = cook(MatMod(self.tmp, "m", {"glass": {"kind": "transparent"}}), tmp=self.tmp, ok=(1,))
-        self.assertIn("m: blocks/b.json: materials.glass.kind", c.report["errors"][0])
-        self.assertIn("ShaderBlock", c.report["errors"][0])
+        self.assertIn("m: blocks/b.json: materials.glass.shader: a transparent material needs one", c.report["errors"][0])
+        self.assertEqual(c.report["materials"], [])
+
+
+def grid_words(v):
+    d = bytes(v["data"]) if isinstance(v["data"], list) else bytes.fromhex(v["data"]["bytes"])
+    return list(struct.unpack("<10I", d)), list(struct.unpack("<10f", d))
+
+
+def tag_of(words):
+    """The tag grid_block writes: the low 8 bits of axisSize, then of lineSize."""
+    return (words[0] & 0xff) | (words[1] & 0xff) << 8
+
+
+class Transparent(Base):
+    """kind "transparent": a GridRfxRenderMaterial on effect Grid, the pair the game sends to its transparent pass (docs/re/shaders.md 2)."""
+
+    def glass(self, mods=None, extra=(), ok=(0,), folder=None):
+        folder = folder or self.tmp
+        mods = mods or {"m": {"glass": {"kind": "transparent", "tint": "#ffffff", "shader": "fx/glass.spv", "shaderConstants": [1.5, -2]}}}
+        return cook(*[MatMod(folder, mod, blocks, files={"fx/glass.spv": SPV}) for mod, blocks in mods.items()], extra=extra, ok=ok, tmp=folder)
+
+    def test_it_is_a_grid_record_with_no_flags_and_no_textures(self):
+        c = self.glass()
+        v = decoded(c, "m", "glass")
+        self.assertEqual(v["effectId"], "Grid")
+        self.assertEqual(v["flags"], [])
+        self.assertEqual(v["dataTypeSignature"]["value"], 0x81ea927a)
+        self.assertEqual((v["images"], v["textureFeedbacks"]), ([], []))
+        words, floats = grid_words(v)
+        self.assertTrue(all(math.isfinite(x) for x in floats))
+        # the stock pattern's sizes with the tag in their low bits; white at half and three quarters, premultiplied
+        self.assertAlmostEqual(floats[0], 0.5, places=4)
+        self.assertAlmostEqual(floats[1], 0.9, places=4)
+        self.assertEqual(floats[2:6], [0.5, 0.5, 0.5, 0.5])
+        self.assertEqual(floats[6:10], [0.75, 0.75, 0.75, 0.75])
+        self.assertEqual(c.resources_of("keen::RenderTextureResource"), [])
+
+    def test_the_report_names_its_pass_tag_and_hook(self):
+        c = self.glass()
+        m = blocks_in(c)["glass"]
+        self.assertEqual(m["pipelines"], [GRID_PIPELINE])
+        self.assertEqual((m["effect"], m["tag"], m["shader"], m["shaderConstants"]), ("Grid", 1, "fx/glass.spv", [1.5, -2]))
+        self.assertEqual((m["renderFlags"], m["blockFlags"], m["textures"]), (0, 0, 0))
+        words, _ = grid_words(decoded(c, "m", "glass"))
+        self.assertEqual(m["record"], words)
+        self.assertEqual(tag_of(words), 1)
+
+    def test_every_material_its_own_tag_in_load_order(self):
+        blocks = lambda *names: {n: {"kind": "transparent", "tint": "#336699", "shader": "fx/glass.spv"} for n in names}
+        c = self.glass({"a": blocks("one", "two"), "b": blocks("one", "three")})
+        got = {(m["mod"], m["name"]): m for m in c.report["materials"]}
+        self.assertEqual([got[k]["tag"] for k in (("a", "one"), ("a", "two"), ("b", "one"), ("b", "three"))], [1, 2, 3, 4])
+        # each record names its own: the same block in two mods is two materials, two GUIDs, two records
+        self.assertEqual(len({m["guid"] for m in got.values()}), 4)
+        self.assertEqual(len({tuple(m["record"]) for m in got.values()}), 4)
+        for (mod, name), m in got.items():
+            self.assertEqual(tag_of(grid_words(decoded(c, mod, name))[0]), m["tag"], (mod, name))
+
+    def test_any_tint_gives_a_record_the_stock_pattern_draws(self):
+        for tint in ("#000000", "#ff0000", "#7fd4ff", "#fff"):
+            with self.subTest(tint):
+                folder = self.tmp / tint.strip("#")
+                c = self.glass({"m": {"glass": {"kind": "transparent", "tint": tint, "shader": "fx/glass.spv"}}}, folder=folder)
+                _, floats = grid_words(decoded(c, "m", "glass"))
+                self.assertTrue(all(math.isfinite(x) and x >= 0 for x in floats), floats)
+                self.assertEqual((floats[5], floats[9]), (0.5, 0.75))  # the alphas: above the stock shader's 0.01 cut
+                for k in range(3):
+                    self.assertLessEqual(floats[2 + k], floats[5])
+
+    def test_it_counts_on_the_grid_pool_not_the_pbr_materials_or_textures(self):
+        c = self.glass()
+        b = c.report["budget"]
+        self.assertEqual(b["gridMaterials"], {"game": 0, "mods": 1, "capacity": 128, "roomKnown": False})
+        self.assertEqual((b["materials"]["mods"], b["streamedTextures"]["mods"]), (0, 0))
+
+    def test_the_last_grid_record_fits_and_the_next_does_not(self):
+        c = self.glass(extra=("--counts", "gridMaterials=127"), folder=self.tmp / "ok")
+        self.assertEqual(c.report["budget"]["gridMaterials"]["mods"], 1)
+        c = self.glass(extra=("--counts", "gridMaterials=128"), ok=(1,), folder=self.tmp / "no")
+        self.assertIn("transparent materials (the game's Grid pool, which its building grid shares): needs 1, 0 left", c.report["refusedMods"][0])
+        self.assertEqual(c.report["materials"], [])
+        self.assertEqual(c.manifest["entries"], [])
+
+    def test_the_budget_command_says_the_room_is_not_known(self):
+        b = json.loads(run("budget").stdout)
+        self.assertEqual(b["gridMaterials"], {"game": 0, "capacity": 128, "room": 128, "roomKnown": False})
+
+    def test_it_is_served_to_clients_as_a_new_resource(self):
+        c = self.glass()
+        entries = [e for e in c.manifest["entries"] if e["kind"] == "resource"]
+        self.assertEqual([(e["type"], e["side"], e["mode"]) for e in entries], [(MATERIAL, "client", "new")])
+
+    def test_what_it_builds_it_reads_back(self):
+        c = self.glass()
+        f = self.tmp / "records.bin"
+        raw = c.resource(guid_of("m", "glass"), MATERIAL)
+        f.write_bytes(struct.pack("<I", len(raw)) + raw)
+        got = json.loads(run("material-roundtrip", f).stdout)
+        self.assertEqual((got["records"], got["identical"]), (1, 1))
+        self.assertEqual(ENC.encode(MATERIAL, DEC.decode(MATERIAL, raw)), raw)
+
+    def test_same_input_same_bytes(self):
+        a = self.glass(folder=self.tmp / "a")
+        b = self.glass(folder=self.tmp / "b")
+        self.assertEqual(a.resource(guid_of("m", "glass"), MATERIAL), b.resource(guid_of("m", "glass"), MATERIAL))
+
+    def test_next_to_pbr_materials_each_keeps_its_own(self):
+        c = cook(MatMod(self.tmp, "m", {"steel": {"kind": "metal"}, "glass": {"kind": "transparent", "shader": "g.spv"}}, files={"g.spv": SPV}), tmp=self.tmp)
+        got = blocks_in(c)
+        self.assertEqual(got["glass"]["pipelines"], [GRID_PIPELINE])
+        self.assertEqual(tuple(got["steel"]["pipelines"]), Kinds.PIPELINES["metal"])
+        self.assertNotIn("effect", got["steel"])
+        self.assertEqual(c.report["budget"]["materials"]["mods"], 1)
+        self.assertEqual(c.report["budget"]["gridMaterials"]["mods"], 1)
+        self.assertEqual(decoded(c, "m", "steel")["effectId"], "Pbr")
+
+    def test_mistakes(self):
+        runs = 0
+        for block, want, files in (
+            ({"kind": "transparent", "shader": "g.png"}, "materials.x.shader: expected the path of a compiled .spv", None),
+            ({"kind": "transparent", "shader": 3}, "materials.x.shader: expected the path of a compiled .spv", None),
+            ({"kind": "transparent", "shader": "no.spv"}, "materials.x.shader: no.spv: can't read it", None),
+            ({"kind": "transparent", "shader": "../up.spv"}, "materials.x.shader: ../up.spv: must be relative", None),
+            ({"kind": "transparent", "shader": "g.spv"}, "materials.x.shader: g.spv: not SPIR-V", {"g.spv": struct.pack(">5I", 0x07230203, 0x00010500, 0, 1, 0)}),
+            ({"kind": "transparent", "shader": "g.spv"}, "materials.x.shader: g.spv: not SPIR-V", {"g.spv": SPV[:16]}),
+            ({"kind": "transparent", "shader": "g.spv", "albedo": "a.png"}, "materials.x.albedo: a transparent material draws with its own shader", {"g.spv": SPV}),
+            ({"kind": "transparent", "shader": "g.spv", "roughness": 0.5}, "materials.x.roughness: a transparent material draws with its own shader", {"g.spv": SPV}),
+            ({"kind": "transparent", "shader": "g.spv", "replaces": "c0ffee00-0000-0000-0000-000000000000"}, "materials.x.replaces: a transparent material can't replace",
+             {"g.spv": SPV}),
+            ({"kind": "transparent", "shader": "g.spv", "shaderConstants": [0] * 17}, "materials.x.shaderConstants: 17 numbers", {"g.spv": SPV}),
+            ({"kind": "transparent", "shader": "g.spv", "shaderConstants": 1}, "materials.x.shaderConstants: expected an array", {"g.spv": SPV}),
+            ({"kind": "transparent", "shader": "g.spv", "shaderConstants": ["a"]}, "materials.x.shaderConstants[0]", {"g.spv": SPV}),
+            ({"kind": "transparent", "shader": "g.spv", "shaderConstants": [1e31]}, "materials.x.shaderConstants[0]", {"g.spv": SPV}),
+        ):
+            runs += 1
+            with self.subTest(want=want, block=block):
+                folder = self.tmp / f"bad{runs}"
+                c = cook(MatMod(folder, "m", {"x": block}, files=files), tmp=folder, ok=(1,))
+                self.assertTrue(any(want in e for e in c.report["errors"]), c.report["errors"])
+                self.assertEqual(c.report["materials"], [])
+
+    def test_a_particle_cant_take_a_transparent_material(self):
+        c = cook(MatMod(self.tmp, "m", {"glass": {"kind": "transparent", "shader": "g.spv"}}, vfx={"fx": {"particles": [{"burst": 1, "material": "glass"}]}},
+                        files={"g.spv": SPV}), tmp=self.tmp, ok=(1,))
+        self.assertTrue(any("vfx.fx.particles[0].material: \"glass\" is a transparent surface" in e for e in c.report["errors"]), c.report["errors"])
+        self.assertEqual(c.report["blocks"], [])
+        self.assertEqual(list(blocks_in(c)), ["glass"])  # the material itself still builds
 
 
 class Fields(Base):
@@ -314,7 +464,8 @@ class Mistakes(Base):
             ({"dissolve": "yes"}, "materials.x.dissolve: expected true"),
             ({"uvScale": "big"}, "materials.x.uvScale: expected a number"),
             ({"emissive": 3}, "materials.x.emissive: expected a PNG"),
-            ({"shader": "my_shader"}, "materials.x.shader: surface shaders aren't built yet"),
+            ({"shader": "my_shader.spv"}, "materials.x.shader: a surface shader draws a material of kind \"transparent\""),
+            ({"shaderConstants": [1]}, "materials.x.shaderConstants: goes with a surface shader"),
             ({"was": ""}, "materials.x.was: expected the block's old name"),
         ):
             with self.subTest(want):
@@ -434,7 +585,23 @@ class Schema(Base):
 
     def test_the_same_kinds_as_the_builder(self):
         for kind in self.schema["$defs"]["material"]["properties"]["kind"]["enum"]:
-            cook(MatMod(self.tmp / kind, "m", {"x": {"kind": kind}}), tmp=self.tmp / kind)
+            block = {"kind": kind, "shader": "s.spv"} if kind == "transparent" else {"kind": kind}
+            self.assertEqual(self.check(block), [], kind)
+            cook(MatMod(self.tmp / kind, "m", {"x": block}, files={"s.spv": SPV}), tmp=self.tmp / kind)
+
+    def test_a_transparent_block_the_schema_takes_the_builder_takes(self):
+        block = {"kind": "transparent", "tint": "#80c0ff", "shader": "fx/glass.spv", "shaderConstants": [0.5, -2, 1e3], "was": "old", "comment": "x"}
+        self.assertEqual(self.check(block), [])
+        c = cook(MatMod(self.tmp, "m", {"x": block}, files={"fx/glass.spv": SPV}), tmp=self.tmp)
+        self.assertEqual(list(blocks_in(c)), ["x"])
+
+    def test_transparent_mistakes_the_schema_catches_too(self):
+        for block in ({"kind": "transparent"}, {"kind": "transparent", "shader": "s.png"}, {"kind": "transparent", "shader": "s.spv", "albedo": "a.png"},
+                      {"kind": "transparent", "shader": "s.spv", "replaces": "00000000-0000-0000-0000-000000000000"},
+                      {"kind": "transparent", "shader": "s.spv", "shaderConstants": [0] * 17}, {"kind": "transparent", "shader": "s.spv", "shaderConstants": ["a"]},
+                      {"shader": "s.spv"}, {"kind": "opaque", "shaderConstants": [1]}):
+            with self.subTest(block):
+                self.assertTrue(self.check(block))
 
     def test_what_the_schema_takes_the_builder_takes(self):
         block = {"kind": "metal", "albedo": "t.png", "tint": "#fff", "normal": {"map": "t.png", "strength": 2, "yDown": True, "comment": "x"}, "metallicRoughness": "t.png", "occlusion": "t.png",

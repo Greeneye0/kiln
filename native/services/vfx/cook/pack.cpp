@@ -2,6 +2,7 @@
 // A set of mods -> everything to serve. One mod's mistakes stay its own: a wrong block is dropped by name, a mod over the budget is refused
 // whole and says which limit, and none of it can reach the game's fatal paths.
 #include <algorithm>
+#include <cstring>
 #include <cctype>
 #include <deque>
 #include <filesystem>
@@ -148,6 +149,9 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     Shared shared;
     std::map<std::string, BuiltMesh> meshes;  // built-ins used so far
     std::set<std::string> seen_mods;
+    // Transparent surfaces get their tags in the order they are built (the load order, then each mod's blocks): one per material this start, never 0,
+    // never reused. A mod refused afterwards leaves a gap, which costs nothing.
+    uint32_t next_surface_tag = std::max<uint32_t>(1, opt.first_surface_tag);
     std::set<Guid> counted_meshes;
 
     size_t nth = 0;
@@ -293,6 +297,11 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     continue;
                 }
                 const MaterialDef& m = *found->second;
+                if (is_surface(m)) {
+                    diag.errors.push_back(b.def.where + ".particles[" + std::to_string(i) + "].material: \"" + p.material +
+                                          "\" is a transparent surface: it has no texture or light for a particle to take. Give the particle its own texture and color");
+                    continue;
+                }
                 if (!p.texture_set) {
                     p.texture = m.albedo;
                     p.texture_linear = false;
@@ -383,8 +392,13 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         for (Block& b : blocks) {
             say("VFX", b.def.name);
             bool bad = false;
-            // It has said which material isn't there.
-            if (std::any_of(b.def.particles.begin(), b.def.particles.end(), [&](const ParticleDef& p) { return !p.material.empty() && !material_named.count(p.material); })) continue;
+            // It has said which material isn't there, or can't be a particle's.
+            if (std::any_of(b.def.particles.begin(), b.def.particles.end(), [&](const ParticleDef& p) {
+                    if (p.material.empty()) return false;
+                    const auto found = material_named.find(p.material);
+                    return found == material_named.end() || is_surface(*found->second);
+                }))
+                continue;
             if (b.def.game_sprite && !(opt.game_has_blob && opt.game_has_blob(kGameSpriteModule))) {
                 // A pipeline whose blob the game can't find is fatal, so a game update that removes this module must only lose the diagnostic.
                 diag.errors.push_back(b.def.where + ".gameSpriteModule: the game's sprite module is not in this game: this block is skipped");
@@ -574,6 +588,52 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         for (const MaterialBlock& b : material_blocks) {
             MaterialBuilt m;
             std::string field, why, note;
+            if (is_surface(b.def)) {
+                // A transparent surface: effect Grid, numbers only, no textures, nothing carried or recorded. Its hook has to be there now: a material whose
+                // shader is missing is refused and says why (its models then draw nothing, as for any material that isn't registered), never served as
+                // something else. Whether the hook runs is kiln.ui's to qualify when the game creates the pass; until then the pass draws the stock pattern.
+                say("material", b.def.name);
+                const std::string at = b.def.where + ".shader: " + b.def.shader + ": ";
+                Bytes code;
+                if (!opt.skip_surfaces.empty()) {
+                    diag.errors.push_back(b.def.where + ": transparent materials are off this start (" + opt.skip_surfaces + ")");
+                    continue;
+                }
+                if (!safe_rel(b.def.shader)) {
+                    diag.errors.push_back(at + "must be relative, inside the mod's folder");
+                    continue;
+                }
+                if (!read(mod.dir + "/" + b.def.shader, &code, &why)) {
+                    diag.errors.push_back(at + "can't read it (" + why + ")");
+                    continue;
+                }
+                uint32_t magic = 0;
+                if (code.size() >= 4) std::memcpy(&magic, code.data(), 4);
+                if (code.size() < 20 || code.size() % 4 || magic != 0x07230203u) {  // the SPIR-V header; the hook's own checks come with kiln.ui's linking
+                    diag.errors.push_back(at + "not SPIR-V (a compiled surface hook)");
+                    continue;
+                }
+                const uint32_t known = opt.known_surface_tag ? opt.known_surface_tag(mod.id, b.def.name, b.definition) : 0;
+                const uint32_t tag = known ? known : next_surface_tag;
+                if (!build_surface_material(b.def, mod.id, tag, &m.built, &why)) {
+                    diag.errors.push_back(b.def.where + ": " + why);
+                    continue;
+                }
+                if (!known) ++next_surface_tag;
+                ++need.grid_materials;
+                m.info.mod = mod.id;
+                m.info.name = b.def.name;
+                m.info.guid = m.built.guid;
+                m.info.definition = b.definition;
+                m.info.effect = kEffectGrid;
+                m.info.tag = tag;
+                m.info.shader = b.def.shader;
+                m.info.constants = b.def.shader_constants;
+                const Bytes block = grid_block(b.def, m.info.tag);
+                for (uint32_t w = 0; w < kGridWords; ++w) std::memcpy(&m.info.record[w], block.data() + 4 * w, 4);
+                built_materials.push_back(std::move(m));
+                continue;
+            }
             const MaterialRecord* from_cache = opt.known_material ? nullptr : carried(b, &m.maps, &note);
             if (!from_cache && opt.carried_material && !note.empty()) try {  // a note for the debug log: losing it costs nothing else
                 out.carry_notes.push_back(mod.id + ": material " + b.def.name + ": " + note);
@@ -733,6 +793,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     out.used_mesh_bytes = budget.used_mesh_bytes();
     out.used_materials = budget.used_materials();
     out.used_streamed_textures = budget.used_streamed_textures();
+    out.used_grid_materials = budget.used_grid_materials();
     return out;
 }
 
@@ -762,8 +823,17 @@ ojson report_json(const CookResult& r) {
         o["renderFlags"] = m.render_flags;
         o["blockFlags"] = m.block_flags;
         o["textures"] = m.textures;
-        o["pipelines"] = material_pipelines(m.render_flags);
+        o["pipelines"] = material_pipelines(m.render_flags, m.effect);
         if (m.replaces) o["replaces"] = true;
+        if (m.effect == kEffectGrid) {
+            o["effect"] = "Grid";
+            o["tag"] = m.tag;
+            o["shader"] = m.shader;
+            o["shaderConstants"] = m.constants;
+            ojson words = ojson::array();
+            for (uint32_t w : m.record) words.push_back(w);
+            o["record"] = std::move(words);
+        }
         materials.push_back(std::move(o));
     }
     j["materials"] = std::move(materials);
@@ -779,6 +849,8 @@ ojson report_json(const CookResult& r) {
     b["sounds"] = {{"game", r.game.sounds}, {"mods", r.used_sounds}, {"capacity", r.capacity.sounds}};
     b["curves"] = {{"game", r.game.curves}, {"mods", r.used_curves}, {"capacity", r.capacity.curves}};
     b["materials"] = {{"game", r.game.materials}, {"mods", r.used_materials}, {"capacity", r.capacity.materials}};
+    // roomKnown false: the game's building grid takes records from the same pool while a world runs, how many was not measured
+    b["gridMaterials"] = {{"game", r.game.grid_materials}, {"mods", r.used_grid_materials}, {"capacity", r.capacity.grid_materials}, {"roomKnown", Budget::grid_room_known}};
     b["streamedTextures"] = {{"game", r.game.streamed_textures}, {"mods", r.used_streamed_textures}, {"capacity", r.capacity.streamed_textures}};
     j["budget"] = std::move(b);
     return j;

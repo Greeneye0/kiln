@@ -106,6 +106,28 @@ const std::vector<LayoutExpect>& material_layouts() {
     return k;
 }
 
+const std::vector<LayoutExpect>& surface_layouts() {
+    // Client 27410447 (docs/re/shaders.md 2; the enums as tools/modelcook/tests/fixtures/types-rendermodel.json).
+    static const std::vector<LayoutExpect> k = [] {
+        const std::vector<std::pair<const char*, uint32_t>> list = {
+            {"keen::GridRfxRenderMaterial", 0x81ea927au},     // what a transparent material's data is
+            {"keen::RenderMaterialResource", 0x7804bc58u},   // and the resource it is in
+            {"keen::RenderModel", 0x0a4db420u},              // the model modelcook writes
+            {"keen::RenderModelMaterial", 0x8a5797d6u},      // effect +0x10, flags +0x11: what pipelineBits is made of
+            {"keen::RenderModelMesh", 0xb24276acu},          // format, stride, quantization
+            {"keen::RenderMeshDrawData2", 0x13b47277u},      // pipelineBits +0x1c, what Culling2_Instanced reads
+            {"keen::RenderEffectId", 0x33988326u},           // Grid 6
+            {"keen::RenderVertexFormat", 0x24781e8cu},       // P 0
+            {"keen::VertexPositionQuantization", 0x11dcc037u},  // none 0
+            {"keen::GpuCulling2PassType", 0xcd959817u},      // transparent 4
+        };
+        std::vector<LayoutExpect> v;
+        for (const auto& [name, layout] : list) v.push_back({name, fnv1a(name), layout});
+        return v;
+    }();
+    return k;
+}
+
 Guid vfx_gpc_guid() {
     // vfx/vfx.gpc: ad606c3f-f737-51b2-9617-e0c5aba82b11, in the game's byte order
     return Guid{{0x3f, 0x6c, 0x60, 0xad, 0x37, 0xf7, 0xb2, 0x51, 0x96, 0x17, 0xe0, 0xc5, 0xab, 0xa8, 0x2b, 0x11}};

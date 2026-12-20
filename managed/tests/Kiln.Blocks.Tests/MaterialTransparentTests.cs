@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+// MaterialKind.Transparent: one contract from C# and from blocks/*.json. Both reach the builder as the same JSON, and the checks here are the builder's in its words, so a
+// dedicated server (no builder, no renderer) refuses the same blocks a client does. The builder's side: tools/vfxcook/tests/test_material.py Transparent.
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Kiln.BlockTests;
+
+public sealed class MaterialTransparentTests
+{
+    private static readonly MaterialBlock Glass = new() { Kind = MaterialKind.Transparent, Tint = "#80c0ff", Shader = "fx/glass.spv", ShaderConstants = [1.5f, -2f] };
+
+    [Fact]
+    public void The_kinds_keep_their_numbers_and_transparent_comes_last()
+    {
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], Enum.GetValues<MaterialKind>().Select(k => (int)k));
+        Assert.Equal(7, (int)MaterialKind.Transparent);
+        Assert.Equal(6, (int)MaterialKind.Dithered);
+    }
+
+    [Fact]
+    public void It_reaches_the_builder_as_its_json()
+    {
+        var d = Compiler.MaterialDefinition(Glass);
+        Assert.Equal("""{"kind":"transparent","tint":"#80c0ff","shader":"fx/glass.spv","shaderConstants":[1.5,-2]}""", d.ToJsonString());
+    }
+
+    [Fact]
+    public void A_data_file_and_code_give_the_builder_the_same_block()
+    {
+        var parsed = BlockJson.Parse<MaterialBlock>("""{"kind":"transparent","tint":"#80c0ff","shader":"fx/glass.spv","shaderConstants":[1.5,-2]}""");
+        Assert.Equal(MaterialKind.Transparent, parsed.Kind);
+        Assert.Equal([1.5f, -2f], parsed.ShaderConstants);
+        Assert.True(JsonNode.DeepEquals(Compiler.MaterialDefinition(Glass), Compiler.MaterialDefinition(parsed)));
+    }
+
+    [Fact]
+    public void It_takes_a_material_id_and_no_more_without_a_builder()
+    {
+        var mod = new ModBlocks("glassworks", 1);
+        var (h, low, _) = Compiler.Lower(mod, "veil", Glass);
+        Assert.Equal(BlockIds.Derive("glassworks", "material", "veil"), h.Guid);
+        Assert.Equal("transparent", low.Json["definition"]!["kind"]!.GetValue<string>());
+        // A renamed block keeps its id, as every material does.
+        var (renamed, _, _) = Compiler.Lower(mod, "shroud", Glass with { Was = "veil" });
+        Assert.Equal(h.Guid, renamed.Guid);
+    }
+
+    [Fact]
+    public void Without_a_shader_it_says_so()
+    {
+        var e = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("glassworks", 1), "bad", Glass with { Shader = null }));
+        Assert.Equal("shader", e.Field);
+        Assert.Contains("a transparent material needs one", e.Problem);
+    }
+
+    public static TheoryData<MaterialBlock, string, string> Mistakes() => new()
+    {
+        { Glass with { Shader = "fx/glass.png" }, "shader", "expected the path of a compiled .spv" },
+        { Glass with { Shader = "../glass.spv" }, "shader", "must be relative" },
+        { Glass with { Shader = "/abs/glass.spv" }, "shader", "must be relative" },
+        { Glass with { Shader = "C:glass.spv" }, "shader", "must be relative" },
+        { Glass with { Albedo = "a.png" }, "albedo", "draws with its own shader" },
+        { Glass with { Roughness = 0.5f }, "roughness", "draws with its own shader" },
+        { Glass with { DoubleSided = true }, "doubleSided", "draws with its own shader" },
+        { Glass with { Emissive = "#ffffff" }, "emissive", "draws with its own shader" },
+        { Glass with { Replaces = "39745562-5d58-4749-bc64-582e5630324a" }, "replaces", "can't replace" },
+        { Glass with { Tint = "blue" }, "tint", "is not a colour" },
+        { Glass with { ShaderConstants = new float[17] }, "shaderConstants", "17 numbers" },
+        { Glass with { ShaderConstants = [float.NaN] }, "shaderConstants[0]", "finite" },
+        { Glass with { ShaderConstants = [0, float.PositiveInfinity] }, "shaderConstants[1]", "finite" },
+        { Glass with { ShaderConstants = [2e30f] }, "shaderConstants[0]", "finite" },
+        { new MaterialBlock { Shader = "fx/glass.spv" }, "shader", "kind \"transparent\"" },
+        { new MaterialBlock { Kind = MaterialKind.Metal, ShaderConstants = [1] }, "shaderConstants", "only kind \"transparent\"" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Mistakes))]
+    public void Mistakes_name_the_field_in_the_builders_words(MaterialBlock block, string field, string want)
+    {
+        var e = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("glassworks", 1), "bad", block));
+        Assert.Equal(field, e.Field);
+        Assert.Contains(want, e.Problem);
+    }
+
+    [Fact]
+    public void Sixteen_constants_and_an_upper_case_extension_are_fine()
+    {
+        var (h, low, _) = Compiler.Lower(new ModBlocks("glassworks", 1), "ok", Glass with { Shader = "fx/GLASS.SPV", ShaderConstants = new float[16] });
+        Assert.Equal(16, low.Json["definition"]!["shaderConstants"]!.AsArray().Count);
+        Assert.NotEqual(Guid.Empty, h.Guid);
+    }
+}

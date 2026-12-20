@@ -61,7 +61,7 @@ One point light for the life of the effect.
 
 ## material
 
-A surface on the game's own shaders. Everything has a default: a material with no maps at all is a flat colour.
+A surface on the game's own shaders, or (kind transparent) one drawn by a surface shader of the mod's. Everything has a default: a material with no maps at all is a flat colour.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -72,7 +72,7 @@ A surface on the game's own shaders. Everything has a default: a material with n
 | `doubleSided` | boolean |  | Draw both faces, with the normal turned on the back. |
 | `emissive` | [materialPng](#materialpng) or [colour](#colour) or object |  | What glows: a PNG, a colour, or both with a strength. |
 | `frost` | boolean |  | Takes frost in the cold. Default true. |
-| `kind` | `"opaque"` \| `"metal"` \| `"cutout"` \| `"foliage"` \| `"cloth"` \| `"emissive"` \| `"dithered"` |  | What it is, and where every other field starts from. Default opaque. metal: metallic 1, roughness 0.35. cutout: holes where alpha is under 0.5. foliage: cutout, double sided, light comes through. cloth: double sided, rough. emissive: glows, strength 4. dithered: soft edges from a dither pattern. |
+| `kind` | `"opaque"` \| `"metal"` \| `"cutout"` \| `"foliage"` \| `"cloth"` \| `"emissive"` \| `"dithered"` \| `"transparent"` |  | What it is, and where every other field starts from. Default opaque. metal: metallic 1, roughness 0.35. cutout: holes where alpha is under 0.5. foliage: cutout, double sided, light comes through. cloth: double sided, rough. emissive: glows, strength 4. dithered: soft edges from a dither pattern. transparent: drawn by its own surface shader in the game's transparent pass, unlit, on rigid models only; it takes tint, shader and shaderConstants and nothing else. |
 | `metallic` | [unit](#unit) |  | The value without a map, a factor with one. Default by kind, 0 for opaque. |
 | `metallicRoughness` | [materialPng](#materialpng) |  | glTF's layout, linear: G roughness, B metallic. |
 | `normal` | [materialPng](#materialpng) or object |  | A tangent-space normal map, green up as in glTF and Blender. |
@@ -81,7 +81,8 @@ A surface on the game's own shaders. Everything has a default: a material with n
 | `reflectance` | [unit](#unit) or `"params"` |  | Non-metal specular, a number. "params" reads it from the alpha of the params map. Default 0.503, what nearly all of the game's materials use. |
 | `replaces` | string |  | The GUID of one of the game's materials: this block draws in its place on every model that uses it (items, props, creatures). Keep its kind: the models carry the original's cutout and double-sided flags. Client-side only; a mod that only replaces may be side client. It belongs to this mod: unloading the mod takes it off (the game draws its own again from the next start); with two mods replacing one material the first in the load order draws. |
 | `roughness` | [unit](#unit) |  | The value without a map, a factor with one. Default by kind, 0.7 for opaque. |
-| `shader` | string |  | Reserved for surface shaders, which aren't built yet: Kiln refuses a material that names one. min length 1 |
+| `shader` | string |  | Kind transparent only, and required there: the compiled surface hook (SPIR-V) relative to your mod's folder. Every other kind draws with the game's own shaders and refuses it. Pattern `\.[sS][pP][vV]$`. A file that must exist. |
+| `shaderConstants` | array of number |  | Kind transparent only: numbers the surface hook reads, in order. Default none. max items 16 |
 | `shadows` | boolean |  | Casts a shadow. Default true. |
 | `snow` | boolean |  | Takes snow. Default true. |
 | `tint` | [colour](#colour) |  | sRGB. Multiplies the albedo; without one it is the colour. Built into the texture: the game's block has no tint of its own. |

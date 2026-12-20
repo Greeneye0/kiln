@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.MaterialBlock.ShaderConstants.get -> System.Collections.Generic.IReadOnlyList<float>?
+Kiln.MaterialBlock.ShaderConstants.init -> void
+Kiln.MaterialKind.Transparent = 7 -> Kiln.MaterialKind

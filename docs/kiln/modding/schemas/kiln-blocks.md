@@ -53,7 +53,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `looks` | object |  | Parts: what an item looks like. Use one by name wherever a field takes a look. |
 | `lootTables` | object |  | Tables of what drops, rolled by Kiln: a creature's drops name one, and so does code (LootTableHandle.Roll/Drop/Give). Server only. |
 | `materialTweaks` | object |  | Changes to game materials: what it takes to dig them. Read at boot by kiln.worldtables; a strength change asks nothing of players' games. |
-| `materials` | `kiln-vfx.schema.json materialSection` |  | Surfaces for models, on the game's own shaders. No base to name, no game data. Built by the game client at start. |
+| `materials` | `kiln-vfx.schema.json materialSection` |  | Surfaces for models, on the game's own shaders or (kind transparent) a surface shader of the mod's. No base to name, no game data. Built by the game client at start. |
 | `menus` | object |  | Parts: the crafting menu a station opens. |
 | `npcMotions` | object |  | Reusable Kiln-owned motion-role bindings for an authored Fisher/Villager roster body. |
 | `npcs` | object |  | Friendly NPCs: talk, wares, a place in the roster. |

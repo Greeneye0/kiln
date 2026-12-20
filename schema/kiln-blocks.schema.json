@@ -73,7 +73,7 @@
       "propertyNames": { "$ref": "#/$defs/name" },
       "additionalProperties": { "$ref": "#/$defs/strength" }
     },
-    "materials": { "$ref": "kiln-vfx.schema.json#/$defs/materialSection", "description": "Surfaces for models, on the game's own shaders. No base to name, no game data. Built by the game client at start." },
+    "materials": { "$ref": "kiln-vfx.schema.json#/$defs/materialSection", "description": "Surfaces for models, on the game's own shaders or (kind transparent) a surface shader of the mod's. No base to name, no game data. Built by the game client at start." },
     "screenEffects": {
       "type": "object",
       "description": "Full-screen effects: colour grading, a tint, a vignette, fades and flashes. Drawn by each Kiln client; players' games need nothing for them.",

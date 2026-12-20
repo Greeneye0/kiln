@@ -5,10 +5,12 @@ Output layout (as the game's own cooked models):
     renderData = [group 0: P | N | T | C | UV streams][group 1 ...] [skin stream, when skinned] [blend shapes, when it has them] [u16 indices of every mesh, LOD 0 first]
     vertexData = {0, sum of group bytes}, skinningData = {after them, 8 x vertices}, blendShapeData = {after that}, indexData follows on 4 bytes, others empty.
 Each glTF primitive (one material each) becomes one vertex group and one RenderModelMesh per LOD. Skinned primitives with the same vertices share a group, as the
-game's LODs do. Blend shapes: per group, every vertex of the model's first shape, then of the next, 3 x f16 position deltas in metres. Every group has them, zeros where a
+game's LODs do. A primitive whose material is on effect Grid (a transparent MaterialBlock) is written as the Grid pipeline's vertex shader reads it: format P, stride 8,
+no quantization, 4 x f16 (x, y, z, 1) local positions in metres; its shader reads no normal, tangent, colour, UV, skin or positionScale/Offset (docs/re/shaders.md 2). Blend shapes: per group, every vertex of the model's first shape, then of the next, 3 x f16 position deltas in metres. Every group has them, zeros where a
 primitive has no such target, which is the layout most of the game's models use, and a group's blendShapeByteOffset is its start inside blendShapeData.
 """
 import hashlib
+import math
 import struct
 import sys
 from pathlib import Path
@@ -179,6 +181,29 @@ def encode_group(p, off, sc):
     return bytes(out)
 
 
+# keen::RenderEffectId values whose models' meshes are written P/8/none (the Grid pipeline's vertex input). Everything else is PNTCT/24/x21y21z21.
+HALF_EFFECTS = frozenset({"Grid"})
+HALF_MAX = 65504.0  # the largest finite f16
+
+
+def encode_half_group(p, where="primitive"):
+    """Positions as the Grid vertex shader reads them: 4 x f16 (x, y, z, 1) per vertex, game space, no quantization. A coordinate that is not finite or
+    does not fit an f16 is an error, not a silent infinity."""
+    out = bytearray()
+    for i, q in enumerate(p["positions"]):
+        for c in q[:3]:
+            if not math.isfinite(c):
+                raise CookError(f"{where}: vertex {i} has position {tuple(q[:3])}: not a finite number")
+            if abs(c) > HALF_MAX:
+                raise CookError(f"{where}: vertex {i} has position {tuple(q[:3])}: a transparent surface's positions are 16-bit floats, at most {HALF_MAX:g} m from its origin")
+        try:
+            out += struct.pack("<4e", q[0], q[1], q[2], 1.0)
+        except OverflowError as e:  # rounding up past the largest f16
+            raise CookError(f"{where}: vertex {i} has position {tuple(q[:3])}: it does not fit a 16-bit float") from e
+    assert len(out) == 8 * len(p["positions"])
+    return bytes(out)
+
+
 def encode_morphs(p, names):
     """One group's blend shape data, for the model's shapes `names` in order. A target the primitive lacks is zeros."""
     n = len(p["positions"])
@@ -249,13 +274,19 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
         first = len(meshes)
         for pi, p in enumerate(lod):
             ci = cloth_of.get(pi, 0) if li == 0 else 0
-            vb = encode_group(p, off, sc)
+            half = materials[p["material_slot"]]["renderEffectId"] in HALF_EFFECTS
+            if half and (skin or ci or (morphs and p.get("morphs"))):
+                raise CookError(f"LOD {li} primitive {pi}: a transparent material draws on rigid, unskinned meshes only (no skeleton, cloth or blend shapes)")
+            vb = encode_half_group(p, f"LOD {li} primitive {pi}") if half else encode_group(p, off, sc)
             sb = S.encode_stream(p["influences"], model_index) if skin else b""
             mb = encode_morphs(p, morphs)
             c, r = G.bounding_sphere(p["positions"])
             group = known_groups.get((vb, sb, mb)) if skin and not ci else None
             if group is None:
                 group = (len(groups), vcount_total, len(morph_stream))
+                # The Grid vertex shader fetches two u32 words per vertex at (vertexByteOffset + 8 x vertex) / 4: every group starts on 8 bytes (PNTCT groups
+                # are 24 x n bytes and P groups 8 x n, so they always do).
+                assert group[0] % 8 == 0, group
                 if not ci:  # a cloth primitive's vertices are its own: the client moves them
                     known_groups[(vb, sb, mb)] = group
                 groups += vb
@@ -272,8 +303,8 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
                 "vertexDataByteOffset": group[0],
                 "blendShapeByteOffset": group[2],
                 "skinVertexOffset": group[1],
-                "vertexFormat": "PNTCT", "vertexStride": 24, "clothMeshIndex": ci,
-                "positionQuantization": "x21y21z21_unorm",
+                "vertexFormat": "P" if half else "PNTCT", "vertexStride": 8 if half else 24, "clothMeshIndex": ci,
+                "positionQuantization": "none" if half else "x21y21z21_unorm",
             })
             indices += p["indices"]
         ps = pixel_sizes[li] if pixel_sizes else (0.0 if li == 0 else 0.01 * (1.6 ** li))

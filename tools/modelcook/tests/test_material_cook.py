@@ -137,6 +137,109 @@ class ByName(Base):
         self.assertEqual(self.model_of(p, "s")["materials"][0]["material"], GAME_MATERIAL)
 
 
+# keen::RenderMeshDrawData2.pipelineBits as the client computes it from a model's material (client 27410447, upload_model_info 0xe2810, 0xe2d0d..0xe2d3f;
+# docs/re/shaders.md 2) and the six-bit batch Culling2_Instanced picks per pass type from the lookup the renderer builds (0xaee60): the entries read
+# statically for the effects a cook writes. Pass types: 0 depth, 1 G-buffer, 2 shadow, 3 debug, 4 transparent. This is the static reading the cook
+# is held to, not a draw: that a Grid model reaches raster pipeline 131 in a running game is a client check not made here.
+FLAG_BIT = {"Tessellated": 0, "AlphaTested": 1, "DoubleSided": 2, "DisableShadows": 3, "CanDissolve": 4, "Translucent": 5, "Foliage": 6, "HashedAlpha": 7}
+EFFECT = {"Pbr": 1, "Grid": 6, "Transparent": 8}
+LUT = {1: 1 | 1 << 6 | 1 << 12, 6: 1 << 24, 8: 0}
+
+
+def pipeline_bits(entry):
+    flags = sum(1 << FLAG_BIT[f] for f in entry["materialFlags"])
+    return EFFECT[entry["renderEffectId"]] | ((((flags & 0x0E) << 3) | (flags & 0x80)) << 4)
+
+
+def batches(bits):
+    """{pass type: batch} for the lookup entries read statically; None when the lookup at these bits was not read."""
+    if bits not in LUT:
+        return None
+    return {t: (LUT[bits] >> (6 * t)) & 63 for t in range(5) if (LUT[bits] >> (6 * t)) & 63}
+
+
+class Transparent(Base):
+    STEP = ByName.STEP
+    VEIL = {"kind": "transparent", "shader": "shaders/veil.spv", "tint": "#6090ff"}
+
+    def cooked(self, name, steps_, blocks):
+        p = self.mod(name, steps_, blocks)
+        r = self.run_recipe(p)
+        d = self.model_of(p, "s")
+        blob = (p.parent / "cooked" / "s.blob").read_bytes()
+        return p, r, d, blob
+
+    def test_a_transparent_block_pairs_effect_grid_with_p8_half_meshes(self):
+        _, r, d, blob = self.cooked("a", [dict(self.STEP, materialMap={"blade": "veil", "grip": "steel"})], {"veil": self.VEIL, "steel": {"kind": "metal"}})
+        got = {m["material"]: m for m in d["materials"]}
+        self.assertEqual(got[block_guid("veil")]["renderEffectId"], "Grid")
+        self.assertEqual(got[block_guid("veil")]["materialFlags"], [])
+        self.assertEqual(got[block_guid("steel")]["renderEffectId"], "Pbr")
+        index = {m["material"]: i for i, m in enumerate(d["materials"])}
+        for ms in d["meshes"]:
+            fmt = (ms["vertexFormat"], ms["vertexStride"], ms["positionQuantization"])
+            self.assertEqual(fmt, ("P", 8, "none") if ms["materialIndex"] == index[block_guid("veil")] else ("PNTCT", 24, "x21y21z21_unorm"))
+            if fmt[0] == "P":
+                at = d["vertexData"]["start"] + ms["vertexDataByteOffset"]
+                self.assertEqual(at % 8, 0)
+                for v in range(ms["vertexCount"]):
+                    x, y, z, w = struct.unpack_from("<4e", blob, at + 8 * v)
+                    self.assertEqual(w, 1.0)
+        checks = r["steps"][0]["checks"]
+        for c in ("grid_material_meshes_are_p8_half", "half_positions_finite", "half_positions_w_is_one", "half_groups_aligned_8", "half_positions_match_f16",
+                  "positions_within_quantization", "normals_match", "indices_valid", "reencodes_byte_exact"):
+            self.assertTrue(checks[c], c)
+
+    def test_the_pair_routes_to_the_transparent_pass_only(self):
+        entry = MB.entry("veil", {"veil": (self.VEIL, "blocks/m.json")}, "mat-mod")
+        self.assertEqual(pipeline_bits(entry), 6)
+        self.assertEqual(batches(pipeline_bits(entry)), {4: 1})
+        # any flag would move it to lookup entries no static reading covers: the cook writes none
+        self.assertIsNone(batches(pipeline_bits(dict(entry, materialFlags=["DoubleSided"]))))
+        # the effect named Transparent has no material pool and no batch: it is not what a transparent block draws with
+        self.assertEqual(batches(EFFECT["Transparent"]), {})
+        plain = MB.entry("steel", {"steel": ({}, "blocks/m.json")}, "mat-mod")
+        self.assertEqual(batches(pipeline_bits(plain)), {0: 1, 1: 1, 2: 1})
+
+    def test_every_lod_of_a_mixed_model(self):
+        step = dict(self.STEP, materialMap={"blade": "veil", "grip": "steel"}, lods=["src/frost_sword.gltf", "src/frost_sword.gltf"], pixelSizes=[0, 0.02, 0.05])
+        _, r, d, blob = self.cooked("b", [step], {"veil": self.VEIL, "steel": {}})
+        self.assertEqual(len(d["lods"]), 3)
+        veil = next(i for i, m in enumerate(d["materials"]) if m["material"] == block_guid("veil"))
+        for lod in d["lods"]:
+            meshes = d["meshes"][lod["meshOffset"]:lod["meshOffset"] + lod["meshCount"]]
+            self.assertEqual(sorted(m["vertexFormat"] for m in meshes), ["P", "PNTCT"])
+            for ms in meshes:
+                idx = struct.unpack_from(f"<{ms['indexCount']}H", blob, d["indexData"]["start"] + 2 * ms["indexOffset"])
+                self.assertLess(max(idx), ms["vertexCount"])
+                self.assertEqual(ms["vertexFormat"] == "P", ms["materialIndex"] == veil)
+        self.assertTrue(all(r["steps"][0]["checks"].values()), r["steps"][0]["checks"])
+
+    def test_a_model_of_only_transparent_surfaces(self):
+        _, r, d, _ = self.cooked("c", [dict(self.STEP, material="veil")], {"veil": self.VEIL})
+        self.assertEqual({m["vertexFormat"] for m in d["meshes"]}, {"P"})
+        self.assertTrue(all(r["steps"][0]["checks"].values()), r["steps"][0]["checks"])
+
+    def test_positions_that_do_not_fit_a_half_are_refused(self):
+        base = {"positions": [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)], "indices": [0, 1, 2]}
+        self.assertEqual(len(RM.encode_half_group(base)), 24)
+        for bad, why in (((70000.0, 0.0, 0.0), "16-bit floats"), ((65519.0, 0.0, 0.0), "16-bit"), ((float("nan"), 0.0, 0.0), "finite"), ((0.0, float("inf"), 0.0), "finite")):
+            with self.assertRaisesRegex(RM.CookError, why):
+                RM.encode_half_group(dict(base, positions=[bad] + base["positions"][1:]))
+
+    def test_a_skinned_model_refuses_a_transparent_material(self):
+        p = self.mod("d", [{"tool": "animcook", "op": "skeleton", "name": "figure", "gltf": "src/figure.glb"},
+                           {"op": "model", "gltf": "src/figure.glb", "skeleton": "figure", "material": "veil", "name": "figure", "stem": "figure"}], {"veil": self.VEIL})
+        rigged_figure.write(p.parent / "src" / "figure.glb")
+        with self.assertRaisesRegex(steps.StepError, "rigid models only"):
+            recipe.run(p, self.kfc, TYPES)
+
+    def test_a_transparent_block_cannot_replace_a_game_material(self):
+        p = self.mod("e", [dict(self.STEP, material="veil")], {"veil": dict(self.VEIL, replaces=GAME_MATERIAL)})
+        with self.assertRaisesRegex(steps.StepError, "can't replace"):
+            recipe.run(p, self.kfc, TYPES)
+
+
 class Skinned(Base):
     def test_a_body_draws_with_a_block(self):
         p = self.mod("a", [{"tool": "animcook", "op": "skeleton", "name": "figure", "gltf": "src/figure.glb"},
@@ -347,7 +450,7 @@ class AgainstTheBuilder(Base):
         return json.loads((out / "report.json").read_text())
 
     def test_the_flags_a_model_is_cooked_with_are_the_ones_the_builder_writes(self):
-        blocks = {k: {"kind": k} for k in MB.KINDS}
+        blocks = {k: {"kind": k} for k in MB.KINDS if k not in MB.EFFECTS}  # a transparent block's effect and flags: test_a_transparent_block_builds_grid
         blocks.update({"plain": {}, "two": {"doubleSided": True}, "noshadow": {"shadows": False}, "cut": {"alphaTest": 0.25}, "uncut": {"kind": "cutout", "alphaTest": False},
                        "melt": {"dissolve": True}, "through": {"translucent": 0.5}, "solid": {"kind": "foliage", "translucent": 0, "doubleSided": False}})
         p = self.mod("flags", [dict(ByName.STEP, material="plain")], blocks)
@@ -357,6 +460,24 @@ class AgainstTheBuilder(Base):
             want = {FLAGS[i] for i in range(8) if built[name]["renderFlags"] >> i & 1}
             self.assertEqual(set(MB.flags_of(block)), want, name)
             self.assertEqual(built[name]["guid"], block_guid(name), name)
+
+    def test_a_transparent_block_builds_grid(self):
+        # The model's material entry and the builder's record agree: effect Grid, no flags, the block's GUID (tools/vfxcook/tests/test_material.py Transparent)
+        blocks = {"veil": Transparent.VEIL, "steel": {"kind": "metal"}}
+        p = self.mod("grid", [dict(ByName.STEP, materialMap={"blade": "veil", "grip": "steel"})], blocks)
+        (p.parent.parent / "shaders").mkdir()
+        (p.parent.parent / "shaders" / "veil.spv").write_bytes(struct.pack("<5I", 0x07230203, 0x00010500, 0, 1, 0))
+        self.run_recipe(p)
+        d = self.model_of(p, "s")
+        report = self.cook(p.parent.parent)
+        self.assertEqual(report["errors"], [])
+        built = {m["name"]: m for m in report["materials"]}
+        model = {m["material"]: m for m in d["materials"]}
+        self.assertEqual(built["veil"]["guid"], block_guid("veil"))
+        self.assertEqual((built["veil"]["effect"], built["veil"]["renderFlags"], built["veil"]["pipelines"]), ("Grid", 0, ["GridRfx_Transparent_GpuCulling2_Instanced"]))
+        self.assertEqual((model[block_guid("veil")]["renderEffectId"], model[block_guid("veil")]["materialFlags"]), ("Grid", []))
+        self.assertNotIn("effect", built["steel"])
+        self.assertEqual(model[block_guid("steel")]["renderEffectId"], "Pbr")
 
     def test_blocks_made_from_a_gltf_build(self):
         p = self.mod("made", [FromGltf.STEP])
