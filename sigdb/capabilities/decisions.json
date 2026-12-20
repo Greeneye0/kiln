@@ -56,7 +56,7 @@
         "kiln.decisions set_death_guard (native: kiln.pets, kiln.combat's villager backstop)"
       ],
       "evidence": [
-        "native/services/decisions/decisions.cpp:624-631",
+        "native/services/decisions/decisions.cpp:640-647",
         "native/services/decisions/death.cpp:275-301",
         "native/services/creature_control/pets_service.cpp:183"
       ],
@@ -173,7 +173,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/decisions/decisions.cpp:645"
+        "native/services/decisions/decisions.cpp:663"
       ],
       "confidence": "checked",
       "note": "Always reported unavailable (reserved: managed terraform cancel is not in this version); nothing reads, writes or hooks the game for it."
@@ -188,7 +188,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/decisions/decisions.cpp:647"
+        "native/services/decisions/decisions.cpp:665"
       ],
       "confidence": "checked",
       "note": "Always reported unavailable (reserved: no feed of every component store is built in this version); nothing reads, writes or hooks the game for it."

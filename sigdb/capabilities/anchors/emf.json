@@ -25,7 +25,7 @@
     "native/services/creatures/creatures.cpp:127-133": "if (feat(\"creatures.commands",
     "native/services/decisions/component_changes.cpp:170": "lower(\"events.component_net\", KILN_CAP_REASON_FAULTED",
     "native/services/decisions/component_changes.cpp:391-424": "lower(\"events.component_net\", reason",
-    "native/services/decisions/decisions.cpp:598": "if (!g_api->feature(",
+    "native/services/decisions/decisions.cpp:614": "if (!g_api->feature(",
     "native/services/gameplay/gameplay.cpp:557-563": "cst(\"gameplay/events.map.count",
     "native/services/gameplay/gameplay.cpp:560": "if (feat(\"gameplay.emit",
     "native/services/queries/queries.cpp:305": "if (!g_world || !g_transform_hash ||",

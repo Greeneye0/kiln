@@ -285,7 +285,7 @@
         "native/core/src/tick.cpp:847-862",
         "sigdb/symbols/server.json:38-47",
         "native/services/saves/saves.cpp:1123",
-        "native/services/decisions/decisions.cpp:598"
+        "native/services/decisions/decisions.cpp:614"
       ],
       "confidence": "checked",
       "note": "Not a read: Kiln calls the game's task-group wait at points where the game itself does not (each step's Post, a world's stop), so the step's control flow changes and a task that never finishes would hang the world's thread there (the watchdog only logs). kiln.saves calls the same function, kiln.window_clock's windows and kiln.decisions need it."
