@@ -12,7 +12,7 @@ namespace VisualsTests;
 [Collection("VisualsRuntime")]
 public sealed unsafe class CharacterEditorTests : IDisposable
 {
-    private sealed class FakeEditorHost : ICharacterEditorHost
+    internal sealed class FakeEditorHost : ICharacterEditorHost
     {
         public bool NativeAvailable { get; set; } = true;
         public bool HooksAvailable { get; set; } = true;
