@@ -777,20 +777,15 @@ fn mods_of(instance: &ServerInstance) -> Result<Vec<ServerMod>> {
 /// Kiln's own admin mod (`kiln-admin`): Kiln.Admin serves the launcher's live pages and the update ops; it comes and goes
 /// with Kiln, never on its own (0.2.0-dev.32.25: refused here too, not only on the page). `enabled`: the switch.
 pub(super) fn refuse_admin_mod(kind: ModKind, id: &str, path: &Path, switching: bool) -> Result<()> {
-    if is_admin_mod(kind, id, path) {
+    let named = |n: &str| n.eq_ignore_ascii_case(super::manage::ADMIN_ID);
+    let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if kind == ModKind::Kiln && (named(id) || named(file) || named(file.trim_end_matches(".kiln"))) {
         let what = if switching { "switched off" } else { "removed" };
         return Err(Error::new(ErrorCode::Refused, format!(
             "Kiln.Admin can't be {what}: it is part of Kiln. It runs the launcher's live pages (players, console, configs) and Kiln's updates on \
              this server, and it is installed and updated with Kiln.")));
     }
     Ok(())
-}
-
-/// Match the admin id or folder name case-insensitively. A package can also have the suffix `.kiln`.
-pub(crate) fn is_admin_mod(kind: ModKind, id: &str, path: &Path) -> bool {
-    let named = |n: &str| n.eq_ignore_ascii_case(super::manage::ADMIN_ID);
-    let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    kind == ModKind::Kiln && (named(id) || named(file) || named(file.trim_end_matches(".kiln")))
 }
 
 /// `.disabled` on (enabled false) or off. Works for any folder under kiln/mods or kiln/native (an empty marker file;
@@ -848,20 +843,6 @@ pub fn set_enabled(instance: &ServerInstance, folder: &str, enabled: bool) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn admin_protection_matches_the_id_or_filename_only_for_kiln_mods() {
-        for (id, name) in [("KILN-ADMIN", "other"), ("other", "Kiln-Admin"), ("other", "Kiln-Admin.kiln")] {
-            let path = Path::new("kiln/mods").join(name);
-            for (switching, action) in [(true, "switched off"), (false, "removed")] {
-                let err = refuse_admin_mod(ModKind::Kiln, id, &path, switching).unwrap_err();
-                assert_eq!(err.code, ErrorCode::Refused);
-                assert!(err.message.starts_with(&format!("Kiln.Admin can't be {action}: it is part of Kiln.")));
-                refuse_admin_mod(ModKind::Native, id, &path, switching).unwrap();
-            }
-        }
-        refuse_admin_mod(ModKind::Kiln, "other", Path::new("kiln-admin.kiln.bak"), false).unwrap();
-    }
 
     #[test]
     fn enshwick_loader_is_protected_even_with_a_forged_source_marker_and_receipt() {

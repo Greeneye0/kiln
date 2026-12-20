@@ -410,29 +410,17 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
         if ix.game.as_ref().is_none_or(|g| g.builds.is_empty()) {
             out.add(Level::Note, "game", "no game build is named: players get no \"made for your game\" check", None, None);
         }
+        // before the packages are unpacked in place: the install takes them in their wrappers
+        let admin = server_read.as_ref().and_then(|r| server_admin(r, &unpacked, &work.path().join("server")));
         // per mod (a packaged mod's package is unpacked in its place first: everything after sees what Kiln.Host loads)
         let mut nested = Nested::new(work.path().join("nested"), Limits::PACK);
-        let mut packages = BTreeMap::new();
-        let partial_with_admin = read.is_none() && server_read.is_some() && ix.find(ModKind::Kiln, ADMIN_ID)
-            .is_some_and(|m| pack::placed_on_server(m, &BTreeMap::new()));
         for m in &ix.mods {
             let dir = root.map(|r| r.join(&m.path));
-            let packaged = if let Some(d) = &dir {
-                unpack_packaged(m, d, &mut nested, &mut out)
-            } else if partial_with_admin && m.content_hash.is_some() && pack::placed_on_server(m, &BTreeMap::new()) {
-                // Only verify the wrapper for placement. An incomplete pack keeps its original findings.
-                unpack_packaged(m, &unpacked.join(&m.path), &mut nested, &mut Out { findings: Vec::new() })
-            } else {
-                None
-            };
-            if m.content_hash.is_some() {
-                packages.insert(m.path.as_str(), packaged.is_some());
-            }
+            let packaged = dir.as_deref().and_then(|d| unpack_packaged(m, d, &mut nested, &mut out));
             let mut mr = mod_report(m, dir.as_deref(), packaged.as_deref(), &mut nested, &mut out);
             mr.blocked = blocked_ids.contains(&m.id);
             report.mods.push(mr);
         }
-        let admin = server_read.as_ref().and_then(|r| server_admin(r, &unpacked, work.path(), &packages));
         if let (Some(r), Some(root)) = (read, root) {
             secrets(r, root, &mut out);
             resolve(ix, root, opts, &mut out, admin)?;
@@ -445,8 +433,7 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
             lint_layer(ix, root, opts, &mut out);
         }
         if admin == Some(ServerAdmin::Refused) {
-            // One dedicated slot after the ordinary findings. A full report must neither lose an
-            // existing finding (possibly an error) nor hide the placement warning.
+            // past Out's limit: a report with a full list of findings still gets it, and loses none of them for it
             out.findings.push(Finding { level: Level::Warning, code: "server-install".into(),
                 message: ADMIN_ON_SERVER.into(), mod_id: Some(ADMIN_ID.into()), file: None });
         }
@@ -1102,7 +1089,7 @@ fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out, serv
             if need == Need::Unsupported {
                 continue;
             }
-            // exact_plan leaves this copy out. Only the server sees the runtime copy in its place.
+            // the install leaves this copy out (server_admin): the server runs the one that comes with Kiln
             if side == RunSide::Server && m.id == ADMIN_ID && server_admin == Some(ServerAdmin::NotNeeded) {
                 continue;
             }
@@ -1161,33 +1148,36 @@ fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out, serv
     Ok(())
 }
 
+/// The `server-install` warning ([`server_admin`]): the install's refusal of a pack's own Kiln.Admin, for its author.
 const ADMIN_ON_SERVER: &str = "A local dedicated server won't install this pack while it includes kiln-admin. \
     Remove the bundled copy or exclude it from the server side. Kiln supplies its own.";
 
+/// What a local dedicated server's install (pack::install_server) does with the kiln-admin copy a pack puts on a server.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ServerAdmin {
+    /// Left out: its manifest says side "client". The server runs the Kiln.Admin that comes with Kiln.
     NotNeeded,
+    /// Refused as part of Kiln, and the whole pack with it (server::manage::exact).
     Refused,
 }
 
-/// Only a selected, importable kiln-admin can reach either branch of the server plan.
-/// An unreadable or mismatched copy keeps its own resolver findings.
-fn server_admin(r: &ReadPack, root: &Path, scratch: &Path, packages: &BTreeMap<&str, bool>) -> Option<ServerAdmin> {
-    use crate::server::add::{TurnedAway, turned_away};
-    let m = r.index.find(ModKind::Kiln, ADMIN_ID)?;
-    if !pack::placed_on_server(m, &BTreeMap::new()) {
+/// Asks the install's own plan ([`pack::plan_new_server`]) on a new, empty server in `scratch`. `None`: the pack puts no
+/// kiln-admin on a server, or the install fails before its plan names one (its own failure, not Kiln.Admin's refusal).
+/// `unpacked`: the pack as its zip lays it out, packages still in their wrappers.
+fn server_admin(r: &ReadPack, unpacked: &Path, scratch: &Path) -> Option<ServerAdmin> {
+    let m = r.index.find(ModKind::Kiln, ADMIN_ID).filter(|m| pack::placed_on_server(m, &BTreeMap::new()))?;
+    let named = |items: &[crate::server::add::ServerAddItem]| items.iter().any(|i| i.entry.kind == m.kind && i.entry.id == m.id);
+    // The copy alone first: what else is in the pack can't change whether it is left out, and only a refused one
+    // needs the whole server part (an import of every mod).
+    let alone = pack::plan_new_server(r, unpacked, &scratch.join("admin"), Some(m)).ok()?;
+    if named(&alone.not_needed) {
+        return Some(ServerAdmin::NotNeeded);
+    }
+    if !named(&alone.refused) {
         return None;
     }
-    let dir = root.join(&m.path);
-    let side = crate::manifest::read_kiln(&dir).ok()?.side;
-    match turned_away(m.kind, &m.id, Some(side)) {
-        // An unrelated mod or setting cannot change which copy supplies a server dependency.
-        Some(TurnedAway::ClientOnly) => pack::matches_import(&m.library_ref(), &dir, packages.get(m.path.as_str()).copied())
-            .then_some(ServerAdmin::NotNeeded),
-        None if crate::server::control::is_admin_mod(m.kind, &m.id, Path::new(&m.id))
-            && pack::server_placement_ready(r, root, scratch, packages) => Some(ServerAdmin::Refused),
-        _ => None,
-    }
+    let whole = pack::plan_new_server(r, unpacked, &scratch.join("whole"), None).ok()?;
+    named(&whole.refused).then_some(ServerAdmin::Refused)
 }
 
 /// Kiln mods' data packs in load order (the creator's order, else the index's), the layer last.

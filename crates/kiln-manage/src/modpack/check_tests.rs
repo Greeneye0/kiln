@@ -1069,7 +1069,7 @@ impl OnServer {
         assert!(self.warned.len() <= 1, "{tag}: once per pack: {:#?}", self.warned);
     }
 
-    /// The install fails before its plan, at the Library import ([`crate::modpack::pack`] `import_parts`): not Kiln.Admin's
+    /// The install fails before its plan, at the Library import (pack::import_unpacked): not Kiln.Admin's
     /// refusal, so no warning.
     fn fails_before_its_plan(&self, tag: &str) {
         let failed = self.failed.as_deref().unwrap_or_else(|| panic!("{tag}: the preview went through: refused {:?}", self.refused));
@@ -1314,6 +1314,16 @@ fn any_failed_server_import_prevents_the_admin_refusal() {
     let c = on_server("other-excluded", &[&admin, &other], None, |ix| ix["mods"][1]["env"] = client_only().unwrap());
     c.agrees("other-excluded");
     assert_eq!(c.warned, [admin_warning()]);
+}
+
+/// A mod folder past the Library's import limits (32 folders deep) stops the install before Kiln.Admin's refusal.
+#[test]
+fn a_mod_past_the_library_limits_stops_the_install_before_the_admin_refusal() {
+    let admin = kiln("kiln-admin", &[], json!({}));
+    let deep = kiln("deep", &[(&format!("{}data.txt", "d/".repeat(40)), b"data")], json!({}));
+    let c = on_server("library-limits", &[&admin, &deep], None, |_| {});
+    assert!(c.failed.as_deref().is_some_and(|s| s.starts_with("Too many files or folders")), "{:?}", c.failed);
+    assert!(c.warned.is_empty(), "{:#?}", c.warned);
 }
 
 #[test]

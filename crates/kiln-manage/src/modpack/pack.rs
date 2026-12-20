@@ -1929,31 +1929,44 @@ fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod:
     let result = (|| {
         // a mod this side does not take may be left out of the zip (a pack put together for game clients)
         let r = read_partial(zip_file, sha256, Some(&staging), &|m| !use_mod(m))?;
-        let mut paths = Vec::new();
-        let mut want: Vec<LibraryRef> = Vec::new();
-        for m in r.index.mods.iter().filter(|m| use_mod(m)) {
-            paths.push(crate::mod_package::pack_import_path(m.kind, &m.id, &staging.join(&m.path), m.content_hash.as_deref())?);
-            want.push(m.library_ref());
-        }
-        if let Some(l) = r.index.layer.as_ref().filter(|_| layer) {
-            paths.push(staging.join(&l.path));
-            want.push(LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() });
-        }
-        progress.report(Some(0.6), "importing into the library");
-        let hints = entry_hints(r.index.mods.iter().filter(|m| use_mod(m)));
-        let report = crate::library::with_import_hints(hints,
-            || crate::library::import_exact(dirs, &paths, &mut Scaled { inner: progress, from: 0.6, to: 0.8 }))?;
-        let refs: Vec<&LibraryRef> = report.imported.iter().chain(&report.existing).collect();
-        for w in &want {
-            if !refs.iter().any(|r| r.kind == w.kind && r.id == w.id && r.hash == w.hash) {
-                return Err(err(ErrorCode::Internal, format!("the library did not take {} {} ({})", w.kind.as_str(), w.id, w.hash))
-                    .with_detail(serde_json::to_value(&report.skipped).unwrap_or_default()));
-            }
-        }
-        Ok((r, report.imported))
+        let imported = import_unpacked(dirs, &r.index, &staging, use_mod, layer, progress)?;
+        Ok((r, imported))
     })();
     let _ = std::fs::remove_dir_all(&staging);
     result
+}
+
+/// Imports the mods `use_mod` names and (with `layer`) the pack layer from `root`, a pack unpacked as its zip lays it
+/// out, into the Library. Fails unless the Library took each one as the index names it. `root` does not change.
+fn import_unpacked(dirs: &DataDirs, ix: &PackIndex, root: &Path, use_mod: &dyn Fn(&PackMod) -> bool, layer: bool, progress: &mut dyn Progress)
+    -> Result<Vec<LibraryRef>> {
+    let mut paths = Vec::new();
+    let mut want: Vec<LibraryRef> = Vec::new();
+    for m in ix.mods.iter().filter(|m| use_mod(m)) {
+        paths.push(crate::mod_package::pack_import_path(m.kind, &m.id, &root.join(&m.path), m.content_hash.as_deref())?);
+        want.push(m.library_ref());
+    }
+    if let Some(l) = ix.layer.as_ref().filter(|_| layer) {
+        paths.push(root.join(&l.path));
+        want.push(layer_ref(l));
+    }
+    progress.report(Some(0.6), "importing into the library");
+    let hints = entry_hints(ix.mods.iter().filter(|m| use_mod(m)));
+    let report = crate::library::with_import_hints(hints,
+        || crate::library::import_exact(dirs, &paths, &mut Scaled { inner: progress, from: 0.6, to: 0.8 }))?;
+    let refs: Vec<&LibraryRef> = report.imported.iter().chain(&report.existing).collect();
+    for w in &want {
+        if !refs.iter().any(|r| r.kind == w.kind && r.id == w.id && r.hash == w.hash) {
+            return Err(err(ErrorCode::Internal, format!("the library did not take {} {} ({})", w.kind.as_str(), w.id, w.hash))
+                .with_detail(serde_json::to_value(&report.skipped).unwrap_or_default()));
+        }
+    }
+    Ok(report.imported)
+}
+
+/// The Library entry of a pack's layer.
+fn layer_ref(l: &PackLayer) -> LibraryRef {
+    LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() }
 }
 
 /// A pack read once for an update ([`stage_read`]): every entry checked and hashed, the client mods the Library lacks
@@ -3733,7 +3746,7 @@ fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn P
     let wanted = |m: &PackMod| placed_on_server(m, choices);
     let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, progress)?;
     let left_out: Vec<String> = r.index.mods.iter().filter(|m| m.env().server != Need::Unsupported && m.on(choices) && !server_takes(m.kind)).map(|m| m.id.clone()).collect();
-    let refs: Vec<LibraryRef> = server_entries(&r.index, choices).map(|(e, _)| e).collect();
+    let refs = server_refs(&r.index, choices);
     Ok((r, imported, refs, left_out))
 }
 
@@ -3743,57 +3756,40 @@ fn server_takes(k: ModKind) -> bool {
     matches!(k, ModKind::Kiln | ModKind::Native) || (k.is_engine() && k != ModKind::Xhl && crate::engine_mods::server_root(k, Path::new("")).is_some())
 }
 
+/// A mod [`server_part`] puts on a server under `choices` (empty: each optional mod's default).
 pub(super) fn placed_on_server(m: &PackMod, choices: &BTreeMap<String, bool>) -> bool {
     m.env().server != Need::Unsupported && m.on(choices) && server_takes(m.kind)
 }
 
-/// The server imports the selected mods in index order, then the layer. Keep their paths for the pack check.
-fn server_entries<'a>(ix: &'a PackIndex, choices: &'a BTreeMap<String, bool>) -> impl Iterator<Item = (LibraryRef, &'a str)> {
-    let mods = ix.mods.iter().filter(move |m| placed_on_server(m, choices)).map(|m| (m.library_ref(), m.path.as_str()));
-    mods.chain(ix.layer.iter().map(|l| {
-        (LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() }, l.path.as_str())
-    }))
+/// What [`server_part`] gives [`crate::server::manage::exact`] under `choices`: the [`placed_on_server`] mods in index
+/// order, then the layer.
+fn server_refs(ix: &PackIndex, choices: &BTreeMap<String, bool>) -> Vec<LibraryRef> {
+    ix.mods.iter().filter(|m| placed_on_server(m, choices)).map(PackMod::library_ref).chain(ix.layer.iter().map(layer_ref)).collect()
 }
 
-/// The reader already verified the hash. The Library must have the same kind, id and version too.
-/// After a package's wrapper passes its checks, the Library imports the file itself. Its inner tree
-/// doesn't have the folder import limits.
+/// What a local dedicated server's install ([`install_server`], default switches) plans on a new, empty server: its own
+/// steps up to the placement, in its order, in `scratch` (a Library and a server folder of their own). An error is the
+/// install's own failure before the plan. `root`: the pack unpacked as its zip lays it out (packages in their wrappers).
+/// With `only`, that mod alone: no layer, overrides or game settings. Used by the pack check (code `server-install`).
 #[cfg(feature = "zip")]
-pub(super) fn matches_import(entry: &LibraryRef, dir: &Path, package_ok: Option<bool>) -> bool {
-    if entry.version != entry.version.trim() { return false; }
-    match package_ok {
-        Some(false) => false,
-        Some(true) => crate::manifest::read_kiln(dir).is_ok_and(|k| k.id == entry.id && k.version == entry.version),
-        None => crate::library::detect(dir).is_ok_and(|d| d.kind == entry.kind.detect_kind()
-            && d.id.as_ref() == Some(&entry.id) && d.version.as_deref().map(str::trim) == Some(entry.version.as_str())),
-    }
-}
-
-/// Check the default server selection against an empty configuration and Library. Engine imports can
-/// rename ids and change files, so use their importer in the check's temporary folder.
-#[cfg(feature = "zip")]
-pub(super) fn server_placement_ready(r: &ReadPack, root: &Path, scratch: &Path, packages: &BTreeMap<&str, bool>) -> bool {
+pub(super) fn plan_new_server(r: &ReadPack, root: &Path, scratch: &Path, only: Option<&PackMod>) -> Result<crate::server::manage::ExactPlan> {
     let choices = BTreeMap::new();
-    let mut engines = Vec::new();
-    for (entry, path) in server_entries(&r.index, &choices) {
-        let dir = root.join(path);
-        if entry.kind.is_engine() {
-            engines.push((entry, dir));
-        } else if !matches_import(&entry, &dir, packages.get(path).copied()) {
-            return false;
+    let dirs = DataDirs::at(scratch.join("data"));
+    let server = scratch.join("server");
+    std::fs::create_dir_all(&server).map_err(crate::util::io_at(&server, "creating"))?;
+    let wanted = |m: &PackMod| only.is_none_or(|o| o.kind == m.kind && o.id == m.id) && placed_on_server(m, &choices);
+    import_unpacked(&dirs, &r.index, root, &wanted, only.is_none(), &mut crate::task::NoProgress)?;
+    let refs = match only {
+        Some(m) => vec![m.library_ref()],
+        None => {
+            merged_overrides(&server.join("kiln/config"), r, &|s| s.for_server())?;
+            if let Some(s) = r.index.server.as_ref().and_then(|s| s.settings.as_ref()) {
+                crate::server::settings::apply_edit("{}", s)?;
+            }
+            server_refs(&r.index, &choices)
         }
-    }
-    if !engines.is_empty() {
-        let dirs = DataDirs::at(scratch.join("imports"));
-        let paths: Vec<_> = engines.iter().map(|(_, p)| p.clone()).collect();
-        let hints = entry_hints(r.index.mods.iter().filter(|m| placed_on_server(m, &choices)));
-        let imported = crate::library::with_import_hints(hints,
-            || crate::library::import_exact(&dirs, &paths, &mut crate::task::NoProgress));
-        if imported.is_err() || engines.iter().any(|(e, _)| crate::library::record(&dirs, e).is_err()) { return false; }
-    }
-    // install_server checks both before calling exact, even though plan_server omits them.
-    merged_overrides(&scratch.join("config"), r, &|s| s.for_server()).is_ok()
-        && r.index.server.as_ref().and_then(|s| s.settings.as_ref()).is_none_or(|s| crate::server::settings::apply_edit("{}", s).is_ok())
+    };
+    crate::server::manage::exact_plan(&dirs, &crate::server::instance::steam_instance("pack-check", &server, None), &refs)
 }
 
 /// (0.2.0-dev.32.25) What [`install_server`] would change on the server (the preview): the mods that go on or are
@@ -3820,7 +3816,7 @@ mod tests {
             "format": 2, "kind": "pack", "id": "demo", "version": "1.0.0", "name": "Demo", "mods": mods,
             "layer": {"id": "pack.demo", "version": "1.0.0", "path": "layer", "hash": "unused"}
         })).unwrap();
-        let ids = |ix: &PackIndex, choices: &BTreeMap<String, bool>| server_entries(ix, choices).map(|(e, _)| e.id).collect::<Vec<_>>();
+        let ids = |ix: &PackIndex, choices: &BTreeMap<String, bool>| server_refs(ix, choices).into_iter().map(|e| e.id).collect::<Vec<_>>();
         let mut expected = vec!["kiln", "native", "eml", "shroudforge", "set", "greeneye", "flame", "shroudtopia",
             "enshwick", "shroudlink", "ember", "pack.demo"];
         assert_eq!(ids(&ix, &BTreeMap::new()), expected);
