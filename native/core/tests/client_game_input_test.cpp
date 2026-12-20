@@ -1105,7 +1105,7 @@ void test_play_refusals() {
     st.size = 16;
     bad(st, "step: short");
     bad(step_of(0, P), "step: kind 0");
-    bad(step_of(5, P), "step: an unknown kind");
+    bad(step_of(KILN_GAME_STEP_SELECT_AMMO + 1, P), "step: an unknown kind");
     bad(step_of(KILN_GAME_STEP_PRESS, KILN_GAME_ACTION_COUNT), "step: an unknown action");
     bad(step_of(KILN_GAME_STEP_PRESS, P, KILN_GAME_PLAY_MAX_SAMPLES + 1), "step: too many samples");
     bad(step_of(KILN_GAME_STEP_HOLD, P, 3), "step: a hold has no samples");
