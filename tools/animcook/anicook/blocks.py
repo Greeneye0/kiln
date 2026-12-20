@@ -814,7 +814,7 @@ def body_manifest(recipe_path, entries, update, selected=None, producer="modelco
         for material_file in J.files(Path(root) / "blocks"):
             relative = material_file.relative_to(root).as_posix()
             raw = CP.source(recipe_path, relative).read_bytes()
-            document = object_value(J.loads(raw.decode("utf-8-sig")), material_file.name)
+            document = object_value(J.loads(raw), material_file.name)
             material_blocks = object_value(document.get("materials") or {}, f"{material_file.name}.materials")
             if material_blocks:
                 sources[relative] = hashlib.sha256(raw).hexdigest()

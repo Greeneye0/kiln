@@ -10,6 +10,7 @@ import subprocess
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[2] / "kfc")]
 from sndcook import blocks as SB  # noqa: E402
@@ -81,6 +82,26 @@ class Blocks(unittest.TestCase):
                 (d / "blocks" / name).write_bytes(mark + text)
                 changed, _, doc, names = SB.write(d)
                 self.assertEqual((changed, names, [s["name"] for s in doc["steps"]]), (False, ["hum"], ["hum.1", "hum"]))
+
+    def test_a_file_in_a_windows_code_page_keeps_its_steps(self):
+        """Kiln.Blocks reads such a file, so its sounds are played: the cook must not pass it over and take their steps out of the recipe."""
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"hum": {"clips": ["audio/a.wav"]}})
+            SB.write(d)
+            (d / "blocks/s.json").write_bytes(b"// Ger\xe4usche\n" + (d / "blocks/s.json").read_bytes())
+            changed, _, doc, names = SB.write(d)
+            self.assertEqual((changed, names, len(doc["steps"])), (False, ["hum"], 2))
+
+    def test_the_authors_recipe_keeps_its_letters_on_windows(self):
+        """Path.read_text() takes the PC's own code page when nothing else is said: cp1252 on a Windows PC."""
+        real = Path.read_text
+        own = {"op": "sound", "name": "own", "src": "../audio/gl\u00f6ckchen.wav"}
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(Path, "read_text", lambda p, encoding=None, errors=None: real(p, encoding or "cp1252", errors)):
+            d = mod(t, {"hum": {"clips": ["audio/a.wav"]}}, {"format": 1, "tool": "soundcook", "steps": [own]})
+            for page in ("utf-8", "cp1252"):
+                (d / "assets/cook.json").write_bytes(json.dumps({"format": 1, "tool": "soundcook", "steps": [own]}, ensure_ascii=False).encode(page))
+                SB.write(d)
+                self.assertEqual(json.loads((d / "assets/cook.json").read_bytes())["steps"][0], own, page)
 
     def test_the_namespace_follows_a_manifest_with_a_byte_order_mark(self):
         with tempfile.TemporaryDirectory() as t:

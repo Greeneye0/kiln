@@ -40,9 +40,13 @@ class ModJson(unittest.TestCase):
             for mark in (b"", b"\xef\xbb\xbf"):
                 f.write_bytes(mark + '{"name": "Glöckchen"}'.encode())
                 self.assertEqual(J.read(f), {"name": "Glöckchen"})
-            f.write_bytes(b'{"name": "Gl\xf6ckchen"}')
-            with self.assertRaises(ValueError):
-                J.read(f)
+            # A file saved in a Windows code page: Kiln.Blocks takes it all, the game's start unless the byte stands in a comment.
+            f.write_bytes(b'// f\xfcr das Haus\n{"name": 1 /* \xe4 */ }')
+            self.assertEqual((J.read(f), J.read(f, finite=True)), ({"name": 1}, {"name": 1}))
+            f.write_bytes(b'{\n"name": "Gl\xf6ckchen"}')
+            self.assertEqual(J.read(f), {"name": "Gl\ufffdckchen"})
+            with self.assertRaisesRegex(ValueError, r"0xf6 is not UTF-8 \(line 2\)"):
+                J.read(f, finite=True)
 
     def test_the_files_of_a_folder(self):
         with tempfile.TemporaryDirectory() as t:

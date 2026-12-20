@@ -155,7 +155,8 @@ class NpcBodies(unittest.TestCase):
         texture = self.mod / "models/skin.png"
         texture.write_bytes(b"synthetic texture source")
         material = self.mod / "blocks/skin.json"
-        material.write_text(json.dumps({"format": 1, "materials": {"skin": {"albedo": "models/skin.png"}}}))
+        # its comment is in a Windows code page, which the game's start and Kiln.Blocks both read past
+        material.write_bytes(b"// f\xfcr Tobin\n" + json.dumps({"format": 1, "materials": {"skin": {"albedo": "models/skin.png"}}}).encode())
         self.assertTrue(R.Run(self.recipe, TYPES).run(update_manifest=True)["ok"])
         cache = self.mod / "assets/cooked/npc-bodies.v1.json"
         before = json.loads(cache.read_text())

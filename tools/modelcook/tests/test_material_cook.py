@@ -822,6 +822,20 @@ class AgainstTheBuilder(Base):
                 else:
                     self.assertEqual({g for g, *_ in got}, {files["a.json"]["steel"]["replaces"]})
 
+    def test_a_file_in_a_windows_code_page_is_read_as_boot_reads_it(self):
+        for i, (text, served) in enumerate(((b'// f\xfcr das Haus\n{"materials": {"steel": {"kind": "cutout"}}}', True),
+                                            (b'{"materials": {"steel": {"kind": "cutout", "comment": "f\xfcr das Haus"}}}', False))):
+            with self.subTest(served=served):
+                p = self.mod(f"page-{i}", [dict(ByName.STEP, material="steel")], {})
+                (p.parent.parent / "blocks/m.json").write_bytes(text)
+                self.assertEqual([m["name"] for m in self.cook(p.parent.parent, expected=int(not served))["materials"]], ["steel"] * served)
+                if served:
+                    self.run_recipe(p)
+                    self.assertEqual({m["material"] for m in self.model_of(p, "s")["materials"]}, {block_guid("steel")})
+                else:
+                    with self.assertRaisesRegex(recipe.RecipeError, "m.json: the byte 0xfc is not UTF-8"):
+                        recipe.run(p, self.kfc, TYPES)
+
     def test_a_dropped_definition_of_another_name_does_not_refuse_the_served_grid(self):
         p = self.mod("served", [dict(ByName.STEP, material="veil")], {"steel": {"roughness": 2}, "veil": dict(Transparent.VEIL, was="steel")})
         root = p.parent.parent

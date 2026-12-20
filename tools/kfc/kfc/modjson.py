@@ -4,7 +4,10 @@ file means the same to them as to the game's own readers (kiln.vfx: native/servi
 UTF-8 on every system, a byte order mark or none, // and /* */ comments, a comma before } or ]. A repeated key keeps its last value."""
 import json
 import math
+import re
 from pathlib import Path
+
+_NOT_UTF8 = re.compile("[\udc80-\udcff]")  # what surrogateescape makes of such a byte; no text of a file can hold one otherwise
 
 
 def _plain(text):
@@ -50,14 +53,20 @@ def _int(text):
 
 
 def loads(text, finite=False):
-    """What such a text holds. ValueError for one the game's readers refuse. `finite` also refuses NaN, Infinity and 1e999, as they do: for a cook that must
-    skip the files they skip. Another gets such a number, and can name the field it stands in."""
-    return json.loads(_plain(text), **({"parse_constant": _refuse, "parse_float": _float, "parse_int": _int} if finite else {}))
+    """What such a text (or the bytes of its file) holds. ValueError for one the game's readers refuse. A byte that is not UTF-8 (a file saved in a Windows code
+    page) reads as U+FFFD, as in Kiln.Blocks. `finite` refuses such a byte outside a comment, and NaN, Infinity and 1e999, as the game's start does: for a cook
+    that must skip the files it skips. Another gets such a number, and can name the field it stands in."""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8-sig", "surrogateescape")
+    text = _plain(text)
+    if finite and (bad := _NOT_UTF8.search(text)):
+        raise ValueError(f"the byte 0x{ord(bad[0]) - 0xdc00:02x} is not UTF-8 (line {text.count(chr(10), 0, bad.start()) + 1}): save the file as UTF-8")
+    return json.loads(_NOT_UTF8.sub("\ufffd", text), **({"parse_constant": _refuse, "parse_float": _float, "parse_int": _int} if finite else {}))
 
 
 def read(path, finite=False):
     """What such a file holds, as loads."""
-    return loads(Path(path).read_text(encoding="utf-8-sig"), finite)
+    return loads(Path(path).read_bytes(), finite)
 
 
 def files(folder, also=()):

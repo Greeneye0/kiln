@@ -117,7 +117,11 @@ def write(mod_dir, check=False, mod=None):
     path = mod_dir / "assets" / "cook.json"
     if path.exists():
         try:
-            doc = json.loads(path.read_text())
+            raw = path.read_bytes()
+            try:
+                doc = json.loads(raw.decode("utf-8"))
+            except UnicodeDecodeError:
+                doc = json.loads(path.read_text())  # saved in this PC's own code page: the recipe's readers take it so
         except (OSError, ValueError) as e:
             raise BlocksError(f"{path}: {e}") from e
     elif not blocks:
