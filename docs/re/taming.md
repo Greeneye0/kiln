@@ -545,6 +545,23 @@ overrides. Section 2 lists 8.5 m for this dog and 10 m for the goat. The player 
 not limit the creature sensor. An explicit spot ignores the distance argument. The default probe starts 1.5 m
 above the height ahead and places the bait 0.05 m above the ground. Both paths use the full 3D range.
 
+**The ground it finds is the voxel floor, not the top of a prop.** The probe is `Queries.GroundBelow`, which sees terrain
+and building voxels only (`queries.md`). Statues, braziers and daises are entities with colliders. In the start vault
+21 recorded bodies rested within 0.0001 m of the ray's floor. Five stood on props, 0.326 to 1.357 m above it. So the game
+does not smooth a building floor. Where a body rests higher than the ray says, it stands on a prop. A bait aimed at such a
+spot starts inside the prop. What happens then:
+
+- **Up to about 0.55 m the game puts it on top** [static, and seen once for a thrown bait]. A bait has no `Actor`, so
+  `0x6be9e0` moves it. After the step's sweep it casts a ray through the collider system (voxels and props) from 0.5 m
+  above the feet (`0x6bf15e`) to 10 m below (`0x6bf112`). For a hit at or above the feet the height above ground becomes 0
+  (`0x6bf39b` to `0x6bf3ce`), and at height 0 the position is set to the hit (`0x6bf7d8`, `0x6bf83f` to `0x6bf855`). A
+  thrown bait rested on a dais at exactly its top, 0.356 m above the voxel floor. No placed bait has been seen doing it.
+- **Inside a taller prop it is open.** That ray then starts inside the prop. If the game leaves the bait there, the prop
+  probably blocks the animal's line of sight. The call then returns null after 15 seconds and removes the bait.
+
+No Kiln query returns the height a body would rest at on a prop. `CheckBodyPlacement` reports that a collider is in the way
+but not its height. A mod that needs an exact spot next to props can pass the position itself.
+
 The spawn is transient and untracked. Kiln captures the server session and both entity generations before
 publishing the spawn event. The task observes `foodBaitEntityId` for 15 seconds of simulation and returns the
 id only for this animal and this live bait. The timeout ends pending observation. It never takes a selected
