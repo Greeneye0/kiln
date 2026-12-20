@@ -592,23 +592,26 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
             )
         })
         .unwrap_or_default();
-    let upgrade_available = receipt.as_ref().and_then(|r| {
-        let bundles = bundles?;
-        // newer than the installed bundle in the list's order (bundle::compare: version, build date, build time); a
-        // bundle no longer in the list compares by its version alone
-        let installed = bundles.iter().find(|b| b.version == r.runtime.version).cloned();
-        bundles
-            .into_iter()
-            .filter(|b| b.sides.contains(&side) && b.version != r.runtime.version)
-            .find(|b| match &installed {
-                Some(i) => crate::bundle::compare(b, i) == std::cmp::Ordering::Greater,
-                None => crate::bundle::compare_versions(&b.version, &r.runtime.version) == std::cmp::Ordering::Greater,
-            })
-            .map(|b| b.version)
-    });
+    let upgrade_available = receipt.as_ref().and_then(|r| newer_bundle(r, side, bundles.as_deref()?));
     crate::filecache::flush();
     let core_version = core_version(&install.path, receipt.as_ref(), &modified);
     Ok(InstallState { installed: receipt.is_some(), greeneye, greeneye_can_apply, receipt, proxy, modified, missing_files, dinput8_recycled_by_shroudforge, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version })
+}
+
+/// The newest of `bundles` (newest first, [`crate::bundle::list`]) for `side` that is newer than the runtime of `receipt`:
+/// by the list's order ([`crate::bundle::compare`]: version, build date, build time); an installed runtime that is no
+/// longer in the list compares by its version alone.
+pub fn newer_bundle(receipt: &InstallReceipt, side: RunSide, bundles: &[crate::bundle::RuntimeBundle]) -> Option<String> {
+    let has = &receipt.runtime.version;
+    let installed = bundles.iter().find(|b| b.version == *has);
+    bundles
+        .iter()
+        .filter(|b| b.sides.contains(&side) && b.version != *has)
+        .find(|b| match installed {
+            Some(i) => crate::bundle::compare(b, i).is_gt(),
+            None => crate::bundle::compare_versions(&b.version, has).is_gt(),
+        })
+        .map(|b| b.version.clone())
 }
 
 /// The components `requested` (None: defaults) for `side`, with everything they require.

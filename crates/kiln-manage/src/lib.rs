@@ -217,6 +217,15 @@ pub mod lint;
 // the online catalog on Nexus Mods (network calls need feature `http`)
 pub mod nexus;
 pub mod net;
+// one file whose size and SHA-256 are known beforehand, fetched into a folder (vendor files, the launcher's runtime)
+pub mod fetch;
+// the runtime a launcher is paired with: the smaller form it is downloaded in, and the pin that names it
+#[cfg(feature = "runtime-pack")]
+pub mod runtime_pack;
+/// Downloading the paired runtime (feature `runtime-fetch`: direct launcher builds only, never a build that brings its
+/// own runtime).
+#[cfg(feature = "runtime-fetch")]
+pub mod runtime_fetch;
 // data-only build packs: fetch, check, install, withdraw (the network part needs feature `http` for a real transport)
 pub mod buildpacks;
 pub mod release_binding;
