@@ -41,9 +41,17 @@ bool anchors_follow(uint64_t, KilnVec3*, uint32_t*) { return false; }
 uint32_t anchors_retain(KilnOwner, uint32_t, KilnMarkerAnchor, uint64_t*, char*, size_t) { return KILN_MARKER_INVALID_ANCHOR; }
 void anchors_drop(uint64_t) {}
 void surfaces_ready() {}
-void surfaces_world(const KilnWorldEvent&, std::vector<Note>*) {}
+// A UI Remove waits for client Post. Like surfaces.cpp, identify the local
+// row by publisher generation and key, and discard the pick at teardown.
+uint64_t picked_generation = 0;
+void surfaces_world(const KilnWorldEvent& e, std::vector<Note>*) {
+    if (e.kind == KILN_WORLD_CLIENT && e.event == KILN_WORLD_STOPPING) picked_generation = 0;
+}
 void surfaces_client_post(std::vector<Note>*) {}
-void surfaces_apply_deletes() {}
+void surfaces_apply_deletes() {
+    if (picked_generation) g.store->player_delete_local(picked_generation, "before", 100);
+    picked_generation = 0;
+}
 KilnResult game_rules_set(KilnOwner, const KilnMarkerGameRule*, uint32_t) { return KILN_ERR_UNAVAILABLE; }
 KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail*, uint32_t, uint32_t* count, uint64_t*) {
     if (count) *count = 0;
@@ -725,16 +733,27 @@ void replace_server_world() {
     CHECK_EQ(g_store.world_epoch(KILN_WORLD_SERVER, &epoch), KILN_OK);
     CHECK(epoch && sent_to(100));
     g_recs.clear();
+    struct End {
+        uint64_t epoch;
+        unsigned cleared;
+    } end{epoch, 0};
+    KilnHandle handle = 0;
+    auto changed = [](const KilnMarkerChange* c, void* data) {
+        if (c->kind != KILN_MARKER_CLEARED || std::string(c->owner) != "mod.world") return;
+        auto& end = *static_cast<End*>(data);
+        uint64_t live = 0;
+        CHECK_EQ(g_store.world_epoch(KILN_WORLD_SERVER, &live), KILN_OK);
+        CHECK(!live && c->cause == KILN_MARKER_WORLD_STOPPED && c->world_epoch == end.epoch);
+        end.cleared += c->affected;
+    };
+    CHECK_EQ(F.markers->subscribe(owner, changed, nullptr, nullptr, &end, &handle), KILN_OK);
     KilnWorldEvent replacement{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_SERVER, 3, 0x3000};
     F.world(&replacement, nullptr);
     CHECK_EQ(sent_to(100), 0u);
-    unsigned cleared = 0;
-    for (const auto& n : g_store.take(kmk::kRoleServer))
-        if (n.kind == kmk::Note::Change && n.change.kind == KILN_MARKER_CLEARED && std::string(n.change.owner) == "mod.world") {
-            CHECK(n.change.cause == KILN_MARKER_WORLD_STOPPED && n.change.world_epoch == epoch);
-            cleared += n.change.affected;
-        }
-    CHECK_EQ(cleared, 2u);
+    CHECK_EQ(end.cleared, 2u);
+    F.server_post(nullptr, nullptr);
+    CHECK_EQ(end.cleared, 2u);
+    CHECK_EQ(F.markers->unsubscribe(handle), KILN_OK);
     CHECK(g_recs.empty());
     // New stores of the same values must be additions while the receiver
     // handshakes again. A prior target or broadcast would make these no-ops.
@@ -774,6 +793,58 @@ void set_across_client_worlds() {
     CHECK_EQ(g_store.local_count(), 1u);
     g_switches.map = false;
     kmk_test::end("gate.set_across_client_worlds");
+}
+
+void replace_client_world() {
+    kmk_test::begin();
+    // The local set left a map marker. A Remove from its last UI frame
+    // must not delete the same publisher's fresh Gate row before the first Post.
+    std::vector<kmk::ClientRow> rows;
+    g_store.snapshot_client(&rows);
+    CHECK(std::any_of(rows.begin(), rows.end(), [](const auto& row) {
+        return row.source == KILN_MARKER_LOCAL && row.key == "before" && row.rec.surfaces == KILN_MARKER_MAP;
+    }));
+    CHECK(g_store.publisher(kAlpha, nullptr, &kmk::picked_generation) && kmk::picked_generation);
+    KilnWorldEvent replacement{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_CLIENT, 3, 0x3000};
+    F.world(&replacement, nullptr);
+    CHECK(!kmk::picked_generation && !g_store.local_count());
+    g_recs.clear();
+    const std::string mark = R"({"key":"before","position":[1,2,3],"text":"Fresh","surfaces":2})";
+    CHECK_EQ(set(kAlpha, mark).outcome, KILN_GATE_APPLIED);
+    F.client_post(nullptr, nullptr);
+    CHECK_EQ(g_store.local_count(), 1u);
+    CHECK(g_recs.size() == 1 && g_recs[0].receipt == R"({"affected":1})");
+    kmk_test::end("gate.replace_client_world");
+}
+
+void send_across_server_worlds() {
+    kmk_test::begin();
+    constexpr KilnOwner owner = 39;
+    F.mods[owner] = "mod.restart";
+    // Publisher, peer and entity survive while the server changes during
+    // validation. Neither a Gate request nor a direct call may cross it.
+    auto replace = [] {
+        F.on_thread_check = nullptr;
+        static uint32_t session = 3;
+        KilnWorldEvent start{sizeof(KilnWorldEvent), KILN_WORLD_STARTED, KILN_WORLD_SERVER, ++session, 0x4000};
+        F.world(&start, nullptr);
+    };
+    g_recs.clear();
+    F.on_thread_check = replace;
+    const auto result = send(owner, 100, R"({"key":"old","position":[1,2,3],"text":"Old","surfaces":2})");
+    CHECK(!F.on_thread_check && result.outcome == KILN_GATE_REFUSED && has(result.reason, "world"));
+    CHECK(g_recs.size() == 1 && g_recs[0].receipt == R"({"committed":false,"affected":0,"queued":0,"refused":0,"delivery":"notReady"})");
+    auto mark = base_spec("old", "Old");
+    KilnMarkerResult r{};
+    r.size = sizeof r;
+    F.on_thread_check = replace;
+    CHECK_EQ(F.markers->send(owner, 100, &mark, &r), KILN_OK);
+    CHECK(!F.on_thread_check && !r.committed && r.status == KILN_MARKER_NOT_READY && has(r.reason, "world"));
+    CHECK(g_recs.size() == 2 && (g_recs.back().flags & KILN_GATE_ACTION_NOTED));
+    CHECK_EQ(F.markers->send(owner, 100, &mark, &r), KILN_OK);
+    CHECK(r.committed && r.affected == 1 && g_recs.size() == 3);
+    CHECK_EQ(F.markers->release_owner(owner), KILN_OK);
+    kmk_test::end("gate.send_across_server_worlds");
 }
 
 void recipient_identity() {
@@ -861,5 +932,7 @@ int main() {
     recipient_identity();
     set_across_client_worlds();
     replace_server_world();
+    replace_client_world();
+    send_across_server_worlds();
     return kmk_test::finish("gate_test");
 }

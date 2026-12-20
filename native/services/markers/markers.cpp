@@ -165,26 +165,31 @@ void dispatch(uint32_t role, std::vector<kmk::Note>* extra = nullptr) {
     });
 }
 
+void end_marker_world(const KilnWorldEvent& stop) {
+    // End anchors before their storage is reused. The link and surfaces
+    // need the old epoch, and callbacks must see the store closed.
+    kmk::anchors_world(stop);
+    kmk::link_world(stop);
+    std::vector<kmk::Note> notes;
+    kmk::surfaces_world(stop, &notes);
+    g_store.world_stopping(stop.kind);
+    dispatch(stop.kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer, &notes);
+}
+
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (!e || (e->kind != KILN_WORLD_SERVER && e->kind != KILN_WORLD_CLIENT)) return;
-    const uint32_t role = e->kind == KILN_WORLD_CLIENT ? kmk::kRoleClient : kmk::kRoleServer;
     kmk::pins_world(*e);
     if (e->event == KILN_WORLD_STARTED) {
-        // A replacement server ends its old layers under the old store
-        // epoch. The client receiver needs the new epoch for its HELLO.
-        if (e->kind == KILN_WORLD_SERVER) kmk::link_world(*e);
+        // begin_world may replace a world without a STOPPING. Flush its
+        // picked map rows and final callbacks before accepting fresh keys.
+        uint64_t previous = 0;
+        g_store.world_epoch(e->kind, &previous);
+        if (previous) end_marker_world({sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, e->kind, 0, 0});
         g_store.world_started(e->kind);
         kmk::anchors_world(*e);
-        if (e->kind == KILN_WORLD_CLIENT) kmk::link_world(*e);
-    } else if (e->event == KILN_WORLD_STOPPING) {
-        // anchors end first (their storage can be reused), then the link and the surfaces; records end with their world and
-        // their last notes go out before the stop returns, on this (stopping) thread
-        kmk::anchors_world(*e);
         kmk::link_world(*e);
-        std::vector<kmk::Note> notes;
-        kmk::surfaces_world(*e, &notes);
-        g_store.world_stopping(e->kind);
-        dispatch(role, &notes);
+    } else if (e->event == KILN_WORLD_STOPPING) {
+        end_marker_world(*e);
     }
 }
 

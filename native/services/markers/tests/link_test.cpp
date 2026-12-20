@@ -1680,12 +1680,19 @@ void error_rule() {
     kmk_test::end("link.error_rule_and_world_stop");
 }
 
-void next_server_before_hello() {
+void next_server_before_hello(bool delayed = false) {
     kmk_test::begin();
     World w;
     auto& p = w.client();
-    w.net.join(&p, 0x81, 101);
+    auto& connection = w.net.join(&p, 0x81, 101);
+    std::vector<uint8_t> old_hello;
+    w.net.filter = [&](bool to_client, Conn&, uint32_t message, const auto& bytes) {
+        if (!to_client && message == wire::kHello) old_hello = bytes;
+        return 1;
+    };
     w.net.settle();
+    w.net.filter = nullptr;
+    CHECK(!old_hello.empty());
     Spec old("old"), fresh("fresh");
     CHECK_EQ(w.send(101, old).queued, 1u);
     w.net.settle();
@@ -1700,11 +1707,84 @@ void next_server_before_hello() {
     w.srv.store.world_started(KILN_WORLD_SERVER);
     auto r = w.send(101, fresh);
     CHECK(r.committed && r.affected == 1 && r.refused == 1 && !r.queued);
+    // A delayed duplicate from before the server restart must not claim
+    // the new world's targeted row ahead of the current client's HELLO.
+    if (delayed) {
+        w.net.deliver(false, connection, wire::kHello, old_hello);
+        w.net.step();
+    }
     p.store.world_started(KILN_WORLD_CLIENT);
     p.receiver->world_started();
     w.net.settle();
     CHECK(p.received().size() == 1 && p.row("fresh") && !p.row("old"));
-    kmk_test::end("link.next_server_before_hello");
+    Spec current("current");
+    CHECK_EQ(w.send(101, current).queued, 1u);
+    // The same stale HELLO after the current handshake cannot rotate the
+    // client backwards and discard its private layer or sent count either.
+    w.net.deliver(false, connection, wire::kHello, old_hello);
+    w.net.settle();
+    CHECK_EQ(w.srv.server->sent_count(101), 1u);
+    CHECK(p.received().size() == 2 && p.row("fresh") && p.row("current"));
+    kmk_test::end(delayed ? "link.late_hello_before_handshake" : "link.next_server_before_hello");
+}
+
+void hello_retry_after_server_stop() {
+    kmk_test::begin();
+    for (const bool linked : {false, true}) {
+        World w;
+        auto& p = w.client();
+        w.net.join(&p, 0x81, 101);
+        if (!linked) w.net.filter = [](bool to_client, Conn&, uint32_t, const auto&) { return to_client ? 0 : 1; };
+        w.net.step(10);
+        const auto old = p.receiver->info();
+        CHECK((old.phase == Receiver::Phase::Linked) == linked);
+        Server::LinkInfo info;
+        CHECK(w.srv.server->link_info(0x81, &info) && info.welcomed && (info.acked != 0) == linked);
+        w.srv.server->world_stopping();
+        w.srv.store.world_stopping(KILN_WORLD_SERVER);
+        w.srv.store.world_started(KILN_WORLD_SERVER);
+        w.srv.server->world_started();
+        Spec fresh("fresh");
+        CHECK(w.send(101, fresh).committed);
+        // Lost WELCOME retries with the same nonce. A formerly linked
+        // client reopens with a fresh one after its 10 s lease expires.
+        w.net.filter = nullptr;
+        w.net.settle(linked ? 240 : 40);
+        CHECK(p.row("fresh") && (p.receiver->info().nonce != old.nonce) == linked);
+        CHECK(w.srv.server->link_info(0x81, &info) && info.acked);
+    }
+    kmk_test::end("link.hello_retry_after_server_stop");
+}
+
+void server_turnover_during_map_delete() {
+    kmk_test::begin();
+    World w;
+    auto& p = w.client();
+    auto& connection = w.net.join(&p, 0x81, 101);
+    std::vector<uint8_t> old_welcome;
+    w.net.filter = [&](bool to_client, Conn&, uint32_t message, const auto& bytes) {
+        if (to_client && message == wire::kWelcome) old_welcome = bytes;
+        return !to_client && message == wire::kAck ? 0 : 1;
+    };
+    Spec old("old", "Old", KILN_MARKER_MAP, kCamp);
+    CHECK(w.send(101, old).committed);
+    w.net.step(5);
+    CHECK(!old_welcome.empty() && p.row("old") && p.row("old")->wire_id == 1);
+    CHECK(player_removes(p, "old", 101));
+    w.srv.server->world_stopping();
+    w.srv.store.world_stopping(KILN_WORLD_SERVER);
+    w.srv.store.world_started(KILN_WORLD_SERVER);
+    w.srv.server->world_started();
+    Spec fresh("fresh", "New", KILN_MARKER_MAP, kCamp);
+    CHECK(w.send(101, fresh).committed);
+    w.net.filter = nullptr;
+    p.sw.world = false;  // a capability change sends HELLO before lease expiry
+    w.net.settle();
+    CHECK(p.row("fresh") && p.row("fresh")->wire_id == 1 && !p.row("old"));
+    w.net.deliver(true, connection, wire::kWelcome, old_welcome);
+    w.net.step();
+    CHECK(p.row("fresh") && p.count(1, KILN_MARKER_ADDED) == 2);
+    kmk_test::end("link.server_turnover_during_map_delete");
 }
 
 void client_world_stop() {  // M12: a client leaving its world: one CLEARED per namespace; a new world starts empty
@@ -2221,6 +2301,9 @@ int main(int argc, char** argv) {
     player_delete_refused_at_the_limits();
     client_world_stop();
     next_server_before_hello();
+    next_server_before_hello(true);
+    hello_retry_after_server_stop();
+    server_turnover_during_map_delete();
     bridge_rules();
     hello_backs_off();
     return kmk_test::finish("link_test");

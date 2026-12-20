@@ -329,8 +329,8 @@ void Server::stop_locked() {
     follow_refs_.clear();
     for (auto& l : links_) {
         l->hello = false;
-        // The old targets ended above. A send before the new world's
-        // first HELLO must not be dropped against the old client epoch.
+        // There is no active client world for target cleanup until the
+        // first new HELLO. Keep the confirmed tuple for duplicate detection.
         l->world_epoch = 0;
         l->view.clear();
         reset_data(*l);
@@ -355,8 +355,10 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
     reset(r);
     if (!spec || spec->size < offsetof(KilnMarkerSpec, text_style)) return bad_arg(r, "spec.size is smaller than KilnMarkerSpec v1");
     if (!available_.load()) return off(r, "markers.send");
-    // A Gate call already has its binding. Capture a direct call's before
-    // checking the thread, resolving a lease or looking up an icon.
+    // The binding and connection can outlive the server world. Capture
+    // its epoch along with the publisher before thread and lease checks.
+    uint64_t epoch = 0;
+    store_.world_epoch(KILN_WORLD_SERVER, &epoch);
     if (!publisher_generation) store_.publisher(owner, nullptr, &publisher_generation);
     if (env_.on_server_thread && !env_.on_server_thread()) {
         std::snprintf(r->reason, sizeof r->reason, "send runs on the server's tick thread");
@@ -411,6 +413,9 @@ KilnResult Server::send(KilnOwner owner, KilnEntity recipient, const KilnMarkerS
     if (!store_.publisher(owner, &ns, &generation) || generation != publisher_generation)
         return refuse(r, KILN_MARKER_NOT_READY, "NotReady: the marker publisher was released during send");
     if (!live_) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: there is no server world");
+    uint64_t current = 0;
+    store_.world_epoch(KILN_WORLD_SERVER, &current);
+    if (!epoch || epoch != current) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: the server world changed during send");
     Link* to = nullptr;
     if (recipient) {
         to = target(recipient);
@@ -1041,6 +1046,12 @@ void Server::on_hello(Link& l, const wire::Header& h, const wire::Hello& m, uint
     if (!live_) return;  // no server world: the client asks again
     if (!m.client_world_epoch) return bad(l, now, "HELLO without a client world epoch");
     const bool same_tuple = l.hello && l.nonce == h.client_nonce && l.world_epoch == m.client_world_epoch;
+    // Don't roll a connection back or let an old HELLO claim a new
+    // server's private markers before the current client says HELLO.
+    // Only an ACK confirms an epoch: a lost WELCOME can cause a legitimate
+    // retry, and a malformed HELLO alone must not lock out the real client.
+    if (m.client_world_epoch < l.confirmed_epoch) return;
+    if (!same_tuple && l.confirmed_epoch && h.client_nonce == l.confirmed_nonce) return;
     if (!same_tuple) {
         if (l.world_epoch && l.world_epoch != m.client_world_epoch) {
             drop_targets(l, KILN_MARKER_PEER_LEFT);  // another client world: its per-player markers were for the last one
@@ -1133,6 +1144,8 @@ void Server::on_ack(Link& l, const wire::Ack& m, uint64_t now) {
         return;  // older than the flight: ignored, never a newer baseline
     }
     l.acked = done;
+    l.confirmed_epoch = l.world_epoch;
+    l.confirmed_nonce = l.nonce;
     switch (m.status) {
         case wire::kAckAccepted: break;
         case wire::kAckFull:

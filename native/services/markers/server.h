@@ -154,6 +154,10 @@ private:
         bool hello = false;
         wire::Token nonce{};
         uint64_t world_epoch = 0;
+        // A HELLO has no server epoch. Keep the last client tuple that
+        // actually answered a transaction, for this connection only.
+        wire::Token confirmed_nonce{};
+        uint64_t confirmed_epoch = 0;
         uint32_t caps = 0, client_body = 0;
         uint16_t max_records = 0;
         wire::Digest exe{}, digest{};
