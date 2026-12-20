@@ -109,7 +109,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Texts { get; init; } -> IReadOnlyDictionary<string, (string Name, string Description, string? PerLevel)>?` — language ("en", "de", "*") -> (name, description, perLevel).
 - `To { get; init; } -> IReadOnlyList<string>` — Nodes this one leads to, written like the entries of `GameNodeDefinition.From`.
 - `TooltipValues { get; init; } -> IReadOnlyList<(double PerLevel, GameNodeTooltipFormat Format)>?` `0.2.63` — One entry per `%k`, in order, in each translated description or per-level line that uses them.
-- `Type { get; init; } -> string?` — "PassiveSkill" (default: the like node's), "Attribute" or "ActiveSkill".
+- `Type { get; init; } -> string?` — "PassiveSkill" (default: the like node's), "Attribute", "ActiveSkill", or "Root" (kiln#355, since 0.2.0-dev.33.19)...
 - `UnlocksAbility { get; init; } -> Guid?` — The Ability_* item the node unlocks (its activeSkillUnlockRef).
 
 ## GameNodeEdit `0.2.56` — An edit of one node of the game's own skill tree, in place (kiln#236).
@@ -139,7 +139,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `SetAttribute(AttributeId attribute, double amount) -> GameNodeEdit` — The node raises `attribute` by `amount`: its `AttributeId.Guid` (the game's GUID, or a stand-in with the same id)...
 - `SetAttribute(Guid attribute, double amount) -> GameNodeEdit` — The node raises `attribute` (its GUID, the attribute's AttributeReference) by `amount`.
 - `Texts { get; set; } -> IReadOnlyDictionary<string, (string Name, string Description, string? PerLevel)>?` — language ("en", "de", "*") -> (name, description, perLevel): the node's own texts on the SKILLS page.
-- `Type { get; set; } -> string?` — "PassiveSkill", "Attribute" or "ActiveSkill" (never "Root": the game never stores a root in a character's list).
+- `Type { get; set; } -> string?` — "PassiveSkill", "Attribute" or "ActiveSkill" (never "Root": the game never stores a root in a character's list, and...
 - `UnlocksAbility { get; set; } -> Guid?` — The Ability_* item the node unlocks; `Guid.Empty`: none.
 
 ## GameNodeEditInfo `0.2.56` — An edit of a game node as kiln.skills holds it.
