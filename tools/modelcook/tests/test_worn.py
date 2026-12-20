@@ -5,6 +5,8 @@
 """
 import base64
 import json
+import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -353,6 +355,35 @@ class Recipe(MC.Base):
         self.assertTrue(recipe.needs_cook(path, doc), "a look's change is a new cook")
         _, empty = recipe.looks_recipe(Path(self.tmp.name) / "nothing")
         self.assertEqual(recipe.own_steps(recipe.load(Path(self.tmp.name) / "nothing" / "assets" / "cook.json", empty)), [], "no blocks, no steps")
+
+    def test_looks_of_a_mod_named_by_a_relative_folder(self):
+        """`modelcook.py looks .` in the mod's folder, or `looks <folder>` from the folder above it, writes what the full path writes: the
+        looks' recipe is then a relative path (modelcook.py cmd_looks, recipe.looks_recipe)."""
+        p, _ = self.run_worn("rel-looks", [], {"wornLooks": {"hat": {"model": "models/hat.gltf", "attach": "Head", "materials": {"*": "steel"}}}})
+        p.unlink()  # the mod has no recipe of its own: its looks make one
+        root = p.parent.parent.resolve()  # as the system spells it, so a path made from the current folder is the same text
+        self.addCleanup(os.chdir, os.getcwd())
+
+        def cook(folder, mod_dir):
+            shutil.rmtree(root / "assets" / "cooked", ignore_errors=True)
+            (root / "assets" / "assets.json").unlink(missing_ok=True)
+            os.chdir(folder)
+            try:
+                path, doc = recipe.looks_recipe(mod_dir)
+                with mock.patch.object(steps, "game_target", lambda k, t, g: target_with()), mock.patch.object(steps, "slot_joints", lambda k, t, g: {"Head": 2}), mock.patch.object(steps, "global_scale_of", lambda k, t, g: 1.0):
+                    self.assertTrue(recipe.run(path, self.kfc, TYPES, update_manifest=True, given=doc)["ok"])
+                self.assertFalse(recipe.needs_cook(path, doc))
+            finally:
+                os.chdir(root.parent)  # Windows deletes no folder a process stands in
+            return {f.relative_to(root).as_posix(): f.read_bytes() for f in root.rglob("*") if f.is_file()}
+
+        files = cook(root.parent, root)
+        self.assertIn(f"assets/cooked/{recipe.LOOKS_REPORT}", files)
+        for folder, mod_dir in ((root, Path(".")), (root.parent, Path(root.name))):
+            with self.subTest(mod_dir=str(mod_dir)):
+                again = cook(folder, mod_dir)
+                self.assertEqual(sorted(again), sorted(files))
+                self.assertEqual([f for f in files if again[f] != files[f]], [])
 
     def test_armor_looks_are_found(self):
         with tempfile.TemporaryDirectory() as td:
