@@ -361,8 +361,15 @@ others; restoring assignments after a restart ([../modding/unit-tests.md](../mod
 engine's walk through the game's Roam, the interrupt pass, arrival only where the server has him, teleports, unloads,
 moving places, job settles once). Managed: `managed/tests/Kiln.Blocks.Tests/RoutineTravelTests.cs` (the same canonical
 text as native's, places that follow, stations with workers at once, reservations, the effect once across replays of
-the event, an interruption, a lost stop event and a restart, the leash). The arrival in a real world (a villager
-walking to a place, another floor, the game's way home) needs the lab scenario in the 1.0 report.
+the event, an interruption, a lost stop event and a restart, the leash). The arrival in a real world needs the lab
+test `mods/tests/routines-travel-test`, which has not run yet: on a dedicated test server its own lab bot player stands
+near two villagers, so the game runs their state machines itself (no decision is asked for). Run 1 walks a villager to a
+place that follows the bot and checks the server's position at each `Completed`, then moves the bot, sends a manual
+`GoTo` and resumes, asks for a point 4 m up (refused, never completed), teleports him mid-walk (`Teleported` or
+`HomeReturn`), takes the bot away (`TargetGone`), runs two workers at one two-spot station (each effect once, both at
+work at once) and leaves an effect under way. Its driver, `lab_driver.py`, restarts the server, and run 2 sees that
+effect called once more with its id and `Replay` set. Lines `routines-travel-test: PASS ...`,
+`RUN<n> DONE pass=<p> fail=<f>`; the driver's header has the `tools/run lab` command.
 
 **Lab test.** `mods/tests/routines-test` runs on a dedicated test server in two boots of one world: run 1 assigns,
 decides, keeps a villager awake at 23:30 without the game's check running, checks the sleep check runs once in a
