@@ -16,7 +16,7 @@ function clearStop(id: string) {
 }
 import * as api from "../api/commands";
 import type { GameInstall, LaunchMode, StartTimeline } from "../api/commands";
-import { invalidateGame, qk, useActiveProfile, useGame, useGameSel, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline } from "../api/hooks";
+import { invalidateGame, qk, useActiveProfile, useGame, useGameSel, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline, type RuntimeChange } from "../api/hooks";
 import { runTask, toast } from "../ui";
 import { bootSnapshotBeforeOnce, cookBeforePlay, cookingNotice } from "./cook";
 import { notifyLibraryChanged } from "./libraryChanged";
@@ -384,14 +384,19 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
 /** (dev.29) After a switch back from a test build, the game's Kiln is the beta's and this launcher ships an older one
  *  (InstallState.switchBack): a start with Kiln (not vanilla) installs the launcher's own first, through the ordinary
  *  install (its receipt, its backup, its refusals: a running game, Steam updating, a folder that is not Kiln's). When it
- *  cannot, the start goes on with the Kiln the game has and says why. Resolves true when it installed. */
+ *  cannot, the start goes on with the Kiln the game has and says why. That Kiln may have to be downloaded first: it is
+ *  the game's runtime change while it runs, so the Deck shows it as well, with its Cancel, which starts the game with the
+ *  Kiln it has. Resolves true when it installed. */
 export async function switchBackFirst(gameId: string, req: api.LaunchRequest): Promise<boolean> {
   if (req.mode === "vanilla") return false;
   const back = await api.gameStatus(gameId).then((s) => s.runtime.switchBack ?? null).catch(() => null);
   if (!back) return false;
   if (!(await confirmRollbackVoxelSafety(gameId, back.to))) throw canceledStart();
+  const { put, clear } = useRuntimeChanges.getState();
+  const change: RuntimeChange = { what: t("shell.runtimeChange.rollbackTo", { version: back.to }), version: back.to, taskId: null, state: "running", error: null, at: Date.now() };
+  put(gameId, change);
   try {
-    const r = await runTask<api.InstallResult>(() => api.runtimeInstall(gameId, back.to, {}), {
+    const r = await runTask<api.InstallResult>(async () => { const taskId = await api.runtimeInstall(gameId, back.to, {}); put(gameId, { ...change, taskId }); return taskId; }, {
       done: t("shell.play.kilnInstalled", { version: back.to }), detail: () => t("shell.play.switchBackDetail", { from: back.from }), quiet: true,
     });
     notifyInstall(r);
@@ -399,8 +404,12 @@ export async function switchBackFirst(gameId: string, req: api.LaunchRequest): P
   } catch (e) {
     // a DLL Windows refused (an antivirus, inbox 92): its plain words before the raw error
     const err = api.toKilnError(e), blocked = blockedLine(err, undefined);
-    toast.error(blocked ? { ...err, message: `${blocked} ${err.message}` } : e, t("shell.play.switchBackFailed", { to: back.to, from: back.from }));
+    const title = t("shell.play.switchBackFailed", { to: back.to, from: back.from });
+    if (err.code === "canceled") toast.info(title); // the player's own Cancel: what it means for this start, not an error
+    else toast.error(blocked ? { ...err, message: `${blocked} ${err.message}` } : e, title);
     return false;
+  } finally {
+    clear(gameId); // how it ended is said in its notice, and the start goes on
   }
 }
 
@@ -408,9 +417,10 @@ export async function switchBackFirst(gameId: string, req: api.LaunchRequest): P
  *  (ResolvePreview.runtimeParts: the admin part, Kiln.Admin, for Kilnwarden on a game client that hosts its world) go in
  *  first, through the ordinary install of the game's own Kiln version with InstallOptions.add (its receipt, backup and
  *  refusals; a hand copy of the part's own mod is backed up and replaced, a player's own mod in its folder refuses).
- *  The install reads only the runtime zip already in the launcher's data folder (no download, offline as well). The
- *  player sees it: a notice while it runs, one when it is done. When it cannot be done, the start stops and says why
- *  (a game started without the part would run the mods that need it half set up). Resolves true when it installed. */
+ *  The install reads the runtime zip in the launcher's data folder; it downloads one only when that zip is gone and this
+ *  launcher's own runtime is the game's version. The player sees it: a notice while it runs, one when it is done. When it
+ *  cannot be done, the start stops and says why (a game started without the part would run the mods that need it half set
+ *  up). Resolves true when it installed. */
 export async function partsFirst(gameId: string, req: api.LaunchRequest): Promise<boolean> {
   if (req.mode !== "profile" && req.mode !== "once") return false;
   const s = await api.gameStatus(gameId).catch(() => null);

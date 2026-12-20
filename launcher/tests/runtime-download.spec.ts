@@ -16,7 +16,7 @@ const hasKiln = (page: Page) => page.evaluate(async () => {
   const g = (await api.gameList()).find((x) => x.kind === "client")!;
   return (await api.runtimeStatus(g.id)).installed;
 });
-const errors = (page: Page) => page.locator('.k-toast[data-kind="error"]');
+const errors = (page: Page) => page.locator('.k-toast[data-kind="err"]');
 
 async function open(page: Page, query: string, route = "/") {
   await page.goto(`/?${query}#${route}`);
@@ -96,8 +96,54 @@ test("after a launcher update whose download failed: nothing goes in by itself, 
   expect(await mock(page, "installs")).toEqual([BUNDLE]);
 });
 
+const BETA = "0.2.1-dev+20261115.b3e7a11";
+const launches = (page: Page) => mock(page, "calls").then((c) => (c as string[]).filter((x) => x === "launch_play").length);
+/** Back from a test build: the game has the beta's Kiln, and the release's is not downloaded. Play puts it in first. */
+async function switchedBack(page: Page, hold: object = DOWNLOAD) {
+  await mock(page, "setSwitchBack", BETA, BUNDLE);
+  await mock(page, "holdTasks", "runtime_install", hold);
+}
+const STARTS_WITH_BETA = `Kiln ${BUNDLE} could not be installed: the game starts with Kiln ${BETA} from the beta`;
+
+test("Play after a switch back: the download shows, and Cancel starts the game with the Kiln it has", async ({ page }) => {
+  await open(page, "runtime=download");
+  await switchedBack(page);
+  await page.getByRole("button", { name: /^Play / }).first().click();
+  const tray = page.getByRole("button", { name: /^Tasks: Install Kiln 0\.2\.0-dev/ });
+  await tray.click();
+  expect(await launches(page)).toBe(0);
+  await page.getByRole("button", { name: "Cancel Install Kiln 0.2.0-dev" }).click();
+  await expect.poll(() => launches(page)).toBe(1);
+  await expect(page.locator(".k-toast", { hasText: STARTS_WITH_BETA })).toBeVisible();
+  await expect(errors(page)).toHaveCount(0); // the player's own Cancel
+  // nothing of it stays as a failure, or holds the next change
+  expect(await mock(page, "installs")).toEqual([BUNDLE]);
+  await expect(page.getByText("Update to " + BUNDLE + " failed")).toHaveCount(0);
+});
+
+test("Play after a switch back whose download fails: the game starts with the Kiln it has, and says so", async ({ page }) => {
+  await open(page, "runtime=download");
+  await switchedBack(page, { ...DOWNLOAD, fail: "No connection to frostdev.io or GitHub." });
+  await page.getByRole("button", { name: /^Play / }).first().click();
+  await mock(page, "openGate", "download");
+  await expect.poll(() => launches(page)).toBe(1);
+  await expect(errors(page).filter({ hasText: STARTS_WITH_BETA })).toContainText("No connection to frostdev.io or GitHub.");
+});
+
 test.describe("Deck", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
+  test("Play after a switch back shows the download, and the Kiln screen's Cancel starts the game with the Kiln it has", async ({ page }) => {
+    await page.goto("/?runtime=download&deck=steamdeck#/deck");
+    await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
+    await switchedBack(page);
+    await page.locator('[data-deck-id="mouth"]').click();
+    await expect(page.getByTestId("deck-kiln-state")).toContainText("Downloading Kiln 0.2.0-dev: 78 MB of 78 MB");
+    expect(await launches(page)).toBe(0);
+    await page.evaluate(() => { location.hash = "#/deck/kiln"; });
+    await page.locator('[data-deck-id="cancel-download"]').click();
+    await expect.poll(() => launches(page)).toBe(1);
+  });
+
   test("the install says its size and progress, and the Kiln screen cancels the download", async ({ page }) => {
     await page.goto("/?mock=fresh&runtime=download&deck=steamdeck#/");
     await mock(page, "holdTasks", "runtime_install", DOWNLOAD);
