@@ -157,15 +157,29 @@ public sealed class PlayerRulesRegistryTests : IDisposable
     }
 
     [Fact]
-    public void ARefusedPresetWarnsOncePerFailureAndSkipsEditsForAllPresets()
+    public void ARefusedPresetWarnsOncePerFailureAndSkipsEditsForAllPresets() =>
+        global::Kiln.Rules.Tests.CreativePauseTests.InIsolation(typeof(RefusalScenario), "diggers");
+
+    // KilnHarness installs its backend for the lifetime of the assembly, including its tick-thread policy.
+    private static class RefusalScenario
     {
-        using var kiln = new KilnHarness();
-        File.WriteAllText(Path.Combine(_dir, "diggers.json"), """{"digRadius":2}""");
+        public static void Run(string name)
+        {
+            using var kiln = new KilnHarness();
+            using var presets = new PlayerRulesRegistryTests();
+            presets.CheckRefusal(kiln, name);
+        }
+    }
+
+    private void CheckRefusal(KilnHarness kiln, string name)
+    {
+        var file = Path.Combine(_dir, name + ".json");
+        File.WriteAllText(file, """{"digRadius":2}""");
         File.WriteAllText(Path.Combine(_dir, "builders.json"), """{"buildCost":1}""");
-        const string reason = "server:diggers: kiln:playerRules has no field \"digRadius\"";
+        var reason = $"server:{name}: kiln:playerRules has no field \"digRadius\"";
         _fake.Refusal = reason;
         _fake.Entries["server:builders"] = new JsonObject { ["buildCost"] = 0.5 };
-        Assert.Equal(2, RulesApi.Preset("diggers")!.DigRadius);
+        Assert.Equal(2, RulesApi.Preset(name)!.DigRadius);
         Assert.Equal(1, RulesApi.Preset("builders")!.BuildCost);
         Assert.Equal(2, _fake.Publications);
         var warning = Assert.Single(kiln.FindLogs(reason));
@@ -174,7 +188,7 @@ public sealed class PlayerRulesRegistryTests : IDisposable
 
         _fake.Refusal = null;
         Assert.Equal(0.5, RulesApi.Preset("builders")!.BuildCost);
-        File.WriteAllText(Path.Combine(_dir, "diggers.json"), """{"digRadius":3}""");
+        File.WriteAllText(file, """{"digRadius":3}""");
         _fake.Refusal = reason;
         Assert.Equal(1, RulesApi.Preset("builders")!.BuildCost);
         Assert.Equal(2, kiln.FindLogs(reason).Count);
