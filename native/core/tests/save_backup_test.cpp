@@ -23,8 +23,8 @@
 //     be read counts as mod content, as does one of an older Kiln that did not note placed things; the second such start after the loss leaves the copy from before it alone;
 //   - run_world (one loaded world, for Kiln.Content): that world only, only the save the game loaded, before and after; one
 //     the game's save overtook or a full disk cut short is thrown away, with the reason;
-//   - the new-version copies' "keep" never removes one of these, and these keep their own newest ten per world; a loss is
-//     "done" only in a copy made for a loss, kept like the first of its kind;
+//   - the new-version copies' "keep" never removes one of these, and these keep their own newest ten per world, besides its
+//     first copy, its first for each mod's loss and its first Kiln could not judge; a loss is "done" only in a copy made for it;
 //   - nothing in the save folders changes.
 //   native/core/tests/test-save-backup.sh
 #include <algorithm>
@@ -1200,6 +1200,59 @@ static void test_a_loss_has_a_copy_of_its_own() {
     CHECK(again.outcome == Outcome::Done && again.folder == loss.folder);
 }
 
+// A second mod missing at a later start (or a start without mods, then one mod) has things that no earlier copy has: the first
+// copy of each loss stays, by mod, and a mod that comes and goes at every start after it does not push it out. A loss is "done"
+// only in a copy made for it: one made for another mod's loss may not be kept.
+static void test_each_mod_keeps_the_first_copy_of_its_loss() {
+    for (const bool idle_first : {false, true}) {
+        reset_hooks();
+        Log log;
+        Modded m = modded_fixture(idle_first ? "two-losses-idle" : "two-losses", &log);
+        const std::string tag = idle_first ? "idle first: " : "two mods: ";
+        const auto bytes = [](uint32_t i) { return world_bytes(kWorldA, 60 + i, 0, i == 1 || i == 2 ? "A with the things of loss " + std::to_string(i) : "A"); };
+        std::vector<fs::path> made;
+        for (uint32_t i = 0; i < 15; ++i) {
+            put(m.remote / "world0.ksd", bytes(i));
+            record(m.data / "worlds", kWorldA, 60 + i, 0, kItems, nullptr);
+            g_now += 3600;
+            Result r;
+            if (i == 1 && idle_first) {
+                r = run_idle(m.env, "no-mods", "x");
+            } else {
+                WorldCopy a;
+                a.world = kWorldA, a.revision = 60 + i, a.file = m.remote / "world0.ksd";
+                // 0: the copy once after the update; 1: amod's things go (or a start without mods); 2: bmod's; then bmod comes
+                // and goes (its id in any case)
+                if (i == 1) a.missing = {"amod:chest"};
+                if (i >= 2) a.missing = {i == 2 ? "BMod:bench" : "bmod:bench", "bmod:lamp"};
+                r = run_world(m.env, a);
+            }
+            CHECK_MSG(r.outcome == Outcome::Made, tag + std::to_string(i) + "\n" + log.all());
+            made.push_back(r.folder);
+        }
+        for (const uint32_t i : {0u, 1u, 2u})
+            CHECK_MSG(fs::exists(made[i] / "backup.json") && read(made[i] / "steam-111" / "world0.ksd") == bytes(i), tag + "copy " + std::to_string(i) + " was pruned");
+        CHECK(!fs::exists(made[3]) && !fs::exists(made[4]));
+        CHECK_MSG(backups_in(m.env.root).size() == 3 + 10, std::to_string(backups_in(m.env.root).size()));
+    }
+    // amod is missing, the game closes before a save, and the next start misses bmod: the same save, but a loss of its own
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("two-losses-one-save", &log);
+    WorldCopy a;
+    a.world = kWorldA, a.revision = 40, a.unix_s = 1000, a.file = m.remote / "world0.ksd", a.missing = {"amod:chest"};
+    const Result of_a = run_world(m.env, a);
+    CHECK(of_a.outcome == Outcome::Made);
+    g_now += 60;
+    a.missing = {"bmod:bench"};
+    const Result of_b = run_world(m.env, a);
+    CHECK_MSG(of_b.outcome == Outcome::Made && of_b.folder != of_a.folder, std::string(outcome_name(of_b.outcome)) + "\n" + log.all());
+    g_now += 60;
+    a.missing = {"BMOD:lamp"};  // bmod again, another of its things, the same save: its copy (a mod's id in any case)
+    const Result again = run_world(m.env, a);
+    CHECK_MSG(again.outcome == Outcome::Done && again.folder == of_b.folder, outcome_name(again.outcome));
+}
+
 int main() {
     g_free_bytes_hook = &fake_free;
     g_now_hook = &fake_now;
@@ -1230,6 +1283,7 @@ int main() {
     test_the_first_unknown_and_the_first_loss_both_stay();
     test_a_world_kiln_could_not_judge_is_copied_only_with_things_from_mods();
     test_a_loss_has_a_copy_of_its_own();
+    test_each_mod_keeps_the_first_copy_of_its_loss();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

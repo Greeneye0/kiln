@@ -392,18 +392,6 @@ std::vector<Listed> listed_backups(const fs::path& root) {
 
 // Made by run_idle or run_world: the copy before a world was loaded without the mod content it was saved with.
 bool missing_content_kind(const json& manifest) { return manifest.contains("missingContent") && manifest["missingContent"].is_object(); }
-bool made_for_a_loss(const json& manifest);
-
-// The backups that keep a world's file for a copy about to be made, newest first (copied_before: then it is "done"). Only
-// copies of this kind: a new-version backup goes with the newest `keep` of its own (prune), so after as many game versions
-// nothing would be left of what the mod took, though kiln.log named that backup as its copy. For a loss, only a copy made for a
-// loss: prune_missing keeps the world's first of those for good, and one Kiln could not judge (or the copy once after an
-// update) only while it is among the newest ten, which would leave the loss without its first copy.
-std::vector<Listed> keeping_copies(const fs::path& root, bool loss) {
-    std::vector<Listed> all = listed_backups(root);
-    std::erase_if(all, [&](const Listed& b) { return !missing_content_kind(b.manifest) || (loss && !made_for_a_loss(b.manifest)); });
-    return all;
-}
 
 void remove_backup(const Listed& b, std::string* failed) {
     std::error_code ec;
@@ -455,20 +443,63 @@ bool could_not_judge(const json& manifest) {
     return mc.contains("unknown") && mc["unknown"].is_boolean() && mc["unknown"].get<bool>();
 }
 
+// The mods of "mod:name" labels (Kiln.Content's missingContent.missing; "?": a thing of no known mod), lower case.
+std::set<std::string> mods_of(const std::vector<std::string>& labels) {
+    std::set<std::string> mods;
+    for (const std::string& label : labels) {
+        std::string mod = label.substr(0, label.find(':'));
+        std::transform(mod.begin(), mod.end(), mod.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        mods.insert(mod);
+    }
+    return mods;
+}
+
+// What a copy made for a loss was made for: "*" for a start without mods (every mod's things), else the mods its
+// missingContent.missing names. Empty: no copy for a loss (the copy once after an update, one Kiln could not judge).
+std::set<std::string> lost_in(const json& manifest) {
+    if (!made_for_a_loss(manifest)) return {};
+    if (manifest.contains("withoutMods")) return {"*"};
+    std::vector<std::string> labels;
+    for (const json& m : manifest["missingContent"]["missing"])
+        if (m.is_string()) labels.push_back(m.get<std::string>());
+    std::set<std::string> mods = mods_of(labels);
+    if (mods.empty()) mods.insert("?");
+    return mods;
+}
+
+// The backups that keep a world's file for a copy about to be made, newest first (copied_before: then it is "done"). Only
+// copies of this kind: a new-version backup goes with the newest `keep` of its own (prune), so after as many game versions
+// nothing would be left of what the mod took, though kiln.log named that backup as its copy. For a loss (`lost`: lost_in's
+// values), only a copy made for the same loss: prune_missing keeps the first copy of each for good, and a copy made for
+// another one (or Kiln could not judge, or the copy once after an update) may go with the newest ten, which would leave this
+// loss without a first copy of its own.
+std::vector<Listed> keeping_copies(const fs::path& root, const std::set<std::string>& lost) {
+    std::vector<Listed> all = listed_backups(root);
+    std::erase_if(all, [&](const Listed& b) {
+        if (!missing_content_kind(b.manifest)) return true;
+        const std::set<std::string> made_for = lost_in(b.manifest);
+        return !std::includes(made_for.begin(), made_for.end(), lost.begin(), lost.end());
+    });
+    return all;
+}
+
 // Keeps the newest kKeepPerWorld copies of each world made before mod content went missing: a copy goes only when every
-// world in it has that many newer ones. The first copy of a world, the first made for a loss of it and the first made because
-// Kiln could not judge it always stay, each kind on its own (one never takes the other's place): a loss that repeats (a mod
-// that is there at one start and not at the next) makes a copy at every start without it, a world Kiln cannot judge is copied
-// at every start after a save, and only the first of them still has what the first such start took. Every other backup stays.
+// world in it has that many newer ones. The first copy of a world, its first made for a loss of each mod (lost_in: "*" for
+// a start without mods) and its first made because Kiln could not judge it always stay, each on its own (one never takes
+// another's place): a loss that repeats (a mod that is there at one start and not at the next) makes a copy at every start
+// without it, a world Kiln cannot judge is copied at every start after a save, and only the first of them still has what the
+// first such start took; a second mod missing later has things in no copy before its own. Every other backup stays.
 std::string prune_missing(const Env& env, const std::string& made) {
     const std::vector<Listed> all = listed_backups(env.root);  // newest first
-    std::map<std::string, std::string> first, first_loss, first_unknown;
+    std::map<std::string, std::string> first, first_unknown;
+    std::map<std::pair<std::string, std::string>, std::string> first_loss;  // (world, mod)
     for (const Listed& b : all) {
         if (!missing_content_kind(b.manifest)) continue;
-        const bool loss = made_for_a_loss(b.manifest), unknown = could_not_judge(b.manifest);
+        const std::set<std::string> lost = lost_in(b.manifest);
+        const bool unknown = could_not_judge(b.manifest);
         for (const std::string& w : copied_worlds(b.manifest)) {
             first[w] = b.id;
-            if (loss) first_loss[w] = b.id;
+            for (const std::string& mod : lost) first_loss[{w, mod}] = b.id;
             if (unknown) first_unknown[w] = b.id;
         }
     }
@@ -476,9 +507,10 @@ std::string prune_missing(const Env& env, const std::string& made) {
     std::string failed;
     for (const Listed& b : all) {
         if (!missing_content_kind(b.manifest)) continue;
-        const std::set<std::string> worlds = copied_worlds(b.manifest);
+        const std::set<std::string> worlds = copied_worlds(b.manifest), lost = lost_in(b.manifest);
         const bool kept_first = std::any_of(worlds.begin(), worlds.end(), [&](const std::string& w) {
-            return first[w] == b.id || first_loss[w] == b.id || first_unknown[w] == b.id;
+            return first[w] == b.id || first_unknown[w] == b.id ||
+                   std::any_of(lost.begin(), lost.end(), [&](const std::string& mod) { return first_loss[{w, mod}] == b.id; });
         });
         const bool spare = b.id != made && !kept_first && !worlds.empty() &&
                            std::all_of(worlds.begin(), worlds.end(), [&](const std::string& w) { return newer[w] >= kKeepPerWorld; });
@@ -846,7 +878,7 @@ Result run_idle_inner(const Env& env, const std::string& without_mods, const std
     }
     const std::string what = std::to_string(worlds.size()) + (worlds.size() == 1 ? " world was" : " worlds were") +
                              (sure ? " last saved with things from mods in it (" : " last saved with things from mods in it, or may have been (") + names + ")";
-    const std::vector<Listed> backups = keeping_copies(env.root, /*loss=*/true);  // a start without mods is a loss
+    const std::vector<Listed> backups = keeping_copies(env.root, {"*"});  // a start without mods loses every mod's things
     bool covered = true;
     for (const World& w : worlds) {
         const fs::path dir = copied_before(backups, w.file);
@@ -981,7 +1013,7 @@ Result run_world_inner(const Env& env, const WorldCopy& w) {
     if (lock.state() == FolderLock::State::Busy)
         return fail("the launcher is restoring a backup of these saves (it holds " + native8(env.root / ".lock") + ")");
     Result r;
-    if (const fs::path before = copied_before(keeping_copies(env.root, /*loss=*/!w.missing.empty()), at.file); !before.empty()) {
+    if (const fs::path before = copied_before(keeping_copies(env.root, mods_of(w.missing)), at.file); !before.empty()) {
         r.outcome = Outcome::Done;
         r.folder = before;
         say(env, Level::Info, name + " is already copied as the game loaded it in " + native8(before));
