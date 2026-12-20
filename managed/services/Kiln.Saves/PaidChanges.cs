@@ -294,8 +294,10 @@ public static class PaidChanges
         LiveItem? live = null;
         foreach (var c in changes.List)
         {
+            InstanceData.CarriedDecided(store, c.Info, target);
             live = store.Lookup(target, c.Info, create: true) ?? throw new ArgumentException($"{target} is stale: the item is gone, or its id belongs to another item now", nameof(target));
-            InstanceData.CarriedDecided(store, c.Info, target);  // a carried value of a player whose visit is being decided waits
+            if (c.Json is not null && InstanceStore.SlotOf(live, c.Info, create: false) is { } slot)
+                InstanceStore.CheckScope(slot, c.Info);  // same check as Set, before any cost is submitted
         }
         if (!InstanceStore.Kept(live!))
         {

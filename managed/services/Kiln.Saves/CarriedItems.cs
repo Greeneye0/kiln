@@ -5,6 +5,7 @@
 // through its carried pairs (CarriedNative.cs, native/services/items/carried_map.h). The world's record of them and its
 // staging with the save are CarriedStore.cs, the delivery to the player's Kiln (channel kiln:carried-items and the
 // companion file next to the character) CarriedSync.cs and CarriedCompanion.cs. docs/kiln/services/saves.md "Carried values".
+using System.Buffers;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -61,7 +62,7 @@ internal sealed class CarriedSnapshot
         var sorted = entries.ToList();
         sorted.Sort(CarriedEntry.Compare);
         Entries = sorted;
-        Id = CarriedCodec.IdOf(this);
+        (Id, Wire) = CarriedCodec.Freeze(this);
     }
 
     /// <summary>The character's id (the game's character GUID).</summary>
@@ -87,6 +88,8 @@ internal sealed class CarriedSnapshot
 
     public string Id { get; }
 
+    internal byte[] Wire { get; }
+
     /// <summary>True when <paramref name="witness"/> and <paramref name="entries"/> (sorted) are this snapshot's: a save
     /// that changed nothing carried makes no new revision.</summary>
     public bool Holds(ulong witness, IReadOnlyList<CarriedEntry> entries) =>
@@ -103,7 +106,9 @@ internal static class CarriedCodec
     /// the only way a snapshot reaches another world. The byte budget also bounds how many values a snapshot can hold.</summary>
     public const int MaxBytes = 16 * 1024 * 1024;
 
-    public const int MaxAncestry = 32, MaxName = 200, MaxIndex = 4096;
+    public const int MaxAncestry = 32, MaxName = 200;
+    // The converter reads one list shared by main and backpack, plus 16 worn optionals.
+    private const int Worn = 16, Listed = (int)StorageNative.CarriedMaxPairs - Worn;
 
     /// <summary>A value may nest as deep as the store lets it (System.Text.Json's 64), under the snapshot's own 4 levels.</summary>
     public const int MaxDepth = 64 + 8;
@@ -153,15 +158,30 @@ internal static class CarriedCodec
         };
     }
 
-    internal static string IdOf(CarriedSnapshot s) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Body(s).ToJsonString())));
-
-    public static byte[] Encode(CarriedSnapshot s)
+    // Hash the canonical body including its closing brace, then append the id in the same writer.
+    // Keep these immutable bytes through staging, publication and retries. Encoding again reparses every value.
+    internal static (string Id, byte[] Wire) Freeze(CarriedSnapshot s)
     {
-        var o = Body(s);
-        o["id"] = s.Id;
-        return Encoding.UTF8.GetBytes(o.ToJsonString());
+        var buffer = new ArrayBufferWriter<byte>();
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartObject();
+        foreach (var (key, value) in Body(s))
+        {
+            writer.WritePropertyName(key);
+            value!.WriteTo(writer);
+        }
+        writer.Flush();
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(buffer.WrittenSpan);
+        hash.AppendData("}"u8);
+        var id = Convert.ToHexStringLower(hash.GetHashAndReset());
+        writer.WriteString("id", id);
+        writer.WriteEndObject();
+        writer.Flush();
+        return (id, buffer.WrittenSpan.ToArray());
     }
+
+    public static byte[] Encode(CarriedSnapshot s) => s.Wire;
 
     /// <summary>Reads a snapshot. Null with <paramref name="why"/> when the bytes are not one: over a budget, damaged (the id
     /// does not match the contents), unsorted or of another character. <paramref name="unknown"/>: another schema, kept
@@ -195,6 +215,7 @@ internal static class CarriedCodec
             var generation = o["generation"]?.GetValue<ulong>() ?? throw new FormatException("no generation");
             var revision = o["revision"]?.GetValue<ulong>() ?? throw new FormatException("no revision");
             if (revision == 0) return Fail("revision 0", out why);
+            if (revision == ulong.MaxValue) return Fail("no representable next revision", out why);
             var ancestry = (o["ancestry"] as JsonArray ?? throw new FormatException("no ancestry"))
                 .Select(a => Id(a?.GetValue<string>())).ToList();
             if (ancestry.Count > MaxAncestry) return Fail($"{ancestry.Count} ancestors, over {MaxAncestry}", out why);
@@ -202,15 +223,20 @@ internal static class CarriedCodec
             var witness = Word(o["witness"], "witness");
             var list = o["entries"] as JsonArray ?? throw new FormatException("no entries");
             var entries = new List<CarriedEntry>(list.Count);
+            uint main = 0, extra = 0;
             foreach (var n in list)
             {
                 if (n is not JsonObject e) throw new FormatException("an entry is not an object");
                 var place = PlaceOf(e["place"]?.GetValue<string>()) ?? throw new FormatException("an entry has no known place");
                 var index = e["index"]?.GetValue<uint>() ?? throw new FormatException("an entry has no index");
-                if (index >= MaxIndex || (place == CarriedPlace.Worn && index >= 16)) throw new FormatException($"index {index} is out of range");
+                if (index >= (place == CarriedPlace.Worn ? Worn : Listed)) throw new FormatException($"index {index} is out of range");
+                if (place == CarriedPlace.Main) main = Math.Max(main, index + 1);
+                if (place == CarriedPlace.Extra) extra = Math.Max(extra, index + 1);
+                if (main + extra > Listed) throw new FormatException("main and backpack positions exceed the character list");
                 var item = e["item"]?.GetValue<uint>() ?? throw new FormatException("an entry has no item");
                 var mod = Name(e["mod"], "mod");
                 if (mod.Contains(':')) throw new FormatException($"owner {mod} is Kiln's own: it never travels");
+                if (!CharacterSync.ValidModId(mod)) throw new FormatException("invalid mod id");
                 var key = Name(e["key"], "key");
                 var value = e["value"] ?? throw new FormatException($"{mod}:{key} has no value");
                 var json = value.ToJsonString();  // parsed already, so within MaxDepth
@@ -219,6 +245,9 @@ internal static class CarriedCodec
                 var entry = new CarriedEntry(place, index, item, Word(e["record"], "record"), mod, key, json);
                 if (entries.Count > 0 && CarriedEntry.Compare(entries[^1], entry) >= 0)
                     throw new FormatException($"the values are not sorted, or {entry} is there twice");
+                if (entries.Count > 0 && entries[^1] is var previous && previous.Place == place && previous.Index == index &&
+                    (previous.Item != item || previous.Record != entry.Record))
+                    throw new FormatException("inconsistent item records at one place");
                 entries.Add(entry);
             }
             var s = new CarriedSnapshot(ch, world, generation, revision, ancestry, witness, entries);
@@ -226,7 +255,7 @@ internal static class CarriedCodec
             if (!string.Equals(stated, s.Id, StringComparison.Ordinal)) return Fail("damaged: its id does not match its contents", out why);
             return s;
         }
-        catch (Exception e) when (e is FormatException or InvalidOperationException or JsonException or OverflowException)
+        catch (Exception e) when (e is FormatException or InvalidOperationException or JsonException or OverflowException or ArgumentException)
         {
             return Fail(e.Message, out why);
         }
@@ -379,6 +408,9 @@ internal readonly record struct CarriedPair(CarriedPlace Place, uint Index, bool
 internal sealed record CarriedMap(bool Join, bool Complete, uint Reason, ulong JoinId, ulong Seq, ulong Witness, ulong Account, Guid Character,
     uint Player, IReadOnlyList<CarriedPair> Pairs)
 {
+    public ulong Tag { get; init; }
+    public uint Slot { get; init; }
+
     internal static string ReasonText(uint reason) => reason switch
     {
         1 => "a conversion failed, or its record could not be read",
@@ -437,6 +469,7 @@ internal static class CarriedPairing
             left.AddRange(snapshot.Entries.Select(e => (e, all)));
             return (attach, left);
         }
+        var doubled = join.Pairs.Where(p => p.Entity != 0).GroupBy(p => p.Entity).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         var at = new Dictionary<(CarriedPlace, uint), CarriedPair>();
         var twice = new HashSet<(CarriedPlace, uint)>();
         foreach (var p in join.Pairs)
@@ -448,19 +481,12 @@ internal static class CarriedPairing
                 : !at.TryGetValue(place, out var p) ? "the join built no item at its place"
                 : p.Ambiguous ? "its worn record equals another worn record: which item it went to is not known"
                 : p.Entity == 0 ? "the join built no item entity for its record"
+                : doubled.Contains(p.Entity) ? "its item entity was built for two places"
                 : p.Item != e.Item ? $"the record at its place is item {p.Item}, not {e.Item}"
                 : p.Record != e.Record ? "the record at its place is not the saved one (another level, perks, gem, dye, wear or count)"
                 : null;
             if (why is null) attach.Add(new CarriedAttach(at[place].Entity, e));
             else left.Add((e, why));
-        }
-        // one item entity takes the values of one place only
-        var doubled = attach.GroupBy(a => a.Entity).Where(g => g.Select(a => (a.Entry.Place, a.Entry.Index)).Distinct().Count() > 1)
-            .Select(g => g.Key).ToHashSet();
-        if (doubled.Count > 0)
-        {
-            left.AddRange(attach.Where(a => doubled.Contains(a.Entity)).Select(a => (a.Entry, "its item entity was built for two places")));
-            attach.RemoveAll(a => doubled.Contains(a.Entity));
         }
         return (attach, left);
     }

@@ -323,4 +323,38 @@ public sealed class CarriedItemsTests
             Assert.Contains(why, Assert.Single(left).Why);
         }
     }
+
+    [Fact]
+    public void CarriedReviewRejectInvalidOwnersAndInconsistentPlaces()
+    {
+        var a = E(CarriedPlace.Main, 0, "{}");
+        foreach (var other in new[] { a with { Mod = "other/mod" }, a with { Key = "different", Item = 99 }, a with { Key = "different", Record = 11 } })
+        {
+            var s = Snap(new CarriedLedger(), W1, a, other);
+            Assert.Null(CarriedCodec.Decode(CarriedCodec.Encode(s), Hero, out _, out _));
+        }
+    }
+
+    [Fact]
+    public void CarriedReviewDuplicateEntityEvenWhenOnlyOnePlaceCarriesAValue()
+    {
+        var join = JoinMap(W1, P(CarriedPlace.Main, 0, 11), P(CarriedPlace.Main, 1, 11));
+        var s = Snap(new CarriedLedger(), W1, E(CarriedPlace.Main, 0, "{}"));
+        Assert.Empty(CarriedPairing.Attach(join, s).Attach);
+    }
+
+    [Fact]
+    public void CarriedReviewPhysicalPositionsShareOneListAndWireIdsKeepTheOriginalCanonicalForm()
+    {
+        var a = E(CarriedPlace.Main, 247, """{"value":"a+b"}""");
+        var b = E(CarriedPlace.Extra, 0, "{}");
+        var impossible = Snap(new CarriedLedger(), W1, a, b);
+        Assert.Null(CarriedCodec.Decode(CarriedCodec.Encode(impossible), Hero, out _, out _));
+        var edge = Snap(new CarriedLedger(), W1, a with { Index = 246 }, b);
+        var wire = CarriedCodec.Encode(edge);
+        var body = JsonNode.Parse(wire)!.AsObject();
+        body.Remove("id");
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(body.ToJsonString()))), edge.Id);
+        Assert.Equal(edge.Id, CarriedCodec.Decode(wire, Hero, out _, out _)!.Id);
+    }
 }

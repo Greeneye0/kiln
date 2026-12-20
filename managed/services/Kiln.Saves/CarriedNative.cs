@@ -50,7 +50,7 @@ internal static unsafe class CarriedNative
         for (var i = 0; i < list.Length; i++)
         {
             var q = pairs[i];
-            if (q.Place is < StorageNative.PlaceWorn or > StorageNative.PlaceExtra)
+            if (q.Size != (uint)sizeof(StorageNative.CarriedPair) || q.Place is < StorageNative.PlaceWorn or > StorageNative.PlaceExtra)
             {
                 why = $"pair {i} has no known place ({q.Place})";
                 return null;
@@ -65,7 +65,7 @@ internal static unsafe class CarriedNative
         }
         why = "";
         return new CarriedMap(kind == StorageNative.CarriedJoin, (map.Flags & StorageNative.MapComplete) != 0 && (map.Flags & StorageNative.MapRefused) == 0,
-            map.Reason, map.Join, map.Seq, map.Witness, map.Account, new Guid(new ReadOnlySpan<byte>(map.Character, 16)), map.Player, list);
+            map.Reason, map.Join, map.Seq, map.Witness, map.Account, new Guid(new ReadOnlySpan<byte>(map.Character, 16)), map.Player, list) { Tag = map.Tag, Slot = map.Slot };
     }
 
     /// <summary>Why the table has no carried_map row (null: it has one).</summary>

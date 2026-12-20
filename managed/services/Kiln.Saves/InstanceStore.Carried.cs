@@ -10,24 +10,29 @@ namespace Kiln;
 
 internal sealed partial class InstanceStore
 {
-    /// <summary>The carried values of item entity <paramref name="entity"/> (one of the capture's <paramref name="pairs"/>),
-    /// serialized now as the save's staging does, in canonical JSON. A leave save's item already gone from the player is
-    /// read where the store keeps it while that is decided. None when the store has no item of that id, or it is another
-    /// item type than the pair's record (the id was reused).</summary>
-    internal List<(string Mod, string Key, string Json)> CarriedValuesOf(uint entity, IReadOnlyList<CarriedPair> pairs,
-        Dictionary<string, JsonSerializerOptions> json)
+    /// <summary>Only the slots actually frozen for this generation and the stamped item in this character's visit.
+    /// A stale or unreadable value never becomes a deletion in a complete snapshot.</summary>
+    internal List<(string Mod, string Key, string Json)> CarriedValuesOf(uint entity, CarriedMap map,
+        CarriedSync.Visit visit, Dictionary<InstanceSlot, string> frozen)
     {
         var list = new List<(string, string, string)>();
         var live = _live.GetValueOrDefault(entity) ?? _pending.LastOrDefault(p => p.Item.Ref.Entity.Id.Value == entity)?.Item;
         if (live is null) return list;
-        var item = pairs.FirstOrDefault(p => p.Entity == entity).Item;
-        if (live.Ref.Item.Value != item && live.Fields.Item.Value != item) return list;
+        var item = map.Pairs.First(p => p.Entity == entity).Item;
+        if (live.Ref.Item.Value != item || live.Fields.Item.Value != item || !live.Ref.Entity.HasSerial ||
+            live.Holder.Character != visit.Key || live.Place.Holder != visit.Entity || live.Holder.Visit != visit.Stamp ||
+            live.Place.FlatSlot >= PlayerStorageStore.BandBase || (!live.Fresh && !visit.Closed))
+            throw new InvalidDataException($"item {entity} no longer matches this character's captured inventory");
         foreach (var (mod, keys) in live.Values.ByMod)
             foreach (var (key, slot) in keys)
             {
                 if (!slot.Carried || slot.Session) continue;
-                if (Serialize(slot, json.GetValueOrDefault(mod), mod, key, live.RecordId, force: true) is not { } text) continue;
-                list.Add((mod, key, JsonNode.Parse(text)?.ToJsonString() ?? "null"));
+                if (mod.Contains(':') || !CharacterSync.ValidModId(mod) || !frozen.TryGetValue(slot, out var text) || text == "null")
+                    throw new InvalidDataException($"item {entity}: {mod}:{key} could not be frozen for travel");
+                var json = JsonNode.Parse(text)?.ToJsonString() ?? throw new InvalidDataException($"item {entity}: {mod}:{key} is null");
+                if (System.Text.Encoding.UTF8.GetByteCount(json) > MaxValueBytes)
+                    throw new InvalidDataException($"item {entity}: {mod}:{key} exceeds the carried value size");
+                list.Add((mod, key, json));
             }
         return list;
     }
@@ -35,17 +40,8 @@ internal sealed partial class InstanceStore
     /// <summary>Whether the store's join pass has run over <paramref name="character"/>'s records for its entity
     /// <paramref name="player"/>: a carried projection applies after it, never before (a later whole-record attach would
     /// find the item taken). True when the store follows no player inventories at all.</summary>
-    internal bool JoinMatched(CharacterKey character, EntityId player) =>
-        !TrackPlayerInventories || (EntryOfCharacter(character, create: false) is { } e && e.Bound == player && e.Matched);
-
-    /// <summary>The live key declared as <paramref name="mod"/>:<paramref name="key"/> now (null: the mod is not loaded or
-    /// did not declare it).</summary>
-    internal InstanceKeyInfo? Declared(string mod, string key)
-    {
-        foreach (var (context, map) in _keys)
-            if (context.Alive && context.Info.Id == mod && map.TryGetValue(key, out var info)) return info;
-        return null;
-    }
+    internal bool JoinMatched(CharacterKey character, EntityId player, ulong visit) =>
+        !TrackPlayerInventories || (EntryOfCharacter(character, create: false) is { } e && e.Bound == player && e.BoundVisit == visit && e.Matched);
 
     /// <summary>Puts a travelled value on a proven live item (<paramref name="json"/> null: removes the item's carried value
     /// of that key). Null when done, else why it was left: a World value of the same key is on the item, or the key is
@@ -81,7 +77,7 @@ internal sealed partial class InstanceStore
     /// is declared here as another Persist or for other item types, or a World value of the key is on the item.</summary>
     internal string? CarriedPutRefusal(ItemInstanceRef item, string mod, string key, string? json)
     {
-        if (json is not null && Declared(mod, key) is { } info)
+        if (json is not null && KeyOf(mod, key) is { } info)
         {
             if (info.Persist != Persist.Carried) return $"{mod}:{key} is declared Persist.{info.Persist} here: the travelled value is kept, not read as it";
             if (info.Items is { } allowed && !allowed.Contains(item.Item)) return $"{mod}:{key} is not for item {item.Item} here";
@@ -102,9 +98,9 @@ internal sealed partial class InstanceStore
         var groups = entries.GroupBy(e => (e.Place, e.Index, e.Item)).ToList();
         foreach (var (mod, adding) in groups.SelectMany(g => g.Select(e => e.Mod).Distinct()).GroupBy(m => m).Select(g => (g.Key, g.Count())))
         {
-            var have = h.Records.Count(r => r.Values.ByMod.TryGetValue(mod, out var k) && k.Count > 0);
+            var have = h.Records.Count(r => IsKeptOffer(r) && r.Values.ByMod.TryGetValue(mod, out var k) && k.Count > 0);
             if (have + adding <= MaxRecordsPerHolderPerMod) continue;
-            why = $"{h.Describe} holds {have} waiting or set-aside record(s) of {mod}; {adding} more would pass the {MaxRecordsPerHolderPerMod} a holder keeps " +
+            why = $"{h.Describe} holds {have} kept carried record(s) of {mod}; {adding} more would pass the {MaxRecordsPerHolderPerMod} a holder keeps " +
                   "per mod: the offer is not kept";
             return null;
         }
@@ -129,6 +125,33 @@ internal sealed partial class InstanceStore
         return ids;
     }
 
+    // Kept records have no game slot and a Kiln-written reason. Even if the offer index is unreadable, they
+    // must never become ordinary claimable records or displace the holder's own records.
+    internal static bool IsKeptOffer(SavedRecord r) =>
+        r.Aside && r.Slot == -1 && r.Reason.StartsWith("carried offer ", StringComparison.Ordinal);
+
+    internal void NotifyKept(CharacterKey character, IReadOnlyList<string> records)
+    {
+        if (records.Count == 0 || !Events.HasSubscribers<InstanceDataParkedEvent>() ||
+            EntryOfCharacter(character, create: false) is not { } h) return;
+        var ids = records.ToHashSet(StringComparer.Ordinal);
+        BeginPass();
+        try
+        {
+            foreach (var r in h.Records.Where(r => ids.Contains(r.Id)))
+                Parked(h, r, InstanceParkReason.NoCandidate);
+        }
+        finally { EndPass(); }
+    }
+
+    internal bool KeptIndexed(CharacterKey character, IReadOnlyList<CarriedParked> offers)
+    {
+        if (EntryOfCharacter(character, create: false) is not { } h) return true;
+        foreach (var r in h.Records)
+            if (IsKeptOffer(r) && !offers.Any(p => p.Records.Contains(r.Id, StringComparer.OrdinalIgnoreCase))) return false;
+        return true;
+    }
+
     /// <summary>Whether <paramref name="character"/>'s holder has record <paramref name="id"/> now.</summary>
     internal bool HasRecord(CharacterKey character, string id) =>
         EntryOfCharacter(character, create: false)?.Records.Any(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase)) == true;
@@ -136,6 +159,8 @@ internal sealed partial class InstanceStore
     /// <summary>The kept carried offer a record of <paramref name="h"/> holds values of (null: an ordinary record).</summary>
     private CarriedParked? CarriedOfferOf(HolderEntry h, SavedRecord r) =>
         h.Key.Kind == HolderKind.Player && !h.Key.Character.IsNone ? _owner.Carried.OfferOfRecord(h.Key.Character, r.Id) : null;
+
+    private readonly HashSet<SavedRecord> _claiming = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>Why the values of a kept carried offer's record cannot go onto <paramref name="live"/> (null: they can). They
     /// came from a player's machine, so a claim is an import: this world must take carried data (importProgress), the item
@@ -154,24 +179,38 @@ internal sealed partial class InstanceStore
         if (live.Holder.Kind != HolderKind.Player || live.Holder.Character != character)
             return $"kept carried values of character {character} go only onto an item in that character's inventory";
         if (CarriedSync.PendingReason(live.Place.Holder, this) is { } pending) return pending;
-        if (CharacterSync.ProgressGate(live.Place.Holder, character, out var vetoed) == CharacterSync.Progress.Vetoed)
+        if (CarriedSync.VisitOf(live.Place.Holder) is not { Decided: true, Imports: true, TimedOut: false, ServerHeld: false } visit ||
+            visit.Key != character || visit.Join is not { Complete: true } || !CarriedSync.Current(visit))
+            return "no current visit with a confirmed character and import decision";
+        if (CharacterSync.ProgressGate(live.Place.Holder, character, out var vetoed) != CharacterSync.Progress.Open)
             return $"a mod refused this visit's progress import ({vetoed}): no carried values are taken in it";
         foreach (var (mod, keys) in parts)
         {
             if (mod.Contains(':')) return $"owner {mod} is Kiln's own: it never travels";
             foreach (var key in keys.Keys)
-                if (Declared(mod, key) is { } info)
+                if (KeyOf(mod, key) is { } info)
                 {
                     if (info.Persist != Persist.Carried) return $"{mod}:{key} is declared Persist.{info.Persist} here: the kept value is not read as it";
                     if (info.Items is { } allowed && !allowed.Contains(live.Ref.Item)) return $"{mod}:{key} is not for item {ItemText(live.Ref.Item)} here";
                 }
         }
+        if (live.Holder.Visit != visit.Stamp || World?.Read(live.Ref) is not { } target ||
+            target.Place.Holder != visit.Entity || target.Fields.Item != r.Fields.Item || target.Place.FlatSlot >= PlayerStorageStore.BandBase)
+            return "the item is no longer in this visit's inventory";
         if (!Events.HasSubscribers<CarriedItemsImportingEvent>()) return null;
         var candidates = parts.SelectMany(p => p.Value.Select(k => new CarriedCandidate(live.Ref, p.Key, k.Key, k.Value.Json ?? "null"))).ToList();
         var ev = new CarriedItemsImportingEvent(character, live.Place.Holder, $"Carried item data of character {character.Text}", DisplayNameSource.Derived,
             offer.Revision, _owner.Carried.RecordOf(character).Ledger.LastRevision, candidates);
-        Events.Post(ev);
-        return ev.Canceled ? $"a mod refused the claim: {ev.Reason}" : null;
+        if (!_claiming.Add(r)) return "this record already has a claim in progress";
+        try { Events.Post(ev); }
+        finally { _claiming.Remove(r); }
+        if (ev.Canceled) return $"a mod refused the claim: {ev.Reason}";
+        if (!CarriedSync.Current(visit) || !IsParked(h, r, null) || LiveOf(live.Ref) != live ||
+            World?.Read(live.Ref) is not { } now || now.Place.Holder != visit.Entity || now.Fields.Item != r.Fields.Item || now.Place.FlatSlot >= PlayerStorageStore.BandBase ||
+            parts.Any(p => !r.Values.ByMod.TryGetValue(p.Key, out var keys) || !ReferenceEquals(keys, p.Value) ||
+                (live.Values.ByMod.TryGetValue(p.Key, out var existing) && p.Value.Keys.Any(existing.ContainsKey))))
+            return "the visit, record or destination changed during the claim";
+        return null;
     }
 
     /// <summary>The carried (mod, key) pairs on a live item now.</summary>

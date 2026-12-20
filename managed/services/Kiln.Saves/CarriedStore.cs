@@ -106,16 +106,15 @@ internal sealed class CarriedStore(WorldStore owner)
     /// <summary>The carried pairs of the captures of the save being staged, by character: the map, or null with why.</summary>
     private readonly Dictionary<CharacterKey, (uint Generation, CarriedMap? Map, string Why)> _captured = [];
 
-    private readonly Dictionary<uint, Dictionary<CharacterKey, CarriedSnapshot>> _pending = [];
-    private readonly Dictionary<CharacterKey, CarriedSnapshot> _committed = [];
-    private readonly Dictionary<uint, SaveWriter.StageJob> _stages = [];
+    private readonly Dictionary<uint, Dictionary<CharacterKey, (Guid Visit, CarriedSnapshot Snapshot)>> _pending = [];
+    private readonly Dictionary<uint, (SaveWriter.StageJob Job, ulong Sequence)> _stages = [];
     private readonly ConcurrentQueue<(uint Generation, bool Success, SaveWriter.StageJob Job)> _outcomes = new();
 
     /// <summary>Generations whose world file the game wrote before their staging was on disk: published when it lands.</summary>
     private readonly HashSet<uint> _worldWritten = [];
 
     /// <summary>Called on the tick thread when a character's snapshot became publishable (both writes done).</summary>
-    internal Action<CharacterKey, CarriedSnapshot>? Published;
+    internal Action<CharacterKey, Guid, CarriedSnapshot>? Published;
 
     internal string? Failure { get; private set; }
 
@@ -124,7 +123,6 @@ internal sealed class CarriedStore(WorldStore owner)
         _records.Clear();
         _captured.Clear();
         _pending.Clear();
-        _committed.Clear();
         _stages.Clear();
         _worldWritten.Clear();
         while (_outcomes.TryDequeue(out _)) { }
@@ -153,13 +151,18 @@ internal sealed class CarriedStore(WorldStore owner)
     {
         if (JsonNode.Parse(json) is not JsonObject o) throw new FormatException("not a JSON object");
         if (o["format"]?.GetValue<int>() is not Format) throw new FormatException($"format {o["format"]?.ToJsonString() ?? "none"}");
+        if (!Guid.TryParse(o["character"]?.GetValue<string>(), out var id) || id != character.Id)
+            throw new FormatException("the record is for another character");
         r.Ledger = CarriedLedger.Read(o["ledger"] as JsonObject ?? throw new FormatException("no ledger"));
         if (o["snapshot"]?.GetValue<string>() is { } text)
         {
             r.Last = CarriedCodec.Decode(Encoding.UTF8.GetBytes(text), character.Id, out var why, out _)
                      ?? throw new FormatException("its last snapshot: " + why);
-            if (r.Last.Id != r.Ledger.LastId) throw new FormatException("its last snapshot is not the ledger's");
+            if (r.Last.Id != r.Ledger.LastId || r.Last.Revision != r.Ledger.LastRevision ||
+                !r.Last.Ancestry.SequenceEqual(r.Ledger.LastAncestry))
+                throw new FormatException("its last snapshot is not the ledger's");
         }
+        else if (r.Ledger.LastId is not null) throw new FormatException("its last snapshot is missing");
         foreach (var p in o["parked"] as JsonArray ?? [])
             r.Parked.Add(CarriedParked.Read(p as JsonObject ?? throw new FormatException("a parked offer is not an object")));
         r.Degraded = o["degraded"]?.GetValue<string>();
@@ -196,7 +199,7 @@ internal sealed class CarriedStore(WorldStore owner)
     /// <summary>The captures-done staging of <paramref name="generation"/>: each captured character's carried values, read
     /// now from the same settled InstanceStore state the staging writes, become that character's snapshot in this
     /// generation. Tick thread, inside WorldStore.Stage before the bundles are serialized.</summary>
-    internal void Stage(uint generation, Dictionary<string, JsonSerializerOptions> json)
+    internal void Stage(uint generation, Dictionary<InstanceSlot, string> frozen)
     {
         // offers kept since the last staging are in this one: they are on disk once this generation is published
         foreach (var r in _records.Values)
@@ -210,13 +213,13 @@ internal sealed class CarriedStore(WorldStore owner)
             if (gen != generation) continue;
             _captured.Remove(character);
             if (ServerCharacters.Enabled) continue;  // server-held characters keep their values here: nothing travels
-            if (CarriedSync.Unsettled(character) is { } unsettled)
+            if (CarriedSync.ForCapture(character, map) is not { } visit)
             {
                 // its items' values are not this visit's yet (a save right after a join): the last good snapshot stays
-                SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: no snapshot at generation {generation}: {unsettled}");
+                SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: no snapshot at generation {generation}: no matching decided visit");
                 continue;
             }
-            try { StageCharacter(generation, character, map, why, json); }
+            try { StageCharacter(generation, character, map, why, visit, frozen); }
             catch (Exception e) when (e is FormatException or InvalidDataException or InvalidOperationException or JsonException or ArgumentException)
             {
                 // one character never stops the world's save: its last good snapshot stays
@@ -226,7 +229,7 @@ internal sealed class CarriedStore(WorldStore owner)
         foreach (var older in _captured.Where(c => c.Value.Generation < generation).Select(c => c.Key).ToArray()) _captured.Remove(older);
     }
 
-    private void StageCharacter(uint generation, CharacterKey character, CarriedMap? map, string why, Dictionary<string, JsonSerializerOptions> json)
+    private void StageCharacter(uint generation, CharacterKey character, CarriedMap? map, string why, CarriedSync.Visit visit, Dictionary<InstanceSlot, string> frozen)
     {
         var r = RecordOf(character);
         if (r.Unreadable is not null) return;
@@ -235,8 +238,14 @@ internal sealed class CarriedStore(WorldStore owner)
             Degrade(character, $"generation {generation}: no carried pairs ({why})");
             return;
         }
+        if (!OffersIntact(character, r))
+        {
+            Failure = $"generation {generation}: a kept offer of character {character} and its records do not agree";
+            SavesRuntime.Log(LogLevel.Warn, $"carried: {Failure}; nothing is published");
+            return;
+        }
         var instances = owner.Instances;
-        var entries = CarriedPairing.Export(map, entity => instances.CarriedValuesOf(entity, map.Pairs, json), out var refused);
+        var entries = CarriedPairing.Export(map, entity => instances.CarriedValuesOf(entity, map, visit, frozen), out var refused);
         if (entries is null)
         {
             Degrade(character, $"generation {generation}: {refused}");
@@ -253,16 +262,20 @@ internal sealed class CarriedStore(WorldStore owner)
                                "message kiln.net carries: they stay on this world's items");
             return;
         }
-        if (!ReferenceEquals(snapshot, r.Last))
+        var changed = !ReferenceEquals(snapshot, r.Last);
+        if (changed)
         {
             r.Ledger.Take(snapshot);
             r.Last = snapshot;
         }
-        r.Degraded = null;
-        r.ChangedHere = null;  // the new snapshot holds this world's own changes
-        Write(character, r);
+        if (changed || r.Degraded is not null || r.ChangedHere is not null)
+        {
+            r.Degraded = null;
+            r.ChangedHere = null;  // the new snapshot holds this world's own changes
+            Write(character, r);
+        }
         if (!_pending.TryGetValue(generation, out var pending)) _pending[generation] = pending = [];
-        pending[character] = snapshot;
+        pending[character] = (visit.Token, snapshot);
         foreach (var old in _pending.Keys.OrderByDescending(g => g).Skip(4).ToArray()) _pending.Remove(old);
     }
 
@@ -278,17 +291,25 @@ internal sealed class CarriedStore(WorldStore owner)
         SavesRuntime.Log(LogLevel.Warn, $"carried: {Failure}; its last good snapshot stays, the next save tries again");
     }
 
-    internal void Track(SaveWriter.StageJob job)
+    // A replacement staging supersedes all evidence from a previous capture of this same revision.
+    internal void BeginStage(uint generation)
+    {
+        _pending.Remove(generation);
+        _stages.Remove(generation);
+        _worldWritten.Remove(generation);
+    }
+
+    internal void Track(SaveWriter.StageJob job, ulong sequence)
     {
         if (!_pending.ContainsKey(job.Gen)) return;
-        _stages[job.Gen] = job;
+        _stages[job.Gen] = (job, sequence);
         var before = job.Finished;
         job.Finished = success =>
         {
             before?.Invoke(success);
             _outcomes.Enqueue((job.Gen, success, job));
         };
-        foreach (var older in _stages.Keys.OrderByDescending(x => x).Skip(4).ToArray()) _stages.Remove(older);
+        foreach (var older in _stages.Keys.Where(g => !_pending.ContainsKey(g)).ToArray()) BeginStage(older);
     }
 
     /// <summary>The writer's outcomes, on the tick thread: a staging that landed after its world write publishes now.</summary>
@@ -297,11 +318,10 @@ internal sealed class CarriedStore(WorldStore owner)
         while (_outcomes.TryDequeue(out var o))
         {
             if (o.Job.Epoch != owner.Session) continue;  // another world session's job: nothing of this world
-            if (!_stages.TryGetValue(o.Generation, out var newest) || !ReferenceEquals(newest, o.Job)) continue;
+            if (!_stages.TryGetValue(o.Generation, out var newest) || !ReferenceEquals(newest.Job, o.Job)) continue;
             if (!o.Success)
             {
-                _worldWritten.Remove(o.Generation);
-                _pending.Remove(o.Generation);
+                BeginStage(o.Generation);
                 Failure = $"generation {o.Generation}: its carried records could not be written";
                 SavesRuntime.Log(LogLevel.Warn, $"carried: {Failure}; the last published snapshots stay");
                 continue;
@@ -312,20 +332,20 @@ internal sealed class CarriedStore(WorldStore owner)
 
     /// <summary>The game wrote the world file of <paramref name="generation"/> (WorldStore.Commit). Its snapshots are
     /// published now when their staging is on disk, else when it lands (PollWrites); never when it failed.</summary>
-    internal void Committed(uint generation)
+    internal void Committed(uint generation, ulong? sequence)
     {
         PollWrites();
         if (!_pending.ContainsKey(generation)) return;
-        if (_stages.TryGetValue(generation, out var stage) && Volatile.Read(ref stage.Written))
+        if (!_stages.TryGetValue(generation, out var stage) || (sequence.HasValue && (sequence == 0 || sequence != stage.Sequence)))
         {
-            Publish(generation);
+            BeginStage(generation);
+            Failure = $"generation {generation} was written without a matching staging of its carried records";
+            SavesRuntime.Log(LogLevel.Warn, $"carried: {Failure}; nothing of it is published");
             return;
         }
-        if (stage is null)
+        if (Volatile.Read(ref stage.Job.Written))
         {
-            _pending.Remove(generation);
-            Failure = $"generation {generation} was written without a tracked staging of its carried records";
-            SavesRuntime.Log(LogLevel.Warn, $"carried: {Failure}; nothing of it is published");
+            Publish(generation);
             return;
         }
         _worldWritten.Add(generation);  // the staging lands later: PollWrites publishes it then
@@ -334,23 +354,19 @@ internal sealed class CarriedStore(WorldStore owner)
     private void Publish(uint generation)
     {
         if (!_pending.Remove(generation, out var snapshots)) return;
-        foreach (var older in _pending.Keys.Where(g => g < generation).ToArray()) _pending.Remove(older);
+        foreach (var older in _stages.Keys.Where(g => g <= generation).ToArray()) BeginStage(older);
         _worldWritten.RemoveWhere(g => g <= generation);
         Failure = null;
         foreach (var r in _records.Values)
             if (!r.ParkedUnstaged && r.ParkedIn != 0 && r.ParkedIn <= generation)
                 r.ParkedIn = 0;  // its kept offers are on disk with this generation's world file
-        foreach (var (character, snapshot) in snapshots)
+        foreach (var (character, (visit, snapshot)) in snapshots)
         {
             // a visit took a newer snapshot after this staging: the next save publishes that one
             if (RecordOf(character).Last?.Id != snapshot.Id) continue;
-            _committed[character] = snapshot;
-            Published?.Invoke(character, snapshot);
+            Published?.Invoke(character, visit, snapshot);
         }
     }
-
-    /// <summary>The character's newest snapshot that is on disk with its world file (null: none this session).</summary>
-    internal CarriedSnapshot? Committed(CharacterKey character) => _committed.GetValueOrDefault(character);
 
     // ------------------------------------------------------------------------------------------------ visits ----
 
@@ -392,14 +408,23 @@ internal sealed class CarriedStore(WorldStore owner)
     /// character's holder, which nothing attaches by itself; bytes that do not read are kept as they came. The same bytes
     /// unresolved already: kept. Not kept, with why: over the account's bound or the holder's record cap (nothing kept is
     /// dropped for it), over the wire bound, or the character's record here is unreadable. Tick thread.</summary>
-    internal CarriedKept Park(CharacterKey character, byte[] bytes, IReadOnlyList<CarriedEntry>? entries, ulong revision, string reason, string source)
+    internal CarriedKept Park(CharacterKey character, byte[] bytes, IReadOnlyList<CarriedEntry>? entries, ulong revision, string reason, string source, bool partial = false)
     {
         var r = RecordOf(character);
         if (r.Unreadable is not null) return new CarriedKept(false, "this world's record of the character is unreadable: nothing more is kept in it", null);
         if (bytes.Length > CarriedCodec.MaxBytes)
             return new CarriedKept(false, $"the offer is {bytes.Length} bytes, over the {CarriedCodec.MaxBytes} kiln.net carries at most: not kept here", null);
-        // the values left over of a taken snapshot are another thing to keep than the whole snapshot
-        var hash = HashOf(bytes) + (entries is not null ? $"+{entries.Count}" : "");
+        // An empty removal can itself be disputed. Retain its exact bytes even though there is no item record.
+        if (entries is { Count: 0 }) entries = null;
+        // Two subsets of the same size can hold different keys. Preserve the earlier hash for a complete offer.
+        var hash = HashOf(bytes);
+        if (entries is not null)
+        {
+            hash += $"+{entries.Count}";
+            if (partial)
+                hash += "+" + HashOf(JsonSerializer.SerializeToUtf8Bytes(entries.Order(Comparer<CarriedEntry>.Create(CarriedEntry.Compare))
+                    .Select(e => new { e.Place, e.Index, e.Mod, e.Key })));
+        }
         if (r.Parked.FirstOrDefault(p => p.Hash == hash && Unresolved(character, p)) is { } already) return new CarriedKept(true, "kept already", already);
         var held = UnresolvedOf(character.Account);
         if (held >= MaxParked)
@@ -419,6 +444,7 @@ internal sealed class CarriedStore(WorldStore owner)
         Write(character, r);
         SavesRuntime.Log(LogLevel.Warn, $"carried: character {character}: {text} " +
                                         (entries is null ? $"({bytes.Length} bytes kept as they came)" : $"({entries.Count} value(s) in {records.Count} set-aside record(s))"));
+        owner.Instances.NotifyKept(character, records);
         return new CarriedKept(true, "", kept);
     }
 
@@ -426,13 +452,23 @@ internal sealed class CarriedStore(WorldStore owner)
     internal bool Unresolved(CharacterKey character, CarriedParked p) =>
         p.Opaque is not null || p.Records.Any(id => owner.Instances.HasRecord(character, id));
 
+    // Reuse the operator's character budget for first-time imports. Existing records, including old ones
+    // above a subsequently reduced limit, stay usable.
+    internal bool HasRoomForCharacter(CharacterKey character, int maximum) =>
+        owner.FindBundle(Scope(character)) is not null ||
+        owner.BundlesWithPrefix($"{Prefix}{character.Account:x16}.").Count() < maximum;
+
+    // The index and the set-aside values live in separate bundles. A missing bundle is not a resolution.
+    internal bool OffersIntact(CharacterKey character, Record record) =>
+        record.Parked.All(p => Unresolved(character, p)) && owner.Instances.KeptIndexed(character, record.Parked);
+
     /// <summary>The unresolved offers of an account's characters on this world.</summary>
     internal int UnresolvedOf(ulong account)
     {
         var prefix = $"{Prefix}{account:x16}.";
         var characters = owner.BundlesWithPrefix(prefix).Select(b => CharacterKey.TryParse(b.Scope[Prefix.Length..], out var c) ? c : default)
             .Concat(_records.Keys.Where(c => c.Account == account)).Where(c => !c.IsNone).Distinct();
-        return characters.Sum(c => RecordOf(c) is { Unreadable: null } r ? r.Parked.Count(p => Unresolved(c, p)) : 0);
+        return characters.Sum(c => RecordOf(c) is { Unreadable: null } r ? r.Parked.Count : MaxParked);
     }
 
     /// <summary>The kept offer <paramref name="id"/> and its character (null: none).</summary>
@@ -446,17 +482,11 @@ internal sealed class CarriedStore(WorldStore owner)
 
     /// <summary>A record of a kept offer was claimed or discarded: an offer that holds nothing any more is resolved (it goes
     /// with the next save). Tick thread.</summary>
-    internal void Resolved(CharacterKey character)
+    internal void Resolved(CharacterKey character, CarriedParked offer)
     {
         var r = RecordOf(character);
-        if (r.Unreadable is not null) return;
-        var done = r.Parked.Where(p => !Unresolved(character, p)).ToList();
-        if (done.Count == 0) return;
-        foreach (var p in done)
-        {
-            r.Parked.Remove(p);
-            SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: kept offer {p.Id} is resolved (its records were claimed or discarded)");
-        }
+        if (r.Unreadable is not null || Unresolved(character, offer) || !r.Parked.Remove(offer)) return;
+        SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: kept offer {offer.Id} is resolved (its records were claimed or discarded)");
         Write(character, r);
     }
 

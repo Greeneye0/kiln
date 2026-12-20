@@ -78,18 +78,20 @@ internal static class CarriedCompanion
         {
             if (!File.Exists(path)) return new Read(State.None, null, "");
             WorldStore.Io("read");
-            bytes = File.ReadAllBytes(path);
+            using var file = File.OpenRead(path);
+            if (file.Length > CarriedCodec.MaxBytes) return new Read(State.Damaged, null, $"{file.Length} bytes, over {CarriedCodec.MaxBytes}");
+            bytes = new byte[(int)file.Length];
+            file.ReadExactly(bytes);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return new Read(State.Damaged, null, e.Message);
         }
-        if (bytes.Length > CarriedCodec.MaxBytes) return new Read(State.Damaged, null, $"{bytes.Length} bytes, over {CarriedCodec.MaxBytes}");
         try
         {
             using var doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = CarriedCodec.MaxDepth });
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return new Read(State.Damaged, null, "not a JSON object");
-            var schema = doc.RootElement.TryGetProperty("schema", out var s) && s.TryGetInt32(out var n) ? n : 0;
+            var schema = doc.RootElement.TryGetProperty("schema", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out var n) ? n : 0;
             return schema == CarriedSnapshot.Schema ? new Read(State.Ok, bytes, "")
                 : schema > CarriedSnapshot.Schema ? new Read(State.Unknown, bytes, $"format {schema}, written by a newer Kiln")
                 : new Read(State.Damaged, null, $"format {schema}");

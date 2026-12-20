@@ -119,14 +119,14 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
             for (var i = 0; i < captures.Length; i++)
             {
                 var capture = c + i;
-                CarriedCaptured(capture, batch.Revision);  // before the release below takes the capture's carried pairs with it
+                CarriedCaptured(capture, batch.Revision, tag);  // before the release below takes the capture's carried pairs with it
                 if ((capture->Flags & (StorageNative.CaptureUnrestored | StorageNative.CaptureLocked | StorageNative.CaptureRefused)) != 0) continue;
                 if ((ulong)capture->FirstEntry + capture->EntryCount > (ulong)entries.Length) throw new InvalidDataException("capture entry range invalid");
                 var character = new CharacterKey(capture->Account, StorageNative.CharacterOf(capture->Character));
                 _frozen[(character, batch.Revision)] = Decode(capture, e, r, records.Length);
             }
         }
-        SavesRuntime.Store.Stage(batch.Revision, SaveReason.Unknown, late: false, snapshot: true, capturesDone: true);
+        SavesRuntime.Store.Stage(batch.Revision, SaveReason.Unknown, late: false, snapshot: true, capturesDone: true, captureSequence: batch.SavesSeq);
         // Taking the batch transfers retention to Saves. The queued job and the in-memory document retain the pair on a
         // disk failure. The existing native stage barrier holds the world write/publication until it finishes or times out.
         if (_table->ReleaseFrozen(0, tag) != StorageNative.Ok) SavesRuntime.Log(LogLevel.Warn, $"player-storage: batch {tag} was staged but not released");
@@ -135,13 +135,14 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
     /// <summary>Persist.Carried (CarriedStore.cs): the carried pairs of one capture of the batch, read while the batch is
     /// held. Nothing when kiln.items gives no carried pairs at all (the row says why); a refusal of this capture's pairs is
     /// handed over as one, so the character keeps its last good snapshot.</summary>
-    private void CarriedCaptured(StorageNative.Capture* capture, uint revision)
+    private void CarriedCaptured(StorageNative.Capture* capture, uint revision, ulong tag)
     {
         var character = new CharacterKey(capture->Account, StorageNative.CharacterOf(capture->Character));
         if (character.IsNone || character.IsAccountOnly) return;
         var map = CarriedNative.Read(_table, StorageNative.CarriedCapture, capture->Seq, out var why, out var off);
         if (off) return;
-        if (map is not null && (map.Character != character.Id || map.Account != character.Account || map.Witness != capture->Witness))
+        if (map is not null && (map.Character != character.Id || map.Account != character.Account || map.Witness != capture->Witness ||
+                                map.JoinId != capture->Join || map.Player != capture->Player || map.Slot != capture->Slot || map.Tag != tag))
         {
             why = "kiln.items' carried pairs of the capture name another character or inventory than the capture";
             map = null;
@@ -172,7 +173,8 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
             return null;
         }
         var map = CarriedNative.Read(_table, StorageNative.CarriedJoin, w.Join, out why);
-        if (map is not null && (map.Character != StorageNative.CharacterOf(w.Character) || map.Account != w.Account || map.Player != player.Value))
+        if (map is not null && (map.Character != StorageNative.CharacterOf(w.Character) || map.Account != w.Account || map.Player != player.Value ||
+                                map.Witness != w.Value || map.Slot != w.Slot || (w.Flags & StorageNative.WitnessApplied) == 0))
         {
             why = "kiln.items' carried pairs of the join name another character or player than the join";
             return null;

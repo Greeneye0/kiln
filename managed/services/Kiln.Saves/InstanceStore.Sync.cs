@@ -40,6 +40,15 @@ internal sealed partial class InstanceStore
     /// is delivered now. Tick thread.</summary>
     internal void PostSynced(InstanceDataSyncedEvent ev) => Post(ev);
 
+    private InstanceKeyInfo? SyncKey(LiveItem live, string mod, string name, InstanceSlot slot)
+    {
+        if (!_syncKeyCache.TryGetValue((mod, name), out var info)) _syncKeyCache[(mod, name)] = info = KeyOf(mod, name);
+        if (info is null || info.Sync == InstanceSync.None || !slot.ScopeOf(info) ||
+            (info.Items is { } allowed && !allowed.Contains(live.Fields.Item)) ||
+            (slot.Carried && CarriedSync.PendingReason(live.Place.Holder, this) is not null)) return null;
+        return info;
+    }
+
     private string? SyncJson(LiveItem live, InstanceKeyInfo info, string mod, string name, InstanceSlot slot, long pass)
     {
         var dueSafety = slot.Value is not null && slot.ExternallyExposed && pass - slot.LastSyncPass >= ExposedSafetySweepPasses;
@@ -64,8 +73,7 @@ internal sealed partial class InstanceStore
                 foreach (var (mod, slots) in live.Values.ByMod)
                     foreach (var (name, slot) in slots)
                     {
-                        if (!_syncKeyCache.TryGetValue((mod, name), out var info)) _syncKeyCache[(mod, name)] = info = KeyOf(mod, name);
-                        if (info is null || info.Sync == InstanceSync.None) continue;
+                        if (SyncKey(live, mod, name, slot) is not { } info) continue;
                         var json = SyncJson(live, info, mod, name, slot, pass);
                         if (json is null or "null") continue;
                         list.Add(new SyncedValue(live, info, json));
@@ -92,8 +100,7 @@ internal sealed partial class InstanceStore
                 foreach (var (mod, slots) in live.Values.ByMod)
                     foreach (var (name, slot) in slots)
                     {
-                        if (!_syncKeyCache.TryGetValue((mod, name), out var info)) _syncKeyCache[(mod, name)] = info = KeyOf(mod, name);
-                        if (info is null || info.Sync == InstanceSync.None) continue;
+                        if (SyncKey(live, mod, name, slot) is not { } info) continue;
                         var json = SyncJson(live, info, mod, name, slot, pass);
                         if (json is null or "null") continue;
                         if (list is null)

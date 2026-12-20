@@ -691,4 +691,22 @@ public sealed unsafe class PaidChangesTests : IDisposable
         var paid = keys[PaidChanges.ResultsKey]!;
         Assert.Equal((int)PaidChangeState.Applied, paid["results"]![0]!["state"]!.GetValue<int>());
     }
+
+    [Fact]
+    public void CarriedReviewPaidSetChecksStoredScopeBeforeSubmittingAnyCost()
+    {
+        InstanceData.CarriedOpen = true;
+        try
+        {
+            var travels = Travels();
+            var sword = World();
+            _h.Tag(sword, 1);
+            var values = Store.Instances.LiveOf(sword)!.Values;
+            InstanceStore.PutJson(values, _h.Mod.Info.Id, "travels", """{"Count":7}""");
+            Assert.Throws<InvalidDataException>(() => { _ = Apply(Stack(Stock), Guid.NewGuid(), sword, PaidCarried(travels, 9)); });
+            Assert.Empty(_table.Submitted);
+            Assert.False(HasIntent(values));
+        }
+        finally { InstanceData.CarriedOpen = null; }
+    }
 }

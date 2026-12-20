@@ -96,6 +96,7 @@ internal static class CharacterSync
         public NetPeer? Peer;
         public bool Local, HelloSent, Speaks, Offered;
         public uint Handle;
+        public ulong Visit;
         public bool ServerOwned, ValuesOffered;
         public PartRule? ImportRule;
         public bool ProgressAllowed = true, StorageTrusted = true, StorageJoined;
@@ -223,7 +224,7 @@ internal static class CharacterSync
             var key = CharacterStore.KeyOf(p);
             if (Sessions.TryGetValue(p.Entity.Value, out var s))
             {
-                if (s.Key == key && (!s.ServerOwned || s.Handle == p.Handle)) continue;
+                if (s.Key == key && s.Handle == p.Handle && s.Visit == ((PlayerRef)p).Entity.Serial) continue;
                 Close(s);
                 Sessions.Remove(p.Entity.Value);
             }
@@ -236,10 +237,10 @@ internal static class CharacterSync
             _settings = CharacterSettings.Load();
             Leaving.RemoveAll(l => l.Key == key);  // the character is back: its new session carries storage from now on
             s = Sessions[p.Entity.Value] = new Session(key, p.Entity, p.Name)
-            { ProgressAllowed = _settings.ImportProgress, StorageTrusted = _settings.Storage?.TrustClient ?? false };
+            { Handle = p.Handle, Visit = ((PlayerRef)p).Entity.Serial, ProgressAllowed = _settings.ImportProgress,
+                StorageTrusted = _settings.Storage?.TrustClient ?? false };
             if (ServerCharacters.Enabled)
             {
-                s.Handle = p.Handle;
                 s.ServerOwned = true;
                 s.ImportRule = ServerCharacters.TakeImportRule(p.Handle, key);
                 s.ProgressAllowed &= s.ImportRule != null;

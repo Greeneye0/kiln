@@ -254,7 +254,7 @@ internal sealed unsafe partial class WorldStore
     {
         // The closed world's last files (its shutdown save's confirmation) are written before anything else can open a
         // world, the same one included, and before a process that quits after the close ends (bounded, logged).
-        Writer.Drain("closing the world");
+        DrainFinalWrites("closing the world");
         // Closing events may publish a final carried update AFTER CharacterSync.OnWorldClosing. Invalidate only now;
         // a write still pending after a timed-out drain stays until written, then evicts its closed-world cache entry.
         CharacterSidecar.Forget();
@@ -274,8 +274,19 @@ internal sealed unsafe partial class WorldStore
         WorldConfigs.Announce(null);
     }
 
+    // The world may finish before its staging. Publishing that staging can itself enqueue the host's companion.
+    // Both drains share the existing close deadline.
+    internal void DrainFinalWrites(string why)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!Writer.Drain(why)) return;
+        Carried.PollWrites();
+        Writer.Drain(why, SaveWriter.DrainLimit - System.Diagnostics.Stopwatch.GetElapsedTime(started));
+    }
+
     private void DetachAll()
     {
+        if (ReferenceEquals(this, SavesRuntime.Store)) CarriedSync.Detached();
         _bundles.Clear();
         Entities.Clear();
         Instances.Clear();
@@ -741,7 +752,7 @@ internal sealed unsafe partial class WorldStore
     /// before, the tick thread wrote them here). Tick thread, right after the WorldSaving handlers (<paramref name="snapshot"/>
     /// false), and again at the snapshot staging (<paramref name="snapshot"/> true). The game's world write waits until
     /// the writer has it on disk (kiln.saves' stage barrier); without the barrier this thread writes it, as before.</summary>
-    public void Stage(uint gen, SaveReason reason, bool late, bool snapshot = false, bool capturesDone = false)
+    public void Stage(uint gen, SaveReason reason, bool late, bool snapshot = false, bool capturesDone = false, ulong captureSequence = 0)
     {
         var kind = late ? Staging.None : capturesDone ? Staging.CapturesDone : snapshot ? Staging.Snapshot : Staging.Request;
         if (capturesDone && reason == SaveReason.Unknown && gen == _seenGen) reason = _seenReason;  // the save's own reason
@@ -769,16 +780,13 @@ internal sealed unsafe partial class WorldStore
         // go in their bundle, before any bundle or item record is captured (PaidChanges.cs)
         if (ReferenceEquals(this, SavesRuntime.Store)) PaidChanges.Stage(this, settled: !late && (snapshot || reason == SaveReason.Shutdown));
         Storage.Stage(gen);
-        // Persist.Carried: the captures-done staging turns each captured character's carried values into its snapshot, read
-        // from the same settled store state this staging writes (CarriedStore.cs), before the bundles are serialized
-        if (capturesDone && !late) Carried.Stage(gen, _json);
         // Kiln's services write their per-character records now (19d §4.7: the final snapshot staging re-reads live state first)
         if (ReferenceEquals(this, SavesRuntime.Store)) ServiceCharacterData.RaiseStaging();
         ServiceCharacters.RaiseStaging(gen, snapshot, late, _epoch);
         var bundles = new List<(string Scope, byte[] Data)>();
         foreach (var b in _bundles.Values)
         {
-            if (b.Keys.Count == 0) continue;
+            if (b.Keys.Count == 0 || b.Scope.StartsWith(CarriedStore.Prefix, StringComparison.Ordinal)) continue;
             var data = Serialize(b, _json.GetValueOrDefault(b.Mod));
             bundles.Add((b.Scope, data));
             // the exact bytes this staging serialized: what a service acknowledges once the generation is committed
@@ -792,7 +800,9 @@ internal sealed unsafe partial class WorldStore
         foreach (var (mod, data) in Entities.Stage(_json)) bundles.Add(("entity/" + mod, data));
         bundles.AddRange(gate);
         // Settled: nothing simulates between this read and the game's snapshot (the snapshot staging, a shutdown save).
-        var instances = Instances.CaptureStage(gen, _json, settled: !late && (snapshot || reason == SaveReason.Shutdown));
+        Carried.BeginStage(gen);
+        var instances = Instances.CaptureStage(gen, _json, settled: !late && (snapshot || reason == SaveReason.Shutdown),
+            capturesDone: capturesDone && !late);
         var job = new SaveWriter.StageJob
         {
             Epoch = _epoch, Root = Root, WorldId = WorldId, Gen = gen, Reason = reason, Late = late, Snapshot = snapshot,
@@ -803,7 +813,7 @@ internal sealed unsafe partial class WorldStore
         _stagedGens.Add(gen);
         Generation = gen;
         Storage.Track(job);
-        Carried.Track(job);
+        Carried.Track(job, captureSequence);
         if (!late && WorldId is { } worldId) job.OwnedRecords = OwnedRecords.Stage(gen, worldId, bundles);
         Writer.Stage(job);
     }
@@ -881,6 +891,21 @@ internal sealed unsafe partial class WorldStore
         return copy.ToJsonString();
     }
 
+    // Called inside the instance pass, before a parked handler can resolve a record. Freeze each index with
+    // its records. Only immutable JSON crosses to the writer, including unknown keys from a later version.
+    internal Func<IEnumerable<(string Scope, byte[] Data)>> CaptureCarriedBundles()
+    {
+        var frozen = new List<Bundle>();
+        foreach (var b in BundlesWithPrefix(CarriedStore.Prefix))
+        {
+            if (b.Keys.Count == 0) continue;
+            var copy = new Bundle(b.Scope, b.Mod);
+            foreach (var (key, slot) in b.Keys) copy.Keys[key] = new Slot { Json = slot.Json };
+            frozen.Add(copy);
+        }
+        return () => frozen.Select(b => (b.Scope, Serialize(b, null)));
+    }
+
     private static byte[] Serialize(Bundle b, JsonSerializerOptions? opts)
     {
         var ms = new MemoryStream();
@@ -916,7 +941,7 @@ internal sealed unsafe partial class WorldStore
     /// <summary>The world file of generation <paramref name="rev"/> is complete: the <see cref="Writer"/> confirms the
     /// staged manifest (and prunes, at the 3rd, 13th, 23rd... confirmation of the process: <see cref="PruneFirst"/>) off this thread. Tick thread.
     /// The shutdown event drains the writer after it also queues the final character sidecars (SavesRuntime.Dispatch).</summary>
-    public void Commit(uint rev, uint unix, SaveReason reason, bool confirmOwnedRecords = true)
+    public void Commit(uint rev, uint unix, SaveReason reason, bool confirmOwnedRecords = true, ulong? carriedSequence = null)
     {
         EnsureOpen();
         if (Root == null || rev == 0 || _deferred != null) return;
@@ -949,7 +974,7 @@ internal sealed unsafe partial class WorldStore
         job.TickMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         Writer.Commit(job);
         Storage.Committed(rev);
-        Carried.Committed(rev);
+        Carried.Committed(rev, carriedSequence);
     }
 
     // ---- files ----

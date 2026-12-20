@@ -158,6 +158,7 @@ public static partial class InstanceData
     {
         Services.RequireTickThread("InstanceData.CarriedStatus");
         var visit = CarriedSync.VisitOf(player);
+        if (visit is not null && !CarriedSync.Current(visit)) visit = null;
         var character = CharacterStore.KeyOf(player);
         if (character.IsNone && visit is not null) character = visit.Key;
         var known = !player.IsNone && Players.Available && Players.Find(player) is { } p && !string.IsNullOrWhiteSpace(p.Name) ? p.Name
@@ -233,7 +234,13 @@ public static partial class InstanceData
     public static IReadOnlyList<(ItemInstanceRef Item, T Value)> All<T>(InstanceKey<T> key) where T : class, new()
     {
         var store = Use("InstanceData.All", key);
-        return store.AllOf(key.Info).Select(x => (x.Item.Ref, store.Materialize<T>(x.Slot, key.Info, x.Item.RecordId, create: true))).ToList();
+        return store.AllOf(key.Info).Select(x =>
+        {
+            CarriedDecided(store, key.Info, x.Item.Ref);
+            if (x.Slot.Carried && key.Info.Items is { } allowed && !allowed.Contains(x.Item.Ref.Item))
+                throw new ArgumentException($"stored carried key {key} does not allow this item type", nameof(key));
+            return (x.Item.Ref, store.Materialize<T>(x.Slot, key.Info, x.Item.RecordId, create: true));
+        }).ToList();
     }
 
     /// <summary>The saved values of <paramref name="key"/> that are not on an item now: records waiting for their holder or
@@ -252,7 +259,8 @@ public static partial class InstanceData
         var list = new List<ParkedInstance<T>>();
         foreach (var (h, r, pending, slot) in store.ParkedOf(key.Info))
         {
-            var value = store.Copy<T>(slot, key.Info);
+            var value = slot.ScopeOf(key.Info) && (key.Info.Items is null || key.Info.Items.Contains(r?.Fields.Item ?? pending!.Fields.Item))
+                ? store.Copy<T>(slot, key.Info) : null;
             if (h is not null && r is not null)
                 list.Add(new ParkedInstance<T>(h.Describe, h.Key.Kind == HolderKind.Player ? h.Key.Character : default, r.Slot, r.Fields.Item,
                     r.Aside ? ParkedState.SetAside : ParkedState.Waiting, r.Reason.Length > 0 ? r.Reason : "not matched yet",
@@ -307,11 +315,8 @@ public static partial class InstanceData
     public static bool Discard<T>(ParkedInstance<T> parked) where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(parked);
-        if (parked.Key is null) throw new ArgumentException("not a record of InstanceData.Parked", nameof(parked));
-        var store = Use("InstanceData.Discard", parked.Key);
-        if (parked.Record is null || parked.Entry is null)
-            throw new ArgumentException("this item is still being decided (destroyed, or its player is leaving): it is no saved record yet", nameof(parked));
-        return store.DiscardRecord(parked.Entry, parked.Record, parked.Key.ModId, parked.Key.ModId).Count > 0;
+        var (store, h, r, info) = Resolve(parked, "InstanceData.Discard");
+        return store.DiscardRecord(h, r, info.ModId, info.ModId).Count > 0;
     }
 
     private static (InstanceStore, HolderEntry, SavedRecord, InstanceKeyInfo) Resolve<T>(ParkedInstance<T> parked, string api) where T : class
@@ -320,8 +325,8 @@ public static partial class InstanceData
         var store = Use(api, parked.Key);
         if (parked.Record is null || parked.Entry is null)
             throw new ArgumentException("this item is still being decided (destroyed, or its player is leaving): it is no saved record yet", nameof(parked));
-        if (!store.IsParked(parked.Entry, parked.Record, parked.Key.ModId))
-            throw new ArgumentException($"record {parked.RecordId} is no longer parked: it was claimed, discarded, matched or dropped", nameof(parked));
+        if (InstanceStore.IsKeptOffer(parked.Record) && ModContext.CurrentMod != parked.Key.Mod)
+            throw new ArgumentException($"a mod can resolve only its own part of a carried offer ({parked.Key.ModId})", nameof(parked));
         return (store, parked.Entry, parked.Record, parked.Key);
     }
 
@@ -353,17 +358,7 @@ public static partial class InstanceData
     internal static InstanceStore Use<T>(string api, InstanceKey<T> key) where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(key);
-        Services.RequireTickThread(api);
-        if (key.Info.Persist == Persist.Carried && CarriedRefusal() is { } off) throw new KilnUnavailableException(CarriedCapability, off);
-        if (!SavesRuntime.Ensure()) throw new KilnUnavailableException(Capability, "kiln.saves is not loaded");
-        var store = SavesRuntime.Store.Instances;
-        store.RequireWorld();
-        if (!SavesRuntime.WorldDataReady)
-            throw new KilnUnavailableException(Capability, InstanceCapabilities.WaitingText);
-        if (!store.IsDeclared(key.Info))
-            throw new InvalidOperationException($"instance key {key} belongs to a mod instance that has unloaded; declare it again");
-        SavesRuntime.Store.EnsureOpen();
-        return store;
+        return Use(api, key.Info);
     }
 }
 

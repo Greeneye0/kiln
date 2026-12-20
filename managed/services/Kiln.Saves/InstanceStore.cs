@@ -58,6 +58,7 @@ internal sealed class InstanceSlot
 
     /// <summary>Bytes of the newest form that did not fit under the cap (0: it fits); its last form that fit is written.</summary>
     public int TooBig;
+    internal bool SerializationFailed;
 
     /// <summary>Monotonic dirty version bumped whenever the live object is replaced or handed out for mutation.</summary>
     internal long DirtyVersion;
@@ -525,6 +526,7 @@ internal sealed partial class InstanceStore
         }
         catch (Exception e)
         {
+            s.SerializationFailed = true;
             s.MarkSerialized();
             Note($"ser:{record}:{mod}:{key}", LogLevel.Error, $"Kiln.Saves: instance data {mod} key '{key}' (record {record}) could not be serialized ({e.Message}); its last form is kept");
             return s.Json;
@@ -539,6 +541,7 @@ internal sealed partial class InstanceStore
             return s.Json;
         }
         s.TooBig = 0;
+        s.SerializationFailed = false;
         s.SetSerializedJson(json);
         return json;
     }
@@ -810,13 +813,14 @@ internal sealed partial class InstanceStore
                 $"the item already has {string.Join(", ", taken)}: remove {(taken.Count == 1 ? "it" : "them")} first");
         }
         var offer = CarriedOfferOf(h, r);
+        if (offer is null && IsKeptOffer(r))
+        {
+            if (existed is null) DropIfEmpty(live);
+            return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", names, false, "the carried offer index is unavailable");
+        }
         if (offer is not null && CarriedClaimRefusal(h, r, offer, live, parts) is { } carried)
         {
-            if (existed is null && live.Values.IsEmpty)
-            {
-                _live.Remove(live.Ref.Entity.Id.Value);  // made for this claim only
-                Unfollow(live);
-            }
+            if (existed is null) DropIfEmpty(live);
             SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: record {r.Id} of {h.Describe} (kept carried offer {offer.Id}) not claimed by {by}: {carried}");
             return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", names, false, carried);
         }
@@ -829,10 +833,10 @@ internal sealed partial class InstanceStore
             if (m == VisualsOwner) BumpVisualsVersion();
         }
         var detail = $"claimed by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})";
-        if (MoveUid(r, live, detail) && (mod is null || mod == UidOwner)) names.Add(mod is null ? $"{UidOwner}:{UidKeyName}" : UidKeyName);
+        if (offer is null && MoveUid(r, live, detail) && (mod is null || mod == UidOwner)) names.Add(mod is null ? $"{UidOwner}:{UidKeyName}" : UidKeyName);
         if (r.Values.IsEmpty) h.Records.Remove(r);
-        if (offer is not null) _owner.Carried.Resolved(h.Key.Character);
-        if (!r.Values.ByMod.ContainsKey(GateOwner)) Returned(r.Id, live.Values, live.Ref);  // Kiln's mark moved with it
+        if (offer is not null) _owner.Carried.Resolved(h.Key.Character, offer);
+        if (offer is null && !r.Values.ByMod.ContainsKey(GateOwner)) Returned(r.Id, live.Values, live.Ref);  // Kiln's mark moved with it
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data {string.Join(", ", names)} {detail} onto {live.Ref}");
         if (Events.HasSubscribers<InstanceDataRestoredEvent>())
             foreach (var (m, keys) in parts.Where(p => Told(p.Key)))
@@ -854,7 +858,7 @@ internal sealed partial class InstanceStore
         }
         if (r.Values.IsEmpty) h.Records.Remove(r);
         var offer = CarriedOfferOf(h, r);
-        if (offer is not null) _owner.Carried.Resolved(h.Key.Character);
+        if (offer is not null) _owner.Carried.Resolved(h.Key.Character, offer);
         var detail = $"discarded by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})" +
                      (offer is null ? "" : $", of kept carried offer {offer.Id}");
         var told = gone;
@@ -1081,9 +1085,9 @@ internal sealed partial class InstanceStore
     private readonly Queue<Action> _afterPass = new();
     private int _cleared;  // counts Clear(): a handler that closed the world emptied the queue under the loop below
 
-    private void BeginPass() => _passes++;
+    internal void BeginPass() => _passes++;
 
-    private void EndPass()
+    internal void EndPass()
     {
         if (--_passes > 0 || _draining || _housekeeping != 0 || _housekeepingEvents) return;
         Drain();
@@ -2228,14 +2232,14 @@ internal sealed partial class InstanceStore
 
     /// <summary>Reads game state and freezes mod values on the tick. The returned encoder owns its holder, record,
     /// witness and JSON-string copies: it may run later on the save writer, with no reference to mutable mod values.</summary>
-    internal Func<List<(string Scope, byte[] Data)>> CaptureStage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false)
+    internal Func<List<(string Scope, byte[] Data)>> CaptureStage(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled = false, bool capturesDone = false)
     {
         // Item reads can synchronously announce moves back to this store. Share the same identity cache with them.
         _stagingHolders = new();
         BeginPass();
         try
         {
-            return StageSnapshot(gen, json, settled);
+            return StageSnapshot(gen, json, settled, capturesDone);
         }
         finally
         {
@@ -2244,7 +2248,7 @@ internal sealed partial class InstanceStore
         }
     }
 
-    private Func<List<(string Scope, byte[] Data)>> StageSnapshot(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled)
+    private Func<List<(string Scope, byte[] Data)>> StageSnapshot(uint gen, Dictionary<string, JsonSerializerOptions> json, bool settled, bool capturesDone)
     {
         var w = _world;
         var reads = false;
@@ -2621,13 +2625,21 @@ internal sealed partial class InstanceStore
                 var list = all;
                 if (list.Count > MaxRecordsPerHolderPerMod)
                 {
-                    Note($"cap:{h.Key.Text}:{mod}", LogLevel.Warn, $"Kiln.Saves: instance data of {mod} in {h.Describe}: {list.Count} live records, " +
+                    // The bounded dispute archive must never evict ordinary World records or split a kept offer.
+                    var kept = h.Records.Where(IsKeptOffer).Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+                    if (list.Count(r => !kept.Contains(r.Item1.Id)) > MaxRecordsPerHolderPerMod)
+                    {
+                        Note($"cap:{h.Key.Text}:{mod}", LogLevel.Warn, $"Kiln.Saves: instance data of {mod} in {h.Describe}: {list.Count} live records, " +
                                                                    $"over {MaxRecordsPerHolderPerMod}; the rest stays for this session only");
-                    list = list.Take(MaxRecordsPerHolderPerMod).ToList();
+                        var remaining = MaxRecordsPerHolderPerMod;
+                        list = list.Where(r => kept.Contains(r.Item1.Id) || remaining-- > 0).ToList();
+                    }
                 }
                 b.Add((h, list));
             }
         }
+        // Share the exact strings of this freeze. Calling a mod converter a second time can give a different answer.
+        Dictionary<InstanceSlot, string>? carried = capturesDone ? new(ReferenceEqualityComparer.Instance) : null;
         var captured = new List<CapturedBundle>();
         foreach (var (scope, entries) in bundles)
         {
@@ -2652,7 +2664,10 @@ internal sealed partial class InstanceStore
                         if (slot.Session) continue;
                         // Converters and arbitrary mod objects remain tick-affine. Only their immutable JSON leaves
                         // this thread; the worker must never enumerate the live value or its dictionaries later.
-                        if (Serialize(slot, opts, mod, key, r.Id, force: true) is { } text) frozen[key] = new InstanceSlot { Json = text, Carried = slot.Carried };
+                        if (Serialize(slot, opts, mod, key, r.Id, force: true) is not { } text) continue;
+                        frozen[key] = new InstanceSlot { Json = text, Carried = slot.Carried };
+                        if (carried is not null && slot.Carried && slot.TooBig == 0 && !slot.SerializationFailed)
+                            carried[slot] = text;
                     }
                     records.Add((r with { Values = new InstanceValues(), Alt = r.Alt.ToArray() }, frozen));
                 }
@@ -2662,8 +2677,10 @@ internal sealed partial class InstanceStore
                 ? _origins.GetValueOrDefault(ServerCharacters.DataKey(entries[0].h.Key.Character)) : null;
             captured.Add(new CapturedBundle(scope, holders, origins));
         }
+        if (carried is not null) _owner.Carried.Stage(gen, carried);
         var inactive = _inactiveCharacters.Select(p => (p.Key, p.Value)).ToArray();
-        return () => [.. Encode(captured), .. inactive];
+        var carriedBundles = _owner.CaptureCarriedBundles();
+        return () => [.. Encode(captured), .. inactive, .. carriedBundles()];
     }
 
     private sealed record CapturedBundle(string Scope,
@@ -2823,10 +2840,10 @@ internal sealed partial class InstanceStore
         foreach (var mod in mods)
         {
             var count = (live?.Count(r => r.Values.ByMod.TryGetValue(mod, out var k) && k.Values.Any(s => !s.Session)) ?? 0) +
-                        h.Records.Count(r => r.Values.ByMod.ContainsKey(mod));
+                        h.Records.Count(r => r.Values.ByMod.ContainsKey(mod) && !IsKeptOffer(r));
             var over = count - MaxRecordsPerHolderPerMod;
             if (over <= 0) continue;
-            var going = h.Records.Where(r => r.Values.ByMod.ContainsKey(mod) && CarriedOfferOf(h, r) is null)
+            var going = h.Records.Where(r => r.Values.ByMod.ContainsKey(mod) && !IsKeptOffer(r))
                 .OrderBy(r => r.Since).ThenByDescending(r => r.Missed).Take(over).ToArray();
             over = going.Length;
             if (over == 0) continue;

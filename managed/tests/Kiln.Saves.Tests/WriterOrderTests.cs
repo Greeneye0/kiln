@@ -68,7 +68,7 @@ public class WriterOrderTests : IDisposable
 
     /// <summary>The writer stops before its <paramref name="nth"/> file operation named <paramref name="op"/> (on the writer's
     /// thread) until <see cref="Freeze.Release"/>.</summary>
-    private sealed class Freeze
+    internal sealed class Freeze
     {
         private readonly ManualResetEventSlim _reached = new(), _gate = new();
         private int _seen;

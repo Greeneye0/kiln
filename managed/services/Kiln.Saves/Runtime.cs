@@ -536,14 +536,14 @@ internal static unsafe class SavesRuntime
                     OpenBeforeSave(id, ev.Revision);
                 }
                 if (id != null) Store.AdoptWorld(id);
-                var matchingOwnedSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&
+                var matchingSave = ev.SaveSeq != 0 && ev.SaveSeq == _savingSeq && ev.Revision == _savingRevision &&
                     id is not null && string.Equals(Store.WorldId, id, StringComparison.OrdinalIgnoreCase);
-                Store.Commit(ev.Revision, ev.WorldUnix, reason, confirmOwnedRecords: matchingOwnedSave);
+                Store.Commit(ev.Revision, ev.WorldUnix, reason, confirmOwnedRecords: matchingSave, carriedSequence: matchingSave ? ev.SaveSeq : 0);
                 CharacterSync.OnWorldSaving(reason);  // storage is published only by the matching world-written event
                 if (reason == SaveReason.Shutdown)
                 {
-                    // Commit publishes storage, whose final sidecar is queued above. One bounded drain, after BOTH jobs.
-                    Store.Writer.Drain("the shutdown save and character sidecars");
+                    // Publish any staging that finished after the world, including the host's final carried copy.
+                    Store.DrainFinalWrites("the shutdown save and character sidecars");
                     Store.Writer.Release();
                 }
                 var dur = TimeSpan.FromMilliseconds(ev.DurationMs);
