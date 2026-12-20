@@ -200,6 +200,20 @@ fn versions_releases_ranges_and_one_release() {
 }
 
 #[test]
+fn versions_distinguishes_an_empty_range_from_no_range() {
+    // Empty and "*" both mean any version in the manifest's range grammar.
+    for empty in ["", " \t "] {
+        let api = ok("kiln_versions", json!({"apiVersion": empty}));
+        assert!(api.contains("Accepted mod APIs: 0.2.2, 0.2.26, 0.2.28") && api.contains("mod API 0.2.28): loads it"), "{api}");
+        let core = ok("kiln_versions", json!({"kiln": empty}));
+        assert!(core.contains("3 of 3 releases accept it"), "{core}");
+    }
+    assert!(ok("kiln_versions", json!({})).contains("Releases (newest first)"));
+    assert!(ok("kiln_versions", json!({"apiVersion":"", "kiln":">=1"})).contains("0 of 3 releases accept it"));
+    assert!(ok("kiln_versions", json!({"kiln":"", "version":"31.30"})).contains("MDK of dev.31.30"));
+}
+
+#[test]
 fn versions_includes_released_apis_before_the_build_table() {
     // The table starts at dev.27. The API record and release list also cover dev.26.
     let mut files = super::bundle::read_files(&fixture_path()).unwrap();

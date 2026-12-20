@@ -808,7 +808,16 @@ fn resolve_release<'a>(b: &'a Bundle, q: &str) -> Option<&'a str> {
 pub fn versions(b: &Bundle, a: &Value) -> Out {
     let mut out = String::new();
     let current = b.released.first().map(|r| r.version.clone()).unwrap_or_else(|| b.meta.kiln.clone());
-    if let Some(av) = opt(a, "apiVersion")? {
+    // An empty manifest range means any version. Keep ignoring blank fields
+    // alongside a nonempty query, as opt does for the other tools.
+    let range_arg = |key: &str| {
+        if a[key].is_string() && ["apiVersion", "kiln", "version"].iter().all(|k| s(a, k).is_none()) {
+            Ok(Some(""))
+        } else {
+            opt(a, key)
+        }
+    };
+    if let Some(av) = range_arg("apiVersion")? {
         // Use the same cutoff for the explanation, the accepted list and both release answers.
         let requirement = ApiRequirement::parse(av).map_err(|e| format!("apiVersion \"{av}\": {}", e.message))?;
         let last_zero = b.meta.versions_cutoff.as_ref();
@@ -837,7 +846,7 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
         finish(&mut out, b);
         return Ok(out);
     }
-    if let Some(kr) = opt(a, "kiln")? {
+    if let Some(kr) = range_arg("kiln")? {
         let range = VersionRange::parse(kr).map_err(|e| format!("kiln range \"{kr}\": {}", e.message))?;
         let ok: Vec<&str> = b.released.iter().filter(|r| SemVersion::try_parse(&r.version).is_some_and(|v| range.satisfies_kiln(&v))).map(|r| r.version.as_str()).collect();
         let _ = writeln!(out, "kiln \"{kr}\": {} of {} releases accept it.", ok.len(), b.released.len());
