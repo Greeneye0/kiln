@@ -121,6 +121,12 @@
       "one": "{count} feature",
       "other": "{count} features"
     },
+    "notInVersion": "Not in this version",
+    "notInVersionScope": "This version of Kiln does not include these features. They are not errors or holds, and nothing in your install or game build needs fixing.",
+    "notInVersionCount": {
+      "one": "{count} feature",
+      "other": "{count} features"
+    },
     "pending": "{count} waiting for the session",
     "missing": "Feature status is not available. Start with Kiln to see this run’s features.",
     "missingRun": "Feature status is not available. Kiln has not reported this run’s features.",

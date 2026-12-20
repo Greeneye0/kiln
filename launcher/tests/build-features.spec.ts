@@ -5,6 +5,7 @@ import unverified from "../unit/fixtures/partial-mode/unverified.json" with { ty
 import holds from "../unit/fixtures/partial-mode/holds.json" with { type: "json" };
 import missing from "../unit/fixtures/partial-mode/missing.json" with { type: "json" };
 import dedicated from "../unit/fixtures/partial-mode/dedicated.json" with { type: "json" };
+import reserved from "../unit/fixtures/partial-mode/reserved.json" with { type: "json" };
 
 async function open(page: Page, target: "client" | "server", fixture: unknown) {
   await page.goto(`/#${target === "client" ? "/" : "/servers/lab/overview"}`);
@@ -238,6 +239,34 @@ test("server with the web panel mod: one panel, with the latest report, as the p
     await expect(panel).toHaveCount(1);
   }
 });
+
+// 1.0 (owner: "Show unimplemented features separately"): rows Kiln reports `reserved` are listed under "Not in this
+// version", collapsed, never counted as off and never turning a verified build into "Verified with holds".
+for (const target of ["client", "server"] as const) {
+  test(`${target}: features not in this version stay apart from holds`, async ({ page }) => {
+    const panel = await open(page, target, reserved);
+    await expect(panel).toContainText("Verified");
+    await expect(panel).not.toContainText("Verified with holds");
+    await expect(panel).toContainText("0 features off");
+    const group = panel.locator("details").filter({ has: page.locator("summary", { hasText: "Not in this version" }) });
+    await expect(group).toHaveCount(1);
+    await expect(group.locator("summary")).toContainText("2 features");
+    await expect(panel.getByText("Managed terraform cancel is not built in this version.")).not.toBeVisible();
+    await group.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(group.getByRole("listitem")).toHaveCount(2);
+    await expect(group.getByText("Events / Build / Terraform", { exact: true })).toBeVisible();
+    await expect(group.getByText("Managed terraform cancel is not built in this version.")).toBeVisible();
+  });
+
+  test(`${target}: a real hold beside them keeps its headline and count`, async ({ page }) => {
+    const rows = [...reserved.capabilities.capabilities, ...holds.capabilities.capabilities.filter((r) => r.name === "terrain.carve")];
+    const panel = await open(page, target, { ...reserved, capabilities: { ...reserved.capabilities, capabilities: rows } });
+    await expect(panel).toContainText("Verified with holds");
+    await expect(panel.locator("summary").filter({ hasText: "1 feature off" })).toHaveCount(1);
+    await expect(panel.locator("summary").filter({ hasText: "Not in this version" })).toHaveCount(1);
+  });
+}
 
 test.describe("Windows panel goldens (new baselines only)", () => {
   test.skip(process.platform !== "win32", "captured by the Windows runner");

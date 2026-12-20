@@ -6,6 +6,7 @@ import unverified from "./fixtures/partial-mode/unverified.json";
 import holds from "./fixtures/partial-mode/holds.json";
 import missing from "./fixtures/partial-mode/missing.json";
 import dedicated from "./fixtures/partial-mode/dedicated.json";
+import reserved from "./fixtures/partial-mode/reserved.json";
 import * as partialModes from "../src/shell/partialMode";
 import { featureDisplayName, partialMode } from "../src/shell/partialMode";
 import { BuildFeatures } from "../src/components/BuildFeatures";
@@ -303,4 +304,124 @@ test("Play keeps its existing pending headline and off list when no row is wrong
   expect(html).toContain('<small>1 waiting for the session</small>');
   expect(html).not.toContain("normal on a game client");
   expect(html.match(/<details/g)).toHaveLength(1);
+});
+
+// 1.0 (owner: "Show unimplemented features separately"): Kiln reports a feature this version does not build as
+// unavailable with reason `reserved` (code 13). It is listed under "Not in this version", never counted as off or as a
+// hold, and never certifies anything: only an exact `unavailable` + `reserved` row of a paired report goes there.
+const reservedBoot = reserved.boot as BootJson;
+const reservedCaps = reserved.capabilities as CapabilitiesJson;
+const reservedRow = (name: string, side?: string) => ({ name, state: "unavailable", reason: "reserved",
+  reasonText: `${name} is not built in this version`, source: side ?? "kiln" });
+
+test("a verified report whose only gaps are reserved stays verified and lists them separately", () => {
+  const v = partialMode(reservedBoot, reservedCaps);
+  expect(v).toMatchObject({ state: "verified", off: [], pending: 1, otherSide: [] });
+  expect(v.notInVersion.map((r) => r.name)).toEqual(["events.build.terraform", "terrain.baked"]);
+  const html = renderToStaticMarkup(<BuildFeatures view={v} />);
+  expect(html).toContain("Verified");
+  expect(html).not.toContain("Verified with holds");
+  expect(html).toContain("0 features off");
+  expect(html).toContain("Not in this version");
+  expect(html).toContain("2 features");
+  expect(html).toContain("Managed terraform cancel is not built in this version.");
+  expect(html).toContain("Events / Build / Terraform");
+  expect(html.match(/<details/g)).toHaveLength(1);
+  expect(html).not.toContain("<details open");
+  // Play's compact row: no warning tone, the count stays the real gaps
+  const compact = renderToStaticMarkup(<BuildFeatures view={v} compact />);
+  expect(compact).toContain("k-d6-dot ok");
+  expect(compact).toContain("1 waiting for the session");
+});
+
+test("mixed: real holds keep their count and headline beside the reserved rows", () => {
+  const rows = [...reservedCaps.capabilities, ...holds.capabilities.capabilities.filter((r) => r.name === "terrain.carve")];
+  const v = partialMode(reservedBoot, { ...reservedCaps, capabilities: rows });
+  expect(v).toMatchObject({ state: "holds", pending: 1 });
+  expect(v.off?.map((r) => r.name)).toEqual(["terrain.carve"]);
+  expect(v.notInVersion.map((r) => r.name)).toEqual(["events.build.terraform", "terrain.baked"]);
+  const html = renderToStaticMarkup(<BuildFeatures view={v} />);
+  expect(html).toContain("Verified with holds");
+  expect(html).toContain("1 feature off");
+  expect(html).toContain("This build has no terrain qualification.");
+  expect(html.match(/<details/g)).toHaveLength(2);
+  expect(html.indexOf("1 feature off")).toBeLessThan(html.indexOf("Not in this version"));
+  const compact = renderToStaticMarkup(<BuildFeatures view={v} compact />);
+  expect(compact).toContain("k-d6-dot warn");
+  expect(compact).toContain("1 feature off");
+  // the same rows from an unverified build: still unverified, the reserved rows still apart from the real gap
+  const exe = { ...reservedBoot.exe!, verified: false };
+  const u = partialMode({ ...reservedBoot, exe }, { ...reservedCaps, exe, capabilities: rows });
+  expect(u).toMatchObject({ state: "unverified" });
+  expect(u.off?.map((r) => r.name)).toEqual(["terrain.carve"]);
+  expect(u.notInVersion).toHaveLength(2);
+  expect(renderToStaticMarkup(<BuildFeatures view={u} />)).toContain("Unverified");
+});
+
+test("stale, cross-run, other-build and bad reports list nothing as not in this version", () => {
+  const stale = partialMode(reservedBoot, reservedCaps, { sha256: "b".repeat(64), known: true });
+  expect(stale).toMatchObject({ off: null, notInVersion: [] });
+  for (const change of [{ bootId: "0".repeat(32) }, { bootId: undefined }, { pid: 9 }, { side: "server" }, { kiln: "0.2.0-dev.33.20" },
+    { exe: { sha256: "b".repeat(64), verified: true } }, { exe: { sha256: reservedCaps.exe.sha256, verified: false } },
+    { format: 2 }, { generation: 0 }]) {
+    const v = partialMode(reservedBoot, { ...reservedCaps, ...change } as CapabilitiesJson);
+    expect(v.off, JSON.stringify(change)).toBeNull();
+    expect(v.notInVersion, JSON.stringify(change)).toEqual([]);
+    expect(renderToStaticMarkup(<BuildFeatures view={v} />)).not.toContain("Not in this version");
+  }
+  expect(partialMode({ ...reservedBoot, format: 2 } as BootJson, reservedCaps)).toMatchObject({ state: "unknown", off: null, notInVersion: [] });
+  expect(partialMode(null, null)).toMatchObject({ off: null, notInVersion: [] });
+  expect(partialMode(reservedBoot, null)).toMatchObject({ state: "verified", off: null, notInVersion: [] });
+});
+
+test("only an exact unavailable + reserved row is set apart; future reasons and unknown values stay off", () => {
+  const off = [
+    { name: "x.other13", state: "unavailable", reason: "other-13", reasonText: "what an older core writes for code 13", source: "core" },
+    { name: "x.other14", state: "unavailable", reason: "other-14", reasonText: "a newer core's reason", source: "core" },
+    { name: "x.future", state: "future", reason: "reserved", reasonText: "an unknown state", source: "core" },
+    { name: "x.case", state: "unavailable", reason: "Reserved", reasonText: "", source: "core" },
+    { name: "x.space", state: "unavailable", reason: "reserved ", reasonText: "", source: "core" },
+    { name: "x.empty", state: "unavailable", reason: "", reasonText: "", source: "core" },
+    { name: "x.policy", state: "unavailable", reason: "policy", reasonText: "game test pending: 03-c11", source: "core" },
+    { name: "x.missing", state: "unavailable", reason: "service-missing", reasonText: "kiln-decisions.dll skipped", source: "core" },
+    { name: "x.faulted", state: "unavailable", reason: "faulted", reasonText: "its hook could not be installed", source: "core" },
+  ];
+  const rows = [...off, reservedRow("x.reserved"),
+    { name: "x.pending", state: "pending", reason: "reserved", reasonText: "", source: "core" },
+    { name: "x.available", state: "available", reason: "reserved", reasonText: "", source: "core" }];
+  const v = partialMode(reservedBoot, { ...reservedCaps, capabilities: rows } as CapabilitiesJson);
+  expect(v.off).toEqual(off);
+  expect(v.notInVersion.map((r) => r.name)).toEqual(["x.reserved"]);
+  expect(v).toMatchObject({ state: "holds", pending: 1, otherSide: [] });
+  const html = renderToStaticMarkup(<BuildFeatures view={v} />);
+  expect(html).toContain("9 features off");
+  expect(html).toContain("Kiln gave no explanation (reason: Reserved).");
+});
+
+test("a dedicated server keeps wrong-side, legacy and reserved rows in their own groups", () => {
+  const rows = [...serverCaps.capabilities, reservedRow("events.component_writes.exact", "service:kiln-decisions.dll")];
+  const v = partialMode(serverBoot, { ...serverCaps, capabilities: rows });
+  expect(v.off?.map((r) => r.name)).toEqual(["terrain.carve", "kiln.ui.entitycheck", "ui.real_gap"]);
+  expect(v.otherSide.map((r) => r.name)).toEqual(["client.crosshair", "assets.textures", "kiln.ui", "kiln.ui.values", "ui.values.detail", "ui.confirm"]);
+  expect(v.notInVersion.map((r) => r.name)).toEqual(["events.component_writes.exact"]);
+  const html = renderToStaticMarkup(<BuildFeatures view={v} />);
+  expect(html.indexOf("3 features off")).toBeLessThan(html.indexOf("1 waiting for the session"));
+  expect(html.indexOf("1 waiting for the session")).toBeLessThan(html.indexOf("Not in this version"));
+  expect(html.indexOf("Not in this version")).toBeLessThan(html.indexOf("Client features"));
+  // reserved alone beside the normal client rows keeps a verified server verified
+  const quiet = partialMode(serverBoot, { ...serverCaps, capabilities: [rows[rows.length - 1],
+    ...serverCaps.capabilities.filter((r) => r.reason === "wrong-side")] });
+  expect(quiet).toMatchObject({ state: "verified", off: [] });
+  expect(quiet.notInVersion).toHaveLength(1);
+});
+
+test("all languages name the not-in-this-version group with matching placeholders", () => {
+  for (const file of readdirSync(new URL("../src/i18n/", import.meta.url)).filter((f) => f.endsWith(".json"))) {
+    const table = flatten(JSON.parse(readFileSync(new URL(`../src/i18n/${file}`, import.meta.url), "utf8")));
+    for (const key of ["buildFeatures.notInVersion", "buildFeatures.notInVersionScope", "buildFeatures.notInVersionCount.one",
+      "buildFeatures.notInVersionCount.other"]) {
+      expect(table[key], `${file}: ${key}`).toBeTruthy();
+      expect(placeholders(table[key]).sort(), `${file}: ${key}`).toEqual(placeholders((flatten(en) as Record<string, string>)[key]).sort());
+    }
+  }
 });

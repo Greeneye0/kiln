@@ -8,6 +8,9 @@ export interface PartialMode {
   pending: number;
   /** Expected on the opposite executable side, not gaps on this side. */
   otherSide: CapabilityRow[];
+  /** (Kiln 1.0) Rows this version of Kiln does not build at all (`unavailable` + `reserved`): listed apart, never counted
+   *  as off or as a hold. Empty whenever `off` is null: an unpaired report certifies nothing. */
+  notInVersion: CapabilityRow[];
   side?: "client" | "server";
   safeIdle: string | null;
   /** A current Kiln boot was given: a missing count means this run did not report, not "start with Kiln". */
@@ -39,6 +42,13 @@ const legacyClientServices = new Set([
   "kiln.ui.snapshot", "kiln.map", "kiln.render", "kiln.preview", "kiln.vfx", "kiln.audio", "kiln.screen", "kiln.npcspeech",
   "kiln.steamguard",
 ]);
+
+/** Kiln 1.0 and later report a feature this version does not build as `unavailable` with reason `reserved` (code 13):
+ * not a failure or a hold. Exact values only: a reserved name with another state, another spelling, an older core's
+ * `other-13` or a reason this launcher does not know stays off, and a gate hold of the same name reports policy. */
+function notInThisVersion(row: CapabilityRow): boolean {
+  return row.state === "unavailable" && row.reason === "reserved";
+}
 
 function expectedOnOtherSide(row: CapabilityRow, caps: CapabilitiesJson): boolean {
   // Unknown states/reasons fail closed, even when the name looks like a client feature.
@@ -72,7 +82,7 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
   const identified = boot?.format === 1 && /^[a-f0-9]{64}$/i.test(boot.exe?.sha256 ?? "");
   const verified = current?.known ?? (identified ? boot?.exe?.verified : undefined);
   const state = verified === true ? "verified" : verified === false ? "unverified" : "unknown";
-  const empty: PartialMode = { state, off: null, pending: 0, otherSide: [], side: boot?.side,
+  const empty: PartialMode = { state, off: null, pending: 0, otherSide: [], notInVersion: [], side: boot?.side,
     safeIdle: sameBuild ? boot?.safeIdle ?? null : null, live: !!boot };
   if (!sameBuild || !boot || boot.format !== 1 || !caps || caps.format !== 1 || caps.generation < 1 || caps.pid < 1
     || caps.pid !== boot.pid || caps.side !== boot.side || caps.kiln !== boot.kiln
@@ -80,9 +90,11 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
     || caps.exe.sha256?.toLowerCase() !== boot.exe?.sha256?.toLowerCase() || caps.exe.verified !== boot.exe?.verified
     || !samePair(boot, caps)) return empty;
   const otherSide = caps.capabilities.filter((r) => expectedOnOtherSide(r, caps));
-  const off = caps.capabilities.filter((r) => r.state !== "available" && r.state !== "pending" && !expectedOnOtherSide(r, caps));
+  const notInVersion = caps.capabilities.filter(notInThisVersion);
+  const off = caps.capabilities.filter((r) => r.state !== "available" && r.state !== "pending" && !expectedOnOtherSide(r, caps)
+    && !notInThisVersion(r));
   return { state: state === "verified" && off.length ? "holds" : state,
-    off, otherSide, side: caps.side, pending: caps.capabilities.filter((r) => r.state === "pending").length,
+    off, otherSide, notInVersion, side: caps.side, pending: caps.capabilities.filter((r) => r.state === "pending").length,
     safeIdle: caps.safeIdle ?? boot.safeIdle ?? null, live: true };
 }
 

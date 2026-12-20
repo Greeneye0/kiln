@@ -121,6 +121,12 @@
       "one": "{count} 项功能",
       "other": "{count} 项功能"
     },
+    "notInVersion": "此版本未包含",
+    "notInVersionScope": "此版本的 Kiln 不包含这些功能。它们不是错误或限制，你的安装或游戏版本无需任何修复。",
+    "notInVersionCount": {
+      "one": "{count} 项功能",
+      "other": "{count} 项功能"
+    },
     "pending": "{count} 项等待会话",
     "missing": "功能状态不可用。使用 Kiln 启动后可查看本次运行的功能。",
     "missingRun": "功能状态不可用。Kiln 未报告本次运行的功能。",

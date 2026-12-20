@@ -27,7 +27,8 @@ export function BuildFeatures({ view, compact = false }: { view: PartialMode; co
   </section>;
 }
 
-/** What the panel says under its head: safe idle, the off list (or why there is none), the other side's features. */
+/** What the panel says under its head: safe idle, the off list (or why there is none), the features this version of
+ *  Kiln does not build (Kiln 1.0, collapsed and apart from holds), the other side's features. */
 function BuildFeaturesBody({ view, open = false }: { view: PartialMode; open?: boolean }) {
   const t = useT();
   const count = view.off?.length;
@@ -39,6 +40,12 @@ function BuildFeaturesBody({ view, open = false }: { view: PartialMode; open?: b
       <FeatureRows rows={view.off} />
     </details>}
     {view.side === "server" && view.pending > 0 && <p>{t("buildFeatures.pending", { count: view.pending })}</p>}
+    {view.notInVersion.length > 0 && <details>
+      <summary>{t("buildFeatures.notInVersion")}
+        <span>{t("buildFeatures.notInVersionCount", { count: view.notInVersion.length })}</span></summary>
+      <p>{t("buildFeatures.notInVersionScope")}</p>
+      <FeatureRows rows={view.notInVersion} />
+    </details>}
     {view.otherSide.length > 0 && <details>
       <summary>{t(view.side === "server" ? "buildFeatures.clientFeatures" : "buildFeatures.serverFeatures")}
         <span>{t("buildFeatures.otherSideCount", { count: view.otherSide.length })}</span></summary>
