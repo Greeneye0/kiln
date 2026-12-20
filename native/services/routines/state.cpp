@@ -224,6 +224,23 @@ bool Book::travelling() const {
     return false;
 }
 
+// A station may hand the spot on during the host Pre that submits the result. The old invocation
+// keeps its original aim for verification until the next Pre consumes that result. A moved point,
+// TargetGone and an explicit withdrawal still invalidate it immediately.
+Book::PlaceEntry Book::current_place(uint32_t npc, const Assignment& a, const Window& w) const {
+    auto it = places_.find(PlaceKey{a.plan->mod, npc, w.place});
+    if (it == places_.end()) return {};
+    const auto& p = it->second;
+    const auto& rt = *a.runtime;
+    if (!p.set && rt.state == TaskState::Working && &w == &a.plan->windows[static_cast<size_t>(rt.window)] &&
+        (p.refusal == Reason::StationBusy || p.refusal == Reason::NoIngredients || p.refusal == Reason::NoOutputSpace)) {
+        for (const auto& q : settles_)
+            if (q.npc_id == npc && q.owner == a.owner && q.invocation == rt.invocation)
+                return {true, {rt.aim[0], rt.aim[1], rt.aim[2]}, rt.aim_serial, Reason::None};
+    }
+    return p;
+}
+
 std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const Fix* fix) const {
     std::vector<Place> out;
     const auto& windows = a.plan->windows;
@@ -235,22 +252,21 @@ std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const 
         const Window& w = windows[i];
         if (!travels(w.task)) continue;
         Place& p = out[i];
-        auto e = places_.find(PlaceKey{a.plan->mod, npc_id, w.place});
-        if (e == places_.end()) continue;  // not set: PlaceMissing
-        p.serial = e->second.serial;
-        p.refusal = e->second.refusal;
-        if (!e->second.set) continue;
+        const auto point = current_place(npc_id, a, w);
+        p.serial = point.serial;
+        p.refusal = point.refusal;
+        if (!point.set) continue;
         if (!fix || !fix->entity || !fix->session || fix->minute < 0 || fix->teleports < 0) {
             p.refusal = Reason::Unloaded;
             continue;
         }
-        if (a.landed && at_place(a.landing, e->second.pos, w.radius_mm, w.height_mm) &&
-            at_place(fix->pos, e->second.pos, w.radius_mm, w.height_mm)) {
+        if (a.landed && at_place(a.landing, point.pos, w.radius_mm, w.height_mm) &&
+            at_place(fix->pos, point.pos, w.radius_mm, w.height_mm)) {
             p.refusal = Reason::Teleported;
             continue;
         }
         p.set = true;
-        std::memcpy(p.pos, e->second.pos, sizeof p.pos);
+        std::memcpy(p.pos, point.pos, sizeof p.pos);
         p.at = fix && at_place(fix->pos, p.pos, w.radius_mm, w.height_mm);
     }
     return out;
@@ -302,7 +318,7 @@ void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
         return;
     }
     const Window& w = a.plan->windows[static_cast<size_t>(rt.window)];
-    auto e = places_.find(PlaceKey{a.plan->mod, npc_id, w.place});
+    const auto place = current_place(npc_id, a, w);
     if (teleported) {
         // A long jump in the direction of home alone says nothing about the destination.
         const bool home = fix->has_home && distance(fix->home, previous) > distance(fix->home, fix->pos) &&
@@ -324,13 +340,12 @@ void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
         rt.push(TaskState::Suspended, Reason::Interrupted);
         return;
     }
-    if (e == places_.end() || !e->second.set) {
+    if (!place.set) {
         rt.stop_walk = rt.walking;
         rt.walking = false;
-        rt.push(TaskState::Suspended, e == places_.end() ? Reason::PlaceMissing : e->second.refusal);
+        rt.push(TaskState::Suspended, place.refusal);
         return;
     }
-    const auto& place = e->second;
     const bool there = at_place(fix->pos, place.pos, w.radius_mm, w.height_mm);
     if (rt.state == TaskState::Working) {
         if (!there || place.serial != rt.aim_serial) rt.push(TaskState::Suspended, Reason::LeftPlace);
@@ -359,7 +374,7 @@ void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
     Reason why = Reason::ShortOfPlace;
     if (there || walk == Walk::Dropped) why = Reason::Unreachable;
     else {
-        const double dx = static_cast<double>(fix->pos[0]) - e->second.pos[0], dz = static_cast<double>(fix->pos[2]) - e->second.pos[2];
+        const double dx = static_cast<double>(fix->pos[0]) - place.pos[0], dz = static_cast<double>(fix->pos[2]) - place.pos[2];
         const double r = w.radius_mm / 1000.0;
         if (dx * dx + dz * dz <= r * r) why = Reason::OtherFloor;
     }
@@ -533,7 +548,7 @@ void Book::release_travel(uint32_t npc, Assignment& a) {
     }
 }
 
-void Book::pre(uint64_t step, const Resolver& where, const Resolver* saved, const Locator* locate) {
+void Book::commit(const Resolver& where) {
     // 1. owners that went since the last step
     release_revoked();
     std::vector<KilnOwner> gone;
@@ -655,10 +670,14 @@ void Book::pre(uint64_t step, const Resolver& where, const Resolver* saved, cons
         }
     }
     queue_.clear();
+    due_ = settles_.size();
+}
 
+void Book::publish(uint64_t step, const Resolver& where, const Resolver* saved, const Locator* locate) {
     // A hold or an unreadable, moved or teleported worker wins over an outstanding settlement.
     // A successful effect may already have released its station place. Check against the original aim.
-    for (const Settle& q : settles_) {
+    for (size_t i = 0; i < due_; ++i) {
+        const Settle& q = settles_[i];
         auto it = assignments_.find(q.npc_id);
         if (it == assignments_.end() || it->second.owner != q.owner) continue;
         auto& assignment = it->second;
@@ -675,12 +694,8 @@ void Book::pre(uint64_t step, const Resolver& where, const Resolver* saved, cons
         if (!assignment.same_worker(current) || current.teleports != rt.teleports ||
             current.minute < 0 || assignment.plan->select(current.minute) != rt.window ||
             !at_place(current.pos, rt.aim, w.radius_mm, w.height_mm)) continue;
-        const auto p = places_.find(PlaceKey{assignment.plan->mod, q.npc_id, w.place});
-        // A station can hand the seat on immediately after settlement. Only its wait reasons are allowed
-        // to replace the point. A moved or withdrawn explicit target invalidates the old settlement.
-        if (p == places_.end() || (p->second.set ? p->second.serial != rt.aim_serial :
-            p->second.refusal != Reason::StationBusy && p->second.refusal != Reason::NoIngredients &&
-            p->second.refusal != Reason::NoOutputSpace)) continue;
+        const auto p = current_place(q.npc_id, assignment, w);
+        if (!p.set || p.serial != rt.aim_serial) continue;
         if (!current.surface || current.surface(assignment.owner, current.pos, rt.aim) != Surface::Clear) {
             rt.push(TaskState::Suspended, Reason::Interrupted);
             continue;
@@ -688,7 +703,8 @@ void Book::pre(uint64_t step, const Resolver& where, const Resolver* saved, cons
         if (q.why == KILN_ROUTINE_WHY_NONE) rt.push(TaskState::Completed, Reason::None);
         else rt.push(TaskState::Refused, why_reason(q.why));
     }
-    settles_.clear();
+    settles_.erase(settles_.begin(), settles_.begin() + due_);
+    due_ = 0;
 
     // 3. this step's villagers for the hooks: a hold before a routine (since 0.2.0-dev.31.33)
     if (assignments_.empty() && holds_.empty() && tails_.empty()) {
@@ -828,6 +844,7 @@ void Book::stop() {
     assignments_.clear();
     places_.clear();  // since 1.0: a world's places are that world's
     settles_.clear();
+    due_ = 0;
     holds_.clear();  // the engine was cleared above: no worker reads a hold's runtime any more
     tails_.clear();
     retired_holds_.clear();

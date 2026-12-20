@@ -2140,7 +2140,7 @@ struct Service {
         }
         return ticket;
     }
-    void pre() {
+    void pre(std::function<void()> host = {}) {
         const Resolver at_saved = [this](uint32_t npc) {
             auto it = saved.find(npc);
             return it == saved.end() ? uintptr_t{0} : it->second;
@@ -2151,13 +2151,13 @@ struct Service {
             out = it->second;
             return true;
         };
-        book.pre(
-            ++step,
-            [this](uint32_t npc) {
-                auto it = where.find(npc);
-                return it == where.end() ? uintptr_t{0} : it->second;
-            },
-            &at_saved, locating ? &locate : nullptr);
+        const Resolver find = [this](uint32_t npc) {
+            auto it = where.find(npc);
+            return it == where.end() ? uintptr_t{0} : it->second;
+        };
+        book.commit(find);
+        if (host) host();
+        book.publish(++step, find, &at_saved, locating ? &locate : nullptr);
     }
     void post() {
         book.post();
@@ -3081,6 +3081,20 @@ void test_travel_teleports_unloads_and_moving_places() {
 }
 
 void test_server_surface() {
+    KilnCapsApi caps{};
+    CHECK(!ray_available(nullptr) && !ray_available(&caps));
+    static uint32_t state;
+    caps.find = [](KilnStr name, KilnCapRow* out) -> KilnResult {
+        if (out->size != sizeof *out || std::string_view(name.ptr, name.len) != "queries.voxel_ray") return KILN_ERR_NOT_FOUND;
+        out->state = state;
+        return KILN_OK;
+    };
+    state = KILN_CAP_PENDING;
+    CHECK(!ray_available(&caps));
+    state = KILN_CAP_AVAILABLE;
+    CHECK(ray_available(&caps));
+    state = KILN_CAP_UNAVAILABLE;
+    CHECK(!ray_available(&caps));
     KilnQueriesApi q{};
     const float from[] = {2, 10, 2}, to[] = {3, 10, 2}, above[] = {3, 11, 2}, wall[] = {4, 10, 2};
     CHECK(surface_between(&q, 7, from, to) == Surface::Unknown);
@@ -3148,6 +3162,53 @@ void test_travel_first_step_and_interrupted_work() {
     d.s.world.run(d.v, [](Villager& x) { g_engine->game.set_state(x.ctx, native::WaitingCloseToPlayer); });
     d.s.post();
     CHECK_STR(d.since(), "Working>Suspended:Interrupted");
+}
+
+// The host refreshes entity places during its Pre, after the routine queue commits, before the worker runs.
+void test_travel_managed_pre() {
+    for (bool vanished : {false, true}) {
+        Traveller t(go_to("market"));
+        t.s.fixes[7] = fix_at(100, 20, 100);  // walked into range of the previous sample
+        const auto next = vanished ? place_at(0, 0, 0, KILN_ROUTINE_WHY_TARGET_GONE) : place_at(130, 20, 100);
+        t.s.pre([&] { CHECK_EQ(t.s.book.set_place(1, 7, "market", &next), KILN_OK); });
+        t.s.world.run(t.v, &interrupt_pass);
+        t.s.post();
+        if (vanished) {
+            CHECK_STR(t.since(), "Started>Suspended:TargetGone");
+            CHECK(t.v.state() == native::Idle);
+        } else {
+            CHECK(t.since().empty());
+            CHECK(t.v.state() == native::Roam && target_is(t.v, 130, 20, 100));
+            t.s.fixes[7] = fix_at(130, 20, 100);
+            t.s.tick();
+            CHECK_STR(t.since(), "Started>Completed:null");
+        }
+    }
+
+    // An effect submitted in the host Pre hands the seat on at once. Its settlement must
+    // still wait for the next Pre and verify the original spot, including through an Idle cycle.
+    for (bool displaced : {false, true}) {
+        Traveller t(job_at("mill"));
+        t.s.fixes[7] = fix_at(100, 20, 100);
+        t.s.tick();
+        const auto id = invocation_in(t.s.events.back());
+        CHECK_STR(t.since(), "Started>Working:null");
+        t.s.pre([&] {
+            CHECK_EQ(t.s.book.settle_job(1, 7, id, 0), KILN_OK);
+            const auto busy = place_at(0, 0, 0, KILN_ROUTINE_WHY_STATION_BUSY);
+            CHECK_EQ(t.s.book.set_place(1, 7, "mill", &busy), KILN_OK);
+            t.s.assign(1, 8, wire("m:other", Kind::Idle, {}));
+        });
+        t.v.state() = native::DecideTask;
+        t.s.world.update(t.v);
+        t.s.post();
+        CHECK(t.since().empty() && t.s.inspect(8).empty());
+        if (displaced) t.s.fixes[7] = fix_at(130, 20, 100);
+        t.s.tick();
+        CHECK(!t.s.inspect(8).empty());
+        if (displaced) CHECK(has(t.since(), "Working>Suspended:"));
+        else CHECK_STR(t.since(), "Working>Completed:null");
+    }
 }
 
 void test_travel_freshness_and_release() {
@@ -3323,6 +3384,7 @@ void test_state() {
     test_travel_teleports_unloads_and_moving_places();
     test_server_surface();
     test_travel_first_step_and_interrupted_work();
+    test_travel_managed_pre();
     test_travel_freshness_and_release();
     test_jobs_settle_once();
 }

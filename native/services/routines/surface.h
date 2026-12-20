@@ -4,10 +4,19 @@
 #pragma once
 #include <cmath>
 #include <cstddef>
+#include "services/kiln_caps.h"
 #include "services/kiln_queries.h"
 
 namespace kroutines {
 enum class Surface { Clear, Blocked, Unknown };
+
+// The signatures can still resolve after the query service has faulted its ray.
+inline bool ray_available(const KilnCapsApi* caps) {
+    constexpr char name[] = "queries.voxel_ray";
+    KilnCapRow ray{};
+    ray.size = sizeof ray;
+    return caps && caps->find && caps->find({name, sizeof name - 1}, &ray) == KILN_OK && ray.state == KILN_CAP_AVAILABLE;
+}
 
 inline Surface surface_between(const KilnQueriesApi* q, KilnOwner owner, const float from[3], const float to[3]) {
     if (!q || q->header.size < offsetof(KilnQueriesApi, ray_voxels_by) + sizeof(q->ray_voxels_by) || !q->ray_voxels_by)

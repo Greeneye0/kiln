@@ -612,7 +612,9 @@ bool locate(uint32_t npc_id, Fix& out) {
     out.pos[1] = static_cast<float>(position.y);
     out.pos[2] = static_cast<float>(position.z);
     for (float v : out.pos) if (!std::isfinite(v)) return false;
-    out.surface = [](KilnOwner owner, const float* from, const float* to) { return surface_between(g_queries, owner, from, to); };
+    out.surface = [](KilnOwner owner, const float* from, const float* to) {
+        return ray_available(g_caps) ? surface_between(g_queries, owner, from, to) : Surface::Unknown;
+    };
     uint32_t size = 0;
     const auto* count = static_cast<const uint8_t*>(W->component(it->second, h_teleports, &size));
     uint8_t counter = 0;
@@ -668,8 +670,30 @@ void deliver() {
 
 // ------------------------------------------------------------------------------------------------- the steps ----
 
+// Service subscriptions precede Kiln.Host. As in kiln.gameplay, subscribe from the first Pre
+// so that the second callback runs after the host has sampled followed entities and reservations.
+// Keep the original queue cutoff. A place from the preceding step cannot prove arrival.
+KilnHandle g_late_pre = 0;
+bool g_pending_publish = false;
+
+void KILN_CALL publish_step(const KilnTickInfo* tick, void*) {
+    if (!g_pending_publish) return;
+    g_pending_publish = false;
+    if (!g_off.empty()) return;
+    g_book.publish(tick->step, &where, &g_saved_of, g_travel_off.empty() ? &g_locate : nullptr);
+    if (!g_off.empty()) g_engine.clear();  // the layout failed while this step's list was made
+}
+
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!g_off.empty() || !W) return;
+    const bool late = g_late_pre != 0;
+    if (!late && g_travel_ready.load() &&
+        g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &publish_step, nullptr, &g_late_pre) != KILN_OK) {
+        g_travel_off = "could not subscribe after the server's target updates";
+        g_travel_ready.store(false);
+        g_book.set_travel(false);
+        RT_W("travel (goTo and job tasks) is off: %s", g_travel_off.c_str());
+    }
     if (!g_book.queued() && !g_book.assigned() && !g_book.holding() && g_engine.empty()) return;  // nobody uses routines: nothing to do
     // Look for villagers again when one that has a plan was not found (at most once a second), and now and then anyway:
     // a second entity with the NpcId of an assigned villager shows only in a scan.
@@ -677,8 +701,9 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!g_scanned || g_book.queued() || g_book.travelling() || (g_missing && tick->step - g_scanned >= 25) ||
         tick->step - g_scanned >= 250) scan(tick->step);
     g_missing = false;
-    g_book.pre(tick->step, &where, &g_saved_of, g_travel_off.empty() ? &g_locate : nullptr);
-    if (!g_off.empty()) g_engine.clear();  // the layout failed while this step's list was made
+    g_book.commit(&where);
+    g_pending_publish = true;
+    if (!late || !g_book.travelling()) publish_step(tick, nullptr);
 }
 
 // The hooks' counters in kiln.log: at a world's stop, and while the world runs when CounterLog (engine.h) says a line is
@@ -714,6 +739,7 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
     if (counters_total(g_engine.stats)) log_counters("world stops");
+    g_pending_publish = false;
     g_book.stop();
     deliver();
     g_entity.clear();
@@ -741,7 +767,7 @@ void gate_noted(KilnOwner owner, const char* action, uint32_t npc_id, KilnResult
 // kiln.world qualifies its ECS reader at its own ready callback, potentially after ours.
 uint32_t KILN_CALL travel_flags() {
     return g_serving.load() && g_travel_ready.load() && (g_book.hold_flags_taken() & KILN_ROUTINES_HOLD_KEEP_HOME) &&
-           (W->capabilities() & KILN_WORLD_CAP_ECS_READ) ? (KILN_ROUTINES_TRAVEL_GOTO | KILN_ROUTINES_TRAVEL_JOB) : 0u;
+           ray_available(g_caps) && (W->capabilities() & KILN_WORLD_CAP_ECS_READ) ? (KILN_ROUTINES_TRAVEL_GOTO | KILN_ROUTINES_TRAVEL_JOB) : 0u;
 }
 
 // What a change needs before it is queued: the tick thread, the capability, a world, and the links.
