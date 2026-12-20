@@ -202,6 +202,18 @@ public sealed unsafe class AbilitiesGateTests
         }), canceled);
         Assert.False(before);
         Assert.True(after);
+
+        // an earlier handler's cancel reads on the next handler; once the game's applyDamage ran (and gave 0) it is no
+        // cancel (33.23 review)
+        bool earlier = false, ran = true;
+        using var decided = new FakeCall(Abilities.DamageHash);
+        decided.Call->OutError = 0;  // as an earlier handler's Cancel left the call
+        decided.Call->OutValue = 0;
+        Dispatch(Plain, Abilities.DamageWrap((ref DamageCall d) => earlier = d.Canceled), decided);
+        decided.Call->OriginalCalled = 1;  // the game's applyDamage ran
+        Dispatch(Plain, Abilities.DamageWrap((ref DamageCall d) => ran = d.Canceled), decided);
+        Assert.True(earlier);
+        Assert.False(ran);
     }
 
     [Fact]

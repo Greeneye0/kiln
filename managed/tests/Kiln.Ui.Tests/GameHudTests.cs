@@ -169,6 +169,18 @@ public sealed unsafe class GameHudLifetimeTests
             Assert.Null(GameCompassRuntime.Get(mod, "camp"));
             Assert.Throws<ArgumentNullException>(() => GameHintsRuntime.Get(mod, null!));
             Assert.Throws<ArgumentNullException>(() => GameCompassRuntime.Get(mod, null!));
+
+            // the mod's unload takes them away, and the reads answer null (33.23 review)
+            entries.Add(Activator.CreateInstance(entry, [mod, "sort", hint, 2L]));
+            marks = Array.CreateInstance(markType, 1);
+            marks.SetValue(Activator.CreateInstance(markType, [mod, "camp", mark]), 0);
+            marksField.SetValue(null, marks);
+            Assert.Same(hint, GameHintsRuntime.Get(mod, "sort"));
+            Assert.Same(mark, GameCompassRuntime.Get(mod, "camp"));
+            UiModCalls.Watch(mod);  // what Set does (Set itself refuses here)
+            mod.Retire();
+            Assert.Null(GameHintsRuntime.Get(mod, "sort"));
+            Assert.Null(GameCompassRuntime.Get(mod, "camp"));
         }
         finally
         {
