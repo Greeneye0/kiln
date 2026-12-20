@@ -397,4 +397,4 @@ need 0.2.0-dev.31.12. `Kiln.Camera.Tests` runs the protocol over a padding rig (
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
-- `Camera.Set`, `Camera.SetLocal`, `Camera.SetMode` and `Camera.End` → the `Camera.Changed` event (each lease that starts or ends), and the Gate's `PlayerCamera.Leases` and `LocalCamera.Leases` for the count in force.
+- `Camera.Set`, `Camera.SetLocal`, `Camera.SetMode`, `Camera.Update` and `Camera.End` → the `CameraResult` they answer (its `Lease`) and the `Camera.Changed` event (each lease applied, updated or ended). On the client, `Camera.GetVisual()` is the camera's pose now. There is no read of one lease's state by the lease yet; the Gate's `PlayerCamera.Leases` and `LocalCamera.Leases` count the leases in force.

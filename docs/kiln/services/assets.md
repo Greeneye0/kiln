@@ -690,4 +690,4 @@ Client (icons, retextures, meshes): deploy with
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
-- `Assets.OverrideWaterTexture(slot, png)` → `Assets.ReadResource(key)` with the slot's resource key (the table above).
+- `Assets.OverrideWaterTexture(slot, png)` → `Assets.ReadResource(new AssetKey(guid, "keen::RenderTextureResource", part))` with the GUID of the manifest example above and the slot's part from the table (the two listed builds): the cooked texture Kiln made from the PNG (BC4 or BC5), not the PNG itself.

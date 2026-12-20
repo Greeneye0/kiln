@@ -412,4 +412,4 @@ No client rendering or joined-player test has run in this lane.
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
-- `Markers.Send`, `Markers.SuppressSent` and `Markers.ClearSent` → the `Markers.Changed` event (each change it makes), and the Gate's `PlayerMarkers.Sent` (how many a player was sent).
+- `Markers.Send`, `Markers.Unsend`, `Markers.SuppressSent` and `Markers.ClearSent` → the `Markers.Changed` event (each change, with its recipient). There is no read of a sent marker by its player and id yet (nor of a local one, `Markers.Set`); the Gate's `PlayerMarkers.Sent` only counts the sends a player got.

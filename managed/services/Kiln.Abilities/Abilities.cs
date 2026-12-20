@@ -615,6 +615,7 @@ public static unsafe partial class Abilities
     /// of the sequence with <c>consume</c> off plays, or (since 0.2.0-dev.33.3) the sequence with the actor's own item
     /// (<see cref="SequenceOptions.UsedItem"/>, <see cref="SequenceOptions.Ammunition"/>: a villager's bow shot). Tick thread.</summary>
     /// <seealso cref="SequenceOf"/>
+    /// <seealso cref="IdOf"/>
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Service)]
     [RequiresCapability(AbilitiesCaps.Sequences)]

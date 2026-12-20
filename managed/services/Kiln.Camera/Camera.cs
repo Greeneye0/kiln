@@ -112,6 +112,7 @@ public static unsafe class Camera
     /// <exception cref="InvalidOperationException">Not on the thread of the lease's world, inside a program wrap's
     /// handler, or outside mod code.</exception>
     /// <exception cref="KilnUnavailableException">A row the new request needs is off.</exception>
+    /// <seealso cref="Changed"/>
     [TickThreadOnly, RequiresCapability("camera.service")]
     public static Task<CameraResult> Update(CameraLease lease, CameraOverride replacement, CameraUpdateTiming timing = CameraUpdateTiming.Preserve)
     {

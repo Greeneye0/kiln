@@ -811,7 +811,7 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 
 - `CreatureRef.Command.Attack(target)` → `CreatureRef.Target` (the threat system picks the target).
 - `CreatureRef.Command.MoveTo(position)` → `CreatureRef.Home` (MoveTo sets the home).
-- `CreatureRef.Command.StopGuarding(target)` → `CreatureRef.State`.
+- `CreatureRef.Command.Guard(target)` and `StopGuarding(target)` → `Creatures.GuardOrders` (Kiln's guard orders in force) and `CreatureRef.Inspect()?.Guard` (the game's guard target).
 - `CreatureRef.Command.Heal(seconds)` → `Combat.GetHealth(entity)`.
 - `Gameplay.ReplaceNaturalSpawns(from, to)` → `NaturalSpawnEvent.Replaced` on each spawn it replaced.
 - `Arsenals.Timing` can be read as well as set (new).

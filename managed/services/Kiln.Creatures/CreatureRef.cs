@@ -722,6 +722,7 @@ public readonly unsafe struct CreatureCommands
     /// Guard state walks to the target) kept by Kiln with <see cref="GuardOptions.Default"/> (order kept, home follows,
     /// catch-up teleport, defend and assist). The order belongs to the calling mod and ends with
     /// <see cref="StopGuarding"/>, <see cref="Stay"/>, the guard's or the target's despawn, or the mod's unload.</summary>
+    /// <seealso cref="Creatures.GuardOrders"/>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public void Guard(EntityId target) => Guard(target, GuardOptions.Default);
@@ -739,7 +740,7 @@ public readonly unsafe struct CreatureCommands
 
     /// <summary>Stop guarding (StopGuardingEvent, sent again until the game cleared it); ends Kiln's guard order (its
     /// home goes back).</summary>
-    /// <seealso cref="CreatureRef.State"/>
+    /// <seealso cref="Creatures.GuardOrders"/>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public void StopGuarding(EntityId target)

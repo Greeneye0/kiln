@@ -188,7 +188,7 @@ public readonly record struct Offset(Vector3 Local = default, Vector3 World = de
 /// the VFX's own: <c>radius</c>, <c>duration</c>, <c>color</c>, <c>speed</c>, <c>count</c>, <c>targetPosition</c> are common.
 /// <see cref="Vfx.Layout"/> lists what a VFX takes. A name may also be its hash, <c>"#1a2b3c4d"</c>, for the game's parameters whose
 /// names are not known (since 0.2.0-dev.32.37). <see cref="TryGet(string, out float)"/> and its overloads read back what was set
-/// (since 0.2.0-dev.33.23).</summary>
+/// (since 0.2.0-dev.33.23). A plain value builder, not locked: any thread, one thread at a time.</summary>
 /// <seealso cref="Has"/>
 public sealed class VfxParams
 {

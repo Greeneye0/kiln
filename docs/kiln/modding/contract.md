@@ -187,7 +187,8 @@ name, item or handle), from the same type or from a sibling the do's docs point 
 area's naming (`Get`/`TryGet`/`Find`/`…Of`, a property's getter, `Is`/`Has`), works on the do's side and from any
 thread unless the value lives on the tick, and answers null or false for "nothing set" rather than inventing a value;
 per-mod values read as the do wrote them (the calling mod's own entry) unless the docs say the read is the effective
-value of every mod. New API ships its read in the same change. A do whose effect lives only inside the game (a live
-effect's parameter, a sound's volume after fades) gets its read once Kiln can read the engine there, and is listed
-until then. Since 0.2.0-dev.33.23 (the do/get audit: `Permissions.PlayerNode`, `Ui.GameHints.Get`, `Hud.Find`,
-`VfxParams.TryGet`, `GearState.BuffDuration`, `ActionSpeed.GetDefault` and more).
+value of every mod. An event that reports each change (`Markers.Changed`, `Camera.Changed`) helps, but it is no read: a
+mod that comes late must still be able to ask. New API ships its read in the same change. A do whose effect lives only
+inside the game (a live effect's parameter, a sound's volume after fades) gets its read once Kiln can read the engine
+there; until then its docs say there is none. Since 0.2.0-dev.33.23 (the do/get audit: `Permissions.PlayerNode`,
+`Ui.GameHints.Get`, `Hud.Find`, `VfxParams.TryGet`, `GearState.BuffDuration`, `ActionSpeed.GetDefault` and more).

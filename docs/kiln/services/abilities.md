@@ -2204,7 +2204,7 @@ events, as dev.27's buff work set them).
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
-- `Abilities.PlaySequence(actor, sequence)` and `AbilityCast.PlaySequence` → `Abilities.SequenceOf(actor)`: the sequence the actor plays now.
+- `Abilities.PlaySequence(actor, sequence)` and `AbilityCast.PlaySequence` → `Abilities.SequenceOf(actor)`: the sequence the actor plays now, as the game keeps it (FNV-1a of its GUID): compare it with `Abilities.IdOf(sequence)`.
 - `Abilities.AddHealingReceivedWhile(buff, share)` → `Combat.HealingReceivedOf(entity)`: the healing-received multiplier in force (every buff's share summed).
 - `ImpactStartingEvent.Set(key, value)` → `ImpactStartingEvent.Instance.GetInt/GetBool/GetTime` (and `GetFloat` on the event).
 - `DamageCall.Cancel()` → `DamageCall.Canceled` (new): true once a handler canceled the hit.
