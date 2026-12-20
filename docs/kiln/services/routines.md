@@ -149,6 +149,9 @@ Kiln refreshes tracked places after station callbacks and checks the villager ro
 travel decisions. If a mod destroys the target through `Spawn.Destroy` later in the same Pre, the destruction
 event clears its point before mod event handlers run.
 
+Places and stations belong to the running world. Kiln forgets them when that world stops. A mod that stays loaded
+while a player hosts another world, or the same one again, must set its places and define its stations again.
+
 | Task reason | Means |
 |---|---|
 | `PlaceMissing` | no place of that name is set for him (refused: the fallback runs once, then the window is tried again) |
