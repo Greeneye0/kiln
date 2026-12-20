@@ -143,6 +143,11 @@ int main() {
     e = entry(r, item_id);
     check(e && layers_text(e) == "new-mod(skipped: a new resource whose key the game has)" && (*e)["winner"].is_null(),
           "named as skipped, nothing served: " + layers_text(e));
+    check(read(item) == "GAME-ITEM" && by_handle(kItemHandle) == "<not served>", "and the game's own bytes are what is read: " + read(item));
+    check(put(gen1, fresh, "NEW-2", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && read(fresh) == "NEW-2", "an override of its own new resource");
+    r = report();
+    e = entry(r, fresh_id);
+    check(layers_text(e) == "new-mod*" && (*e)["game"] == false, "is served, and not named as skipped: " + layers_text(e));
     op_revert_owner(gen1);
 
     std::puts("-- 6: blobs: an override of the game's blob by two owners; a new blob is its mod's");

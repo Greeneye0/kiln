@@ -348,7 +348,10 @@ first four functions after the header; content-data uses `icon_state` in its UI-
 resolver calls it. `resource_data(key, &ptr, &len)` (appended last) gives a **zero-copy, read-only** view of a
 resource's live loaded bytes (a Kiln override/new resource if registered, else the game's resident copy), valid until
 the next tick — for workers that read lots of game resource data cheaply (gamedata, abilities, creatures). Do not
-write through it.
+write through it. Both answer what the game gets for the key. A put the game does not take is **skipped** (an override of
+a resource the game does not have, a new resource whose key the game has; kiln.log and the registry's layer say so), and
+its bytes are never returned: the read gives the resource that is served, else the game's own, else `KILN_ERR_NOT_FOUND`
+(`null` from `Assets.ReadResource`). An owner's override of its own new resource is not skipped: it replaces the bytes.
 
 Since 0.2.0-dev.29.15 (check `header.size >= offsetof(KilnAssetsApi, texture_rgba) + sizeof(void*)`): `texture_rgba(key,
 min_side, rgba, cap, &w, &h)`, a texture resource's pixels as the game reads them now (`keen::UiTextureResource` or

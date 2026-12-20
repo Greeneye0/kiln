@@ -228,6 +228,9 @@ int main() {
     check(put(content, fresh, pattern(16, 'N'), KILN_ASSET_PUT_NEW | KILN_ASSET_PUT_GAME_LAYOUT) == KILN_OK && !carry_tracked(fresh),
           "a new resource is not carried (the game has no copy of it)");
     check(put(content, spare, pattern(32, '0'), layout) == KILN_OK && carry_tracked(spare), "another override with the flag is carried");
+    check(put(mod, spare, pattern(32, 'S'), KILN_ASSET_PUT_NEW) == KILN_OK && carry_tracked(spare) && served(spare) == pattern(32, '0') &&
+              remove(mod, spare) == KILN_OK,
+          "another owner's skipped put of the key (new, but the game has it) does not end carrying");
     check(remove(content, spare) == KILN_OK && !carry_tracked(spare) && by_handle(kSpareHandle) == "<not served>" && read(spare) == pattern(32, '0'),
           "removed: not carried, the game's own copy is read");
     check(carry_status_json().find("cb1eeb8b-1111-2222-3333-444444444444") != std::string::npos &&
