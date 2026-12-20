@@ -1130,8 +1130,9 @@ public static unsafe class ContentSync
     private static readonly MachineLocalFields Marked = new();
 
     /// <summary>Marks one field of a clone as machine-local: only the machine that draws reads it, so each machine keeps its own value. The server leaves it
-    /// out of what it sends, and a client's matchServer does not put its own back; the clone's other fields sync as any. Kiln.Blocks marks the model and
-    /// the graph of a held model with moving parts, which only a machine that cooked has (Items/AnimatedHeld.cs). Nothing else is marked.</summary>
+    /// out of what it sends, and a client takes none from its server and its matchServer does not put its own back; the clone's other fields sync as any.
+    /// Kiln.Blocks marks the model and the graph of a held model with moving parts (Items/AnimatedHeld.cs) and of a chest whose lid moves with the mod's own
+    /// animation (World/FurnitureCompiler.cs), which only a machine that cooked has. Nothing else is marked.</summary>
     internal static void MarkMachineLocal(string section, Guid clone, string path) => Marked.Add(section, clone, path);
 
     /// <summary>What is marked now (a copy).</summary>
@@ -1145,23 +1146,30 @@ public static unsafe class ContentSync
     {
         removed = 0;
         if (marks.IsEmpty || JsonNode.Parse(json) is not JsonObject doc) return json;
+        removed = RemoveMachineLocal(doc, marks);
+        return removed == 0 ? json : doc.ToJsonString();
+    }
+
+    /// <summary>Takes the machine-local fields out of a document, as <see cref="WithoutMachineLocal"/> says; how many. A client asks it of what its server
+    /// sent, too: a server with another version of a mod may send one of two fields that this game keeps as a pair. Pure (tests).</summary>
+    internal static int RemoveMachineLocal(JsonObject doc, MachineLocalFields marks)
+    {
+        var removed = 0;
+        if (marks.IsEmpty) return 0;
         foreach (var (section, node) in doc.ToList())
         {
             if (node is not JsonObject sec) continue;
             foreach (var (id, body) in sec.ToList())
             {
                 if (body is not JsonObject b) continue;
-                foreach (var key in b.Select(x => x.Key).Where(k => !k.StartsWith('@') && marks.Has(section, id, k)).ToList())
-                {
-                    b.Remove(key);
-                    removed++;
-                }
-                if (b.All(x => x.Key.StartsWith('@'))) sec.Remove(id);
+                var local = b.Select(x => x.Key).Where(k => !k.StartsWith('@') && marks.Has(section, id, k)).ToList();
+                foreach (var key in local) b.Remove(key);
+                removed += local.Count;
+                if (local.Count > 0 && b.All(x => x.Key.StartsWith('@'))) sec.Remove(id);
             }
         }
-        if (removed == 0) return json;
-        if (doc["@fields"] is JsonValue f && f.TryGetValue<int>(out var n)) doc["@fields"] = Math.Max(0, n - removed);
-        return doc.ToJsonString();
+        if (removed > 0 && doc["@fields"] is JsonValue f && f.TryGetValue<int>(out var n)) doc["@fields"] = Math.Max(0, n - removed);
+        return removed;
     }
 
     // ---- definitions (A5): new items / recipes of mods with "clients": "kiln" (and placeholders) ----
@@ -1893,8 +1901,10 @@ public static unsafe class ContentSync
             Log(LogLevel.Info, $"content state {stateId:x8}: {defined} new item / recipe definition(s) from the server" +
                                (localDefs > 0 ? $" ({localDefs} defined by this game's own mods)" : ""));
         server.Remove("@definitions");
+        var ours = MachineLocal();
+        RemoveMachineLocal(server, ours);
         PutBack(server, _serverState);
-        var reset = SyncSettings.Current.MatchServer ? AddResets(server, MachineLocal()) : 0;
+        var reset = SyncSettings.Current.MatchServer ? AddResets(server, ours) : 0;
         // Load sequences and their effective rules first. No item may select them until this client's registry/graph accepts them.
         var nonSlots = server.DeepClone().AsObject();
         nonSlots.Remove("itemdata");
