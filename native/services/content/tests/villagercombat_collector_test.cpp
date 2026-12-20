@@ -32,12 +32,24 @@ std::string guid_text(const uint8_t* g) {
     return it == g_guid_text.end() ? "?" : it->second;
 }
 namespace gd {
+TType tmpl, scalar, flags, component, settings, dynamic_state, f32, u32, state8;
+std::map<std::string, const TType*> named = {{villagercombat::kTemplateType, &tmpl}};
+std::map<std::string, const TType*> field_types;  // "<type>.<field>"
 const TType* TType::resolved() const { return this; }
-const TType* TType::inner() const { return nullptr; }
-const TField* TType::field(const std::string&) const { return nullptr; }
-const TType* TField::type() const { return nullptr; }
-TType tmpl, scalar, flags;
-const TType* type_named(const std::string& name) { return name == villagercombat::kTemplateType ? &tmpl : nullptr; }
+const TType* TType::inner() const { return this == &settings ? &component : nullptr; }
+const TField* TType::field(const std::string& n) const {
+    for (const TField& f : fields)
+        if (f.name == n) return &f;
+    return nullptr;
+}
+const TType* TField::type() const {
+    const auto it = field_types.find(name);
+    return it == field_types.end() ? nullptr : it->second;
+}
+const TType* type_named(const std::string& name) {
+    const auto it = named.find(name);
+    return it == named.end() ? nullptr : it->second;
+}
 bool leaf_of(const TType* t, Field* f) {
     f->bytes = 1;
     f->vt = KILN_CV_INT;
@@ -155,7 +167,9 @@ void with_guard() {
         if (o.op == 'c') copied = o.names.size();
         if (o.op == 'm') check(o.names.size() == 1 && o.names[0] == "ColliderResourceComponent" && o.values.size() == 3, "the collider merge's op");
     }
-    check(ops == "cm", "the copies and the collider merge (no adds or removes): " + ops);
+    check(ops == "+cm", "an EnemySettings added, the copies and the collider merge (no removes): " + ops);
+    for (const StructOp& o : g->docs[0].ops)
+        if (o.op == '+') check(o.names == std::vector<std::string>{villagercombat::kSettings}, "only the chase leash's component is added");
     check(copied == 21, "20 brain components and the player's hit reactions copied");
     bool features = false, never_destroyed = false, run_speed = false;
     for (const Set& s : g->docs[0].sets) {
@@ -192,6 +206,34 @@ void with_guard() {
     check(!prepared(envelope({{"living-legends", "villagerCombat@sidekicks", {{"villagers", {kGunther}}}},
                               {"other", "bare", {{"resource", kGuntherGuid}, {"type", "keen::ecs::TemplateResource"}, {"removeComponents", {"ColliderResourceComponent"}}}}})),
           "a removal of the colliders a body adds to conflicts");
+}
+
+// A body has an EnemySettings only where the running types say the leash and the brain's state can be used.
+void settings_by_the_builds_types() {
+    using namespace kc::gd;
+    const auto were = named;
+    std::string why;
+    check(!body_settings(&why) && has(why, "EnemySettings"), "a build without the component: " + why);
+    component.name = "keen::ecs::Component";
+    settings.name = "keen::ecs::EnemySettings";
+    settings.kind = dynamic_state.kind = K_STRUCT;
+    f32.kind = K_F32;
+    u32.kind = K_U32;
+    f32.size = u32.size = 4;
+    state8.size = 1;
+    named["keen::ecs::EnemySettings"] = &settings;
+    named["keen::ecs::DynamicEnemy01BehaviorState"] = &dynamic_state;
+    check(!body_settings(&why) && has(why, "maxTargetDistanceToHomeZone"), "the component without the field: " + why);
+    settings.fields.push_back({"maxTargetDistanceToHomeZone"});
+    dynamic_state.fields.push_back({"state"});
+    field_types["state"] = &state8;
+    field_types["maxTargetDistanceToHomeZone"] = &u32;
+    check(!body_settings(&why) && has(why, "float32"), "a field of another type: " + why);
+    field_types["maxTargetDistanceToHomeZone"] = &f32;
+    check(body_settings(&why), "this build's shape: " + why);
+    field_types["state"] = &u32;
+    check(!body_settings(&why) && has(why, "state"), "a state Kiln cannot read: " + why);
+    named = were;
 }
 
 void without_guard() {
@@ -345,6 +387,7 @@ int main() {
         api.service = &service;
         g_api = &api;
         with_guard();
+        settings_by_the_builds_types();
         without_guard();
         block_files();
         npc_blocks();

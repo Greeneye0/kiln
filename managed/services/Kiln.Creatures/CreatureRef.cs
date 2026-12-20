@@ -217,6 +217,7 @@ public readonly unsafe struct CreatureRef
         CreaturesNative.FeaturesOn => "Features.Enabled",
         CreaturesNative.FeaturesOff => "Features.Disabled",
         CreaturesNative.Home => "Home",
+        CreaturesNative.Leash => "Leash",
         _ => $"field {field}",
     };
 
@@ -302,6 +303,26 @@ public readonly unsafe struct CreatureRef
             return new WorldPosition(v.Vec.X, v.Vec.Y, v.Vec.Z);
         }
         set => SetRaw(CreaturesNative.Home, 0, new CreaturesNative.Value { Vec = new() { X = value.X, Y = value.Y, Z = value.Z } }, "Home");
+    }
+
+    /// <summary>Sets how far from its home (metres) the enemy AI chases a target (0: no limit), in the creature's own EnemySettings.
+    /// Not every creature has one: the game's spawners give it to theirs, and Kiln to a variant with a leash and to a fighting villager.</summary>
+    /// <exception cref="NotSupportedException">It has none, or this game build keeps it in another shape. A <see cref="KilnUnavailableException"/>:
+    /// the native kiln.creatures is older than the field. Nothing is written then.</exception>
+    internal void SetLeash(double metres)
+    {
+        if (metres is not (>= 0 and <= float.MaxValue)) throw new ArgumentOutOfRangeException(nameof(metres), metres, "a leash is 0 metres or more");
+        var t = Creatures.Tick("CreatureRef");
+        var o = Creatures.RequireOwner(_owner, "Leash");
+        var v = new CreaturesNative.Value { Number = metres };
+        var rc = t->Set(o.Native, Entity.Value, CreaturesNative.Leash, 0, &v);
+        // the value is one the field takes, so an older core is the one that does not know the field
+        if (rc == CreaturesNative.InvalidArgument)
+            throw CreaturesCaps.Older($"entity {Entity}: a chase leash needs a newer kiln.creatures than this server's; update Kiln there. Nothing was changed");
+        if (rc == CreaturesNative.Unavailable)
+            throw new NotSupportedException($"entity {Entity}: no chase leash: it has no EnemySettings of its own, where the game's AI reads one, or this game build keeps it in another shape (Kiln's log names that)");
+        Creatures.Check(rc, $"entity {Entity}: Leash");
+        Creatures.Changed(Entity, "Leash");
     }
 
     /// <summary>Damage susceptibility per kind (1 = normal, 0 = immune, 2 = double).</summary>

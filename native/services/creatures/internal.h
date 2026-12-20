@@ -373,7 +373,7 @@ constexpr uint32_t Faction = ecs_hash("Faction"), Level = ecs_hash("Level"), Sca
                    Targets = ecs_hash("SelectedTargets"), Actor = ecs_hash("Actor"), Health = ecs_hash("Health"),
                    Arsenal = ecs_hash("EnemyArsenalReference"), EnemyScaling = ecs_hash("EnemyScaling"),
                    Scaling = ecs_hash("DynamicEnemyScaling"), PathWalker = ecs_hash("DynamicPathWalker"),
-                   ServerAnimInput = ecs_hash("ServerAnimationGraphInput");
+                   ServerAnimInput = ecs_hash("ServerAnimationGraphInput"), Settings = ecs_hash("EnemySettings");
 }  // namespace H
 
 }  // namespace kcr

@@ -13,7 +13,7 @@ internal static unsafe class CreaturesNative
 
     // fields (KILN_CF_*)
     public const uint Level = 1, Faction = 2, Scale = 3, Xp = 4, LootLabels = 5, LootSlots = 6, LootDisabled = 7,
-        Resist = 8, Speed = 9, Damage = 10, FeaturesOn = 11, FeaturesOff = 12, Home = 13;
+        Resist = 8, Speed = 9, Damage = 10, FeaturesOn = 11, FeaturesOff = 12, Home = 13, Leash = 14;
 
     public const uint EvState = 1, EvTarget = 2;
     public static uint Mask(uint kind) => 1u << (int)kind;

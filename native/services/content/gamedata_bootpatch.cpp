@@ -159,6 +159,24 @@ void row(uint32_t state, uint32_t reason, const std::string& text) {
     if (caps && caps->report) caps->report(g_owner, KilnStr{kRow, sizeof(kRow) - 1}, state, reason, KilnStr{text.data(), text.size()});
 }
 
+// A combat body gets an EnemySettings (the chase leash's component) only on a build that has it as Kiln uses it, and whose
+// enemy01 state Kiln can read: enemy01 copies its feature masks when it first runs, and kiln.creatures puts an order's
+// Combat back by that state (layers.cpp). Else the body is made without one, and only a leash is refused.
+bool body_settings(std::string* why) {
+    const gd::TType* t = gd::component_type(villagercombat::kSettings, why);
+    if (!t) return false;
+    auto field = [&](const gd::TType* of, const char* name) -> const gd::TType* {
+        const gd::TField* f = of ? of->field(name) : nullptr;
+        return f && f->type() ? f->type()->resolved() : nullptr;
+    };
+    const gd::TType* leash = field(t, "maxTargetDistanceToHomeZone");
+    if (!leash || leash->kind != gd::K_F32) return *why = "EnemySettings.maxTargetDistanceToHomeZone is not a float32 of this game build", false;
+    const gd::TType* dyn = gd::type_named("keen::ecs::DynamicEnemy01BehaviorState");
+    const gd::TType* state = field(dyn ? dyn->resolved() : nullptr, "state");
+    if (!state || state->size != 1) return *why = "DynamicEnemy01BehaviorState.state is not one byte of this game build", false;
+    return true;
+}
+
 // Villager combat bodies are made only while kiln.combat's villager death guard is on in this process (fail closed).
 bool villager_guard_on(std::string* why) {
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
@@ -1038,7 +1056,12 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             } else {
                 std::vector<villagercombat::Expanded> expanded;
                 villagercombat::Refusal r;
-                if (!villagercombat::expand(bodies, &expanded, &r)) return kiln::boot::refuse(out, issue, r.mod, villagercombat::kKind, r.name, r.why);
+                std::string no_settings;
+                const bool settings = !types || body_settings(&no_settings);  // no types here: checked when it is applied, as every patch
+                if (!settings)
+                    LOGW("boot: villager combat: the bodies get no chase leash (%s): an ai.leash of a fighting villager is refused, all else is as usual",
+                         no_settings.c_str());
+                if (!villagercombat::expand(bodies, &expanded, &r, settings)) return kiln::boot::refuse(out, issue, r.mod, villagercombat::kKind, r.name, r.why);
                 std::map<std::string, const villagercombat::Expanded*> originals;
                 for (const auto& e : expanded)
                     if (!clones.count(e.villager->id)) originals.emplace(e.villager->guid, &e);

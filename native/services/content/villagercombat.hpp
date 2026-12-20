@@ -39,6 +39,7 @@ constexpr char kMergeColliders[] = "$mergeColliders";  // the collider union of 
 constexpr char kGuardRow[] = "combat.villager_guard";  // kiln.combat's death guard: without it no body is published
 constexpr char kBodyRow[] = "villagers.combat.body";   // this start's bodies (reported by the patches collector)
 constexpr char kTemplateType[] = "keen::ecs::TemplateResource";
+constexpr char kSettings[] = "EnemySettings";  // the optional component enemy01 reads a chase leash from
 constexpr char kPlayerTemplate[] = "c3db66d6-89a5-4a6c-a8e3-d9a1f6009812";  // 1_Player: collider shapes, hit reactions
 
 struct Villager {
@@ -272,8 +273,9 @@ inline std::string key_of(const Body& b, const Villager& v) {
     return std::string(kPrefix) + b.name + "/" + (id.rfind("game:", 0) == 0 ? lower(v.name) : id);
 }
 
-// The resource patch that gives one villager template its combat body.
-inline nlohmann::json patch(const Body& b, const Villager& v) {
+// The resource patch that gives one villager template its combat body. settings: the running build has EnemySettings as the
+// chase leash needs it (else the body is the same without one, and kiln.creatures refuses a leash).
+inline nlohmann::json patch(const Body& b, const Villager& v, bool settings = true) {
     const Brain* brain = find_brain(b.brain);
     if (!brain) brain = &kBrains[0];
     nlohmann::json copy = nlohmann::json::object();
@@ -292,21 +294,25 @@ inline nlohmann::json patch(const Body& b, const Villager& v) {
     if (brain->leash > 0) set["Enemy01BehaviorState.homeZoneSetup.radius"] = brain->leash;
     nlohmann::json flags = nlohmann::json::array();
     for (const char* f : kMergeFlags) flags.push_back(f);
-    return {{"resource", v.guid},
-            {"type", kTemplateType},
-            {"copyComponents", copy},
-            {kMergeColliders, {{"from", kPlayerTemplate}, {"isA", flags}}},
-            {"set", set}};
+    nlohmann::json p = {{"resource", v.guid},
+                        {"type", kTemplateType},
+                        {"copyComponents", copy},
+                        {kMergeColliders, {{"from", kPlayerTemplate}, {"isA", flags}}},
+                        {"set", set}};
+    // Zeroed, so no limit until kiln.creatures sets one for him (KILN_CF_LEASH). The game's spawners give theirs the same
+    // way; enemy01 also copies its feature masks when it first runs, which kiln.creatures' layers outlast (layers.cpp).
+    if (settings) p["addComponents"] = {kSettings};
+    return p;
 }
 
 // Every block's villagers, one patch per template. false + *r: a second brain for a villager (the later mod is refused).
-inline bool expand(const std::vector<Body>& bodies, std::vector<Expanded>* out, Refusal* r) {
+inline bool expand(const std::vector<Body>& bodies, std::vector<Expanded>* out, Refusal* r, bool settings = true) {
     out->clear();
     for (const Body& b : bodies) {
         for (const Villager* v : b.villagers) {
             auto it = std::find_if(out->begin(), out->end(), [&](const Expanded& e) { return e.villager == v; });
             if (it == out->end()) {
-                out->push_back({b.mod, b.name, key_of(b, *v), v, b.styles, patch(b, *v), b.brain});
+                out->push_back({b.mod, b.name, key_of(b, *v), v, b.styles, patch(b, *v, settings), b.brain});
                 continue;
             }
             const std::string& had = it->brain;

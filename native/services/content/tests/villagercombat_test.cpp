@@ -115,6 +115,9 @@ void patching() {
     const json& merge = member(p, kMergeColliders);
     check(merge["from"] == kPlayerGuid, "Combat and Solid shapes come from the player's colliders");
     check(merge["isA"] == json({"Combat", "Solid", "BlockCamera"}), "only Combat, Solid and BlockCamera shapes are added beside his own");
+    // the chase leash's home: a zeroed EnemySettings (0: no limit), which kiln.creatures fills per villager (KILN_CF_LEASH)
+    check(member(p, "addComponents") == json({"EnemySettings"}) && !copy.contains("EnemySettings"), "an EnemySettings of his own, zeroed");
+    for (const auto& [path, value] : member(p, "set").items()) check(path.rfind("EnemySettings", 0) != 0, "the body sets no chase leash itself: " + path);
     const json& set = member(p, "set");
     check(set["Enemy01BehaviorState.enabledFeatures"] == json({"UseThreatSystem", "Move", "Rotate", "ReturnHome", "Run"}),
           "no roaming, investigate, flee, alarm, taunt, prowl or interaction; and no Combat: a mod's order turns it on for him alone");
@@ -131,6 +134,10 @@ void patching() {
     check(h["set"]["Enemy01BehaviorState.homeZoneSetup.radius"] == 40, "with a 40 m leash");
     check(h["copyComponents"]["HitReactionBehavior"] == kPlayerGuid, "the player's hit reactions whatever the brain");
     check(key_of(b, *b.villagers[0]) == std::string(kPrefix) + "sidekicks/townsfolk_male_villager_01_gunthergaleforth", "the patch's key");
+    // a build whose types have no such component: the same body without it
+    json with = h;
+    with.erase("addComponents");
+    check(patch(b, *b.villagers[0], false) == with, "without the component the rest of the body is the same");
 }
 
 void expanding() {
@@ -143,6 +150,10 @@ void expanding() {
     check(out[0].mod == "living-legends" && out[0].doc["resource"] == kGuntherGuid, "the first block's mod owns the patch");
     check(out[1].mod == "living-legends" && has(out[1].key, "hannahreed"), "Hannah's patch is the first naming mod's too");
     check(out[1].styles == std::vector<std::string>({"swordAndShield", "hammer"}), "the styles of every block naming him, in order");
+    check(out[0].doc.contains("addComponents") && out[1].doc.contains("addComponents"), "each with an EnemySettings");
+    std::vector<Expanded> plain;
+    check(expand(bodies, &plain, &r, false) && plain.size() == 2 && !plain[0].doc.contains("addComponents") && !plain[1].doc.contains("addComponents"),
+          "none of them on a build without it");
     // a different brain for one villager: the later mod is refused, naming the earlier
     bodies.push_back(parsed({{"villagers", {kGunther}}, {"brain", "vukah"}}, "third", "brutes"));
     out.clear();

@@ -87,7 +87,11 @@ enum {
     KILN_CF_FEATURES_ON = 11,  /* number: DynamicEnemy01BehaviorState.enabledFeatures (EnemyFeature bit mask) */
     KILN_CF_FEATURES_OFF = 12, /* number: DynamicEnemy01BehaviorState.disabledFeatures */
     KILN_CF_HOME = 13,         /* vec (metres): DynamicEnemy01BehaviorState.homeZonePosition (roaming, return home) */
-    KILN_CF_COUNT = 14,
+    KILN_CF_LEASH = 14,        /* number (metres, 0 = no limit): EnemySettings.maxTargetDistanceToHomeZone: enemy01 stops
+                                  chasing a target farther than this from homeZonePosition. Per entity and optional: the
+                                  game's spawners give it to their creatures and Kiln to a villager's combat body;
+                                  KILN_ERR_UNAVAILABLE for a creature without it. Older cores answer INVALID_ARGUMENT */
+    KILN_CF_COUNT = 15,
 };
 
 typedef struct KilnCreatureValue {

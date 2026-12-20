@@ -93,7 +93,7 @@ public sealed unsafe class UnreadableValueTests
     [Fact]
     public void Every_value_field_has_its_public_name()
     {
-        for (var f = CreaturesNative.Level; f <= CreaturesNative.Home; f++)
+        for (var f = CreaturesNative.Level; f <= CreaturesNative.Leash; f++)
             Assert.DoesNotContain("field", CreatureRef.FieldName(f), StringComparison.Ordinal);
         Assert.Equal("field 99", CreatureRef.FieldName(99));
     }

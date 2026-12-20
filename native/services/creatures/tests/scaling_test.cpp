@@ -106,6 +106,9 @@ struct Entity {
     // Per-entity template slots
     void* scaling_slot = nullptr;
     void* behavior_slot = nullptr;
+    // enemy01's own state and the optional EnemySettings a spawner (or a villager's combat body) gives it: empty = absent
+    std::vector<uint8_t> dyn_comp;
+    std::vector<uint8_t> settings_comp;
 
     uint32_t level() const {
         uint32_t v = 0;
@@ -130,8 +133,17 @@ struct Entity {
     }
 };
 
+// keen::ecs::DynamicEnemy01BehaviorState and EnemySettings as the tests lay them out (not the game's offsets: layers.cpp
+// reads them from the reflection)
+struct BrainOffsets {
+    uint32_t state = 4, home = 12, enabled = 32, disabled = 36, dyn_size = 48;
+    uint32_t set_enabled = 8, set_disabled = 12, leash = 20, set_size = 28;
+    bool has_leash = true;  // false: a build whose EnemySettings lacks maxTargetDistanceToHomeZone
+};
+
 struct World {
     std::map<KilnEntity, Entity> ents;
+    BrainOffsets brain;
     std::unordered_map<uint32_t, uintptr_t> types;
     std::deque<std::string> names;
     std::deque<std::vector<uint8_t>> records;
@@ -216,6 +228,61 @@ struct World {
         reg_type("keen::ecs::Enemy01BehaviorState", 0x12, 16, {
             {"aggroRange", t_f32, 0},
         });
+        const uintptr_t t_f3 = reg_type("keen::float3", 0x12, 12, {{"x", t_f32, 0}, {"y", t_f32, 4}, {"z", t_f32, 8}});
+        reg_type("keen::ecs::DynamicEnemy01BehaviorState", 0x12, brain.dyn_size, {
+            {"state", t_u8, brain.state},
+            {"homeZonePosition", t_f3, brain.home},
+            {"enabledFeatures", t_u32, brain.enabled},
+            {"disabledFeatures", t_u32, brain.disabled},
+        });
+        std::vector<FieldSpec> set = {{"enabledFeatures", t_u32, brain.set_enabled}, {"disabledFeatures", t_u32, brain.set_disabled}};
+        if (brain.has_leash) set.push_back({"maxTargetDistanceToHomeZone", t_f32, brain.leash});
+        reg_type("keen::ecs::EnemySettings", 0x12, brain.set_size, set);
+        L.dyn_enabled = brain.enabled;
+        L.dyn_disabled = brain.disabled;
+    }
+
+    template <class T>
+    static T rd(const std::vector<uint8_t>& c, uint32_t off) {
+        T v{};
+        std::memcpy(&v, c.data() + off, sizeof v);
+        return v;
+    }
+    template <class T>
+    static void wr(std::vector<uint8_t>& c, uint32_t off, T v) {
+        std::memcpy(c.data() + off, &v, sizeof v);
+    }
+
+    // A creature with enemy01, its brain in `state`; settings: it has an EnemySettings (zeroed)
+    Entity& add_brain(KilnEntity id, uint8_t state, bool settings) {
+        Entity& e = add_entity(id);
+        e.dyn_comp.assign(brain.dyn_size, 0);
+        wr<uint8_t>(e.dyn_comp, brain.state, state);
+        if (settings) e.settings_comp.assign(brain.set_size, 0);
+        return e;
+    }
+
+    // enemy01's first update (server 27410843): entering Start (1) copies EnemySettings' two masks over its own
+    // (0x1258d6-0x1258e2, only with the component), and entering Spawning (4) makes where it stands its home
+    // (0x13c781-0x13c78f).
+    void enter_start(KilnEntity id) {
+        Entity& e = ents.at(id);
+        if (!e.settings_comp.empty()) {
+            wr(e.dyn_comp, brain.enabled, rd<uint32_t>(e.settings_comp, brain.set_enabled));
+            wr(e.dyn_comp, brain.disabled, rd<uint32_t>(e.settings_comp, brain.set_disabled));
+        }
+        wr<uint8_t>(e.dyn_comp, brain.state, 1);
+    }
+    void enter_spawning(KilnEntity id, float x, float y, float z) {
+        Entity& e = ents.at(id);
+        wr(e.dyn_comp, brain.home, x);
+        wr(e.dyn_comp, brain.home + 4, y);
+        wr(e.dyn_comp, brain.home + 8, z);
+        wr<uint8_t>(e.dyn_comp, brain.state, 4);
+    }
+    void first_step(KilnEntity id, float x, float y, float z) {
+        enter_start(id);
+        enter_spawning(id, x, y, z);
     }
 
     Entity& add_entity(KilnEntity id, uint32_t level = 1, uint32_t level_max = 105) {
@@ -330,14 +397,17 @@ void free_all_copies() {
     g_free.clear();
 }
 
-void reset_state(ScalingOffsets off = {}) {
+void reset_state(ScalingOffsets off = {}, BrainOffsets brain = {}) {
     free_all_copies();
     marks_clear();
     g_scaling = ScalingLayout{};
     g_scaling_pending.clear();
     g_dyn_resolved = false;
+    g_settings_resolved = false;
+    g_off_home = g_off_guard = g_off_enabled = g_off_state = g_off_leash = g_off_set_on = g_off_set_off = -1;
     g_step = 1;
     g_w = World{};
+    g_w.brain = brain;
     g_w.build_reflection(off);
     F = Features{};
     F.components = true;
@@ -365,6 +435,11 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
         if (size) *size = static_cast<uint32_t>(it->second.scaling_comp.size());
         return it->second.scaling_comp.data();
     }
+    for (auto [h, c] : {std::pair{H::Dyn, &it->second.dyn_comp}, std::pair{ecs_hash("EnemySettings"), &it->second.settings_comp}})
+        if (hash == h && !c->empty()) {
+            if (size) *size = static_cast<uint32_t>(c->size());
+            return c->data();
+        }
     return nullptr;
 }
 
@@ -794,6 +869,161 @@ void test_noop_changes_keep_a_raised_max_health() {
     CHECK(ent.health_cur == ent.health_max);
 }
 
+
+// ---- the chase leash (EnemySettings.maxTargetDistanceToHomeZone), and what enemy01's first step writes over
+
+constexpr uint32_t kCombat = 1u << 12, kPatrol = 1u << 7, kRun = 1u << 16;  // keen::ecs::EnemyFeature bits
+
+KilnResult set_number(KilnOwner o, KilnEntity e, uint32_t field, double v) {
+    KilnCreatureValue c{};
+    c.number = v;
+    return kcr::layer_set(o, e, field, 0, &c);
+}
+float leash_of(const kcr::test::Entity& e) { return kcr::test::World::rd<float>(e.settings_comp, kcr::test::g_w.brain.leash); }
+uint32_t mask_of(const kcr::test::Entity& e) { return kcr::test::World::rd<uint32_t>(e.dyn_comp, kcr::test::g_w.brain.enabled); }
+float home_x(const kcr::test::Entity& e) { return kcr::test::World::rd<float>(e.dyn_comp, kcr::test::g_w.brain.home); }
+
+void test_leash_layers() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_brain(50, 2, true);
+    kcr::test::World::wr(ent.settings_comp, kcr::test::g_w.brain.leash, 60.0f);  // a spawner's own limit
+    CHECK(set_number(kModOwner, 50, KILN_CF_LEASH, 40) == KILN_OK);
+    CHECK(leash_of(ent) == 40.0f);
+    CHECK(set_number(kVillagerOwner, 50, KILN_CF_LEASH, 12.5) == KILN_OK);
+    CHECK(leash_of(ent) == 12.5f);  // the last one to set it wins
+    KilnCreatureValue v{};
+    CHECK(kcr::layer_get(50, KILN_CF_LEASH, 0, &v) == KILN_OK && v.number == 12.5);
+    CHECK(kcr::layer_reset(kVillagerOwner, 50, KILN_CF_LEASH, 0, nullptr) == KILN_OK);
+    CHECK(leash_of(ent) == 40.0f);
+    CHECK(!kcr::marks_pending());  // never marked: a layer's value must not reach the save
+    CHECK(kcr::release_owner_now(kModOwner) == 1);
+    CHECK(leash_of(ent) == 60.0f);  // the spawner's own again
+    CHECK(set_number(kModOwner, 50, KILN_CF_LEASH, 0) == KILN_OK && leash_of(ent) == 0.0f);  // 0: no limit
+    for (double bad : {-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), 1e300}) {
+        CHECK(set_number(kModOwner, 50, KILN_CF_LEASH, bad) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(leash_of(ent) == 0.0f || leash_of(ent) == 60.0f);
+    }
+}
+
+void test_leash_refusals_change_nothing_else() {
+    kcr::test::reset_state();
+    auto& bare = kcr::test::g_w.add_brain(51, 2, false);  // a creature no spawner gave an EnemySettings
+    KilnCreatureValue v{};
+    CHECK(set_number(kModOwner, 51, KILN_CF_LEASH, 40) == KILN_ERR_UNAVAILABLE);
+    CHECK(kcr::layer_get(51, KILN_CF_LEASH, 0, &v) == KILN_ERR_UNAVAILABLE);
+    CHECK(set_number(kModOwner, 99, KILN_CF_LEASH, 40) == KILN_ERR_NOT_FOUND);
+    CHECK(set_number(kModOwner, 51, KILN_CF_COUNT, 40) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 51, KILN_CF_FEATURES_ON, kCombat) == KILN_OK && mask_of(bare) == kCombat);
+
+    // a build without the field: the leash is refused, the rest of the body still works
+    kcr::test::BrainOffsets old;
+    old.has_leash = false;
+    kcr::test::reset_state({}, old);
+    auto& ent = kcr::test::g_w.add_brain(52, 2, true);
+    const auto before = ent.settings_comp;
+    CHECK(set_number(kModOwner, 52, KILN_CF_LEASH, 40) == KILN_ERR_UNAVAILABLE);
+    CHECK(ent.settings_comp == before);
+    CHECK(set_number(kModOwner, 52, KILN_CF_FEATURES_ON, kCombat) == KILN_OK && mask_of(ent) == kCombat);
+
+    // other offsets than the usual ones
+    kcr::test::BrainOffsets moved;
+    moved.leash = 24;
+    moved.state = 0;
+    moved.home = 20;
+    kcr::test::reset_state({}, moved);
+    auto& far = kcr::test::g_w.add_brain(53, 2, true);
+    CHECK(set_number(kModOwner, 53, KILN_CF_LEASH, 33) == KILN_OK && leash_of(far) == 33.0f);
+}
+
+// The trap of giving a body an EnemySettings: enemy01's first step copies its (zero) masks over the features an order set.
+void test_combat_stays_on_after_the_first_step() {
+    for (const uint8_t state : {uint8_t{0}, uint8_t{1}}) {
+        kcr::test::reset_state();
+        auto& ent = kcr::test::g_w.add_brain(60, state, true);
+        CHECK(set_number(kVillagerOwner, 60, KILN_CF_FEATURES_ON, kCombat) == KILN_OK);
+        kcr::layers_pre();
+        CHECK(mask_of(ent) == kCombat);
+        kcr::test::g_w.first_step(60, 1, 2, 3);
+        CHECK(mask_of(ent) == 0);  // what the game did
+        kcr::layers_pre();
+        CHECK(mask_of(ent) == kCombat);
+        kcr::test::World::wr<uint8_t>(ent.dyn_comp, kcr::test::g_w.brain.state, 6);
+        kcr::layers_pre();
+        CHECK(mask_of(ent) == kCombat);
+        CHECK(kcr::layer_reset(kVillagerOwner, 60, KILN_CF_FEATURES_ON, 0, nullptr) == KILN_OK);
+        CHECK(mask_of(ent) == 0);
+    }
+}
+
+void test_a_spawners_own_features_stay_its_own() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_brain(61, 0, true);
+    kcr::test::World::wr(ent.settings_comp, kcr::test::g_w.brain.set_enabled, kPatrol | kRun);
+    CHECK(set_number(kModOwner, 61, KILN_CF_FEATURES_ON, kRun | kCombat) == KILN_OK);
+    CHECK(set_number(kModOwner, 61, KILN_CF_FEATURES_OFF, kPatrol) == KILN_OK);
+    kcr::test::g_w.first_step(61, 0, 0, 0);
+    kcr::layers_pre();
+    CHECK(mask_of(ent) == (kPatrol | kRun | kCombat));
+    CHECK(kcr::test::World::rd<uint32_t>(ent.dyn_comp, kcr::test::g_w.brain.disabled) == kPatrol);
+    // the mod lets go: the spawner's two bits are the creature's, Run too (the mod had asked for it before the step)
+    CHECK(kcr::release_owner_now(kModOwner) == 2);
+    CHECK(mask_of(ent) == (kPatrol | kRun));
+    CHECK(kcr::test::World::rd<uint32_t>(ent.dyn_comp, kcr::test::g_w.brain.disabled) == 0);
+}
+
+// A layer set between the two: the copy is done, so the bits it adds are Kiln's and go with it.
+void test_features_set_between_start_and_spawning_go_again() {
+    for (const bool settings : {true, false}) {
+        kcr::test::reset_state();
+        auto& ent = kcr::test::g_w.add_brain(65, 0, settings);
+        if (settings) kcr::test::World::wr(ent.settings_comp, kcr::test::g_w.brain.set_enabled, kPatrol);
+        const uint32_t own = settings ? kPatrol : 0;
+        kcr::test::g_w.enter_start(65);
+        CHECK(set_number(kModOwner, 65, KILN_CF_FEATURES_ON, kPatrol | kCombat) == KILN_OK);
+        kcr::layers_pre();
+        kcr::test::g_w.enter_spawning(65, 0, 0, 0);
+        kcr::layers_pre();
+        CHECK(mask_of(ent) == (kPatrol | kCombat));
+        CHECK(kcr::release_owner_now(kModOwner) == 1);
+        CHECK(mask_of(ent) == own);
+    }
+}
+
+void test_a_home_set_before_the_first_step_stays() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_brain(62, 0, true);
+    KilnCreatureValue post{};
+    post.vec = KilnVec3{100, 20, 300};
+    CHECK(kcr::layer_set(kVillagerOwner, 62, KILN_CF_HOME, 0, &post) == KILN_OK);
+    kcr::layers_pre();
+    kcr::test::g_w.first_step(62, 7, 8, 9);
+    CHECK(home_x(ent) == 7.0f);
+    kcr::layers_pre();
+    CHECK(home_x(ent) == 100.0f);
+    // from here on the game and other code may move it: Kiln wrote it once, it does not hold it
+    kcr::test::World::wr(ent.dyn_comp, kcr::test::g_w.brain.home, 55.0f);
+    kcr::layers_pre();
+    CHECK(home_x(ent) == 55.0f);
+    CHECK(kcr::layer_reset(kVillagerOwner, 62, KILN_CF_HOME, 0, nullptr) == KILN_OK);
+    CHECK(home_x(ent) == 7.0f);  // where the game put it
+
+    // no layer at the step: nothing is written
+    auto& plain = kcr::test::g_w.add_brain(63, 0, true);
+    kcr::test::g_w.first_step(63, 7, 8, 9);
+    const auto bytes = plain.dyn_comp;
+    kcr::layers_pre();
+    CHECK(plain.dyn_comp == bytes);
+
+    // a brain already past its first step: the original is the one read when the layer was set
+    auto& late = kcr::test::g_w.add_brain(64, 2, true);
+    kcr::test::World::wr(late.dyn_comp, kcr::test::g_w.brain.home, 5.0f);
+    CHECK(kcr::layer_set(kVillagerOwner, 64, KILN_CF_HOME, 0, &post) == KILN_OK);
+    kcr::test::World::wr(late.dyn_comp, kcr::test::g_w.brain.home, 6.0f);
+    kcr::layers_pre();
+    CHECK(home_x(late) == 6.0f);
+    CHECK(kcr::layer_reset(kVillagerOwner, 64, KILN_CF_HOME, 0, nullptr) == KILN_OK && home_x(late) == 5.0f);
+}
+
 }  // namespace
 
 int main() {
@@ -803,6 +1033,12 @@ int main() {
     test_direct_enemy_scaling_edits_same_level_write_and_edge_cases();
     test_shifted_reflection_offsets_and_fallback();
     test_noop_changes_keep_a_raised_max_health();
+    test_leash_layers();
+    test_leash_refusals_change_nothing_else();
+    test_combat_stays_on_after_the_first_step();
+    test_a_spawners_own_features_stay_its_own();
+    test_features_set_between_start_and_spawning_go_again();
+    test_a_home_set_before_the_first_step_stays();
     kcr::test::free_all_copies();
     std::printf("scaling: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

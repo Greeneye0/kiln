@@ -69,6 +69,7 @@ struct EntityState {
     uintptr_t template_info = 0;
     std::map<uint32_t, FieldState> fields;  // key field << 8 | index
     std::vector<Copy> copies;
+    bool before_first_step = false;  // a feature or home layer was set before enemy01's first step: brain_started()
 };
 
 std::unordered_map<KilnEntity, EntityState> g_ents;
@@ -88,9 +89,13 @@ struct MarkReq {
 std::unordered_map<KilnEntity, MarkReq> g_marks;
 std::atomic<bool> g_marks_pending{false};
 
-// DynamicEnemy01BehaviorState offsets resolved by reflection (home position, guard entity, enabled switch).
-int64_t g_off_home = -1, g_off_guard = -1, g_off_enabled = -1;
+// DynamicEnemy01BehaviorState offsets resolved by reflection (home position, guard entity, enabled switch, state).
+int64_t g_off_home = -1, g_off_guard = -1, g_off_enabled = -1, g_off_state = -1;
 bool g_dyn_resolved = false;
+// EnemySettings by reflection: maxTargetDistanceToHomeZone (the chase leash, KILN_CF_LEASH) and its two feature masks
+int64_t g_off_leash = -1, g_off_set_on = -1, g_off_set_off = -1;
+bool g_settings_resolved = false;
+constexpr uint8_t kStateStart = 1;  // enemy01::State: Invalid 0, Start 1
 
 // DynamicEnemyScaling offsets resolved by reflection (enemy_scaling cache invalidation).
 struct ScalingLayout {
@@ -122,6 +127,23 @@ void resolve_dyn() {
     if (resolve_path(t, "homeZonePosition.x", &f, &err) && f.kind == VKind::Float) g_off_home = f.offset;
     if (resolve_path(t, "guardEntityId", &f, &err)) g_off_guard = f.offset;
     if (resolve_path(t, "enabled", &f, &err) && f.bytes == 1) g_off_enabled = f.offset;
+    if (resolve_path(t, "state", &f, &err) && f.bytes == 1) g_off_state = f.offset;
+}
+
+void resolve_settings() {
+    if (g_settings_resolved || !F.reflection) return;
+    g_settings_resolved = true;
+    TypeInfo t;
+    std::string err;
+    FieldRef f;
+    const bool have = type_info("keen::ecs::EnemySettings", &t, &err);
+    if (have && resolve_path(t, "enabledFeatures", &f, &err) && f.bytes == 4) g_off_set_on = f.offset;
+    if (have && resolve_path(t, "disabledFeatures", &f, &err) && f.bytes == 4) g_off_set_off = f.offset;
+    if (have && resolve_path(t, "maxTargetDistanceToHomeZone", &f, &err) && f.kind == VKind::Float && f.bytes == 4)
+        g_off_leash = f.offset;
+    else
+        KC_W("chase leash: this build has no float32 keen::ecs::EnemySettings.maxTargetDistanceToHomeZone%s%s; every leash is refused",
+             err.empty() ? "" : ": ", err.c_str());
 }
 
 void resolve_scaling() {
@@ -254,6 +276,14 @@ bool read_field(KilnEntity e, uint32_t field, uint32_t index, KilnCreatureValue*
             if (g_off_home < 0 || !c || static_cast<uint32_t>(g_off_home) + 12 > n || !seh_read(c + g_off_home, p, 12))
                 return false;
             v->vec = KilnVec3{p[0], p[1], p[2]};
+            return true;
+        }
+        case KILN_CF_LEASH: {
+            resolve_settings();
+            auto* c = static_cast<uint8_t*>(component(e, H::Settings, &n));
+            float m = 0;
+            if (g_off_leash < 0 || !rdc(c, n, static_cast<uint32_t>(g_off_leash), &m)) return false;
+            v->number = m;
             return true;
         }
         default: return false;
@@ -452,6 +482,14 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
             mark_request(e, MK_AI);
             return true;
         }
+        case KILN_CF_LEASH: {
+            // enemy01 reads it per entity while it fights (server 27410843 0x1353bc, client 27410447 0x377d2f). Not marked:
+            // only a marked component is saved, and a layer's leash is not the creature's own
+            resolve_settings();
+            auto* c = static_cast<uint8_t*>(component(e, H::Settings, &n));
+            const float m = static_cast<float>(v.number);
+            return g_off_leash >= 0 && std::isfinite(m) && m >= 0 && wrc(c, n, static_cast<uint32_t>(g_off_leash), m);
+        }
         default: return false;
     }
 }
@@ -475,6 +513,41 @@ void apply(KilnEntity e, uint32_t field, uint32_t index, FieldState& fs) {
         return;
     }
     write_field(e, field, index, fs.stack.empty() ? fs.original : fs.stack.back().v, &fs);
+}
+
+// enemy01 writes over two kinds of layer once, when it first runs (server 27410843): entering Start it copies EnemySettings'
+// feature masks over its own when the creature has that component (0x1258d6; client 27410447 0x368256), and entering
+// Spawning it makes the place it stands its home (0x13c781). A layer set before that (a variant's or a mod's right after the
+// spawn, an order to a villager whose enemy brain never ran) is put back at the first Pre after it, once; what the game
+// wrote becomes what the creature goes back to when the layer goes.
+bool brain_not_started(KilnEntity e) {
+    resolve_dyn();
+    uint32_t n = 0;
+    auto* d = static_cast<uint8_t*>(component(e, H::Dyn, &n));
+    uint8_t s = 0;
+    return d && g_off_state >= 0 && rdc(d, n, static_cast<uint32_t>(g_off_state), &s) && s <= kStateStart;
+}
+
+void brain_started(EntityState& st) {
+    st.before_first_step = false;
+    resolve_settings();
+    for (const uint32_t f : {uint32_t{KILN_CF_FEATURES_ON}, uint32_t{KILN_CF_FEATURES_OFF}, uint32_t{KILN_CF_HOME}}) {
+        auto it = st.fields.find(key(f, 0));
+        if (it == st.fields.end()) continue;
+        FieldState& fs = it->second;
+        if (is_mask(f)) {
+            // the creature's own bits are the ones it was given, whether the copy came before the layer or after it; without
+            // the component nothing was copied, and what Kiln added stands
+            uint32_t n = 0, own = 0, want = 0;
+            auto* c = static_cast<uint8_t*>(component(st.e, H::Settings, &n));
+            const int64_t off = f == KILN_CF_FEATURES_ON ? g_off_set_on : g_off_set_off;
+            for (auto& l : fs.stack) want |= static_cast<uint32_t>(static_cast<int64_t>(l.v.number));
+            if (off >= 0 && rdc(c, n, static_cast<uint32_t>(off), &own)) fs.mask_added = want & ~own;
+        } else if (KilnCreatureValue now{}; read_field(st.e, f, 0, &now)) {
+            fs.original = now;
+        }
+        apply(st.e, f, 0, fs);
+    }
 }
 
 bool alive(EntityState& st, uintptr_t w) {
@@ -637,6 +710,7 @@ KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t ind
         drop_if_empty(e);
         return KILN_ERR_INVALID_ARGUMENT;
     }
+    if ((is_mask(field) || field == KILN_CF_HOME) && !st->before_first_step) st->before_first_step = brain_not_started(e);
     return KILN_OK;
 }
 
@@ -1012,6 +1086,7 @@ void layers_pre() {
                 seh_write(s, &c.data, 8);
                 if (is_scaling) scaling_changed(st.e, scaling_before, scaling_view(st.e, c.type.size));
             }
+            if (st.before_first_step && !brain_not_started(st.e)) brain_started(st);
             ++it;
         }
         // invalidations enemy_scaling took (lastLevel no longer Kiln's sentinel), or of entities that are gone
