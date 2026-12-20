@@ -859,6 +859,22 @@ static void test_one_loaded_world() {
     CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
     CHECK(backups_in(m.env.root).size() == have);
     nothing_left(m.env.root);
+    // saved whole after the check before the copy, and before the world itself is copied: the copy and the file read the same,
+    // but it is not the save that was loaded; only the copy's own header tells
+    put(target, world_bytes(kWorldB, 8, 2100, "saved since"));
+    later = world_bytes(kWorldB, 9, 2200, "saved since");
+    g_copy_hook = [](const fs::path& src) {
+        if (src != target || later.empty()) return;  // the world itself, once
+        std::ofstream(target, std::ios::binary | std::ios::trunc) << later;
+        later.clear();
+    };
+    CHECK(run_world(m.env, bad).outcome == Outcome::Failed);
+    CHECK(backups_in(m.env.root).size() == have);
+    nothing_left(m.env.root);
+    g_copy_hook = [](const fs::path& src) {
+        if (src == target) return;
+        std::ofstream(target, std::ios::binary | std::ios::trunc) << later;
+    };
     // written by somebody who does not begin with the header: the same size and header, other bytes. The first try is
     // thrown away, the second has the file as it is
     put(target, world_bytes(kWorldB, 8, 2100, "saved since"));
