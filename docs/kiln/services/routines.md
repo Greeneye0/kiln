@@ -176,7 +176,7 @@ Without a station of that name a `job` window uses the mod's own place (`SetPlac
 
 Why this lives in the routine engine and not in the existing walks: `Villager.GoTo`, `WalkTo` and `HoldAt` are manual
 commands (an `npc_go_to` with a kiln.routines hold): they suspend the villager's routine as a player's command does, and
-that suspension is saved, so a routine cannot use them as its own task. `NpcBrain.MoveTo` drives creatures whose game AI
+that suspension is saved, so a routine cannot use them as its own task. `NpcControl.MoveTo` drives creatures whose game AI
 is off, and `Kiln.Build` jobs are terrain work. The routine's own walk reuses the game's GoTo path (Roam with the
 walker's target, `common_target` in sigdb), the teleport counter and home read the way `VillagerHolds` reads them,
 `GameVillagers`' leash layer, and for job effects the existing `ItemCosts`, `Items` and `Stations` calls.
