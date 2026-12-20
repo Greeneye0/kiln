@@ -342,6 +342,55 @@ public sealed class BakeUnitTests
         }
     }
 
+    [Theory]
+    [InlineData("""{"materials":{"veil":{}},"materials":{"steel":{}}}""")]
+    [InlineData("""{"materials":{"steel":{"kind":"cloth"},"steel":{}}}""")]
+    public void RepeatedMaterialKeysKeepTheSameAuthoredNamesAsBoot(string json)
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-mod-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "blocks"));
+            File.WriteAllText(Path.Combine(dir, "blocks", "glass.json"), json);
+            VfxNative.Baking = true;
+            VfxNative.DefineJson("""{"format":1,"mod":"glass-sdk","dir":"x","materials":{"steel":{},"veil":{"kind":"transparent","shader":"veil.spv"}}}""", 0);
+            var doc = Baker.VfxDocument("glass-sdk", dir)!;
+            Assert.Equal(["veil"], ((JsonObject)doc["materials"]!).Select(kv => kv.Key));
+        }
+        finally
+        {
+            VfxNative.Baking = false;
+            VfxNative.ForgetBaked("glass-sdk");
+            Directory.Delete(dir, true);
+        }
+    }
+
+    // The bake reads only vfx and materials, but a repeated key of any kind in the file used to stop it.
+    [Theory]
+    [InlineData("""{"weapons":{"axe":{}},"weapons":{"bow":{}},"vfx":{"from_data":{}}}""")]
+    [InlineData("""{"vfx":{"from_data":{"a":1},"from_data":{}},"statuses":{"chill":{},"chill":{}}}""")]
+    [InlineData("""{"vfx":{"from_code":{}},"vfx":{"from_data":{}}}""")]
+    public void ARepeatedKeyOfAnotherKindDoesNotStopTheBake(string json)
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-mod-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "blocks"));
+            File.WriteAllText(Path.Combine(dir, "blocks", "all.json"), json);
+            Assert.Equal(["vfx/from_data"], Baker.DataBlockNames(dir));
+            VfxNative.Baking = true;
+            VfxNative.DefineJson("""{"format":1,"mod":"vfx-repeat","dir":"x","vfx":{"from_data":{},"from_code":{}}}""", 0);
+            var doc = Baker.VfxDocument("vfx-repeat", dir)!;
+            Assert.Equal(["from_code"], ((JsonObject)doc["vfx"]!).Select(kv => kv.Key));
+        }
+        finally
+        {
+            VfxNative.Baking = false;
+            VfxNative.ForgetBaked("vfx-repeat");
+            Directory.Delete(dir, true);
+        }
+    }
+
     [Fact]
     public void ABlocksFileWithAnUpperCaseExtensionIsADataFileAsTheReaderTakesIt()
     {

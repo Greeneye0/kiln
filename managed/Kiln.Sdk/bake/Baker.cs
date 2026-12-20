@@ -242,12 +242,15 @@ internal static class Baker
         if (!Directory.Exists(dir)) return names;
         foreach (var file in Directory.EnumerateFiles(dir).Where(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
         {
-            JsonObject? o;
-            try { o = JsonNode.Parse(File.ReadAllText(file), documentOptions: Relaxed) as JsonObject; }
+            // A repeated member reads as its last value, as kiln.vfx takes it at boot (a JsonObject throws on one).
+            JsonDocument doc;
+            try { doc = JsonDocument.Parse(File.ReadAllText(file), Relaxed); }
             catch (JsonException) { continue; }
-            foreach (var section in new[] { "vfx", "materials" })
-                if (o?[section] is JsonObject s)
-                    foreach (var (name, _) in s) names.Add($"{section}/{name}");
+            using (doc)
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    foreach (var section in new[] { "vfx", "materials" })
+                        if (doc.RootElement.TryGetProperty(section, out var blocks) && blocks.ValueKind == JsonValueKind.Object)
+                            foreach (var block in blocks.EnumerateObject()) names.Add($"{section}/{block.Name}");
         }
         return names;
     }
