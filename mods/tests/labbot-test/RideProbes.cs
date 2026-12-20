@@ -78,6 +78,16 @@ public sealed partial class LabBotTestMod
         catch (KilnUnavailableException) { return; }
         if (!bots.Any(b => b.InGame && b.Entity == guest)) return;
         _interactionResults.Enqueue((host, guest, offer, step, accepted, source));
+        if (!accepted && host == _seatBody.Id)
+        {
+            // A released mount can wander a long way before the driver's timeout.
+            var rider = World.Position(guest);
+            var mount = World.Position(host);
+            var distance = rider is { } a && mount is { } b ? a.DistanceTo(b).ToString("F2") : "unknown";
+            Log.Info($"labbot-test: Sit declined at step {step} ({source}), guest {guest} at {rider}, " +
+                     $"mount {host} at {mount}, distance {distance} m, offer {offer} {Offers.Status(host)}, " +
+                     $"client offer {World.Has(host, "ClientInteractionOffer")}, range check {World.Has(host, "CheckPlayerInRange")}");
+        }
         if (_interactionResults.Count > 32) _interactionResults.Dequeue();
     }
 

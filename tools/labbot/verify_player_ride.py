@@ -83,8 +83,9 @@ def forced(lab, bot, session, before, what, mount, mark, after_exit=None):
     report(f"{what} before the forced end", motion=bot.motion())
     command = bot.command(f"rides end {session}")
     report(f"{what} forced end", result=command)
-    assert command["found"] and not command["denied"], command
+    assert command["found"] and command["done"] and not command["denied"] and not command.get("error"), command
     state, row = closed(lab, bot, session, "forced")
+    assert row["reason"] == "Forced", row
     # A forced exit holds nobody: riding stays open while Kiln sets the rider down (or releases it where it is).
     report(f"{what} right after the forced exit", playerCarry=state.get("playerCarry"),
            available=state.get("playerCarryAvailable"))
@@ -97,27 +98,17 @@ def forced(lab, bot, session, before, what, mount, mark, after_exit=None):
     health_kept(lab, bot, mark, before["hp"], after, mount, f"{what} forced exit")
 
 
-# Kiln's bounded recovery: a 5 s deadline plus up to 1 s to settle. Released where it is, the rider keeps fall
-# protection until the game has it on the ground (at most 5 s once off). Only a rider Kiln is still placing after a
-# forced exit waits before it boards again.
+# Observe the capability after the forced recovery as well as immediately after removal.
 RECOVERY_SECONDS = 8
 
 FIXTURE = "Enemy_Scavenger_ColdHeights_SnowSabertooth_Tamed"
 
 
-def dismount(lab, bot, session, seconds=6):
-    """Ask to get off until Kiln accepts (it should at the first ask: there is no ground check)."""
-    tries = []
-    end = time.monotonic() + seconds
-    while True:
-        reply = lab.call("seat_end", id=bot.id, session=session)
-        tries.append(reply["reason"])
-        if reply["status"] in ("Exiting", "Ended") or reply["reason"] == "Voluntary":
-            return reply, tries
-        assert reply["status"] == "Active", reply
-        if time.monotonic() >= end:
-            raise AssertionError(f"voluntary exit never accepted after {len(tries)} asks: {reply}")
-        time.sleep(0.25)
+def dismount(lab, bot, session):
+    """A single press must end a ground ride, with no retries or ground check."""
+    reply = lab.call("seat_end", id=bot.id, session=session)
+    assert reply["status"] in ("Exiting", "Ended") and reply["reason"] == "Voluntary", reply
+    return reply
 
 
 def closed(lab, bot, session, reason):
@@ -178,9 +169,8 @@ def main():
             boards += 1
             mark, mount = hits_mark(lab, rider), fixture["target"].entity
             ride = board(lab, rider, fixture["target"], boards)
-            ended, tries = dismount(lab, rider, ride["id"])
-            report("voluntary end", result=ended, asks=len(tries))
-            assert len(tries) == 1, tries
+            ended = dismount(lab, rider, ride["id"])
+            report("voluntary end", result=ended, asks=1)
             _, row = closed(lab, rider, ride["id"], "voluntary")
             after = standing(rider)
             report("voluntary exit", attempt=row, motion=after)
@@ -213,10 +203,10 @@ def main():
             boards += 1
             start, mark, mount = rider.motion(), hits_mark(lab, rider), fixture["target"].entity
             ride = board(lab, rider, fixture["target"], boards)
-            ended, tries = dismount(lab, rider, ride["id"])
-            report("third ride voluntary end", result=ended, asks=len(tries))
-            assert len(tries) == 1, tries
+            ended = dismount(lab, rider, ride["id"])
+            report("third ride voluntary end", result=ended, asks=1)
             _, row = closed(lab, rider, ride["id"], "voluntary")
+            assert row["reason"] == "Voluntary", row
             report("third ride exit trace", rows=trace(rider, 6))
             last_motion = standing(rider)
             report("third ride exit", attempt=row, motion=last_motion)
