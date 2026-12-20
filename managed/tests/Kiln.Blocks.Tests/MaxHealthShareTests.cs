@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: MIT
+// 0.2.0-dev.33.23 (sailia, More Spells' gas spells): damage as a share of the target's maximum health, per kind, with a cap and an
+// elite's and a boss's own share or cap (DamageBlock.MaxHealthShare, MaxHealthCap, Elite, Boss; Kiln.Blocks MaxHealthShares). The
+// arithmetic, the JSON, the program an effect compiles to and where a share is refused. The game's answers are the lab's
+// (mods/tests/maxhealth-share-test).
+using System.Buffers.Binary;
+using System.Text.Json;
+using Xunit;
+
+namespace Kiln.BlockTests;
+
+[Collection("max-health shares")]
+public sealed class MaxHealthShareTests : IDisposable
+{
+    private const int Poison = 7, Fire = 3;   // DamageShares' order: cut pierce blunt fire ice shroud lightning poison
+
+    public void Dispose() => MaxHealthShares.RankOf = CreatureRanks.RankOfEntity;
+
+    private static BlockContext Ctx() => new(new ModBlocks("share-test", 1), "status sickened");
+
+    private static MaxHealthShares.Spec Spec(DamageBlock d) => MaxHealthShares.SpecOf(Ctx(), d, "damage")!;
+
+    private static float[] Amounts(DamageBlock d, CreatureRank? rank, int maxHealth)
+    {
+        var into = new float[MaxHealthShares.Kinds];
+        MaxHealthShares.Amounts(Spec(d), rank, maxHealth, into);
+        return into;
+    }
+
+    private static readonly DamageBlock Gas = new() { Poison = 6, MaxHealthShare = new DamageShares { Poison = 0.02f }, MaxHealthCap = 80 };
+
+    // ---- the arithmetic ------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void The_share_is_that_part_of_the_maximum_health()
+    {
+        var d = new DamageBlock { MaxHealthShare = new DamageShares { Poison = 0.02f } };
+        Assert.Equal(20f, Amounts(d, CreatureRank.Ordinary, 1000)[Poison], 3);
+        Assert.Equal(0.02f * 37, Amounts(d, CreatureRank.Ordinary, 37)[Poison], 4);
+        // every other kind takes nothing
+        Assert.Equal(20f, Amounts(d, CreatureRank.Ordinary, 1000).Sum(), 3);
+    }
+
+    [Fact]
+    public void The_cap_bounds_the_share_part_of_one_hit()
+    {
+        Assert.Equal(20f, Amounts(Gas, CreatureRank.Ordinary, 1000)[Poison], 3);      // under the cap: the share
+        Assert.Equal(80f, Amounts(Gas, CreatureRank.Ordinary, 4000)[Poison], 3);      // exactly at it
+        Assert.Equal(80f, Amounts(Gas, CreatureRank.Ordinary, 250_000)[Poison], 3);   // over it: the cap
+        // a cap of 0: the share deals nothing
+        Assert.Equal(0f, Amounts(Gas with { MaxHealthCap = 0 }, CreatureRank.Ordinary, 1000)[Poison]);
+    }
+
+    [Fact]
+    public void Several_kinds_at_once_keep_their_proportions_under_the_cap()
+    {
+        var d = new DamageBlock { MaxHealthShare = new DamageShares { Poison = 0.02f, Fire = 0.01f }, MaxHealthCap = 150 };
+        var a = Amounts(d, CreatureRank.Ordinary, 10_000);   // 200 poison + 100 fire = 300, over 150
+        Assert.Equal(100f, a[Poison], 3);
+        Assert.Equal(50f, a[Fire], 3);
+        Assert.Equal(150f, a.Sum(), 3);
+        var b = Amounts(d, CreatureRank.Ordinary, 1000);     // 20 + 10 = 30, under it
+        Assert.Equal(20f, b[Poison], 3);
+        Assert.Equal(10f, b[Fire], 3);
+    }
+
+    [Fact]
+    public void A_boss_takes_its_own_cap_and_an_elite_its_own_share()
+    {
+        var d = Gas with
+        {
+            MaxHealthCap = null,
+            Elite = new MaxHealthPart { MaxHealthShare = new DamageShares { Poison = 0.01f } },
+            Boss = new MaxHealthPart { MaxHealthCap = 40 },
+        };
+        Assert.Equal(2000f, Amounts(d, CreatureRank.Ordinary, 100_000)[Poison], 2);   // no cap for an ordinary one
+        Assert.Equal(1000f, Amounts(d, CreatureRank.Elite, 100_000)[Poison], 2);      // its own share, no cap
+        Assert.Equal(40f, Amounts(d, CreatureRank.Boss, 100_000)[Poison], 3);         // elite's share, its own cap
+        Assert.Equal(10f, Amounts(d, CreatureRank.Boss, 1000)[Poison], 3);            // under the cap: elite's share
+    }
+
+    [Fact]
+    public void What_a_part_leaves_out_comes_from_the_next_one_down()
+    {
+        // only an elite's cap: a boss takes it too
+        var d = Gas with { MaxHealthCap = null, Elite = new MaxHealthPart { MaxHealthCap = 50 } };
+        var s = Spec(d);
+        Assert.Equal(s.Elite, s.Boss);
+        Assert.Equal(50f, Amounts(d, CreatureRank.Boss, 100_000)[Poison], 3);
+        Assert.Equal(2000f, Amounts(d, CreatureRank.Ordinary, 100_000)[Poison], 2);
+        // a boss's own share keeps the ordinary cap
+        var e = Gas with { Boss = new MaxHealthPart { MaxHealthShare = new DamageShares { Poison = 0.005f } } };
+        Assert.Equal(25f, Amounts(e, CreatureRank.Boss, 5000)[Poison], 3);
+        Assert.Equal(80f, Amounts(e, CreatureRank.Boss, 100_000)[Poison], 3);
+        Assert.False(Spec(Gas).ByRank);   // no elite or boss values: the native never reads the target's rank
+        Assert.True(Spec(e).ByRank);
+    }
+
+    [Fact]
+    public void A_target_whose_rank_cannot_be_told_takes_the_smallest_part()
+    {
+        var d = Gas with { MaxHealthCap = null, Boss = new MaxHealthPart { MaxHealthCap = 40 } };
+        Assert.Equal(40f, Amounts(d, null, 100_000)[Poison], 3);
+        Assert.Equal(20f, Amounts(d, null, 1000)[Poison], 3);
+    }
+
+    [Fact]
+    public void No_maximum_no_share_and_missing_values_add_nothing()
+    {
+        Assert.All(Amounts(Gas, CreatureRank.Ordinary, 0), x => Assert.Equal(0f, x));
+        Assert.All(Amounts(Gas, CreatureRank.Ordinary, -5), x => Assert.Equal(0f, x));
+        // a share of 0 in a kind: nothing of it
+        var zero = new DamageBlock { MaxHealthShare = new DamageShares { Poison = 0, Fire = 0.01f } };
+        var a = Amounts(zero, CreatureRank.Ordinary, 1000);
+        Assert.Equal(0f, a[Poison]);
+        Assert.Equal(10f, a[Fire], 3);
+        // no share at all: the damage has none and compiles as before
+        Assert.Null(MaxHealthShares.SpecOf(Ctx(), new DamageBlock { Poison = 6 }, "damage"));
+        Assert.Null(MaxHealthShares.SpecOf(Ctx(), null, "damage"));
+    }
+
+    [Fact]
+    public void A_wrong_share_or_cap_is_a_block_error_naming_its_field()
+    {
+        string Field(DamageBlock d) => Assert.Throws<BlockError>(() => MaxHealthShares.SpecOf(Ctx(), d, "onTick[0].damage")).Field;
+        Assert.Equal("onTick[0].damage.maxHealthShare.poison", Field(new DamageBlock { MaxHealthShare = new DamageShares { Poison = -0.1f } }));
+        Assert.Equal("onTick[0].damage.maxHealthShare.fire", Field(new DamageBlock { MaxHealthShare = new DamageShares { Fire = float.NaN } }));
+        Assert.Equal("onTick[0].damage.maxHealthCap", Field(Gas with { MaxHealthCap = -1 }));
+        Assert.Equal("onTick[0].damage.boss.maxHealthCap", Field(Gas with { Boss = new MaxHealthPart { MaxHealthCap = float.PositiveInfinity } }));
+        Assert.Equal("onTick[0].damage.elite.maxHealthShare.poison", Field(Gas with { Elite = new MaxHealthPart { MaxHealthShare = new DamageShares { Poison = -1 } } }));
+        // a cap with no share anywhere bounds nothing
+        Assert.Equal("onTick[0].damage.maxHealthShare", Field(new DamageBlock { Poison = 6, MaxHealthCap = 80 }));
+        Assert.Equal("onTick[0].damage.maxHealthShare", Field(new DamageBlock { Poison = 6, Boss = new MaxHealthPart { MaxHealthCap = 80 } }));
+        // only a boss's share is fine: ordinary targets and elites take none
+        var bossOnly = new DamageBlock { Boss = new MaxHealthPart { MaxHealthShare = new DamageShares { Poison = 0.01f } } };
+        Assert.Equal(0f, Amounts(bossOnly, CreatureRank.Ordinary, 1000)[Poison]);
+        Assert.Equal(10f, Amounts(bossOnly, CreatureRank.Boss, 1000)[Poison], 3);
+    }
+
+    // ---- the native's work on the hit's damage setup --------------------------------------------------------------------
+
+    private static byte[] Setup(float poison = 0, float fire = 0, int wood = 0)
+    {
+        var b = new byte[MaxHealthShares.SetupBytes];
+        BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(8 * 4), poison);   // the game's 9th float is poison (8th healing)
+        BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(3 * 4), fire);
+        BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(9 * 4), wood);
+        return b;
+    }
+
+    private static float At(byte[] setup, int floatIndex) => BinaryPrimitives.ReadSingleLittleEndian(setup.AsSpan(floatIndex * 4));
+
+    [Fact]
+    public void The_native_adds_the_share_to_a_copy_of_the_effects_damage()
+    {
+        var id = MaxHealthShares.Add(Spec(Gas));
+        var damage = Setup(poison: 6, fire: 2, wood: 3);
+        var hit = new byte[MaxHealthShares.SetupBytes];
+        MaxHealthShares.RankOf = _ => throw new InvalidOperationException("no elite or boss values: the rank is not read");
+        Assert.Equal(1, MaxHealthShares.Fill(hit, damage, 5000, 1000, id));
+        Assert.Equal(26f, At(hit, 8), 3);        // 6 + 2% of 1000
+        Assert.Equal(2f, At(hit, 3), 3);         // the other kinds as written
+        Assert.Equal(3, BinaryPrimitives.ReadInt32LittleEndian(hit.AsSpan(9 * 4)));
+        Assert.Equal(6f, At(damage, 8));         // the effect's own setup unchanged: an area's next target starts from it again
+        // the next tick: the maximum it has then (it grew), the cap
+        MaxHealthShares.Fill(hit, damage, 5000, 9000, id);
+        Assert.Equal(86f, At(hit, 8), 3);
+        // a target with no maximum, an unknown spec: the effect's damage only
+        MaxHealthShares.Fill(hit, damage, 5000, 0, id);
+        Assert.Equal(6f, At(hit, 8));
+        MaxHealthShares.Fill(hit, damage, 5000, 1000, id ^ 0x5a5a5a5a);
+        Assert.Equal(6f, At(hit, 8));
+        // variables that are no damage setups: nothing written past them
+        Assert.Equal(1, MaxHealthShares.Fill(new byte[8], damage, 5000, 1000, id));
+    }
+
+    [Fact]
+    public void The_native_reads_the_rank_only_for_elite_or_boss_values()
+    {
+        var id = MaxHealthShares.Add(Spec(Gas with { MaxHealthCap = null, Boss = new MaxHealthPart { MaxHealthCap = 40 } }));
+        var damage = Setup(poison: 6);
+        var hit = new byte[MaxHealthShares.SetupBytes];
+        var asked = new List<uint>();
+        MaxHealthShares.RankOf = e => { asked.Add(e.Value); return e.Value == 9000 ? CreatureRank.Boss : CreatureRank.Ordinary; };
+        MaxHealthShares.Fill(hit, damage, 9000, 100_000, id);
+        Assert.Equal(46f, At(hit, 8), 3);        // 6 + the boss's cap
+        MaxHealthShares.Fill(hit, damage, 5000, 100_000, id);
+        Assert.Equal(2006f, At(hit, 8), 2);      // 6 + 2%
+        Assert.Equal([9000u, 5000u], asked);
+        // the magnitude: the game deals |setup| of a kind, the share adds to it
+        MaxHealthShares.Fill(hit, Setup(poison: -6), 5000, 1000, id);
+        Assert.Equal(26f, At(hit, 8), 3);
+    }
+
+    [Fact]
+    public void The_same_share_gets_the_same_id()
+    {
+        var a = MaxHealthShares.Add(Spec(Gas));
+        Assert.Equal(a, MaxHealthShares.Add(Spec(Gas with { Poison = 99 })));   // the fixed number is no part of the share
+        Assert.NotEqual(a, MaxHealthShares.Add(Spec(Gas with { MaxHealthCap = 81 })));
+        Assert.Equal(Spec(Gas).Key, MaxHealthShares.Get(a)!.Key);
+        Assert.Equal("2% poison (at most 80) of maximum health", MaxHealthShares.Describe(Spec(Gas)));
+        Assert.Equal("2% poison of maximum health; bosses 2% poison (at most 40)",
+            MaxHealthShares.Describe(Spec(Gas with { MaxHealthCap = null, Boss = new MaxHealthPart { MaxHealthCap = 40 } })));
+    }
+
+    [Fact]
+    public void The_native_is_kilns_own_with_its_typed_arguments()
+    {
+        Assert.Equal("kiln.MaxHealthShare", MaxHealthShares.NativeName);
+        Assert.Equal(0x5abbb6ecu, MaxHealthShares.NativeHash);
+        Assert.Contains("kiln.MaxHealthShare", Abilities.Natives.KilnOwned);
+        Assert.Equal(["impact.DamageSetup", "impact.DamageSetup", "ecs.EntityId", "sint32", "uint32"], MaxHealthShares.NativeArgs.Select(a => a.Type));
+        Assert.Equal(NativeArgDirection.Out, MaxHealthShares.NativeArgs[0].Direction);
+    }
+
+    // ---- JSON -----------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void The_json_reads_and_writes_the_share_the_cap_and_the_elite_and_boss_values()
+    {
+        var d = JsonSerializer.Deserialize<DamageBlock>("""
+            { "poison": 6, "maxHealthShare": { "poison": 0.02 }, "maxHealthCap": 80,
+              "elite": { "maxHealthCap": 120 }, "boss": { "maxHealthShare": { "poison": 0.01 }, "maxHealthCap": 150 } }
+            """, BlockJson.SharedOptions)!;
+        Assert.Equal(6, d.Poison);
+        Assert.Equal(0.02f, d.MaxHealthShare!.Poison);
+        Assert.Equal(80f, d.MaxHealthCap);
+        Assert.Equal(120f, d.Elite!.MaxHealthCap);
+        Assert.Null(d.Elite.MaxHealthShare);
+        Assert.Equal(0.01f, d.Boss!.MaxHealthShare!.Poison);
+        Assert.Equal(150f, d.Boss.MaxHealthCap);
+        // a damage without them writes as before
+        var plain = JsonSerializer.Serialize(new DamageBlock { Poison = 6 }, BlockJson.SharedOptions);
+        Assert.DoesNotContain("maxHealth", plain);
+        Assert.DoesNotContain("boss", plain);
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<DamageBlock>("""{ "maxHealthShare": { "wood": 0.1 } }""", BlockJson.SharedOptions));
+    }
+
+    [Fact]
+    public void Two_damages_add_their_shares_and_caps()
+    {
+        var a = new DamageBlock { MaxHealthShare = new DamageShares { Poison = 0.02f }, MaxHealthCap = 80 };
+        var b = new DamageBlock { MaxHealthShare = new DamageShares { Fire = 0.01f }, MaxHealthCap = 20, Boss = new MaxHealthPart { MaxHealthCap = 5 } };
+        var s = a + b;
+        Assert.Equal(0.02f, s.MaxHealthShare!.Poison);
+        Assert.Equal(0.01f, s.MaxHealthShare.Fire);
+        Assert.Equal(100f, s.MaxHealthCap);
+        Assert.Equal(5f, s.Boss!.MaxHealthCap);
+        Assert.Null((a + (b with { MaxHealthCap = null })).MaxHealthCap);        // one uncapped share: the sum has no cap
+        Assert.Equal(80f, (a + new DamageBlock { Poison = 3 }).MaxHealthCap);    // a damage with no share keeps the other's cap
+        Assert.Null((new DamageBlock { Poison = 1 } + new DamageBlock { Fire = 1 }).MaxHealthShare);
+    }
+
+    // ---- the program ----------------------------------------------------------------------------------------------------
+
+    private static string[] Lines(string listing) => listing.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    [Fact]
+    public void A_statuss_tick_reads_the_maximum_and_deals_the_share_in_its_own_hit()
+    {
+        var sickened = new StatusBlock { Name = "Sickened", Seconds = 6, TickEvery = 1, OnTick = [new EffectBlock { Damage = Gas with { Flat = true } }] };
+        var (_, _, e, listing) = EffectEmitter.StatusProgram(Ctx(), "sickened", sickened);
+        var lines = Lines(listing);
+        var fetch = Array.FindIndex(lines, l => l.StartsWith("fetchOptionalAttribute(", StringComparison.Ordinal) && l.Contains("maxHealth1"));
+        var share = Array.FindIndex(lines, l => l.StartsWith("kiln.MaxHealthShare(", StringComparison.Ordinal));
+        var hit = Array.FindIndex(lines, l => l.StartsWith("applyDamage(", StringComparison.Ordinal));
+        Assert.True(fetch >= 0 && share > fetch && hit > share, string.Join("\n", lines));
+        Assert.Contains("attrHealthMax", lines[fetch]);
+        Assert.Matches(@"^kiln\.MaxHealthShare\(hitDamage1, \w+, target, maxHealth1, shareSpec1\)$", lines[share]);
+        Assert.Contains("hitDamage1", lines[hit]);       // the hit deals the setup with the share in it
+        Assert.Single(lines, l => l.StartsWith("applyDamage(", StringComparison.Ordinal));   // one hit, not a second one the game would drop
+        Assert.Equal([Spec(Gas).Key], e.Shares.Select(x => x.Key));
+    }
+
+    [Fact]
+    public void An_effect_without_a_share_compiles_as_before()
+    {
+        var (_, _, e, listing) = EffectEmitter.StatusProgram(Ctx(), "plain", new StatusBlock { Name = "Plain", Seconds = 6, TickEvery = 1, OnTick = [new EffectBlock { Damage = new DamageBlock { Poison = 6 } }] });
+        Assert.DoesNotContain("kiln.MaxHealthShare", listing);
+        Assert.DoesNotContain("Health_Max", listing);
+        Assert.DoesNotContain("attrHealthMax", listing);
+        Assert.Empty(e.Shares);
+    }
+
+    [Fact]
+    public void An_areas_targets_each_take_their_own_maximum()
+    {
+        var (_, _, _, listing) = EffectEmitter.PointProgram(Ctx(), "cloud",
+            [new EffectBlock { Area = new AreaBlock { Radius = 4, Effects = [new EffectBlock { Damage = Gas }] } }], "onImpact", false);
+        var lines = Lines(listing);
+        // inside the loop over the targets: the maximum read, the share added and the hit dealt, for each one
+        var fetch = Array.FindIndex(lines, l => l.StartsWith("fetchOptionalAttribute(", StringComparison.Ordinal));
+        var share = Array.FindIndex(lines, l => l.StartsWith("kiln.MaxHealthShare(", StringComparison.Ordinal));
+        var hit = Array.FindIndex(lines, l => l.StartsWith("applyDamage(", StringComparison.Ordinal));
+        Assert.True(fetch >= 0 && share > fetch && hit > share, string.Join("\n", lines));
+        Assert.Contains("hitDamage", lines[hit]);
+    }
+
+    [Fact]
+    public void A_weapons_onHit_takes_a_share_but_not_its_own_damage()
+    {
+        var mod = new ModBlocks("share-test", 1) { ManifestClients = "mod" };
+        Compiler.Lower(mod, "gasblade", new WeaponBlock { Name = "Gas Blade", Class = WeaponClass.Sword, OnHit = [new EffectBlock { Damage = Gas }] });
+        Assert.Contains(mod.Programs.Values, p => p.Listing.Contains("kiln.MaxHealthShare("));
+        var e = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("share-test", 1) { ManifestClients = "mod" }, "gassword",
+            new WeaponBlock { Name = "Gas Sword", Class = WeaponClass.Sword, Stats = new WeaponStats { Damage = Gas } }));
+        Assert.Equal("stats.damage.maxHealthShare", e.Field);
+    }
+
+    [Fact]
+    public void A_spells_own_item_damage_takes_no_share()
+    {
+        // a spell that keeps the game's delivery: its damage is the item's, which the game's own hit deals
+        var lance = new SpellBlock
+        {
+            Name = "Gas Lance", Like = "Ammo_T5_Spell_Fog_Beam_Channel_lvl30", Cast = new CastBlock { ManaCost = 8 }, Delivery = GameDelivery.Keep, Damage = Gas,
+        };
+        var e = Assert.Throws<BlockError>(() => Compiler.Lower(ItemCompileGoldenTests.NewMod(), "lance", lance));
+        Assert.Equal("damage.maxHealthShare", e.Field);
+        // a delivery's effects may
+        var cloud = new SpellBlock
+        {
+            Name = "Stinking Cloud", Cast = new CastBlock { ManaCost = 5 },
+            Delivery = new ProjectileBlock { OnImpact = [new EffectBlock { Area = new AreaBlock { Radius = 3, Effects = [new EffectBlock { Damage = Gas }] } }] },
+        };
+        var mod = ItemCompileGoldenTests.NewMod();
+        Compiler.Lower(mod, "cloud", cloud);
+        Assert.Contains(mod.Programs.Values, p => p.Listing.Contains("kiln.MaxHealthShare("));
+    }
+}

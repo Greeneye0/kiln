@@ -294,6 +294,7 @@ internal static partial class Compiler
         var keeps = s.Delivery is GameDelivery;
         if (keeps && s.Like == null) throw new BlockError(ctx.Block, "delivery", "the game's own delivery is the delivery of the game spell this one is like: give it like");
         if (!keeps && s.Damage != null) throw new BlockError(ctx.Block, "damage", "a spell with a delivery of Kiln's says its damage in the delivery's effects: damage is for a spell that keeps its game spell's delivery");
+        MaxHealthShares.Refuse(ctx, s.Damage, "damage");
         var cast = s.Cast;
         if (cast.ManaCost < 0) throw new BlockError(ctx.Block, "cast.manaCost", $"{cast.ManaCost} is less than 0");
         if (cast.StaminaCost < 0) throw new BlockError(ctx.Block, "cast.staminaCost", $"{cast.StaminaCost} is less than 0");
@@ -502,7 +503,11 @@ internal static partial class Compiler
         // a spell that keeps its game spell's cast or delivery: the twin takes them from the game's eternal of that kind
         if (e.Like == null && (sequence == null || delivery == null))
             throw new BlockError(ctx.Block, "eternal.like", $"this spell keeps {(delivery == null ? "its game spell's delivery" : "its game spell's cast")}: name the game's eternal of that kind (an Ammo_..._Eternal item), whose cast and delivery the twin keeps");
-        if (e.Damage is { } ed) CheckEternalDamage(ctx, ed);
+        if (e.Damage is { } ed)
+        {
+            CheckEternalDamage(ctx, ed);
+            MaxHealthShares.Refuse(ctx, ed.Kinds, "eternal.damage");
+        }
         var mod = ctx.Mod.Id;
         var eKey = key + "-eternal";
         var eName = name + "-eternal";

@@ -274,15 +274,106 @@ public sealed record DamageBlock
     /// <summary>On a spell: exactly this number, with no share of the staff's power. Elsewhere damage is flat anyway.</summary>
     public bool Flat { get; init; }
 
+    /// <summary>More damage of these kinds as a share of the target's maximum health, found when the hit lands (each tick of
+    /// a status anew, so a target whose maximum changed takes the share of its maximum now): <c>{ "poison": 0.02 }</c> is 2%
+    /// of it as poison damage. It is part of the same hit as the numbers above, so it goes wherever they go: the caster's
+    /// damage bonuses, the target's resistances and armour, and the game's own damage number of the kind. Only an effect's
+    /// damage takes it (a spell's, a status's, a weapon's <c>onHit</c>), not a spell's or a weapon's own item damage.
+    /// <see cref="MaxHealthCap"/> bounds it; <see cref="Elite"/> and <see cref="Boss"/> give elites and bosses their own share or cap.
+    /// Since 0.2.0-dev.33.23.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DamageShares? MaxHealthShare { get; init; }
+
+    /// <summary>The most the <see cref="MaxHealthShare"/> part of one hit deals, all its kinds together (several kinds keep their
+    /// proportions under it). Taken before resistances, as the share itself is. Null: no cap. Since 0.2.0-dev.33.23.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? MaxHealthCap { get; init; }
+
+    /// <summary>What an elite takes instead: its own <see cref="MaxHealthPart.MaxHealthShare"/> and/or <see cref="MaxHealthPart.MaxHealthCap"/>
+    /// (what it leaves out is the ordinary one). A boss without its own <see cref="Boss"/> values takes these too. Elites and bosses are
+    /// told from the game's data: a boss has the game's <c>Boss</c> component, an elite is named so by the game (<c>CreatureRanks.IsElite</c>).
+    /// Since 0.2.0-dev.33.23.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MaxHealthPart? Elite { get; init; }
+
+    /// <summary>What a boss takes instead: its own share and/or cap (what it leaves out is <see cref="Elite"/>'s, else the ordinary one).
+    /// <c>"boss": { "maxHealthCap": 150 }</c>. Since 0.2.0-dev.33.23.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MaxHealthPart? Boss { get; init; }
+
     /// <summary>The kinds that hurt, added up.</summary>
     [JsonIgnore] public float Total => Cut + Pierce + Blunt + Fire + Ice + Shroud + Lightning + Poison;
 
-    /// <summary>Adds two damages kind by kind. The result is <see cref="Flat"/> if either one is.</summary>
+    /// <summary>Adds two damages kind by kind. The result is <see cref="Flat"/> if either one is. Shares of maximum health add kind by
+    /// kind too. When both have a share, their caps add up (each part was bounded by its own), and one without a cap leaves the sum
+    /// without one; when only one has a share, its cap stays.</summary>
     public static DamageBlock operator +(DamageBlock a, DamageBlock b) => new()
     {
         Cut = a.Cut + b.Cut, Pierce = a.Pierce + b.Pierce, Blunt = a.Blunt + b.Blunt, Fire = a.Fire + b.Fire, Ice = a.Ice + b.Ice,
         Shroud = a.Shroud + b.Shroud, Lightning = a.Lightning + b.Lightning, Poison = a.Poison + b.Poison, Wood = a.Wood + b.Wood,
         Stone = a.Stone + b.Stone, Metal = a.Metal + b.Metal, Explosion = a.Explosion + b.Explosion, Flat = a.Flat || b.Flat,
+        MaxHealthShare = DamageShares.Add(a.MaxHealthShare, b.MaxHealthShare),
+        MaxHealthCap = MaxHealthPart.AddCaps(a.MaxHealthShare, a.MaxHealthCap, b.MaxHealthShare, b.MaxHealthCap),
+        Elite = MaxHealthPart.Add(a.Elite, b.Elite), Boss = MaxHealthPart.Add(a.Boss, b.Boss),
+    };
+}
+
+/// <summary>A share of the target's maximum health per damage kind (<see cref="DamageBlock.MaxHealthShare"/>): <c>{ "poison": 0.02 }</c> is
+/// 2%. Each is 0 or more (1 is the whole maximum). Since 0.2.0-dev.33.23.</summary>
+public sealed record DamageShares
+{
+    /// <summary>Cutting damage.</summary>
+    public float Cut { get; init; }
+    /// <summary>Piercing damage.</summary>
+    public float Pierce { get; init; }
+    /// <summary>Blunt damage.</summary>
+    public float Blunt { get; init; }
+    /// <summary>Fire damage.</summary>
+    public float Fire { get; init; }
+    /// <summary>Ice damage.</summary>
+    public float Ice { get; init; }
+    /// <summary>Shroud damage.</summary>
+    public float Shroud { get; init; }
+    /// <summary>Lightning damage.</summary>
+    public float Lightning { get; init; }
+    /// <summary>Poison damage.</summary>
+    public float Poison { get; init; }
+
+    /// <summary>The shares added up.</summary>
+    [JsonIgnore] public float Total => Cut + Pierce + Blunt + Fire + Ice + Shroud + Lightning + Poison;
+
+    /// <summary>The shares kind by kind; null when either is null takes the other.</summary>
+    internal static DamageShares? Add(DamageShares? a, DamageShares? b) => a is null ? b : b is null ? a : new()
+    {
+        Cut = a.Cut + b.Cut, Pierce = a.Pierce + b.Pierce, Blunt = a.Blunt + b.Blunt, Fire = a.Fire + b.Fire, Ice = a.Ice + b.Ice,
+        Shroud = a.Shroud + b.Shroud, Lightning = a.Lightning + b.Lightning, Poison = a.Poison + b.Poison,
+    };
+}
+
+/// <summary>An elite's or a boss's own share of maximum health and cap (<see cref="DamageBlock.Elite"/>, <see cref="DamageBlock.Boss"/>):
+/// <c>"boss": { "maxHealthShare": { "poison": 0.01 }, "maxHealthCap": 150 }</c>. What it leaves out (null) is taken from the next one down.
+/// Since 0.2.0-dev.33.23.</summary>
+public sealed record MaxHealthPart
+{
+    /// <summary>The share of the target's maximum health per kind, instead of the next one down's.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DamageShares? MaxHealthShare { get; init; }
+    /// <summary>The cap, instead of the next one down's.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? MaxHealthCap { get; init; }
+
+    // Two shares' caps added (DamageBlock's +): both shares -> both caps summed, or none when either has none; one share -> its cap.
+    internal static float? AddCaps(DamageShares? aShare, float? aCap, DamageShares? bShare, float? bCap)
+    {
+        bool hasA = aShare is { Total: > 0 }, hasB = bShare is { Total: > 0 };
+        if (hasA && hasB) return aCap is { } x && bCap is { } y ? x + y : null;
+        return hasA ? aCap : hasB ? bCap : aCap ?? bCap;
+    }
+
+    internal static MaxHealthPart? Add(MaxHealthPart? a, MaxHealthPart? b) => a is null ? b : b is null ? a : new()
+    {
+        MaxHealthShare = DamageShares.Add(a.MaxHealthShare, b.MaxHealthShare),
+        MaxHealthCap = a.MaxHealthCap is { } x && b.MaxHealthCap is { } y ? x + y : a.MaxHealthCap ?? b.MaxHealthCap,
     };
 }
 

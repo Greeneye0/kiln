@@ -305,6 +305,11 @@ kiln.abilities states the same contract from the runtime side in docs/kiln/servi
     `ecs.EntityId` player and the exact `float32` range in metres (greater than 0 and at most 200). A result of 1
     writes the floor transform to `WorldTransform point` and its coordinates to `float3 position`. A result of 0
     leaves both outputs unchanged. Check the result before using them.
+  - `kiln.MaxHealthShare(hit, damage, target, maxHealth, spec)` (`0x5abbb6ec`, since 0.2.0-dev.33.23) is what a block's
+    `"maxHealthShare"` compiles to (docs/kiln/modding/blocks.md "Damage"): it copies the `impact.DamageSetup damage` into
+    `impact.DamageSetup hit` and adds the share of `sint32 maxHealth` (the target's `Health_Max`, read with the game's
+    `fetchOptionalAttribute` just before) that the block's `uint32 spec` names for the `ecs.EntityId target`'s rank (boss,
+    elite, ordinary). Kiln registers it when a block with a share compiles; a mod's program has no spec to pass. Pushes 1.
 
 ## Packaging (one pipeline: kiln.assets)
 ```
