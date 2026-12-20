@@ -28,9 +28,15 @@ internal static partial class Compiler
         var guid = MaterialId(mod, name, m);
         // cook_mods admits only one block per material id. A second name could pair the wrong mesh
         // with the served resource, or select another surface's hook. Reloading the same name is fine.
+        void CheckOwner(string other, bool surface)
+        {
+            if (other != name && (m.Kind == MaterialKind.Transparent || surface))
+                throw new BlockError(ctx.Block, "was", $"material \"{other}\" already uses this id. Keep only the renamed block");
+        }
+        if (ctx.Mod.Authored.Data is { } data && data.MaterialOwners.TryGetValue(guid, out var pending))
+            CheckOwner(pending.Name, pending.IsSurface);
         foreach (var other in ctx.Mod.Handles.Values.OfType<MaterialBlockHandle>())
-            if (other.Name != name && other.Guid == guid && (m.Kind == MaterialKind.Transparent || other.Block.Kind == MaterialKind.Transparent))
-                throw new BlockError(ctx.Block, "was", $"material \"{other.Name}\" already uses this id. Keep only the renamed block");
+            if (other.Guid == guid) CheckOwner(other.Name, other.Block.Kind == MaterialKind.Transparent);
         var definition = MaterialDefinition(m);
         low.Json["material"] = guid.ToString();
         low.Json["definition"] = definition.DeepClone();

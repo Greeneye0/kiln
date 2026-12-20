@@ -96,6 +96,31 @@ public sealed class MaterialTransparentTests
     }
 
     [Theory]
+    [InlineData("""{"materials":{"pane":{}},"materials":{"veil":{"kind":"transparent","was":"pane","shader":"veil.spv"}}}""")]
+    [InlineData("""{"materials":{"veil":{"kind":"transparent","was":"pane","shader":null,"shader":"veil.spv"}}}""")]
+    [InlineData("""{"materials":{"veil":{"kind":"transparent","was":"pane","shader":false,"shader":"veil.spv"}}}""")]
+    public void Repeated_material_sections_and_fields_use_the_same_last_values_as_boot(string json)
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("a.json", """{"vfx":{"mist":{"particles":[{"burst":1,"material":"veil"}]}}}""");
+        dir.Write("b.json", json);
+        dir.Write("c.json", """{"materials":{"veil":{"kind":"metal"}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.Read(mod, dir.Root);
+        Assert.True(BlockJson.IsTransparentMaterial(mod, "veil"));
+        var early = Assert.IsType<MaterialBlockHandle>(mod.Pending["veil"]());
+        var attempted = 0;
+        BlockJson.LoadMod(mod, dir.Root, (_, _) => attempted++);
+        Assert.Equal(BlockJson.CountEntries(dir.Root), (ulong)attempted);
+        Assert.DoesNotContain("pane", mod.Handles.Keys);
+        Assert.Same(early, mod.Handles["veil"]);
+        Assert.Equal(BlockIds.Derive(mod.Id, "material", "pane"), early.Guid);
+        Assert.DoesNotContain("mist", mod.Handles.Keys);
+        Assert.Contains("particles[0].material", Assert.Single(mod.Errors));
+        Assert.Empty(mod.Pending);
+    }
+
+    [Theory]
     [InlineData("""{"format":2,"materials":{"veil":{"kind":"metal"}}}""")]
     [InlineData("""{"materials":{"veil":{"kind":"metal","shader":null}}}""")]
     [InlineData("""{"materials":{"veil":{"kind":"Transparent","shader":"wrong.spv"}}}""")]
@@ -137,6 +162,48 @@ public sealed class MaterialTransparentTests
         Assert.Equal(MaterialKind.Metal, Assert.IsType<MaterialBlockHandle>(mod.Handles["steel"]).Block.Kind);
         Assert.Equal(MaterialKind.Transparent, Assert.IsType<MaterialBlockHandle>(mod.Handles["veil"]).Block.Kind);
         Assert.NotEqual(mod.Handles["steel"].Guid, mod.Handles["veil"].Guid);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_code_alias_cannot_take_an_authored_id_while_its_handle_is_pending(bool dataGrid)
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("a.json", dataGrid
+            ? """{"materials":{"first":{"kind":"transparent","was":"pane","shader":"first.spv"}}}"""
+            : """{"materials":{"first":{"kind":"metal","was":"pane"}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.Read(mod, dir.Root); // Blocks.CallerMod reads the data files before OnLoad defines the code block.
+        var code = (dataGrid ? new MaterialBlock { Kind = MaterialKind.Metal } : Glass) with { Was = "pane" };
+        var error = Assert.Throws<BlockError>(() => Compiler.Define(mod, "second", code));
+        Assert.Equal("was", error.Field);
+        Assert.Contains("first", error.Message);
+        Assert.Empty(mod.Handles);
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Empty(mod.Errors);
+        Assert.Equal(BlockIds.Derive(mod.Id, "material", "pane"), mod.Handles["first"].Guid);
+        Assert.DoesNotContain("second", mod.Handles.Keys);
+    }
+
+    [Fact]
+    public void A_pending_claim_ends_with_its_load_and_a_rejected_definition_makes_no_claim()
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("a.json", """{"materials":{"first":{"was":"pane","roughness":false,"roughness":0.5}}}""");
+        var mod = new ModBlocks("glass-claim", 1);
+        BlockJson.Read(mod, dir.Root);
+        var code = Glass with { Was = "pane" };
+        Assert.Throws<BlockError>(() => Compiler.Define(mod, "second", code));
+        Assert.Empty(mod.Handles);
+        mod.Reset();
+        dir.Write("a.json", """{"materials":{"first":{"was":"pane","roughness":2}}}""");
+        BlockJson.Read(mod, dir.Root);
+        Compiler.Define(mod, "second", code);
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Contains("roughness", Assert.Single(mod.Errors));
+        Assert.Equal(BlockIds.Derive(mod.Id, "material", "pane"), mod.Handles["second"].Guid);
+        Assert.DoesNotContain("first", mod.Handles.Keys);
     }
 
     [Fact]

@@ -211,10 +211,13 @@ internal static class BlockJson
                     if (p.Name == "materials" && doc.RootElement.TryGetProperty("format", out var format) &&
                         (format.ValueKind != JsonValueKind.Number || !format.TryGetInt32(out var version) || version != 1))
                         unsupportedFormat.Add(rel);
+                    // Boot sees only the last materials object in a file. Keep the
+                    // earlier entries for progress, without reserving names or ids.
+                    var shadowed = p.Name == "materials" && !p.Value.Equals(doc.RootElement.GetProperty("materials"));
                     foreach (var b in p.Value.EnumerateObject())
                     {
-                        var entry = new DataEntry(mod, rel, p.Name, b.Name, b.Value, kind.Make);
-                        mod.Pending[entry.Name] = entry.Compile;
+                        var entry = new DataEntry(mod, rel, p.Name, b.Name, b.Value, kind.Make) { ShadowedMaterial = shadowed };
+                        if (!shadowed) mod.Pending[entry.Name] = entry.Compile;
                         entries.Add(entry);
                     }
                 }
@@ -231,17 +234,19 @@ internal static class BlockJson
         // Boot reads one JSON object per file (last value of a repeated key), then takes
         // the first valid definition across files. A particle can precede even the first
         // rejected definition. Select its pending material without registering anything.
-        var materials = entries.Where(e => e.Section == "materials").ToArray();
+        var materials = entries.Where(e => e.Section == "materials" && !e.ShadowedMaterial).ToArray();
+        if (materials.Length == 0) return;
         // A duplicate ordinary name may switch ids via "was", taking a Grid's
         // id or hiding its real owner. Include every name that asks for such an
         // id. Unrelated ordinary redefinitions retain their existing order.
         var gridIds = materials.Where(e => e.IsSurface).Select(e => e.MaterialIdName).ToHashSet();
-        if (gridIds.Count == 0) return;
         var conflicts = materials.Where(e => gridIds.Contains(e.MaterialIdName)).Select(e => e.Name).ToHashSet();
         foreach (var name in conflicts) mod.Pending.TryRemove(name, out _);
-        // Ordered JSON replaces a repeated value at the key's first position.
-        var claimed = new HashSet<Guid>();
+        // An OnLoad definition may itself be the first Grid. Keep the same
+        // admitted ids for it until the data pass takes over.
+        var claimed = data.MaterialOwners;
         var chosen = new HashSet<string>();
+        // Ordered JSON replaces a repeated value at the key's first position.
         foreach (var group in materials.GroupBy(e => (e.File, e.Name)))
         {
             var entry = group.Last();
@@ -404,7 +409,7 @@ internal static class BlockJson
         Func<ModBlocks, string, JsonElement, BlockHandle> make)
     {
         internal readonly string File = file, Section = section, Name = name;
-        internal readonly JsonElement Value = value;
+        internal JsonElement Value { get; private set; } = value;
         internal bool KeepFirstMaterial, ShadowedMaterial;
         internal bool IsSurface
         {
@@ -429,7 +434,7 @@ internal static class BlockJson
         internal Func<ModBlocks, string, JsonElement, BlockHandle> Make = make;
         private BlockHandle? _done;
 
-        internal bool CanSelectMaterial(bool unsupportedFormat, HashSet<Guid> claimed)
+        internal bool CanSelectMaterial(bool unsupportedFormat, Dictionary<Guid, DataEntry> claimed)
         {
             // Keep the ordinary data pass responsible for reporting errors. Preserve
             // boot's JSON distinctions that the C# record and converters would lose.
@@ -442,6 +447,21 @@ internal static class BlockJson
             if (!Compiler.ValidName(Name)) return false;
             try
             {
+                // A typed converter can reject a superseded field before seeing
+                // its replacement. Collapse repeated fields before both the
+                // preflight and the ordinary compile, retaining key order.
+                if (Value.ValueKind == JsonValueKind.Object)
+                {
+                    var fields = new Dictionary<string, JsonElement>();
+                    var repeated = false;
+                    foreach (var field in Value.EnumerateObject())
+                    {
+                        if (fields.TryAdd(field.Name, field.Value)) continue;
+                        fields[field.Name] = field.Value;
+                        repeated = true;
+                    }
+                    if (repeated) Value = JsonSerializer.SerializeToElement(fields);
+                }
                 var block = Value.Deserialize<MaterialBlock>(Options) ?? throw new JsonException("null");
                 foreach (var field in Value.EnumerateObject())
                     if (field.Name != "comment" && field.Value.ValueKind == JsonValueKind.Null)
@@ -458,7 +478,7 @@ internal static class BlockJson
                 if (block.ShaderConstants != null && Value.GetProperty("shaderConstants").EnumerateArray().Any(x => Math.Abs(x.GetDouble()) > 1e30))
                     return Reject("shaderConstants: expected numbers within -1e30..1e30");
                 Compiler.CheckMaterial(new BlockContext(mod, $"material {Name}"), block);
-                return claimed.Add(Compiler.MaterialId(mod.Id, Name, block)) || Reject("another material already uses this id");
+                return claimed.TryAdd(Compiler.MaterialId(mod.Id, Name, block), this) || Reject("another material already uses this id");
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -480,9 +500,11 @@ internal static class BlockJson
     {
         public readonly List<JsonDocument> Docs = new();
         public readonly List<DataEntry> Entries = new();
+        public readonly Dictionary<Guid, DataEntry> MaterialOwners = new();
 
         public void Dispose()
         {
+            MaterialOwners.Clear();
             foreach (var d in Docs) d.Dispose();
             Docs.Clear();
         }
