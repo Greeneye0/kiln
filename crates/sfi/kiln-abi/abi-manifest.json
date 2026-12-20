@@ -10696,6 +10696,16 @@
       "function_macros": [],
       "inline_helpers": [],
       "layouts": {
+        "KilnRoutinePlace": {
+          "align": 4,
+          "fields": {
+            "position": 8,
+            "reserved": 20,
+            "size": 0,
+            "why": 4
+          },
+          "size": 24
+        },
         "KilnRoutineResult": {
           "align": 8,
           "fields": {
@@ -10723,14 +10733,17 @@
             "restore": 64,
             "resume": 24,
             "revoke_owner": 40,
+            "set_place": 112,
             "set_revision_floor": 72,
+            "settle_job": 120,
             "subscribe_events": 48,
+            "travel_flags": 128,
             "unsubscribe_events": 56
           },
-          "size": 112
+          "size": 136
         }
       },
-      "sha256": "8e494aa388aa1f9164c8a28711ff060f59baf27063fe002ba56e60ef1aa21f03"
+      "sha256": "57837036dd179647a442f8a67ff9a799cb4513ddf3b70b65c35f09565784e51a"
     },
     "native/core/abi/services/kiln_rules.h": {
       "function_macros": [],
@@ -16733,7 +16746,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "476b5a801eaad56f7c7c78e1b8527a6777684d96986fff79d096f3b3f81ffd03",
+    "src/layout.rs": "f763aaeed00989d3f9d801d4406047df55c081d8f25c09b3c5b41261e7e2c42b",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16827,7 +16840,7 @@
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
     "src/services/kiln_render.rs": "500a3e4ccb5bcbd20440279e9b1c598b8844fef770c974b605eab58c8d8c2485",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
-    "src/services/kiln_routines.rs": "0fc673ffd0779da62c111ea49bd1d31c40c47edbf6a6ca6659d5f49bdf959c21",
+    "src/services/kiln_routines.rs": "cb3c396919c53a2de78f2f7f62946018b64632c29bca8a6c34533c9f6b3a5266",
     "src/services/kiln_rules.rs": "7bb5cd7c8f2cbc9fde64144074ebd1e94475db406023ee31e04215bf8322d687",
     "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
     "src/services/kiln_screen.rs": "032f65c777b06cad73efa46a9e2d7ca01ee41e65b6582507951b855bd387ae4b",
