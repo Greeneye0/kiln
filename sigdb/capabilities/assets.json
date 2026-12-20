@@ -124,7 +124,7 @@
       "writes": [
         {
           "what": "Kiln's own file in kiln/data/assets (kiln-content-<pid>-<stamp>.dat, created CREATE_NEW, unbuffered, write-through): each blob at its own never-reused 16 KiB extent, zero-padded, written and read back before the game's content map lists it; the next client start attempts to delete stale generations and leaves open files alone",
-          "at": "native/services/assets/container_disk.h:175-196"
+          "at": "native/services/assets/container_disk.h:176-197"
         }
       ],
       "api": [
@@ -133,7 +133,7 @@
         "kiln.json assets.ioRing \"disk\" / KILN_IORING=disk"
       ],
       "evidence": [
-        "native/services/assets/container_disk_win.cpp:176-207",
+        "native/services/assets/container_disk_win.cpp:177-208",
         "native/services/assets/container_disk_win.cpp:117-174",
         "native/services/assets/store.cpp:1108-1127",
         "native/services/assets/store.cpp:507-524",
