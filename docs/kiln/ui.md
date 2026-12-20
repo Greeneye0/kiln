@@ -768,10 +768,10 @@ transfer window) open, or on the Character equipment screen, the game shows the 
 0.2.0-dev.33.22 the marks of the slots it covered were drawn over its text. Kiln now reads its rectangle too (feature
 `ui.item_viewer_popup`, on only with `ui.popups`) and leaves out the mark of every slot it covers, even a slot it covers
 only in part; the other slots keep theirs. In the first frame a tooltip shows, its size is not known yet and the marks
-under it are drawn for that one frame. On a game build where Kiln cannot read the tooltip (`ui.item_viewer_popup` off)
-marks are drawn over it as before. The backpack screen without a chest shows the item's details in a fixed panel beside
-the slots, which covers none. Read from the game's code (all seven supported client builds), not yet seen in a running
-game.
+under it are drawn for that one frame. Where Kiln cannot read the tooltip (`ui.item_viewer_popup` off: another game
+build, or its hook failed, which the row says) marks are drawn over it as before. The backpack screen without a chest
+shows the item's details in a fixed panel beside the slots, which covers none. Read from the game's code (all seven
+supported client builds), not yet seen in a running game.
 
 **Coordinates.** Kiln maps the game's UI units to pixels from the game's own viewport and pixels per unit
 (pixel = viewport + unit * pixels per unit), then scales the game's picture (the viewport's size in pixels) to the window

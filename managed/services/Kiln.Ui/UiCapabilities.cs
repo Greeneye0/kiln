@@ -60,7 +60,7 @@ internal static unsafe class UiCaps
         else if (UiNative.T != null && UiNative.ReadPopups() is null)
             // the feature resolved but kiln.ui does not read the popups: its link on the builder or the UI frame was refused
             // (kiln.ui answers before its first frame already: popups_install runs in its start). A row sigdb has off stays as it is.
-            // The item tooltip (GitHub issue 360) is read only with the popups.
+            // The item tooltip (GitHub issue 360) rides on them; a fault of its own tap alone is kiln.ui's report (popups.cpp).
             foreach (var name in (string[])["ui.popups", "ui.item_viewer_popup"])
                 ServiceCaps.LowerOff(name, CapabilityReason.Faulted,
                     "kiln.ui could not link the game's popup-panel builder (see kiln.log): Ui.Inventory marks ignore the game's popups");

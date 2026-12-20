@@ -986,7 +986,8 @@ named; the function and its tap on every build are in `native/services/ui/tests/
   with `KILN_UI_POPUP_TOOLTIP` in kiln.ui's `popups`; on the tooltip's first frame (no size yet) the flag without a
   rectangle (marks as before for that frame; UNKNOWN would hide every mark each time a tooltip appears). Kiln.Ui leaves out
   the marks of covered slots; `GameScreen.PopupOpen` ignores the flag. The tap is reached only past the no-item return:
-  no cost while no tooltip shows.
+  no cost while no tooltip shows. A tap that is not resolved, refused or switched off after a fault: kiln.ui reports the
+  row `ui.item_viewer_popup` faulted.
 - **Not covered.** "tooltipWindow" (`0xcdf720`, an icon frame at layer `0xe`) has no direct caller in the code (not traced);
   the SKILLS page's hover card (`skills/TreePageDrawTooltip`) is on a screen without marks. Unverified in a client: the
   rectangle lands on the tooltip as drawn, and the first frame's size.

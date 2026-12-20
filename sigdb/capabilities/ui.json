@@ -1852,11 +1852,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/popups.cpp:166"
+          "at": "native/services/ui/popups.cpp:188"
         }
       ],
       "evidence": [
-        "native/services/ui/popups.cpp:166"
+        "native/services/ui/popups.cpp:188"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -2283,11 +2283,11 @@
       "writes": [
         {
           "what": "game UI built or driven by Kiln inside the UI frame",
-          "at": "native/services/ui/popups.cpp:154"
+          "at": "native/services/ui/popups.cpp:176"
         }
       ],
       "evidence": [
-        "native/services/ui/popups.cpp:154"
+        "native/services/ui/popups.cpp:176"
       ],
       "confidence": "guess",
       "note": "a game UI element Kiln draws or drives inside the game's UI frame (ui/GameUiFrame); the call path was not walked, class 3 by default"
@@ -2312,15 +2312,16 @@
         {
           "symbol": "ui/ItemViewerPlace",
           "mode": "observe",
-          "at": "native/services/ui/popups.cpp:186"
+          "at": "native/services/ui/popups.cpp:216"
         }
       ],
       "evidence": [
-        "native/services/ui/popups.cpp:184",
-        "native/services/ui/popups.cpp:124"
+        "native/services/ui/popups.cpp:208",
+        "native/services/ui/popups.cpp:128",
+        "native/services/ui/popups.cpp:154"
       ],
       "confidence": "checked",
-      "note": "the game's floating item tooltip over the inventory (GitHub issue 360): a checked read-only tap on ItemViewerWindow's place call reads the panel's node (rcx) and position (rdx), then the node's laid-out size (node + ui/node.rect, a guarded read); kiln.ui publishes the rectangle with the popup panels and Kiln.Ui leaves out the Ui.Inventory marks under it. Nothing of the game is written, no game function is called. Read only while ui.popups is on (popups_install). Not seen in a running game"
+      "note": "the game's floating item tooltip over the inventory (GitHub issue 360): a checked read-only tap on ItemViewerWindow's place call reads the panel's node (rcx) and position (rdx), then the node's laid-out size (node + ui/node.rect, a guarded read); kiln.ui publishes the rectangle with the popup panels and Kiln.Ui leaves out the Ui.Inventory marks under it. Nothing of the game is written, no game function is called. Read only while ui.popups is on (popups_install). Where the feature resolved but the tap is not resolved, refused at start or switched off after a fault, kiln.ui reports the row faulted (viewer_row). Not seen in a running game"
     },
     "ui.screen_rows.AltarUpgrade": {
       "kind": "sigdb-feature",

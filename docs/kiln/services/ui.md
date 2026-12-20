@@ -336,7 +336,9 @@ One slot after `drop_target`, a size-guarded tail: `popups` at byte 1080; the ta
   `ui.itemViewerWindow#place`) reads the panel's node (rcx) and this frame's position (rdx: `{x, y}` in UI units); the
   size is the node's laid-out rectangle (`node + ui/node.rect`) of the previous frame (none on the tooltip's first frame:
   the flag without a rectangle). The tap sits after the builder's own return for a slot without an item, so it runs
-  only while a tooltip shows. docs/re/game-ui.md "The item tooltip over the inventory".
+  only while a tooltip shows. Where the feature resolved but the tap is not resolved, is refused at start or is switched
+  off after a fault, kiln.ui reports the row `ui.item_viewer_popup` unavailable (`faulted`, kiln.caps) and kiln.log says
+  why; the panels are read as before. docs/re/game-ui.md "The item tooltip over the inventory".
 
 ## A window's state for docking (0.2.0-dev.31.16, mod API 0.2.23, GitHub issue 149)
 
