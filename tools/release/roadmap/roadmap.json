@@ -1,6 +1,39 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.20",
+      "date": "2026-12-20",
+      "title": "Held features switched on, body shapes at their height, server tool presets and mods' hit changes fixed",
+      "summary": "Creature flight, things mods save with your character in hosted and solo worlds, and mod files on Windows 11 are now on for everyone. Also fixes body shapes from mods, servers' own tool presets ignoring data pack and mod changes, and mods' hit changes on the current game build.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Switched on: creature flight, character saves and mod files on Windows 11",
+          "text": "Mods can make creatures fly without a rider. Things a mod saves with your character can return when you host or play alone. On Windows 11, Kiln uses a file for mod content by default when the game supports it.",
+          "area": "content",
+          "kind": "improved"
+        },
+        {
+          "title": "A body shape from a mod draws at its height, the weapon stays in the hand",
+          "text": "A body shape a mod gives a character now draws at its height, with worn gear and held items, so the weapon stays in the hand; its width is saved but not drawn yet. Collisions, step height and the camera now follow the shape. Thanks to requiredfield.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Servers' own tool presets take data pack and mod changes again",
+          "text": "Servers with custom tool presets now apply data pack and mod changes to all player presets within the server's limits, and kiln.log says why if a server's presets are refused.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Mods can change or cancel hits again",
+          "text": "Kiln's before-hit hook works again on the current game build: mods can change or cancel hits on players, creatures and objects, enabling EMF's on_hit_before, hit rules and damage bonuses for enemy orders.",
+          "area": "api",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.19",
       "date": "2026-12-19",
       "title": "Right-click menus in the launcher, old packaged mods load again, steadier menu blur, a mod's own skill-tree start",
@@ -978,8 +1011,7 @@
         {
           "title": "Mod content from a file on Windows 11",
           "text": "An optional setting lets the game's Windows 11 I/O ring read mod content from a file. In dev.33.3, players had to turn it on themselves.",
-          "area": "core",
-          "held": "opt-in"
+          "area": "core"
         }
       ]
     },
@@ -1138,8 +1170,7 @@
         {
           "title": "Creature flight",
           "text": "Mods can set take-off and movement values for hover and momentum flight. In dev.33, only test servers could run these flights.",
-          "area": "api",
-          "held": "all"
+          "area": "api"
         },
         {
           "title": "Creatures mods can steer",
@@ -1272,8 +1303,7 @@
         {
           "title": "Owned things saved with the character",
           "text": "Mods save what a player owns, not only pets, with their character, and placement checks make sure the spot is clear before its body comes back.",
-          "area": "servers",
-          "held": "hosted"
+          "area": "servers"
         },
         {
           "title": "Gear shown or hidden by slot",
@@ -8086,55 +8116,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.20",
-      "status": "next",
-      "title": "Held features switched on, body shapes at their height, server tool presets and mods' hit changes fixed",
-      "summary": "Creature flight, things mods save with your character in hosted and solo worlds, and mod files on Windows 11 are now on for everyone. Also fixes body shapes from mods, servers' own tool presets ignoring data pack and mod changes, and mods' hit changes on the current game build.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Switched on: creature flight, character saves and mod files on Windows 11",
-          "text": "Mods can make creatures fly without a rider. Things a mod saves with your character can return when you host or play alone. On Windows 11, Kiln uses a file for mod content by default when the game supports it.",
-          "area": "content",
-          "kind": "improved",
-          "switchesOn": [
-            {
-              "version": "0.2.0-dev.33",
-              "title": "Creature flight"
-            },
-            {
-              "version": "0.2.0-dev.33",
-              "title": "Owned things saved with the character"
-            },
-            {
-              "version": "0.2.0-dev.33.3",
-              "title": "Mod content from a file on Windows 11"
-            }
-          ]
-        },
-        {
-          "title": "A body shape from a mod draws at its height, the weapon stays in the hand",
-          "text": "A body shape a mod gives a character now draws at its height, with worn gear and held items, so the weapon stays in the hand; its width is saved but not drawn yet. Collisions, step height and the camera now follow the shape. Thanks to requiredfield.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Servers' own tool presets take data pack and mod changes again",
-          "text": "Servers with custom tool presets now apply data pack and mod changes to all player presets within the server's limits, and kiln.log says why if a server's presets are refused.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Mods can change or cancel hits again",
-          "text": "Kiln's before-hit hook works again on the current game build: mods can change or cancel hits on players, creatures and objects, enabling EMF's on_hit_before, hit rules and damage bonuses for enemy orders.",
-          "area": "api",
-          "kind": "fix"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33.21",
-      "status": "planned",
+      "status": "next",
       "title": "Fixes as they are reviewed",
       "summary": "The next minor patch: fixes from players' reports and small additions, shipped as each is reviewed.",
       "patch": true,
