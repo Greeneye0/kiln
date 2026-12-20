@@ -433,7 +433,7 @@ impl<'a> GithubProvider<'a> {
             asset_id: receipt.and_then(|r| r.asset_id.as_deref()),
             side: item.target.side,
         };
-        let verdict = select::compare(&installed, selection, &opts.api_version);
+        let verdict = select::compare_for_kind(&installed, selection, &opts.api_version, item.target.library_ref.kind);
         s.state = verdict.state;
         s.reason = verdict.reason;
         s.compatibility = verdict.compatibility;

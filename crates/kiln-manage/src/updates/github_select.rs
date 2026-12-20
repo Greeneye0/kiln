@@ -33,7 +33,7 @@
 //! the install receipt names that is gone from a complete list: `release_removed`.
 
 use super::status::{Compatibility, Coverage, UnknownReason, UpdateState};
-use crate::manifest::{expand_asset, Side, UpdateChannel};
+use crate::manifest::{expand_asset, ModKind, Side, UpdateChannel};
 use crate::release_binding::{self, ReleaseBinding};
 use crate::semver::{ApiRequirement, SemVersion};
 use serde::{Deserialize, Serialize};
@@ -480,20 +480,29 @@ impl Verdict {
     }
 }
 
-/// Whether a candidate would load here, from its declared API range and side only.
+/// Whether a kiln.mod.json candidate would load here, from its declared API range and side only.
 pub fn compatibility(declared: Option<&Declared>, api_version: &str, installed_side: Option<Side>) -> Compatibility {
-    let Some(d) = declared else { return Compatibility::Unknown };
-    let Some(current) = SemVersion::try_parse(api_version) else { return Compatibility::Unknown };
-    // as the loader decides apiVersion (ApiRequirement): a bare version means "this or a later one of the same major", and a
-    // bare 0.x one up to the last 0.x mod API also loads on a stable 1.x Kiln
-    let Ok(requirement) = ApiRequirement::try_parse(&d.api_version) else { return Compatibility::Unknown };
-    // a candidate that no longer loads on the side the installed copy loads on is not a drop-in update
-    let side_ok = installed_side.is_none_or(|s| d.side == Side::Both || d.side == s);
-    if requirement.admits_here(&current) && side_ok { Compatibility::Compatible } else { Compatibility::Incompatible }
+    compatibility_for_kind(declared, api_version, installed_side, ModKind::Kiln)
 }
 
-/// Compares what is installed with a source's selection.
+fn compatibility_for_kind(declared: Option<&Declared>, api_version: &str, installed_side: Option<Side>, kind: ModKind) -> Compatibility {
+    let Some(d) = declared else { return Compatibility::Unknown };
+    let Some(current) = SemVersion::try_parse(api_version) else { return Compatibility::Unknown };
+    let Ok(requirement) = ApiRequirement::try_parse(&d.api_version) else { return Compatibility::Unknown };
+    // Only kiln.mod.json declares a mod API floor. The same binding field can hold a native.json
+    // kiln requirement (publish/artifact.rs). Preserve the previous comparison for every other kind.
+    let api_ok = if kind == ModKind::Kiln { requirement.admits_here(&current) } else { requirement.range.satisfies(&current) };
+    // a candidate that no longer loads on the side the installed copy loads on is not a drop-in update
+    let side_ok = installed_side.is_none_or(|s| d.side == Side::Both || d.side == s);
+    if api_ok && side_ok { Compatibility::Compatible } else { Compatibility::Incompatible }
+}
+
+/// Compares an installed Kiln mod with a source's selection.
 pub fn compare(installed: &Installed, selection: &Selection, api_version: &str) -> Verdict {
+    compare_for_kind(installed, selection, api_version, ModKind::Kiln)
+}
+
+pub(super) fn compare_for_kind(installed: &Installed, selection: &Selection, api_version: &str, kind: ModKind) -> Verdict {
     if selection.coverage == Coverage::Incomplete {
         return Verdict::unknown(UnknownReason::IncompleteList);
     }
@@ -507,7 +516,7 @@ pub fn compare(installed: &Installed, selection: &Selection, api_version: &str) 
     let (Some(have), Some(theirs)) = (SemVersion::try_parse(installed.version), SemVersion::try_parse(&c.version)) else {
         return Verdict::unknown(UnknownReason::NonSemver);
     };
-    let compatibility = compatibility(c.declared.as_ref(), api_version, installed.side);
+    let compatibility = compatibility_for_kind(c.declared.as_ref(), api_version, installed.side, kind);
     let state = match have.compare(&theirs) {
         Ordering::Less => UpdateState::Available,
         Ordering::Greater => UpdateState::Current,

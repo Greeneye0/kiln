@@ -129,6 +129,26 @@ fn page_of(first: u64, n: u64) -> String {
 // ------------------------------------------------------------------------------------------- the states
 
 #[test]
+fn only_kiln_manifests_carry_a_bare_api_version_into_1x() {
+    let (_t, dirs) = tmp("api-floor");
+    let t = FakeTransport::new();
+    script_glow(&t);
+    let mut it = glow("1.9.0", None);
+    // The binding records "0.2". For native.json this is a core range, not a mod API floor.
+    // Even when the source and id share a cached answer, compare against the installed kind.
+    assert_eq!(one(&dirs, &t, &it, &opts(NOW)).compatibility, Compatibility::Compatible);
+    let one_api = CheckOptions { api_version: "1.0.0".into(), ..off(NOW + 1) };
+    for kind in ModKind::ALL {
+        it.target.library_ref.kind = kind;
+        let expected = if kind == ModKind::Kiln { Compatibility::Compatible } else { Compatibility::Incompatible };
+        let status = one(&dirs, &t, &it, &one_api);
+        assert_eq!((status.state, status.compatibility), (UpdateState::Available, expected), "{kind:?}");
+        assert_eq!(one(&dirs, &t, &it, &off(NOW + 1)).compatibility, Compatibility::Compatible, "{kind:?} on 0.x");
+    }
+    done(&t);
+}
+
+#[test]
 fn a_check_reads_the_list_and_the_winners_binding_and_compares() {
     let (_t, dirs) = tmp("states");
     let t = FakeTransport::new();
