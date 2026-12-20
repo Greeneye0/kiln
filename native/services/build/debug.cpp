@@ -14,7 +14,9 @@
 //   fogpush <x> <y> <z> <side> <level> <hex offset>
 //                                         a Shroud lift job: a cube of side metres around the point, ids of levels 1..level
 //   fogsample <x> <y> <z> ...             kiln.queries' shroud sample at each point (weights: no fog, levels 0..15, removed)
-//   waterstore                            the water heap: use, capacity, pools, Fallback use, both meters, the trim radius
+//   waterstore                            the water heap: use, capacity, pools, Fallback use, both meters, the trim radius;
+//                                         its chunks: flowing, sleeping, asked to wake, failed wakes, scenes reloading
+//   waterwatch [seconds]                  those chunk counts once a server step: a line when they move, a total at the end
 //   waterballast <MiB> [block KiB]        take MiB more of the water heap (AllowNull blocks); 0 gives it all back
 //   waterfill <x> <y> <z> <units> <radius> [n] [step]
 //                                         the game's water Add (kiln.queries water_add) on an n x n grid, step metres apart

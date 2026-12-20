@@ -573,6 +573,90 @@
           "pattern": "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 0F 2F 05 ?? ?? ?? ?? 76 0D 48 8B CB 48 83 C4 20 5B E9 ?? ?? ?? ?? 48 8B 43 {build/water.sim_world:d8} C7 80 {build/water.trim_radius:d32} 64 00 00 00"
         }
       ]
+    },
+    "build/WaterMaintenance": {
+      "comment": "void (WaterSimulation* sim): the water simulation's maintenance, once a step, right before the trim check (S:0x91678b on 27410843): resets the queued SceneChunks, then spends its 6 wakes a step on stored chunks that asked to flow again. A chunk whose wake fails goes into a set of failed wakes (256 places and no allocator: at most 128); the step copies that set into a fixed 100-entry array to retry it, and with more than 100 in it the copy is refused, so none is retried again before the world is loaded again (docs/re/world.md \"Waking a sleeping chunk, and the 100-chunk ceiling\"). Unique on 9 of the 11 pinned builds; 26430253 / 26430625 have no set of failed wakes. kiln.build's Before-hook empties that set when it is over the limit, at most once a second (build.water_wake_retry, 0.2.0-dev.33.23); its lab debug channel reads the counts (waterstore, waterwatch).",
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 56 57 41 54 41 55 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 4C 8B E9 48 8B 49 ?? E8 ?? ?? ?? ?? 49 8B 7D {build/water.sim_world:d8} 45 32 E4 33 F6"
+        }
+      ]
+    },
+    "@build/WaterMaintenance.wakes": {
+      "comment": "WaterMaintenance's share of its 6 wakes a step: the number of wake requests, u32 at [sim + build/water.sim_world] + build/water.wake_requests",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterMaintenance",
+            "size": 256
+          },
+          "pattern": "8B 97 {build/water.wake_requests:d32} 85 D2 4C 8B 8F ?? ?? ?? ?? 44 8B 97 ?? ?? ?? ?? 0F 95 C0"
+        }
+      ]
+    },
+    "@build/WaterMaintenance.failed": {
+      "comment": "WaterMaintenance's retry: the number of failed wakes, u32 at [sim + build/water.sim_world] + build/water.wake_failed (over 100: the retry is skipped for good)",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterMaintenance",
+            "size": 384
+          },
+          "pattern": "49 8B CD E8 ?? ?? ?? ?? 8B 87 {build/water.wake_failed:d32} 44 8B FE"
+        }
+      ]
+    },
+    "@build/WaterMaintenance.retry": {
+      "comment": "WaterMaintenance's retry of the failed wakes: the fixed array's 100 entries (build/water.wake_retry_limit), the copy skipped for a larger set (the array has no allocator to grow with), then the set's bits (u64*) and places (u64) at [sim + build/water.sim_world] + build/water.wake_failed_bits / build/water.wake_failed_capacity. One pattern over the limit, the skip and the set, so a game build that changes any of them switches kiln.build's fix off (build.water_wake_retry).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterMaintenance",
+            "size": 512
+          },
+          "pattern": "48 C7 85 ?? ?? ?? ?? {build/water.wake_retry_limit:d32} 48 83 F8 ?? 76 ?? 41 B0 01 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8D 8F {build/water.wake_failed_bits:d32} E8 ?? ?? ?? ?? 48 8B D8 48 3B 87 {build/water.wake_failed_capacity:d32} 0F 84"
+        }
+      ]
+    },
+    "@build/WaterMaintenance.active": {
+      "comment": "WaterMaintenance's walk over at most 1,024 flowing chunks a step: their number, u64 at [sim + build/water.sim_world] + build/water.active_chunks",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterMaintenance",
+            "size": 4096
+          },
+          "pattern": "44 8B B7 {build/water.active_chunks:d32} B9 00 04 00 00 44 3B F1 41 8B C6 0F 47 C1 8B D8"
+        }
+      ]
+    },
+    "@build/WaterMaintenance.reload": {
+      "comment": "WaterMaintenance's end: the number of SceneChunks still reloading after a reset (a wake in one fails), u64 at [sim + build/water.sim_world] + build/water.reload_scenes",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterMaintenance",
+            "size": 4096
+          },
+          "pattern": "48 39 B7 {build/water.reload_scenes:d32} 74 08 49 8B CD E8 ?? ?? ?? ?? 4C 8B B4 24"
+        }
+      ]
+    },
+    "@build/WaterTrim.stored": {
+      "comment": "The trim pass's walk over the sleeping chunks: their number, u64 at [sim + build/water.sim_world] + build/water.stored_chunks, and the wake requests it keeps asleep chunks for",
+      "find": [
+        {
+          "pattern": "44 39 B8 {build/water.stored_chunks:d32} 0F 86 ?? ?? ?? ?? 66 66 0F 1F 84 00 00 00 00 00 41 83 BD {build/water.wake_requests:d32} 00 48 8B 80 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "build/WaterSceneResetRequest": {
+      "comment": "void (WaterHandle* h, u64 {scene x, scene z}): queues a water reset of one SceneChunk; ignored unless the mode byte sim + build/water.sim_mode is 2 (and the next one 3). Its one caller resets a SceneChunk 30 minutes after it was last in use (S:0x6cc054 on 27410843). Lab only (waterstore); no feature needs it.",
+      "find": [
+        {
+          "pattern": "48 89 54 24 10 53 48 83 EC 20 48 8B 01 48 8B DA 80 B8 ?? ?? ?? ?? 00 0F 85 ?? ?? ?? ?? 80 B8 ?? ?? ?? ?? 00 0F 84 ?? ?? ?? ?? 80 B8 {build/water.sim_mode:d32} 02"
+        }
+      ]
     }
   },
   "constants": {
@@ -773,6 +857,24 @@
     },
     "build/water.trim_radius": {
       "min_votes": 1
+    },
+    "build/water.wake_requests": {
+      "min_votes": 1
+    },
+    "build/water.wake_failed": {
+      "min_votes": 1
+    },
+    "build/water.active_chunks": {
+      "min_votes": 1
+    },
+    "build/water.reload_scenes": {
+      "min_votes": 1
+    },
+    "build/water.stored_chunks": {
+      "min_votes": 1
+    },
+    "build/water.sim_mode": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -914,6 +1016,20 @@
         "build/fogjob.size",
         "build/fogjob.max",
         "build/fogjob.mask"
+      ]
+    },
+    "build.water_wake_retry": {
+      "symbols": [
+        "build/WaterMaintenance",
+        "@build/WaterMaintenance.failed",
+        "@build/WaterMaintenance.retry"
+      ],
+      "constants": [
+        "build/water.sim_world",
+        "build/water.wake_failed",
+        "build/water.wake_failed_bits",
+        "build/water.wake_failed_capacity",
+        "build/water.wake_retry_limit"
       ]
     },
     "build.water_store_dynamic": {

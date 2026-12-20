@@ -51,6 +51,7 @@
 #include "services/kiln_queries.h"
 #include "store_growth.h"
 #include "water_store_dynamic.h"
+#include "water_wake.h"
 
 namespace kb {
 namespace {
@@ -73,6 +74,7 @@ constexpr uint64_t kMeterBudgetCacheMs = 2000ULL;
 constexpr uint64_t kCannotGrowLogIntervalMs = 10000ULL;
 
 WaterOffsets g_woff{};
+water_wake::Offsets g_wake{};  // lab only (waterstore, waterwatch)
 WaterConfig g_wcfg{};
 Config g_cfg{};
 std::atomic<bool> g_active{false};
@@ -104,6 +106,8 @@ struct SlotNotes {
 // Indexed as the registry's slots; reset when the slot closes (water_store_closing), so a new world's start at zero.
 std::array<SlotNotes, kMaxTrackedInstances> g_notes{};
 KilnHandle g_tick = 0;
+void watch_step(uint64_t step);             // lab only (waterwatch), below
+bool watching() noexcept;
 
 SlotNotes& notes_of(const InstanceSlot& st) noexcept { return g_notes[store_growth_index(st)]; }
 
@@ -454,6 +458,7 @@ void poll_vanilla_peers() noexcept {
 // (every 8 steps when waterStoreCapForVanilla is true).
 void KILN_CALL on_tick(const KilnTickInfo* tick, void*) {
     if (!tick) return;
+    if (watching()) watch_step(tick->step);
     if (g_wcfg.cap_for_vanilla && (tick->step & 7) == 0) poll_vanilla_peers();
     if ((tick->step & 63) != 0) return;
     for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
@@ -515,6 +520,14 @@ bool resolve_water_offsets() noexcept {
     // Lab only (waterstore): the trim radius.
     if (!cst("build/water.sim_world", g_woff.sim_world) || !cst("build/water.trim_radius", g_woff.trim_radius))
         g_woff.sim_world = g_woff.trim_radius = -1;
+    // Lab only (waterstore, waterwatch): the sleeping chunks and their wakes. Each may be missing on its own.
+    g_wake.sim_world = g_woff.sim_world;
+    const std::pair<const char*, int64_t*> wake[] = {
+        {"build/water.wake_requests", &g_wake.requests}, {"build/water.wake_failed", &g_wake.failed},
+        {"build/water.active_chunks", &g_wake.active},   {"build/water.stored_chunks", &g_wake.stored},
+        {"build/water.reload_scenes", &g_wake.reload},   {"build/water.sim_mode", &g_wake.mode}};
+    for (const auto& [name, at] : wake)
+        if (!cst(name, *at)) *at = -1;
     return ok && g_woff.valid();
 }
 
@@ -579,6 +592,43 @@ InstanceSlot* pin_water(SlotPin& pin) noexcept {
     return nullptr;
 }
 
+// waterwatch: the wake counts once a server step (tick thread only), a line when they move, a total at the end.
+struct WakeWatch {
+    uint64_t until = 0;  // GetTickCount64 it ends at; 0: off
+    uint32_t lines = 0;
+    water_wake::Watch seen{};
+};
+WakeWatch g_watch;
+bool watching() noexcept { return g_watch.until != 0; }
+constexpr uint32_t kWatchLines = 400;
+
+void say_wakes(const char* what, const water_wake::Counts& c) {
+    KB_I("build debug: %s: mode %d, flowing %d, sleeping %d, wake requests %d, failed wakes %d (the game retries up to %d), "
+         "scenes reloading %d",
+         what, c.mode, c.active, c.stored, c.requests, c.failed, water_wake::kRetryLimit, c.reload);
+}
+
+void watch_step(uint64_t step) {
+    SlotPin pin;
+    InstanceSlot* st = pin_water(pin);
+    const void* sim = st ? notes_of(*st).sim.load(std::memory_order_acquire) : nullptr;
+    const water_wake::Counts c = water_wake::read_counts(sim, g_wake, &seh_copy);
+    if (g_watch.seen.add(c) && g_watch.lines < kWatchLines) {
+        ++g_watch.lines;
+        char what[48];
+        std::snprintf(what, sizeof what, "water watch step %llu", static_cast<unsigned long long>(step));
+        say_wakes(what, c);
+    }
+    if (GetTickCount64() < g_watch.until) return;
+    const water_wake::Watch& w = g_watch.seen;
+    KB_I("build debug: water watch done: %llu steps, at most %d failed wakes, %d wake requests, %d scenes reloading; %llu "
+         "steps with a scene reloading, %llu over the retry limit (longest run %llu)",
+         static_cast<unsigned long long>(w.samples), w.max_failed, w.max_requests, w.max_reload,
+         static_cast<unsigned long long>(w.reloading), static_cast<unsigned long long>(w.over),
+         static_cast<unsigned long long>(w.over_longest));
+    g_watch = {};
+}
+
 void debug_store() {
     static constexpr const char* kGrowth[] = {"growth on", "growth off by config", "growth off (unmapped build)",
                                               "growth unavailable"};
@@ -632,7 +682,9 @@ void debug_store() {
              notes.last_game_ratio.load(), game_water_ratio(s.used_bytes, slot.primary_size, sub),
              notes.last_kiln_ratio.load(), radius, notes.game_answers.load(),
              static_cast<unsigned long long>(g_ballast.heap == heap_id(slot, alloc) ? g_ballast.bytes >> 10 : 0));
+        say_wakes("water chunks", water_wake::read_counts(sim, g_wake, &seh_copy));
     }
+    water_wake_debug();
 }
 
 // Ballast: blocks taken from the water heap through its own vtable (AllowNull, so a full heap answers null instead of
@@ -781,6 +833,11 @@ void water_store_closed(const DestroyOutcome& out, uint32_t game_answers) noexce
 bool water_store_debug(const std::string& cmd, std::istringstream& in) {
     if (cmd == "waterstore") {
         debug_store();
+    } else if (cmd == "waterwatch") {
+        uint64_t seconds = 60;
+        in >> seconds;
+        g_watch = {};
+        g_watch.until = GetTickCount64() + std::clamp<uint64_t>(seconds, 1, 7200) * 1000;
     } else if (cmd == "waterballast") {
         uint64_t mib = 0, kib = 1024;
         in >> mib >> kib;

@@ -8938,7 +8938,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.44",
+      "version": "0.1.45",
       "since": "0.1.0",
       "history": [
         {
@@ -9075,6 +9075,9 @@
         },
         {
           "version": "0.1.44"
+        },
+        {
+          "version": "0.1.45"
         }
       ],
       "fields": {
@@ -26418,6 +26421,26 @@
               "writes": []
             }
           ]
+        },
+        "build.waterMaintenance": {
+          "id": 651,
+          "since": "0.1.45",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/WaterMaintenance",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "simulation:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},
