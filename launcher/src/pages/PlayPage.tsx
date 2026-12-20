@@ -28,6 +28,7 @@ import { kilnStat, playHero } from "../shell/playWord";
 import { glimmerProps } from "../ui/motion";
 import { hearthPlayProps, type KilnArchHandle } from "../ui/KilnArch";
 import { RuntimeFailure } from "../shell/RuntimeFailure";
+import { halfInstalled } from "../shell/runtimeFiles";
 import { updateGame } from "../shell/runtimeChange";
 import { applyKey, autoTried, gameBehind, type GameBehind } from "../shell/updateApply";
 import { isDefaultProfile, useMods } from "../shell/useMods";
@@ -857,6 +858,15 @@ function Banners({ game, ctl, pending, onOffer, boot, state, nameOf }: { game: G
           {has ? rich("play.banner.stillHas", { version: <span className="k-mono">{has}</span> }) : t("play.banner.notInGame")}
         </RuntimeFailure>
       </Banner>,
+    );
+  }
+  // an install stopped and could not put every file back, or the launcher closed during one (InstallState.halfInstalled):
+  // said from the game's own state as well, so also after a restart, before Play is pressed (Play refuses it)
+  if (s?.runtime.halfInstalled && change?.state !== "running" && !(change?.state === "failed" && halfInstalled(change.error))) {
+    out.push(
+      <Banner key="half" tone="err" title={t("runtime.repair")} actions={
+        <Button size="s" onClick={() => nav(`/runtime?${new URLSearchParams({ repair: "1", game: game.id })}`)}>{t("runtime.repair")}</Button>
+      }><span data-testid="play-half-status">{t("shell.runtimeHalf")}</span></Banner>,
     );
   }
   if (s?.steamUpdating) out.push(<Banner key="upd" tone="warn" title={t("play.banner.updating")}>{t("play.banner.steamUpdating")}</Banner>);

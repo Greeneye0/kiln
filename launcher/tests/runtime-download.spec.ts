@@ -181,6 +181,7 @@ const HALF_TEXT = "Kiln is only partly installed in this game. Install or repair
 test("a Kiln an install left half installed before a restart: Play refuses with Repair, Runtime offers it, and Repair puts it right", async ({ page }) => {
   await open(page, "");
   await mock(page, "markHalfInstalled", await clientId(page));
+  await expect(page.getByTestId("play-half-status")).toHaveText(HALF_TEXT);
   await page.getByRole("button", { name: /^Play / }).first().click();
   const said = errors(page).filter({ hasText: REFUSED });
   await expect(said).toBeVisible();
@@ -195,6 +196,7 @@ test("a Kiln an install left half installed before a restart: Play refuses with 
   await expect(page.locator(".k-toast").filter({ hasText: `Kiln ${BUNDLE} installed` })).toBeVisible({ timeout: 8000 });
   await expect(page.getByTestId("runtime-half-status")).toHaveCount(0);
   await page.evaluate(() => { location.hash = "#/"; });
+  await expect(page.getByTestId("play-half-status")).toHaveCount(0);
   await page.getByRole("button", { name: /^Play / }).first().click();
   await expect.poll(() => started(page)).toBe(true);
 });
