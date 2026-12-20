@@ -75,8 +75,17 @@ struct Row {
     uint64_t known[kWords] = {}, value[kWords] = {};
 };
 
+// Arsenals whose attack selection waits for an override, as many as mods give a picker: sorted, each owner once per arsenal.
+struct PickEntry {
+    uint64_t lo = 0, hi = 0;
+    KilnOwner owner = 0;
+    auto operator<=>(const PickEntry&) const = default;
+};
+std::vector<PickEntry> g_picks;  // tick; job threads read the published snapshot's copy
+
 struct Snapshot {
     std::vector<Row> rows;
+    std::vector<PickEntry> picks;
     uint32_t mask = 0, count = 0;
 };
 Snapshot g_snap[3];
@@ -185,15 +194,6 @@ bool job_handler(uint32_t id, KilnRuleJobFn* fn, void** user) {
     *user = g_handlers[id].user.load(std::memory_order_acquire);
     return g_handlers[id].fn.load(std::memory_order_acquire) == *fn;
 }
-
-// Arsenals whose attack selection waits for an override. Written on the tick, read on job threads.
-constexpr uint32_t kMaxPick = 32;
-struct PickEntry {
-    uint64_t lo = 0, hi = 0;
-    KilnOwner owner = 0;
-};
-PickEntry g_pick[kMaxPick];
-std::atomic<uint32_t> g_pick_n{0};
 
 // Targets being held for a creature: the API's policy (one per creature, its owner, its expiry). The bytes are kiln.world's
 // frame ai.target binder's (kiln.internal.world.aitarget): a claim under the stored calling owner, reasserted every Pre,
@@ -468,14 +468,13 @@ void on_select(gf::creatures::selectAttack::OverrideEvent& ev) {
     const KilnEntity e = ctx_entity(ctx);
     const Row* r = row_of(e);
     if (!r || !r->has_override) {
-        const uint32_t n = g_pick_n.load(std::memory_order_acquire);
-        uint8_t* arsenal = ctx_arsenal(ctx);
-        if (n && arsenal) {
-            uint64_t lo = 0, hi = 0;
-            std::memcpy(&lo, arsenal, 8);
-            std::memcpy(&hi, arsenal + 8, 8);
-            for (uint32_t i = 0; i < n; ++i) {
-                if (g_pick[i].lo != lo || g_pick[i].hi != hi) continue;
+        const Snapshot* s = g_pub.load(std::memory_order_acquire);
+        if (uint8_t* arsenal = ctx_arsenal(ctx); arsenal && s && !s->picks.empty()) {
+            PickEntry id;  // no owner: before every owner's entry of this arsenal
+            std::memcpy(&id.lo, arsenal, 8);
+            std::memcpy(&id.hi, arsenal + 8, 8);
+            const auto at = std::lower_bound(s->picks.begin(), s->picks.end(), id);
+            if (at != s->picks.end() && at->lo == id.lo && at->hi == id.hi) {
                 S.picks_waiting.fetch_add(1, std::memory_order_relaxed);
                 want(W_PICK, e);
                 std::memset(out, 0, 0x14);  // what the game's own "nothing available" writes
@@ -639,7 +638,7 @@ void on_action(gf::creatures::actionExec::OverrideEvent& ev) {
 }
 
 void refresh_override_flag() {
-    bool any = g_pick_n.load(std::memory_order_relaxed) != 0;
+    bool any = !g_picks.empty();
     if (!any)
         for (const auto& [e, t] : g_tracks)
             if (!t.overrides.empty()) {
@@ -723,6 +722,7 @@ void publish_snapshot() {
     s.rows.assign(cap, Row{});
     s.mask = cap - 1;
     s.count = static_cast<uint32_t>(g_tracks.size());
+    s.picks = g_picks;
     for (const auto& [e, t] : g_tracks) {
         uint32_t i = (e * 2654435761u) & s.mask;
         while (s.rows[i].e) i = (i + 1) & s.mask;
@@ -987,7 +987,7 @@ void rules_unhook_if_idle() {
     const RuleUses u = arsenal_uses();
     bool handlers = false;
     for (const Handler& h : g_handlers) handlers |= h.fn.load(std::memory_order_relaxed) != nullptr;
-    bool overrides = g_pick_n.load(std::memory_order_relaxed) != 0;
+    bool overrides = !g_picks.empty();
     for (const auto& [e, t] : g_tracks) overrides |= !t.overrides.empty();
     const bool need_attacks = overrides || u.attack_action;
     const bool need_rules = need_attacks || handlers || u.any_kiln;
@@ -1159,15 +1159,7 @@ void rules_release_owner(KilnOwner owner) {
         if (t.overrides.size() != before) g_dirty = true;
     }
     rules_close_owner(owner);
-    uint32_t n = g_pick_n.load(std::memory_order_relaxed);
-    for (uint32_t i = 0; i < n;) {
-        if (g_pick[i].owner == owner) {
-            g_pick[i] = g_pick[--n];
-            continue;
-        }
-        ++i;
-    }
-    g_pick_n.store(n, std::memory_order_release);
+    if (std::erase_if(g_picks, [&](const PickEntry& p) { return p.owner == owner; })) g_dirty = true;
     refresh_override_flag();
     for (auto it = g_prefer.begin(); it != g_prefer.end();) {
         if (it->second.owner == owner) {
@@ -1398,25 +1390,21 @@ KilnResult KILN_CALL attack_override_api(KilnOwner owner, KilnEntity e, const Ki
 KilnResult KILN_CALL attack_pick_arsenal_api(KilnOwner owner, const KilnGuid* arsenal, uint32_t enabled) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     if (!owner || !arsenal) return KILN_ERR_INVALID_ARGUMENT;
-    uint64_t lo = 0, hi = 0;
-    std::memcpy(&lo, arsenal->b, 8);
-    std::memcpy(&hi, arsenal->b + 8, 8);
-    uint32_t n = g_pick_n.load(std::memory_order_relaxed);
-    for (uint32_t i = 0; i < n; ++i) {
-        if (g_pick[i].lo != lo || g_pick[i].hi != hi || g_pick[i].owner != owner) continue;
-        if (!enabled) {
-            g_pick[i] = g_pick[n - 1];
-            g_pick_n.store(n - 1, std::memory_order_release);
-            refresh_override_flag();
-        }
-        return KILN_OK;
+    PickEntry id{0, 0, owner};
+    std::memcpy(&id.lo, arsenal->b, 8);
+    std::memcpy(&id.hi, arsenal->b + 8, 8);
+    const auto at = std::lower_bound(g_picks.begin(), g_picks.end(), id);
+    const bool have = at != g_picks.end() && *at == id;
+    if (have && !enabled) {
+        g_picks.erase(at);
+        g_dirty = true;
+        refresh_override_flag();
     }
-    if (!enabled) return KILN_OK;
+    if (have || !enabled) return KILN_OK;
     if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;  // bugs-1206 (owner_retiring)
-    if (n >= kMaxPick) return KILN_ERR_BUFFER_TOO_SMALL;
     if (!rules_ensure_attack_hooks()) return KILN_ERR_UNAVAILABLE;
-    g_pick[n] = PickEntry{lo, hi, owner};
-    g_pick_n.store(n + 1, std::memory_order_release);
+    g_picks.insert(at, id);
+    g_dirty = true;
     g_any_override.store(true, std::memory_order_relaxed);
     return KILN_OK;
 }

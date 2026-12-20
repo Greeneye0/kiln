@@ -219,8 +219,8 @@ var choosing = VillagerAttacks.Choose(ask =>
   villagers use twice a second, so the first attack of a new fight can be the brain's own.
 - **Where:** the server, or the host of a hosted world, on the tick thread between steps; never a joined client. Dispose
   the result to take the chooser off; it also goes when the mod unloads.
-- **Limit:** kiln.creatures' attack pick holds 32 arsenals across every mod; a villager arsenal it refuses keeps those
-  villagers on their own attacks (logged once). A villager's own arsenal ([Styles](#styles)) takes one more while he fights.
+- **Refused:** where the attack hooks are missing on a build, villagers keep their own attacks (logged once per arsenal). Any
+  number of arsenals can wait for a chooser.
 
 ### Health
 

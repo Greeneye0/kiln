@@ -11,6 +11,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     "$here/rules_queue_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
     -o "$KILN_OUT/creatures-tests/rules-queue-test"
 "$KILN_OUT/creatures-tests/rules-queue-test"
+# the same under ThreadSanitizer: job threads read the attack picks (and the rule table) while the tick publishes them
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=thread -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
+    -I"$here/../../../core/src/services" -I"$here/../../../third_party" \
+    "$here/rules_queue_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
+    -o "$KILN_OUT/creatures-tests/rules-queue-test-tsan"
+TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" "$KILN_OUT/creatures-tests/rules-queue-test-tsan"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/copy_relative_test.cpp" -o "$KILN_OUT/creatures-tests/copy-relative-test"
 "$KILN_OUT/creatures-tests/copy-relative-test"

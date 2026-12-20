@@ -49,6 +49,8 @@ void destroyed(uint32_t e, uintptr_t storage = 0x1020) {
 void pre() { kcr::rules_pre_work(); }
 }
 
+int test_attack_picks();  // below main
+
 namespace kcr {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 1;
@@ -73,6 +75,9 @@ bool seh_current_entity(void*, uint32_t* out) {
     return *out = 0, false;
 }
 RuleUses arsenal_uses() { return {}; }
+bool arsenal_layout_ready() { return true; }
+void arsenal_release_owner(KilnOwner) {}
+bool brains_switch_for(KilnEntity) { return true; }
 }
 
 int main() {
@@ -287,6 +292,14 @@ int main() {
         lo.reset();
         sel_fake.reset();
     }
+    const int pick_failures = test_attack_picks();
+    if (pick_failures) {
+        std::cerr << "creatures attack picks: " << pick_failures << " failure(s)\n";
+        rules_lifetime_unload(nullptr);
+        kiln::gate::functions::bind(nullptr);
+        g_gf.reset();
+        return 1;
+    }
     if (retire_failures) {
         std::cerr << "creatures rule queue owner-retire: " << retire_failures << " failure(s)\n";
         rules_lifetime_unload(nullptr);
@@ -297,5 +310,96 @@ int main() {
     rules_lifetime_unload(nullptr);
     kiln::gate::functions::bind(nullptr);
     g_gf.reset();
-    std::cout << "creatures rule queue: normal, replacement, target, lifecycle, fallback, link churn and owner-retire tests passed\n";
+    std::cout << "creatures rule queue: normal, replacement, target, lifecycle, fallback, link churn, owner-retire and attack pick tests passed\n";
+}
+
+// Arsenals whose selection waits for a picker: as many as mods make (the list had 32 places, a number of Kiln's), asked on job
+// threads while the tick adds, removes and publishes.
+int test_attack_picks() {
+    using namespace kcr;
+    int failures = 0;
+    auto check = [&](bool ok, const char* what) {
+        if (!ok) ++failures, std::cerr << "FAIL: " << what << "\n";
+    };
+    const auto arsenal = [](uint32_t i) {
+        KilnGuid g{};
+        std::memcpy(g.b, &i, 4);
+        g.b[7] = static_cast<uint8_t>(255 - i % 7);  // they are not added in the order of their ids
+        return g;
+    };
+    g_attack_hooks.store(true, std::memory_order_release);
+    g_ctx_arsenal = 8;
+    auto hook = gf::creatures::selectAttack::override_fn(KilnOwner{77}, &on_select, 0, 0, "test/SelectAttack");
+    auto game = gf::creatures::selectAttack::set_fake([](void* out, void*, uint64_t) -> void* {
+        static_cast<uint8_t*>(out)[0] = 7;
+        return out;
+    });
+    assert(hook);
+    // the game asks for a creature's next attack, with this arsenal: true when it waits for a picker
+    const auto waits = [&](uint32_t i) {
+        KilnGuid g = arsenal(i);
+        uint8_t* record = g.b;
+        uint8_t ctx[16]{}, out[0x20]{};
+        std::memcpy(ctx + 8, &record, 8);
+        const auto rc = gf::creatures::selectAttack::invoke_for_test(out, ctx, 0);
+        return rc.ok() && out[0] == kNoAttack;
+    };
+    const auto pick = [&](KilnOwner owner, uint32_t i, uint32_t on) {
+        const KilnGuid g = arsenal(i);
+        return attack_pick_arsenal_api(owner, &g, on);
+    };
+    constexpr uint32_t kMany = 100;
+    bool added = true, all = true;
+    for (uint32_t i = 0; i < kMany; ++i) added &= pick(101 + i % 2, i, 1) == KILN_OK;
+    rules_publish();
+    for (uint32_t i = 0; i < kMany; ++i) all &= waits(i);
+    check(added, "more than 32 arsenals can have a picker");
+    check(all, "every one of them waits for its picker");
+    check(!waits(kMany), "an arsenal without a picker keeps the game's choice");
+
+    check(pick(101, 4, 1) == KILN_OK && pick(102, 4, 1) == KILN_OK, "asking twice, and a second owner for the same arsenal");
+    check(pick(102, 6, 0) == KILN_OK, "ending what this owner does not have is no error");
+    check(pick(101, 4, 0) == KILN_OK && pick(101, 8, 0) == KILN_OK, "ending two");
+    rules_publish();
+    check(waits(6), "another owner cannot end it");
+    check(waits(4), "the second owner's is still there");
+    check(!waits(8), "one ended keeps the game's choice");
+    check(waits(0) && waits(10) && waits(99), "its neighbours still wait");
+
+    rules_release_owner(101);
+    rules_publish();
+    bool odd = true, even = false;
+    for (uint32_t i = 1; i < kMany; i += 2) odd &= waits(i);
+    for (uint32_t i = 0; i < kMany; i += 2) even |= i != 4 && waits(i);
+    check(odd && !even && waits(4), "an owner's removal takes its own, and only them");
+
+    // A job thread reads what the last Pre published while the tick changes the list; a step's jobs end before the next one.
+    std::atomic<int> wrong{0};
+    for (uint32_t step = 0; step < 200; ++step) {
+        std::vector<std::thread> jobs;
+        for (int j = 0; j < 3; ++j)
+            jobs.emplace_back([&, j] {
+                for (uint32_t k = 0; k < 24; ++k) {
+                    if (!waits(1 + 2 * ((k * 5 + static_cast<uint32_t>(j)) % 50))) ++wrong;
+                    if (waits(5000 + k)) ++wrong;
+                    waits(1000 + step - k % 4);
+                }
+            });
+        if (pick(103, 1000 + step, 1) != KILN_OK) ++wrong;
+        if (step >= 40 && pick(103, 1000 + step - 40, 0) != KILN_OK) ++wrong;
+        rules_publish();
+        for (auto& t : jobs) t.join();
+    }
+    check(wrong == 0, "jobs read whole lists while the tick grows and shrinks them");
+    check(waits(1199) && waits(1160) && !waits(1159), "the newest list is the one read");
+
+    rules_release_owner(102);
+    rules_release_owner(103);
+    rules_publish();
+    check(!waits(1) && !waits(1199) && !g_any_override.load(), "nothing waits after the last owner went");
+    g_attack_hooks.store(false, std::memory_order_release);
+    g_ctx_arsenal = -1;
+    std::lock_guard lock(g_want_mu);
+    g_want.clear();
+    return failures;
 }

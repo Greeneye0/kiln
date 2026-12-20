@@ -7,8 +7,8 @@
 // the villager's attack override under that owner: all attacks for the brain's own (for NaturalMs), none while a chosen
 // sequence or ability runs (watched through kiln.abilities' sequence state, at most MaxHold) or for a Handled hold, none for
 // SkipMs after a choice that could not start. Dropping the override when the hold ends re-arms the pick: the brain's next
-// attack asks again. The native pick table holds 32 arsenals across every mod; one it refuses leaves those villagers on the
-// brain's own attacks (logged once). Server side only: the pick, the overrides and the brain run on the server world.
+// attack asks again. Where the pick is refused (a build without the attack hooks) those villagers keep the brain's own
+// attacks (logged once). Server side only: the pick, the overrides and the brain run on the server world.
 // Each ask belongs to his fight order's generation (VillagerFights' OrderGeneration, new on every Fight or Order, even with
 // the same order object): Kiln reads it before the first chooser and again after each chooser and after a play or cast (their
 // SequenceCostEvent and AbilityCastEvent handlers are mod code). A changed one ends the ask with no answer of its own: Kiln
