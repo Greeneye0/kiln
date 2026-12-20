@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "effects": { "steel": { "heal": 4 } },
+  "materials": { "steel": { "kind": "cloth" } },
+  "keyBindings": { "bolt": { "key": "F8", "description": "Bolt", "does": { "command": "bolt" } } }
+}

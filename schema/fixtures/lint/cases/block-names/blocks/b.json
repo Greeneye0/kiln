@@ -5,7 +5,11 @@
   "vfx": { "mist": { "light": { "radius": 8 } } },
   "materials": { "steel": { "kind": "metal" } },
   "weapons": { "frost": { "name": "Frost", "class": "sword" }, "shard": { "name": "Shard", "class": "sword", "was": "splinter" } },
-  "spells": { "nova": { "name": "Nova", "cast": { "manaCost": 5 }, "delivery": { "type": "projectile", "onHit": [ { "damage": { "fire": 5 } } ] } } },
+  "spells": {
+    "nova": { "name": "Nova", "cast": { "manaCost": 5 }, "delivery": { "type": "projectile", "onHit": [ { "damage": { "fire": 5 } } ] } },
+    "bolt": { "name": "Bolt", "cast": { "manaCost": 5 }, "delivery": { "type": "projectile", "onHit": [ { "damage": { "fire": 5 } } ] } },
+    "gust": { "name": "Gust", "cast": { "manaCost": 5 }, "delivery": { "type": "projectile", "onHit": [ { "damage": { "fire": 5 } } ] } }
+  },
   "terrainBrushes": { "dome": { "name": "Dome", "radius": 2 }, "scoop": { "name": "Scoop", "radius": 1 } },
   "buildingTools": { "digger": { "name": "Digger", "brushes": [ "scoop" ], "primary": { "mode": "remove" }, "secondary": { "mode": "remove" } } }
 }

@@ -230,6 +230,7 @@ fn block_generated_items_match_item_producing_kinds() {
         ("beds", serde_json::json!({"name":"Bed"})),
         ("seats", serde_json::json!({"name":"Seat"})),
         ("blueprints", serde_json::json!({"name":"Blueprint", "cells":[["#"]]})),
+        ("scaledShapes", serde_json::json!({"name":"Scaled shape", "of":"game:blueprint_voxel_block_wall_straight_4m", "scale":2})),
         ("hair", serde_json::json!({"name":"Hair", "look":{"like":"Material_Fixture_Logs"}})),
         ("beards", serde_json::json!({"name":"Beard", "look":{"like":"Material_Fixture_Logs"}})),
         ("bodyParts", serde_json::json!({"name":"Body Part", "part":"chest", "look":{"like":"Material_Fixture_Logs"}})),

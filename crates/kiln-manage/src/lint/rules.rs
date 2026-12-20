@@ -393,6 +393,9 @@ impl Defs {
     }
 }
 
+/// The sections of blocks/*.json whose blocks are an item "<mod>.<name>" (a terrain material when it is placeable, a terrain brush once a tool has it).
+const ITEM_SECTIONS: [&str; 21] = ["spells", "weapons", "items", "wands", "armor", "stations", "props", "cosmetics", "containers", "doors", "beds", "seats", "blueprints", "scaledShapes", "hair", "beards", "bodyParts", "buildingMaterials", "terrainMaterials", "buildingTools", "terrainBrushes"];
+
 /// The item debug names emitted by Kiln.Blocks' Compiler, Items/Draft and Tools/ToolCompiler. Display names and Was
 /// do not change these names: Was keeps the GUID, but the current block key is still the item's debug name.
 fn block_item_names(mods: &[LMod]) -> Vec<DefRec> {
@@ -416,7 +419,7 @@ fn block_item_names(mods: &[LMod]) -> Vec<DefRec> {
         let mut keys = HashSet::new();
         for f in m.files.iter().filter(|f| f.kind == "blocks") {
             let Some(root) = &f.root else { continue };
-            for section in ["spells", "weapons", "items", "wands", "armor", "stations", "props", "cosmetics", "containers", "doors", "beds", "seats", "blueprints", "hair", "beards", "bodyParts", "buildingMaterials", "terrainMaterials", "buildingTools", "terrainBrushes", "abilities"] {
+            for section in ITEM_SECTIONS.into_iter().chain(["abilities"]) {
                 for b in root.get(section).and_then(Node::as_object).into_iter().flatten() {
                     if b.value.as_object().is_none() { continue; }
                     if section == "terrainMaterials" && b.value.get("placeable").and_then(Node::as_bool) != Some(true) { continue; }
@@ -2531,17 +2534,39 @@ fn which_stays(kind: &str, block: &Node, one_file: bool) -> &'static str {
     }
 }
 
-/// The name the id of a block's item follows from (Kiln.Blocks' BlockIds, "item"). Every kind that makes an item shares that one id space, so a spell and a
-/// weapon of one name are one item. None for a block that makes none, or says its item's id itself. A terrain brush is an item only once a building tool
-/// has it: that is the caller's to see.
-fn item_name<'a>(kind: &str, key: &'a str, block: &'a Node) -> Option<&'a str> {
-    let makes = match kind {
-        "spell" | "weapon" | "wand" | "item" | "armor" | "cosmetic" | "hair" | "beard" | "body part" | "prop" | "station" | "container" | "door" | "bed" | "seat"
-        | "blueprint" | "scaled shape" | "building material" | "building tool" | "terrain brush" => true,
-        "terrain material" => block.get("placeable").and_then(Node::as_bool) == Some(true),
-        _ => false,
+/// What a block puts in the game under its own name that a block of another kind can put there too: (the thing, its name). The game has one of a name, so of
+/// two blocks one loses its own: the later replaces the earlier or is refused as a name that is taken, whatever "was" or "identity" say. Kiln.Blocks: every item
+/// Draft and Tools/ToolCompiler, the spell in Compiler.cs, LowerDelivery and Abilities/AbilityCompiler. Only a key binding goes by the name it had ("was").
+fn shared_names<'a>(section: &str, key: &'a str, block: &'a Node, brush_in_tool: bool) -> Vec<(&'static str, &'a str)> {
+    let field = |n: Option<&'a Node>, k: &str| n.and_then(|n| n.get(k)).filter(|v| v.kind() != "null");
+    let (own, spell, ability) = (Some(block), section == "spells", section == "abilities");
+    let item = match section {
+        "terrainMaterials" => block.get("placeable").and_then(Node::as_bool) == Some(true),
+        "terrainBrushes" => brush_in_tool,
+        _ => ITEM_SECTIONS.contains(&section),
     };
-    (makes && block.get("identity").is_none()).then(|| block.str_of("was").unwrap_or(key))
+    let delivery = field(if section == "items" { field(own, "ammo") } else { own.filter(|_| spell || ability) }, "delivery");
+    let cast = field(own.filter(|_| spell || ability), "cast");
+    let motion = field(cast, "animation");
+    let (flies, placed) = match delivery.and_then(|d| d.str_of("type")) {
+        Some("projectile") => (true, false),
+        // an ability's effects on the caster alone are placed only with something to show
+        Some("self") | None if ability => (false, motion.is_some() || field(delivery, "vfx").is_some() || field(delivery, "tweak").and_then(Node::as_object).is_some_and(|t| !t.is_empty())),
+        Some("game") | None => (false, false),
+        Some(_) => (false, true),
+    };
+    let sequence = if spell {
+        let channel = (flies || placed) && block.str_of("like").is_some_and(|l| l.to_ascii_lowercase().contains("_channel"));
+        channel || ["channel", "releaseAt", "vfx"].iter().any(|k| field(cast, k).is_some()) || field(cast, "charges").and_then(Node::as_f64) == Some(0.0) || ["animation", "hitAt"].iter().any(|k| field(motion, k).is_some())
+    } else {
+        ability && motion.is_some()
+    };
+    let binding = section == "keyBindings" || ability && field(own, "key").is_some();
+    [("item", item, key), ("projectile", flies, key), ("placed delivery", placed, key), ("cast sequence", sequence, key), ("key binding", binding, block.str_of("was").unwrap_or(key))]
+        .into_iter()
+        .filter(|x| x.1)
+        .map(|x| (x.0, x.2))
+        .collect()
 }
 
 /// Two materials or two VFX of a mod with one id: the game's start refuses the second (cook_mods in native/services/vfx/cook/pack.cpp). A material's id is
@@ -2607,42 +2632,37 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         ("buildingMaterialPools", "building material pool"),
         ("buildingTools", "building tool"), ("terrainBrushes", "terrain brush"), ("toolMaterialPools", "tool material pool"),
     ];
-    let mut known: HashMap<String, (&'static str, String, Span)> = HashMap::new();
-    let mut made: HashMap<&str, (&str, &'static str, &str, Span)> = HashMap::new(); // the first block of a name that makes an item, after the name its id follows from
+    // every block by its name: its kind, where it is, and what it puts in the game under that name
+    type Named<'a> = (&'static str, &'a str, Span, Vec<(&'static str, &'a str)>);
+    let mut named: HashMap<&str, Vec<Named>> = HashMap::new();
     let tools = files.iter().filter_map(|f| f.root.as_ref()?.get("buildingTools")?.as_object()).flatten();
     let brushes: HashSet<&str> = tools.filter_map(|t| t.value.get("brushes")?.as_array()).flatten().filter_map(Node::as_str).map(|b| b.rsplit(':').next().unwrap_or(b)).collect();
     for f in &files {
         for &(key, kind) in SECTIONS {
             for b in f.root.as_ref().and_then(|r| r.get(key)).and_then(Node::as_object).into_iter().flatten() {
-                let item = item_name(kind, &b.key, &b.value).filter(|_| kind != "terrain brush" || brushes.contains(b.key.as_str()));
-                let same_item = item.and_then(|id| made.get(b.key.as_str()).filter(|i| i.0 == id));
-                if let Some((other, file, first)) = known.get(&b.key) {
-                    let (other, file, first) = same_item.map_or((other, file.as_str(), first), |(_, k, at, s)| (k, at, s));
-                    // an affix or an affix pool shares its name with no other kind of block: Kiln.Blocks refuses that, it does not replace
-                    let affix = |k: &str| matches!(k, "affix" | "affix pool");
-                    let mut severity = Severity::Error;
-                    let message = if *other != kind && (affix(other) || affix(kind)) {
-                        format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: an affix or an affix pool shares its name with no other block of its mod, so Kiln.Blocks keeps the one it compiles first and refuses the other", b.key, a_or_an(other), a_or_an(kind))
-                    } else if *other != kind && same_item.is_some() {
-                        format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: both are the item of that name, so one replaces the other", b.key, a_or_an(other), a_or_an(kind))
-                    } else if *other != kind {
-                        // two things in the game, but Kiln.Blocks keeps one handle per name. A spell and an ability name what their casts make alike.
-                        severity = Severity::Warning;
-                        let casts = if matches!((*other, kind), ("spell", "ability") | ("ability", "spell")) { ", and what their casts launch can share an id: give them two names" } else { "" };
-                        format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: the name alone means only one of them{casts}", b.key, a_or_an(other), a_or_an(kind))
-                    } else {
-                        format!("{kind} \"{}\" is defined twice in this mod ({})", b.key, which_stays(kind, &b.value, *file == f.display))
-                    };
-                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, b.key_span, &message).severity(severity).with_related(file, *first, "first here"));
+                let puts = shared_names(key, &b.key, &b.value, brushes.contains(b.key.as_str()));
+                let earlier = named.entry(&b.key).or_default();
+                // an affix or an affix pool shares its name with no other kind of block: Kiln.Blocks refuses that, it does not replace
+                let affix = |k: &str| matches!(k, "affix" | "affix pool");
+                let twice = |other: &str, what: &str| format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: {what}", b.key, a_or_an(other), a_or_an(kind));
+                let found = if let Some(e) = earlier.iter().find(|e| e.0 == kind) {
+                    Some((e, Severity::Error, format!("{kind} \"{}\" is defined twice in this mod ({})", b.key, which_stays(kind, &b.value, e.1 == f.display))))
+                } else if let Some(e) = earlier.iter().find(|e| affix(e.0) || affix(kind)) {
+                    Some((e, Severity::Error, twice(e.0, "an affix or an affix pool shares its name with no other block of its mod, so Kiln.Blocks keeps the one it compiles first and refuses the other")))
+                } else if let Some((e, what)) = earlier.iter().find_map(|e| Some((e, puts.iter().find(|p| e.3.contains(p))?.0))) {
+                    Some((e, Severity::Error, twice(e.0, &format!("both make the {what} of that name, so only one of them is in the game"))))
                 } else {
-                    known.insert(b.key.clone(), (kind, f.display.clone(), b.key_span));
+                    // two things in the game, but Kiln.Blocks keeps one handle per name
+                    earlier.first().map(|e| (e, Severity::Warning, twice(e.0, "the name alone means only one of them")))
+                };
+                if let Some((e, severity, message)) = found {
+                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, b.key_span, &message).severity(severity).with_related(e.1, e.2, "first here"));
                 }
-                if let Some(id) = item {
-                    made.entry(&b.key).or_insert((id, kind, &f.display, b.key_span));
-                }
+                earlier.push((kind, &f.display, b.key_span, puts));
             }
         }
     }
+    let known: HashMap<String, &'static str> = named.iter().map(|(name, blocks)| (name.to_string(), blocks[0].0)).collect();
     // the spells with an eternal twin: "<mod>.<spell>-eternal" is an item only for them
     let eternal: HashSet<String> = files
         .iter()
@@ -2883,7 +2903,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             // a look that takes premades only (a delivery's, a status's): any other name is the wrong kind, a block of the mod or not
             if matches!(kinds.first(), Some(&"projectile look") | Some(&"status look")) {
                 let message = match known.get(&name) {
-                    Some((other, ..)) => format!("\"{name}\" is {} {other} block; this look takes {what} (Kiln.Blocks refuses it at load)", a_or_an(other)),
+                    Some(other) => format!("\"{name}\" is {} {other} block; this look takes {what} (Kiln.Blocks refuses it at load)", a_or_an(other)),
                     None => format!("\"{name}\" is no premade: this look takes {what} (Kiln.Blocks refuses it at load)"),
                 };
                 out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &message));
@@ -2892,7 +2912,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             match known.get(&name) {
                 None if kinds.contains(&"vfx") => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("no vfx block \"{name}\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:{name}\", one of the game's \"game:{name}\""))),
                 None => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("no {} block \"{name}\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:{name}\"", kinds[0]))),
-                Some((other, ..)) if !kinds.contains(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes {what}", a_or_an(other)))),
+                Some(other) if !kinds.contains(other) => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes {what}", a_or_an(other)))),
                 _ => {}
             }
         }
@@ -2929,7 +2949,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             let id = m.id.as_deref()?;
             let rest = name.strip_prefix(id)?.strip_prefix('.')?;
             match known.get(rest) {
-                Some((kind, ..)) if matches!(*kind, "spell" | "weapon" | "item" | "wand" | "armor" | "station" | "prop") => Some(rest.to_string()),
+                Some(kind) if matches!(*kind, "spell" | "weapon" | "item" | "wand" | "armor" | "station" | "prop") => Some(rest.to_string()),
                 _ => rest.strip_suffix("-eternal").filter(|spell| eternal.contains(*spell)).map(str::to_string),
             }
         };
@@ -2938,7 +2958,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                 continue;
             }
             match known.get(&name) {
-                Some((other, ..)) if !matches!(*other, "spell" | "weapon" | "item" | "wand" | "armor" | "station" | "prop") => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes an item", a_or_an(other)))),
+                Some(other) if !matches!(*other, "spell" | "weapon" | "item" | "wand" | "armor" | "station" | "prop") => out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &format!("\"{name}\" is {} {other} block; this field takes an item", a_or_an(other)))),
                 Some(_) => {}
                 None => {
                     if game.is_some_and(|g| !g.names.contains(&name)) {

@@ -1,5 +1,5 @@
 {
-  "description": "A block name defined twice in one mod: which of the two stays depends on the kind. Two kinds may share a name, unless both make the item of that name.",
+  "description": "A block name defined twice in one mod: which of the two stays depends on the kind. Two kinds may share a name, unless both make the item, the projectile, the placed delivery, the cast sequence or the key binding of that name.",
   "diagnostics": [
     {
       "code": "KL305",
@@ -38,7 +38,7 @@
       "col": 16,
       "file": "blocks/b.json",
       "line": 7,
-      "message": "block \"frost\" is defined twice in this mod, as an item and as a weapon: both are the item of that name, so one replaces the other",
+      "message": "block \"frost\" is defined twice in this mod, as an item and as a weapon: both make the item of that name, so only one of them is in the game",
       "severity": "error"
     },
     {
@@ -46,22 +46,38 @@
       "col": 64,
       "file": "blocks/b.json",
       "line": 7,
-      "message": "block \"shard\" is defined twice in this mod, as an item and as a weapon: the name alone means only one of them",
+      "message": "block \"shard\" is defined twice in this mod, as an item and as a weapon: both make the item of that name, so only one of them is in the game",
+      "severity": "error"
+    },
+    {
+      "code": "KL305",
+      "col": 5,
+      "file": "blocks/b.json",
+      "line": 9,
+      "message": "block \"nova\" is defined twice in this mod, as an ability and as a spell: the name alone means only one of them",
       "severity": "warning"
     },
     {
       "code": "KL305",
-      "col": 15,
+      "col": 5,
       "file": "blocks/b.json",
-      "line": 8,
-      "message": "block \"nova\" is defined twice in this mod, as an ability and as a spell: the name alone means only one of them, and what their casts launch can share an id: give them two names",
+      "line": 10,
+      "message": "block \"bolt\" is defined twice in this mod, as an ability and as a spell: both make the projectile of that name, so only one of them is in the game",
+      "severity": "error"
+    },
+    {
+      "code": "KL305",
+      "col": 5,
+      "file": "blocks/b.json",
+      "line": 11,
+      "message": "block \"gust\" is defined twice in this mod, as an ability and as a spell: the name alone means only one of them",
       "severity": "warning"
     },
     {
       "code": "KL305",
       "col": 23,
       "file": "blocks/b.json",
-      "line": 9,
+      "line": 13,
       "message": "block \"dome\" is defined twice in this mod, as an item and as a terrain brush: the name alone means only one of them",
       "severity": "warning"
     },
@@ -69,8 +85,32 @@
       "code": "KL305",
       "col": 64,
       "file": "blocks/b.json",
-      "line": 9,
-      "message": "block \"scoop\" is defined twice in this mod, as an item and as a terrain brush: both are the item of that name, so one replaces the other",
+      "line": 13,
+      "message": "block \"scoop\" is defined twice in this mod, as an item and as a terrain brush: both make the item of that name, so only one of them is in the game",
+      "severity": "error"
+    },
+    {
+      "code": "KL305",
+      "col": 16,
+      "file": "blocks/c.json",
+      "line": 3,
+      "message": "effect \"steel\" is defined twice in this mod (the later one replaces the earlier)",
+      "severity": "error"
+    },
+    {
+      "code": "KL305",
+      "col": 18,
+      "file": "blocks/c.json",
+      "line": 4,
+      "message": "material \"steel\" is defined twice in this mod (the game's start builds only the first valid one)",
+      "severity": "error"
+    },
+    {
+      "code": "KL305",
+      "col": 20,
+      "file": "blocks/c.json",
+      "line": 5,
+      "message": "block \"bolt\" is defined twice in this mod, as an ability and as a key binding: both make the key binding of that name, so only one of them is in the game",
       "severity": "error"
     }
   ]
