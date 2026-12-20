@@ -900,6 +900,24 @@ class BumpApi(Base):
         self.assertEqual(0, run(self.r, "bump-api")[0])
         self.assertEqual(("0.4.0", "0.4", "0.4.0"), self.state())
 
+    def test_an_extra_zero_patch_keeps_an_explicit_cutoff_in_sync_until_cutover(self):
+        self.set_finals("0.1.9")
+        before = self.snapshot()
+        code, out = run(self.r, "bump-api", "0.2.1")
+        self.assertEqual(1, code, out)
+        self.assertEqual(before, self.snapshot())
+        self.set_finals("0.2.0")
+        self.r.commit({}, tag="prev")
+        code, out = run(self.r, "bump-api", "0.2.1")
+        self.assertEqual(0, code, out)
+        self.assertEqual(("0.2.1",) * 3, self.finals())
+        self.r.commit({}, tag="last0")
+        for args in (("record",), ("version-rule", "prev"), ("bump-api", "--major"),
+                     ("removed", "last0", "--worktree")):
+            code, out = run(self.r, *args)
+            self.assertEqual(0, code, out)
+        self.assertEqual(("0.2.1",) * 3, self.finals())
+
     def test_a_later_1x_bump_keeps_the_final_0x_api(self):
         self.r.commit(self.project(API, ["Kiln.A", const("0.2.0")]), tag="v0.2")
         self.assertEqual(0, run(self.r, "bump-api", "--major")[0])
@@ -1150,6 +1168,42 @@ class Freeze(Base):
         code, out = run(self.r, "removed", "a", "d")
         self.assertEqual(1, code, out)
         self.assertIn("removed: " + SEND, out)
+
+    def test_the_last_zero_release_may_already_record_its_own_cutoff(self):
+        # Both ApiRequirementTests and kiln-manage's api_requirement accept the final
+        # 0.x stamp as its own cutoff. Its tag still carries the pending 0.x edits.
+        self.r.commit(self.chat("0.2.68"), tag="prev")
+        last = self.made_experimental("0.2.69")
+        for path in FINAL_PATHS:
+            last[path] = with_final(path, last[path], "0.2.69")
+        self.r.commit(last, tag="last0")
+        for args in (("record", "--worktree"), ("removed", "prev"), ("version-rule", "prev"),
+                     ("promote", "--if-same-as", "last0")):
+            with self.subTest(args=args):
+                code, out = run(self.r, *args)
+                self.assertEqual(0, code, out)
+        code, out = run(self.r, "bump-api", "--major")
+        self.assertEqual(0, code, out)
+        self.r.commit({}, tag="cut")
+        for cmd in ("removed", "version-rule"):
+            with self.subTest(cmd=cmd):
+                code, out = run(self.r, cmd, "last0", "cut")
+                self.assertEqual(0, code, out)
+            with self.subTest(rollback=cmd):
+                code, out = run(self.r, cmd, "cut", "last0")
+                self.assertEqual(1, code, out)
+                self.assertIn("went down", out)
+
+    def test_a_recorded_cutoff_does_not_excuse_a_partial_rollback(self):
+        files = self.chat("0.2.69")
+        for path in FINAL_PATHS:
+            files[path] = with_final(path, files[path], "0.2.69")
+        for change in (mods("0.2.68"), {ag.VERSION_PROPS: None}, {ag.PROFILE_RS: None},
+                       {f"{API}/{ag.SHIPPED}": api(const("0.2.68"))}):
+            self.r.commit({**files, **change})
+            with self.subTest(change=change):
+                code, out = run(self.r, "record")
+                self.assertEqual(1, code, out)
 
     # ---- forwards
 

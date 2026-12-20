@@ -51,7 +51,8 @@ history ledger, so the move from the last 0.x release to 1.0.0 is held to it too
     Kiln.Api carrier must agree with Mods.cs. Only an increase can replace the carrier. A missing or invalid stamp
     cannot undo a cutover evident in the other stamps, the record, the cutoff or the ledger.
   - The final 0.x mod API must be recorded in Kiln.Host ApiRequirement.cs, kiln-manage semver.rs and the parity
-    fixture schema/fixtures/semver/api-requirement.json. At cutover use the last 0.x release as OLD. Its API must
+    fixture schema/fixtures/semver/api-requirement.json. The last 0.x release may already record its own API as
+    the cutoff without activating the freeze. At cutover use that last 0.x release as OLD. Its API must
     match the cutoff exactly and cover the 0.x releases recorded in history. On subsequent releases the cutoff
     must still equal OLD's recorded value.
   - Worktree record and promote checks without a release revision also enforce a stable HEAD's version and cutoff.
@@ -98,7 +99,8 @@ when the ledger does not match the tags and the working tree's record (every dif
 (KILN_API), after checking that the three agree, and the const's exact record line in Kiln.Api's PublicAPI files.
 It prints the doc lines that name the old version. Leaving 0.x (0.x to 1.x or later) also records the stamp it leaves as
 the final 0.x mod API in the three FINAL_ZERO places (each there with one declaration, unset or naming it, in agreement);
-a later bump checks the recorded value against HEAD when available. A 0.x bump does not read them. At cutover and
+a later bump checks the recorded value against HEAD when available. A 0.x bump leaves an unset cutoff alone and
+keeps an explicitly recorded 0.x stamp in sync if the patch train continues. At cutover and
 afterwards, the carrier must match both before and after the proposed edit. All validation precedes the first write.
 
 Exit codes: 0 fine, 1 refused (the reasons are printed), 2 usage or a revision/file that cannot be read, 3 promote
@@ -144,8 +146,8 @@ REFUSAL = "a shipped line may not be removed (the mod API is additive): allowed 
 STABLE_REFUSAL = "a shipped line may not be removed (from API 1.0.0 on the API only grows): keep it, mark it " \
                  "[Obsolete]; allowed only next to its (forwarded, contained in ...) line, with a target that records it"
 # The final 0.x mod API: the cutoff of the 0.x bridge (a bare 0.x apiVersion up to it loads on a stable 1.x API; Kiln.Host
-# ApiRequirement, kiln-manage semver.rs). Unset while the API is 0.x, recorded once by bump-api when the API leaves 0.x (the
-# stamp it leaves), the same in three places, and never changed after: (path, its one declaration, group 2 the value
+# ApiRequirement, kiln-manage semver.rs). Unset or the current stamp while the API is 0.x. Frozen by bump-api when the API
+# leaves 0.x (the stamp it leaves), the same in three places, and never changed after: (path, its one declaration, group 2 the value
 # token, group 3 the value, the token when unset, a value's token).
 FINAL_ZERO = (
     ("managed/Kiln.Host/ApiRequirement.cs",
@@ -582,7 +584,12 @@ def rule_for(new, old=None):
     if not (baseline and baseline.stable) and not unreadable_stamp and not any(v and v >= FREEZE for v in stamps):
         record = shipped_at(new, project(MODS_CS)) or ()
         marked = any((parse_version(m.group(1)) or ()) >= FREEZE for l in record if (m := CONST_RECORD_RE.fullmatch(l)))
-        if not marked and final_zero(new)[0] != "set":
+        state, cutoff, _ = final_zero(new)
+        # Both compatibility readers allow the final 0.x release to record its own stamp.
+        # A cutoff alone cannot prove cutover when every API stamp still agrees with it.
+        matches_zero = (v_new and cutoff == text_new == rust and sdk == props_form(v_new)
+                        and not carrier_problem(new, text_new))
+        if not marked and (state != "set" or matches_zero):
             return LEGACY
 
     notes = [f"the 1.0 rule applies (mod API {text_new or '?'} at {new.label}"
@@ -1181,8 +1188,8 @@ def doc_lines(repo, old):
 
 def final_zero_bump(a, cur, new):
     """bump-api's part for the final 0.x API (FINAL_ZERO), checked before anything is written: {path: new text} to write
-    (empty: nothing to change), or an exit code. A 0.x bump does not look at it (checkouts from before the 0.x bridge
-    bump as before). Leaving 0.x (cur 0.x, new 1.x or later) records the stamp it leaves, cur, in all three places: each
+    (empty: nothing to change), or an exit code. A 0.x bump only updates an already recorded stamp, so checkouts
+    from before the bridge bump as before. Leaving 0.x records the stamp it leaves, cur, in all three places: each
     must be there with one declaration, unset (or naming cur already) and in agreement. A later bump (cur 1.x or later)
     needs it recorded and sound, and the same as at HEAD when HEAD is past the move (bump-api's baseline; the release gate
     holds it against the last release)."""
@@ -1195,8 +1202,6 @@ def final_zero_bump(a, cur, new):
         print(f"api-gate: bump-api refused, nothing written: the API version went down from {version_text(floor)} "
               f"to {version_text(cur)} before the bump", file=sys.stderr)
         return 1
-    if new < FREEZE:
-        return {}
     stamp = version_text(cur)
     texts = {}
     for path, *_ in FINAL_ZERO:
@@ -1205,12 +1210,14 @@ def final_zero_bump(a, cur, new):
             with open(p, encoding="utf-8", newline="") as f:
                 texts[path] = f.read()
     state, value, why = final_zero(Texts(texts))
+    if new < FREEZE and state != "set":
+        return {}
     if state == "absent":
         why = [f"none of {FINAL_ZERO_PATHS} is here"]
 
     def refuse(lines):
         print(f"api-gate: bump-api refused, nothing written: the final 0.x API (the 0.x bridge's cutoff) "
-              + ("cannot be recorded on the move out of 0.x:" if cur[0] == 0 else f"is not kept at API {stamp}:"),
+              + ("cannot be recorded on the move out of 0.x:" if cur < FREEZE <= new else f"is not kept at API {stamp}:"),
               file=sys.stderr)
         for l in lines:
             print(f"  {l}", file=sys.stderr)
@@ -1221,11 +1228,12 @@ def final_zero_bump(a, cur, new):
     if cur[0] == 0:
         if state == "set" and value != stamp:
             return refuse([f"it already names {value}, and the API being left is {stamp}"])
-        out = with_final_zero(texts, stamp)
-        if final_zero(Texts(out)) != ("set", stamp, []):  # the writes as the readers will read them
-            return refuse([f"recording {stamp} would not read back as it"])
-        print(f"api-gate: the final 0.x API {stamp} (the last 0.x mod API; a bare 0.x apiVersion up to it loads on "
-              f"API 1.x): {FINAL_ZERO_PATHS}")
+        cutoff = version_text(new) if new < FREEZE else stamp
+        out = with_final_zero(texts, cutoff)
+        if final_zero(Texts(out)) != ("set", cutoff, []):  # the writes as the readers will read them
+            return refuse([f"recording {cutoff} would not read back as it"])
+        print(f"api-gate: the final 0.x API {cutoff} (a bare 0.x apiVersion up to it loads on stable API 1.x): "
+              f"{FINAL_ZERO_PATHS}")
         return {k: t for k, t in out.items() if t != texts[k]}
     if state != "set":
         return refuse([f"it is not recorded ({FINAL_ZERO_PATHS} unset): it is recorded when the API leaves 0.x"])
