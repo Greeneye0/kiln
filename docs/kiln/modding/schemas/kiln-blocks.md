@@ -190,7 +190,7 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 | `hears` | boolean |  | False: it does not react to noise. |
 | `helpRadius` | number |  | Metres. min 0 max 200 |
 | `leash` | number |  | Its home zone's radius, metres. min 0 max 1000 |
-| `like` | `"vukah"` \| `"scavenger"` \| `"heavy"` \| `"still"` |  |  |
+| `like` | `"vukah"` \| `"scavenger"` \| `"heavy"` \| `"still"` \| `"companion"` |  |  |
 | `moves` | boolean |  |  |
 | `nightSight` | number |  | Share of its sight at night. min 0 max 4 |
 | `pickEvery` | number |  | Seconds. max 60 |
@@ -1291,9 +1291,9 @@ A friendly NPC on a game NPC's body: talk, wares, a place in the roster.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `ai` | [ref](#ref) or [ai](#ai) |  |  |
+| `ai` | [ref](#ref) or [ai](#ai) |  | Tunes the villager's combat brain. A fight order takes precedence over settings it controls. Faction and target selection apply only during combat. |
 | `animation` | [ref](#ref) or [animation](#animation) |  | Only with an authored roster body (body.model of this mod): its cooked clips and graph. A game NPC body refuses it. |
-| `behaviour` | [ref](#ref) or [behaviour](#behaviour) |  |  |
+| `behaviour` | [ref](#ref) or [behaviour](#behaviour) |  | Controls the villager during a fight through a brain or an attack picker using game sequences. The compiler rejects rules, phases, templates and attacks without a sequence. |
 | `body` | [ref](#ref) or [body](#body) | yes |  |
 | `combat` | object |  | Give only this villager clone a combat body at startup. Use a game villager on the player's skeleton and enable boot for both sides. The villager waits for an order. |
 | `motions` | [ref](#ref) or [npcMotions](#npcmotions) |  | Motion-role bindings for an authored Fisher/Villager body: this mod's npcMotions block by name, or inline bindings. |
