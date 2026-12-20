@@ -1,7 +1,7 @@
 # kiln.playeranim / PlayerAnimStates: mods' states in the player's animation graph
 
 The player's animation graph is one game resource for every player, so two mods cannot each override it.
-kiln.playeranim reads it once at boot, adds every enabled mod's `assets/player-states.json` beside the game states
+kiln.playeranim reads it once at boot, adds states from `assets/player-states.json` and `OnBoot` beside the game states
 they name (`like`), and serves the result through kiln.assets before the game reads it, for the whole process. The
 modder's guide is [modding/animations.md](../modding/animations.md), "Player states"; evidence:
 [docs/re/models.md](../../re/models.md) 7.5.
@@ -24,10 +24,14 @@ modder's guide is [modding/animations.md](../modding/animations.md), "Player sta
 - When the game's resource service comes up (kiln.assets' `when_resources_ready`, on the game's thread, before its
   first read): read the player's graph and the clips' facts through kiln.assets, the type layouts from the game's
   reflection table (kiln.types), merge, and put the result once, pinned for the process.
+- A mod that takes part in `OnBoot` must commit before its files or declarations can enter that merge. Excluding it
+  also removes its clip manifest from the checks. Mods without `OnBoot` can still supply files.
 - Never again. A player graph put while a player's graph instance is live ends the game. A mod with player states that
   is unloaded or reloaded keeps its states and their clips until the next start; kiln.log says so.
 
 ## It fails closed
+- A listed clip must be readable through kiln.assets at merge time. Its joint animation header must agree with
+  the declared files, and kiln.assets must also serve any listed root motion and sequence resources.
 - A wrong definition refuses that state, with its reason; the others load.
 - A merge that cannot be proven on the installed game (the game's graph does not re-encode to its own bytes, a field the
   merge writes is gone, the merged graph fails its checks, kiln.assets refuses it) serves nothing: the game's graph

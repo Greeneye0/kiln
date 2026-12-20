@@ -15,6 +15,7 @@
 // kills the game. What it names stays too: a merged state's clip is a game clip or one a mod's assets.json serves, which
 // kiln.assets registers at boot under an owner of its own per mod folder that nothing revokes (a mod's unload reverts only
 // what its code registered, and code runs after this merge, so the merge never sees such a clip).
+#include "kiln_boot_collector.hpp"
 #include "kiln_mod_files.hpp"
 #include <windows.h>
 
@@ -185,33 +186,50 @@ bool write_atomic(const fs::path& path, const std::string& text) {
     return true;
 }
 
-// Every mod folder in the load order: the profile's, and kiln/mods when no profile says otherwise (kiln.assets' rule).
+// The host index takes precedence. With ordinary folders follow BootPhase.EnabledCandidates:
+// a listed id, even a disabled one, wins over a drop-in of the same id.
 std::vector<std::string> mod_folders() {
     std::vector<std::string> out;
     if (kiln::mod_files::read_strings(g_api, out)) return out;
     const auto* prof = static_cast<const KilnProfileApi*>(g_api->service(KilnStr{"kiln.profile", 12}, 1));
+    std::set<std::string> listed;
     bool scan_dropins = true;
     if (prof && prof->header.size >= sizeof(KilnProfileApi)) {
+        const auto mode = prof->mode();
+        if (mode == KILN_PROFILE_NO_MODS || mode == KILN_PROFILE_INVALID) return out;
         const uint32_t n = prof->count(KILN_PROFILE_KIND_KILN);
         for (uint32_t i = 0; i < n; ++i) {
             KilnProfileMod m{};
             m.size = sizeof m;
-            if (prof->get(KILN_PROFILE_KIND_KILN, i, &m) == KILN_OK && m.enabled) out.emplace_back(m.path.ptr, m.path.len);
+            if (prof->get(KILN_PROFILE_KIND_KILN, i, &m) != KILN_OK) continue;
+            if (m.id.len) listed.emplace(m.id.ptr, m.id.len);
+            if (!m.enabled) continue;
+            const std::string dir(m.path.ptr, m.path.len);
+            const auto id = kiln::boot::mod_id_of(to_path(dir));
+            if (id.empty() || id == std::string_view(m.id.ptr, m.id.len)) out.push_back(dir);
         }
-        if (prof->mode() == KILN_PROFILE_ACTIVE || prof->mode() == KILN_PROFILE_ONCE) scan_dropins = (prof->dropins() & (1u << KILN_PROFILE_KIND_KILN)) != 0;
+        scan_dropins = (prof->dropins() & (1u << KILN_PROFILE_KIND_KILN)) != 0;
     }
     if (scan_dropins) {
         std::error_code ec;
         std::vector<std::string> found;
         for (auto it = fs::directory_iterator(to_path(api_path(KILN_PATH_MODS)), ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
             std::error_code e2;
-            if (it->is_directory(e2) && !fs::exists(it->path() / L".disabled", e2)) found.push_back(to_utf8(it->path()));
+            if (!it->is_directory(e2) || fs::exists(it->path() / L".disabled", e2)) continue;
+            if (!listed.empty() && listed.contains(kiln::boot::mod_id_of(it->path()))) continue;
+            found.push_back(to_utf8(it->path()));
         }
         std::sort(found.begin(), found.end());
         for (std::string& f : found)
             if (std::find(out.begin(), out.end(), f) == out.end()) out.push_back(std::move(f));
     }
     return out;
+}
+
+// The portable reader also serves the offline cook. A host manifest can use inline comments and BOMs.
+ManifestFields mod_manifest(const std::string& text, const std::string& where) {
+    const auto doc = kiln::manifest_json::parse(text);
+    return read_manifest_text(doc.is_object() ? doc.dump() : text, where);
 }
 
 // ---- the game's image and type layouts ---------------------------------------------------------------------------------
@@ -645,6 +663,19 @@ bool serve_pose_sequence(const State& state) {
     return playback::register_sequence(*g_db, id, target, kPoseDuration, state.mod + "." + state.name, /*allow_actions=*/true);
 }
 
+// Files predate kiln.boot and also belong to mods without OnBoot. A participating author's files
+// wait for the same commit as its code. Code additionally requires its exact nonzero generation.
+bool boot_includes(const std::string& mod, std::optional<uint64_t> generation = std::nullopt) {
+    const auto* boot = static_cast<const KilnBootApiV1*>(g_api->service({KILN_BOOT_SERVICE, sizeof(KILN_BOOT_SERVICE) - 1}, KILN_BOOT_VERSION));
+    if (!boot || boot->header.size < offsetof(KilnBootApiV1, owner_state) + sizeof(boot->owner_state) || !boot->owner_state)
+        return !generation;
+    KilnBootOwnerStateV1 status{};
+    status.size = sizeof status;
+    if (boot->owner_state({mod.data(), mod.size()}, &status) != KILN_OK) return false;
+    if (!generation && status.state == KILN_BOOT_STATE_NOT_PARTICIPATING) return true;
+    return status.state == KILN_BOOT_STATE_COMMITTED && (!generation || (*generation && status.generation == *generation));
+}
+
 void merge_locked() {
     const Clock::time_point t0 = Clock::now();
     std::string why;
@@ -655,8 +686,9 @@ void merge_locked() {
     std::vector<ClipFactsProvider::Mod> fm;
     for (const std::string& dir : g_folders) {
         ClipFactsProvider::Mod m;
-        m.assets_dir = dir + "\\assets";
+        m.assets_dir = to_utf8(to_path(dir) / L"assets");
         m.has_json = read_file(to_path(m.assets_dir) / L"assets.json", &m.assets_json);
+        if (!m.has_json || !boot_includes(kiln::boot::mod_id_of(to_path(dir)))) continue;
         fm.push_back(std::move(m));
     }
     ClipFactsProvider::Game game;
@@ -669,10 +701,22 @@ void merge_locked() {
         return true;
     }, game);
     for (const std::string& w : provider.warnings) PA_W("playeranim: %s: skipped for clip facts", w.c_str());
+    // A manifest can veto a one-sided or conflicting clip. It cannot prove that kiln.assets
+    // accepted the entry. Compare its header and companions with the effective resources at
+    // readiness, using the same cached reader with no file overrides.
+    ClipFactsProvider effective(*g_db, {}, {}, game);
     double facts_ms = 0;
     const ClipFactsFn facts = [&](const std::string& guid) {
         const Clock::time_point a = Clock::now();
         std::optional<ClipFacts> f = provider(guid);
+        if (f && !fm.empty()) {
+            try {
+                if (effective(guid) != f) f.reset();
+            } catch (const PyError& e) {
+                if (e.type != "MergeOff" && e.type != "error") throw;
+                f.reset();  // unreadable mod clip, just like a short header on disk
+            }
+        }
         facts_ms += ms_between(a, Clock::now());
         return f;
     };
@@ -723,16 +767,6 @@ void merge_locked() {
     g_times.total = ms_between(t0, Clock::now());
 }
 
-bool boot_committed(const std::string& mod, uint64_t generation) {
-    const auto* boot = static_cast<const KilnBootApiV1*>(g_api->service({KILN_BOOT_SERVICE, sizeof(KILN_BOOT_SERVICE) - 1}, KILN_BOOT_VERSION));
-    if (!boot || boot->header.size < offsetof(KilnBootApiV1, owner_state) + sizeof(boot->owner_state) ||
-        !boot->owner_state) return false;
-    KilnBootOwnerStateV1 status{};
-    status.size = sizeof status;
-    return boot->owner_state({mod.data(), mod.size()}, &status) == KILN_OK &&
-           status.generation == generation && status.state == KILN_BOOT_STATE_COMMITTED;
-}
-
 void actor_resources() {
     std::string why;
     if (!build_types(&why)) return;
@@ -744,7 +778,7 @@ void actor_resources() {
     }
     for (const auto& [key, def] : g_actor_sequences) {
         const auto& [mod, name] = key;
-        if (!boot_committed(mod, def.generation)) continue;
+        if (!boot_includes(mod, def.generation)) continue;
         Guid id;
         Guid::parse(derive(mod, "state", "actor-animation/" + name), &id);
         if (!playback::register_sequence(*g_db, id, def.state, def.duration, mod + "." + name))
@@ -761,7 +795,7 @@ void merge_boot_poses() {
         std::string text;
         if (!read_file(to_path(folder) / L"kiln.mod.json", &text)) continue;
         try {
-            auto fields = read_manifest_text(text, folder);
+            auto fields = mod_manifest(text, folder);
             if (fields.id) {
                 const auto mod = *fields.id;
                 manifests.emplace(mod, std::pair{folder, std::move(fields)});
@@ -774,7 +808,7 @@ void merge_boot_poses() {
     for (const auto& [key, definition] : g_boot_poses) {
         const auto& [mod, name] = key;
         const auto manifest = manifests.find(mod);
-        if (manifest == manifests.end() || !boot_committed(mod, definition.first)) continue;
+        if (manifest == manifests.end() || !boot_includes(mod, definition.first)) continue;
         // PlayerAnimStates.DefinePose stages {"kind": "pose", ...}; PlayerAnimStates.Define a state, which has no "kind".
         const bool pose = definition.second.contains("kind");
         const char* what = pose ? "pose" : "state";
@@ -841,6 +875,21 @@ void KILN_CALL on_resources_ready(void*) {
         return;
     }
     try {
+        // on_ready read the files before the host ran any author. Exclusion also applies when
+        // construction failed, so a mod may have a file but no staged declaration at all.
+        std::erase_if(g_mods, [](const ModStates& input) {
+            if (boot_includes(input.mod)) return false;
+            g_dir_of.erase(input.mod);
+            PA_I("playeranim: %s is outside the committed boot generation, skipping its player states", input.mod.c_str());
+            return true;
+        });
+        if (g_mods.empty()) {
+            g_state.store(KILN_PA_UNTOUCHED);
+            g_row_text = "no player states in this boot generation";
+            report_row();
+            write_status();
+            return;
+        }
         watch_mods();  // merge_boot_poses has now added the OnBoot-only authors
         merge_locked();
     } catch (const std::exception& e) {
@@ -1352,7 +1401,7 @@ void KILN_CALL on_ready(void*) {
             try {
                 if (!read_file(base / L"kiln.mod.json", &man))
                     throw DefinitionError(to_utf8(file) + ": no kiln.mod.json above it: player states need the mod's id");
-                const ManifestFields mf = read_manifest_text(man, to_utf8(base / L"kiln.mod.json"));
+                const ManifestFields mf = mod_manifest(man, to_utf8(base / L"kiln.mod.json"));
                 mod = *mf.id;
                 if (!readable) throw DefinitionError("mod " + mod + ": " + to_utf8(file) + ": cannot be read");
                 g_mods.push_back(load_bytes(text, mod, mf.side, mf.clients, to_utf8(file)));

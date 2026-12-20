@@ -1285,11 +1285,41 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
 
     // A: the state in player-states.json (the path the Python reference checks byte for byte).
     write_mod("b", lunge_file.c_str());
-    player_start([] {});
+    player_start([] { boot_owner_states.erase("b"); });  // a file-only mod, no boot author
     const Bytes from_file = player_put;
     const std::string file_hash = g_hash;
     say(g_state == KILN_PA_MERGED && player_puts == 1 && !from_file.empty() && lookup("b", "lunge").status == KILN_PA_LIVE,
         "graph fixture: the file's state is merged into the synthetic player graph");
+    player_start([] { boot_owner_states["b"].second = KILN_BOOT_STATE_EXCLUDED_CALLBACK; });
+    say(g_state == KILN_PA_UNTOUCHED && player_puts == 0 && lookup("b", "lunge").status == 99 && !g_watched.contains("b"),
+        "graph fixture: even a failure before the first declaration excludes that author's file");
+    static KilnProfileApi profile{};
+    static uint32_t mode;
+    profile.header = {sizeof profile, KILN_PROFILE_VERSION};
+    profile.mode = [] { return mode; };
+    profile.dropins = [] { return mode == KILN_PROFILE_ACTIVE ? 1u : 0u; };
+    profile.count = [](uint32_t) { return mode == KILN_PROFILE_ACTIVE ? 2u : 0u; };
+    profile.get = [](uint32_t, uint32_t i, KilnProfileMod* mod) -> KilnResult {
+        static const auto dir = root + "/mods/b";
+        mod->id = i == 0 ? KilnStr{"b", 1} : KilnStr{"stale", 5};
+        mod->enabled = i != 0;  // the stale profile entry names a folder whose real ID is disabled
+        mod->path = {dir.data(), dir.size()};
+        return KILN_OK;
+    };
+    api.service = [](KilnStr name, uint32_t v) -> const void* {
+        if (std::string_view(name.ptr, name.len) == KILN_PROFILE_SERVICE) return &profile;
+        return service(name, v);
+    };
+    write_mod("other", lunge_file.c_str());
+    for (const auto m : {KILN_PROFILE_NO_MODS, KILN_PROFILE_INVALID, KILN_PROFILE_ACTIVE}) {
+        mode = m;
+        player_start([] { boot_owner_states.clear(); });
+        say(lookup("b", "lunge").status == 99 && (m == KILN_PROFILE_ACTIVE
+                ? lookup("other", "lunge").status == KILN_PA_LIVE : player_puts == 0 && g_kept.empty()),
+            "graph fixture: drop-ins obey no-mods, invalid profiles and disabled profile IDs");
+    }
+    api.service = service;
+    fs::remove_all(root + "/mods/other");
 
     // B: the same state from b's OnBoot, b having no player-states.json: the same graph, byte for byte.
     write_mod("b", nullptr);
@@ -1328,6 +1358,15 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
     DefineAnswer late = define_json(boot_state(kLunge, 7, "b", "late"));
     say(late.rc == KILN_ERR_UNAVAILABLE && late.reason.find("already merged") != std::string::npos && lookup("b", "late").status == 99,
         "graph fixture: a definition after the merge (a reload's OnLoad) is refused and the graph keeps what it had");
+
+    std::ofstream(root + "/mods/b/kiln.mod.json") << R"({"id":"b", /* accepted by the boot reader */ "side":"both","clients":"mod","boot":true,})";
+    player_start([&] {
+        staged = define_json(boot_state(kLunge));
+        boot_committed_mods["b"] = 7;
+    });
+    say(staged.status == "pending" && player_put == from_file && lookup("b", "lunge").status == KILN_PA_LIVE,
+        "graph fixture: a boot manifest with inline comments and a trailing comma keeps the same author");
+    write_mod("b", nullptr);
 
     // The definition's properties reach the graph: another speed is another graph.
     ojson slower = kLunge;
@@ -1383,6 +1422,35 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
         "graph fixture: player-states.json wins a name OnBoot also defines, and kiln.log says so");
     write_mod("b", nullptr);
 
+    // A dropped author's definitions and files both stay out. Its one-sided resource cannot override
+    // the surviving author's clip facts. The callback and collector results arrive after on_ready read the files.
+    write_mod("c", lunge_file.c_str());
+    const std::string c_manifest = root + "/mods/c/assets/assets.json";
+    std::ofstream(c_manifest) << ojson{{"entries", {{{"kind", "resource"}, {"type", kJointAnim}, {"guid", derive("b", "clip", "x")},
+                                                   {"side", "client"}, {"file", "client.bin"}}}}};
+    for (const auto failed : {KILN_BOOT_STATE_EXCLUDED_CALLBACK, KILN_BOOT_STATE_EXCLUDED_DEPENDENCY, KILN_BOOT_STATE_REJECTED_PREPARE,
+                              KILN_BOOT_STATE_GENERATION_ABORTED, KILN_BOOT_STATE_ACTIVATION_FAULT}) {
+        player_start([&] {
+            define_json(boot_state(kLunge, 7));
+            active_author = "c";
+            define_json(boot_state(kLunge, 7, "c"));
+            boot_committed_mods["b"] = 7;
+            boot_owner_states["c"].second = failed;
+        });
+        say(player_put == from_file && g_hash == file_hash && lookup("c", "lunge").status == 99 && !g_watched.contains("c") &&
+                lookup("b", "lunge").status == KILN_PA_LIVE && refs.size() == 1,
+            "graph fixture: excluded author's file, declaration and clip manifest all stay out");
+    }
+    fs::remove(c_manifest);
+    std::ofstream(root + "/mods/c/.disabled") << "";
+    player_start([&] {
+        define_json(boot_state(kLunge, 7));
+        boot_committed_mods["b"] = 7;
+        boot_committed_mods["c"] = 7;
+    });
+    say(player_put == from_file && lookup("c", "lunge").status == 99, "graph fixture: a disabled drop-in never enters the merge");
+    fs::remove(root + "/mods/c/.disabled");
+
     // One wrong state is refused with the merge's reason; the author's other state and another mod's same name stay live.
     write_mod("c", nullptr);
     player_start([&] {
@@ -1409,7 +1477,42 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
     const KilnPaState no_clip = lookup("b", "unserved");
     say(no_clip.status == KILN_PA_REFUSED && reason(no_clip).find("is not served") != std::string::npos && lookup("b", "lunge").status == KILN_PA_LIVE,
         "graph fixture: an OnBoot state whose clip is not served is refused with the reason");
+    // A readable file can still fail admission by kiln.assets (a refused patch blob, for example).
+    const std::string assets_dir = root + "/mods/b/assets/";
+    std::ofstream(assets_dir + "assets.json") << ojson{{"entries", {{{"kind", "resource"}, {"guid", missing_clip.text()},
+                                                                     {"type", kJointAnim}, {"file", "clip.bin"}}}}};
+    auto with_manifest = [&] {
+        define_json(boot_state(kLunge, 7));
+        staged = define_json(boot_state({{"clip", missing_clip.text()}, {"like", "Parry_FullBody"}}, 7, "b", "listed"));
+        boot_committed_mods["b"] = 7;
+    };
+    auto write_clip = [&](const Bytes& bytes) {
+        std::ofstream(assets_dir + "clip.bin", std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    };
+    write_clip(clip_bin);
+    player_start(with_manifest);
+    say(staged.status == "pending" && player_put == from_file && lookup("b", "listed").status == KILN_PA_REFUSED,
+        "graph fixture: a manifest and a readable clip without a served resource cannot become live");
     unserved.clear();
+    player_start(with_manifest);
+    say(lookup("b", "listed").status == KILN_PA_LIVE && player_put != from_file,
+        "graph fixture: a listed clip that is served can enter the graph on the next start");
+    Bytes changed = clip_bin;
+    for (const auto* field : g_db->all_fields(g_db->get(kJointAnim)))
+        if (field->name == "frameCount") ++changed.at(field->offset);
+    write_clip(changed);
+    player_start(with_manifest);
+    say(lookup("b", "listed").status == KILN_PA_REFUSED && player_put == from_file,
+        "graph fixture: the manifest's clip facts must agree with the served header");
+    for (const auto* companion : {kRootMotion, kSequences}) {
+        std::ofstream(assets_dir + "assets.json") << ojson{{"entries", {{{"kind", "resource"}, {"guid", missing_clip.text()},
+                                                                         {"type", companion}, {"file", "extra.bin"}}}}};
+        player_start(with_manifest);
+        say(lookup("b", "listed").status == KILN_PA_REFUSED && player_put == from_file,
+            "graph fixture: a manifest cannot add an unserved companion to a live clip");
+    }
+    fs::remove(assets_dir + "clip.bin");
+    fs::remove(assets_dir + "assets.json");
     fs::remove_all(root + "/mods/c");
 
     // A refused stale generation and a refused wrong definition of b's "lunge" leave the name to b's valid definition.
@@ -1542,6 +1645,7 @@ int main(int argc, char** argv) {
                          define(1, 60) == KILN_OK && g_actor_sequences.size() == 1;
     std::cout << (numbers ? "PASS" : "FAIL") << " boot declarations require bounded integer ticks and unsigned generations" << std::endl;
     g_actor_sequences.clear();
+    boot_committed_mods["a"] = 1;  // the file participates when resources become ready
     on_ready(nullptr);
     const bool ok = callbacks == 1 && g_started && g_state == KILN_PA_OFF && g_off_reason.find("kiln.types") != std::string::npos;
     std::cout << (ok ? "PASS" : "FAIL") << " synchronous assets-ready callback completes and publishes status" << std::endl;
@@ -1598,7 +1702,7 @@ int main(int argc, char** argv) {
     const bool manifest = t_mod_state(KilnStr{"a", 1}, KilnStr{"slash", 5}, &found) == KILN_OK && found.status == KILN_PA_REFUSED &&
         std::string_view(found.reason.ptr, found.reason.len).find("no \"id\"") != std::string::npos;
     std::cout << (manifest ? "PASS" : "FAIL") << " unreadable manifest uses folder identity and preserves the refusal" << std::endl;
-    const bool villager = argc == 4 ? villager_tests(argv[2], argv[3]) : true;
+    const bool villager = argc >= 4 ? villager_tests(argv[2], argv[3]) : true;
     const bool playback_ok = playback_tests();
     // Multiple OnBoot poses from one mod must fold into a single ModStates entry so Merger does not refuse them as duplicates.
     g_mods.clear(); g_states.clear(); g_kept.clear(); g_errors.clear(); g_folders.clear(); g_dir_of.clear();
