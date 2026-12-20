@@ -112,6 +112,20 @@ pub struct SaveBackup {
     /// (native/core/src/save_backup.h), in the game folder ([`new_build_dir`]): that exe's SHA-256. Left out otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_build: Option<String>,
+    /// (0.2.0-dev.33.23) Made by Kiln's core because a world was about to lose things from mods it was saved with
+    /// (native/core/src/save_backup.h), in the same folder as [`SaveBackup::new_build`]'s. Left out otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_content: Option<MissingContent>,
+}
+
+/// What a core copy for missing mod content says about it ([`SaveBackup::missing_content`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingContent {
+    /// `mod:name` of what the start did not have. Empty: not known (a start without mods, or a world last saved by a Kiln
+    /// that did not note it).
+    #[serde(default)]
+    pub missing: Vec<String>,
 }
 
 impl SaveBackup {
@@ -756,6 +770,7 @@ fn backup_into_checked(
         bytes: entries.iter().map(|e| e.size).sum(),
         without_mods,
         new_build: None,
+        missing_content: None,
     };
     let m = BackupManifest { format: 1, game_id: store.game_id.to_string(), backup: backup.clone(), entries };
     // a full disk can stop the manifest too: the copied files must not stay behind and take the room a later try needs
@@ -2552,6 +2567,7 @@ mod tests {
         assert!(listed.iter().all(|b| b.reason == BackupReason::Launch && b.new_build.is_none()));
         assert_eq!((listed[0].without_mods, listed[1].without_mods), (None, Some(WithoutMods::SafeIdle)));
         assert!(listed[0].note.as_deref().unwrap().contains("chestmod:big_chest"));
+        assert_eq!(listed[0].missing_content, Some(MissingContent { missing: vec!["chestmod:big_chest".into()] }));
         for _ in 0..KEEP + 2 {
             backup_before_start(&dirs, &install, &saves, Some("kms1-x"), None).unwrap();
         }

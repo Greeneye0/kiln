@@ -47,9 +47,10 @@ internal static unsafe class MissingContent
     private static readonly List<SavedItem> _atLastSave = new();
 
     /// <summary>An item that was defined at the world's last save, as that save's record has it.</summary>
+    /// <param name="DisplayName">What players see it called; null: the record has none.</param>
     /// <param name="Lost">Nobody defines it now, and it got no stand-in before the game read the save: what lay in the
     /// world's chests is gone.</param>
-    internal sealed record SavedItem(Guid Guid, string Name, string? Mod, string Definition, bool Lost);
+    internal sealed record SavedItem(Guid Guid, string Name, string? Mod, string Definition, string? DisplayName, bool Lost);
 
     /// <summary>The items of the world's last save, read when its record was opened (GameDataMissing.Placed.cs).</summary>
     internal static IReadOnlyList<SavedItem> AtLastSave => _atLastSave;
@@ -163,10 +164,11 @@ internal static unsafe class MissingContent
                 var saved = rec.Saved != default || rec.Items.Count == 0 ? rec.Saved : rec.Items.Values.Max(i => i.LastSeen);
                 void Keep(Guid g, SeenItem i, bool lost)
                 {
-                    if (i.LastSeen >= saved) _atLastSave.Add(new SavedItem(g, i.Name, i.Mod, i.Definition, lost));
+                    if (i.LastSeen >= saved) _atLastSave.Add(new SavedItem(g, i.Name, i.Mod, i.Definition, i.DisplayName, lost));
                 }
                 var defined = new HashSet<Guid>(defs.Where(d => d.Kind == ContentKind.Items && d.State != "orphaned" && !d.IsPlaceholder).Select(d => d.Guid));
                 var have = new HashSet<Guid>(defs.Where(d => d.Kind == ContentKind.Items).Select(d => d.Guid));
+                var places = new List<string>();  // the stand-ins of items that place something in the world
                 foreach (var (g, seen) in rec.Items)
                 {
                     if (!Guid.TryParse(g, out var guid)) continue;
@@ -175,10 +177,12 @@ internal static unsafe class MissingContent
                         Keep(guid, seen, lost: false);
                         continue;
                     }
-                    Keep(guid, seen, lost: !Place(guid, seen) || late);
+                    var standIn = Place(guid, seen);
+                    Keep(guid, seen, lost: !standIn || late);
+                    if (standIn && GameDataMissing.PlacedEntity(seen.Definition) is not null) places.Add(GameDataMissing.Friendly(seen.DisplayName, seen.Mod, seen.Name));
                 }
                 if (_placed.Count > 0)
-                    Log(LogLevel.Warn, $"{_placed.Count} item(s) of mods that are not loaded are kept as placeholders (their saved stacks stay): {string.Join(", ", _placed)}");
+                    Log(LogLevel.Warn, StandInText(_placed, places, late));
                 else if (rec.Items.Count > 0)
                     Log(LogLevel.Info, $"world {world}: {rec.Items.Count} new item(s) recorded, all defined");
                 defs = NewContent.Definitions();
@@ -189,6 +193,16 @@ internal static unsafe class MissingContent
         {
             Log(LogLevel.Error, $"failed: {e}");
         }
+    }
+
+    /// <summary>What a stand-in keeps, and what not: an item's says nothing about the things placed in the world from it.</summary>
+    internal static string StandInText(IReadOnlyList<string> standIns, IReadOnlyCollection<string> places, bool late)
+    {
+        var text = $"{standIns.Count} item(s) that nothing defines in this start have a stand-in, \"[Missing: ...]\": " +
+                   (late ? "stacks of them in bags stay, but stacks in this hosted world's chests are gone from it (the game had read them already)"
+                         : "stacks of them in bags and chests stay") + $": {string.Join(", ", standIns)}";
+        return places.Count == 0 ? text : text + $". What was placed in the world from {GameDataMissing.Names([.. places])} has no stand-in and does not stay: the " +
+                                                 "\"missing gamedata\" line after the world's load says what is missing, whether the world is copied, and where";
     }
 
     /// <summary>Every ~4 s: items registered since (a hot-loaded mod, a pack) join the record. While a hosted world
@@ -250,7 +264,7 @@ internal static unsafe class MissingContent
             foreach (var i in _atLastSave)
                 if (!i.Lost && rec.Items.TryGetValue(i.Guid.ToString("D"), out var kept)) kept.LastSeen = now;
         _lastCount = items.Count;
-        if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new item(s) recorded ({rec.Items.Count} in all): kept as placeholders if their mod goes away");
+        if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new item(s) recorded ({rec.Items.Count} in all): their stacks get a stand-in if their mod goes away");
     }
 
     internal static string? DisplayOf(string json)

@@ -506,16 +506,17 @@ first, before that save, whoever started the server:
 - Kiln compares every loaded world with its own record of the world's last save. If a placeable thing of a mod is missing, it
   copies the world file and Kiln's records of that world to `kiln/backups/new-build/<UTC time>-missing-mods/`. The copy runs beside
   the server; only the first save after the load waits for it, at most 10 seconds.
-- Older versions of Kiln didn't record placed things. So the first start with 0.2.0-dev.33.23 or later copies a world that was
-  last saved with one of them once, even if nothing is missing.
+- Older versions of Kiln didn't record placed things. So the first start with 0.2.0-dev.33.23 or later copies a world that an
+  older version last saved, once, even if nothing is missing.
 - A start with Kiln idle copies every world whose last save has something from a mod in it to
   `kiln/backups/new-build/<UTC time>-no-mods/`, before the server opens one.
-- `kiln.log` names the missing things and the folder. If the copy could not be made, it says so and why, as an error, and the
-  server goes on.
+- `kiln.log` names the missing things by mod, says whether that mod is loaded, and names the folder. If the copy could not be
+  made, it says so and why, as an error, and the server goes on.
 - A world whose Kiln records are not there is not checked: move `kiln/data` with the savegame folder when you move a server.
   `kiln.log` says so when it loads such a world.
 
-The Backups page lists these copies and restores them like those above. Install the mod again first, then restore: a start
+The Backups page lists these copies as "safety copy for mod content" (named `missing-content-<UTC time>-...`) and restores them
+like those above. Install the mod again first, then restore: a start
 without it loses the things again. Limits and settings are the client's
 ([client.md](client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
 

@@ -2334,6 +2334,7 @@ function doctorScanOf(gameId: string): DoctorScan {
       title: "World exceeds vanilla building memory", text: "Back up your saves before playing without Kiln.",
       args: { reason: "overVanilla", version: "0.2.0-dev.33.10", worldCount: String(worlds.length), worlds: names.join(", ") } });
   }
+  if (DOCTOR_MISSING && gameId === steamGame.id) findings.push(doctorMissingContent());
   return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: gameId === steamGame.id && doctorVerifying, findings,
     history: gameId === steamGame.id ? doctorHistory.map((r) => r.state === "waiting" && !doctorVerifying && !live(gameId) ? { ...r, state: "done" } : { ...r }) : [],
     skipped: live(gameId) ? ["Close the game to check its data files."]
@@ -2352,6 +2353,21 @@ const DOCTOR_SERVERS = mockParam("doctorServers");
 const DOCTOR_ADMIN = mockParam("doctorAdmin");
 /** `?doctorCompat`: Windows compatibility-layer findings in HKCU (doctor repair + undo) and HKLM (advice + Windows settings). */
 const DOCTOR_COMPAT = mockParam("doctorCompat");
+/** `?doctorMissing` / `?doctorMissing=not-copied`: the last start loaded a world without a mod's things; Kiln's copy of it, or why
+ *  there is none (doctor/missing_content.rs). The copy is in the game's backups then. */
+const DOCTOR_MISSING = mockParam("doctorMissing");
+const DOCTOR_MISSING_COPIED = DOCTOR_MISSING && new URLSearchParams(location.search).get("doctorMissing") !== "not-copied";
+function doctorMissingContent(): DoctorFinding {
+  const copied = DOCTOR_MISSING_COPIED;
+  return { id: "missing-content", check: "missing-content", level: copied ? "warning" : "problem",
+    title: "A world was loaded without mod content it was saved with", text: "The world was saved with these things from mods, and this start does not have them.",
+    args: { reason: copied ? "copied" : "notCopied", placed: "chestmod: Big Chest", items: "gemmod: Star Gem",
+      ...(copied ? { folder: "kiln/backups/new-build/20261220T120000Z-missing-mods" } : { why: "1.2 GiB free on the disk" }) },
+    fix: { kind: "advice", changes: [], lines: [], undo: false, gameClosed: false, token: "", steps: ["Close the game."] } };
+}
+if (DOCTOR_MISSING_COPIED) backups[steamGame.id] = [{ id: "20261220T120000Z-missing-mods", created: "2026-12-20T12:00:00Z", reason: "launch",
+  profileId: null, fingerprint: null, note: "Made before this world was saved without: Big Chest (chestmod)", files: 9, bytes: 3_140_000,
+  missingContent: { missing: ["chestmod:chestmod.big_chest.prop"] } }, ...(backups[steamGame.id] ?? [])];
 const doctorServerFixed = new Set<string>();
 const doctorServerHistory: Record<string, DoctorRecord[]> = {};
 function doctorQuickOf(gameId: string): DoctorQuick {

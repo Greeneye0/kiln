@@ -2592,6 +2592,8 @@
       "modsOffHint": "Erstellt vor einem Start, der die Welt ohne Kilns Mods geladen hat: der Spielstand und Kilns Weltdaten von vor diesem Start.",
       "newBuild": "vor neuer Spielversion",
       "newBuildHint": "Von Kiln beim ersten Start einer noch nicht geprüften Spielversion erstellt, bevor ein Mod lief: der Spielstand und Kilns Weltdaten von vor diesem Start.",
+      "missingContent": "Sicherheitskopie für Mod-Inhalte",
+      "missingContentHint": "Von Kiln erstellt vor dem ersten Speichern einer Welt, die ohne Dinge aus Mods geladen wurde, mit denen sie gespeichert war, oder einmalig nach einem Kiln-Update: die Welt und Kilns Daten dazu.",
       "restore": "Wiederherstellen",
       "title": "Sicherungen",
       "subRunning": "Eine Sicherung jetzt wird direkt nach einem frischen Speichern erstellt.",
@@ -4818,6 +4820,7 @@
       "withoutMods": "vor einem Start ohne Mods",
       "unverified": "vor einem ungeprüften Start",
       "newBuild": "vor neuer Spielversion",
+      "missingContent": "Sicherheitskopie für Mod-Inhalte",
       "profileSwap": "vor Profilwechsel"
     },
     "title": "Sicherungen",
@@ -4836,6 +4839,7 @@
     "noneHint": "Kiln sichert vor einem Start mit anderen Mods und vor jedem Start ohne Mods.",
     "restoreAsk": "Diese Sicherung wiederherstellen?",
     "restoreMessage": "Deine aktuellen Spielstände werden zuerst gesichert. Steam Cloud fragt dann womöglich, welche Kopie du behalten willst: Wähle {local}.",
+    "missingContentFirst": "Installiere die Mods, mit denen diese Welt gespeichert wurde, bevor du sie wiederherstellst: Ein Start ohne sie lässt ihre Dinge wieder verschwinden.",
     "local": "lokal",
     "restored": "Wiederhergestellt",
     "deleteAsk": "Diese Sicherung löschen?",
@@ -8786,6 +8790,14 @@
           "other": "Deine Bibliothek enthält {count} als Mods importierte Kiln- oder .NET-Laufzeitdateien ({files}). Sie sind keine Mods und überladen deine Mod-Liste. Schließe das Spiel, entferne alle Einträge, die einem Profil hinzugefügt wurden, und öffne dann Einstellungen > Mods & Profile > Bibliothek > Aufräumen."
         }
       },
+      "missing-content": {
+        "title": "Eine Welt wurde ohne Mod-Inhalte geladen, mit denen sie gespeichert wurde",
+        "text": "Die Welt wurde mit diesen Dingen aus Mods gespeichert, und dieser Start hat sie nicht. Was davon in der Welt war, hat das Spiel weggelassen, samt allem, was darin war. Mit dem nächsten Speichern der Welt ist das endgültig. Wenn du den Mod absichtlich entfernt hast, ist nichts zu tun.",
+        "placed": "Platzierbare Dinge: {placed}.",
+        "items": "Gegenstände, die in ihren Truhen gewesen sein können: {items}.",
+        "copied": "Kiln hat die Welt von davor nach {folder} kopiert.",
+        "notCopied": "Kiln konnte die Welt vorher nicht kopieren: {why}."
+      },
       "voxel-store": {
         "title": "Welt überschreitet den Vanilla-Bauspeicher",
         "text": "Diese Welt braucht möglicherweise mehr Speicher für Bauten. Kiln ab Version {version} erweitert ihn automatisch. Standardmäßig können Spieler ohne Kiln nicht beitreten. Sichere deine Spielstände, bevor du ohne Kiln spielst.",
@@ -8828,6 +8840,10 @@
         "shroudforgeOffServer": "Entferne den manuell abgelegten Ordner für {mods} aus mods/ auf dem Server.\nFüge die Mod über „Mods hinzufügen“ hinzu, damit Kiln eine eigene eingeschaltete Kopie ablegt, und starte den Server neu."
       },
       "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen.",
+      "missing-content": {
+        "copied": "Schließe das Spiel oder stoppe den Server. Spiele vorher nicht in dieser Welt weiter: Die Kopie enthält nichts von dem, was danach passiert.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nStelle auf der Seite Spielstände (bei einem Server: auf seiner Seite Sicherungen) die Kopie mit der Bezeichnung „Sicherheitskopie für Mod-Inhalte“ wieder her. Sie ersetzt nur diese Welt.\nStarte wieder über Kiln.",
+        "notCopied": "Kopiere deinen Spielstandordner an einen sicheren Ort, bevor du weiterspielst: In seinem Ordner „backup“ liegen ältere Spielstände des Spiels selbst.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nSind die Dinge weg, setze einen Spielstand von davor ein und starte dann wieder über Kiln."
+      },
       "voxel-store": "Schließe speicherintensive Apps (wie Browser oder andere Spiele), bevor du große Welten lädst, damit Kiln genug freien Arbeitsspeicher hat.\nWenn du ein manuelles Limit gesetzt hast, öffne {config} und erhöhe {setting} (oder setze es auf 0, um verfügbaren RAM automatisch zu nutzen).",
       "compat-layers": "Klicke unten unter „Windows-Einstellungen“ auf „Reparieren“. Windows fragt einmal nach der Zustimmung eines Administrators, und Rückgängig stellt es wieder her.\nOder ändere es selbst ({programs}): Rechtsklick auf das Programm, Eigenschaften > Kompatibilität öffnen, „Einstellungen für alle Benutzer ändern“ anklicken und „Programm als Administrator ausführen“ sowie jeden Kompatibilitätsmodus abwählen."
     },

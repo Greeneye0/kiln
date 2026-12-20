@@ -50,6 +50,8 @@ internal static unsafe partial class GameDataMissing
         public bool Unlisted;
         /// <summary>Copied because the comparison failed (why, in words): whether something is missing is not known.</summary>
         public string? Doubt;
+        /// <summary>Copied because Kiln's record of it cannot be read.</summary>
+        public bool Unread;
         public Task<CopyAnswer>? Copy;
         public bool Told;
         /// <summary>A save waited for the copy already: the saves after it do not wait again.</summary>
@@ -188,7 +190,7 @@ internal static unsafe partial class GameDataMissing
 
     private static void TellBlind(string file, CopyAnswer a)
     {
-        if (a.Kept) Log(LogLevel.Warn, $"{file} as it was loaded is copied in {a.Folder} ({a.Ms:F0} ms)");
+        if (a.Kept) Log(LogLevel.Warn, $"{file} as it was loaded is copied in {CopyFolder(a)} ({a.Ms:F0} ms)");
         else if (a.Outcome == "nothing") Log(LogLevel.Info, $"{file} was last saved with nothing from mods: no copy is needed");
         else Log(LogLevel.Error, $"{file} is NOT copied ({WhyNot(a)})");
     }
@@ -272,7 +274,8 @@ internal static unsafe partial class GameDataMissing
         {
             if (!force) return;  // its record is read again and again; at the first save at the latest the core looks itself
             w.Checked = true;
-            StartCopy(w, ["(Kiln's record of this world cannot be read)"], []);
+            w.Unread = true;
+            StartCopy(w, [], []);
             return;
         }
         if (!Content.TryGameDataDefinitions(out var defs) && Content.GD != null && !force) return;
@@ -293,17 +296,21 @@ internal static unsafe partial class GameDataMissing
         var rec = AsKiln(() => WorldData.Get<Record>(Key));
         var here = new HashSet<Guid>(defs.Where(InGame).Select(d => d.Guid));
         bool Gone(Guid g) => !here.Contains(g) && TemplateOf(g) is not { LoadedByGame: true };
-        var placed = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var (key, seen) in rec.Placed)
-            if (Guid.TryParse(key, out var g) && Gone(g)) placed.Add(Label(seen.Mod, seen.Name));
-        var items = new SortedSet<string>(StringComparer.Ordinal);
+        var placed = new List<MissingThing>();
+        var items = new List<MissingThing>();
+        // players know a thing by the item that places it: a template has no name of its own for them
+        var placedBy = new Dictionary<Guid, MissingContent.SavedItem>();
         foreach (var item in MissingContent.AtLastSave)
         {
-            // a world last saved by a Kiln before 0.2.0-dev.33.23 has no templates in its record: the items that place them name them
-            if (rec.PlacedAt == 0 && PlacedEntity(item.Definition) is { } g && !rec.Placed.ContainsKey(g.ToString("D")) && Gone(g))
-                placed.Add(Label(item.Mod, item.Name));
-            if (item.Lost) items.Add(Label(item.Mod, item.Name));
+            if (PlacedEntity(item.Definition) is { } g) placedBy.TryAdd(g, item);
+            if (item.Lost) items.Add(new(item.Mod, item.Name, item.DisplayName));
         }
+        foreach (var (key, seen) in rec.Placed)
+            if (Guid.TryParse(key, out var g) && Gone(g)) placed.Add(new(seen.Mod, seen.Name, seen.DisplayName ?? placedBy.GetValueOrDefault(g)?.DisplayName));
+        // a world last saved by a Kiln before 0.2.0-dev.33.23 has no templates in its record: the items that place them name them
+        if (rec.PlacedAt == 0)
+            foreach (var (g, item) in placedBy)
+                if (!rec.Placed.ContainsKey(g.ToString("D")) && Gone(g)) placed.Add(new(item.Mod, item.Name, item.DisplayName));
         if (placed.Count == 0 && items.Count == 0)
         {
             var match = WorldData.Loaded;
@@ -328,7 +335,29 @@ internal static unsafe partial class GameDataMissing
         StartCopy(w, placed, items);
     }
 
-    private static string Label(string? mod, string name) => $"{mod ?? "?"}:{name}";
+    /// <summary>Something of a mod that the world was saved with and this start does not have.</summary>
+    internal sealed record MissingThing(string? Mod, string Name, string? DisplayName)
+    {
+        /// <summary>"mod:name", for the copy's backup.json and a support report.</summary>
+        public string Label => $"{Mod ?? "?"}:{Name}";
+        public string Friendly => GameDataMissing.Friendly(DisplayName, Mod, Name);
+    }
+
+    /// <summary>What players know it by, else its name without the parts Kiln adds ("chestmod.big_chest.prop": "big_chest").</summary>
+    internal static string Friendly(string? displayName, string? mod, string name)
+    {
+        if (!string.IsNullOrWhiteSpace(displayName)) return displayName;
+        if (mod is not null && name.StartsWith(mod + ".", StringComparison.OrdinalIgnoreCase)) name = name[(mod.Length + 1)..];
+        foreach (var kind in (string[])[".prop", ".station"])
+            if (name.Length > kind.Length && name.EndsWith(kind, StringComparison.Ordinal)) return name[..^kind.Length];
+        return name;
+    }
+
+    /// <summary>The things by mod, and what is wrong with the mod: "chestmod (not loaded): Big Chest, Small Chest".</summary>
+    internal static string ByMod(IReadOnlyCollection<MissingThing> things) =>
+        string.Join("; ", things.GroupBy(t => t.Mod ?? "?", StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => $"{g.Key} ({(Mods.IsLoaded(g.Key) ? "loaded, but without these: see its errors and warnings above" : "not loaded")}): " +
+                         Names([.. g.Select(t => t.Friendly).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)])));
 
     /// <summary>The template an item places (its equipment.placedEntity), from its recorded definition; null: none of its
     /// own, or one it throws or shoots (those are gone before any save).</summary>
@@ -349,24 +378,34 @@ internal static unsafe partial class GameDataMissing
         }
     }
 
-    private static string Names(IReadOnlyCollection<string> names, int most = 12) =>
+    internal static string Names(IReadOnlyCollection<string> names, int most = 12) =>
         string.Join(", ", names.Take(most)) + (names.Count > most ? $" and {names.Count - most} more" : "");
 
-    private static void StartCopy(LoadedWorld w, IReadOnlyCollection<string> placed, IReadOnlyCollection<string> items)
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    // The launcher's Doctor reads these lines (crates/kiln-manage/src/doctor/missing_content.rs): "world <id> was saved with things
+    // from mods that this start does not have. <What>. Whatever of them ...",
+    // "the copy of world <id> from before that is <folder> in the game folder" and "world <id> is NOT copied (<why>)".
+    private static void StartCopy(LoadedWorld w, IReadOnlyCollection<MissingThing> placed, IReadOnlyCollection<MissingThing> items)
     {
-        w.Missing = [.. placed, .. items.Where(i => !placed.Contains(i))];
+        w.Missing = [.. placed.Concat(items).Select(t => t.Label).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         var what = new List<string>(2);
-        if (placed.Count > 0) what.Add($"{placed.Count} kind(s) of placed things ({Names(placed)})");
-        if (items.Count > 0) what.Add($"{items.Count} item(s) that may lie in its chests ({Names(items)})");
+        if (placed.Count > 0) what.Add($"placeable things: {ByMod(placed)}");
+        if (items.Count > 0) what.Add($"items that may have been in its chests: {ByMod(items)}");
         if (w.Doubt is { } doubt)
             Log(LogLevel.Error, $"world {w.Id} {doubt}: whether everything mods placed in it is still there is not known, so it is copied " +
                                 "before its first save");
+        else if (w.Unread)
+            Log(LogLevel.Warn, $"Kiln's record of world {w.Id ?? "(not known)"} cannot be read, so whether something from a mod is missing is not known: the world " +
+                               "is copied before its first save");
         else if (w.Unlisted)
             Log(LogLevel.Info, $"world {w.Id} was last saved by a Kiln before 0.2.0-dev.33.23, which did not note what mods placed in it: whether " +
                                "all of it is still there is not known, so the world is copied once, before its first save");
         else
-            Log(LogLevel.Warn, $"world {w.Id} was last saved with {string.Join(" and ", what)} that this start does not have. The game left them out " +
-                               "when it loaded the world, with what was in them, and its next save makes that final. The world as it was loaded is copied first");
+            Log(LogLevel.Warn, $"world {w.Id} was saved with things from mods that this start does not have. " +
+                               $"{Capital(string.Join("; and ", what))}. Whatever of them was placed in it" +
+                               $"{(items.Count > 0 ? ", or lay in its chests" : "")}, the game left out when it loaded the world, with what was " +
+                               "inside. Its next save makes that final, so Kiln copies the world first");
         if (w.File is not { } file)
         {
             w.Copy = Task.FromResult(new CopyAnswer("failed", null, "Kiln does not know which file the world was loaded from", 0));
@@ -378,8 +417,9 @@ internal static unsafe partial class GameDataMissing
             ["revision"] = w.Revision,
             ["file"] = file,
             ["note"] = w.Doubt is not null ? "Made because Kiln could not tell whether things from mods are missing from this world"
+                : w.Unread ? "Made because Kiln could not read its record of this world"
                 : w.Unlisted ? "Made once, before the first save by a Kiln that notes what mods placed in a world"
-                : $"Made before this world was saved without: {Names(w.Missing)}",
+                : $"Made before this world was saved without: {Names([.. placed.Concat(items).Select(t => $"{t.Friendly} ({t.Mod ?? "?"})").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)])}",
             ["missing"] = new JsonArray([.. w.Missing.Select(m => (JsonNode)m)]),
         });
     }
@@ -419,16 +459,25 @@ internal static unsafe partial class GameDataMissing
     {
         w.Told = true;
         var a = w.Copy!.Result;
-        if (w.Unlisted || w.Doubt is not null)
-            Log(a.Kept ? LogLevel.Info : w.Doubt is not null ? LogLevel.Error : LogLevel.Warn, a.Kept
-                ? $"world {w.Id} as it was loaded (revision {w.Revision}) is copied in {a.Folder} ({a.Ms:F0} ms)"
+        // nothing is known to be missing from these: the copy is all there is to say
+        if (w.Unlisted || w.Unread || w.Doubt is not null)
+            Log(a.Kept ? LogLevel.Info : w.Unlisted ? LogLevel.Warn : LogLevel.Error, a.Kept
+                ? $"world {w.Id} as it was loaded (revision {w.Revision}) is copied in {CopyFolder(a)} ({a.Ms:F0} ms)"
                 : $"world {w.Id} is NOT copied ({WhyNot(a)})");
         else if (a.Kept)
-            Log(LogLevel.Warn, $"world {w.Id} as it was loaded (revision {w.Revision}) is copied in {a.Folder} ({a.Ms:F0} ms): with the mods back, " +
-                               "restore that copy to have the things back");
+            Log(LogLevel.Warn, $"the copy of world {w.Id} from before that is {CopyFolder(a)} ({a.Ms:F0} ms). To have the things back: stop the game or " +
+                               "the server, install the mod again or repair its block, restore that copy in the Kiln Launcher (Backups), then start. Do it before " +
+                               "you play on: the copy has nothing of what happens in the world from now on");
         else
-            Log(LogLevel.Error, $"world {w.Id} is NOT copied ({WhyNot(a)}): what is missing from it is lost with its next save, unless " +
-                                "you have a backup of your own");
+            Log(LogLevel.Error, $"world {w.Id} is NOT copied ({WhyNot(a)}). Whatever the world held of the missing things is gone from it with " +
+                                "its next save. Copy the save folder yourself now; its \"backup\" folder has the game's own older saves");
+    }
+
+    // The copy's folder as the player finds it: the core's full path is Wine's on Linux, and names the player's folders.
+    private static string CopyFolder(CopyAnswer a)
+    {
+        var folder = a.Folder ?? "";
+        return $"kiln/backups/new-build/{folder[(folder.LastIndexOfAny(['/', '\\']) + 1)..]} in the game folder";
     }
 
     /// <summary>kiln.internal.boot (native/core/src/boot_internal.h) up to copy_world.</summary>

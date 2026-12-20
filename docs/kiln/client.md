@@ -130,7 +130,7 @@ started the game: the Kiln Launcher, Steam's Play button, or a server's own star
   above. The launcher's **Saves**, **Backups** list shows them and restores them. A `-missing-mods` copy holds one world, so a
   restore leaves your other worlds and your characters as they are.
 - **The first start after an update to 0.2.0-dev.33.23:** older versions of Kiln didn't record placed things. So Kiln copies each
-  world that was last saved with one of them once, even if nothing is missing.
+  world that an older version last saved, once, even if nothing is missing.
 - **How often:** once for each state of the world. Starting again without the mod makes no second copy while the world file is
   still the same, and once the world was saved without the mod there is nothing left to copy.
 - **How many:** for each world its first copy, the first one made because something was missing from it, and the newest 10.
@@ -140,8 +140,9 @@ started the game: the Kiln Launcher, Steam's Play button, or a server's own star
   have to stay free on the disk.
 - **To get the things back:** install the mod again, close the game, restore the copy, then start with the mod. Start without
   it again and the world loses them again.
-- **kiln.log** names the missing things and the folder of the copy. When no copy could be made, it says so and why, as an
-  error. A copy that the game's save overtook, or that a full disk cut short, is deleted and reported like that too: the
+- **kiln.log** names the missing things by mod, says whether that mod is loaded, and names the folder of the copy. The
+  launcher's **Doctor** page says the same after that start, with the steps to get the things back. When no copy could be
+  made, both say so and why. A copy that the game's save overtook, or that a full disk cut short, is deleted and reported like that too: the
   list has whole copies only. An idle start's result is also in `kiln/state/boot.json` `withoutModsBackup`.
 - **No copy is made by Kiln** when Kiln itself does not run: a vanilla start (the launcher backs up before one it makes), Kiln
   removed, or its `dinput8.dll` or `kiln/kiln-core.dll` gone. An idle start doesn't copy a world that was last saved without

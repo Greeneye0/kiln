@@ -26,10 +26,23 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
 
     /// <param name="GameHas">Whether the game's own template map has it; null: as its State says (registered, orphaned).</param>
     private sealed record Template(Guid Guid, string Name, string Mod = "chestmod", string State = "registered", string Family = "Container",
-        bool? NeverSaved = false, bool Expires = false, bool? GameHas = null);
+        bool? NeverSaved = false, bool Expires = false, bool? GameHas = null, string? DisplayName = "");
 
     private sealed record Item(Guid Guid, string Name, string Mod = "chestmod", string Definition = "{\"base\":\"Base_Item\"}");
 
+    private sealed class LoadedMods(params string[] ids) : IModsBackend
+    {
+        private readonly ModEntry[] _mods = [.. ids.Select(id => new ModEntry(id, id, "1", ".", ModSide.Server, ModState.Loaded, null, [], 0, null))];
+        public IReadOnlyList<ModEntry> All => _mods;
+        public ModSide Side => ModSide.Server;
+        public ModEntry? Get(string id) => Array.Find(_mods, m => m.Id == id);
+        public ModStats Stats(string id) => default;
+        public bool Send(ModContext? sender, string targetId, string method, object? payload) => false;
+        public Task<ModOperationResult> Request(ModOperation op, string arg) => throw new NotSupportedException();
+        public void Request(ModOperation op, string arg, Action<ModOperationResult> done, ModContext? caller) => throw new NotSupportedException();
+    }
+
+    private readonly IModsBackend? _mods = ModsBackend.Current;
     private readonly string _root;
     private static readonly List<Template> Templates = [];
     private static readonly List<Item> Items = [];
@@ -123,6 +136,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     public override void Dispose()
     {
         _disk?.Set();
+        ModsBackend.Current = _mods;
         Spawn.TemplateOverride = null;
         EndProcess();
         base.Dispose();
@@ -236,7 +250,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static string[] Missing(JsonObject copy) => [.. copy["missing"]!.AsArray().Select(n => (string)n!)];
 
     private string[] Lines(string level) =>
-        [.. Backend.Lines.Where(l => l.StartsWith(level, StringComparison.Ordinal) && l.Contains("missing gamedata", StringComparison.Ordinal))];
+        [.. Backend.Lines.Where(l => l.StartsWith(level, StringComparison.Ordinal) && l.Contains("missing gamedata: ", StringComparison.Ordinal))];
 
     /// <summary>A world that a mod's chest was placed in, saved once with it.</summary>
     private static void WorldWithTheChest(Guid world, uint revision = 4)
@@ -264,8 +278,14 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Equal(_worldFile, (string?)copy["file"]);
         Assert.Equal(["chestmod:big_chest"], Missing(copy));
         Run(2);
-        Assert.Contains(Lines("Warn"), l => l.Contains("chestmod:big_chest", StringComparison.Ordinal));
-        Assert.Contains(Lines("Warn"), l => l.Contains("1-missing-mods", StringComparison.Ordinal));
+        var said = Lines("Warn");
+        Assert.Equal(2, said.Length);
+        Assert.Contains($"world {WorldA:D} was saved with things from mods that this start does not have. Placeable things: chestmod (not loaded): " +
+                        "big_chest. Whatever of them was placed in it, the game left out", said[0], StringComparison.Ordinal);
+        Assert.Contains("next save makes that final", said[0], StringComparison.Ordinal);
+        Assert.Contains($"the copy of world {WorldA:D} from before that is kiln/backups/new-build/1-missing-mods in the game folder", said[1], StringComparison.Ordinal);
+        Assert.Contains("install the mod again or repair its block, restore that copy", said[1], StringComparison.Ordinal);
+        Assert.DoesNotContain(said, l => l.Contains(@"C:\game", StringComparison.Ordinal));  // the core's full path is Wine's, and the player's
         Assert.Empty(Lines("Error"));
     }
 
@@ -305,6 +325,27 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         StartServer(WorldA, 5);
 
         Assert.Equal(["chestmod:big_chest"], Missing(OneCopy()));
+    }
+
+    [Fact]
+    public void The_things_have_their_players_names_and_a_loaded_mod_is_told_from_a_missing_one()
+    {
+        Items.Add(new Item(ChestItem, "chestmod.big_chest", Definition: $$$"""{"base":"Base_Item","refs":{"equipment.placedEntity":"{{{Chest:D}}}"},"displayName":"Big Chest"}"""));
+        Templates.Add(new Template(Bench, "benchmod.work_bench.station", Mod: "benchmod", DisplayName: null));
+        Templates.Add(new Template(Chest, "chestmod.big_chest.prop", DisplayName: null));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+
+        Templates.Clear();
+        Items.Clear();
+        ModsBackend.Current = new LoadedMods("chestmod");
+        StartServer(WorldA, 5);
+        var copy = OneCopy();
+        Assert.Equal(["benchmod:benchmod.work_bench.station", "chestmod:chestmod.big_chest.prop"], Missing(copy));
+        Assert.Equal("Made before this world was saved without: Big Chest (chestmod), work_bench (benchmod)", (string?)copy["note"]);
+        Run(2);
+        Assert.Contains("benchmod (not loaded): work_bench; chestmod (loaded, but without these: see its errors and warnings above): Big Chest. ", Lines("Warn")[0], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -627,6 +668,26 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Single(Lines("Warn"), l => l.Contains("NOT copied", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void The_line_about_item_stand_ins_promises_nothing_about_placed_things(bool hosted, bool places)
+    {
+        var definition = places ? $$$"""{"base":"Base_Item","refs":{"equipment.placedEntity":"{{{Chest:D}}}"},"displayName":"Big Chest"}""" : """{"base":"Base_Item"}""";
+        Items.Add(new Item(ChestItem, "big_chest_item", Definition: definition));
+        WorldWithTheChest(WorldA);
+        Templates.Clear();
+        Items.Clear();
+        if (hosted) StartClient();
+        if (hosted) Host(WorldA, 5);
+        else StartServer(WorldA, 5);
+        var line = Assert.Single(Backend.Lines, l => l.Contains("missing content: 1 item(s)", StringComparison.Ordinal));
+        Assert.Contains(hosted ? "chests are gone from it" : "stacks of them in bags and chests stay", line, StringComparison.Ordinal);
+        Assert.Equal(places, line.Contains("What was placed in the world from Big Chest has no stand-in and does not stay", StringComparison.Ordinal));
+        OneCopy();
+    }
+
     // ---- the copy and the first save ----
 
     [Fact]
@@ -661,6 +722,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.True(GameDataMissing.CopyOfLoadedWorld!.Wait(TimeSpan.FromSeconds(20)));
         Run(2);
         Assert.Contains(Lines("Error"), l => l.Contains("NOT copied (the world was saved meanwhile)", StringComparison.Ordinal));
+        Assert.DoesNotContain(Lines("Warn"), l => l.Contains("the copy of world", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -850,7 +912,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         {
             ["section"] = "templates", ["guid"] = t.Guid.ToString("D"), ["id"] = $"0x{NewContent.IdOf(t.Guid):x8}", ["name"] = t.Name,
             ["base"] = "Chest_Base", ["state"] = t.State, ["owner"] = "mod:" + t.Mod, ["mod"] = t.Mod, ["placeholder"] = false,
-            ["definition"] = new { displayName = t.Name },
+            ["definition"] = new { displayName = t.DisplayName is "" ? t.Name : t.DisplayName },
         })), buf, cap, len);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
