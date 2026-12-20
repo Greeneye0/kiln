@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.45",
+  "version": "0.1.46",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -8087,6 +8087,122 @@
           "notes": "Entry MidHook2 (install_checked, priority 100). On refusal writes Result8 {0x15, 0} (8 bytes) into *rcx, sets rax = rcx, and sets trampoline_rsp = rsp to return early to caller without running the helper. Reads receiver and feedback stack arguments from rsp + events/pickup.receiver_arg (+8) and rsp + events/pickup.feedback_arg (+8)."
         }
       ]
+    },
+    {
+      "id": "decisions.buildBlockLoop",
+      "displayName": "Block Placement Event Loop",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "events/BuildBlockHead",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [],
+      "capability": "events.build.pieces",
+      "doc": "Scope anchor for the event loop head of player_building_blueprints (blocks and blueprints): the program has collected its window's sequence events into a local array and looked at none of them (kiln.decisions, kind 32).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "head",
+          "symbol": "events/BuildBlockHead",
+          "mode": "observe",
+          "order": {
+            "priority": 100
+          },
+          "checked": true,
+          "mutatesMemory": true,
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "material",
+              "reg": "rsi",
+              "type": "constOpaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "r15",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "No register is modified, but kiln.decisions moves a player's placement events out of the program's event array (the pointers at [rbp + events/build.block.data], their count at [rbp + events/build.block.count]) to hold them, and puts released ones back, within [rbp + events/build.block.capacity], at a later visit. Reads the row's ServerCursor, actor and PlayerInput at [rbp + events/build.block.cursor_slot / actor_slot / input_slot] (signed displacements) and the material ItemInfo in rsi (its item id at +0; null: none). An event is an attempt when its type is events/build.block.event and its mode byte is 0. Installed with install_checked (priority 100) when the first mod listens."
+        }
+      ]
+    },
+    {
+      "id": "decisions.buildPropLoop",
+      "displayName": "Prop Placement Event Loop",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "events/BuildPropHead",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [],
+      "capability": "events.build.pieces",
+      "doc": "Scope anchor for the event loop head of player_building_place_prop: the program has collected its window's sequence events into a local array and looked at none of them (kiln.decisions, kind 32).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "head",
+          "symbol": "events/BuildPropHead",
+          "mode": "observe",
+          "order": {
+            "priority": 100
+          },
+          "checked": true,
+          "mutatesMemory": true,
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "programCtx",
+              "reg": "r15",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "No register is modified, but kiln.decisions moves a player's placement events out of the program's event array (the pointers at [rbp + events/build.prop.data], their count at [rbp + events/build.prop.count]) to hold them, and puts released ones back, within [rbp + events/build.prop.capacity], at a later visit. Reads the row's ServerCursor, actor and PlayerInput at [rbp + events/build.prop.cursor_slot / actor_slot / input_slot] (signed displacements); a prop has no material. An event is an attempt when its type is events/build.prop.event and its mode byte is events/build.prop.place_mode. Installed with install_checked (priority 100) when the first mod listens."
+        }
+      ]
+    },
+    {
+      "id": "decisions.buildCursorTransform",
+      "displayName": "Build Cursor Transform",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "events/BuildCursorTransform",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "capability": "events.build.pieces",
+      "doc": "The placement programs' cursor transform selector: copies the 0x38-byte transform both programs place with (the PlayerInput's cursor input, or its second transform in two actor states) into out and returns out. A leaf that only reads its arguments.",
+      "params": [
+        {
+          "name": "out",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "actor",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "input",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Captured by rel32 from both programs' calls (events/BuildCursorTransform). kiln.decisions calls it at each loop head with the row's actor and PlayerInput and a 0x100-byte out buffer, and compares the 0x38 bytes a held attempt had with the ones of the visit that would hand it back."
     },
     {
       "id": "gameplay.terraformImpact",

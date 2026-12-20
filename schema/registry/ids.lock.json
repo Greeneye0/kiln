@@ -8938,7 +8938,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.45",
+      "version": "0.1.46",
       "since": "0.1.0",
       "history": [
         {
@@ -9078,6 +9078,9 @@
         },
         {
           "version": "0.1.45"
+        },
+        {
+          "version": "0.1.46"
         }
       ],
       "fields": {
@@ -26417,6 +26420,87 @@
             "size:u64@r9"
           ],
           "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "decisions.buildBlockLoop": {
+          "id": 651,
+          "since": "0.1.46",
+          "kind": "function",
+          "side": "both",
+          "stability": "service",
+          "symbol": "events/BuildBlockHead",
+          "modes": [],
+          "taps": [
+            "head"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "head",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frameBase:opaquePtr@rbp",
+                "material:constOpaquePtr@rsi",
+                "programCtx:opaquePtr@r15"
+              ],
+              "writes": []
+            }
+          ]
+        },
+        "decisions.buildPropLoop": {
+          "id": 652,
+          "since": "0.1.46",
+          "kind": "function",
+          "side": "both",
+          "stability": "service",
+          "symbol": "events/BuildPropHead",
+          "modes": [],
+          "taps": [
+            "head"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "head",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frameBase:opaquePtr@rbp",
+                "programCtx:opaquePtr@r15"
+              ],
+              "writes": []
+            }
+          ]
+        },
+        "decisions.buildCursorTransform": {
+          "id": 653,
+          "since": "0.1.46",
+          "kind": "function",
+          "side": "both",
+          "stability": "service",
+          "symbol": "events/BuildCursorTransform",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "out:opaquePtr@rcx",
+            "actor:constOpaquePtr@rdx",
+            "input:constOpaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

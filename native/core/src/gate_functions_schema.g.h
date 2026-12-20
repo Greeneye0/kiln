@@ -1409,6 +1409,20 @@ inline constexpr KilnSigArg kParams_Decisions_PickupInRange[] = {
     {{"arg4", 4}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr TapDesc kTaps_Decisions_BuildBlockLoop[] = {
+    {"head", "events/BuildBlockHead", "events.build.pieces", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RBP | KILN_GF_REG_RSI | KILN_GF_REG_R15, 0ull, nullptr, nullptr, 100},
+};
+
+inline constexpr TapDesc kTaps_Decisions_BuildPropLoop[] = {
+    {"head", "events/BuildPropHead", "events.build.pieces", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RBP | KILN_GF_REG_R15, 0ull, nullptr, nullptr, 100},
+};
+
+inline constexpr KilnSigArg kParams_Decisions_BuildCursorTransform[] = {
+    {{"out", 3}, KILN_SIG_PTR, 8u},
+    {{"actor", 5}, KILN_SIG_PTR, 8u},
+    {{"input", 5}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Gameplay_TerraformImpact[] = {
     {{"resultOut", 9}, KILN_SIG_PTR, 8u},
     {{"args", 4}, KILN_SIG_PTR, 8u},
@@ -4121,6 +4135,9 @@ inline constexpr FuncDesc kFunctions[] = {
     {"rules.quatRotate", "Quaternion Rotate Vector", "rules/QuatRotate", "", 0x003600c9u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_ADVANCED, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"rules.stepDelta", "Program Step Delta Nanoseconds", "rules/StepDelta", "", 0x003600cau, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"decisions.pickupInRange", "Walk-Over Pickup Helper", "events/PickupInRange", "events.pickup", 0x003600cbu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, 0u, 4u, 0u, KILN_SIG_PTR, 8u, false, kTaps_Decisions_PickupInRange, 1u},
+    {"decisions.buildBlockLoop", "Block Placement Event Loop", "events/BuildBlockHead", "events.build.pieces", 0x0036028bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Decisions_BuildBlockLoop, 1u},
+    {"decisions.buildPropLoop", "Prop Placement Event Loop", "events/BuildPropHead", "events.build.pieces", 0x0036028cu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Decisions_BuildPropLoop, 1u},
+    {"decisions.buildCursorTransform", "Build Cursor Transform", "events/BuildCursorTransform", "events.build.pieces", 0x0036028du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"gameplay.terraformImpact", "Terraform Impact Native", "gameplay/TerraformImpact", "", 0x003600ccu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u, "kiln.set,kiln.shroudforge,kiln.npcai", "kiln.creatures,kiln.build,kiln.rules", 0},
     {"core.simStep", "Simulation Step", "SimStep", "", 0x003600cdu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"spawn.spawnWrapper", "Spawn Entity Wrapper", "SpawnWrapper", "", 0x003600ceu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
@@ -4776,6 +4793,9 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_Rules_QuatRotate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Rules_StepDelta, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Decisions_PickupInRange, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Decisions_BuildCursorTransform, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Gameplay_TerraformImpact, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Core_SimStep, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Spawn_SpawnWrapper, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
