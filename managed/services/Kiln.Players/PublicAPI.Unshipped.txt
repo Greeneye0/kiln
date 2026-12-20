@@ -1,1 +1,2 @@
 #nullable enable
+[KILNX001]static Kiln.LabBots.JoinKeepingSaves(string! name, bool savedCharacter = false, Kiln.LabBotGroup group = Kiln.LabBotGroup.Admin, int groupIndex = 0) -> int

@@ -3,7 +3,11 @@
 // lab transport. A lab peer sends Request (id 0, one JSON object with "op" and "seq"); the mod answers Reply (id 1, JSON
 // with the same "seq", "ok", and "error" when not ok). Ops:
 //   status                       LabBots.Status()
-//   join {name, group?, index?}  LabBots.Join: group "admin" (default), "least" or "index" (with index): {id}
+//   join {name, group?, index?, keep?, saved?}
+//                                LabBots.Join: group "admin" (default), "least" or "index" (with index): {id}; keep: true
+//                                LabBots.JoinKeepingSaves (a new character whose saves the server process keeps in
+//                                memory), saved: true the same with savedCharacter (log in as the character the last
+//                                keeping join of the name kept; refused: the bot is failed at once, its reason says why)
 //   info {id} / list             one bot / every remembered bot
 //   leave {id, drop?}            a logout, or a drop
 //   say {id, text}               a chat line typed by the bot (kiln.chat's inject: chat subscribers and commands see it
@@ -250,8 +254,11 @@ public sealed partial class LabBotTestMod : Mod
             "index" => LabBotGroup.Index,
             var g => throw new ArgumentException($"group '{g}' is admin, least or index"),
         };
-        var id = LabBots.Join(name, group, rq["index"]?.GetValue<int>() ?? 0);
-        Log.Info($"labbot-test: bot {id} '{name}' joins ({group})");
+        var index = rq["index"]?.GetValue<int>() ?? 0;
+        var saved = rq["saved"]?.GetValue<bool>() ?? false;
+        var keep = saved || (rq["keep"]?.GetValue<bool>() ?? false);
+        var id = keep ? LabBots.JoinKeepingSaves(name, saved, group, index) : LabBots.Join(name, group, index);
+        Log.Info($"labbot-test: bot {id} '{name}' joins ({group}{(saved ? ", its kept character" : keep ? ", keeping saves" : "")})");
         return new JsonObject { ["id"] = id };
     }
 

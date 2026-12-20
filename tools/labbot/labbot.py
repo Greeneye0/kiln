@@ -182,13 +182,17 @@ class Lab:
         return self.call("list")["bots"]
 
     # ---- bots ----
-    def join(self, name, group="admin", index=0):
-        """Starts a join; the Bot is not in game yet (wait_ready)."""
-        return Bot(self, self.call("join", name=name, group=group, index=index)["id"], name)
+    def join(self, name, group="admin", index=0, keep=False, saved=False):
+        """Starts a join; the Bot is not in game yet (wait_ready). keep: the server process keeps the bot's character
+        saves in memory (LabBots.JoinKeepingSaves); saved: log in as the character the last keeping join of this name
+        kept (and keep its saves in turn). A refused saved join fails at once with the reason (wait_ready raises it);
+        it never becomes a new character."""
+        extra = {"saved": True} if saved else {"keep": True} if keep else {}
+        return Bot(self, self.call("join", name=name, group=group, index=index, **extra)["id"], name)
 
-    def spawn(self, name, group="admin", index=0, timeout=90.0):
+    def spawn(self, name, group="admin", index=0, timeout=90.0, keep=False, saved=False):
         """join + wait_ready: a bot with its player entity in the world."""
-        b = self.join(name, group, index)
+        b = self.join(name, group, index, keep, saved)
         b.wait_ready(timeout)
         return b
 
@@ -492,6 +496,8 @@ def main(argv=None):
     ap.add_argument("--group", default="admin")
     ap.add_argument("--index", type=int, default=0)
     ap.add_argument("--drop", action="store_true")
+    ap.add_argument("--keep", action="store_true", help="join/spawn: keep the bot's character saves (server memory only)")
+    ap.add_argument("--saved", action="store_true", help="join/spawn: as the character the last --keep join of the name kept")
     ap.add_argument("op")
     ap.add_argument("args", nargs="*")
     a = ap.parse_args(argv)
@@ -511,7 +517,8 @@ def main(argv=None):
         elif op == "players":
             out = lab.players()
         elif op in ("join", "spawn"):
-            b = lab.join(x[0], a.group, a.index) if op == "join" else lab.spawn(x[0], a.group, a.index, a.timeout)
+            b = (lab.join(x[0], a.group, a.index, a.keep, a.saved) if op == "join"
+                 else lab.spawn(x[0], a.group, a.index, a.timeout, a.keep, a.saved))
             out = b.info()
         else:
             b = lab.bot(int(x[0]))

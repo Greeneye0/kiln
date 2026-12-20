@@ -129,7 +129,8 @@ class FakeLab(threading.Thread):
             if rq["name"] in [b["name"] for b in self.bots.values()]:
                 return {"ok": False, "error": "ArgumentException: a live bot has it"}
             i = len(self.bots) + 1
-            self.bots[i] = {"name": rq["name"], "phase": "Connecting", "reason": "joining", "group": rq["group"]}
+            self.bots[i] = {"name": rq["name"], "phase": "Connecting", "reason": "joining", "group": rq["group"],
+                            "keep": rq.get("keep", False), "saved": rq.get("saved", False)}
             return {"id": i}
         i = rq.get("id")
         if op == "standin" and rq.get("end"):
@@ -252,6 +253,19 @@ class LabBotTests(unittest.TestCase):
         with self.assertRaisesRegex(labbot.LabBotError, "failed: the game found no spawn position"):
             b.wait_ready(timeout=10)
         self.assertEqual(f.bots[1]["group"], "least")
+
+    def test_6b_keeping_and_saved_joins_ask_for_them_and_ordinary_joins_do_not(self):
+        f = self.fake()
+        lab = self.client(f.port, timeout=3)
+        lab.spawn("Bot Alder", timeout=10)
+        plain = [r for r in f.requests if r["op"] == "join"][-1]
+        self.assertEqual(sorted(plain), ["group", "index", "name", "op", "seq"])  # the request ordinary joins always sent
+        lab.spawn("Bot Birch", timeout=10, keep=True)
+        self.assertEqual((f.bots[2]["keep"], f.bots[2]["saved"]), (True, False))
+        lab.join("Bot Cedar", saved=True)
+        self.assertEqual((f.bots[3]["keep"], f.bots[3]["saved"]), (False, True))  # saved implies keep (the mod's rule)
+        cli = [r for r in f.requests if r["op"] == "join"]
+        self.assertNotIn("keep", cli[-1])
 
     def test_7_wait_ready_times_out(self):
         f = self.fake(end_phase="Loading")

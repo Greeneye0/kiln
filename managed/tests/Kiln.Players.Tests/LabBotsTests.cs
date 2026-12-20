@@ -20,7 +20,9 @@ public sealed unsafe class LabBotsTests : IDisposable
     private static uint _group, _groupIndex, _flags, _leaveId, _leaveFlags;
     private static ulong _owner;
     private static uint _inputId;
-    private static int _live = 7;  // FakeList: how many of its bots after the newest (Failed) are in game; the rest left
+    private static int _live = 7;
+    private static bool _savesOff;  // FakeJoin: kiln.labbot here keeps no saves (KILN_ERR_UNAVAILABLE for a keeping join)
+    private static int _oldStarted;  // FakeOldJoin: joins it started  // FakeList: how many of its bots after the newest (Failed) are in game; the rest left
     private static LabBotNative.InputData _input;
     private static readonly LabBotNative.Table* Table = MakeTable(withInput: true);
     private static readonly LabBotNative.Table* OldTable = MakeTable(withInput: false);  // kiln.labbot before input()
@@ -80,8 +82,20 @@ public sealed unsafe class LabBotsTests : IDisposable
         _groupIndex = rq->GroupIndex;
         _flags = rq->Flags;
         if (rq->Size != 56) return 1;
+        if (_savesOff && (rq->Flags & 2) != 0) return 3;
         *id = 5;
         return _rc;
+    }
+
+    // every kiln.labbot before 1.0.0 (labbot.cpp since its first version): flags other than KILN_CLIENT are refused
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeOldJoin(ulong owner, LabBotNative.JoinRequest* rq, uint* id)
+    {
+        _flags = rq->Flags;
+        if (rq->Size != 56 || (rq->Flags & ~1u) != 0) return 1;
+        _oldStarted++;
+        *id = 5;
+        return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -137,6 +151,8 @@ public sealed unsafe class LabBotsTests : IDisposable
     {
         _rc = 0;
         _live = 7;
+        _savesOff = false;
+        _oldStarted = 0;
         LabBotNative.UseTable(Table);
     }
 
@@ -228,6 +244,60 @@ public sealed unsafe class LabBotsTests : IDisposable
         Assert.Equal(LabBots.Capability, e.Capability);
         Assert.Contains("policy", e.Message);
         Assert.Throws<ArgumentNullException>(() => LabBots.Join(null!));
+    }
+
+    [Fact]
+    public void JoinKeepingSavesSendsTheKeepFlagsAndJoinNone()
+    {
+        Assert.Equal(5, LabBots.JoinKeepingSaves("Bot Alder"));
+        Assert.Equal(2u, _flags);  // KILN_LABBOT_JOIN_KEEP_SAVES: a new character whose saves are kept
+        Assert.Equal("Bot Alder", _name);
+        Assert.Equal(0u, _group);
+        Assert.Equal(5, LabBots.JoinKeepingSaves("Bot Alder", savedCharacter: true, LabBotGroup.Index, 3));
+        Assert.Equal(6u, _flags);  // + SAVED_CHARACTER
+        Assert.Equal(2u, _group);
+        Assert.Equal(3u, _groupIndex);
+        Assert.Equal(5, LabBots.Join("Bot Alder"));
+        Assert.Equal(0u, _flags);  // the shipped Join: a new character, nothing kept, as before
+        Assert.Throws<ArgumentNullException>(() => LabBots.JoinKeepingSaves(null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LabBots.JoinKeepingSaves("Bot Alder", true, (LabBotGroup)7));
+    }
+
+    [Fact]
+    public void AnOlderKilnLabbotRefusesASavedRejoinRatherThanStartANewCharacter()
+    {
+        var old = *Table;
+        old.Join = &FakeOldJoin;
+        LabBotNative.UseTable(&old);
+        try
+        {
+            var e = Assert.Throws<InvalidOperationException>(() => LabBots.JoinKeepingSaves("Bot Alder", savedCharacter: true));
+            Assert.Contains("older than 1.0.0", e.Message);
+            Assert.Equal(6u, _flags);
+            Assert.Throws<InvalidOperationException>(() => LabBots.JoinKeepingSaves("Bot Alder"));
+            Assert.Equal(0, _oldStarted);  // no join started: no new character stood in for the saved one
+            // the name rules still answer first; the plain join still works there
+            Assert.Contains("letters, digits", Assert.Throws<ArgumentException>(() => LabBots.JoinKeepingSaves("x/y", true)).Message);
+            Assert.Equal(5, LabBots.Join("Bot Alder"));
+            Assert.Equal(1, _oldStarted);
+        }
+        finally { LabBotNative.UseTable(Table); }
+    }
+
+    [Fact]
+    public void AServerThatKeepsNoSavesSaysSoForAKeepingJoinOnly()
+    {
+        _savesOff = true;
+        var e = Assert.Throws<KilnUnavailableException>(() => LabBots.JoinKeepingSaves("Bot Alder", savedCharacter: true));
+        Assert.Equal(LabBots.Capability, e.Capability);
+        Assert.Contains("keeps no saves", e.Message);
+        Assert.Contains("saved rejoins off", e.Message);
+        Assert.Equal(5, LabBots.Join("Bot Alder"));  // ordinary joins are not affected
+        _savesOff = false;
+        _rc = 3;  // bots unavailable altogether: the status's reason, as for Join
+        Assert.Contains("policy", Assert.Throws<KilnUnavailableException>(() => LabBots.JoinKeepingSaves("Bot Alder")).Message);
+        _rc = 1;  // a live bot has the name: the name's rule, not the version
+        Assert.Contains("a live bot", Assert.Throws<ArgumentException>(() => LabBots.JoinKeepingSaves("bot 9", true)).Message);
     }
 
     [Fact]

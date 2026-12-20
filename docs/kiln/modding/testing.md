@@ -300,6 +300,13 @@ used. How it works: `docs/re/labbot.md`.
    only, `KILNX001`) lets a lab peer stand in for the bot's player, so a lab script checks channels the server addresses
    to a player (the server's messages to it go to the lab peer, the lab peer's messages are the player's). From Python:
    `labbot.Lab(port, channels=[("kiln:pets", "1")]).stand_in(bot)`, then `send`, `take`, `drain` (tools/lab/README.md).
+6. A saved character's rejoin (since 1.0.0): `LabBots.Join` is always a new character. `LabBots.JoinKeepingSaves(name)`
+   keeps the bot's character saves in the server process's memory (never on disk; gone when the world stops), and after
+   it logged out, `LabBots.JoinKeepingSaves(name, savedCharacter: true)` logs the same bot in with the character its
+   final save holds, as a client with a character file rejoins. Without such a save the bot fails at once with the
+   reason (`saved character refused (missing | incomplete | stale | refused): ...`); it never becomes a new character.
+   Needs the server-characters symbols on a verified build (`docs/re/labbot.md`, "Saved rejoins"). From Python:
+   `lab.spawn(name, keep=True)`, then `lab.spawn(name, saved=True)`.
 
 The bot's name picks its character and account, so the same name is the same character on a world: its per-character
 data (pets, quests) is there when it joins again, in this server session or a later one. Each bot needs a machine index

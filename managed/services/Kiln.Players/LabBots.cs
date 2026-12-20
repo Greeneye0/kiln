@@ -150,12 +150,44 @@ public static unsafe class LabBots
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability("labbot.join")]
-    public static int Join(string name, LabBotGroup group = LabBotGroup.Admin, int groupIndex = 0)
+    public static int Join(string name, LabBotGroup group = LabBotGroup.Admin, int groupIndex = 0) =>
+        JoinWith(name, 0, group, groupIndex, "Join");
+
+    /// <summary>Lab only: <see cref="Join"/> for a bot whose character the next join can bring back, as a client with a
+    /// character file rejoins. This bot keeps, in the server process's memory only, the character saves the server sends
+    /// it; its final save, once the game took the bot's acknowledgement of it, is what a later
+    /// <paramref name="savedCharacter"/> join under the same name uploads. Nothing is written to disk, and everything kept
+    /// goes when the world stops. A plain <see cref="Join"/> stays a new character and keeps nothing.</summary>
+    /// <param name="name">As for <see cref="Join"/>: the name picks the character and account.</param>
+    /// <param name="savedCharacter">False: a new character (as <see cref="Join"/>) whose saves are kept. True: log in as
+    /// a saved character and upload the one the last keeping join of <paramref name="name"/> kept, keeping its saves in
+    /// turn. Refused unless that join logged out with a confirmed final save and no other join of the character came
+    /// after it: the id is returned and <see cref="Info"/> shows the bot <see cref="LabBotPhase.Failed"/> at once, its
+    /// reason "saved character refused (missing | incomplete | stale | refused): ...". A refused saved join never becomes
+    /// a new character.</param>
+    /// <param name="group">The user group it joins in (its rights).</param>
+    /// <param name="groupIndex">With <see cref="LabBotGroup.Index"/>: the entry of userGroups.</param>
+    /// <returns>The bot's id.</returns>
+    /// <exception cref="ArgumentException">A bad name, or a live bot has it. The message says which.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="group"/> is none of <see cref="LabBotGroup"/>.</exception>
+    /// <exception cref="InvalidOperationException">As for <see cref="Join"/>; also a kiln.labbot older than 1.0.0, which
+    /// knows no kept saves (it refuses the join rather than start a new character).</exception>
+    /// <exception cref="KilnUnavailableException"><c>labbot.join</c> is off or no server world runs, or this server keeps
+    /// no saves (kiln.labbot needs the server-characters symbols on a verified build; kiln.log says which part is missing).</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability("labbot.join")]
+    public static int JoinKeepingSaves(string name, bool savedCharacter = false, LabBotGroup group = LabBotGroup.Admin, int groupIndex = 0) =>
+        JoinWith(name, LabBotNative.JoinKeepSaves | (savedCharacter ? LabBotNative.JoinSavedCharacter : 0u), group, groupIndex,
+            "JoinKeepingSaves");
+
+    // Join and JoinKeepingSaves: one request; only the flags differ
+    private static int JoinWith(string name, uint flags, LabBotGroup group, int groupIndex, string api)
     {
         ArgumentNullException.ThrowIfNull(name);
         if (group is < LabBotGroup.Admin or > LabBotGroup.Index) throw new ArgumentOutOfRangeException(nameof(group), group, "admin, least or index");
-        Services.RequireTickThread("LabBots.Join");
-        var t = Require("Join");
+        Services.RequireTickThread("LabBots." + api);
+        var t = Require(api);
         var bytes = Encoding.UTF8.GetBytes(name);
         uint id = 0;
         int rc;
@@ -163,6 +195,7 @@ public static unsafe class LabBots
         {
             LabBotNative.JoinRequest rq = default;
             rq.Size = (uint)sizeof(LabBotNative.JoinRequest);
+            rq.Flags = flags;
             rq.Name = new NativeStr { Ptr = p, Len = (nuint)bytes.Length };
             rq.Group = (uint)group;
             rq.GroupIndex = (uint)Math.Max(0, groupIndex);
@@ -173,11 +206,20 @@ public static unsafe class LabBots
             case LabBotNative.Ok:
                 return (int)id;
             case LabBotNative.InvalidArgument:
-                throw new ArgumentException($"bot '{name}': {WhyRefused(name)}", nameof(name));
+                var why = WhyRefused(name);
+                // a keeping join with a name no rule refuses: every kiln.labbot before 1.0.0 refuses flags it does not know
+                if (flags != 0 && why == RefusedElse)
+                    throw new InvalidOperationException($"bot '{name}': kiln.labbot refused the keeping join: a kiln.labbot older " +
+                                                        "than 1.0.0 keeps no saves (else kiln.log says why)");
+                throw new ArgumentException($"bot '{name}': {why}", nameof(name));
             case LabBotNative.NotFound:
                 throw new InvalidOperationException($"no room for bot '{name}': {WhyNoRoom(group, groupIndex)}");
             case LabBotNative.Unavailable:
-                throw new KilnUnavailableException(Capability, Status().Why);
+                var status = Status();
+                if (flags != 0 && status.Available)
+                    throw new KilnUnavailableException(Capability, "this server keeps no saves for bots (kiln.labbot needs the " +
+                        "server-characters symbols on a verified build: kiln.log's \"labbot: saved rejoins off\" says which part is missing)");
+                throw new KilnUnavailableException(Capability, status.Why);
             default:
                 throw new InvalidOperationException($"kiln.labbot refused the join ({rc})");
         }
@@ -370,8 +412,10 @@ public static unsafe class LabBots
         if (name.Any(c => c is not ((>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or ' ' or '_' or '-' or '.')))
             return "a bot name uses letters, digits, space, '_', '-' and '.' only";
         if (All().Any(b => !b.Ended && b.Name == name)) return "a live bot has that name";
-        return "kiln.labbot refused the join (kiln.log says why)";
+        return RefusedElse;
     }
+
+    private const string RefusedElse = "kiln.labbot refused the join (kiln.log says why)";
 
     // kiln.labbot's KILN_ERR_NOT_FOUND for a join, told apart: Max live bots, a user group the server does not have, else
     // the machine indices (each bot needs one no bot held in this server session) or, on a full server, the player slots
@@ -412,6 +456,7 @@ internal static unsafe class LabBotNative
 {
     public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3;
     public const uint LeaveDrop = 1;
+    public const uint JoinKeepSaves = 2, JoinSavedCharacter = 4;  // KILN_LABBOT_JOIN_KEEP_SAVES, KILN_LABBOT_JOIN_SAVED_CHARACTER
     public const uint InputCamera = 1, InputReady = 2;  // KILN_LABBOT_INPUT_*
 
     /// <summary>The table has input() (kiln.labbot since dev.32 labbot-2).</summary>

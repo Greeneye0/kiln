@@ -282,3 +282,49 @@ kiln.labbot stays off with that reason (`labbot: off (...)`, status().why) inste
 remote client gets index 16 and, by the same code, ends the server once any chunk is stored (any base): a game bug
 [static], not reproduced (it needs 16 clients). Kiln's spawn adds nothing this array counts.
 
+
+## Saved rejoins (1.0.0, lab only: `KILN_LABBOT_JOIN_KEEP_SAVES`, `KILN_LABBOT_JOIN_SAVED_CHARACTER`)
+
+**The gap.** An ordinary join is a new character: the Login's new-character byte is 1 and the upload is the 52-byte
+creator section (above); the game spawns it from the player template and never runs `characters/JoinApply` or its read
+of a saved character. Whatever depends on a saved character coming back therefore never happens for a bot, however often
+the same name joins: kiln.items makes a carried join map only inside that read (`docs/re/player-storage.md`, "Carried
+pairs"). Server characters (`ServerCharacters.Enabled`) is no way round it: its transport refuses creator-only logins and
+must never touch a traveller's companion, so labs keep it off. Before 1.0.0 no lab tool could rejoin a saved character.
+
+**What it reuses.** No codec and no game value of its own: `native/services/characters/server_wire.h`'s Save2 slot
+projection (`Replication`) and its conversion of a published save into a client's upload (`Snapshot` copy, `upload`,
+`canonical`), under the gate that file states (a verified dedicated build, features `characters.server` and
+`qualified/characters.server`, kiln.labbot's `labbot/save.*` captures equal to `Replication`'s offsets, and
+`characters/DecodeEntity`). Without it kiln.labbot logs `labbot: saved rejoins off (...)` once; ordinary joins are not
+affected. The bot's own Save2 path is the one above; a body over 65535 bytes goes in several chunks (`save_chunks`,
+each with the whole body's hash and total and its own offset), and a new character's bytes are unchanged.
+
+**How.**
+1. A keeping join (`LabBots.JoinKeepingSaves(name)`; labbot-test `join {name, keep: true}`) copies each save the server
+   sends the bot from its Save2 slot (the bot's handle, state 4: waiting for the ack) just before it acknowledges it, and
+   reads the slot again after the ack: state 5 (final ack received) at the same version is a confirmed final save.
+2. When that bot ends (Left or Failed), its join is decided: its confirmed final save is kept, or the reason it is not.
+   kiln.log: `labbot: bot N 'name' kept its final save for a saved rejoin: version V, ... (memory only)` or `... keeps no
+   saved character (state): why`.
+3. A saved join (`JoinKeepingSaves(name, savedCharacter: true)`; labbot-test `join {name, saved: true}`) logs in with
+   the new-character byte 0 and uploads the kept character; the game takes the section as a saved entity (Save2
+   `+0x14c` = 0) and the spawn reads it. Its reason in game: `in game (its kept character, save version V)`. It keeps its
+   own saves in turn.
+4. Refused, each told apart: `missing` (no keeping join of this character in this server session), `incomplete` (a
+   keeping join is still live, or the last one dropped or ended without a confirmed final save), `stale` (a join that
+   kept nothing, a new character, played the character after its kept save), `refused` (the final save was acknowledged
+   but could not be copied or converted, or the copy was of another version). The join then answers `KILN_OK` and the bot
+   is FAILED at once, its reason `saved character refused (state): why`; it takes no slot, machine index or publish and
+   never becomes a new character. A refused join changes nothing of what is kept.
+5. Only the bot's own identity: the one its name derives (a saved join with a `character_id` or `account` of its own is
+   refused), and only what this server process's game sent that bot. Nothing is written to disk; when the world stops
+   everything kept is discarded (`labbot: the world ended: N kept character(s) discarded`).
+6. Every kiln.labbot before 1.0.0 refuses both flags (`KILN_ERR_INVALID_ARGUMENT`, as every unknown flag since its first
+   version); `JoinKeepingSaves` then throws `InvalidOperationException` ("older than 1.0.0"), never a new character.
+
+Tests: `native/services/labbot/tests/bot_test.cpp` (16 chunks, 17 kept saves: a new character copies nothing; kept,
+saved rejoin and its replacement; missing, live, stale, incomplete after a drop or without a final save, refused without a
+copy or with another version; a multi-chunk character; one too big for the upload buffer), `managed/tests/
+Kiln.Players.Tests/LabBotsTests.cs` (flags, an older table, a server that keeps no saves), `tools/labbot/test_labbot.py`.
+Lab evidence: `out/v1-carry-lab/REPORT.md` of dev.33's 1.0 wave (the coordinator's lab; none from this lane).

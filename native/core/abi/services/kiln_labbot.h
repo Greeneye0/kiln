@@ -77,6 +77,23 @@ enum {
     KILN_LABBOT_JOIN_KILN_CLIENT = 0x01u, /* the bot counts as a client with Kiln for kiln.net's gate (its Gameplay Ready
                                              is not held for lack of a Kiln frame); a lab peer bound to its slot
                                              (kiln_net.h KILN_NET_SELFTEST_BIND) then speaks Kiln for it */
+    /* since 1.0.0 (an older kiln.labbot refuses both with KILN_ERR_INVALID_ARGUMENT). A saved rejoin, as a client with a
+     * character file makes one: */
+    KILN_LABBOT_JOIN_KEEP_SAVES = 0x02u,  /* the bot keeps, in this server process's memory only, the character saves the
+                                             server sends it (each copied from the game's Save2 slot just before the bot
+                                             acknowledges it); its final save, once the game took that acknowledgement,
+                                             is what a later SAVED_CHARACTER join of the same name uploads. Nothing is
+                                             written to disk; everything kept goes when the world stops. */
+    KILN_LABBOT_JOIN_SAVED_CHARACTER = 0x04u, /* with KEEP_SAVES: log in as a saved character (the login's new-character
+                                             flag 0) and upload the character the last KEEP_SAVES join of this name kept.
+                                             The bot's identity is derived from its name (character_id and account must
+                                             be zero). Refused unless that join ended with a confirmed final save and no
+                                             other join of the character came after it: the join then answers KILN_OK and
+                                             the bot is FAILED at once, its reason "saved character refused (missing |
+                                             incomplete | stale | refused): ...". Needs characters.server and
+                                             qualified/characters.server on a verified build (the Save2 layout and the
+                                             character conversion are server characters' own; that transport itself stays
+                                             as configured): otherwise KILN_ERR_UNAVAILABLE. */
 };
 
 /* leave flags */
@@ -160,10 +177,11 @@ typedef struct KilnLabBotApi {
     /* Any thread. KILN_OK also when bots are unavailable (out->available 0, out->why). */
     KilnResult(KILN_CALL* status)(KilnLabBotStatus* out);
     /* Starts a bot's join; *out_id names it. Tick thread. KILN_ERR_INVALID_ARGUMENT: a bad name, flags or group, or a
-     * name a live bot has (kiln.log says which); KILN_ERR_NOT_FOUND: KILN_LABBOT_MAX bots are live, no free player slot,
+     * name a live bot has (kiln.log says which), SAVED_CHARACTER without KEEP_SAVES or with a character_id or account
+     * of its own; KILN_ERR_NOT_FOUND: KILN_LABBOT_MAX bots are live, no free player slot,
      * no free machine index that no bot held in this server session (restart the server), or no such user group;
-     * KILN_ERR_UNAVAILABLE: not a lab server, the symbols did not resolve, or no server world runs. The join then goes on
-     * by itself; info() shows where it is. */
+     * KILN_ERR_UNAVAILABLE: not a lab server, the symbols did not resolve, or no server world runs (and for KEEP_SAVES:
+     * the saved-character prerequisites above). The join then goes on by itself; info() shows where it is. */
     KilnResult(KILN_CALL* join)(KilnOwner owner, const KilnLabBotJoin* request, uint32_t* out_id);
     /* Ends the bot's game (KILN_LABBOT_LEAVE_*): a logout unless DROP. Tick thread. KILN_ERR_NOT_FOUND: no such live bot. */
     KilnResult(KILN_CALL* leave)(uint32_t id, uint32_t flags);
