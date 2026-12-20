@@ -131,6 +131,7 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
             }
         }
     }
+    super::keep_reasons(&mut p, &inp.map, inp.recorded.as_ref(), None);
     p.verified = p.blockers.is_empty();
     p
 }
@@ -186,9 +187,15 @@ mod tests {
         i.previous.as_mut().unwrap()["reasons"] = json!({"gadgets.label": "a missing sample"});
         let p = prove(&i, "test");
         assert_eq!(p.rows["gadgets.label"].reason.as_deref(), Some("a missing sample"));
+        // a row the source build had no place for keeps its words too
+        i.previous.as_mut().unwrap()["rows"]["gadgets.label"] = json!("unmapped");
+        i.previous.as_mut().unwrap()["reasons"] = json!({"gadgets.label": "each player has their own"});
+        assert_eq!(prove(&i, "test").rows["gadgets.label"].reason.as_deref(), Some("each player has their own"));
         let mut i = inputs();
         i.map.get_mut("gadgets").unwrap().rows.get_mut("label").unwrap().state = Some("unproven".into());
         assert_eq!(prove(&i, "test").rows["gadgets.label"].state, "unproven");
+        i.recorded = Some(json!({"rows": {"gadgets.label": "unproven"}, "reasons": {"gadgets.label": "this build's own words"}}));
+        assert_eq!(prove(&i, "test").rows["gadgets.label"].reason.as_deref(), Some("this build's own words"));
         let mut i = inputs();
         i.map.get_mut("gadgets").unwrap().rows.get_mut("label").unwrap().backend.clear();
         assert_eq!(prove(&i, "test").rows["gadgets.label"].reason.as_deref(), Some(LAB_REQUIRED));

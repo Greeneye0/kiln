@@ -35,6 +35,8 @@ pub struct MirrorInputs {
     pub client_refl: Option<TypeDb>,
     /// regmap_check.py's record of the client exe (its rows resolved and type-checked, its layouts and aliases)
     pub candidate: Option<Value>,
+    /// the tree's record of this client exe, when there is one already: read for its `reasons` only ([`super::keep_reasons`])
+    pub recorded: Option<Value>,
     /// client-only step 3: the offline client proof of the client-local rows, and the archive kilnctl hashed in the
     /// client's game folder (what the proof must have copied from)
     pub client_offline: Option<client_offline::Proof>,
@@ -174,7 +176,9 @@ pub fn mirror(inp: &MirrorInputs, when: &str) -> Proof {
                     }
                 }
                 other => {
-                    let r = server_reasons.and_then(|r| r.get(&q)).and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| match other {
+                    // without words of the server's, this client record's own (a row neither side's record keeps as proven)
+                    let own = || super::reason_in(inp.recorded.as_ref(), &q, "unproven").filter(|_| matches!(other, Some("unmapped" | "changed")));
+                    let r = server_reasons.and_then(|r| r.get(&q)).and_then(Value::as_str).map(str::to_string).or_else(own).unwrap_or_else(|| match other {
                         Some("unproven") | None => "not proven on the server build".to_string(),
                         Some(x) => format!("not proven on the server build ({x} there)"),
                     });
@@ -209,6 +213,7 @@ pub fn mirror(inp: &MirrorInputs, when: &str) -> Proof {
             }
         }
     }
+    super::keep_reasons(&mut p, &inp.map, inp.recorded.as_ref(), None);
     p.verified = p.blockers.is_empty();
     p
 }
@@ -283,6 +288,24 @@ mod tests {
         assert_eq!(rec["provenBy"], "mirror", "a mirror is never a lab proof another mirror could start from");
         let s = rec["proof"].as_str().unwrap();
         assert!(s.contains("mirror") && s.contains(&SERVER[..12]) && s.contains("rows ok 5/7 (2 unproven)"), "{s}");
+    }
+
+    /// A row the server build has no place for carries the server record's words; a client record that already says it for a row
+    /// regmap/common keeps off on every build keeps its own (the two sides can read a field differently).
+    #[test]
+    fn an_unmapped_server_row_and_a_clients_own_reason_keep_their_words() {
+        let why = |inp: &MirrorInputs, q: &str| record(&mirror(inp, "T"), &client_candidate())["reasons"][q].as_str().unwrap_or_default().to_string();
+        let mut inp = inputs();
+        inp.server.as_mut().unwrap()["rows"]["plans.cap"] = json!("unmapped");
+        assert_eq!(why(&inp, "plans.cap"), "not proven on the server build (unmapped there)");
+        inp.recorded = Some(json!({"rows": {"plans.cap": "unproven", "gadgets.power": "unproven"},
+                                   "reasons": {"plans.cap": "each player has their own", "gadgets.power": "only its tooltip reads it"}}));
+        assert_eq!(why(&inp, "plans.cap"), "each player has their own", "the server record gives no words: this client's stay");
+        inp.server.as_mut().unwrap()["reasons"]["plans.cap"] = json!("the server's words");
+        assert_eq!(why(&inp, "plans.cap"), "the server's words");
+        assert_eq!(why(&inp, "gadgets.power"), "no lab round trip of it on this build yet", "missing evidence: the server proof's reason");
+        inp.map.get_mut("gadgets").unwrap().rows.get_mut("power").unwrap().state = Some("unproven".into());
+        assert_eq!(why(&inp, "gadgets.power"), "only its tooltip reads it", "off in regmap/common: this client's own words");
     }
 
     #[test]

@@ -52,6 +52,8 @@ pub struct Inputs {
     pub candidate: Option<Value>,
     /// the old build's record (the tree's, else the instance's): the removal history and pins carry through it
     pub previous: Option<Value>,
+    /// this build's own record, when there is one already: read for its `reasons` only ([`keep_reasons`])
+    pub recorded: Option<Value>,
     /// the new build's id table as regmap_check.py computed it (with the previous build's table and the aliases)
     pub new_ids: Option<ids::IdTable>,
     pub prev_ids: Option<ids::IdTable>,
@@ -76,7 +78,7 @@ pub struct RowVerdict {
     pub state: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub why: Vec<String>,
-    /// an unproven row's reason, in Kiln words (the record's `reasons`: players and mod authors read it)
+    /// an unproven or unmapped row's reason, in Kiln words (the record's `reasons`: players and mod authors read it)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// an ok row proven other than by the record's provenBy: `client-offline` (client-only step 3, [`client_offline`]), the record's
@@ -124,6 +126,41 @@ pub struct Proof {
 }
 
 const MAX_WHY: usize = 8;
+
+/// The reason of a row this build has no place for, when no record says why (kiln.content: "Unmapped: <field> is not mapped for
+/// game build <b> (<reason>)").
+pub const NO_PLACE: &str = "the game moved, changed or dropped this value on this build; a Kiln update is needed";
+
+/// What a record says of a row in this state.
+fn reason_in(rec: Option<&Value>, q: &str, state: &str) -> Option<String> {
+    let rec = rec.filter(|r| r["rows"][q] == state)?;
+    rec["reasons"][q].as_str().filter(|r| !r.trim().is_empty()).map(str::to_string)
+}
+
+/// The words records already hold for the rows this proof leaves off, so writing a record never drops them:
+/// - an unmapped row: this build's own record, else the previous build's (unmapped there too), else [`NO_PLACE`];
+/// - a changed row: this build's own record;
+/// - a row regmap/common keeps off on every build: this build's own record, where it says more than the one common text. It is
+///   named in the notes, since a text corrected in regmap/common does not reach a record with words of its own.
+///
+/// A row off for want of evidence always has the new proof's reason.
+pub(crate) fn keep_reasons(p: &mut Proof, map: &regmap::RegMap, recorded: Option<&Value>, previous: Option<&Value>) {
+    for (q, _, _, row) in regmap::qualified(map) {
+        let Some(v) = p.rows.get_mut(&q).filter(|_| row.has_mapping()) else { continue };
+        let own = reason_in(recorded, &q, &v.state);
+        match v.state.as_str() {
+            "unmapped" => v.reason = own.or_else(|| reason_in(previous, &q, "unmapped")).or_else(|| Some(NO_PLACE.into())),
+            "changed" => v.reason = own,
+            "unproven" if row.state.as_deref() == Some("unproven") => {
+                if let Some(own) = own.filter(|o| v.reason.as_ref() != Some(o)) {
+                    p.notes.push(format!("{q}: the record keeps this build's own reason \"{own}\", not \"{}\"", v.reason.as_deref().unwrap_or_default()));
+                    v.reason = Some(own);
+                }
+            }
+            _ => {}
+        }
+    }
+}
 
 fn short(s: &str) -> &str {
     s.get(..12).unwrap_or(s)
@@ -354,6 +391,7 @@ pub fn prove(inp: &Inputs, when: &str) -> Proof {
             }
         }
     }
+    keep_reasons(&mut p, &map, inp.recorded.as_ref(), inp.previous.as_ref());
     for a in &accepted {
         if !regmap::qualified(&map).iter().any(|(q, ..)| q == *a) {
             p.notes.push(format!("--accept {a}: no such row"));
@@ -491,7 +529,7 @@ pub fn record(p: &Proof, candidate: &Value) -> Value {
     if let Some(o) = r.as_object_mut() {
         o.insert("rows".into(), Value::Object(p.rows.iter().map(|(q, v)| (q.clone(), Value::String(v.state.clone()))).collect()));
         let reasons: serde_json::Map<String, Value> = p.rows.iter()
-            .filter_map(|(q, v)| Some((q.clone(), Value::String(v.reason.clone().filter(|_| v.state == "unproven")?))))
+            .filter_map(|(q, v)| Some((q.clone(), Value::String(v.reason.clone().filter(|_| v.state != "ok")?))))
             .collect();
         if reasons.is_empty() {
             o.remove("reasons");
@@ -566,6 +604,9 @@ pub fn next_text(p: &Proof) -> String {
     }
     for (q, r) in p.rows.iter().filter(|(_, r)| r.state == "unproven") {
         v.push(format!("- {q}: unproven: {} (kept off; the lab's proof producer has to sample it)", r.reason.as_deref().unwrap_or("no lab evidence")));
+    }
+    for (q, _) in p.rows.iter().filter(|(_, r)| r.state == "unmapped" && r.reason.as_deref() == Some(NO_PLACE)) {
+        v.push(format!("- {q}: unmapped on this build: map it in regmap/common, or say why in the record's reasons (a later proof keeps the words)"));
     }
     for (q, r) in p.rows.iter().filter(|(_, r)| r.state == "changed") {
         if r.why.iter().any(|w| w.starts_with("reflection") || w.starts_with("proposal")) {
@@ -926,6 +967,18 @@ fn json_files(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// This build's own record, where the tree (else the instance) has one: for its `reasons` only, so one that does not read is noted
+/// and blocks nothing.
+fn own_record(g: &Gather, sha: &str, notes: &mut Vec<String>) -> Option<Value> {
+    let rel = Path::new("regmap").join(&g.side).join(format!("{sha}.json"));
+    let p = [Some(&g.tree), g.deployed.as_ref()].into_iter().flatten().map(|r| r.join(&rel)).find(|p| p.is_file())?;
+    match read_json(&p) {
+        Ok(v) if v["exeSha256"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(sha)) && v["side"].as_str() == Some(g.side.as_str()) => Some(v),
+        Ok(_) => { notes.push(format!("{} is not this build's record: its reasons are not kept", p.display())); None }
+        Err(e) => { notes.push(format!("this build's earlier record: {e:#}; its reasons are not kept")); None }
+    }
+}
+
 /// Makes and finds every input. Never writes into the Kiln tree.
 pub fn gather(g: &Gather) -> Result<Inputs> {
     let store = g.store.clone().unwrap_or_else(|| ids::Store { dir: ids::Store::default_dir() });
@@ -1071,6 +1124,7 @@ pub fn gather(g: &Gather) -> Result<Inputs> {
         }
     }
     if g.carry_from.is_some() { inp.problems.extend(carry::source_problems(&inp)); }
+    inp.recorded = own_record(g, &inp.new_exe_sha, &mut inp.notes);
     // the candidate record and this build's table
     match (&g.record, &g.new_exe) {
         (Some(r), _) => inp.candidate = Some(read_json(r)?),
@@ -1114,6 +1168,7 @@ pub fn gather_mirror(g: &Gather) -> Result<mirror::MirrorInputs> {
         _ => bail!("which client build? pass --new-exe (or --new-refl)"),
     };
     inp.client_sha = client_sha.to_ascii_lowercase();
+    inp.recorded = own_record(g, &inp.client_sha, &mut inp.notes);
     let mut dump = |dump: &Option<PathBuf>, exe: &Option<PathBuf>, which: &str| -> Option<refl::TypeDb> {
         let r = match (dump, exe) {
             (Some(p), _) => std::fs::read_to_string(p).map_err(anyhow::Error::from).and_then(|t| refl::TypeDb::parse(&t)).with_context(|| format!("{}", p.display())),
@@ -1403,6 +1458,7 @@ fn carry_cli(a: CliArgs) -> Result<i32> {
     let new = load(&g.new_refl, &g.new_exe, "new")?;
     let mut inp = Inputs { side: a.side, new_exe_sha: new.exe_sha256.clone(), old_exe_sha: Some(old.exe_sha256.clone()),
         regmap_digest: regmap::digest(&g.tree)?, map, previous: Some(source), old_refl: Some(old), new_refl: Some(new), ..Default::default() };
+    inp.recorded = own_record(&g, &inp.new_exe_sha, &mut inp.notes);
     inp.candidate = if let Some(p) = a.record { Some(read_json(&p)?) }
         else { run_record_with(&g, g.new_exe.as_ref().context("--carry-from needs --new-exe or --record")?, &inp.new_exe_sha,
             Some(&source_path), None, false, &mut inp.problems, &mut inp.notes)?.0 };
@@ -1719,7 +1775,7 @@ mod tests {
         assert_eq!(rec["rows"]["gadgets.size"], "unproven");
         assert_eq!(rec["rows"]["gadgets.tier"], "ok");
         assert!(rec["reasons"]["gadgets.power"].as_str().is_some_and(|x| x.contains("lab round trip")), "{rec}");
-        assert!(rec["reasons"].get("gadgets.tier").is_none(), "only unproven rows carry a reason");
+        assert!(rec["reasons"].get("gadgets.tier").is_none(), "a row that is ok carries no reason");
         assert!(p.summary().contains("2 unproven"), "{}", p.summary());
         assert!(next_text(&p).contains("gadgets.size: unproven"), "{}", next_text(&p));
         assert!(report_text(&p).contains("gadgets.power: unproven"), "{}", report_text(&p));
@@ -1738,7 +1794,7 @@ mod tests {
         let p2 = prove(&inp, "T");
         assert_eq!(p2.rows["gadgets.size"].state, "changed");
         assert_eq!(record(&p2, &candidate())["rows"]["gadgets.size"], "changed");
-        // a record without unproven rows has no reasons member
+        // a record without a row that is off has no reasons member (a row regmap/common itself leaves unmapped has its reason there)
         let all = prove(&with_power_samples(inputs()), "T");
         assert!(record(&all, &candidate()).get("reasons").is_none());
     }
@@ -1902,6 +1958,69 @@ mod tests {
             x.read_back = Some(json!(20));
         }
         assert_eq!(prove(&bad, "T").rows["gadgets.size"].state, "changed");
+    }
+
+    /// A row the build has no place for (regmap_check.py: unmapped) keeps the words a record gave for it: this build's own record,
+    /// else the previous build's when the row was unmapped there too. Without either the proof gives its own, so the record
+    /// never leaves such a row unexplained and nobody puts a reason back by hand.
+    #[test]
+    fn an_unmapped_rows_reason_is_kept_or_derived() {
+        let reason = |inp: &Inputs| {
+            let p = prove(inp, "T");
+            assert!(p.verified, "{:?}", p.blockers);
+            assert_eq!(p.rows["gadgets.size"].state, "unmapped");
+            let rec = record(&p, inp.candidate.as_ref().unwrap());
+            assert_eq!(rec["rows"]["gadgets.size"], "unmapped", "a reason never turns a row on");
+            assert!(rec["reasons"].get("gadgets.glow").is_none(), "a row without a mapping has its reason in regmap/common: {rec}");
+            assert!(rec["reasons"].get("gadgets.tier").is_none(), "an ok row has none: {rec}");
+            assert!(report_text(&p).contains("gadgets.size: unmapped ("), "{}", report_text(&p));
+            rec["reasons"]["gadgets.size"].as_str().expect("an unmapped row says why").to_string()
+        };
+        let with = |state: &str, why: Value| Some(json!({"regmap": 1, "side": "server", "exeSha256": OLD, "verified": true,
+            "rows": {"gadgets.size": state, "gadgets.tier": "ok"}, "reasons": {"gadgets.size": why, "gadgets.tier": "an old reason"},
+            "aliases": {"renames": [], "removals": [], "suffixes": []}}));
+        let mut inp = with_power_samples(inputs());
+        inp.candidate.as_mut().unwrap()["rows"]["gadgets.size"] = json!("unmapped");
+        assert_eq!(reason(&inp), NO_PLACE, "newly unmapped on this build: derived");
+        for (state, why) in [("ok", json!("stale")), ("unproven", json!("no lab round trip of it on this build yet")), ("unmapped", json!("")), ("unmapped", json!(7))] {
+            inp.previous = with(state, why);
+            assert_eq!(reason(&inp), NO_PLACE, "the previous build's words are not about this state ({state})");
+        }
+        inp.previous = with("unmapped", json!("each player has their own"));
+        assert_eq!(reason(&inp), "each player has their own", "unmapped on the previous build too: its words");
+        inp.recorded = with("unmapped", json!("this build's own words"));
+        assert_eq!(reason(&inp), "this build's own words", "this build's record says it best");
+        inp.recorded = with("ok", json!("stale"));
+        assert_eq!(reason(&inp), "each player has their own", "words for another state are not kept");
+        // the row is back on a later build: no reason left behind
+        inp.candidate.as_mut().unwrap()["rows"]["gadgets.size"] = json!("ok");
+        let p = prove(&inp, "T");
+        assert_eq!(p.rows["gadgets.size"].state, "ok");
+        assert!(record(&p, &candidate()).get("reasons").is_none());
+    }
+
+    /// regmap/common's reason is one text for every build and side. Where a build's own record says it better, a new proof of
+    /// that build keeps those words and names them; a row off for want of lab evidence always gets the new proof's reason.
+    #[test]
+    fn a_builds_own_reason_outlives_a_new_proof_of_it() {
+        let mut inp = with_power_samples(inputs());
+        let row = inp.map.get_mut("gadgets").unwrap().rows.get_mut("size").unwrap();
+        row.state = Some("unproven".into());
+        row.reason = Some("one text for every build".into());
+        for s in &mut inp.suites {
+            s.samples.retain(|x| x.field != "gadgets.power");
+        }
+        inp.recorded = Some(json!({"rows": {"gadgets.size": "unproven", "gadgets.power": "unproven", "gadgets.tier": "unproven"},
+                                   "reasons": {"gadgets.size": "this build's own words", "gadgets.power": "old evidence", "gadgets.tier": "old evidence"}}));
+        let p = prove(&inp, "T");
+        let rec = record(&p, &candidate());
+        assert_eq!(rec["reasons"]["gadgets.size"], "this build's own words");
+        assert!(p.notes.iter().any(|n| n.contains("gadgets.size") && n.contains("this build's own words") && n.contains("one text for every build")), "{:?}", p.notes);
+        assert_eq!(rec["reasons"]["gadgets.power"], "no lab round trip of it on this build yet");
+        assert_eq!(rec["rows"]["gadgets.tier"], "ok");
+        assert!(rec["reasons"].get("gadgets.tier").is_none(), "{rec}");
+        inp.recorded = None;
+        assert_eq!(record(&prove(&inp, "T"), &candidate())["reasons"]["gadgets.size"], "one text for every build");
     }
 
     #[test]
@@ -2210,6 +2329,17 @@ mod tests {
         assert_eq!(inp.prev_ids.as_ref().unwrap().exe_sha256, OLD);
         assert!(store.get_any("server", OLD).is_some(), "the data folder's tables were harvested into the store");
         assert!(inp.problems.is_empty(), "{:?}", inp.problems);
+        // this build's own record, when the tree has one already: read for its reasons, and no blocker when it does not read
+        assert!(inp.recorded.is_none());
+        let own = tree.join(format!("regmap/server/{SHA}.json"));
+        std::fs::write(&own, json!({"regmap": 1, "side": "server", "exeSha256": SHA, "rows": {}, "reasons": {}}).to_string()).unwrap();
+        assert_eq!(gather(&g).unwrap().recorded.as_ref().and_then(|r| r["exeSha256"].as_str()), Some(SHA));
+        for bad in ["{".to_string(), json!({"regmap": 1, "side": "client", "exeSha256": SHA}).to_string(), json!({"regmap": 1, "side": "server", "exeSha256": OLD}).to_string()] {
+            std::fs::write(&own, bad).unwrap();
+            let i = gather(&g).unwrap();
+            assert!(i.recorded.is_none() && i.problems.is_empty() && i.notes.iter().any(|n| n.contains("reasons")), "{:?} {:?}", i.problems, i.notes);
+        }
+        std::fs::remove_file(&own).unwrap();
         // the game runs another regmap/common than the tree's: the proof would judge a mapping no lab ran
         let kiln = root.join("game/kiln");
         std::fs::create_dir_all(kiln.join("regmap/common")).unwrap();
