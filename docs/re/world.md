@@ -1184,25 +1184,52 @@ At or under 0.9 none of this runs, so on any world below that the game itself ne
 The other mode's path (`0x8e3a30`, through `0x9123e0`) was not traced. The lab saw the meter held under 0.9 but did not
 look at the water itself.
 
-**Waking a sleeping chunk, and the 100-chunk ceiling [read, client 27410447 and server 27410843; not seen in a lab].**
-Anything that needs a stored chunk to flow (a water source in it, a neighbour, a SceneChunk reset) adds it to a map of
-wake requests (world + 0x1118, count + 0x116c). The maintenance step (server `0x9144c0`, client `0x11ab510`) wakes at
-most 6 a step. A request whose wake fails goes into a second set (world + 0x12d0, count + 0x1308), which the step
-copies into a fixed 100-entry array to try again. With more than 100 in the set the array would have to grow, it was
+**Waking a sleeping chunk, and the 100-chunk ceiling [read, client 27410447 and server 27410843] [lab, server
+27410843].** Anything that needs a stored chunk to flow (a water source in it, a neighbour, a SceneChunk reset) adds it
+to a map of wake requests (world + 0x1118, count + 0x116c). The maintenance step (server `0x9144c0`, client `0x11ab510`)
+wakes at most 6 a step. A request whose wake fails goes into a second set (world + 0x12d0, count + 0x1308), which the
+step copies into a fixed 100-entry array to try again. With more than 100 in the set the array would have to grow, it was
 made without an allocator, so the copy is skipped (server `0x9145fd`-`0x914614`, client `0x11ab64d`-`0x11ab664`): none
-of them is tried again, the normal pass skips every chunk in that set, and no other code empties it before the world
-closes. Those chunks keep their water and stay still until the world is loaded again.
+of them is tried again and the normal pass skips every chunk in that set. Only a world reset (server `0x8967c0`) and the
+world's close empty it. Those chunks keep their water and stay still until then.
 A wake fails while the chunk's SceneChunk is on the reload list (world + 0x1090), and a SceneChunk reset (client
 `0x118c660`) puts its scene on that list, keeps only the water inside base boxes, and asks for every kept chunk to wake.
-In one player's 33.17 log the scene they teleported out of was reset 30.0 minutes later 6 times out of 12 (the other six
-later or not at all; the log does not show whether they walked back in). The set is one for the whole world, so the case
-to test is more than about 100 kept water chunks (8 m squares) in all the scenes reset at about the same time.
+The server resets a SceneChunk 1,800 s after the last player left it (a constant in the code of `0x6cba40`, at
+`0x6cc054`). In one player's 33.17 log the scene they teleported out of was reset 30.0 minutes later 6 times out of 12
+(the other six later or not at all; the log does not show whether they walked back in). The set is one for the whole
+world, so it takes more than 100 kept water chunks (8 m squares) in all the scenes reset at about the same time.
+In a lab [lab, server 27410843, dedicated, `dev33/out/water-no-trim/lab`]: 174 pits of water in 8 bases (173 wet, one
+pit per 8 m chunk), the reset shortened to 60 s by changing that constant in the lab server's memory only. About 65 s
+after the only player left, 128 to 181 chunks were asked to wake at once, the failed set went from 0 past 100 to 128
+within half a second, and it stayed at 128 while the player was away and for 90 s after they came back; then 123 of the
+174 pits refused new water ("not loaded").
+With the game's own 1,800 s (nothing changed) the reset came 1,810 s after the player left, with the same result: 179
+chunks asked to wake, 128 stuck to the end, 124 pits refusing water after the return.
 
-The trim can prevent this by accident. It runs right after the maintenance step, every step the meter is above 0.9
-(server `0x91678b`-`0x9167a9`, client `0x11ad7db`-`0x11ad7f9`), and in mode 2 it drops every wake request beyond its
-radius. The next step's retry then takes a chunk without a request out of the second set. So a far reset passes the
-ceiling only if the meter is at or under 0.9 in the steps after it: always so on a world below that, and always so where
-Kiln's growth answers the meter.
+The trim was read to prevent this by accident: it runs right after the maintenance step, every step the meter is above
+0.9 (server `0x91678b`-`0x9167a9`, client `0x11ad7db`-`0x11ad7f9`), and in mode 2 it drops every wake request beyond its
+radius, after which the next step's retry takes a chunk without a request out of the second set. The lab did not bear
+that out (reset shortened to 60 s): with the stock 190 MiB heap filled by heap blocks until the game's meter sat just under 0.9 (0.893 to 0.899
+in every sample, where the trim holds it), the set went to 128 and stayed, the same as with Kiln's growth. Whether the
+trim ran in the steps right after the reset was not measured (the radius read 100, its value at or under 0.9, in every
+sample). It is no protection to count on, with or without Kiln.
+
+**Kiln's fix (since 0.2.0-dev.33.23).** `native/services/build/water_wake.cpp` runs before every maintenance step, on
+the thread that runs it. With more than 100 chunks in the set it empties the set the way the game's own world reset does
+(every bit of `[world + 0x12d8]` to 0, over `[world + 0x12e0]` places, then the count to 0). Every chunk in it still has
+its wake request, so the same step's normal pass tries those wakes again. At 100 or fewer it writes nothing,
+and it never touches a water chunk, a request or the heap. It first checks that the set looks as expected (places a power
+of two and at least twice the count, as many bits set as it counts) and switches itself off with a warning when it does
+not. The sigdb feature is `build.water_wake_retry`; its pattern covers the limit of 100, the skip and the set's fields,
+so a game build that changes any of them has no fix and acts as without Kiln. 26430253 / 26430625 have no such set.
+In the same lab with the fix [lab]: the set reached 128 and was emptied twice (128 each time) within 0.2 s, then held
+100 or fewer while the game's own retry woke them (3 a step in the samples); every chunk flowed again within 4 s of the
+reset, whether the player came back or stayed away, and all 174 pits took water after the return. The 51 pits that took water without the
+fix (never asleep there) held the same water with it: totals within 0.1% before the reset, after the return and after
+the pour, and the largest gap in one pit (6.75 cells) was before the reset, where the fix writes nothing. With the
+game's own 1,800 s the same: 128 emptied, every chunk flowing again 2.3 s after the reset, 174 of 174 pits taking water,
+and the 49 pits that were wet and took water without the fix within 0.02% of it (the largest gap in one pit 1.1 cells).
+The step, and so the write, ran on the server's tick thread.
 
 **At 100% [lab] [read].** With the heap at its end, the game's own allocations that did not fit came back empty
 (6 of the game's calls, up to 213 KiB each, some while the meter still read under 0.9; the run's count of 8 hand-backs
