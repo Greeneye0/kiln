@@ -103,6 +103,62 @@
           "pattern": "F2 41 0F 10 85 {fog/res.height:d32} F2 41 0F 11 86 {fog/live.height:d32} 0F 28 C7 41 8B 85 {fog/res.height_density:d32} 41 89 86 {fog/live.height_density:d32}"
         }
       ]
+    },
+    "fog/client.FogFrame": {
+      "comment": "The application's regular frame calls the primary renderer update with rcx = renderer. Only the fog it owns may consume an override. Startup and shutdown also call the update, outside this site.",
+      "find": [
+        {
+          "pattern": "48 8B 8E ?? ?? ?? ?? 48 89 86 ?? ?? ?? ?? 48 85 C9 74 05 E8 {fog/client.RendererUpdate:rel32} 48 8B 8E ?? ?? ?? ?? 48 85 C9 74 05 E8 ?? ?? ?? ?? 48 8D BE ?? ?? ?? ??",
+          "offset": 19
+        }
+      ],
+      "site": {
+        "reads": {
+          "rcx": [
+            "mov rcx, qword [rsi+0x5b8]"
+          ]
+        }
+      }
+    },
+    "@fog/client.PrimaryFog": {
+      "comment": "This renderer's fog object is the argument of FogUpdate. The archive test verifies the direct call edge.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.RendererUpdate",
+            "size": 2048
+          },
+          "pattern": "48 8B 8E {fog/renderer.object:d32} 48 85 C9 74 05 E8 ?? ?? ?? ?? 48 8B 8E ?? ?? ?? ?? 48 85 C9 74 05 E8 ?? ?? ?? ?? 48 8B CE"
+        }
+      ]
+    },
+    "fog/client.FogRetire": {
+      "comment": "Before destroying the renderer's fog, rdx points at its fog pointer. Forget the tracked lifetime before the allocator may reuse the address.",
+      "find": [
+        {
+          "pattern": "48 89 AB ?? ?? ?? ?? 48 8D 93 {fog/renderer.object:d32} 49 8B CE E8 ?? ?? ?? ?? 48 8D 8B ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 8B ?? ?? ?? ??",
+          "offset": 17
+        }
+      ],
+      "site": {
+        "reads": {
+          "rdx": [
+            "lea rdx, [rbx+0x164a0]"
+          ]
+        }
+      }
+    },
+    "@fog/client.ResourceHandle": {
+      "comment": "The resource lookup at the start of the update takes this handle from the fog object.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "fog/client.FogUpdate",
+            "size": 256
+          },
+          "pattern": "49 8B 76 ?? 33 D2 41 8B 5E {fog/live.handle:d8} 0F 57 C0 66 0F 73 D8 08 0F 57 C9 66 49 0F 7E C5"
+        }
+      ]
     }
   },
   "constants": {
@@ -111,6 +167,9 @@
     },
     "fog/live.dirty": {
       "min_votes": 4
+    },
+    "fog/renderer.object": {
+      "min_votes": 2
     }
   },
   "features": {
@@ -123,7 +182,12 @@
         "@fog/client.FogMaterialFirst",
         "@fog/client.FogMaterialLast",
         "@fog/client.FogWeather",
-        "@fog/client.FogBarriers"
+        "@fog/client.FogBarriers",
+        "fog/client.FogFrame",
+        "fog/client.RendererUpdate",
+        "@fog/client.PrimaryFog",
+        "fog/client.FogRetire",
+        "@fog/client.ResourceHandle"
       ],
       "constants": [
         "fog/live.generation",
@@ -141,7 +205,9 @@
         "fog/res.barrier_dangerous",
         "fog/live.barrier_dangerous",
         "fog/res.barrier_deadly",
-        "fog/live.barrier_deadly"
+        "fog/live.barrier_deadly",
+        "fog/renderer.object",
+        "fog/live.handle"
       ],
       "qualification": {
         "side": "client",
@@ -166,7 +232,9 @@
               "fog/res.barrier_dangerous": 224,
               "fog/live.barrier_dangerous": 296,
               "fog/res.barrier_deadly": 248,
-              "fog/live.barrier_deadly": 320
+              "fog/live.barrier_deadly": 320,
+              "fog/renderer.object": 91296,
+              "fog/live.handle": 76
             }
           }
         ]
@@ -176,7 +244,11 @@
       "symbols": [
         "fog/client.FogUpdate",
         "fog/client.FogUpdated",
-        "@fog/client.FogHeightCopy"
+        "@fog/client.FogHeightCopy",
+        "fog/client.FogFrame",
+        "fog/client.RendererUpdate",
+        "@fog/client.PrimaryFog",
+        "fog/client.FogRetire"
       ],
       "constants": [
         "fog/live.store1.from",
@@ -186,7 +258,8 @@
         "fog/res.height",
         "fog/live.height",
         "fog/res.height_density",
-        "fog/live.height_density"
+        "fog/live.height_density",
+        "fog/renderer.object"
       ],
       "qualification": {
         "side": "client",
@@ -203,7 +276,8 @@
               "fog/res.height": 140,
               "fog/live.height": 216,
               "fog/res.height_density": 148,
-              "fog/live.height_density": 224
+              "fog/live.height_density": 224,
+              "fog/renderer.object": 91296
             }
           }
         ]
