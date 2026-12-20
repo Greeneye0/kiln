@@ -136,10 +136,12 @@ Damage = Damage.Poison(6) with { Flat = true, MaxHealthShare = new DamageShares 
   80 for an ordinary target and at most 40 for a boss.
 - `maxHealthShare` takes `cut`, `pierce`, `blunt`, `fire`, `ice`, `shroud`, `lightning` and `poison` (0.02 is 2%).
 - `maxHealthCap` is the most the share part of one hit adds, all its kinds together, before resistances. Several kinds keep
-  their proportions under it. With no cap, the share has no limit.
-- The share is part of the same hit as the fixed numbers: one typed hit. So the target's resistance to the kind and its
-  armour apply to it, players see the game's own damage number of that kind, and the caster's damage bonuses scale it as
-  they scale the rest of the hit.
+  their proportions under it. With no cap, the share has no other limit than 1,000,000,000 a hit (beyond any creature's
+  health: the game turns a hit's damage into whole health points).
+- The share is part of the same hit as the fixed numbers: one typed hit. So the target's resistance to the kind applies to
+  it, and its armour where the game armours that kind (cut, pierce, blunt, fire, ice and shroud: the game's armour step
+  leaves poison and lightning as they are); players see the game's own damage number of that kind, and the caster's damage
+  bonuses scale it as they scale the rest of the hit.
 - `elite` and `boss` each take their own `maxHealthShare` and/or `maxHealthCap`. What one leaves out comes from the next one
   down: a boss without values takes the elite's, and an elite without them takes the ordinary ones.
 - Elites and bosses come from the game's data, not from a Kiln list. A boss is a creature whose template has the game's
@@ -159,11 +161,21 @@ Damage = Damage.Poison(6) with { Flat = true, MaxHealthShare = new DamageShares 
   kiln.log says so once.
 - From C#, the same typed hit for one number is `Combat.Damage(target, amount, DamageType.Poison, attacker)`
   ([combat.md](../services/combat.md)).
-- Reading it back: `d.MaxHealthShareFor(Combat.GetHealth(target)?.Max ?? 0, CreatureRanks.Of(target))` is what the share of
-  `DamageBlock d` adds to the next hit on that target, per kind (a `DamageBlock` with only the kinds set), before the caster's
-  bonuses and the target's defences. `CreatureRanks.Of(target)` is the rank a hit uses (`CreatureRank.Ordinary`, `Elite`,
-  `Boss`; null when Kiln cannot tell), and `rank.DisplayName()` names it. What a hit really took, per kind, is
+- Reading it back: `d.MaxHealthShareFor(target)` (server, tick thread) is what the share of `DamageBlock d` adds to the next
+  hit on that target, per kind (a `DamageBlock` with only the kinds set), before the caster's bonuses and the target's
+  defences: its maximum health and rank now. `d.MaxHealthShareFor(maxHealth, rank)` is the same for numbers you have
+  (any thread), e.g. a tooltip's "2% of 1,000". `CreatureRanks.Of(target)` is the rank a hit uses (`CreatureRank.Ordinary`,
+  `Elite`, `Boss`; null when Kiln cannot tell), and `rank.DisplayName()` names it. What a hit really took, per kind, is
   `EntityDamagedEvent.DamageByType[DamageType.Poison]`.
+  ```csharp
+  var gas = Damage.Poison(6) with { Flat = true, MaxHealthShare = new DamageShares { Poison = 0.02f }, MaxHealthCap = 80,
+                                    Boss = new MaxHealthPart { MaxHealthCap = 40 } };
+  float next = gas.MaxHealthShareFor(target).Poison;   // 2% of its maximum now, at most 80 (40 on a boss)
+  ```
+- `a + b` adds two damages' shares rank by rank: for an ordinary target, an elite and a boss, each side's share for that
+  rank adds kind by kind, and the caps add when both sides have a share there (one without a cap leaves it without one).
+  Several kinds under one summed cap keep their proportions, so the sum can split its cap a little differently than the two
+  hits apart would.
 
 ## Statuses
 A buff or debuff in the game's buff bar. `Seconds`, `Kind`, `Look` (its icon and body effect: `StatusLook.Frost`, the frost slow's snail; `Poison`; `Fire`, the game's Burning with flames on the chest; without one a debuff has a timer's icon and a buff a blessing's, and neither a body effect), `Refreshes`, the three triggers above, `TickEvery`, `Screen` (a [screen effect](screen-effects.md) on its player while it lasts), and:

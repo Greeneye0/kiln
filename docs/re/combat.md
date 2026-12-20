@@ -470,7 +470,7 @@ targets, frame offsets equal). Kiln's use: `kiln.combat.damage` (`native/service
 | category bit 3 ToolDamageMod / 0 Melee / 1 Ranged / 2 Magic | `0x183c60` / `0x182de0` / `0x183390` / `0x182a60` | `0x180c60` / `0x17fde0` / `0x180390` / `0x17fa60` |
 | crit chance helper (CritChance + category and soaked adders) | `0x189750` | `0x186720` |
 | susceptibility (A[k] x= DamageSusceptibility_{Physical,Magical} x _{type}) | `0x183710` | `0x180710` |
-| armour (A[k] - A[k] x Armor_*_Mod - ArmorPoints_{type}, floor 0) | `0x17f190` | `0x17c1c0` |
+| armour (A[k] - A[k] x Armor_*_Mod - ArmorPoints_{type}, floor 0; k = 0..5 only) | `0x17f190` | `0x17c1c0` |
 | mid sites: raw sum / hit sum / before target / final sum | `0x1813ee` / `0x1819a7` / `0x181bac` / `0x181c38` | `0x17e3f4` / `0x17e9ad` / `0x17ebac` / `0x17ec38` |
 
 Frame (`lea rbp,[entry rsp - 0x708]`): the 13-float vectors V at `[rbp+0x90]` and A at `[rbp-0x10]`, the raw sum
@@ -493,6 +493,13 @@ The order (attribute names from `keen::AttributeContainerResource` 8f1fd455-…)
    **A crit adds (F - 1) x B: the percent bonuses of step 3 are not critted.**
 5. Backstab / sneak / merciless (DamageModBackstab | DamageModSneak | DamageModMerciless): Step(A, B, f).
 6. Susceptibility, B = A (the pre-armour copy), armour; `final = Sum(A)`, 0 when the target is immune.
+   **Armour touches cut, pierce, blunt, fire, ice and fog only** (review of 0.2.0-dev.33.23's max-health share, static, server
+   27410843: the armour function `0x17f1d0`, its one caller applyDamage at `0x181c6a`, then Sum `0x189f40`). Its only stores
+   to the vector are `[r15+0x0..0x14]`, A[0..5]; it reads Armor_Physical_Mod (0x7beacafd), Armor_Magical_Mod (0xf5fd8b82) and
+   ArmorPoints_{Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Physical, Magical}, and no game attribute is named
+   ArmorPoints_Poison. Lightning (A[6]) and poison (A[8]) leave it as susceptibility made them; susceptibility (`0x183750` on
+   27410843) is a product per type (mulss/maxss), so a poison hit's health lost is linear in its setup: lost = factor x
+   setup (rounded), no flat part.
 7. After: ineffective (final 0, raw not), visceral kill rule (hit x 9 >= the target's health), block (health 0, stamina
    from Sum(B)), aggro from final; the HitCandidate (rootSource r12d, target r15d, flags with 8 from the crit byte,
    healthChange final, category sil) pushed through AllocPendingHit.
