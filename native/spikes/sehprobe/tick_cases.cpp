@@ -19,6 +19,7 @@ namespace kiln {
 double now_ms() { return static_cast<double>(GetTickCount64()); }
 const ImageInfo& image() { static ImageInfo i; return i; }
 const Paths& paths() { static Paths p; return p; }
+KilnOwner world_service_owner() { return 0; }  // no kiln.world service here: a world destroyed before its first step retires nothing
 namespace progress_state {
 void mark(uint32_t) {}  // progress.json's writer is not part of this probe
 }  // namespace progress_state
