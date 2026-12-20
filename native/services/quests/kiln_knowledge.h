@@ -618,7 +618,7 @@ enum { KILN_KNOW_LOCAL_UNKNOWN = 0, KILN_KNOW_LOCAL_UNMET = 1, KILN_KNOW_LOCAL_M
 enum {
     KILN_KNOW_LOCAL_OFF = 0,      /* not available: why says why */
     KILN_KNOW_LOCAL_NO_WORLD = 1, /* no client world (main menu, loading; from the world's STOPPING): every state UNKNOWN */
-    KILN_KNOW_LOCAL_READING = 2,  /* in a world, the first pass over this watch has not run yet */
+    KILN_KNOW_LOCAL_READING = 2,  /* in a world, waiting for the first complete pass */
     KILN_KNOW_LOCAL_READY = 3,    /* the states are the client's journal at knowledge_version */
 };
 enum {
@@ -797,14 +797,18 @@ typedef struct KilnKnowledgeApi {
 
     /* Appended in 0.2.0-dev.33.17 (kiln#329; check header.size covers them before calling them): the joined client's
      * journal (KilnKnowledgeLocalInfo above). Any thread; the reads themselves run in the client world's Post step.
-     * local_watch: copies 1..4096 queries (each as query() takes it: id not 0, KILN_KNOW_CMP_*, KILN_KNOW_Q_*) to be
-     *   asked in `mode` (KILN_KNOW_MODE_*; the game's journal pages use SHARED, its player quests PERSONAL); *out_id
-     *   = the watch. Every state starts UNKNOWN; each full pass is published whole (the game is asked at most 4096
-     *   times a client step, the watches taking turns). A query the game cannot answer
-     *   (its error byte) reads UNKNOWN. INVALID_ARGUMENT: a bad query, count or mode; BUFFER_TOO_SMALL: the owner
-     *   holds 64 watches or all watches 65536 queries; UNAVAILABLE: the evaluator faulted (a watch on a dedicated
-     *   server or a build without the symbols is accepted and reads OFF, so a mod can tell why); REVOKED: the owner
-     *   is unloading or unloaded. An owner's watches end when it unloads.
+     * local_watch: copies 1 or more queries (each as query() takes it: id not 0, KILN_KNOW_CMP_*, KILN_KNOW_Q_*) to
+     *   be asked in `mode` (KILN_KNOW_MODE_*; the game's journal pages use SHARED, its player quests PERSONAL); *out_id
+     *   = the watch. The caller keeps its array (copied here). No count limit: an owner may hold any number of watches
+     *   and a watch any number of queries. Every state starts UNKNOWN; each full pass is published whole, from one
+     *   knowledge version. All watches share 4096 query evaluations per client step. Larger watches take several
+     *   steps. Repeated version changes can leave a watch READING indefinitely, or READY with the last complete
+     *   pass and its older knowledge_version. A query the game cannot answer
+     *   (its error byte) reads UNKNOWN. INVALID_ARGUMENT: a bad query, count 0 or mode. INTERNAL: watch allocation
+     *   or owner tracking failed. UNAVAILABLE: the evaluator faulted. A watch on a dedicated server or a build
+     *   without the symbols is accepted and reads OFF. REVOKED: the owner is unloading or unloaded. An owner's
+     *   watches end when it unloads. An older kiln.knowledge (since 0.2.0-dev.33.17) refused more than 4096 queries a
+     *   watch (INVALID_ARGUMENT) and an owner's 65th watch or a query past 65536 in all (BUFFER_TOO_SMALL).
      * local_read: copies the states (one byte each, KILN_KNOW_LOCAL_UNKNOWN / UNMET / MET, in the watch's order) and
      *   the info (set out->size first). states may be null with cap 0. BUFFER_TOO_SMALL: cap < count, the first cap
      *   written; NOT_FOUND: no such watch.
