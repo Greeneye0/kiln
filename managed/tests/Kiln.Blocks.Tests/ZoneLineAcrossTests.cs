@@ -142,10 +142,12 @@ public sealed partial class DeliveryChannelZoneTests
         Assert.Equal([1u, 2u, 5u], FirstTick(vm));
         Assert.Equal([-5f, -3f, -1f, 1f, 3f, 5f], vm.Spawns.Select(s => MathF.Round(s.At.X, 3)));
         Assert.All(vm.Spawns, s => Assert.Equal(0.5f * s.At.X, s.At.Y, 3));
-        // one ray under each stretch, and a second from the reach above where the first started inside the hill
-        Assert.Equal(6 + 3, vm.Rays.Count);
+        // one ray under each stretch; where it started inside the hill, rays a metre higher each, down to where the last started, until
+        // one starts in the air (0.5, 1.5 and 2.5 m up: one, two and three more), all in the line's first step
+        Assert.Equal(6 + 1 + 2 + 3, vm.Rays.Count);
         Assert.All(vm.Rays.Take(6), r => Assert.Equal(0.25, r.From.Y, 6));
-        Assert.All(vm.Rays.Skip(6), r => Assert.Equal(4.0, r.From.Y, 6));
+        Assert.Equal([1.25, 1.25, 1.25, 2.25, 2.25, 3.25], vm.Rays.Skip(6).Select(r => Math.Round(r.From.Y, 6)));
+        Assert.All(vm.Rays.Skip(6), r => Assert.Equal(1.0, r.Down, 6));
         // the place is levelled, then the ground asked for under it, before any copy is put
         Assert.Equal([ZoneLineRuntime.OpLevel, ZoneLineRuntime.OpGround], vm.LineOps.Take(2));
         Assert.Equal(ZoneLineRuntime.OpEnd, vm.LineOps[^1]);
