@@ -216,6 +216,8 @@ void selector_leave(uintptr_t frame,SelectorGroup* groups) noexcept {
             if(!filter_selector_view(terrain_group,call->family->materials,sel_off,val_off))
                 clear_selector_view(terrain_group,sel_off,val_off);
         }
+        // Last: the lists as the game's selection input will read them (kiln.ui.ammo v2 list).
+        ammo::observe(call->ammo_frame,call->groups,call->access);
     }
     selector_calls.pop();
 }

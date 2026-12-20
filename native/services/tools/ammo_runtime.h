@@ -12,10 +12,13 @@ struct Frame {
     std::shared_ptr<const Publication> publication[2];
     bool rebuild[2]{};
     kiln::tools::AmmoCursor entry[2]{}; // the pick trace's cursor at the build's entry (only while it is on)
+    bool full{}; // a build of every group (currentOnly 0): the HUD's first state, the one the selection input reads
     Frame(kiln::tools::SelectorGroup*,void*,uint8_t);
     ~Frame();
 };
 void after(Frame&,kiln::tools::SelectorGroup*,void*);
+void observe(const Frame&,kiln::tools::SelectorGroup*,void*) noexcept;
+KilnResult KILN_CALL list(uint32_t,KilnUiAmmoList*);
 void retire(KilnOwner);
 void stop();
 bool start();
