@@ -21,13 +21,15 @@ struct Game final : Sources {
     std::map<uint32_t,std::vector<uint32_t>> storage_lists;std::set<uint32_t> storage_unreadable;
     std::map<uint32_t,Held> holds;std::set<uint32_t> held_unreadable;
     std::map<uint32_t,unsigned> inventory_reads,base_reads,storage_reads;
+    std::map<uint32_t,std::vector<uint32_t>> pages_of; // an entity's pages; its own id when not set
     bool players(std::vector<Player>& out) override {out=list;return list_ok;}
     bool inventory(uint32_t entity,Counts& out,std::vector<uint32_t>& pages) override {
         ++inventory_reads[entity];
         if(unreadable.contains(entity))return false;
         const auto i=inventories.find(entity);
         if(i==inventories.end())return false; // no InventorySetup: unknown, never empty
-        pages={entity};out=i->second;return true;
+        const auto p=pages_of.find(entity);if(p==pages_of.end())pages={entity};else pages=p->second;
+        out=i->second;return true;
     }
     Base base_of(uint32_t player,uint32_t& index) override {
         ++base_reads[player];
@@ -166,6 +168,20 @@ int main() {
     game.list[0].access=true;producer.refresh(7,172,gen,game,families);
     CHECK(producer.read(1,tool,now_for(a,7,172),families,out)==ReadResult::Ok&&row(out,dirt).magic_chests==30);
 
+    // Base 5 also lists base 4's chest 1500 (a mod that shares stock across bases): the game pays either base from it, so
+    // both count it whole, and neither is unknown.
+    CHECK(producer.read(3,tool,now_for(c,7,172),families,out)==ReadResult::Ok&&row(out,dirt).magic_chests==0);
+    game.storage_lists[5]={1600,1500};pass=producer.refresh(7,172,gen,game,families);
+    CHECK(pass.published==3&&pass.unknown==0);
+    CHECK(producer.read(1,tool,now_for(a,7,172),families,out)==ReadResult::Ok&&row(out,dirt).magic_chests==30);
+    CHECK(producer.read(3,tool,now_for(c,7,172),families,out)==ReadResult::Ok&&row(out,dirt).magic_chests==20&&row(out,sand).magic_chests==1);
+    // Two roots on one page stay ambiguous for every base that lists either; one answer naming a page twice, for its own.
+    game.pages_of[1600]={1501};pass=producer.refresh(7,172,gen,game,families);
+    CHECK(pass.published==1&&pass.unknown==2&&producer.read(2,tool,now_for(b,7,172),families,out)==ReadResult::Ok);
+    game.pages_of[1600]={1600,1600};pass=producer.refresh(7,172,gen,game,families);
+    CHECK(pass.unknown==1&&producer.read(1,tool,now_for(a,7,172),families,out)==ReadResult::Ok&&
+          producer.read(3,tool,now_for(c,7,172),families,out)==ReadResult::Unavailable);
+    game.pages_of.clear();game.storage_lists[5]={1600};producer.refresh(7,172,gen,game,families);
     // Stale player: another login on the same entity (handle or account), a player no longer in game, or one who left.
     Player relog=a;relog.handle=0x80;
     CHECK(producer.read(1,tool,now_for(relog,7,172),families,out)==ReadResult::Unavailable);

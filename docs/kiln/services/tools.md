@@ -90,8 +90,9 @@ The producer reads both [payment sources](tool-payment.md) independently.
 - `Backpack` includes every slot in every inventory linked to the player's entity, including virtual backpack links.
 - `MagicChests` includes each distinct container in the [base crafting-stock list](stations.md#bases) at the player's
   position when the game grants inventory access. That list can include plants and ordinary chests opted in through
-  `storage.craftingStock`. The separate water list, production outputs and extra mod links add nothing. Outside every
-  base or without access, the count is a known zero.
+  `storage.craftingStock`. The separate water list, production outputs and extra mod links add nothing. A container
+  that the game lists in several bases (a mod can share stock that way) counts in each of them. Outside every base or
+  without access, the count is a known zero.
 
 The server's slot selection identifies the held tool or family brush and the terrain item. `SelectedItem` and
 `SelectedMaterial` are set only for an in-stock entry in the held family's pool. If the selection cannot be read,
@@ -105,7 +106,7 @@ observations. `Revision` changes with counts, base, access, selection, login or 
 Use the player's server-world entity for `actor` and the family root for `tool`. `TrySnapshot` returns `false` when
 either is zero, the tool is undefined or a brush, or the client joined another machine's world (`WRONG_SIDE`).
 It also refuses an incomplete read, including an unreadable inventory page, a failed base lookup, or a storage list
-whose length changed during the copy. The producer reads the complete list within the stations reader's existing
+whose length changed during the copy, and a page that two different inventories link (its owner is ambiguous). The producer reads the complete list within the stations reader's existing
 bounds. A failed refresh leaves the affected player without an observation until a subsequent successful refresh.
 
 Readers on any thread see at most four steps of age during normal operation. They reject observations from a
@@ -284,7 +285,8 @@ adapter (`brush_frame.cpp`: rows, declared order, every refusal) and its trace (
 observations: the producer over a scripted game (`material_stock.cpp`: separate sources, the same item in both, two and
 three players, every incomplete read refused, known zeros, revisions, stale players and sessions) and the service's
 server path over fake player, item and base services (`material_runtime.cpp`: start refusals, capability states, a
-hosting client, cadence against age, the live access byte, a lost container, 65,537 containers, an unreadable selection,
+hosting client, cadence against age, the live access byte, a lost container, 65,537 containers, a container listed by
+two bases, a page linked by two owners, an unreadable selection,
 a family defined again, relogs and leaving players, unload). `test-impact.sh`
 runs the action trace (`action_trace.cpp`: names, stroke outcomes, publication once per change) and the impact binding
 over the engine's iterator layout, every exit recorded (`impact_dispatch_test.cpp`); `test-terrain-carve.sh` checks

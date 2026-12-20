@@ -328,6 +328,16 @@ int main() {
     duplicate_slot=true;pass_reads();CHECK(unavailable(1)&&ok(2));duplicate_slot=false;
     list_a[2].push_back(1501);pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23&&ok(2));
     list_a[2].pop_back();
+    // One container listed by two bases (Cross-Base Storage rewrites the game's lists): the game pays either base from it,
+    // so each base counts it whole. The same root seen twice is no overlap.
+    base_at_x[90]=5;list_a[5]={1501,1503};pass_reads();
+    CHECK(ok(1)&&row(out,dirt).magic_chests==23&&ok(3)&&row(out,dirt).magic_chests==22&&ok(2));
+    CHECK(material_runtime::unknown_players.load()==0);
+    // A listed root that does share another root's page still takes out every base listing it, whichever was read first.
+    alias[1503]=2;pass_reads();CHECK(unavailable(1)&&unavailable(2)&&unavailable(3));
+    alias.clear();list_a[2]={1501,1502};alias[1503]=1502;pass_reads();CHECK(unavailable(1)&&ok(2)&&unavailable(3));
+    alias.clear();list_a[2]={1501,1502,1503};base_at_x.erase(90);list_a.erase(5);
+    pass_reads();CHECK(ok(1)&&row(out,dirt).magic_chests==23&&ok(3)&&row(out,dirt).magic_chests==0);
     // Both logins may share the same stock. Each still needs its own player inventory and live permission.
     players[1].raw.info_admin=KILN_PLAYER_CAN_ACCESS_INVENTORIES;pass_reads();
     CHECK(ok(1)&&row(out,dirt).backpack==15&&row(out,dirt).magic_chests==23);
