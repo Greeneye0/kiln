@@ -396,7 +396,7 @@
     "native/services/items/stations.cpp:3383-3401": "void item_fill_call_impl",
     "native/services/items/stations.cpp:3576-3663": "uint8_t* write_factory",
     "native/services/items/stations.cpp:3654-3670": "const uint32_t rw = rd<uint32_t>(recipe",
-    "native/services/items/stations.cpp:3674": "case KILN_STATION_SET_TIME_LEFT:",
+    "native/services/items/stations.cpp:3672-3673": {"text": "wr<int64_t>(w, tl.pause", "offset": 1},
     "native/services/items/stations.cpp:3680": "if (own_choices) std",
     "native/services/items/stations.cpp:4184-4232": "void watch_pre(uint64_t",
     "native/services/items/stations.cpp:4984-4994": "KilnResult KILN_CALL t_watch",

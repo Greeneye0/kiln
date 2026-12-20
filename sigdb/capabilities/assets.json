@@ -291,7 +291,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/assets.json:101",
-        "native/services/assets/hooks.cpp:1123-1141",
+        "native/services/assets/hooks.cpp:1250-1278",
         "native/services/assets/hooks.cpp:119-184",
         "native/services/assets/assets.h:98-117",
         "managed/services/Kiln.Assets/AssetsCapabilities.cs:55"

@@ -4736,7 +4736,7 @@
             "stations/factory.size",
             "stations/recipe.duration"
           ],
-          "at": "native/services/items/stations.cpp:3674"
+          "at": "native/services/items/stations.cpp:3672-3673"
         }
       ],
       "api": [
