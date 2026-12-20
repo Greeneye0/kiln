@@ -179,8 +179,11 @@ public sealed partial class WaterWakeTestMod : Mod
         return $"wet {wet} unread {unread} pits {_pits.Count} cells {F(cells)}";
     }
 
-    private void Write(string name, object what) =>
+    private void Write(string name, object what)
+    {
+        Directory.CreateDirectory(Context.DataDirectory);
         File.WriteAllText(Path.Combine(Context.DataDirectory, $"pits-{name}.json"), JsonSerializer.Serialize(what));
+    }
 
     // ---- the reset's 30 minutes ------------------------------------------------------------------------------------
 

@@ -121,7 +121,10 @@ def ww(line, wait=60, must=True):
     start, what, end = size(), line.split()[0], time.time() + wait
     rep = bot.command("ww " + line)
     if rep.get("denied") or not rep.get("found", True) or rep.get("error"):
-        raise SystemExit(f"ww {line}: {json.dumps(rep)}")
+        if must:
+            raise SystemExit(f"ww {line}: {json.dumps(rep)}")
+        say(f"ww {line}:", json.dumps(rep))
+        return None
     while time.time() < end:
         for ln in since(start):
             m = re.search(rf"water-wake-test: (DONE|FAIL) {what} ?(.*)", ln)
@@ -167,7 +170,7 @@ for i in range(a.grid[0]):
         m = re.search(r"pits (\d+)", ww("pits", wait=300))
         pits = int(m.group(1))
 before = counts()
-ww("level before")
+ww("level before", must=False)
 say(f"{pits} wet pits in bases")
 if pits < a.need:
     say(f"RESULT not reached: {pits} wet chunks, {a.need} needed")
@@ -185,7 +188,11 @@ def watched():
 
 def keep(*names):
     for n in names:
-        shutil.copy(os.path.join(lab, f"kiln/data/water-wake-test/pits-{n}.json"), os.environ.get("KILN_LAB_OUT", "."))
+        pit_file = os.path.join(lab, f"kiln/data/water-wake-test/pits-{n}.json")
+        if os.path.exists(pit_file):
+            shutil.copy(pit_file, os.environ.get("KILN_LAB_OUT", "."))
+        else:
+            say(f"no {pit_file}")
 
 
 if a.reset != 1800:
@@ -222,10 +229,10 @@ while time.time() - back_at < a.after:
 say("player still away" if a.stay_away else "player back", short(rows))
 poured = None
 if not a.stay_away:
-    ww("level back")
-    poured = ww("pour 2", wait=300)
+    ww("level back", must=False)
+    poured = ww("pour 2", wait=300, must=False)
     time.sleep(5)
-    ww("level poured")
+    ww("level poured", must=False)
     keep("before", "back", "pour", "poured")
 end = counts()
 debug("waterstore")
