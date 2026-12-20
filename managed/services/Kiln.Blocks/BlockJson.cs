@@ -348,18 +348,20 @@ internal static class BlockJson
     {
         var owner = mod.Owner;
         var ownedByMod = mod.OwnedByMod;
+        var load = mod.LoadInfo;
         var service = ownedByMod ? mod.DataOwner : owner;
         mod.Reset();
-        if (mod.Owner != owner || mod.OwnedByMod != ownedByMod) return;
+        if (mod.Owner != owner || mod.OwnedByMod != ownedByMod || mod.LoadInfo != load) return;
 
         // Reset and revocation can both run callbacks. Detach first so a new load cannot take
         // the retiring service owner, or have its own owner cleared when the callback returns.
+        mod.LoadInfo = null;
         mod.WatchedOwner = null;
         mod.DataOwner = null;
         mod.Owner = 0;
         mod.OwnedByMod = false;
         if (service is not > 0 || RevokeServiceOwner(service.Value)) return;
-        if (mod.Owner == 0) mod.Owner = service.Value;
+        if (mod.Owner == 0 && !mod.OwnedByMod) mod.Owner = service.Value;
         else if (mod.OwnedByMod && mod.Owner != service.Value) mod.DataOwner ??= service;
     }
 
@@ -421,20 +423,12 @@ internal static class BlockJson
 /// compiles the data files of mods as they load, on the tick thread.</summary>
 internal static class BlocksStartup
 {
-    private static readonly HashSet<string> Done = new();
-    // The load whose data files Done holds, per mod (its owner: Kiln.Host makes one per load; 0 = not known). A reload,
-    // or an unload and a load between two passes, keeps the id; a new owner says the files are the new load's to compile.
-    private static readonly Dictionary<string, ulong> DoneLoads = new(StringComparer.Ordinal);
+    // The completed pass follows the same ModInfo instance as ModFolders, even when only the service
+    // is present. The ledger already tracks the retiring context whenever one is available.
+    private static readonly Dictionary<string, ModBlocks> DoneLoads = new(StringComparer.Ordinal);
     private static IDisposable? _tick, _reloads;
 
     private static ModContext? ContextOf(ModEntry m) => m.Info is { } info && info.Id == m.Id ? ModContext.FindLive(info) : null;
-    private static ulong LoadOf(ModEntry m) => ContextOf(m)?.Owner ?? 0;
-
-    private static void ForgetLoad(string id)
-    {
-        Done.Remove(id);
-        DoneLoads.Remove(id);
-    }
 
     // A reload may never call Blocks again. Follow the actual load from its first call (even a Ground Aim
     // miss) or its data pass, whichever comes first. A service owner alone still uses the data pass's polling.
@@ -442,7 +436,8 @@ internal static class BlocksStartup
     {
         var owner = context.Owner;
         var info = context.Info;
-        if (info.Id != mod.Id || (mod.OwnedByMod && mod.Owner != owner)) return false;
+        if (info.Id != mod.Id || mod.FromAnotherLoad(info) || (mod.OwnedByMod && mod.Owner != owner)) return false;
+        mod.LoadInfo ??= new(info);
         if (mod.WatchedOwner != owner)
         {
             mod.WatchedOwner = owner;
@@ -456,17 +451,17 @@ internal static class BlocksStartup
     // A dependent can ask for this id during its OnLoad, before the reload event or the next tick.
     internal static void Retired(ModBlocks mod, ulong owner, ModInfo? info = null)
     {
-        if (mod.WatchedOwner != owner || (mod.OwnedByMod && mod.Owner != owner)) return;
-        if (info != null) mod.RetiredInfo = new(info);
-        ForgetLoad(mod.Id);
+        if (mod.WatchedOwner != owner || mod.FromAnotherLoad(info) || (mod.OwnedByMod && mod.Owner != owner)) return;
+        mod.RetiredInfo = mod.LoadInfo;
+        DoneLoads.Remove(mod.Id);
         Reskins.Unloaded(mod.Id);
         BlockJson.Unloaded(mod);
     }
 
     // The mod is loaded again: its data files compile again at the next pass, and what its earlier load compiled goes.
-    private static void LoadedAgain(string id)
+    internal static void LoadedAgain(string id)
     {
-        ForgetLoad(id);
+        DoneLoads.Remove(id);
         var mod = Blocks.AllMods.FirstOrDefault(m => m.Id == id);
         // A new OnLoad that defined blocks already reset/read its data (DataLoaded is still false).
         // Otherwise this is the previous lifetime, even if unload and reload fell between data passes.
@@ -521,8 +516,13 @@ internal static class BlocksStartup
     /// the last one's.</summary>
     internal static void FollowLoad(ModEntry m, ulong? callerOwner = null)
     {
-        if (Done.Contains(m.Id) && DoneLoads.TryGetValue(m.Id, out var was) && was != 0 && (callerOwner ?? LoadOf(m)) is var load && load != 0 && load != was)
+        if (!DoneLoads.TryGetValue(m.Id, out var mod) || Blocks.IsRetired(m)) return;
+        // Only Ground Aim follows a Pending snapshot. Its provisional metadata is not the caller's.
+        var info = m.IsLoaded ? m.Info : ModContext.CurrentMod?.Info;
+        if (mod.FromAnotherLoad(info) || (callerOwner.HasValue && mod.WatchedOwner is { } owner && callerOwner != owner))
             LoadedAgain(m.Id);
+        else if (mod.WatchedOwner is null && ContextOf(m) is { } context)
+            WatchLoad(mod, context);
     }
 
     internal static void Reloaded(ModReloadedEvent e)
@@ -534,9 +534,10 @@ internal static class BlocksStartup
         {
             // The host posts this after the whole cascade loads. A dependent may already have compiled
             // the new load's data, including selections made by that load's OnLoad.
-            if (DoneLoads.TryGetValue(id, out var was) && was != 0 &&
-                Mods.Get(id) is { IsLoaded: true } current && LoadOf(current) == was) return;
-            LoadedAgain(id);
+            if (DoneLoads.TryGetValue(id, out var mod) && mod.LoadInfo != null &&
+                Mods.Get(id) is { IsLoaded: true, Info: not null } current)
+                FollowLoad(current);
+            else LoadedAgain(id);
         }
     }
 
@@ -574,7 +575,7 @@ internal static class BlocksStartup
             else if (m.State != ModState.Pending && Mods.Get(m.Id) is not { IsLoaded: true })
             {
                 NpcBodies.ModUnloaded(m.Id);  // a Ready body stays until the process ends: RemovalPendingRestart
-                ForgetLoad(m.Id);
+                DoneLoads.Remove(m.Id);
                 Reskins.Unloaded(m.Id);
                 var old = Blocks.AllMods.FirstOrDefault(b => b.Id == m.Id);
                 if (old != null && (old.DataLoaded || old.Data != null || old.OwnedByMod)) BlockJson.Unloaded(old);
@@ -585,7 +586,7 @@ internal static class BlocksStartup
     internal static bool PassDue => Mods.All.Any(Due);
 
     private static bool Due(ModEntry m) =>
-        m.IsLoaded && m.Directory.Length > 0 && !Done.Contains(m.Id) && HasBlocksFolder(m) && !Blocks.IsRetired(m);
+        m.IsLoaded && m.Directory.Length > 0 && !DoneLoads.ContainsKey(m.Id) && HasBlocksFolder(m) && !Blocks.IsRetired(m);
 
     // Whether a loaded mod has a blocks/ folder, asked of the disk once per load of the mod (ModFolders), not at every data
     // pass: a mod without one is never Done, so the pass (every 10th step, in the server's Pre) asked the disk once per such
@@ -636,14 +637,14 @@ internal static class BlocksStartup
             foreach (var m in Mods.All)
             {
                 if (!Due(m) || m.Id == except) continue;
-                Done.Add(m.Id);
                 var context = ContextOf(m);
-                DoneLoads[m.Id] = context?.Owner ?? 0;
                 var mod = Blocks.ModFor(m.Id, () => BlocksBridge.ServiceOwner($"blocks:{m.Id}"));
-                if (mod.Owner == 0) mod.Owner = BlocksBridge.ServiceOwner($"blocks:{m.Id}");
+                DoneLoads[m.Id] = mod;
+                if (m.Info is { } info) mod.LoadInfo ??= new(info);
+                if (mod.Owner == 0 && !mod.OwnedByMod) mod.Owner = BlocksBridge.ServiceOwner($"blocks:{m.Id}");
                 if (context is not null && !WatchLoad(mod, context))
                 {
-                    ForgetLoad(m.Id);
+                    DoneLoads.Remove(m.Id);
                     continue;
                 }
                 var n = BlockJson.LoadMod(mod, m.Directory, (section, name) => Report($"{m.Id}: {section} {name}"));

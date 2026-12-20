@@ -304,19 +304,18 @@ public static partial class Blocks
         BlocksStartup.Touch();
         var m = ModFor(id, BlocksBridge.CallerOwner);
         var owner = BlocksBridge.CallerOwner();
-        // A reload has a new owner: what the old one had went with it. The mod's OnLoad and its data files make all of it again.
-        if (m.Owner != owner)
+        // A replacement can arrive before the next data pass, even if the original load had no context.
+        if (m.FromAnotherLoad(caller.Info) || (m.WatchedOwner is { } previous && previous != owner))
         {
-            if (m.OwnedByMod || (m.WatchedOwner is { } previous && previous != owner))
-            {
-                if (m.WatchedOwner is { } watched) BlocksStartup.Retired(m, watched);
-                else BlockJson.Unloaded(m);
-                if (m.OwnedByMod && m.Owner != owner)
-                    throw new InvalidOperationException($"Blocks.Define: another load of {id} took over while its old blocks were unloading");
-            }
-            if (!m.OwnedByMod && m.Owner != 0 && m.Owner != owner) m.DataOwner = m.Owner;
-            m.Owner = owner;
+            if (m.WatchedOwner is { } watched) BlocksStartup.Retired(m, watched);
+            else BlocksStartup.LoadedAgain(id);
+            if (m.FromAnotherLoad(caller.Info) || (m.OwnedByMod && m.Owner != owner))
+                throw new InvalidOperationException($"Blocks.Define: another load of {id} took over while its old blocks were unloading");
         }
+        // Without a core the data pass can still register managed blocks under owner zero.
+        if (!m.OwnedByMod && m.Owner != owner && (m.Owner != 0 || m.DataLoaded || !m.Handles.IsEmpty))
+            m.DataOwner = m.Owner;
+        m.Owner = owner;
         m.OwnedByMod = true;
         if (!BlocksStartup.WatchLoad(m, caller))
             throw new InvalidOperationException($"Blocks.Define: the load of {id} ended before its blocks could be defined");
@@ -443,6 +442,10 @@ internal sealed class ModBlocks(string id, ulong owner)
     public bool OwnedByMod;
     /// <summary>Earlier data on this same load keeps its service owner when code takes over the ledger.</summary>
     public ulong? DataOwner;
+    /// <summary>The exact load that supplied this ledger, even before a host context is available.</summary>
+    public WeakReference<ModInfo>? LoadInfo;
+    public bool FromAnotherLoad(ModInfo? info) => info != null && LoadInfo is { } load &&
+        (!load.TryGetTarget(out var current) || !ReferenceEquals(current, info));
     /// <summary>The host load whose retirement clears this ledger. Data files can have a separate native owner.</summary>
     public ulong? WatchedOwner;
     /// <summary>FinishUnload can still list the retired load while its callbacks run. A reload has its own ModInfo.</summary>

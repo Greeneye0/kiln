@@ -631,10 +631,14 @@ public sealed class KilnFedRegistriesTests : IDisposable
         }
     }
 
-    private sealed class ListedMod(ModContext mod) : IModsBackend
+    private const string WolfData = """
+        {"pets":{"wolf":{"creature":"game:enemy_wildbeast_wolf","revive":{"cost":{"item":"Material_T1_Twigs","count":3}}}}}
+        """;
+
+    private sealed class ListedMod(ModInfo info) : IModsBackend
     {
-        private readonly ModEntry _entry = new(mod.Info.Id, mod.Info.Id, mod.Info.Version, mod.Info.Directory,
-            ModSide.Server, ModState.Loaded, null, [], 0, mod.Info);
+        private readonly ModEntry _entry = new(info.Id, info.Id, info.Version, info.Directory,
+            ModSide.Server, ModState.Loaded, null, [], 0, info);
         public IReadOnlyList<ModEntry> All => [_entry];
         public ModEntry? Get(string id) => id == _entry.Id ? _entry : null;
         public ModSide Side => ModSide.Server;
@@ -657,7 +661,7 @@ public sealed class KilnFedRegistriesTests : IDisposable
         ToolFamilyRuntime.TestRemove = (owner, _) => removed.Add(owner);
         try
         {
-            ModsBackend.Current = new ListedMod(first);
+            ModsBackend.Current = new ListedMod(first.Info);
             HostAccess.Current = first;
             AffixBlockFace.TheBlocks.Define("wolf", CostBlock());
             HostAccess.Current = null;
@@ -666,7 +670,7 @@ public sealed class KilnFedRegistriesTests : IDisposable
             Assert.Equal([ToolId(id, "pick")], Registries.Declared(Families)!.Ids);
 
             first.Retire();
-            ModsBackend.Current = new ListedMod(next);
+            ModsBackend.Current = new ListedMod(next.Info);
             if (reloadEvent) BlocksStartup.Reloaded(new ModReloadedEvent(id, "2", true, []));
             BlocksStartup.FollowMods();
             BlocksStartup.CompileLoaded();
@@ -709,6 +713,104 @@ public sealed class KilnFedRegistriesTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(0, 901, true, false)]
+    [InlineData(0, 0, true, false)]
+    [InlineData(900, 901, true, false)]
+    [InlineData(900, 901, false, true)]
+    public void Data_and_code_leave_together_even_without_a_core_or_an_initial_context(ulong service, ulong owner, bool adopt, bool late)
+    {
+        var prior = (HostAccess.Current, ModsBackend.Current, PetCompiler.FindItem);
+        var id = $"adopt-{Guid.NewGuid():N}";
+        var info = new ModInfo(id, id, "1", _dir);
+        var ledger = AffixBlockFace.TheBlocks.ModFor(id, () => service);
+        var host = late ? null : HostAccess.CreateContext(info, owner, "");
+        try
+        {
+            Calibrated();
+            ModsBackend.Current = new ListedMod(info);
+            HostAccess.Current = null;
+            PetCompiler.FindItem = _ => (new ItemId(77), false);
+            Put(Path.Combine(_dir, "blocks", "pets.json"), WolfData);
+            BlocksStartup.CompileLoaded();
+            var wolf = Pets.Definition($"{id}:wolf");
+            Assert.NotNull(wolf);
+            host ??= HostAccess.CreateContext(info, owner, "");
+            BlocksStartup.FollowMods();
+            BlocksStartup.CompileLoaded();
+            Assert.Same(wolf, Pets.Definition($"{id}:wolf"));
+            Assert.Equal(service, ledger.Owner);
+            if (adopt)
+            {
+                HostAccess.Current = host;
+                AffixBlockFace.TheBlocks.Define("fox", CostBlock());
+                HostAccess.Current = null;
+            }
+            Tick();
+            Assert.Equal(adopt ? 2 : 1, Registries.Declared(Costs)!.Ids.Count);
+            Assert.Single(Registries.Declared(Clearance)!.Ids);
+            host.Retire();
+            Tick();
+            Assert.Empty(Registries.Declared(Costs)!.Ids);
+            Assert.Empty(Registries.Declared(Clearance)!.Ids);
+        }
+        finally
+        {
+            host?.Retire();
+            BlocksStartup.ResetStartForTests();
+            BlockJson.Unloaded(ledger);
+            (HostAccess.Current, ModsBackend.Current, PetCompiler.FindItem) = prior;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_service_only_load_is_replaced_even_with_the_same_metadata(bool reloadEvent, bool codeFirst)
+    {
+        var prior = (HostAccess.Current, ModsBackend.Current, PetCompiler.FindItem);
+        var id = $"service-{Guid.NewGuid():N}";
+        var ledger = AffixBlockFace.TheBlocks.ModFor(id, () => 905);
+        ModContext? next = null;
+        try
+        {
+            Calibrated();
+            var file = Path.Combine(_dir, "blocks", "pets.json");
+            ModsBackend.Current = new ListedMod(new ModInfo(id, id, "1", _dir));
+            HostAccess.Current = null;
+            PetCompiler.FindItem = _ => (new ItemId(77), false);
+            Put(file, WolfData);
+            BlocksStartup.CompileLoaded();
+            Publish(id, "pick", ledger: ledger);
+            Tick();
+            Assert.Equal([$"{id}:wolf.revive"], Registries.Declared(Costs)!.Ids);
+            var info = new ModInfo(id, id, "1", _dir);
+            ModsBackend.Current = new ListedMod(info);
+            Put(file, codeFirst ? """{"pets":{}}""" : WolfData.Replace("\"wolf\"", "\"fox\""));
+            if (codeFirst)
+            {
+                next = HostAccess.CreateContext(info, 906, "");
+                HostAccess.Current = next;
+                AffixBlockFace.TheBlocks.Define("fox", CostBlock());
+                HostAccess.Current = null;
+            }
+            if (reloadEvent) BlocksStartup.Reloaded(new ModReloadedEvent(id, "1", true, []));
+            BlocksStartup.FollowMods();
+            BlocksStartup.CompileLoaded();
+            Tick();
+            Assert.Equal([$"{id}:fox.revive"], Registries.Declared(Costs)!.Ids);
+            Assert.Empty(Registries.Declared(Families)!.Ids);
+        }
+        finally
+        {
+            next?.Retire();
+            BlocksStartup.LoadedAgain(id);
+            BlocksStartup.ResetStartForTests();
+            (HostAccess.Current, ModsBackend.Current, PetCompiler.FindItem) = prior;
+        }
+    }
+
     [Fact]
     public void A_new_code_load_cannot_adopt_the_previous_loads_data_pass()
     {
@@ -724,11 +826,9 @@ public sealed class KilnFedRegistriesTests : IDisposable
         {
             HostAccess.Current = other;
             PetCompiler.FindItem = _ => (new ItemId(77), false);
-            ModsBackend.Current = new ListedMod(first);
+            ModsBackend.Current = new ListedMod(first.Info);
             var file = Path.Combine(_dir, "blocks", "pets.json");
-            Put(file, """
-                {"pets":{"wolf":{"creature":"game:enemy_wildbeast_wolf","revive":{"cost":{"item":"Material_T1_Twigs","count":3}}}}}
-                """);
+            Put(file, WolfData);
             BlocksStartup.CompileLoaded();
             HostAccess.Current = null;
             other.Retire();
@@ -744,7 +844,7 @@ public sealed class KilnFedRegistriesTests : IDisposable
             Tick();
             Assert.Empty(Registries.Declared(Costs)!.Ids);
             Put(file, """{"pets":{}}""");
-            ModsBackend.Current = new ListedMod(next);
+            ModsBackend.Current = new ListedMod(next.Info);
             HostAccess.Current = next;
             AffixBlockFace.TheBlocks.Define("fox", CostBlock());
             HostAccess.Current = null;
