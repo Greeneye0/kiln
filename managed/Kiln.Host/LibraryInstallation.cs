@@ -20,8 +20,31 @@ internal static class LibraryInstallation
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    internal static LibraryTarget? Installed { get; } = AttachInstalledHooks(Match(Kiln.Mods.RuntimeApiVersion,
-        ReadPin(typeof(LibraryInstallation).Assembly), ReadPin(typeof(Kiln.Mods).Assembly)));
+    internal static LibraryTarget? Installed { get; } = AttachInstalledHooks(MatchComponents(
+        Kiln.Mods.RuntimeApiVersion, typeof(LibraryInstallation).Assembly, typeof(Kiln.Mods).Assembly));
+
+    internal static LibraryTarget? MatchComponents(string runtimeApi, Assembly host, Assembly api)
+    {
+        var target = Match(runtimeApi, ReadPin(host), ReadPin(api));
+        if (target is null || target.Api.Major != LibraryManifest.LastBindingMajor) return target;
+        // The CLR can resolve a reference to a newer assembly. The binding pin is shared across
+        // releases, so also compare the two product versions, independently of the mod API floor.
+        if (host.GetName() is not { Name: "Kiln.Host", Version: { Revision: >= 0 } version } ||
+            api.GetName() is not { Name: "Kiln.Api", Version: var projection } || projection != version ||
+            version.Major != target.Api.Major || ProductVersion(host) is not { } product ||
+            ProductVersion(api) != product || product.Release.ToString() != version.ToString(3) ||
+            AssemblyLoadContext.GetLoadContext(host) != AssemblyLoadContext.GetLoadContext(api))
+            return null;
+        return target;
+    }
+
+    // As in Kiln.LibraryCheck, the source revision after '+' is not part of the release number.
+    private static SemVersion? ProductVersion(Assembly assembly)
+    {
+        var rows = assembly.GetCustomAttributes<AssemblyInformationalVersionAttribute>().Take(2).ToArray();
+        var text = rows.Length == 1 ? rows[0].InformationalVersion?.Split('+')[0] : null;
+        return SemVersion.TryParse(text, out var version) && version.ToString() == text ? version : null;
+    }
 
     internal static LibraryTarget? Select(HostConfig config) => config.CommunityLibraries ? Installed : null;
 
