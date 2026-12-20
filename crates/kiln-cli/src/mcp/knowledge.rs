@@ -717,12 +717,16 @@ fn nums(v: &str) -> Vec<u64> {
 
 /// Whether versions.md's build cell (`dev.29.1 to dev.29.10`, `dev.29.12, dev.29.13`, `dev.27`) covers a short version.
 fn cell_covers(cell: &str, short: &str) -> bool {
-    let me = nums(short);
     for part in cell.split(',') {
         let part = part.trim();
         if let Some((lo, hi)) = part.split_once(" to ") {
-            let (lo, hi) = (nums(lo.trim()), nums(hi.trim()));
-            if me >= lo && me <= hi {
+            if lo.starts_with("dev.") && hi.starts_with("dev.") && short.starts_with("dev.") {
+                let me = nums(short);
+                if me >= nums(lo.trim()) && me <= nums(hi.trim()) {
+                    return true;
+                }
+            } else if let (Some(lo), Some(hi), Some(me)) = (SemVersion::try_parse(lo), SemVersion::try_parse(hi), SemVersion::try_parse(short))
+                && me.compare(&lo).is_ge() && me.compare(&hi).is_le() {
                 return true;
             }
         } else if part == short {
@@ -785,23 +789,23 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
     let mut out = String::new();
     let current = b.released.first().map(|r| r.version.clone()).unwrap_or_else(|| b.meta.kiln.clone());
     if let Some(av) = opt(a, "apiVersion")? {
-        // the loader's own decision (ApiRequirement), with this build's last 0.x mod API
+        // Use the same cutoff for the explanation, the accepted list and both release answers.
         let requirement = ApiRequirement::parse(av).map_err(|e| format!("apiVersion \"{av}\": {}", e.message))?;
-        let last_zero = semver::last_zero_api();
+        let last_zero = b.meta.versions_cutoff.as_ref();
         let mut apis: Vec<String> = b.versions.iter().map(|r| r.mod_api.clone()).collect();
         apis.push(b.meta.mod_api.clone());
         apis.sort_by(|x, y| match (SemVersion::try_parse(x), SemVersion::try_parse(y)) { (Some(p), Some(q)) => p.compare(&q), _ => x.cmp(y) });
         apis.dedup();
-        let ok = accepted_apis(&requirement, &apis, last_zero.as_ref());
-        let _ = writeln!(out, "apiVersion \"{av}\"{}:", bare_note(&requirement, last_zero.as_ref()));
+        let ok = accepted_apis(&requirement, &apis, last_zero);
+        let _ = writeln!(out, "apiVersion \"{av}\"{}:", bare_note(&requirement, last_zero));
         let _ = writeln!(out, "- Accepted mod APIs: {}", if ok.is_empty() { "none of the released ones".to_string() } else { ok.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ") });
-        let first = b.released.iter().rev().find(|r| mod_api_of(b, &r.version).and_then(|x| SemVersion::try_parse(&x)).is_some_and(|v| requirement.admits(&v, last_zero.as_ref())));
+        let first = b.released.iter().rev().find(|r| mod_api_of(b, &r.version).and_then(|x| SemVersion::try_parse(&x)).is_some_and(|v| requirement.admits(&v, last_zero)));
         if let Some(r) = first {
             let _ = writeln!(out, "- The first release that loads it: Kiln {} (mod API {})", r.version, mod_api_of(b, &r.version).unwrap_or_default());
         }
-        let cur = SemVersion::try_parse(&b.meta.mod_api).is_some_and(|v| requirement.admits(&v, last_zero.as_ref()));
-        let _ = writeln!(out, "- Kiln {} (mod API {}): {}", b.meta.kiln, b.meta.mod_api, if cur { "loads it" } else { "refuses it (`apiVersion ... is not provided`)" });
-        let _ = write!(out, "Write the mod API you build against (`\"apiVersion\": \"{}\"`), not a range, unless you mean one. {}", b.meta.mod_api, page_url("docs/modding/manifest.md", "version-ranges"));
+        let cur = SemVersion::try_parse(&b.meta.mod_api).is_some_and(|v| requirement.admits(&v, last_zero));
+        let _ = writeln!(out, "- Kiln {} (mod API {}): {}", b.meta.kiln, b.meta.mod_api, if cur { "loads it" } else { "refuses it" });
+        let _ = write!(out, "Use the mod API you build against for `apiVersion`. Write a range only when you intend its bounds. {}", page_url("docs/modding/manifest.md", "versions-and-ranges"));
         finish(&mut out, b);
         return Ok(out);
     }
@@ -839,7 +843,7 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
         return Ok(out);
     }
     let _ = writeln!(out, "Kiln {current} is the newest release (mod API {}). This data: Kiln {}.", mod_api_of(b, &current).unwrap_or_else(|| b.meta.mod_api.clone()), b.meta.kiln);
-    let _ = writeln!(out, "Channels: dev (0.2.0-dev.N builds, the launcher's default today), beta (test builds `<next>-beta.N` before a release, open to everyone, plus every release), stable (none yet before 1.0).");
+    let _ = writeln!(out, "Channels: dev (development builds), beta (test builds `<next>-beta.N` plus every release), stable (releases from 1.0 on).");
     let limit = n(a, "limit", 12, 100);
     let _ = writeln!(out, "Releases (newest first):");
     for r in b.released.iter().take(limit) {
@@ -1050,6 +1054,8 @@ mod tests {
         assert!(cell_covers("dev.29.12, dev.29.13", "dev.29.13"));
         assert!(cell_covers("dev.27", "dev.27"));
         assert!(!cell_covers("dev.27", "dev.27.1"));
+        assert!(!cell_covers("1.0.0 to 1.0.1", "1.0.0-rc.1"));
+        assert!(!cell_covers("1.0.0 to 1.0.1", "dev.1.0.1"));
         assert_eq!(short_version("0.2.0-dev.31.30"), "dev.31.30");
         assert_eq!(channel_of("0.2.0-dev.32-beta.1"), "beta (a test build)");
     }

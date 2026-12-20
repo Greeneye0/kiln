@@ -239,7 +239,11 @@ pub fn explain(text: &str) -> Explained {
                     let (fid, fix): (&'static str, &str) = if why.contains("needs a newer Kiln runtime") {
                         ("missing-member", MISSING_FIX)
                     } else if why.contains("apiVersion") || why.contains("mod API") || why.contains("needs Kiln API ") {
-                        ("api-version", "the manifest's apiVersion does not take this Kiln's mod API: update Kiln when the mod needs a newer one, or build against the MDK of the installed release. Kiln 1.x loads a bare 0.x apiVersion only up to the last 0.x mod API, and a range that ends before 1.0 keeps refusing it (kiln_versions)")
+                        if why.starts_with("dependency ") {
+                            ("api-version", "check the failed dependency's apiVersion with kiln_versions. Install a version of that dependency compatible with this Kiln")
+                        } else {
+                            ("api-version", "check apiVersion with kiln_versions. Stable Kiln 1.x accepts a bare 0.x floor up to the last 0.x mod API. Explicit ranges keep their bounds. Update Kiln for a newer API or choose a mod release compatible with this Kiln")
+                        }
                     } else if why.contains("needs Kiln ") {
                         ("kiln-range", "the manifest's `kiln` dependency does not accept this Kiln: update Kiln, or widen the range (kiln_versions checks one)")
                     } else if why.contains("unavailable") || why.contains("features") || why.contains("capabilit") {
@@ -443,6 +447,17 @@ mod tests {
         let first_info = e.findings.iter().skip(1).position(|f| f.level == "info").unwrap_or(usize::MAX);
         let last_problem = e.findings.iter().skip(1).rposition(|f| f.level == "problem").unwrap_or(0);
         assert!(last_problem < first_info);
+    }
+
+    #[test]
+    fn explains_the_dependency_whose_api_was_rejected() {
+        let log = "[E 10:00:01.300] [host] mod needs-caret not loaded: dependency caret * did not load (failed: needs Kiln API ^0.2; this Kiln provides API 1.0.0)\n\
+                   [E 10:00:01.400] [host] mod core-pinned not loaded: needs Kiln ^0.2; this is Kiln 1.0.0\n";
+        let e = explain(log);
+        let dep = e.findings.iter().find(|f| f.text.contains("needs-caret")).unwrap();
+        assert_eq!(dep.id, "api-version");
+        assert!(dep.fix.as_deref().unwrap().contains("dependency"), "{dep:?}");
+        assert!(e.findings.iter().any(|f| f.id == "kiln-range" && f.text.contains("core-pinned")));
     }
 
     #[test]
