@@ -75,7 +75,7 @@
 import React from 'react';
 import { t, useLanguage } from '../../i18n';
 import { ASSET_BASE } from '../src/platform.js';
-import { loadLookData, lookData, resolveModel, subscribeLookData } from './look-parts.js';
+import { drawnHeight, loadLookData, lookData, resolveModel, subscribeLookData } from './look-parts.js';
 import { failAction, failLine, modFallback } from './char3d/preview-state.js';
 
 let renderers = [];
@@ -143,7 +143,7 @@ function Figure({ look, colors, styles, shape, yaw = 0, id }) {
   const c = Math.cos(yaw);
   const back = c < 0;
   const sx = Math.max(0.22, Math.abs(c)) * (back ? -1 : 1);
-  const h = shape?.height ?? 1;
+  const h = drawnHeight(shape?.height);
   // shoulders and hips (half widths): a broader frame for the male body
   const sh = female ? 31 : 38, hip = female ? 30 : 27, waist = female ? 21 : 25;
   const cloth = '#5d4c40', cloth2 = '#3a2f28', boot = '#231b16';
@@ -217,7 +217,7 @@ function Figure({ look, colors, styles, shape, yaw = 0, id }) {
 function StandIn({ scene, uid }) {
   const base = CAMERAS[scene.view] ?? CAMERAS.body;
   // a taller or shorter body: the head views follow the head; the body view zooms out to keep a tall body whole
-  const h = scene.shape?.height ?? 1;
+  const h = drawnHeight(scene.shape?.height);
   const cam = scene.view === 'body' || !CAMERAS[scene.view]
     ? { x: 120, y: h > 1 ? 420 - 198 * h : base.y, s: base.s / Math.max(1, h) }
     : { x: base.x, y: 420 - (420 - base.y) * h, s: base.s };

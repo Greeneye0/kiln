@@ -23,6 +23,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "body_factor.h"
 #include "kiln_api.h"
 #include "services/kiln_visuals.h"
 
@@ -162,7 +163,7 @@ public:
         auto mine = owners_[owner];  // a copy: refused calls leave the owner as it was
         if (flags & KILN_VISUALS_BODY_REPLACE) mine.clear();
         for (const KilnVisualsBodyShape& r : in) {
-            const Factors f{r.height, r.width, r.labels};
+            const Factors f{spatial_factor(r.height), r.width, spatial_factor(r.labels)};
             if (unit(f)) mine.erase(r.entity_id);
             else mine[r.entity_id] = Row{f, ++seq_};
         }
@@ -245,6 +246,10 @@ inline float game_drawn_scale(const float s[3]) {
 // not rewrite never compounds.
 inline void drawn_scale(const float current[3], const Factors& f, float out[3]) {
     const float s = game_drawn_scale(current) * f.height;
+    if (!spatial_length(s)) {
+        std::copy_n(current, 3, out);
+        return;
+    }
     out[0] = out[1] = out[2] = s;
 }
 
@@ -280,7 +285,14 @@ inline void scale_labels(const uint8_t* orig, uint8_t* out, const LabelLayout& l
     for (uint32_t v : l.vec) {
         float x[3];
         std::memcpy(x, orig + v, sizeof x);
-        for (float& c : x) c *= factor;
+        for (float& c : x) {
+            if (c == 0.f) continue;
+            c *= factor;
+            if (!spatial_length(c)) {
+                std::memcpy(out, orig, l.size);
+                return;
+            }
+        }
         std::memcpy(out + v, x, sizeof x);
     }
 }

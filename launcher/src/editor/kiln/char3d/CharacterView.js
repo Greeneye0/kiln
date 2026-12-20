@@ -30,6 +30,7 @@
 // while a lost context may still come back; the next ctx.ready() takes it away again. ctx.report(reports) (when the host
 // has it) gets the parts drawn as the game's instead (debug.stats().reports) after each look.
 import * as THREE from 'three';
+import { drawnHeight } from '../look-parts.js';
 import { drawOfSpike, gamePartFor, jointCountOf, materialDesc, normaliseArt, normaliseDraw, parseGeometry, parseGroup, parseIndex, partsToDraw, poseOf, textureSource } from './format.js';
 import { clampZoom, creatorCamera, mixCamera, skinMatrices, tintBytes, VIEW_NAMES } from './maths.js';
 import { createMaterial, DEBUG_MODES, disposeMaterial, passesOf, sharedUniforms } from './material.js';
@@ -435,7 +436,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     const v = s.art?.views ?? {};
     return v[n] ?? PLAIN_VIEWS[n] ?? v.fullBody ?? PLAIN_VIEWS.fullBody;
   }
-  const targetCamera = () => creatorCamera(viewOf(s.view ?? 'body'), { centre: options.centre ?? true, zoom: s.zoom, height: s.shape?.height ?? 1, yawSign: s.art?.yawSign ?? -1 });
+  const targetCamera = () => creatorCamera(viewOf(s.view ?? 'body'), { centre: options.centre ?? true, zoom: s.zoom, height: drawnHeight(s.shape?.height), yawSign: s.art?.yawSign ?? -1 });
   function applyCamera(c) {
     camera.position.set(...c.position);
     camera.fov = c.fov;
@@ -597,7 +598,7 @@ function makeView({ host, canvas, gpu, renderer, scene3, stage: stage0, ctx, opt
     const h = Number(shape?.height) > 0 ? Number(shape.height) : 1, w = Number(shape?.width) > 0 ? Number(shape.width) : h;
     if (sameJson(s.shape, { height: h, width: w })) return;
     s.shape = { height: h, width: w };
-    body.scale.setScalar(h);  // The game draws the whole model at Height. Width stays in the saved shape.
+    body.scale.setScalar(drawnHeight(h));  // The game draws the whole model at Height. Width stays in the saved shape.
     retarget(false);
   }
 

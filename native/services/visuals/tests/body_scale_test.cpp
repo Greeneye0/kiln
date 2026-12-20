@@ -167,6 +167,8 @@ void drawn() {
     const float big[3] = {1.25f, 1.25f, 1.25f};
     kbody::drawn_scale(big, kbody::Factors{0.8f, 1.f, 1.f}, out);
     check(body_and_hands_agree(out) && out[0] == 1.f, "the game's scale times the height");
+    kbody::drawn_scale(big, kbody::Factors{std::numeric_limits<float>::max(), 1.f, 1.f}, out);
+    check(std::equal(big, big + 3, out), "a height product that overflows leaves the transform intact");
     const float uneven[3] = {1.3f, 0.75f, 1.3f};
     kbody::drawn_scale(uneven, kbody::Factors{2.f, 0.5f, 1.f}, out);
     check(body_and_hands_agree(out) && out[1] == 2.6f,
@@ -224,6 +226,8 @@ void labels() {
     Ui ui = game;
     kbody::LabelMemos m;
     auto* p = reinterpret_cast<uint8_t*>(&ui);
+    kbody::scale_labels(reinterpret_cast<const uint8_t*>(&game), p, l, std::numeric_limits<float>::max());
+    check(std::memcmp(&ui, &game, sizeof ui) == 0, "overflow leaves all four label offsets intact");
     check(m.visit(1, p, l, 1.f, 1) == kbody::LabelDone::None && m.size() == 0, "factor 1 without a memo: nothing");
     check(m.visit(1, p, l, 1.5f, 1) == kbody::LabelDone::Wrote && ui.hb_local[1] == 3.f && ui.hb_world[1] == 0.375f &&
               ui.ip_local[1] == 1.5f && ui.pad0[0] == 42.f,
