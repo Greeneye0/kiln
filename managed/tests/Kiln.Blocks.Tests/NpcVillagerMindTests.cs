@@ -584,6 +584,47 @@ public sealed partial class VillagerMindRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void One_who_runs_away_when_his_mod_unloads_keeps_his_rules_until_he_has_stopped()
+    {
+        VillagerMind Coward() => Mind("tobin", new AIBlock { Flee = new FleeBlock { Below = 0.3 } });
+        var m = Here(Coward(), Him);
+        Fight(Him, VillagerCombatMode.Fighting);  // another mod's order: it stands when his own unloads
+        Steps(6);
+        Assert.Contains(_game.Calls, c => c.StartsWith("own+ 40", StringComparison.Ordinal));
+        _game.Flights.Add(Him);
+        _game.Calls.Clear();
+        _game.Dead.Add(m.Mod);
+        Steps(50);
+        Assert.Contains("clear 40", _game.Calls);
+        Assert.DoesNotContain("own- 40", _game.Calls);
+        _game.Flights.Clear();                    // the rule took him back to Idle
+        _game.Calls.Clear();
+        Steps(50);
+        Assert.Equal(["own- 40"], _game.Calls);
+
+        // the order ends, or he is gone, or the world: at once
+        foreach (var (end, call) in new (Action, string)[]
+                 {
+                     (() => _game.Fights.Remove(Him), "own- 40"), (() => _game.Life++, "own- 40 gone"), (() => _game.Session++, "own- 40 gone"),
+                 })
+        {
+            VillagerMinds.ResetForTests();
+            _game.Dead.Clear();
+            _game.Flights.Clear();
+            m = Here(Coward(), Him);
+            Fight(Him, VillagerCombatMode.Fighting);
+            Steps(6);
+            _game.Flights.Add(Him);
+            _game.Dead.Add(m.Mod);
+            Steps(3);
+            _game.Calls.Clear();
+            end();
+            Steps(1);
+            Assert.Equal([call], _game.Calls);
+        }
+    }
+
+    [Fact]
     public void An_order_holds_what_its_options_wrote_and_while_he_fights_its_own_parts()
     {
         const string arsenal = "EnemyArsenalReference.arsenal", health = "EnemyScaling.enemyLevelScaling.healthScaleFactor",
@@ -1280,6 +1321,8 @@ public sealed partial class VillagerMindRuntimeTests : IDisposable
             ? new VillagerWalks.Fight(f.Mode, f.Order!, f.Target, f, null, Ready) : null;
         public void Apply(VillagerMind m, EntityId e, IReadOnlyDictionary<string, string> values, bool features) =>
             Calls.Add($"apply {e.Value} {string.Join(",", values.Select(x => $"{x.Key}={x.Value}"))}" + (features ? $" +{m.Enable} -{m.Disable}" : ""));
+        public readonly HashSet<EntityId> Flights = [];
+        public bool Flees(EntityId e) => Flights.Contains(e);
         public void SetFaction(VillagerMind m, EntityId e, Faction? faction) => Calls.Add($"faction {e.Value} {faction?.ToString() ?? "-"}");
         public void PreferTarget(VillagerMind m, EntityId e, EntityId target, double seconds) =>
             Calls.Add($"target {e.Value} {target.Value} {seconds.ToString(System.Globalization.CultureInfo.InvariantCulture)}");

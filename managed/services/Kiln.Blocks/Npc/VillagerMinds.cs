@@ -17,7 +17,9 @@
 //                            (registered as that mod, so the ordering mod's own come first), answering only under the fight order the
 //                            mind has bound (its generation); an attack's cooldown counts from the last chosen attack that started
 // The mod unloads or reloads, the NPC is defined again without one, or he is gone: his layers go, the brain stops, the chooser goes with the
-// last picker. His villager worker, routine, talk, vendor, roster, place and save are never touched here.
+// last picker. One who is running away just then keeps his own attacks and rules until he has stopped: the rule among them that takes him
+// back to his post (NpcCompiler.AfterFlee) runs when he stops, and without it he would cower where he is until something hits him.
+// His villager worker, routine, talk, vendor, roster, place and save are never touched here.
 using System.Diagnostics;
 
 namespace Kiln;
@@ -109,6 +111,8 @@ internal interface IVillagerMindGame
     void Clear(VillagerMind m, EntityId e);
     /// <summary>His own attacks and rules on his order's arsenal from now on, while <paramref name="current"/> holds (VillagerArsenals.Bind).</summary>
     void AddOwn(VillagerMind m, EntityId e, Func<bool> current);
+    /// <summary>He runs away now, or waits where he stopped (EnemyState.Flee, WaitAfterFlee).</summary>
+    bool Flees(EntityId e);
     /// <summary>His order's arsenal without them (in the same world), then they go (VillagerArsenals.Unbind).</summary>
     void DropOwn(VillagerMind m, EntityId e, bool sameWorld);
     void StartBrain(VillagerMind m, EntityId e, Func<bool> current, Func<bool> sameBody);
@@ -165,6 +169,7 @@ internal static partial class VillagerMinds
     private static readonly object Gate = new();
     private static readonly Dictionary<(string Mod, string Key), Live> Minds = new();
     private static readonly List<Live> Retired = [];
+    private static readonly List<Live> Leaving = [];  // gone, but their villager still runs away on their rules (tick thread)
     private static readonly HashSet<ModContext> Watched = [];
     private static IDisposable? _tick;
     // the attack choosers: one per mod whose picker code a mind runs (KilnKey: a picker of no mod's)
@@ -239,6 +244,11 @@ internal static partial class VillagerMinds
         }
         if (retired.Count > 0) Chooser();
         foreach (var l in retired) Guard(l, "drop", () => Undo(l));
+        foreach (var l in Leaving.Where(l => !RunsAway(l)).ToList())
+        {
+            Leaving.Remove(l);
+            Guard(l, "drop", () => Game.DropOwn(l.Mind, l.Villager, SameBody(l, l.Villager)));
+        }
         var now = Game.NowMs;
         foreach (var l in minds) Guard(l, "run", () => Step(l, step, now));
     }
@@ -410,10 +420,16 @@ internal static partial class VillagerMinds
         if (l.Tracked) Game.Untrack(l.Mind, v, l.Session == Game.Session);
         if (l.Driven) Game.StopBrain(l.Mind, v);
         EndCivilian(l);
-        if (l.Owned) Game.DropOwn(l.Mind, v, SameBody(l, v));  // his order's arsenal without them first, then they go
+        if (l.Owned && RunsAway(l))
+            Leaving.Add(new Live { Mind = l.Mind, Villager = v, Session = l.Session, Incarnation = l.Incarnation, Owned = true });
+        else if (l.Owned) Game.DropOwn(l.Mind, v, SameBody(l, v));  // his order's arsenal without them first, then they go
         if (SameBody(l, v) && (l.Applied || l.Tracked)) Game.Clear(l.Mind, v);
         Reset(l);
     }
+
+    // In a fight whose order still stands (another mod's, when his own has unloaded).
+    private static bool RunsAway(Live l) =>
+        SameBody(l, l.Villager) && Game.Fight(l.Villager) is { Mode: VillagerCombatMode.Fighting } && Game.Flees(l.Villager);
 
     private static void ResetPick(Live l)
     {
@@ -439,13 +455,14 @@ internal static partial class VillagerMinds
     {
         lock (Gate)
         {
-            foreach (var l in Retired.Concat(Minds.Values))
+            foreach (var l in Retired.Concat(Leaving).Concat(Minds.Values))
             {
                 if (l.Tracked) Game.Untrack(l.Mind, l.Villager, false);
                 if (l.Owned) Game.DropOwn(l.Mind, l.Villager, false);
                 Reset(l);
             }
             Retired.Clear();
+            Leaving.Clear();
         }
     }
 
@@ -560,6 +577,7 @@ internal static partial class VillagerMinds
         {
             Minds.Clear();
             Retired.Clear();
+            Leaving.Clear();
             Watched.Clear();
             choosers = [.. Choosers.Values];
             Choosers.Clear();
@@ -613,6 +631,12 @@ internal sealed partial class GameVillagerMinds : IVillagerMindGame
         if (!features) return;
         if (m.Disable != EnemyFeatures.None) c.Features.Disable(m.Disable);
         if (m.Enable != EnemyFeatures.None) c.Features.Enable(m.Enable);
+    }
+
+    public bool Flees(EntityId e)
+    {
+        try { return Creatures.Of(e).Inspect() is { State: EnemyState.Flee or EnemyState.WaitAfterFlee }; }
+        catch (Exception x) when (x is InvalidOperationException or NotSupportedException or KeyNotFoundException or KilnUnavailableException) { return false; }
     }
 
     public void SetFaction(VillagerMind m, EntityId e, Faction? faction)
