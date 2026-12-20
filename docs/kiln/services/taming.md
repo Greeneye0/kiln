@@ -231,11 +231,27 @@ Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and
 | Call or event | What it is |
 |---|---|
 | `NativeTaming.Read(creature)` | the animal's taming now: tameable, progress, required steps, phase (wild, pursuing, eating, tamed, dead), its bait and favourite bait template, sensor range, eat time |
-| `NativeTaming.PlaceBait(creature)` | places its own favourite bait on the ground in front of it (or at the mod's spot within its sensor range), refuses every player its pickup, and answers the bait only once the animal's own sensor has chosen that exact entity; any other ending takes the bait back and answers none, with a reason word in the mod's log (`NotSensed`, `OtherBait`, `CreatureGone`, `OutOfRange`, ...). The game's sensor asks for the bait template, not how it was made ([docs/re/taming.md](../../re/taming.md) 11). **Refused until a server lab proves it** (`taming.native_bait` off, policy; KILNX002): it throws and spawns nothing. A lab server with `kiln/control/taming-bait.lab` runs it for the proof only |
+| `NativeTaming.PlaceBait(creature, at, distance)` | **Held in production** (`taming.native_bait` off by policy, KILNX002). Throws and spawns nothing. The dedicated lab driver tests whether the requested animal chooses that exact favourite bait. |
 | `NativeTaming.PetStep(creature)` / `PetStep(creature, by)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), and the game counts the step 3.75 s later, consuming the bait (refused unless it eats its bait and needs steps). Lab-proven with a bot player (round 2). With `by`, the step is that player's: `by` is a player in game now (one who is not, who left or never joined, is refused `OwnerOffline` and nothing is played), named as they are in game, also where `taming.native_observe` is off. `PetStep(creature, by)` is a normal API (owner 11-27); `PetStep(creature)`, nobody named, stays **experimental (KILNX002)** until a real client shows the pet animation |
 | `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait eaten with or without a step |
 | `NativeTaming.Hook(creature, hook)` | a mod's hook on the game's own taming of its creatures: their steps, baits and tame, and what becomes of the tamed animal (below) |
 | `NativeStep` in a definition | Kiln's attempt waits for the game's own count, so a mod chooses native, Kiln steps, or both |
+
+**Placement under test.** An explicit `at` is used exactly, ignoring `distance`. Otherwise Kiln probes the ground
+`distance` metres ahead (default 2.5) and places the bait 5 cm above the hit. Both paths use the animal's current
+favourite and three-dimensional sensor range. The dog has 8.5 m and the goat has 10 m on build 27410843. The 8 m
+item placement setting belongs to player use. The game checks line of sight and, beyond a short distance, the
+animal's facing. It can choose a nearer eligible bait. See [the sensor trace](../../re/taming.md#11-placing-a-bait-the-game-senses-v1-bait-server-27410843-static).
+
+Kiln charges nothing. Mods decide cost and ordinary pickup remains available to every player. Only the requested
+live animal naming this live bait completes the task with its id. Pursuit, eating and a taming step each require
+separate evidence. Kiln observes a pending placement for 15 seconds of simulation. Failure returns none and logs
+a reason such as `NotSensed`, `OtherBait`, `BaitGone` or `OutOfRange`. Cleanup removes only Kiln's own unclaimed,
+pending transient spawn. Pickup, another animal's claim, a successful placement and reused entity ids are left alone.
+
+Activation requires independent review and server proof, including ordinary pickup and a restart on the same saved
+world. Record the live untracked bait during successful writes. After restart verify the world id, revision, new
+process start, loaded area and absence of bait. An empty scan after mod reload alone cannot establish this.
 
 What is tameable is registry data, the creatures registry's `tameable` (read only), `tamingSteps` (live: every animal of
 the entry, at once) and `favoriteBait` (read only) fields ([registries/creatures.md](../modding/registries/creatures.md),

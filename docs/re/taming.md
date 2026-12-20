@@ -535,18 +535,32 @@ program lists of `sigdb/programs/server/8fbc801b….json` and `tools/kfc` over t
 - **Kiln's component reads miss it.** `World.Has`, `World.Find` and `GetComponent` read the entity components (`+0x88`,
   sigdb `world/registry.components`), never the template's (`+0x30`, `world/registry.templates`): their "no FoodBait" is
   the wrong map (section 6, corrected).
-- **Any spawned bait is a free bait item.** `RuntimePickupItem`, `DestroyOnLoot` and the interaction offer are the
-  template's (the pickup programs `loot_pickup_item`, `pickup_item_setup` and `loot_pickup_in_range` read
-  `RuntimePickupItem`), so whoever picks up a bait Kiln spawned gets one.
+- **Ordinary pickup remains available.** The template supplies `RuntimePickupItem`, `DestroyOnLoot` and the interaction
+  offer. The pickup programs `loot_pickup_item`, `pickup_item_setup` and `loot_pickup_in_range` read
+  `RuntimePickupItem`. Kiln adds no special pickup restriction or inventory charge. Mods decide cost.
 
-What `NativeTaming.PlaceBait` does since v1-bait, on that reading: it spawns the favourite template (transient) on the
-ground in front of the animal (or at the mod's spot within its range), refuses every player its pickup
-(`Gameplay.ProtectObject`: Loot, Interact, and Break where the building hooks are in), and answers with the bait only
-once `DynamicWildlife.foodBaitEntityId` names that entity; any other ending takes the bait back and answers none.
-`taming.native_bait` stays off (policy); a lab server with `kiln/control/taming-bait.lab` runs the same code.
+The held `NativeTaming.PlaceBait` reads the animal's current favourite and sensor range, including per-animal
+overrides. Section 2 lists 8.5 m for this dog and 10 m for the goat. The player item's 8 m placement setting does
+not limit the creature sensor. An explicit spot ignores the distance argument. The default probe starts 1.5 m
+above the height ahead and places the bait 0.05 m above the ground. Both paths use the full 3D range.
 
-**[open, lab]**: that a calm dog chooses, pursues and eats a bait Kiln placed on this build, beside the controls (a
-thrown bait, the old spawn at the dog's height, the same template on the ground with no pickup refusal, a wrong
-favourite): `dev33/out/v1-bait/scripts/bait_lab.py`. Also open: whether the raycast's line of sight reaches a bait
-0.05 m over the ground from the animal's height; the angle check's width; whether the object protection's Loot covers
-every way a bait is picked up (the lab's pickup check).
+The spawn is transient and untracked. Kiln captures the server session and both entity generations before
+publishing the spawn event. The task observes `foodBaitEntityId` for 15 seconds of simulation and returns the
+id only for this animal and this live bait. The timeout ends pending observation. It never takes a selected
+bait back, touches a replacement or undoes a pickup. A pending failure checks other live animals for a claim
+before removal. The game's ordinary thrown bait and step handling are unchanged.
+
+**Open server proof.** Production remains unavailable by policy with KILNX002. Only the dedicated lab driver
+with `labbot.join` and `kiln/control/taming-bait.lab` exercises the implementation. Use
+`dev33/out/v1-bait/scripts/bait_lab.py` with a disposable world on the exact server build. Compare ordinary
+player use, the dog-height template spawn and the grounded template. Record the old result either way.
+For the wrong favourite require a simulated, calm, nearby dog throughout and follow with a favourite on that
+same dog. Show the exact selected entity, pursuit, eating, advancing timer, natural completion and no step
+on an independent placement. Only then run a separate placement with `PetStep`. Show ordinary non-admin
+pickup, pending unload and a refused out-of-range call. The angle width and actual sight to this ground spot
+remain open. The earlier negative trial does not isolate a cause.
+
+For persistence, witness a live untracked bait across two successful world writes. Keep the world id, revision,
+process start and bait location from `save.json`. Restart the same server world, verify a later process start and
+at least that revision, load the previous spot and check for residue with `--phases residue --witness <save.json>`.
+A reload alone, an unloaded area, a failed scan or a fresh world cannot prove cleanup.
