@@ -7,6 +7,7 @@ The rider boards a stock Sit seat, gets off voluntarily, boards again and is thr
 each exit must leave it standing on the ground with its health unchanged and the seat closed."""
 import argparse
 import os
+import time
 
 from labbot import Lab, LabBotError
 from verify_ride_inputs import fixture_bot, near, report, wait_for
@@ -35,6 +36,23 @@ def board(lab, bot, target, count):
     assert attempt["initial"] == "Boarding" and attempt["status"] == "Active", active
     assert active["attachmentInstalled"] and active["held"] != "None", active
     return attempt
+
+
+def dismount(lab, bot, session):
+    """Ask to get off until Kiln accepts. A voluntary exit first needs checked ground beside the rider; until the look
+    ahead finds it the rider stays seated and asks again (docs/re/rider-recovery.md), as a player pressing the key
+    again would."""
+    tries = []
+    end = time.monotonic() + 20
+    while True:
+        reply = lab.call("seat_end", id=bot.id, session=session)
+        tries.append(reply["reason"])
+        if reply["status"] in ("Exiting", "Ended") or reply["reason"] == "Voluntary":
+            return reply, tries
+        assert reply["status"] == "Active", reply
+        if time.monotonic() >= end:
+            raise AssertionError(f"voluntary exit never accepted after {len(tries)} asks: {reply}")
+        time.sleep(0.25)
 
 
 def closed(lab, bot, session, reason):
@@ -74,8 +92,8 @@ def main():
 
             # 1. Board, then get off voluntarily: the look ahead finds ground beside the mount.
             ride = board(lab, rider, target, 1)
-            ended = lab.call("seat_end", id=rider.id, session=ride["id"])
-            report("voluntary end", result=ended)
+            ended, tries = dismount(lab, rider, ride["id"])
+            report("voluntary end", result=ended, asks=len(tries), refusals=sorted(set(tries[:-1])))
             state, row = closed(lab, rider, ride["id"], "voluntary")
             after = standing(rider)
             report("voluntary exit", attempt=row, motion=after)
