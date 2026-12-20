@@ -421,6 +421,7 @@ public sealed class RoutineTravelTests : IDisposable
         }));
         var again = Assert.Single(replay);
         Assert.Equal((first.Id, true, 0ul), (again.Id, again.Replay, again.Invocation));
+        RoutineTravelDriver.Clock = () => null;  // a finished replay needs no new minutes to settle
         Step();
         Assert.Empty(restored.Jobs);
         Assert.Empty(_settles);  // the task it settled was the earlier session's
@@ -610,6 +611,30 @@ public sealed class RoutineTravelTests : IDisposable
         Step();
         Assert.Equal(job.Id, Assert.Single(replay).Id);
         Assert.Empty(_book.Jobs);
+    }
+
+    [Fact]
+    public void A_detached_effect_holds_its_seat_across_redefinition_until_it_completes()
+    {
+        Assign(Mills(), 1, 2);
+        var pending = new TaskCompletionSource<RoutineJobOutcome>();
+        var station = new RoutineStation { Spots = [SpotA], Work = _ => pending.Task };
+        RoutineTravelDriver.Define(_mod, "mill", station);
+        Step();
+        _tasks[1] = (11, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        Step(30);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Working, RoutineTaskState.Suspended));
+        _book.Find(1)!.ManualSuspended = true;
+        RoutineTravelDriver.Define(_mod, "mill", station);
+        _places.Clear();
+        Step();
+        Assert.Contains((2u, "mill", (WorldPosition?)null, RoutineNative.WhyStationBusy), _places);
+        Assert.DoesNotContain(_places, x => x.At != null);
+        pending.SetResult(RoutineJobOutcome.Done);
+        Step();
+        Assert.Empty(_book.Jobs);
+        Assert.Contains((2u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), _places);
     }
 
     [Fact]

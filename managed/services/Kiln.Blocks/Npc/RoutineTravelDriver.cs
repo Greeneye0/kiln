@@ -27,7 +27,7 @@ internal static unsafe class RoutineTravelDriver
     internal static Func<(double Minute, uint Counter)?> Clock = GameClock;
     /// <summary>The villager's current task as kiln.routines has it: its invocation and state; null when it has none.</summary>
     internal static Func<uint, (ulong Invocation, RoutineTaskState State)?> TaskOf = NativeTask;
-    internal static Func<EntityId, EntityRef> Capture = EntityRef.Of;
+    internal static Func<EntityId, EntityRef> Capture = CaptureEntity;
     internal static Func<EntityId, WorldPosition?> PositionOf = e => World.TryGetPosition(e, out var p) ? p : null;
     /// <summary>How many of an item an inventory holds, and how many of its slots of a category are empty; null unreadable.</summary>
     internal static Func<EntityId, ItemId, int?> StockOf = CountStock;
@@ -96,7 +96,7 @@ internal static unsafe class RoutineTravelDriver
     private static readonly Dictionary<(string Mod, string Name), Station> Stations = new();
     private static readonly Dictionary<uint, Worker> Workers = new();
     private static readonly List<Hold> Holds = [];
-    private static readonly List<Job> Effects = [];  // effects under way that no worker holds (released, or a replay)
+    private static readonly List<Job> Effects = [];  // includes detached effects and replays
     private static readonly HashSet<Guid> Live = [];  // jobs of this session whose effect began
     private static readonly Dictionary<uint, ulong> Last = new();  // high water per worker, scoped to this world
     private static readonly Dictionary<uint, (Station Station, long Order)> Since = new();  // when each villager began to want his station
@@ -231,6 +231,10 @@ internal static unsafe class RoutineTravelDriver
             if (passed < 0) passed += RoutinePlan.MinutesPerDay;  // past midnight
         }
         _clock = clock;
+        // A completed async take has already changed the inventory. Retire its hold before seating other workers.
+        // Even if the clock is unavailable, replay and detached effects must leave the saved book on completion.
+        foreach (var j in Effects.ToList())
+            if (j.Effect is { IsCompleted: true } && Effects.Remove(j)) Finish(j);
         foreach (var f in Follows.Values.ToList()) Track(f, plans);
         if (clock is { } now)
         {
@@ -492,8 +496,6 @@ internal static unsafe class RoutineTravelDriver
             // A synchronous take is already reflected in the next read. Release its hold before another worker checks.
             if (j.Effect is { IsCompleted: true } && Effects.Remove(j)) Finish(j);
         }
-        foreach (var j in Effects.ToList())
-            if (j.Effect is { IsCompleted: true } && Effects.Remove(j)) Finish(j);
     }
 
     private static void Begin(Job j, RoutineBook book, bool replay)
@@ -739,7 +741,7 @@ internal static unsafe class RoutineTravelDriver
         Settle = NativeSettle;
         Clock = GameClock;
         TaskOf = NativeTask;
-        Capture = EntityRef.Of;
+        Capture = CaptureEntity;
         PositionOf = e => World.TryGetPosition(e, out var p) ? p : null;
         StockOf = CountStock;
         FreeOf = (e, category) => Inventory(e)?.FreeSlots(category);
@@ -788,6 +790,12 @@ internal static unsafe class RoutineTravelDriver
 
     private static (ulong, RoutineTaskState)? NativeTask(uint npcId) =>
         Routines.InspectId(npcId) is { } s ? (s.Invocation, s.TaskState) : null;
+
+    private static EntityRef CaptureEntity(EntityId e)
+    {
+        try { return EntityRef.Of(e); }
+        catch (KilnUnavailableException) { return EntityRef.None; }
+    }
 
     private static int? CountStock(EntityId e, ItemId item)
     {

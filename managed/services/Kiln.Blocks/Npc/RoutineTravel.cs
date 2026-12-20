@@ -38,10 +38,10 @@ public static unsafe partial class Routines
 
     /// <summary>Sets the place <paramref name="name"/> of <paramref name="npc"/> to follow an entity: a player, a creature,
     /// another villager. Since 1.0.</summary>
-    /// <remarks>Kiln reads where <paramref name="target"/> is every step and moves the place when it has moved more than
-    /// half the smallest radius of the windows of the villager's plan that name the place (or before it is first used).
-    /// While the target is not in the world the place says <c>TargetGone</c>: a task that needs it is refused with that
-    /// reason, and a walk to it stops where it is; the place follows the target again when it is back.</remarks>
+    /// <remarks>Kiln captures an <see cref="EntityRef"/> and checks the target each step. At a distance, horizontal
+    /// movement up to half the smallest applicable radius is batched. Near arrival or when height changes, the point
+    /// updates immediately. A missing target or changed spawn stamp gives <c>TargetGone</c>. Set the place again for
+    /// a new spawn. A source without a serial can establish existence only.</remarks>
     /// <param name="npc">The villager.</param>
     /// <param name="name">The place's name, a local name.</param>
     /// <param name="target">The entity the place follows.</param>
@@ -109,11 +109,10 @@ public static unsafe partial class Routines
     /// (a manual command, a teleport, leaving the spot, the window's end, the world stopping, a crash) has no effect: its
     /// reservations go to his next job. A reservation holds nothing in the game: it only keeps two jobs from counting the
     /// same items or slots, and a player can still take them; the effect finds out (<see cref="RoutineJobOutcome.NoIngredients"/>).</para>
-    /// <para>The effect runs once per job. Saved worlds keep a job whose effect had begun and not ended: after a restart
-    /// (or when the mod defines the station again after a reload) Kiln calls <see cref="RoutineStation.Work"/> again with
-    /// the same <see cref="RoutineJob.Id"/> and <see cref="RoutineJob.Replay"/> set. Make the effect with that id
-    /// (<c>ItemCosts.Take(selection, count, job.Id)</c> gives the same receipt and never takes twice), or check
-    /// <see cref="RoutineJob.Replay"/> for an effect that cannot be asked twice.</para>
+    /// <para>On recovery Kiln calls <see cref="RoutineStation.Work"/> again for unfinished jobs in the restored save
+    /// with the same <see cref="RoutineJob.Id"/> and <see cref="RoutineJob.Replay"/> set. Make the effect idempotent.
+    /// <c>ItemCosts.Take(selection, count, job.Id)</c> deduplicates the same cost. Other mutations need their own durable
+    /// receipt. A failed outcome does not undo inventory or external changes the callback already made.</para>
     /// <para>The station's pace, cost and yield are the mod's: Kiln adds none.</para>
     /// </remarks>
     /// <exception cref="ArgumentException">Not a local name, no spot, a spot a villager cannot walk to, or a need or room of
