@@ -3,7 +3,7 @@
 //! operation independently. Never infer support from a profile or mod package.
 use super::{LOCAL_API, LOCAL_PIN, Target, qualified_runtime_api};
 use crate::bundle::RuntimeManifest;
-use crate::install::InstallReceipt;
+use crate::install::{InstallReceipt, without_build};
 use crate::manifest::RunSide;
 use crate::paths::DataDirs;
 use crate::semver::SemVersion;
@@ -88,11 +88,11 @@ impl Target {
         if receipt.runtime.version != manifest.version || !Self::supported(manifest) { return None; }
         // The product can advance ahead of the API, but must agree with the runtime in the receipt.
         let product = SemVersion::try_parse(&manifest.kiln)?;
-        if product.to_string() != manifest.kiln || receipt.runtime.version.split('+').next()? != manifest.kiln { return None; }
-        let core = ["kiln/kiln-core.dll", "kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll", MARKER];
-        let services: &[&str] = if api.starts_with("1.") {
+        if product.to_string() != manifest.kiln || without_build(&receipt.runtime.version) != manifest.kiln ||
+            product.major != SemVersion::try_parse(api)?.major { return None; }
+        let core = [crate::install::CORE, "kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll", MARKER];
+        let services: &[&str] = if product.major == 1 {
             // Both service assemblies ship in 1.x core.
-            if product.major != 1 { return None; }
             &["kiln/host/Kiln.Blocks.dll", "kiln/host/Kiln.Hooks.dll"]
         } else { &[] };
         for name in core.into_iter().chain(services.iter().copied()) {
@@ -112,6 +112,11 @@ impl Target {
                 let bytes = std::fs::read(&path).ok()?;
                 if crate::hash::sha256_hex(&bytes) != file.sha256 || !valid_marker(&bytes) { return None; }
             } else if crate::hash::sha256_file(&path).ok()?.0 != file.sha256 { return None; }
+        }
+        // Use the same core version as Runtime. A matching receipt and bundle cannot override
+        // a different version in the installed core. Its hash was checked above.
+        if product.major == 1 && without_build(&crate::install::core_version(game, Some(receipt), &[])?) != manifest.kiln {
+            return None;
         }
         Some(Self { api: api.into(), format: 1, binding: 1 })
     }
@@ -143,7 +148,7 @@ mod tests {
             steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
         };
         fs::write(stage.join(bundle::MANIFEST), json!({
-            "format":1, "kiln":crate::VERSION, "abi":1, "api":LOCAL_API, "dotnet":"10.0.14",
+            "format":1, "kiln":"0.2.0-dev.33.7", "abi":1, "api":LOCAL_API, "dotnet":"10.0.14",
             "components":{"core":{"sides":["server","client"],"default":true}},
             "config":["kiln/kiln.json"]
         }).to_string()).unwrap();
@@ -259,6 +264,13 @@ mod tests {
         }
         manifest.api = Some("0.2.69".into());
         assert_eq!(Target::matching_files(game, &receipt, &manifest).unwrap().api, "0.2.69");
+        // A newer product cannot qualify through the old four-file path by declaring a 0.x API.
+        for product in ["1.0.0", "2.0.0"] {
+            manifest.kiln = product.into();
+            manifest.version = format!("{product}+fixture");
+            receipt.runtime.version.clone_from(&manifest.version);
+            assert!(Target::matching_files(game, &receipt, &manifest).is_none(), "{product} with a 0.x API");
+        }
         // Kiln 1.x ships both services in core. The marker and pins alone cannot attest
         // to the files that will actually implement the legacy service references.
         manifest.kiln = "1.4.2".into();
@@ -314,7 +326,7 @@ mod tests {
         let harvester_raw = include_str!("../../../../schema/fixtures/libraries/game-functions/harvester.json");
         let market_raw = include_str!("../../../../mods/samples/Community/Local/Market/kiln.mod.json");
 
-        let setup = |api: &str, kiln: &str, market_raw: &str, orchard_raw: &str| {
+        let setup = |api: &str, kiln: &str, core: &str, market_raw: &str, orchard_raw: &str| {
             let temp = TempDir::new(&std::env::temp_dir(), "kiln-gf-installed").unwrap();
             let root = temp.path();
             let stage = root.join("stage");
@@ -337,10 +349,11 @@ mod tests {
             let proxy = crate::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"],
                 b"KilnProxy/2 0.2.0-dev+libraries\0");
             fs::write(stage.join("core/dinput8.dll"), proxy).unwrap();
-            for name in ["kiln/kiln-core.dll", "kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll",
+            for name in ["kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll",
                          "kiln/host/Kiln.Blocks.dll", "kiln/host/Kiln.Hooks.dll"] {
                 fs::write(stage.join("core").join(name), name).unwrap();
             }
+            fs::write(stage.join("core").join(install::CORE), format!("{}{core}\0", crate::pe::CORE_MARKER)).unwrap();
             fs::write(stage.join("core").join(MARKER), include_bytes!("../../../../managed/Kiln.Host/Kiln.Libraries.json")).unwrap();
             fs::write(stage.join("core/kiln/kiln.json"), r#"{"mods":{"community_libraries":true}}"#).unwrap();
             let zip = bundle::create(&stage, &root.join("out"), &bundle::CreateOptions {
@@ -374,7 +387,7 @@ mod tests {
         };
 
         // 0.2.64 installed runtime admits both 0.2.63 (market) and 0.2.64 gameFunction (orchard, harvester) with clean Doctor.
-        let (_t64, dirs64, game64, server64, profile64) = setup("0.2.64", crate::VERSION, market_raw, orchard_raw);
+        let (_t64, dirs64, game64, server64, profile64) = setup("0.2.64", "0.2.0-dev.33.8", "0.2.0-dev.33.8", market_raw, orchard_raw);
         assert_eq!(Target::installed(&dirs64, &game64, RunSide::Server).unwrap().api, "0.2.64");
         let settings = game64.join("kiln/kiln.json");
         fs::write(&settings, r#"{"mods":{"community_libraries":false}}"#).unwrap();
@@ -396,7 +409,7 @@ mod tests {
 
         // 0.2.63 installed runtime still admits 0.2.63 (market), refuses 0.2.64 gameFunction in preview,
         // and Doctor reports community-libraries reason="api" naming only the 0.2.64 mods.
-        let (_t63, dirs63, game63, server63, profile63) = setup("0.2.63", crate::VERSION, market_raw, orchard_raw);
+        let (_t63, dirs63, game63, server63, profile63) = setup("0.2.63", "0.2.0-dev.33.7", "0.2.0-dev.33.7", market_raw, orchard_raw);
         assert_eq!(Target::installed(&dirs63, &game63, RunSide::Server).unwrap().api, "0.2.63");
         let preview63 = crate::profile::resolve_preview_in(&dirs63, &profile63, RunSide::Server, Some(&game63)).unwrap().kiln;
         assert_eq!(preview63.order, ["market"]);
@@ -408,11 +421,17 @@ mod tests {
         assert_eq!(finding63.args["reason"], "api");
         assert_eq!(finding63.args["mods"], "harvester, orchard");
 
+        // The receipt, bundle and all six hashes can agree while the actual core reports a different product.
+        let (_mixed, dirs, game, _server, profile) = setup("1.0.0", "1.4.2", "1.4.1", market_raw, orchard_raw);
+        let preview = crate::profile::resolve_preview_in(&dirs, &profile, RunSide::Server, Some(&game)).unwrap();
+        assert!(preview.kiln.order.is_empty(), "{:?}", preview.kiln.order);
+        assert_eq!(Target::installation(&dirs, &game, RunSide::Server), Err(InstallIssue::Files));
+
         // A verified library preview must check the core dependency against the product
         // that supplies this API, even when the launcher has a different version.
         let market = market_raw.replacen('{', r#"{"dependencies":{"kiln":"=1.4.2"},"#, 1);
         let orchard = orchard_raw.replacen('{', r#"{"dependencies":{"kiln":"^0.2"},"#, 1);
-        let (_t, dirs, game, _server, profile) = setup("1.0.0", "1.4.2", &market, &orchard);
+        let (_t, dirs, game, _server, profile) = setup("1.0.0", "1.4.2", "1.4.2", &market, &orchard);
         let preview = crate::profile::resolve_preview_in(&dirs, &profile, RunSide::Server, Some(&game)).unwrap().kiln;
         assert_eq!(preview.order, ["market"], "{:?}", preview.rejected);
         assert!(preview.rejected.iter().any(|r| r.id == "orchard" && r.reason.contains("needs Kiln ^0.2; this is Kiln 1.4.2")));
@@ -445,7 +464,7 @@ mod tests {
             steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
         };
         fs::write(stage.join(bundle::MANIFEST), json!({
-            "format":1, "kiln":crate::VERSION, "abi":1, "api":LOCAL_API, "dotnet":"10.0.14",
+            "format":1, "kiln":"0.2.0-dev.33.7", "abi":1, "api":LOCAL_API, "dotnet":"10.0.14",
             "components":{"core":{"sides":["server","client"],"default":true}},
             "config":["kiln/kiln.json"]
         }).to_string()).unwrap();
