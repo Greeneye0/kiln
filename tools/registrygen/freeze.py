@@ -1051,6 +1051,10 @@ def integrity_errors(lock, model=None):
     regs = lock.get("registries")
     if not isinstance(regs, dict):
         return ["ids.lock.json: registries is an object"]
+    # Format 1 takes stability and declared contracts from schemas alone. A mixed lock
+    # could otherwise shadow those records during a comparison or conversion.
+    if not v2 and "declared" in lock:
+        errs.append("ids.lock.json: the declared section requires format 2")
     seen = {}
     for part in ("registries", "retiredRegistries"):
         block = lock.get(part, {})
@@ -1069,6 +1073,8 @@ def integrity_errors(lock, model=None):
         reg = model.registries.get(name) if model else None
         errs += _entry_integrity(name, lr, True, reg, v2=v2)
         if not v2:
+            if isinstance(lr, dict) and any(k in lr for k in REGISTRY_ORDER):
+                errs.append(f"{name}: stability, frozen, contract and actions require format 2")
             if isinstance(lr, dict) and reg and lr.get("version") == reg.version and \
                     lr.get("kind", "definitions") != reg.doc.get("kind", "definitions"):
                 errs.append(f"{name}: registry kind must agree with the schema")

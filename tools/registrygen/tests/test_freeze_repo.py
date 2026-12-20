@@ -253,16 +253,20 @@ class RepoFreeze(unittest.TestCase):
         frozen = fz.baseline_from_dir(self.c.root)
         self.assertEqual(fz.baseline_errors(rg.load(self.c.root), self.c.lock(), frozen), [])
 
-    def test_a_partial_legacy_export_cannot_hide_a_declared_registry(self):
-        # Format 1 did not mention the declared schemas. Simulate an incomplete export even after conversion.
-        lock = self.c.lock()
-        lock["format"] = 1
-        lock.pop("declared", None)
-        self.c.lock_path.write_text(json.dumps(lock), encoding="utf-8")
-        self.c.declared()["kiln:playerRules"].unlink()
-        base = fz.baseline_from_dir(self.c.root)
-        errors = fz.baseline_errors(self.model, self.lock1, base)
-        self.assertTrue(any("kiln:playerRules" in e and "baseline" in e for e in errors), errors)
+    def test_a_partial_export_cannot_hide_a_declared_registry(self):
+        path = self.c.declared()["kiln:playerRules"]
+        if self.lock1["format"] == 1:
+            # The legacy lock does not name declarations. Only the comparison can detect the missing file.
+            original = path.read_bytes()
+            path.unlink()
+            base = fz.baseline_from_dir(self.c.root)
+            errors = fz.baseline_errors(self.model, self.lock1, base)
+            self.assertTrue(any("kiln:playerRules" in e and "baseline" in e for e in errors), errors)
+            path.write_bytes(original)
+        self.upgraded()
+        path.unlink()
+        with self.assertRaisesRegex(rg.LockError, "declared schemas disagree"):
+            fz.baseline_from_dir(self.c.root)
 
     def test_a_rewritten_lock_does_not_get_round_the_baseline(self):
         base = fz.baseline_from_dir(REPO)

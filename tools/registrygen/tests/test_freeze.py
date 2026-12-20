@@ -894,6 +894,21 @@ class Integrity(Base):
 # ---------------------------------------------------------------- the published baseline
 
 class Baseline(Base):
+    def test_format_2_records_cannot_override_format_1_schemas(self):
+        t, _ = self.published(schema=stable(MINI, "0.1.0"))
+        original = t.lock()
+        for part in ("declared", "stability"):
+            with self.subTest(part=part):
+                mixed = copy.deepcopy(original)
+                if part == "declared":
+                    mixed["declared"] = {"kiln:demo": {"fields": {}}}
+                else:
+                    mixed["registries"]["things"]["stability"] = "experimental"
+                t.put_lock(mixed)
+                with self.assertRaises(rg.LockError):
+                    rg._freeze().baseline_from_dir(t.root)
+                self.assertTrue(t.refusals())
+
     def test_an_incomplete_legacy_schema_is_no_baseline(self):
         _, root = self.published()
         path = root / rg.SCHEMA_DIR / "things.json"
