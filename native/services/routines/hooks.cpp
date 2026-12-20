@@ -289,6 +289,16 @@ Engine::WorkerAction Engine::on_worker_before(void* ctx) {
 
 void Engine::on_worker_after(void* ctx, bool owned) {
     if (!owned) return;
+    // The walker can clear its target after SleepCheck. Record that before the next Pre can judge proximity.
+    if (deciding(t_auth, ctx)) {
+        auto& rt = *t_auth.slot->runtime;
+        if (rt.state == TaskState::Started && travels(rt.task) && rt.walking && state_of(ctx) == native::Roam && target_dropped(ctx)) {
+            rt.walk = static_cast<uint8_t>(Walk::Dropped);
+            rt.walking = false;
+            rt.stop_walk = true;
+            stats.walks_dropped.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
     if (t_auth.keep) keep_home(ctx, false);  // defensive: any other home write in the worker
     t_auth = Auth{};
 }
@@ -452,6 +462,7 @@ Engine::SetStateFrame Engine::on_set_state_before(void* ctx, uint8_t& state) {
     // since 0.2.0-dev.32.3: a Reset the worker takes (SetState(Start) inside ProcessCommands) writes the command's home
     if (t_in_command && state == native::Start && t_auth.slot && t_auth.ctx == ctx) t_auth.reset = true;
     const Auth a = t_auth;
+    if (t_in_command && a.ctx == ctx && a.slot && a.slot->tail && a.slot->keep) a.slot->keep->stop_walk = false;
     // Only GoTo can be the Follow intent still in flight at Resume. A Reset is a new home order.
     if (t_in_command && deciding(a, ctx) && a.slot->resumed && state == native::Roam && !a.slot->hold)
         stats.dropped_intents.fetch_add(1, std::memory_order_relaxed);
@@ -461,6 +472,7 @@ Engine::SetStateFrame Engine::on_set_state_before(void* ctx, uint8_t& state) {
         // the new state's enter. From here on in this step the game decides; Post makes the suspension the assignment's.
         Runtime& rt = *a.slot->runtime;
         rt.stop_walk = false;
+        rt.walking = false;
         rt.manual = true;
         stats.manual.fetch_add(1, std::memory_order_relaxed);
         if (running(rt)) rt.push(TaskState::Suspended, Reason::ManualSuspended);
@@ -556,6 +568,18 @@ bool Engine::on_finish_state(void* ctx, uint8_t condition) {
 bool Engine::on_sleep_check(void* ctx) {
     stats.sleep_checks.fetch_add(1, std::memory_order_relaxed);
     const Auth a = t_auth;
+    // Stop a released routine's outstanding Roam once, before the game can continue walking to the old point.
+    // A manual command in this update already cleared the request.
+    if (a.ctx == ctx && a.slot && a.slot->tail && a.slot->keep && a.slot->keep->stop_walk && !a.choosing) {
+        a.slot->keep->stop_walk = false;
+        const auto* common = read<const uint8_t*>(ctx, layout.ctx_common);
+        if (state_of(ctx) == native::Roam && common && layout.common_target &&
+            std::memcmp(common + layout.common_target, a.slot->keep->aim, sizeof a.slot->keep->aim) == 0) {
+            t_auth.choosing = true;
+            stand(ctx);
+            t_auth.choosing = false;
+        }
+    }
     if (!deciding(a, ctx)) return game.sleep_check_next(ctx);
     if (a.choosing) {
         // Inside the plan's decision: the Sleep task asks first; a vanilla fallback's chooser asks again. The game's

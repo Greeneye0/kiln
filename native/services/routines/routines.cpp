@@ -30,6 +30,7 @@
 #include "services/kiln_hooks.h"
 #include "services/kiln_routines.h"
 #include "services/kiln_spawn.h"
+#include "services/kiln_time.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
 #include "../combat/gate_note.h"
@@ -559,6 +560,7 @@ const Resolver g_saved_of = &saved_of;
 // a byte that wraps) and ActiveNpcStateSaved.spawnPosition (his home). Without the counter travel is off: an arrival could
 // come from a teleport. Without the home a teleport is never called his way home.
 const KilnQueriesApi* g_queries = nullptr;
+const KilnTimeApi* g_time = nullptr;
 uint32_t h_teleports = 0;
 uint64_t g_teleports_at = 0;
 uint32_t g_teleports_size = 0;  // the component's size in the game's reflection
@@ -567,8 +569,12 @@ std::atomic<bool> g_travel_ready{false};  // g_travel_off is empty, for travel_f
 
 bool decide_travel(std::string* why) {
     if (!g_keep_off.empty()) return *why = g_keep_off, false;
-    if (W->header.size < offsetof(KilnWorldApi, position) + sizeof(W->position) || !W->position)
-        return *why = "kiln.world position is missing", false;
+    if (W->header.size < offsetof(KilnWorldApi, entity_open) + sizeof(W->entity_open) || !W->position ||
+        !W->entity_open || !W->capabilities)
+        return *why = "kiln.world position or entity generation is missing", false;
+    g_time = static_cast<const KilnTimeApi*>(g_api->service(ks(KILN_TIME_SERVICE), 1));
+    if (!g_time || g_time->header.size < offsetof(KilnTimeApi, get) + sizeof(g_time->get) || !g_time->get)
+        return *why = "kiln.time cannot confirm the current window", false;
     g_queries = static_cast<const KilnQueriesApi*>(g_api->service(ks(KILN_QUERIES_SERVICE), KILN_QUERIES_VERSION));
     if (!g_queries || g_queries->header.size < offsetof(KilnQueriesApi, ray_voxels_by) + sizeof(g_queries->ray_voxels_by) ||
         !g_queries->ray_voxels_by || !g_api->feature(ks("queries.voxel_ray")) || kiln_caps_held(g_caps, ks("queries.voxel_ray")))
@@ -593,6 +599,15 @@ bool locate(uint32_t npc_id, Fix& out) {
     KilnVec3 position{};
     if (it == g_entity.end() || W->position(it->second, &position) != KILN_OK) return false;
     out.entity = it->second;
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    if (W->entity_open(g_owner, g_owner, KILN_WORLD_SERVER, 0, out.entity, &ref) != KILN_OK || !ref.session) return false;
+    out.generation = ref.generation;
+    out.session = ref.session;
+    KilnTimeState clock{};
+    clock.size = sizeof clock;
+    if (g_time->get(&clock) != KILN_OK || !(clock.hours >= 0 && clock.hours <= 24)) return false;
+    out.minute = static_cast<int32_t>(clock.hours * 60) % kMinutesPerDay;
     out.pos[0] = static_cast<float>(position.x);
     out.pos[1] = static_cast<float>(position.y);
     out.pos[2] = static_cast<float>(position.z);
@@ -609,6 +624,11 @@ bool locate(uint32_t npc_id, Fix& out) {
     return true;
 }
 const Locator g_locate = &locate;
+// The managed service tick may run before this step's roster scan. Check uniqueness again at dispatch.
+const Locator g_dispatch = [](uint32_t npc, Fix& out) {
+    scan(g_scanned);
+    return locate(npc, out);
+};
 
 // ------------------------------------------------------------------------------------------------ the events ----
 
@@ -718,11 +738,19 @@ void gate_noted(KilnOwner owner, const char* action, uint32_t npc_id, KilnResult
                        rc == KILN_OK ? KILN_GATE_APPLIED : KILN_GATE_REFUSED, rc == KILN_OK ? "" : "gate:refused: kiln.routines refused it");
 }
 
+// kiln.world qualifies its ECS reader at its own ready callback, potentially after ours.
+uint32_t KILN_CALL travel_flags() {
+    return g_serving.load() && g_travel_ready.load() && (g_book.hold_flags_taken() & KILN_ROUTINES_HOLD_KEEP_HOME) &&
+           (W->capabilities() & KILN_WORLD_CAP_ECS_READ) ? (KILN_ROUTINES_TRAVEL_GOTO | KILN_ROUTINES_TRAVEL_JOB) : 0u;
+}
+
 // What a change needs before it is queued: the tick thread, the capability, a world, and the links.
 KilnResult ready() {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     if (!g_off.empty() || !world_runs()) return KILN_ERR_UNAVAILABLE;
-    return ensure_links() ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (!ensure_links()) return KILN_ERR_UNAVAILABLE;
+    g_book.set_travel(travel_flags() != 0);
+    return KILN_OK;
 }
 
 KilnResult KILN_CALL assign(KilnOwner owner, uint32_t npc_id, KilnStr plan_json, KilnRoutineDone done, void* user, uint64_t* ticket) {
@@ -757,7 +785,7 @@ KilnResult KILN_CALL inspect(uint32_t npc_id, char* json, size_t cap, size_t* ou
     *out_len = 0;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     std::string text;
-    if (!g_book.inspect(npc_id, text, &g_locate)) return KILN_ERR_NOT_FOUND;
+    if (!g_book.inspect(npc_id, text, &g_dispatch)) return KILN_ERR_NOT_FOUND;
     *out_len = text.size();
     if (text.size() > cap) return KILN_ERR_BUFFER_TOO_SMALL;
     std::memcpy(json, text.data(), text.size());
@@ -832,7 +860,7 @@ KilnResult KILN_CALL unsubscribe_events(KilnHandle handle) {
 // since 1.0: travel and jobs
 KilnResult travel_ready() {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
-    if (!g_off.empty() || !g_travel_off.empty() || !g_keep_off.empty() || !world_runs()) return KILN_ERR_UNAVAILABLE;
+    if (!travel_flags() || !world_runs()) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
 }
 
@@ -845,10 +873,6 @@ KilnResult KILN_CALL set_place(KilnOwner owner, uint32_t npc_id, KilnStr name, c
 KilnResult KILN_CALL settle_job(KilnOwner owner, uint32_t npc_id, uint64_t invocation, uint32_t why) {
     if (KilnResult rc = travel_ready(); rc != KILN_OK) return rc;
     return g_book.settle_job(owner, npc_id, invocation, why);
-}
-
-uint32_t KILN_CALL travel_flags() {
-    return g_serving.load() && g_travel_ready.load() && (g_book.hold_flags_taken() & KILN_ROUTINES_HOLD_KEEP_HOME) ? (KILN_ROUTINES_TRAVEL_GOTO | KILN_ROUTINES_TRAVEL_JOB) : 0u;
 }
 
 const KilnRoutinesApi kTable = {{sizeof(KilnRoutinesApi), KILN_ROUTINES_VERSION}, &assign, &remove, &resume, &inspect, &revoke_owner,

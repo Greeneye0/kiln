@@ -2826,6 +2826,8 @@ Fix fix_at(float x, float y, float z, int32_t teleports = 5) {
     Fix f;
     f.pos[0] = x, f.pos[1] = y, f.pos[2] = z;
     f.entity = 7;
+    f.session = 1;
+    f.minute = 0;
     f.surface = [](KilnOwner, const float*, const float*) { return Surface::Clear; };
     f.teleports = teleports;
     f.has_home = true;
@@ -3148,6 +3150,71 @@ void test_travel_first_step_and_interrupted_work() {
     CHECK_STR(d.since(), "Working>Suspended:Interrupted");
 }
 
+void test_travel_freshness_and_release() {
+    Traveller dropped(go_to("market"));
+    dropped.s.world.run(dropped.v, [](Villager& x) { x.target(0, 0, 0); });
+    dropped.s.fixes[7] = fix_at(100, 20, 100);
+    dropped.s.tick();
+    CHECK_STR(dropped.since(), "Started>Refused:Unreachable");
+
+    Traveller expired(go_to("market", 3000, 1500, 0, 1));
+    expired.s.fixes[7] = fix_at(100, 20, 100);
+    expired.s.fixes[7].minute = 1;
+    expired.s.tick();
+    CHECK_STR(expired.since(), "Started>Suspended:Interrupted");
+
+    Traveller gap(go_to("market"));
+    gap.s.locating = false;
+    gap.s.tick();
+    CHECK_STR(gap.since(), "Started>Suspended:Unloaded");
+    gap.s.locating = true;
+    gap.s.fixes[7] = fix_at(100, 20, 100, 6);
+    gap.s.pre();
+    gap.v.state() = native::DecideTask;
+    gap.s.world.update(gap.v);
+    gap.s.post();
+    CHECK_STR(gap.since(), "None>Chosen:null Chosen>Refused:Teleported");
+
+    for (int change = 0; change < 5; ++change) {
+        Traveller j(job_at("mill", 1, 2000, 1000, 0, 1));
+        auto& f = j.s.fixes[7];
+        f = fix_at(100, 20, 100);
+        j.s.tick();
+        const auto id = invocation_in(j.s.events.back());
+        CHECK_STR(j.since(), "Started>Working:null");
+        const Locator current = [&](uint32_t, Fix& out) { out = f; return true; };
+        std::string state;
+        if (change == 0) ++f.generation;  // same numeric id, position, template and counter
+        if (change == 1) ++f.session;
+        if (change == 2) ++f.minute;
+        if (change == 3) f.surface = [](KilnOwner, const float*, const float*) { return Surface::Blocked; };
+        if (change == 4) {
+            const auto moved = place_at(101, 20, 100);
+            CHECK_EQ(j.s.book.set_place(1, 7, "mill", &moved), KILN_OK);
+        }
+        CHECK(j.s.book.inspect(7, state, &current) && has(state, "\"workCurrent\":false"));
+        CHECK_EQ(j.s.book.settle_job(1, 7, id, 0), change == 4 ? KILN_ERR_NOT_FOUND : KILN_OK);
+        j.s.tick();
+        CHECK(has(j.since(), "Working>Suspended:"));
+    }
+
+    for (int change = 0; change < 4; ++change) {
+        Traveller t(go_to("market"));
+        if (change == 0) t.s.assign(1, 7, wire("m:other", Kind::Idle, {}));
+        else t.s.book.revoke_owner(1);
+        if (change == 3) ++t.s.fixes[7].generation;
+        t.s.pre();
+        if (change == 2) {
+            t.v.command_state = native::Roam;
+            t.s.world.run(t.v, [](Villager& x) { entry_commands(x.ctx); });
+        }
+        t.s.world.run(t.v, &interrupt_pass);
+        t.s.post();
+        CHECK(t.v.state() == (change < 2 ? native::Idle : native::Roam));
+        CHECK(t.s.book.tailing(7) == (change != 3));
+    }
+}
+
 void test_jobs_settle_once() {
     Traveller t(job_at("mill", 30, 2000, 1000));
     t.s.fixes[7] = fix_at(101, 20.5f, 100);
@@ -3240,5 +3307,6 @@ void test_state() {
     test_travel_teleports_unloads_and_moving_places();
     test_server_surface();
     test_travel_first_step_and_interrupted_work();
+    test_travel_freshness_and_release();
     test_jobs_settle_once();
 }

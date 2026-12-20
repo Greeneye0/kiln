@@ -51,6 +51,9 @@ struct Fix {
     bool has_home = false;
     float home[3] = {};
     KilnEntity entity = 0;
+    uint32_t generation = 0;
+    uint64_t session = 0;
+    int32_t minute = -1;
     Surface (*surface)(KilnOwner, const float*, const float*) = nullptr;
 };
 using Locator = std::function<bool(uint32_t npc_id, Fix& out)>;
@@ -158,6 +161,11 @@ private:
         float seen[3] = {};
         bool has_seen = false;
         KilnEntity entity = 0;
+        uint32_t generation = 0;
+        uint64_t session = 0;
+        bool same_worker(const Fix& f) const {
+            return f.entity == entity && f.session == session && f.generation == generation;
+        }
         int32_t landed = -1;  // window of a teleport landing, until villager or place moves out of range
     };
 
@@ -174,6 +182,7 @@ private:
     // a held villager's routine is suspended as by a manual command (at the Pre that first sees the hold)
     void suspend_for_hold(uint32_t npc_id, Assignment& a);
     void drop_tail(uint32_t npc_id);  // since 0.2.0-dev.32.3
+    void release_travel(uint32_t npc_id, Assignment& a);
     // since 1.0: travel
     struct PlaceEntry {
         bool set = false;
@@ -208,6 +217,9 @@ private:
     struct Tail {
         KilnOwner owner = 0;
         std::unique_ptr<Runtime> runtime;
+        KilnEntity entity = 0;
+        uint32_t generation = 0;
+        uint64_t session = 0;
     };
     std::map<uint32_t, Tail> tails_;
     std::atomic<uint32_t> hold_flags_{kHoldFlags};  // queried on any thread; a context mismatch lowers it in Post
