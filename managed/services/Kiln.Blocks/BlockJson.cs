@@ -232,22 +232,22 @@ internal static class BlockJson
         // the first valid definition across files. A particle can precede even the first
         // rejected definition. Select its pending material without registering anything.
         var materials = entries.Where(e => e.Section == "materials").ToArray();
-        var conflicts = materials.GroupBy(e => e.Name).Where(g => g.Count() > 1 && g.Any(e => e.IsSurface)).Select(g => g.Key).ToHashSet();
-        if (conflicts.Count == 0) return;
+        // A duplicate ordinary name may switch ids via "was", taking a Grid's
+        // id or hiding its real owner. Include every name that asks for such an
+        // id. Unrelated ordinary redefinitions retain their existing order.
+        var gridIds = materials.Where(e => e.IsSurface).Select(e => e.MaterialIdName).ToHashSet();
+        if (gridIds.Count == 0) return;
+        var conflicts = materials.Where(e => gridIds.Contains(e.MaterialIdName)).Select(e => e.Name).ToHashSet();
         foreach (var name in conflicts) mod.Pending.TryRemove(name, out _);
-        var last = new Dictionary<(string File, string Name), DataEntry>();
-        foreach (var entry in materials) last[(entry.File, entry.Name)] = entry;
-        // Keep file order across names too. Another name may already own a candidate's "was" id.
+        // Ordered JSON replaces a repeated value at the key's first position.
         var claimed = new HashSet<Guid>();
         var chosen = new HashSet<string>();
-        foreach (var entry in materials)
+        foreach (var group in materials.GroupBy(e => (e.File, e.Name)))
         {
+            var entry = group.Last();
             entry.KeepFirstMaterial = conflicts.Contains(entry.Name);
-            if (last[(entry.File, entry.Name)] != entry)
-            {
-                entry.ShadowedMaterial = entry.KeepFirstMaterial;
-                continue;
-            }
+            if (entry.KeepFirstMaterial)
+                foreach (var previous in group) previous.ShadowedMaterial = previous != entry;
             if (chosen.Contains(entry.Name) || !entry.CanSelectMaterial(unsupportedFormat.Contains(entry.File), claimed)) continue;
             chosen.Add(entry.Name);
             if (entry.KeepFirstMaterial) mod.Pending[entry.Name] = entry.Compile;
@@ -406,8 +406,26 @@ internal static class BlockJson
         internal readonly string File = file, Section = section, Name = name;
         internal readonly JsonElement Value = value;
         internal bool KeepFirstMaterial, ShadowedMaterial;
-        internal bool IsSurface => Section == "materials" && Value.ValueKind == JsonValueKind.Object &&
-            Value.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String && kind.ValueEquals("transparent");
+        internal bool IsSurface
+        {
+            get
+            {
+                if (Section != "materials" || Value.ValueKind != JsonValueKind.Object || !Value.TryGetProperty("kind", out var kind)) return false;
+                // Catch every spelling the record would turn into a Grid. CanSelectMaterial
+                // checks the canonical spelling before an entry can become pending.
+                try { return kind.Deserialize<MaterialKind>(Options) == MaterialKind.Transparent; }
+                catch (Exception e) when (e is JsonException or InvalidOperationException) { return false; }
+            }
+        }
+        internal string MaterialIdName
+        {
+            get
+            {
+                if (Value.ValueKind != JsonValueKind.Object || !Value.TryGetProperty("was", out var was) || was.ValueKind != JsonValueKind.String) return Name;
+                try { return was.GetString() is { Length: > 0 } id ? id : Name; }
+                catch (InvalidOperationException) { return Name; } // invalid escaped text, reported when the block is read
+            }
+        }
         internal Func<ModBlocks, string, JsonElement, BlockHandle> Make = make;
         private BlockHandle? _done;
 

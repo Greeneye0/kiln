@@ -140,15 +140,81 @@ public sealed class MaterialTransparentTests
     }
 
     [Fact]
-    public void Ordinary_material_redefinition_keeps_the_existing_pending_and_data_order()
+    public void An_ignored_ordinary_duplicate_cannot_take_the_grid_id_from_another_name()
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("a.json", """{"materials":{"steel":{"kind":"metal"}}}""");
+        dir.Write("b.json", """{"materials":{"steel":{"kind":"cloth","was":"pane"}}}""");
+        dir.Write("c.json", """{"materials":{"veil":{"kind":"transparent","was":"pane","shader":"veil.spv"}}}""");
+        dir.Write("d.json", """{"vfx":{"mist":{"particles":[{"burst":1,"material":"veil"}]}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.Read(mod, dir.Root);
+        var early = Assert.IsType<MaterialBlockHandle>(mod.Pending["steel"]());
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Equal(BlockIds.Derive(mod.Id, "material", "steel"), early.Guid);
+        Assert.Same(early, mod.Handles["steel"]);
+        Assert.Equal(BlockIds.Derive(mod.Id, "material", "pane"), mod.Handles["veil"].Guid);
+        Assert.DoesNotContain("mist", mod.Handles.Keys);
+        Assert.Contains("particles[0].material", Assert.Single(mod.Errors));
+    }
+
+    [Fact]
+    public void Looking_up_an_alias_first_does_not_displace_the_original_id_owner()
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("a.json", """{"materials":{"steel":{"kind":"metal"},"veil":{"kind":"transparent","was":"steel","shader":"veil.spv"}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.Read(mod, dir.Root);
+        Assert.False(BlockJson.IsTransparentMaterial(mod, "veil"));
+        Assert.False(mod.Pending.ContainsKey("veil"));
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Equal(MaterialKind.Metal, Assert.IsType<MaterialBlockHandle>(mod.Handles["steel"]).Block.Kind);
+        Assert.DoesNotContain("veil", mod.Handles.Keys);
+        Assert.Contains("id", Assert.Single(mod.Errors));
+    }
+
+    [Theory]
+    [InlineData("\"Transparent\"")]
+    [InlineData("7")]
+    public void A_noncanonical_grid_does_not_replace_the_particle_material_after_lookup(string kind)
     {
         using var dir = new TemporaryBlocks();
         dir.Write("a.json", """{"materials":{"veil":{"kind":"metal"}}}""");
+        dir.Write("b.json", """{"materials":{"veil":{"kind":KIND,"shader":"veil.spv"}}}""".Replace("KIND", kind, StringComparison.Ordinal));
+        dir.Write("c.json", """{"vfx":{"mist":{"particles":[{"burst":1,"material":"veil"}]}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.Read(mod, dir.Root);
+        Assert.False(BlockJson.IsTransparentMaterial(mod, "veil"));
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Equal(MaterialKind.Metal, Assert.IsType<MaterialBlockHandle>(mod.Handles["veil"]).Block.Kind);
+        Assert.Contains("mist", mod.Handles.Keys);
+    }
+
+    [Fact]
+    public void An_unreadable_old_name_does_not_stop_other_blocks_from_loading()
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("a.json", """{"materials":{"broken":{"kind":"transparent","shader":"bad.spv","was":"\ud800"}}}""");
+        dir.Write("b.json", """{"materials":{"veil":{"kind":"transparent","shader":"veil.spv"}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Contains("broken", Assert.Single(mod.Errors));
+        Assert.Contains("veil", mod.Handles.Keys);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ordinary_material_redefinition_keeps_the_existing_pending_and_data_order(bool unrelatedGrid)
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("a.json", """{"materials":{"veil":{"kind":"metal"}}}""");
+        if (unrelatedGrid) dir.Write("b.json", """{"materials":{"window":{"kind":"transparent","shader":"window.spv"}}}""");
         dir.Write("z.json", """{"materials":{"veil":{"kind":"cloth","shader":null}}}""");
         var mod = new ModBlocks("glassworks", 1);
         BlockJson.Read(mod, dir.Root);
         Assert.False(BlockJson.IsTransparentMaterial(mod, "veil"));
-        Assert.Equal(2, BlockJson.LoadMod(mod, dir.Root));
+        Assert.Equal(unrelatedGrid ? 3 : 2, BlockJson.LoadMod(mod, dir.Root));
         Assert.Empty(mod.Errors);
         var last = Assert.IsType<MaterialBlockHandle>(mod.Handles["veil"]);
         Assert.Equal(MaterialKind.Cloth, last.Block.Kind);
