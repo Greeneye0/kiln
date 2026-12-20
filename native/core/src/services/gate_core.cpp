@@ -685,7 +685,7 @@ struct Gate::Impl {
         uint32_t field = 0;
         uint32_t flags = 0;
         uint32_t cadence = 0;
-        uint32_t txn_epoch = 0;  // the session in which a transaction member was staged
+        uint32_t txn_epoch = 0;  // the session a transaction member was staged in, or the epoch when an action started admission
         KilnOwner owner = 0;
         uint64_t ticket = 0;
         uint64_t seq = 0;
@@ -894,7 +894,7 @@ struct Gate::Impl {
         std::atomic<uint64_t> step{0}, turn_no{0};  // written by the turn, read anywhere
         uint64_t session = 0;
         uint32_t txn_epoch = 0;  // changed with tmx and xmu held, read under either
-        bool txn_stopped = false;  // under xmu
+        bool txn_stopped = false;  // same locking as txn_epoch
         uint64_t turn_wall = 0;  // the clock at the turn's start (journal wall times)
         std::atomic<uint64_t> frame_reads{0}, frame_over{0};  // the world thread's lease counters (status reads them)
         std::atomic<uint64_t> serial{0};
@@ -969,6 +969,7 @@ struct Gate::Impl {
         std::vector<uint64_t> followers;  // other tickets waiting for this same binder write
         std::string ref;
         uint32_t world = 0;
+        uint32_t pending_epoch = 0;  // the world session at dispatch, even if the binder completes after a stop
     };
     std::mutex rmu;
     std::unordered_map<uint64_t, Slot> results;
@@ -1766,7 +1767,7 @@ struct Gate::Impl {
         if (w->kind < KILN_GATE_ONCE || w->kind > KILN_GATE_RAW_PATCH || w->op > KILN_GATE_OP_MUL ||
             w->removal > KILN_GATE_REMOVAL_KEEP || w->json.len > cfg.max_json)
             return KILN_ERR_INVALID_ARGUMENT;
-        const uint32_t submission_epoch = w->txn ? txn_epoch.load(std::memory_order_relaxed) : 0;
+        const uint32_t submission_epoch = (w->txn || w->kind == KILN_GATE_ACTION) ? txn_epoch.load(std::memory_order_relaxed) : 0;
         if (const KilnResult rc = owner_ok(owner)) return rc;
         *ticket = 0;
         uint32_t field = 0;
@@ -1821,6 +1822,11 @@ struct Gate::Impl {
             }
         } else if (!why.empty() && request_ok && !as_request) {
             return send_request(owner, *w, field, key, ticket);
+        } else if (why.empty() && w->kind == KILN_GATE_ACTION) {
+            // tick clears the world pointer after the last STOPPING subscriber.
+            // Later subscribers can still see it after we drained this world.
+            std::lock_guard l(xmu);
+            if (worlds[wk].txn_stopped) why = "gate:no_world: the action's world has stopped";
         }
         if (!why.empty()) {
             const uint32_t world = request_ok ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
@@ -1856,6 +1862,7 @@ struct Gate::Impl {
             --t_in_turn;
             return KILN_OK;
         }
+        e.txn_epoch = submission_epoch;
         e.ticket = new_ticket(owner, field, wk, 0, &key);
         const uint64_t t = e.ticket;
         if (const KilnResult rc = push(worlds[wk], std::move(e), true)) {
@@ -3371,6 +3378,7 @@ struct Gate::Impl {
         auto it = results.find(ticket);
         if (it == results.end()) return;
         it->second.r.outcome = KILN_GATE_PENDING;
+        it->second.pending_epoch = W.txn_epoch;
         it->second.r.step = W.step;
         it->second.r.before = before;
         it->second.r.after = after;
@@ -3914,6 +3922,12 @@ struct Gate::Impl {
 
     // ---- actions, layers, raw ----
     void process_action(World& W, Entry& e) {
+        // The old queue may already have been drained between resolving
+        // the target on another thread and pushing this action.
+        if (e.txn_epoch < W.txn_epoch) {
+            finish(W.kind, e.ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: the world stopped");
+            return;
+        }
         const Bind b = bind_of(e.field);
         const std::string ref = b.ok ? b.reg() + "[" + key_text_bind(b, e.key) + "]." + b.nm() : "?";
         const OwnerSnap& o = tsnap(W, e.owner);
@@ -6055,6 +6069,7 @@ KilnResult Gate::Impl::complete(uint64_t ticket, const KilnGateResult* r) {
     std::vector<uint64_t> followers;
     std::shared_ptr<EffectPending> effect;
     uint32_t world = 0;
+    uint32_t pending_epoch = 0;
     Value asked{};
     KilnGateKey key{};
     uint32_t field = 0;
@@ -6071,6 +6086,7 @@ KilnResult Gate::Impl::complete(uint64_t ticket, const KilnGateResult* r) {
             return KILN_OK;
         }
         if (it->second.r.outcome != KILN_GATE_PENDING) return KILN_ERR_NOT_FOUND;
+        pending_epoch = it->second.pending_epoch;
         effect = std::move(it->second.effect);
         KilnGateResult& s = it->second.r;
         asked = s.after;  // the value the binder was asked (pend)
@@ -6093,14 +6109,17 @@ KilnResult Gate::Impl::complete(uint64_t ticket, const KilnGateResult* r) {
     }
     Impl::World& W = worlds[world];
     std::lock_guard tl(W.tmx);
+    // A late answer still settles the old ticket. Even an identical key
+    // and value in a replacement world belong to a different cell.
+    const bool current = pending_epoch == W.txn_epoch;
     // INT3: the game kept another value than the one asked (CLAMPED with it, or APPLIED with another after): the cell keeps
     // that value as Kiln's, so the next check sees no game change and a hold does not send its value again, and a ONCE's
     // row compares against it at its removal (it was the value asked: drifted)
-    if (effect) {
+    if (current && effect) {
         auto it = W.cells.find(cell_of(field, key));
         if (it != W.cells.end()) effect_receipt(W, it->second, *effect, *r);
     }
-    if (!effect && key.size && field && r->after.type != KILN_CV_NONE && asked.type != KILN_CV_NONE && !same(r->after, asked) &&
+    if (current && !effect && key.size && field && r->after.type != KILN_CV_NONE && asked.type != KILN_CV_NONE && !same(r->after, asked) &&
         (r->outcome == KILN_GATE_CLAMPED || r->outcome == KILN_GATE_APPLIED))
         kept_later(W, field, key, asked, r->after);
     // review-gate-g12: a removal's revert its binder answered PENDING: its row says now what became of it. APPLIED: reverted;
@@ -6212,12 +6231,15 @@ void Gate::turn(uint32_t world_kind, uint64_t step) { impl_->turn(world_kind, st
 void Gate::world_started(uint32_t world_kind, uint64_t session) {
     if (world_kind >= KILN_WORLD_KINDS) return;
     Impl::World& W = impl_->worlds[world_kind];
-    W.ending.store(false);
     std::lock_guard tl(W.tmx);
+    // begin_world can see a replacement without the old world's destroy.
+    // End it under the recursive turn lock, before changing the session or
+    // taking xmu. An explicit stop already did this and may have restores waiting.
+    if (W.session && W.session != session && !W.txn_stopped)
+        world_stopping(world_kind);
+    W.ending.store(false);
     {
         std::lock_guard xl(impl_->xmu);
-        if (W.session && W.session != session && !W.txn_stopped)
-            impl_->end_transaction_session(W);
         W.txn_stopped = false;
     }
     W.session = session;

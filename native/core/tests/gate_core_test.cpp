@@ -1130,6 +1130,153 @@ void test_cadences() {
     check(p.g->run_holds(ecs.kind_id, p.step) == KILN_OK && ecs.get(1).health == 300, "AFTER_PROGRAMS: re-applied by run_holds");
 }
 
+void test_replacement_without_stop() {
+    EffectFixture f;
+    f.core.side = KILN_SIDE_CLIENT;
+    f.core.worlds[KILN_WORLD_CLIENT] = true;
+    Camera camera;
+    check(camera.add(*f.g, f.svc), "replacement: register hosting client's camera");
+    const auto a = f.mod("a"), b = f.mod("b");
+    const auto server = KILN_WORLD_SERVER, client = KILN_WORLD_CLIENT;
+    auto cw = wr(camera.first, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0}, vf(90));
+    uint64_t client_ticket = 0;
+    check(f.g->write(a, &cw, &client_ticket) == KILN_OK, "replacement: queued before first client start");
+    f.g->world_started(client, 1);
+    f.owned.pending = true;
+    uint64_t pa = 0, pb = 0;
+    const auto active = f.pin(a, 200, &pa);
+    f.pin(b, 200, &pb);
+    f.turn();
+    const auto leader = f.owned.effects.back().ticket;
+    const auto written = f.put(a, 0, 1, vi(222));
+    uint64_t held = 0;
+    const auto handle = f.hold(b, 1, 2, KILN_GATE_MIN, vf(80), {}, 0, 0, &held);
+    auto w = wr(f.cr.field(0), Creatures::key(3), vi(333));
+    uint64_t child = 0, parent = 0, staged = 0;
+    check(f.g->txn_begin(a, &w.txn) == KILN_OK && f.g->write(a, &w, &child) == KILN_OK &&
+              f.g->txn_commit(a, w.txn, &parent) == KILN_OK && f.g->txn_begin(b, &w.txn) == KILN_OK &&
+              f.g->write(b, &w, &staged) == KILN_OK, "replacement: committed and open transactions");
+    f.g->world_started(server, 42);
+    check(!f.last(KILN_GATE_EFFECT_WORLD_END) && res(*f.g, pa).outcome == KILN_GATE_PENDING &&
+              res(*f.g, written).outcome == KILN_GATE_QUEUED && res(*f.g, staged).outcome == KILN_GATE_QUEUED,
+          "replacement: same session preserves state");
+    const auto count = f.owned.effects.size();
+    const auto accesses = f.owned.memory_effects;
+    f.g->world_started(server, 43);
+    const auto* ended = f.last(KILN_GATE_EFFECT_WORLD_END);
+    check(ended && ended->session == 42 && (ended->flags & KILN_GATE_EFFECT_F_NO_MEMORY) &&
+              f.owned.effects.size() == count + 1 && f.owned.memory_effects == accesses,
+          "replacement: one old-session callback without memory access");
+    for (auto t : {written, held, child, parent, staged, pa, pb})
+        check(t && res(*f.g, t).outcome == KILN_GATE_DROPPED, "replacement: dropped old ticket " + std::to_string(t));
+    uint64_t unused = 0;
+    check(f.g->txn_commit(b, w.txn, &unused) == KILN_ERR_NOT_FOUND &&
+              f.g->release(a, active, 0) == KILN_ERR_NOT_FOUND && f.g->release(b, handle, 0) == KILN_ERR_NOT_FOUND,
+          "replacement: both owners' old handles and open transaction are gone");
+    KilnGateResult done{};
+    done.size = sizeof done;
+    done.outcome = KILN_GATE_APPLIED;
+    done.after = vi(200);
+    check(f.g->complete(leader, &done) == KILN_ERR_NOT_FOUND, "replacement: owned pending callback invalidated");
+    const auto fresh = f.put(b, 0, 4, vi(444));
+    f.turn();
+    f.turn(client);
+    check(f.cr.get(1).health == 100 && f.cr.get(2).stamina == 50 && f.cr.get(3).health == 100 &&
+              f.cr.get(4).health == 444 && res(*f.g, fresh).outcome == KILN_GATE_APPLIED &&
+              camera.fov == 90 && res(*f.g, client_ticket).outcome == KILN_GATE_APPLIED,
+          "replacement: fresh server work and the other world's queue survive");
+}
+
+void test_replacement_carry_and_completion() {
+    kiln::gate::Config cfg;
+    cfg.turn_budget_us[0] = 250;
+    Fixture f(cfg);
+    const auto a = f.mod("a");
+    f.g->world_started(0, 1);
+    f.core.tick_us = 100;
+    for (uint64_t e = 1; e < 8; ++e) f.put(a, 0, e, vi(111));
+    const auto carried = f.put(a, 0, 8, vi(111));
+    f.turn();
+    check(res(*f.g, carried).outcome == KILN_GATE_QUEUED, "replacement: old work carried over by budget");
+    f.core.tick_us = 0;
+    f.g->world_started(0, 2);
+    f.turn();
+    check(res(*f.g, carried).outcome == KILN_GATE_DROPPED && f.cr.get(8).health == 100,
+          "replacement: no old carry-over in the next turn");
+
+    for (bool stop : {false, true}) {
+        Fixture p;
+        const auto owner = p.mod("keep");
+        p.g->world_started(0, 1);
+        p.cr.pending = true;
+        const auto old = p.put(owner, 0, 1, vi(222));
+        p.turn();
+        check(res(*p.g, old).outcome == KILN_GATE_PENDING, "replacement: ordinary pending write");
+        p.cr.pending = false;
+        p.cr.spawn(1);
+        if (stop) {
+            p.g->world_stopping(0);
+            kiln::gate::Record r;
+            r.world_kind = 0, r.field = p.cr.field(1), r.key = Creatures::key(2), r.registry = "creatureState", r.field_name = "stamina";
+            r.mod = "keep", r.generation = 1, r.hold = true, r.hold_kind = KILN_GATE_MIN, r.lo = vf(80), r.base = vf(50);
+            std::string why;
+            check(p.g->restore(r, &why) == KILN_OK, "replacement: durable restore between stop and start");
+        }
+        p.g->world_started(0, 2);
+        const auto fresh = p.put(owner, 0, 1, vi(222));
+        p.turn();
+        check(res(*p.g, fresh).outcome == KILN_GATE_APPLIED && (!stop || p.cr.get(2).stamina == 80),
+              "replacement: restore and fresh write apply");
+        KilnGateResult done{};
+        done.size = sizeof done;
+        done.outcome = KILN_GATE_CLAMPED;
+        done.after = vi(180);
+        check(p.g->complete(old, &done) == KILN_OK && res(*p.g, old).after.i == 180 &&
+                  res(*p.g, fresh).after.i == 222 && has(journal(*p.g, "creatureState[e:1.1].health"), R"("last":222)"),
+              "replacement: late completion settles only the old ticket, even for a reused key and value");
+    }
+}
+
+void test_action_crossing_start() {
+    // new_ticket samples the clock after the target and world checks, before push.
+    struct Clock : Core {
+        std::promise<void> resolved, resume;
+        std::atomic<bool> pause{false};
+    };
+    for (const auto kind : {KILN_WORLD_CLIENT, KILN_WORLD_SERVER}) {
+        Clock core;
+        core.world_thread[KILN_WORLD_SERVER] = std::this_thread::get_id();
+        auto env = core.env();
+        env.now_us = [](void* user) {
+            auto& c = *static_cast<Clock*>(static_cast<Core*>(user));
+            if (c.pause.exchange(false)) {
+                c.resolved.set_value();
+                c.resume.get_future().wait();
+            }
+            return c.clock.load();
+        };
+        Gate g(env);
+        Creatures cr;
+        cr.add(g, core.make("service:kiln-combat"));
+        cr.spawn(1);
+        g.world_started(KILN_WORLD_SERVER, 1);
+        g.world_started(KILN_WORLD_CLIENT, 1);
+        const auto owner = core.make("mod:author");
+        auto w = wr(cr.field(6), Creatures::key(1), vi(0), KILN_GATE_OP_SET, KILN_GATE_ACTION);
+        uint64_t t = 0;
+        core.pause = true;
+        auto submit = std::async(std::launch::async, [&] { return g.write(owner, &w, &t); });
+        const auto gap = core.resolved.get_future().wait_for(std::chrono::seconds(5));
+        if (gap == std::future_status::ready) g.world_started(kind, 2);
+        core.resume.set_value();
+        check(submit.get() == KILN_OK && t && gap == std::future_status::ready, "replacement: action paused before enqueue");
+        g.turn(KILN_WORLD_SERVER, 1);
+        const bool stale = kind == KILN_WORLD_SERVER;
+        check(res(g, t).outcome == (stale ? KILN_GATE_DROPPED : KILN_GATE_APPLIED) && cr.get(1).health == (stale ? 100 : 110),
+              "replacement: only a change of the target world during admission drops the action");
+    }
+}
+
 void test_budget_round_robin() {
     kiln::gate::Config c;
     c.turn_budget_us[0] = 250;
@@ -2821,6 +2968,17 @@ void test_int3_menu_actions() {
     f.g->write(a, &aw, &t2);
     f.turn(KILN_WORLD_CLIENT);
     check(res(*f.g, t2).outcome == KILN_GATE_APPLIED && local.get(1).health == 110, "in a world the action runs at its turn");
+    // tick.cpp clears the world pointer only after all STOPPING subscribers
+    // return. A later subscriber still sees it even after Gate's cleanup.
+    f.g->world_started(KILN_WORLD_CLIENT, 1);
+    f.g->world_stopping(KILN_WORLD_CLIENT);
+    uint64_t late = 0;
+    check(f.g->write(a, &aw, &late) == KILN_OK && res(*f.g, late).outcome == KILN_GATE_REFUSED &&
+              has(res(*f.g, late).reason, "gate:no_world"),
+          "a stop subscriber cannot queue an action after the Gate stopped");
+    f.g->world_started(KILN_WORLD_CLIENT, 2);
+    f.turn(KILN_WORLD_CLIENT);
+    check(local.get(1).health == 110, "the new client does not inherit the stop subscriber's action");
 }
 
 }  // namespace
@@ -2836,6 +2994,9 @@ int main() {
     test_review_owned_effect_failed_revisions();
     test_owned_effect_hold_base_follows_game();
     test_owned_effect_world_end();
+    test_replacement_without_stop();
+    test_replacement_carry_and_completion();
+    test_action_crossing_start();
     test_review_int3a_kept_bound_rises();
     test_review_int3a_kept_pending_retry();
     test_int3_menu_actions();
