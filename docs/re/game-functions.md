@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.43, stable
+- Version: 0.1.44, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -52,6 +52,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.playSound` | UI Play Sound | client | clientMain | internal | call | `ui.menu_page_sound` | `ui/UiPlaySound` | - |
 | `ui.preGameCredits` | PreGame Credits Page | client | clientMain | internal | override | `ui.menu_page` | `ui/PreGameCredits` | - |
 | `ui.popupWindowBegin` | Popup Window Begin | client | clientMain | internal | after | `ui.popups` | `ui/PopupWindowBegin` | - |
+| `ui.itemViewerWindow` | Item Viewer Window | client | clientMain | internal | taps only | `ui.item_viewer_popup` | `ui/ItemViewerWindow` | place |
 | `ui.mainMenuEntry` | Main Menu Entry | client | clientMain | service | call, before | `-` | `ui/MainMenuEntry` | - |
 | `ui.systemMenuEntry` | System Menu Entry | client | clientMain | service | call, before, after | `-` | `ui/SystemMenuEntry` | - |
 | `ui.craftingMenu` | Crafting Menu Draw | client | clientMain | service | before, after | `ui.crafting` | `ui/CraftingMenu` | - |
@@ -1073,6 +1074,20 @@ Begins a native popup context menu window; Kiln tracks open popups post-call.
 - Stability: internal; capability: `ui.popups`
 - Parameters: frame: opaquePtr (rcx), closed: opaquePtr (rdx), params: opaquePtr (r8), name: opaquePtr (r9)
 - Returns: `opaquePtr`
+
+### `ui.itemViewerWindow`
+
+Draws the game's floating item tooltip beside a hovered or focused slot (chest-style transfer windows, the Character equipment screen). Scope anchor for its place tap: Kiln leaves out Ui.Inventory marks under the tooltip (GitHub issue 360).
+
+- Stable id: `0x0036028a`
+- Symbol: `ui/ItemViewerWindow` (client, clientMain, win64)
+- Stability: internal; capability: `ui.item_viewer_popup`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `place` | `ui/ItemViewerPlace` | observe | yes | `ui.item_viewer_popup` | node:constOpaquePtr (rcx), position:u64 (rdx) | - |
 
 ### `ui.mainMenuEntry`
 

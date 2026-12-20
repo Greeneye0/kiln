@@ -260,6 +260,10 @@ inline constexpr KilnSigArg kParams_Ui_PopupWindowBegin[] = {
     {{"name", 4}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr TapDesc kTaps_Ui_ItemViewerWindow[] = {
+    {"place", "ui/ItemViewerPlace", "ui.item_viewer_popup", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RCX | KILN_GF_REG_RDX, 0ull},
+};
+
 inline constexpr KilnSigArg kParams_Ui_MainMenuEntry[] = {
     {{"state", 5}, KILN_SIG_PTR, 8u},
     {{"desc", 4}, KILN_SIG_PTR, 8u},
@@ -3936,6 +3940,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.playSound", "UI Play Sound", "ui/UiPlaySound", "ui.menu_page_sound", 0x00360022u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.preGameCredits", "PreGame Credits Page", "ui/PreGameCredits", "ui.menu_page", 0x00360023u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 0u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"ui.popupWindowBegin", "Popup Window Begin", "ui/PopupWindowBegin", "ui.popups", 0x00360024u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"ui.itemViewerWindow", "Item Viewer Window", "ui/ItemViewerWindow", "ui.item_viewer_popup", 0x0036028au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_ItemViewerWindow, 1u},
     {"ui.mainMenuEntry", "Main Menu Entry", "ui/MainMenuEntry", "", 0x00360025u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"ui.systemMenuEntry", "System Menu Entry", "ui/SystemMenuEntry", "", 0x00360026u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"ui.craftingMenu", "Crafting Menu Draw", "ui/CraftingMenu", "ui.crafting", 0x00360027u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -4590,6 +4595,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Ui_PlaySound, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Ui_PopupWindowBegin, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_MainMenuEntry, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Ui_SystemMenuEntry, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_CraftingMenu, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
