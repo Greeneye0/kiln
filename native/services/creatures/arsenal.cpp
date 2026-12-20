@@ -513,6 +513,21 @@ bool phase_id(const json& j, uint32_t* out, std::string* err) {
     return *err = "a phase entry needs \"phase\" (a GUID) or \"id\": " + j.dump(), false;
 }
 
+// A whole number that fits 32 bits, as a slot or an id is.
+bool u32_of(const json& j, const char* key, uint32_t* out) {
+    const auto it = j.find(key);
+    if (it == j.end() || !it->is_number_unsigned() || it->get<uint64_t>() > UINT32_MAX) return false;
+    return *out = it->get<uint32_t>(), true;
+}
+
+bool job_of(const json& j, uint32_t* id, uint32_t* index, uint32_t* arg, std::string* err) {
+    if (!u32_of(j, "id", id) || !*id) return *err = "a job entry needs \"id\", a whole number from 1 up: " + j.dump(), false;
+    const auto at = j.find("arg");
+    *arg = at != j.end() && at->is_number() ? static_cast<uint32_t>(at->get<int64_t>()) : 0;
+    *index = rules_job_index(*id);
+    return true;
+}
+
 bool encode_constraint(const json& j, RawVar* out, RuleUses* uses, std::string* err) {
     if (!j.is_object()) return *err = "a constraint must be an object: " + j.dump(), false;
     if (!j.contains("kiln")) return encode_game_variant(j, out, err);
@@ -521,10 +536,9 @@ bool encode_constraint(const json& j, RawVar* out, RuleUses* uses, std::string* 
     const std::string kind = j["kiln"].is_string() ? j["kiln"].get<std::string>() : "";
     uses->any_kiln = true;
     if (kind == "condition") {
-        const int slot = j.value("slot", -1);
-        if (slot < 0 || slot > 255) return *err = "a condition needs \"slot\" 0..255: " + j.dump(), false;
         c.kind = KILN_RC_CONDITION;
-        c.slot = static_cast<uint16_t>(slot);
+        if (!u32_of(j, "slot", &c.id)) return *err = "a condition needs \"slot\", a whole number from 0 up: " + j.dump(), false;
+        c.index = rules_condition_index(c.id);
     } else if (kind == "buff") {
         c.kind = KILN_RC_BUFF;
         uses->buffs = true;
@@ -545,10 +559,7 @@ bool encode_constraint(const json& j, RawVar* out, RuleUses* uses, std::string* 
         if (!phase_id(j, &c.id, err)) return false;
     } else if (kind == "job") {
         c.kind = KILN_RC_JOB;
-        const int id = j.value("id", -1);
-        if (id < 1 || id > 63) return *err = "a job entry needs \"id\" 1..63: " + j.dump(), false;
-        c.id = static_cast<uint32_t>(id);
-        c.slot = static_cast<uint16_t>(j.value("arg", 0));
+        if (!job_of(j, &c.id, &c.index, &c.arg, err)) return false;
     } else {
         return *err = "unknown constraint kind '" + kind + "'", false;
     }
@@ -578,10 +589,7 @@ bool encode_action(const json& j, RawVar* out, RuleUses* uses, std::string* err)
         if (!j.contains("attack") || !guid_of(j["attack"], a.guid)) return *err = "an attack entry needs \"attack\" (a GUID): " + j.dump(), false;
     } else if (kind == "job") {
         a.kind = KILN_RA_JOB;
-        const int id = j.value("id", -1);
-        if (id < 1 || id > 63) return *err = "a job entry needs \"id\" 1..63: " + j.dump(), false;
-        a.id = static_cast<uint32_t>(id);
-        a.slot = static_cast<uint16_t>(j.value("arg", 0));
+        if (!job_of(j, &a.id, &a.index, &a.arg, err)) return false;
     } else {
         return *err = "unknown action kind '" + kind + "'", false;
     }

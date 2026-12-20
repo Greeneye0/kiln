@@ -11,13 +11,21 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     "$here/rules_queue_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
     -o "$KILN_OUT/creatures-tests/rules-queue-test"
 "$KILN_OUT/creatures-tests/rules-queue-test"
-# the same under ThreadSanitizer: job threads read the attack picks (and the rule table) while the tick publishes them
+# the same under ThreadSanitizer: job threads read the attack picks and the rule table while the tick publishes them, and the
+# tables of conditions and handlers while they grow
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -fsanitize=thread -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
     -I"$here/../../../core/src/services" -I"$here/../../../third_party" \
     "$here/rules_queue_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
     -o "$KILN_OUT/creatures-tests/rules-queue-test-tsan"
 TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" "$KILN_OUT/creatures-tests/rules-queue-test-tsan"
+# Kiln's rule entries from a mod's JSON (arsenal.cpp) to the job threads: any condition slot, any handler id, the whole argument
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" -I"$here/../../../core/abi" \
+    -I"$here/../../../core/src" -I"$here/../../../core/src/services" -I"$here/../../../third_party" \
+    "$here/rule_kinds_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
+    -o "$KILN_OUT/creatures-tests/rule-kinds-test"
+"$KILN_OUT/creatures-tests/rule-kinds-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/copy_relative_test.cpp" -o "$KILN_OUT/creatures-tests/copy-relative-test"
 "$KILN_OUT/creatures-tests/copy-relative-test"

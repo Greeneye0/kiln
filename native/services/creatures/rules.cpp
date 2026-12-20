@@ -25,6 +25,7 @@
 
 #include <intrin.h>
 
+#include <bit>
 #include <cstdio>
 #include <deque>
 
@@ -54,25 +55,48 @@ RuleSubs& subs() {
     return *s;
 }
 
-constexpr uint32_t kSlots = 256;
-constexpr uint32_t kWords = kSlots / 64;
-constexpr uint32_t kRowBuffs = 12;
-constexpr uint32_t kHandlers = 64;
 constexpr size_t kMaxQueue = 8192;
 constexpr uint32_t kRefreshSteps = 5;  // buffs, phases and the hour are re-read this often
 constexpr uint64_t kGoneCheckSteps = 25;
 constexpr uint8_t kNoAttack = 0x1f;  // SelectAttack's "nothing available"
 constexpr uint32_t kPlaySequenceHash = fnv1a("keen::enemy01::PlayActionSequenceAction");
 
+// Entries that job threads read while other threads add some. An entry never moves and is never freed, so a reader needs no
+// lock and no copy of the table. Block k holds 64 << k entries and is made when the first of them is needed, so the blocks
+// take at most about twice what is in use (and 64 entries), and no number of Kiln's is the last one.
+template <class T>
+class Entries {
+    static constexpr uint32_t kFirst = 64, kBlocks = 27;  // a block for every uint32 index
+    std::atomic<T*> blocks_[kBlocks]{};
+    std::atomic<uint32_t> count_{0};
+    static uint32_t block_of(uint32_t i) { return static_cast<uint32_t>(std::bit_width(i / kFirst + 1)) - 1; }
+
+public:
+    // Any thread. Null: no such entry.
+    T* at(uint32_t i) const {
+        if (i >= count_.load(std::memory_order_acquire)) return nullptr;
+        const uint32_t b = block_of(i);
+        return blocks_[b].load(std::memory_order_acquire) + (i - kFirst * ((1u << b) - 1));
+    }
+    uint32_t count() const { return count_.load(std::memory_order_acquire); }
+    // One thread at a time (the caller's lock). The new entry's index.
+    uint32_t add() {
+        const uint32_t i = count_.load(std::memory_order_relaxed), b = block_of(i);
+        if (!blocks_[b].load(std::memory_order_relaxed)) blocks_[b].store(new T[static_cast<size_t>(kFirst) << b], std::memory_order_release);
+        count_.store(i + 1, std::memory_order_release);
+        return i;
+    }
+};
+
 struct Row {
     KilnEntity e = 0;
     uint32_t allow = ~0u;
     int16_t forced = -1;
     uint8_t has_override = 0;
-    uint8_t nbuffs = 0;
     uint32_t phase = 0, game_phase = 0;
-    uint32_t buffs[kRowBuffs] = {};
-    uint64_t known[kWords] = {}, value[kWords] = {};
+    uint32_t nbuffs = 0, nconds = 0;
+    const uint32_t* buffs = nullptr;   // in the snapshot's list, as many as it has
+    const uint64_t* conds = nullptr;   // the conditions with a value: slot << 1 | value, by slot
 };
 
 // Arsenals whose attack selection waits for an override, as many as mods give a picker: sorted, each owner once per arsenal.
@@ -86,6 +110,8 @@ std::vector<PickEntry> g_picks;  // tick; job threads read the published snapsho
 struct Snapshot {
     std::vector<Row> rows;
     std::vector<PickEntry> picks;
+    std::vector<uint32_t> buffs;  // every row's, one after the other
+    std::vector<uint64_t> conds;
     uint32_t mask = 0, count = 0;
 };
 Snapshot g_snap[3];
@@ -99,12 +125,24 @@ struct Owned {
     int32_t forced;
     uint32_t allow;
 };
+// One condition a creature asked for or was given: only these take room, whatever number of conditions mods make.
+struct Cond {
+    uint32_t slot = 0;
+    bool asked = false, known = false, value = false;
+};
 struct Track {
     uint32_t phase = 0, game_phase = 0;
     std::vector<Owned> overrides;  // the newest wins
     std::vector<uint32_t> buffs;
-    uint64_t known[kWords] = {}, value[kWords] = {}, asked[kWords] = {};
+    std::vector<Cond> conds;  // by slot
     bool pick_asked = false;
+    std::vector<Cond>::iterator find(uint32_t slot) {
+        return std::lower_bound(conds.begin(), conds.end(), slot, [](const Cond& c, uint32_t s) { return c.slot < s; });
+    }
+    Cond& cond(uint32_t slot) {
+        const auto at = find(slot);
+        return at != conds.end() && at->slot == slot ? *at : *conds.insert(at, Cond{slot});
+    }
 };
 std::unordered_map<KilnEntity, Track> g_tracks;
 bool g_dirty = false;
@@ -165,7 +203,13 @@ void KILN_CALL on_rules_world(const KilnWorldEvent* ev, void*) {
     g_prefer_world_gone.store(true, std::memory_order_release);
 }
 
-std::atomic<uint64_t> g_slot_eval[kSlots], g_slot_true[kSlots];
+// How often a condition slot was read, and true. A rule's payload carries the entry's index (rules_condition_index).
+struct SlotCount {
+    std::atomic<uint64_t> evaluated{0}, truthy{0};
+};
+Entries<SlotCount> g_slot_counts;
+std::mutex g_slot_mu;
+std::unordered_map<uint32_t, uint32_t> g_slot_index;  // slot -> its entry; under g_slot_mu
 
 struct Stats {
     std::atomic<uint64_t> constraints{0}, constraints_true{0}, actions{0}, actions_dropped{0}, selects{0}, selects_forced{0},
@@ -180,19 +224,28 @@ struct Handler {
     std::atomic<void*> user{nullptr};
     KilnOwner owner = 0;  // under g_handler_mu
 };
-Handler g_handlers[kHandlers];
+Entries<Handler> g_handlers;  // one per id a rule or a registration named; a rule's payload carries its index (rules_job_index)
 // bugs-1206 (owner-retire-p2): a handler is registered on any thread and the owner-retiring observer runs on the revoking
 // thread: both, and release_owner, change `owner` under this lock. Job threads only load `fn`, without it.
 std::mutex g_handler_mu;
+std::unordered_map<uint32_t, uint32_t> g_handler_index;  // handler id -> its entry; under g_handler_mu
 // A handler's function and its user, as one pair (review-owner-retire-p2). The observer frees an id on the revoking thread
 // while job threads run, and the next owner may take it at once: a function loaded before that must never get the next
 // owner's user. Every change stores fn null first, then user (release), then fn; user is loaded (acquire) after fn and fn
 // again after it: still the same function, so the user is its own (a later store's user comes after the null).
-bool job_handler(uint32_t id, KilnRuleJobFn* fn, void** user) {
-    *fn = g_handlers[id].fn.load(std::memory_order_acquire);
+bool job_handler(uint32_t index, KilnRuleJobFn* fn, void** user) {
+    const Handler* h = g_handlers.at(index);
+    if (!h) return false;
+    *fn = h->fn.load(std::memory_order_acquire);
     if (!*fn) return false;
-    *user = g_handlers[id].user.load(std::memory_order_acquire);
-    return g_handlers[id].fn.load(std::memory_order_acquire) == *fn;
+    *user = h->user.load(std::memory_order_acquire);
+    return h->fn.load(std::memory_order_acquire) == *fn;
+}
+
+uint32_t live_handlers() {
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < g_handlers.count(); ++i) n += g_handlers.at(i)->fn.load(std::memory_order_relaxed) != nullptr;
+    return n;
 }
 
 // Targets being held for a creature: the API's policy (one per creature, its owner, its expiry). The bytes are kiln.world's
@@ -326,19 +379,18 @@ inline bool hour_in(float h, float from, float to) {
 bool eval_kiln(uint8_t* ctx, const RuleCond* c) {
     switch (c->kind) {
         case KILN_RC_CONDITION: {
-            const uint32_t slot = c->slot;
-            if (slot >= kSlots) return false;
             const KilnEntity e = ctx_entity(ctx);
             const Row* r = row_of(e);
-            g_slot_eval[slot].fetch_add(1, std::memory_order_relaxed);
-            const uint32_t w = slot / 64;
-            const uint64_t bit = 1ull << (slot % 64);
-            if (!r || !(r->known[w] & bit)) {
-                want(W_CONDITION, e, slot);
+            SlotCount* counts = g_slot_counts.at(c->index);
+            if (counts) counts->evaluated.fetch_add(1, std::memory_order_relaxed);
+            const uint64_t* end = r ? r->conds + r->nconds : nullptr;
+            const uint64_t* at = r ? std::lower_bound(r->conds, end, static_cast<uint64_t>(c->id) << 1) : nullptr;
+            if (at == end || *at >> 1 != c->id) {
+                want(W_CONDITION, e, c->id);
                 return false;
             }
-            const bool v = (r->value[w] & bit) != 0;
-            if (v) g_slot_true[slot].fetch_add(1, std::memory_order_relaxed);
+            const bool v = (*at & 1) != 0;
+            if (v && counts) counts->truthy.fetch_add(1, std::memory_order_relaxed);
             return v;
         }
         case KILN_RC_BUFF: {
@@ -363,11 +415,10 @@ bool eval_kiln(uint8_t* ctx, const RuleCond* c) {
             return r->phase == c->id || (c->id && r->game_phase == c->id);
         }
         case KILN_RC_JOB: {
-            if (c->id >= kHandlers) return false;
             KilnRuleJobFn fn;
             void* user;
-            if (!job_handler(c->id, &fn, &user)) return false;
-            return fn(ctx_entity(ctx), c->id, c->slot, user) != 0;
+            if (!job_handler(c->index, &fn, &user)) return false;
+            return fn(ctx_entity(ctx), c->id, c->arg, user) != 0;
         }
         default: return false;
     }
@@ -623,10 +674,12 @@ void on_action(gf::creatures::actionExec::OverrideEvent& ev) {
                 break;
             case KILN_RA_PHASE: want(W_PHASE, ctx_entity(ctx), a->id); break;
             case KILN_RA_ATTACK: run_attack(ctx, a->guid); break;
-            case KILN_RA_JOB:
-                if (KilnRuleJobFn fn; a->id < kHandlers)
-                    if (void* user; job_handler(a->id, &fn, &user)) fn(ctx_entity(ctx), a->id, a->slot, user);
+            case KILN_RA_JOB: {
+                KilnRuleJobFn fn;
+                void* user;
+                if (job_handler(a->index, &fn, &user)) fn(ctx_entity(ctx), a->id, a->arg, user);
                 break;
+            }
             default: break;
         }
     }
@@ -723,6 +776,12 @@ void publish_snapshot() {
     s.mask = cap - 1;
     s.count = static_cast<uint32_t>(g_tracks.size());
     s.picks = g_picks;
+    size_t buffs = 0, conds = 0;
+    for (const auto& [e, t] : g_tracks) buffs += t.buffs.size(), conds += t.conds.size();
+    s.buffs.clear();
+    s.conds.clear();
+    s.buffs.reserve(buffs);  // the rows point into them: neither moves from here on
+    s.conds.reserve(conds);
     for (const auto& [e, t] : g_tracks) {
         uint32_t i = (e * 2654435761u) & s.mask;
         while (s.rows[i].e) i = (i + 1) & s.mask;
@@ -730,10 +789,12 @@ void publish_snapshot() {
         r.e = e;
         r.phase = t.phase;
         r.game_phase = t.game_phase;
-        r.nbuffs = static_cast<uint8_t>(std::min<size_t>(t.buffs.size(), kRowBuffs));
-        for (uint32_t k = 0; k < r.nbuffs; ++k) r.buffs[k] = t.buffs[k];
-        std::memcpy(r.known, t.known, sizeof r.known);
-        std::memcpy(r.value, t.value, sizeof r.value);
+        r.buffs = s.buffs.data() + s.buffs.size();
+        r.nbuffs = static_cast<uint32_t>(t.buffs.size());
+        s.buffs.insert(s.buffs.end(), t.buffs.begin(), t.buffs.end());
+        r.conds = s.conds.data() + s.conds.size();
+        for (const Cond& c : t.conds)
+            if (c.known) s.conds.push_back(static_cast<uint64_t>(c.slot) << 1 | (c.value ? 1 : 0)), ++r.nconds;
         if (!t.overrides.empty()) {
             const Owned& o = t.overrides.back();
             r.has_override = 1;
@@ -985,8 +1046,7 @@ void rules_unhook_if_idle() {
     const bool attack_on = g_attack_hooks.load(std::memory_order_acquire);
     if (!rule_on && !attack_on) return;
     const RuleUses u = arsenal_uses();
-    bool handlers = false;
-    for (const Handler& h : g_handlers) handlers |= h.fn.load(std::memory_order_relaxed) != nullptr;
+    const bool handlers = live_handlers() != 0;
     bool overrides = !g_picks.empty();
     for (const auto& [e, t] : g_tracks) overrides |= !t.overrides.empty();
     const bool need_attacks = overrides || u.attack_action;
@@ -1039,9 +1099,8 @@ void rules_pre_work() {
         Track& t = it->second;
         switch (w.kind) {
             case W_CONDITION: {
-                const uint32_t i = w.id / 64;
-                const uint64_t bit = 1ull << (w.id % 64);
-                if (!(t.asked[i] & bit) && push_work(KILN_RULE_WORK_CONDITION, w.e, w.id, 0)) t.asked[i] |= bit;
+                Cond& c = t.cond(w.id);
+                if (!c.asked) c.asked = push_work(KILN_RULE_WORK_CONDITION, w.e, w.id, 0);
                 break;
             }
             case W_PICK:
@@ -1138,8 +1197,8 @@ bool rules_wants_listener() { return !g_work.empty() || g_pump.load(std::memory_
 void rules_close_owner(KilnOwner owner) {
     if (!owner) return;
     std::lock_guard lock(g_handler_mu);
-    for (Handler& h : g_handlers)
-        if (h.owner == owner) {
+    for (uint32_t i = 0; i < g_handlers.count(); ++i)
+        if (Handler& h = *g_handlers.at(i); h.owner == owner) {
             h.fn.store(nullptr, std::memory_order_release);
             h.owner = 0;
         }
@@ -1214,41 +1273,53 @@ uint32_t KILN_CALL rules_drain_api(KilnRuleWork* out, uint32_t capacity) {
 
 KilnResult KILN_CALL rules_condition_set_api(KilnEntity e, uint32_t slot, uint32_t value) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
-    if (slot >= kSlots || !e) return KILN_ERR_INVALID_ARGUMENT;
+    if (!e) return KILN_ERR_INVALID_ARGUMENT;
     auto [it, fresh] = g_tracks.try_emplace(e);
-    Track& t = it->second;
-    const uint32_t i = slot / 64;
-    const uint64_t bit = 1ull << (slot % 64);
-    const uint64_t k0 = t.known[i], v0 = t.value[i];
-    t.known[i] |= bit;
-    t.asked[i] |= bit;
-    if (value) t.value[i] |= bit;
-    else t.value[i] &= ~bit;
-    if (fresh || k0 != t.known[i] || v0 != t.value[i]) g_dirty = true;
+    Cond& c = it->second.cond(slot);
+    if (fresh || !c.known || c.value != (value != 0)) g_dirty = true;
+    c.asked = c.known = true;
+    c.value = value != 0;
     return KILN_OK;
 }
 
 KilnResult KILN_CALL rules_condition_clear_api(uint32_t slot) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
-    if (slot >= kSlots) return KILN_ERR_INVALID_ARGUMENT;
-    const uint32_t i = slot / 64;
-    const uint64_t bit = 1ull << (slot % 64);
-    for (auto& [e, t] : g_tracks) {
-        if ((t.known[i] | t.asked[i]) & bit) g_dirty = true;
-        t.known[i] &= ~bit;
-        t.value[i] &= ~bit;
-        t.asked[i] &= ~bit;
+    for (auto& [e, t] : g_tracks)
+        if (const auto at = t.find(slot); at != t.conds.end() && at->slot == slot) {
+            t.conds.erase(at);
+            g_dirty = true;
+        }
+    std::lock_guard lock(g_slot_mu);
+    if (const auto it = g_slot_index.find(slot); it != g_slot_index.end()) {
+        SlotCount& c = *g_slot_counts.at(it->second);
+        c.evaluated.store(0, std::memory_order_relaxed);
+        c.truthy.store(0, std::memory_order_relaxed);
     }
-    g_slot_eval[slot].store(0, std::memory_order_relaxed);
-    g_slot_true[slot].store(0, std::memory_order_relaxed);
     return KILN_OK;
 }
 
 KilnResult KILN_CALL rules_condition_stats_api(uint32_t slot, uint64_t* evaluated, uint64_t* truthy) {
-    if (slot >= kSlots) return KILN_ERR_INVALID_ARGUMENT;
-    if (evaluated) *evaluated = g_slot_eval[slot].load(std::memory_order_relaxed);
-    if (truthy) *truthy = g_slot_true[slot].load(std::memory_order_relaxed);
+    std::lock_guard lock(g_slot_mu);
+    const auto it = g_slot_index.find(slot);
+    const SlotCount* c = it == g_slot_index.end() ? nullptr : g_slot_counts.at(it->second);
+    if (evaluated) *evaluated = c ? c->evaluated.load(std::memory_order_relaxed) : 0;
+    if (truthy) *truthy = c ? c->truthy.load(std::memory_order_relaxed) : 0;
     return KILN_OK;
+}
+
+// What a rule's payload carries beside its slot or handler id, for the job threads (arsenal.cpp writes it). Any thread.
+uint32_t rules_condition_index(uint32_t slot) {
+    std::lock_guard lock(g_slot_mu);
+    const auto [it, fresh] = g_slot_index.try_emplace(slot, 0);
+    if (fresh) it->second = g_slot_counts.add();
+    return it->second;
+}
+
+uint32_t rules_job_index(uint32_t id) {
+    std::lock_guard lock(g_handler_mu);
+    const auto [it, fresh] = g_handler_index.try_emplace(id, 0);
+    if (fresh) it->second = g_handlers.add();
+    return it->second;
 }
 
 void KILN_CALL rules_pump_api(uint32_t flags) {
@@ -1300,7 +1371,7 @@ KilnResult KILN_CALL rules_status_api(KilnRulesStatus* out) {
         for (const auto& [e, t] : g_tracks) s.overrides += !t.overrides.empty();
         s.ai_off = static_cast<uint32_t>(g_ai_off.size());
     }
-    for (const Handler& h : g_handlers) s.handlers += h.fn.load(std::memory_order_relaxed) != nullptr;
+    s.handlers = live_handlers();
     arsenal_map_stats(&s.map_capacity, &s.map_count);
     s.constraints = S.constraints;
     s.constraints_true = S.constraints_true;
@@ -1326,10 +1397,11 @@ KilnResult KILN_CALL rules_status_api(KilnRulesStatus* out) {
 }
 
 KilnResult KILN_CALL rules_job_handler_api(KilnOwner owner, uint32_t id, KilnRuleJobFn fn, void* user) {
-    if (id == 0 || id >= kHandlers || !owner) return KILN_ERR_INVALID_ARGUMENT;
+    if (id == 0 || !owner) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t index = rules_job_index(id);
     {
         std::lock_guard lock(g_handler_mu);
-        Handler& h = g_handlers[id];
+        Handler& h = *g_handlers.at(index);
         if (fn && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;  // bugs-1206: the final check, under the observer's lock
         // another owner's handler is neither replaced nor removed (a revoked generation's late removal keeps the next one's)
         if (h.owner && h.owner != owner) return fn ? KILN_ERR_INVALID_ARGUMENT : KILN_OK;

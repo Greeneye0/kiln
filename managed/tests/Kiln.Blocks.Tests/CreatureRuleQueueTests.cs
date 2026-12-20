@@ -77,6 +77,155 @@ public sealed unsafe class CreatureRuleQueueTests
         }
     }
 
+    // ---- conditions: as many as mods make ----
+
+    private static readonly Queue<(uint Slot, uint Entity)> Reads = [];
+    private static readonly List<string> Values = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint DrainReads(CreaturesNative.RuleWork* output, uint capacity)
+    {
+        if (!Reads.TryDequeue(out var r)) return 0;
+        output[0] = new() { Kind = CreaturesNative.WorkCondition, Entity = r.Entity, Id = r.Slot };
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetCondition(uint e, uint slot, uint value)
+    {
+        Values.Add($"{e} {slot} {value}");
+        return CreaturesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ClearCondition(uint slot)
+    {
+        Values.Add($"clear {slot}");
+        return CreaturesNative.Ok;
+    }
+
+    // A freed place is only forgotten natively on the tick thread; what ran before in this process must not decide that.
+    private sealed class OnTheTickThread : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) { }
+        public nint Service(string name, uint minVersion) => 0;
+    }
+
+    private static void WithConditions(Action run)
+    {
+        Reads.Clear();
+        Values.Clear();
+        var table = new CreaturesNative.Table
+        {
+            RulesDrain = &DrainReads, RulesConditionSet = &SetCondition, RulesConditionClear = &ClearCondition, RulesPump = &PumpFlags,
+        };
+        *(uint*)&table = (uint)sizeof(CreaturesNative.Table);
+        var field = typeof(CreaturesNative).GetField("_t", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var (previous, backend) = (field.GetValue(null), Backend.Current);
+        try
+        {
+            field.SetValue(null, Pointer.Box(&table, typeof(CreaturesNative.Table*)));
+            Backend.Current = new OnTheTickThread();
+            run();
+        }
+        finally
+        {
+            Backend.Current = backend;
+            field.SetValue(null, previous);
+        }
+    }
+
+    private static ArsenalHandle Handle() => new(Guid.NewGuid(), Creatures.OwnerKey.Named("condition-test"), "condition-test");
+
+    [Fact]
+    public void Every_custom_condition_gets_its_own_answer() => WithConditions(() =>
+    {
+        var handle = Handle();
+        var asked = new List<int>();
+        var slots = new List<uint>();
+        for (var i = 0; i < 400; i++)
+        {
+            var n = i;
+            slots.Add((uint)RulePump.Bind(Is.Custom(_ => { asked.Add(n); return n % 3 == 0; }, 60), handle)["slot"]!.GetValue<int>());
+        }
+        Assert.Equal(400, slots.Distinct().Count());
+        Values.Clear();  // places an earlier test freed are forgotten when they are taken again
+        foreach (var n in new[] { 0, 255, 256, 399 }) Reads.Enqueue((slots[n], 7));
+        Reads.Enqueue((999_999, 7));  // no such condition
+        RulePump.Pump();
+        Assert.Equal([0, 255, 256, 399], asked.Order());
+        Assert.Equal([$"7 {slots[0]} 1", $"7 {slots[255]} 1", $"7 {slots[256]} 0", $"7 {slots[399]} 1"], Values.OrderBy(v => slots.IndexOf(uint.Parse(v.Split(' ')[1]))));
+        Values.Clear();
+        RulePump.Release(handle);
+        Assert.Equal(400, Values.Count(v => v.StartsWith("clear ", StringComparison.Ordinal)));
+        var again = Handle();
+        Assert.Contains((uint)RulePump.Bind(Is.Custom(_ => true), again)["slot"]!.GetValue<int>(), slots);  // a freed place is taken again
+        RulePump.Release(again);
+    });
+
+    [Fact]
+    public void A_condition_in_a_freed_place_is_forgotten_there_first() => WithConditions(() =>
+    {
+        var old = Handle();
+        var slot = RulePump.Bind(Is.Custom(_ => true), old)["slot"]!.GetValue<int>();
+        RulePump.Release(old);
+        Reads.Enqueue(((uint)slot, 7));  // the creature's old rules read it once more: the native side marks it as asked
+        RulePump.Pump();
+        Values.Clear();
+        var next = Handle();
+        Assert.Equal(slot, RulePump.Bind(Is.Custom(_ => true), next)["slot"]!.GetValue<int>());
+        Assert.Equal([$"clear {slot}"], Values);  // else the creature would never ask for the new one
+        RulePump.Release(next);
+    });
+
+    [Fact]
+    public void A_condition_may_make_more_conditions() => WithConditions(() =>
+    {
+        var (first, second) = (Handle(), Handle());
+        var made = new List<int>();
+        var slot = RulePump.Bind(Is.Custom(_ =>
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                var n = i;  // a lambda that captures nothing is one and the same condition each time
+                made.Add(RulePump.Bind(Is.Custom(_ => n >= 0), second)["slot"]!.GetValue<int>());
+            }
+            return true;
+        }, 60), first)["slot"]!.GetValue<int>();
+        Reads.Enqueue(((uint)slot, 7));
+        RulePump.Pump();
+        Assert.Contains($"7 {slot} 1", Values);
+        Assert.Equal(300, made.Distinct().Count());
+        Reads.Enqueue(((uint)made[^1], 7));
+        RulePump.Pump();
+        Assert.Contains($"7 {made[^1]} 1", Values);
+        RulePump.Release(first);
+        RulePump.Release(second);
+    });
+
+    [Fact]
+    public void A_mods_conditions_go_with_it_and_another_mods_stay() => WithConditions(() =>
+    {
+        static ModContext Mod(string id) => HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", "no-such-folder"), 0, "no-such-folder");
+        var (mine, theirs) = (Mod("mine"), Mod("theirs"));
+        RulePump.BindCondition("mine:a", _ => true, 60, mine);
+        RulePump.BindCondition("theirs:a", _ => true, 60, theirs);
+        RulePump.BindCondition("mine:b", _ => true, 60, mine);
+        var handle = Handle();
+        var kept = RulePump.Bind(Is.Named("theirs:a"), handle)["slot"]!.GetValue<int>();
+        Values.Clear();
+        RulePump.Retire(mine);
+        Assert.Equal(2, Values.Count(v => v.StartsWith("clear ", StringComparison.Ordinal)));
+        Reads.Enqueue(((uint)kept, 7));
+        RulePump.Pump();
+        Assert.Contains($"7 {kept} 1", Values);
+        RulePump.Release(handle);
+        RulePump.Retire(theirs);
+    });
+
     // ---- attack picks: the native side asks once per creature and waits for an override (rules.cpp pick_asked) ----
 
     private static readonly Queue<uint> Asks = [];

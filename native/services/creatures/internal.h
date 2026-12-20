@@ -252,17 +252,23 @@ constexpr uint32_t kRuleConstraintHash = fnv1a("kiln::npc::Constraint"), kRuleAc
 struct RuleCond {
     uint8_t negated;
     uint8_t kind;   // KILN_RC_*
-    uint16_t slot;  // CONDITION: slot; JOB: the handler's argument
-    uint32_t id;    // BUFF: buff type id; PHASE: phase hash; JOB: handler id
+    uint16_t reserved;
+    uint32_t id;    // CONDITION: slot; BUFF: buff type id; PHASE: phase hash; JOB: handler id
     float a, b;     // TIME: from, to (hours)
+    uint32_t index; // CONDITION: rules_condition_index(id); JOB: rules_job_index(id)
+    uint32_t arg;   // JOB: the handler's argument
 };
 struct RuleAct {
     uint8_t kind;   // KILN_RA_*
-    uint8_t reserved;
-    uint16_t slot;  // JOB: the handler's argument
+    uint8_t reserved[3];
     uint32_t id;    // QUEUE: action id; PHASE: phase hash; JOB: handler id
     uint8_t guid[16];  // ATTACK: the attack's GUID
+    uint32_t index; // JOB: rules_job_index(id)
+    uint32_t arg;   // JOB: the handler's argument
 };
+// The entry of a condition slot's counters or of a job handler, made at its first use: what a job thread finds it by.
+uint32_t rules_condition_index(uint32_t slot);
+uint32_t rules_job_index(uint32_t id);
 
 // What Kiln's arsenals use, so that the tick reads only that.
 struct RuleUses {

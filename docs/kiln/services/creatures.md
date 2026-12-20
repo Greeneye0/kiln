@@ -383,7 +383,8 @@ pass a delegate to that side:**
 A condition or action that throws is logged once and counts as false. Each table update happens in Pre, when no job runs, and swaps one pointer.
 
 `[AdvancedApi]` `Is.Job`, `Act.Job` and `Arsenals.JobHandler` are the one exception, for a hot path you have measured: an
-`[UnmanagedCallersOnly]` function on the job thread. Native plugins get the same through `rules_job_handler`.
+`[UnmanagedCallersOnly]` function on the job thread. Native plugins get the same through `rules_job_handler`. A handler's id is any
+number but 0, and one mod's: another mod's handler for the same id is refused while the first is there, so pick numbers others won't.
 
 ### Conditions and actions
 
@@ -406,7 +407,8 @@ A condition or action that throws is logged once and counts as false. Each table
 
 Every condition has `.Not()`. A list means all of them; say any-of with `Is.Custom`.
 
-Limits: 32 attacks and 32 rules per arsenal (the dynamic state's per-creature tables), 256 custom conditions per process. A rule's
+Limits: 32 attacks and 32 rules per arsenal (the dynamic state's per-creature tables). Custom conditions and job handlers have no
+limit of Kiln's. A rule's
 `Chance` becomes the game's `RandomChanceConstrain`: its rule walker does not read `settings.chance`. `AttackDesscription`'s other
 fields go in `ArsenalAttack.Fields` by the game's names. An attack's `Cooldown` constraint is `CooldownConstrain`, time since the creature's
 last attack of any kind; a cooldown of its own takes a group from the template's `combatSetup.cooldownGroups`.

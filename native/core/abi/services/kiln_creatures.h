@@ -256,7 +256,7 @@ enum {
 };
 
 /* Runs on a job thread inside the sim step. Conditions return nonzero for true; actions ignore the result. `id` is the
- * handler id, `arg` the payload's slot. */
+ * handler id, `arg` the rule's own number ("arg"). */
 typedef uint32_t(KILN_CALL* KilnRuleJobFn)(KilnEntity entity, uint32_t id, uint32_t arg, void* user);
 
 typedef struct KilnAttackOverride {
@@ -491,7 +491,8 @@ typedef struct KilnCreaturesApi {
     /* Work for the tick side: actions the job threads queued, conditions a creature asked for. Tick. Returns the count
      * written. Kiln.Creatures drains this; a native plugin must not while managed Kiln.Creatures runs. */
     uint32_t(KILN_CALL* rules_drain)(KilnRuleWork* out, uint32_t capacity);
-    /* Publishes a condition's value for one creature (slot 0..255). It reaches job threads at the next Pre. Tick. */
+    /* Publishes a condition's value for one creature. Any slot number (older services: 0..255, INVALID_ARGUMENT for
+     * more). It reaches job threads at the next Pre. Tick. */
     KilnResult(KILN_CALL* rules_condition_set)(KilnEntity entity, uint32_t slot, uint32_t value);
     /* Forgets a condition slot on every creature, and its counters. Tick. */
     KilnResult(KILN_CALL* rules_condition_clear)(uint32_t slot);
@@ -505,8 +506,9 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* rules_phase_get)(KilnEntity entity, uint32_t* out_phase);
     /* Counters and what resolved. Any thread. */
     KilnResult(KILN_CALL* rules_status)(KilnRulesStatus* out);
-    /* Handler for KILN_RC_JOB / KILN_RA_JOB kinds, id 1..63, on the game's job threads inside the sim step: read only what is
-     * safe there, call no tick API, return fast. NULL removes it. Removed when `owner` is released. Any thread.
+    /* Handler for KILN_RC_JOB / KILN_RA_JOB kinds, on the game's job threads inside the sim step: read only what is safe
+     * there, call no tick API, return fast. Any id but 0 (older services: 1..63, INVALID_ARGUMENT for more); one handler has
+     * an id, whichever owner took it first. NULL removes it. Removed when `owner` is released. Any thread.
      * Since 0.2.0-dev.32.25 (bugs-1206): also removed when the core revokes `owner` (see release_owner); KILN_ERR_REVOKED
      * for a revoked owner's new handler; NULL leaves another owner's handler for that id in place (KILN_OK). */
     KilnResult(KILN_CALL* rules_job_handler)(KilnOwner owner, uint32_t id, KilnRuleJobFn fn, void* user);

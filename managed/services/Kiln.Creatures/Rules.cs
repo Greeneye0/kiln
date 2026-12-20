@@ -816,9 +816,10 @@ public static unsafe class Arsenals
         RulePump.BindAction(name, run, ModContext.CurrentMod);
     }
 
-    /// <summary>Registers a handler for <see cref="Is.Job"/> and <see cref="Act.Job"/>, id 1 to 63: an
+    /// <summary>Registers a handler for <see cref="Is.Job"/> and <see cref="Act.Job"/>, with any id but 0: an
     /// <c>[UnmanagedCallersOnly]</c> function <c>uint (uint entity, uint id, uint arg, void* user)</c>. It runs on the game's job
-    /// threads inside the sim step. Zero removes it; it also goes when the mod unloads. Requires a current mod context.</summary>
+    /// threads inside the sim step. Zero removes it; it also goes when the mod unloads. Requires a current mod context. An id
+    /// is one mod's while its handler is there: another mod's handler for the same id is refused.</summary>
     /// <remarks>Register on the tick thread with the calling mod context (OnLoad or a Kiln callback). The raw function
     /// runs directly from native code, without that context or a managed exception boundary. It must catch all its own
     /// exceptions: an exception escaping UnmanagedCallersOnly terminates the process. In particular, Keep and
@@ -1217,7 +1218,8 @@ internal static unsafe class RulePump
         public long Runs;
     }
 
-    private static readonly Slot?[] Slots = new Slot?[256];
+    private static readonly List<Slot?> Slots = [];  // by index; a freed place is null until it is taken again
+    private static readonly Stack<int> FreeSlots = [];
     private static readonly Dictionary<RuleSlotUse, Slot> SlotsByUse = [];
     private static readonly Dictionary<string, Slot> SlotsByName = [];
     private static readonly Dictionary<uint, ActionEntry> ActionsById = [];
@@ -1254,12 +1256,23 @@ internal static unsafe class RulePump
 
     private static Slot NewSlot()
     {
-        for (var i = 0; i < Slots.Length; i++)
+        if (!FreeSlots.TryPop(out var i))
         {
-            if (Slots[i] != null) continue;
-            return Slots[i] = new Slot { Index = i };
+            i = Slots.Count;
+            Slots.Add(null);
         }
-        throw new InvalidOperationException("more than 256 custom conditions in this process");
+        else
+        {
+            // a creature that read this place between its release and now is marked as having asked: it would never ask for the new condition
+            Forget(i);
+        }
+        return Slots[i] = new Slot { Index = i };
+    }
+
+    private static void Forget(int slot)
+    {
+        var t = CreaturesNative.T;
+        if (t != null && Game.IsTickThread) t->RulesConditionClear((uint)slot);
     }
 
     internal static JsonObject Bind(RuleCondition c, ArsenalHandle h)
@@ -1358,9 +1371,9 @@ internal static unsafe class RulePump
 
     private static void FreeSlot(Slot s)
     {
-        var t = CreaturesNative.T;
-        if (t != null && Game.IsTickThread) t->RulesConditionClear((uint)s.Index);
+        Forget(s.Index);
         Slots[s.Index] = null;
+        FreeSlots.Push(s.Index);
         foreach (var k in SlotsByUse.Where(kv => kv.Value == s).Select(kv => kv.Key).ToList()) SlotsByUse.Remove(k);
         if (s.Name != null) SlotsByName.Remove(s.Name);
     }
@@ -1400,7 +1413,7 @@ internal static unsafe class RulePump
     // A mod is gone: nothing of its code may stay reachable.
     internal static void Retire(ModContext mod)
     {
-        foreach (var s in Slots)
+        foreach (var s in Slots.ToList())
         {
             if (s == null || s.Mod != mod) continue;
             s.Fn = null;
@@ -1455,7 +1468,7 @@ internal static unsafe class RulePump
                         RunAction(w.Id, new EntityId(w.Entity));
                         break;
                     case CreaturesNative.WorkCondition:
-                        if (w.Id < 256 && Slots[w.Id] is { } s)
+                        if (w.Id < (uint)Slots.Count && Slots[(int)w.Id] is { } s)
                         {
                             s.Due[w.Entity] = now;
                             changed = true;
@@ -1472,9 +1485,9 @@ internal static unsafe class RulePump
                 }
             }
         }
-        foreach (var s in Slots)
+        for (var at = 0; at < Slots.Count; at++)  // a condition's code may define arsenals, and so add slots
         {
-            if (s == null || s.Due.Count == 0) continue;
+            if (Slots[at] is not { Due.Count: > 0 } s) continue;
             List<uint>? due = null;
             foreach (var kv in s.Due)
                 if (kv.Value <= now) (due ??= []).Add(kv.Key);
