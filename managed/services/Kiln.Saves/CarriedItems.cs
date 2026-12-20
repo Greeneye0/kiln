@@ -183,6 +183,25 @@ internal static class CarriedCodec
 
     public static byte[] Encode(CarriedSnapshot s) => s.Wire;
 
+    // Only for coalescing two updates of one visit before the writer takes them. Body writes revision
+    // before the first collection. Never walk the entries here or use the hint to accept a snapshot.
+    internal static ulong RevisionHint(ReadOnlySpan<byte> bytes)
+    {
+        var reader = new Utf8JsonReader(bytes);
+        try
+        {
+            if (reader.Read() && reader.TokenType == JsonTokenType.StartObject)
+                while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+                {
+                    var revision = reader.ValueTextEquals("revision"u8);
+                    if (!reader.Read() || reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray) break;
+                    if (revision && reader.TokenType == JsonTokenType.Number && reader.TryGetUInt64(out var value)) return value;
+                }
+        }
+        catch (JsonException) { }  // no usable header
+        return 0;
+    }
+
     /// <summary>Reads a snapshot. Null with <paramref name="why"/> when the bytes are not one: over a budget, damaged (the id
     /// does not match the contents), unsorted or of another character. <paramref name="unknown"/>: another schema, kept
     /// as it is by the caller, never rewritten.</summary>

@@ -186,7 +186,14 @@ internal static class CarriedCompanion
     private static void Later(Job job, string? world)
     {
         var path = PathOf(job.Id);
-        lock (Pending) Pending[path] = job;
+        lock (Pending)
+        {
+            // A delayed retry can arrive before the writer has even seen the newer revision.
+            // Only compare within a visit. The writer still checks the whole snapshot and its id.
+            if (job.Visit != Guid.Empty && Pending.TryGetValue(path, out var queued) && queued.Visit == job.Visit &&
+                CarriedCodec.RevisionHint(queued.Bytes) > CarriedCodec.RevisionHint(job.Bytes)) return;
+            Pending[path] = job;
+        }
         Queue(path, world);
     }
 

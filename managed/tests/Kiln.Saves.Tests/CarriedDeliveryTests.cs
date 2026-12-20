@@ -2379,4 +2379,36 @@ public sealed class CarriedDeliveryTests : IDisposable
         Save(a, 1);
         Assert.Empty(link.Of<CarriedUpdate>());
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CarriedRoundThreeQueuedRetryDoesNotDisplaceANewerUpdate(bool landed)
+    {
+        var (a, s) = FirstVisit();
+        var next = new CarriedSnapshot(Hero.Id, "world-a", 2, 2, [s.Id], s.Witness, []);
+        var visit = CarriedSync.VisitOf(a)!.Token;
+        if (!landed)
+        {
+            s = next;
+            next = new CarriedSnapshot(Hero.Id, "world-a", 3, 3, [s.Id], s.Witness, []);
+        }
+        using var native = new FakeSavesTable();
+        var hold = new WriterOrderTests.Freeze("create");
+        try
+        {
+            Store.Stage(2, SaveReason.Request, late: false, snapshot: true);
+            hold.Reached();
+            Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, visit, next.Id, CarriedCodec.Encode(next), false)));
+            Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, visit, s.Id, CarriedCodec.Encode(s), false)));
+        }
+        finally
+        {
+            hold.Release();
+            WorldStore.IoHook = _hook;
+            Written();
+        }
+        Assert.Equal(next.Id, Copy()!.Id);
+        Assert.Equal(next.Id, Assert.Single(CarriedSync.ClientAcks()).Id);
+    }
 }
