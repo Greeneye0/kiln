@@ -274,6 +274,19 @@ class Transparent(Base):
         (p.parent / "cooked/cook-report.json").write_text(json.dumps(report))
         self.assertTrue(recipe.needs_cook(p))
 
+    def test_a_replacement_preceding_a_grid_must_own_an_original_game_key(self):
+        for label, target in (("known", GAME_MATERIAL), ("missing", "11111111-0000-4000-8000-000000000002")):
+            with self.subTest(label=label):
+                step = dict(self.STEP, material="veil", materialMap={"blade": "veil"})
+                p = self.mod(label, [step], {"veil": {"replaces": target}})
+                (p.parent.parent / "blocks/z.json").write_text(json.dumps({"materials": {"veil": dict(self.VEIL, was="pane")}}))
+                self.run_recipe(p)
+                model = self.model_of(p, "s")
+                expected = (GAME_MATERIAL, "Pbr") if label == "known" else (block_guid("pane"), "Grid")
+                self.assertEqual({(m["material"], m["renderEffectId"]) for m in model["materials"]}, {expected})
+                self.assertEqual({m["vertexStride"] for m in model["meshes"]}, {24 if label == "known" else 8})
+                self.assertFalse(recipe.needs_cook(p))
+
     def test_a_recipe_override_cannot_redirect_a_grid_to_another_mod(self):
         p = self.mod("owner", [dict(self.STEP, material="veil")], {"veil": dict(self.VEIL, was="pane")})
         p.write_text(json.dumps(dict(json.loads(p.read_text()), mod="mat-mod")))

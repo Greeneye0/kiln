@@ -553,6 +553,17 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         gltf_maps[i] = names, warnings
         mod_files.update(made)
     own = None
+    replacements = {}
+
+    def resolve_replacement(name, guid):
+        # When a game replacement precedes a Grid of the same name, boot only
+        # accepts it under an original material key. No mod GUID is created.
+        key = ResourceKey(guid, t.get("keen::RenderMaterialResource")["hash"], 0)
+        if not k.has(key):
+            return False
+        replacements[name] = key.guid
+        return True
+
     for i, st in steps:
         op = st["op"]
         try:
@@ -575,13 +586,17 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
             from_gltf = []
             if _names_blocks(st) and own is None:
                 try:
-                    own = {"mod": MB.mod_id(doc, mod_dir), "blocks": MB.read_blocks(mod_dir, gltf_files)}
+                    own = {"mod": MB.mod_id(doc, mod_dir),
+                           "blocks": MB.read_blocks(mod_dir, gltf_files, resolve_replacement=None if server else resolve_replacement)}
                 except MB.MaterialError as e:
                     raise RecipeError(f"step {i} (model): {e}") from e
             if i in gltf_maps:
                 names, from_gltf = gltf_maps[i]
                 for key, name in names.items():
                     mm.setdefault(key, name)
+            if replacements:
+                material = replacements.get(material, material)
+                mm = {key: replacements.get(name, name) for key, name in mm.items()}
             if server and op in CLIENT_ONLY_OPS:
                 # no model is made here, and its entries in assets.json are still the ones a client's cook writes: the manifest is one file for both sides
                 stem = _stem_of(st)

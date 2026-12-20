@@ -180,7 +180,7 @@ def _material_candidate(b):
     })
 
 
-def read_blocks(mod_dir, gltf_blocks=None):
+def read_blocks(mod_dir, gltf_blocks=None, *, resolve_replacement=None):
     """Every material block of a mod: {name: (block, file)}. The first parsed definition wins at boot."""
     definitions, blocks, duplicates, grids = [], {}, set(), set()
     gltf_blocks = gltf_blocks or {}
@@ -215,6 +215,9 @@ def read_blocks(mod_dir, gltf_blocks=None):
             continue
         identity = ("game", block["replaces"].lower()) if "replaces" in block else ("mod", block.get("was", name))
         if identity in claimed:
+            continue
+        # Only a client resolving the actual mesh has the original game's material keys.
+        if name in conflicts and "replaces" in block and resolve_replacement and not resolve_replacement(name, block["replaces"]):
             continue
         claimed.add(identity)
         chosen.add(name)
