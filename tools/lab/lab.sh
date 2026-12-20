@@ -6,6 +6,9 @@
 # bin folder). Never touches a Steam-installed server.
 #
 #   tools/lab/lab.sh new <name> <queryPort> [--save <savegame dir to copy>]
+#                                                it listens on this machine only (127.0.0.1: a client on this machine joins
+#                                                by 127.0.0.1, not by the machine's network address); KILN_LAB_IP names another
+#                                                address for a client on another machine (0.0.0.0: every address)
 #   tools/lab/lab.sh start|stop|pid|status <name>   start keeps the lab at the caller's priority (nice -n 19 ... start);
 #                                                the server's exit status goes to <lab>/kiln/state/exit-code.txt when it ends
 #   tools/lab/lab.sh log <name> [lines]          tail the game log
@@ -68,6 +71,9 @@ case $cmd in
     valid "$name" || { echo "name must be [a-z0-9-]+" >&2; exit 2; }
     [[ -e $LABS/$name ]] && { echo "lab $name exists" >&2; exit 1; }
     ss -uln | grep -q ":$port " && { echo "UDP port $port is in use" >&2; exit 1; }
+    ip=${KILN_LAB_IP:-127.0.0.1}  # the base's own is 0.0.0.0
+    python3 -I -c 'import ipaddress, sys; ipaddress.ip_address(sys.argv[1])' "$ip" 2> /dev/null ||
+      { echo "KILN_LAB_IP=$ip is not an IP address (127.0.0.1: this machine only; 0.0.0.0: every address)" >&2; exit 2; }
     # the machine's lab base and prefix (not per worktree; docs/kiln/linux-server.md, "Lab base"): said before a lab folder is made
     [[ -f $BASE/enshrouded_server.exe ]] || { echo "no lab base $BASE (a vanilla SteamCMD server install; docs/kiln/linux-server.md, section Lab base; it is lab2 in KILN_LAB_ROOT, default ~/srv/enshrouded)" >&2; exit 1; }
     [[ -d $BASE_PFX ]] || { echo "no lab Wine prefix $BASE_PFX (docs/kiln/linux-server.md, section Lab base; it is ge-pfx in KILN_LAB_ROOT, default ~/srv/enshrouded)" >&2; exit 1; }
@@ -77,11 +83,12 @@ case $cmd in
       cp -a --reflink=auto "$f" "$LABS/$name/"
     done
     cp -a --reflink=auto "$BASE_PFX" "$LABS/$name.pfx"
-    python3 - "$BASE/enshrouded_server.json" "$LABS/$name/enshrouded_server.json" "$name" "$port" <<'EOF'
+    python3 - "$BASE/enshrouded_server.json" "$LABS/$name/enshrouded_server.json" "$name" "$port" "$ip" <<'EOF'
 import json, sys
-src, dst, name, port = sys.argv[1:]
+src, dst, name, port, ip = sys.argv[1:]
 cfg = json.load(open(src))
 cfg["name"] = f"Kiln lab {name}"
+cfg["ip"] = ip
 cfg["queryPort"] = int(port)
 cfg["saveDirectory"] = "./savegame"
 cfg["logDirectory"] = "./logs"
@@ -90,7 +97,7 @@ EOF
     if [[ ${4:-} == --save ]]; then
       cp -a --reflink=auto "${5:?--save needs a directory}" "$LABS/$name/savegame"
     fi
-    echo "lab $name: $LABS/$name, UDP $port, prefix $LABS/$name.pfx"
+    echo "lab $name: $LABS/$name, UDP $port on $ip, prefix $LABS/$name.pfx"
     ;;
   start)
     need; env_for "$name"
@@ -128,8 +135,8 @@ EOF
   pid) need; pid_of "$name" ;;
   status)
     need; p=$(pid_of "$name")
-    port=$(python3 -c "import json;print(json.load(open('$LABS/$name/enshrouded_server.json'))['queryPort'])")
-    echo "lab $name: $([[ -n $p ]] && echo "running pid $p" || echo stopped), UDP $port"
+    read -r port ip < <(python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1])); print(c["queryPort"], c.get("ip", "?"))' "$LABS/$name/enshrouded_server.json")
+    echo "lab $name: $([[ -n $p ]] && echo "running pid $p" || echo stopped), UDP $port on $ip"
     ;;
   log) need; tr -d '\r' < "$LABS/$name/logs/enshrouded_server.log" | tail -n "${3:-40}" ;;
   rm)

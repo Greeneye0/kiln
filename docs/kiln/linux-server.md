@@ -35,6 +35,9 @@ wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f   # headless: n
 
 ## Lab base (`~/srv/enshrouded/lab2`)
 `tools/lab/lab.sh new` reflinks its game files from `~/srv/enshrouded/lab2`, a vanilla SteamCMD install (anonymous).
+A new lab listens on this machine only (`127.0.0.1`): a client on this machine joins it by `127.0.0.1` and the lab's
+query port (Join > Dedicated server > Search by IPv4), not by the machine's network address or the server list. For a
+client on another machine, make it with `KILN_LAB_IP=0.0.0.0`. `lab.sh new` and `lab.sh status` say the address.
 When the game updates, update lab2 so that every new lab gets the new build. `tools/lab-update-base` (in the wave
 tools, `/mnt/Dongus/kiln-wave/tools/lab-update-base`) does it all:
 ```sh
