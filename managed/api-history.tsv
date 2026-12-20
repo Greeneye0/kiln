@@ -21815,6 +21815,7 @@ managed	Kiln.Creatures	Kiln.AnimalInfo.BedRadius.get -> float	0.2.0-dev.32.37	0.
 managed	Kiln.Creatures	Kiln.AnimalInfo.BedRadius.init -> void	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalInfo.DisplayName.get -> string!	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalInfo.DisplayName.init -> void	0.2.0-dev.32.37	0.2.56
+managed	Kiln.Creatures	Kiln.AnimalInfo.DisplayNameIn(string? language) -> string!	0.2.0-dev.33.19	0.2.69
 managed	Kiln.Creatures	Kiln.AnimalInfo.DisplayNameSource.get -> Kiln.DisplayNameSource	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalInfo.DisplayNameSource.init -> void	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalInfo.Entity.get -> Kiln.EntityId	0.2.0-dev.32.37	0.2.56
@@ -21830,6 +21831,8 @@ managed	Kiln.Creatures	Kiln.AnimalInfo.Home.init -> void	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalInfo.Hungry.get -> bool	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalInfo.IsPet.get -> bool	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalInfo.IsPet.init -> void	0.2.0-dev.32.37	0.2.56
+managed	Kiln.Creatures	Kiln.AnimalInfo.Item.get -> Kiln.ItemId	0.2.0-dev.33.19	0.2.69
+managed	Kiln.Creatures	Kiln.AnimalInfo.Item.init -> void	0.2.0-dev.33.19	0.2.69
 managed	Kiln.Creatures	Kiln.AnimalInfo.Kind.get -> Kiln.AnimalKind	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalInfo.Kind.init -> void	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalInfo.KindName.get -> string!	0.2.0-dev.32.37	0.2.56

@@ -30,6 +30,7 @@ Kiln.AnimalInfo.BedRadius.get -> float
 Kiln.AnimalInfo.BedRadius.init -> void
 Kiln.AnimalInfo.DisplayName.get -> string!
 Kiln.AnimalInfo.DisplayName.init -> void
+Kiln.AnimalInfo.DisplayNameIn(string? language) -> string!
 Kiln.AnimalInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.AnimalInfo.DisplayNameSource.init -> void
 Kiln.AnimalInfo.Entity.get -> Kiln.EntityId
@@ -45,6 +46,8 @@ Kiln.AnimalInfo.Home.init -> void
 Kiln.AnimalInfo.Hungry.get -> bool
 Kiln.AnimalInfo.IsPet.get -> bool
 Kiln.AnimalInfo.IsPet.init -> void
+Kiln.AnimalInfo.Item.get -> Kiln.ItemId
+Kiln.AnimalInfo.Item.init -> void
 Kiln.AnimalInfo.Kind.get -> Kiln.AnimalKind
 Kiln.AnimalInfo.Kind.init -> void
 Kiln.AnimalInfo.KindName.get -> string!

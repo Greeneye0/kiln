@@ -1,4 +1,1 @@
 #nullable enable
-Kiln.AnimalInfo.DisplayNameIn(string? language) -> string!
-Kiln.AnimalInfo.Item.get -> Kiln.ItemId
-Kiln.AnimalInfo.Item.init -> void
