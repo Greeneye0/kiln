@@ -47,7 +47,8 @@ def derived_namespace(mod):
 def read_blocks(mod_dir):
     """{block name: block} of every blocks/*.json "sounds" section, in file order."""
     out = {}
-    for f in J.files(Path(mod_dir) / "blocks"):
+    # by its extended path as soon as any file in it may need one: blocks that look missing would take their steps out of the recipe
+    for f in J.files(CP.fs_path(Path(mod_dir) / "blocks" / ("_" * 255)).parent):
         try:
             doc = J.read(f)
         except ValueError:

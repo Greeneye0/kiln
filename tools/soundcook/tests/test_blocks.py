@@ -114,6 +114,23 @@ class Blocks(unittest.TestCase):
                 SB.write(d)
             self.assertIn(own, json.loads(extended.read_bytes())["steps"])
 
+    def test_blocks_behind_a_long_path_are_not_taken_for_deleted_ones(self):
+        """Windows finds them by their extended path only: a folder too long itself, or just short enough that only its files are."""
+        for room in (0, 30):
+            with self.subTest(room=room), tempfile.TemporaryDirectory() as t:
+                d = mod(t, {"hum": {"clips": ["audio/a.wav"]}})
+                recipe = SB.write(d)[1]
+                before = recipe.read_bytes()
+                plain, extended = d / "blocks", d / "extended"
+                plain.rename(extended)
+
+                def fs_path(p):
+                    inside = str(p).startswith(str(plain)) and len(str(p)) >= len(str(plain)) + room
+                    return Path(str(p).replace(str(plain), str(extended), 1)) if inside else Path(p)
+                with mock.patch.object(SB.CP, "fs_path", fs_path):
+                    self.assertFalse(SB.write(d)[0])
+                self.assertEqual(recipe.read_bytes(), before)
+
     def test_a_recipe_that_cannot_be_written_stays_and_is_named(self):
         """Windows does not replace a read-only file, or one another program holds open."""
         with tempfile.TemporaryDirectory() as t:
