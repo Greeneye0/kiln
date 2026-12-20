@@ -28,7 +28,7 @@
     "native/services/routines/routines.cpp:430": "if (tracker != saved",
     "native/services/routines/routines.cpp:447-460": "void ensure_keep_link() {",
     "native/services/routines/routines.cpp:449": "auto sub = gf::routines",
-    "native/services/routines/routines.cpp:910-938": "// Everything the service",
-    "native/services/routines/routines.cpp:940-1007": {"text": "void KILN_CALL on_ready", "offset": 1}
+    "native/services/routines/routines.cpp:915-943": "// Everything the service",
+    "native/services/routines/routines.cpp:945-1012": {"text": "void KILN_CALL on_ready", "offset": 1}
   }
 }
