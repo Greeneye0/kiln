@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // gate: binder worldState (the water simulation's sleeping chunks: its set of failed wakes, and lab-only counts)
 // The game's water simulation lets a chunk flow ("active") or sleep ("stored"). A sleeping chunk that must flow again gets
-// a wake request; the maintenance step (build/WaterMaintenance, once a step) wakes at most 6 of them. A chunk whose wake
-// fails goes into a set of failed wakes, which the step copies into a fixed 100-entry array to retry. With more than 100 in
-// the set the copy is refused: none is retried again before the world closes (docs/re/world.md "Waking a sleeping chunk, and
-// the 100-chunk ceiling"). This header empties that set in time (release_failed, for water_wake.cpp) and reads the counts
-// behind it for the lab debug channel (waterstore, waterwatch).
+// a wake request; the maintenance step (build/WaterMaintenance, once a step) wakes a few of them a step. A chunk whose wake
+// fails goes into a set of failed wakes (at most 128: it cannot grow), which the step copies into a fixed 100-entry array to
+// retry. With more than 100 in the set the copy is refused: none is retried again before the world is loaded again
+// (docs/re/world.md "Waking a sleeping chunk, and the 100-chunk ceiling"). This header empties that set in time, at most
+// once a second (before_step, for water_wake.cpp), and reads the counts behind it for the lab debug channel (waterstore,
+// waterwatch).
 // Header-only and free of Windows and game dependencies: the host tests run it.
 #pragma once
 
@@ -61,10 +62,12 @@ Counts read_counts(const void* sim, const Offsets& o, Copy&& copy) noexcept {
 }
 
 // ---- the fix: the set of failed wakes is emptied before it blocks itself ----
-// The set is one of the game's hash sets of chunk numbers: a bit per place (bits), the places (capacity, a power of two,
-// always more than twice the count), the numbers, the count. Emptying it is what the game does itself when it resets a
-// world (S:0x8967c0 on 27410843): the bits to 0, the count to 0; the numbers stay where they are, unread. Every chunk in
-// it still has its wake request in the other map, so the same step's normal pass tries those wakes again.
+// The set is one of the game's hash sets of chunk numbers: a bit per place (bits), the places (capacity, a power of two),
+// the numbers, the count. The world's set gets 256 places when its water is made (S:0x8967c0 on 27410843) and then loses
+// its allocator, so the game's insert records at most 128 (half the places) and simply drops a further failure. Emptying it
+// is what the game itself does there: the bits to 0, then the count to 0; the numbers stay where they are, unread. Every
+// chunk in it still has its wake request in the other map, so the step's normal pass tries those wakes again, up to 100 a
+// step, and puts the ones that fail again back in the set.
 struct FailedSet {
     int64_t sim_world = -1;  // the world: [sim + sim_world]
     int64_t count = -1;      // u32 in the world: how many failed wakes
@@ -92,7 +95,10 @@ inline constexpr uint64_t kMaxPlaces = 1ull << 26;  // far above a whole map's c
 
 // Call it before the maintenance step, on the thread that runs it (nothing else in the game touches the set then).
 // copy(dst, src, bytes) -> false where the memory cannot be read or written. Over the limit only: the set is checked
-// first (its size, and as many bits set as it counts), so a layout this build does not have is never written.
+// first (its size, and as many bits set as it counts), so a layout this build does not have is never written. The bits are
+// cleared before the count: a write that fails half way leaves the count at or above the bits, never below. (More bits
+// than its count, with a count of 100 or fewer, would make the game's retry copy overflow its 100-entry array, a fatal
+// error.)
 template <class Copy>
 Released release_failed(void* sim, const FailedSet& f, Copy&& copy) noexcept {
     if (!sim || !f.valid()) return {};
@@ -123,6 +129,52 @@ Released release_failed(void* sim, const FailedSet& f, Copy&& copy) noexcept {
     const uint32_t none = 0;
     if (!copy(at(f.count), &none, sizeof none)) return {Release::Unreadable, count};
     return {Release::Emptied, count};
+}
+
+// ---- how often Kiln acts, and how often it says so ----
+// Over the limit the game never shrinks the set again, so there is nothing to wait for: the first emptying is at once. But
+// wakes that keep failing (a scene that stays on the reload list, a full water heap) refill it within two or three steps
+// of every emptying. Between emptyings the game parks those chunks in the set and keeps waking the others (its normal pass
+// skips the set); emptying every other step would put them back in its way and add up to 100 tries a step. So Kiln empties
+// the set at most once a kGapMs. After the first line, a line at most once a kLineGapMs, with what happened since.
+inline constexpr uint64_t kGapMs = 1000;
+inline constexpr uint64_t kLineGapMs = 60000;
+
+struct Pace {
+    enum class Say : uint8_t { Nothing, First, Again };
+    struct Line {
+        Say say = Say::Nothing;
+        uint64_t times = 0, chunks = 0;  // emptyings, and the failed wakes they held, since the last line (First: this one)
+    };
+    uint64_t last_ms = 0;              // the clock at the last emptying
+    uint64_t times = 0, chunks = 0;    // in all
+    uint64_t line_ms = 0, line_times = 0, line_chunks = 0;  // at the last line
+
+    bool due(uint64_t now_ms) const noexcept { return times == 0 || now_ms - last_ms >= kGapMs; }
+    Line emptied(uint64_t now_ms, uint32_t count) noexcept {
+        last_ms = now_ms;
+        ++times;
+        chunks += count;
+        if (times > 1 && now_ms - line_ms < kLineGapMs) return {};
+        const Line l{times == 1 ? Say::First : Say::Again, times - line_times, chunks - line_chunks};
+        line_ms = now_ms, line_times = times, line_chunks = chunks;
+        return l;
+    }
+};
+
+struct Acted {
+    bool looked = false;  // false: not due, nothing read
+    Released r{};
+    Pace::Line line{};
+};
+
+// The Before-hook's work for one step: when due, release_failed, and the pace's note of an emptying.
+template <class Copy>
+Acted before_step(void* sim, const FailedSet& f, Copy&& copy, uint64_t now_ms, Pace& pace) noexcept {
+    if (!pace.due(now_ms)) return {};
+    Acted a{true, release_failed(sim, f, copy), {}};
+    if (a.r.what == Release::Emptied) a.line = pace.emptied(now_ms, a.r.count);
+    return a;
 }
 
 // What a waterwatch saw, one sample a server step.
