@@ -773,6 +773,10 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
     };
     const uint64_t reward_order = std::any_of(ts.begin(), ts.end(), [&](const auto& t) { return is_reward(t.ref); }) ? ++c.reward_order : 0;
     std::vector<Step> steps;
+    // Fog has one target and no store slot to evaluate the Gate bands at binding.
+    // When a legacy edit arrives below an existing stack, validate that stack over
+    // its new input before changing the chain. Keep the normal claims and selectors.
+    std::vector<Value> fog_stack;
     size_t refused_targets = 0;
     for (const Target& t : ts) {
         const bool ok = [&]() -> bool {
@@ -829,8 +833,16 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
             steps.push_back(std::move(st));
             return true;
         }
+        size_t above = 0;
+        if (c.live && !c.generation && fo && prev && prev->generation && t.ref.registry == "fog" && ts.size() == 1) {
+            size_t at = fo->chain.size();
+            while (at && fo->chain[at - 1].generation) --at;
+            above = fo->chain.size() - at;
+            prev = at ? &fo->chain[at - 1] : nullptr;
+        }
+        const Value& below = above ? (prev ? prev->after : fo->base) : cur;
         if (t.op().base_game) st.game = game_value(fo, s.base_of(t.ref));  // "base": "game": the op on the game's value
-        if (!next_value(t, t.op().base_game ? st.game : cur, &st.next, why)) {
+        if (!next_value(t, t.op().base_game ? st.game : below, &st.next, why)) {
             // Reward families expand only once the complete startup chain and the served copy are known. Keep a
             // provisional row: a later family pack (even another generation's) can make this relative op valid.
             // Explicit game-base entry operations are not relative to that family layer.
@@ -859,9 +871,23 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
                 return false;
             }
         }
+        if (above) {
+            fog_stack.reserve(above);
+            Target stacked;
+            stacked.spec = t.spec;
+            for (size_t i = fo->chain.size() - above; i < fo->chain.size(); ++i) {
+                const ChainRow& row = fo->chain[i];
+                stacked.edit_op = &row.op;
+                const Value& value = fog_stack.empty() ? st.next : fog_stack.back();
+                Value next;
+                if (!next_value(stacked, row.op.base_game ? row.game_base : value, &next, why))
+                    return c.failed_id = t.ref.id, *why = t.ref.id + ": " + row.who + " over this edit: " + *why, false;
+                fog_stack.push_back(std::move(next));
+            }
+        }
         if (prev && other(*prev)) {  // a line when this edit follows another writer's (not after the mod's own)
             if (absolute(t) || (t.elem() && t.list == ListOp::None && t.op().set)) {  // an element's value set is a value too (D1)
-                st.line = !(st.next == cur);
+                st.line = !(st.next == below);
                 st.kind = LineKind::Overridden;
             } else {
                 st.line = true;
@@ -904,7 +930,7 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         } else if (t.own_spec && !fo.raw_spec) {  // a raw map key's chain (dev.32 R2d): the key's spec for its kind on the entry
             fo.raw_spec = t.own_spec;
         }
-        const Value before = fo.result;
+        Value before = fo.result;
         ChainRow r;
         r.kind = WriterKind::Registry;
         r.raw = t.raw;
@@ -924,10 +950,27 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         if (is_reward(t.ref)) r.reward_order = reward_order;
         if (r.op.base_game) r.game_base = st.game;
         r.after = st.next;
-        fo.chain.push_back(std::move(r));
-        note_row(fo);
-        fo.result = st.next;
-        fo.winner = w.mod;
+        if (fog_stack.empty()) {
+            fo.chain.push_back(std::move(r));
+            note_row(fo);
+            fo.result = st.next;
+            fo.winner = w.mod;
+        } else {
+            const size_t at = fo.chain.size() - fog_stack.size();
+            before = at ? fo.chain[at - 1].after : fo.base;
+            fo.chain.insert(fo.chain.begin() + at, std::move(r));
+            for (size_t i = 0; i < fog_stack.size(); ++i) fo.chain[at + 1 + i].after = std::move(fog_stack[i]);
+            resummarize(fo);
+            fo.result = fo.chain.back().after;
+            fo.winner = fo.chain.back().who;
+            const auto& upper = fo.chain[at + 1];
+            const bool replaces = absolute(upper) || upper.op.base_game;
+            if (report && upper.mod != w.mod && (!replaces || !(upper.after == st.next)))
+                c.out.lines.push_back({replaces ? LineKind::Overridden : absolute(t) ? LineKind::ComposedOn : LineKind::Composed,
+                                       t.ref, upper.who, w.mod, cat({place_text(t), ": ", upper.who, " (generation 1) ",
+                                           replaces ? "sets its value over " : "composes on ", w.mod, "'s value: ",
+                                           report_value_text(st.next), " -> ", report_value_text(upper.after)})});
+        }
         if (report && st.line) {
             const std::string place = place_text(t), now = report_value_text(st.next);
             // dev.32 R2d: the row below wrote this named field as a raw map key: the line says so (one target, two names)

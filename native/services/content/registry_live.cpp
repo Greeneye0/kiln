@@ -4941,11 +4941,6 @@ void fog_report(registry::Result& r) {
         auto& sample = r.fog_samples[ref.field];
         if (!g_transaction_active) sample.value = fog_sample(ref.field);
         sample.winner = fo.winner;
-        if (fog_height_field(ref.field)) {
-            // The renderer executes generation 1 after generation 0, even across separate live submissions.
-            for (auto row = fo.chain.rbegin(); row != fo.chain.rend(); ++row)
-                if (registry::is_live_registry_row(*row) && row->generation) { sample.winner = row->who; break; }
-        }
     }
 }
 void report(bool application = true, uint32_t trigger = kTriggerApply, uint32_t tables = 0, const std::string& late_field = {}) {
@@ -5272,16 +5267,20 @@ std::string binding_refusal(uint64_t handle) {
 // write: a field the snapshot cannot carry is refused there (on its latest live row), so its change fails whole as an unbound
 // one does. fog_written hands the written composition over after the flush (and world 0 at a world's end: every owned value
 // goes back). Without the route (host tests) neither does anything.
-bool fog_live_rows(const registry::Result& r) {
+bool fog_live_rows(const registry::Result& r, std::string_view prefix = {}) {
     if (!g_fog_live) return false;
-    for (const auto& [ref, fo] : r.fields)
-        if (ref.registry == "fog" && std::any_of(fo.chain.begin(), fo.chain.end(), registry::is_live_registry_row)) return true;
+    for (auto it = r.fields.lower_bound({"fog", "game:fog", ""}); it != r.fields.end() && it->first.registry == "fog"; ++it)
+        for (const auto& row : it->second.chain)
+            if (registry::is_live_registry_row(row) && row.source.starts_with(prefix)) return true;
     return false;
 }
 FogFields fog_fields(std::map<std::string, registry::FieldRef>* refs) {
     FogFields out;
-    for (const auto& [ref, fo] : g.in->result.fields)
-        if (ref.registry == "fog" && !registry::is_raw_field(ref.field)) out[ref.field] = &fo, refs->emplace(ref.field, ref);
+    const auto& fields = g.in->result.fields;
+    for (auto it = fields.lower_bound({"fog", "game:fog", ""}); it != fields.end() && it->first.registry == "fog"; ++it) {
+        const auto& [ref, fo] = *it;
+        if (!registry::is_raw_field(ref.field)) out[ref.field] = &fo, refs->emplace(ref.field, ref);
+    }
     return out;
 }
 void fog_refuse(const std::map<std::string, std::string>& refused, const std::map<std::string, registry::FieldRef>& refs) {
@@ -5289,10 +5288,20 @@ void fog_refuse(const std::map<std::string, std::string>& refused, const std::ma
         const auto r = refs.find(name);
         const auto fo = r == refs.end() ? g.in->result.fields.end() : g.in->result.fields.find(r->second);
         if (fo == g.in->result.fields.end()) continue;
-        std::vector<const ChainRow*> rows;
-        for (const ChainRow* row : registry_rows(fo->second))
-            if (registry::is_live_registry_row(*row)) rows.push_back(row);
-        refuse(r->second, rows, "live fog: " + why);
+        // A new legacy operation can fail below an already accepted stack layer.
+        // Charge the latest submission on this field, regardless of evaluation order.
+        const ChainRow* last = nullptr;
+        uint64_t order = 0;
+        for (const auto& [handle, change] : g.changes) {
+            if (change.order <= order) continue;
+            const auto prefix = "live:" + std::to_string(handle) + ":";
+            const auto& chain = fo->second.chain;
+            auto row = std::find_if(chain.rbegin(), chain.rend(), [&](const ChainRow& c) {
+                return registry::is_live_registry_row(c) && c.source.starts_with(prefix);
+            });
+            if (row != chain.rend()) last = &*row, order = change.order;
+        }
+        if (last) refuse_rows(r->second, last->mod, last->source, last->stage, last->n, "live fog: " + why);
     }
 }
 void fog_check() {
@@ -5362,13 +5371,7 @@ void fog_written() {
 // Whether a change's rows (its "live:<handle>:" prefix) are in a fog field the route carries: its reply is PendingResource
 // until the renderer's next fog update reads the snapshot (kiln.log's "live fog: snapshot" line; never claimed Applied).
 bool fog_pending(const std::string& prefix) {
-    if (!g_fog_live || !g.in) return false;
-    for (const auto& [ref, fo] : g.in->result.fields)
-        if (ref.registry == "fog" && std::any_of(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& r) {
-                return registry::is_live_registry_row(r) && r.source.starts_with(prefix);
-            }))
-            return true;
-    return false;
+    return g.in && fog_live_rows(g.in->result, prefix);
 }
 constexpr const char* kFogPending = "game:fog's values reach the renderer at its next fog update (live fog)";
 void prepare_bindings() {
@@ -8388,15 +8391,12 @@ bool fog_layer_current(const FogKey& key) {
     const auto prefix = "live:" + std::to_string(it->second.handle) + ":";
     // A later absolute edit can completely hide this layer. A sample of that edit is no
     // confirmation of ours. Relative operations above our row still compose with it.
-    // Height programs run in two generation bands. Resource values already
-    // contain the composed result. Walk each in reverse evaluation order.
-    const bool height = fog_height_field(key.second);
-    for (int band = height ? 1 : 0; band >= 0; --band) {
-        for (auto row = field->second.chain.rbegin(); row != field->second.chain.rend(); ++row) {
-            if (!registry::is_live_registry_row(*row) || (height && (row->generation != 0) != (band != 0))) continue;
-            if (row->source.starts_with(prefix)) return true;
-            if (row->op.set) return false;
-        }
+    // The composer keeps both fog groups in evaluation order. A startup stack
+    // row can mask a legacy live edit, but its label can never identify a ticket.
+    for (auto row = field->second.chain.rbegin(); row != field->second.chain.rend(); ++row) {
+        if (row->kind != registry::WriterKind::Registry) continue;
+        if (registry::is_live_registry_row(*row) && row->source.starts_with(prefix)) return true;
+        if (row->op.set || row->op.base_game) return false;
     }
     return false;
 }

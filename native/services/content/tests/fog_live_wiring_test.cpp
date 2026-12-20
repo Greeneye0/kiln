@@ -772,6 +772,105 @@ void gate_mixed_owners() {
     fog_client_pre();
     check(g_results.at(19).outcome == KILN_GATE_APPLIED && g_results.at(19).after.f == 0.3f,
           "the stop delivers a confirmation already seen by the host exactly once");
+
+    start();
+    check(write(113, 20, "weather.rain", 0.75) == KILN_GATE_PENDING &&
+          write(111, 21, "weather.rain", 0.25) == KILN_GATE_PENDING, "stack and base resource layers");
+    ++g_updates;
+    registry_live_publish();
+    fog_client_pre();
+    check(g_results.at(20).outcome == KILN_GATE_APPLIED && g_results.at(20).after.f == 0.75f &&
+          g_results.at(21).outcome == KILN_GATE_DROPPED && is(last("weather.rain"), 0.75, 2),
+          "the resource field also keeps the stack value over a later legacy write");
+    registry_live_owner_gone(113);
+    registry_live_publish();
+    check(is(last("weather.rain"), 0.25, 1), "the older generation's retained value returns");
+
+    auto boot = gamestart("packmod", "weather.rain", 0.625);
+    boot.generation = 1;
+    start({boot});
+    check(write(111, 22, "weather.rain", -1) == KILN_GATE_PENDING, "a legacy layer below the startup stack");
+    ++g_updates;
+    registry_live_publish();
+    fog_client_pre();
+    check(g_results.at(22).outcome == KILN_GATE_DROPPED && is(last("weather.rain"), 0.625, 1),
+          "a sample of a startup stack value cannot confirm a hidden live layer");
+
+    boot.batches.front().edits.front().exclusive = true;
+    start({boot});
+    check(change({{"weather.rain", "1"}}).outcome == RegistryLiveOutcome::Refused,
+          "matching the game value is no agreement with the exclusive owner");
+    check(change({{"weather.rain", "0.625"}}).outcome == RegistryLiveOutcome::PendingResource,
+          "matching absolute values still agree across generations");
+
+    boot = gamestart("packmod", "weather.rain", {{"mul", 2}, {"base", "game"}});
+    boot.generation = 1;
+    start({boot});
+    check(write(111, 23, "weather.rain", -1) == KILN_GATE_PENDING, "a legacy layer below a game-base operation");
+    ++g_updates;
+    registry_live_publish();
+    fog_client_pre();
+    check(g_results.at(23).outcome == KILN_GATE_DROPPED && is(last("weather.rain"), 2, 1),
+          "the game-base operation keeps its original input and masks the legacy layer");
+}
+
+void generation_order() {
+    g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
+    start();
+    g.in->generations["stack"] = 1;
+    auto ops = registry::json::parse(ir({{"height.density", R"({"mul":3})"}, {"cloud.density", R"({"add":1})"}}));
+    ops["mod"] = "stack";
+    uint64_t top = 0, below = 0;
+    RegistryLiveReply r;
+    check(registry_live_begin(113, "stack", KILN_REGISTRY_LIVE_WORLD_LOAD, &top) == KILN_OK &&
+          registry_live_submit(113, top, ops.dump(), &r, nullptr) == KILN_OK &&
+          registry_live_commit(113, top, &r) == KILN_OK && r.outcome == RegistryLiveOutcome::PendingResource,
+          "WorldLoad stack layer");
+    check(change({{"height.density", "2"}, {"cloud.density", "4"}}, &below).outcome == RegistryLiveOutcome::PendingResource,
+          "a legacy writer arrives later");
+    auto read = [](const std::string& field, const std::string& exclude = "") {
+        std::string v;
+        check(registry_live_read("fog", "game:fog", field, &v, exclude) == KILN_OK, "read " + field);
+        return std::stod(v);
+    };
+    check(read("height.density") == 6 && read("cloud.density") == 5, "authored reads agree with the two generation bands");
+    check(read("height.density", "stack") == 2 && read("height.density", "change") == 1.5,
+          "each Reauthor read excludes only its own rows");
+    registry_live_publish();
+    const auto pending = registry::report_json(registry_schema(), registry_live_result().value(), {});
+    check(pending.at("fields").size() == 2, "both fog fields are pending");
+    for (const auto& f : pending.at("fields"))
+        check(f["winner"].is_null() && f["result"].is_null(), "no generation is confirmed before a sample");
+    ++g_updates;
+    registry_live_publish();
+    const auto doc = registry::report_json(registry_schema(), registry_live_result().value(), {});
+    check(doc.at("fields").size() == 2, "both fog fields have a render report");
+    for (const auto& f : doc.at("fields")) {
+        const auto& writers = f.at("writers");
+        check(writers.size() == 2 && writers.front()["mod"] == "change" && writers.back()["mod"] == "stack" &&
+              f["winner"] == "stack" && f["result"] == (f["field"] == "height.density" ? 6 : 5),
+              "the report lists writers in evaluation order " + f.dump());
+    }
+    check(registry_live_revert(77, below, &r) == KILN_OK && is(last("cloud.density"), 2, 1) &&
+          is(last("height.density"), 1.5, 1), "revert recomputes stack rows on the original base");
+    check(change({{"height.density", "2e38"}}).outcome == RegistryLiveOutcome::Refused &&
+          read("height.density") == 1.5, "a new lower input cannot overflow the existing stack");
+    static const auto refuse_pair = [] {
+        auto hooks = kFake;
+        hooks.check = [](const FogFields& fields, std::map<std::string, std::string>* refused) {
+            if (live_rows(*fields.at("height.density")) == 2) (*refused)["height.density"] = "cannot carry this pair";
+        };
+        return hooks;
+    }();
+    g_fog_live = &refuse_pair;
+    const auto invalid = change({{"height.density", "2"}, {"cloud.density", "8"}});
+    g_fog_live = &kFake;
+    check(invalid.outcome == RegistryLiveOutcome::Refused && is(last("height.density"), 1.5, 1) &&
+          is(last("cloud.density"), 2, 1), "binding rejects the new transaction and preserves both stack operations");
+    check(change({{"height.density", "-2"}, {"height.density", R"({"add":1})"}}).outcome ==
+              RegistryLiveOutcome::PendingResource && read("height.density") == -3,
+          "legacy edits keep their own order below the stack and can make negative values");
+    check(registry_live_revert(113, top, &r) == KILN_OK && read("height.density") == -1, "removing the stack reveals both legacy rows");
 }
 
 // World end and the next world: world 0 is handed over (every owned value goes back); a process change comes back with the
@@ -822,7 +921,8 @@ int main() {
                                                          {"startup_label", &startup_label}, {"hosted_reauthor", &hosted_reauthor},
                                                          {"retired_on_restart", &retired_on_restart}, {"render_report", &render_report},
                                                          {"before_world", &before_world}, {"prepared", &prepared}, {"gate_pending", &gate_pending},
-                                                         {"gate_mixed_owners", &gate_mixed_owners}, {"world_end", &world_end}};
+                                                         {"gate_mixed_owners", &gate_mixed_owners}, {"generation_order", &generation_order},
+                                                         {"world_end", &world_end}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();
