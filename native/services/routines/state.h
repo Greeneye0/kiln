@@ -22,9 +22,15 @@ namespace kroutines {
 
 // The hold flags this kiln.routines takes (since 0.2.0-dev.31.33; the table's hold_flags; GET_UP and NO_ROAM since 0.2.0-dev.32.3).
 constexpr uint32_t kHoldFlags = KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM |
-                                KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_PASSIVE;
+                                KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_REST_WORKER;
 // The flags that need the sigdb feature routines.keep_home (since 0.2.0-dev.32.3): without it hold_flags leaves them out.
 constexpr uint32_t kKeepHomeFlags = KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_PASSIVE;
+// The flag that needs the sigdb feature routines.rest_worker (since 1.0)
+constexpr uint32_t kRestFlags = KILN_ROUTINES_HOLD_REST_WORKER;
+// Since 1.0: a hold that lets the worker rest. SKIP_WORKER beside it wins: then the worker does not run at all.
+constexpr bool resting(uint32_t flags) noexcept {
+    return (flags & (KILN_ROUTINES_HOLD_REST_WORKER | KILN_ROUTINES_HOLD_SKIP_WORKER)) == KILN_ROUTINES_HOLD_REST_WORKER;
+}
 
 struct Completion {
     KilnOwner owner = 0;  // whose call it was: a revoked owner is never called back
@@ -96,6 +102,9 @@ public:
     // is off), and the keep-home tails left by released holds
     void set_hold_flags(uint32_t flags) { hold_flags_.store(flags & kHoldFlags, std::memory_order_relaxed); }
     uint32_t hold_flags_taken() const { return hold_flags_.load(std::memory_order_relaxed); }
+    // since 1.0: KILN_OK while a REST_WORKER hold's worker rested in the last step and nothing taken since wakes it
+    // (kiln_routines.h, worker_rests)
+    KilnResult worker_rests(uint32_t npc_id) const;
     bool tailing(uint32_t npc_id) const { return tails_.count(npc_id) != 0; }
     size_t tails() const { return tails_.size(); }
 
@@ -219,6 +228,7 @@ private:
     struct Hold {
         KilnOwner owner = 0;
         uint32_t flags = 0;  // KILN_ROUTINES_HOLD_* (since 0.2.0-dev.31.33)
+        bool rested = false;  // since 1.0: his worker rested in the step Post saw last
         std::unique_ptr<Runtime> runtime = std::make_unique<Runtime>();  // the hooks' bookkeeping; never an event
     };
     std::map<uint32_t, Hold> holds_;
@@ -245,7 +255,7 @@ private:
     std::vector<std::string> events_;
     uint64_t tickets_ = 0, revision_ = 0, dropped_ = 0;
 
-    std::mutex revoke_mu_;
+    mutable std::mutex revoke_mu_;
     std::vector<KilnOwner> revoked_;
     std::set<KilnOwner> gone_;     // owners revoked and processed: never called back
     std::set<KilnOwner> claimed_;  // owners Kiln.Blocks named for their mod

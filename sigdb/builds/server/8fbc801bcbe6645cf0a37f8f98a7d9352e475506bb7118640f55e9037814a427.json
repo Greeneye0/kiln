@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1372,
-    "constants": 1453,
-    "features": 325
+    "symbols": 1373,
+    "constants": 1457,
+    "features": 326
   },
   "features": {
     "abilities.attributes": true,
@@ -272,6 +272,7 @@
     "repl.touch": true,
     "routines.decisions": true,
     "routines.keep_home": true,
+    "routines.rest_worker": true,
     "rules.active_altar_placement": true,
     "rules.active_altar_removal": true,
     "rules.base_count": true,
@@ -2232,12 +2233,16 @@
     "riderRealm/collider.physics": "0x1a0",
     "riderRealm/movement.contract": "0x919cf345",
     "riderRealm/queries.world_thread_realm": "0x0",
+    "routines/commands.blocks": "0x30",
+    "routines/commands.count": "0x18",
+    "routines/commands.first": "0x40",
     "routines/common.failures": "0x68e",
     "routines/common.flags": "0x0",
     "routines/common.sleep": "0x50",
     "routines/common.sleepOverrideBit": "0x10",
     "routines/common.targetPosition": "0x64",
     "routines/common.wake": "0x54",
+    "routines/ctx.commands": "0x4d8",
     "routines/ctx.common": "0x300",
     "routines/ctx.commonTracker": "0x328",
     "routines/ctx.dynamic": "0x1b0",
@@ -5651,6 +5656,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@routines/AdoptionCall": "static",
+        "@routines/CommandList": "static",
         "@routines/Context": "static",
         "@routines/DirtyRecord": "static",
         "@routines/SavedRecord": "static",
@@ -5672,12 +5678,16 @@
         "routines/VillagerWorker": "static"
       },
       "constants": {
+        "routines/commands.blocks": "static",
+        "routines/commands.count": "static",
+        "routines/commands.first": "static",
         "routines/common.failures": "static",
         "routines/common.flags": "static",
         "routines/common.sleep": "static",
         "routines/common.sleepOverrideBit": "static",
         "routines/common.targetPosition": "static",
         "routines/common.wake": "static",
+        "routines/ctx.commands": "static",
         "routines/ctx.common": "static",
         "routines/ctx.commonTracker": "static",
         "routines/ctx.dynamic": "static",
@@ -5695,7 +5705,8 @@
       },
       "features": {
         "routines.decisions": "static",
-        "routines.keep_home": "static"
+        "routines.keep_home": "static",
+        "routines.rest_worker": "static"
       }
     },
     "rules": {

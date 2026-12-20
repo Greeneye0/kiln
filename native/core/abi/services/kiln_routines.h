@@ -91,6 +91,28 @@
  * the fight). A release ends both. hold_flags says which flags this kiln.routines takes. A villager seen in another
  * world's copy, or at another address than this step's Pre saw, runs the game's worker as before.
  *
+ * A hold that rests the worker (since 1.0; a villager without a combat body whom a mod's own brain drives). With
+ * KILN_ROUTINES_HOLD_REST_WORKER the villager is held as above, and while he stands in the game's Idle and nobody wants
+ * anything of his worker, the worker does not run, so nothing of it writes beside the brain. It wakes by itself, in the
+ * same update, for a Reset or GoTo sent to him (it runs whole, so the command is taken as always: nothing is lost) and
+ * while a player talks with him (turning to them, greeting, a conversation). It rests again once he has stood in Idle
+ * with no command and no talk for 30 updates in a row (half a second), so commands that follow each other keep it
+ * running. While it rests there is no interrupt pass either (water, the build cursor), no way home and no base adoption:
+ * the brain walks him. A villager the worker left in another state (a seat, a bed, a walk; also one who has not seen a
+ * player since he loaded) is not at rest; the caller gets him up. worker_rests says whether he is. With other flags and
+ * a routine:
+ *   - SKIP_WORKER beside it wins: the worker does not run at all, and worker_rests says no. Holding again without
+ *     SKIP_WORKER goes back to resting, after the 30 updates.
+ *   - Holding again without REST_WORKER (a Follow, HoldAt) is that hold alone; with it again, resting starts over.
+ *   - A routine that is assigned and not suspended decides for him and the worker runs for it: this hold does not
+ *     suspend it (a KEEP_HOME beside it still keeps his home). While the routine is suspended, or once it is removed, the
+ *     hold is his again.
+ *   - GET_UP, NO_ROAM and KEEP_HOME work as they do without it, whenever the worker runs.
+ * The brain has to let go of him in every step worker_rests says no. The hold goes like any other: with its release, its
+ * owner's revocation and the world's stop, and from then on his worker runs every update; nothing of it is saved. Needs
+ * the sigdb feature KILN_ROUTINES_REST_WORKER_FEATURE (the command list in the worker's context, checked against the
+ * game's reflection); without it hold_flags leaves the flag out and the feature's row says why.
+ *
  * Getting up (since 0.2.0-dev.32.3; Kiln.Creatures' Follow, Living Legends #48). With KILN_ROUTINES_HOLD_GET_UP a held
  * villager in Sleep is taken out of it the game's own way: at the SleepCheck of the interrupt pass (a player near) the
  * service calls the game's FinishState, so the game's FinishTask follows: its sequence, then the teleport back beside
@@ -151,8 +173,8 @@
  * teleports him. A travel task keeps him awake like any task of the plan but Sleep. Places go with their owner's
  * revocation and with the world's stop.
  *
- * Threads: assign, remove, resume, inspect, subscribe_events, unsubscribe_events, hold and release on the tick thread
- * (KILN_ERR_WRONG_THREAD otherwise); revoke_owner on any thread (it takes effect at the next Pre).
+ * Threads: assign, remove, resume, inspect, subscribe_events, unsubscribe_events, hold, release and worker_rests on the
+ * tick thread (KILN_ERR_WRONG_THREAD otherwise); revoke_owner on any thread (it takes effect at the next Pre).
  * The table grows at its end only; check header.size before a member added later.
  */
 #ifndef KILN_ROUTINES_H
@@ -177,6 +199,8 @@ extern "C" {
 #define KILN_ROUTINES_HOLD_NO_ROAM 4u     /* since 0.2.0-dev.32.3: the game's own roam never takes him (see "No roam") */
 #define KILN_ROUTINES_HOLD_KEEP_HOME 8u   /* since 0.2.0-dev.32.3: the game's base adoption never moves his home (see "Keeping the home") */
 #define KILN_ROUTINES_HOLD_PASSIVE 16u    /* since 0.2.0-dev.32.3: the hold decides nothing; with KEEP_HOME only (see "Keeping the home") */
+#define KILN_ROUTINES_HOLD_REST_WORKER 32u /* since 1.0: the worker rests while nothing asks for it (see "A hold that rests") */
+#define KILN_ROUTINES_REST_WORKER_FEATURE "routines.rest_worker" /* since 1.0: the sigdb feature REST_WORKER needs */
 #define KILN_ROUTINES_KEEP_HOME_FEATURE "routines.keep_home" /* since 0.2.0-dev.32.3: the sigdb feature KEEP_HOME needs */
 
 /* KilnRoutineResult.reason_code */
@@ -275,8 +299,10 @@ typedef struct KilnRoutinesApi {
     /* Holds the villager from the next Pre; holding one that is held already keeps the one hold (the owner becomes
      * `owner`, the flags become `flags`). flags: 0, or any of KILN_ROUTINES_HOLD_SKIP_WORKER (since 0.2.0-dev.31.33)
      * KILN_ROUTINES_HOLD_GET_UP, KILN_ROUTINES_HOLD_NO_ROAM, KILN_ROUTINES_HOLD_KEEP_HOME and KILN_ROUTINES_HOLD_PASSIVE
-     * (since 0.2.0-dev.32.3; PASSIVE only with KEEP_HOME); an older kiln.routines, or one whose routines.keep_home is off,
-     * refuses a flag it does not take. Holding a villager whose released hold left a tail ends the tail. KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, a flag this one does not take;
+     * (since 0.2.0-dev.32.3; PASSIVE only with KEEP_HOME) and KILN_ROUTINES_HOLD_REST_WORKER (since 1.0); an older
+     * kiln.routines, or one whose routines.keep_home or routines.rest_worker is off, refuses a flag it does not take.
+     * Holding a villager whose released hold left a tail ends the tail. KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, a
+     * flag this one does not take;
      * KILN_ERR_BUFFER_TOO_SMALL: KILN_ROUTINES_MAX_HOLDS villagers are held; KILN_ERR_UNAVAILABLE: routines.decisions
      * is off or held, or no server world runs. */
     KilnResult(KILN_CALL* hold)(KilnOwner owner, uint32_t npc_id, uint32_t flags);
@@ -289,7 +315,8 @@ typedef struct KilnRoutinesApi {
 
     /* The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER; KILN_ROUTINES_HOLD_GET_UP,
      * KILN_ROUTINES_HOLD_NO_ROAM, and with routines.keep_home KILN_ROUTINES_HOLD_KEEP_HOME and KILN_ROUTINES_HOLD_PASSIVE,
-     * since 0.2.0-dev.32.3); 0 while routines.decisions is off. Any thread. */
+     * since 0.2.0-dev.32.3; with routines.rest_worker KILN_ROUTINES_HOLD_REST_WORKER, since 1.0); 0 while
+     * routines.decisions is off. Any thread. */
     uint32_t(KILN_CALL* hold_flags)(void);
 
     /* ---- since 1.0: travel and jobs (see Travel above). A reader checks header.size before these. ---- */
@@ -311,6 +338,17 @@ typedef struct KilnRoutinesApi {
     /* KILN_ROUTINES_TRAVEL_GOTO and KILN_ROUTINES_TRAVEL_JOB when they serve here (routines.decisions on, the walk's target
      * and the villager's TeleportCount resolved); 0 otherwise. Any thread. */
     uint32_t(KILN_CALL* travel_flags)(void);
+
+    /* ---- since 1.0. A reader checks header.size before this. ---- */
+
+    /* Whether the worker of a villager held with KILN_ROUTINES_HOLD_REST_WORKER rests: KILN_OK when it rested in the last
+     * step and nothing this service took since changes that (a hold without the flag, an assign, a restore or a resume
+     * queued for him, an owner that is going); KILN_ERR_NOT_FOUND otherwise, also for a villager who is not held, is held
+     * with SKIP_WORKER, or left the world. The answer is about the step that ended: it holds on the tick thread until the
+     * next step's jobs run, so ask in every step before you act on him, and never keep it. A command sent to him since that
+     * step is not in it (the worker meets it in the next step): who sent one waits a step. Tick thread
+     * (KILN_ERR_WRONG_THREAD); KILN_ERR_INVALID_ARGUMENT: npc_id 0. */
+    KilnResult(KILN_CALL* worker_rests)(uint32_t npc_id);
 } KilnRoutinesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -323,7 +361,8 @@ static_assert(offsetof(KilnRoutinesApi, hold) == sizeof(KilnServiceHeader) + 10 
 static_assert(offsetof(KilnRoutinesApi, hold_flags) == sizeof(KilnServiceHeader) + 12 * sizeof(void*), "kiln.routines (0.2.0-dev.31.33)");
 static_assert(offsetof(KilnRoutinesApi, set_place) == sizeof(KilnServiceHeader) + 13 * sizeof(void*), "kiln.routines travel (1.0)");
 static_assert(sizeof(KilnRoutinePlace) == 24, "KilnRoutinePlace");
-static_assert(sizeof(KilnRoutinesApi) == sizeof(KilnServiceHeader) + 16 * sizeof(void*), "kiln.routines");
+static_assert(offsetof(KilnRoutinesApi, worker_rests) == sizeof(KilnServiceHeader) + 16 * sizeof(void*), "kiln.routines (1.0)");
+static_assert(sizeof(KilnRoutinesApi) == sizeof(KilnServiceHeader) + 17 * sizeof(void*), "kiln.routines");
 #endif
 
 #ifdef __cplusplus

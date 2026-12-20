@@ -536,7 +536,8 @@ struct World {
     uint64_t step = 0;
 
     World() {
-        engine.layout = Layout{0x1b0, 0x300, 0x450, 0x148, 0x48, 0, 1, 2, 0x1d8, 0x328, 0, 0x50, 0x54, 0x10, 0x64, 0x1e0, 0x208};
+        engine.layout = Layout{0x1b0, 0x300, 0x450, 0x148, 0x48, 0, 1, 2, 0x1d8, 0x328, 0, 0x50, 0x54, 0x10, 0x64, 0x1e0, 0x208,
+                               0x4d8, 0x40, 0x30, 0x18, 0x0b};  // since 1.0: the command list and the talk bits
         engine.game = Game{&game_worker,        &game_decide,       &game_set_state,   &game_finish_state, &game_set_decision,
                            &entry_set_state,    &entry_finish_state, &entry_sleep_check, &game_sleep_check,  &game_mark_written,
                            &game_commands, &game_adopt};
@@ -1812,6 +1813,7 @@ void test_counter_log() {
             s.kept_awake.fetch_add(1);
             s.marks.fetch_add(3);
             s.skipped_workers.fetch_add(1);
+            s.rested_workers.fetch_add(1);
         }
     };
     uint64_t step = 0;
@@ -1851,6 +1853,7 @@ void test_counter_log() {
 }
 
 void test_state();  // state_test part, below
+void test_rest_worker();
 
 
 // ------------------------------------------------------------------------------------- since 1.0: travel ----
@@ -2054,6 +2057,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && !std::strcmp(argv[1], "threads")) {
         test_threads();
         test_keep_home_threads();
+        test_rest_worker();
         std::printf("kiln.routines (threads): %d passed, %d failed\n", g_pass, g_fail);
         return g_fail ? 1 : 0;
     }
@@ -2106,6 +2110,7 @@ int main(int argc, char** argv) {
     test_counter_log();
     test_threads();
     test_state();
+    test_rest_worker();
     std::printf("kiln.routines: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
@@ -2650,7 +2655,7 @@ void test_skip_worker_holds_in_the_book() {
     Villager v(7);
     s.where[7] = v.dynamic();
     CHECK_EQ(kHoldFlags, KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM |
-                             KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_PASSIVE);
+                             KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_REST_WORKER);
     CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER | 0x80000000u), KILN_ERR_INVALID_ARGUMENT);
     CHECK(!s.book.held(7));
     CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER), KILN_OK);
@@ -2807,11 +2812,451 @@ void test_keep_home_flags_in_the_book() {
     // routines.keep_home off
     Service off;
     off.book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
-    CHECK_EQ(off.book.hold_flags_taken(), KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM);
+    CHECK_EQ(off.book.hold_flags_taken(), KILN_ROUTINES_HOLD_SKIP_WORKER | KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM | KILN_ROUTINES_HOLD_REST_WORKER);
     CHECK_EQ(off.book.hold(1, 7, KILN_ROUTINES_HOLD_KEEP_HOME), KILN_ERR_INVALID_ARGUMENT);
     CHECK_EQ(off.book.hold(1, 7, KILN_ROUTINES_HOLD_GET_UP), KILN_OK);
 }
 
+// ------------------------------------------------------------ since 1.0: KILN_ROUTINES_HOLD_REST_WORKER ----
+
+constexpr uint32_t kRest = KILN_ROUTINES_HOLD_REST_WORKER, kSkip = KILN_ROUTINES_HOLD_SKIP_WORKER;
+
+// The update's command list as the game keeps it: blocks of 0x800 bytes, the next one's number (from 1; 0: none) at +2, the
+// 72-byte events from +8 with the NpcId at +12.
+struct CommandList {
+    alignas(8) uint8_t list[0x48] = {};
+    std::vector<uint8_t> blocks;
+    uint32_t count = 0;
+
+    void put() {
+        const uint8_t* base = blocks.data();
+        std::memcpy(list + 0x30, &base, sizeof base);
+        std::memcpy(list + 0x18, &count, sizeof count);
+        const uint16_t first = blocks.empty() ? 0 : 1;
+        std::memcpy(list + 0x40, &first, sizeof first);
+    }
+    void clear() { blocks.clear(), count = 0, put(); }
+    void add(uint32_t npc) {
+        const uint32_t in_block = count % 28;  // (0x800 - 8) / 72
+        if (!in_block) {
+            const uint16_t number = static_cast<uint16_t>(blocks.size() / 0x800 + 1);
+            if (number > 1) std::memcpy(blocks.data() + (number - 2) * 0x800 + 2, &number, sizeof number);
+            blocks.resize(blocks.size() + 0x800);
+        }
+        std::memcpy(blocks.data() + blocks.size() - 0x800 + 8 + in_block * 72 + 12, &npc, sizeof npc);
+        ++count;
+        put();
+    }
+};
+
+// A villager in the book whose worker runs as the game's does: the commands, then the interrupt pass, then the state.
+struct Rester {
+    Service s;
+    Villager v{7};
+    CommandList commands;
+
+    Rester() {
+        s.where[7] = v.dynamic();
+        s.saved[7] = v.saved_address();
+        commands.clear();
+        v.put(0x4d8, commands.list);
+        v.state() = native::Idle;
+    }
+    // what the worker does in an update without a command; the default leaves Idle alone
+    std::function<void(Villager&)> game = [](Villager&) {};
+    static void whole_worker(Villager& x) {
+        entry_commands(x.ctx);
+        interrupt_pass(x);
+        dispatch(x, native::PhaseUpdate);
+    }
+    void send(uint8_t state) { v.command_state = state, commands.add(7); }  // 1: a Reset, 7: a GoTo
+    // one step with one update of his; a command lives for one step. True: his worker ran
+    bool step() {
+        const size_t ran = v.threads.size();
+        s.pre();
+        s.world.run(v, &whole_worker);
+        s.post();
+        v.command_state = 0;
+        commands.clear();
+        return v.threads.size() != ran;
+    }
+    KilnResult rests() const { return s.book.worker_rests(7); }
+    // steps until his worker rests; -1: not within `most`
+    int until_rest(int most = 200) {
+        for (int i = 0; i < most; ++i)
+            if (!step()) return i;
+        return -1;
+    }
+};
+
+void test_rest_worker_rests_only_in_a_quiet_idle() {
+    Rester r;
+    CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);  // not held
+    CHECK_EQ(r.s.book.hold(1, 7, kRest), KILN_OK);
+    CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);  // held, but no step has run
+    for (int i = 0; i < kRestAfter; ++i) {
+        CHECK(r.step());
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+    }
+    r.v.calls.clear();
+    for (int i = 0; i < 100; ++i) {
+        CHECK(!r.step());
+        CHECK_EQ(r.rests(), KILN_OK);
+    }
+    CHECK(r.v.calls.empty() && r.v.state() == native::Idle && r.v.vanilla == 0 && r.s.events.empty());  // nothing of it ran
+    CHECK_EQ(r.s.world.engine.stats.rested_workers.load(), 100u);
+    CHECK_EQ(r.s.world.engine.stats.skipped_workers.load(), 0u);
+    // a step in which his worker's job did not run says nothing about him
+    r.s.tick();
+    CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+    CHECK(!r.step());  // and he still is at rest
+    // any other state is the worker's to finish, however long it takes
+    for (uint8_t state = 0; state < native::StateCount; ++state) {
+        if (state == native::Idle || state == native::DecideTask) continue;  // DecideTask: the hold stands him in Idle at once
+        r.v.state() = state;
+        for (int i = 0; i < 2 * kRestAfter; ++i) CHECK(r.step());
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+    }
+    r.v.state() = native::DecideTask;
+    CHECK(r.until_rest() > kRestAfter);
+    // a talk wakes him in the same update and keeps him awake: turning 1, greeting 2, playing a conversation 8; a player
+    // near him (4) or the forced evening (0x10) does not
+    for (uint8_t bit : {1, 2, 8}) {
+        r.v.common[0] = bit;
+        for (int i = 0; i < 2 * kRestAfter; ++i) CHECK(r.step());
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+        r.v.common[0] = 0;
+        CHECK_EQ(r.until_rest(), int{kRestAfter});
+    }
+    for (uint8_t bit : {4, 0x10}) {
+        r.v.common[0] = bit;
+        CHECK(!r.step());
+    }
+}
+
+void test_rest_worker_takes_a_command_in_the_same_update() {
+    Rester r;
+    r.v.trackers(true);
+    r.v.set_home(1, 2, 3);
+    r.s.book.hold(1, 7, kRest | KILN_ROUTINES_HOLD_KEEP_HOME | KILN_ROUTINES_HOLD_NO_ROAM);
+    CHECK(r.until_rest() > 0);
+    // a GoTo: the whole worker, in the update that has the command
+    r.v.calls.clear();
+    r.v.target(9, 9, 9);
+    r.send(native::Roam);
+    CHECK(r.step());
+    CHECK(r.v.calls == calls({{'C', native::Roam}, {'S', native::Roam}}) && r.v.state() == native::Roam);
+    CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+    CHECK(t_answer == 0);  // the interrupt pass ran in it too
+    // he walks as long as the walk takes, arrives, and the hold goes on: quiet, then at rest again
+    for (int i = 0; i < 300; ++i) CHECK(r.step() && r.v.state() == native::Roam);
+    r.v.state() = native::Idle;
+    CHECK_EQ(r.until_rest(), int{kRestAfter});
+    CHECK_EQ(r.rests(), KILN_OK);
+    // a Reset: its home is his home
+    r.v.command_home[0] = 50, r.v.command_home[1] = 60, r.v.command_home[2] = 70;
+    r.send(native::Start);
+    CHECK(r.step());
+    CHECK(r.v.state() == native::Start && r.v.home_is(50, 60, 70));
+    r.v.state() = native::Idle;  // the game's Start is done
+    CHECK_EQ(r.until_rest(), int{kRestAfter});
+    // a command that ends in its own update (he stands there already): one rest later he is at rest again, not at once
+    r.send(native::Idle);
+    CHECK(r.step() && r.v.state() == native::Idle);
+    CHECK_EQ(r.until_rest(), int{kRestAfter});
+    // one in every step, and one in every twentieth: his worker runs throughout
+    for (int i = 0; i < 300; ++i) {
+        r.send(native::Idle);
+        CHECK(r.step());
+    }
+    for (int i = 0; i < 300; ++i) {
+        if (i % 20 == 0) r.send(native::Idle);
+        CHECK(r.step());
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+    }
+    CHECK(r.until_rest() > 0);
+    // somebody else's commands do not wake him; his own does, wherever it is in the list
+    for (int others : {1, 27, 28, 29, 56, 60}) {
+        for (int i = 0; i < others; ++i) r.commands.add(1000 + i);
+        CHECK(!r.step());
+        for (int i = 0; i < others; ++i) r.commands.add(1000 + i);
+        r.send(native::Idle);
+        CHECK(r.step());
+        CHECK_EQ(r.until_rest(), int{kRestAfter});
+    }
+}
+
+void test_rest_worker_reads_an_odd_list_as_a_command() {
+    Rester r;
+    r.s.book.hold(1, 7, kRest);
+    CHECK(r.until_rest() > 0);
+    const auto odd = [&](auto&& change) {
+        change();
+        const bool ran = r.step();  // puts the list right again
+        r.v.put(0x4d8, r.commands.list);
+        CHECK(ran);
+        CHECK_EQ(r.until_rest(), int{kRestAfter});
+    };
+    odd([&] { r.v.put(0x4d8, nullptr); });
+    odd([&] { r.commands.count = 1, r.commands.put(); });  // a count without blocks
+    odd([&] {
+        for (int i = 0; i < 28; ++i) r.commands.add(1000);
+        r.commands.count = 29, r.commands.put();  // the chain ends before the count
+    });
+    odd([&] {
+        r.commands.add(1000);
+        r.commands.count = commands::kMost + 1, r.commands.put();
+    });
+    // a build where the list is not found: the flag is not taken, and a hook that got it all the same never rests him
+    r.s.world.engine.layout.ctx_commands = 0;
+    CHECK_EQ(r.until_rest(), -1);
+    Service off;
+    off.book.set_hold_flags(kHoldFlags & ~kRestFlags);
+    CHECK_EQ(off.book.hold(1, 7, kRest), KILN_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(off.book.hold(1, 7, KILN_ROUTINES_HOLD_KEEP_HOME), KILN_OK);
+}
+
+void test_rest_worker_is_nothing_to_the_other_holds() {
+    // without the flag nothing is different: the same calls in the same order, the command list never looked at
+    const auto story = [](uint32_t flags, bool readable) {
+        Rester r;
+        if (flags != ~0u) r.s.book.hold(1, 7, flags);
+        for (int i = 0; i < 120; ++i) {
+            if (i % 40 == 10) r.send(native::Roam);
+            if (i % 40 == 30) r.v.state() = native::DecideTask;
+            if (!readable) r.v.put(0x4d8, reinterpret_cast<void*>(uintptr_t{0x10}));  // a read of it would fault
+            r.step();
+            CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+            r.v.put(0x4d8, r.commands.list);
+        }
+        CHECK_EQ(r.s.world.engine.stats.rested_workers.load(), 0u);
+        return std::pair(r.v.calls, r.v.threads.size());
+    };
+    for (uint32_t flags : {~0u, 0u, uint32_t{KILN_ROUTINES_HOLD_KEEP_HOME}, KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_KEEP_HOME,
+                           uint32_t{KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM}, uint32_t{kSkip}}) {
+        const auto seen = story(flags, true);
+        CHECK(story(flags, false) == seen);
+        CHECK_EQ(seen.second, flags == kSkip ? 0u : 120u);
+    }
+}
+
+void test_rest_worker_beside_other_holds() {
+    // SKIP_WORKER wins while it is set, in either order, and whichever goes first
+    for (bool skip_first : {false, true}) {
+        Rester r;
+        r.s.book.hold(1, 7, skip_first ? kSkip : kRest);
+        if (!skip_first) CHECK(r.until_rest() > 0);
+        CHECK_EQ(r.s.book.hold(1, 7, kSkip | kRest), KILN_OK);
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);  // at once, before the next step
+        r.send(native::Roam);
+        for (int i = 0; i < 60; ++i) {
+            CHECK(!r.step());
+            CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+        }
+        CHECK(r.v.state() == native::Idle);  // the command was never his
+        CHECK_EQ(r.s.book.hold(1, 7, kRest), KILN_OK);  // the fight is over: awake first, then at rest
+        CHECK_EQ(r.until_rest(), int{kRestAfter});
+        CHECK_EQ(r.rests(), KILN_OK);
+        // the rest goes first, the fight stays
+        r.s.book.hold(1, 7, kSkip | kRest);
+        r.step();
+        r.s.book.hold(1, 7, kSkip);
+        CHECK(!r.step());
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+        CHECK_EQ(r.s.book.release(1, 7), KILN_OK);
+        CHECK(r.step() && r.step());
+    }
+    // a Follow, HoldAt or Stay takes the one hold over, and the brain's comes back after it
+    for (uint32_t other : {KILN_ROUTINES_HOLD_GET_UP | KILN_ROUTINES_HOLD_NO_ROAM | KILN_ROUTINES_HOLD_KEEP_HOME, uint32_t{KILN_ROUTINES_HOLD_KEEP_HOME},
+                           KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_KEEP_HOME}) {
+        Rester r;
+        r.s.book.hold(1, 7, kRest);
+        CHECK(r.until_rest() > 0);
+        r.s.book.hold(1, 7, other);
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+        for (int i = 0; i < 60; ++i) CHECK(r.step());
+        r.s.book.hold(1, 7, other | kRest);
+        if (other & KILN_ROUTINES_HOLD_PASSIVE) r.s.book.hold(1, 7, kRest);  // PASSIVE takes KEEP_HOME only
+        CHECK_EQ(r.until_rest(), int{kRestAfter});
+        // released and held again between two steps: a new hold, which has to become quiet itself
+        CHECK_EQ(r.s.book.release(1, 7), KILN_OK);
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+        r.s.book.hold(1, 7, kRest);
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+        CHECK_EQ(r.until_rest(), int{kRestAfter});
+    }
+    CHECK_EQ(Rester().s.book.hold(1, 7, kRest | KILN_ROUTINES_HOLD_PASSIVE | KILN_ROUTINES_HOLD_KEEP_HOME), KILN_ERR_INVALID_ARGUMENT);
+    // a hold without the flag when Pre reads the book, with it again in the host's Pre: the worker of this step runs, so the
+    // answer of the last step is no longer one
+    Rester host;
+    host.s.book.hold(1, 7, kRest);
+    CHECK(host.until_rest() > 0);
+    CHECK_EQ(host.rests(), KILN_OK);
+    host.s.book.hold(1, 7, 0);
+    host.s.pre([&] {
+        host.s.book.hold(1, 7, kRest);
+        CHECK_EQ(host.rests(), KILN_ERR_NOT_FOUND);
+    });
+    host.s.world.run(host.v, &Rester::whole_worker);
+    host.s.post();
+    CHECK_EQ(host.v.threads.size(), size_t{kRestAfter} + 1);
+    CHECK_EQ(host.until_rest(), int{kRestAfter});
+}
+
+void test_rest_worker_yields_to_a_routine() {
+    const std::string plan = wire("a:day", Kind::Idle, {all_day(Kind::Roam)});
+    uint64_t ticket = 0;
+    // the routine after the hold: from the call on he is not the brain's, and the routine is not suspended by it
+    Rester r;
+    r.s.book.hold(1, 7, kRest | KILN_ROUTINES_HOLD_KEEP_HOME);
+    CHECK(r.until_rest() > 0);
+    r.s.assign(2, 7, plan);
+    CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+    r.v.state() = native::DecideTask;
+    CHECK(r.step());
+    CHECK(has(r.s.inspect(7), "\"assignment\":\"Assigned\"") && r.v.state() == native::Roam);  // the plan's, not the hold's Idle
+    r.v.state() = native::Idle;
+    for (int i = 0; i < 100; ++i) CHECK(r.step());  // the routine needs the worker also while he stands
+    CHECK(has(r.s.inspect(7), "\"assignment\":\"Assigned\""));
+    // a command suspends it as ever; then the hold stands him, and the brain gets him
+    r.send(native::Roam);
+    CHECK(r.step());
+    CHECK(has(r.s.inspect(7), "\"assignment\":\"ManualSuspended\""));
+    r.v.state() = native::DecideTask;
+    CHECK(r.step() && r.v.state() == native::Idle && r.v.vanilla == 0);
+    CHECK_EQ(r.until_rest(), int{kRestAfter});
+    CHECK_EQ(r.rests(), KILN_OK);
+    // resumed: his routine again, from the call on
+    CHECK_EQ(r.s.book.resume(2, 7, &done, nullptr, &ticket), KILN_OK);
+    CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+    for (int i = 0; i < 60; ++i) CHECK(r.step());
+    CHECK(has(r.s.inspect(7), "\"assignment\":\"Assigned\""));
+    // removed: the brain's
+    CHECK_EQ(r.s.book.remove(2, 7, &done, nullptr, &ticket), KILN_OK);
+    CHECK_EQ(r.until_rest(), int{kRestAfter});
+    // the hold after the routine, and the hold going first
+    Rester q;
+    q.s.assign(2, 7, plan);
+    q.step();
+    q.s.book.hold(1, 7, kRest);
+    for (int i = 0; i < 100; ++i) CHECK(q.step());
+    CHECK_EQ(q.rests(), KILN_ERR_NOT_FOUND);
+    CHECK(has(q.s.inspect(7), "\"assignment\":\"Assigned\""));
+    q.s.book.release(1, 7);
+    for (int i = 0; i < 100; ++i) CHECK(q.step());
+    CHECK(has(q.s.inspect(7), "\"assignment\":\"Assigned\""));
+    // a saved routine bound again counts from the call on as well; a fight still suspends one
+    Rester b;
+    b.s.book.hold(1, 7, kRest);
+    CHECK(b.until_rest() > 0);
+    CHECK_EQ(b.s.book.restore(2, 7, plan, 5, false, "", &done, nullptr, &ticket), KILN_OK);
+    CHECK_EQ(b.rests(), KILN_ERR_NOT_FOUND);
+    b.step();
+    b.s.book.hold(1, 7, kRest | kSkip);
+    b.step();
+    CHECK(has(b.s.inspect(7), "\"assignment\":\"ManualSuspended\""));
+    // a GoTo that got him up for the brain, still on its way when the owner resumes the routine, does not suspend it again
+    Rester g;
+    g.s.assign(2, 7, plan);
+    g.step();
+    g.s.book.hold(1, 7, 0);
+    g.step();
+    g.s.book.hold(1, 7, kRest);
+    g.step();
+    CHECK_EQ(g.s.book.resume(2, 7, &done, nullptr, &ticket), KILN_OK);
+    g.send(native::Roam);
+    g.step();
+    CHECK(has(g.s.inspect(7), "\"assignment\":\"Assigned\""));
+}
+
+void test_rest_worker_ends_for_good() {
+    const auto awake = [](Rester& r) {
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+        for (int i = 0; i < 4 * kRestAfter; ++i) CHECK(r.step());
+        CHECK_EQ(r.rests(), KILN_ERR_NOT_FOUND);
+    };
+    // the brain's mod unloads
+    Rester owner;
+    owner.s.book.hold(3, 7, kRest);
+    CHECK(owner.until_rest() > 0);
+    owner.s.book.revoke_owner(3);
+    awake(owner);
+    CHECK(!owner.s.book.held(7));
+    // his definition goes: Kiln.Creatures lets him go
+    Rester released;
+    released.s.book.hold(1, 7, kRest | KILN_ROUTINES_HOLD_KEEP_HOME);
+    CHECK(released.until_rest() > 0);
+    released.s.book.release(1, 7);
+    awake(released);
+    // the world ends and another starts: nothing of the hold is left
+    Rester world;
+    world.s.book.hold(1, 7, kRest);
+    CHECK(world.until_rest() > 0);
+    world.s.book.stop();
+    awake(world);
+    CHECK_EQ(world.s.book.holding(), 0u);
+    // he leaves the world: not at rest from that Pre on, and who comes back under his id starts awake
+    Rester gone;
+    gone.s.book.hold(1, 7, kRest);
+    CHECK(gone.until_rest() > 0);
+    const uintptr_t at = gone.s.where[7];
+    gone.s.where.erase(7);
+    gone.s.pre();
+    CHECK_EQ(gone.rests(), KILN_ERR_NOT_FOUND);
+    gone.s.post();
+    CHECK_EQ(gone.rests(), KILN_ERR_NOT_FOUND);
+    gone.s.where[7] = at;
+    CHECK_EQ(gone.until_rest(), int{kRestAfter});
+    // a villager at another address than Pre saw, or another world's copy of him: the game's worker
+    Villager copy(7);
+    copy.state() = native::Idle;
+    gone.s.pre();
+    gone.s.world.run(copy, &Rester::whole_worker);
+    gone.s.post();
+    CHECK_EQ(copy.threads.size(), 1u);
+}
+
+// The jobs rest and wake many villagers while the tick thread, between the steps, sends, holds, releases and asks.
+void test_rest_worker_threads() {
+    constexpr uint32_t kVillagers = 8;
+    Service s;
+    std::vector<std::unique_ptr<Villager>> all;
+    std::vector<std::unique_ptr<CommandList>> lists;
+    for (uint32_t i = 0; i < kVillagers; ++i) {
+        all.push_back(std::make_unique<Villager>(100 + i));
+        lists.push_back(std::make_unique<CommandList>());
+        lists.back()->clear();
+        all.back()->put(0x4d8, lists.back()->list);
+        all.back()->state() = native::Idle;
+        s.where[100 + i] = all.back()->dynamic();
+    }
+    uint64_t asleep = 0, ran = 0;
+    for (int step = 0; step < 400; ++step) {
+        for (uint32_t i = 0; i < kVillagers; ++i) {
+            lists[i]->clear();
+            if (step % (50 + 7 * i) == 0) lists[i]->add(100 + i);
+            if (step % 90 == 0) s.book.hold(1, 100 + i, kRest);
+            if (step % 90 == 80 && i % 2) s.book.release(1, 100 + i);
+        }
+        std::vector<size_t> before;
+        for (auto& v : all) before.push_back(v->threads.size());
+        s.pre();
+        std::vector<std::thread> jobs;
+        for (auto& v : all)
+            jobs.emplace_back([&, x = v.get()] {
+                x->script = [](Villager&) {};
+                s.world.engine.on_worker(x->ctx);
+            });
+        for (auto& j : jobs) j.join();
+        s.post();
+        for (uint32_t i = 0; i < kVillagers; ++i) {
+            const bool rested = all[i]->threads.size() == before[i];
+            CHECK_EQ(s.book.worker_rests(100 + i), rested ? KILN_OK : KILN_ERR_NOT_FOUND);
+            ++(rested ? asleep : ran);
+        }
+    }
+    CHECK(asleep > 200 && ran > 200);
+}
 
 // ----------------------------------------------------------------------------- since 1.0: travel in the book ----
 
@@ -3448,4 +3893,15 @@ void test_state() {
     test_travel_managed_pre();
     test_travel_freshness_and_release();
     test_jobs_settle_once();
+}
+
+void test_rest_worker() {
+    test_rest_worker_rests_only_in_a_quiet_idle();
+    test_rest_worker_takes_a_command_in_the_same_update();
+    test_rest_worker_reads_an_odd_list_as_a_command();
+    test_rest_worker_is_nothing_to_the_other_holds();
+    test_rest_worker_beside_other_holds();
+    test_rest_worker_yields_to_a_routine();
+    test_rest_worker_ends_for_good();
+    test_rest_worker_threads();
 }

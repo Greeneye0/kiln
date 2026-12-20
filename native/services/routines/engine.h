@@ -113,6 +113,12 @@ struct Runtime {
     // yet); a change is a teleport, which no arrival may come from.
     int32_t teleports = -1;
 
+    // Since 1.0, a hold with KILN_ROUTINES_HOLD_REST_WORKER. Written by the worker job: how many updates in a row nothing
+    // asked for his worker, and that it rested in this step (Post takes that one). The book clears `quiet` in Pre whenever
+    // his hold does not rest him.
+    uint16_t quiet = 0;
+    bool rested = false;
+
     // this step's task changes, in order. When more than kEvents happen in one step the last slot is overwritten, so
     // the newest change is always there; `dropped` counts what was lost in between.
     TaskEvent events[kEvents];
@@ -142,6 +148,9 @@ struct Bind {
     // since 0.2.0-dev.32.3 (Living Legends #48): a hold with KILN_ROUTINES_HOLD_GET_UP: asleep, he gets up through the
     // game's FinishState (hooks.cpp, on_sleep_check)
     bool get_up = false;
+    // since 1.0: a hold with KILN_ROUTINES_HOLD_REST_WORKER (and not SKIP_WORKER): the game's worker runs only while
+    // something asks for it, a command or a talk (hooks.cpp, rests)
+    bool rest_worker = false;
     // since 0.2.0-dev.32.3 (Living Legends #50): a hold with KILN_ROUTINES_HOLD_NO_ROAM: the game's own roam (one it enters
     // by itself, or a GoTo's whose target the walker dropped) becomes Idle (hooks.cpp)
     bool no_roam = false;
@@ -179,7 +188,24 @@ struct Layout {
     // since 0.2.0-dev.32.3 (KILN_ROUTINES_HOLD_KEEP_HOME, sigdb feature routines.keep_home): the worker context's
     // ActiveNpcStateSaved record (its home, spawnPosition, a float3 at +0) and its write tracker; 0: keeping is off
     uint32_t ctx_saved = 0, ctx_saved_tracker = 0;
+    // since 1.0 (KILN_ROUTINES_HOLD_REST_WORKER, sigdb feature routines.rest_worker): the list of this update's
+    // NpcCommandEvents in the worker's context, the one ProcessCommands walks, and where that list has its first block, its
+    // blocks and its count; ctx_commands 0: resting is off. `talking`: the bits of NpcCommon.interactionStates that a talk
+    // with a player sets (turning to them, greeting, playing a conversation).
+    uint32_t ctx_commands = 0, commands_first = 0, commands_blocks = 0, commands_count = 0;
+    uint8_t talking = 0;
 };
+
+// Since 1.0: the game's event lists: blocks of 0x800 bytes, 8 of them the block's head (the next block's number, u16 at +2;
+// numbers count from 1, 0 is none), then the events. sigdb captures routines/ctx.commands only where ProcessCommands walks
+// its list by these numbers, and kiln.routines checks the event's size and npcId against the game's reflection.
+namespace commands {
+constexpr uint32_t kBlock = 0x800, kHead = 8, kNext = 2, kSize = 72, kNpcId = 12;
+constexpr uint32_t kMost = 0xffffu * ((kBlock - kHead) / kSize);  // all a list can hold: its block numbers are 16 bits
+}
+// Since 1.0: a resting worker rests again only after this many updates in a row in which nothing asked for it (half a second
+// at the server's 60 a second): a command every few updates, or a talk's next line, keeps it running throughout.
+constexpr uint16_t kRestAfter = 30;
 
 // The game. *_next: the rest of the hook chain and then the game's function (what a hook calls to go on).
 // The others are the functions' own entries: a call goes through every hook on them, this service's included.
@@ -220,6 +246,8 @@ struct Stats {
     std::atomic<uint64_t> homes_kept{0}, home_mismatches{0};
     // since 1.0: walks a travel task started or aimed again, and walks whose point the walker gave up
     std::atomic<uint64_t> walks{0}, reaims{0}, walks_dropped{0};
+    // since 1.0: worker updates a hold let rest (KILN_ROUTINES_HOLD_REST_WORKER)
+    std::atomic<uint64_t> rested_workers{0};
 };
 
 // The hooks' counters line in kiln.log while the world runs (routines.cpp, Post; tick thread): due at most every
@@ -227,7 +255,7 @@ struct Stats {
 // Since 0.2.0-dev.32 (fix-hold-walk): about every 10 s (600 steps at the server's 60 a second; it was 250, ~4.2 s), and
 // it watches only what happens now and then: decisions, the pause and resume phases a player near an owned villager
 // brings, nested chooser calls, repeated sleep checks, manual commands, dropped intents, stale copies. The counts of
-// every update (workers, owned, commands, sleep checks, kept awake and its marks, held awake, skipped workers) grow at
+// every update (workers, owned, commands, sleep checks, kept awake and its marks, held awake, skipped and rested workers) grow at
 // each step of an owned or held villager, so they alone wrote a line every 250 steps for as long as one was held, with
 // nothing happening (INT3g's lab: 28 lines in a 2 min soak, about 860 an hour per server). Each line still has them all,
 // and so has the world-stop line.
@@ -235,7 +263,7 @@ constexpr uint64_t kCounterLogSteps = 600;
 // Anything the hooks did (the world-stop line is written when this is not 0).
 inline uint64_t counters_total(const Stats& s) noexcept {
     return s.owned.load() + s.decisions.load() + s.paused.load() + s.resumes.load() + s.kept_awake.load() + s.marks.load() +
-           s.manual.load() + s.held_awake.load() + s.skipped_workers.load() + s.got_up.load() + s.roams_stood.load() +
+           s.manual.load() + s.held_awake.load() + s.skipped_workers.load() + s.rested_workers.load() + s.got_up.load() + s.roams_stood.load() +
            s.homes_kept.load() + s.home_mismatches.load();
 }
 inline uint64_t counters_watched(const Stats& s) noexcept {
@@ -323,6 +351,9 @@ private:
     void steer(void* ctx, const Bind& slot);
     uint8_t state_of(void* ctx) const noexcept;
     bool target_dropped(void* ctx) const noexcept;
+    // since 1.0 (KILN_ROUTINES_HOLD_REST_WORKER)
+    bool command_waits(void* ctx, uint32_t npc_id) const noexcept;
+    bool rests(void* ctx, const Bind& slot) noexcept;
     void snapshot_home(void* ctx, const Bind& slot);
     void keep_home(void* ctx, bool pass);
     void keep_awake(void* ctx);

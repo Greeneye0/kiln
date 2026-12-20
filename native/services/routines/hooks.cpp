@@ -37,6 +37,12 @@
 //                           brain moves him): Worker returns without the game's worker, so nothing of it runs for him
 //                           (commands, the interrupt pass, the state machine, the way home); none of the nested hooks
 //                           sees him. A stale or foreign copy still runs the game's worker.
+//   A hold that rests the worker (since 1.0, KILN_ROUTINES_HOLD_REST_WORKER: a villager a mod's own brain drives): like the
+//                           hold above while he stands in Idle and nobody wants anything of his worker. Worker first looks
+//                           into the command list ProcessCommands is about to walk (read only): with a command for him, or
+//                           while he talks with a player, the game's whole worker runs, as under a plain hold, until he has
+//                           been quiet in Idle for kRestAfter updates. Never the command handler alone: the worker seeds
+//                           his random numbers before it calls it.
 //   Travel (since 1.0, goTo and job): at a decision the plan's place for the window is walked to the way the game's GoTo
 //                           command walks (SetDecision(WantsRoam), SetState(Roam), the point into currentTargetPosition),
 //                           without a command, so a command the villager takes meanwhile is still a manual one; or, when
@@ -262,6 +268,47 @@ bool Engine::target_dropped(void* ctx) const noexcept {
     return std::fabs(t[0]) <= epsilon && std::fabs(t[1]) <= epsilon && std::fabs(t[2]) <= epsilon;
 }
 
+// Since 1.0: whether this update's command list has one for the villager, walked as ProcessCommands does (S 0x1f6dd0,
+// C 0x45c8a0). Anything odd (no list, no blocks, more events than a list can hold, an end before the count): yes, so the
+// worker runs and nothing sent to him is missed.
+bool Engine::command_waits(void* ctx, uint32_t npc_id) const noexcept {
+    const auto* list = read<const uint8_t*>(ctx, layout.ctx_commands);
+    if (!list) return true;
+    const uint32_t count = read<uint32_t>(list, layout.commands_count);
+    if (!count) return false;
+    if (count > commands::kMost) return true;
+    const auto* blocks = read<const uint8_t*>(list, layout.commands_blocks);
+    const auto block = [blocks](uint16_t number) { return number && blocks ? blocks + (number - 1u) * size_t{commands::kBlock} : nullptr; };
+    const uint8_t* b = block(read<uint16_t>(list, layout.commands_first));
+    uint32_t at = 0;
+    for (uint32_t i = 0; b && i < count; ++i, at += commands::kSize) {
+        if (at + commands::kSize > commands::kBlock - commands::kHead) {
+            at = 0;
+            if (!(b = block(read<uint16_t>(b, commands::kNext)))) break;
+        }
+        if (read<uint32_t>(b, commands::kHead + at + commands::kNpcId) == npc_id) return true;
+    }
+    return !b;
+}
+
+// Since 1.0: whether the game's worker rests in this update of a villager held with KILN_ROUTINES_HOLD_REST_WORKER. Only in
+// Idle: a walk, a seat or the way out of a bed is the worker's to finish.
+bool Engine::rests(void* ctx, const Bind& slot) noexcept {
+    Runtime& rt = *slot.runtime;
+    const void* common = layout.ctx_commands ? read<const void*>(ctx, layout.ctx_common) : nullptr;
+    if (!common || state_of(ctx) != native::Idle || (read<uint8_t>(common, layout.common_flags) & layout.talking) ||
+        command_waits(ctx, slot.npc_id)) {
+        rt.quiet = 0;
+        return false;
+    }
+    if (rt.quiet < kRestAfter) {
+        ++rt.quiet;
+        return false;
+    }
+    rt.rested = true;
+    return true;
+}
+
 Engine::WorkerAction Engine::on_worker_before(void* ctx) {
     stats.workers.fetch_add(1, std::memory_order_relaxed);
     const Snapshot* snap = live_.load(std::memory_order_acquire);
@@ -279,6 +326,10 @@ Engine::WorkerAction Engine::on_worker_before(void* ctx) {
     if (slot->skip_worker) {
         // another brain moves him this step: the game's worker stays out (the record is left as it was)
         stats.skipped_workers.fetch_add(1, std::memory_order_relaxed);
+        return WorkerAction::Skip;
+    }
+    if (slot->rest_worker && rests(ctx, *slot)) {
+        stats.rested_workers.fetch_add(1, std::memory_order_relaxed);
         return WorkerAction::Skip;
     }
     stats.owned.fetch_add(1, std::memory_order_relaxed);

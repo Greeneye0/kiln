@@ -407,11 +407,18 @@ bool check_layout(std::string* why) {
 constexpr uint32_t kSavedSize = 48;
 uint32_t h_saved = 0;
 std::string g_keep_off = "kiln.routines has not started";
+std::string g_rest_off = g_keep_off;  // since 1.0: routines.rest_worker, below
 uint64_t g_mismatches_seen = 0;
 
-void report_keep_home(uint32_t reason, const std::string& why) {
+void report_flag(const char* feature, uint32_t reason, const std::string& why) {
     if (!g_caps || !g_caps->report) return;
-    g_caps->report(g_owner, ks(KILN_ROUTINES_KEEP_HOME_FEATURE), KILN_CAP_UNAVAILABLE, reason, KilnStr{why.data(), why.size()});
+    g_caps->report(g_owner, ks(feature), KILN_CAP_UNAVAILABLE, reason, KilnStr{why.data(), why.size()});
+}
+void report_keep_home(uint32_t reason, const std::string& why) { report_flag(KILN_ROUTINES_KEEP_HOME_FEATURE, reason, why); }
+
+// The flags the book takes: each feature that is off leaves out its own.
+void take_hold_flags() {
+    g_book.set_hold_flags(kHoldFlags & ~(g_keep_off.empty() ? 0u : kKeepHomeFlags) & ~(g_rest_off.empty() ? 0u : kRestFlags));
 }
 
 // Whether the flag can serve on this build; `reason` for the row when it cannot and the core has no row of its own.
@@ -454,7 +461,7 @@ void ensure_keep_link() {
     }
     g_keep_off = "the hook on routines.baseAdoption did not install";
     g_engine.layout.ctx_saved = g_engine.layout.ctx_saved_tracker = 0;
-    g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
+    take_hold_flags();
     g_book.set_travel(false);
     RT_W("%s: routines.keep_home is off", g_keep_off.c_str());
     report_keep_home(KILN_CAP_REASON_FAULTED, g_keep_off);
@@ -468,10 +475,65 @@ void watch_keep_home() {
     g_mismatches_seen = n;
     g_keep_off = "the worker's context does not point at the villager's ActiveNpcStateSaved";
     g_engine.layout.ctx_saved = g_engine.layout.ctx_saved_tracker = 0;
-    g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
+    take_hold_flags();
     g_book.set_travel(false);
     RT_W("%s: routines.keep_home is off, the game may move a held villager's home", g_keep_off.c_str());
     report_keep_home(KILN_CAP_REASON_FAULTED, g_keep_off);
+}
+
+// ------------------------------------------------------------ since 1.0: resting the worker (routines.rest_worker) ----
+
+// KILN_ROUTINES_HOLD_REST_WORKER rests on its own sigdb feature: the list of NpcCommandEvents in the worker's context, as
+// ProcessCommands walks it (S 0x1f6dd0, C 0x45c8a0). A build where it does not resolve or fit turns off only this flag.
+
+// The value of an enum's name in the game's reflection; -1: not there.
+int64_t enum_value(const KilnTypesApi* t, const char* type_name, const char* name) {
+    const KilnType* type = t->type_by_name(ks(type_name));
+    KilnTypeInfo ti{};
+    ti.size = sizeof ti;
+    if (!type || t->type_info(type, &ti) != KILN_OK) return -1;
+    for (uint32_t i = 0; i < ti.field_count; ++i) {
+        KilnStr have{};
+        int64_t value = 0;
+        if (t->type_enum(type, i, &have, &value) == KILN_OK && sv(have) == name) return value;
+    }
+    return -1;
+}
+
+bool decide_rest_worker(std::string* why, uint32_t* reason) {
+    const KilnStr feature = ks(KILN_ROUTINES_REST_WORKER_FEATURE);
+    *reason = 0;  // the core's own row (policy or sigdb) says why
+    if (kiln_caps_held(g_caps, feature)) return *why = "held until its game test", false;
+    if (!g_api->feature || !g_api->feature(feature)) return *why = "the villager's commands are not found in the worker's context on this game build", false;
+    *reason = KILN_CAP_REASON_FAULTED;
+    Layout l{};
+    if (!constant("routines/ctx.commands", &l.ctx_commands) || !constant("routines/commands.first", &l.commands_first) ||
+        !constant("routines/commands.blocks", &l.commands_blocks) || !constant("routines/commands.count", &l.commands_count))
+        return *why = "routines/ctx.commands or a commands.* offset is not resolved", false;
+    const Layout& have = g_engine.layout;
+    if (!l.ctx_commands || l.ctx_commands % 8 || l.commands_blocks % 8 || l.commands_count % 4 || l.commands_first % 2 ||
+        l.commands_first > 0x100 || l.commands_blocks > 0x100 || l.commands_count > 0x100)
+        return *why = "the command list's fields are not where a list has them", false;
+    for (uint32_t other : {have.ctx_dynamic, have.ctx_common, have.ctx_template, have.ctx_time})
+        if (l.ctx_commands == other) return *why = "the command list and another record of the worker's context resolved to one offset", false;
+    const auto* types = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), KILN_TYPES_VERSION));
+    uint32_t size = 0;
+    uint64_t offset = 0;
+    if (!types || !types->type_by_name || !types->type_info || !types->type_field || !types->type_enum ||
+        !type_field(types, "keen::ecs::NpcCommandEvent", "npcId", &size, &offset) || size != commands::kSize || offset != commands::kNpcId)
+        return *why = "keen::ecs::NpcCommandEvent is not 72 bytes with npcId at 12", false;
+    for (const char* talk : {"IsTurning", "IsGreeting", "IsPlayingSequence"}) {
+        const int64_t bit = enum_value(types, "keen::ecs::NpcInteractionState", talk);
+        if (bit < 0 || bit > 7) return *why = std::string("keen::ecs::NpcInteractionState has no ") + talk, false;
+        l.talking = static_cast<uint8_t>(l.talking | 1u << bit);
+    }
+    Layout& out = g_engine.layout;
+    out.commands_first = l.commands_first;
+    out.commands_blocks = l.commands_blocks;
+    out.commands_count = l.commands_count;
+    out.talking = l.talking;
+    out.ctx_commands = l.ctx_commands;
+    return true;
 }
 
 // ------------------------------------------------------------------------------------- the world, read in Pre ----
@@ -718,14 +780,15 @@ void log_counters(const char* when) {
     const Stats& s = g_engine.stats;
     RT_I("counters (%s): workers %llu, owned %llu, stale %llu, decisions %llu, paused %llu, resumed %llu, nested %llu, "
          "sleep checks %llu, kept awake %llu, repeated sleep checks %llu, marks %llu, commands %llu, manual %llu, dropped intents %llu, "
-         "held decisions %llu, held awake %llu, skipped workers %llu, got up %llu, roams stood %llu, homes kept %llu, home mismatches %llu, "
+         "held decisions %llu, held awake %llu, skipped workers %llu, rested workers %llu, got up %llu, roams stood %llu, homes kept %llu, home mismatches %llu, "
          "walks %llu, walks aimed again %llu, walks given up %llu",
          when, (unsigned long long)s.workers.load(), (unsigned long long)s.owned.load(), (unsigned long long)s.stale.load(),
          (unsigned long long)s.decisions.load(), (unsigned long long)s.paused.load(), (unsigned long long)s.resumes.load(),
          (unsigned long long)s.nested.load(), (unsigned long long)s.sleep_checks.load(), (unsigned long long)s.kept_awake.load(),
          (unsigned long long)s.sleep_repeats.load(), (unsigned long long)s.marks.load(), (unsigned long long)s.commands.load(),
          (unsigned long long)s.manual.load(), (unsigned long long)s.dropped_intents.load(), (unsigned long long)s.held_decisions.load(),
-         (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load(), (unsigned long long)s.got_up.load(),
+         (unsigned long long)s.held_awake.load(), (unsigned long long)s.skipped_workers.load(), (unsigned long long)s.rested_workers.load(),
+         (unsigned long long)s.got_up.load(),
          (unsigned long long)s.roams_stood.load(), (unsigned long long)s.homes_kept.load(), (unsigned long long)s.home_mismatches.load(),
          (unsigned long long)s.walks.load(), (unsigned long long)s.reaims.load(), (unsigned long long)s.walks_dropped.load());
 }
@@ -888,6 +951,12 @@ KilnResult KILN_CALL unsubscribe_events(KilnHandle handle) {
     return std::erase_if(g_subs, [&](const Subscriber& s) { return s.handle == handle; }) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
+// since 1.0
+KilnResult KILN_CALL worker_rests(uint32_t npc_id) {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    return npc_id ? g_book.worker_rests(npc_id) : KILN_ERR_INVALID_ARGUMENT;
+}
+
 // since 1.0: travel and jobs
 KilnResult travel_ready() {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
@@ -908,7 +977,7 @@ KilnResult KILN_CALL settle_job(KilnOwner owner, uint32_t npc_id, uint64_t invoc
 
 const KilnRoutinesApi kTable = {{sizeof(KilnRoutinesApi), KILN_ROUTINES_VERSION}, &assign, &remove, &resume, &inspect, &revoke_owner,
                                 &subscribe_events, &unsubscribe_events, &restore, &set_revision_floor, &claim_mod, &hold, &release,
-                                &hold_flags, &set_place, &settle_job, &travel_flags};
+                                &hold_flags, &set_place, &settle_job, &travel_flags, &worker_rests};
 
 // --------------------------------------------------------------------------------------------------- start ----
 
@@ -958,16 +1027,23 @@ void KILN_CALL on_ready(void*) {
         return;
     }
     h_dynamic = W->component_hash(ks("DynamicActiveNpcState"));
+    // since 1.0: resting the worker, or only that off
+    uint32_t rest_reason = 0;
+    if (decide_rest_worker(&g_rest_off, &rest_reason)) {
+        g_rest_off.clear();
+    } else {
+        if (rest_reason) report_flag(KILN_ROUTINES_REST_WORKER_FEATURE, rest_reason, g_rest_off);
+        RT_I("resting a villager's worker (KILN_ROUTINES_HOLD_REST_WORKER) is off: %s", g_rest_off.c_str());
+    }
     // since 0.2.0-dev.32.3: keeping the home, or only that off
     uint32_t keep_reason = 0;
     if (decide_keep_home(&g_keep_off, &keep_reason)) {
         g_keep_off.clear();
-        g_book.set_hold_flags(kHoldFlags);
     } else {
-        g_book.set_hold_flags(kHoldFlags & ~kKeepHomeFlags);
         if (keep_reason) report_keep_home(keep_reason, g_keep_off);
         RT_I("keeping a held villager's home is off: %s", g_keep_off.c_str());
     }
+    take_hold_flags();
     // since 1.0: travel, or only that off
     if (decide_travel(&g_travel_off)) {
         g_travel_off.clear();

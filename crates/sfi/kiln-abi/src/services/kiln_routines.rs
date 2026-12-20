@@ -9,12 +9,14 @@ pub const KILN_ROUTINES_HOLD_GET_UP: u32 = 2;
 pub const KILN_ROUTINES_HOLD_KEEP_HOME: u32 = 8;
 pub const KILN_ROUTINES_HOLD_NO_ROAM: u32 = 4;
 pub const KILN_ROUTINES_HOLD_PASSIVE: u32 = 16;
+pub const KILN_ROUTINES_HOLD_REST_WORKER: u32 = 32;
 pub const KILN_ROUTINES_HOLD_SKIP_WORKER: u32 = 1;
 pub const KILN_ROUTINES_KEEP_HOME_FEATURE: &[u8] = b"routines.keep_home\0";
 pub const KILN_ROUTINES_MAX_HOLDS: u32 = 4096;
 pub const KILN_ROUTINES_MAX_PLAN_BYTES: u32 = 16384;
 pub const KILN_ROUTINES_MAX_QUEUED: u32 = 256;
 pub const KILN_ROUTINES_MAX_WINDOWS: u32 = 64;
+pub const KILN_ROUTINES_REST_WORKER_FEATURE: &[u8] = b"routines.rest_worker\0";
 pub const KILN_ROUTINES_SERVICE: &[u8] = b"kiln.routines\0";
 pub const KILN_ROUTINES_TRAVEL_GOTO: u32 = 1;
 pub const KILN_ROUTINES_TRAVEL_JOB: u32 = 2;
@@ -74,4 +76,5 @@ pub struct KilnRoutinesApi {
     pub set_place: Option<unsafe extern "C" fn(KilnOwner, u32, KilnStr, *const KilnRoutinePlace) -> KilnResult>,
     pub settle_job: Option<unsafe extern "C" fn(KilnOwner, u32, u64, u32) -> KilnResult>,
     pub travel_flags: Option<unsafe extern "C" fn() -> u32>,
+    pub worker_rests: Option<unsafe extern "C" fn(u32) -> KilnResult>,
 }

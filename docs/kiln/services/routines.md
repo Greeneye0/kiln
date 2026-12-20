@@ -290,6 +290,17 @@ the start of the next step and the task completes on that step's Post. What the 
   the sigdb feature `routines.keep_home` (`routines/ctx.saved` 0x1e0 and `ctx.savedTracker` 0x208 on both exes, checked
   against the reflection and, each update, against the ActiveNpcStateSaved kiln.world names); without it they are not
   in `hold_flags()`. The counters line has `homes kept` and `home mismatches`.
+- **A hold that rests the worker** (since 1.0): for a villager without a combat body whom a mod's own brain drives
+  ([villager-combat.md](villager-combat.md#the-two-brains)). `KILN_ROUTINES_HOLD_REST_WORKER` holds him, and while he
+  stands in Idle with no command for him and no talk with a player, the game's worker does not run, so it writes nothing
+  beside the brain. A Reset or GoTo sent to him, also the summon a player uses, wakes it in the same update, and so does a
+  talk (turning to the player, greeting, a conversation). He rests again after 30 updates in a row (half a second) with
+  none of that. `worker_rests(npc_id)` says whether the worker rested in the last step: the brain lets go of him in every
+  step it says no. `KILN_ROUTINES_HOLD_SKIP_WORKER` beside it wins (a fight), and a routine that is not suspended wins too:
+  this is the one hold that suspends no routine and stands him only while there is none, or it is suspended. While the
+  worker rests there is no interrupt pass either (water, a build cursor), no way home and no base adoption. The flag needs
+  the sigdb feature `routines.rest_worker` (the command list in the worker's context, `routines/ctx.commands`); without it
+  `hold_flags()` leaves it out and nothing else changes. The counters line has `rested workers`.
 - **Manual commands suspend.** `Villager.GoTo`, `Teleport`, `Stay` or `Follow` (or any other source of the game's Reset
   or GoTo command that the villager takes: a native plugin, another loader) suspend its routine: the running task ends
   `Suspended`, the assignment becomes `ManualSuspended` (event reason `ManualSuspended`), and the game decides for the

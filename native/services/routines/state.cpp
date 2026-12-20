@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <utility>
 
 namespace kroutines {
 
@@ -426,6 +427,16 @@ KilnResult Book::release(KilnOwner, uint32_t npc_id) {
     return KILN_OK;
 }
 
+KilnResult Book::worker_rests(uint32_t npc_id) const {
+    const auto h = holds_.find(npc_id);
+    if (h == holds_.end() || !resting(h->second.flags) || !h->second.rested) return KILN_ERR_NOT_FOUND;
+    // a routine that will decide for him from the next Pre on runs inside the worker (one that does already never let it rest)
+    for (const Change& c : queue_)
+        if (c.npc_id == npc_id && c.op != Op::Remove) return KILN_ERR_NOT_FOUND;
+    std::lock_guard lock(revoke_mu_);  // an owner that is going takes its hold with it at the next Pre
+    return std::find(revoked_.begin(), revoked_.end(), h->second.owner) == revoked_.end() ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
 void Book::drop_tail(uint32_t npc_id) {
     auto it = tails_.find(npc_id);
     if (it == tails_.end()) return;
@@ -688,7 +699,10 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
     for (auto& [npc, a] : assignments_) {
         const uintptr_t dynamic = where ? where(npc) : 0;
         a.present = dynamic != 0;
-        if (auto h = holds_.find(npc); h != holds_.end() && !(h->second.flags & KILN_ROUTINES_HOLD_PASSIVE)) {
+        if (auto h = holds_.find(npc); h != holds_.end() && !(h->second.flags & KILN_ROUTINES_HOLD_PASSIVE) &&
+            // since 1.0: a hold that rests the worker yields to a routine that decides for him, and stands him while one is
+            // suspended
+            (!resting(h->second.flags) || a.suspended)) {
             suspend_for_hold(npc, a);
             a.was_held = true;
             a.resumed = false;
@@ -707,6 +721,13 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
         a.resumed = false;
     }
     for (auto& [npc, h] : holds_) {
+        const bool rests = resting(h.flags) && !slot_of.count(npc);
+        if (!rests) h.runtime->quiet = 0, h.rested = false;  // this step's worker runs, whatever a call in the host's Pre asks
+        if (resting(h.flags) && !rests) {
+            // since 1.0: his routine decides, and the worker runs for it; the hold only keeps his home meanwhile
+            if (h.flags & KILN_ROUTINES_HOLD_KEEP_HOME) keeps(binds[slot_of[npc]], h.runtime.get(), false);
+            continue;
+        }
         if (h.flags & KILN_ROUTINES_HOLD_PASSIVE) {
             // since 0.2.0-dev.32.3: decides nothing (the game, or his routine, does); keeps his home
             if (auto s = slot_of.find(npc); s != slot_of.end()) {
@@ -721,6 +742,8 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
         Bind b{npc, where ? where(npc) : 0, hold_plan(), true, h.runtime.get()};
         b.hold = true;
         b.skip_worker = (h.flags & KILN_ROUTINES_HOLD_SKIP_WORKER) != 0;
+        b.rest_worker = rests;  // since 1.0
+        if (rests && !b.dynamic) h.runtime->quiet = 0, h.rested = false;  // he is not in the world: who comes back starts awake
         b.get_up = (h.flags & KILN_ROUTINES_HOLD_GET_UP) != 0;    // since 0.2.0-dev.32.3
         b.no_roam = (h.flags & KILN_ROUTINES_HOLD_NO_ROAM) != 0;  // since 0.2.0-dev.32.3
         if (h.flags & KILN_ROUTINES_HOLD_KEEP_HOME) keeps(b, h.runtime.get(), false);
@@ -807,6 +830,7 @@ void Book::post() {
         h.runtime->n_events = 0;
         h.runtime->dropped = 0;
         h.runtime->manual = false;
+        h.rested = std::exchange(h.runtime->rested, false);  // since 1.0: only of the step just run
     }
     // since 0.2.0-dev.32.3: a tail whose villager had an update with a player near that left his home alone is done
     for (auto it = tails_.begin(); it != tails_.end();) {
