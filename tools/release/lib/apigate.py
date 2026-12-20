@@ -43,9 +43,10 @@ history ledger, so the move from the last 0.x release to 1.0.0 is held to it too
   - "made experimental" is a refusal (a stable line marked [KILNX...] could go later as a lab line), in every form: the
     Unshipped.txt pair, the pair after promote (in Shipped.txt), the working tree, tag to tag;
   - Every stable forward, including a promoted one, needs a single target whose record ships the plain line.
-    Promotion applies removals last. An experimental entry or a removed line cannot serve as a target.
+    If a type moves again, both earlier assemblies must resolve to the same plain declaration. Promotion applies
+    removals last. An experimental entry or a removed line cannot serve as a target.
   - Every record needs both files and a project with a known assembly name. Both release checks compare the
-    assembly names and stable lines against OLD.
+    assembly names and stable lines against OLD and check pending removals before release.
   - The version must be a canonical X.Y.Z that both runtimes can read. The SDK, launcher and exactly one effective
     Kiln.Api carrier must agree with Mods.cs. Only an increase can replace the carrier. A missing or invalid stamp
     cannot undo a cutover evident in the other stamps, the record, the cutoff or the ledger.
@@ -66,8 +67,9 @@ with its case. Deleting a Shipped.txt removes all its lines.
 `|||||||`, `=======`, `>>>>>>>`) in any PublicAPI file; without an old tag (tools/check.sh's first stage).
 
 `version-rule`: new API means non-experimental lines shipped at NEW but not OLD, compared per project. For an existing
-project without Shipped.txt at OLD, only its Unshipped.txt additions count. From 1.0 a new assembly's entire stable
-surface counts, including any lines promoted early. The API version at NEW must be higher than at OLD
+project without Shipped.txt at OLD, only its Unshipped.txt additions count in 0.x. From 1.0 a new assembly's entire
+stable surface counts. An existing assembly newly under the gate keeps its first Shipped.txt as the baseline, so
+early promotion cannot hide later additions. The API version at NEW must be higher than at OLD
 (`bump-api` raises it). An OLD whose Mods.cs cannot be read: a warning, no refusal, except under the 1.0 rule.
 
 `promote`: per project, additions go into Shipped.txt in ordinal order (UTF-16 code units, as the analyzer's code fix
@@ -76,6 +78,7 @@ sorts; `#nullable enable` stays first), `*REMOVED*<line>` deletes <line> from Sh
 forwarded pair leaves the forwarded line in Shipped.txt in place of the old one: that is the record the analyzer
 wants for a forwarded type. Nothing is written unless every project passes; a second run changes nothing.
 --if-same-as REV: only when every PublicAPI.*.txt of the working tree is the one at REV (else exit 3, nothing written).
+From 1.0 the version and the recorded projects' assembly names must also match REV.
 The API history ledger (managed/api-history.tsv, when the repository has one) gets a row for each line promote moves and
 for each native table row (native/core/abi headers at REV, else the working tree) it has none for: the first release and
 mod API version of every public entry, see apihistory.py. The release is --release NAME (release.sh gives it), else the
@@ -281,6 +284,27 @@ def csprojs(t):
     return [f for f in t.files() if f.endswith(".csproj")]
 
 
+def msbuild_property(src, name, default=None):
+    """One unconditional literal. MSBuild treats differently cased property names as the same property."""
+    try:
+        root = ET.fromstring(src)
+    except ET.ParseError:
+        return None
+    if root.tag.split("}")[-1] != "Project":
+        return None
+    nodes = [e for e in root.iter() if e.tag.split("}")[-1].lower() == name.lower()]
+    if not nodes:
+        return default
+    if len(nodes) != 1 or len(nodes[0]) or nodes[0].attrib:
+        return None
+    # A conditional PropertyGroup, Target or Choose branch cannot establish the value on every build.
+    if not any(g.tag.split("}")[-1] == "PropertyGroup" and nodes[0] in g
+               and not any(k.lower() == "condition" for k in g.attrib) for g in root):
+        return None
+    value = (nodes[0].text or "").strip()
+    return value if value and "$(" not in value else None
+
+
 def assemblies(t, proj, projects=None, *, stable=False):
     """The names of the assemblies the .csproj files right in folder proj build (<AssemblyName>, else the file's name).
     projects: csprojs(t), when the caller has it."""
@@ -293,21 +317,9 @@ def assemblies(t, proj, projects=None, *, stable=False):
                 m = re.search(r"<AssemblyName>\s*([^<\s]+)\s*</AssemblyName>", src)
                 out.add(m.group(1) if m else default)
                 continue
-            # A commented-out or superseded name is not evidence of a shipped assembly.
-            try:
-                root = ET.fromstring(src)
-            except ET.ParseError:
-                continue
-            names = [e for e in root.iter() if e.tag.split("}")[-1] == "AssemblyName"]
-            if not names:
-                out.add(default)
-            elif len(names) == 1 and "Condition" not in names[0].attrib:
-                # A conditional PropertyGroup or Choose branch proves nothing on other builds.
-                unconditional = any(g.tag.split("}")[-1] == "PropertyGroup" and "Condition" not in g.attrib
-                                    and names[0] in g for g in root)
-                name = (names[0].text or "").strip()
-                if unconditional and name and "$(" not in name:
-                    out.add(name)
+            name = msbuild_property(src, "AssemblyName", default)
+            if name:
+                out.add(name)
     return out
 
 
@@ -383,11 +395,7 @@ def declaration(text, rx):
         return None
     value = matches[0].group(2)
     if rx is PROPS_RE:
-        try:
-            root = ET.fromstring(text)
-        except ET.ParseError:
-            return None
-        if [e.text for e in root.iter("KilnModApiVersion")] != [value]:
+        if msbuild_property(text, "KilnModApiVersion") != value:
             return None
     elif in_block_comment(text, matches[0]) or (rx is CONST_RE and API_RE.findall(text) != [value]):
         return None
@@ -536,6 +544,9 @@ def cutoff_problems(new, old, v_old):
 def rule_for(new, old=None):
     """Use the release baseline when supplied. A worktree-only check can still see a rollback past HEAD,
     even when a release with no new entries left no row in the API history ledger."""
+    # Read the supplied release on its own too. A missing or partially rolled-back Mods.cs at OLD
+    # must not hide stable stamps, an orphaned Unshipped.txt, or an unreadable assembly identity.
+    baseline = rule_for(old) if old is not None else None
     if old is None and isinstance(new, WorkTree):
         head = current_head(new.repo)
         if head and (api_state(head)[2] or ()) >= FREEZE:
@@ -556,7 +567,7 @@ def rule_for(new, old=None):
     sdk_version = parse_version(sdk + ".0" if sdk and sdk.count(".") == 1 else sdk)
     unreadable_stamp = ((has_new or has_old) and v_new is None) or (has_old and v_old is None)
     stamps = (v_new, floor, parse_version(rust), sdk_version)
-    if not unreadable_stamp and not any(v and v >= FREEZE for v in stamps):
+    if not (baseline and baseline.stable) and not unreadable_stamp and not any(v and v >= FREEZE for v in stamps):
         record = shipped_at(new, project(MODS_CS)) or ()
         marked = any((parse_version(m.group(1)) or ()) >= FREEZE for l in record if (m := CONST_RECORD_RE.fullmatch(l)))
         if not marked and final_zero(new)[0] != "set":
@@ -565,6 +576,13 @@ def rule_for(new, old=None):
     notes = [f"the 1.0 rule applies (mod API {text_new or '?'} at {new.label}"
              + (f"; shipped: {version_text(floor)} {where}" if floor else "") + "): a stable line stays stable"]
     problems = []
+    if baseline is not None:
+        # A tag carries its pending removals. Validate them under that tag's own rules before
+        # subtracting them. At cutover a valid 0.x demotion remains outside the freeze.
+        if not baseline.stable:
+            problems.extend(f"release baseline {old.label}: {why}" for why in stable_record_problems(old, baseline))
+        bad, _ = record_problems(old, baseline)
+        problems.extend(f"release baseline {old.label}: {p}: {line}: {why}" for p, line, why in bad)
     if old and v_old is None:
         problems.append(unreadable(old, has_old, text_old) + ": the release baseline needs X.Y.Z")
     if v_new is None:
@@ -587,7 +605,7 @@ def rule_for(new, old=None):
     return rule
 
 
-def removal_case(line, beside, records, rule=LEGACY):
+def removal_case(line, beside, records, rule=LEGACY, *, proj=None):
     """The one rule for a removed line (an Unshipped.txt `*REMOVED*<line>`, or a line gone since a tag): (case, None)
     when it is allowed, (None, why) when not. `beside`: the lines next to it (the same Unshipped.txt for an entry, the
     project's whole record for a line gone since a tag). Allowed only:
@@ -596,11 +614,11 @@ def removal_case(line, beside, records, rule=LEGACY):
                      project of <Assembly>, when it has a record, must record <line> (a forward to nowhere is a break);
                      under the 1.0 rule it must have a record, and ship <line> plain there
       lab            <line> is itself experimental (`[KILNX...]`): not part of the promise, it may go
-      API version    only the value of the exact Mods.ApiVersion const record changes; under the 1.0 rule only to
-                     Mods.cs's version (rule.api), upward
+      API version    only the value of the exact Mods.ApiVersion const record changes; under the 1.0 rule only in the
+                     Kiln.Api project and only to Mods.cs's version (rule.api), upward
     rule: rule_for's Rule (default: the 0.x rule).
     """
-    if version := CONST_RECORD_RE.fullmatch(line):
+    if (version := CONST_RECORD_RE.fullmatch(line)) and (not rule.stable or proj == project(MODS_CS)):
         others = [b for b in beside if b != line and CONST_RECORD_RE.fullmatch(b)]
         if others and not rule.stable:
             return "API version const value changed", None
@@ -612,6 +630,20 @@ def removal_case(line, beside, records, rule=LEGACY):
                           f"{'; '.join(others)} in place of it")
     if EXPERIMENTAL.match(line):
         return "lab member removed: experimental, not part of the promise", None
+    if rule.stable and (previous := FORWARDED.fullmatch(line)):
+        # A second move changes the analyzer's destination suffix. The old target must forward
+        # to the same declaration, including when the type moves back to this very project.
+        source = previous.group("line")
+        former = records.lines(previous.group("asm")) or ()
+        if source in beside and proj:
+            for asm in assemblies(records.t, proj, stable=True):
+                if f"{source} (forwarded, contained in {asm})" in former:
+                    return f"forwarded back to {asm}", None
+        for b in beside:
+            m = FORWARDED.fullmatch(b)
+            if m and m.group("line") == source and b in former and source in (records.lines(m.group("asm")) or ()):
+                return f"forwarded again to {m.group('asm')}", None
+        return None, f"the previous forward to {previous.group('asm')} must still resolve to the same type"
     made = next((b for b in beside if EXPERIMENTAL.match(b) and unprefixed(b) == line), None)
     if made and not rule.stable:
         return f"made experimental ({EXPERIMENTAL.match(made).group(2)})", None
@@ -639,7 +671,7 @@ def removal_case(line, beside, records, rule=LEGACY):
 
 
 def stable_record_problems(t, rule):
-    """Check the record as it will stand after promotion, even for a forward already in Shipped.txt."""
+    """Check both sides' project structure. Check stable forwards even after promotion."""
     records = Records(t, stable=True)
     projects = csprojs(t)
     shipped = {project(p) for p in api_files(t, SHIPPED)}
@@ -669,16 +701,31 @@ def stable_record_problems(t, rule):
                     yield f"{proj}/{UNSHIPPED}: {l}: not in {SHIPPED}"
                 if x in pending_lines:
                     yield f"{proj}/{UNSHIPPED}: both added and removed: {x}"
+        if not rule.stable:  # the last 0.x tag can still contain a legal pre-freeze demotion
+            continue
+        symbols = {}
         for l in effective_lines(before, entries):
             m = FORWARDED.match(l)
+            symbol = unprefixed(m.group("line") if m else l)
+            if symbols.setdefault(symbol, l) != l:
+                yield f"{proj}: conflicting records for {symbol}: {symbols[symbol]} and {l}"
             if not m or EXPERIMENTAL.match(l):
+                continue
+            if FORWARDED.fullmatch(m.group("line")):
+                yield f"{proj}: a forward must name a plain line: {l}"
                 continue
             if m.group("asm") in names:
                 yield f"{proj}: cannot forward to itself: {l}"
                 continue
-            _, why = removal_case(m.group("line"), [l], records, rule)
+            _, why = removal_case(m.group("line"), [l], records, rule, proj=proj)
             if why:
                 yield f"{proj}: {l}: {why}"
+
+
+def initial_record(repo, rev, path):
+    """The first committed Shipped.txt for a newly gated project, or None for a worktree-only record."""
+    first = git(repo, "log", "--diff-filter=A", "--format=%H", "-1", rev, "--", path).strip()
+    return GitTree(repo, first) if first else None
 
 
 def removals(old, new, rule=None):
@@ -686,7 +733,10 @@ def removals(old, new, rule=None):
     problems, allowed, notes = [], [], []
     rule = rule or rule_for(new, old)
     notes.extend(rule.notes)
-    problems.extend((new.label, p) for p in rule.problems)
+    if rule.stable:
+        # The effective delta alone can hide a still-pending edit that promotion would refuse.
+        bad, _ = record_problems(new, rule)
+        problems.extend((p, f"{line}: {why}") for p, line, why in bad)
     baselines = {p: old for p in api_files(old, SHIPPED)}
     if not baselines:
         notes.append(f"no {SHIPPED} at {old.label}: comparing initial records (the first release with the gate)")
@@ -702,10 +752,10 @@ def removals(old, new, rule=None):
             # an assembly that did not exist at OLD: nothing of it shipped, so its API may still change before its first release
             notes.append(f"{project(p)}: new since {old.label}: nothing of it has shipped, not compared")
             continue
-        first = git(old.repo, "log", "--diff-filter=A", "--format=%H", "-1", rev, "--", p).strip()
+        first = initial_record(old.repo, rev, p)
         if first:
-            baselines[p] = GitTree(old.repo, first)
-            notes.append(f"{project(p)}: comparing its initial record at {first[:8]} (no {SHIPPED} at {old.label})")
+            baselines[p] = first
+            notes.append(f"{project(p)}: comparing its initial record at {first.rev[:8]} (no {SHIPPED} at {old.label})")
         else:
             notes.append(f"WARNING: {project(p)}: no committed initial {SHIPPED}: not compared")
     records = Records(new, rule.stable)
@@ -732,7 +782,7 @@ def removals(old, new, rule=None):
         for l in kept:
             if l in after:
                 continue
-            case, why = removal_case(l, after, records, rule)
+            case, why = removal_case(l, after, records, rule, proj=proj)
             if case:
                 allowed.append((p, f"({case}): {l}"))
             else:
@@ -758,7 +808,7 @@ def record_problems(t, rule=None):
         beside = [l for l in entries if not l.startswith(REMOVED)]
         for l in entries:
             if l.startswith(REMOVED):
-                case, why = removal_case(l[len(REMOVED):], beside, records, rule)
+                case, why = removal_case(l[len(REMOVED):], beside, records, rule, proj=project(u))
                 (allowed if case else problems).append((u, l, case or why))
     return problems, allowed
 
@@ -870,9 +920,16 @@ def cmd_version_rule(a):
     for p in sorted(set(api_files(new, SHIPPED) + api_files(new, UNSHIPPED))):
         proj = project(p)
         before = shipped_at(old, proj, stable=rule.stable)
-        if before is None and rule.stable and not assemblies(old, proj, stable=True):
-            # A new assembly ships all its public lines, even after a premature promote.
+        if before is None and rule.stable:
+            if not p.endswith("/" + SHIPPED):
+                continue
+            # A new assembly ships all its public lines. For an existing assembly only the initial
+            # Shipped.txt is exempt, even if promote has already moved the first pending additions.
             before = set()
+            if assemblies(old, proj, stable=True) & assemblies(new, proj, stable=True):
+                rev = new.rev if isinstance(new, GitTree) else "HEAD"
+                first = initial_record(old.repo, rev, p)
+                before = set(lines((first or new).read(p)))
         if before is None:
             # A newly gated project's Shipped.txt is its initial baseline, not newly added API.
             if not p.endswith("/" + UNSHIPPED):
@@ -937,8 +994,15 @@ def cmd_promote(a):
     for n in rule.notes:
         print(f"api-gate: promote: {n}")
     plans, problems, promoted = [], list(rule.problems), []
-    if rule.stable and at and api_version(at) != rule.api:
-        problems.append(f"{MODS_CS}: the released API version at {at.label} differs from the working tree")
+    if rule.stable and at:
+        if api_version(at) != rule.api:
+            problems.append(f"{MODS_CS}: the released API version at {at.label} differs from the working tree")
+        # Identical PublicAPI files can belong to different assemblies after a project edit.
+        released, current = csprojs(at), csprojs(wt)
+        for s in api_files(at, SHIPPED):
+            proj = project(s)
+            if assemblies(at, proj, released, stable=True) != assemblies(wt, proj, current, stable=True):
+                problems.append(f"{proj}: the assembly at {at.label} differs from the working tree")
     records = Records(wt, rule.stable)
     for u in api_files(wt, UNSHIPPED):
         proj = project(u)
@@ -959,7 +1023,7 @@ def cmd_promote(a):
             if not l.startswith(REMOVED):
                 continue
             x = l[len(REMOVED):]
-            case, why = removal_case(x, adds, records, rule)
+            case, why = removal_case(x, adds, records, rule, proj=proj)
             if x not in has:
                 problems.append(f"{u}: {l}: not in {SHIPPED}")
             elif case:

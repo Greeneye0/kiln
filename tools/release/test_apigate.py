@@ -132,7 +132,8 @@ class Base(unittest.TestCase):
         props = version[:-2] if version.endswith(".0") and version.count(".") == 2 else version
         return {**mods(version), **self.project(API, [const(version)] if shipped is None else shipped, unshipped),
                 f"{API}/Kiln.Api.csproj": "<Project />\n",
-                ag.VERSION_PROPS: f"<KilnModApiVersion>{props}</KilnModApiVersion>\n",
+                ag.VERSION_PROPS: f"<Project><PropertyGroup><KilnModApiVersion>{props}</KilnModApiVersion>"
+                                  "</PropertyGroup></Project>\n",
                 ag.PROFILE_RS: f'pub const KILN_API: &str = "{version}";\n',
                 **{p: line.format(unset if cut is None else form.format(cut)) + "\n"
                    for p, _, line, unset, form in FINAL[:2]},
@@ -833,6 +834,20 @@ class BumpApi(Base):
                 self.assertEqual(1, code, out)
                 self.assertEqual(before, self.snapshot())
 
+    def test_bump_refuses_overridden_or_conditional_sdk_properties(self):
+        props = self.r.read(ag.VERSION_PROPS)
+        original = self.snapshot()
+        for changed in (props.replace("</PropertyGroup>",
+                                      "<kilnmodapiversion>0.2</kilnmodapiversion></PropertyGroup>"),
+                        props.replace("<PropertyGroup>", '<PropertyGroup Condition="false">')):
+            self.r.put({k: text.decode() for k, text in original.items()})
+            self.r.put({ag.VERSION_PROPS: changed})
+            before = self.snapshot()
+            with self.subTest(props=changed):
+                code, out = run(self.r, "bump-api", "--major")
+                self.assertNotEqual(0, code, out)
+                self.assertEqual(before, self.snapshot())
+
     def test_the_move_to_1_0_refuses_a_missing_or_unsound_place_and_writes_nothing(self):
         cases = [(f"{p} missing", {p: None}) for p in FINAL_PATHS]
         cs, rs, js = (self.r.read(p) for p in FINAL_PATHS)
@@ -1034,6 +1049,51 @@ class Freeze(Base):
         code, out = run(self.r, "removed", "v0")
         self.assertEqual(0, code, out)
 
+    def test_msbuild_properties_are_case_insensitive(self):
+        self.r.commit(self.chat("0.2.69"), tag="last0")
+        for prop, path in (("<assemblyname>Kiln.Talk</assemblyname>", CHAT_CSPROJ),
+                           ("<KilnModApiVersion>1.0</KilnModApiVersion>"
+                            "<kilnmodapiversion>0.2.69</kilnmodapiversion>", ag.VERSION_PROPS)):
+            self.r.commit({**self.chat("1.0.0"), path: f"<Project><PropertyGroup>{prop}</PropertyGroup></Project>"})
+            for cmd in ("removed", "version-rule"):
+                with self.subTest(path=path, cmd=cmd):
+                    code, out = run(self.r, cmd, "last0")
+                    self.assertEqual(1, code, out)
+                    self.assertIn("Kiln.Talk" if path == CHAT_CSPROJ else "stamps disagree", out)
+
+    def test_an_incomplete_baseline_cannot_erase_a_released_line_or_assembly(self):
+        for version in ("0.2.69", "1.0.0"):
+            for path in (f"{SVC}/{ag.SHIPPED}", CHAT_CSPROJ):
+                old = self.chat(version, [], [SEND])
+                self.r.commit({**old, path: None})
+                kept = [SEND] if path == CHAT_CSPROJ else []
+                self.r.commit({**self.chat("1.1.0", kept), CHAT_CSPROJ: None, f"{SVC}/Other.csproj": "<Project />"})
+                for cmd in ("removed", "version-rule"):
+                    with self.subTest(version=version, path=path, cmd=cmd):
+                        code, out = run(self.r, cmd, "HEAD^")
+                        self.assertEqual(1, code, out)
+                        self.assertIn(SVC, out)
+                self.r.put({f"{SVC}/Other.csproj": None})
+
+    def test_a_partial_rollback_at_the_release_baseline_does_not_disable_the_guard(self):
+        self.r.commit({**self.chat("1.0.0"), **mods("0.2.69")}, tag="broken")
+        self.r.commit(self.made_experimental("0.2.70"))
+        for cmd in ("removed", "version-rule"):
+            with self.subTest(cmd=cmd):
+                code, out = run(self.r, cmd, "broken")
+                self.assertEqual(1, code, out)
+                self.assertIn("broken", out)
+
+    def test_an_invalid_pending_removal_at_a_stable_tag_cannot_become_the_new_baseline(self):
+        self.r.commit(self.made_experimental("1.0.0"), tag="bad")
+        self.r.commit(self.chat("1.1.0", ["Kiln.Chat.X"]))
+        for cmd in ("removed", "version-rule"):
+            with self.subTest(cmd=cmd):
+                code, out = run(self.r, cmd, "bad")
+                self.assertEqual(1, code, out)
+                self.assertIn("made experimental", out)
+                self.assertIn("bad", out)
+
     # ---- what stays allowed
 
     def test_graduation_lab_lines_and_new_api_pass(self):
@@ -1152,6 +1212,62 @@ class Freeze(Base):
                     self.assertEqual(1, code, out)
                     self.assertIn("Kiln.ItemId", out)
 
+    def test_a_forward_must_have_one_unambiguous_destination(self):
+        item = "Kiln.ItemId"
+        self.r.commit(self.chat("1.0.0", [item]), tag="v1")
+        game = {**self.project(GAME, [item]), f"{GAME}/Kiln.Game.csproj": "<Project />"}
+        for conflict in (item + " (forwarded, contained in Kiln.Game)", "[KILNX038]" + item):
+            for promoted in (False, True):
+                files = {**game, **self.moved("1.1.0", [item])}
+                if promoted:
+                    files.update(self.project(SVC, [item + FWD, conflict]))
+                else:
+                    files[f"{SVC}/{ag.UNSHIPPED}"] += conflict + "\n"
+                self.r.commit(files)
+                for args in (("removed", "v1"), ("version-rule", "v1"), ("record",), ("promote",)):
+                    with self.subTest(conflict=conflict, promoted=promoted, args=args):
+                        code, out = run(self.r, *args)
+                        self.assertEqual(1, code, out)
+                        self.assertIn(item, out)
+                        self.assert_unchanged(files)
+
+    def test_a_second_move_keeps_both_old_assemblies_forwarding_to_the_same_plain_line(self):
+        item = "Kiln.ItemId"
+        was = item + FWD
+        now = item + " (forwarded, contained in Kiln.Game)"
+        self.r.commit({**self.chat("1.0.0", [was]), **self.release("1.0.0", [const("1.0.0"), item])}, tag="v1")
+        move = {**self.chat("1.1.0", [was], ["*REMOVED*" + was, now]),
+                **self.project(GAME, [], [item]), f"{GAME}/Kiln.Game.csproj": "<Project />"}
+        # Leaving an unrelated copy in the earlier target does not prove type identity.
+        self.r.commit({**move, **self.release("1.1.0", [const("1.1.0"), item])})
+        for args in (("removed", "v1"), ("version-rule", "v1"), ("record",), ("promote",)):
+            with self.subTest(split=args):
+                code, out = run(self.r, *args)
+                self.assertEqual(1, code, out)
+        self.r.commit({**move, **self.release("1.1.0", [const("1.1.0"), item], ["*REMOVED*" + item, now])})
+        for args in (("removed", "v1"), ("version-rule", "v1"), ("record",),
+                     ("promote", "--if-same-as", "HEAD"), ("removed", "v1", "--worktree"),
+                     ("version-rule", "v1", "--worktree")):
+            with self.subTest(move=args):
+                code, out = run(self.r, *args)
+                self.assertEqual(0, code, out)
+        self.assertEqual(api(now), self.r.read(f"{SVC}/{ag.SHIPPED}"))
+
+    def test_a_return_to_the_original_assembly_needs_the_reverse_forward(self):
+        item = "Kiln.ItemId"
+        was = item + FWD
+        self.r.commit({**self.chat("1.0.0", [was]), **self.release("1.0.0", [const("1.0.0"), item])}, tag="v1")
+        for destination, expected in (("Kiln.Chat", 0), ("Kiln.Game", 1)):
+            self.r.commit({**self.chat("1.1.0", [was], ["*REMOVED*" + was, item]),
+                           **self.project(GAME, [item]), f"{GAME}/Kiln.Game.csproj": "<Project />",
+                           **self.release("1.1.0", [const("1.1.0"), item],
+                                          ["*REMOVED*" + item, f"{item} (forwarded, contained in {destination})"])})
+            for args in (("removed", "v1"), ("version-rule", "v1"), ("record",), ("promote",),
+                         ("removed", "v1", "--worktree")):
+                with self.subTest(destination=destination, args=args):
+                    code, out = run(self.r, *args)
+                    self.assertEqual(expected, code, out)
+
     def test_ambiguous_forward_targets_do_not_prove_a_move(self):
         self.r.commit(self.chat("1.0.0", ["Kiln.ItemId", "Kiln.Items.X"]), tag="v1")
         files = self.moved("1.1.0", ["Kiln.ItemId"])
@@ -1185,6 +1301,29 @@ class Freeze(Base):
         self.assertEqual(1, code, out)
         self.assert_unchanged(files)
 
+    def test_guarded_promotion_cannot_change_the_released_assembly(self):
+        files = self.chat("1.1.0", unshipped=["Kiln.Chat.New() -> void"])
+        self.r.commit(files, tag="release")
+        files[CHAT_CSPROJ] = "<Project><PropertyGroup><AssemblyName>Other</AssemblyName></PropertyGroup></Project>"
+        self.r.put(files)
+        code, out = run(self.r, "promote", "--if-same-as", "release", "--release", "1.1.0")
+        self.assertEqual(1, code, out)
+        self.assertIn("Kiln.Chat", out)
+        self.assert_unchanged(files)
+
+    def test_cutover_preflight_refuses_a_forbidden_pending_edit_even_if_old_already_had_it(self):
+        self.r.commit(self.made_experimental("0.2.69"), tag="last0")
+        self.r.commit(self.made_experimental("1.0.0"))
+        for args in (("removed", "last0"), ("version-rule", "last0"), ("record",), ("promote",)):
+            with self.subTest(args=args):
+                code, out = run(self.r, *args)
+                self.assertEqual(1, code, out)
+                self.assertIn("made experimental", out)
+        self.r.commit(self.promoted("1.0.0"))
+        for cmd in ("removed", "version-rule"):
+            code, out = run(self.r, cmd, "last0")
+            self.assertEqual(0, code, out)
+
     def test_a_new_stable_assembly_still_needs_a_version_raise_after_promote(self):
         self.r.commit(self.chat("1.0.0"), tag="v1")
         self.r.commit({**self.project(GAME, [], ["Kiln.New"]), f"{GAME}/Kiln.Game.csproj": "<Project />\n"})
@@ -1194,6 +1333,31 @@ class Freeze(Base):
         code, out = run(self.r, "version-rule", "v1")
         self.assertEqual(1, code, out)
         self.assertIn("Kiln.Game", out)
+        self.r.commit(self.release("1.0.1"))
+        self.assertEqual(0, run(self.r, "version-rule", "v1")[0])
+
+    def test_a_different_assembly_in_an_existing_ungated_folder_is_still_new(self):
+        project = f"{GAME}/Kiln.Game.csproj"
+        self.r.commit({**self.release("1.0.0"), project: "<Project><PropertyGroup>"
+                       "<AssemblyName>Old.Tool</AssemblyName></PropertyGroup></Project>"}, tag="v1")
+        self.r.commit({**self.project(GAME, [], ["Kiln.New"]), project: "<Project />"})
+        self.assertEqual(1, run(self.r, "version-rule", "v1")[0])
+        self.assertEqual(0, run(self.r, "promote")[0])
+        code, out = run(self.r, "version-rule", "v1", "--worktree")
+        self.assertEqual(1, code, out)
+        self.assertIn("Kiln.Game", out)
+
+    def test_newly_gated_assembly_keeps_only_its_initial_shipped_exemption(self):
+        self.r.commit({**self.release("1.0.0"), f"{GAME}/Kiln.Game.csproj": "<Project />"}, tag="v1")
+        self.r.commit(self.project(GAME, ["Kiln.Existing"]))
+        self.assertEqual(0, run(self.r, "version-rule", "v1")[0])
+        self.r.commit(self.project(GAME, ["Kiln.Existing"], ["Kiln.New"]))
+        self.assertEqual(1, run(self.r, "version-rule", "v1")[0])
+        self.assertEqual(0, run(self.r, "promote")[0])
+        self.r.commit({})
+        code, out = run(self.r, "version-rule", "v1")
+        self.assertEqual(1, code, out)
+        self.assertIn("1 new API lines", out)
         self.r.commit(self.release("1.0.1"))
         self.assertEqual(0, run(self.r, "version-rule", "v1")[0])
 
@@ -1305,6 +1469,16 @@ class Freeze(Base):
                 code, out = run(self.r, *args)
                 self.assertEqual(1, code, f"{args}: {out}")
                 self.assertIn("API version line", out, args)
+
+    def test_only_kiln_api_has_a_version_carrier_exception(self):
+        old, new = const("1.0.0"), const("1.1.0")
+        self.r.commit(self.chat("1.0.0", [old]), tag="v1")
+        self.r.commit(self.chat("1.1.0", [old], ["*REMOVED*" + old, new]))
+        for args in (("removed", "v1"), ("version-rule", "v1"), ("record",), ("promote",)):
+            with self.subTest(args=args):
+                code, out = run(self.r, *args)
+                self.assertEqual(1, code, out)
+                self.assertIn("Kiln.Mods.ApiVersion", out)
 
 
 class Script(Base):
