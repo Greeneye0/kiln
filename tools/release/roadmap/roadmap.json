@@ -8145,8 +8145,8 @@
     {
       "version": "0.2.0-dev.33.22",
       "status": "next",
-      "title": "The moved hotbar fix, shared pack updates and fewer limits for mods",
-      "summary": "If you moved the hotbar with Kiln's HUD editor, the inventory and chest screens work again. The window for a mod update from a shared pack stays open until you choose, and the pack check warns when a dedicated server would refuse a pack because it includes kiln-admin. Mods can show more game images, watch more of the journal and no longer wait forever for a lost item cost.",
+      "title": "The moved hotbar fix, shared pack updates and live fog for mods",
+      "summary": "If you moved the hotbar with Kiln's HUD editor, the inventory and chest screens work again. The window for a mod update from a shared pack stays open until you choose, and the pack check warns when a dedicated server would refuse a pack because it includes kiln-admin. Mods can change fog while you play, show more game images, watch more of the journal and no longer wait forever for a lost item cost.",
       "patch": true,
       "features": [
         {
@@ -8199,6 +8199,13 @@
           "text": "When the game didn't accept a mod's resource, Kiln still reported and served it as if it were in the game. It now shows what the game really has, and kiln.log names the mod and says what to change.",
           "area": "content",
           "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mods can change fog while you play",
+          "text": "A mod's fog changes used to need a restart. On the current game client they now show at the game's next fog update. Only the look on each player's own screen changes, not the Shroud's place, danger or timer.",
+          "area": "content",
+          "kind": "improved",
           "gamePending": true
         },
         {
