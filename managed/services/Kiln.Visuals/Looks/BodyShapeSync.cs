@@ -287,8 +287,11 @@ internal static unsafe class BodyShapeSync
             if (Shapes.Count == 0) return;
             drop = [.. Shapes.Keys.Select(e => new BodyShapeRow(e, BodyShape.Normal))];
             Shapes.Clear();
+            // The new server's snapshot can arrive before we notice that hosting ended.
+            if (!_host.IsServer && Received.Count != 0) return;
         }
         if (_host.IsClient) NativeClient([], replace: true);
+        if (!_host.IsServer) return;
         var frames = BodyShapeWire.EncodeClear([.. drop.Select(r => r.Entity)], _host.MaxMessageBytes);
         foreach (var f in frames) _host.Broadcast(BodyShapeWire.MsgClear, f);
     }
@@ -313,8 +316,13 @@ internal static unsafe class BodyShapeSync
                     return Bad("a malformed body shape frame");
                 lock (Gate)
                 {
-                    AdoptSessionLocked();
-                    if (reset) Received.Clear();
+                    // A fresh snapshot can beat the tick that observes the new world (including its loading state).
+                    if (reset)
+                    {
+                        _clientSession = _host.ClientWorldSession;
+                        Received.Clear();
+                    }
+                    else AdoptSessionLocked();
                     foreach (var r in rows)
                     {
                         if (r.Shape.IsNormal) Received.Remove(r.Entity);

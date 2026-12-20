@@ -284,7 +284,7 @@ internal static unsafe class VisualsNative
         /// <summary>The drawn factors of a sent shape (part 1: height, width, labels; part 2 adds its own).</summary>
         public static BodyRow Of(BodyShapeRow r) => new()
         {
-            Entity = r.Entity, Height = r.Shape.Height, Width = r.Shape.DrawnWidth, Labels = r.Shape.LabelFactor,
+            Entity = r.Entity, Height = r.Shape.Height, Width = r.Shape.WidthFactor, Labels = r.Shape.LabelFactor,
         };
     }
 
