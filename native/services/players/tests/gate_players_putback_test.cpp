@@ -842,6 +842,9 @@ struct Random {
             say("leaves");
         }
         for (auto& [id, event] : std::exchange(calls, {})) model[id].events.push_back(event);
+        // the answers of what the game applied two steps ago come first, as kiln.progression's Pre gives them: a respec's comes
+        // before the character's next session is read (seed 11838 of review 2 held it past that, which the game never does)
+        f.game.finish_due();
         f.game.run();
         if (f.game.hold_results && roll(2)) f.game.finish();
         gp::pump();

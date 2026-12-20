@@ -380,6 +380,15 @@ struct Game {
         else if (r.direct && rq.op == KILN_PROG_OP_RESPEC && res.status == KILN_OK) gp::respec_left(r.session, r.applied);
         if (rq.callback) rq.callback(&res, rq.user);
     }
+    // kiln.progression's Pre: the requests the program applied two steps ago finish (progression.cpp completes them in the Pre
+    // of the step two after the change, never later)
+    void finish_due() {
+        std::vector<std::pair<Req, KilnProgressionResult>> due;
+        for (auto it = applied.begin(); it != applied.end();)
+            if (it->first.applied + 2 <= step) due.push_back(std::move(*it)), it = applied.erase(it);
+            else ++it;
+        for (auto& [rq, res] : due) done(rq, res);
+    }
     // kiln.progression's Pre two steps later: the applied requests finish
     void finish() {
         auto a = std::move(applied);
