@@ -31,6 +31,7 @@
 
 #include "kiln_api.h"
 #include "kiln_progression.h"
+#include "../../core/src/entity_stamp.h"
 #include "../skills/kiln_skills.h"
 #include "../assets/kiln_assets_internal.h"  // carry_now (KILN_ASSET_PUT_GAME_LAYOUT, 0.2.0-dev.32.14)
 #include "game_functions/gameplay.g.h"
@@ -555,6 +556,13 @@ void setup_world() {
 // Lab: one player-template entity counts as a player in game (lab_player), so tests can reach apply_skill without a client.
 std::atomic<KilnEntity> g_lab_player{0};
 bool playing(KilnEntity e) { return kiln::players::in_game(e) || (e != 0 && e == g_lab_player.load(std::memory_order_relaxed)); }
+// The character's stay on an entity: an entity is a player slot's, so the next character to join can have the same one a step
+// later. 0: the lab's player, which kiln.players does not know
+uint64_t session_of(KilnEntity e) {
+    KilnPlayer p{};
+    p.size = sizeof p;
+    return kiln::players::get(e, &p) ? entitystamp::player(p.handle, p.joined_step) : 0;
+}
 
 // kiln.skills' shadow table (nodes past the game's caps; loaded after this DLL, so looked up on first use). Their levels
 // are not in UnlockedSkillNodes, and the sums here run on scratch masks the shadow hooks can't attribute to a player, so
@@ -722,7 +730,9 @@ struct Pending {
     bool gate = false;  // the Gate's playerState binder asked (gate_players.cpp): not told to the Gate again
     KilnProgressionRequest req{};
     uint64_t submitted_step = 0, applied_step = 0;
+    uint64_t session = 0;  // the character it was asked for (session_of)
     KilnProgressionResult res{};
+    bool same_character() const { return playing(req.entity) && session_of(req.entity) == session; }
 };
 
 std::deque<Pending> g_queue;   // not applied yet (g_mu)
@@ -744,6 +754,7 @@ std::array<KilnProgressionEvent, 1024> g_ring{};  // XP events come in bursts (a
 uint64_t g_seq = 0;  // g_mu
 std::atomic<uint64_t> g_seq_pub{0};
 struct SlotSeen {
+    uint64_t session = 0;  // whose values these are (session_of)
     bool valid = false;
     uint32_t level = 0, spent = 0;
     bool skills = false;
@@ -769,6 +780,7 @@ void push_event(uint32_t kind, KilnEntity e, uint32_t a, uint32_t b, uint64_t re
 void observe(const KilnProgression& p, uint64_t request) {
     if (p.entity == 0 || p.entity > 64) return;
     SlotSeen& s = g_seen[p.entity];
+    if (const uint64_t session = session_of(p.entity); s.session != session) s = SlotSeen{}, s.session = session;
     const bool has_level = p.flags & KILN_PROG_HAS_LEVEL, has_skills = p.flags & KILN_PROG_HAS_SKILLS;
     if (s.valid && has_level && s.level != p.level) push_event(KILN_PROG_EVENT_LEVEL, p.entity, s.level, p.level, request);
     if (s.valid && has_skills && s.skills && s.spent != p.points_spent)
@@ -1746,6 +1758,7 @@ KilnResult submit_impl(KilnOwner owner, const KilnProgressionRequest* rq, uint64
     }
     if (rq->flags & ~(KILN_PROG_FORCE | KILN_PROG_NO_EVENT)) return KILN_ERR_INVALID_ARGUMENT;
     if (!program_active()) return KILN_ERR_UNAVAILABLE;
+    const uint64_t session = session_of(rq->entity);  // before playing(): a change of character in between is refused later
     if (!playing(rq->entity)) return KILN_ERR_NOT_FOUND;
     std::lock_guard lock(g_mu);
     if (g_queue.size() >= 256) return KILN_ERR_BUFFER_TOO_SMALL;
@@ -1755,6 +1768,7 @@ KilnResult submit_impl(KilnOwner owner, const KilnProgressionRequest* rq, uint64
     p.gate = gate;
     p.req = *rq;
     p.submitted_step = g_step.load();
+    p.session = session;
     p.res.size = sizeof p.res;
     p.res.op = rq->op;
     p.res.request = p.id;
@@ -2014,9 +2028,14 @@ bool g_world_logged = false;
 void finish(Pending& q) {
     KilnProgressionResult& r = q.res;
     r.steps = static_cast<uint32_t>(g_step.load() - q.submitted_step);
+    const bool here = q.same_character();  // else another character's values would be read as this one's
     Comps c;
-    if (playing(r.entity) && comps_of(r.entity, &c))
+    if (here && comps_of(r.entity, &c))
         r.after = read(r.entity, c, Ctx{g_w.attr_reg, g_w.balancing, g_w.tree, g_w.knowledge}, g_step.load());
+    if (r.status == KILN_OK && !r.after.size && !r.reason[0])
+        set_res_reason(r, r.op == KILN_PROG_OP_GIVE_POINTS
+                              ? "queued for the game, but the player left or the world closed before the points were read"
+                              : "changed, but the player left or the world closed before the values after it were read");
     if (r.status == KILN_OK) {
         g_applied_n.fetch_add(1);
         if (r.after.size) observe(r.after, r.request);
@@ -2037,7 +2056,7 @@ void finish(Pending& q) {
          r.after.experience, r.after.experience_pending, r.before.points_available, r.after.points_available,
          r.after.points_total, r.before.nodes, r.after.nodes, r.reason[0] ? ": " : "", r.reason);
     // an old API's request (a mod's Progression.SetLevel, Unlock, ...): the Gate's playerState is told (lane G8)
-    if (!q.gate) kiln::gate_players::progression_done(q.owner, q.req, r);
+    if (!q.gate && here) kiln::gate_players::progression_done(q.owner, q.req, r);
     if (q.req.callback) q.req.callback(&r, q.req.user);
 }
 
@@ -2226,9 +2245,10 @@ void pre(uint64_t step) {
                 ++it;
             }
         }
-        // Requests the program never reached: the player left, or the program does not run.
+        // Requests the program never reached: the player left (another one can be on the entity already), or the program does
+        // not run.
         for (auto it = g_queue.begin(); it != g_queue.end();) {
-            const bool gone = !playing(it->req.entity);
+            const bool gone = !it->same_character();
             if (gone || step > it->submitted_step + 250) {
                 Pending p = std::move(*it);
                 it = g_queue.erase(it);
@@ -2263,19 +2283,20 @@ void session_end() {
     std::vector<Pending> drop;
     {
         std::lock_guard lock(g_mu);
-        for (Pending& p : g_queue) drop.push_back(std::move(p));
+        // applied already: the program's own answer stays true, only the values after it can no longer be read (after.flags 0)
         for (Pending& p : g_applied) drop.push_back(std::move(p));
+        for (Pending& p : g_queue) {
+            p.res.status = KILN_ERR_NOT_FOUND;
+            set_res_reason(p.res, "the world closed");
+            drop.push_back(std::move(p));
+        }
         g_queue.clear();
         g_applied.clear();
         for (auto& s : g_snap) s = KilnProgression{};
         g_tree.clear();
     }
     for (auto& s : g_seen) s = SlotSeen{};
-    for (Pending& p : drop) {
-        p.res.status = KILN_ERR_NOT_FOUND;
-        set_res_reason(p.res, "the world closed");
-        finish(p);
-    }
+    for (Pending& p : drop) finish(p);
     g_w = World{};
     g_balance.reset();
     g_world_logged = false;

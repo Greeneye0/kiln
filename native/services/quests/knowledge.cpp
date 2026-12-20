@@ -49,6 +49,7 @@
 #include "../../core/src/owners_internal.h"
 #include "../../core/src/tick_post_internal.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told a player's grants and revokes (G8)
+#include "../../core/src/entity_stamp.h"
 #include "../players/progression_internal.h"  // kiln.progression is told quest rewards (kf-quest-xp)
 #include "game_functions/players.g.h"
 #include "game_functions/quests.g.h"
@@ -436,12 +437,22 @@ void emit_roster_change(uint32_t kind, uint32_t generation, uint32_t npc_id, uin
 namespace {
 
 // ------------------------------------------------------------------------------------------- requests ---------
+// The character's stay on a player entity: the entity is the player slot's, so the next character to join can have the same
+// one a step later. A change asked for one character is never made for the next. 0: kiln.players knows no one there
+kiln::entitystamp::Source g_stamps;
+uint64_t session_of(KilnEntity target) {
+    uint64_t stamp = 0;
+    return target && g_stamps.now(target, kiln::entitystamp::kPlayers, &stamp) ? stamp : 0;
+}
+
 struct Req {
     uint64_t id = 0;
     KilnOwner owner = 0;     // who asked (the Gate's playerState is told a player's grant or revoke: lane G8)
     KilnKnowledgeRequest r{};
     uint64_t submitted = 0;  // step
+    uint64_t session = 0;    // the character it was asked for (session_of; 0: the world's, or not known)
     uint8_t type = KILN_KNOW_NONE;
+    bool character_left() const { return session && session_of(r.target) != session; }
 };
 std::deque<Req> g_pending;                  // guarded by g_mu
 std::atomic<uint32_t> g_pending_count{0};
@@ -594,6 +605,11 @@ void apply_request(uintptr_t reg, void* sink, const Req& q, Done& d) {
     r.id = q.r.id;
     r.step = g_step.load();
     r.steps = static_cast<uint32_t>(r.step >= q.submitted ? r.step - q.submitted : 0);
+    if (q.character_left()) {
+        r.status = KILN_ERR_UNAVAILABLE;
+        res_reason(r, "player %u left before the change", q.r.target);
+        return;
+    }
     MapView m = map_of(reg, q.r.target);
     if (!m.base) {
         r.status = KILN_ERR_UNAVAILABLE;
@@ -690,6 +706,11 @@ void run_catch_ups(uintptr_t reg, void* sink, uint32_t game_ops, uint32_t reques
         const KilnEntity target = c->target;
         if (!map_of(reg, target).base) {
             g_book.left(target, step);
+            continue;
+        }
+        if (c->session && session_of(target) != c->session) {  // another character has the entity: nothing of this one to raise
+            share::say(c->st, "player %u left", target);
+            share::finish(*c, KILN_KNOW_CATCHUP_PLAYER_LEFT, step);
             continue;
         }
         uint8_t single = 0;
@@ -1602,7 +1623,11 @@ void KILN_CALL prog_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
         d.res.target = q.r.target;
         d.res.id = q.r.id;
         d.res.step = g_step.load();
-        if (g_push(queue, op)) {
+        if (q.character_left()) {
+            d.res.status = KILN_ERR_UNAVAILABLE;
+            res_reason(d.res, "player %u left before the change", q.r.target);
+        } else if (g_push(queue, op)) {
+
             d.res.status = KILN_OK;
             res_reason(d.res, "queued through KnowledgeTriggerQueue (fallback): before/after not measured");
         } else {
@@ -2345,6 +2370,7 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnKnowledgeRequest* req, 
         if (!reg || !player_block(reg, req->target)) return KILN_ERR_UNAVAILABLE;
     }
     Req q;
+    q.session = session_of(req->target);
     q.id = g_next_req.fetch_add(1);
     q.owner = owner;
     q.r = *req;
@@ -2751,7 +2777,7 @@ KilnResult KILN_CALL t_catchup_start(KilnOwner owner, const KilnKnowledgeCatchUp
         const uintptr_t reg = g_reg_any.load();
         if (!reg || !player_block(reg, request->target)) return KILN_ERR_UNAVAILABLE;
         if (const KilnResult rc = share_owner_check(owner); rc != KILN_OK) return rc;
-        if (const KilnResult rc = g_book.add(owner, request, g_step.load(), &id); rc != KILN_OK) return rc;
+        if (const KilnResult rc = g_book.add(owner, request, g_step.load(), &id, session_of(request->target)); rc != KILN_OK) return rc;
         g_cu_live = g_book.live_count();
     }
     KI("catch-up %llu for player %u: %u ids%s%s, %u grants a step%s", static_cast<unsigned long long>(id), request->target,
@@ -3111,6 +3137,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    g_stamps.init(api);
     kiln::gate::functions::bind_from(api);
     info->id = KilnStr{KILN_KNOWLEDGE_SERVICE, sizeof(KILN_KNOWLEDGE_SERVICE) - 1};
     info->version = KilnStr{"1", 1};

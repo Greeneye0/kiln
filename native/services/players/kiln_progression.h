@@ -122,8 +122,9 @@ typedef struct KilnProgressionResult {
     KilnResult status;  /* KILN_OK, or why not (reason says it in words) */
     uint32_t applied;   /* what it did: levels/experience/points/nodes changed (op-specific, see the docs) */
     uint32_t steps;     /* steps from submit to the result */
-    KilnProgression before, after; /* after: read in Pre of the step after the change */
-    char reason[160];   /* "" on success, else why, NUL-terminated */
+    KilnProgression before, after; /* after: read in Pre of the step after the change; size 0: not read (the player left or the
+                                      world closed by then; a change the game made keeps status KILN_OK) */
+    char reason[160];   /* on success "" or a note (a level kept within the cap, `after` not read), else why; NUL-terminated */
 } KilnProgressionResult;
 
 typedef void(KILN_CALL* KilnProgressionDoneFn)(const KilnProgressionResult* result, void* user);

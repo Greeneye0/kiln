@@ -151,7 +151,8 @@ public readonly record struct UnlockedSkillNode(uint Id, int Level, int MaxLevel
 /// <param name="Status">A short code for the outcome: <c>ok</c>, <c>invalid</c>, <c>not_found</c>, <c>unavailable</c>, <c>wrong_thread</c>, <c>busy</c> or <c>internal</c>.</param>
 /// <param name="Steps">How many server-world steps passed from the request to its result.</param>
 /// <param name="Before">The player's progression before the change; null when the game gave none (a request refused before it ran).</param>
-/// <param name="After">The player's progression after the change; null when the game gave none (a request refused before it ran).</param>
+/// <param name="After">The player's progression after the change; null when the game gave none (a request refused before it
+/// ran) or when nobody could read it: the game made the change, but the player left or the world closed before that.</param>
 /// <param name="Reason">Why the request failed, in words. Usually empty on success, where it can hold a note.</param>
 public sealed record ProgressionResult(
     ulong Request, ProgressionOp Op, EntityId Entity, bool Ok, string Status, int Applied, int Steps,

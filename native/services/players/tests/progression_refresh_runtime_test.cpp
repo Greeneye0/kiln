@@ -10,11 +10,23 @@
 #include "../../skills/cost_ledger.h"
 #include "../../../core/src/gate_functions_schema.g.h"
 
+namespace {
+uint32_t entity_1_handle = 0x40;   // whose connection plays entity 1
+uint64_t entity_1_joined = 10;
+bool entity_1_here = true;
+int told = 0;                      // what the Gate's binder heard
+}
 namespace kiln::players {
-bool in_game(KilnEntity) { return true; }
+bool in_game(KilnEntity e) { return e != 1 || entity_1_here; }
+bool get(KilnEntity e, KilnPlayer* out) {
+    if (!in_game(e)) return false;
+    out->handle = e == 1 ? entity_1_handle : 0x80 + static_cast<uint32_t>(e);
+    out->joined_step = e == 1 ? entity_1_joined : 1;
+    return true;
+}
 }
 namespace kiln::gate_players {
-void progression_done(KilnOwner, const KilnProgressionRequest&, const KilnProgressionResult&) {}
+void progression_done(KilnOwner, const KilnProgressionRequest&, const KilnProgressionResult&) { ++told; }
 }
 
 namespace kiln::progression {
@@ -233,7 +245,7 @@ struct ExperienceBlock {
     uint8_t flags = 1, count = 3;
     uint32_t earned = 2000, pending = 17, need = 100;
 } exp_block;
-uint64_t iterator[20]{};
+uint64_t iterator[40]{};
 
 void* fake_find(void* out, uint32_t id, void*) {
     static uint8_t info[16];
@@ -945,6 +957,114 @@ void plan_assume_reset_starts_from_an_empty_tree() {
     CHECK(marks == 0);
     teardown_plan();
 }
+
+// ---- a request is its character's, and what the game did stays true ----
+// A player entity belongs to the player's slot: a leave and another character's join can fall between two steps.
+KilnProgressionResult answered;
+int answers = 0;
+void character(uint32_t handle, uint64_t joined) { entity_1_handle = handle, entity_1_joined = joined; }
+void requests_fixture() {
+    plan_fixture();
+    character(0x40, 10);
+    entity_1_here = true;
+    s_unlocked = 20, s_tree = 26, s_know = 27;
+    iterator[s_unlocked] = reinterpret_cast<uintptr_t>(plan_unlocked), iterator[s_unlocked + 5] = 1;
+    iterator[s_tree] = iterator[s_know] = reinterpret_cast<uintptr_t>(&bal_token);
+    g_queue.clear(), g_applied.clear();
+    for (auto& seen : g_seen) seen = SlotSeen{};
+    answered = {}, answers = told = 0;
+}
+void requests_done() {
+    s_unlocked = s_tree = s_know = -1;
+    g_queue.clear(), g_applied.clear();
+    entity_1_here = true;
+    teardown_plan();
+}
+bool ask(uint32_t op, uint32_t node, uint32_t value = 0) {
+    KilnProgressionRequest rq{};
+    rq.size = sizeof rq;
+    rq.op = op, rq.entity = 1, rq.node = node, rq.value = value;
+    rq.callback = +[](const KilnProgressionResult* r, void*) { answered = *r, ++answers; };
+    return t_submit(7, &rq, nullptr) == KILN_OK;
+}
+bool has_node(uint32_t id) { return find_known(plan_unlocked, id) >= 0; }
+void a_request_never_reaches_the_next_character() {
+    requests_fixture();
+    pre(1);
+    CHECK(ask(KILN_PROG_OP_UNLOCK, 0xa));
+    character(0x80, 2);  // the one who asked left, another one joined in its slot before the next step
+    pre(2);
+    prog_each(nullptr, iterator, 1, nullptr);
+    CHECK(!has_node(0xa));
+    CHECK(answers == 1 && answered.status == KILN_ERR_NOT_FOUND && !answered.applied && std::strstr(answered.reason, "left before the change"));
+    CHECK(answered.after.size == 0 && told == 0);
+    // the same player back on the same entity is another stay too
+    CHECK(ask(KILN_PROG_OP_UNLOCK, 0xa));
+    character(0x80, 3);
+    pre(3);
+    prog_each(nullptr, iterator, 1, nullptr);
+    CHECK(answers == 2 && answered.status == KILN_ERR_NOT_FOUND && !has_node(0xa));
+    // and who is still there gets it
+    CHECK(ask(KILN_PROG_OP_UNLOCK, 0xa));
+    pre(4);
+    prog_each(nullptr, iterator, 1, nullptr);
+    pre(6);
+    CHECK(answers == 3 && answered.status == KILN_OK && answered.applied == 1 && answered.after.nodes == 1 && has_node(0xa) && told == 1);
+    requests_done();
+}
+void the_values_after_a_change_are_its_characters() {
+    requests_fixture();
+    pre(1);
+    CHECK(ask(KILN_PROG_OP_UNLOCK, 0xa));
+    pre(2);
+    prog_each(nullptr, iterator, 1, nullptr);
+    CHECK(has_node(0xa));
+    character(0x80, 3);  // another character before the values after the change were read
+    pre(4);
+    CHECK(answers == 1 && answered.status == KILN_OK && answered.applied == 1 && std::strstr(answered.reason, "before the values after it were read"));
+    CHECK(answered.after.size == 0 && answered.after.flags == 0 && told == 0);
+    requests_done();
+}
+void the_world_closing_keeps_what_the_game_did() {
+    requests_fixture();
+    pre(1);
+    CHECK(ask(KILN_PROG_OP_UNLOCK, 0xa) && ask(KILN_PROG_OP_LOCK, 0xb));
+    pre(2);
+    prog_each(nullptr, iterator, 1, nullptr);
+    CHECK(has_node(0xa) && g_applied.size() == 2);
+    CHECK(ask(KILN_PROG_OP_UNLOCK, 0xb));  // never reaches the game
+    static std::vector<KilnProgressionResult> all;
+    all.clear();
+    for (auto* queue : {&g_queue, &g_applied})
+        for (Pending& p : *queue) p.req.callback = +[](const KilnProgressionResult* r, void*) { all.push_back(*r); };
+    entity_1_here = false;  // kiln.players has ended its session by then
+    session_end();
+    CHECK(all.size() == 3);
+    if (all.size() == 3) {
+        CHECK(all[0].status == KILN_OK && all[0].applied == 1 && all[0].after.size == 0 && std::strstr(all[0].reason, "before the values after it were read"));
+        CHECK(all[1].status == KILN_ERR_INVALID_ARGUMENT && !all[1].applied && std::strstr(all[1].reason, "not unlocked"));
+        CHECK(all[2].status == KILN_ERR_NOT_FOUND && !all[2].applied && std::strstr(all[2].reason, "the world closed"));
+        KilnProgressionResult later{};
+        CHECK(t_result(all[0].request, &later) == KILN_OK && later.status == KILN_OK && later.applied == 1);
+    }
+    requests_done();
+}
+void level_events_compare_one_character_with_itself() {
+    requests_fixture();
+    pre(1);
+    KilnProgression p{};
+    p.size = sizeof p, p.entity = 1, p.flags = KILN_PROG_HAS_LEVEL | KILN_PROG_HAS_SKILLS, p.level = 5, p.points_spent = 3, p.nodes = 2;
+    observe(p, 0);
+    const uint64_t before = g_seq;
+    character(0x80, 2);
+    p.level = 30, p.points_spent = 40, p.nodes = 9;
+    observe(p, 0);
+    CHECK(g_seq == before);  // another character's values: no change of anyone's
+    p.level = 31, p.points_spent = 42, p.nodes = 9;
+    observe(p, 0);
+    CHECK(g_seq == before + 2);
+    requests_done();
+}
 }  // namespace
 // A2 C1: the level and skill paths are gated by players' own features, as on the base (players.progression with
 // players/AttrRecompute, players.skills with players/SkillUiRebuild and SkillTreeConnected). Another service's
@@ -1003,6 +1123,10 @@ int runtime_tests() {
     an_older_skills_table_or_unavailable_cost_hook_uses_the_game_price();
     unlock_with_free_skills_skips_the_cost_check();
     plan_assume_reset_starts_from_an_empty_tree();
+    a_request_never_reaches_the_next_character();
+    the_values_after_a_change_are_its_characters();
+    the_world_closing_keeps_what_the_game_did();
+    level_events_compare_one_character_with_itself();
     g_knowledge_hook.reset();
     std::printf("progression_refresh_runtime_test: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;

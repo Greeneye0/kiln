@@ -77,6 +77,11 @@ reasons (player left, cap, unknown or unlinked node, nothing left to give) come 
 exception. Arguments out of range throw `ArgumentException`; an unavailable part completes with `Status
 "unavailable"`.
 
+A request belongs to the character that plays the entity when it is made. If that player leaves first, it completes with
+`Ok = false` ("player N left before the change"), also when another character gets the same entity right after. If the world
+closes after the game made the change, the result stays `Ok`; what nobody could read any more is missing: `After` is null and
+`Reason` says so.
+
 ### Unlock's price
 Since 0.2.0-dev.32.11 (owner 12-02: "the way the game does") `Progression.Unlock` without force, the admin `skill_unlock`
 op and `/skill <player> unlock <node>` charge what the game's own unlock (its skill screen) charges, through the same rule:
