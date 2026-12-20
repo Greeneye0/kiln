@@ -71,33 +71,37 @@
     },
     "perks.damage.explosion": {
       "exes": [
-        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
       ],
-      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip reads all thirteen shares): the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
+      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\", each exe on its own; server 27410843: the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f; client 27410447: one helper copies the four (+0x80..+0x8f) beside the nine shares it scales, for the tooltip's number, its comparison row and its list of kinds; every stack access of those three functions was resolved and none reads the four copies (the copies of the nine are the control), and nothing else reads them from a perk"
     },
     "perks.damage.healing": {
       "exes": [
         "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
       ],
-      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip reads all thirteen shares): the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
+      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip shows healing); server 27410843: the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
     },
     "perks.damage.metal": {
       "exes": [
-        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
       ],
-      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip reads all thirteen shares): the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
+      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\", each exe on its own; server 27410843: the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f; client 27410447: one helper copies the four (+0x80..+0x8f) beside the nine shares it scales, for the tooltip's number, its comparison row and its list of kinds; every stack access of those three functions was resolved and none reads the four copies (the copies of the nine are the control), and nothing else reads them from a perk"
     },
     "perks.damage.stone": {
       "exes": [
-        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
       ],
-      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip reads all thirteen shares): the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
+      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\", each exe on its own; server 27410843: the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f; client 27410447: one helper copies the four (+0x80..+0x8f) beside the nine shares it scales, for the tooltip's number, its comparison row and its list of kinds; every stack access of those three functions was resolved and none reads the four copies (the copies of the nine are the control), and nothing else reads them from a perk"
     },
     "perks.damage.wood": {
       "exes": [
-        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"
       ],
-      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\" (server 27410843 only: the client's tooltip reads all thirteen shares): the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f"
+      "evidence": "docs/re/creatures.md section 16, \"Game build 1326332\", each exe on its own; server 27410843: the four perk lookups, the only ones, reach +0x5c..+0x74, +0x7c and isSet +0x90 of the damage block (the control) and never +0x78 or +0x80..+0x8f; client 27410447: one helper copies the four (+0x80..+0x8f) beside the nine shares it scales, for the tooltip's number, its comparison row and its list of kinds; every stack access of those three functions was resolved and none reads the four copies (the copies of the nine are the control), and nothing else reads them from a perk"
     }
   }
 }

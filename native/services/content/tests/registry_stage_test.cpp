@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <cstring>
 #include <functional>
 #include <stdexcept>
@@ -134,7 +135,8 @@ void registry_caps(const std::string& dir, const std::string& repo) {
     expect(server, "registry.items.maxStack", KILN_CAP_REASON_NONE, "applies: worldLoad");
     expect(server, "registry.balance.levelCap", KILN_CAP_REASON_NONE, "applies: restart");
     expect(server, "registry.recipes.inputs.count", KILN_CAP_REASON_NONE, "applies: now");
-    expect(server, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    // a refused field: its name, why in one clause, that edits stay refused, when it would apply. Nothing said twice.
+    expect(server, "registry.items.fuel.burnTime", KILN_CAP_REASON_SYMBOL_MISSING, "items.fuel.burnTime: no game code reads an item's burn time");
     expect(server, "registry.recipes.unlock", KILN_CAP_REASON_WRONG_SIDE, "client");
     // dev.32: the skills and stations registries' rows, and recipes.station now that it names a stations id
     expect(server, "registry.skills", KILN_CAP_REASON_NONE, "verified");
@@ -172,6 +174,14 @@ void registry_caps(const std::string& dir, const std::string& repo) {
         rm.registries.erase("balance");
     });
     expect(incomplete, "registry.items.power", KILN_CAP_REASON_SYMBOL_MISSING, "unmapped");
+    // a row no reason is recorded for still names the field, with the general words
+    check(incomplete.at("registry.items.power").detail == "items.power: unmapped on this game build; edits stay refused; applies: now",
+          "a refused field without a reason: " + incomplete.at("registry.items.power").detail);
+    check(unverified_build.at("registry.items.power").detail ==
+              "items.power: unverified regmap record for this game build; edits stay refused; applies: now",
+          "a refused field without a verified record: " + unverified_build.at("registry.items.power").detail);
+    check(unknown.at("registry.items.power").detail == unverified_build.at("registry.items.power").detail,
+          "an exe no record names: " + unknown.at("registry.items.power").detail);
     expect(incomplete, "registry.items", KILN_CAP_REASON_NONE, "verified");
     expect(incomplete, "registry.balance", KILN_CAP_REASON_SYMBOL_MISSING, "unmapped");
     expect(incomplete, "registry.balance.levelCap", KILN_CAP_REASON_SYMBOL_MISSING, "unmapped");
@@ -189,6 +199,8 @@ void registry_caps(const std::string& dir, const std::string& repo) {
     const auto unread = run("server", kExe, unproven_on_build({"items.fuel.burnTime", "movement.slide.downhillFactor"}));
     expect(unread, "registry.items.fuel.burnTime", KILN_CAP_REASON_NOT_APPLICABLE, "no game code reads it");
     const auto& detail = unread.at("registry.items.fuel.burnTime").detail;
+    check(detail == "items.fuel.burnTime: no game code reads it on this game build, so an edit would change nothing; edits stay refused; applies: worldLoad",
+          "a field no code reads, without a reason of its own: " + detail);
     check(detail.find("docs/re/") == std::string::npos && detail.find("0x") == std::string::npos,
           "the public reason leaves internal evidence and offsets in the regmap");
     expect(unread, "registry.movement.slide.downhillFactor", KILN_CAP_REASON_NOT_APPLICABLE, "no game code reads it");
@@ -197,7 +209,7 @@ void registry_caps(const std::string& dir, const std::string& repo) {
     expect(unread, "registry.items", KILN_CAP_REASON_NONE, "never read on this build");
     expect(unread, "registry.movement", KILN_CAP_REASON_NONE, "verified");
     // a row the record does not hold as unproven (the fixture's ok) keeps the common row's reason: no evidence, no new code
-    expect(unread, "registry.movement.slide.lateralAcceleration", KILN_CAP_REASON_SYMBOL_MISSING, "unverified");
+    expect(unread, "registry.movement.slide.lateralAcceleration", KILN_CAP_REASON_SYMBOL_MISSING, "movement.slide.lateralAcceleration: no game code reads the slide values");
     // evidence for another exe, an unverified record and a record of another regmap/common keep their own reason
     const auto other_exe = run("server", kExe, [&](map::RegMap& rm) {
         unproven_on_build({"items.fuel.burnTime"})(rm);
@@ -249,47 +261,70 @@ void registry_caps(const std::string& dir, const std::string& repo) {
     expect(run("server", kExe, all_movement(true)), "registry.movement", KILN_CAP_REASON_NOT_APPLICABLE, "never read on this build");
     expect(run("server", kExe, all_movement(false)), "registry.movement", KILN_CAP_REASON_SYMBOL_MISSING, "never read on this build");
 
-    // The repository's own regmap/ on game build 1326332 (server 27410843, client 27410447): what a mod is told of each field
-    // an edit is refused for. The text names the field and this side's own reason, fits kiln.caps whole, and no refused row reads
-    // as applied.
-    const std::pair<const char*, const char*> builds[] = {{"server", "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"},
-                                                          {"client", "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"}};
-    for (const auto& [side, exe] : builds) {
+    // The repository's own regmap/, every build it has a record of: what a mod is told of each field an edit is refused for. The
+    // text starts with the field, gives this side's own reason once, says edits stay refused and when it would apply, and fits
+    // kiln.caps whole; a field that applies says nothing of a refusal.
+    auto times = [](const std::string& text, std::string_view what) {
+        size_t n = 0;
+        for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + what.size())) ++n;
+        return n;
+    };
+    constexpr uint32_t kNotRead = KILN_CAP_REASON_NOT_APPLICABLE, kMissing = KILN_CAP_REASON_SYMBOL_MISSING;
+    size_t builds = 0;
+    for (const std::string side : {"server", "client"})
+        for (const auto& e : std::filesystem::directory_iterator(std::filesystem::path(repo) / side)) {
+            const std::string exe = e.path().stem().string();
+            const Rows rows = run(side, exe, {}, &repo);
+            ++builds;
+            for (const auto& f : gen::kFields) {
+                std::string path = f.path;
+                if (const auto pos = path.find("[]"); pos != std::string::npos) path.erase(pos, 2);
+                const Row& row = rows.at(std::string("registry.") + f.registry + "." + path);
+                const std::string q = std::string(f.registry) + "." + f.path, &d = row.detail, where = side + " " + exe.substr(0, 8) + " " + q + ": ";
+                if (row.reason == KILN_CAP_REASON_NONE || row.reason == KILN_CAP_REASON_WRONG_SIDE) {
+                    check(d.find("refused") == std::string::npos, where + "applies, or is the other side's: " + d);
+                    continue;
+                }
+                check(row.state == KILN_CAP_UNAVAILABLE && d.rfind(q + ": ", 0) == 0 && times(d, q) == 1, where + "names the field once, first: " + d);
+                check(times(d, "; edits stay refused; applies: ") == 1 && times(d, "refused") == 1, where + "says once that edits stay refused: " + d);
+                check(times(d, "no game code") + times(d, "never read") <= 1 && times(d, "would change") <= 1 && times(d, "on this build") + times(d, "on this game build") <= 1,
+                      where + "says nothing twice: " + d);
+                check(d.size() < KILN_CAP_TEXT_MAX, where + "fits kiln.caps whole");
+                check(d.find("docs/re/") == std::string::npos && d.find("0x") == std::string::npos, where + "no private evidence: " + d);
+            }
+        }
+    check(builds >= 11, "every committed record was read");
+    // game build 1326332 (server 27410843, client 27410447), field by field
+    const std::pair<const char*, const char*> current[] = {{"server", "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"},
+                                                           {"client", "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478"}};
+    for (const auto& [side, exe] : current) {
         const bool on_server = std::string_view(side) == "server";
         const Rows rows = run(side, exe, {}, &repo);
         auto refused = [&](const std::string& q, uint32_t reason, const char* says) {
             const Row& row = rows.at("registry." + q);
             std::printf("%s registry.%s (%u): %s\n", side, q.c_str(), row.reason, row.detail.c_str());
-            check(row.state == KILN_CAP_UNAVAILABLE && row.reason == reason, std::string(side) + " " + q + ": its state and reason: " + row.detail);
-            check(row.detail.find("; " + q + ": ") != std::string::npos && row.detail.find(says) != std::string::npos,
-                  std::string(side) + " " + q + ": names the field and why: " + row.detail);
-            check(row.detail.find("edits stay refused") != std::string::npos, std::string(side) + " " + q + ": says edits stay refused: " + row.detail);
-            check(row.detail.size() < KILN_CAP_TEXT_MAX, std::string(side) + " " + q + ": fits kiln.caps whole");
-            check(row.detail.find("docs/re/") == std::string::npos && row.detail.find("0x") == std::string::npos,
-                  std::string(side) + " " + q + ": no private evidence: " + row.detail);
+            check(row.state == KILN_CAP_UNAVAILABLE && row.reason == reason && row.detail.find(says) != std::string::npos,
+                  std::string(side) + " " + q + ": its state, reason and words: " + row.detail);
         };
-        constexpr uint32_t kNotRead = KILN_CAP_REASON_NOT_APPLICABLE, kMissing = KILN_CAP_REASON_SYMBOL_MISSING;
-        refused("items.fuel.burnTime", kNotRead, "no game code reads an item's burn time");
+        refused("items.fuel.burnTime", kNotRead, "never reads its burn time");
         for (const char* field : {"downhillAcceleration", "downhillFactor", "lateralAcceleration", "maxUphillSpeed", "uphillAcceleration"})
-            refused(std::string("movement.slide.") + field, kNotRead, "no game code reads");
-        refused("movement.slope.steepFloor", kMissing, "the game does read this angle");
-        refused("perks.damage.healing", on_server ? kNotRead : kMissing, on_server ? "never reads this one from a perk" : "tooltip reads this share");
+            refused(std::string("movement.slide.") + field, kNotRead, "no game code reads the slide values");
+        refused("movement.slope.steepFloor", kMissing, "the game reads this angle");
+        refused("perks.damage.healing", on_server ? kNotRead : kMissing, on_server ? "the server never reads this share" : "only shows it in a perk's tooltip");
         for (const char* field : {"wood", "stone", "metal", "explosion"})
-            refused(std::string("perks.damage.") + field, on_server ? kNotRead : kMissing, on_server ? "never reads this one from a perk" : "Still missing");
-        refused("difficultyPresets.fishingDifficulty", kMissing, "each player's own setting");
+            refused(std::string("perks.damage.") + field, kNotRead, on_server ? "the server never reads this share" : "the client's tooltip leaves it out");
+        refused("difficultyPresets.fishingDifficulty", kMissing, "each player has their own");
         for (const char* field : {"durability", "worldRefreshTime"}) {
-            if (!on_server) refused(std::string("difficultyUi.") + field, kNotRead, "never this one");
+            if (!on_server) refused(std::string("difficultyUi.") + field, kNotRead, "never reads this list");
             else expect(rows, (std::string("registry.difficultyUi.") + field).c_str(), KILN_CAP_REASON_WRONG_SIDE, "client only");
         }
         for (const char* field : {"stamina", "fuel", "fuelCharges", "specialAbility"}) {
             const Row& row = rows.at(std::string("registry.abilities.costs.") + field);
-            check(row.state == KILN_CAP_UNAVAILABLE && row.reason == kMissing && row.detail.find("no lab round trip") != std::string::npos,
+            check(row.state == KILN_CAP_UNAVAILABLE && row.reason == kMissing &&
+                      row.detail.rfind(std::string("abilities.costs[].") + field + ": no lab round trip of it on this build yet; edits stay refused; ", 0) == 0,
                   std::string(side) + " abilities.costs." + field + ": not shown to work: " + row.detail);
         }
-        for (const char* name : {"registry.movement.slope.sliding", "registry.perks.damage.fire"}) {
-            expect(rows, name, KILN_CAP_REASON_NONE, "mapped and verified; applies: ");
-            check(rows.at(name).detail.find("refused") == std::string::npos, std::string(name) + " applies: " + rows.at(name).detail);
-        }
+        for (const char* name : {"registry.movement.slope.sliding", "registry.perks.damage.fire"}) expect(rows, name, KILN_CAP_REASON_NONE, "mapped and verified; applies: ");
     }
 
     // 0.2.0-dev.33.3 F: registry.<registry>.game_texts, one row per registry whose entries take texts, as kiln.content answers

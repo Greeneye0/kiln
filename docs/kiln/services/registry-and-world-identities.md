@@ -90,12 +90,12 @@ every field on that side is. Edits stay refused. The core bundle installs the ev
 and direct server deployment copies the same file. Without matching local evidence the ordinary refusal applies.
 
 Listed: `items.fuel.burnTime` (server 26430253, client 26430625, server 27235125, server 27410843, client 27410447), the five
-`movement.slide.*` fields (26430253, 26430625, 27410843, 27410447), `perks.damage` healing, wood, stone, metal and explosion (server
-27410843 only: the client's tooltip reads them) and `difficultyUi.durability` and `.worldRefreshTime` (client 27410447). Rechecked
+`movement.slide.*` fields (26430253, 26430625, 27410843, 27410447), `perks.damage` wood, stone, metal and explosion (server 27410843,
+client 27410447), `perks.damage.healing` (server 27410843 only: the client's tooltip shows it) and `difficultyUi.durability` and `.worldRefreshTime` (client 27410447). Rechecked
 statically for build 1321983 with `tools/registrygen/notread_scan.py`: the server's
 `burnTime` readers are one-to-one with 26430253 (listed); the client's are not (29 to 31 sites; not listed); the slide
 heuristic is not proof (not listed). For build 1326332 every reader was traced (docs/re/players.md, content.md section 11, creatures.md
 section 16, world-settings.md). `movement.slope.steepFloor` is not listed: the game reads it. A new game build is listed only after a trace shows it.
 
-The capability row of any field an edit is refused for names the field and gives the build record's own reason
-(`RegMap::row_reason`, the words of the refusal itself), then says that edits stay refused.
+The capability row of a refused field reads `<registry>.<field>: <reason>; edits stay refused; applies: <when>`. The reason is the
+build record's own (`RegMap::row_reason`, the words of the refusal itself), or a general one when the record has none.

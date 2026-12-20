@@ -1084,7 +1084,7 @@
     "movement.slide.lateralAcceleration": "no game code reads the slide values on this build, so an edit of them would change nothing",
     "movement.slide.maxUphillSpeed": "no game code reads the slide values on this build, so an edit of them would change nothing",
     "movement.slide.uphillAcceleration": "no game code reads the slide values on this build, so an edit of them would change nothing",
-    "movement.slope.steepFloor": "no game code reads this angle on this build, so an edit of it would change nothing",
+    "movement.slope.steepFloor": "the game reads this angle: with slope.sliding it sets how much the ground slows a moving character. No lab round trip has shown an edit taking effect yet",
     "perks.damage.explosion": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
     "perks.damage.healing": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
     "perks.damage.metal": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",

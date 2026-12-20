@@ -520,15 +520,18 @@ Some fields are mapped onto a game member that no game code reads (`movement.sli
 A row applies on one exe only when all of these hold (kiln.content's `RegMap::not_read_here`): the row names that exe's SHA-256;
 the exe's record is verified on the deployed `regmap/common`; the common row and the record's row are both `unproven`. A mapped,
 unmapped or changed row, an unverified build, another side and an exe the row does not name keep their own reason. Rows are exact
-`<registry>.<field>` names. For example, a hit reads eight `perks.damage` shares and a server never reads the other five, but the
-client's tooltip reads all thirteen: the five are listed for the server's exe only. Each share needs its own evidence. A registry reports `not-applicable` only when every field on that side qualifies. Evidence for a new
-build comes from the RE notes or `tools/registrygen/notread_scan.py <exe>` (a static scan; it never runs the exe), compared with the
+`<registry>.<field>` names. For example, a hit reads eight `perks.damage` shares and a server never reads the other five. The client's
+tooltip shows one of the five, healing, so healing is listed for the server's exe only and the other four for both. Each share needs
+its own evidence. A registry reports `not-applicable` only when every field on that side qualifies. Evidence for a new build comes from the RE notes or `tools/registrygen/notread_scan.py <exe>` (a static scan; it never runs the exe), compared with the
 build the notes were made on. The scan alone is not proof: a row needs the trace of every reader, and a member of the same struct
 that the same trace does find read (the control).
 
 A field that is off for another reason says so in the build's own record: `reasons` takes a text for an `unproven` or an `unmapped`
 row, and the refusal and the capability row give it instead of the general one (an `unmapped` row without a text says that a Kiln
-update is needed). Change a reason there, never in `common/`, whose text is part of `regmapDigest`.
+update is needed). Change a reason there, never in `common/`, whose text is part of `regmapDigest`. The capability row adds the field's
+name before the text and "edits stay refused" after it, so a reason says neither. `kilnctl regproof` keeps a build's own reasons when it
+proves that build again; a row unmapped on a new build takes the previous build's reason if it was unmapped there too, else a general
+one, and the proof's `next` line names the rows that need words of their own.
 
 ## views.json: the advanced views' alias table
 

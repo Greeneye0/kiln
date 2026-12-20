@@ -92,7 +92,7 @@ bool Aliases::is_removed(const std::string& registry, const std::string& id, std
 
 bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* errs) {
     *out = RegistryMap{};
-    if (!doc.is_object() || doc.value("regmap", 0) != 1) return errs->push_back("a regmap file has \"regmap\": 1"), false;
+    if (!doc.is_object() || !doc.contains("regmap") || doc["regmap"] != 1) return errs->push_back("a regmap file has \"regmap\": 1"), false;
     out->registry = str(doc, "registry");
     if (out->registry.empty()) return errs->push_back("a regmap file names its \"registry\""), false;
     const std::string& r = out->registry;
@@ -358,7 +358,7 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
 bool load_record(const json& doc, BuildRecord* out, std::vector<std::string>* errs) {
     *out = BuildRecord{};
     const size_t before = errs->size();
-    if (!doc.is_object() || doc.value("regmap", 0) != 1) return errs->push_back("a regmap record has \"regmap\": 1"), false;
+    if (!doc.is_object() || !doc.contains("regmap") || doc["regmap"] != 1) return errs->push_back("a regmap record has \"regmap\": 1"), false;
     out->side = str(doc, "side");
     if (out->side != "server" && out->side != "client") errs->push_back("record: side is server or client");
     out->exe_sha256 = str(doc, "exeSha256");
@@ -389,7 +389,8 @@ bool load_record(const json& doc, BuildRecord* out, std::vector<std::string>* er
         else out->layouts[k] = static_cast<uint32_t>(h);
     }
     const json rows = doc.value("rows", json::object());
-    for (const auto& [k, v] : rows.items()) {
+    if (!rows.is_object()) errs->push_back("record: rows is an object of \"<registry>.<field>\": state");
+    else for (const auto& [k, v] : rows.items()) {
         const std::string s = v.is_string() ? v.get<std::string>() : std::string();
         if (s == "ok") out->rows[k] = BuildRow::Ok;
         else if (s == "changed") out->rows[k] = BuildRow::Changed;
@@ -416,6 +417,7 @@ bool load_record(const json& doc, BuildRecord* out, std::vector<std::string>* er
         for (const auto& [k, v] : meaning.items())
             if (v.is_string()) out->meaning[k] = v.get<std::string>();
     const json a = doc.value("aliases", json::object());
+    if (!a.is_object()) return errs->push_back("record: aliases is an object of renames, suffixes and removals"), false;
     for (const char* list : {"renames", "suffixes"}) {
         const json items = a.value(list, json::array());
         for (const json& x : items) {

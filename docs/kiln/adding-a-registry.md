@@ -794,7 +794,7 @@ A new registry is done when all of this holds, with the counts in the report.
   Mapping); its mechanics are proven like any row's.
 - Each unproven row carries its reason in Kiln words in the record's `reasons` (or regmap/common's `reason`); an edit of
   it is refused "Unproven: <field> is not proven for <build> (<reason>); this edit was not applied"; its capability row
-  is unavailable ("unverified mapping on this game build"); the generated page's Mapping column shows it.
+  is unavailable and gives the field and that reason; the generated page's Mapping column shows it.
 - Release notes list the fields that are off on the shipping build (for example drop-table fields while no lab can load
   a drop table).
 - The report lists what is not verified in a real game client, one line each (no guided client checks).

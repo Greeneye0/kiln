@@ -380,9 +380,10 @@ registry (three lists) and the list of all types (two), which hold every type; n
   do not read it. `+0x54` and `+0x50`, the members right before the five, are the control.
 - **`steepFloorAngle` (`SlopeConfig +0x0`): read, on both.** `locomotion_execution` S `0x1d85ae` / C `0x43aeae`:
   `(slidingAngle + steepFloorAngle) * 0.5`, then to radians, goes with a constant 25 into a term that is divided by the speed and
-  applied to the character's velocity; without a SlopeConfig the term is 10. It runs only above a tiny speed (about 1.2e-7). Which
-  movement states reach it, and what a player sees of it, is **not known**. The older exes read it too (server 26430253 `0x1d53be`,
-  client 26430625 `0x435afe`). It stays refused until a lab round trip shows an edit at work; the text in
+  applied to the character's velocity; without a SlopeConfig the term is 10. It runs only above a tiny speed (about 1.2e-7). The
+  function (S `0x1d7a60` / C `0x43a360`) is the ground's friction, for walking and sliding alike. What a player sees of an edit is
+  **not known**. All eleven exes Kiln has a record for read it once, in the same function (server 26430253 `0x1d53be`, client 26430625
+  `0x435afe`). It stays refused until a lab round trip shows an edit at work; the text in
   `regmap/common/movement.json` is part of every record's digest and still gives the old reason.
 
 **Not run.** A playerless lab never slides, falls from a height or reveals a map; the effects need a player in a real game.

@@ -1250,10 +1250,14 @@ AttributeContainerResource **[data]**; code addresses as in §1-§11, items.md a
 - **Server: healing, wood, stone, metal and explosion are never read.** The perk lookup `0x951200` has four callers; following the
   perk from each gives exactly `+0x5c..+0x74`, `+0x7c` and isSet `+0x90` of the damage block (`0x1955b7`..`0x19562e`, the hit's damage
   writer), the control. The perk loader `0x97e7a0` reads no damage member.
-- **Client: not "never read".** Its hit writer (`0x3f64c7`) adds the same eight, so no hit takes the other five. The perk tooltip
-  (`0xeafe50`) copies all thirteen. Healing is then shown, in the tooltip and in a comparison row. The copies of wood, stone, metal
-  and explosion (`0xeaff0b`..`0xeaff20`) have no use that was found; the trace does not rule one out, so they are not listed in
-  `regmap/notread.json` for the client.
+- **Client: only healing is used.** Its hit writer (`0x3f64c7`) adds the same eight, so no hit takes the other five. A shared helper
+  (`0xeafe50`) copies all thirteen into its caller's frame. Healing is then shown: it is part of the tooltip's number (`0xc5c0e0`)
+  and has its own entry in the list of kinds (`0xdbc8d0`). The comparison row (`0xb3f380`) leaves it out.
+- **Client: the copies of wood, stone, metal and explosion (`0xeaff0b`..`0xeaff20`) are dead.** Every caller of the helper was followed
+  with the address of its copy through each call it makes: nine shares are read back, these four never. They are listed in
+  `regmap/notread.json` for this client. The four older clients 27054636, 27063612, 27093864 and 27234833 have the same code in all
+  five functions, and 26430625 the same reads; their records keep the older words, as the full search for other readers was done on
+  this exe only.
 
 A Kiln client gets the server's template, arsenal and perk layers through the content sync (kiln.gamedata's export carries
 every changed gamedata slot, registry layers included). Faction, level and scale reach any client through the replicated

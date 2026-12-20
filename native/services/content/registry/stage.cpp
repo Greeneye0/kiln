@@ -1618,7 +1618,10 @@ struct Runner::Impl {
     void report_caps() {
         if (!env.report_cap) return;
         const bool verified_build = rm.verified();  // a record of another regmap/common enables nothing (review3 S4)
-        auto publish = [&](const std::string& name, CapCoverage coverage, const std::string& detail) {
+        // refused: a field an edit is refused for, "<registry>.<field>", and its own reason when one is recorded, which stands in
+        // for the general words (both would say the same thing twice)
+        auto publish = [&](const std::string& name, CapCoverage coverage, const std::string& detail, const std::string& refused = {},
+                           const std::string& why = {}) {
             const char* status = "unmapped on this game build";
             uint32_t reason = KILN_CAP_REASON_SYMBOL_MISSING;
             switch (coverage) {
@@ -1637,12 +1640,14 @@ struct Runner::Impl {
                     reason = KILN_CAP_REASON_NONE;
                     break;
                 case CapCoverage::NotRead:
-                    status = "no game code reads it on this game build (an edit would change nothing; edits stay refused)";
+                    status = "no game code reads it on this game build, so an edit would change nothing";
                     reason = KILN_CAP_REASON_NOT_APPLICABLE;
                     break;
             }
             const uint32_t state = reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE;
-            const KilnResult rc = env.report_cap(name, state, reason, std::string(status) + "; " + detail);
+            // kiln.caps cuts a long text at its end: the field and the reason come first
+            const std::string text = refused.empty() ? std::string(status) : refused + ": " + (why.empty() ? std::string(status) : why) + "; edits stay refused";
+            const KilnResult rc = env.report_cap(name, state, reason, text + "; " + detail);
             if (rc != KILN_OK) log(1, "registry: capability " + name + " could not be reported (rc " + std::to_string(rc) + ")");
         };
         for (const auto& reg : gen::kRegistries) {
@@ -1655,6 +1660,7 @@ struct Runner::Impl {
                 // a raw map (dev.32 R2d, the raw tier): its mapping is proven like any field's, never what a key means (review)
                 if (f.raw) detail += "; raw: what a key means is not proven";
                 CapCoverage coverage = CapCoverage::WrongSide;
+                std::string refused, why;
                 const char* side = only_side(f.side);
                 if (side && env.side != side) {
                     detail += std::string("; ") + side + " only";
@@ -1667,16 +1673,13 @@ struct Runner::Impl {
                     if (mapping == map::Mapping::Unproven && rm.side == env.side && rm.exe_sha256 == env.exe_sha256 &&
                         rm.not_read_here(reg.name, f.path, nullptr))
                         coverage = CapCoverage::NotRead;
-                    // the field and the reason an edit of it is refused with (kiln.caps cuts a long text at its end, so last)
-                    if (const std::string why = rm.row_reason(reg.name, f.path); mapping != map::Mapping::Mapped && !why.empty())
-                        detail += std::string("; ") + reg.name + "." + f.path + ": " + why +
-                                  (coverage == CapCoverage::NotRead ? "" : "; edits stay refused");
+                    if (mapping != map::Mapping::Mapped) refused = std::string(reg.name) + "." + f.path, why = rm.row_reason(reg.name, f.path);
                     ++here_fields;
                 }
                 if (coverage == CapCoverage::Verified) ++verified_fields;
                 if (coverage == CapCoverage::NotRead) ++not_read_fields;
                 else best = std::max(best, coverage);
-                publish(field_cap_name(prefix, f.path), coverage, detail);
+                publish(field_cap_name(prefix, f.path), coverage, detail, refused, why);
             }
             // a mixed registry keeps its other fields' reason: not-applicable only when no field here could be read at all
             if (verified_fields == 0 && not_read_fields > 0 && not_read_fields == here_fields) best = CapCoverage::NotRead;

@@ -74,12 +74,12 @@ here". Kiln gives it only from a structured record of the exact game executable 
 A registry is `NotApplicable` only when every field of it on that side is.
 
 The two sides answer for themselves. On game build 1326332 the server gives `NotApplicable` for `perks.damage.healing`; the client gives
-`SymbolMissing`, because its tooltip reads that value. The row's text names the field and the reason:
+`SymbolMissing`, because its tooltip shows that value. The text of a refused field's row names the field, gives the reason, and says
+when an edit would apply if it were not refused:
 
 ```text
-registry.movement.slope.steepFloor: unverified mapping on this game build; applies: restart; movement.slope.steepFloor: the game does
-read this angle on this build: with slope.sliding it sets a force on a character moving over ground. No lab round trip has shown yet
-that an edit of it takes effect; edits stay refused
+movement.slope.steepFloor: the game reads this angle: with slope.sliding it sets how much the ground slows a moving character. No lab
+round trip has shown an edit taking effect yet; edits stay refused; applies: restart
 ```
 
 `reason.DisplayName()` gives a player-facing name of any reason ("Not applicable"). Readers built before 0.2.0-dev.33.3 show code 12 as
