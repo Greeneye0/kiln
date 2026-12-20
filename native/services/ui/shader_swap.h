@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json; DESIGN 8.1 G15)
 // kiln.ui: swapping a game shader module for a patched copy, and back (taken out of mesh_glow_shader.cpp, kiln#325, so the held-weapon
 // glow and transparent materials' surface patch share it). A patch brings its candidate test and its patcher; this does the rest of
 // the safety model fog_shader.cpp (kiln#203) started:
