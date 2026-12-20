@@ -790,7 +790,8 @@ internal static class AppearanceRuntime
     /// <summary>A barber draft's look: <paramref name="held"/> (the overlay Kiln holds, over <paramref name="heldGame"/>)
     /// without each field the barber picked anew in the game's bytes (as <see cref="Barber"/>: a new preset also drops the
     /// custom parts), then each field <paramref name="draft"/> sets: a preset other than the held one replaces the held
-    /// looks and parts (the size stays, as in a profile), parts merge slot by slot, a size replaces the held one. All of it
+    /// looks and parts (the size stays, as in a profile; a draft from WithPreset carries the preset's own parts), parts
+    /// merge slot by slot, a size replaces the held one. All of it
     /// over <paramref name="finalGame"/>, the draft's game bytes.</summary>
     internal static CharacterLook BarberDraftLook(LookOverlayValue? held, CharacterLook heldGame, LookOverlayValue draft,
         CharacterLook finalGame)
@@ -1119,6 +1120,11 @@ internal static class AppearanceRuntime
         // kept a barber's pick there): its unlock rule first (a refused one becomes the base the bytes keep for it), then the
         // split (the overlay takes it, the bytes its base), so players without Kiln never get a mod's id.
         var wanted = JoinUnlocked(p, game, overlay, look);
+        // a mod's preset the bytes hold and the layer doesn't (picked in a Kiln client's creator) gives its own parts, as
+        // WithPreset does, unless the layer has parts of its own; a refused one is already the base
+        if (overlay is not { Preset: not 0 } && overlay?.Parts is not { Count: > 0 } && wanted.Preset == game.Preset
+            && ModLooks.Preset(game.Preset.Value) is not null && CharacterCatalog.Preset(game.Preset) is { Parts.Count: > 0 } made)
+            wanted = wanted with { Parts = made.Parts };
         var write = wanted != look || HoldsModContent(game);
         if (RaiseChanging(p, LookChangeSource.Join, null, wanted, null) is { } ev)
         {
@@ -1211,6 +1217,9 @@ internal static class AppearanceRuntime
             if (game.Eyes != s.Game.Eyes) overlay.Eyes = 0;
             if (overlay.IsEmpty) overlay = null;
         }
+        // a mod's preset the barber put in the game's bytes gives its own parts, as WithPreset does (the game's give none)
+        if (game.Preset != s.Game.Preset && CharacterCatalog.Preset(game.Preset) is { Parts.Count: > 0 } picked)
+            (overlay ??= new LookOverlayValue()).Parts = picked.Parts.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value.Value, StringComparer.OrdinalIgnoreCase);
         var look = overlay is { } o ? o.Over(game) : game;
         // A mod's content the barber put in the game's bytes (Kiln clients list mods' hairstyles and beards): its unlock rule
         // first (a refused pick goes back to what the character had), then the split (the overlay takes it, the bytes its base).
@@ -1272,8 +1281,9 @@ internal static class AppearanceRuntime
     private static (CharacterLook Look, CharacterLook SplitOver) Unlocked(EntityId p, CharacterLook old, CharacterLook oldGame,
         CharacterLook look, CharacterLook game)
     {
+        // a preset put back takes its parts back too: the character keeps the body it had
         if (look.Preset != old.Preset && Refuses(ModLooks.Preset(look.Preset.Value)?.Unlock))
-            (look, game) = (look with { Preset = old.Preset }, game with { Preset = oldGame.Preset });
+            (look, game) = (look with { Preset = old.Preset, Parts = old.Parts }, game with { Preset = oldGame.Preset });
         if (look.Hair != old.Hair && Refuses(ModLooks.Style(look.Hair.Value)?.Unlock))
             (look, game) = (look with { Hair = old.Hair }, game with { Hair = oldGame.Hair });
         if (look.Beard != old.Beard && Refuses(ModLooks.Style(look.Beard.Value)?.Unlock))

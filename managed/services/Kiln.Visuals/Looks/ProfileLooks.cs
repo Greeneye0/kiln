@@ -70,7 +70,8 @@ internal sealed class ProfileLooks : IServerCharacterLooks
         if (all || n.Skin != null) o.Skin = split.Skin;
         if (all || n.EyeBrows != null) o.EyeBrows = split.EyeBrows;
         if (all || n.Eyes != null) o.Eyes = split.Eyes;
-        if (all) o.Parts = null;   // the preset's own parts, then the named ones
+        // a preset: its own parts (Resolve's WithPreset, in the split) in place of the stored ones; the named ones are in it too
+        if (all) o.Parts = split.Parts is { Count: > 0 } given ? new(given, StringComparer.OrdinalIgnoreCase) : null;
         if (n.Parts is { Count: > 0 } parts)
         {
             foreach (var slotName in parts.Keys)

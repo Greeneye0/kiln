@@ -1,0 +1,518 @@
+// SPDX-License-Identifier: MIT
+// A mod preset's own body parts (KILNX037, v1-looks): CharacterPresetBlock.Parts resolved to items when the block compiles
+// (Kiln.Blocks), kept in the catalog (CharacterPresetInfo.Parts) and given to a look wherever the preset is applied: WithPreset
+// (and so CharacterPresetInfo.Look and Appearance.Set), a server character profile's preset, a pick of the preset in the
+// game's bytes (the barber) and the character editor's barber draft. A preset clears the old custom parts first and gives its
+// own; per-slot choices after it win. The body shape is not part of a preset: applying one keeps the character's size.
+using System.Text.Json;
+using Kiln;
+using Xunit;
+
+namespace VisualsTests;
+
+#pragma warning disable KILNX037 // the character look API is experimental
+
+[Collection("VisualsRuntime")]
+public sealed class PresetPartsTests : IDisposable
+{
+    private sealed class FakeLookHost : IAppearanceHost
+    {
+        public readonly List<EntityId> PlayerList = [];
+        public readonly Dictionary<uint, byte[]> Setups = new();
+        public readonly Dictionary<uint, CharacterKey> Keys = new();
+        public readonly Dictionary<CharacterKey, LookOverlayValue> Store = new();
+        public readonly List<(uint Entity, VisualSlot Slot, LookPartDraw Draw)> PartDraws = [];
+        public readonly List<BodyShape?> Shapes = [];
+        public readonly List<string> Logs = [];
+
+        public IReadOnlyList<EntityId> Players => PlayerList;
+        public bool Exists(EntityId entity) => Setups.ContainsKey(entity.Value);
+        public byte[]? ReadSetup(EntityId entity) => Setups.TryGetValue(entity.Value, out var b) ? (byte[])b.Clone() : null;
+
+        public Task<bool>? WriteSetup(EntityId entity, byte[] setup)
+        {
+            if (!Setups.ContainsKey(entity.Value) || setup.Length != CharacterLook.ComponentSize) return null;
+            Setups[entity.Value] = (byte[])setup.Clone();
+            return Task.FromResult(true);
+        }
+
+        public CharacterKey KeyOf(EntityId entity) => Keys.GetValueOrDefault(entity.Value);
+        public LookOverlayValue? LoadOverlay(CharacterKey character) => Store.TryGetValue(character, out var v) ? v.Copy() : null;
+
+        public void SaveOverlay(CharacterKey character, LookOverlayValue? value)
+        {
+            if (value is null || value.IsEmpty) Store.Remove(character);
+            else Store[character] = value.Copy();
+        }
+
+        public void Draw(EntityId entity, VisualSlot slot, VisualOverride? entry) { }
+        public void DrawShape(EntityId entity, BodyShape? shape) => Shapes.Add(shape);
+        public void ClearShapes() { }
+        public void ApplyPhysics(EntityId entity, BodyShape? shape) { }
+        public void ClearPhysics() { }
+        public void DrawPart(EntityId entity, VisualSlot slot, LookPartDraw draw) => PartDraws.Add((entity.Value, slot, draw));
+        public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
+
+        public CharacterLook GameLook(uint entity) => CharacterLook.DecodeComponent(Setups[entity]);
+    }
+
+    private const uint Tiefling = 0x7e5e7001, Plain = 0x7e5e7002, Locked = 0x7e5e7003;
+    private const uint Horns = 0x7e5e7101, ModChest = 0x7e5e7102, OtherChest = 0x7e5e7103, ModFeet = 0x7e5e7104;
+
+    private static readonly EntityId P = new(10);
+    private static readonly CharacterKey Key = new(7, Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-000000000001"));
+
+    private readonly FakeLookHost _host = new();
+    private readonly List<CharacterLookChangingEvent> _changing = [];
+    private readonly List<IDisposable> _subs = [];
+    private readonly Action<CharacterKey, LookOverlayValue?> _oldSave = ProfileLooks.SaveOverlay;
+    private readonly Func<CharacterKey, LookOverlayValue?> _oldLoad = ProfileLooks.LoadOverlay;
+    private Action<CharacterLookChangingEvent>? _handler;
+
+    public PresetPartsTests()
+    {
+        CharacterCatalog.ResetForTests();
+        ModLooks.ResetForTests();
+        VisualsRuntime.Reset(new VisualsRuntimeTests.MockVisualsHost());
+        VisualsRuntime.TickThreadCheckOverride = () => true;
+        VisualsRuntime.CallerOwnerOverride = () => 100;
+        AppearanceRuntime.Reset(_host);
+        ProfileLooks.LoadOverlay = k => _host.LoadOverlay(k);
+        ProfileLooks.SaveOverlay = (k, v) => _host.SaveOverlay(k, v);
+        _subs.Add(Events.On<CharacterLookChangingEvent>(e =>
+        {
+            _changing.Add(e);
+            _handler?.Invoke(e);
+        }));
+    }
+
+    public void Dispose()
+    {
+        foreach (var s in _subs) s.Dispose();
+        (ProfileLooks.LoadOverlay, ProfileLooks.SaveOverlay) = (_oldLoad, _oldSave);
+        AppearanceRuntime.Reset();
+        VisualsRuntime.Reset();
+        ModLooks.ResetForTests();
+        CharacterCatalog.ResetForTests();
+    }
+
+    /// <summary>An offered game preset whose hairstyle and beard are in the game's lists.</summary>
+    private static CharacterPresetInfo Game(int i) => CharacterCatalog.Presets
+        .Where(p => !p.IsMod && p.Offered && CharacterCatalog.IsGameStyle(p.Hair) && CharacterCatalog.IsGameStyle(p.Beard)).ElementAt(i);
+
+    /// <summary>The parts the "tiefling" preset gives: horns on the head, a chest of its own, the hands hidden.</summary>
+    private static Dictionary<BodyPartSlot, LookItemRef> TieflingParts => new()
+    {
+        [BodyPartSlot.Head] = new(Horns), [BodyPartSlot.Chest] = new(ModChest), [BodyPartSlot.Hands] = LookItemRef.None,
+    };
+
+    private static ModPreset ModPresetOf(uint id, string block, IReadOnlyDictionary<BodyPartSlot, LookItemRef> parts,
+        LookUnlock? unlock = null)
+    {
+        var b = Game(0);
+        return new ModPreset("races", block, id, block, "Race", b.Id, b.Look with { Preset = new(id) }, parts, null, null,
+            unlock ?? LookUnlock.Always);
+    }
+
+    /// <summary>Presets of a "races" mod: one with parts, one without, one with parts only mods may give.</summary>
+    private static void RegisterRaces()
+    {
+        ModLooks.Register(ModPresetOf(Tiefling, "tiefling", TieflingParts));
+        ModLooks.Register(ModPresetOf(Plain, "plain", new Dictionary<BodyPartSlot, LookItemRef>()));
+        ModLooks.Register(ModPresetOf(Locked, "locked", new Dictionary<BodyPartSlot, LookItemRef> { [BodyPartSlot.Feet] = new(ModFeet) },
+            LookUnlock.ModOnly));
+    }
+
+    private static byte[] Component(CharacterLook look)
+    {
+        var b = new byte[CharacterLook.ComponentSize];
+        look.EncodeComponent(b);
+        return b;
+    }
+
+    private void Spawn(CharacterLook look)
+    {
+        _host.Setups[P.Value] = Component(look);
+        _host.PlayerList.Add(P);
+        _host.Keys[P.Value] = Key;
+        AppearanceRuntime.Pump(1);
+    }
+
+    private static void SameParts(IReadOnlyDictionary<BodyPartSlot, LookItemRef> want, IReadOnlyDictionary<BodyPartSlot, LookItemRef> got) =>
+        Assert.Equal(want.OrderBy(kv => kv.Key).ToArray(), got.OrderBy(kv => kv.Key).ToArray());
+
+    private static void SameParts(IReadOnlyDictionary<BodyPartSlot, LookItemRef> want, LookOverlayValue? stored)
+    {
+        Assert.NotNull(stored);
+        var got = new Dictionary<BodyPartSlot, LookItemRef>();
+        foreach (var slot in Enum.GetValues<BodyPartSlot>())
+            if (stored!.TryGetPart(slot, out var item)) got[slot] = new LookItemRef(item);
+        SameParts(want, got);
+    }
+
+    /// <summary>Every id the game's bytes hold is the game's own (or none): what any game draws.</summary>
+    private static void Vanilla(CharacterLook bytes)
+    {
+        Assert.True(CharacterCatalog.IsGamePreset(bytes.Preset), $"preset {bytes.Preset}");
+        Assert.True(bytes.Voice.IsNone || CharacterCatalog.IsGameVoice(bytes.Voice), $"voice {bytes.Voice}");
+        Assert.True(CharacterCatalog.IsGameStyle(bytes.Hair), $"hair {bytes.Hair}");
+        Assert.True(CharacterCatalog.IsGameStyle(bytes.Beard), $"beard {bytes.Beard}");
+        foreach (var c in new[] { bytes.HairColor, bytes.BeardColor, bytes.Skin, bytes.EyeBrows, bytes.Eyes })
+            Assert.True(c.IsNone || CharacterCatalog.IsGameColor(c), $"colour {c}");
+        Assert.Empty(bytes.Parts);
+        Assert.True(bytes.Shape.IsNormal);
+    }
+
+    // ---- CharacterLook.WithPreset and the catalog ----
+
+    [Fact]
+    public void A_mod_preset_gives_its_own_parts_in_place_of_old_overrides_and_later_slot_choices_win()
+    {
+        RegisterRaces();
+        var size = BodyShape.Uniform(0.8f);
+        var start = Game(1).Look.WithPart(BodyPartSlot.Feet, new LookItemRef(ModFeet)).WithPart(BodyPartSlot.Head, new LookItemRef(0x99)) with
+        {
+            Shape = size,
+        };
+
+        var t = start.WithPreset(new CharacterPresetRef(Tiefling));
+        Assert.Equal(new CharacterPresetRef(Tiefling), t.Preset);
+        SameParts(TieflingParts, t.Parts);                           // the old overrides went, the preset's came
+        Assert.Null(t.Part(BodyPartSlot.Feet));                       // left out: the base preset's part draws
+        Assert.Equal(LookItemRef.None, t.Part(BodyPartSlot.Hands));   // hidden by the preset
+        Assert.Equal(size, t.Shape);                                  // a preset keeps the character's size
+        Assert.Equal(Game(0).Hair, t.Hair);                           // and gives its own fields as before
+
+        // per slot after the preset: a slot changed, one put back to the base's, the rest stay the preset's
+        var later = t.WithPart(BodyPartSlot.Chest, new LookItemRef(OtherChest)).WithoutPart(BodyPartSlot.Head);
+        Assert.Equal(new LookItemRef(OtherChest), later.Part(BodyPartSlot.Chest));
+        Assert.Null(later.Part(BodyPartSlot.Head));
+        Assert.Equal(LookItemRef.None, later.Part(BodyPartSlot.Hands));
+
+        // applied again: the later choices go and the preset's own parts come back
+        Assert.Equal(t, later.WithPreset(new CharacterPresetRef(Tiefling)));
+        Assert.Equal(t, t.WithPreset(new CharacterPresetRef(Tiefling)));
+    }
+
+    [Fact]
+    public void Game_unknown_and_partless_presets_keep_their_old_meaning()
+    {
+        RegisterRaces();
+        var size = BodyShape.Uniform(1.25f);
+        var t = (Game(1).Look with { Shape = size }).WithPreset(new CharacterPresetRef(Tiefling));
+
+        // a game preset: its own fields, no custom parts, the size kept
+        var g = t.WithPreset(Game(1).Id);
+        Assert.Empty(g.Parts);
+        Assert.Equal(size, g.Shape);
+        Assert.Equal(Game(1).Hair, g.Hair);
+
+        // a mod preset without parts: the overrides go too
+        var plain = t.WithPreset(new CharacterPresetRef(Plain));
+        Assert.Empty(plain.Parts);
+        Assert.Equal(size, plain.Shape);
+
+        // a preset nobody knows (its mod isn't loaded): only the preset changes, the custom parts go, nothing else moves
+        var unknown = t.WithPreset(new CharacterPresetRef(0x0bad0bad));
+        Assert.Equal(t with { Preset = new CharacterPresetRef(0x0bad0bad), Parts = new Dictionary<BodyPartSlot, LookItemRef>() }, unknown);
+    }
+
+    [Fact]
+    public void The_catalog_keeps_a_presets_parts_and_its_look_has_them()
+    {
+        RegisterRaces();
+        var info = CharacterCatalog.FindPreset("races:tiefling")!;
+        SameParts(TieflingParts, info.Parts);
+        SameParts(TieflingParts, info.Look.Parts);
+        Assert.True(info.Look.Shape.IsNormal);
+        Assert.Empty(CharacterCatalog.FindPreset("races:plain")!.Parts);
+        Assert.All(CharacterCatalog.Presets.Where(p => !p.IsMod), p => Assert.Empty(p.Parts));   // the game draws its own
+
+        // what the catalog hands out is its own: a change to the dictionary the preset came with doesn't reach it
+        var parts = TieflingParts;
+        ModLooks.Register(ModPresetOf(Tiefling, "tiefling", parts));
+        parts[BodyPartSlot.Feet] = new LookItemRef(ModFeet);
+        SameParts(TieflingParts, CharacterCatalog.FindPreset("races:tiefling")!.Parts);
+    }
+
+    // ---- Appearance: the split, the overlay, the mod going and coming back ----
+
+    [Fact]
+    public void Setting_a_preset_puts_its_parts_in_the_overlay_and_leaves_the_games_bytes_vanilla()
+    {
+        RegisterRaces();
+        var size = BodyShape.Uniform(1.1f);
+        Spawn(Game(1).Look);
+        Assert.True(Appearance.Set(P, Game(1).Look with { Shape = size }));
+        _host.PartDraws.Clear();
+
+        var want = Appearance.Of(P)!.WithPreset(new CharacterPresetRef(Tiefling));
+        Assert.True(Appearance.Set(P, want));
+
+        Assert.Equal(want, Appearance.Of(P));
+        var bytes = _host.GameLook(P.Value);
+        Vanilla(bytes);
+        Assert.Equal(Game(0).Id, bytes.Preset);                       // the preset's base
+        var stored = _host.Store[Key];
+        Assert.Equal(Tiefling, stored.Preset);
+        SameParts(TieflingParts, stored);
+        Assert.Equal(size, stored.ShapeOf());                          // the size it had
+        Assert.Contains((P.Value, VisualSlot.BodyHead, LookPartDraw.Show(Horns)), _host.PartDraws);
+        Assert.Contains((P.Value, VisualSlot.BodyChest, LookPartDraw.Show(ModChest)), _host.PartDraws);
+        Assert.Contains((P.Value, VisualSlot.BodyHands, LookPartDraw.Hide), _host.PartDraws);
+
+        // as saved and read back (the carried data): the same look
+        var json = JsonSerializer.Serialize(stored);
+        var back = JsonSerializer.Deserialize<LookOverlayValue>(json)!;
+        Assert.True(back.SameAs(stored));
+        Assert.Equal(want, back.Over(bytes));
+    }
+
+    [Fact]
+    public void Without_the_presets_mod_the_parts_stay_in_the_save_and_draw_again_when_it_is_back()
+    {
+        RegisterRaces();
+        Spawn(Game(1).Look);
+        var want = Game(1).Look.WithPreset(new CharacterPresetRef(Tiefling));
+        Assert.True(Appearance.Set(P, want));
+        var stored = _host.Store[Key].Copy();
+
+        // the mod goes (unloaded, or not installed on the next start): nothing in the save is dropped, the bytes stay drawable
+        ModLooks.Forget("races");
+        _host.PartDraws.Clear();
+        AppearanceRuntime.Pump(1);
+        Assert.True(_host.Store[Key].SameAs(stored));
+        Assert.Equal(want, Appearance.Of(P));
+        Vanilla(_host.GameLook(P.Value));
+        Assert.DoesNotContain(_host.PartDraws, d => d.Draw == LookPartDraw.None);   // what was drawn stays drawn
+
+        // a barber change of another field meanwhile keeps the unknown preset and its parts
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != want.Skin).Id;
+        _host.Setups[P.Value] = Component(_host.GameLook(P.Value) with { Skin = skin });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(want with { Skin = skin }, Appearance.Of(P));
+
+        // the mod is back (a reload): the same ids, nothing to repair
+        RegisterRaces();
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(want with { Skin = skin }, Appearance.Of(P));
+        SameParts(TieflingParts, _host.Store[Key]);
+    }
+
+    [Fact]
+    public void A_canceled_preset_change_writes_nothing_and_a_handler_can_change_its_parts()
+    {
+        RegisterRaces();
+        var start = Game(1).Look.WithPart(BodyPartSlot.Feet, new LookItemRef(ModFeet)) with { Shape = BodyShape.Uniform(0.9f) };
+        Spawn(Game(1).Look);
+        Assert.True(Appearance.Set(P, start));
+        var stored = _host.Store[Key].Copy();
+        var bytes = (byte[])_host.Setups[P.Value].Clone();
+
+        _handler = e => e.Cancel();
+        Assert.False(Appearance.Set(P, start.WithPreset(new CharacterPresetRef(Tiefling))));
+        Assert.True(_host.Store[Key].SameAs(stored));
+        Assert.Equal(bytes, _host.Setups[P.Value]);
+        Assert.Equal(start, Appearance.Of(P));
+
+        // a handler sees the preset's parts in the change and may override one: what it decides is written
+        _handler = e => e.Look = e.Look.WithPart(BodyPartSlot.Chest, new LookItemRef(OtherChest));
+        Assert.True(Appearance.Set(P, start.WithPreset(new CharacterPresetRef(Tiefling))));
+        Assert.Equal(new LookItemRef(Horns), _changing[^1].Look.Part(BodyPartSlot.Head));
+        Assert.Equal(new LookItemRef(OtherChest), Appearance.Of(P)!.Part(BodyPartSlot.Chest));
+        Assert.Equal(new LookItemRef(Horns), Appearance.Of(P)!.Part(BodyPartSlot.Head));
+        Assert.Null(Appearance.Of(P)!.Part(BodyPartSlot.Feet));
+        Assert.Equal(BodyShape.Uniform(0.9f), Appearance.Of(P)!.Shape);
+    }
+
+    // ---- the barber: the game's bytes are the player's pick ----
+
+    [Fact]
+    public void A_barber_pick_keeps_the_presets_parts_and_a_new_game_preset_clears_them_and_keeps_the_size()
+    {
+        RegisterRaces();
+        var size = BodyShape.Uniform(1.2f);
+        Spawn(Game(1).Look);
+        Assert.True(Appearance.Set(P, (Game(1).Look with { Shape = size }).WithPreset(new CharacterPresetRef(Tiefling))));
+
+        // another hairstyle: the preset and its parts stay
+        var hair = CharacterCatalog.HairStyles.First(h => !h.IsMod && !h.Id.IsNone && h.Id != _host.GameLook(P.Value).Hair).Id;
+        _host.Setups[P.Value] = Component(_host.GameLook(P.Value) with { Hair = hair });
+        AppearanceRuntime.Pump(1);
+        var now = Appearance.Of(P)!;
+        Assert.Equal(hair, now.Hair);
+        Assert.Equal(new CharacterPresetRef(Tiefling), now.Preset);
+        SameParts(TieflingParts, now.Parts);
+        Assert.Equal(size, now.Shape);
+
+        // a game preset at the barber: its body, no custom parts, the size as it was
+        _host.PartDraws.Clear();
+        _host.Setups[P.Value] = Component(Game(2).Look);
+        AppearanceRuntime.Pump(1);
+        now = Appearance.Of(P)!;
+        Assert.Equal(Game(2).Id, now.Preset);
+        Assert.Empty(now.Parts);
+        Assert.Equal(size, now.Shape);
+        Assert.Contains((P.Value, VisualSlot.BodyHead, LookPartDraw.None), _host.PartDraws);
+        Assert.Contains((P.Value, VisualSlot.BodyHands, LookPartDraw.None), _host.PartDraws);
+    }
+
+    [Fact]
+    public void A_mod_preset_picked_in_the_games_bytes_gives_its_parts_and_the_bytes_get_its_base()
+    {
+        RegisterRaces();
+        var size = BodyShape.Uniform(1.3f);
+        Spawn(Game(1).Look);
+        Assert.True(Appearance.Set(P, Game(1).Look.WithPart(BodyPartSlot.Feet, new LookItemRef(ModFeet)) with { Shape = size }));
+
+        // a Kiln client's barber list (or an older Kiln) put the mod's preset id in the bytes
+        _host.Setups[P.Value] = Component(_host.GameLook(P.Value) with { Preset = new CharacterPresetRef(Tiefling) });
+        AppearanceRuntime.Pump(1);
+
+        var now = Appearance.Of(P)!;
+        Assert.Equal(new CharacterPresetRef(Tiefling), now.Preset);
+        SameParts(TieflingParts, now.Parts);                         // the old feet went, the preset's parts came
+        Assert.Equal(size, now.Shape);
+        Vanilla(_host.GameLook(P.Value));
+        Assert.Equal(Game(0).Id, _host.GameLook(P.Value).Preset);
+        Assert.Equal(LookChangeSource.Barber, _changing[^1].Source);
+    }
+
+    [Fact]
+    public void A_refused_barber_preset_goes_back_with_the_parts_the_character_had()
+    {
+        RegisterRaces();
+        Spawn(Game(1).Look);
+        var had = Game(1).Look.WithPreset(new CharacterPresetRef(Tiefling));
+        Assert.True(Appearance.Set(P, had));
+        var bytes = _host.GameLook(P.Value);
+
+        // the "locked" preset is for mods to give: a barber pick of it is put back, its feet with it
+        _host.Setups[P.Value] = Component(bytes with { Preset = new CharacterPresetRef(Locked) });
+        AppearanceRuntime.Pump(1);
+
+        Assert.Equal(had, Appearance.Of(P));
+        SameParts(TieflingParts, _host.Store[Key]);
+        Assert.Equal(bytes.Preset, _host.GameLook(P.Value).Preset);
+        Assert.Contains(_host.Logs, l => l.Contains("put back", StringComparison.Ordinal));
+    }
+
+    // ---- joining: a mod's preset made in a Kiln client's creator ----
+
+    [Fact]
+    public void A_character_made_with_a_mod_preset_joins_with_its_parts_unless_its_layer_has_its_own()
+    {
+        RegisterRaces();
+
+        // the creator put the mod's preset in the bytes; the layer has nothing yet: the preset's parts, the bytes its base
+        Spawn(Game(1).Look.WithPreset(new CharacterPresetRef(Tiefling)).WithoutParts());
+        var now = Appearance.Of(P)!;
+        Assert.Equal(new CharacterPresetRef(Tiefling), now.Preset);
+        SameParts(TieflingParts, now.Parts);
+        SameParts(TieflingParts, _host.Store[Key]);
+        Vanilla(_host.GameLook(P.Value));
+        Assert.Equal(LookChangeSource.Join, _changing[^1].Source);
+        Assert.Contains((P.Value, VisualSlot.BodyHead, LookPartDraw.Show(Horns)), _host.PartDraws);
+    }
+
+    [Fact]
+    public void A_joining_layer_with_parts_or_a_refused_preset_gets_no_preset_parts()
+    {
+        RegisterRaces();
+        _host.Store[Key] = new LookOverlayValue { Parts = new(StringComparer.OrdinalIgnoreCase) { ["Feet"] = ModFeet } };
+        Spawn(Game(1).Look.WithPreset(new CharacterPresetRef(Tiefling)).WithoutParts());
+        SameParts(new Dictionary<BodyPartSlot, LookItemRef> { [BodyPartSlot.Feet] = new(ModFeet) }, Appearance.Of(P)!.Parts);
+        SameParts(new Dictionary<BodyPartSlot, LookItemRef> { [BodyPartSlot.Feet] = new(ModFeet) }, _host.Store[Key]);
+    }
+
+    [Fact]
+    public void A_joining_character_whose_preset_is_refused_gets_the_base_without_its_parts()
+    {
+        RegisterRaces();
+        Spawn(Game(1).Look.WithPreset(new CharacterPresetRef(Locked)).WithoutParts());   // "locked" is for mods to give
+        var now = Appearance.Of(P)!;
+        Assert.Equal(Game(0).Id, now.Preset);
+        Assert.Empty(now.Parts);
+        Vanilla(_host.GameLook(P.Value));
+    }
+
+    // ---- server character profiles ----
+
+    [Fact]
+    public void A_profile_preset_gives_its_parts_then_its_named_parts_win_and_later_edits_keep_them()
+    {
+        RegisterRaces();
+        var size = BodyShape.Uniform(0.85f);
+        _host.Store[Key] = new LookOverlayValue
+        {
+            Parts = new(StringComparer.OrdinalIgnoreCase) { ["Feet"] = ModFeet },
+            Shape = LookShapeValue.From(size),
+        };
+        var start = Game(1).Look;
+
+        // the preset first (its parts in place of the feet), then the named slot over it; the stored size stays
+        var bytes = CharacterLook.Decode(new ProfileLooks().Apply(Key, new AppearanceNames(Preset: "races:tiefling",
+            Parts: new Dictionary<string, string> { ["chest"] = "none" }), start.Encode(), out var overlay));
+        Vanilla(bytes);
+        Assert.Equal(Game(0).Id, bytes.Preset);
+        overlay!();
+        var want = new Dictionary<BodyPartSlot, LookItemRef>(TieflingParts) { [BodyPartSlot.Chest] = LookItemRef.None };
+        SameParts(want, _host.Store[Key]);
+        Assert.Equal(Tiefling, _host.Store[Key].Preset);
+        Assert.Equal(size, _host.Store[Key].ShapeOf());
+
+        // a field without a preset: the parts and the size stay
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != bytes.Skin);
+        new ProfileLooks().Apply(Key, new AppearanceNames(Skin: skin.DisplayName), bytes.Encode(), out overlay);
+        overlay!();
+        SameParts(want, _host.Store[Key]);
+        Assert.Equal(size, _host.Store[Key].ShapeOf());
+
+        // one slot alone: only that slot changes
+        new ProfileLooks().Apply(Key, new AppearanceNames(Parts: new Dictionary<string, string> { ["head"] = "none" }), bytes.Encode(), out overlay);
+        overlay!();
+        SameParts(new Dictionary<BodyPartSlot, LookItemRef>(want) { [BodyPartSlot.Head] = LookItemRef.None }, _host.Store[Key]);
+
+        // the profile resolves the same look the catalog's preset gives
+        Assert.Equal(start.WithPreset(new CharacterPresetRef(Tiefling)).WithPart(BodyPartSlot.Chest, LookItemRef.None),
+            ProfileLooks.Resolve(new AppearanceNames(Preset: "races:tiefling", Parts: new Dictionary<string, string> { ["chest"] = "none" }),
+                start.Encode()));
+
+        // a game preset: no custom parts, the size still kept
+        new ProfileLooks().Apply(Key, new AppearanceNames(Preset: Game(2).DisplayName), bytes.Encode(), out overlay);
+        overlay!();
+        Assert.Null(_host.Store[Key].Parts);
+        Assert.Equal(0u, _host.Store[Key].Preset);
+        Assert.Equal(size, _host.Store[Key].ShapeOf());
+    }
+
+    // ---- the character editor's barber draft (host) ----
+
+    [Fact]
+    public void An_editor_draft_of_a_preset_hands_its_parts_to_the_host_and_keeps_the_size()
+    {
+        RegisterRaces();
+        var size = BodyShape.Uniform(1.15f);
+        var heldGame = Game(1).Look;
+        var held = new LookOverlayValue
+        {
+            Parts = new(StringComparer.OrdinalIgnoreCase) { ["Feet"] = ModFeet },
+            Shape = LookShapeValue.From(size),
+        };
+
+        // a mod's tab drafts the preset (WithPreset on the editor's look, which has the game's bytes only)
+        var (draftGame, draft) = AppearanceRuntime.Split(heldGame.WithPreset(new CharacterPresetRef(Tiefling)), heldGame);
+        var look = AppearanceRuntime.BarberDraftLook(held, heldGame, draft, draftGame);
+        Assert.Equal(new CharacterPresetRef(Tiefling), look.Preset);
+        SameParts(TieflingParts, look.Parts);
+        Assert.Equal(size, look.Shape);
+
+        // the same preset held, a draft of one slot: that slot changes, the preset's other parts stay
+        var stored = AppearanceRuntime.Split(look, draftGame).Overlay;
+        var (g2, oneSlot) = AppearanceRuntime.Split(draftGame.WithPart(BodyPartSlot.Chest, new LookItemRef(OtherChest)), draftGame);
+        var after = AppearanceRuntime.BarberDraftLook(stored, draftGame, oneSlot, g2);
+        SameParts(new Dictionary<BodyPartSlot, LookItemRef>(TieflingParts) { [BodyPartSlot.Chest] = new(OtherChest) }, after.Parts);
+        Assert.Equal(new CharacterPresetRef(Tiefling), after.Preset);
+        Assert.Equal(size, after.Shape);
+    }
+}

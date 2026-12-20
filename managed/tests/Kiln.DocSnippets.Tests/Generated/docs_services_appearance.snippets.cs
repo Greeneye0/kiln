@@ -45,7 +45,7 @@ namespace DocSnippets.docs_services_appearance_3
 {
     public sealed partial class Snippet : Mod
     {
-#line 93 "docs/kiln/services/appearance.md"
+#line 95 "docs/kiln/services/appearance.md"
 [Subscribe]
 void OnLook(CharacterLookChangingEvent e)
 {
@@ -66,7 +66,7 @@ namespace DocSnippets.docs_services_appearance_4
     {
         public async Task Run()
         {
-#line 119 "docs/kiln/services/appearance.md"
+#line 121 "docs/kiln/services/appearance.md"
 CharacterBody.Set(player.Entity, new BodyShape { Height = 1.2f });        // 1.2 times as tall and as wide
 var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;          // null until the character is set up
 CharacterBody.Set(player.Entity, shape with { Width = 0.9f });            // slimmer, same height
@@ -87,7 +87,7 @@ namespace DocSnippets.docs_services_appearance_5
     {
         public async Task Run()
         {
-#line 200 "docs/kiln/services/appearance.md"
+#line 202 "docs/kiln/services/appearance.md"
 var ember = Blocks.Define("ember-skin", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
 var tiefling = Blocks.Define("tiefling", new CharacterPresetBlock
 {

@@ -1,1 +1,2 @@
 #nullable enable
+[KILNX037]Kiln.CharacterPresetInfo.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!

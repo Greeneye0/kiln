@@ -70,7 +70,11 @@ public sealed class CharacterPresetInfo
     {
         Mod = p.Mod; Block = p.Block; Group = p.Group; Base = p.Base; Preview = p.Preview; Data = p.Data; Unlock = p.Unlock;
         Name = p.Name;
+        Parts = p.Parts;   // ModPreset's read-only copy: never Hair or Beard (the preset's own fields)
     }
+
+    private static readonly IReadOnlyDictionary<BodyPartSlot, LookItemRef> NoParts =
+        new Dictionary<BodyPartSlot, LookItemRef>().AsReadOnly();
 
     internal string? Name { get; }
 
@@ -135,6 +139,13 @@ public sealed class CharacterPresetInfo
 
     /// <summary>The eye colour a character made from the preset gets.</summary>
     public CharacterColorRef Eyes { get; }
+
+    /// <summary>The body parts the preset gives (a mod's preset, <c>CharacterPresetBlock.Parts</c>): a slot to a mod's part
+    /// or the game's, <see cref="LookItemRef.None"/> for a slot it hides. A slot left out draws <see cref="Base"/>'s part.
+    /// Applying the preset (<see cref="CharacterLook.WithPreset"/>) sets these in place of a look's custom parts. Empty for
+    /// the game's presets (the game draws their parts) and a mod's without parts; never null, never Hair or Beard (the
+    /// preset's own <see cref="Hair"/> and <see cref="Beard"/>).</summary>
+    public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts { get; } = NoParts;
 
     /// <summary>The preset's name (<see cref="CharacterPresetRef.DisplayName"/>: "Preset 07", a mod's block <c>Name</c>).</summary>
     public string DisplayName => Id.DisplayName;
@@ -475,6 +486,11 @@ public static class CharacterCatalog
 
     internal static BodyPartInfo? FindPartByName(BodyPartSlot part, string name, bool allowHex) =>
         FindPartIn(Parts(part), name, allowNumber: true, allowHex: allowHex);
+
+    /// <summary>One of the game's body parts (no mod's) by debug name (<c>VC_Body_...</c>), display name or 8-digit id: of
+    /// <paramref name="part"/>, or of any slot when null. For a mod preset's parts (Kiln.Blocks).</summary>
+    internal static BodyPartInfo? FindGamePart(BodyPartSlot? part, string name) =>
+        FindPartIn(part is { } slot ? Load().GamePartsFor(slot) : Load().GameParts, name, allowNumber: false, allowHex: true);
 
     private static BodyPartInfo? FindPartIn(IReadOnlyList<BodyPartInfo> list, string? name, bool allowNumber, bool allowHex)
     {

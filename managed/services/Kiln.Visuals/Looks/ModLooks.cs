@@ -114,10 +114,23 @@ internal sealed record ModColor(string Mod, string Block, uint Id, string Name, 
     CharacterColorRef Base, LookUnlock Unlock);
 
 /// <summary>A mod's preset (CharacterPresetBlock): <paramref name="Look"/> is the look it gives (its own fields over its Base
-/// preset's), <paramref name="Parts"/> its body part items (item names, by <c>keen::VisualEquippedItems</c> ordinal: Head 0,
-/// Neck 4 .. Feet 14), kept for the lane that draws body parts (PROPOSAL 3.6): nothing draws them yet.</summary>
+/// preset's, no parts), <paramref name="Parts"/> its own body parts, resolved when the block compiled (a mod's part or the
+/// game's; <see cref="LookItemRef.None"/> hides the slot; a slot left out is the base preset's). Never Hair or Beard.</summary>
 internal sealed record ModPreset(string Mod, string Block, uint Id, string Name, string? Group, CharacterPresetRef Base,
-    CharacterLook Look, IReadOnlyDictionary<int, string> Parts, string? Preview, JsonElement? Data, LookUnlock Unlock);
+    CharacterLook Look, IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts, string? Preview, JsonElement? Data, LookUnlock Unlock)
+{
+    // the registry's own copy, made with the entry: the catalog reads it later, whatever becomes of the dictionary given
+    public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts { get; } = Snapshot(Parts);
+
+    private static IReadOnlyDictionary<BodyPartSlot, LookItemRef> Snapshot(IReadOnlyDictionary<BodyPartSlot, LookItemRef>? parts)
+    {
+        var copy = new Dictionary<BodyPartSlot, LookItemRef>(parts?.Count ?? 0);
+        if (parts is not null)
+            foreach (var (slot, item) in parts)
+                if (Enum.IsDefined(slot) && slot is not (BodyPartSlot.Hair or BodyPartSlot.Beard)) copy[slot] = item;
+        return copy.AsReadOnly();
+    }
+}
 
 /// <summary>A mod's hairstyle or beard (HairBlock, BeardBlock): its item, the game style it is like (the bytes' base, 0: none
 /// known), the colours it is offered in (empty: any), its preview PNG and its block's <c>Name</c> (null: the item's

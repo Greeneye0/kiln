@@ -128,7 +128,7 @@ public sealed class CharacterLookBlockTests : IDisposable
         {
             Name = "Tiefling", Group = "Race", Base = "Preset 08", Skin = "ember", HairColor = "ash", BeardColor = "ash",
             Eyes = "Eye Colour 03", Beard = "none", Voice = "Voice 02",
-            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = new("VC_Head_Tiefling") },
+            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = new("VC_Body_Head_01_old") },
             Data = new { darkvision = 18, tags = new[] { "fire" } },
         });
 
@@ -143,7 +143,7 @@ public sealed class CharacterLookBlockTests : IDisposable
         Assert.Equal(CharacterCatalog.FindColor(CharacterColorKind.Eyes, "Eye Colour 03")!.Id, p.Look.Eyes);
         Assert.Equal(ModLooks.Snapshot().Colors.Single(c => c.Block == "ember").Id, p.Look.Skin.Value);
         Assert.Equal(p.Look.HairColor, p.Look.BeardColor);       // a hair colour may be a beard colour
-        Assert.Equal("VC_Head_Tiefling", p.Parts[0]);
+        Assert.Equal(CharacterCatalog.FindPart(BodyPartSlot.Head, "VC_Body_Head_01_old")!.Id, p.Parts[BodyPartSlot.Head]);   // the game's head
         Assert.Equal(18, p.Data!.Value.GetProperty("darkvision").GetInt32());
         Assert.Equal("fire", p.Data.Value.GetProperty("tags")[0].GetString());
 

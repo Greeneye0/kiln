@@ -57,7 +57,7 @@ public sealed class ModLooksTests : IDisposable
         var b = GamePreset;
         var look = b.Look with { Preset = new(Tiefling), Skin = new(Ember), HairColor = new(Ash), Hair = new(Braid) };
         ModLooks.Register(new ModPreset("races", "tiefling", Tiefling, "Tiefling", "Race", b.Id, look,
-            new Dictionary<int, string> { [0] = "horns" }, "previews/tiefling.png",
+            new Dictionary<BodyPartSlot, LookItemRef>(), "previews/tiefling.png",
             JsonSerializer.SerializeToElement(new { darkvision = 18 }), LookUnlock.Always));
     }
 
