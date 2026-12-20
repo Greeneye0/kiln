@@ -3777,10 +3777,13 @@ public sealed class CarriedDeliveryTests : IDisposable
     }
 
     // The player leaves and is back before the save of the leave. That save writes what the last visit changed, while no visit
-    // of the character is decided, so it marks nothing. A value this world removed is gone here: a copy that descends from the
-    // last snapshot, which still has it, is kept for a decision and does not bring it back.
-    [Fact]
-    public void CarriedRoundTenAValueRemovedBeforeAQuickRejoinIsNotBroughtBackByTheNextCopy()
+    // of the character is decided, so it marks nothing: the process ends before another save, or the player leaves again before
+    // their copy was decided. A value this world removed is gone here: a copy that descends from the last snapshot, which still
+    // has it, is kept for a decision and does not bring it back.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriedRoundTenAValueRemovedBeforeAQuickRejoinIsNotBroughtBackByTheNextCopy(bool leavesAgain)
     {
         var (a, s1) = FirstVisit();
         var w = _h.World;
@@ -3791,10 +3794,17 @@ public sealed class CarriedDeliveryTests : IDisposable
         var back = Join(w);
         Step((back, new TestLink(back) { HoldOffers = true }));
         Assert.False(CarriedSync.VisitOf(back)!.Decided);
-        Save(back, 2);
+        if (leavesAgain)
+        {
+            w.Leave(back);
+            _h.Tick();
+            Step();
+            SaveWithoutThePlayer(2);
+        }
+        else Save(back, 2);
         Assert.Equal((s1.Id, null), (RecordHere().Last!.Id, RecordHere().ChangedHere));
 
-        // the process ends before another save; the player plays on B with the copy they have
+        // the player plays on B with the copy they have
         uint b = 0;
         var onB = Visit(_rootB, "world-b", null, CarriedVerdict.Accept);
         SetTravels(_h.World.At(onB, 5), 3);
