@@ -34,6 +34,30 @@ public sealed class BlockFileLimitsTests : IDisposable
     }
 
     [Fact]
+    public void A_block_file_may_start_with_a_byte_order_mark()
+    {
+        var json = """{ "statuses": { "marked": { "name": "Chilled", "seconds": 5 } }, "materials": { "steel": { "kind": "metal" } } }""";
+        File.WriteAllText(Path.Combine(_dir, "blocks", "marked.json"), json, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        Assert.Equal(0xEF, File.ReadAllBytes(Path.Combine(_dir, "blocks", "marked.json"))[0]);
+        var (mod, names) = Read();
+        Assert.Empty(mod.Errors);
+        Assert.Equal(["marked", "steel"], names);
+        Assert.Equal(2UL, BlockJson.CountEntries(_dir));
+    }
+
+    [Theory]
+    [InlineData("""{ "statuses": ! }""", "LineNumber: 0 | BytePositionInLine: 14")]
+    [InlineData("{\n  \"statuses\": {\n    !\n} }", "LineNumber: 2 | BytePositionInLine: 4")]
+    public void A_byte_order_mark_does_not_move_the_place_an_error_names(string json, string place)
+    {
+        Write("broken.json", json);
+        var plain = Assert.Single(Read().Mod.Errors);
+        Assert.Contains(place, plain);
+        Write("broken.json", '\uFEFF' + json);
+        Assert.Equal(plain, Assert.Single(Read().Mod.Errors));
+    }
+
+    [Fact]
     public void Package_blocks_refuse_a_linked_directory_before_listing_it()
     {
         var blocks = Path.Combine(_dir, "blocks");
