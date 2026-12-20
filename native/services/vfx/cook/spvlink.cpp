@@ -51,7 +51,7 @@ enum : uint32_t {
     OpNop = 0, OpUndef = 1, OpSourceContinued = 2, OpSource = 3, OpSourceExtension = 4, OpName = 5, OpMemberName = 6, OpString = 7, OpLine = 8,
     OpExtension = 10, OpExtInstImport = 11, OpExtInst = 12, OpMemoryModel = 14, OpEntryPoint = 15, OpExecutionMode = 16, OpCapability = 17,
     OpTypeVoid = 19, OpTypeBool = 20, OpTypeInt = 21, OpTypeFloat = 22, OpTypeVector = 23, OpTypeMatrix = 24, OpTypeArray = 28,
-    OpTypeStruct = 30, OpTypePointer = 32, OpTypeFunction = 33, OpConstantTrue = 41, OpConstantFalse = 42, OpConstant = 43,
+    OpTypeRuntimeArray = 29, OpTypeStruct = 30, OpTypePointer = 32, OpTypeFunction = 33, OpConstantTrue = 41, OpConstantFalse = 42, OpConstant = 43,
     OpConstantComposite = 44, OpConstantNull = 46, OpFunction = 54, OpFunctionParameter = 55, OpFunctionEnd = 56, OpFunctionCall = 57,
     OpVariable = 59, OpLoad = 61, OpStore = 62, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpMemberDecorate = 72,
     OpDecorationGroup = 73, OpGroupDecorate = 74, OpGroupMemberDecorate = 75, OpVectorExtractDynamic = 77, OpVectorInsertDynamic = 78,
@@ -283,6 +283,9 @@ struct Function {
 };
 
 enum class Kind : uint8_t { None, Type, Value, Label, Function, ExtSet, String };
+enum class Parse { Structure, Hook, SurfaceProbe, GridFragment };
+std::string fs_layout(const uint32_t* w, uint32_t wc, std::string* k);
+constexpr uint32_t kInput = 1, kOutput = 3, kStorageBuffer = 12;
 
 class SpvModule {
 public:
@@ -310,15 +313,18 @@ public:
     uint32_t word(const Inst& i, uint32_t k) const { return w[i.at + k]; }
     uint32_t op(const Inst& i) const { return w[i.at] & 0xffff; }
 
-    // Splits a module into its sections. strict: an untrusted hook module (operands checked against layout()).
-    std::string parse(const uint32_t* words, size_t count, bool strict) {
+    // Intermediates need only their structure. Check every operand in hook inputs and again in both final outputs.
+    std::string parse(const uint32_t* words, size_t count, Parse mode = Parse::Structure) {
+        const bool strict = mode != Parse::Structure;
+        const bool linked = mode == Parse::SurfaceProbe || mode == Parse::GridFragment;
         w = words;
         n = count;
         if (n < 5 || w[0] != 0x07230203u) return "not SPIR-V";
         version = w[1];
         bound = w[3];
         if (version < 0x00010000u || version > 0x00010500u || (version & 0xffu)) return "SPIR-V version outside 1.0..1.5";
-        if (strict && (bound == 0 || bound > kMaxHookBound)) return "an id bound outside 1.." + std::to_string(kMaxHookBound);
+        const uint32_t max_bound = linked ? kMaxSurfaceIdBound : kMaxHookBound;
+        if (strict && (bound == 0 || bound > max_bound)) return "an id bound outside 1.." + std::to_string(max_bound);
         if (w[4] != 0) return "a nonzero schema word";
         int section = 0;  // 0 caps .. 9 functions
         Function* f = nullptr;
@@ -334,7 +340,9 @@ public:
                 // headers and debug/annotation instructions are checked below by hand
                 const bool special = is_head_op(op) || op == OpEntryPoint || op == OpFunction || op == OpFunctionParameter || op == OpFunctionEnd;
                 if (!special) {
-                    why = layout(w + i, wc, in_function, &in.kinds);
+                    if (linked && !in_function && op == OpTypeRuntimeArray && wc == 3) in.kinds = "RT";
+                    else if (mode == Parse::GridFragment && in_function) why = fs_layout(w + i, wc, &in.kinds);
+                    else why = layout(w + i, wc, in_function, &in.kinds);
                     if (!why.empty()) return why;
                 }
             }
@@ -358,7 +366,7 @@ public:
                     break;
                 case OpExtension:
                     if ((why = order(1)).size()) return why;
-                    if (strict) return "an extension (" + printable(text_of(w + i + 1, wc - 1)) + "): a hook module uses none";
+                    if (mode == Parse::Hook) return "an extension (" + printable(text_of(w + i + 1, wc - 1)) + "): a hook module uses none";
                     break;
                 case OpExtInstImport:
                     if ((why = order(2)).size()) return why;
@@ -503,13 +511,19 @@ public:
 
 class Verifier {
 public:
-    explicit Verifier(SpvModule& m) : m_(m) {}
+    explicit Verifier(SpvModule& m, bool linked = false) : m_(m), linked_(linked) {}
 
     std::string run() {
         std::string why;
-        for (const Inst& c : m_.caps)
-            if (m_.word(c, 1) != 1) return "capability " + std::to_string(m_.word(c, 1)) + ": a hook module may use only Shader";
-        if (m_.caps.empty()) return "no Shader capability";
+        if (linked_) {
+            // check_module has already checked the target entry, execution mode, capabilities and extensions.
+            if (!m_.memory_model.wc || m_.entries.size() != 1 || !m_.func_index.count(m_.word(m_.entries.front(), 2)))
+                return "missing memory model or entry function";
+        } else {
+            for (const Inst& c : m_.caps)
+                if (m_.word(c, 1) != 1) return "capability " + std::to_string(m_.word(c, 1)) + ": a hook module may use only Shader";
+            if (m_.caps.empty()) return "no Shader capability";
+        }
         if ((why = check_types()).size()) return why;
         if ((why = check_globals()).size()) return why;
         for (Function& f : m_.funcs)
@@ -525,6 +539,7 @@ public:
 
 private:
     SpvModule& m_;
+    const bool linked_;  // only Kiln's assembled probe and fragment, never an input hook
     std::unordered_map<uint32_t, uint64_t> sizes_;
 
     std::string m_name(const Function& f) const {
@@ -590,6 +605,10 @@ private:
                     size = sizes_[t.w[0]] * len->second;
                     break;
                 }
+                case OpTypeRuntimeArray:
+                    if (!linked_ || !known(t.w[0]) || !sizes_[t.w[0]]) return "invalid runtime array element";
+                    size = sizes_[t.w[0]];  // one element, only reached through the wrapper's storage buffer
+                    break;
                 case OpTypeStruct:
                     if (t.w.empty() || t.w.size() > kMaxStructMembers) return "a struct with 1.." + std::to_string(kMaxStructMembers) + " members expected";
                     for (uint32_t mbr : t.w) {
@@ -598,7 +617,8 @@ private:
                     }
                     break;
                 case OpTypePointer: {
-                    if (t.w[0] != kFunction && t.w[0] != kPrivate) return "a pointer to storage class " + std::to_string(t.w[0]) + ": hook code may only point at its own Function or Private memory";
+                    if (t.w[0] != kFunction && t.w[0] != kPrivate && !(linked_ && interface_storage(t.w[0])))
+                        return "a pointer to storage class " + std::to_string(t.w[0]) + ": hook code may only point at its own Function or Private memory";
                     if (!known(t.w[1]) || sizes_[t.w[1]] == 0) return "a pointer to an unknown type";
                     size = 0;
                     break;
@@ -649,6 +669,8 @@ private:
         return "";
     }
 
+    static bool interface_storage(uint32_t sc) { return sc == kInput || sc == kOutput || sc == kStorageBuffer; }
+
     std::string check_globals() {
         uint64_t privates = 0;
         std::set<uint32_t> seen;  // global ids are used only after they are declared
@@ -664,6 +686,7 @@ private:
             if (op == OpVariable) {
                 const uint32_t pt = m_.word(g, 1);
                 const Type* p = type(pt);
+                if (linked_ && p && p->op == OpTypePointer && interface_storage(p->w[0]) && p->w[0] == m_.word(g, 3) && g.wc == 4) continue;
                 if (!p || p->op != OpTypePointer || p->w[0] != kPrivate || m_.word(g, 3) != kPrivate) return "a global variable that isn't Private";
                 if (g.wc == 5) {
                     const uint32_t init = m_.word(g, 4);
@@ -688,7 +711,8 @@ private:
                 if (std::string bad = check_composite(m_.word(g, 1), m_.w + g.at + 3, g.wc - 3); !bad.empty()) return bad;
             }
         }
-        if (privates > kMaxPrivates) return "Private variables of " + std::to_string(privates) + " bytes (at most " + std::to_string(kMaxPrivates) + ")";
+        // The private-memory bound applies per input hook, before the linker adds its counters and combines hooks.
+        if (!linked_ && privates > kMaxPrivates) return "Private variables of " + std::to_string(privates) + " bytes (at most " + std::to_string(kMaxPrivates) + ")";
         return "";
     }
 
@@ -745,6 +769,7 @@ private:
         std::string why = check_loops(f);
         if (!why.empty()) return why;
         if ((why = check_dominance(f)).size()) return why;
+        if (linked_) return "";  // these are the actual instrumented edges
         // Instrumentation can branch straight from a header to its merge. Check SSA again with those new edges: even a valid
         // original module may use a body-defined value at the merge, or have phis without values for the new predecessors.
         Function instrumented = f;
@@ -820,6 +845,9 @@ private:
                         count = static_cast<uint32_t>(ty->w.size());
                         if (cv->second >= count) return "a struct member index out of range";
                         next = ty->w[cv->second];
+                    } else if (linked_ && ty->op == OpTypeRuntimeArray && base->w[0] == kStorageBuffer) {
+                        t = ty->w[0];
+                        continue;
                     } else if (ty->op == OpTypeArray) {
                         count = m_.constant.at(ty->w[1]);
                         next = ty->w[0];
@@ -1951,7 +1979,7 @@ std::string verify_hook(const uint8_t* data, size_t size, const HookKind& kind, 
     if (out->abi != std::to_string(kind.abi))
         return std::string("was built for ") + kind.name + " ABI " + out->abi + ", and this Kiln has " + kind.name + " ABI " + std::to_string(kind.abi) +
                ": rebuild it with this Kiln's " + kind.build;
-    std::string why = hook->parse(words->data(), words->size(), true);
+    std::string why = hook->parse(words->data(), words->size(), Parse::Hook);
     if (!why.empty()) return why;
     for (const Function& f : hook->funcs) out->instructions += static_cast<uint32_t>(f.own);
     Verifier v(*hook);
@@ -1980,7 +2008,7 @@ std::string link_hook_module(const uint8_t* data, size_t size, Bytes* linked, Ho
     Words ww(wi.size / 4);
     std::memcpy(ww.data(), wi.data, wi.size);
     SpvModule wrap;
-    if ((why = wrap.parse(ww.data(), ww.size(), false)).size()) return "Kiln's linkable sprite doesn't parse (" + why + ")";
+    if ((why = wrap.parse(ww.data(), ww.size())).size()) return "Kiln's linkable sprite doesn't parse (" + why + ")";
     Bytes result;
     Linker l(wrap, hook);
     if ((why = l.run(&result, &out)).size()) return why;
@@ -2004,6 +2032,16 @@ std::string verify_surface_hook(const uint8_t* data, size_t size, Words* words, 
     return verify_hook(data, size, kSurfaceHook, words, hook, out);
 }
 
+// Validate the emitted words, including new results, calls, control flow and SSA, before either consumer gets them.
+std::string check_surface_output(const Words& words, ModuleTarget target) {
+    std::string why = check_module(reinterpret_cast<const uint8_t*>(words.data()), words.size() * 4, target);
+    if (!why.empty()) return why;
+    SpvModule done;
+    const Parse mode = target == ModuleTarget::GridFragment ? Parse::GridFragment : Parse::SurfaceProbe;
+    if ((why = done.parse(words.data(), words.size(), mode)).size()) return why;
+    return Verifier(done, true).run();
+}
+
 // Kiln's surface module with these cases written and hooks[k] linked into the copy for hook k. infos[k]: what linking hook k found.
 // "" or why not, and which hook it was (*failed).
 std::string link_cases(const std::vector<CaseIn>& cases, const std::vector<SpvModule*>& hooks, Bytes* linked, std::vector<HookLinkInfo>* infos, size_t* failed) {
@@ -2011,7 +2049,7 @@ std::string link_cases(const std::vector<CaseIn>& cases, const std::vector<SpvMo
     Words bw(base.size / 4);
     std::memcpy(bw.data(), base.data, base.size);
     SpvModule bm;
-    std::string why = bm.parse(bw.data(), bw.size(), false);
+    std::string why = bm.parse(bw.data(), bw.size());
     if (!why.empty()) return "Kiln's surface module doesn't parse (" + why + ")";
     Words cur;
     std::vector<uint32_t> stubs;
@@ -2020,7 +2058,7 @@ std::string link_cases(const std::vector<CaseIn>& cases, const std::vector<SpvMo
     infos->assign(hooks.size(), HookLinkInfo{});
     for (size_t k = 0; k < hooks.size(); ++k) {
         SpvModule wrap;
-        if ((why = wrap.parse(cur.data(), cur.size(), false)).size()) return "Kiln's surface module with its cases doesn't parse (" + why + ")";
+        if ((why = wrap.parse(cur.data(), cur.size())).size()) return "Kiln's surface module with its cases doesn't parse (" + why + ")";
         Bytes result;
         Linker l(wrap, *hooks[k], {Slot{stubs[k], "", "kiln_surface_hook(", "surface"}}, kSurfaceLink, kMaxSurfaceModuleBytes);
         if ((why = l.run(&result, &(*infos)[k])).size()) {
@@ -2031,8 +2069,7 @@ std::string link_cases(const std::vector<CaseIn>& cases, const std::vector<SpvMo
         std::memcpy(cur.data(), result.data(), result.size());
     }
     if (cur[3] > kMaxSurfaceIdBound) return "the linked surface module needs more ids than SPIR-V allows (" + std::to_string(cur[3]) + ")";
-    SpvModule done;
-    if ((why = done.parse(cur.data(), cur.size(), false)).size()) return "the linked surface module doesn't parse (" + why + ")";
+    if ((why = check_surface_output(cur, ModuleTarget::SurfaceProbe)).size()) return "the linked surface module failed validation (" + why + ")";
     linked->resize(cur.size() * 4);
     std::memcpy(linked->data(), cur.data(), linked->size());
     return "";
@@ -2126,10 +2163,9 @@ std::string link_surface_module(const std::vector<SurfaceCase>& cases, Bytes* li
 // by its interface and the shape of those few places, not by its bytes; anything else is not_grid or refused, and the game's shader stays.
 namespace {
 
-constexpr uint32_t OpTypeRuntimeArray = 29, OpKill = 252, OpTerminateInvocation = 4416, OpFwidth = 209, OpCopyLogical = 400;
+constexpr uint32_t OpKill = 252, OpTerminateInvocation = 4416, OpFwidth = 209, OpCopyLogical = 400;
 constexpr uint32_t kDecBlock = 2, kDecArrayStride = 6, kDecFlat = 14, kDecLocation = 30, kDecBinding = 33, kDecDescriptorSet = 34,
                    kDecOffset = 35, kDecNoContraction = 42;
-constexpr uint32_t kInput = 1, kOutput = 3, kStorageBuffer = 12;
 constexpr uint32_t kFragment = 4;
 
 // Operand kinds of one instruction of the game's fragment shader: what a hook module may hold, and derivatives, OpCopyLogical and the
@@ -2366,6 +2402,9 @@ private:
                     if (f_.word(e_->blocks[b].body[i], 1) != v4_) return "a colour that isn't a float4";
                     if (b == 0 && i < insert_at_) return "a colour made before the record is read";
                     color_block_ = b, color_at_ = i, found = true;
+                    // All phis must stay together at the start of their block. The select follows the entire group.
+                    const auto& body = e_->blocks[b].body;
+                    while (color_at_ + 1 < body.size() && f_.op(body[color_at_ + 1]) == OpPhi) ++color_at_;
                     break;
                 }
         if (!found) return "a colour that isn't made in the shader's code";
@@ -2626,8 +2665,7 @@ private:
         o[3] = next_;
         if (next_ > kMaxSurfaceIdBound) return "the grafted shader needs more ids than SPIR-V allows (" + std::to_string(next_) + ")";
         if ((o.size() - f_.n) * 4 > kMaxSurfaceModuleBytes) return "the grafted shader would be larger than " + std::to_string(kMaxSurfaceModuleBytes) + " bytes";
-        SpvModule check;
-        if (std::string why = check.parse(o.data(), o.size(), false); !why.empty()) return "the grafted shader doesn't parse (" + why + "; Kiln's bug)";
+        if (std::string why = check_surface_output(o, ModuleTarget::GridFragment); !why.empty()) return "the grafted shader failed validation (" + why + ")";
         *out = std::move(o);
         return "";
     }
@@ -2644,7 +2682,7 @@ GridGraftInfo graft_grid_surface(const uint32_t* fs, size_t fs_words, const uint
             info.why = "not SPIR-V";
             return info;
         }
-        if (std::string why = f.parse(fs, fs_words, false); !why.empty()) {
+        if (std::string why = f.parse(fs, fs_words); !why.empty()) {
             info.why = why;
             return info;
         }
@@ -2656,7 +2694,7 @@ GridGraftInfo graft_grid_surface(const uint32_t* fs, size_t fs_words, const uint
         Words sw(surface_size / 4);
         std::memcpy(sw.data(), surface, surface_size);
         SpvModule s;
-        if (std::string why = s.parse(sw.data(), sw.size(), false); !why.empty()) {
+        if (std::string why = s.parse(sw.data(), sw.size()); !why.empty()) {
             // the interface decides whether this is the Grid shader at all; the module's fault is a refusal of a Grid shader only
             Grafter probe(f, s);
             Words ignored;

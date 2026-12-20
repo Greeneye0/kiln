@@ -28,7 +28,7 @@ const uint8_t kModel[] = {
 // SPIR-V words
 constexpr uint32_t kMagic = 0x07230203;
 constexpr uint32_t kOpExtension = 10, kOpEntryPoint = 15, kOpExecutionMode = 16, kOpCapability = 17;
-constexpr uint32_t kExecLocalSize = 17, kGlCompute = 5;
+constexpr uint32_t kExecLocalSize = 17, kOriginUpperLeft = 7, kGlCompute = 5, kFragment = 4;
 
 }  // namespace
 
@@ -42,7 +42,7 @@ const ModuleInfo& starter_module(Module m) {
     return infos[static_cast<int>(m)];
 }
 
-std::string check_module(const uint8_t* data, size_t size) {
+std::string check_module(const uint8_t* data, size_t size, ModuleTarget target) {
     if (!data || size < 20 || size % 4) return "not whole SPIR-V words";
     const size_t n = size / 4;
     auto word = [&](size_t i) {
@@ -53,7 +53,9 @@ std::string check_module(const uint8_t* data, size_t size) {
     if (word(0) != kMagic) return "no SPIR-V magic";
     const uint32_t version = word(1);
     if (version < 0x00010000u || version > 0x00010500u || (version & 0xffu)) return "SPIR-V version is outside 1.0..1.5";
-    bool entry = false, local = false;
+    const bool fragment = target == ModuleTarget::GridFragment;
+    const uint32_t group = target == ModuleTarget::SurfaceProbe ? 1 : 32;
+    bool entry = false, mode = false, shader = false;
     uint32_t entry_id = 0;
     for (size_t i = 5; i < n;) {
         const uint32_t w = word(i), op = w & 0xffff, wc = w >> 16;
@@ -61,6 +63,7 @@ std::string check_module(const uint8_t* data, size_t size) {
         if (op == kOpCapability) {
             if (wc != 2) return "a broken capability instruction";
             const uint32_t c = word(i + 1);
+            if (c == 1) shader = true;
             // Shader, GroupNonUniform, GroupNonUniformArithmetic, SignedZeroInfNanPreserve: all that the game's 2,921 modules use
             if (c != 1 && c != 61 && c != 63 && c != 4466) return "capability " + std::to_string(c) + " is outside what the game's modules use";
         } else if (op == kOpExtension) {
@@ -69,22 +72,31 @@ std::string check_module(const uint8_t* data, size_t size) {
             if (strnlen(s, cap) != std::strlen("SPV_KHR_float_controls") || std::strncmp(s, "SPV_KHR_float_controls", cap) != 0)
                 return "an extension outside what the game's modules use";
         } else if (op == kOpEntryPoint) {
-            if (wc < 4 || word(i + 1) != kGlCompute) return "the entry point is not a compute shader";
+            if (wc < 4 || word(i + 1) != (fragment ? kFragment : kGlCompute))
+                return fragment ? "the entry point is not a fragment shader" : "the entry point is not a compute shader";
             const char* s = reinterpret_cast<const char*>(data + (i + 3) * 4);
-            if (strnlen(s, (wc - 3) * 4) != 7 || std::memcmp(s, "cs_main", 7) != 0) return "the entry point is not cs_main";
+            const size_t nbytes = (wc - 3) * 4, len = strnlen(s, nbytes);
+            if (len == nbytes) return "unterminated entry point name";
+            if (!fragment && (len != 7 || std::memcmp(s, "cs_main", 7) != 0)) return "the entry point is not cs_main";
             if (entry) return "more than one entry point";
             entry = true;
             entry_id = word(i + 2);
         } else if (op == kOpExecutionMode) {
-            if (wc >= 6 && word(i + 2) == kExecLocalSize) {
-                if (word(i + 1) == entry_id && word(i + 3) == 32 && word(i + 4) == 1 && word(i + 5) == 1) local = true;
-                else return "LocalSize is not 32 1 1";
+            if (wc < 3 || !entry || word(i + 1) != entry_id) return "execution mode without its entry point";
+            if (word(i + 2) == kExecLocalSize) {
+                if (fragment || mode || wc != 6 || word(i + 3) != group || word(i + 4) != 1 || word(i + 5) != 1)
+                    return fragment ? "LocalSize on a fragment shader" : "LocalSize is not " + std::to_string(group) + " 1 1";
+                mode = true;
+            } else if (word(i + 2) == kOriginUpperLeft) {
+                if (!fragment || mode || wc != 3) return "unexpected OriginUpperLeft execution mode";
+                mode = true;
             }
         }
         i += wc;
     }
     if (!entry) return "no entry point";
-    if (!local) return "no LocalSize";
+    if (!mode) return fragment ? "no OriginUpperLeft" : "no LocalSize";
+    if (!shader) return "no Shader capability";
     return "";
 }
 

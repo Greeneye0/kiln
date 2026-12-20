@@ -145,7 +145,68 @@ def graft(fs, surface):
         p = run("surface", "graft", a, b, "--out", out, ok=(0, 1))
         r = json.loads(p.stdout)
         r["rc"] = p.returncode
-        return r, (out.read_bytes() if out.exists() and p.returncode == 0 else None)
+        return r, (out.read_bytes() if out.exists() else None)
+
+
+# The colour is the first of two phis. A select between them breaks a valid fragment shader.
+GRID_PHI = """
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint Fragment %main "fs_main" %index %xz %out %grid
+OpExecutionMode %main OriginUpperLeft
+OpDecorate %index Flat
+OpDecorate %index Location 0
+OpDecorate %xz Location 1
+OpDecorate %out Location 0
+OpDecorate %grid DescriptorSet 2
+OpDecorate %grid Binding 0
+OpDecorate %block Block
+OpMemberDecorate %block 0 Offset 0
+OpDecorate %array ArrayStride 40
+OpMemberDecorate %record 0 Offset 0
+OpMemberDecorate %record 1 Offset 4
+OpMemberDecorate %record 2 Offset 8
+OpMemberDecorate %record 3 Offset 24
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%bool = OpTypeBool
+%uint = OpTypeInt 32 0
+%zero = OpConstant %uint 0
+%float = OpTypeFloat 32
+%v2 = OpTypeVector %float 2
+%v4 = OpTypeVector %float 4
+%record = OpTypeStruct %float %float %v4 %v4
+%array = OpTypeRuntimeArray %record
+%block = OpTypeStruct %array
+%ptr = OpTypePointer StorageBuffer %record
+%buffer = OpTypePointer StorageBuffer %block
+%in0 = OpTypePointer Input %uint
+%in1 = OpTypePointer Input %v2
+%output = OpTypePointer Output %v4
+%index = OpVariable %in0 Input
+%xz = OpVariable %in1 Input
+%out = OpVariable %output Output
+%grid = OpVariable %buffer StorageBuffer
+%main = OpFunction %void None %fn
+%start = OpLabel
+%i = OpLoad %uint %index
+%world = OpLoad %v2 %xz
+%p = OpAccessChain %ptr %grid %zero %i
+%value = OpLoad %record %p
+%a = OpCompositeExtract %v4 %value 2
+%b = OpCompositeExtract %v4 %value 3
+%hit = OpIEqual %bool %i %zero
+OpSelectionMerge %end None
+OpBranchConditional %hit %then %end
+%then = OpLabel
+OpBranch %end
+%end = OpLabel
+%colour = OpPhi %v4 %a %start %b %then
+%other = OpPhi %uint %i %start %zero %then
+OpStore %out %colour
+OpReturn
+OpFunctionEnd
+"""
 
 
 class Probe:
@@ -335,6 +396,26 @@ class Cooked(unittest.TestCase):
     def test_the_surface_module_is_not_a_grid_shader(self):
         r, out = graft(self.code, self.code)
         self.assertEqual((r["verdict"], r["rc"], out), ("not_grid", 1, None), r)
+
+    @unittest.skipUnless(shutil.which("spirv-as") and HAVE_SPIRV_VAL, "needs SPIRV-Tools")
+    def test_final_graft_validates_phi_group_and_call_types(self):
+        fs = subprocess.run(["spirv-as", "--target-env", "vulkan1.2", "-", "-o", "-"], input=GRID_PHI.encode(),
+                            stdout=subprocess.PIPE, check=True).stdout
+        subprocess.run(["spirv-val", "--target-env", "vulkan1.2", "--scalar-block-layout", "-"], input=fs, check=True)
+        with self.subTest("a valid Grid variant"):
+            r, out = graft(fs, self.code)
+            self.assertEqual((r["verdict"], r["rc"], r.get("validated")), ("grafted", 0, "spirv-val passed"), r)
+            self.assertTrue(out)
+        # Leave ids and word counts intact but pass a pointer of the wrong type to kiln_surface_call.
+        w = list(struct.unpack(f"<{len(self.code) // 4}I", self.code))
+        i = 5
+        while w[i] != (6 << 16 | 57):
+            i += w[i] >> 16
+        w[i + 5] = w[i + 4]
+        with self.subTest("the consumer must refuse before handing the result to spirv-val"):
+            r, out = graft(fs, struct.pack(f"<{len(w)}I", *w))
+            self.assertEqual((r["verdict"], r["rc"], out is None), ("refused", 1, True), r)
+            self.assertIn("call argument", r["why"])
 
     @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
     def test_the_games_grid_shader_takes_the_hooks_and_keeps_its_own_code(self):

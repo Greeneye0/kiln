@@ -132,9 +132,9 @@ struct ModuleInfo {
     ContentHash hash;
 };
 const ModuleInfo& starter_module(Module m);
-// What the game's pipeline creation expects, and a bad module would be fatal there: SPIR-V <= 1.5, entry cs_main, LocalSize 32 1 1,
-// capabilities the game's own modules use. "" = fine, else why not.
-std::string check_module(const uint8_t* data, size_t size);
+// SPIR-V <= 1.5, game capabilities and one entry with the execution mode for its consumer.
+enum class ModuleTarget { Particle, SurfaceProbe, GridFragment };
+std::string check_module(const uint8_t* data, size_t size, ModuleTarget target = ModuleTarget::Particle);
 
 // ---- a mod's own particle hooks (ShaderBlock, level D; cook/shader.cpp, cook/spvlink.cpp, docs/kiln/modding/shaders.md) -------------
 // A mod ships a *hook module*: SPIR-V of its hook functions only (kiln_hooks.hlsl + kiln_hooks_main.hlsl), never a whole particle module.
@@ -667,7 +667,7 @@ struct BuiltMaterialBlock {
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
     uint32_t textures = 0;
-    uint64_t definition = 0;
+    uint64_t definition = 0;  // hash of the parsed surface fields for Grid, the block JSON for Pbr
     bool replaces = false;  // built under a game material's GUID, served as an override
     uint8_t effect = kEffectPbr;  // kEffectGrid: a transparent surface
     uint32_t tag = 0;             // a transparent surface's tag in this start (grid_block), 1..kGridMaxTag; 0 for any other

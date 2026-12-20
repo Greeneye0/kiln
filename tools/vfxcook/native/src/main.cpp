@@ -758,12 +758,17 @@ int cmd_surface(const Args& a) {
         o["bound"] = g.bound;
         bool ok = g.verdict == GridGraft::grafted;
         if (ok) {
-            spit(a.out, grafted.data(), grafted.size() * 4);
-            o["file"] = a.out;
-            o["bytes"] = grafted.size() * 4;
             Bytes bytes(grafted.size() * 4);
             std::memcpy(bytes.data(), grafted.data(), bytes.size());
             ok = validate(bytes, fs::path(a.out).replace_extension(".val.tmp"), o);
+            if (ok) {
+                spit(a.out, bytes.data(), bytes.size());
+                o["file"] = a.out;
+                o["bytes"] = bytes.size();
+            } else {
+                o["verdict"] = "refused";
+                o["why"] = o["validated"];
+            }
         }
         std::cout << o.dump(1) << "\n";
         return ok ? 0 : 1;
