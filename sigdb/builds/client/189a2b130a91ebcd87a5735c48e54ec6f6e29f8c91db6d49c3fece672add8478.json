@@ -84,8 +84,8 @@
     }
   },
   "declared": {
-    "symbols": 2487,
-    "constants": 2737,
+    "symbols": 2492,
+    "constants": 2739,
     "features": 532
   },
   "features": {
@@ -990,8 +990,11 @@
     "events/PickupToInventory": "0x401260",
     "events/PlayerMaskTest": "0x9b4eb3",
     "fog/client.FogCached": "0x1d0c99",
+    "fog/client.FogFrame": "0x857d3b",
+    "fog/client.FogRetire": "0x10a076",
     "fog/client.FogUpdate": "0x1d06b0",
     "fog/client.FogUpdated": "0x1d0d16",
+    "fog/client.RendererUpdate": "0x119220",
     "gamedata/DestroyTemplateStorage": "0x964800",
     "gamedata/GetBuffType": "0xead500",
     "gamedata/LoadBalancingTable": "0xee02c0",
@@ -2783,6 +2786,7 @@
     "fog/live.blizzard": "0xd4",
     "fog/live.dirty": "0xc8",
     "fog/live.generation": "0x50",
+    "fog/live.handle": "0x4c",
     "fog/live.height": "0xd8",
     "fog/live.height_density": "0xe0",
     "fog/live.materials": "0x78",
@@ -2793,6 +2797,7 @@
     "fog/live.store1.to": "0xd8",
     "fog/live.store2.from": "0x47c",
     "fog/live.store2.to": "0xe0",
+    "fog/renderer.object": "0x164a0",
     "fog/res.barrier_dangerous": "0xe0",
     "fog/res.barrier_deadly": "0xf8",
     "fog/res.blizzard": "0x88",
@@ -7396,9 +7401,14 @@
         "@fog/client.FogMaterialFirst": "static",
         "@fog/client.FogMaterialLast": "static",
         "@fog/client.FogWeather": "static",
+        "@fog/client.PrimaryFog": "static",
+        "@fog/client.ResourceHandle": "static",
         "fog/client.FogCached": "static",
+        "fog/client.FogFrame": "static",
+        "fog/client.FogRetire": "static",
         "fog/client.FogUpdate": "static",
-        "fog/client.FogUpdated": "static"
+        "fog/client.FogUpdated": "static",
+        "fog/client.RendererUpdate": "static"
       },
       "constants": {
         "fog/live.barrier_dangerous": "static",
@@ -7406,6 +7416,7 @@
         "fog/live.blizzard": "static",
         "fog/live.dirty": "static",
         "fog/live.generation": "static",
+        "fog/live.handle": "static",
         "fog/live.height": "static",
         "fog/live.height_density": "static",
         "fog/live.materials": "static",
@@ -7416,6 +7427,7 @@
         "fog/live.store1.to": "static",
         "fog/live.store2.from": "static",
         "fog/live.store2.to": "static",
+        "fog/renderer.object": "static",
         "fog/res.barrier_dangerous": "static",
         "fog/res.barrier_deadly": "static",
         "fog/res.blizzard": "static",
