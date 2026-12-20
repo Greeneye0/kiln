@@ -158,7 +158,7 @@ class InstanceKind(unittest.TestCase):
             self.assertIn("unproven: writes refused (the faction's write is not traced yet)", doc)
             self.assertIn("| `damage` | `amount` (number) |", doc)
             # a mixed page keeps the write and hold promise of its writable fields; a read-only unproven field's state blocks no
-            # read. The row names no reason token: a native ticket says gate:unproven, C#'s Gate.Hold gate:refused or gate:range
+            # read. The row names no reason token, as an earlier check can name its own
             self.assertIn("- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied "
                           "at its cadence until released. Kiln.Gate: `CreatureState.<Field>`; refs: `creatureState[<key>].<field>`.", doc)
             self.assertNotIn("- Read-only:", doc)

@@ -16,7 +16,7 @@ internal sealed unsafe class FakeGate : IGateBackend
     public readonly Dictionary<ulong, GateResult> Results = [];
     public readonly Dictionary<(uint, ulong, ulong), GateNative.Value> Values = [];
     public int WriteRc;
-    public string? HoldLimitReason;
+    public string? HoldReason;
     public bool Layered;
     public bool Notices = true;
     public ulong LastOwner;
@@ -68,14 +68,17 @@ internal sealed unsafe class FakeGate : IGateBackend
     }
 
     public int HoldRc;
+    public GateOutcome? HoldOutcome = GateOutcome.Refused;  // the result behind a refused hold's ticket (null: none is kept)
+    public int ResultReads;
     public int Hold(ulong owner, in GateHoldArgs h, out ulong handle, out ulong ticket)
     {
         if (HoldRc != 0)
         {
-            // kiln.gate's hold(): KILN_ERR_BUFFER_TOO_SMALL; a hold limit also gives a ticket refused with its reason (gate_core.cpp)
+            // kiln.gate's hold(): a refusal gives a ticket refused with its reason (gate_core.cpp); a full queue gives none
             handle = 0;
-            ticket = HoldLimitReason == null ? 0 : ++_next;
-            if (HoldLimitReason != null) Results[ticket] = new GateResult(GateOutcome.Refused, ticket, 0, default, default, HoldLimitReason);
+            ticket = HoldReason == null ? 0 : ++_next;
+            if (HoldReason != null && HoldOutcome is { } outcome)
+                Results[ticket] = new GateResult(outcome, ticket, 0, default, default, HoldReason);
             return HoldRc;
         }
         Holds.Add(h);
@@ -90,7 +93,11 @@ internal sealed unsafe class FakeGate : IGateBackend
         return 0;
     }
 
-    public int Result(ulong ticket, out GateResult? result) => Results.TryGetValue(ticket, out result) ? 0 : 4;
+    public int Result(ulong ticket, out GateResult? result)
+    {
+        ++ResultReads;
+        return Results.TryGetValue(ticket, out result) ? 0 : 4;
+    }
     public int TxnBeginRc;
     public int TxnBegin(ulong owner, out ulong txn) { txn = TxnBeginRc == 0 ? 9001ul : 0; return TxnBeginRc; }
     public int TxnCommitRc;
@@ -534,12 +541,59 @@ public sealed class GateTests : IDisposable
     public void AHoldPastTheHoldLimitSaysSo()
     {
         _fake.HoldRc = 5;
-        _fake.HoldLimitReason = "gate:hold_limit: too many holds";
+        _fake.HoldReason = "gate:hold_limit: too many holds";
         var h = Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1);
         Assert.False(h.Ok);
         Assert.True(h.Reason?.StartsWith("gate:hold_limit", StringComparison.Ordinal) == true, $"hold: {h.Reason}");
-        _fake.HoldLimitReason = null;  // no ticket: the world's queue was full
+        _fake.HoldReason = null;  // no ticket: the world's queue was full
         Assert.StartsWith("gate:queue_full", Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1).Reason);
+    }
+
+    // the core names its reason on the ticket of every hold it refuses; Kiln.Gate read it for rc 5 alone and said
+    // "gate:refused: the hold was refused (rc 3)" for the rest
+    [Theory]
+    [InlineData(3, "gate:unproven: no lab proof of this field on this game build yet")]
+    [InlineData(3, "gate:read_only: healthMax cannot be held")]
+    [InlineData(2, "gate:no_key: creatureState has no e:99")]
+    [InlineData(1, "gate:range: health takes 0..1000000")]
+    public void ARefusedHoldSaysTheGatesReason(int rc, string reason)
+    {
+        _fake.HoldRc = rc;
+        _fake.HoldReason = reason;
+        var h = Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1);
+        Assert.False(h.Ok);
+        Assert.Equal(reason, h.Reason);
+        Assert.Equal((GateOutcome.Refused, reason), (h.Ticket.Poll().Outcome, h.Ticket.Poll().Reason));
+        Assert.Equal(1, _fake.ResultReads);
+    }
+
+    // no ticket, no text, a result that is not final yet or not kept: the return code's own text, at once
+    [Fact]
+    public void ARefusedHoldWithoutTheGatesReasonSaysTheReturnCode()
+    {
+        _fake.HoldRc = 3;
+        string? Refused() => Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1).Reason;
+        const string byCode = "gate:refused: the hold was refused (rc 3)";
+        Assert.Equal(byCode, Refused());  // no ticket
+        _fake.HoldReason = "";
+        Assert.Equal(byCode, Refused());
+        _fake.HoldReason = "gate:later: not the answer yet";
+        foreach (var open in new GateOutcome?[] { GateOutcome.Queued, GateOutcome.Pending, null })
+        {
+            _fake.HoldOutcome = open;
+            Assert.Equal(byCode, Refused());
+        }
+    }
+
+    // kiln.gate keeps a final result for two reads, and both are the mod's
+    [Fact]
+    public void AHoldThatIsTakenLeavesItsResultToTheMod()
+    {
+        var h = Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1);
+        Assert.True(h.Ok);
+        Assert.Null(h.Reason);
+        Assert.Equal(0, _fake.ResultReads);
+        Assert.Equal(GateOutcome.Queued, h.Ticket.Poll().Outcome);
     }
 
     // review of G2 (G1a's review: "show UNCERTAIN as the binder never answered"): a PENDING write whose binder never answered

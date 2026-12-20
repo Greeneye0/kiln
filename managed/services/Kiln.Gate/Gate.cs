@@ -195,10 +195,9 @@ public static unsafe class Gate
         GateNotices.Watch(Owner);
         var rc = b.Hold(Owner, new GateHoldArgs((uint)kind, handle, (uint)removal, null, binary, lo, hi, (uint)cadence, 0, field.ToString()), out var h, out var t);
         if (rc == GateNative.Ok && h != 0) return new GateHold(h, t, null);
-        // review of G2: past the mod's or the world's hold limit kiln.gate refuses KILN_ERR_BUFFER_TOO_SMALL with a ticket whose
-        // reason says so (gate:hold_limit); without a ticket it was the world's queue
-        if (rc == 5 && t != 0 && b.Result(t, out var refused) == GateNative.Ok && refused is { Reason.Length: > 0 } && refused.Outcome == GateOutcome.Refused)
-            return new GateHold(0, 0, refused.Reason);
+        // a hold the core refuses has a ticket that says why already (gate:unproven, gate:read_only, gate:hold_limit, ...);
+        // without one (the world's queue is full, the owner is gone) the return code is all there is
+        if (t != 0 && PollResult(t) is { Outcome: GateOutcome.Refused, Reason.Length: > 0 } refused) return new GateHold(0, 0, refused.Reason);
         return new GateHold(0, 0, Refusal("hold", rc));
     }
 

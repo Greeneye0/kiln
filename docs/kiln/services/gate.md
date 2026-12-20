@@ -190,8 +190,7 @@ first), and a ONCE's removal compares against the value the field holds.
   `KILN_GATE_KIND_READ_ANY_THREAD`). Lists and text: `read_json(ref)`.
 - A field's state (`unproven`, `unmapped`, `removed`) is not checked on a read: the read succeeds or fails on its side, thread,
   key and value. A write or a hold finds its field, key and binder first, then names the state (`gate:unproven`) and only then
-  `gate:read_only` or the side. So a write or a hold of a read-only unproven field says `gate:unproven` on its ticket. C#'s
-  `Gate.Hold` does not pass that reason on: it says `gate:refused`, or `gate:range` for a field read as JSON.
+  `gate:read_only` or the side. So a write or a hold of a read-only unproven field says `gate:unproven` on its ticket.
 - **Frame leases** (per-frame state is not a registry, D3): `frame_open` on the world's thread gives a lease, and
   `frame_component(lease, entity, component_hash)` gives a const pointer into the component's own memory, valid until
   `frame_close` or the end of the callback (kiln.world's frame back-end, G10). Reads are counted in the lease, so each read

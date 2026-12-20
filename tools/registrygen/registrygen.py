@@ -3169,7 +3169,7 @@ def render_gate_doc(reg, lock):
             notes.append(f"replicated by {r.spec['replicates']}")
         if r.spec.get("state", "unproven") == "unproven":
             why = r.spec.get("reason") or "no lab proof of this field on this game build yet"
-            # the state blocks no read; the row names no reason, as a native ticket and Kiln.Gate's Hold give different ones (gate.md)
+            # the state blocks no read; the row names no reason, as an earlier check can name its own (gate.md)
             notes.append(f"unproven: reads not blocked, writes and holds refused ({why})" if r.read_only
                          else f"unproven: writes refused ({why})")
         if r.spec.get("doc"):
