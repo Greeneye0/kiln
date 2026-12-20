@@ -158,12 +158,18 @@ class LegacyFormat(Base):
         rg.update_lock(t.root)
         self.assertEqual(first, t.lock_text())  # no auto-upgrade, no churn
 
-    def test_a_1x_version_needs_format_2(self):
-        for s in (stable(MINI), bump(MINI, "1.0.0")):
-            t = self.tree(schema=s)
-            with self.assertRaises(rg.LockError) as e:
-                rg.update_lock(t.root)
-            self.assertIn("format 2", str(e.exception))
+    def test_a_stable_1x_version_needs_format_2(self):
+        t = self.tree(schema=stable(MINI))
+        with self.assertRaises(rg.LockError) as e:
+            rg.update_lock(t.root)
+        self.assertIn("format 2", str(e.exception))
+
+    def test_an_experimental_1x_version_keeps_the_0x_tool_rules(self):
+        t = self.tree(schema=bump(MINI, "1.0.0"))     # other suites' fixtures use 1.0.0 as any version
+        rg.update_lock(t.root)
+        self.assertEqual(t.lock()["format"], 1)
+        t.write(bump(MINI, "1.1.0", lambda x: x["fields"]["size"].__setitem__("max", 5)))
+        self.assertRefused(t, "2.0.0")                 # its major is its breaking line, as before
 
     def test_a_1x_version_already_in_a_format_1_lock_needs_format_2(self):
         t = self.tree()
@@ -172,8 +178,10 @@ class LegacyFormat(Base):
         lock["registries"]["things"]["version"] = "1.0.0"
         lock["registries"]["things"]["history"].append({"version": "1.0.0", "breaking": True})
         t.put_lock(lock)
-        t.write(bump(MINI, "1.0.0"))
         migration(t, "0.1.0", "1.0.0")
+        t.write(bump(MINI, "1.0.0"))
+        self.assertAccepted(t)                         # experimental: the 0.x tool's old rules
+        t.write(stable(MINI, "1.0.0"))
         self.assertTrue(any("format 2" in e for e in t.refusals()), t.refusals())
 
     def test_a_stable_registry_takes_no_breaking_step_even_with_its_migration(self):

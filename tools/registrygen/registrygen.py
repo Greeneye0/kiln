@@ -1325,9 +1325,9 @@ def migration_errors(root, name, frm, to, old_names, new_names):
 
 def transition(model, lock):
     """(refusals, pending): what the schemas may not do to the lock, and what 'lock' still has to record. Format 1 (the 0.x
-    tool) keeps its rules, refuses any 1.x version and any stable declared registry (format 2 records those), and lets no
-    stable registry take a breaking step; format 2 adds freeze.py's rules (stability, the freeze step, registry contracts,
-    actions, declared registries, the lock's own integrity)."""
+    tool) keeps its rules for experimental registries, refuses a stable registry at 1.x and any stable declared registry
+    (format 2 records those), and lets no stable registry take a breaking step; format 2 adds freeze.py's rules (stability,
+    the freeze step, registry contracts, actions, declared registries, the lock's own integrity)."""
     refuse, pending = list(model.errors), []
     fmt = lock.get("format", 1)
     if fmt not in (1, 2):
@@ -1347,11 +1347,12 @@ def transition(model, lock):
     for name, reg in model.registries.items():
         lr = regs.get(name)
         stable = reg.doc.get("stability") == "stable"
-        if not v2:
+        if not v2 and stable:  # an experimental registry at 1.x keeps the 0.x tool's rules (its major is its breaking line)
             high = [v for v in (reg.version, (lr or {}).get("version", "0.0.0")) if vtuple(v)[0] >= 1]
             if high:
-                refuse.append(f"{name}: version {high[0]} is a stable 1.x version, which ids.lock.json records from format 2 "
-                              f"on (the stable rules): run tools/registrygen/registrygen.py lock --format 2 first")
+                refuse.append(f"{name}: version {high[0]} of a stable registry is the stable 1.x line, which ids.lock.json "
+                              f"records from format 2 on (the stable rules): run tools/registrygen/registrygen.py lock "
+                              f"--format 2 first")
                 continue
         if lr is None:
             pending.append(f"{name}: the registry is not in ids.lock.json (run tools/registrygen/registrygen.py lock)")
@@ -1542,9 +1543,6 @@ def retire(root, qualified, version):
     lr = lock.get("registries", {}).get(name)
     if lr is None or path not in lr.get("fields", {}):
         raise LockError(f"{qualified}: not a published field")
-    if not v2 and vtuple(version)[0] >= 1:
-        raise LockError(f"{qualified}: version {version} is a stable 1.x version: ids.lock.json format 1 records none, and a "
-                        f"stable registry keeps every field")
     schema = Path(root) / SCHEMA_DIR / f"{name}.json"
     try:
         now = json.loads(schema.read_text(encoding="utf-8")).get("stability") if schema.is_file() else None
@@ -1556,7 +1554,7 @@ def retire(root, qualified, version):
     was = lr.get("version", "0.0.0")
     history = lr.get("history", [{"version": was}])
     same_step = version == was and history and history[-1].get("breaking") and history[-1]["version"] == version
-    if vtuple(was)[0] == 0 and vtuple(version)[0] >= 1:
+    if v2 and vtuple(was)[0] == 0 and vtuple(version)[0] >= 1:
         raise LockError(f"{qualified}: the freeze step ({was} -> {version}) is additive only: retire the field in a 0.x "
                         f"breaking step ({next_breaking(was)}, with its migration) first")
     if not (is_breaking_step(was, version) or same_step):

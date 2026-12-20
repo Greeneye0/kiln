@@ -691,10 +691,11 @@ class Lock(unittest.TestCase):
         self.assertTrue(any("migrations/things-0.1.0-0.2.0.json" in e for e in self.errs()), self.errs())
 
     def test_stable_major(self):
-        # 1.x is the stable line (freeze.py, tests/test_freeze.py): ids.lock.json format 1 records no 1.x version, and a
-        # stable registry takes no breaking step, with a migration or without (a change that needs one is a new registry)
+        # 1.x is the stable line (freeze.py, tests/test_freeze.py): ids.lock.json format 1 records no stable 1.x registry,
+        # and a stable registry takes no breaking step, with a migration or without (a change that needs one is a new one)
         s = copy.deepcopy(MINI)
-        s["version"] = "1.0.0"
+        s["version"], s["stability"] = "1.0.0", "stable"
+        del s["experimentalId"]
         self.t.write(s)
         with self.assertRaises(rg.LockError) as e:
             rg.update_lock(self.t.root)
@@ -702,8 +703,6 @@ class Lock(unittest.TestCase):
         self.t.write(MINI)
         rg.update_lock(self.t.root)
         rg.update_lock(self.t.root, fmt=2)                 # the opt-in upgrade, then the freeze step 0.1.0 -> 1.0.0
-        s["stability"] = "stable"
-        del s["experimentalId"]
         self.t.write(s)
         rg.update_lock(self.t.root)
         self.assertEqual(self.errs(), [])

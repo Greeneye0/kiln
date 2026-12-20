@@ -653,14 +653,14 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors):
 
 
 def declared_transition(model, lock, v2):
-    """(refusals, pending) of Kiln's declared registries. Format 1 does not record them, so a stable or 1.x one needs
-    format 2; format 2 holds them to the same rules as the registries (no ids, no migration file)."""
+    """(refusals, pending) of Kiln's declared registries. Format 1 does not record them, so a stable one needs format 2;
+    format 2 holds them to the same rules as the registries (no ids, no migration file)."""
     refuse, pending = [], []
     if not v2:
         for name, d in sorted(model.declared.items()):
-            if d.stability == "stable" or (semver(d.version) and major(d.version) >= 1):
-                refuse.append(f"{name}: a stable or 1.x declared registry is recorded by ids.lock.json format 2 (the stable "
-                              f"rules): run tools/registrygen/registrygen.py lock --format 2 first")
+            if d.stability == "stable":
+                refuse.append(f"{name}: a stable declared registry is recorded by ids.lock.json format 2 (the stable rules): "
+                              f"run tools/registrygen/registrygen.py lock --format 2 first")
         return refuse, pending
     recorded = lock.get("declared") or {}
     for name in sorted(recorded):
