@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Players.Revive's runner in Kiln.Abilities (since 0.2.0-dev.33.23): the configs of Kiln's revive program, how its answer
 // is judged, that the shipped program has the variables Kiln reads where it reads them, the players.revive row, and the
-// connection to Kiln.Players. Also Kiln.Combat's side: telling a revive from a give-up (PlayerReviveWatch) and the
-// combat.revives row. The game's own revive is the lab's.
+// connection to Kiln.Players. Also Kiln.Combat's side: telling a revive, a heal and a give-up apart (PlayerReviveWatch)
+// and the combat.revives row. The game's own revive, heal and respawn are the lab's.
 using System.Runtime.CompilerServices;
 using Kiln;
 using Xunit;
@@ -134,49 +134,91 @@ public sealed class PlayerReviveRunnerTests
     };
 
     [Fact]
-    public void A_downed_player_back_with_a_revive_in_the_same_or_a_nearby_step_did_not_give_up()
+    public void A_downed_player_back_with_a_revive_in_the_same_or_a_nearby_step_was_revived_not_healed()
     {
         var w = new PlayerReviveWatch();
         // the revive reported first
         w.OnDowned(Ev(CombatNative.Died, 101, 10), 1);
-        w.OnRevived(101);
-        w.OnBack(Ev(CombatNative.Respawned, 101, 12, 75), 3);
+        Assert.Equal(PlayerReviveKind.Revive, w.OnRevived(101, 2));
+        Assert.Null(w.OnBack(Ev(CombatNative.Respawned, 101, 12, 75), 3));
         Assert.Equal(0, w.Count);
         // the state cleared first, the revive a few calls later
         w.OnDowned(Ev(CombatNative.Died, 101, 20), 10);
-        w.OnBack(Ev(CombatNative.Respawned, 101, 22, 75), 12);
+        Assert.Null(w.OnBack(Ev(CombatNative.Respawned, 101, 22, 75), 12));
         Assert.Null(w.Due(12 + PlayerGaveUpEvent.WindowSteps - 1));
-        w.OnRevived(101);
+        Assert.Equal(PlayerReviveKind.Revive, w.OnRevived(101, 14));
         Assert.Null(w.Due(100));
+        Assert.Null(w.OnTeleport(101));  // a teleport after the revive: not a give-up
         Assert.Equal(0, w.Count);
     }
 
     [Fact]
-    public void A_downed_player_back_with_no_revive_within_the_window_gave_up()
+    public void A_revive_Kiln_started_is_Kilns_for_a_while_and_then_the_games()
+    {
+        var w = new PlayerReviveWatch();
+        w.OnKilnRevive(101, 5);
+        Assert.Equal(PlayerReviveKind.KilnRevive, w.OnRevived(101, 6));
+        Assert.Equal(PlayerReviveKind.Revive, w.OnRevived(101, 7));  // used up
+        w.OnKilnRevive(101, 10);
+        Assert.Equal(PlayerReviveKind.Revive, w.OnRevived(102, 11));  // another player's
+        Assert.Equal(PlayerReviveKind.Revive, w.OnRevived(101, 11 + PlayerReviveWatch.KilnReviveFor));  // too late: the game's
+        w.OnKilnRevive(101, 100);
+        Assert.Equal(1, w.Count);
+        Assert.Null(w.Due(101 + PlayerReviveWatch.KilnReviveFor));  // one that sent nothing is forgotten
+        Assert.Equal(0, w.Count);
+    }
+
+    [Fact]
+    public void A_downed_player_back_with_no_revive_and_no_teleport_within_the_window_was_healed_where_they_lay()
     {
         var w = new PlayerReviveWatch();
         w.OnDowned(Ev(CombatNative.Died, 101, 10), 1);
-        w.OnBack(Ev(CombatNative.Respawned, 101, 40, 150), 30);
+        Assert.Null(w.OnBack(Ev(CombatNative.Respawned, 101, 40, 150), 30));
         Assert.Null(w.Due(30 + PlayerGaveUpEvent.WindowSteps - 1));
-        var g = Assert.Single(w.Due(30 + PlayerGaveUpEvent.WindowSteps)!);
-        Assert.Equal((Ada, 150, 150, 40ul, 10ul), (g.Player, g.Health, g.HealthMax, g.Step, g.DownedStep));
-        Assert.Equal(new WorldPosition(1, 2, 3), g.Position);
+        var r = Assert.Single(w.Due(30 + PlayerGaveUpEvent.WindowSteps)!);
+        Assert.Equal((Ada, PlayerReviveKind.Heal, EntityId.None, 150, 150, 40ul), (r.Player, r.Kind, r.Reviver, r.Health, r.HealthMax, r.Step));
+        Assert.Equal(new WorldPosition(1, 2, 3), r.Position);
         Assert.Equal(0, w.Count);
         Assert.Null(w.Due(1000));
     }
 
     [Fact]
-    public void A_player_down_again_inside_the_window_gave_up_at_once_and_a_stranger_is_nobodys_business()
+    public void A_downed_player_teleported_before_or_after_they_are_back_gave_up()
+    {
+        var w = new PlayerReviveWatch();
+        // the respawn's teleport first, then the state clears: a give-up at once
+        w.OnDowned(Ev(CombatNative.Died, 101, 10), 1);
+        Assert.Null(w.OnTeleport(101));
+        var g = w.OnBack(Ev(CombatNative.Respawned, 101, 40, 150), 30);
+        Assert.Equal((Ada, 150, 150, 40ul, 10ul), (g!.Player, g.Health, g.HealthMax, g.Step, g.DownedStep));
+        Assert.Equal(0, w.Count);
+        // the state clears first, the teleport inside the window
+        w.OnDowned(Ev(CombatNative.Died, 101, 50), 40);
+        Assert.Null(w.OnBack(Ev(CombatNative.Respawned, 101, 60, 150), 50));
+        var late = w.OnTeleport(101);
+        Assert.Equal((Ada, 60ul, 50ul), (late!.Player, late.Step, late.DownedStep));
+        Assert.Null(w.Due(1000));
+        Assert.Equal(0, w.Count);
+        // a teleport of someone not downed
+        Assert.Null(w.OnTeleport(102));
+    }
+
+    [Fact]
+    public void A_player_down_again_inside_the_window_is_decided_at_once_and_a_stranger_is_nobodys_business()
     {
         var w = new PlayerReviveWatch();
         w.OnDowned(Ev(CombatNative.Died, 101, 10), 1);
         w.OnBack(Ev(CombatNative.Respawned, 101, 40, 150), 30);
-        var g = w.OnDowned(Ev(CombatNative.Died, 101, 42), 32);
-        Assert.Equal((Ada, 10ul), (g!.Player, g.DownedStep));
+        var healed = Assert.IsType<PlayerRevivedEvent>(w.OnDowned(Ev(CombatNative.Died, 101, 42), 32));
+        Assert.Equal((Ada, PlayerReviveKind.Heal, 40ul), (healed.Player, healed.Kind, healed.Step));
         Assert.Equal(1, w.Count);  // down again: watched again
-        // a revive or a back never seen going down: nothing to tell
-        w.OnRevived(102);
-        w.OnBack(Ev(CombatNative.Respawned, 102, 50, 1), 40);
+        // a revive, a back or a teleport never seen going down: nothing to tell
+        Assert.Equal(PlayerReviveKind.Revive, w.OnRevived(102, 33));
+        Assert.Null(w.OnBack(Ev(CombatNative.Respawned, 102, 50, 1), 40));
+        Assert.Equal(1, w.Count);
+        // teleported while down and down again before they were back: never back, nothing to tell
+        Assert.Null(w.OnTeleport(101));
+        Assert.Null(w.OnDowned(Ev(CombatNative.Died, 101, 60), 50));
         Assert.Equal(1, w.Count);
     }
 
@@ -190,4 +232,11 @@ public sealed class PlayerReviveRunnerTests
         Assert.Null(w.Due(2 + PlayerReviveWatch.ForgetAfter));
         Assert.Equal(0, w.Count);
     }
+
+    [Theory]
+    [InlineData(PlayerReviveKind.Revive, "Revived by a friend")]
+    [InlineData(PlayerReviveKind.KilnRevive, "Revived by a mod")]
+    [InlineData(PlayerReviveKind.Heal, "Healed back up")]
+    [InlineData((PlayerReviveKind)7, "Revive kind 7")]
+    public void Each_kind_has_a_name_for_players(PlayerReviveKind kind, string name) => Assert.Equal(name, kind.DisplayName());
 }

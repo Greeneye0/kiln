@@ -65,8 +65,8 @@ public static partial class Players
     internal const string NotPlayerText = "not a player in the game";
 
     /// <summary>True when the player is downed now: the game marked them Dead (<see cref="PlayerStateId.Dead"/>) and they
-    /// wait for a friend's revive or their own respawn. False for anyone else, and when it cannot be read. Since
-    /// 0.2.0-dev.33.23.</summary>
+    /// wait for a friend's revive, a heal (any heal stands a downed player up) or their own respawn. False for anyone else,
+    /// and when it cannot be read. Since 0.2.0-dev.33.23.</summary>
     /// <remarks>A player's death in a world of one ends the same way: the player is downed until they respawn. Events:
     /// <c>PlayerDownedEvent</c>, <c>PlayerRevivedEvent</c> and <c>PlayerGaveUpEvent</c> (Kiln.Combat).</remarks>
     public static bool IsDowned(EntityId player) => !player.IsNone && IsPlayer(player) && DownedCheck(player) == true;
@@ -75,8 +75,10 @@ public static partial class Players
     /// no hold (since 0.2.0-dev.33.23). The player's Health becomes <paramref name="healthShare"/> of their maximum (at least
     /// 1), set through the game's attribute system; with a <paramref name="reviver"/> the player also takes the reviver's
     /// shroud time, body heat and oxygen, as the game's revive does. The game then clears the downed state, and
-    /// <c>PlayerRevivedEvent</c> follows. The result comes about two steps later. It runs on the server, so it works for every
-    /// player in the world, the host of a hosted world included.</summary>
+    /// <c>PlayerRevivedEvent</c> (kind <c>KilnRevive</c>) follows. The result comes about two steps later. It runs on the
+    /// server, so it works for every player in the world, the host of a hosted world included. Any heal also stands a
+    /// downed player up where they lay (<c>Combat.Heal</c>); Revive is the game's full revive on top: the share of the
+    /// maximum, the reviver's copies and the game's revive event.</summary>
     /// <example><code>
     /// // a resurrection spell: half health, credited to the caster
     /// if (Players.IsDowned(target))
@@ -89,8 +91,8 @@ public static partial class Players
     /// <param name="healthShare">The share of the player's maximum health they get back: above 0, at most 1 (0.5 = half).
     /// The game's own revive uses the reviver's Revive Healing attribute here.</param>
     /// <param name="reviver">Who revives (a player, a creature); <see cref="EntityId.None"/> for nobody. Named in the events.</param>
-    /// <returns>Ok, or not revived with the reason: the player is not downed (a respawn or another revive came first), not a
-    /// player in the game, or the program could not run.</returns>
+    /// <returns>Ok, or not revived with the reason: the player is not downed (a respawn, a heal or another revive came
+    /// first), not a player in the game, or the program could not run.</returns>
     /// <exception cref="ArgumentException"><paramref name="player"/> is none.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="healthShare"/> is not above 0 and at most 1.</exception>
     /// <exception cref="KilnUnavailableException"><c>players.revive</c> is off.</exception>

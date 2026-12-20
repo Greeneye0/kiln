@@ -624,8 +624,9 @@ public sealed class EntityDeathEvent : KilnEvent, IEntityEvent
     public ulong Step { get; }
 }
 
-/// <summary>A dead player is alive again (Forge: PlayerRespawnEvent): respawned at a flame altar / bed or revived by
-/// another player. Detected when the game clears the player's dead state (its Health is back above 0).</summary>
+/// <summary>A dead player is alive again (Forge: PlayerRespawnEvent): respawned at a flame altar / bed, revived by
+/// another player, or healed where they lay. Detected when the game clears the player's dead state (its Health is back
+/// above 0). <see cref="PlayerRevivedEvent"/> and <see cref="PlayerGaveUpEvent"/> (since 0.2.0-dev.33.23) say which.</summary>
 public sealed class PlayerRespawnEvent : KilnEvent, IEntityEvent
 {
     /// <summary>For event filters (<see cref="EventFilter"/>): the player. Since 0.2.0-dev.27.</summary>
@@ -652,9 +653,10 @@ public sealed class PlayerRespawnEvent : KilnEvent, IEntityEvent
     public ulong Step { get; }
 }
 
-/// <summary>A player went down (since 0.2.0-dev.33.23): the game marked them Dead. They wait for a friend's revive
-/// (<see cref="PlayerRevivedEvent"/>, or a mod's <c>Players.Revive</c>) or their own respawn (<see cref="PlayerGaveUpEvent"/>).
-/// Posted with the player's <see cref="EntityDeathEvent"/>, in the same step. <c>Players.IsDowned</c> reads the state.</summary>
+/// <summary>A player went down (since 0.2.0-dev.33.23): the game marked them Dead. They wait for a friend's revive, a heal
+/// (any heal stands a downed player up on the spot) or their own respawn: <see cref="PlayerRevivedEvent"/> or
+/// <see cref="PlayerGaveUpEvent"/> says which. Posted with the player's <see cref="EntityDeathEvent"/>, in the same step.
+/// <c>Players.IsDowned</c> reads the state.</summary>
 public sealed class PlayerDownedEvent : KilnEvent, IEntityEvent
 {
     /// <summary>For event filters (<see cref="EventFilter"/>): the player, the killer or the source.</summary>
@@ -685,20 +687,48 @@ public sealed class PlayerDownedEvent : KilnEvent, IEntityEvent
     public ulong Step { get; }
 }
 
-/// <summary>A downed player was revived (since 0.2.0-dev.33.23): the game's RevivedPlayerEvent, which its revive sends
-/// when a friend has finished holding revive, and Kiln's <c>Players.Revive</c> sends the same. The player's health is
-/// back (<see cref="Health"/>) and the game clears the downed state; a <see cref="PlayerRespawnEvent"/> for the same
-/// player comes too, as before. Posted in the step after the revive ran. Off where <see cref="CombatStatus.Revives"/> is
-/// false (capability <c>combat.revives</c>).</summary>
+/// <summary>How a downed player got back up (<see cref="PlayerRevivedEvent.Kind"/>; since 0.2.0-dev.33.23).</summary>
+public enum PlayerReviveKind
+{
+    /// <summary>The game's revive: a friend finished holding revive on them (the game's RevivedPlayerEvent).</summary>
+    Revive = 0,
+    /// <summary>A mod's <c>Players.Revive</c>: the game's revive outcome without the hold (the same RevivedPlayerEvent).</summary>
+    KilnRevive = 1,
+    /// <summary>A heal: their health came back above zero where they lay, with no revive and no respawn. Any heal does
+    /// it: <see cref="Combat.Heal"/>, <see cref="Combat.SetHealth"/>, a heal effect, the game's own heals.</summary>
+    Heal = 2,
+}
+
+/// <summary>Names of <see cref="PlayerReviveKind"/> for players. Since 0.2.0-dev.33.23.</summary>
+public static class PlayerReviveKindNames
+{
+    /// <summary>The kind as players read it, in English: "Revived by a friend", "Revived by a mod", "Healed back up".</summary>
+    public static string DisplayName(this PlayerReviveKind kind) => kind switch
+    {
+        PlayerReviveKind.Revive => "Revived by a friend",
+        PlayerReviveKind.KilnRevive => "Revived by a mod",
+        PlayerReviveKind.Heal => "Healed back up",
+        _ => $"Revive kind {(int)kind}",
+    };
+}
+
+/// <summary>A downed player is back up where they lay (since 0.2.0-dev.33.23), and <see cref="Kind"/> says how: the game's
+/// revive (a friend held revive), a mod's <c>Players.Revive</c> (both send the game's RevivedPlayerEvent, posted in the
+/// step after the revive ran), or a heal (their health came back above zero with no revive and no respawn; posted
+/// <see cref="PlayerGaveUpEvent.WindowSteps"/> steps after the downed state cleared, when no revive and no respawn
+/// teleport came for them). A <see cref="PlayerRespawnEvent"/> for the same player comes too, as before. Revives are off
+/// where <see cref="CombatStatus.Revives"/> is false (capability <c>combat.revives</c>); heals also need kiln.gameplay's
+/// teleport events (to tell a heal from a respawn) and are not posted without them.</summary>
 public sealed class PlayerRevivedEvent : KilnEvent, IEntityEvent
 {
     /// <summary>For event filters (<see cref="EventFilter"/>): the player or the reviver.</summary>
     public bool Involves(EntityId entity) => !entity.IsNone && (Player == entity || Reviver == entity);
 
-    internal PlayerRevivedEvent(in CombatNative.Event e)
+    internal PlayerRevivedEvent(in CombatNative.Event e, PlayerReviveKind kind)
     {
         Player = new EntityId(e.Target);
-        Reviver = new EntityId(e.Attacker);
+        Reviver = kind == PlayerReviveKind.Heal ? default : new EntityId(e.Attacker);
+        Kind = kind;
         Health = e.HealthAfter;
         HealthMax = e.HealthMax;
         Position = new WorldPosition(e.Position.X, e.Position.Y, e.Position.Z);
@@ -707,7 +737,10 @@ public sealed class PlayerRevivedEvent : KilnEvent, IEntityEvent
 
     /// <summary>The revived player.</summary>
     public EntityId Player { get; }
-    /// <summary>Who revived them: the friend who held revive, the reviver a mod named; None for a revive without one.</summary>
+    /// <summary>How they got back up: a friend's revive, a mod's revive, or a heal.</summary>
+    public PlayerReviveKind Kind { get; }
+    /// <summary>Who revived them: the friend who held revive, the reviver a mod named; None for a revive without one and
+    /// for a heal (Kiln does not track who healed).</summary>
     public EntityId Reviver { get; }
     /// <summary>The player's health when the revive was reported (-1 unknown).</summary>
     public int Health { get; }
@@ -715,19 +748,19 @@ public sealed class PlayerRevivedEvent : KilnEvent, IEntityEvent
     public int HealthMax { get; }
     /// <summary>Where the player is (metres).</summary>
     public WorldPosition Position { get; }
-    /// <summary>The sim step the revive was reported for.</summary>
+    /// <summary>The sim step the revive was reported for (for a heal: the step the downed state cleared).</summary>
     public ulong Step { get; }
 }
 
-/// <summary>A downed player came back without a revive (since 0.2.0-dev.33.23): they gave up and respawned (at a flame
-/// altar or bed), the only way back in a world of one. Kiln tells it from a revive by the game's RevivedPlayerEvent: the
-/// downed state cleared and no revive came for that player within <see cref="PlayerGaveUpEvent.WindowSteps"/> steps of it,
-/// so the event comes about half a second after the respawn's <see cref="PlayerRespawnEvent"/>. A mod that brings a
-/// downed player back by setting their health directly (<c>Combat.SetHealth</c>) rather than with <c>Players.Revive</c>
-/// gets this event too. Not posted where <see cref="CombatStatus.Revives"/> is false.</summary>
+/// <summary>A downed player gave up and respawned (since 0.2.0-dev.33.23), at a flame altar or bed: the only way back in
+/// a world of one. Kiln tells it from a revive and a heal by the respawn's teleport: the game teleported the downed player
+/// (kiln.gameplay's <c>TeleportEvent</c>) within <see cref="WindowSteps"/> steps of the downed state clearing, with no
+/// revive. So a mod that teleports a downed player and then heals them gets this event too. Not posted where
+/// <see cref="CombatStatus.Revives"/> is false or kiln.gameplay's teleport events are not available.</summary>
 public sealed class PlayerGaveUpEvent : KilnEvent, IEntityEvent
 {
-    /// <summary>The steps Kiln waits after a downed player is back for a revive that would make it a revive.</summary>
+    /// <summary>The steps Kiln waits after a downed player is back for a revive or a respawn teleport, before it calls it
+    /// a heal (<see cref="PlayerReviveKind.Heal"/>).</summary>
     public const int WindowSteps = 12;
 
     /// <summary>For event filters (<see cref="EventFilter"/>): the player.</summary>
@@ -749,7 +782,8 @@ public sealed class PlayerGaveUpEvent : KilnEvent, IEntityEvent
     public int Health { get; }
     /// <summary>The player's maximum health (-1 unknown).</summary>
     public int HealthMax { get; }
-    /// <summary>Where the player was when they were back (metres): the respawn point.</summary>
+    /// <summary>Where the player was when the downed state cleared (metres): where they lay, or already the respawn
+    /// point, depending on which the game did first.</summary>
     public WorldPosition Position { get; }
     /// <summary>The sim step the player was back.</summary>
     public ulong Step { get; }

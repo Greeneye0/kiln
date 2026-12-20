@@ -87,7 +87,8 @@ public static partial class Coverage
             "at the start of the next step, the game's held one step for EntityHurtEvent / EntityHealEvent handlers, who may change or " +
             "cancel it; EntityDamagedEvent, EntityDeathEvent (health below 1, the killing blow's attacker), PlayerRespawnEvent " +
             "(KilnHarness.Combat.Respawn) at the next step; a player's PlayerDownedEvent with its death, PlayerRevivedEvent " +
-            "(KilnHarness.Combat.Revive) and PlayerGaveUpEvent (a Respawn with no revive in its window); " +
+            "(KilnHarness.Combat.Revive: a friend's revive; a heal of a downed player, as in the game: kind Heal) and " +
+            "PlayerGaveUpEvent (KilnHarness.Combat.GiveUp: the respawn's teleport); " +
             "SetHealth (0 kills without a killer), Heal up to the maximum, god mode; " +
             "KilnHarness.Combat.Hits records each hit. Offline: attributes, the hold filter, fall damage, regeneration, attribute heals, " +
             "knockback, loot drops, the game's damage formulas and kill credit",

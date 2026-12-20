@@ -708,12 +708,18 @@ internal sealed unsafe class CombatFake
 
     // The game's death check, once a step: an entity whose health fell below 1 and is still below 1 now died (with the
     // killing blow's credit when a hit did it); one healed back before the check survived. An entity is reported once
-    // until it is alive again.
+    // until it is alive again. A dead player whose health is back above 0 (a heal, SetHealth) is alive again where they
+    // lay: the game clears the dead state and kiln.combat reports RESPAWNED (since 0.2.0-dev.33.23 in the kit too).
     private void DeathCheck()
     {
         lock (_lock)
         {
-            foreach (var e in _reported.Where(e => Of(e) is not { Dead: true }).ToList()) _reported.Remove(e);
+            foreach (var e in _reported.Where(e => Of(e) is not { Dead: true }).ToList())
+            {
+                _reported.Remove(e);
+                if (IsPlayer(e) && Of(e) is { } back)
+                    _events.Add(NewEvent(CombatAbi.Respawned, e, 0, 0, 0, 0, back.Current, back.Max, CombatAbi.OriginOther));
+            }
             foreach (var (entity, kill) in _dying.ToList())
             {
                 _dying.Remove(entity);

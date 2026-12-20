@@ -12,7 +12,11 @@ public sealed partial class KilnHarness
     /// gives entities health, makes "the game" deal a hit, and reads every hit back.</summary>
     public HarnessCombat Combat => _combat ??= new HarnessCombat(this);
 
-    private void StartCombat() => CombatFake = new CombatFake(this);
+    private void StartCombat()
+    {
+        CombatFake = new CombatFake(this);
+        global::Kiln.Combat.TeleportsReported = static () => true;  // the kit reports the respawn's teleport itself (GiveUp)
+    }
 }
 
 /// <summary>Where a hit is (<see cref="FakeHit.State"/>), as kiln.combat reports it.</summary>
@@ -155,16 +159,31 @@ public sealed class HarnessCombat
     }
 
     /// <summary>A dead player (or creature) is alive again with <paramref name="health"/>: <c>PlayerRespawnEvent</c> at the
-    /// next step.</summary>
+    /// next step. Where they lay, with no teleport: for a downed player that is a heal (<c>PlayerRevivedEvent</c> of kind
+    /// Heal, <c>PlayerGaveUpEvent.WindowSteps</c> steps later); <see cref="GiveUp"/> is the respawn at an altar.</summary>
     /// <exception cref="ArgumentException">The entity has no health.</exception>
     /// <exception cref="InvalidOperationException">It is not dead.</exception>
     public void Respawn(EntityId entity, int health) => _harness.Run(() => Fake.Respawn(entity.Value, health));
 
+    /// <summary>A downed player gives up and respawns (since 0.2.0-dev.33.23), as the game does: it teleports them to
+    /// <paramref name="to"/> (their altar or bed; kiln.gameplay's <c>TeleportEvent</c>, posted now) and they are alive
+    /// again with <paramref name="health"/>: <c>PlayerRespawnEvent</c> and <c>PlayerGaveUpEvent</c> at the next step. The
+    /// kit does not move the player.</summary>
+    /// <exception cref="ArgumentException">The entity has no health.</exception>
+    /// <exception cref="InvalidOperationException">It is not dead.</exception>
+    public void GiveUp(EntityId player, int health, WorldPosition to = default) => _harness.Run(() =>
+    {
+        var hp = Fake.HealthOf(player.Value) ?? throw new ArgumentException($"entity {player.Value} has no health", nameof(player));
+        if (!hp.Dead) throw new InvalidOperationException($"entity {player.Value} is not dead");
+        Events.Post(new TeleportEvent { Step = _harness.CurrentStep, Entity = player, Target = to });
+        Fake.Respawn(player.Value, health);
+    });
+
     /// <summary>The game's revive of a dead player, as when a friend has finished holding revive (since 0.2.0-dev.33.23):
     /// <paramref name="health"/> back, then at the next step <c>PlayerRespawnEvent</c> (the dead state clears) and
-    /// <c>PlayerRevivedEvent</c> naming <paramref name="reviver"/> (none: a revive without one). To model a give-up instead,
-    /// use <see cref="Respawn"/>: <c>PlayerGaveUpEvent</c> follows once no revive came for
-    /// <c>PlayerGaveUpEvent.WindowSteps</c> steps.</summary>
+    /// <c>PlayerRevivedEvent</c> (kind Revive) naming <paramref name="reviver"/> (none: a revive without one). A heal of
+    /// a downed player (<c>Combat.Heal</c>, <c>SetHealth</c>, <see cref="Respawn"/>) stands them up too, as in the game;
+    /// <see cref="GiveUp"/> is a respawn.</summary>
     /// <exception cref="ArgumentException">The entity has no health.</exception>
     /// <exception cref="InvalidOperationException">It is not dead.</exception>
     public void Revive(EntityId player, int health, EntityId reviver = default) =>

@@ -139,6 +139,7 @@ public static partial class Abilities
         {
             return Task.FromResult(new PlayerReviveResult(player, false, $"the game refused the revive's impact: {x.Message}"));
         }
+        Combat.NoteKilnRevive(player);  // its RevivedPlayerEvent is Kiln's: PlayerRevivedEvent.Kind KilnRevive
         var p = new PendingRevive
         {
             Impact = e, Player = player, Since = _removalStep,

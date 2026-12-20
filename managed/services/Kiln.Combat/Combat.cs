@@ -526,11 +526,11 @@ public static unsafe partial class Combat
         if (Events.HasSubscribers<EntityHurtEvent>()) m |= CombatNative.Mask(CombatNative.Hurt);
         if (Events.HasSubscribers<EntityHealEvent>()) m |= CombatNative.Mask(CombatNative.Heal);
         if (Events.HasSubscribers<EntityDamagedEvent>() || Volatile.Read(ref _gemDamagedInterest)) m |= CombatNative.Mask(CombatNative.Damaged);
-        var gaveUp = Events.HasSubscribers<PlayerGaveUpEvent>();  // tells a give-up from a revive: deaths, backs and revives
-        if (Events.HasSubscribers<EntityDeathEvent>() || Volatile.Read(ref _gemDiedInterest) || Events.HasSubscribers<PlayerDownedEvent>() || gaveUp)
+        var backUp = WatchesDowned();  // tells a revive, a heal and a give-up apart: deaths, backs and revives
+        if (Events.HasSubscribers<EntityDeathEvent>() || Volatile.Read(ref _gemDiedInterest) || Events.HasSubscribers<PlayerDownedEvent>() || backUp)
             m |= CombatNative.Mask(CombatNative.Died);
-        if (Events.HasSubscribers<PlayerRespawnEvent>() || gaveUp) m |= CombatNative.Mask(CombatNative.Respawned);
-        if (Events.HasSubscribers<PlayerRevivedEvent>() || gaveUp) m |= CombatNative.Mask(CombatNative.Revived);
+        if (Events.HasSubscribers<PlayerRespawnEvent>() || backUp) m |= CombatNative.Mask(CombatNative.Respawned);
+        if (backUp) m |= CombatNative.Mask(CombatNative.Revived);
         if (Events.HasSubscribers<EntityDropsEvent>()) m |= CombatNative.Mask(CombatNative.Drops);
         if (Events.HasSubscribers<EntityKnockbackEvent>()) m |= CombatNative.Mask(CombatNative.Knockback);
         if (Events.HasSubscribers<EntityFallEvent>()) m |= CombatNative.Mask(CombatNative.Fall);
@@ -653,10 +653,11 @@ public static unsafe partial class Combat
                 if (candidates is not null) gemPre(candidates);
             }
             for (uint i = 0; i < count; ++i) Dispatch(ref events[i]);
-            PostGaveUps();
+            PostHeals();
             CompleteHits();
             HitWatch.Refresh();
             var interest = Interest();
+            WatchRespawnTeleports((interest & CombatNative.Mask(CombatNative.Revived)) != 0);
             // kiln#244: EntityDropsEvent before a container's first open (DropsOpenGuard), while it has handlers
             DropsOpenGuard.Update((interest & CombatNative.Mask(CombatNative.Drops)) != 0);
             return interest;
@@ -728,42 +729,93 @@ public static unsafe partial class Combat
             }
             case CombatNative.Respawned:
                 if (Events.HasSubscribers<PlayerRespawnEvent>()) Events.Post(new PlayerRespawnEvent(e));
-                if (e.IsPlayer != 0 && Events.HasSubscribers<PlayerGaveUpEvent>()) ReviveWatch.OnBack(in e, HitBatch);
+                if (e.IsPlayer != 0 && WatchesDowned() && ReviveWatch.OnBack(in e, HitBatch) is { } gaveUp) Post(gaveUp);
                 break;
             case CombatNative.Revived:
-                ReviveWatch.OnRevived(e.Target);
-                if (Events.HasSubscribers<PlayerRevivedEvent>()) Events.Post(new PlayerRevivedEvent(e));
+            {
+                var kind = ReviveWatch.OnRevived(e.Target, HitBatch);
+                if (Events.HasSubscribers<PlayerRevivedEvent>()) Events.Post(new PlayerRevivedEvent(e, kind));
                 break;
+            }
             case CombatNative.Drops when Events.HasSubscribers<EntityDropsEvent>():
                 e.Canceled = Events.Post(new EntityDropsEvent(e)).Canceled ? (byte)1 : (byte)0;
                 break;
         }
     }
 
-    // ---- a downed player (since 0.2.0-dev.33.23): PlayerDownedEvent at once; a give-up once its window passed
-    // (PlayerReviveWatch), only where the game's revives are read (else every revive would look like a give-up)
+    // ---- a downed player (since 0.2.0-dev.33.23): PlayerDownedEvent at once; PlayerRevivedEvent at a revive (REVIVED), or
+    // for a heal once its window passed; PlayerGaveUpEvent at the respawn's teleport (PlayerReviveWatch). Heals and give-ups
+    // only where the game's revives are read (else every revive would look like a heal) and kiln.gameplay reports
+    // teleports (else every respawn would).
 
     private static readonly PlayerReviveWatch ReviveWatch = new();
+    private static IDisposable? _respawnTeleports;
+
+    private static bool WatchesDowned() => Events.HasSubscribers<PlayerRevivedEvent>() || Events.HasSubscribers<PlayerGaveUpEvent>();
+
+    /// <summary>Heals and give-ups can be told apart now: the game's revives are read and teleports are reported.</summary>
+    private static bool TellsHeals() => Status is { Revives: true } && TeleportsReported();
+
+    /// <summary>kiln.gameplay reports teleports (its TeleportEvent; the kit reports them itself).</summary>
+    internal static Func<bool> TeleportsReported = static () => Capabilities.Get(GameplayService).State == CapabilityState.Available;
+
+    private const string GameplayService = "kiln.gameplay";  // the teleport events (kiln.gameplay's capability row)
+
+    /// <summary>A Players.Revive (Kiln.Abilities) started for <paramref name="player"/>: the RevivedPlayerEvent that follows
+    /// is Kiln's (<see cref="PlayerReviveKind.KilnRevive"/>). Tick thread.</summary>
+    internal static void NoteKilnRevive(EntityId player) => ReviveWatch.OnKilnRevive(player.Value, HitBatch);
 
     private static void PlayerDown(in CombatNative.Event e)
     {
-        if (Events.HasSubscribers<PlayerGaveUpEvent>() && Status is { Revives: true })
-        {
-            if (ReviveWatch.OnDowned(in e, HitBatch) is { } gave) Events.Post(gave);
-        }
+        if (WatchesDowned() && TellsHeals() && ReviveWatch.OnDowned(in e, HitBatch) is { } decided) Post(decided);
         if (Events.HasSubscribers<PlayerDownedEvent>()) Events.Post(new PlayerDownedEvent(e));
     }
 
-    private static void PostGaveUps()
+    // kiln.gameplay's TeleportEvent, observed last (Monitor): a teleport of a downed player is the respawn's move to their
+    // altar or bed. Subscribed only while a mod wants the revive events (it turns on kiln.gameplay's teleport reports).
+    private static void WatchRespawnTeleports(bool on)
+    {
+        if (on == (_respawnTeleports is not null)) return;
+        if (!on)
+        {
+            _respawnTeleports!.Dispose();
+            _respawnTeleports = null;
+            return;
+        }
+        if (!TeleportsReported()) return;  // no teleports: no heals (TellsHeals)
+        try
+        {
+            // a canceled teleport too: the player chose to respawn, a mod kept them where they lay
+            _respawnTeleports = Events.On<TeleportEvent>(OnTeleport, EventPriority.Monitor, receiveCanceled: true);
+        }
+        catch (KilnUnavailableException) { }  // as above; tried again at the next batch
+    }
+
+    private static void OnTeleport(TeleportEvent e)
+    {
+        if (e.Entity.IsPlayer && ReviveWatch.OnTeleport(e.Entity.Value) is { } gaveUp) Post(gaveUp);
+    }
+
+    private static void Post(KilnEvent e)
+    {
+        if (Events.HasSubscribers(e.GetType())) Events.Post(e);
+    }
+
+    private static void PostHeals()
     {
         if (ReviveWatch.Count == 0) return;
-        if (!Events.HasSubscribers<PlayerGaveUpEvent>())
+        if (!WatchesDowned())
+        {
+            ReviveWatch.ClearAll();
+            return;
+        }
+        if (!TellsHeals())
         {
             ReviveWatch.Clear();
             return;
         }
         if (ReviveWatch.Due(HitBatch) is { } due)
-            foreach (var g in due) Events.Post(g);
+            foreach (var r in due) Post(r);
     }
 
     private static void CompleteHits()

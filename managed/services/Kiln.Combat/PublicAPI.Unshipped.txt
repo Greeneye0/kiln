@@ -26,3 +26,10 @@ Kiln.PlayerRevivedEvent.Player.get -> Kiln.EntityId
 Kiln.PlayerRevivedEvent.Position.get -> Kiln.WorldPosition
 Kiln.PlayerRevivedEvent.Reviver.get -> Kiln.EntityId
 Kiln.PlayerRevivedEvent.Step.get -> ulong
+Kiln.PlayerRevivedEvent.Kind.get -> Kiln.PlayerReviveKind
+Kiln.PlayerReviveKind
+Kiln.PlayerReviveKind.Heal = 2 -> Kiln.PlayerReviveKind
+Kiln.PlayerReviveKind.KilnRevive = 1 -> Kiln.PlayerReviveKind
+Kiln.PlayerReviveKind.Revive = 0 -> Kiln.PlayerReviveKind
+Kiln.PlayerReviveKindNames
+static Kiln.PlayerReviveKindNames.DisplayName(this Kiln.PlayerReviveKind kind) -> string!

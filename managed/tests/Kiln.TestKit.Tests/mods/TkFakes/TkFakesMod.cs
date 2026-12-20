@@ -162,7 +162,7 @@ public sealed class TkFakesMod : Mod
     private void OnDowned(PlayerDownedEvent e) => Log.Info($"downed: {e.Player.Value} killer {e.Killer.Value} origin {e.Origin}");
 
     [Subscribe]
-    private void OnRevived(PlayerRevivedEvent e) => Log.Info($"revived: {e.Player.Value} by {e.Reviver.Value} with {e.Health}/{e.HealthMax}");
+    private void OnRevived(PlayerRevivedEvent e) => Log.Info($"revived: {e.Player.Value} by {e.Reviver.Value} with {e.Health}/{e.HealthMax} kind {e.Kind}");
 
     [Subscribe]
     private void OnGaveUp(PlayerGaveUpEvent e) => Log.Info($"gave up: {e.Player.Value} with {e.Health}/{e.HealthMax}");
