@@ -38,6 +38,9 @@ public sealed class ProtocolExplorerTests
     public void A_client_that_stops_stepping_keeps_every_rule() => Holds(new() { Ops = 2, Suspends = 1 });
 
     [Fact]
+    public void A_server_that_stops_stepping_keeps_every_rule() => Holds(new() { Ops = 2, Stalls = 1 });
+
+    [Fact]
     public void New_client_worlds_and_a_late_Hello_keep_every_rule() => Holds(new() { Ops = 1, Faults = 1, Worlds = 2, Updates = false });
 
     [Fact]

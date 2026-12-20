@@ -117,6 +117,7 @@ internal sealed class ServerBinding
     private (ulong Lease, ulong Revision, ulong Owner, uint DurationMs)? _active;
     private long _activeHeard, _activeSince;
     private ulong _activeAfter;   // the last heartbeat sent before the client confirmed it: later ones name it
+    private long? _activeMissed;  // since when the client's Status leaves it out, although it answers such a later one
     private uint _activeRemaining;
     private readonly HashSet<ulong> _excluded = [];   // leases a timeout took out of the heartbeat
     // rate limit: a token bucket of RateBurst refilled at RatePerSecond (Apply and Update; End is never refused)
@@ -185,7 +186,8 @@ internal sealed class ServerBinding
         if (_active is { } a)
         {
             _active = null;
-            _o.OnEnded?.Invoke(new RemoteEnded(a.Lease, a.Revision, endReason, CameraReasons.PeerUnavailable, 0));
+            _o.OnEnded?.Invoke(new RemoteEnded(a.Lease, a.Revision, endReason,
+                endReason == CameraEndReasons.AuthorityTimeout ? CameraReasons.None : CameraReasons.PeerUnavailable, 0));
         }
         _excluded.Clear();
         _welcome = null;
@@ -316,12 +318,9 @@ internal sealed class ServerBinding
             case CameraMessage.Status when _state == ServerBindingState.Bound && CameraWire.TryStatus(body, out var status) && status.Binding == _binding:
                 if (_active is not { } a) break;
                 if (status.Lease != a.Lease && status.Sequence > _activeAfter)
-                {
-                    // It answers a heartbeat that named this lease, which the client had confirmed and holds no more.
-                    // Its Ended was lost, and after 10 s the client has nothing left to repeat.
-                    _active = null;
-                    _o.OnEnded?.Invoke(new RemoteEnded(a.Lease, a.Revision, CameraEndReasons.AuthorityTimeout, CameraReasons.None, 0));
-                }
+                    // It answers a heartbeat that named this lease, which the client had confirmed and holds no more. Its
+                    // Ended, or the ACK of what replaced it, says why and may still come: Tick waits the grace for it.
+                    _activeMissed ??= _o.Clock();
                 else if (status.Lease == a.Lease && status.Revision == a.Revision)
                 {
                     // a client's number, so never more than the lease's own Duration (Tick also caps it at _activeSince + Duration)
@@ -414,6 +413,7 @@ internal sealed class ServerBinding
                 _activeHeard = now;
                 _activeRemaining = remaining;
                 _activeAfter = _heartbeats;
+                _activeMissed = null;
             }
             scope = CameraWireAbi.CommitClientFrame;  // a successful remote visual result is ClientFrame committed (§4.6)
         }
@@ -439,8 +439,8 @@ internal sealed class ServerBinding
 
     // ---- time ----
 
-    /// <summary>SERVER Pre, once a step: the negotiation window, retries and the ACK deadline, the heartbeat, the
-    /// bookkeeping expiry; then the outcomes of the step are handed over in order.</summary>
+    /// <summary>SERVER Pre, once a step: the negotiation window, retries and the ACK deadline, the bookkeeping expiry,
+    /// the heartbeat (after it, so it names no lease this step ended); then the outcomes are handed over in order.</summary>
     public void Tick()
     {
         var now = _o.Clock();
@@ -473,18 +473,24 @@ internal sealed class ServerBinding
                 _o.Send(p.Op switch { TransportOp.Apply => CameraMessage.Apply, TransportOp.End => CameraMessage.End, _ => CameraMessage.Update }, p.Bytes);
             }
         }
-        if (_state == ServerBindingState.Bound && now - _lastHeartbeat >= HeartbeatIntervalMs)
-        {
-            _lastHeartbeat = now;
-            var (through, lease, revision) = Authorized();
-            _o.Send(CameraMessage.Heartbeat, CameraWire.Heartbeat(new HeartbeatMessage(_binding, ++_heartbeats, through, lease, revision)));
-        }
         if (_active is { } a && now - Math.Min(_activeHeard + _activeRemaining, _activeSince + a.DurationMs) >= CleanupGraceMs)
         {
             // bookkeeping only: the client expires by itself; no word from it for its remaining time plus the grace, and
             // never later than the lease's Duration after its timeline started plus the grace, whatever Status says
             _active = null;
             _o.OnEnded?.Invoke(new RemoteEnded(a.Lease, a.Revision, CameraEndReasons.Expired, CameraReasons.None, 0));
+        }
+        else if (_active is { } left && now - _activeMissed >= CleanupGraceMs)
+        {
+            // the client let it go and what said why was lost: after 10 s the client has nothing left to repeat
+            _active = null;
+            _o.OnEnded?.Invoke(new RemoteEnded(left.Lease, left.Revision, CameraEndReasons.AuthorityTimeout, CameraReasons.None, 0));
+        }
+        if (_state == ServerBindingState.Bound && now - _lastHeartbeat >= HeartbeatIntervalMs)
+        {
+            _lastHeartbeat = now;
+            var (through, lease, revision) = Authorized();
+            _o.Send(CameraMessage.Heartbeat, CameraWire.Heartbeat(new HeartbeatMessage(_binding, ++_heartbeats, through, lease, revision)));
         }
         Deliver();
     }

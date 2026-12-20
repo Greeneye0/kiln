@@ -323,12 +323,12 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
   acknowledgement, the server waits for the matching frame result before reporting the confirmed
   revision and its end. An end notice alone cannot confirm a frame.
   The client reports its own end, including `AuthorityTimeout` when heartbeats stop on a live connection.
-  A delivered notice raises `Changed` `Ended` with the client's reason. If every copy of it is lost, the client's
-  next report of what it holds ends the lease on the server, also as `AuthorityTimeout`. After 3 s without any
+  A delivered notice raises `Changed` `Ended` with the client's reason. If the client's reports no longer name the
+  lease and no notice arrives within 3 s, the server ends it as `AuthorityTimeout` too. After 3 s without any
   heartbeat the client starts its camera binding over: nothing the server sent before can act any more, the server
   ends what it still held for that player as `AuthorityTimeout`, and a request that was on its way is refused
-  `PeerUnavailable` with `MayHaveApplied`. The next request works again. A player who leaves ends
-  the lease `PeerDisconnected`. Kiln.Network takes up to its handshake timeout (`HandshakeTimeoutSeconds`, 20 s by
+  `PeerUnavailable` with `MayHaveApplied`, although the player is still connected. The next request works again.
+  A player who leaves ends the lease `PeerDisconnected`. Kiln.Network takes up to its handshake timeout (`HandshakeTimeoutSeconds`, 20 s by
   default) to call a client vanilla; until then a request for a vanilla player is refused `Negotiation`, after it
   `RequiresKilnClient`.
 - **The host's own player** uses a local queue between the server and client worlds. This needs no packet or

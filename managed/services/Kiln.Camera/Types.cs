@@ -162,7 +162,8 @@ public enum CameraReason
     InputPolicyUnsupported = 6,
     /// <summary>The player's client does not run Kiln with <c>kiln.camera</c>: only a stock mode lock reaches it.</summary>
     RequiresKilnClient = 7,
-    /// <summary>The player is not connected, or left before the request took effect.</summary>
+    /// <summary>The player is not connected, or left before the request took effect. Also when their client heard nothing
+    /// from the server for 3 seconds while the request was on its way: they are still connected, so ask again.</summary>
     PeerUnavailable = 8,
     /// <summary>The player's client has not finished the camera handshake yet (or not within 2 seconds); ask again later.</summary>
     Negotiation = 9,

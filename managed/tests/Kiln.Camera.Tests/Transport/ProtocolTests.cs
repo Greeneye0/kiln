@@ -814,11 +814,40 @@ public sealed class ProtocolTests
         Assert.Equal(CameraReasons.TransportTimeout, Last(rig).Reason);
         Assert.Empty(rig.Ended);
         rig.DropToServer = (_, _) => false;
-        rig.Advance(2 * ServerBinding.HeartbeatIntervalMs);
+        for (var ms = 0L; rig.Ended.Count == 0 && ms < ServerBinding.CleanupGraceMs + 2 * ServerBinding.HeartbeatIntervalMs; ms += 50) rig.Advance(50);
         Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), (Assert.Single(rig.Ended).Lease, rig.Ended[0].EndReason));
+        // the heartbeat of that very step names it no more
         Assert.True(CameraWire.TryHeartbeat(rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body, out var hb));
         Assert.Equal(0ul, hb.Lease);
         Assert.Equal(1, rig.Count(CameraMessage.Welcome));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Aim_ends_with_the_clients_own_reason_when_its_Ended_is_lost_once_or_late(bool late)
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Tick();
+        byte[]? first = null;
+        rig.DropToServer = (id, body) =>
+        {
+            if (id != CameraMessage.Ended || (!late && first is not null)) return false;
+            first ??= body;
+            return true;
+        };
+        rig.Client.LocalEnded(1000, CameraEndReasons.TargetLost, CameraReasons.None, 600);
+        rig.Advance(ServerBinding.HeartbeatIntervalMs);
+        if (late)
+        {
+            // the Status that answered the heartbeat names no lease any more and came first
+            Assert.True(CameraWire.TryStatus(rig.SentToServer.Last(m => m.Id == CameraMessage.Status).Body, out var status));
+            Assert.Equal(0ul, status.Lease);
+            rig.Server.Receive(CameraMessage.Ended, first!);
+            rig.Tick();
+        }
+        Assert.Equal((1000ul, CameraEndReasons.TargetLost), (Assert.Single(rig.Ended).Lease, rig.Ended[0].EndReason));
     }
 
     [Fact]
@@ -839,7 +868,7 @@ public sealed class ProtocolTests
         Assert.True(CameraWire.TryStatus(old!, out var status));
         Assert.Equal(0ul, status.Lease);
         rig.Server.Receive(CameraMessage.Status, old!);
-        rig.Tick();
+        rig.Advance(ServerBinding.CleanupGraceMs);
         Assert.Empty(rig.Ended);
         Assert.Equal(1000ul, rig.Client.ActiveLease);
     }
@@ -891,6 +920,9 @@ public sealed class ProtocolTests
         rig.DropToServer = (_, _) => false;
         rig.Advance(1000);
         Assert.Equal((true, 2000ul), (Last(rig).Ok, Last(rig).Lease));
+        // the Status in between named 2000 already: the ACK still says what ended 1000, and it counts for 1000 alone
+        rig.Advance(ServerBinding.CleanupGraceMs);
+        Assert.Equal((1000ul, CameraEndReasons.Superseded), (Assert.Single(rig.Ended).Lease, rig.Ended[0].EndReason));
         Assert.Equal(2, rig.Endpoint.Started.Count);
         Assert.Equal(2000ul, rig.Client.ActiveLease);
     }
@@ -945,6 +977,7 @@ public sealed class ProtocolTests
         rig.DropToClient = rig.DropToServer = (_, _) => false;
         rig.Advance(ServerBinding.HeartbeatIntervalMs * 2);
         Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), (Assert.Single(rig.Ended).Lease, rig.Ended[0].EndReason));
+        Assert.Equal(CameraReasons.None, rig.Ended[0].Reason);  // the player is still there
         Assert.True(CameraWire.TryHeartbeat(rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body, out var hb));
         Assert.Equal(0ul, hb.Lease);
         Assert.Single(rig.Endpoint.Started);

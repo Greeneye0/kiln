@@ -29,6 +29,8 @@ internal sealed class ProtocolExplorer
         public int ClientEnds { get; init; }
         /// <summary>Times the client stops stepping, up to <see cref="SuspendSteps"/> steps each.</summary>
         public int Suspends { get; init; }
+        /// <summary>Times the server stops stepping, up to <see cref="SuspendSteps"/> steps each: what reaches it waits.</summary>
+        public int Stalls { get; init; }
         /// <summary>Client world changes on the same connection.</summary>
         public int Worlds { get; init; }
         /// <summary>Disconnects followed by a rejoin.</summary>
@@ -83,7 +85,7 @@ internal sealed class ProtocolExplorer
     {
         Time, Down, LoseDown, HoldDown, TwiceDown, LateDown, Up, LoseUp, HoldUp, TwiceUp, LateUp, ServerTick, ClientTick, Frame, NoFrame,
         Report, ClientEnd, Apply, ApplyLow, Update, End, Reload, Suspend, Resume, WorldEnds, LinkEnds, ServerNotices, Join,
-        DownLost, UpLost, BothLost, DownHeld, UpHeld, LinkBack,
+        DownLost, UpLost, BothLost, DownHeld, UpHeld, LinkBack, Stall, StallEnds,
     }
 
     private sealed class Msg
@@ -124,9 +126,9 @@ internal sealed class ProtocolExplorer
         public ulong Tokens;
         public Msg[] Down = [], Up = [], LateDown = [], LateUp = [];
 
-        public int Faults, Ops, Refusals, ClientEnds, Suspends, Worlds, Rejoins, Outages, Retries;
-        public bool Ticked, Suspended, Received, Due, Gone, LinkDead, ServerClosed;
-        public int SuspendLeft, OutLeft, Burst;
+        public int Faults, Ops, Refusals, ClientEnds, Suspends, Stalls, Worlds, Rejoins, Outages, Retries;
+        public bool Ticked, Suspended, Stalled, Received, Due, Gone, LinkDead, ServerClosed;
+        public int SuspendLeft, StallLeft, OutLeft, Burst;
         public byte DownOut, UpOut;       // an outage: 1 lost, 2 held back
 
         // native kiln.camera on the server: the lease it holds for the player, the one replacing it
@@ -387,7 +389,7 @@ internal sealed class ProtocolExplorer
     [
         "_incarnation", "_state", "_readySince", "_ready", "_hello", "_clientWorlds", "_binding", "_welcome", "_welcomeSentAt", "_helloRebindAt",
         "_clientCaps", "_maxBody", "_maxKeys", "_serial", "_requestId", "_heartbeats", "_lastHeartbeat", "_pending", "_results", "_ends", "_active",
-        "_activeHeard", "_activeSince", "_activeAfter", "_activeRemaining", "_excluded", "_tokens", "_tokensAt",
+        "_activeHeard", "_activeSince", "_activeAfter", "_activeMissed", "_activeRemaining", "_excluded", "_tokens", "_tokensAt",
         "_nonce", "_lastHello", "_allowedCaps", "_highestSerial", "_heartbeatSequence", "_heartbeatSerial", "_welcomed", "_lastAuthority", "_acks", "_ackOrder",
         "_tombstones", "_tombOrder",
         "Op", "Owner", "Lease", "Revision", "Request", "Done", "Serial", "RequestId", "Bytes", "FirstSentAt", "LastSentAt", "ParkedAt", "Retries",
@@ -432,7 +434,7 @@ internal sealed class ProtocolExplorer
             s = new State
             {
                 Now = 1000, Tokens = _rig.Tokens, Faults = _b.Faults, Ops = _b.Ops, Refusals = _b.Refusals, ClientEnds = _b.ClientEnds, Suspends = _b.Suspends,
-                Worlds = _b.Worlds, Rejoins = _b.Rejoins, Outages = _b.Outages, Retries = _b.Retries, Ticked = true,
+                Worlds = _b.Worlds, Rejoins = _b.Rejoins, Outages = _b.Outages, Retries = _b.Retries, Stalls = _b.Stalls, Ticked = true,
             };
             _rig.Now = s.Now;
             _rig.Server = ServerAt(0);
@@ -568,14 +570,14 @@ internal sealed class ProtocolExplorer
                 a.Add((Act.Down, 0));
                 if (fault) a.AddRange([(Act.LoseDown, 0), (Act.HoldDown, 0), (Act.TwiceDown, 0)]);
             }
-            if (s.Up.Length > 0)
+            if (s.Up.Length > 0 && !s.Stalled)
             {
                 a.Add((Act.Up, 0));
                 if (fault) a.AddRange([(Act.LoseUp, 0), (Act.HoldUp, 0), (Act.TwiceUp, 0)]);
             }
             if (clientRuns && s.DownOut == 0)
                 for (var i = 0; i < s.LateDown.Length; i++) a.Add((Act.LateDown, i));
-            if (!s.ServerClosed && s.UpOut == 0)
+            if (!s.ServerClosed && !s.Stalled && s.UpOut == 0)
                 for (var i = 0; i < s.LateUp.Length; i++) a.Add((Act.LateUp, i));
             if (s.Received || s.Due) a.Add((Act.ServerTick, 0));
             var working = s.Next != 0 || s.UpdateSerial != 0 || s.EndSerial != 0;
@@ -591,12 +593,14 @@ internal sealed class ProtocolExplorer
                 if (s.Rejoins > 0) a.Add((Act.LinkEnds, 0));
             }
             if (s.Suspended) a.Add((Act.Resume, 0));
+            if (s.Stalls > 0 && !s.Stalled && !s.Received && !s.Due && !s.ServerClosed) a.Add((Act.Stall, 0));
+            if (s.Stalled) a.Add((Act.StallEnds, 0));
             if (s.Gone) a.Add((Act.Join, 0));
-            if (s.LinkDead && !s.ServerClosed && !s.Received) a.Add((Act.ServerNotices, 0));
+            if (s.LinkDead && !s.ServerClosed && !s.Received && !s.Stalled) a.Add((Act.ServerNotices, 0));
             if (s.Outages > 0 && s.DownOut == 0 && s.UpOut == 0) a.AddRange([(Act.DownLost, 0), (Act.UpLost, 0), (Act.BothLost, 0), (Act.DownHeld, 0), (Act.UpHeld, 0)]);
             if (s.DownOut != 0 || s.UpOut != 0) a.Add((Act.LinkBack, 0));
             // a mod asks between two pumps: the answers of the messages received so far are out
-            if (s.Ops + s.Retries > 0 && !s.Received && !s.ServerClosed)
+            if (s.Ops + s.Retries > 0 && !s.Received && !s.ServerClosed && !s.Stalled)
                 for (var mod = s.Ops > 0 ? 1 : 2; mod <= 2; mod++)
                 {
                     var owner = mod == 1 ? s.Tokens1 : s.Tokens2;
@@ -616,7 +620,7 @@ internal sealed class ProtocolExplorer
                 }
             // The step is over once everything in it arrived and the client stepped. An End, and an Update that concerns
             // aim, get the client camera's answer within its own second.
-            if (s.Up.Length == 0 && !s.Received && !s.Due && ((s.DownOut != 2 && s.UpOut != 2) || s.OutLeft > 0) &&
+            if ((s.Stalled ? s.StallLeft > 0 : s.Up.Length == 0) && !s.Received && !s.Due && ((s.DownOut != 2 && s.UpOut != 2) || s.OutLeft > 0) &&
                 (s.Gone || (s.Suspended ? s.SuspendLeft > 0 : s.Down.Length == 0 && s.Burst == 0 && s.Ticked && s.Notes.Length == 0)) &&
                 !(clientRuns && (s.UpdateSerial != 0 || s.EndSerial != 0) && s.Now - s.WorkSince >= 1000)) a.Add((Act.Time, 0));
             return a;
@@ -646,6 +650,8 @@ internal sealed class ProtocolExplorer
                 case Act.Apply or Act.ApplyLow or Act.Update or Act.End or Act.Reload: if (s.Ops > 0) s.Ops--; else s.Retries--; Mod(act, arg); break;
                 case Act.Suspend: s.Suspends--; s.Suspended = true; s.SuspendLeft = _b.SuspendSteps; break;
                 case Act.Resume: s.Suspended = false; s.Ticked = false; s.Burst = s.Down.Length; break;
+                case Act.Stall: s.Stalls--; s.Stalled = true; s.StallLeft = _b.SuspendSteps; break;
+                case Act.StallEnds: s.Stalled = false; s.StallLeft = 0; s.Due = true; break;
                 case Act.WorldEnds: s.Worlds--; Leave(); break;
                 case Act.LinkEnds: s.Rejoins--; Leave(); s.LinkDead = true; s.Up = s.LateUp = s.LateDown = []; break;
                 case Act.ServerNotices: CloseServer(); break;
@@ -688,9 +694,10 @@ internal sealed class ProtocolExplorer
             _rig.Now = s.Now;
             if (_b.DurationMs == 0) KeepLeasesYoung();
             if (s.Suspended) s.SuspendLeft--;
+            if (s.Stalled) s.StallLeft--;
             if (s.OutLeft > 0) s.OutLeft--;
             // A mod may ask just before the server's step, so its request is on the way when a heartbeat leaves.
-            s.Due = !s.ServerClosed;
+            s.Due = !s.ServerClosed && !s.Stalled;
             if (s.Due && (s.Ops + s.Retries == 0 || _quiet)) ServerTick();
             if (s.Suspended || s.Gone) return;
             // The client's step falls before or after each message of this one. Where it changes nothing, its place cannot matter.
@@ -1168,6 +1175,7 @@ internal sealed class ProtocolExplorer
         {
             var until = s.Now + within;
             if (s.Suspended) Do(Act.Resume, 0);
+            if (s.Stalled) Do(Act.StallEnds, 0);
             (s.DownOut, s.UpOut, s.LateDown, s.LateUp) = (0, 0, [], []);
             if (s.Gone) Join();
             while (true)
@@ -1297,7 +1305,7 @@ internal sealed class ProtocolExplorer
             var holds = ServerHolds(v);
             // its times count for the lease it names, also when it overtook that lease's ACK
             if (_b.DurationMs != 0 && m.Lease != 0 && (m.Lease == holds || m.Lease == waits)) return false;
-            return holds == 0 || m.Lease == holds || m.Sequence <= After(v);
+            return holds == 0 || m.Lease == holds || m.Sequence <= After(v) || (Sv["_activeMissed"] is >= 0 and var i && v[i] is not null);
         }
 
         public UInt128 Key(State at, bool budgets = true)
@@ -1349,6 +1357,7 @@ internal sealed class ProtocolExplorer
             if (budgets) h.Add(Pack(at.Faults, at.Ops + (at.Retries << 4), at.Refusals, at.ClientEnds, at.Suspends, at.Worlds, at.Rejoins, at.Outages));
             h.Add(Pack(at.Ticked ? 1 : 0, at.Suspended ? 1 : 0, (at.Received ? 1 : 0) + (at.Due ? 2 : 0), (at.Gone ? 1 : 0) + (at.LinkDead ? 2 : 0) + (at.ServerClosed ? 4 : 0), at.SuspendLeft, at.Burst,
                 at.DownOut + 4 * at.UpOut, at.OutLeft));
+            h.Add((at.Stalled ? 1ul + (ulong)at.StallLeft : 0) | (budgets ? (ulong)at.Stalls << 8 : 0));
 
             // the server's binding
             var sstate = (ServerBindingState)v[Sv["_state"]]!;
@@ -1359,7 +1368,7 @@ internal sealed class ProtocolExplorer
             h.Add((uint)at.ServerAt | at.Tokens << 8);
             foreach (var (nonce, _) in Recent<(ulong Nonce, uint Epoch)>(v[Sv["_clientWorlds"]]!)) h.Add(nonce);
             if (sstate == ServerBindingState.Waiting) h.Add(Age((long)v[Sv["_readySince"]]!, ServerBinding.NegotiationTimeoutMs));
-            if (sstate == ServerBindingState.Bound && (at.Worlds > 0 || at.Rejoins > 0 || at.ClientAt > 0 || at.Gone))
+            if (sstate == ServerBindingState.Bound)
             {
                 h.Add(Age((long)v[Sv["_welcomeSentAt"]]!, ServerBinding.WelcomeResendIntervalMs));
                 h.Add((long?)v[Sv["_helloRebindAt"]] is { } rebound ? Age(rebound, ServerBinding.HelloRebindIntervalMs) : 99999);
@@ -1376,6 +1385,7 @@ internal sealed class ProtocolExplorer
             }
             else h.Add(7);
             h.Add(served is { } sa ? L(sa.Lease, ls) | sa.Revision << 8 | sa.Owner << 32 : 0);
+            if (served is not null && Sv["_activeMissed"] is >= 0 and var missed && v[missed] is long since) h.Add(Age(since, ServerBinding.CleanupGraceMs));
             if (_b.DurationMs != 0 && served is { } timed)
                 h.Add(Age((long)v[Sv["_activeSince"]]!, 99999) | Age((long)v[Sv["_activeHeard"]]!, 99999) << 20 | (ulong)(uint)v[Sv["_activeRemaining"]]! << 40);
             var excluded = (HashSet<ulong>)v[Sv["_excluded"]]!;
