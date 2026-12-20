@@ -468,13 +468,13 @@
         {
           "what": "see ui.ammo.list",
           "literals": [
-            "native/core/abi/services/kiln_ui_ammo.h:14 KUA_CAPACITY 64 (Kiln's own bound)"
+            "native/core/abi/services/kiln_ui_ammo.h:15 KUA_CAPACITY 64 (Kiln's own bound)"
           ],
-          "at": "native/core/abi/services/kiln_ui_ammo.h:12"
+          "at": "native/core/abi/services/kiln_ui_ammo.h:13"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_ammo.h:12"
+        "native/core/abi/services/kiln_ui_ammo.h:13"
       ],
       "confidence": "guess",
       "note": "the ammo list (ui.ammo.list / ui.ammo.pick)"
@@ -1153,11 +1153,11 @@
       "writes": [
         {
           "what": "the ammo list's selection and reveal driven by Kiln",
-          "at": "native/services/tools/ammo_runtime.inl:481-491"
+          "at": "native/services/tools/ammo_runtime.inl:539-549"
         }
       ],
       "evidence": [
-        "native/services/tools/ammo_runtime.inl:481-491",
+        "native/services/tools/ammo_runtime.inl:539-549",
         "sigdb/symbols/client.d/tools-presentation.json:553-570"
       ],
       "confidence": "guess",
@@ -1178,11 +1178,11 @@
       "writes": [
         {
           "what": "the ammo list's selection and reveal driven by Kiln",
-          "at": "native/services/tools/ammo_runtime.inl:481-491"
+          "at": "native/services/tools/ammo_runtime.inl:539-549"
         }
       ],
       "evidence": [
-        "native/services/tools/ammo_runtime.inl:481-491",
+        "native/services/tools/ammo_runtime.inl:539-549",
         "sigdb/symbols/client.d/tools-presentation.json:553-570"
       ],
       "confidence": "guess",
@@ -1203,11 +1203,11 @@
       "writes": [
         {
           "what": "the ammo list's selection and reveal driven by Kiln",
-          "at": "native/services/tools/ammo_runtime.inl:481-491"
+          "at": "native/services/tools/ammo_runtime.inl:539-549"
         }
       ],
       "evidence": [
-        "native/services/tools/ammo_runtime.inl:481-491",
+        "native/services/tools/ammo_runtime.inl:539-549",
         "sigdb/symbols/client.d/tools-presentation.json:553-570"
       ],
       "confidence": "guess",
