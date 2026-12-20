@@ -248,7 +248,11 @@ public sealed class CarriedItemsTests
             if (restart) _ledger = CarriedLedger.Read(_ledger.Write());
             var d = _ledger.Decide(copy, Hero, W1);
             if (d.Takes) _ledger.Take(Last = copy!);
-            else if (copy is not null && _ledger.Had(copy.Id)) _ledger.Began(copy.Id);
+            else
+            {
+                if (copy is not null && _ledger.Had(copy.Id)) _ledger.Began(copy.Id);
+                if (_ledger.LastId is { } last) _ledger.Began(last);
+            }
             for (var i = 0; i < saves; i++)
             {
                 Last = _ledger.Next(Hero, world, 1, W1, [E(CarriedPlace.Main, 1, $"{++_saves}")]);

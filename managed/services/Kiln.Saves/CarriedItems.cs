@@ -495,8 +495,8 @@ internal sealed class CarriedLedger
         Front(_made, s.Id, MaxMade);
     }
 
-    /// <summary>A visit began with a snapshot this world <see cref="Had"/>: the character may have been where that one is the
-    /// last now, so the next snapshots name it.</summary>
+    /// <summary>A visit began with a snapshot this world <see cref="Had"/>, or with the values of its last: the character may
+    /// have been where that one is the last now, so the next snapshots name it.</summary>
     public void Began(string id) => Front(_began, id, MaxBegan);
 
     private static void Front(List<string> ids, string id, int most)

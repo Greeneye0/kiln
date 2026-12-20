@@ -599,12 +599,14 @@ recover against the server's own items without marking the personal ledger.
   if it exceeds a limit, is damaged or unsorted, or belongs to another character. It preserves unknown schemas.
 - **The ids it descends from** let a world recognise its own last snapshot behind a newer one. Kiln names up to 256,
   the most important first: the 160 that came with the copy this world took last (each move to another world puts one in
-  front), then the last 64 of this world's own snapshots that a visit began with, then its latest 32 saves. Playing on
+  front), then the last 64 of this world's own snapshots that a visit began with (the copy that came, and this world's
+  last when that is another one), then its latest 32 saves. Playing on
   one world, however long or often, never pushes out the worlds before it. Kiln reads up to 4096 and carries the first
   ones on, so a later version can name more. What a full history no longer names is never taken for a descendant: the
   copy is kept as an offer instead. That can happen on a world left more than about 160 moves between worlds ago, on one
-  that only took a copy and changed nothing more than 64 visits and moves ago, and on one restored from a backup more
-  than 32 changed saves old (fewer once the character has a long history and moved to another world since).
+  that only took a copy and changed nothing more than 64 visits and moves ago (32 when every visit's last update was
+  lost), and on one restored from a backup more than 32 changed saves old (fewer once the character has a long history
+  and moved to another world since).
 - **The visit rules.** No snapshot is never an empty snapshot. The same snapshot is nothing to do (the live values
   stay: they can be newer). A first visit takes one made with the inventory the join read. A world takes a newer
   snapshot only when it descends from the last one it took or made (A to B and back, or A to B to C and back). An
@@ -699,9 +701,10 @@ world changed after the character's last snapshot) is kept here, and the player'
 - **First on disk.** While a kept offer is not yet in a generation on disk, nothing replaces the player's copy; a later
   arrival never resolves an older offer: only its claim or discard does. A value this world changed after the
   character's last snapshot while the character was away (a paid change settled or recovered then) marks the record, and
-  so does a save that wrote newer values and could make no snapshot of them (carried pairs refused or off on this build, a
-  value that cannot be written, values over the message limit). The player's next copy is kept, not taken over them, until
-  this world's next snapshot of the character. Without a change nothing is marked.
+  so does every save that wrote newer values and made no snapshot of them, whatever the reason (carried pairs refused or
+  off on this build, no capture of the character, a value that cannot be written, values over the message limit, a kept
+  offer whose records are damaged). The player's next copy is kept, not taken over them, until this world's next snapshot
+  of the character. Without a change nothing is marked.
 - **Claim.** A kept value goes only onto an item of the record's type in that character's inventory, under the rules
   of its visit: imports on, not a server-held character, a visit decided and not refused by the progress decision, the
   key still declared Carried by a loaded mod and allowed on that item, and `CarriedItemsImportingEvent` not

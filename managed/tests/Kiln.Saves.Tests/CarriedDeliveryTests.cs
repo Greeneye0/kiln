@@ -3337,6 +3337,32 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Equal(last, Travels(_h.World.At(onA, 3)));
     }
 
+    // C has A's last snapshot as its own last. The next visit to A does not bring that copy (the player's file is gone, or it
+    // is another world's and is not taken), and A goes on from its last all the same: C still takes what comes from there.
+    [Theory]
+    [InlineData("gone")]
+    [InlineData("other")]
+    public void CarriedRoundEightAVisitWithoutTheLastCopyDoesNotForgetWhereItWent(string copy)
+    {
+        FirstVisit();
+        uint a = 1, b = 0, c = 0;
+        Save(Visit(_rootC, "world-c", null, CarriedVerdict.Accept), ++c);
+        if (copy == "other")
+        {
+            Stay(Visit(_rootB, "world-b", null, CarriedVerdict.Accept), ref b, 20, 1);
+            _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword)), (6, Rec.Of(Rec.Bow))];  // played where no Kiln is
+        }
+        else
+        {
+            CarriedCompanion.ResetForTests();
+            File.Delete(CarriedCompanion.PathOf(Hero.Id));
+            File.Delete(CarriedCompanion.PathOf(Hero.Id) + ".prev");
+        }
+        var last = Stay(Visit(_h.Root, "world-a", a, copy == "other" ? CarriedVerdict.Parked : CarriedVerdict.Missing), ref a, 100, 40);
+        var onC = Visit(_rootC, "world-c", c, CarriedVerdict.Accept);
+        Assert.Equal(last, Travels(_h.World.At(onC, 3)));
+    }
+
     // A world restored from a backup a few minutes old takes the copy it sent since, as before.
     [Fact]
     public void CarriedRoundSevenAWorldRestoredFromABackupTakesItsOwnLaterCopy()
@@ -3351,7 +3377,7 @@ public sealed class CarriedDeliveryTests : IDisposable
     // ------------------------------------------------------- values past this world's last snapshot (review 8) ----
 
     /// <summary>A visit on A whose saves all make no snapshot: kiln.items refuses the captures' pairs, or gave none for the
-    /// join, or a value cannot be written, or kiln.items gives no pairs at all.</summary>
+    /// join, or a value cannot be written, or kiln.items gives no pairs at all, from the start or from now on.</summary>
     private void AVisitWithoutSnapshots(string how, int? count, ref uint revision)
     {
         if (how == "join") _fake.CarriedRefuse = 8;
@@ -3367,6 +3393,7 @@ public sealed class CarriedDeliveryTests : IDisposable
         if (how == "value") _h.Get(sword, _h.Declare<Kills>("other", CarriedOptions)).Tag = new string('x', InstanceStore.MaxValueBytes);
         var last = RecordHere().Ledger.LastId;
         if (how == "captures") _fake.CarriedRefuse = 1;
+        if (how == "later") _fake.CarriedOn = false;
         for (var i = 0; i < 2; i++) Save(a, ++revision);
         Assert.Equal(last, RecordHere().Ledger.LastId);
         _fake.CarriedRefuse = null;
@@ -3383,6 +3410,8 @@ public sealed class CarriedDeliveryTests : IDisposable
     [InlineData("value", 8)]
     [InlineData("off", 8)]
     [InlineData("off", -1)]
+    [InlineData("later", 8)]
+    [InlineData("later", -1)]
     public void CarriedRoundEightACopyIsNotTakenOverValuesNoSnapshotHolds(string how, int count)
     {
         FirstVisit();
@@ -3405,11 +3434,42 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Equal(count < 0 ? 0 : 1, RecordHere().Last!.Entries.Count);
     }
 
+    // A kept offer and its record disagree (the world's data lost one of them): the saves make no snapshot until an admin
+    // discards what is left. What the items got meanwhile stays, whatever copy comes next.
+    [Fact]
+    public void CarriedRoundEightSavesBesideADamagedOfferStillCount()
+    {
+        var (home, s1) = FirstVisit();
+        uint a = 1, b = 0;
+        var d = Dispute(s1, 100);
+        Assert.True(Store.Carried.Park(Hero, CarriedCodec.Encode(d), d.Entries, 1, "conflict", "test").Kept);
+        Save(home, ++a);
+        RecordHere().Parked.Clear();
+        Store.GetBundleRaw(CarriedStore.Scope(Hero), CarriedStore.Mod).Keys[CarriedStore.Key] = new WorldStore.Slot { Json = CarriedStore.Text(Hero, RecordHere()) };
+        SetTravels(_h.World.At(home, 3), 8);
+        Save(home, ++a);
+        Assert.Equal((s1.Id, s1.Id), (RecordHere().Last!.Id, Copy()!.Id));
+
+        Enter(_h.Root, "world-a", a);
+        Assert.False(Store.Carried.OffersIntact(Hero, RecordHere()));
+        Assert.True(TestMods.As(_h.Mod, () => InstanceData.Discard(Assert.Single(InstanceData.Parked(_travels), k => k.State == ParkedState.SetAside))));
+        Store.Stage(++a, SaveReason.Request, late: false);
+        Store.Commit(a, 1000 + a, SaveReason.Request);
+        Written();
+        Stay(Visit(_rootB, "world-b", null, CarriedVerdict.Accept), ref b, 20, 1);
+        home = Join(Enter(_h.Root, "world-a", a));
+        Step((home, new TestLink(home)));
+        Assert.Equal((CarriedVerdict.Parked, false), (CarriedSync.VisitOf(home)!.Verdict, CarriedSync.VisitOf(home)!.Participates));
+        Assert.Equal(8, Travels(_h.World.At(home, 3)));
+        Assert.Equal(20, Assert.Single(KeptHere()).Value!.Count);
+    }
+
     // Nothing changed in the saves that made no snapshot: the copy from elsewhere is taken as always.
     [Theory]
     [InlineData("captures")]
     [InlineData("join")]
     [InlineData("off")]
+    [InlineData("later")]
     public void CarriedRoundEightSavesWithoutASnapshotAndWithoutAChangeCostNothing(string how)
     {
         FirstVisit();

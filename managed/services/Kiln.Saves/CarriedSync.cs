@@ -345,7 +345,7 @@ internal static class CarriedSync
     {
         var store = SavesRuntime.Store;
         var settings = CharacterSettings.Load();
-        v.MaxCharacters = settings.MaxCharactersPerAccount;  // also for a visit that makes no snapshot (WithoutPairs)
+        v.MaxCharacters = settings.MaxCharactersPerAccount;  // also for a visit that makes no snapshot (DecidedVisits)
         if (ServerCharacters.Enabled)
         {
             v.ServerHeld = true;
@@ -739,6 +739,9 @@ internal static class CarriedSync
         v.Reason = reason;
         v.Participates = participates && !v.Older && !v.ServerHeld;
         v.TimedOut = timedOut;
+        // This world goes on from its own last snapshot, whatever the player brought. Another world may have taken that one.
+        if (verdict != CarriedVerdict.Accept && !v.ServerHeld && SavesRuntime.Store.Carried.RecordOf(v.Key).Ledger is { LastId: { } last } ledger)
+            ledger.Began(last);
         if (verdict is CarriedVerdict.Parked or CarriedVerdict.Stale) Parked++;
         if (verdict == CarriedVerdict.Refused) Refused++;
         var level = verdict is CarriedVerdict.Accept or CarriedVerdict.Same or CarriedVerdict.Missing ? LogLevel.Info : LogLevel.Warn;
@@ -983,9 +986,8 @@ internal static class CarriedSync
         return null;
     }
 
-    /// <summary>The decided visits no save makes a snapshot of: their join gave no carried pairs (kiln.items gives none at all
-    /// on this build, or refused this join's).</summary>
-    internal static IEnumerable<Visit> WithoutPairs() => Visits.Values.Concat(Leaving).Where(v => v.Decided && v.Join is null && !v.ServerHeld &&
+    /// <summary>The decided visits whose items a save writes now, whether or not it can make a snapshot of them.</summary>
+    internal static IEnumerable<Visit> DecidedVisits() => Visits.Values.Concat(Leaving).Where(v => v.Decided && !v.ServerHeld &&
         CanFinishSave(v) && SavesRuntime.Store.Carried.HasRoomForCharacter(v.Key, v.MaxCharacters));
 
     // ---------------------------------------------------------------------------------------------- client side ----
