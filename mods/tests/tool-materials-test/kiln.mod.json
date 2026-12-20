@@ -1,0 +1,10 @@
+{
+  "id": "tool-materials-test",
+  "name": "building tools: per-player material observations against ground truth",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "ToolMaterialsTest.dll",
+  "side": "server",
+  "clients": "mod",
+  "description": "Lab servers only: one building-tool family with a one-item pool (Build_TerrainMaterial_T1_Rubble) and the command `tm` the lab script tools/labbot/verify_tool_materials.py runs as two lab bots: `tm setup` (a base where the bot stands, two Magic chests and an ordinary chest in it with known counts), `tm chest K N` (N more rubble, or fewer when negative, in Magic chest 1|2 or the ordinary chest 0), `tm snap [entity]` (ToolMaterials.TrySnapshot with the ground truth read apart, one JSON line), `tm tool brush|item` (a non-tool as the tool), `tm state` and `tm cleanup`. Reads only, apart from the setup's props and items."
+}

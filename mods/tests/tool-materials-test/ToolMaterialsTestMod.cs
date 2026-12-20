@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: MIT
+// Lab servers only: ToolMaterials.TrySnapshot (kiln.tools material_snapshot) against ground truth, run by the lab script
+// tools/labbot/verify_tool_materials.py with two lab bot players. One building-tool family whose pool holds one item,
+// Build_TerrainMaterial_T1_Rubble (cell 8, 16 voxels an item: the entry tools-test uses), and the command `tm`:
+//   tm setup          as a bot: a base where the bot stands (the base already there, else a transient Flame Altar), two
+//                     Magic chests and one ordinary chest placed in it, rubble and stone given to each; runs async, so
+//                     the script polls `tm state` for the entities, the spots inside and outside the base and the baseline
+//   tm chest K N      N more rubble (fewer when N < 0) in Magic chest K = 1|2, or in the ordinary chest K = 0 (async)
+//   tm snap [entity]  the snapshot of the running bot (or of that entity) and the ground truth read apart from it: the
+//                     player's inventories (Items.Read), the base at the player (Bases.At), the base's list
+//                     (Bases.Storage) and each container's count, the ordinary chest, the user group's bit and the live
+//                     BasicPlayerInfos byte (Players.Diagnostics.RawSlot)
+//   tm tool brush|item  TrySnapshot with the family's brush, or with the pool item itself, as the tool (never a tool)
+//   tm state | tm cleanup
+// Every reply is one line "tm {json}" (also logged as "tool-materials-test: ..."), so the script compares numbers.
+// Only a live lab bot on a lab server (LabBots) may run `tm`: anyone else gets "tm refused" and nothing is placed or given.
+// A lab-only mod: tools/deploy-server.sh must keep it off every server whose policy is not "any" (lab_only_mods).
+// Observation only: the snapshot never pays or edits anything. Stone (Build_TerrainMaterial_T1_Stone) is not in the pool:
+// it is the control that must never appear in a row.
+using System.Globalization;
+using System.Text.Json;
+using Kiln;
+
+namespace ToolMaterialsTest;
+
+public sealed class ToolMaterialsTestMod : Mod
+{
+    private const string Id = "tool-materials-test";
+    private const string PoolKey = "tm-pool", BrushKey = "tm-brush", ToolKey = "tm-tool";
+    private const string Rubble = "Build_TerrainMaterial_T1_Rubble", Stone = "Build_TerrainMaterial_T1_Stone";
+    private const string MagicChest = "Prop_Decoration_T1_Storage_24_Magic", PlainChest = "Prop_Decoration_T1_Storage_24";
+    private static readonly BuildOptions InBases = new() { Flags = BuildFlags.InBases };
+    private static readonly BuildOptions Altars = new() { Flags = BuildFlags.InBases | BuildFlags.AllowAltars };
+    // What setup gives: Magic chest 1, Magic chest 2, the ordinary chest (rubble, stone).
+    private static readonly (int Rubble, int Stone)[] Fill = [(20, 5), (3, 0), (999, 999)];
+
+    private BlockHandle? _tool, _brush;
+    private readonly Dictionary<string, object?> _state = new() { ["setup"] = "not run" };
+    private readonly List<EntityId> _placed = new();
+    private EntityId _altar = EntityId.None, _magic1 = EntityId.None, _magic2 = EntityId.None, _plain = EntityId.None;
+
+    private void L(string m) => Context.Log.Info($"{Id}: {m}");
+    private static string Json(object o) => JsonSerializer.Serialize(o);
+
+    public override void OnLoad()
+    {
+        Commands.Register("tm", OnCommand, usage: "setup | chest 0|1|2 N | snap [entity] | tool brush|item | state | cleanup",
+            description: "tool-materials-test (lab bots only)");
+        Blocks.Define(PoolKey, new ToolMaterialPoolBlock
+        {
+            Name = "Lab rubble",
+            Entries = new[] { new ToolMaterialPoolEntry(Rubble, 8, 16) },
+        });
+        _brush = Blocks.Define(BrushKey, new TerrainBrushBlock { Name = "Lab brush", Radius = 1.5 });
+        _tool = Blocks.Define(ToolKey, new BuildingToolBlock
+        {
+            Name = "Lab material tool",
+            MaterialPool = PoolKey,
+            Brushes = new PartRef<TerrainBrushBlock>[] { BrushKey },
+            Primary = new TerrainToolAction { Mode = TerrainToolMode.Remove, RemoveMaterials = [8], TerrainOnly = true },
+            Secondary = new TerrainToolAction { Mode = TerrainToolMode.Add },
+        });
+        L($"defined: tool {_tool} item {_tool.Id}, brush item {_brush.Id}");
+    }
+
+    private ItemId ToolItem => new(_tool?.Id ?? 0);
+    private static ItemId Item(string name) => Items.Lookup(name)?.Id ?? default;
+    private static int Count(EntityId e, ItemId item) => e.IsNone ? 0 : Items.Read(e)?.Count(item) ?? -1;
+
+    // A live lab bot's own command on a lab server, and nothing else (the props and items setup makes are a lab's).
+    private static string? Refusal(CommandContext ctx)
+    {
+        if (!ctx.Source.IsPlayer) return "a lab bot types it (no player source)";
+        try
+        {
+            if (!LabBots.Status().Available) return "not a lab server with bots";
+            var bot = ctx.Source.Player;
+            return LabBots.All().Any(b => !b.Ended && b.InGame && b.Entity == bot) ? null : "only a live lab bot runs tm";
+        }
+        catch (KilnUnavailableException e)
+        {
+            return e.Message;
+        }
+    }
+
+    private void OnCommand(CommandContext ctx)
+    {
+        var what = ctx.Count > 0 ? ctx.Args[0] : "state";
+        if (Refusal(ctx) is { } no)
+        {
+            L($"refused {what}: {no}");
+            ctx.Reply("tm refused: " + no);
+            return;
+        }
+        string reply;
+        try
+        {
+            reply = what switch
+            {
+                "setup" when ctx.Source.IsPlayer => Start("setup", () => Setup(ctx.Source.Player)),
+                "chest" when ctx.Count >= 3 => Start("chest", () => Chest(int.Parse(ctx.Args[1], CultureInfo.InvariantCulture),
+                    int.Parse(ctx.Args[2], CultureInfo.InvariantCulture))),
+                "snap" => Snap(ctx.Count >= 2 ? new EntityId(uint.Parse(ctx.Args[1], CultureInfo.InvariantCulture))
+                    : ctx.Source.IsPlayer ? ctx.Source.Player : EntityId.None),
+                "tool" when ctx.Count >= 2 && ctx.Source.IsPlayer => NotATool(ctx.Source.Player, ctx.Args[1]),
+                "state" => Json(_state),
+                "cleanup" => Cleanup(),
+                _ => Json(new { error = "tm setup | chest 0|1|2 N | snap [entity] | tool brush|item | state | cleanup" }),
+            };
+        }
+        catch (Exception e)
+        {
+            reply = Json(new { error = $"{e.GetType().Name}: {e.Message}" });
+            L($"{what} failed: {e}");
+        }
+        L($"{string.Join(' ', ctx.Args)} -> {reply}");
+        ctx.Reply("tm " + reply);
+    }
+
+    // An async step: the reply says it started; `tm state` has its result under its name once it ends.
+    private string Start(string name, Func<Task<object>> run)
+    {
+        _state[name] = "running";
+        _ = RunStep(name, run); // started on the tick thread; its awaits continue there (Kiln's scheduler)
+        return Json(new { started = name });
+    }
+
+    private async Task RunStep(string name, Func<Task<object>> run)
+    {
+        try { _state[name] = await run(); }
+        catch (Exception e) { _state[name] = new { error = $"{e.GetType().Name}: {e.Message}" }; L($"{name} failed: {e}"); }
+        L($"{name}: {Json(_state[name]!)}");
+    }
+
+    private static object Pos(WorldPosition p) => new[] { p.X, p.Y, p.Z };
+
+    private async Task<object> Setup(EntityId bot)
+    {
+        var at = World.Position(bot) ?? throw new InvalidOperationException("the bot has no position");
+        var home = Bases.At(at);
+        if (home is null)
+        {
+            // A lab save may have no base where the bot stands: a transient Flame Altar makes one (gone at the restart).
+            _altar = await Spawn.Entity("Home_Base_FlameAltar", at with { X = at.X + 4 }, 0, new SpawnOptions { Flags = SpawnFlags.Transient });
+            for (var i = 0; i < 30 * 60 && (home = Bases.At(at)) is null; i++) await Context.Scheduler.NextTick();
+            if (home is null) throw new InvalidOperationException($"no base at {at} after spawning a Flame Altar {_altar}");
+        }
+        var rubble = Item(Rubble);
+        var stone = Item(Stone);
+        if (rubble == default || stone == default) throw new InvalidOperationException("rubble or stone is not in the item catalog");
+        // What the base's storage held before (the save's own Magic chests count too: they are the base's).
+        var before = Bases.Storage(home.Id).Sum(c => Count(c, rubble));
+        _magic1 = Place(MagicChest, at with { X = at.X + 2, Z = at.Z + 2 });
+        _magic2 = Place(MagicChest, at with { X = at.X + 2, Z = at.Z - 2 });
+        _plain = Place(PlainChest, at with { X = at.X - 2, Z = at.Z + 2 });
+        for (var i = 0; i < 120; i++) await Context.Scheduler.NextTick();  // list A follows a placement a few steps later
+        var storage = Bases.Storage(home.Id);
+        if (!storage.Contains(_magic1) || !storage.Contains(_magic2) || storage.Contains(_plain))
+            throw new InvalidOperationException($"list A of base {home.Id} does not hold exactly the placed Magic chests: {string.Join(",", storage)}");
+        var chests = new[] { _magic1, _magic2, _plain };
+        for (var k = 0; k < chests.Length; k++)
+        {
+            foreach (var (item, n) in new[] { (rubble, Fill[k].Rubble), (stone, Fill[k].Stone) })
+                if (n > 0 && await Items.Give(chests[k], item, n) is { Status: not ItemsStatus.Done } r)
+                    throw new InvalidOperationException($"give {n} x {item} to {chests[k]}: {r.Status} {r.Message}");
+        }
+        // A spot outside every base: east of the bot, far enough that no base covers it.
+        WorldPosition? outside = null;
+        foreach (var d in new[] { 300.0, 600.0, 1200.0 })
+            if (Bases.At(at with { X = at.X + d }) is null) { outside = at with { X = at.X + d }; break; }
+        return new
+        {
+            base_id = home.Id.ToString(), base_index = home.Index, altar = _altar.Value,
+            magic1 = _magic1.Value, magic2 = _magic2.Value, plain = _plain.Value,
+            inside = Pos(at), outside = outside is { } o ? Pos(o) : null,
+            rubble = rubble.Value, stone = stone.Value, tool = ToolItem.Value, brush = _brush?.Id ?? 0,
+            base_rubble_before = before, base_rubble_after = Bases.Storage(home.Id).Sum(c => Count(c, rubble)),
+            fill = Fill.Select(f => new[] { f.Rubble, f.Stone }).ToArray(),
+        };
+    }
+
+    private EntityId Place(string template, WorldPosition at)
+    {
+        var e = Build.PlaceProp(template, at, null, 0, InBases);
+        if (e.IsNone) throw new InvalidOperationException($"PlaceProp {template} at {at} placed nothing");
+        _placed.Add(e);
+        return e;
+    }
+
+    private async Task<object> Chest(int which, int n)
+    {
+        var chest = which switch { 1 => _magic1, 2 => _magic2, 0 => _plain, _ => EntityId.None };
+        if (chest.IsNone) throw new InvalidOperationException("run tm setup first (or a chest 0|1|2)");
+        var rubble = Item(Rubble);
+        var r = n >= 0 ? await Items.Give(chest, rubble, n) : await Items.Take(chest, rubble, -n);
+        return new { chest = chest.Value, delta = n, status = r.Status.ToString(), done = r.Done, now = Count(chest, rubble) };
+    }
+
+    private string Snap(EntityId actor)
+    {
+        if (actor.IsNone) return Json(new { error = "no actor" });
+        var rubble = Item(Rubble);
+        var stone = Item(Stone);
+        var ok = ToolMaterials.TrySnapshot(actor, ToolItem, out var snap);
+        var cap = Capabilities.Get("tools.material_snapshot");
+        // Ground truth, read apart from kiln.tools' producer.
+        var player = Players.Find(actor);
+        object? access = null;
+        if (player is not null)
+        {
+            var raw = Players.Diagnostics.RawSlot(player.Slot);
+            access = new
+            {
+                group_bit = (player.Permissions & PlayerPermissions.AccessInventories) != 0,
+                live_bit = raw is { } s && s.InfoEntity == actor.Value && (s.InfoAdminByte & 0x02) != 0,
+                slot = player.Slot, in_game = player.InGame,
+            };
+        }
+        var pos = World.Position(actor);
+        var home = pos is { } p ? Bases.At(p) : null;
+        var storage = home is null ? Array.Empty<EntityId>() : Bases.Storage(home.Id).ToArray();
+        return Json(new
+        {
+            actor = actor.Value, tool = ToolItem.Value, ok,
+            session = snap?.Session, revision = snap?.Revision,
+            selected_item = snap?.SelectedItem?.Value, selected_material = snap?.SelectedMaterial,
+            rows = snap?.Entries.Select(r => new { item = r.Item.Value, cell = r.TerrainMaterial, rate = r.VoxelsPerItem, backpack = r.Backpack, chests = r.MagicChests }).ToArray(),
+            cap = new { state = cap.State.ToString(), reason = cap.Reason.ToString(), text = cap.ReasonText },
+            truth = new
+            {
+                backpack_rubble = Count(actor, rubble), backpack_stone = Count(actor, stone), access,
+                position = pos is { } q ? Pos(q) : null, base_id = home?.Id.ToString(), storage = storage.Select(c => c.Value).ToArray(),
+                storage_rubble = storage.Sum(c => Count(c, rubble)), storage_stone = storage.Sum(c => Count(c, stone)),
+                plain_rubble = Count(_plain, rubble), magic1_rubble = Count(_magic1, rubble), magic2_rubble = Count(_magic2, rubble),
+            },
+        });
+    }
+
+    private string NotATool(EntityId actor, string which)
+    {
+        var item = which == "brush" ? new ItemId(_brush?.Id ?? 0) : Item(Rubble);
+        var ok = ToolMaterials.TrySnapshot(actor, item, out var snap);
+        return Json(new { tool = item.Value, ok, rows = snap?.Entries.Count });
+    }
+
+    private string Cleanup()
+    {
+        var removed = 0;
+        foreach (var e in _placed.Append(_altar).Where(e => !e.IsNone))
+            try { if (World.Exists(e) && Build.RemoveProp(e, Altars)) removed++; } catch (Exception x) { L($"remove {e}: {x.Message}"); }
+        _placed.Clear();
+        _altar = _magic1 = _magic2 = _plain = EntityId.None;
+        _state["setup"] = "cleaned up";
+        return Json(new { removed });
+    }
+}
