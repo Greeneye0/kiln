@@ -189,6 +189,28 @@ def blocks_file(recipe_path, target):
     return Path(mod).joinpath(*spelled)
 
 
+def _keep_own_file(path, data):
+    """Before a cook Kiln runs replaces one of the mod's own files (all but assets/cooked): what the file holds goes into the folder
+    KILN_COOK_REPLACED names, under its SHA-256, and "<that SHA-256, or - for no file> <the SHA-256 of `data`> <the file's name>" into `writes`
+    there. When the cook fails, Kiln puts back what its tools replaced and leaves what the author saved meanwhile
+    (crates/kiln-manage/src/cook.rs `SetAside::undo`)."""
+    kept = os.environ.get("KILN_COOK_REPLACED")
+    if not kept or not (path.name in (MANIFEST[-1], "cook.json") or path.name.endswith(".materials.json")):
+        return
+    try:
+        try:
+            old = path.read_bytes()
+        except FileNotFoundError:
+            was = "-"
+        else:
+            was = hashlib.sha256(old).hexdigest()
+            Path(kept, was).write_bytes(old)
+        with open(Path(kept, "writes"), "ab") as f:
+            f.write(f"{was} {hashlib.sha256(data).hexdigest()} {path.name}\n".encode("utf-8", "replace"))
+    except OSError:
+        pass  # a full disk, say: the cook goes on, and after a failure Kiln leaves a file without a note as it is and names it
+
+
 def write(path, data):
     """Writes `data` to `path` (a path a check above returned) through a temporary file beside it that is renamed over it: a link that
     took an output's place after the check is replaced, never written through, and a cook stopped halfway leaves no cut file."""
@@ -207,6 +229,7 @@ def write(path, data):
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
+            _keep_own_file(path, data)
             os.replace(tmp, path)
         except BaseException:
             try:
