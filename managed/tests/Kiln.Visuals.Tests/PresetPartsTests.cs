@@ -1916,6 +1916,64 @@ public sealed class PresetPartsTests : IDisposable
         return editor;
     }
 
+    [Theory]
+    [InlineData("early", false)]
+    [InlineData("written", false)]
+    [InlineData("late", false)]
+    [InlineData("early", true)]
+    public void A_barber_retry_after_approval_respects_a_newer_server_preset(string timing, bool reopen)
+    {
+        RegisterRaces();
+        var original = Game(0).Look;
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            var pick = original.WithPreset(new(Tiefling)) with { NewProportions = !original.NewProportions };
+            CharacterEditor.SetDraft(pick);
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            // The game writes proportions before it checks knowledge. The seven
+            // remaining fields already match, so this can look like a full update.
+            Assert.Equal(game, FirstBarberStep(original, game));
+            if (timing == "early")
+            {
+                _host.Setups[P.Value] = Component(game);
+                AppearanceRuntime.Pump(1);
+            }
+            _host.RejectWrites = timing == "late";
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            AppearanceRuntime.Pump(1);
+            _host.RejectWrites = false;
+            if (timing == "late")
+            {
+                _host.Setups[P.Value] = Component(game);
+                AppearanceRuntime.Pump(1);
+            }
+            Assert.Equal(pick, Appearance.Of(P));
+            var newer = Game(1).Look.WithPart(BodyPartSlot.Feet, new(ModFeet));
+            Assert.True(Appearance.Set(P, newer));
+            Assert.Equal(newer, Appearance.Of(P));
+            if (reopen)
+            {
+                editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", Game(1).Look);
+                editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "", game);
+            }
+            else
+            {
+                _host.Setups[P.Value] = Component(FirstBarberStep(_host.GameLook(P.Value), game));
+                AppearanceRuntime.Pump(1);
+                Assert.Equal(newer, Appearance.Of(P));
+            }
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(reopen ? game : newer, Appearance.Of(P));
+            Assert.Equal(reopen ? 2 : 1, _changing.Count(e => e.Source == LookChangeSource.Barber));
+            if (reopen) Assert.False(_host.Store.ContainsKey(Key));
+            else SameParts(newer.Parts, _host.Store[Key]);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
     [Fact]
     public void A_late_preset_update_cannot_undo_a_new_selection_from_the_change_notice()
     {

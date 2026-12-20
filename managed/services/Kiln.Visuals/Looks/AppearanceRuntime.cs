@@ -463,9 +463,10 @@ internal static class AppearanceRuntime
     private sealed record DraftUpdate(long Opening, CharacterLook Game, CharacterLook? Accepted = null,
         CharacterLook? Pending = null, CharacterLook? Target = null)
     {
-        // When the server has written a different result, an echo of the
-        // original game selection still belongs to this decision.
-        internal DraftUpdate? Completed(CharacterLook applied) => applied == Game ? null : new(Opening, Game);
+        // A successful server write or a matching first step does not mean the
+        // game consumed Apply. Keep recognizing retries even if the result matched
+        // at the time. A later server selection must survive them too.
+        internal DraftUpdate Completed() => new(Opening, Game);
     }
 
     // ChangeCustomizationApply writes these four fields together before checking
@@ -658,7 +659,7 @@ internal static class AppearanceRuntime
                 {
                     seen.Correction = null;
                     if (seen.LateDraft is { Accepted: not null, Pending: null } draft)
-                        seen.LateDraft = draft.Completed(seen.Game);
+                        seen.LateDraft = draft.Completed();
                 }
             }
         }
@@ -1091,7 +1092,7 @@ internal static class AppearanceRuntime
         if (draft is { Preset: not 0 } && look.Preset.Value == draft.Preset && CharacterCatalog.IsGamePreset(accepted.Preset))
             game = accepted;
         var saved = Write(entity, key, bytes!, game, look, out var effective, incoming);
-        if (held is not null && mayRepeat && held.Game != submitted)
+        if (held is not null && mayRepeat)
             held.LateDraft = new(opening, submitted);
         if (held is not null && awaitingGame && held.LateDraft is null)
         {
@@ -1158,7 +1159,7 @@ internal static class AppearanceRuntime
                 // preset still needs the arriving base.
                 if (s.LateDraft is { Accepted: not null } priorDraft &&
                     (priorDraft.Pending is not null || previous != look.Preset))
-                    s.LateDraft = priorDraft.Completed(newGame);
+                    s.LateDraft = priorDraft.Completed();
                 s.Bytes = newBytes;
                 s.Game = newGame;
                 s.Overlay = overlay.IsEmpty ? null : overlay;
@@ -1604,7 +1605,7 @@ internal static class AppearanceRuntime
                 // the pending layer or raise its change notice a second time.
                 if (firstStep)
                     s.LateDraft = game == draft.Game || game == draft.Target
-                        ? draft.Completed(s.Game) : draft with { Pending = null };
+                        ? draft.Completed() : draft with { Pending = null };
                 // A Changed handler can itself select another preset. Finish
                 // updating this decision before handing control back to mods.
                 if (notice is { } n) Changed(p, LookChangeSource.Barber, n.Previous, n.Applied);
