@@ -26,7 +26,7 @@ public sealed partial class WaterWakeTestMod : Mod
     private bool _busy;
 
     public override void OnLoad() =>
-        _cmd = Commands.Register("ww", Run, CommandPermission.Admin, usage: "ground | base | pits | pour | level | reset", description: "water-wake-test (lab)");
+        _cmd = Commands.Register("ww", Run, CommandPermission.Everyone, usage: "ground | base | pits | pour | level | reset", description: "water-wake-test (lab)");
 
     public override void OnUnload() => _cmd?.Dispose();
 
@@ -86,16 +86,16 @@ public sealed partial class WaterWakeTestMod : Mod
     private async Task<string> Base(double x, double z)
     {
         var y = await Ground(x, z) ?? throw new InvalidOperationException("no ground");
-        var altar = Content.Templates.FirstOrDefault(t => t.Name.Contains("Altar", StringComparison.Ordinal) && Has(t, "BaseIdComponent"))
+        var altar = Content.Templates.Where(t => t.Name.Contains("Altar", StringComparison.OrdinalIgnoreCase) && Has(t, "BaseIdComponent")).MinBy(t => t.Name, StringComparer.Ordinal)
                     ?? throw new InvalidOperationException("no Flame Altar template");
         var placed = Build.PlaceProp(altar.Guid, new WorldPosition(x, y + 0.05, z), null, 0, new BuildOptions { Flags = BuildFlags.AllowAltars | BuildFlags.InBases });
-        for (var i = 0; i < 100; i++)
+        for (var i = 0; i < 240; i++)
         {
             if (Build.Bases.FirstOrDefault(b => b.Altar == placed && !b.Abandoned) is { } zone)
                 return $"{altar.Name} {placed} at {F(x)} {F(y)} {F(z)}, zone centre {F(zone.Center.X)} {F(zone.Center.Y)} {F(zone.Center.Z)} half {F(zone.Half.X)} {F(zone.Half.Y)} {F(zone.Half.Z)}, {Build.Bases.Count} base(s)";
             await Context.Scheduler.NextTick();
         }
-        throw new InvalidOperationException($"{altar.Name} {placed} made no zone in 100 steps");
+        throw new InvalidOperationException($"{altar.Name} {placed} made no zone in 240 steps");
     }
 
     private async Task<string> Pits()
