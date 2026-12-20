@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""A transparent material's own surface hook: built with kiln-vfxcook surface build, verified and linked by the cook into Kiln's surface
+module (cook/spvlink.cpp), then run on the CPU through spvsim at that module's test entry, one probe (a Grid record, world X/Z and its
+footprint) per call.
+
+    python3 tools/vfxcook/tests/test_surface.py -v
+
+Needs glslangValidator (skipped without it); spirv-val checks the linked modules when it is installed (KILN_REQUIRE_SPIRV_VAL=1 makes it
+required). What it shows: a hook module holds one stamped function and no resource; the cook links every material's hook once per distinct
+module into one switch over the start's tags; kiln_surface_dispatch draws only for the exact record the cook wrote (a changed word, the stock
+record or an unknown tag misses); each case gets its own tint and constants; and hostile hooks (endless loops, wild indices, NaN, huge
+values) end and give a blendable colour. What it can't show: the game's Grid shader calling the dispatch (kiln.ui's patch is not built), a
+GPU running it, or anything drawn in the game.
+"""
+import json
+import math
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+REPO = HERE.parents[2]
+sys.path.insert(0, str(REPO / "native" / "services" / "vfx" / "shaders" / "test"))
+
+from spvsim import Buffer, Sim, f2u, u2f  # noqa: E402
+from test_material import MatMod  # noqa: E402
+from test_vfxcook import cook, run  # noqa: E402
+
+HAVE_GLSLANG = shutil.which("glslangValidator") is not None
+HAVE_SPIRV_VAL = shutil.which("spirv-val") is not None
+ABI = 1  # KILN_SURFACE_ABI
+PROBE = 96  # bytes per probe of the test entry
+
+KIT = '#include "kiln_surface.hlsl"\n'
+MAIN = '#include "kiln_surface_main.hlsl"\n'
+# Lines every c0.x metres, c0.y wide, in the tint; nothing between them.
+STRIPES = KIT + "float4 stripes(KilnSurface s) { return float4(s.tint, kiln_grid(s, s.c0.x, s.c0.y)); }\n#define KILN_SURFACE stripes\n" + MAIN
+# The tint times c0.y at alpha c0.x.
+SOLID = KIT + "float4 solid(KilnSurface s) { return float4(s.tint * s.c0.y, s.c0.x); }\n#define KILN_SURFACE solid\n" + MAIN
+# c0.x picks what goes wrong: 1 a loop that never ends on its own, 2 NaN, 3 values out of range, else an index of c0.y into a 4-array.
+HOSTILE = KIT + """
+float4 hostile(KilnSurface s)
+{
+    if (s.c0.x == 1.0f) { float x = 0.0f; [loop] while (x > -1.0f) { x += 1.0f; } return float4(x, 0.0f, 0.0f, 1.0f); }
+    if (s.c0.x == 2.0f) return float4(1.0f, 1.0f, 1.0f, 1.0f) * asfloat(0x7fc00000u);
+    if (s.c0.x == 3.0f) return float4(-1.0f, 1e30f, 0.5f, 7.0f);
+    float a[4] = {1.0f, 2.0f, 3.0f, 4.0f};
+    int i = (int)s.c0.y;
+    return float4(s.tint, a[i] * 0.25f);
+}
+#define KILN_SURFACE hostile
+""" + MAIN
+
+
+def build(sources):
+    """{name: HLSL} -> {name: (bytes or None, report)}, through kiln-vfxcook surface build in a temp mod."""
+    with tempfile.TemporaryDirectory() as d:
+        src = Path(d) / "surfaces"
+        src.mkdir()
+        for name, text in sources.items():
+            (src / f"{name}.hlsl").write_text(text)
+        p = run("surface", "build", "--mod", d, ok=(0, 1))
+        got = {}
+        for r in json.loads(p.stdout):
+            name = Path(r["source"]).stem
+            spv = src / "build" / f"{name}.spv"
+            got[name] = (spv.read_bytes() if spv.exists() and r.get("ok") else None, r)
+        return got
+
+
+def check(path, kind="surface"):
+    p = run(kind, "check", path, ok=(0, 1))
+    return json.loads(p.stdout)[0]
+
+
+def without_stamp(code, replace=None):
+    """The module with its Kiln stamp dropped, or its text replaced."""
+    w = list(struct.unpack(f"<{len(code) // 4}I", code))
+    out, i = w[:5], 5
+    while i < len(w):
+        op, wc = w[i] & 0xFFFF, w[i] >> 16
+        text = struct.pack(f"<{wc - 1}I", *w[i + 1:i + wc]).split(b"\0")[0] if op == 4 else b""
+        if op == 4 and text.startswith(b"kiln-vfx-surface-"):
+            if replace is not None:
+                b = replace.encode() + b"\0"
+                b += b"\0" * (-len(b) % 4)
+                out += [(1 + len(b) // 4) << 16 | 4, *struct.unpack(f"<{len(b) // 4}I", b)]
+        else:
+            out += w[i:i + wc]
+        i += wc
+    return struct.pack(f"<{len(out)}I", *out)
+
+
+def floats(words):
+    return [u2f(x) for x in words]
+
+
+class Probe:
+    """The linked surface module at its test entry: dispatch(record, xz, footprint) -> (hit, colour)."""
+
+    def __init__(self, code):
+        self.sim = Sim(code)
+
+    def __call__(self, record, xz=(0.0, 0.0), footprint=(0.01, 0.01)):
+        buf = Buffer("kiln_surface_probes", PROBE)
+        for k, x in enumerate(record):
+            buf.put_u32(4 * k, x)
+        for k, x in enumerate((*xz, *footprint)):
+            buf.put_f32(40 + 4 * k, x)
+        self.sim.run({(0, 0): buf}, Buffer("pc", 16), 0)
+        return buf.u32(80) == 1, [buf.f32(64 + 4 * k) for k in range(4)]
+
+
+@unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")
+class Kit(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.built = build({"stripes": STRIPES, "solid": SOLID, "hostile": HOSTILE})
+
+    def test_a_hook_module_is_stamped_and_links(self):
+        for name in ("stripes", "solid", "hostile"):
+            code, r = self.built[name]
+            self.assertTrue(r["ok"], r)
+            self.assertIn(b"kiln-vfx-surface-%d" % ABI, code)
+            self.assertEqual(r["abi"], str(ABI))
+            self.assertGreater(r["linkedBytes"], len(code) // 4)
+            if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
+                self.assertEqual(r.get("validated"), "spirv-val passed", r)
+
+    def test_loops_and_indices_are_counted(self):
+        _, r = self.built["hostile"]
+        self.assertEqual(r["loops"], 1)
+        self.assertGreater(r["loopCap"], 0)
+        self.assertGreaterEqual(r["clampedIndices"], 1)
+        self.assertLessEqual(r["cost"] * r["loopCap"], r["budget"])
+
+    def test_the_guides_example_builds(self):
+        text = (REPO / "docs" / "kiln" / "modding" / "materials.md").read_text()
+        example = text.split("```hlsl\n", 1)[1].split("```", 1)[0]
+        code, r = build({"veil": example})["veil"]
+        self.assertTrue(r["ok"], r)
+
+    def test_refused(self):
+        bad = build({
+            "buffer": "RWByteAddressBuffer leak : register(u0);\n" + KIT +
+                      "float4 f(KilnSurface s) { leak.Store(0, 1u); return float4(s.tint, 1.0f); }\n#define KILN_SURFACE f\n" + MAIN,
+            "signature": "float4 kiln_surface_hook(float4 v) { return v; }\n"
+                         "[numthreads(32, 1, 1)] void cs_main() { float4 c = kiln_surface_hook(float4(0.0f, 0.0f, 0.0f, 0.0f)); }\n",
+            "nohook": "[numthreads(32, 1, 1)] void cs_main() { }\n",
+            "recursion": KIT + "float g(float x);\nfloat h(float x) { return x > 1.0f ? g(x - 1.0f) : x; }\nfloat g(float x) { return h(x); }\n"
+                         "float4 f(KilnSurface s) { return float4(s.tint, h(s.c0.x)); }\n#define KILN_SURFACE f\n" + MAIN,
+        })
+        self.assertFalse(bad["buffer"][1]["ok"])
+        self.assertIn("is outside what a hook module may use", bad["buffer"][1]["problem"])  # its buffer's runtime array type
+        self.assertIn("kiln_surface_hook() has another signature than Kiln's (built against another kiln_surface.hlsl?)", bad["signature"][1]["problem"])
+        self.assertIn("defines no kiln_surface_hook", bad["nohook"][1]["problem"])
+        self.assertFalse(bad["recursion"][1]["ok"])
+
+    def test_stamps_say_which_kit(self):
+        code, _ = self.built["solid"]
+        with tempfile.TemporaryDirectory() as d:
+            for name, data, want in (
+                    ("none.spv", without_stamp(code), "has no Kiln surface stamp: build it with kiln-vfxcook surface build"),
+                    ("old.spv", without_stamp(code, "kiln-vfx-surface-9"), f"was built for surface ABI 9, and this Kiln has surface ABI {ABI}"),
+                    ("particle.spv", without_stamp(code, "kiln-vfx-hooks-1"), "is a particle hook module")):
+                (Path(d) / name).write_bytes(data)
+                self.assertIn(want, check(Path(d) / name)["problem"])
+            (Path(d) / "surface.spv").write_bytes(code)
+            self.assertIn("is a transparent material's surface hook", check(Path(d) / "surface.spv", "shader")["problem"])
+
+
+@unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")
+class Cooked(unittest.TestCase):
+    """Three mods: a two stripes materials sharing one hook, b one solid, c a hook that fails its checks (the stock grid instead)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="kiln-surface-"))
+        built = build({"stripes": STRIPES, "solid": SOLID, "hostile": HOSTILE})
+        cls.hooks = {k: v[0] for k, v in built.items()}
+        t = lambda tint, shader, constants: {"kind": "transparent", "tint": tint, "shader": f"surfaces/build/{shader}.spv", "shaderConstants": constants}
+        mods = [
+            MatMod(cls.tmp, "a", {"warm": t("#ff8040", "stripes", [1.0, 0.1]), "cold": t("#2080ff", "stripes", [2.0, 0.2])},
+                   files={"surfaces/build/stripes.spv": cls.hooks["stripes"]}),
+            MatMod(cls.tmp, "b", {"pane": t("#80ff80", "solid", [0.25, 2.0])}, files={"surfaces/build/solid.spv": cls.hooks["solid"]}),
+            MatMod(cls.tmp, "c", {"old": t("#ffffff", "old", [])}, files={"surfaces/build/old.spv": without_stamp(cls.hooks["solid"])}),
+            MatMod(cls.tmp, "d", {f"h{k}": t("#ffffff", "hostile", [float(k), c]) for k, c in ((1, 0.0), (2, 0.0), (3, 0.0), (4, 1e9), (5, -5.0))},
+                   files={"surfaces/build/hostile.spv": cls.hooks["hostile"]}),
+        ]
+        cls.c = cook(*mods, tmp=cls.tmp)
+        cls.mats = {(m["mod"], m["name"]): m for m in cls.c.report["materials"]}
+        cls.code = (cls.c.out / "cooked" / "surface.spv").read_bytes()
+        cls.probe = Probe(cls.code)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def record(self, mod, name):
+        return list(self.mats[(mod, name)]["record"])
+
+    def tint(self, mod, name):
+        return [x / 0.5 for x in floats(self.record(mod, name)[2:5])]
+
+    def test_one_module_one_copy_per_hook(self):
+        s = self.c.report["surfaceModule"]
+        self.assertEqual(s["cases"], 8)
+        self.assertEqual(len(s["hooks"]), 3)  # stripes (two materials), solid, hostile (five)
+        self.assertEqual(s["file"], "cooked/surface.spv")
+        self.assertEqual(s["bytes"], len(self.code))
+        self.assertEqual([self.mats[k]["hook"] for k in (("a", "warm"), ("a", "cold"), ("b", "pane"), ("c", "old"))], [True, True, True, False])
+        # the hook that failed its checks: the material is still served and draws the stock grid in its tint
+        self.assertTrue(any("materials.old.shader: surfaces/build/old.spv: has no Kiln surface stamp" in w and "the game's grid in its tint" in w
+                            for w in self.c.report["warnings"]), self.c.report["warnings"])
+        self.assertEqual(self.mats[("c", "old")]["effect"], "Grid")
+        # Kiln's module, never the mod's bytes: nothing served names it
+        self.assertNotIn("surface", json.dumps(self.c.manifest))
+
+    @unittest.skipUnless(HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1", "needs spirv-val")
+    def test_the_linked_module_is_valid_spirv(self):
+        p = subprocess.run(["spirv-val", "--target-env", "vulkan1.2", "--scalar-block-layout", str(self.c.out / "cooked" / "surface.spv")],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def test_stripes_draw_lines_in_each_materials_tint_and_spacing(self):
+        for name, spacing in (("warm", 1.0), ("cold", 2.0)):
+            tint = self.tint("a", name)
+            hit, col = self.probe(self.record("a", name), xz=(spacing * 3, 0.37))
+            self.assertTrue(hit)
+            for got, want in zip(col, tint + [1.0]):
+                self.assertAlmostEqual(got, want, places=5)
+            hit, col = self.probe(self.record("a", name), xz=(spacing * 3 + spacing / 2, spacing / 2 + 0.01))
+            self.assertTrue(hit)
+            self.assertEqual(col, [0.0, 0.0, 0.0, 0.0])
+        # cold's lines are 2 m apart: at x = 1 m warm draws a line and cold doesn't
+        self.assertEqual(self.probe(self.record("a", "warm"), xz=(1.0, 0.37))[1][3], 1.0)
+        self.assertEqual(self.probe(self.record("a", "cold"), xz=(1.0, 0.37))[1][3], 0.0)
+
+    def test_solid_is_premultiplied_once(self):
+        tint = self.tint("b", "pane")
+        hit, col = self.probe(self.record("b", "pane"))
+        self.assertTrue(hit)
+        for got, want in zip(col, [x * 2.0 * 0.25 for x in tint] + [0.25]):
+            self.assertAlmostEqual(got, want, places=5)
+
+    def test_only_the_exact_record_draws(self):
+        rec = self.record("b", "pane")
+        self.assertTrue(self.probe(rec)[0])
+        for k in range(10):
+            changed = list(rec)
+            changed[k] ^= 1 << 9  # a bit above the tag's: the record is no longer the cook's
+            self.assertEqual(self.probe(changed), (False, [0.0, 0.0, 0.0, 0.0]), k)
+        # the stock record (the building grid's sizes without a tag) and a tag no material has
+        stock = [f2u(0.5), f2u(0.9)] + rec[2:]
+        self.assertFalse(self.probe(stock)[0])
+        unknown = list(rec)
+        unknown[0] = (unknown[0] & ~0xFF) | 0xEE
+        unknown[1] = (unknown[1] & ~0xFF) | 0x77
+        self.assertFalse(self.probe(unknown)[0])
+        # one material's tag with another's colours: a miss, not the first one's hook
+        mixed = self.record("a", "warm")[:2] + rec[2:]
+        self.assertFalse(self.probe(mixed)[0])
+
+    def test_hostile_hooks_end_and_blend(self):
+        loop_cap = self.c.report["surfaceModule"]["hooks"][2]["loopCap"]
+        self.probe.sim.steps = 0
+        hit, col = self.probe(self.record("d", "h1"))
+        self.assertTrue(hit)
+        self.assertTrue(0 < col[0] <= loop_cap and col[3] == 1.0, col)
+        self.assertLess(self.probe.sim.steps, 20 * self.c.report["surfaceModule"]["hooks"][2]["cost"] * loop_cap + 10000)
+        self.assertEqual(self.probe(self.record("d", "h2")), (True, [0.0, 0.0, 0.0, 0.0]))  # NaN: nothing drawn
+        hit, col = self.probe(self.record("d", "h3"))  # (-1, 1e30, 0.5, 7): alpha 1, RGB 0..65504
+        self.assertEqual(col, [0.0, 65504.0, 0.5, 1.0])
+        for name in ("h4", "h5"):  # an index of 1e9 or -5 into a 4-array reads its last element
+            hit, col = self.probe(self.record("d", name))
+            self.assertEqual(col[3], 1.0, name)
+        for name in ("h1", "h2", "h3", "h4", "h5"):
+            self.assertTrue(all(math.isfinite(x) for x in self.probe(self.record("d", name))[1]))
+
+
+@unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")
+class ManyCases(unittest.TestCase):
+    def test_forty_materials_each_their_own_tint(self):
+        tmp = Path(tempfile.mkdtemp(prefix="kiln-surface-many-"))
+        try:
+            solid = build({"solid": SOLID})["solid"][0]
+            mods = [MatMod(tmp, f"m{i}", {f"x{j}": {"kind": "transparent", "tint": "#%02x%02x40" % (i * 50, j * 30), "shader": "s.spv",
+                                                     "shaderConstants": [0.5 + j * 0.05, 1.0]} for j in range(8)}, files={"s.spv": solid})
+                    for i in range(5)]
+            c = cook(*mods, tmp=tmp)
+            self.assertEqual(c.report["surfaceModule"]["cases"], 40)
+            self.assertEqual(len(c.report["surfaceModule"]["hooks"]), 1)
+            probe = Probe((c.out / "cooked" / "surface.spv").read_bytes())
+            for m in c.report["materials"]:
+                rec = m["record"]
+                tint = [x / 0.5 for x in floats(rec[2:5])]
+                alpha = 0.5 + int(m["name"][1:]) * 0.05
+                hit, col = probe(rec)
+                self.assertTrue(hit, m["name"])
+                for got, want in zip(col, [x * alpha for x in tint] + [alpha]):
+                    self.assertAlmostEqual(got, want, places=5)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,7 +20,12 @@
 //        writes the linked module as build/*.linked.spv, for inspection. 0 = all built and fine.
 //   kiln-vfxcook shader check FILE.spv ...   the load-time verify-and-link on built hook modules (JSON). 0 = all fine.
 //   kiln-vfxcook shader link FILE.spv --out LINKED.spv   writes the linked module the game would compile (for the harnesses)
-//   kiln-vfxcook shader kit --out DIR        writes the kit's headers, for an editor or another compiler
+//   kiln-vfxcook shader kit --out DIR        writes the kit's headers, for an editor or another compiler (the surface kit's too)
+//   kiln-vfxcook surface build --mod DIR [--glslang PATH]
+//        Compiles DIR/surfaces/*.hlsl against the surface kit into surface hooks DIR/surfaces/build/*.spv (glslangValidator -Od), stamps the
+//        surface ABI, verifies each and links it alone into Kiln's surface module as the cook would (spirv-val on the result when it is
+//        installed). A transparent material's "shader" names one: "surfaces/build/NAME.spv". 0 = all built and fine.
+//   kiln-vfxcook surface check FILE.spv ...  the cook's verify-and-link on built surface hooks (JSON). 0 = all fine.
 //   kiln-vfxcook material-roundtrip FILE
 //        FILE holds {u32 size, bytes} records of RenderMaterialResources: reads and rewrites each with the builder's own code. JSON; 0 = all byte-identical.
 #include <algorithm>
@@ -244,6 +249,10 @@ int cmd_cook(const Args& a, bool write) {
             entries.push_back(e);
             resources.push_back({{"what", s.what}, {"guid", g}, {"type", type_name(s.type)}, {"file", rel}, {"size", s.data.size()}});
             if (s.override) resources.back()["mod"] = s.mod;
+        }
+        if (!r.surface_module.empty()) {  // not served: the module the game's Grid shader is to take its dispatch from (for the harnesses)
+            spit(out / "cooked/surface.spv", r.surface_module.data(), r.surface_module.size());
+            report["surfaceModule"]["file"] = "cooked/surface.spv";
         }
         ojson manifest = ojson::object();
         manifest["format"] = 1;
@@ -503,6 +512,12 @@ const unsigned char kKitMath[] = {
 const unsigned char kKitParams[] = {
 #embed "../../../../native/services/vfx/shaders/kiln_vfx_params.h"
     , 0};
+const unsigned char kKitSurface[] = {
+#embed "../../../../native/services/vfx/shaders/kiln_surface.hlsl"
+    , 0};
+const unsigned char kKitSurfaceMain[] = {
+#embed "../../../../native/services/vfx/shaders/kiln_surface_main.hlsl"
+    , 0};
 // Sources written for the old whole-module kit include these two names: they now build a hook module unchanged.
 const char kKitParticleShim[] = "// The hook kit under its old name: see kiln_hooks.hlsl.\n#include \"kiln_hooks.hlsl\"\n";
 const char kKitMainShim[] = "// The hook kit under its old name: see kiln_hooks_main.hlsl.\n#include \"kiln_hooks_main.hlsl\"\n";
@@ -513,7 +528,8 @@ bool write_kit(const fs::path& dir) {
     const std::pair<const char*, const char*> files[] = {
         {"kiln_hooks.hlsl", reinterpret_cast<const char*>(kKitHooks)}, {"kiln_hooks_main.hlsl", reinterpret_cast<const char*>(kKitHooksMain)},
         {"kiln_math.hlsl", reinterpret_cast<const char*>(kKitMath)},   {"kiln_vfx_params.h", reinterpret_cast<const char*>(kKitParams)},
-        {"kiln_particle.hlsl", kKitParticleShim},                      {"kiln_particle_main.hlsl", kKitMainShim}};
+        {"kiln_particle.hlsl", kKitParticleShim},                      {"kiln_particle_main.hlsl", kKitMainShim},
+        {"kiln_surface.hlsl", reinterpret_cast<const char*>(kKitSurface)}, {"kiln_surface_main.hlsl", reinterpret_cast<const char*>(kKitSurfaceMain)}};
     for (const auto& [name, text] : files) spit(dir / name, text, std::strlen(text));
     return !ec;
 }
@@ -680,11 +696,108 @@ int cmd_shader(const Args& a) {
     return ok ? 0 : 1;
 }
 
+// One surface hook: the cook's verify, and the module it links into alone (JSON).
+ojson check_surface_one(const Bytes& code, Bytes* linked_out = nullptr) {
+    HookLinkInfo info;
+    Bytes linked;
+    const std::string bad = check_surface_hook(code.data(), code.size(), &info, &linked);
+    ojson o = ojson::object();
+    o["ok"] = bad.empty();
+    if (!bad.empty()) o["problem"] = bad;
+    o["bytes"] = code.size();
+    o["abi"] = info.abi;
+    o["instructions"] = info.instructions;
+    o["cost"] = info.cost;
+    o["budget"] = kHookBudget;
+    o["loops"] = info.loops;
+    o["loopCap"] = info.loop_cap;
+    o["clampedIndices"] = info.clamped;
+    if (bad.empty()) o["linkedBytes"] = linked.size();
+    if (linked_out) *linked_out = std::move(linked);
+    return o;
+}
+
+int cmd_surface(const Args& a) {
+    const std::string sub = a.rest.empty() ? "" : a.rest[0];
+    if (sub == "check") {
+        ojson all = ojson::array();
+        bool ok = a.rest.size() > 1;
+        for (size_t i = 1; i < a.rest.size(); ++i) {
+            Bytes code;
+            std::string why;
+            const bool read = read_mod_module(a.rest[i], &code, &why);
+            ojson o = check_surface_one(code);
+            if (!read) { o["ok"] = false; o["problem"] = why; }
+            o["file"] = a.rest[i];
+            ok = ok && o["ok"].get<bool>();
+            all.push_back(std::move(o));
+        }
+        std::cout << all.dump(1) << "\n";
+        return ok ? 0 : 1;
+    }
+    if (sub != "build" || a.mods.size() != 1) {
+        std::fprintf(stderr, "usage: kiln-vfxcook surface build --mod DIR [--glslang PATH] | surface check FILE.spv ...\n");
+        return 2;
+    }
+    const fs::path mod = a.mods[0], src = mod / "surfaces", outdir = src / "build";
+    std::vector<fs::path> sources;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(src, ec))
+        if (e.path().extension() == ".hlsl") sources.push_back(e.path());
+    std::sort(sources.begin(), sources.end());
+    if (sources.empty()) {
+        std::fprintf(stderr, "%s: no surfaces/*.hlsl\n", u8(mod).c_str());
+        return 1;
+    }
+    const fs::path kit = fs::temp_directory_path() / ("kiln-vfx-surface-kit-" + std::to_string(KILN_SURFACE_ABI));
+    write_kit(kit);
+    const std::string glslang = a.glslang.empty() ? "glslangValidator" : a.glslang;
+    ojson all = ojson::array();
+    bool ok = true;
+    fs::create_directories(outdir, ec);
+    for (const fs::path& s : sources) {
+        const fs::path spv = outdir / (s.stem().string() + ".spv");
+        // -Od keeps kiln_surface_hook apart (HLSL legalisation would inline it into the stub entry); the driver optimises the linked module.
+        const std::string cmd = quote(glslang) + " -V -D -Od -e cs_main -S comp --target-env vulkan1.2 -I" + quote(u8(kit)) + " -I" + quote(u8(src)) + " " +
+                                quote(u8(s)) + " -o " + quote(u8(spv));
+        ojson o = ojson::object();
+        o["source"] = u8(s);
+        o["file"] = u8(spv);
+        auto fail = [&](const std::string& why) {
+            o["ok"] = false;
+            o["problem"] = why;
+            ok = false;
+            all.push_back(std::move(o));
+        };
+        if (std::system((cmd + kNull).c_str()) != 0) {
+            std::system((cmd + " 1>&2").c_str());  // again, with its messages shown
+            fail("the compiler failed (" + glslang + "; install the Vulkan SDK or glslang, or pass --glslang): see its messages above");
+            continue;
+        }
+        Bytes code;
+        std::string why;
+        if (!read_mod_module(u8(spv), &code, &why)) { fail(why); continue; }
+        if (!stamp_surface_module(&code, &why)) { fail(why); continue; }
+        spit(spv, code.data(), code.size());
+        Bytes linked;
+        ojson c = check_surface_one(code, &linked);
+        for (auto it = c.begin(); it != c.end(); ++it) o[it.key()] = it.value();
+        if (o["ok"].get<bool>() && !validate(linked, outdir / (s.stem().string() + ".linked.tmp"), o)) {
+            o["ok"] = false;
+            o["problem"] = "the linked module fails spirv-val: send the source to Kiln, this is Kiln's bug or a construct the linker should refuse";
+        }
+        ok = ok && o["ok"].get<bool>();
+        all.push_back(std::move(o));
+    }
+    std::cout << all.dump(1) << "\n";
+    return ok ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: kiln-vfxcook cook|check|hash|modules|id|fingerprint|budget|material-roundtrip|shader ... (docs/kiln/services/vfx-cook.md)\n");
+        std::fprintf(stderr, "usage: kiln-vfxcook cook|check|hash|modules|id|fingerprint|budget|material-roundtrip|shader|surface ... (docs/kiln/services/vfx-cook.md)\n");
         return 2;
     }
     const std::string cmd = argv[1];
@@ -703,6 +816,7 @@ int main(int argc, char** argv) {
     if (cmd == "budget") return cmd_budget(a);
     if (cmd == "material-roundtrip") return cmd_material_roundtrip(a);
     if (cmd == "shader") return cmd_shader(a);
+    if (cmd == "surface") return cmd_surface(a);
     if (cmd == "id" && a.rest.size() == 3) {
         std::printf("%s\n", guid_text(block_id(a.rest[0], a.rest[1], a.rest[2])).c_str());
         return 0;

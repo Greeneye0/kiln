@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// A mod's own particle hooks (ShaderBlock, level D): reading the file and the hook ABI stamp that `kiln-vfxcook shader build` writes. The
-// safety of what is served comes from cook/spvlink.cpp (verify + link into Kiln's sprite), never from the stamp: a stamp only lets an old
-// build say "rebuild me" clearly. Guide: docs/kiln/modding/shaders.md. Evidence: docs/re/shaders.md.
+// A mod's own particle hooks (ShaderBlock, level D) and a transparent material's surface hook: reading the file and the ABI stamp that
+// `kiln-vfxcook shader build` or `surface build` writes. The safety of what is served comes from cook/spvlink.cpp (verify + link into
+// Kiln's sprite or surface module), never from the stamp: a stamp only lets an old build say "rebuild me" clearly. Guides:
+// docs/kiln/modding/shaders.md, materials.md. Evidence: docs/re/shaders.md.
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -48,7 +49,9 @@ std::string check_mod_module(const uint8_t* data, size_t size, ModModuleInfo* in
     return link_hook_module(data, size, linked, info);
 }
 
-bool stamp_module(Bytes* spv, std::string* why) {
+namespace {
+
+bool stamp_with(Bytes* spv, std::string* why, const std::string& marker) {
     if (spv->size() > kMaxModModuleBytes) {
         *why = "module exceeds the size limit";
         return false;
@@ -70,7 +73,8 @@ bool stamp_module(Bytes* spv, std::string* why) {
         }
         const bool stamp = op == kOpSourceExtension &&
                            (literal(reinterpret_cast<const uint8_t*>(words.data()), i + 1, wc - 1).rfind("kiln-vfx-hooks-", 0) == 0 ||
-                            literal(reinterpret_cast<const uint8_t*>(words.data()), i + 1, wc - 1).rfind("kiln-vfx-abi-", 0) == 0);
+                            literal(reinterpret_cast<const uint8_t*>(words.data()), i + 1, wc - 1).rfind("kiln-vfx-abi-", 0) == 0 ||
+                            literal(reinterpret_cast<const uint8_t*>(words.data()), i + 1, wc - 1).rfind("kiln-vfx-surface-", 0) == 0);
         if (head && !(op == kOpCapability || op == kOpExtension || op == kOpExtInstImport || op == kOpMemoryModel || op == kOpEntryPoint ||
                       op == kOpExecutionMode || op == kOpExecutionModeId)) {
             head = false;
@@ -80,7 +84,6 @@ bool stamp_module(Bytes* spv, std::string* why) {
         i += wc;
     }
     if (head) insert_at = kept.size();
-    const std::string marker = hook_abi_marker();
     std::vector<uint32_t> ins(1 + (marker.size() + 4) / 4, 0);
     std::memcpy(&ins[1], marker.data(), marker.size());
     ins[0] = static_cast<uint32_t>(ins.size()) << 16 | kOpSourceExtension;
@@ -93,5 +96,11 @@ bool stamp_module(Bytes* spv, std::string* why) {
     std::memcpy(spv->data(), kept.data(), spv->size());
     return true;
 }
+
+}  // namespace
+
+bool stamp_module(Bytes* spv, std::string* why) { return stamp_with(spv, why, hook_abi_marker()); }
+
+bool stamp_surface_module(Bytes* spv, std::string* why) { return stamp_with(spv, why, surface_abi_marker()); }
 
 }  // namespace kvb

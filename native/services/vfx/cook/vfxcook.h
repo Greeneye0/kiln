@@ -535,6 +535,37 @@ uint32_t grid_tag(const uint8_t* block, size_t n);
 // A transparent surface's RenderMaterialResource: effect Grid, no flags, keen::GridRfxRenderMaterial data, no textures.
 bool build_surface_material(const MaterialDef& d, const std::string& mod, uint32_t tag, BuiltMaterial* out, std::string* why);
 
+// ---- a transparent material's own hook (cook/spvlink.cpp "transparent surfaces", shaders/kiln_surface*.hlsl, docs/kiln/modding/materials.md)
+// A mod ships a *surface hook module*: SPIR-V of one function, kiln_surface_hook (kiln_surface.hlsl + kiln_surface_main.hlsl), stamped
+// "kiln-vfx-surface-<KILN_SURFACE_ABI>" by kiln-vfxcook surface build. The cook verifies it as it does a particle hook module and links
+// every material's hook into Kiln's own surface module (linkable_surface()): one switch over the start's tags, each case holding its
+// material's whole Grid record, tint and constants. That module's kiln_surface_dispatch is what goes into the game's Grid shader.
+constexpr size_t kMaxSurfaceModuleBytes = 16u << 20;  // the linked surface module: the driver compiles all of it when the game creates the Grid pass
+constexpr uint32_t kMaxSurfaceIdBound = 0x3fffff;     // SPIR-V's universal limit on the id bound (spec 2.17), which every consumer takes
+struct SurfaceCase {
+    uint32_t tag = 0;                            // grid_block's tag, 1..kGridMaxTag, one per case
+    uint32_t record[kGridWords] = {};            // the Grid record as the cook wrote it: the shader draws only for exactly these words
+    float tint[3] = {1, 1, 1};                   // linear
+    float constants[kSurfaceMaxConstants] = {};  // shaderConstants, 0 past the list
+    Bytes hook;                                  // the stamped surface hook module
+    std::string owner;                           // "<mod>: material <name>", for messages
+};
+struct SurfaceLinkInfo {
+    uint32_t cases = 0, hooks = 0;  // materials, and the distinct hook modules among them (each linked once)
+    std::vector<HookLinkInfo> per_hook;
+    size_t linked_size = 0;
+};
+// "kiln-vfx-surface-<KILN_SURFACE_ABI>": the OpSourceExtension kiln-vfxcook surface build writes into a surface hook module.
+std::string surface_abi_marker();
+// shaders/build/surface/kiln_surface_linkable.spv: Kiln's surface module with its link point and the two functions the cook writes.
+const ModuleInfo& linkable_surface();
+// Verifies an untrusted surface hook module and links it alone (one case, tag 1). "" = fine, and *linked holds that module.
+std::string check_surface_hook(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked = nullptr);
+// Kiln's surface module with every case: "" = fine (*linked is empty for no cases); else why not, naming the case's owner.
+std::string link_surface_module(const std::vector<SurfaceCase>& cases, Bytes* linked, SurfaceLinkInfo* info = nullptr);
+// Writes this surface ABI's stamp into a hook module (replacing any Kiln stamp).
+bool stamp_surface_module(Bytes* spv, std::string* why);
+
 // ---- what comes out ------------------------------------------------------------------------------------------------------------
 struct ServedBlob {
     ContentHash hash;
@@ -629,6 +660,7 @@ struct BuiltMaterialBlock {
     std::string shader;           // a transparent surface's hook, as the block names it
     std::vector<float> constants; // and the numbers it reads
     std::array<uint32_t, kGridWords> record{};  // a transparent surface's keen::GridRfxRenderMaterial words, as served
+    bool hook = false;            // a transparent surface whose hook is linked into CookResult.surface_module (else it draws the stock grid in its tint)
 };
 // What one material block was built from and into (kiln-vfx's boot build records it): its definition (the hash of its block's JSON,
 // as BuiltMaterialBlock.definition), every file it read with the hash of that file's bytes, and what the build gave that a report or the
@@ -728,6 +760,10 @@ struct CookResult {
     uint32_t materials_carried = 0;                      // maps from the texture cache by a carried MaterialRecord
     std::vector<std::string> carry_notes;                // why a material with a carried record was built in full
     uint64_t used_mesh_bytes = 0;
+    // Kiln's surface module with every transparent material whose hook passed (link_surface_module); empty: none. Not served as a blob: the
+    // game's Grid shader is to take its dispatch.
+    Bytes surface_module;
+    SurfaceLinkInfo surface;
     GameCounts game;
     Capacity capacity;
 };

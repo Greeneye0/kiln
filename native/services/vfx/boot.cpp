@@ -1311,6 +1311,10 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             KV_I("vfx: built %u Kiln material(s): materials %u+%u of %u, streamed textures %u+%u of %u", r.used_materials, g_game.materials, r.used_materials, cap.materials,
                  g_game.streamed_textures, r.used_streamed_textures, cap.streamed_textures);
             if (replacing) KV_I("vfx: %u material(s) of mods draw in place of the game's own (\"replaces\")", replacing);
+            if (!r.surface_module.empty())
+                KV_I("vfx: %u transparent material(s) of mods have their shaders verified and linked (%u distinct, %llu bytes); the game's grid pass "
+                     "doesn't run them in this build, so they draw its grid in their tints",
+                     r.surface.cases, r.surface.hooks, static_cast<unsigned long long>(r.surface_module.size()));
         }
         if (r.blocks.empty()) return;
         kvx::mp::start(api, self);  // learns the models the served blocks named, for the next start

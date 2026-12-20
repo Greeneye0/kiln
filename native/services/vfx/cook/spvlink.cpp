@@ -1281,37 +1281,57 @@ private:
 
 // ---- the link ------------------------------------------------------------------------------------------------------------------------
 
-const char* const kSlots[3] = {"kiln_hook_spawn(", "kiln_hook_update(", "kiln_hook_draw("};
-const char* const kSlotNames[3] = {"spawn", "update", "draw"};
+// A link point: a function of Kiln's module (by id, or found by its name) whose body becomes a call to the hook module's function of hook_name.
+struct Slot {
+    uint32_t stub = 0;
+    std::string stub_name, hook_name, label;
+};
+// What the messages call the two modules.
+struct LinkKind {
+    const char* wrapper;  // "sprite"
+    const char* none;     // the hook module defines none of the slots
+    const char* kit;      // the kit a hook is built against
+};
+const LinkKind kSpriteLink{"sprite",
+                           "defines none of kiln_hook_spawn, kiln_hook_update, kiln_hook_draw (define KILN_SPAWN, KILN_UPDATE or KILN_DRAW before including kiln_hooks_main.hlsl)",
+                           "kiln_hooks.hlsl"};
+const LinkKind kSurfaceLink{"surface module", "defines no kiln_surface_hook (define KILN_SURFACE before including kiln_surface_main.hlsl)", "kiln_surface.hlsl"};
+std::vector<Slot> sprite_slots() {
+    return {{0, "kiln_hook_spawn(", "kiln_hook_spawn(", "spawn"}, {0, "kiln_hook_update(", "kiln_hook_update(", "update"}, {0, "kiln_hook_draw(", "kiln_hook_draw(", "draw"}};
+}
 
 class Linker {
 public:
-    Linker(SpvModule& wrap, SpvModule& hook) : w_(wrap), h_(hook) {}
+    Linker(SpvModule& wrap, SpvModule& hook, std::vector<Slot> slots = sprite_slots(), const LinkKind& kind = kSpriteLink, size_t max_bytes = kMaxModModuleBytes)
+        : w_(wrap), h_(hook), slots_(std::move(slots)), kind_(kind), max_bytes_(max_bytes) {}
 
     std::string run(Bytes* out, HookLinkInfo* info) {
         next_ = w_.bound;
         std::string why;
+        const size_t n_slots = slots_.size();
         // the wrapper's link points
-        uint32_t stub[3] = {0, 0, 0};
+        std::vector<uint32_t> stub(n_slots, 0);
+        for (size_t s = 0; s < n_slots; ++s) stub[s] = slots_[s].stub;
         for (const Function& f : w_.funcs) {
             const auto it = w_.names.find(f.id);
             if (it == w_.names.end()) continue;
-            for (int s = 0; s < 3; ++s)
-                if (it->second.rfind(kSlots[s], 0) == 0) stub[s] = f.id;
+            for (size_t s = 0; s < n_slots; ++s)
+                if (!slots_[s].stub && it->second.rfind(slots_[s].stub_name, 0) == 0) stub[s] = f.id;
         }
-        if (!stub[0] || !stub[1] || !stub[2]) return "Kiln's linkable sprite has no link points (a broken build of Kiln)";
+        for (size_t s = 0; s < n_slots; ++s)
+            if (!stub[s] || !w_.func_index.count(stub[s])) return std::string("Kiln's linkable ") + kind_.wrapper + " has no link points (a broken build of Kiln)";
         // the hook module's entries, by name: anything verified is pure, so a name is only a lookup
-        uint32_t hook[3] = {0, 0, 0};
+        std::vector<uint32_t> hook(n_slots, 0);
         for (const Function& f : h_.funcs) {
             const auto it = h_.names.find(f.id);
             if (it == h_.names.end()) continue;
-            for (int s = 0; s < 3; ++s)
-                if (it->second.rfind(kSlots[s], 0) == 0) {
-                    if (hook[s]) return std::string("two functions named ") + kSlots[s] + ")";
+            for (size_t s = 0; s < n_slots; ++s)
+                if (it->second.rfind(slots_[s].hook_name, 0) == 0) {
+                    if (hook[s]) return "two functions named " + slots_[s].hook_name + ")";
                     hook[s] = f.id;
                 }
         }
-        if (!hook[0] && !hook[1] && !hook[2]) return "defines none of kiln_hook_spawn, kiln_hook_update, kiln_hook_draw (define KILN_SPAWN, KILN_UPDATE or KILN_DRAW before including kiln_hooks_main.hlsl)";
+        if (std::all_of(hook.begin(), hook.end(), [](uint32_t id) { return id == 0; })) return kind_.none;
 
         // wrapper type table for dedupe
         std::set<uint32_t> decorated;
@@ -1324,7 +1344,7 @@ public:
             type_table_[key(op, w_.w + g.at + 2, g.wc - 2)] = id;
         }
         map_[h_.glsl] = w_.glsl;
-        if (!w_.glsl) return "Kiln's linkable sprite has no GLSL.std.450 import";
+        if (!w_.glsl) return std::string("Kiln's linkable ") + kind_.wrapper + " has no GLSL.std.450 import";
 
         // hook globals: types deduped, constants and variables renumbered
         Words globals;
@@ -1352,13 +1372,13 @@ public:
             globals.insert(globals.end(), ins.begin(), ins.end());
         }
         // signatures of the hooks against Kiln's link points
-        for (int s = 0; s < 3; ++s) {
+        for (size_t s = 0; s < n_slots; ++s) {
             if (!hook[s]) continue;
             const Function& hf = h_.funcs[h_.func_index.at(hook[s])];
             const Function& wf = w_.funcs[w_.func_index.at(stub[s])];
             if (mapped(hf.type) != wf.type)
-                return std::string(kSlots[s]) + ") has another signature than Kiln's (built against another kiln_hooks.hlsl?)";
-            info->hooks.push_back(kSlotNames[s]);
+                return slots_[s].hook_name + ") has another signature than Kiln's (built against another " + kind_.kit + "?)";
+            info->hooks.push_back(slots_[s].label);
         }
 
         // what is reachable from the hooks, and its straight-line cost
@@ -1456,8 +1476,8 @@ public:
         o.insert(o.end(), globals.begin(), globals.end());
         for (const Function& f : w_.funcs) {
             int slot = -1;
-            for (int s = 0; s < 3; ++s)
-                if (f.id == stub[s] && hook[s]) slot = s;
+            for (size_t s = 0; s < n_slots; ++s)
+                if (f.id == stub[s] && hook[s]) slot = static_cast<int>(s);
             if (slot < 0) {
                 copy(f.def);
                 for (const Inst& p : f.params) copy(p);
@@ -1477,15 +1497,18 @@ public:
             }
             o.insert(o.end(), {2u << 16 | OpLabel, fresh()});
             if (cap_) o.insert(o.end(), {3u << 16 | OpStore, counter_, zero_});
-            Words call = {static_cast<uint32_t>(4 + args.size()) << 16 | OpFunctionCall, f.ret, fresh(), map_.at(hook[slot])};
+            const uint32_t result = fresh();
+            Words call = {static_cast<uint32_t>(4 + args.size()) << 16 | OpFunctionCall, f.ret, result, map_.at(hook[slot])};
             call.insert(call.end(), args.begin(), args.end());
             o.insert(o.end(), call.begin(), call.end());
-            o.push_back(1u << 16 | OpReturn);
+            const auto rt = w_.types.find(f.ret);
+            if (rt != w_.types.end() && rt->second.op == OpTypeVoid) o.push_back(1u << 16 | OpReturn);
+            else o.insert(o.end(), {2u << 16 | OpReturnValue, result});
             o.push_back(1u << 16 | OpFunctionEnd);
         }
         o.insert(o.end(), functions.begin(), functions.end());
         o[3] = next_;
-        if (o.size() * 4 > kMaxModModuleBytes) return "the linked module would be larger than " + std::to_string(kMaxModModuleBytes) + " bytes";
+        if (o.size() * 4 > max_bytes_) return "the linked module would be larger than " + std::to_string(max_bytes_) + " bytes";
         out->resize(o.size() * 4);
         std::memcpy(out->data(), o.data(), out->size());
         return "";
@@ -1494,6 +1517,9 @@ public:
 private:
     SpvModule& w_;
     SpvModule& h_;
+    std::vector<Slot> slots_;
+    const LinkKind& kind_;
+    size_t max_bytes_;
     uint32_t next_ = 0;
     std::unordered_map<uint32_t, uint32_t> map_;  // hook id -> output id
     std::map<std::string, uint32_t> type_table_;
@@ -1648,6 +1674,228 @@ private:
     }
 };
 
+// ---- transparent surfaces ----------------------------------------------------------------------------------------------------------
+// Kiln's surface module (shaders/kiln_surface_linkable.hlsl) has one link point, kiln_surface_hook, and two functions whose bodies the cook
+// writes, kiln_surface_case and kiln_surface_call: each a switch over the start's tags. SurfaceCases writes them, with one copy of the link
+// point per distinct hook module; the Linker then links each hook module into its copy, one after another (a link keeps every id of the
+// module it links into, so the copies keep theirs).
+
+const uint8_t kSurface[] = {
+#embed "../shaders/build/surface/kiln_surface_linkable.spv"
+};
+
+struct CaseIn {
+    uint32_t tag = 0;
+    const uint32_t* record = nullptr;   // kGridWords
+    const float* tint = nullptr;        // 3
+    const float* constants = nullptr;   // kSurfaceMaxConstants
+    size_t hook = 0;                    // which distinct hook module
+};
+
+class SurfaceCases {
+public:
+    explicit SurfaceCases(SpvModule& m) : m_(m) {}
+
+    // *out: the module with both bodies written and the copies appended; (*stubs)[k]: the copy hook module k links into.
+    std::string run(const std::vector<CaseIn>& cases, size_t hooks, Words* out, std::vector<uint32_t>* stubs) {
+        next_ = m_.bound;
+        const Function* hook = find("kiln_surface_hook(");
+        const Function* cas = find("kiln_surface_case(");
+        const Function* call = find("kiln_surface_call(");
+        const char* broken = "Kiln's surface module has another shape than its cook expects (a broken build of Kiln)";
+        if (!hook || !cas || !call || hook->params.size() != 1 || cas->params.size() != 5 || call->params.size() != 2) return broken;
+        // the types, read off the functions themselves: KilnSurface by pointer, the tag, the record's vectors
+        const uint32_t surface_ptr = m_.word(hook->params[0], 1);
+        const uint32_t surface = pointee(surface_ptr), uint_t = pointee(m_.word(cas->params[0], 1));
+        const uint32_t uvec4 = pointee(m_.word(cas->params[1], 1)), uvec2 = pointee(m_.word(cas->params[3], 1));
+        const uint32_t vec4 = hook->ret, bool_t = cas->ret;
+        const Type* st = type(surface);
+        if (!st || st->op != OpTypeStruct || st->w.size() != 7 || !is_vector(vec4, 4) || !is_vector(uvec4, 4) || !is_vector(uvec2, 2) ||
+            !type(bool_t) || type(bool_t)->op != OpTypeBool || !type(uint_t) || type(uint_t)->op != OpTypeInt || call->ret != vec4 ||
+            m_.word(cas->params[4], 1) != surface_ptr || m_.word(call->params[1], 1) != surface_ptr || m_.word(call->params[0], 1) != m_.word(cas->params[0], 1))
+            return broken;
+        const uint32_t vec3 = st->w[2], float_t = type(vec4)->w[0];
+        if (!is_vector(vec3, 3) || type(vec3)->w[0] != float_t) return broken;
+        for (int k = 3; k < 7; ++k)
+            if (st->w[k] != vec4) return broken;
+        for (const Inst& g : m_.globals) index(g);
+
+        Words globals;
+        const uint32_t ptr_v3 = value_or_type(OpTypePointer, 0, {kFunction, vec3}, &globals);
+        const uint32_t ptr_v4 = value_or_type(OpTypePointer, 0, {kFunction, vec4}, &globals);
+        const uint32_t yes = value_or_type(OpConstantTrue, bool_t, {}, &globals), no = value_or_type(OpConstantFalse, bool_t, {}, &globals);
+        const uint32_t null4 = value_or_type(OpConstantNull, vec4, {}, &globals);
+        auto u = [&](uint32_t v) { return value_or_type(OpConstant, uint_t, {v}, &globals); };
+        auto f = [&](float v) {
+            uint32_t bits;
+            std::memcpy(&bits, &v, 4);
+            return value_or_type(OpConstant, float_t, {bits}, &globals);
+        };
+        auto v4 = [&](const float* x) { return value_or_type(OpConstantComposite, vec4, {f(x[0]), f(x[1]), f(x[2]), f(x[3])}, &globals); };
+
+        // the copies of the link point: the Linker turns each into a call of its hook
+        Words copies;
+        stubs->clear();
+        for (size_t k = 0; k < hooks; ++k) {
+            const uint32_t id = fresh(), p = fresh(), l = fresh();
+            copies.insert(copies.end(), {5u << 16 | OpFunction, hook->ret, id, 2u /* DontInline */, hook->type});
+            copies.insert(copies.end(), {3u << 16 | OpFunctionParameter, surface_ptr, p});
+            copies.insert(copies.end(), {2u << 16 | OpLabel, l, 2u << 16 | OpReturnValue, null4, 1u << 16 | OpFunctionEnd});
+            stubs->push_back(id);
+        }
+
+        // kiln_surface_case(tag, r0, r1, r2, s): the record and the material's tint and constants for its tag
+        Words case_fn = head(*cas);
+        {
+            const uint32_t tag = m_.word(cas->params[0], 2), r0 = m_.word(cas->params[1], 2), r1 = m_.word(cas->params[2], 2),
+                           r2 = m_.word(cas->params[3], 2), s = m_.word(cas->params[4], 2);
+            std::vector<uint32_t> labels;
+            for (size_t i = 0; i < cases.size(); ++i) labels.push_back(fresh());
+            Words body;
+            const uint32_t miss = open_switch(tag, uint_t, cases, labels, &body);
+            for (size_t i = 0; i < cases.size(); ++i) {
+                const CaseIn& c = cases[i];
+                const float* k = c.constants;
+                const uint32_t rec0 = value_or_type(OpConstantComposite, uvec4, {u(c.record[0]), u(c.record[1]), u(c.record[2]), u(c.record[3])}, &globals);
+                const uint32_t rec1 = value_or_type(OpConstantComposite, uvec4, {u(c.record[4]), u(c.record[5]), u(c.record[6]), u(c.record[7])}, &globals);
+                const uint32_t rec2 = value_or_type(OpConstantComposite, uvec2, {u(c.record[8]), u(c.record[9])}, &globals);
+                const uint32_t tint = value_or_type(OpConstantComposite, vec3, {f(c.tint[0]), f(c.tint[1]), f(c.tint[2])}, &globals);
+                const uint32_t cs[4] = {v4(k), v4(k + 4), v4(k + 8), v4(k + 12)};
+                body.insert(body.end(), {2u << 16 | OpLabel, labels[i]});
+                body.insert(body.end(), {3u << 16 | OpStore, r0, rec0, 3u << 16 | OpStore, r1, rec1, 3u << 16 | OpStore, r2, rec2});
+                const uint32_t pt = fresh();
+                body.insert(body.end(), {5u << 16 | OpAccessChain, ptr_v3, pt, s, u(2), 3u << 16 | OpStore, pt, tint});
+                for (uint32_t j = 0; j < 4; ++j) {
+                    const uint32_t pc = fresh();
+                    body.insert(body.end(), {5u << 16 | OpAccessChain, ptr_v4, pc, s, u(3 + j), 3u << 16 | OpStore, pc, cs[j]});
+                }
+                body.insert(body.end(), {2u << 16 | OpReturnValue, yes});
+            }
+            body.insert(body.end(), {2u << 16 | OpLabel, miss, 2u << 16 | OpReturnValue, no, 1u << 16 | OpFunctionEnd});
+            case_fn.insert(case_fn.end(), body.begin(), body.end());
+        }
+
+        // kiln_surface_call(tag, s): the tag's hook, one block per hook module (the tags sharing one go to the same block)
+        Words call_fn = head(*call);
+        {
+            const uint32_t tag = m_.word(call->params[0], 2), s = m_.word(call->params[1], 2);
+            std::vector<uint32_t> per_hook(hooks), labels;
+            for (uint32_t& l : per_hook) l = fresh();
+            for (const CaseIn& c : cases) labels.push_back(per_hook[c.hook]);
+            Words body;
+            const uint32_t miss = open_switch(tag, uint_t, cases, labels, &body);
+            for (size_t k = 0; k < hooks; ++k) {
+                const uint32_t r = fresh();
+                body.insert(body.end(), {2u << 16 | OpLabel, per_hook[k], 5u << 16 | OpFunctionCall, vec4, r, (*stubs)[k], s, 2u << 16 | OpReturnValue, r});
+            }
+            body.insert(body.end(), {2u << 16 | OpLabel, miss, 2u << 16 | OpReturnValue, null4, 1u << 16 | OpFunctionEnd});
+            call_fn.insert(call_fn.end(), body.begin(), body.end());
+        }
+
+        // The ids only the two old bodies defined (their labels and results): a name or decoration of one would name nothing now.
+        std::set<uint32_t> gone;
+        for (const Function* fn : {cas, call})
+            for (const Block& b : fn->blocks) {
+                gone.insert(b.label);
+                for (const Inst& in : b.body)
+                    for (uint32_t k = 1; k < std::min<uint32_t>(in.wc, 3); ++k)
+                        if (!m_.kind.count(m_.word(in, k))) gone.insert(m_.word(in, k));
+            }
+        // assemble: everything up to the first function as it is (less those names), the new globals, the functions (two of them written), the copies
+        if (m_.funcs.empty()) return broken;
+        Words o(m_.w, m_.w + 5);
+        for (size_t i = 5; i < m_.funcs.front().def.at;) {
+            const uint32_t op = m_.w[i] & 0xffff, wc = m_.w[i] >> 16;
+            const bool names_gone = (op == OpName || op == OpDecorate || op == OpDecorateId || op == OpDecorateString) && wc >= 2 && gone.count(m_.w[i + 1]);
+            if (!names_gone) o.insert(o.end(), m_.w + i, m_.w + i + wc);
+            i += wc;
+        }
+        o.insert(o.end(), globals.begin(), globals.end());
+        for (const Function& fn : m_.funcs) {
+            if (fn.id == cas->id) { o.insert(o.end(), case_fn.begin(), case_fn.end()); continue; }
+            if (fn.id == call->id) { o.insert(o.end(), call_fn.begin(), call_fn.end()); continue; }
+            Words copy = head(fn);
+            o.insert(o.end(), copy.begin(), copy.end());
+            for (const Block& b : fn.blocks) {
+                o.insert(o.end(), {2u << 16 | OpLabel, b.label});
+                for (const Inst& in : b.body) o.insert(o.end(), m_.w + in.at, m_.w + in.at + in.wc);
+            }
+            o.push_back(1u << 16 | OpFunctionEnd);
+        }
+        o.insert(o.end(), copies.begin(), copies.end());
+        o[3] = next_;
+        *out = std::move(o);
+        return "";
+    }
+
+private:
+    SpvModule& m_;
+    uint32_t next_ = 0;
+    std::map<std::string, uint32_t> known_;  // a type or constant by what it says -> its id
+
+    uint32_t fresh() { return next_++; }
+    const Function* find(const char* prefix) const {
+        for (const Function& f : m_.funcs) {
+            const auto it = m_.names.find(f.id);
+            if (it != m_.names.end() && it->second.rfind(prefix, 0) == 0) return &f;
+        }
+        return nullptr;
+    }
+    const Type* type(uint32_t id) const {
+        const auto it = m_.types.find(id);
+        return it == m_.types.end() ? nullptr : &it->second;
+    }
+    uint32_t pointee(uint32_t ptr) const {
+        const Type* t = type(ptr);
+        return t && t->op == OpTypePointer && t->w.size() == 2 && t->w[0] == kFunction ? t->w[1] : 0;
+    }
+    bool is_vector(uint32_t id, uint32_t n) const {
+        const Type* t = type(id);
+        return t && t->op == OpTypeVector && t->w.size() == 2 && t->w[1] == n;
+    }
+    static std::string key(uint32_t op, uint32_t result_type, const std::vector<uint32_t>& operands) {
+        std::string k = std::to_string(op) + ":" + std::to_string(result_type);
+        for (uint32_t x : operands) k += "," + std::to_string(x);
+        return k;
+    }
+    // The base's types and constants, so what the cases need is declared once.
+    void index(const Inst& g) {
+        const uint32_t op = m_.op(g);
+        if (op >= OpTypeVoid && op <= OpTypeFunction) {
+            known_.emplace(key(op, 0, std::vector<uint32_t>(m_.w + g.at + 2, m_.w + g.at + g.wc)), m_.word(g, 1));
+        } else if (op == OpConstantTrue || op == OpConstantFalse || op == OpConstant || op == OpConstantComposite || op == OpConstantNull) {
+            known_.emplace(key(op, m_.word(g, 1), std::vector<uint32_t>(m_.w + g.at + 3, m_.w + g.at + g.wc)), m_.word(g, 2));
+        }
+    }
+    // A type (result_type 0) or constant, declared once at the end of the globals.
+    uint32_t value_or_type(uint32_t op, uint32_t result_type, std::vector<uint32_t> operands, Words* globals) {
+        const std::string k = key(op, result_type, operands);
+        const auto it = known_.find(k);
+        if (it != known_.end()) return it->second;
+        const uint32_t id = fresh();
+        if (result_type) globals->insert(globals->end(), {static_cast<uint32_t>(3 + operands.size()) << 16 | op, result_type, id});
+        else globals->insert(globals->end(), {static_cast<uint32_t>(2 + operands.size()) << 16 | op, id});
+        globals->insert(globals->end(), operands.begin(), operands.end());
+        known_[k] = id;
+        return id;
+    }
+    // A function's OpFunction and parameters.
+    Words head(const Function& f) const {
+        Words o(m_.w + f.def.at, m_.w + f.def.at + f.def.wc);
+        for (const Inst& p : f.params) o.insert(o.end(), m_.w + p.at, m_.w + p.at + p.wc);
+        return o;
+    }
+    // The first block: load the tag, switch on it to labels[i] for cases[i].tag. Returns the miss block (the default and the merge).
+    uint32_t open_switch(uint32_t tag_ptr, uint32_t uint_t, const std::vector<CaseIn>& cases, const std::vector<uint32_t>& labels, Words* body) {
+        const uint32_t entry = fresh(), tag = fresh(), miss = fresh();
+        body->insert(body->end(), {2u << 16 | OpLabel, entry, 4u << 16 | OpLoad, uint_t, tag, tag_ptr, 3u << 16 | OpSelectionMerge, miss, 0u});
+        body->push_back(static_cast<uint32_t>(3 + 2 * cases.size()) << 16 | OpSwitch);
+        body->insert(body->end(), {tag, miss});
+        for (size_t i = 0; i < cases.size(); ++i) body->insert(body->end(), {cases[i].tag, labels[i]});
+        return miss;
+    }
+};
+
 }  // namespace
 
 std::string hook_abi_marker() { return "kiln-vfx-hooks-" + std::to_string(KILN_HOOKS_ABI); }
@@ -1677,6 +1925,8 @@ std::string link_hook_module(const uint8_t* data, size_t size, Bytes* linked, Ho
                 out.abi = printable(s.substr(15));
             } else if (s.rfind("kiln-vfx-abi-", 0) == 0) {
                 return "is a whole particle module from an older Kiln (kiln-vfx-abi stamp): rebuild it with this Kiln's kiln-vfxcook shader build, which builds hook modules";
+            } else if (s.rfind("kiln-vfx-surface-", 0) == 0) {
+                return "is a transparent material's surface hook (kiln-vfx-surface stamp): a particle takes a hook module built with kiln-vfxcook shader build";
             }
         }
         i += wc;
@@ -1701,6 +1951,159 @@ std::string link_hook_module(const uint8_t* data, size_t size, Bytes* linked, Ho
     if ((why = check_module(result.data(), result.size())).size()) return "the linked module fails Kiln's own check (" + why + ")";
     out.linked_size = result.size();
     if (linked) *linked = std::move(result);
+    return "";
+}
+
+std::string surface_abi_marker() { return "kiln-vfx-surface-" + std::to_string(KILN_SURFACE_ABI); }
+
+const ModuleInfo& linkable_surface() {
+    static const ModuleInfo info{"kiln_surface_linkable", kSurface, sizeof kSurface, content_hash(kSurface, sizeof kSurface)};
+    return info;
+}
+
+namespace {
+
+// One surface hook module, read and checked: the stamp, then everything a particle hook module is held to (Verifier). *words keeps the
+// words *hook was parsed over.
+std::string verify_surface_hook(const uint8_t* data, size_t size, Words* words, SpvModule* hook, HookLinkInfo* out) {
+    if (!data || size < 20 || size % 4) return "not whole SPIR-V words";
+    if (size > kMaxHookBytes) return "a surface hook of " + std::to_string(size) + " bytes (at most " + std::to_string(kMaxHookBytes) + ")";
+    words->assign(size / 4, 0);
+    std::memcpy(words->data(), data, size);
+    const Words& hw = *words;
+    for (size_t i = 5; i < hw.size();) {
+        const uint32_t op = hw[i] & 0xffff, wc = hw[i] >> 16;
+        if (wc == 0 || i + wc > hw.size()) return "a broken instruction";
+        if (op == OpSourceExtension && wc >= 2) {
+            const std::string s = text_of(hw.data() + i + 1, wc - 1);
+            if (s.rfind("kiln-vfx-surface-", 0) == 0) {
+                if (!out->abi.empty()) return "has multiple Kiln surface stamps";
+                out->abi = printable(s.substr(17));
+            } else if (s.rfind("kiln-vfx-hooks-", 0) == 0 || s.rfind("kiln-vfx-abi-", 0) == 0) {
+                return "is a particle hook module: a transparent material takes a surface hook, built with kiln-vfxcook surface build from kiln_surface_main.hlsl";
+            }
+        }
+        i += wc;
+    }
+    if (out->abi.empty()) return "has no Kiln surface stamp: build it with kiln-vfxcook surface build";
+    if (out->abi != std::to_string(KILN_SURFACE_ABI))
+        return "was built for surface ABI " + out->abi + ", and this Kiln has surface ABI " + std::to_string(KILN_SURFACE_ABI) +
+               ": rebuild it with this Kiln's kiln-vfxcook surface build";
+    std::string why = hook->parse(words->data(), words->size(), true);
+    if (!why.empty()) return why;
+    for (const Function& f : hook->funcs) out->instructions += static_cast<uint32_t>(f.own);
+    Verifier v(*hook);
+    return v.run();
+}
+
+// Kiln's surface module with these cases written and hooks[k] linked into the copy for hook k. infos[k]: what linking hook k found.
+// "" or why not, and which hook it was (*failed).
+std::string link_cases(const std::vector<CaseIn>& cases, const std::vector<SpvModule*>& hooks, Bytes* linked, std::vector<HookLinkInfo>* infos, size_t* failed) {
+    const ModuleInfo& base = linkable_surface();
+    Words bw(base.size / 4);
+    std::memcpy(bw.data(), base.data, base.size);
+    SpvModule bm;
+    std::string why = bm.parse(bw.data(), bw.size(), false);
+    if (!why.empty()) return "Kiln's surface module doesn't parse (" + why + ")";
+    Words cur;
+    std::vector<uint32_t> stubs;
+    SurfaceCases sc(bm);
+    if ((why = sc.run(cases, hooks.size(), &cur, &stubs)).size()) return why;
+    infos->assign(hooks.size(), HookLinkInfo{});
+    for (size_t k = 0; k < hooks.size(); ++k) {
+        SpvModule wrap;
+        if ((why = wrap.parse(cur.data(), cur.size(), false)).size()) return "Kiln's surface module with its cases doesn't parse (" + why + ")";
+        Bytes result;
+        Linker l(wrap, *hooks[k], {Slot{stubs[k], "", "kiln_surface_hook(", "surface"}}, kSurfaceLink, kMaxSurfaceModuleBytes);
+        if ((why = l.run(&result, &(*infos)[k])).size()) {
+            *failed = k;
+            return why;
+        }
+        cur.assign(result.size() / 4, 0);
+        std::memcpy(cur.data(), result.data(), result.size());
+    }
+    if (cur[3] > kMaxSurfaceIdBound) return "the linked surface module needs more ids than SPIR-V allows (" + std::to_string(cur[3]) + ")";
+    SpvModule done;
+    if ((why = done.parse(cur.data(), cur.size(), false)).size()) return "the linked surface module doesn't parse (" + why + ")";
+    linked->resize(cur.size() * 4);
+    std::memcpy(linked->data(), cur.data(), linked->size());
+    return "";
+}
+
+}  // namespace
+
+std::string check_surface_hook(const uint8_t* data, size_t size, HookLinkInfo* info, Bytes* linked) {
+    HookLinkInfo local;
+    HookLinkInfo& out = info ? *info : local;
+    out = HookLinkInfo{};
+    if (linked) linked->clear();
+    Words words;
+    SpvModule hook;
+    std::string why = verify_surface_hook(data, size, &words, &hook, &out);
+    if (!why.empty()) return why;
+    // linked alone, as the only case of tag 1: what the cook links is checked the same way
+    const uint32_t record[kGridWords] = {};
+    const float tint[3] = {1, 1, 1}, constants[kSurfaceMaxConstants] = {};
+    std::vector<HookLinkInfo> infos;
+    Bytes result;
+    size_t failed = 0;
+    if ((why = link_cases({CaseIn{1, record, tint, constants, 0}}, {&hook}, &result, &infos, &failed)).size()) return why;
+    const std::string abi = out.abi;
+    const uint32_t instructions = out.instructions;
+    out = infos[0];
+    out.abi = abi;
+    out.instructions = instructions;
+    out.linked_size = result.size();
+    if (linked) *linked = std::move(result);
+    return "";
+}
+
+std::string link_surface_module(const std::vector<SurfaceCase>& cases, Bytes* linked, SurfaceLinkInfo* info) {
+    SurfaceLinkInfo local;
+    SurfaceLinkInfo& out = info ? *info : local;
+    out = SurfaceLinkInfo{};
+    linked->clear();
+    if (cases.empty()) return "";
+    std::set<uint32_t> tags;
+    for (const SurfaceCase& c : cases) {
+        if (c.tag == 0 || c.tag > kGridMaxTag) return c.owner + ": tag " + std::to_string(c.tag) + " is outside 1.." + std::to_string(kGridMaxTag) + " (Kiln's bug)";
+        if (!tags.insert(c.tag).second) return c.owner + ": two transparent materials with tag " + std::to_string(c.tag) + " (Kiln's bug)";
+    }
+    // one copy per distinct hook module, in the order the cases first name them
+    std::vector<size_t> first;  // case index that names hook k first
+    std::vector<CaseIn> ins;
+    for (size_t i = 0; i < cases.size(); ++i) {
+        size_t k = 0;
+        while (k < first.size() && cases[first[k]].hook != cases[i].hook) ++k;
+        if (k == first.size()) first.push_back(i);
+        ins.push_back(CaseIn{cases[i].tag, cases[i].record, cases[i].tint, cases[i].constants, k});
+    }
+    std::vector<Words> words(first.size());
+    std::vector<SpvModule> modules(first.size());
+    std::vector<SpvModule*> hooks;
+    out.per_hook.assign(first.size(), HookLinkInfo{});
+    for (size_t k = 0; k < first.size(); ++k) {
+        const SurfaceCase& c = cases[first[k]];
+        const std::string why = verify_surface_hook(c.hook.data(), c.hook.size(), &words[k], &modules[k], &out.per_hook[k]);
+        if (!why.empty()) return c.owner + ": " + why;
+        hooks.push_back(&modules[k]);
+    }
+    std::vector<HookLinkInfo> infos;
+    size_t failed = 0;
+    if (std::string why = link_cases(ins, hooks, linked, &infos, &failed); !why.empty()) {
+        linked->clear();
+        return (failed < first.size() ? cases[first[failed]].owner + ": " : std::string()) + why;
+    }
+    for (size_t k = 0; k < first.size(); ++k) {
+        const std::string abi = out.per_hook[k].abi;
+        const uint32_t instructions = out.per_hook[k].instructions;
+        out.per_hook[k] = infos[k];
+        out.per_hook[k].abi = abi;
+        out.per_hook[k].instructions = instructions;
+    }
+    out.cases = static_cast<uint32_t>(cases.size());
+    out.hooks = static_cast<uint32_t>(first.size());
+    out.linked_size = linked->size();
     return "";
 }
 

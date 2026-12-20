@@ -114,13 +114,30 @@ The cook refuses by name what can't work: an image that isn't a PNG, a size that
 
 ## Transparent
 ```json
-{ "materials": { "veil": { "kind": "transparent", "tint": "#80c0ff", "shader": "shaders/veil.spv", "shaderConstants": [0.4, 2] } } }
+{ "materials": { "veil": { "kind": "transparent", "tint": "#80c0ff", "shader": "surfaces/build/veil.spv", "shaderConstants": [0.4, 2] } } }
 ```
 A transparent material is a record of the game's grid effect, the one effect its model draws send to the transparent pass (`GridRfx_Transparent_GpuCulling2_Instanced`: blended, no depth write, both faces). Kiln writes it with no flags and no textures, so it costs no streamed texture and no slot of the 625 above. It takes `tint`, `shader`, `shaderConstants`, `was` and `comment`. Every other field is an error, as is `replaces`: the game's models carry meshes for the effect they have.
 
 On a model, modelcook gives every primitive with a transparent material a position-only mesh (format P, half floats, local metres), which is all that pass reads. The model must be rigid: a skinned step, cloth or morph targets refuse it. One model can mix transparent and ordinary materials, in every LOD. A particle can't take a transparent material.
 
-**Status:** the material, its record and its model meshes are built and checked offline (byte for byte through the game's reflection, the pass routing table, every LOD), and the game's own Grid fragment shader draws the record on a real GPU, headless (`tools/vfxcook/tests/grid_gpu.py`). It has not been seen in the game. Your shader does not run yet: until the game's pass can run it (capability `vfx.surface_transparent`, not in this build), a transparent material draws the game's own grid pattern in its tint, a faint line every metre and a stronger one every five, aligned to the world. The `.spv` has to be there and be SPIR-V all the same, so a mod written now keeps working when the hook arrives.
+### Its shader
+`shader` names a *surface hook*: one HLSL function that colours a pixel of the surface, built with the surface kit. Put the source in `surfaces/` and build it with `kiln-vfxcook surface build --mod <your mod>`, which writes `surfaces/build/<name>.spv` (the path `shader` names):
+```hlsl
+#include "kiln_surface.hlsl"
+float4 veil(KilnSurface s)
+{
+    float lines = kiln_grid(s, s.c0.y, 0.05f);                     // anti-aliased lines every c0.y metres
+    float glow = 0.5f + 0.5f * kiln_noise2(s.worldXZ * 0.7f);
+    return float4(s.tint, s.c0.x * lerp(glow, 1.0f, lines));      // straight linear RGB and alpha
+}
+#define KILN_SURFACE veil
+#include "kiln_surface_main.hlsl"
+```
+`KilnSurface` holds the pixel's world X and Z in metres (`worldXZ`; the game's grid pass hands over nothing else of the position, so a vertical face shows the same X/Z along its height), how far that moves across one pixel (`footprint`, for anti-aliasing), the material's `tint` in linear RGB, and its `shaderConstants` as `c0`..`c3` (four numbers each, 0 past the end of the list). Return straight (not premultiplied) linear RGB and alpha. The kit's helpers: `kiln_grid`, `kiln_line`, `kiln_fade` (fades detail smaller than a pixel), `kiln_noise2`, `kiln_hash2`, `kiln_constant(s, i)`, `kiln_srgb`.
+
+A hook is arithmetic only: no textures, buffers, derivatives (`ddx`, `fwidth`: use `footprint`) or `discard`. Kiln's cook checks the file at every start as it checks a particle hook ([shaders.md](shaders.md)): every loop gets a cap, every array index is clamped, and a colour that isn't finite draws nothing; alpha is kept to 0..1 and RGB to 0..65,504 before Kiln premultiplies it once. Then it links every transparent material's hook into one module of Kiln's: each distinct hook file once, one case per material with its own tint and constants. A hook that fails its checks, or mods' shaders turned off in `kiln/config/vfx.json`, leaves the material with the stock grid in its tint, with a warning naming the file. A missing file, or one that isn't SPIR-V, refuses the material. `kiln-vfxcook surface check <file>` runs the same checks.
+
+**Status:** the material, its record and its model meshes are built and checked offline (byte for byte through the game's reflection, the pass routing table, every LOD), and the game's own Grid fragment shader draws the record on a real GPU, headless (`tools/vfxcook/tests/grid_gpu.py`). The cook builds, verifies and links surface hooks into one module that passes `spirv-val`, and that module draws each material's hook only for the exact record the cook wrote, run on the CPU (`tools/vfxcook/tests/test_surface.py`). None of it has been seen in the game. The game's grid pass does not call that module yet: until it can (capability `vfx.surface_transparent`, not in this build), a transparent material draws the game's own grid pattern in its tint, a faint line every metre and a stronger one every five, aligned to the world.
 
 **Limit:** the game keeps 128 grid records alive at once, shared with the building grid it draws while you build. A mod over it is refused by name ("transparent materials (the game's Grid pool, which its building grid shares): needs N, M left"). How many the building grid takes while a world runs is not measured, so the room the builder reports is an upper bound. A game update that changes the grid record or the model records it is drawn from turns transparent materials off alone, with a line naming the type; Pbr materials and VFX stay on.
 

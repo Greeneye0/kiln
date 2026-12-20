@@ -152,6 +152,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     // Transparent surfaces get their tags in the order they are built (the load order, then each mod's blocks): one per material this start, never 0,
     // never reused. A mod refused afterwards leaves a gap, which costs nothing.
     uint32_t next_surface_tag = std::max<uint32_t>(1, opt.first_surface_tag);
+    std::vector<SurfaceCase> surface_cases;  // served transparent materials whose hooks passed, linked into one module at the end
+    std::vector<size_t> surface_case_of;     // each case's index in out.materials
     std::set<Guid> counted_meshes;
 
     size_t nth = 0;
@@ -481,6 +483,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             BuiltMaterialBlock info;
             std::vector<ContentHash> reused_chains;  // taken from a MaterialRecord: no maps, these hashes
             bool reused = false;
+            std::optional<SurfaceCase> surface;      // a transparent surface whose hook passed: linked once the mod is served
         };
         std::vector<MaterialBuilt> built_materials;
         std::map<std::string, RawImage> decoded;
@@ -589,9 +592,11 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             MaterialBuilt m;
             std::string field, why, note;
             if (is_surface(b.def)) {
-                // A transparent surface: effect Grid, numbers only, no textures, nothing carried or recorded. Its hook has to be there now: a material whose
-                // shader is missing is refused and says why (its models then draw nothing, as for any material that isn't registered), never served as
-                // something else. Whether the hook runs is kiln.ui's to qualify when the game creates the pass; until then the pass draws the stock pattern.
+                // A transparent surface: effect Grid, numbers only, no textures, nothing carried or recorded. Its hook file has to be there now: a material
+                // whose shader is missing or isn't SPIR-V is refused and says why (its models then draw nothing, as for any material that isn't registered),
+                // never served as something else. A hook that fails its checks (or mods' shaders turned off) leaves the material with the stock pattern in
+                // its tint, with a warning, as a particle falls back to Kiln's sprite. Whether the linked hooks run is kiln.ui's to qualify when the game
+                // creates the pass; until then the pass draws the stock pattern.
                 say("material", b.def.name);
                 const std::string at = b.def.where + ".shader: " + b.def.shader + ": ";
                 Bytes code;
@@ -609,9 +614,26 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 }
                 uint32_t magic = 0;
                 if (code.size() >= 4) std::memcpy(&magic, code.data(), 4);
-                if (code.size() < 20 || code.size() % 4 || magic != 0x07230203u) {  // the SPIR-V header; the hook's own checks come with kiln.ui's linking
+                if (code.size() < 20 || code.size() % 4 || magic != 0x07230203u) {
                     diag.errors.push_back(at + "not SPIR-V (a compiled surface hook)");
                     continue;
+                }
+                std::string hook_why;
+                HookLinkInfo hook_info;
+                if (opt.skip_shaders) hook_why = "mods' own shaders are off (kiln/config/vfx.json \"shaders\": false)";
+                else if (opt.skip_shader_mods.count(mod.id)) hook_why = "this mod's shaders are off (kiln/config/vfx.json \"skipShaderMods\")";
+                else hook_why = check_surface_hook(code.data(), code.size(), &hook_info);
+                if (!hook_why.empty()) {
+                    diag.warnings.push_back(at + hook_why + ": the material draws the game's grid in its tint instead");
+                } else {
+                    diag.notes.push_back(mod.id + ": " + b.def.shader + ": surface hook verified (" + std::to_string(hook_info.cost) + " instructions" +
+                                         (hook_info.loop_cap ? ", loops capped at " + std::to_string(hook_info.loop_cap) + " passes" : "") + ")");
+                    SurfaceCase c;
+                    std::copy(b.def.tint, b.def.tint + 3, c.tint);
+                    std::copy_n(b.def.shader_constants.begin(), std::min<size_t>(b.def.shader_constants.size(), kSurfaceMaxConstants), c.constants);
+                    c.hook = std::move(code);
+                    c.owner = mod.id + ": material " + b.def.name;
+                    m.surface = std::move(c);
                 }
                 const uint32_t known = opt.known_surface_tag ? opt.known_surface_tag(mod.id, b.def.name, b.definition) : 0;
                 const uint32_t tag = known ? known : next_surface_tag;
@@ -631,6 +653,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 m.info.constants = b.def.shader_constants;
                 const Bytes block = grid_block(b.def, m.info.tag);
                 for (uint32_t w = 0; w < kGridWords; ++w) std::memcpy(&m.info.record[w], block.data() + 4 * w, 4);
+                if (m.surface) {
+                    m.surface->tag = tag;
+                    std::copy(m.info.record.begin(), m.info.record.end(), m.surface->record);
+                }
                 built_materials.push_back(std::move(m));
                 continue;
             }
@@ -750,6 +776,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                                         " already: that one draws (this one stands by, and draws if that mod unloads)");
             if (m.reused) shared.resources.insert(m.built.guid);  // nothing to serve: the build it was taken from served it
             else add_resource(out, shared, m.built.guid, kTypeMaterial, std::move(m.built.resource), mod.id + " material " + m.info.name, m.info.replaces, mod.id);
+            if (m.surface) {
+                surface_cases.push_back(std::move(*m.surface));
+                surface_case_of.push_back(out.materials.size());
+            }
             out.materials.push_back(std::move(m.info));
         }
         if (built_vfx.empty()) {
@@ -785,6 +815,17 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             add_resource(out, shared, built_vfx[i].first, kTypeVfx, std::move(built_vfx[i].second), vfx_names[i], false, mod.id);
         for (BuiltBlock& b : built_blocks) out.blocks.push_back(std::move(b));
         finish();
+    }
+    // Every served transparent material whose hook passed, in one surface module. A failure here (hooks that pass alone but not together, the
+    // module's size) leaves them all with the stock pattern in their tints, and says why.
+    if (!surface_cases.empty()) {
+        if (std::string why = link_surface_module(surface_cases, &out.surface_module, &out.surface); !why.empty()) {
+            out.warnings.push_back("transparent materials' hooks: " + why + ": every transparent material draws the game's grid in its tint instead");
+            out.surface_module.clear();
+            out.surface = SurfaceLinkInfo{};
+        } else {
+            for (size_t i : surface_case_of) out.materials[i].hook = true;
+        }
     }
     out.used_vfx = budget.used_vfx();
     out.used_meshes = budget.used_meshes();
@@ -833,10 +874,20 @@ ojson report_json(const CookResult& r) {
             ojson words = ojson::array();
             for (uint32_t w : m.record) words.push_back(w);
             o["record"] = std::move(words);
+            o["hook"] = m.hook;  // linked into surfaceModule; false: the stock grid in its tint
         }
         materials.push_back(std::move(o));
     }
     j["materials"] = std::move(materials);
+    if (!r.surface_module.empty()) {
+        ojson hooks = ojson::array();
+        for (const HookLinkInfo& h : r.surface.per_hook)
+            hooks.push_back({{"abi", h.abi}, {"instructions", h.instructions}, {"cost", h.cost}, {"loops", h.loops}, {"loopCap", h.loop_cap}, {"clampedIndices", h.clamped}});
+        j["surfaceModule"] = {{"bytes", r.surface_module.size()},
+                              {"hash", content_hash_text(content_hash(r.surface_module.data(), r.surface_module.size()))},
+                              {"cases", r.surface.cases},
+                              {"hooks", std::move(hooks)}};
+    }
     j["errors"] = r.errors;
     j["warnings"] = r.warnings;
     j["notes"] = r.notes;

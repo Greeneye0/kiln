@@ -108,16 +108,23 @@ the vertex stage and could be added; their layout is `GlobalDescriptorSetLayout`
 Either way a bad module is a fatal compile ("Error compiling gpc pipeline", `0xabcd10`), so the same kind of checks as §1 run first: entry
 `fs_main`, fragment, the exact interface above (locations, types, set 2 b0 with stride 40, nothing else), capabilities within the game's.
 
-## 3. Design for E1 (material and model built, hook not yet)
-- **Block (built):** `MaterialBlock { Kind = MaterialKind.Transparent, Shader = "shaders/veil.spv", ShaderConstants = [...] }`, so a material
+## 3. Design for E1 (material, model and linked hook module built; the game's pass does not call it yet)
+- **Block (built):** `MaterialBlock { Kind = MaterialKind.Transparent, Shader = "surfaces/build/veil.spv", ShaderConstants = [...] }`, so a material
   is the unit a model already names. `build_surface_material` writes a `RenderMaterialResource` with effect Grid, no flags,
   `GridRfxRenderMaterial` data and no textures. The record is the stock pattern's (axisSize 0.5, lineSize 0.9, the tint premultiplied at alpha
   0.5 and 0.75) with a per-start **tag** in the low 8 mantissa bits of each size (16 bits, 65,535 materials a start), which is how one surface
   module tells the materials apart. The constants stay with the hook, not in the record.
-- **Kit:** `kiln_surface.hlsl`: the fragment interface above, `KILN_SURFACE(float2 uv, KilnSurfaceParams p) -> float4`, built by
-  a hook function like the particle kit's, linked into a Kiln-owned `fs_main` by the same verifier and linker (`spvlink.cpp`).
-- **One shader per game:** there is one Grid pipeline, so one surface module per mod set. With several mods, each mod's function is linked into
-  one module that switches on a constant in the material (an id word): that is E2's linker in small, and the reason E1 stops at one slot.
+- **Kit (built):** `kiln_surface.hlsl` + `kiln_surface_main.hlsl` (ABI `KILN_SURFACE_ABI`, stamp `kiln-vfx-surface-<n>`):
+  `float4 KILN_SURFACE(KilnSurface s)` with world X/Z, its per-pixel footprint (Kiln's `fwidth`, taken before any divergence), the linear
+  tint and 16 constants; it returns straight linear RGBA. `kiln-vfxcook surface build` compiles it (glslangValidator -Od) into a module of
+  that one function, which the particle path's `Verifier` checks unchanged (memory, time and shape).
+- **One module per start (built):** there is one Grid pipeline, so one surface module per mod set. `link_surface_module` takes Kiln's
+  `kiln_surface_linkable.spv`, writes the bodies of `kiln_surface_case` and `kiln_surface_call` as switches over the start's tags (one case per
+  material: its whole 10-word record, tint and constants as constants), adds one copy of the link point per distinct hook file and links each
+  hook into its copy with the particle path's `Linker` (loop caps, clamped indices, a trampoline that resets the counter). Its
+  `kiln_surface_dispatch(w0, w1, w2, worldXZ, footprint, out color)` draws only when all ten record words equal a case's, so the building
+  grid's records and any changed record miss; then it drops non-finite colours, bounds alpha and RGB and premultiplies once. The cook writes
+  the module into `CookResult.surface_module`; nothing serves it yet. Tests: `tools/vfxcook/tests/test_surface.py` (spvsim, spirv-val).
 - **Substitution:** way B in `native/services/vfx/surface.cpp`, through a callback kiln.ui would expose for shader-module creation (a request to
   the `render` owner, like `subscribe_pre_overlay`); off unless a mod asks.
 - **The model side (built):** modelcook writes `renderEffectId` Grid and no flags for a material of kind `transparent`, and position-only half

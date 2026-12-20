@@ -14,6 +14,9 @@
 // The layout of KilnSprite, KilnContext and KilnLook (kiln_hooks.hlsl) that a mod's hook module is built against. Stamped into the module
 // as "kiln-vfx-hooks-<n>" by kiln-vfxcook shader build; another one is refused and falls back to Kiln's sprite.
 #define KILN_HOOKS_ABI 1
+// The layout of KilnSurface (kiln_surface.hlsl) that a transparent material's hook module is built against. Stamped into the module as
+// "kiln-vfx-surface-<n>" by kiln-vfxcook surface build; another one is refused and the material keeps the stock grid in its tint.
+#define KILN_SURFACE_ABI 1
 
 // ---- kiln_emitter: the root entry (depth 0). Spawns into its child entry. ---------------------------------------------
 #define KE_VERSION          0   // u32 KILN_VFX_ABI

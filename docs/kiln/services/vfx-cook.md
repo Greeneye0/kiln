@@ -242,11 +242,14 @@ kiln-vfxcook budget [--kfc FILE] [--counts vfx=N,meshes=N,curves=N,sounds=N,mesh
 kiln-vfxcook material-roundtrip FILE       # {u32 size, bytes} records of RenderMaterialResources, rewritten by the builder's own code
 kiln-vfxcook shader build --mod DIR [--glslang PATH] [--linked]   # a mod's shaders/*.hlsl -> hook modules shaders/build/*.spv: stamped, verified, test-linked
 kiln-vfxcook shader check FILE.spv ...     # the verify-and-link kiln.vfx runs at boot (JSON: hooks, cost, loop cap, clamped indices)
+kiln-vfxcook surface build --mod DIR [--glslang PATH]   # a mod's surfaces/*.hlsl -> surface hooks surfaces/build/*.spv: stamped, verified, test-linked
+kiln-vfxcook surface check FILE.spv ...    # a transparent material's hook: the cook's verify and a link alone (JSON)
 kiln-vfxcook shader link FILE.spv --out LINKED.spv   # the linked module the game would compile (for the harnesses)
-kiln-vfxcook shader kit --out DIR          # the hook kit's headers
+kiln-vfxcook shader kit --out DIR          # the hook kits' headers (particle and surface)
 ```
 
-`cook` writes what the game would be served: `assets.json`, `cooked/` and `report.json`, the report above plus which file is what. It exits 1 on any error
+`cook` writes what the game would be served: `assets.json`, `cooked/` and `report.json`, the report above plus which file is what. With transparent
+materials whose hooks passed, it also writes `cooked/surface.spv`, the linked surface module (`report.json` `surfaceModule`), which nothing serves yet. It exits 1 on any error
 or refusal. A blob's `hash` in `assets.json` is kiln.assets' spelling (the size in decimal, the words in hex:
 [assets.md](assets.md#mod-layout-assetsassetsjson)); the file names and the report use the cook's own all-hex spelling. Up to 0.2.0-dev.31.21 the
 manifest had the all-hex one too, which kiln.assets read as another size.
@@ -256,6 +259,8 @@ manifest had the all-hex one too, which kiln.assets read as another size.
 python3 -m unittest discover -s tools/vfxcook/tests
 KILN_OUT=<dir> native/services/vfx/tests/bindings_test.sh     # the binding layouts: native test, the CPU harness on every layout, fingerprint
 python3 tools/vfxcook/tests/material_gpu.py [--device NAME]   # the game's G-buffer shader over Kiln's materials, on a real GPU
+python3 tools/vfxcook/tests/test_surface.py                   # surface hooks built, linked into one module and run on the CPU (glslangValidator)
+KILN_GAME=<dir> python3 tools/vfxcook/tests/grid_gpu.py       # the game's Grid shader over Kiln's transparent records, on a real GPU
 ```
 
 Without the game: `ContentHash` against the Python reference; bytes decoded and re-encoded through `tools/kfc`, identical; the structural rules; each field's
