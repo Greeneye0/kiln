@@ -534,7 +534,7 @@ public static unsafe class Progression
     }
 
     /// <summary>A player's progression, or null when the entity is not a player in game. Tick thread: live; other
-    /// threads: the last snapshot.</summary>
+    /// threads: the last snapshot (every 8 steps), and null until the character on the entity was sampled once.</summary>
     [AnyThread]
     [RequiresCapability(PlayersCaps.Progression)]
     public static ProgressionSnapshot? Get(EntityId entity)
