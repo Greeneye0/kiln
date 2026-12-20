@@ -786,6 +786,9 @@ public static unsafe class UiGameLook
     public static UiGameArt? ArtAt(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
+        // Native paths are ASCII, up to 255 bytes plus the optional variant. Bound the pinned UTF-8
+        // buffer before encoding and leave validation of the field and variant to kiln.ui.theme.
+        if (path.Length > 255 + "#grey".Length) return null;
         var table = ThemeNative.T;
         if (table == null) return null;
         var a = new ThemeNative.Art { Size = (uint)sizeof(ThemeNative.Art) };
@@ -817,7 +820,10 @@ public static unsafe class UiGameLook
             }
             else
             {
-                PathCache[path] = PathOrder.AddLast(art);
+                // Grow the dictionary before linking the node so allocation failure cannot orphan it.
+                node = new LinkedListNode<UiGameArt>(art);
+                PathCache.Add(path, node);
+                PathOrder.AddLast(node);
             }
             return art;
         }

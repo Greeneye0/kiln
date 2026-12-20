@@ -427,6 +427,21 @@ public sealed unsafe class ThemeTests : IDisposable
     }
 
     [Fact]
+    public void ArtAt_bounds_pinned_encoding_before_calling_the_provider()
+    {
+        var longest = new string('a', 255) + "#grey";
+        Assert.Equal(longest, UiGameLook.ArtAt(longest)!.Path);
+        var calls = Calls.Count;
+        var tooLong = new string('a', 65536);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var refused = UiGameLook.ArtAt(tooLong);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Null(refused);
+        Assert.Equal(calls, Calls.Count);
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
     public void ArtAt_keeps_ready_copies_and_images_drawable_after_path_eviction()
     {
         _quiet = true;
