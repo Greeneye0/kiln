@@ -12,7 +12,7 @@ bash mods/samples/Community/Local/pack-blocks.sh "$out"
 test -s "$out/libraries.lock.json"
 source "$here/require-groups.sh"
 require_library_groups Kiln.Host.Tests \
-    'FullyQualifiedName~LibraryBlockInstallationTests|FullyQualifiedName~LibraryLocalBlockPackageTests|FullyQualifiedName~LibraryInstallationTests'
+    "FullyQualifiedName~LibraryBlockInstallationTests|$local_block_package_tests|FullyQualifiedName~LibraryInstallationTests"
 require_library_groups Kiln.Blocks.Tests \
     'FullyQualifiedName~LocalBlocksLibraryTests|FullyQualifiedName~KindLibraryTests|FullyQualifiedName~AppliedQueryEvidenceTests' \
     -p:KilnProductTests=true

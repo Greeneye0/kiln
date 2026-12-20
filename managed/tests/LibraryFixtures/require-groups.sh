@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
+# Both local rehearsals pack one SDK's examples. Only request the reverse
+# compatibility test when a second, later release's archives are supplied.
+local_block_package_tests='FullyQualifiedName~LibraryLocalBlockPackageTests.PreflightAndRuntimeHostSelectLocalBlockPackages'
+local_block_package_tests+='|FullyQualifiedName~LibraryLocalBlockPackageTests.ACrossedBlocksReference'
+local_block_package_tests+='|FullyQualifiedName~LibraryLocalBlockPackageTests.LocalBlockPackagesRejectPrivateBlocksDll'
+if [[ -n ${KILN_LATER_BLOCKS_PACKAGES:-} ]]; then
+    local_block_package_tests+='|FullyQualifiedName~LibraryLocalBlockPackageTests.ALaterReleasesBlocksPackage'
+fi
+
 # Source from a fixture after preparing its real archives. VSTest can return
 # success for an empty selection. Require at least one pass in each group.
 require_library_groups() (
