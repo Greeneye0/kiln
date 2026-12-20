@@ -37,6 +37,7 @@
 #include "services/service.h"
 #include "tasks_host.h"
 #include "boot_internal.h"
+#include "services/boot_author_internal.h"
 #include "hooks_protect_internal.h"
 #include "owners_internal.h"
 #include "mod_values_host.h"
@@ -285,6 +286,8 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     if (sv(name) == compat::kOriginalCodeService)
         return min_version <= compat::kOriginalCodeVersion ? compat::original_code_table() : nullptr;
     if (internal_name(sv(name)) && !services) return nullptr;
+    if (sv(name) == boot_svc::author_service)
+        return min_version <= boot_svc::author_version ? boot_svc::author_table() : nullptr;
     // kiln.internal.launch (launch_internal.h): the core's own, for Kiln's services only (the line above keeps it from
     // every other view); nobody publishes the name (register_published).
     if (sv(name) == KILN_LAUNCH_INTERNAL_SERVICE)
@@ -359,10 +362,11 @@ bool managed_host_name(std::string_view name) {
 KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, bool services) {
     if (!table || !name.ptr || name.len == 0) return KILN_ERR_INVALID_ARGUMENT;
     // The managed host's tables (the task lease table, the mod-values backend, the tick-stats note), kiln.launch,
-    // kiln.internal.launch, kiln.internal.hooks, kiln.internal.owners, kiln.internal.tickstats, kiln.internal.tick.post,
+    // kiln.internal.boot.author, kiln.internal.launch, kiln.internal.hooks, kiln.internal.owners, kiln.internal.tickstats, kiln.internal.tick.post,
     // kiln.internal.client.aim and kiln.internal.gate (the Gate's binder table, an in-core service:
     // services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
-    if (managed_host_name(sv(name)) || sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
+    if (managed_host_name(sv(name)) || sv(name) == boot_svc::author_service ||
+        sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
         sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
         sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE) {

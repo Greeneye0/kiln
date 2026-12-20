@@ -406,6 +406,7 @@ public static unsafe partial class PlayerAnimStates
         if (!boot.BootOn)
             return Result(PlayerAnimStateStatus.Refused,
                 "mods.boot is off: no boot generation takes definitions from code; write the state in assets/player-states.json");
+        if (boot.Generation == 0) return Result(PlayerAnimStateStatus.Refused, "the OnBoot frame has no boot generation");
 
         // The service's rc decides: OK staged it (pending until the merge), anything else refused it. The report only
         // carries the reason, so a missing or malformed report never turns into an accepted or live state.
@@ -496,6 +497,7 @@ public static unsafe partial class PlayerAnimStates
             if (root.ValueKind == JsonValueKind.Object) return (Text(root, "status")?.ToLowerInvariant(), Text(root, "reason") ?? Text(root, "error"));
         }
         catch (JsonException) { }
+        catch (InvalidOperationException) { } // GetString rejects a lone escaped surrogate even if Parse accepted the JSON.
         return (null, null);
 
         static JsonElement? Pick(JsonElement list, string name)

@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "../../core/src/gate_schema.g.h"
+#include "../../core/src/services/boot_author_internal.h"
 #include "../../core/src/services/client_gate.h"
 #include "../types/scan.h"
 #include "kiln_api.h"
@@ -1059,7 +1060,7 @@ KilnResult KILN_CALL t_state_at(uint32_t index, KilnPaState* out) {
     return KILN_OK;
 }
 
-// What define_json decided before anything is kept. `keep` stages the declaration; it runs only once the answer is given.
+// What define_json decided before anything is kept. The declaration is staged only once the answer fits.
 struct StageAnswer {
     KilnResult rc = KILN_OK;
     std::string reason;          // why it is refused; empty when staged or when it is the same declaration again
@@ -1071,36 +1072,41 @@ StageAnswer refuse_define(KilnResult rc, std::string why) { return {rc, std::mov
 const char* boot_state_text(uint32_t state) {
     switch (state) {
     case KILN_BOOT_STATE_NOT_PARTICIPATING: return "has no OnBoot in this start";
-    case KILN_BOOT_STATE_STAGED: return "is in its OnBoot";
+    case KILN_BOOT_STATE_STAGED: return "is staged for commit";
     case KILN_BOOT_STATE_COMMITTED: return "has finished its OnBoot";
     default: return "is out of this start's boot generation";
     }
 }
 
 // A boot declaration is checked and copied now; it is used only if its author's generation commits. The author must be in
-// its own OnBoot at that generation (kiln.boot's owner state), so a stale or foreign generation never takes a name. Runtime
+// its own OnBoot at that generation (kiln.boot's open author), so a stale or foreign generation never takes a name. Runtime
 // graph definitions keep the existing refusal. An OnBoot declaration never writes to the running graph or registers a live
 // resource. No count limit: the merge refuses a state the graph has no room for (kMaxGlobal), each with its reason.
-StageAnswer decide_define(KilnStr json) {
+StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
     if (!json.ptr || !json.len) return refuse_define(KILN_ERR_INVALID_ARGUMENT, "define_json takes one JSON object");
     if (g_started)
         return refuse_define(KILN_ERR_UNAVAILABLE, "the player's graph is already merged for this process: a definition from code is "
                                                    "taken only in its mod's OnBoot, before the game's resources come up");
     if (!g_cfg.enabled) return refuse_define(KILN_ERR_UNAVAILABLE, "the player graph merge is off by kiln/config/playeranim.json");
     if (!g_assets) return refuse_define(KILN_ERR_UNAVAILABLE, "kiln.assets is not loaded: this side cannot serve a merged player graph");
-    // The parser itself is iterative; copies, comparisons and dumps of the result recurse. Deeper than the file's reader goes
-    // (it refuses "too deeply nested" past kMaxJsonDepth), a value is dropped while parsing and the definition refused.
-    bool too_deep = false;
-    const auto doc = ojson::parse(
-        json.ptr, json.ptr + json.len,
-        [&](int depth, ojson::parse_event_t, ojson&) {
-            if (depth <= kMaxJsonDepth) return true;
-            too_deep = true;
-            return false;
-        },
-        false);
-    if (too_deep)
-        return refuse_define(KILN_ERR_INVALID_ARGUMENT, "a definition nested deeper than " + std::to_string(kMaxJsonDepth) + " levels");
+    // As in engine/profiles.cpp, reject repeated keys before the JSON object silently replaces them. Stop at the
+    // reader's depth bound before copying, comparing or dumping a recursive value. A raw NUL would end parsing early.
+    if (std::memchr(json.ptr, 0, json.len)) return refuse_define(KILN_ERR_INVALID_ARGUMENT, "unexpected NUL in define_json");
+    ojson doc;
+    try {
+        std::vector<std::set<std::string>> objects;
+        doc = ojson::parse(json.ptr, json.ptr + json.len, [&](int depth, ojson::parse_event_t event, ojson& value) {
+            if (depth > kMaxJsonDepth)
+                throw DefinitionError("a definition nested deeper than " + std::to_string(kMaxJsonDepth) + " levels");
+            if (event == ojson::parse_event_t::object_start) objects.emplace_back();
+            else if (event == ojson::parse_event_t::object_end) objects.pop_back();
+            else if (event == ojson::parse_event_t::key && !objects.back().insert(value.get<std::string>()).second)
+                throw DefinitionError("key " + value.dump() + " given twice");
+            return true;
+        }, false);
+    } catch (const DefinitionError& e) {
+        return refuse_define(KILN_ERR_INVALID_ARGUMENT, e.what());
+    }
     if (!doc.is_object()) return refuse_define(KILN_ERR_INVALID_ARGUMENT, "define_json takes one JSON object");
     if (!doc.contains("generation"))
         return refuse_define(KILN_ERR_UNAVAILABLE, "a definition from code is taken only in its mod's OnBoot, with the boot generation: "
@@ -1117,10 +1123,15 @@ StageAnswer decide_define(KilnStr json) {
         if (!doc.at("generation").is_number_unsigned() || !doc.at("generation").get<uint64_t>())
             return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"generation\": the OnBoot generation, a whole number above 0");
         const auto generation = doc.at("generation").get<uint64_t>();
+        if (doc.contains("playerState") && (doc.contains("pose") || doc.contains("state") || doc.contains("duration")))
+            return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "a playerState cannot also declare a pose or actor sequence");
 
-        // kiln.boot: the author is in its OnBoot (staged, not yet committed) at this generation.
-        const auto* boot = g_api ? static_cast<const KilnBootApiV1*>(g_api->service({KILN_BOOT_SERVICE, sizeof(KILN_BOOT_SERVICE) - 1}, KILN_BOOT_VERSION))
-                                 : nullptr;
+        // Do not nest the animation and boot locks. The host opens and closes frames synchronously on the boot
+        // thread, so a successful open check stays valid through the insertion below. Resources can race us.
+        const auto* api = g_api;
+        lock.unlock();
+        const auto* boot = api && api->service ? static_cast<const KilnBootApiV1*>(
+            api->service({KILN_BOOT_SERVICE, sizeof(KILN_BOOT_SERVICE) - 1}, KILN_BOOT_VERSION)) : nullptr;
         KilnBootOwnerStateV1 owner{};
         owner.size = sizeof owner;
         if (!boot || boot->header.size < offsetof(KilnBootApiV1, owner_state) + sizeof(boot->owner_state) || !boot->owner_state ||
@@ -1131,6 +1142,18 @@ StageAnswer decide_define(KilnStr json) {
                                                                 "'s OnBoot: kiln.boot has generation " + std::to_string(owner.generation) +
                                                                 " and the mod " + boot_state_text(owner.state));
 
+        // STAGED lasts through finish_owner(ACCEPT) until commit. Check the actual interval, including its thread.
+        // Older cores lack the private view. Keep the original pose and actor forms working there.
+        using namespace kiln::boot_svc;
+        const auto* authors = static_cast<const AuthorApi*>(api->service({author_service, sizeof(author_service) - 1}, author_version));
+        if (!authors ? doc.contains("playerState") :
+            (authors->header.size < sizeof(AuthorApi) || authors->header.version < author_version || !authors->open))
+            return refuse_define(KILN_ERR_UNAVAILABLE, prefix + "kiln.boot cannot check an open OnBoot on this core");
+        if (authors && !authors->open({mod.data(), mod.size()}, generation))
+            return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "only this mod's open OnBoot on the boot thread can define it");
+
+        lock.lock();
+        if (g_started) return refuse_define(KILN_ERR_UNAVAILABLE, prefix + "the player's graph is already merged for this process");
         const auto key = std::pair{mod, name};
         const auto staged_once = [&](const ojson& definition) -> StageAnswer {
             const auto it = g_boot_poses.find(key);
@@ -1186,19 +1209,24 @@ StageAnswer decide_define(KilnStr json) {
 KilnResult KILN_CALL t_define(KilnStr json, char* report, size_t capacity, size_t* out_len) {
     if (out_len) *out_len = 0;
     try {
-        std::lock_guard lock(g_mu);
-        StageAnswer answer = decide_define(json);
+        std::unique_lock lock(g_mu);
+        StageAnswer answer = decide_define(json, lock);
         const ojson reply = answer.rc == KILN_OK ? ojson{{"status", "pending"}} : ojson{{"status", "refused"}, {"reason", answer.reason}};
         const std::string text = reply.dump(-1, ' ', false, ojson::error_handler_t::replace);
-        if (out_len) *out_len = text.size();
-        if (report && capacity < text.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+        if (report && capacity < text.size()) {
+            if (out_len) *out_len = text.size();
+            return KILN_ERR_BUFFER_TOO_SMALL;
+        }
         if (answer.rc == KILN_OK && answer.keep) answer.keep();
         if (report) std::memcpy(report, text.data(), text.size());
+        if (out_len) *out_len = text.size();
         return answer.rc;
     } catch (const std::exception& e) {
         PA_W("playeranim: define_json failed: %s", e.what());
-        return KILN_ERR_INVALID_ARGUMENT;
+    } catch (...) {
+        PA_W("playeranim: define_json failed");
     }
+    return KILN_ERR_INTERNAL;
 }
 KilnResult KILN_CALL t_prune(KilnStr, KilnStr) { return KILN_ERR_UNAVAILABLE; }
 

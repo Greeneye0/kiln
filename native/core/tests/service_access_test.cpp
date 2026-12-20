@@ -36,6 +36,7 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
 #include "../src/owners_internal.h"  // KILN_OWNERS_INTERNAL_SERVICE (Kiln-internal)
 #include "../src/gate_internal.h"    // KILN_GATE_INTERNAL_SERVICE (Kiln-internal, in-core)
 #include "../src/boot_internal.h"     // KILN_BOOT_INTERNAL_SERVICE (Kiln-internal)
+#include "../src/services/boot_author_internal.h"
 #include "../src/tickstats_internal.h"  // kiln.internal.tickstats and kiln.internal.tickstats.host (Kiln-internal)
 #include "../src/tick_post_internal.h"  // kiln.internal.tick.post (Kiln-internal)
 #include "../src/client_aim_internal.h"  // kiln.internal.client.aim (Kiln-internal)
@@ -139,6 +140,10 @@ void service_published(KilnOwner, std::string_view, uint32_t) { ++published; }
 }  // namespace caps
 const KilnBootInternalApi boot_internal_own{{sizeof(KilnBootInternalApi), KILN_BOOT_INTERNAL_VERSION}, nullptr};
 const KilnBootInternalApi* boot_internal_table() { return &boot_internal_own; }
+namespace boot_svc {
+const AuthorApi author_own{{sizeof(AuthorApi), author_version}, nullptr};
+const AuthorApi* author_table() { return &author_own; }
+}  // namespace boot_svc
 }  // namespace kiln
 #define KILN_TASKS_HOST_SERVICE "kiln.internal.tasks.host"  // tasks_host.h
 #define KILN_TASKS_HOST_VERSION 1u
@@ -567,6 +572,14 @@ void tickstats_views() {
     check(api_register_service_services(10, post_gate, &spoof) == KILN_ERR_INVALID_ARGUMENT && last_log == "warn" &&
               api_register_service(2, post_gate, &spoof) == KILN_ERR_INVALID_ARGUMENT,
           "nobody publishes kiln.internal.tick.post, not even a Kiln service owner");
+    const KilnStr author{boot_svc::author_service, sizeof(boot_svc::author_service) - 1};
+    check(sv(author) == "kiln.internal.boot.author" && api_service_services(author, 1) == &boot_svc::author_own &&
+              !api_service_services(author, 2) && !api_service(author, 1) && !api_service_managed_host(author, 1),
+          "only the services view can check an open boot author");
+    check(api_register_service_services(10, author, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(2, author, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_service_services(author, 1) == &boot_svc::author_own,
+          "nobody can publish or shadow the core's boot author check");
     // kiln.internal.client.aim (client_aim_internal.h): kiln.camera's AimToo reaches the local player's input camera
     // through the services' view only; a plugin, a managed mod or the managed host never does, and nobody publishes it.
     const KilnStr aim{KILN_CLIENT_AIM_INTERNAL_SERVICE, std::strlen(KILN_CLIENT_AIM_INTERNAL_SERVICE)};

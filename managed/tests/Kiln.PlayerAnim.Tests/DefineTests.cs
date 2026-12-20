@@ -62,16 +62,8 @@ public sealed unsafe class DefineTests
     /// kiln.playeranim table with only state and define_json.</summary>
     private static void WithTable(int state, Func<BootContext?> frame, Action body)
     {
-        var field = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var table = (byte*)NativeMemory.AllocZeroed(104);
-        *(uint*)table = 104; *(uint*)(table + 4) = 1;
-        ((nint*)(table + 8))[0] = (nint)(delegate* unmanaged[Cdecl]<int>)&State;
-        ((nint*)(table + 8))[7] = (nint)(delegate* unmanaged[Cdecl]<Str, byte*, nuint, nuint*, int>)&Define;
-        graph = state; calls = 0; stagings = 0; lastJson = null;
-        field.SetValue(null, Pointer.Box(table, field.FieldType));
-        try
+        WithNativeTable(state, kiln =>
         {
-            using var kiln = new KilnHarness();
             var mod = kiln.Load<ProbeMod>(new ModManifest(ModId));
             kiln.Step();
             var current = typeof(ModContext).GetField("CurrentMod", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -85,8 +77,56 @@ public sealed unsafe class DefineTests
                 finally { bootFrame.SetValue(null, null); current.SetValue(null, null); }
             });
             Assert.True(ran);
+        });
+    }
+
+    private static void WithNativeTable(int state, Action<KilnHarness> run)
+    {
+        var field = typeof(PlayerAnimStates).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var table = (byte*)NativeMemory.AllocZeroed(104);
+        *(uint*)table = 104; *(uint*)(table + 4) = 1;
+        ((nint*)(table + 8))[0] = (nint)(delegate* unmanaged[Cdecl]<int>)&State;
+        ((nint*)(table + 8))[7] = (nint)(delegate* unmanaged[Cdecl]<Str, byte*, nuint, nuint*, int>)&Define;
+        graph = state; calls = 0; stagings = 0; lastJson = null;
+        field.SetValue(null, Pointer.Box(table, field.FieldType));
+        try
+        {
+            using var kiln = new KilnHarness();
+            run(kiln);
         }
         finally { field.SetValue(null, Pointer.Box(null, field.FieldType)); NativeMemory.Free(table); }
+    }
+
+    [Fact]
+    public void Host_runs_the_author_once_and_the_runtime_instance_cannot_reopen_its_frame()
+    {
+        defineRc = 0; defineReport = """{"status":"pending"}""";
+        WithNativeTable(2, kiln =>
+        {
+            // TestKit supplies the boot generation. Kiln.Host.RunBootAuthor creates the mod, frame and context.
+            var folder = Directory.CreateDirectory(Path.Combine(kiln.KilnDirectory, "author")).FullName;
+            File.Copy(typeof(BootProbe).Assembly.Location, Path.Combine(folder, "Author.dll"));
+            File.WriteAllText(Path.Combine(folder, "kiln.mod.json"), """
+                {"id":"playeranim-probe","name":"Boot probe","version":"1.0.0","apiVersion":"0.2",
+                 "entryAssembly":"Author.dll","entryType":"Kiln.PlayerAnimTests.BootProbe",
+                 "boot":true,"side":"both","clients":"mod"}
+                """);
+            var run = kiln.BootPhase.Run(folder);
+            Assert.True(run.Ok, run.Reason);
+            Assert.Equal(BootModState.Committed, run.State);
+            Assert.Equal(1, calls);
+            using var doc = JsonDocument.Parse(lastJson!);
+            Assert.Equal(ModId, doc.RootElement.GetProperty("mod").GetString());
+            Assert.Equal(1UL, doc.RootElement.GetProperty("generation").GetUInt64());
+            var mod = kiln.LoadFolder(folder);
+            kiln.Boot();
+            Assert.True(mod.IsLoaded, mod.Error);
+            kiln.Unload(mod);
+            var reload = Mods.LoadAsync(ModId);
+            kiln.Step(2);
+            Assert.True(reload.Result.Ok, reload.Result.Message);
+            Assert.Equal(1, calls);
+        });
     }
 
     [Theory]
@@ -193,6 +233,7 @@ public sealed unsafe class DefineTests
     [InlineData(1, """{"status":"pending"}""", PlayerAnimStateStatus.Refused, "error 1")]
     [InlineData(1, """{"status":"live"}""", PlayerAnimStateStatus.Refused, "error 1")]
     [InlineData(1, "not json {", PlayerAnimStateStatus.Refused, "error 1")]
+    [InlineData(1, """{"reason":"\ud800"}""", PlayerAnimStateStatus.Refused, "error 1")]
     [InlineData(2, "", PlayerAnimStateStatus.Refused, "error 2")]
     public void Define_in_OnBoot_takes_its_answer_from_the_rc_never_from_the_report(int rc, string report, PlayerAnimStateStatus status, string expected)
     {
@@ -251,6 +292,7 @@ public sealed unsafe class DefineTests
         { "other-mod", 7, true, true, "own OnBoot" },          // a frame of another mod on this thread
         { ModId, 7, false, true, "closed" },                     // a frame that has returned
         { ModId, 7, true, false, "mods.boot is off" },           // the boot phase is switched off
+        { ModId, 0, true, true, "generation" },
     };
 
     [Theory]
@@ -298,6 +340,23 @@ public sealed unsafe class DefineTests
 public sealed class ProbeMod : Mod
 {
     public override void OnLoad() { }
+}
+
+public sealed class BootProbe : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var define = PlayerAnimStates.Define;
+        var result = define(new("lunge", "x", "Parry_FullBody"));
+        if (result.Mod != boot.ModId || result.Status != PlayerAnimStateStatus.Pending || result.Ok)
+            throw new InvalidOperationException($"unexpected boot result {result}");
+    }
+
+    public override void OnLoad()
+    {
+        var result = PlayerAnimStates.Define(new("late", "x", "Parry_FullBody"));
+        if (result.Status != PlayerAnimStateStatus.Refused) throw new InvalidOperationException($"unexpected runtime result {result}");
+    }
 }
 
 /// <summary>[RequiresCapability] says that a member throws when its row is off: of PlayerAnimStates only Define does; the
