@@ -107,7 +107,7 @@ function FeatureRows({ rows }: { rows: CapabilityRow[] }) {
   return <ul className="k-build-features-list">
     {rows.map((row) => <li key={row.name}>
       <div><b>{featureDisplayName(row.name)}</b><code>{row.name}</code></div>
-      <p>{row.reasonText || t("buildFeatures.noReason", { reason: row.reason })}</p>
+      <p>{row.reasonText?.trim() ? row.reasonText : t("buildFeatures.noReason", { reason: row.reason })}</p>
     </li>)}
   </ul>;
 }

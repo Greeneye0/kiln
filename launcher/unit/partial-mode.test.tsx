@@ -424,6 +424,32 @@ test("a blank capability message cannot hide the boot's safe idle reason", () =>
   }
 });
 
+test("a live server that could not read its image still explains safe idle without pairing any rows", () => {
+  const boot = { ...serverBoot, exe: { sha256: "", verified: false }, hooks: false, safeIdle: "the game image cannot be parsed" };
+  const status = { state: "running" as const, pid: boot.pid, boot, capabilities: null,
+    build: { sha256: serverBoot.exe!.sha256!, known: true } };
+  const v = partialModes.serverPartialMode(status);
+  expect(v).toMatchObject({ live: true, off: null, notInVersion: [] });
+  expect(renderToStaticMarkup(<BuildFeatures view={v} />)).toContain("Hooks are off: the game image cannot be parsed");
+  const caps = { ...serverCaps, exe: boot.exe, hooks: false, capabilities: [reservedRow("terrain.baked")] };
+  expect(partialModes.serverPartialMode({ ...status, capabilities: caps }))
+    .toMatchObject({ safeIdle: boot.safeIdle, off: null, notInVersion: [] });
+  expect(partialModes.serverPartialMode({ ...status, state: "stopped" }).safeIdle).toBeNull();
+  expect(partialModes.serverPartialMode(status, { startedAfter: Date.parse(boot.written) + 1000 }).safeIdle).toBeNull();
+  const other = { ...boot, exe: { sha256: "b".repeat(64), verified: false } };
+  expect(partialModes.serverPartialMode({ ...status, boot: other }).safeIdle).toBeNull();
+});
+
+test("whitespace-only explanations use the translated fallback with the reason code in both lists", () => {
+  const rows = ["policy", "other-14", "reserved"].map((reason, i) =>
+    ({ ...reservedRow(`test.${i}`), reason, reasonText: " \t\n" }));
+  const v = partialMode(reservedBoot, { ...reservedCaps, capabilities: rows });
+  expect(v.off).toHaveLength(2);
+  expect(v.notInVersion).toHaveLength(1);
+  const html = renderToStaticMarkup(<BuildFeatures view={v} />);
+  for (const row of rows) expect(html).toContain(`Kiln gave no explanation (reason: ${row.reason}).`);
+});
+
 test("only an exact unavailable + reserved row is set apart; future reasons and unknown values stay off", () => {
   const off = [
     { name: "x.other13", state: "unavailable", reason: "other-13", reasonText: "what an older core writes for code 13", source: "core" },

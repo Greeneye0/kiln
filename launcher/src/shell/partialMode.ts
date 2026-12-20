@@ -84,8 +84,10 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
   const bootVerified = sameBuild && identified ? boot?.exe?.verified : undefined;
   const verified = bootVerified === false ? false : current?.known ?? bootVerified;
   const state = verified === true ? "verified" : verified === false ? "unverified" : "unknown";
+  // A live boot can enter safe idle before it can hash the image. Its warning needs no capability pair.
+  const bootIdle = sameBuild || (boot?.format === 1 && !boot.exe?.sha256) ? boot?.safeIdle ?? null : null;
   const empty: PartialMode = { state, off: null, pending: 0, otherSide: [], notInVersion: [], side: boot?.side,
-    safeIdle: sameBuild ? boot?.safeIdle ?? null : null, live: !!boot };
+    safeIdle: bootIdle, live: !!boot };
   if (!sameBuild || !identified || !boot || !caps || caps.format !== 1 || caps.generation < 1 || caps.pid < 1
     || caps.pid !== boot.pid || caps.side !== boot.side || caps.kiln !== boot.kiln
     || typeof caps.exe?.verified !== "boolean" || caps.exe.verified !== bootVerified
@@ -100,7 +102,7 @@ export function partialMode(boot: BootJson | null | undefined, caps: Capabilitie
   });
   return { state: state === "verified" && off.length ? "holds" : state,
     off, otherSide, notInVersion, side: caps.side, pending: caps.capabilities.filter((r) => r.state === "pending").length,
-    safeIdle: caps.safeIdle?.trim() ? caps.safeIdle : boot.safeIdle ?? null, live: true };
+    safeIdle: caps.safeIdle?.trim() ? caps.safeIdle : bootIdle, live: true };
 }
 
 /** One selection for both starting and steady Overview. The backend rejects stale disk files using the
