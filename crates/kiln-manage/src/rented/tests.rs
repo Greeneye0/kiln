@@ -382,6 +382,11 @@ fn a_rented_servers_plan_takes_only_the_runtime_its_caller_checked() {
     assert_eq!(bundle(&other, &twin, "b", b"core three"), v2);
     let e = plan(&crate::bundle::find(&other, &v2).unwrap().file).unwrap_err();
     assert_eq!((e.code, e.detail.unwrap()[crate::bundle::SAID]["why"].as_str()), (ErrorCode::HashMismatch, Some("changed")));
+    // the checked file itself overwritten by that other one (an import or a download meanwhile): same name, same version
+    std::fs::copy(crate::bundle::find(&other, &v2).unwrap().file, &two.file).unwrap();
+    assert_eq!(crate::bundle::find(&dirs, &v2).unwrap().file, two.file);
+    let e = plan(&two.file).unwrap_err();
+    assert_eq!((e.code, e.detail.unwrap()[crate::bundle::SAID]["why"].as_str()), (ErrorCode::HashMismatch, Some("changed")));
 }
 
 #[test]
