@@ -11,7 +11,8 @@
 //   /look hair <#rrggbb>     a hair and beard colour of any colour; /look hair off ends it
 //   /look lock               the barber's changes to your look are undone until /look lock again
 //   /look height 1.2         your body 1.2 times as tall (width, labels, colliders, step and camera follow unless set);
-//                            /look width|labels|colliders|step|camera <factor|off> changes one part, /look size off resets all
+//                            /look width|labels|colliders|step|camera <factor|off> changes one part (width is kept but not
+//                            drawn yet), /look size off resets all
 // Client creator & barber: adds a native "Looks" tab with colour swatches, quick preset tiles, a tint strength slider,
 // a new-proportions toggle, and a reset button driving 3D draft preview and live draft edits. The swatches and tiles list a
 // few of the game's, then the mods' (blocks/races.json's hair colours and races): a mod's colour or race picked there goes

@@ -6,7 +6,8 @@
 //    before reading it and checks the table is still the live one, so the writer never rewrites a table under a reader.
 //  - Owners: each owner's rows (KilnVisualsBodyShape), the newest row of any owner wins per entity. Writers serialise on
 //    a mutex; every change republishes the whole table (at most kMaxRows entities, calls are rare).
-//  - drawn_scale: the RenderTransform scale the stage writes (the game's CurrentTransform scale times the factors).
+//  - drawn_scale: the RenderTransform scale the stage writes: the one scale the game draws the entity at, times the
+//    height, on all three axes (the game draws a model at one scale, so a separate width is not drawn).
 //  - Labels: one entity's UiOffsets copy scaled by the labels factor from the game's own values, remembered per entity so
 //    the game's values come back when the factor returns to 1, and taken again when the game sets the entity anew.
 #pragma once
@@ -33,7 +34,8 @@ struct Factors {
 
 inline bool valid(float f) { return std::isfinite(f) && f > 0.f; }
 inline bool unit(const Factors& f) { return f.height == 1.f && f.width == 1.f && f.labels == 1.f; }
-inline bool unit_drawn(const Factors& f) { return f.height == 1.f && f.width == 1.f; }
+// Drawn at the game's size: the drawn scale takes only the height (drawn_scale below).
+inline bool unit_drawn(const Factors& f) { return f.height == 1.f; }
 
 // kiln-game-value: not a game value: Kiln's own table sizes (entities with a body shape on one client; a power of two
 // twice that for open addressing)
@@ -219,13 +221,35 @@ private:
     uint64_t seq_ = 0;
 };
 
-// The RenderTransform scale for a drawn shape: the game's CurrentTransform scale times width (X, Z) and height (Y, up).
-// Set, not multiplied, so a step whose RenderTransform the game did not rewrite never compounds.
-inline void drawn_scale(const float current[3], const Factors& f, float out[3]) {
-    out[0] = current[0] * f.width;
-    out[1] = current[1] * f.height;
-    out[2] = current[2] * f.width;
+// The game draws a model at ONE scale (bug-body-scale-3319; docs/re/character-editor-body.md 3.1, read on C 27410447):
+// the render scene copies the entity's whole RenderTransform into the instance (0x118b60), but the GPU upload
+// (0x117856..0x11790c) packs keen::RenderInstanceData with the position, then a single float scale (+0xc), then the
+// orientation (+0x10): the largest axis when the three agree within 0.1 % (the uniform test 0xf9d960), else the largest
+// magnitude. The slot matrices that held items, shields, torches and back items hang on (update_animation_graph_slots_2
+// through body/RenderTransformMatrix 0xfa29b0) take all three axes. An uneven RenderTransform scale therefore draws the
+// body at its largest axis while the hands' slots sit at the per-axis size: a Width other than the Height left the body
+// as it was and moved only the held sword (requiredfield, 0.2.0-dev.33.19).
+inline bool game_uniform(const float s[3]) {
+    const float hi = std::max(s[0], std::max(s[1], s[2])), lo = std::min(s[0], std::min(s[1], s[2]));
+    return std::max(std::max(std::fabs(hi), std::fabs(lo)) * 0.001f, 0.001f) >= std::fabs(lo - hi);
 }
+// The one scale the game draws a model with this RenderTransform scale at.
+inline float game_drawn_scale(const float s[3]) {
+    if (game_uniform(s)) return std::max(s[0], std::max(s[1], s[2]));
+    return std::max(std::fabs(s[0]), std::max(std::fabs(s[1]), std::fabs(s[2])));
+}
+
+// The RenderTransform scale for a drawn shape: the scale the game would draw the entity at, times the height, on all
+// three axes, so the drawn body and every slot attachment agree. The width is not drawn (the game has no per-axis model
+// scale; it stays on the row for a pose-level path). Set, not multiplied, so a step whose RenderTransform the game did
+// not rewrite never compounds.
+inline void drawn_scale(const float current[3], const Factors& f, float out[3]) {
+    const float s = game_drawn_scale(current) * f.height;
+    out[0] = out[1] = out[2] = s;
+}
+
+// A row whose width is not its height: drawn at its height only (said once in kiln.log).
+inline bool width_not_drawn(const Factors& f) { return f.width != f.height; }
 
 // ---- labels: keen::ecs::UiOffsets (healthBarOffset, interactionPromptOffset; each keen::ecs::Offset has localOffset and
 // worldOffset, float3 each) ----
