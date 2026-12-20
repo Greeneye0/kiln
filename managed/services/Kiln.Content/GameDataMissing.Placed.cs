@@ -30,6 +30,15 @@ internal static unsafe partial class GameDataMissing
         public string? DisplayName { get; set; }
         /// <summary>The game's family of the template ("Container"), "" when the build does not name it.</summary>
         public string Family { get; set; } = "";
+        /// <summary>The game's own template at the start of its chain of bases, as a definition names a base ("item:Prop_Storage_24_T1_Box",
+        /// a template's name, GUID or 0x id): what a stand-in will be made from. Null: not known. Since 0.2.0-dev.33.23.</summary>
+        public string? Root { get; set; }
+        /// <summary>Its components by type name, in the game's order, as the game holds the template: what every entity of it carries
+        /// into a save. Null: not read. Since 0.2.0-dev.33.23.</summary>
+        public List<string>? Components { get; set; }
+        /// <summary>The slots of a new inventory of it (InventorySetupOverwrite's genericSlotCount, else InventorySetup's). Null: it has no
+        /// inventory, or it was not read. Since 0.2.0-dev.33.23.</summary>
+        public int? Slots { get; set; }
         public DateTime FirstSeen { get; set; }
         public DateTime LastSeen { get; set; }
     }
@@ -74,6 +83,7 @@ internal static unsafe partial class GameDataMissing
     private static int _unidentified;
     private static bool _unidentifiedAsked;
     private static (string File, Task<CopyAnswer> Copy)? _blind;  // the copy of a world Kiln could not tell, until its end is told
+    private static readonly Dictionary<string, string> _shapeOf = new(StringComparer.OrdinalIgnoreCase);  // GUID -> the definition its Root and shape were read for
 
     private static void ResetPlacedForTests()
     {
@@ -88,6 +98,7 @@ internal static unsafe partial class GameDataMissing
         _unsureTries = _unidentified = 0;
         _unidentifiedAsked = false;
         _blind = null;
+        _shapeOf.Clear();
         SaveWaitLimit = TimeSpan.FromSeconds(10);
     }
 
@@ -221,7 +232,7 @@ internal static unsafe partial class GameDataMissing
     }
 
     // Update's part for templates: adds and refreshes what is in the game; only a save takes entries away (RecordSaved).
-    private static int UpdatePlaced(Record rec, GameDataDefinition d, DateTime now)
+    private static int UpdatePlaced(Record rec, GameDataDefinition d, IReadOnlyList<GameDataDefinition> defs, DateTime now)
     {
         var key = d.Guid.ToString("D");
         var info = TemplateOf(d.Guid);
@@ -244,9 +255,75 @@ internal static unsafe partial class GameDataMissing
         s.Mod = d.Mod;
         s.DisplayName = DisplayOf(d.DefinitionJson);
         s.Family = info?.Family ?? "";
+        NoteShape(s, d, defs);
         s.LastSeen = now;
         return added;
     }
+
+    // What a stand-in needs, noted for a later Kiln: nothing in this one reads it. Read once for each definition (a mod's update
+    // reads it again); what the game cannot tell keeps what an earlier save noted.
+    private static void NoteShape(SeenPlaced s, GameDataDefinition d, IReadOnlyList<GameDataDefinition> defs)
+    {
+        var key = d.Guid.ToString("D");
+        var definition = d.Base + "\n" + d.DefinitionJson;
+        if (_shapeOf.TryGetValue(key, out var read) && read == definition && s.Components != null) return;
+        if (RootOf(d, defs) is { } root) s.Root = root;
+        if (ReadShape(d.Id) is not { } shape) return;
+        (s.Components, s.Slots) = shape;
+        _shapeOf[key] = definition;
+    }
+
+    /// <summary>The first base in the chain of <paramref name="d"/> that is no template of a mod, as its definition names it; null for a
+    /// chain that goes round or is longer than kiln.gamedata follows. An <c>item:</c> base is taken as it is (the item's template).</summary>
+    internal static string? RootOf(GameDataDefinition d, IReadOnlyList<GameDataDefinition> defs)
+    {
+        var at = d;
+        for (var depth = 0; depth < 8; depth++)
+        {
+            var name = at.Base;
+            if (name.Length == 0 || Names(at, name)) return null;
+            var parent = name.StartsWith("item:", StringComparison.Ordinal) ? null
+                : defs.FirstOrDefault(p => p.Section == GameDataSection.Templates && !ReferenceEquals(p, at) && Names(p, name));
+            if (parent is null) return name;
+            if (ReferenceEquals(parent, d)) return null;
+            at = parent;
+        }
+        return null;
+    }
+
+    // A base names a template by its name, its GUID or its 0x id (kiln.gamedata's lookup).
+    private static bool Names(GameDataDefinition p, string name) =>
+        string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase) || Guid.TryParse(name, out var g) && g == p.Guid ||
+        string.Equals($"0x{p.Id:x8}", name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What the game holds of a template: its components by type name, in order, and the slots of a new inventory (null:
+    /// none). Null: kiln.gamedata cannot say, or names a component it has no type for (the list would be wrong).</summary>
+    internal static (List<string> Components, int? Slots)? ReadShape(uint id)
+    {
+        if (Content.GD is null || Content.GD->GetJson == null) return null;
+        try
+        {
+            using var path = new ContentNative.Utf8("");
+            var (rc, text) = GameDataNative.Json((b, c, l) => Content.GD->GetJson((uint)GameDataSection.Templates, id, path.Str, (byte*)b, c, (nuint*)l));
+            if (rc != ContentNative.Ok || JsonNode.Parse(text)?["value"]?["components"] is not JsonArray list) return null;
+            var names = new List<string>(list.Count);
+            int? setup = null, overwrite = null;
+            foreach (var c in list)
+            {
+                if (c is not JsonObject o || (string?)o["$type"] is not { Length: > 0 } type) return null;
+                names.Add(type);
+                if (type == "InventorySetup") setup ??= Count(o["genericSlotCount"]);
+                else if (type == "InventorySetupOverwrite") overwrite ??= Count(o["genericSlotCount"]);
+            }
+            return (names, overwrite ?? setup);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    private static int? Count(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var x) ? x : null;
 
     // The save about to be made holds no placed thing of a template the game has not got: the record says the same from here on.
     private static void RecordSaved(uint revision)

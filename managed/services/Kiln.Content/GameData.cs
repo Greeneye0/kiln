@@ -1646,7 +1646,7 @@ internal static unsafe partial class GameDataMissing
             unchecked { sig += EntryHash(d); }
             if (placeable)
             {
-                placed += UpdatePlaced(rec, d, now);
+                placed += UpdatePlaced(rec, d, defs, now);
                 continue;
             }
             var key = d.Guid.ToString("D");

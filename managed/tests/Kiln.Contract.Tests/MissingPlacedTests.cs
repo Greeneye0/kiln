@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -25,8 +26,10 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static readonly Guid Gem = Guid.Parse("eeeeeeee-1111-4111-8111-111111111111");
 
     /// <param name="GameHas">Whether the game's own template map has it; null: as its State says (registered, orphaned).</param>
+    /// <param name="Components">What the game holds of it ("InventorySetup:24": with that genericSlotCount); null: kiln.gamedata cannot read it.</param>
     private sealed record Template(Guid Guid, string Name, string Mod = "chestmod", string State = "registered", string Family = "Container",
-        bool? NeverSaved = false, bool Expires = false, bool? GameHas = null, string? DisplayName = "");
+        bool? NeverSaved = false, bool Expires = false, bool? GameHas = null, string? DisplayName = "", string Base = "Chest_Base",
+        string[]? Components = null, int Version = 1);
 
     private sealed record Item(Guid Guid, string Name, string Mod = "chestmod", string Definition = "{\"base\":\"Base_Item\"}");
 
@@ -99,6 +102,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         gd->Header = new ServiceHeader { Size = (uint)sizeof(GameDataNative.Table), Version = GameDataNative.Version };
         gd->Count = &FakeSectionCount;
         gd->Definitions = &FakeTemplates;
+        gd->GetJson = &FakeTemplateJson;
         Serve(GameDataNative.Service, gd, typeof(Content), "_gd");
         Swap(typeof(Content), "_gdTried", false);
 
@@ -488,6 +492,174 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Swap(typeof(Content), "_gd", Pointer.Box(null, field.FieldType));
         Swap(typeof(Content), "_gdTried", true);
         Assert.True(Content.GD == null);
+        StartServer(WorldA, 5);
+        Assert.Equal(["chestmod:big_chest"], Missing(OneCopy()));
+        Save();
+        StartServer(WorldA, 6);
+        NoCopy();
+    }
+
+    // ---- what a stand-in will need: written down now, read by no part of this Kiln ----
+
+    private static readonly Guid Box = Guid.Parse("ffffffff-1111-4111-8111-111111111111");
+
+    private static GameDataMissing.SeenPlaced Noted(Guid template) =>
+        ((GameDataMissing.Record)typeof(GameDataMissing).GetField("_updated", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!)
+            .Placed[template.ToString("D")];
+
+    [Fact]
+    public void The_record_notes_the_game_template_the_components_and_the_slots()
+    {
+        Templates.Add(new Template(Box, "chestmod.box.prop", Base: "item:Prop_Storage_24_T1_Box",
+            Components: ["CurrentTransform", "InventorySetup:24", "InventorySetupOverwrite:24"]));
+        Templates.Add(new Template(Chest, "chestmod.big_chest.prop", Base: "chestmod.box.prop",
+            Components: ["CurrentTransform", "InventorySetup:24", "InventorySetupOverwrite:48", "CustomPlayerString"]));
+        Templates.Add(new Template(Bench, "benchmod.bench.station", Mod: "benchmod", Family: "Prop", Base: "Workbench_T1", Components: ["CurrentTransform", "Crafting"]));
+        Templates.Add(new Template(Gem, "gemmod.lamp.prop", Mod: "gemmod", Family: "Prop", Base: $"0x{NewContent.IdOf(Bench):x8}", Components: ["CurrentTransform"]));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+
+        var chest = Noted(Chest);
+        Assert.Equal("item:Prop_Storage_24_T1_Box", chest.Root);  // through the mod's own box: the first template that is the game's
+        Assert.Equal(["CurrentTransform", "InventorySetup", "InventorySetupOverwrite", "CustomPlayerString"], chest.Components);
+        Assert.Equal(48, chest.Slots);                              // the overwrite is what a new chest gets
+        Assert.Equal(24, Noted(Box).Slots);
+        Assert.Equal("Workbench_T1", Noted(Bench).Root);
+        Assert.Null(Noted(Bench).Slots);                            // no inventory
+        Assert.Equal("Workbench_T1", Noted(Gem).Root);              // a base named by its 0x id
+        Assert.Equal(["CurrentTransform"], Noted(Gem).Components);
+    }
+
+    [Fact]
+    public void What_the_game_cannot_tell_keeps_what_was_noted_and_an_update_is_read_again()
+    {
+        Templates.Add(new Template(Chest, "chestmod.big_chest.prop", Components: ["CurrentTransform", "InventorySetup:24"]));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+        Assert.Equal(24, Noted(Chest).Slots);
+
+        // kiln.gamedata cannot read the template at this start
+        Templates[0] = Templates[0] with { Components = null };
+        StartServer(WorldA, 5);
+        Run(120);
+        Save();
+        Assert.Equal(["CurrentTransform", "InventorySetup"], Noted(Chest).Components);
+        Assert.Equal(24, Noted(Chest).Slots);
+        Assert.Equal("Chest_Base", Noted(Chest).Root);
+
+        // the mod's update gives the chest more slots
+        Templates[0] = Templates[0] with { Version = 2, Components = ["CurrentTransform", "InventorySetup:36"] };
+        StartServer(WorldA, 6);
+        Run(120);
+        Save();
+        Assert.Equal(36, Noted(Chest).Slots);
+    }
+
+    [Fact]
+    public void An_update_while_the_game_runs_is_read_again_at_its_next_save()
+    {
+        Templates.Add(new Template(Chest, "chestmod.big_chest.prop", Components: ["CurrentTransform", "InventorySetup:24"]));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+        Assert.Equal(24, Noted(Chest).Slots);
+
+        // a pack reload gives the chest more slots, and the same process saves again
+        Templates[0] = Templates[0] with { Version = 2, Components = ["CurrentTransform", "InventorySetup:36"] };
+        GameDataMissing.OnReady(reload: true);
+        Run(120);
+        Save();
+        Assert.Equal(36, Noted(Chest).Slots);
+    }
+
+    [Fact]
+    public void A_component_without_a_type_notes_no_list_at_all()
+    {
+        // a list without the component kiln.gamedata cannot name would be wrong for a stand-in: nothing is noted
+        Templates.Add(new Template(Chest, "chestmod.big_chest.prop", Components: ["CurrentTransform", "", "InventorySetup:24"]));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+        Assert.Null(Noted(Chest).Components);
+        Assert.Null(Noted(Chest).Slots);
+        Assert.Equal("Chest_Base", Noted(Chest).Root);
+    }
+
+    [Fact]
+    public void A_chain_that_goes_round_or_names_itself_has_no_root()
+    {
+        GameDataDefinition Def(Guid g, string name, string @base) =>
+            new(GameDataSection.Templates, g, NewContent.IdOf(g), name, @base, "registered", "mod:m", "m", false, null, [], "{}");
+        var a = Def(Chest, "m.a.prop", "m.b.prop");
+        var b = Def(Bench, "m.b.prop", Chest.ToString("D"));
+        var self = Def(Box, "m.self.prop", "M.SELF.PROP");
+        var deep = Enumerable.Range(0, 10).Select(i => Def(Guid.NewGuid(), $"m.d{i}.prop", $"m.d{i + 1}.prop")).ToList();
+        IReadOnlyList<GameDataDefinition> defs = [a, b, self, .. deep];
+        Assert.Null(GameDataMissing.RootOf(a, defs));
+        Assert.Null(GameDataMissing.RootOf(self, defs));
+        Assert.Null(GameDataMissing.RootOf(deep[0], defs));        // more than kiln.gamedata follows
+        Assert.Equal("m.d10.prop", GameDataMissing.RootOf(deep[3], defs));
+    }
+
+    // What 0.2.0-dev.33.22 (no Placed) and 0.2.0-dev.33.23 without these fields keep of the record: the Saves store's options.
+    private sealed class OldRecord
+    {
+        public int Format { get; set; }
+        public Dictionary<string, JsonElement> Clones { get; set; } = new();
+    }
+
+    private sealed class FirstRecord
+    {
+        public int Format { get; set; }
+        public Dictionary<string, FirstPlaced> Placed { get; set; } = new();
+        public uint PlacedAt { get; set; }
+    }
+
+    private sealed class FirstPlaced
+    {
+        public string Name { get; set; } = "";
+        public string Base { get; set; } = "";
+        public string? Mod { get; set; }
+        public string Family { get; set; } = "";
+    }
+
+    [Fact]
+    public void An_older_Kiln_reads_the_record_and_this_one_reads_theirs()
+    {
+        Templates.Add(new Template(Chest, "chestmod.big_chest.prop", Components: ["CurrentTransform", "InventorySetup:24"]));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+        var options = new JsonSerializerOptions { IncludeFields = true, WriteIndented = false };
+        var rec = (GameDataMissing.Record)typeof(GameDataMissing).GetField("_updated", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var json = JsonSerializer.Serialize(rec, options);
+        Assert.Contains("\"Components\":[\"CurrentTransform\",\"InventorySetup\"]", json, StringComparison.Ordinal);
+
+        Assert.Equal(1, JsonSerializer.Deserialize<OldRecord>(json, options)!.Format);
+        var first = JsonSerializer.Deserialize<FirstRecord>(json, options)!;
+        Assert.Equal(5u, first.PlacedAt);
+        Assert.Equal("chestmod.big_chest.prop", first.Placed[Chest.ToString("D")].Name);
+
+        // what such a Kiln writes back reads here, with nothing noted yet
+        var back = JsonSerializer.Deserialize<GameDataMissing.Record>(JsonSerializer.Serialize(first, options), options)!;
+        var seen = back.Placed[Chest.ToString("D")];
+        Assert.Null(seen.Root);
+        Assert.Null(seen.Components);
+        Assert.Null(seen.Slots);
+    }
+
+    [Fact]
+    public void Noting_it_changes_nothing_of_what_is_copied_and_when()
+    {
+        Templates.Add(new Template(Chest, "big_chest", Components: ["CurrentTransform", "InventorySetup:24"]));
+        StartServer(WorldA, 4);
+        Run(120);
+        Save();
+        Assert.Empty(Copies);
+
+        Templates.Clear();
         StartServer(WorldA, 5);
         Assert.Equal(["chestmod:big_chest"], Missing(OneCopy()));
         Save();
@@ -911,9 +1083,22 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Text(JsonSerializer.Serialize(Templates.Select(t => new Dictionary<string, object>
         {
             ["section"] = "templates", ["guid"] = t.Guid.ToString("D"), ["id"] = $"0x{NewContent.IdOf(t.Guid):x8}", ["name"] = t.Name,
-            ["base"] = "Chest_Base", ["state"] = t.State, ["owner"] = "mod:" + t.Mod, ["mod"] = t.Mod, ["placeholder"] = false,
-            ["definition"] = new { displayName = t.DisplayName is "" ? t.Name : t.DisplayName },
+            ["base"] = t.Base, ["state"] = t.State, ["owner"] = "mod:" + t.Mod, ["mod"] = t.Mod, ["placeholder"] = false,
+            ["definition"] = new { displayName = t.DisplayName is "" ? t.Name : t.DisplayName, version = t.Version },
         })), buf, cap, len);
+
+    // kiln.gamedata's GetJson of a whole template: its components, each with its type
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeTemplateJson(uint section, uint id, NativeStr path, byte* buf, nuint cap, nuint* len)
+    {
+        *len = 0;
+        if (section != (uint)GameDataSection.Templates || Templates.FirstOrDefault(t => NewContent.IdOf(t.Guid) == id) is not { Components: { } comps })
+            return ContentNative.NotFound;
+        var list = new JsonArray([.. comps.Select(c => (JsonNode)(c.Split(':') is [var type, var slots]
+            ? new JsonObject { ["$type"] = type, ["genericSlotCount"] = int.Parse(slots, CultureInfo.InvariantCulture), ["isInitialized"] = false }
+            : new JsonObject { ["$type"] = c }))]);
+        return Text(new JsonObject { ["path"] = "", ["type"] = "keen::ecs::TemplateResource", ["value"] = new JsonObject { ["name"] = "x", ["components"] = list } }.ToJsonString(), buf, cap, len);
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint FakeSectionCount(uint section) =>
