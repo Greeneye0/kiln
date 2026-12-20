@@ -136,17 +136,19 @@ public sealed class NpcAiTests : IDisposable
         Assert.Empty(Back(AIs.Vukah, new RuleBlock { When = [Is.InCombat], Do = [Act.Immune()] }));
     }
 
-    // The game keeps 32 rules for each creature. Running away is two of them (it starts, it stops waiting) and a target picker one, so a full
-    // behaviour has no room for them: before this check the creature lost its whole arsenal when kiln.creatures wrote it.
+    // The game keeps 32 rules for each creature. Running away is two of them (it starts, it stops waiting) and a target picker one. Kiln's second
+    // takes no place a block had before 1.0: where the 32 are full the creature waits as the game has it, and the mod's report says so. More than
+    // 32 is refused by field: before this check the creature lost its whole arsenal when kiln.creatures wrote it.
     [Theory]
-    [InlineData(32, false, false, null)]
-    [InlineData(30, true, false, null)]
-    [InlineData(29, true, true, null)]
-    [InlineData(31, true, false, "ai.flee.below")]
-    [InlineData(31, true, true, "ai.flee.below")]
-    [InlineData(32, false, true, "ai.pickTarget")]
-    [InlineData(30, true, true, "ai.pickTarget")]
-    public void The_rules_Kiln_adds_count_with_the_behaviours(int rules, bool flee, bool picker, string? refused)
+    [InlineData(32, false, false, null, false)]
+    [InlineData(30, true, false, null, true)]
+    [InlineData(29, true, true, null, true)]
+    [InlineData(31, true, false, null, false)]
+    [InlineData(30, true, true, null, false)]
+    [InlineData(32, true, false, "ai.flee.below", false)]
+    [InlineData(31, true, true, "ai.pickTarget", false)]
+    [InlineData(32, false, true, "ai.pickTarget", false)]
+    public void The_rules_Kiln_adds_count_with_the_behaviours(int rules, bool flee, bool picker, string? refused, bool after)
     {
         var block = new CreatureBlock
         {
@@ -158,19 +160,25 @@ public sealed class NpcAiTests : IDisposable
         if (refused == null)
         {
             Compiler.Define(mod, "full", block);
+            var all = Rules(mod, "full").AsArray();
+            Assert.Equal(rules + (flee ? 1 : 0) + (after ? 1 : 0), all.Count);
+            Assert.Equal(after, all.Any(r => (string?)r!["name"] == "full.afterFlee"));
+            Assert.Equal(flee && !after, mod.Warnings.Any(w => w.Contains("Kiln adds no rule that ends the game's WaitAfterFlee", StringComparison.Ordinal)));
             return;
         }
         var e = Assert.Throws<BlockError>(() => Compiler.Define(mod, "full", block));
         Assert.Equal(refused, e.Field);
         Assert.Contains("holds 32 rules", e.Problem, StringComparison.Ordinal);
-        Assert.Contains($"this makes {rules + (flee ? 2 : 0) + (picker ? 1 : 0)}: the behaviour has {rules}", e.Problem, StringComparison.Ordinal);
+        Assert.Contains($"this makes {rules + (flee ? 1 : 0) + (picker ? 1 : 0)}: the behaviour has {rules}", e.Problem, StringComparison.Ordinal);
     }
 
-    // a rule that makes it run brings the rule that ends the wait, also without ai.flee
+    // a rule that makes it run brings the rule that ends the wait, also without ai.flee, where the 32 have room for it: 32 rules of a block's own
+    // loaded before 1.0, and still do
     [Theory]
-    [InlineData(31, null)]
-    [InlineData(32, "behaviour.rules")]
-    public void A_rule_that_makes_it_run_takes_two_of_the_32(int rules, string? refused)
+    [InlineData(31, null, true)]
+    [InlineData(32, null, false)]
+    [InlineData(33, "behaviour.rules", false)]
+    public void A_rule_that_makes_it_run_brings_the_rule_that_ends_the_wait_where_there_is_room(int rules, string? refused, bool after)
     {
         var mod = Mod($"ai-runs-{rules}");
         var block = new CreatureBlock
@@ -178,8 +186,30 @@ public sealed class NpcAiTests : IDisposable
             Body = Bodies.Vukah, AI = AIs.Vukah,
             Behaviour = Behaviours.None with { Rules = [.. Enumerable.Range(0, rules).Select(PartRef<RuleBlock> (i) => new RuleBlock { When = [Is.HealthBelow(0.5)], Do = [i == 0 ? Act.Flee() : Act.Immune()] })] },
         };
-        if (refused == null) Compiler.Define(mod, "full", block);
-        else Assert.Equal(refused, Assert.Throws<BlockError>(() => Compiler.Define(mod, "full", block)).Field);
+        if (refused != null)
+        {
+            Assert.Equal(refused, Assert.Throws<BlockError>(() => Compiler.Define(mod, "full", block)).Field);
+            return;
+        }
+        Compiler.Define(mod, "full", block);
+        Assert.Equal(after, Rules(mod, "full").AsArray().Any(r => (string?)r!["name"] == "full.afterFlee"));
+        Assert.Equal(!after, mod.Warnings.Any(w => w.Contains("Kiln adds no rule that ends the game's WaitAfterFlee", StringComparison.Ordinal)));
+    }
+
+    // where the 32 have no room, Kiln takes no name either: a rule of the block's own called <block>.afterFlee keeps it
+    [Fact]
+    public void A_rule_named_as_Kilns_keeps_its_name_where_Kiln_adds_none()
+    {
+        var mod = Mod("ai-name-full");
+        var block = new CreatureBlock
+        {
+            Body = Bodies.Vukah, AI = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } },
+            Behaviour = Behaviours.None with { Rules = [.. Enumerable.Range(0, 31).Select(PartRef<RuleBlock> (i) => new RuleBlock { Name = i == 0 ? "full.afterFlee" : null, When = [Is.HealthBelow(0.5)], Do = [Act.Immune()] })] },
+        };
+        Compiler.Define(mod, "full", block);
+        var names = Rules(mod, "full").AsArray().Select(r => (string?)r!["name"]).ToList();
+        Assert.Equal("full.afterFlee", names[0]);
+        Assert.DoesNotContain(names, n => n!.StartsWith("full.afterFlee#", StringComparison.Ordinal));
     }
 
     [Theory]

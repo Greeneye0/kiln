@@ -72,8 +72,9 @@ enough or long enough it goes on as it would have: it fights again if it still h
 - In the game a creature that stops running cowers where it is until something hits it (the state `WaitAfterFlee`); only a rule ends that. Kiln adds
   the rule the game gives its own birds. If you want something else there, write a rule of your own with `Is.InState(EnemyState.WaitAfterFlee)` that
   does `TriggerStateConditionAction` with `IsFinished`: Kiln then adds none, and yours decides how long it waits.
-- The game keeps 32 rules for a creature, and Kiln's count. `Flee.Below` takes two of them, a rule that makes it run takes one besides itself, and
-  `PickTarget` takes one. A block with more is refused at the field that is too much, with the numbers.
+- The game keeps 32 rules for a creature, and Kiln's count. `Flee.Below` takes one, `PickTarget` one, and the rule that ends the wait one more where
+  there is room for it. Where the 32 are full without it, Kiln leaves it out: the creature waits as the game has it, and kiln.log and the mod's
+  report say so. A block with more than 32 is refused at the field that is too much, with the numbers.
 
 ### Who fights whom
 The game decides it in five small functions over the factions (`keen::FactionType`): "would a fight b" (enemy targeting's candidate check and the

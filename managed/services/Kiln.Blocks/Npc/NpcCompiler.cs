@@ -873,10 +873,18 @@ internal static partial class NpcCompiler
 
         var after = AfterFlee(name);
         var flees = aiRules.Count > 0;
-        var outRules = ArsenalRules(ctx, low, mod, key, name, rules, phases, names, info, [.. aiRules, after], act => flees |= Flees(act));
+        // Kiln's rule takes no place a block had for its own before 1.0 (each of its rules is one): where the 32 are full, the creature
+        // waits as the game has it, and the name stays the block's
+        var from = StartRules(bh);
+        var room = from + rules.Count + aiRules.Count + (pickTarget != null ? 1 : 0) < MaxArsenalRules;
+        var outRules = ArsenalRules(ctx, low, mod, key, name, rules, phases, names, info, room ? [.. aiRules, after] : aiRules, act => flees |= Flees(act));
         var below = aiRules.Count > 0;
-        if (flees && !outRules.Any(EndsFleeWait)) aiRules.Add(after);
-        CheckRuleCount(ctx, bh, outRules.Count, aiRules.Count, below, pickTarget != null);
+        if (flees && !outRules.Any(EndsFleeWait))
+        {
+            if (room) aiRules.Add(after);
+            else NoRoomAfterFlee(ctx, low);
+        }
+        CheckRuleCount(ctx, bh, from, outRules.Count, aiRules.Count, below, pickTarget != null);
         outRules.AddRange(aiRules);   // npcai
 
         Func<NpcView, string?>? pick = null;
@@ -897,14 +905,35 @@ internal static partial class NpcCompiler
         };
     }
 
+    /// <summary>The rules of the game's arsenal the behaviour starts from, where the running game can say; else 0.</summary>
+    private static int StartRules(BehaviourBlock bh)
+    {
+        if (bh.Template is not { } t || !Creatures.Available || !Game.IsTickThread) return 0;
+        try { return Arsenals.OfTemplate(t) is { } id && Arsenals.Info(id) is { IsKiln: false } game ? game.Rules.Count : 0; }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { return 0; }   // not readable now: the writer refuses it by its own count
+    }
+
+    /// <summary>The block's 32 rules are full: no rule of Kiln's ends the wait after running away. Said once per load, in kiln.log and the mod's report.</summary>
+    private static void NoRoomAfterFlee(BlockContext ctx, Lowered low)
+    {
+        var mod = ctx.Mod;
+        var text = $"block {ctx.Block}: ai.flee: its arsenal's {MaxArsenalRules} rules are full, so Kiln adds no rule that ends the game's WaitAfterFlee. After running away the creature waits where it is until something hits it, as the game has it. One rule fewer makes room, or a rule of your own on EnemyState.WaitAfterFlee";
+        low.AfterCommit(() =>
+        {
+            lock (mod.Warnings)
+            {
+                if (mod.Warnings.Contains(text)) return;
+                mod.Warnings.Add(text);
+            }
+            mod.ReportDirty = true;
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
+        });
+    }
+
     /// <summary>The game keeps 32 rules for each creature. With one more, kiln.creatures refuses the whole arsenal when it writes it, attacks and
     /// all, so the block says which setting is one too many.</summary>
-    private static void CheckRuleCount(BlockContext ctx, BehaviourBlock bh, int rules, int flee, bool below, bool picker)
+    private static void CheckRuleCount(BlockContext ctx, BehaviourBlock bh, int from, int rules, int flee, bool below, bool picker)
     {
-        var from = 0;
-        if (bh.Template is { } t && Creatures.Available && Game.IsTickThread)
-            try { from = Arsenals.OfTemplate(t) is { } id && Arsenals.Info(id) is { IsKiln: false } game ? game.Rules.Count : 0; }
-            catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { }   // not readable now: the writer refuses it by its own count
         var all = from + rules + flee + (picker ? 1 : 0);
         if (all <= MaxArsenalRules) return;
         var field = from + rules > MaxArsenalRules || from + rules + flee > MaxArsenalRules && !below ? "behaviour.rules" : from + rules + flee > MaxArsenalRules ? "ai.flee.below" : "ai.pickTarget";
