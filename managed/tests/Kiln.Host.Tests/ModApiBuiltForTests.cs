@@ -17,6 +17,8 @@ public sealed class ModApiBuiltForTests
         Assert.Equal(new Version(0, 2, 35), Of("""{"id": "m", "version": "1.0.0", "apiVersion": "0.2.30", "entryAssembly": "M.dll", "kilnBuild": {"version": "0.2.0-dev+20261201.0f0f0f0", "api": "0.2.35"}}"""));
         // built with an older SDK: what it compiled against, whatever the range says
         Assert.Equal(new Version(0, 2, 34), Of("""{"id": "m", "version": "1.0.0", "apiVersion": ">=0.2.35", "entryAssembly": "M.dll", "kilnBuild": {"version": "0.2.0-dev+20261130.0f0f0f0", "api": "0.2.34"}}"""));
+        // Persist.Carried uses the build stamp even when a 1.0 mod still supports a 0.2 host.
+        Assert.Equal(new Version(1, 0, 0), Of("""{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "kilnBuild": {"version": "1.0.0", "api": "1.0.0"}}"""));
     }
 
     [Fact]
