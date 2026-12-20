@@ -12,7 +12,7 @@ internal static unsafe class CombatAbi
     public const string Service = "kiln.combat";
     public const uint Version = 1;  // the v1 table only: attributes (v2) and the hold filter (dev.27) are not there
 
-    public const uint Hurt = 1, Heal = 2, Damaged = 3, Died = 4, Respawned = 5;
+    public const uint Hurt = 1, Heal = 2, Damaged = 3, Died = 4, Respawned = 5, Revived = 9;
     public const uint ForceInterrupt = 0x01, Silent = 0x02, AsGameHit = 0x04, Kill = 0x08, NoCredit = 0x10;
     public const uint Queued = 0, Held = 1, Applied = 2, Dropped = 3;
     public const byte OriginGame = 0, OriginKiln = 1, OriginOther = 2;
@@ -83,7 +83,7 @@ internal static unsafe class CombatAbi
         public ulong HitsSeen, HitsHeld, HitsReleased, HitsCanceled, HitsModified, KilnHits, GodBlocked, GodRestored, DeathsSeen, EventsDelivered;
         public uint Invulnerable, Reserved;
         public ulong GameDiedEvents, HitsDeferred, DropsSeen, DropsCanceled, RepeatHits;
-        public byte Falls, Regen, AttrHeals, R0, R1, R2, R3, R4;
+        public byte Falls, Regen, AttrHeals, Revives, R1, R2, R3, R4;
         public ulong FallsSeen, FallsCanceled, FallsModified, RegenSeen, RegenCanceled, AttrHealsSeen, AttrHealsCorrected, KnockbacksSeen,
             KnockbacksModified;
     }
@@ -427,6 +427,24 @@ internal sealed unsafe class CombatFake
         }
     }
 
+    // The game's revive (since 0.2.0-dev.33.23): the dead state clearing (RESPAWNED), then its RevivedPlayerEvent
+    // (REVIVED, the reviver as attacker), reported at the next step in that order, as kiln.combat's Pre reports them.
+    public void Revive(uint player, int health, uint reviver)
+    {
+        lock (_lock)
+        {
+            if (Of(player) is not { } hp) throw new ArgumentException($"entity {player} has no health", nameof(player));
+            if (!hp.Dead) throw new InvalidOperationException($"entity {player} is not dead");
+            var before = hp.Current;
+            hp.Current = Math.Clamp(health, 1, hp.Max);
+            _dying.Remove(player);
+            _reported.Remove(player);
+            _events.Add(NewEvent(CombatAbi.Respawned, player, 0, 0, 0, before, hp.Current, hp.Max, CombatAbi.OriginOther));
+            _events.Add(NewEvent(CombatAbi.Revived, player, reviver == player ? 0 : reviver, reviver == player ? 0 : reviver, 0, before,
+                hp.Current, hp.Max, CombatAbi.OriginOther));
+        }
+    }
+
     public IReadOnlyList<Hit> Hits
     {
         get
@@ -572,6 +590,7 @@ internal sealed unsafe class CombatFake
             s.Health = FakeTables.Off(HealthFeature) ? (byte)0 : (byte)1;
             s.Hits = FakeTables.Off(HitsFeature) ? (byte)0 : (byte)1;
             s.Deaths = FakeTables.Off(DeathsFeature) ? (byte)0 : (byte)1;
+            s.Revives = s.Deaths;  // the revives program rides on the deaths' queue (combat.revives)
             s.Holding = (_interest & (CombatAbi.Mask(CombatAbi.Hurt) | CombatAbi.Mask(CombatAbi.Heal))) != 0 ? (byte)1 : (byte)0;
             s.Interest = _interest;
             s.HitsSeen = _seen;

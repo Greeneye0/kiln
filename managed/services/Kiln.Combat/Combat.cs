@@ -124,6 +124,9 @@ public sealed record CombatStatus(bool Health, bool Hits, bool Deaths, bool Hold
     public bool Regeneration { get; init; }
     /// <summary>changeAttributeValue health gains reach <see cref="EntityHealEvent"/>.</summary>
     public bool AttributeHeals { get; init; }
+    /// <summary>The game's revives are read on this build: <see cref="PlayerRevivedEvent"/> and
+    /// <see cref="PlayerGaveUpEvent"/> are posted (since 0.2.0-dev.33.23).</summary>
+    public bool Revives { get; init; }
     /// <summary>Fall damage events kiln.combat saw (see <see cref="EntityFallEvent"/>).</summary>
     public ulong FallsSeen { get; init; }
     /// <summary>Fall damage events that handlers canceled.</summary>
@@ -150,7 +153,8 @@ public sealed record CombatStatus(bool Health, bool Hits, bool Deaths, bool Hold
 /// real engine hit (health change, killing blow, hit reaction, damage numbers and kill credit for the attacker).
 /// Tick thread only. Events: <see cref="EntityHurtEvent"/>, <see cref="EntityHealEvent"/>,
 /// <see cref="EntityDamagedEvent"/>, <see cref="EntityDeathEvent"/>, <see cref="PlayerRespawnEvent"/>,
-/// <see cref="EntityDropsEvent"/>; <see cref="CombatChangedEvent"/> for health set and god mode.
+/// <see cref="EntityDropsEvent"/>; <see cref="CombatChangedEvent"/> for health set and god mode; a downed player's
+/// <see cref="PlayerDownedEvent"/>, <see cref="PlayerRevivedEvent"/> and <see cref="PlayerGaveUpEvent"/>.
 /// </summary>
 [ServerOnly]
 public static unsafe partial class Combat
@@ -220,7 +224,8 @@ public static unsafe partial class Combat
                 s.DeathsSeen, s.EventsDelivered, s.Invulnerable, s.GameDiedEvents, s.HitsDeferred, s.DropsSeen,
                 s.DropsCanceled, s.RepeatHits)
             {
-                Falls = s.Falls != 0, Regeneration = s.Regen != 0, AttributeHeals = s.AttrHeals != 0, FallsSeen = s.FallsSeen,
+                Falls = s.Falls != 0, Regeneration = s.Regen != 0, AttributeHeals = s.AttrHeals != 0, Revives = s.Revives != 0,
+                FallsSeen = s.FallsSeen,
                 FallsCanceled = s.FallsCanceled, FallsModified = s.FallsModified, RegenSeen = s.RegenSeen,
                 RegenCanceled = s.RegenCanceled, AttributeHealsSeen = s.AttrHealsSeen,
                 AttributeHealsCorrected = s.AttrHealsCorrected, KnockbacksSeen = s.KnockbacksSeen,
@@ -521,8 +526,11 @@ public static unsafe partial class Combat
         if (Events.HasSubscribers<EntityHurtEvent>()) m |= CombatNative.Mask(CombatNative.Hurt);
         if (Events.HasSubscribers<EntityHealEvent>()) m |= CombatNative.Mask(CombatNative.Heal);
         if (Events.HasSubscribers<EntityDamagedEvent>() || Volatile.Read(ref _gemDamagedInterest)) m |= CombatNative.Mask(CombatNative.Damaged);
-        if (Events.HasSubscribers<EntityDeathEvent>() || Volatile.Read(ref _gemDiedInterest)) m |= CombatNative.Mask(CombatNative.Died);
-        if (Events.HasSubscribers<PlayerRespawnEvent>()) m |= CombatNative.Mask(CombatNative.Respawned);
+        var gaveUp = Events.HasSubscribers<PlayerGaveUpEvent>();  // tells a give-up from a revive: deaths, backs and revives
+        if (Events.HasSubscribers<EntityDeathEvent>() || Volatile.Read(ref _gemDiedInterest) || Events.HasSubscribers<PlayerDownedEvent>() || gaveUp)
+            m |= CombatNative.Mask(CombatNative.Died);
+        if (Events.HasSubscribers<PlayerRespawnEvent>() || gaveUp) m |= CombatNative.Mask(CombatNative.Respawned);
+        if (Events.HasSubscribers<PlayerRevivedEvent>() || gaveUp) m |= CombatNative.Mask(CombatNative.Revived);
         if (Events.HasSubscribers<EntityDropsEvent>()) m |= CombatNative.Mask(CombatNative.Drops);
         if (Events.HasSubscribers<EntityKnockbackEvent>()) m |= CombatNative.Mask(CombatNative.Knockback);
         if (Events.HasSubscribers<EntityFallEvent>()) m |= CombatNative.Mask(CombatNative.Fall);
@@ -645,6 +653,7 @@ public static unsafe partial class Combat
                 if (candidates is not null) gemPre(candidates);
             }
             for (uint i = 0; i < count; ++i) Dispatch(ref events[i]);
+            PostGaveUps();
             CompleteHits();
             HitWatch.Refresh();
             var interest = Interest();
@@ -706,20 +715,55 @@ public static unsafe partial class Combat
                 GemDamagedObserver?.Invoke(ev);
                 break;
             }
-            case CombatNative.Died when Events.HasSubscribers<EntityDeathEvent>() || Volatile.Read(ref _gemDiedInterest):
+            case CombatNative.Died:
             {
-                var ev = new EntityDeathEvent(e);
-                if (Events.HasSubscribers<EntityDeathEvent>()) Events.Post(ev);
-                GemDiedObserver?.Invoke(ev);
+                if (Events.HasSubscribers<EntityDeathEvent>() || Volatile.Read(ref _gemDiedInterest))
+                {
+                    var ev = new EntityDeathEvent(e);
+                    if (Events.HasSubscribers<EntityDeathEvent>()) Events.Post(ev);
+                    GemDiedObserver?.Invoke(ev);
+                }
+                if (e.IsPlayer != 0) PlayerDown(in e);
                 break;
             }
-            case CombatNative.Respawned when Events.HasSubscribers<PlayerRespawnEvent>():
-                Events.Post(new PlayerRespawnEvent(e));
+            case CombatNative.Respawned:
+                if (Events.HasSubscribers<PlayerRespawnEvent>()) Events.Post(new PlayerRespawnEvent(e));
+                if (e.IsPlayer != 0 && Events.HasSubscribers<PlayerGaveUpEvent>()) ReviveWatch.OnBack(in e, HitBatch);
+                break;
+            case CombatNative.Revived:
+                ReviveWatch.OnRevived(e.Target);
+                if (Events.HasSubscribers<PlayerRevivedEvent>()) Events.Post(new PlayerRevivedEvent(e));
                 break;
             case CombatNative.Drops when Events.HasSubscribers<EntityDropsEvent>():
                 e.Canceled = Events.Post(new EntityDropsEvent(e)).Canceled ? (byte)1 : (byte)0;
                 break;
         }
+    }
+
+    // ---- a downed player (since 0.2.0-dev.33.23): PlayerDownedEvent at once; a give-up once its window passed
+    // (PlayerReviveWatch), only where the game's revives are read (else every revive would look like a give-up)
+
+    private static readonly PlayerReviveWatch ReviveWatch = new();
+
+    private static void PlayerDown(in CombatNative.Event e)
+    {
+        if (Events.HasSubscribers<PlayerGaveUpEvent>() && Status is { Revives: true })
+        {
+            if (ReviveWatch.OnDowned(in e, HitBatch) is { } gave) Events.Post(gave);
+        }
+        if (Events.HasSubscribers<PlayerDownedEvent>()) Events.Post(new PlayerDownedEvent(e));
+    }
+
+    private static void PostGaveUps()
+    {
+        if (ReviveWatch.Count == 0) return;
+        if (!Events.HasSubscribers<PlayerGaveUpEvent>())
+        {
+            ReviveWatch.Clear();
+            return;
+        }
+        if (ReviveWatch.Due(HitBatch) is { } due)
+            foreach (var g in due) Events.Post(g);
     }
 
     private static void CompleteHits()

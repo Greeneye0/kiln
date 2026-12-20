@@ -652,6 +652,111 @@ public sealed class PlayerRespawnEvent : KilnEvent, IEntityEvent
     public ulong Step { get; }
 }
 
+/// <summary>A player went down (since 0.2.0-dev.33.23): the game marked them Dead. They wait for a friend's revive
+/// (<see cref="PlayerRevivedEvent"/>, or a mod's <c>Players.Revive</c>) or their own respawn (<see cref="PlayerGaveUpEvent"/>).
+/// Posted with the player's <see cref="EntityDeathEvent"/>, in the same step. <c>Players.IsDowned</c> reads the state.</summary>
+public sealed class PlayerDownedEvent : KilnEvent, IEntityEvent
+{
+    /// <summary>For event filters (<see cref="EventFilter"/>): the player, the killer or the source.</summary>
+    public bool Involves(EntityId entity) => !entity.IsNone && (Player == entity || Killer == entity || Source == entity);
+
+    internal PlayerDownedEvent(in CombatNative.Event e)
+    {
+        Player = new EntityId(e.Target);
+        Killer = new EntityId(e.Attacker);
+        Source = new EntityId(e.Source);
+        Origin = (CombatOrigin)e.Origin;
+        Position = new WorldPosition(e.Position.X, e.Position.Y, e.Position.Z);
+        Step = e.Step;
+    }
+
+    /// <summary>The player that went down.</summary>
+    public EntityId Player { get; }
+    /// <summary>Root attacker of the killing blow when it was a hit Kiln saw; None otherwise (a fall, drowning, the shroud,
+    /// SetHealth(0)).</summary>
+    public EntityId Killer { get; }
+    /// <summary>The killing blow's direct source (weapon, projectile).</summary>
+    public EntityId Source { get; }
+    /// <summary>Game/Kiln: the killing blow was a hit of that origin; Other: no hit.</summary>
+    public CombatOrigin Origin { get; }
+    /// <summary>Where the player went down (metres).</summary>
+    public WorldPosition Position { get; }
+    /// <summary>The sim step the death was reported for.</summary>
+    public ulong Step { get; }
+}
+
+/// <summary>A downed player was revived (since 0.2.0-dev.33.23): the game's RevivedPlayerEvent, which its revive sends
+/// when a friend has finished holding revive, and Kiln's <c>Players.Revive</c> sends the same. The player's health is
+/// back (<see cref="Health"/>) and the game clears the downed state; a <see cref="PlayerRespawnEvent"/> for the same
+/// player comes too, as before. Posted in the step after the revive ran. Off where <see cref="CombatStatus.Revives"/> is
+/// false (capability <c>combat.revives</c>).</summary>
+public sealed class PlayerRevivedEvent : KilnEvent, IEntityEvent
+{
+    /// <summary>For event filters (<see cref="EventFilter"/>): the player or the reviver.</summary>
+    public bool Involves(EntityId entity) => !entity.IsNone && (Player == entity || Reviver == entity);
+
+    internal PlayerRevivedEvent(in CombatNative.Event e)
+    {
+        Player = new EntityId(e.Target);
+        Reviver = new EntityId(e.Attacker);
+        Health = e.HealthAfter;
+        HealthMax = e.HealthMax;
+        Position = new WorldPosition(e.Position.X, e.Position.Y, e.Position.Z);
+        Step = e.Step;
+    }
+
+    /// <summary>The revived player.</summary>
+    public EntityId Player { get; }
+    /// <summary>Who revived them: the friend who held revive, the reviver a mod named; None for a revive without one.</summary>
+    public EntityId Reviver { get; }
+    /// <summary>The player's health when the revive was reported (-1 unknown).</summary>
+    public int Health { get; }
+    /// <summary>The player's maximum health (-1 unknown).</summary>
+    public int HealthMax { get; }
+    /// <summary>Where the player is (metres).</summary>
+    public WorldPosition Position { get; }
+    /// <summary>The sim step the revive was reported for.</summary>
+    public ulong Step { get; }
+}
+
+/// <summary>A downed player came back without a revive (since 0.2.0-dev.33.23): they gave up and respawned (at a flame
+/// altar or bed), the only way back in a world of one. Kiln tells it from a revive by the game's RevivedPlayerEvent: the
+/// downed state cleared and no revive came for that player within <see cref="PlayerGaveUpEvent.WindowSteps"/> steps of it,
+/// so the event comes about half a second after the respawn's <see cref="PlayerRespawnEvent"/>. A mod that brings a
+/// downed player back by setting their health directly (<c>Combat.SetHealth</c>) rather than with <c>Players.Revive</c>
+/// gets this event too. Not posted where <see cref="CombatStatus.Revives"/> is false.</summary>
+public sealed class PlayerGaveUpEvent : KilnEvent, IEntityEvent
+{
+    /// <summary>The steps Kiln waits after a downed player is back for a revive that would make it a revive.</summary>
+    public const int WindowSteps = 12;
+
+    /// <summary>For event filters (<see cref="EventFilter"/>): the player.</summary>
+    public bool Involves(EntityId entity) => !entity.IsNone && Player == entity;
+
+    internal PlayerGaveUpEvent(in CombatNative.Event back, ulong downedStep)
+    {
+        Player = new EntityId(back.Target);
+        Health = back.HealthAfter;
+        HealthMax = back.HealthMax;
+        Position = new WorldPosition(back.Position.X, back.Position.Y, back.Position.Z);
+        Step = back.Step;
+        DownedStep = downedStep;
+    }
+
+    /// <summary>The player.</summary>
+    public EntityId Player { get; }
+    /// <summary>The player's health when they were back (-1 unknown).</summary>
+    public int Health { get; }
+    /// <summary>The player's maximum health (-1 unknown).</summary>
+    public int HealthMax { get; }
+    /// <summary>Where the player was when they were back (metres): the respawn point.</summary>
+    public WorldPosition Position { get; }
+    /// <summary>The sim step the player was back.</summary>
+    public ulong Step { get; }
+    /// <summary>The sim step the player went down.</summary>
+    public ulong DownedStep { get; }
+}
+
 /// <summary>A loot container appeared at a corpse (Forge: LivingDropsEvent, one event per container): an entity of a
 /// LootContainer_* template with the game's DestroyOnLoot tag (the loot spot / bag the game spawns for a killed creature) within 4 m of
 /// the victim within 30 s of its death, or the corpse itself once it turned into loot (it has an Inventory). One event per

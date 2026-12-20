@@ -1,1 +1,28 @@
 #nullable enable
+const Kiln.PlayerGaveUpEvent.WindowSteps = 12 -> int
+Kiln.CombatStatus.Revives.get -> bool
+Kiln.CombatStatus.Revives.init -> void
+Kiln.PlayerDownedEvent
+Kiln.PlayerDownedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlayerDownedEvent.Killer.get -> Kiln.EntityId
+Kiln.PlayerDownedEvent.Origin.get -> Kiln.CombatOrigin
+Kiln.PlayerDownedEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerDownedEvent.Position.get -> Kiln.WorldPosition
+Kiln.PlayerDownedEvent.Source.get -> Kiln.EntityId
+Kiln.PlayerDownedEvent.Step.get -> ulong
+Kiln.PlayerGaveUpEvent
+Kiln.PlayerGaveUpEvent.DownedStep.get -> ulong
+Kiln.PlayerGaveUpEvent.Health.get -> int
+Kiln.PlayerGaveUpEvent.HealthMax.get -> int
+Kiln.PlayerGaveUpEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlayerGaveUpEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerGaveUpEvent.Position.get -> Kiln.WorldPosition
+Kiln.PlayerGaveUpEvent.Step.get -> ulong
+Kiln.PlayerRevivedEvent
+Kiln.PlayerRevivedEvent.Health.get -> int
+Kiln.PlayerRevivedEvent.HealthMax.get -> int
+Kiln.PlayerRevivedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlayerRevivedEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerRevivedEvent.Position.get -> Kiln.WorldPosition
+Kiln.PlayerRevivedEvent.Reviver.get -> Kiln.EntityId
+Kiln.PlayerRevivedEvent.Step.get -> ulong

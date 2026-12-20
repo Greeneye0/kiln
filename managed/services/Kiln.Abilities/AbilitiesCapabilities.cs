@@ -75,6 +75,7 @@ internal static class AbilitiesCaps
         Abilities.ReportBuffItemCapability();
         ReportImpacts();
         HarvestCaps.Refresh();  // abilities.harvest (since 0.2.0-dev.32.17): the buffs' route, aimed by the game's data
+        ReviveConnect.Refresh();  // players.revive (since 0.2.0-dev.33.23): the buffs' route at a downed player
         ExplosionGuard.Refresh();  // abilities.explosion_guard.exact / .carrier (33.x): ExplosionSpec.Blockable's two paths
         ReportNatives();
         // Abilities.SpecialAbility (0.2.0-dev.32.37, kiln#259): kiln-players' kiln.special_ability; the row itself is the sigdb

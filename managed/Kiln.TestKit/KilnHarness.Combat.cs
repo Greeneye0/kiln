@@ -96,7 +96,8 @@ public sealed class FakeHit
 /// <summary>
 /// The fake kiln.combat of a harness (<see cref="KilnHarness.Combat"/>): Kiln.Combat's own code (<c>Combat.GetHealth</c>,
 /// <c>SetHealth</c>, <c>Heal</c>, <c>Damage</c>, <c>Kill</c>, god mode, <c>EntityHurtEvent</c>, <c>EntityHealEvent</c>,
-/// <c>EntityDamagedEvent</c>, <c>EntityDeathEvent</c>, <c>PlayerRespawnEvent</c>) runs on it.
+/// <c>EntityDamagedEvent</c>, <c>EntityDeathEvent</c>, <c>PlayerRespawnEvent</c>, and since 0.2.0-dev.33.23
+/// <c>PlayerDownedEvent</c>, <c>PlayerRevivedEvent</c> and <c>PlayerGaveUpEvent</c>) runs on it.
 /// </summary>
 /// <remarks>
 /// <para><b>Modelled.</b> Health is what the test gives an entity of the fake world or a fake player
@@ -158,6 +159,16 @@ public sealed class HarnessCombat
     /// <exception cref="ArgumentException">The entity has no health.</exception>
     /// <exception cref="InvalidOperationException">It is not dead.</exception>
     public void Respawn(EntityId entity, int health) => _harness.Run(() => Fake.Respawn(entity.Value, health));
+
+    /// <summary>The game's revive of a dead player, as when a friend has finished holding revive (since 0.2.0-dev.33.23):
+    /// <paramref name="health"/> back, then at the next step <c>PlayerRespawnEvent</c> (the dead state clears) and
+    /// <c>PlayerRevivedEvent</c> naming <paramref name="reviver"/> (none: a revive without one). To model a give-up instead,
+    /// use <see cref="Respawn"/>: <c>PlayerGaveUpEvent</c> follows once no revive came for
+    /// <c>PlayerGaveUpEvent.WindowSteps</c> steps.</summary>
+    /// <exception cref="ArgumentException">The entity has no health.</exception>
+    /// <exception cref="InvalidOperationException">It is not dead.</exception>
+    public void Revive(EntityId player, int health, EntityId reviver = default) =>
+        _harness.Run(() => Fake.Revive(player.Value, health, reviver.Value));
 
     /// <summary>Every hit, mods' and the game's, in the order they were dealt.</summary>
     public IReadOnlyList<FakeHit> Hits => _harness.Run(() => (IReadOnlyList<FakeHit>)[.. Fake.Hits.Select(h => new FakeHit(h))]);
