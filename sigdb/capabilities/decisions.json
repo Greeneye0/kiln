@@ -64,19 +64,104 @@
       "note": "The native guard seam rides the death hook: a guard's skip is the same RIP change. Reported from the death producer's state."
     },
     "events.build.pieces": {
-      "kind": "service-row",
+      "kind": "sigdb-feature",
       "sides": [
         "client",
         "server"
       ],
       "producer": "kiln.decisions",
-      "class": 1,
-      "game": false,
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "world/CurrentEntityId"
+        ],
+        "constants": [
+          "world.storage",
+          "storage.kind",
+          "items/storage.next_id"
+        ],
+        "layouts": [
+          "keen::ecs::ServerCursor.currentBuildingItemInstance",
+          "keen::ItemInstanceInfo.itemId",
+          "keen::ItemInfo.itemId"
+        ],
+        "capabilities": [
+          "kiln.world",
+          "kiln.players",
+          "kiln.hooks",
+          "kiln.gate",
+          "kiln.types",
+          "kiln.window_clock"
+        ],
+        "literals": [
+          "native/services/decisions/build_core.h:180-187 transform: s32.32 position at +0/+8/+0x10, rotation quaternion at +0x18 (the request's position and rotation)"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "events/BuildBlockHead",
+          "mode": "steer",
+          "at": "native/services/decisions/build_piece.cpp:252"
+        },
+        {
+          "symbol": "events/BuildPropHead",
+          "mode": "steer",
+          "at": "native/services/decisions/build_piece.cpp:258"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a held placement event leaves the placement loop's event array (its data and count, rewritten at the loop head) before the program sees it; a released one is put back once at the player's next visit, ahead of that window's events, when the player is the same life and the piece, material and cursor transform are unchanged",
+          "via": [
+            "events/BuildBlockHead",
+            "events/BuildPropHead",
+            "events/BuildCursorTransform",
+            "world/CurrentEntityId"
+          ],
+          "constants": [
+            "events/build.block.data",
+            "events/build.block.count",
+            "events/build.block.capacity",
+            "events/build.block.event",
+            "events/build.block.cursor_slot",
+            "events/build.block.actor_slot",
+            "events/build.block.input_slot",
+            "events/build.prop.data",
+            "events/build.prop.count",
+            "events/build.prop.capacity",
+            "events/build.prop.event",
+            "events/build.prop.cursor_slot",
+            "events/build.prop.actor_slot",
+            "events/build.prop.input_slot",
+            "events/build.prop.place_mode",
+            "events/build.cursor_item",
+            "events/build.mode_field",
+            "events/build.mode_at"
+          ],
+          "layouts": [
+            "keen::ecs::ServerCursor.currentBuildingItemInstance",
+            "keen::ItemInstanceInfo.itemId",
+            "keen::ItemInfo.itemId"
+          ],
+          "literals": [
+            "native/services/decisions/build_core.h:58 the cursor transform compared at the hand-back is the selector's 0x38 bytes"
+          ],
+          "at": "native/services/decisions/build_core.h:428-430"
+        }
+      ],
+      "api": [
+        "PiecePlacingEvent"
+      ],
       "evidence": [
-        "native/services/decisions/decisions.cpp:643"
+        "native/services/decisions/build_piece.cpp:197-245",
+        "native/services/decisions/build_core.h:105-160",
+        "native/services/decisions/build_core.h:166-176",
+        "native/services/decisions/decisions.cpp:658",
+        "sigdb/symbols/server.d/decisions-build.json:214",
+        "tools/sigport/tests/test_decisions_build.py:116"
       ],
       "confidence": "checked",
-      "note": "Always reported unavailable (player build pieces are not cancelable in this build); nothing reads, writes or hooks the game for it."
+      "note": "Kind 32: a player's block or prop placement attempt is held in the step and handed back once (build_core.h). The loops' locals, event types, mode test and the cursor transform selector are sigdb captures pinned on every supported build by tools/sigport/tests/test_decisions_build.py; the cursor's and material's item ids are checked by name against reflection (build_core.h layout_of). Off on server 26430253 / client 26430625 (another loop shape: the feature does not resolve). Terrain edits and dismantling are not hooked."
     },
     "events.build.terraform": {
       "kind": "service-row",
@@ -291,6 +376,7 @@
         "features": [
           "events.death",
           "events.pickup",
+          "events.build.pieces",
           "tick.wait_jobs"
         ],
         "constants": [
@@ -304,7 +390,8 @@
           "kiln.players",
           "kiln.combat",
           "kiln.gate",
-          "kiln.hooks"
+          "kiln.hooks",
+          "kiln.types"
         ]
       },
       "hooks": [
@@ -317,6 +404,16 @@
           "symbol": "events/PickupInRange",
           "mode": "steer",
           "at": "native/services/decisions/pickup.cpp:199"
+        },
+        {
+          "symbol": "events/BuildBlockHead",
+          "mode": "steer",
+          "at": "native/services/decisions/build_piece.cpp:252"
+        },
+        {
+          "symbol": "events/BuildPropHead",
+          "mode": "steer",
+          "at": "native/services/decisions/build_piece.cpp:258"
         }
       ],
       "writes": [
@@ -357,20 +454,59 @@
             "native/services/decisions/pickup.cpp:103 Result8 = {u8 error; pad[3]; u32 0}, 8 bytes"
           ],
           "at": "native/services/decisions/pickup.cpp:103"
+        },
+        {
+          "what": "a held placement event leaves the placement loop's event array (its data and count, rewritten at the loop head) before the program sees it; a released one is put back once at the player's next visit, ahead of that window's events, when the player is the same life and the piece, material and cursor transform are unchanged",
+          "via": [
+            "events/BuildBlockHead",
+            "events/BuildPropHead",
+            "events/BuildCursorTransform",
+            "world/CurrentEntityId"
+          ],
+          "constants": [
+            "events/build.block.data",
+            "events/build.block.count",
+            "events/build.block.capacity",
+            "events/build.block.event",
+            "events/build.block.cursor_slot",
+            "events/build.block.actor_slot",
+            "events/build.block.input_slot",
+            "events/build.prop.data",
+            "events/build.prop.count",
+            "events/build.prop.capacity",
+            "events/build.prop.event",
+            "events/build.prop.cursor_slot",
+            "events/build.prop.actor_slot",
+            "events/build.prop.input_slot",
+            "events/build.prop.place_mode",
+            "events/build.cursor_item",
+            "events/build.mode_field",
+            "events/build.mode_at"
+          ],
+          "layouts": [
+            "keen::ecs::ServerCursor.currentBuildingItemInstance",
+            "keen::ItemInstanceInfo.itemId",
+            "keen::ItemInfo.itemId"
+          ],
+          "literals": [
+            "native/services/decisions/build_core.h:58 the cursor transform compared at the hand-back is the selector's 0x38 bytes"
+          ],
+          "at": "native/services/decisions/build_core.h:428-430"
         }
       ],
       "api": [
         "Decisions",
         "Decisions.ReevaluatePickup",
         "EntityDyingEvent",
-        "ItemPickingUpEvent"
+        "ItemPickingUpEvent",
+        "PiecePlacingEvent"
       ],
       "evidence": [
-        "native/services/decisions/decisions.cpp:529-553",
-        "native/services/decisions/decisions.cpp:595-649"
+        "native/services/decisions/decisions.cpp:543-567",
+        "native/services/decisions/decisions.cpp:611-665"
       ],
       "confidence": "checked",
-      "note": "The table carries both producers (death: steer; walk-over pickup: an 8-byte result write with compiled-in values)."
+      "note": "The table carries three producers (death: steer; walk-over pickup: an 8-byte result write with compiled-in values; player piece placements: the placement loops' event arrays rewritten at their heads)."
     }
   }
 }
