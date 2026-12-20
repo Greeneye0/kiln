@@ -489,9 +489,6 @@ internal static class AppearanceRuntime
         public (CharacterLook Raw, CharacterLook Restore)? Correction;
         public DraftUpdate? LateDraft;
 
-        public void RestorePreset(CharacterLook raw, CharacterPresetRef preset) =>
-            Correction = (raw, Accepted(raw) with { Preset = preset });
-
         // A later choice of another field must neither grant the discarded id nor
         // lose the parts of the accepted preset. Respect each changed field.
         public CharacterLook Accepted(CharacterLook game)
@@ -1050,24 +1047,26 @@ internal static class AppearanceRuntime
             // needs that update, even when it replaced the draft's overlay.
             var replacedBase = held is not null && !ev.Canceled && ev.Look.Preset != look.Preset &&
                 Split(ev.Look, before).Game.Preset != submitted.Preset;
-            if (replacedBase) incoming = null;
             // A finish may precede the game's own write. Recognize that
             // update only in this opening.
             if (held is not null && awaitingGame && (ev.Canceled || replacedBase))
                 held.LateDraft = new(opening, submitted);
             if (ev.Canceled)
             {
-                if (held is not null && !bytes.AsSpan().SequenceEqual(held.Bytes)) RestoreDraft(entity, held, bytes!, component);
+                if (held is not null && !bytes.AsSpan().SequenceEqual(held.Bytes)) UndoBarber(entity, held, bytes!, component);
                 return false;
             }
-            if (held is not null && replacedBase &&
-                game.Preset != held.Game.Preset && game.Preset != ev.Look.Preset)
+            if (held is not null && replacedBase)
             {
-                // The handler replaced the draft, but its vanilla base has already
-                // landed. Don't decide it a second time if the correction fails.
-                held.RestorePreset(game, held.Game.Preset);
-                held.Bytes = bytes!;
-                held.Game = game = held.Accepted(game);
+                // Consume the arrived fields even if the draft shared the old base.
+                // A failed replacement must still respect the game's style checks.
+                if (incoming is not null || game.Preset != held.Game.Preset && game.Preset != ev.Look.Preset)
+                {
+                    held.Game = game = (incoming ?? game) with { Preset = held.Game.Preset };
+                    held.Correction = (component, game);
+                    held.Bytes = bytes!;
+                }
+                incoming = null;
             }
             look = ev.Look;
         }
@@ -1450,8 +1449,13 @@ internal static class AppearanceRuntime
         }
         // A handler can replace an incoming pick just as an unlock rule can.
         // Remember the accepted game fallback if the correction cannot be written.
-        if (wanted.Preset != look.Preset && ModLooks.Preset(game.Preset.Value) is not null)
-            s.RestorePreset(game, Split(wanted, game).Game.Preset);
+        if (wanted.Preset != look.Preset && incoming is not null)
+        {
+            var allowed = Split(incoming, game).Game;
+            if (ModLooks.Preset(game.Preset.Value) is not null)
+                allowed = allowed with { Preset = Split(wanted, game).Game.Preset };
+            s.Correction = (game, allowed);
+        }
         if (write && Write(p, key, bytes, game, wanted, out var edited, wanted.Preset == look.Preset ? incoming : null))
             look = edited;
         else if (s.Correction is not null)
@@ -1533,7 +1537,7 @@ internal static class AppearanceRuntime
         Changed(p, LookChangeSource.Join, old, look);
     }
 
-    private static bool UndoBarber(EntityId p, Seen s, byte[] bytes, CharacterLook game)
+    private static void UndoBarber(EntityId p, Seen s, byte[] bytes, CharacterLook game)
     {
         // Cancellation rejects the whole update, including the fields that
         // arrived alongside its preset. GameLook still exposes a failed undo.
@@ -1543,17 +1547,10 @@ internal static class AppearanceRuntime
         if (WriteSetup(p, bytes, restore))
         {
             s.Bytes = restore;
-            return true;
+            return;
         }
         _host.Log(LogLevel.Warn, $"player {p.Value}: a canceled look change couldn't be undone");
-        return false;
-    }
-
-    private static void RestoreDraft(EntityId p, Seen s, byte[] bytes, CharacterLook game)
-    {
-        if (UndoBarber(p, s, bytes, game)) return;
         s.Bytes = bytes;
-        s.Game = s.Accepted(game);
     }
 
     private static void Barber(EntityId p, Seen s, byte[] bytes, CharacterLook game)
@@ -1566,7 +1563,7 @@ internal static class AppearanceRuntime
             if (matches) CharacterEditorRuntime.Pump();
             if (matches && draft.Opening == CharacterEditorRuntime.BarberOpening)
             {
-                if (draft.Accepted is null) RestoreDraft(p, s, bytes, game);
+                if (draft.Accepted is null) UndoBarber(p, s, bytes, game);
                 else
                 {
                     // Complete the original split. A submitted write saved the
@@ -1614,23 +1611,21 @@ internal static class AppearanceRuntime
         // first (a refused pick goes back to what the character had), then the split (the overlay takes it, the bytes its base).
         var (wanted, splitOver) = Unlocked(p, old, s.Game, look, game);
         var refused = wanted != look;
-        if (splitOver.Preset != game.Preset) s.RestorePreset(raw, splitOver.Preset);
+        if (splitOver.Preset != game.Preset) s.Correction = (raw, splitOver);
         var needsSplit = refused || raw != game || HoldsModContent(game);
         // Refusing a style or colour leaves an accepted preset and its parts intact.
         var incoming = needsSplit && splitOver.Preset == game.Preset && wanted.Preset == look.Preset ? wanted : null;
         var write = needsSplit;
-        var undoFailed = false;
         // while handlers decide, Of and GameLook read the look before the change (s.Bytes and the overlay Kiln holds)
         if (RaiseChanging(p, LookChangeSource.Barber, old, wanted, s.Bytes) is { } ev)
         {
             if (ev.Canceled)
             {
                 // the old bytes go back (the overlay never changed)
-                if (UndoBarber(p, s, bytes, raw)) return;
-                write = false;
-                undoFailed = true;
+                UndoBarber(p, s, bytes, raw);
+                return;
             }
-            else if (ev.Look != wanted)
+            if (ev.Look != wanted)
             {
                 // A handler may replace a pick instead of canceling the whole change.
                 // If the write fails the discarded id still isn't a mod grant.
@@ -1638,10 +1633,11 @@ internal static class AppearanceRuntime
                 {
                     var replacement = Split(ev.Look, s.Game).Game.Preset;
                     incoming = replacement == raw.Preset ? wanted with { Preset = replacement } : null;
-                    if (raw.Preset != s.Game.Preset && incoming is null)
+                    if (incoming is null && (raw.Preset != s.Game.Preset || refused))
                     {
-                        s.RestorePreset(raw, s.Game.Preset);
+                        // Unlocked already put back refused styles in splitOver.
                         splitOver = splitOver with { Preset = s.Game.Preset };
+                        s.Correction = (raw, splitOver);
                     }
                 }
                 // The game preset already landed. Keep the handler's part edits
@@ -1667,7 +1663,7 @@ internal static class AppearanceRuntime
             }
             if (refused) _host.Log(LogLevel.Warn, $"player {p.Value}: a refused barber pick couldn't be put back (the look can't be written)");
         }
-        if (undoFailed || needsSplit || s.Correction is not null)
+        if (needsSplit || s.Correction is not null)
         {
             // The game bytes could not be restored or split. They are observable, but persisting
             // the rejected preset's parts here would also overwrite the player's carried choices.
