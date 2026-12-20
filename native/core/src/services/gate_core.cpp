@@ -1413,7 +1413,7 @@ struct Gate::Impl {
 
     // ============================================================================================ refs and keys ==
 
-    std::string key_text(Kind& k, const KilnGateKey& key) {
+    std::string key_text(Kind& k, const KilnGateKey& key, bool for_request = false) {
         const auto& d = k.desc;
         if (k.builtin_raw) {
             char b[64];
@@ -1421,25 +1421,30 @@ struct Gate::Impl {
                           static_cast<unsigned long long>(key.b));
             return b;
         }
-        if (key.kind == KILN_GATE_KEY_ID || key.kind == KILN_GATE_KEY_ASSET) {
+        // Match key_of. A binder with its own resolver can number unrelated ids from one too.
+        const bool id = key.kind == KILN_GATE_KEY_ID || key.kind == KILN_GATE_KEY_ASSET;
+        if (id && !d.resolve_key) {
             std::string t = interned_text(key.a);
             if (!t.empty()) return t;
         }
-        if (key.kind == KILN_GATE_KEY_WORLD) return "world";
+        if (key.kind == KILN_GATE_KEY_WORLD || (key.kind == KILN_GATE_KEY_NONE && d.key_kind == KILN_GATE_KEY_WORLD))
+            return "world";
         if (key.kind == KILN_GATE_KEY_EVENT) return "event";
         if (d.format_key) {
-            char buf[256];
+            char buf[gate_net::kMaxRefBytes + 1];
             size_t len = 0;
             KilnResult rc = KILN_ERR_INTERNAL;
-            if (guarded(k, [&] { rc = d.format_key(d.user, &key, buf, sizeof buf, &len); }) && rc == KILN_OK)
-                return std::string(buf, std::min(len, sizeof buf - 1));
+            if (guarded(k, [&] { rc = d.format_key(d.user, &key, buf, sizeof buf, &len); }) && rc == KILN_OK && len < sizeof buf)
+                return std::string(buf, len);
         }
+        // A diagnostic like "7:1.0" can itself be a valid, different definition id.
+        if (for_request && (d.format_key || id)) return {};
         char b[80];
         std::snprintf(b, sizeof b, "%u:%llu.%llu", key.kind, static_cast<unsigned long long>(key.a),
                       static_cast<unsigned long long>(key.b));
         return b;
     }
-    std::string ref_text(uint32_t field, const KilnGateKey& key) {
+    std::string ref_text(uint32_t field, const KilnGateKey& key, bool* named = nullptr) {
         Kind* k;
         FieldInfo* f;
         {
@@ -1447,7 +1452,12 @@ struct Gate::Impl {
             if (!field_of(field, &k, &f)) return "?";
         }
         if (k->builtin_raw) return "raw[" + key_text(*k, key) + "]";
-        return k->registry + "[" + key_text(*k, key) + "]." + f->name;
+        const auto text = key_text(*k, key, named != nullptr);
+        if (named) {
+            *named = !text.empty();
+            if (!*named) return k->registry + "." + f->name;
+        }
+        return k->registry + "[" + text + "]." + f->name;
     }
 
     // "registry[key].field", "registry.field", "raw[...]"; text parts out
@@ -1823,6 +1833,8 @@ struct Gate::Impl {
         uint32_t space = 0;
         if (field) precheck(e, &why, &remote, &space, &invalid_key_ref);
         else if (why.empty()) why = "gate:unmapped: no such field";
+        // Mapping and read-only checks can finish before side_reason. Only the client has a turn to deliver this refusal.
+        const uint32_t refusal_world = remote || (joined && wk == KILN_WORLD_SERVER) ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
         if (joined && wk == KILN_WORLD_SERVER && why.empty() && env.has_world(env.user, wk)) {
             if (!w->txn) {
                 *ticket = new_ticket(owner, field, KILN_WORLD_CLIENT, KILN_GATE_RESULT_REQUEST, &key);
@@ -1855,7 +1867,7 @@ struct Gate::Impl {
             if (remote) why = "gate:txn: a transaction cannot include a request to another world";
             if (txn.refusal.empty()) {
                 txn.refusal = why;
-                txn.refusal_world = remote ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
+                txn.refusal_world = refusal_world;
             }
         } else if (!why.empty() && remote && invalid_key_ref.empty() && route != Route::Accepted) {
             return send_request(owner, *w, field, key, ticket, submission_epoch);
@@ -1866,9 +1878,8 @@ struct Gate::Impl {
             if (worlds[wk].txn_stopped) why = "gate:no_world: the action's world has stopped";
         }
         if (!why.empty()) {
-            const uint32_t world = remote ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
-            *ticket = new_ticket(owner, field, world);
-            refuse_now(world, *ticket, owner, why, space,
+            *ticket = new_ticket(owner, field, refusal_world);
+            refuse_now(refusal_world, *ticket, owner, why, space,
                        !invalid_key_ref.empty() ? std::move(invalid_key_ref) : field ? ref_text(field, key) : std::string());
             return KILN_OK;
         }
@@ -1952,6 +1963,16 @@ struct Gate::Impl {
             return;
         }
         *space = k->desc.space;
+        // Even a higher-priority refusal must not format a holder as an entity or narrow its id.
+        // KilnEntity is 32 bits. A saved item record, character id or pet id can use the full word.
+        const bool action_field = (f->desc.flags & KILN_GATE_F_ACTION) != 0;
+        const bool entity_id = e.key.kind == KILN_GATE_KEY_ENTITY || e.key.kind == KILN_GATE_KEY_HOLDER ||
+                               (e.key.kind == KILN_GATE_KEY_ITEM && e.key.b);
+        const bool wrong_kind = e.key.kind != k->desc.key_kind &&
+                                !(k->desc.key_kind == KILN_GATE_KEY_WORLD && e.key.kind == KILN_GATE_KEY_NONE) &&
+                                !(action_field && k->desc.key_kind == KILN_GATE_KEY_NONE);
+        const bool invalid_key = !k->builtin_raw && (wrong_kind || (entity_id && e.key.a > UINT32_MAX));
+        if (invalid_key && invalid_key_ref) *invalid_key_ref = k->registry + "." + f->name;
         if (k->failed) { *reason = "gate:no_binder: the binder of " + k->registry + " faulted"; return; }
         if (!k->builtin_raw) {
             if (std::string m = mapping_reason(*f); !m.empty()) { *reason = m; return; }
@@ -1967,7 +1988,6 @@ struct Gate::Impl {
             *reason = "gate:wrong_thread: event fields are written from inside the event's dispatch (event_write)";
             return;
         }
-        const bool action_field = (f->desc.flags & KILN_GATE_F_ACTION) != 0;
         if (action_field != (e.kind == KILN_GATE_ACTION)) {
             *reason = action_field ? "gate:read_only: " + f->name + " is an action (KILN_GATE_ACTION)"
                                    : "gate:read_only: " + f->name + " is not an action";
@@ -1987,13 +2007,9 @@ struct Gate::Impl {
             return;
         }
         if (k->builtin_raw) return;
-        // A formatter expects its registry's key kind and can turn a holder
-        // into a valid entity ref. Reject before formatting either a request
-        // or its notice. A missing world key still means the world.
-        if (e.key.kind != k->desc.key_kind && !(k->desc.key_kind == KILN_GATE_KEY_WORLD && e.key.kind == KILN_GATE_KEY_NONE) &&
-            !(action_field && k->desc.key_kind == KILN_GATE_KEY_NONE)) {
-            *reason = "gate:no_key: " + k->registry + " is keyed by key kind " + std::to_string(k->desc.key_kind);
-            if (invalid_key_ref) *invalid_key_ref = k->registry + "." + f->name;
+        if (invalid_key) {
+            *reason = wrong_kind ? "gate:no_key: " + k->registry + " is keyed by key kind " + std::to_string(k->desc.key_kind)
+                                 : "gate:no_key: the entity id does not fit KilnEntity";
             return;
         }
         if (!side.empty()) { *reason = std::move(side); return; }
@@ -2050,7 +2066,12 @@ struct Gate::Impl {
         const uint32_t wk = KILN_WORLD_CLIENT;
         const uint64_t t = new_ticket(owner, field, wk, KILN_GATE_RESULT_REQUEST, &key);
         *ticket = t;
-        const std::string ref = ref_text(field, key);
+        bool named = false;
+        const std::string ref = ref_text(field, key, &named);
+        if (!named) {
+            refuse_now(wk, t, owner, "gate:no_key: the binder could not name the requested key", 0, ref);
+            return KILN_OK;
+        }
         {
             // The original binder may be gone by the time the reply arrives.
             std::lock_guard l(rmu);
