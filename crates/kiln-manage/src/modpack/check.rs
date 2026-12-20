@@ -1161,23 +1161,19 @@ enum ServerAdmin {
     Refused,
 }
 
-/// Asks the install's own plan ([`pack::plan_new_server`]) on a new, empty server in `scratch`. `None`: the pack puts no
-/// kiln-admin on a server, or the install fails before its plan names one (its own failure, not Kiln.Admin's refusal).
+/// Asks the install's own plan for that copy ([`pack::plan_new_server`]) on a new, empty server in `scratch`. `None`: the
+/// pack puts no kiln-admin on a server, or the install can't take the copy (its own failure, not Kiln.Admin's refusal).
+/// The copy alone decides it: the rest of the pack can stop the install earlier, but never makes a server take the copy.
+/// So no other mod is imported, which for a large pack would flush every file and write it all to disk once more.
 /// `unpacked`: the pack as its zip lays it out, packages still in their wrappers.
 fn server_admin(r: &ReadPack, unpacked: &Path, scratch: &Path) -> Option<ServerAdmin> {
     let m = r.index.find(ModKind::Kiln, ADMIN_ID).filter(|m| pack::placed_on_server(m, &BTreeMap::new()))?;
     let named = |items: &[crate::server::add::ServerAddItem]| items.iter().any(|i| i.entry.kind == m.kind && i.entry.id == m.id);
-    // The copy alone first: what else is in the pack can't change whether it is left out, and only a refused one
-    // needs the whole server part (an import of every mod).
-    let alone = pack::plan_new_server(r, unpacked, &scratch.join("admin"), Some(m)).ok()?;
-    if named(&alone.not_needed) {
+    let plan = pack::plan_new_server(r, unpacked, scratch, m).ok()?;
+    if named(&plan.not_needed) {
         return Some(ServerAdmin::NotNeeded);
     }
-    if !named(&alone.refused) {
-        return None;
-    }
-    let whole = pack::plan_new_server(r, unpacked, &scratch.join("whole"), None).ok()?;
-    named(&whole.refused).then_some(ServerAdmin::Refused)
+    named(&plan.refused).then_some(ServerAdmin::Refused)
 }
 
 /// Kiln mods' data packs in load order (the creator's order, else the index's), the layer last.

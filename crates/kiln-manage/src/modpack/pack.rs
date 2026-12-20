@@ -3767,29 +3767,18 @@ fn server_refs(ix: &PackIndex, choices: &BTreeMap<String, bool>) -> Vec<LibraryR
     ix.mods.iter().filter(|m| placed_on_server(m, choices)).map(PackMod::library_ref).chain(ix.layer.iter().map(layer_ref)).collect()
 }
 
-/// What a local dedicated server's install ([`install_server`], default switches) plans on a new, empty server: its own
-/// steps up to the placement, in its order, in `scratch` (a Library and a server folder of their own). An error is the
-/// install's own failure before the plan. `root`: the pack unpacked as its zip lays it out (packages in their wrappers).
-/// With `only`, that mod alone: no layer, overrides or game settings. Used by the pack check (code `server-install`).
+/// What a local dedicated server's install ([`install_server`]) plans for the pack's mod `only` on a new, empty server:
+/// its own import and plan of that one mod, in `scratch` (a Library and a server folder of their own). An error is the
+/// install's own failure with that mod before the plan. The rest of the pack (other mods, layer, overrides, game
+/// settings) is not looked at. `root`: the pack unpacked as its zip lays it out (packages in their wrappers). Used by the
+/// pack check (code `server-install`).
 #[cfg(feature = "zip")]
-pub(super) fn plan_new_server(r: &ReadPack, root: &Path, scratch: &Path, only: Option<&PackMod>) -> Result<crate::server::manage::ExactPlan> {
-    let choices = BTreeMap::new();
+pub(super) fn plan_new_server(r: &ReadPack, root: &Path, scratch: &Path, only: &PackMod) -> Result<crate::server::manage::ExactPlan> {
     let dirs = DataDirs::at(scratch.join("data"));
     let server = scratch.join("server");
     std::fs::create_dir_all(&server).map_err(crate::util::io_at(&server, "creating"))?;
-    let wanted = |m: &PackMod| only.is_none_or(|o| o.kind == m.kind && o.id == m.id) && placed_on_server(m, &choices);
-    import_unpacked(&dirs, &r.index, root, &wanted, only.is_none(), &mut crate::task::NoProgress)?;
-    let refs = match only {
-        Some(m) => vec![m.library_ref()],
-        None => {
-            merged_overrides(&server.join("kiln/config"), r, &|s| s.for_server())?;
-            if let Some(s) = r.index.server.as_ref().and_then(|s| s.settings.as_ref()) {
-                crate::server::settings::apply_edit("{}", s)?;
-            }
-            server_refs(&r.index, &choices)
-        }
-    };
-    crate::server::manage::exact_plan(&dirs, &crate::server::instance::steam_instance("pack-check", &server, None), &refs)
+    import_unpacked(&dirs, &r.index, root, &|m| m.kind == only.kind && m.id == only.id, false, &mut crate::task::NoProgress)?;
+    crate::server::manage::exact_plan(&dirs, &crate::server::instance::steam_instance("pack-check", &server, None), &[only.library_ref()])
 }
 
 /// (0.2.0-dev.32.25) What [`install_server`] would change on the server (the preview): the mods that go on or are

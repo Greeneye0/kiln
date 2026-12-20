@@ -1069,8 +1069,8 @@ impl OnServer {
         assert!(self.warned.len() <= 1, "{tag}: once per pack: {:#?}", self.warned);
     }
 
-    /// The install fails before its plan, at the Library import (pack::import_unpacked): not Kiln.Admin's
-    /// refusal, so no warning.
+    /// The install can't take the pack's kiln-admin copy itself: it fails at the Library import
+    /// (pack::import_unpacked), not at Kiln.Admin's refusal, so no warning.
     fn fails_before_its_plan(&self, tag: &str) {
         let failed = self.failed.as_deref().unwrap_or_else(|| panic!("{tag}: the preview went through: refused {:?}", self.refused));
         assert!(failed.starts_with("the library did not take kiln kiln-admin"), "{tag}: {failed}");
@@ -1152,7 +1152,7 @@ fn no_server_install_warning_when_a_local_server_takes_no_kiln_admin_from_the_pa
     c.agrees("admin-side-client");
 }
 
-/// A broken or mismatched copy keeps its findings exactly. The warning follows the server install: a copy it still takes
+/// A broken or mismatched copy keeps its findings exactly. The warning follows what the install does with the copy: one it takes
 /// into the Library as kiln-admin (another Kiln API, another version) reaches Kiln.Admin's refusal and is warned of; one
 /// it takes as another mod (its manifest names another id) or not at all (unreadable) fails the install earlier, at the
 /// import, and is not.
@@ -1293,8 +1293,11 @@ fn the_plan_must_find_the_index_version_in_the_library() {
     assert!(c.report.findings.is_empty(), "{:#?}", c.report.findings);
 }
 
+/// The check asks about the kiln-admin copy alone, so another mod that stops the install at its import (which comes first)
+/// does not hide the warning: that server still won't install the pack while it includes kiln-admin. This also pins that
+/// the check imports no other mod (a large pack's second import cost minutes and gigabytes in Crucible's sandbox).
 #[test]
-fn any_failed_server_import_prevents_the_admin_refusal() {
+fn another_mod_that_fails_the_server_import_does_not_hide_the_admin_warning() {
     let admin = kiln("kiln-admin", &[], json!({}));
     let other = kiln("other", &[], json!({"id": "different"}));
     let native = Mod { kind: "native", id: "kiln-admin".into(), files: vec![
@@ -1308,7 +1311,7 @@ fn any_failed_server_import_prevents_the_admin_refusal() {
     ] {
         let c = on_server(tag, &mods, layer, |_| {});
         assert!(c.failed.as_deref().is_some_and(|s| s.starts_with(&format!("the library did not take {why}"))), "{tag}: {:?}", c.failed);
-        assert!(c.warned.is_empty(), "{tag}: {:#?}", c.warned);
+        assert_eq!(c.warned, [admin_warning()], "{tag}");
     }
     // A server never imports the excluded mod.
     let c = on_server("other-excluded", &[&admin, &other], None, |ix| ix["mods"][1]["env"] = client_only().unwrap());
@@ -1316,12 +1319,17 @@ fn any_failed_server_import_prevents_the_admin_refusal() {
     assert_eq!(c.warned, [admin_warning()]);
 }
 
-/// A mod folder past the Library's import limits (32 folders deep) stops the install before Kiln.Admin's refusal.
+/// A mod folder past the Library's import limits (32 folders deep) stops the install. Another mod's doesn't hide the
+/// warning; with the kiln-admin copy itself past them, the server never gets to refuse it as part of Kiln.
 #[test]
-fn a_mod_past_the_library_limits_stops_the_install_before_the_admin_refusal() {
+fn only_an_admin_copy_past_the_library_limits_goes_without_the_warning() {
     let admin = kiln("kiln-admin", &[], json!({}));
     let deep = kiln("deep", &[(&format!("{}data.txt", "d/".repeat(40)), b"data")], json!({}));
     let c = on_server("library-limits", &[&admin, &deep], None, |_| {});
+    assert!(c.failed.as_deref().is_some_and(|s| s.starts_with("Too many files or folders")), "{:?}", c.failed);
+    assert_eq!(c.warned, [admin_warning()]);
+    let deep_admin = kiln("kiln-admin", &[(&format!("{}data.txt", "d/".repeat(40)), b"data")], json!({}));
+    let c = on_server("library-limits-admin", &[&deep_admin], None, |_| {});
     assert!(c.failed.as_deref().is_some_and(|s| s.starts_with("Too many files or folders")), "{:?}", c.failed);
     assert!(c.warned.is_empty(), "{:#?}", c.warned);
 }
@@ -1356,6 +1364,8 @@ fn admin_warning_survives_a_full_report_without_displacing_other_findings() {
     assert!(!c.report.ok);
 }
 
+/// The install checks settings and overrides before the mods, so it can fail on those first. The warning stays: fixing them
+/// only leads to Kiln.Admin's refusal.
 #[test]
 fn the_server_checks_settings_and_overrides_before_refusing_an_existing_admin() {
     use crate::modpack::{ModpackSource, pack::{ServerInstallRequest, install_server, plan_server}};
@@ -1401,11 +1411,10 @@ fn the_server_checks_settings_and_overrides_before_refusing_an_existing_admin() 
         if refused {
             assert_eq!(error.code, ErrorCode::Refused);
             assert_eq!(error.message, format!("1 mod(s) can't go on this server: kiln-admin: {ADMIN_REFUSED}"));
-            assert_eq!(report.findings, [admin_warning()]);
         } else {
             assert!(error.message.contains(if tag == "bad-merge" { "levels.json" } else { "Health" }), "{tag}: {error:?}");
-            assert!(report.findings.is_empty(), "{tag}: {:?}", report.findings);
         }
+        assert_eq!(report.findings, [admin_warning()], "{tag}");
         assert_eq!(std::fs::read(installed.join("kiln.mod.json")).unwrap(), manifest);
         assert!(!server.join("kiln/mods/kilnwarden").exists());
         assert!(!server.join("kiln/config/levels.json").exists());
@@ -1427,7 +1436,7 @@ fn the_warning_respects_engine_library_ids_and_skipped_kinds() {
     assert_eq!(c.warned, [admin_warning()]);
     let c = on_server("missing-engine-version", &[&engine, &admin], None, |ix| ix["mods"][0]["version"] = json!("1.1.0"));
     assert!(c.failed.as_deref().is_some_and(|s| s.contains("stacks")), "{:?}", c.failed);
-    assert!(c.warned.is_empty());
+    assert_eq!(c.warned, [admin_warning()]);
 }
 
 #[test]
