@@ -130,6 +130,10 @@ public enum GameInputRefusal
     NotDown = 10,
     /// <summary>The game's input record could not be read or written.</summary>
     Fault = 11,
+    /// <summary><c>play.SelectAmmo(ItemId)</c> (Kiln.Ui's <c>GameInputAmmo</c>) of an item that is not in the list the game
+    /// shows for the item in hand now (<c>GameInput.Ammo</c>), or no list has been read yet. Nothing was sent. Since Kiln
+    /// 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
+    NotListed = 12,
 }
 
 /// <summary>Called for each input sample of the local player (<see cref="GameInput.OnSample"/>), on the game's main
@@ -897,7 +901,9 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// <summary>Presses <paramref name="action"/>: down for <paramref name="samples"/> samples, then up at the next one,
     /// as a real key pressed that long.</summary>
     /// <remarks>A press of one sample is a tap (a light attack for <see cref="GameAction.PrimaryAttack"/>); one held longer
-    /// than the game's hold time adds the hold input (its heavy attack). The answer comes at the up sample.</remarks>
+    /// than the game's hold time adds the hold input (its heavy attack). The answer comes at the up sample. Read the game's
+    /// state back with <see cref="GameInput.IsHeld"/> and <see cref="GameInput.WasPressed"/> (every key and player
+    /// together).</remarks>
     /// <param name="action">The action.</param>
     /// <param name="samples">Samples it stays down: 1 to 36000 (about 10 minutes).</param>
     /// <returns>The step's answer: <see cref="GameInputResult.Ok"/> when every sample was written and the game sent it.</returns>
@@ -971,7 +977,9 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// <remarks>Kiln writes the game's own selection input for one sample
     /// (<c>keen::ecs::ClientPlayerInput.clientOnlyPlayerInput.actionbarSelection</c>, an absolute slot), and the game turns
     /// it into the slot change it sends; it clamps the slot inside the bar. A build without the action bar's checks (row
-    /// <c>client.actionbar_hold</c> off) answers <see cref="GameInputRefusal.Unsupported"/>.</remarks>
+    /// <c>client.actionbar_hold</c> off) answers <see cref="GameInputRefusal.Unsupported"/>. Read what is in hand back with
+    /// <see cref="GameInput.HeldItem"/>; on a server, <c>PlayerStates.EquipmentOf(player).HotbarIndex</c> and
+    /// <c>PlayerHotbarChangedEvent</c> give the slot (a game client has no read of the slot's number yet).</remarks>
     /// <param name="slot">The slot: 0 to 127.</param>
     /// <returns>The step's answer.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="slot"/> is outside 0..127.</exception>
@@ -1013,7 +1021,9 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// sends the item it finds there. The list is the game's: what the player carries for the item in hand, in the order the
     /// player sorts it by, so a spell's place can change. The answer says the game got the input, not that the choice
     /// changed: the game ignores a place past the list's end, or an item in hand that has no such list. A build without the
-    /// input answers <see cref="GameInputRefusal.Unsupported"/>.</remarks>
+    /// input answers <see cref="GameInputRefusal.Unsupported"/>. Read the list back with <c>play.Ammo</c> or
+    /// <c>GameInput.Ammo</c> (Kiln.Ui, since 0.2.0-dev.33.23): its entry <c>[index]</c> is the row this picks, and its
+    /// <c>Selected</c> the row the game marks chosen. <c>play.SelectAmmo(ItemId)</c> picks by item.</remarks>
     /// <param name="index">The place in the list: 0 to 127.</param>
     /// <returns>The step's answer.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is outside 0..127.</exception>
@@ -1030,7 +1040,8 @@ public sealed unsafe class GameInputPlayer : IDisposable
     /// 0.2.70).</summary>
     /// <remarks>The game's own relative selection input for one sample; the game wraps it in the list. It takes one for a
     /// spell or an arrow only while the weapon is raised: hold <see cref="GameAction.SecondaryAttack"/> first
-    /// (<see cref="SelectAmmo"/> needs no aim). Otherwise as <see cref="SelectAmmo"/>.</remarks>
+    /// (<see cref="SelectAmmo"/> needs no aim). Otherwise as <see cref="SelectAmmo"/>; the choice reads back the same way
+    /// (<c>play.Ammo.Selected</c>).</remarks>
     /// <param name="step">The step: -128 to 127, not 0.</param>
     /// <returns>The step's answer.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="step"/> is 0 or outside -128..127.</exception>
@@ -1138,6 +1149,7 @@ public sealed record GameInputResult : IKilnResult
 {
     internal static readonly GameInputResult Ending = new(GameInputRefusal.Ended, GameInputGate.Open);
     internal static readonly GameInputResult Unknown = new(GameInputRefusal.Unsupported, GameInputGate.Open);
+    internal static readonly GameInputResult NotListed = new(GameInputRefusal.NotListed, GameInputGate.Open);
 
     internal GameInputResult(in GameInputNative.Result r)
     {
@@ -1195,6 +1207,7 @@ public sealed record GameInputResult : IKilnResult
         GameInputRefusal.Blocked => "a hold (Kiln.ToolInput) keeps it from the game",
         GameInputRefusal.Down => "this player holds the action down already",
         GameInputRefusal.NotDown => "this player does not hold the action down",
+        GameInputRefusal.NotListed => "the item is not in the list the game shows for the item in hand",
         _ => "the game's input record could not be read or written",
     };
 }

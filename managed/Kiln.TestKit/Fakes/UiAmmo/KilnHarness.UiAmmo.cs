@@ -25,6 +25,11 @@ public sealed partial class KilnHarness
 /// <see cref="Selected"/>). <see cref="Pick"/> of a mod row whose item the game does not list with stock (a row it kept
 /// at count 0 is none) queues a pick, which Ui.AmmoList.Picked raises at the next step for the mod that provided the
 /// row; the game equips a row it lists itself with stock.</para>
+/// <para><b>GameInput.Ammo</b> (since 0.2.0-dev.33.23). <c>GameInput.Ammo</c> and <c>GameInput.AmmoOf</c> of Kiln.Ui read
+/// each kind's list as the HUD shows it: the game's rows (up to 128) or the rows Kiln.Ui composed, the selection on its
+/// item, and the list of the item in hand, which is the kind a test held last (<see cref="Hold(AmmoKinds, ItemId,
+/// AmmoListRow[])"/> also takes the kinds the HUD lists for other items: materials for building tools, bait for a fishing
+/// rod). <c>play.SelectAmmo</c> is not modelled (the kit has no game input).</para>
 /// <para><b>Not modelled.</b> The game's hook and drawing, its equip request, the server half (a pick does nothing to any
 /// inventory), the pick queue's thread. The game's rows are the backpack here, so a stack that leaves the backpack before
 /// the game builds its rows again (a pick of its row reaches <c>Picked</c> in the game since 0.2.0-dev.31.10, GitHub issue
@@ -50,6 +55,9 @@ public sealed class HarnessAmmoList
     };
 
     private static UiAmmoFakeState.List ListOf(UiAmmoFakeState st, AmmoListKind kind) => st.Of(Native(kind))!;
+
+    private static uint Stock(AmmoKinds kind) => GameInputAmmo.StockOf(kind) ??
+        throw new ArgumentException("one kind: Arrow, Spell, FishingBait, TerrainMaterial, BuildingMaterial, RoofMaterial or OvergrowthMaterial", nameof(kind));
 
     /// <summary>The local player the lists are built for (the context's <c>Player</c>).</summary>
     public EntityId Player
@@ -78,6 +86,34 @@ public sealed class HarnessAmmoList
             list.Held = weapon.Value;
             list.Game = gameRows.Select(r => (r.Item.Value, (uint)Math.Max(0, r.Count))).ToArray();
             list.Serial = st.NextSerial++;
+            st.Active = Native(kind) - 1;  // KUA_KIND_* - 1 is KUA_STOCK_*
+        }
+    }
+
+    /// <summary>The player holds <paramref name="item"/>, which takes the list of <paramref name="kind"/>: the game builds
+    /// it with <paramref name="gameRows"/> in its order, and it is the list of the item in hand that <c>GameInput.Ammo</c>
+    /// reads. For <see cref="AmmoKinds.Arrow"/> and <see cref="AmmoKinds.Spell"/> the same as <see
+    /// cref="Hold(AmmoListKind, ItemId, AmmoListRow[])"/>; the other kinds (a building tool's materials, a fishing rod's
+    /// bait) are only read, no mod adds rows to them. Since 0.2.0-dev.33.23.</summary>
+    /// <exception cref="ArgumentException"><paramref name="kind"/> is not exactly one kind.</exception>
+    public void Hold(AmmoKinds kind, ItemId item, params AmmoListRow[] gameRows)
+    {
+        ArgumentNullException.ThrowIfNull(gameRows);
+        var stock = Stock(kind);
+        if (stock == UiAmmoNative.StockArrow || stock == UiAmmoNative.StockSpell)
+        {
+            Hold(stock == UiAmmoNative.StockArrow ? AmmoListKind.Arrow : AmmoListKind.Spell, item, gameRows);
+            return;
+        }
+        var st = State;
+        lock (st.Lock)
+        {
+            var list = st.Stocks[stock];
+            list.Built = true;
+            list.Held = item.Value;
+            list.Game = gameRows.Select(r => (r.Item.Value, (uint)Math.Max(0, r.Count))).ToArray();
+            list.Serial = st.NextSerial++;
+            st.Active = stock;
         }
     }
 
@@ -106,6 +142,30 @@ public sealed class HarnessAmmoList
             list.Built = false;
             list.Held = 0;
             list.Game = [];
+            if (st.Active == Native(kind) - 1) st.Active = UiAmmoNative.StockNone;
+        }
+    }
+
+    /// <summary>The item that takes the list of <paramref name="kind"/> is put away: its list is empty and, if it was the
+    /// list of the item in hand, no list is (<c>GameInput.Ammo.Kind</c> is <see cref="AmmoKinds.None"/>). Since
+    /// 0.2.0-dev.33.23.</summary>
+    /// <exception cref="ArgumentException"><paramref name="kind"/> is not exactly one kind.</exception>
+    public void Unhold(AmmoKinds kind)
+    {
+        var stock = Stock(kind);
+        if (stock == UiAmmoNative.StockArrow || stock == UiAmmoNative.StockSpell)
+        {
+            Unhold(stock == UiAmmoNative.StockArrow ? AmmoListKind.Arrow : AmmoListKind.Spell);
+            return;
+        }
+        var st = State;
+        lock (st.Lock)
+        {
+            var list = st.Stocks[stock];
+            list.Built = false;
+            list.Held = 0;
+            list.Game = [];
+            if (st.Active == stock) st.Active = UiAmmoNative.StockNone;
         }
     }
 
@@ -181,6 +241,21 @@ public sealed class HarnessAmmoList
         {
             var list = ListOf(State, kind);
             if (!UiAmmoFake.Shown(list).Any(s => s.Item == item.Value)) throw new ArgumentException($"no row of {item} is shown", nameof(item));
+            list.Selected = item.Value;
+        }
+    }
+
+    /// <summary>The player moves the selection of the list of <paramref name="kind"/> onto the row of <paramref name="item"/>
+    /// (any kind <c>GameInput.Ammo</c> reads). Since 0.2.0-dev.33.23.</summary>
+    /// <exception cref="ArgumentException"><paramref name="kind"/> is not exactly one kind, or no row of
+    /// <paramref name="item"/> is listed.</exception>
+    public void Select(AmmoKinds kind, ItemId item)
+    {
+        var stock = Stock(kind);
+        lock (State.Lock)
+        {
+            var list = State.Stocks[stock];
+            if (!UiAmmoFake.Listed(list).Rows.Any(r => r.Item == item.Value)) throw new ArgumentException($"no row of {item} is listed", nameof(item));
             list.Selected = item.Value;
         }
     }

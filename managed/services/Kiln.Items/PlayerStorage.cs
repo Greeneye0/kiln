@@ -22,14 +22,33 @@ public enum StorageDeath
     FollowGame = 2,
 }
 
-/// <summary>Kinds of ammunition, for <see cref="StorageFilter.Ammunition"/>. Since 0.2.0-dev.30.7 (mod API 0.2.16).</summary>
+/// <summary>Kinds of ammunition: the game's lists of what a weapon or tool in hand uses (an arrow, a spell, bait, a building
+/// material), for <see cref="StorageFilter.Ammunition"/> (Arrow and Spell) and, since 0.2.0-dev.33.23, the list reads
+/// <c>GameInput.Ammo</c> and the server's <c>PlayerSelectingAmmoEvent</c> (every kind). Since 0.2.0-dev.30.7 (mod API
+/// 0.2.16).</summary>
+/// <remarks><see cref="StorageFilter.Ammunition"/> and <c>PlayerStorage.Client.ProvideAmmo</c> take Arrow and Spell only, as
+/// before; the kinds since 0.2.0-dev.33.23 are refused there.</remarks>
 [Flags]
 public enum AmmoKinds
 {
+    /// <summary>No kind: the item in hand takes no list, or the kind is not known. Since 0.2.0-dev.33.23.</summary>
+    None = 0,
     /// <summary>Items the game equips into the arrow slot.</summary>
     Arrow = 1,
     /// <summary>Items the game equips into the spell slot.</summary>
     Spell = 2,
+    /// <summary>Bait: what a fishing rod uses (the game's fishing bait slot). Since 0.2.0-dev.33.23.</summary>
+    FishingBait = 4,
+    /// <summary>Terrain materials: what a terrain tool places (the game's terrain material slot). Since 0.2.0-dev.33.23.</summary>
+    TerrainMaterial = 8,
+    /// <summary>Building materials: what a building tool's blocks are made of (the game's default blueprint material slot).
+    /// Since 0.2.0-dev.33.23.</summary>
+    BuildingMaterial = 16,
+    /// <summary>Roof materials (the game's roof blueprint material slot). Since 0.2.0-dev.33.23.</summary>
+    RoofMaterial = 32,
+    /// <summary>Overgrowth materials: what the plant tool places (the game's overgrowth material slot). Since
+    /// 0.2.0-dev.33.23.</summary>
+    OvergrowthMaterial = 64,
 }
 
 /// <summary>

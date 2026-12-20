@@ -13,11 +13,12 @@ public sealed unsafe class UiAmmoFakeTests
     private static AmmoListRow R(uint item, int count) => new(new ItemId(item), count);
 
     [Fact]
-    public void TheTableIsTheHeadersV1()
+    public void TheTableIsTheHeadersV2()
     {
-        var t = (uint*)KitBackend.Instance.Service("kiln.ui.ammo", 1);  // KilnServiceHeader { size, version }, three functions
+        var t = (uint*)KitBackend.Instance.Service("kiln.ui.ammo", 2);  // KilnServiceHeader { size, version }, four functions
         Assert.True(t != null);
-        Assert.Equal((32u, 1u), (t[0], t[1]));
+        Assert.Equal((40u, 2u), (t[0], t[1]));
+        Assert.True(((nint*)t)[4] != 0);  // v2's list
     }
 
     [Fact]

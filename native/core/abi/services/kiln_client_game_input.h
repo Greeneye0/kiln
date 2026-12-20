@@ -244,6 +244,8 @@ enum {
     KILN_GAME_REFUSED_DOWN = 9,        /* PRESS or HOLD of an action this play holds down: RELEASE it first */
     KILN_GAME_REFUSED_NOT_DOWN = 10,   /* RELEASE of an action this play does not hold down */
     KILN_GAME_REFUSED_FAULT = 11,      /* the game's record could not be read or written */
+    /* 12 is reserved: managed GameInputRefusal.NotListed (Kiln.Ui's play.SelectAmmo(ItemId): the item is not in the
+     * list), decided before any step is queued. Native never answers it. */
 };
 
 /* KilnGameInputResult.flags (v3) */

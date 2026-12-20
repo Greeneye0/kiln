@@ -271,7 +271,38 @@ internal static unsafe class UiAmmoNative
         public ulong Step;
     }
 
-    /// <summary>KilnUiAmmoApi v1 (32 bytes).</summary>
+    // v2 (since 0.2.0-dev.33.23): the lists the game's selection input reads (KUA_STOCK_*, KUA_LIST_*).
+    // kiln-game-value: not a game value: Kiln's own C ABI (kiln_ui_ammo.h KUA_STOCK_*, KUA_LIST_*; ammo_abi.cpp asserts them)
+    public const uint StockArrow = 0, StockSpell = 1, StockTerrain = 2, StockBlueprint = 3, StockRoof = 4, StockOvergrowth = 5,
+        StockBait = 6, StockCount = 7, StockNone = 7, StockActive = uint.MaxValue;
+    public const int ListCapacity = 128, ListHeadSize = 64, V1Size = 32;
+
+    /// <summary>KilnUiAmmoListRow (16 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ListRow
+    {
+        public uint Item, Reserved;
+        public ulong Count;
+    }
+
+    [InlineArray(ListCapacity)]
+    public struct ListRows128
+    {
+        private ListRow _first;
+    }
+
+    /// <summary>KilnUiAmmoList (2112 bytes; the head is its first 64).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct List
+    {
+        public uint Size, Stock, Active, Count;
+        public uint Total, Selected, Valid, Reserved;
+        public uint Session, Generation, LocalPlayer, HeldItem;
+        public ulong Revision, Step;
+        public ListRows128 Rows;
+    }
+
+    /// <summary>KilnUiAmmoApi v2 (40 bytes; v1 is its first 32).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -279,6 +310,7 @@ internal static unsafe class UiAmmoNative
         public delegate* unmanaged[Cdecl]<ulong, Publish*, int> Publish;
         public delegate* unmanaged[Cdecl]<ulong, uint, Context*, int> GetContext;
         public delegate* unmanaged[Cdecl]<ulong, Pick*, uint, uint*, int> TakePicks;
+        public delegate* unmanaged[Cdecl]<uint, List*, int> List;
     }
 
     private static Table* _table;
@@ -293,9 +325,19 @@ internal static unsafe class UiAmmoNative
             {
                 if (_table != null) return _table;
                 var t = Services.Get<Table>(Service, 1);
-                return _table = t != null && t->Header.Size >= (uint)sizeof(Table) && t->Publish != null && t->GetContext != null &&
+                return _table = t != null && t->Header.Size >= V1Size && t->Publish != null && t->GetContext != null &&
                     t->TakePicks != null ? t : null;
             }
+        }
+    }
+
+    /// <summary>The v2 list function, or null (an older kiln-tools, no kiln.ui.ammo).</summary>
+    public static delegate* unmanaged[Cdecl]<uint, List*, int> ListFn
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Version >= 2 && t->Header.Size >= (uint)sizeof(Table) ? t->List : null;
         }
     }
 

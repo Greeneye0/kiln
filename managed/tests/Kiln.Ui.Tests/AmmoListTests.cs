@@ -166,8 +166,10 @@ public sealed unsafe class AmmoListTests : IDisposable
     [Fact]
     public void The_table_mirrors_the_header()
     {
-        Assert.Equal((16, 40, 1064, 32, 32), (sizeof(UiAmmoNative.Row), sizeof(UiAmmoNative.Publish), sizeof(UiAmmoNative.Context),
+        // v2 (0.2.0-dev.33.23) appends list; v1's three functions stay where they were (V1Size)
+        Assert.Equal((16, 40, 1064, 32, 40), (sizeof(UiAmmoNative.Row), sizeof(UiAmmoNative.Publish), sizeof(UiAmmoNative.Context),
             sizeof(UiAmmoNative.Pick), sizeof(UiAmmoNative.Table)));
+        Assert.Equal(UiAmmoNative.V1Size, (int)Marshal.OffsetOf<UiAmmoNative.Table>(nameof(UiAmmoNative.Table.List)));
         Assert.Equal(1064 - 64 * 16, (int)Marshal.OffsetOf<UiAmmoNative.Context>(nameof(UiAmmoNative.Context.GameRows)));
         Assert.Equal(32, (int)Marshal.OffsetOf<UiAmmoNative.Publish>(nameof(UiAmmoNative.Publish.Rows)));
         Assert.Equal(24, (int)Marshal.OffsetOf<UiAmmoNative.Pick>(nameof(UiAmmoNative.Pick.Step)));

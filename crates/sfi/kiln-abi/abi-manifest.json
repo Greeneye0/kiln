@@ -2344,7 +2344,7 @@
           "size": 32
         }
       },
-      "sha256": "7a5c95c58bd38dce7aacbf2614745913356c5aeb67aa881d06794586a21a6277"
+      "sha256": "a817f002369a9242f688abbd23cdccef2eb0a94bbfae1261db5faedcf0e4941e"
     },
     "native/core/abi/services/kiln_client_skill_input.h": {
       "function_macros": [],
@@ -13413,10 +13413,11 @@
           "fields": {
             "context": 16,
             "header": 0,
+            "list": 32,
             "publish": 8,
             "take_picks": 24
           },
-          "size": 32
+          "size": 40
         },
         "KilnUiAmmoContext": {
           "align": 8,
@@ -13433,6 +13434,36 @@
             "size": 0
           },
           "size": 1064
+        },
+        "KilnUiAmmoList": {
+          "align": 8,
+          "fields": {
+            "active": 8,
+            "count": 12,
+            "generation": 36,
+            "held_item": 44,
+            "local_player": 40,
+            "reserved": 28,
+            "revision": 48,
+            "rows": 64,
+            "selected": 20,
+            "session": 32,
+            "size": 0,
+            "step": 56,
+            "stock": 4,
+            "total": 16,
+            "valid": 24
+          },
+          "size": 2112
+        },
+        "KilnUiAmmoListRow": {
+          "align": 8,
+          "fields": {
+            "count": 8,
+            "item": 0,
+            "reserved": 4
+          },
+          "size": 16
         },
         "KilnUiAmmoPick": {
           "align": 8,
@@ -13472,7 +13503,7 @@
           "size": 16
         }
       },
-      "sha256": "79d470b5b0e25f898ac7b61a9902104d64f6ebceafc00f0faacf7b06d92d1367"
+      "sha256": "83838d4b816512865b455ba0834e14fa3b990e3e28bf87d6c57ff1c39f9cd6fb"
     },
     "native/core/abi/services/kiln_ui_blocks.h": {
       "function_macros": [],
@@ -16697,7 +16728,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "e7de3051743e0a8cff29fbfb186c696b7f80cc5f2e726c1712670eab599acf9a",
+    "src/layout.rs": "9828bee6c782adc52ef589cb5bb4f00c63ad3f0316a8e98df6e31d15f183e3b5",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16812,7 +16843,7 @@
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
     "src/services/kiln_ui.rs": "93ae91f55ae68bf0c994cc774d39fbf2e6bfd45ddbb64e45b39a473c4e139809",
-    "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
+    "src/services/kiln_ui_ammo.rs": "4c24056ca2e470b2d1c26646eacc1711e810f517bdc2692e447dc935ff3bb2dd",
     "src/services/kiln_ui_blocks.rs": "e52febc461d2270873768f4cba281f0bc8be39247b9bac9f7bda44baa63a8d8f",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",
     "src/services/kiln_ui_chrome.rs": "95d1037671b59e69c11d24d24d7612f920c865a10c86254c72d07b77f864d783",

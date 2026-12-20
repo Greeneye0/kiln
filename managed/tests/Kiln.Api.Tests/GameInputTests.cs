@@ -489,9 +489,10 @@ public sealed unsafe class GameInputTests : IDisposable
         // KILN_GAME_INPUT_GATE_* and KILN_GAME_REFUSED_*
         Assert.Equal(new[] { "Open", "NotPlaying", "GameMenu", "KilnUi", "Unfocused", "Unknown" }, Enum.GetNames<GameInputGate>());
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, Enum.GetValues<GameInputGate>().Select(g => (int)g));
+        // 0..11 are native's; 12 (NotListed) is Kiln.Ui's own answer, which native reserves and never gives
         Assert.Equal(new[] { "None", "Gate", "Skipped", "Changed", "NoPlayer", "WorldEnded", "Ended", "Unsupported", "Blocked",
-            "Down", "NotDown", "Fault" }, Enum.GetNames<GameInputRefusal>());
-        Assert.Equal(Enumerable.Range(0, 12), Enum.GetValues<GameInputRefusal>().Select(g => (int)g));
+            "Down", "NotDown", "Fault", "NotListed" }, Enum.GetNames<GameInputRefusal>());
+        Assert.Equal(Enumerable.Range(0, 13), Enum.GetValues<GameInputRefusal>().Select(g => (int)g));
     }
 
     [Fact]

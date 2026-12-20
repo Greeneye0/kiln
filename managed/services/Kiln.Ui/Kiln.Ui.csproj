@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Ui.Tests" />
+    <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <InternalsVisibleTo Include="Kiln.Admin" />
     <!-- the features a failed hook takes down, on a fake kiln.ui table -->
