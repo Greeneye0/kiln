@@ -7,8 +7,8 @@
 // -> 1/4 -> 1/2 -> the swapchain image (blended by the fade's weight while it fades). Levels are RGBA16F; two images at 1/8, one at 1/4
 // and one at 1/2, each reused on the way up. Dim: one full-size step from the copy. shaders/backdrop.hlsl has the steps.
 // Exposure levelling of the blur (exposure.h): after the last halving the eighth is measured into a 16x16 grid, copied to a host buffer per
-// swapchain image and read when that image's fence has signalled (collect); the look's gain carries the adapted level. A failure to build
-// it leaves the blur unlevelled (gain 1).
+// frame slot of the pass (frames.h) and read when that slot's fence has signalled (collect); the look's gain carries the adapted level. A
+// failure to build it leaves the blur unlevelled (gain 1).
 //
 // Smoothing (since 0.2.0-dev.32.11): a third image at 1/8 keeps last frames' result of "Gaussian down + the look": each frame's is blended
 // into it by 1 - exp(-dt / 0.6 s) (fixed-function blending with a blend constant, the shader's steps unchanged; backdrop.h's Settle), and
@@ -45,7 +45,7 @@ struct ChainTarget {
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkExtent2D extent{};
     int transfer = 0;                         // pass.cpp's transfer_for
-    uint32_t images = 0;                      // swapchain images: one timestamp pair each
+    uint32_t slots = 0;                       // the pass's frame slots (frames.h): one timestamp pair and one exposure read back each
     VkImageView copy_view = VK_NULL_HANDLE;   // the frame's copy, SHADER_READ_ONLY_OPTIMAL when the chain reads it
     VkRenderPass render_pass = VK_NULL_HANDLE;  // the pass's own on the swapchain image (DONT_CARE, TRANSFER_SRC -> PRESENT_SRC)
     std::vector<VkImageView> views;           // the swapchain images' views: the chain's own framebuffers for its blended step
@@ -64,12 +64,12 @@ public:
     bool blur() const { return blur_.load(std::memory_order_acquire); }
     std::string reason() const;
 
-    // The render thread. Records the backdrop into cb: swapchain image `slot` is in TRANSFER_SRC_OPTIMAL holding the picture to calm, the
-    // copy in SHADER_READ_ONLY_OPTIMAL holding the same; it leaves the image in PRESENT_SRC_KHR. target: the pass's framebuffer of that image
-    // (its render pass's). mode: BLUR or DIM, as it is to be drawn.
-    void record(VkCommandBuffer cb, uint32_t slot, VkFramebuffer target, uint32_t mode, const BackdropFrame& f);
-    // Timestamps around a frame's whole command buffer, one pair per swapchain image. collect: after that image's last frame is done (its
-    // times, and its exposure measurement).
+    // The render thread. Records the backdrop into cb, the command buffer of the pass's frame slot `slot` (frames.h): swapchain image `image` is
+    // in TRANSFER_SRC_OPTIMAL holding the picture to calm, the copy in SHADER_READ_ONLY_OPTIMAL holding the same; it leaves the image in
+    // PRESENT_SRC_KHR. target: the pass's framebuffer of that image (its render pass's). mode: BLUR or DIM, as it is to be drawn.
+    void record(VkCommandBuffer cb, uint32_t slot, uint32_t image, VkFramebuffer target, uint32_t mode, const BackdropFrame& f);
+    // Timestamps around a frame's whole command buffer, one pair per frame slot. collect: after that slot's last frame is done (its times,
+    // and its exposure measurement).
     void stamp_begin(VkCommandBuffer cb, uint32_t slot);
     void stamp_end(VkCommandBuffer cb, uint32_t slot);
     void collect(uint32_t slot);

@@ -4,7 +4,7 @@
 // runs it (tests/test_exposure.cpp); the GPU part (the measure step and its read back) is chain.cpp.
 //
 // How: each blurred frame, the GPU measures the eighth the blur runs on (soft-clipped, linear light): shaders/backdrop.hlsl's MEASURE step
-// averages log2 luminance over a 16x16 grid of blocks, the grid is copied to a host buffer per swapchain image, and when that image's
+// averages log2 luminance over a 16x16 grid of blocks, the grid is copied to a host buffer per frame slot of the pass, and when that slot's
 // fence has signalled (Chain::collect) reduce_measure gives the frame's log2 geometric-mean luminance. measured() moves the adapted level
 // toward it by 1 - exp(-dt / tau) of the way (dt: the frames' compose times, so the speed is the same at any frame rate); gain() is what
 // the look multiplies the blur by, (target / adapted) ^ strength clamped to [min_gain, max_gain]. The readback is a few frames late,

@@ -59,7 +59,7 @@ typedef struct KilnScreenStatus {
     uint64_t plays;         /* plays since start */
     uint64_t refused;
     uint64_t frames;        /* presents the pass drew into */
-    uint64_t skipped;       /* frames left alone because the last use of that image was not done */
+    uint64_t skipped;       /* frames left alone because the GPU had not finished that image's last 2 frames (its last 1 in 0.2.0-dev.33.18 and earlier) */
     double pipeline_ms;     /* how long the pipeline took to build */
     char reason[128];       /* why it is off, "" = it is not */
 } KilnScreenStatus;

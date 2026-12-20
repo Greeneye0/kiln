@@ -3,8 +3,9 @@
 // the same code runs under tests/screengpu.cpp on any Vulkan device, with validation layers on.
 //
 // The promise: a present never waits for this. Everything that can take long (the pipeline, memory) is built on a thread of its own; until it
-// is there frames pass through untouched. A frame whose last use isn't done yet is left alone after a wait of at most 2 ms. Any failure turns
-// the pass off with one log line and leaves the game's semaphores unused, so the present goes on as the game asked.
+// is there frames pass through untouched. Each swapchain image has two frame slots (frames.h): a frame whose image's last frame is still on the
+// GPU records into the other one; only with both on the GPU is it left alone, after a wait of at most 2 ms. Any failure turns the pass off
+// with one log line and leaves the game's semaphores unused, so the present goes on as the game asked.
 #pragma once
 #include <cstdint>
 #include <memory>

@@ -108,11 +108,56 @@ PFN_vkAllocateMemory real_alloc;
 PFN_vkCreateShaderModule real_create_module;
 PFN_vkCmdPipelineBarrier real_barrier;
 PFN_vkEndCommandBuffer real_end_cb;
+PFN_vkResetFences real_reset_fences;
+PFN_vkResetCommandBuffer real_reset_cb;
+PFN_vkBeginCommandBuffer real_begin_cb;
+
+// sg_hold: while it is on, every queue submission (the pass's through w_submit, the held frames' own) is kept here in order and goes to the
+// queue only at sg_hold(0). The pass's fences of those frames are really unsignalled until then, as with a GPU that has not run them yet. Its
+// command buffers are not pending, so the validation layer would not see one re-recorded or its fence reset while held: the wrappers below
+// count that (g_held_touched), and sg_hold(0) returns the count. Not a gate on the GPU itself: a host-set event waited on by a pending command
+// buffer breaks VUID-vkSetEvent-event-09543, and a binary semaphore behind a timeline the host signals later breaks
+// VUID-vkQueueSubmit-pWaitSemaphores-03238.
+struct HeldSubmit {
+    std::vector<VkSemaphore> waits, signals;
+    std::vector<VkPipelineStageFlags> stages;
+    std::vector<VkCommandBuffer> commands;
+    VkFence fence = VK_NULL_HANDLE;
+};
+bool g_holding = false;
+std::vector<HeldSubmit> g_held;
+int g_held_touched = 0;
+
+void hold_submit(const VkSubmitInfo& i, VkFence fence) {
+    HeldSubmit h;
+    h.waits.assign(i.pWaitSemaphores, i.pWaitSemaphores + i.waitSemaphoreCount);
+    h.stages.assign(i.pWaitDstStageMask, i.pWaitDstStageMask + i.waitSemaphoreCount);
+    h.commands.assign(i.pCommandBuffers, i.pCommandBuffers + i.commandBufferCount);
+    h.signals.assign(i.pSignalSemaphores, i.pSignalSemaphores + i.signalSemaphoreCount);
+    h.fence = fence;
+    g_held.push_back(std::move(h));
+}
+bool held_fence(VkFence f) {
+    for (const HeldSubmit& h : g_held)
+        if (f && h.fence == f) return true;
+    return false;
+}
+bool held_commands(VkCommandBuffer c) {
+    for (const HeldSubmit& h : g_held)
+        for (VkCommandBuffer x : h.commands)
+            if (x == c) return true;
+    return false;
+}
 
 // timestamps: written into the pass's own command buffer from outside it. The query pool is reset by the frame before the pass records.
+// g_no_stamps: none (a held frame: no frame resets the pool before it).
 VkQueryPool g_queries = VK_NULL_HANDLE;
 bool g_stamped = false;
+bool g_no_stamps = false;
 std::atomic<int> g_pipeline_calls{0};
+// The pass's fence waits with a timeout (its polls with none are not counted) and the longest timeout among them, since sg_fence_waits.
+std::atomic<int> g_timed_waits{0};
+std::atomic<uint64_t> g_longest_wait_ns{0};
 
 VKAPI_ATTR VkResult VKAPI_CALL w_create_pipelines(VkDevice d, VkPipelineCache c, uint32_t n, const VkGraphicsPipelineCreateInfo* i, const VkAllocationCallbacks* a, VkPipeline* p) {
     g_pipeline_calls.fetch_add(1);
@@ -123,9 +168,35 @@ VKAPI_ATTR VkResult VKAPI_CALL w_create_pipelines(VkDevice d, VkPipelineCache c,
 VKAPI_ATTR VkResult VKAPI_CALL w_submit(VkQueue q, uint32_t n, const VkSubmitInfo* i, VkFence f) {
     VkResult r;
     if (injected("vkQueueSubmit", &r)) return r;
+    if (g_holding) {
+        for (uint32_t k = 0; k < n; ++k) {
+            if (i[k].pNext) return VK_ERROR_FEATURE_NOT_PRESENT;  // the pass chains nothing; a held copy would lose it
+            hold_submit(i[k], k + 1 == n ? f : VK_NULL_HANDLE);
+        }
+        return VK_SUCCESS;
+    }
     return real_submit(q, n, i, f);
 }
+VKAPI_ATTR VkResult VKAPI_CALL w_reset_fences(VkDevice d, uint32_t n, const VkFence* f) {
+    for (uint32_t k = 0; k < n; ++k)
+        if (held_fence(f[k])) ++g_held_touched;
+    return real_reset_fences(d, n, f);
+}
+VKAPI_ATTR VkResult VKAPI_CALL w_reset_cb(VkCommandBuffer c, VkCommandBufferResetFlags flags) {
+    if (held_commands(c)) ++g_held_touched;
+    return real_reset_cb(c, flags);
+}
+VKAPI_ATTR VkResult VKAPI_CALL w_begin_cb(VkCommandBuffer c, const VkCommandBufferBeginInfo* b) {
+    if (held_commands(c)) ++g_held_touched;
+    return real_begin_cb(c, b);
+}
 VKAPI_ATTR VkResult VKAPI_CALL w_wait(VkDevice d, uint32_t n, const VkFence* f, VkBool32 all, uint64_t t) {
+    if (t > 0) {
+        g_timed_waits.fetch_add(1);
+        uint64_t was = g_longest_wait_ns.load();
+        while (t > was && !g_longest_wait_ns.compare_exchange_weak(was, t)) {
+        }
+    }
     VkResult r;
     if (injected("vkWaitForFences", &r)) return r;
     return real_wait(d, n, f, all, t);
@@ -147,7 +218,7 @@ VKAPI_ATTR VkResult VKAPI_CALL w_create_module(VkDevice d, const VkShaderModuleC
 }
 VKAPI_ATTR void VKAPI_CALL w_barrier(VkCommandBuffer c, VkPipelineStageFlags s, VkPipelineStageFlags d, VkDependencyFlags f, uint32_t mn, const VkMemoryBarrier* m,
                                      uint32_t bn, const VkBufferMemoryBarrier* b, uint32_t in, const VkImageMemoryBarrier* i) {
-    if (!g_stamped && g_queries) {
+    if (!g_stamped && g_queries && !g_no_stamps) {
         vkCmdWriteTimestamp(c, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g_queries, 0);
         g_stamped = true;
     }
@@ -173,6 +244,9 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL wrapped_gdpa(VkDevice d, const char* na
     WRAP("vkCreateShaderModule", w_create_module, real_create_module)
     WRAP("vkCmdPipelineBarrier", w_barrier, real_barrier)
     WRAP("vkEndCommandBuffer", w_end_cb, real_end_cb)
+    WRAP("vkResetFences", w_reset_fences, real_reset_fences)
+    WRAP("vkResetCommandBuffer", w_reset_cb, real_reset_cb)
+    WRAP("vkBeginCommandBuffer", w_begin_cb, real_begin_cb)
 #undef WRAP
     return real;
 }
@@ -306,6 +380,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL harness_gdpa(VkDevice d, const char* na
 }  // namespace
 
 extern "C" {
+
+int sg_hold(int on);
 
 int sg_lost(void) { return g_lost; }
 
@@ -521,6 +597,7 @@ int sg_surface_formats(char* out, int cap) {
 // oldSwapchain. kind: 0 a list of plain images in place of a swapchain, 1 a real swapchain. usage 0: everything the pass needs.
 int sg_target(int format, int color_space, int w, int h, int kind, int count, uint32_t usage) {
     ALIVE();
+    if (g_holding) sg_hold(0);  // nothing waits for the queue with the GPU held
     vkQueueWaitIdle(g_queue);
     const bool real = kind == 1;
     VkSwapchainKHR old = g_target.swapchain;
@@ -644,10 +721,53 @@ void sg_clear(void) {
 int sg_effect_size(void) { return static_cast<int>(sizeof(KilnScreenEffect)); }
 int sg_frame_size(void) { return static_cast<int>(sizeof(kscreen::GpuFrame)); }
 
+// What kiln.ui's present hook does with the frame of image `index`, the game's work for it signalling t.rendered[index]: the pass's
+// prepare and present. True: the pass took it, and the present waits on *out_sem.
+static bool present_hook(uint32_t index, double now, void** out_sem) {
+    Target& t = g_target;
+    void* wait_list[1] = {t.rendered[index]};
+    KilnUiPreOverlay p{};
+    p.size = sizeof p;
+    p.image_index = index;
+    p.instance = g_instance;
+    p.physical_device = g_phys;
+    p.device = g_dev;
+    p.get_instance_proc_addr = reinterpret_cast<void*>(&wrapped_gipa);
+    p.get_device_proc_addr = reinterpret_cast<void*>(&harness_gdpa);
+    p.queue = g_queue;
+    p.swapchain = t.swapchain ? static_cast<void*>(t.swapchain) : static_cast<void*>(t.images[0]);
+    p.image = t.images[index];
+    p.wait_semaphores = wait_list;
+    p.wait_count = 1;
+    p.queue_family = g_family;
+    p.format = static_cast<uint32_t>(t.format);
+    p.color_space = static_cast<uint32_t>(t.color_space);
+    p.width = t.w;
+    p.height = t.h;
+    p.usage = t.usage;
+
+    const auto t0 = std::chrono::steady_clock::now();
+    bool took = false;
+    g_stamped = false;
+    const bool backdrop = g_backdrop.active() && !g_pass->backdrop_off() && !g_pass->backdrop_stepped_aside();
+    if ((g_mixer.count() > 0 || backdrop) && g_pass->prepare(p, backdrop)) {
+        kscreen::GpuFrame frame{};
+        if (g_mixer.count() > 0) g_mixer.compose(now, frame);
+        kscreen::BackdropFrame bd;
+        if (backdrop) g_backdrop.compose(now, g_pass->backdrop_ready(), bd);
+        if (frame.count > 0 || bd.weight > 0) took = g_pass->present(p, frame, bd, out_sem);
+    }
+    g_last_mode = took ? g_pass->drawn_mode() : 0;
+    g_last_cpu_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    g_last_stamped = took;
+    return took;
+}
+
 // One frame, as in a game: `pixels` are what the game rendered (bytes per pixel `bpp`), `out` what comes out, read back before the present. `now` is
 // the mixer's clock. drew: the pass drew. Returns 0.
 int sg_frame(const void* pixels, void* out, int bpp, double now, int* drew) {
     ALIVE();
+    if (g_holding) return -1;  // its read back would wait for the held GPU: sg_held_frame
     Target& t = g_target;
     const size_t size = size_t(t.w) * t.h * bpp;
     uint32_t index;
@@ -687,42 +807,8 @@ int sg_frame(const void* pixels, void* out, int bpp, double now, int* drew) {
     CHECK(vkQueueSubmit(g_queue, 1, &si, VK_NULL_HANDLE), "submit game");
 
     // what kiln.ui's present hook does
-    void* wait_list[1] = {t.rendered[index]};
-    KilnUiPreOverlay p{};
-    p.size = sizeof p;
-    p.image_index = index;
-    p.instance = g_instance;
-    p.physical_device = g_phys;
-    p.device = g_dev;
-    p.get_instance_proc_addr = reinterpret_cast<void*>(&wrapped_gipa);
-    p.get_device_proc_addr = reinterpret_cast<void*>(&harness_gdpa);
-    p.queue = g_queue;
-    p.swapchain = t.swapchain ? static_cast<void*>(t.swapchain) : static_cast<void*>(t.images[0]);
-    p.image = image;
-    p.wait_semaphores = wait_list;
-    p.wait_count = 1;
-    p.queue_family = g_family;
-    p.format = static_cast<uint32_t>(t.format);
-    p.color_space = static_cast<uint32_t>(t.color_space);
-    p.width = t.w;
-    p.height = t.h;
-    p.usage = t.usage;
-
-    const auto t0 = std::chrono::steady_clock::now();
-    bool took = false;
     void* out_sem = nullptr;
-    g_stamped = false;
-    const bool backdrop = g_backdrop.active() && !g_pass->backdrop_off() && !g_pass->backdrop_stepped_aside();
-    if ((g_mixer.count() > 0 || backdrop) && g_pass->prepare(p, backdrop)) {
-        kscreen::GpuFrame frame{};
-        if (g_mixer.count() > 0) g_mixer.compose(now, frame);
-        kscreen::BackdropFrame bd;
-        if (backdrop) g_backdrop.compose(now, g_pass->backdrop_ready(), bd);
-        if (frame.count > 0 || bd.weight > 0) took = g_pass->present(p, frame, bd, &out_sem);
-    }
-    g_last_mode = took ? g_pass->drawn_mode() : 0;
-    g_last_cpu_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
-    g_last_stamped = took;
+    const bool took = present_hook(index, now, &out_sem);
     *drew = took ? 1 : 0;
     VkSemaphore wait = took ? static_cast<VkSemaphore>(out_sem) : t.rendered[index];
 
@@ -764,6 +850,80 @@ int sg_frame(const void* pixels, void* out, int bpp, double now, int* drew) {
     return 0;
 }
 
+// on 1: nothing submitted from now on (sg_held_frame, the pass) reaches the queue until sg_hold(0), which submits it all in order and returns
+// once it has run: as with a GPU a swapchain or more of frames behind the CPU. sg_hold(0) returns how many times the pass reset a held frame's
+// fence or re-recorded its command buffer (a slot the GPU still had), or < 0 on an error.
+int sg_hold(int on) {
+    ALIVE();
+    if (on) {
+        g_holding = true;
+        return 0;
+    }
+    if (!g_holding) return 0;
+    g_holding = false;
+    for (const HeldSubmit& h : g_held) {
+        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        si.waitSemaphoreCount = static_cast<uint32_t>(h.waits.size());
+        si.pWaitSemaphores = h.waits.data();
+        si.pWaitDstStageMask = h.stages.data();
+        si.commandBufferCount = static_cast<uint32_t>(h.commands.size());
+        si.pCommandBuffers = h.commands.data();
+        si.signalSemaphoreCount = static_cast<uint32_t>(h.signals.size());
+        si.pSignalSemaphores = h.signals.data();
+        CHECK(vkQueueSubmit(g_queue, 1, &si, h.fence), "submit a held frame");
+    }
+    g_held.clear();
+    CHECK(vkQueueSubmit(g_queue, 0, nullptr, g_fence), "after the held frames");
+    const VkResult w = vkWaitForFences(g_dev, 1, &g_fence, VK_TRUE, kWaitNs);
+    if (w != VK_SUCCESS) return fail(w, "held frames' fence");
+    CHECK(vkResetFences(g_dev, 1, &g_fence), "reset fence");
+    const int touched = g_held_touched;
+    g_held_touched = 0;
+    return touched;
+}
+
+// A frame while sg_hold is on (a plain target): the "game" draws nothing and signals its semaphore, the pass chains onto it, and the present's
+// wait follows, all held back until sg_hold(0); nothing is read back. image: the image it presents, in the order a driver might hand them out
+// (-1: the next in turn). drew: the pass took it. Returns 0.
+int sg_held_frame(int image, double now, int* drew) {
+    ALIVE();
+    Target& t = g_target;
+    if (!g_holding || t.swapchain || t.images.empty() || image >= static_cast<int>(t.images.size())) return -1;
+    uint32_t index;
+    if (image < 0) {
+        index = t.next;
+        t.next = (t.next + 1) % t.images.size();
+    } else {
+        index = static_cast<uint32_t>(image);
+    }
+    VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.signalSemaphoreCount = 1;
+    si.pSignalSemaphores = &t.rendered[index];
+    hold_submit(si, VK_NULL_HANDLE);
+    void* out_sem = nullptr;
+    g_no_stamps = true;  // no frame resets the timestamps' pool before this one
+    const bool took = present_hook(index, now, &out_sem);
+    g_no_stamps = false;
+    *drew = took ? 1 : 0;
+    // what the present would wait on, waited on the GPU (once let go) so the semaphore is free for the image's next frame
+    VkSemaphore wait = took ? static_cast<VkSemaphore>(out_sem) : t.rendered[index];
+    VkSubmitInfo pi{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &wait;
+    pi.pWaitDstStageMask = &stage;
+    hold_submit(pi, VK_NULL_HANDLE);
+    return 0;
+}
+
+// The pass's fence waits with a timeout since the last call (its polls with none are not counted); *longest_ns: the longest timeout among them.
+// Both start again.
+int sg_fence_waits(uint64_t* longest_ns) {
+    const uint64_t longest = g_longest_wait_ns.exchange(0);
+    if (longest_ns) *longest_ns = longest;
+    return g_timed_waits.exchange(0);
+}
+
 double sg_cpu_us(void) { return g_last_cpu_us; }
 double sg_gpu_us(void) { return g_last_gpu_us; }
 int sg_pipeline_calls(void) { return g_pipeline_calls.load(); }
@@ -792,6 +952,7 @@ void sg_backdrop_exposure(int* on, int* seeded, float* gain, float* used, float*
 
 // A new pass: what a fresh process would have. Everything of the old one goes first.
 void sg_new_pass(void) {
+    if (g_holding) sg_hold(0);
     vkQueueWaitIdle(g_queue);
     g_pass->gone(g_dev, nullptr);
     g_pass = std::make_unique<kscreen::Pass>(&on_log);
@@ -802,6 +963,7 @@ void sg_new_pass(void) {
 int sg_release(void) { return g_pass->release_when_idle() ? 1 : 0; }
 // The game's device goes away (kiln.ui's gone with no swapchain) and, at the next frame, the same pass builds again on it.
 void sg_device_gone(void) {
+    if (g_holding) sg_hold(0);
     vkQueueWaitIdle(g_queue);
     g_pass->gone(g_dev, nullptr);
 }
@@ -826,6 +988,7 @@ int sg_log(char* out, int cap) {
 
 void sg_shutdown(void) {
     if (!g_dev) return;
+    if (g_holding) sg_hold(0);
     vkQueueWaitIdle(g_queue);
     drop_target(false);
     g_pass->gone(g_dev, nullptr);

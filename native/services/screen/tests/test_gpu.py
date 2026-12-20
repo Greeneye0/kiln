@@ -380,6 +380,9 @@ lib.sg_backdrop_exposure_on.argtypes = [ctypes.c_int]
 if hasattr(lib, "sg_backdrop_exposure"):
     lib.sg_backdrop_exposure.argtypes = [ctypes.POINTER(ctypes.c_int)] * 2 + [ctypes.POINTER(ctypes.c_float)] * 4 + [ctypes.POINTER(ctypes.c_uint32)]
 lib.sg_backdrop_budget.argtypes = [ctypes.c_float]
+lib.sg_hold.argtypes = [ctypes.c_int]
+lib.sg_held_frame.argtypes = [ctypes.c_int, ctypes.c_double, ctypes.POINTER(ctypes.c_int)]
+lib.sg_fence_waits.argtypes = [ctypes.POINTER(ctypes.c_uint64)]
 lib.sg_backdrop_status.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_uint64),
                                    ctypes.c_char_p, ctypes.c_int]
 
@@ -1391,19 +1394,111 @@ s.until_drawn(image, 1.0)
 for i in range(4):
     s.raw(image, 1.1)
 lib.sg_inject(b"vkWaitForFences", TIMEOUT, 0)
-worst = 0.0
+lib.sg_fence_waits(None)
+drawn = []
 game_frames = 0
 n = 0
-while not status()["off"] and n < 700:
+while not status()["off"] and n < 700 + s.images:
     raw, drew = s.raw(image, 2.0)
-    worst = max(worst, lib.sg_cpu_us())
+    drawn.append(drew)
     game_frames += 1 if (not drew and raw == before) else 0
     n += 1
 lib.sg_inject(b"vkWaitForFences", 0, 0)
 st = status()
-check(game_frames == n, f"a frame whose image the GPU isn't done with is left alone: {n} frames showed the game's picture")
+check(drawn[:s.images] == [True] * s.images, f"a frame whose image's last frame the GPU isn't done with is drawn all the same, on the image's other frame slot "
+      f"({drawn[:s.images]})")
+check(game_frames == n - s.images, f"one whose image has both frame slots on the GPU is left alone: {game_frames} of the {n - s.images} after them showed the "
+      "game's picture")
 check(st["skipped"] > 0, f"and counted ({st['skipped']})")
-check(st["off"] and n <= 601, f"after 600 of them it turns off, with the reason: {st['reason']}")
+check(st["off"] and n <= 601 + s.images, f"after 600 of them it turns off, with the reason: {st['reason']}")
+longest = ctypes.c_uint64()
+waits = lib.sg_fence_waits(longest)
+check(0 < waits and longest.value <= 2_000_000, f"no present waited longer than 2 ms for the GPU ({waits} waits, the longest {longest.value / 1e6:g} ms)")
+lib.sg_clear()
+
+tag("failure gpu behind backdrop")
+# Mercelin's flicker (RTX 5070 Ti, 3 images, FIFO): the GPU had not finished an image's last frame when it came round again, so that frame went out
+# without the backdrop: the sharp world between blurred frames. Now it records into the image's other frame slot.
+lib.sg_new_pass()
+s = Screen("B8G8R8A8_UNORM", 32, 32)
+image = test_image(32, 32)
+before = s.pack(image)
+ask(backdrop(fade_in=0))
+s.until_drawn(image, 1.0)
+for i in range(4):
+    s.raw(image, 1.1 + i / 60)
+lib.sg_inject(b"vkWaitForFences", TIMEOUT, 0)  # every image's last frame still on the GPU, as the pass sees it
+modes = []
+for i in range(s.images):
+    raw, drew = s.raw(image, 1.2 + i / 60)
+    modes.append(lib.sg_drawn_mode() if drew and raw != before else 0)
+raw, drew = s.raw(image, 1.3)
+lib.sg_inject(b"vkWaitForFences", 0, 0)
+check(modes == [BLUR] * s.images, f"the GPU a whole swapchain of frames behind: each image's next frame is still drawn blurred, none shows the sharp picture "
+      f"({modes})")
+check(not drew and raw == before and "a frame went out without the backdrop" in log_text(),
+      "only with both of an image's frame slots on the GPU is a frame left alone, and kiln.log says so")
+raw, drew = s.raw(image, 1.4)
+check(drew and raw != before and lib.sg_drawn_mode() == BLUR and not status()["off"], "the GPU caught up: blurred again")
+let_go(1)
+lib.sg_clear()
+
+tag("backdrop gpu held")
+# The same with the GPU really behind, not a fence that only reads as busy: while held (sg_hold), every submission (the frames' and the pass's)
+# waits on the host and reaches the queue in order only when let go, so the pass's fences are really unsignalled when their image comes round
+# again. A slot used while the GPU still has it (its fence reset or its command buffer recorded again) is counted by the harness.
+lib.sg_new_pass()
+s = Screen("B8G8R8A8_UNORM", 32, 32)
+image = test_image(32, 32)
+before = s.pack(image)
+ask(backdrop(fade_in=0))
+s.until_drawn(image, 1.0)
+for i in range(4):
+    s.raw(image, 1.1 + i / 60)
+
+
+def held_frames(order, t0):
+    """Presents of the images in `order` with the GPU held until after the last: whether the pass took each, its waits with a timeout
+    and the longest timeout, its CPU time in ms; how many frames were counted skipped; how often a held slot was used again."""
+    skipped0 = status()["skipped"]
+    lib.sg_fence_waits(None)
+    ok(lib.sg_hold(1), "hold the GPU")
+    out = []
+    for k, img in enumerate(order):
+        d, longest = ctypes.c_int(), ctypes.c_uint64()
+        ok(lib.sg_held_frame(img, t0 + k / 60, d), "a held frame")
+        waits = lib.sg_fence_waits(longest)
+        out.append(dict(drew=bool(d.value), waits=waits, longest=longest.value, ms=lib.sg_cpu_us() / 1000))
+    touched = ok(lib.sg_hold(0), "let the GPU go on")
+    return out, status()["skipped"] - skipped0, touched
+
+
+said = log_text().count("a frame went out without the backdrop")
+n2 = 2 * s.images
+got, skips, touched = held_frames(list(range(s.images)) * 2 + [0], 1.2)
+check([g["drew"] for g in got[:n2]] == [True] * n2 and not any(g["waits"] for g in got[:n2]),
+      f"the GPU really a whole swapchain of frames behind: each image's next frame is drawn on its other frame slot, with no wait "
+      f"({[g['drew'] for g in got[:n2]]})")
+check(touched == 0, f"no slot the GPU still had was used again ({touched} fence resets or recordings of a held frame's)")
+last = got[-1]
+check(not last["drew"] and skips == 1 and last["waits"] == 1 and last["longest"] == 2_000_000,
+      f"with both of an image's slots pending, the frame is left alone and counted after one wait of at most 2 ms ({skips} skipped; "
+      f"{last['waits']} wait, {last['longest'] / 1e6:g} ms)")
+check(last["ms"] < 50, f"that present took {last['ms']:.2f} ms, not the held GPU's time")
+check(log_text().count("a frame went out without the backdrop") == said + 1, "kiln.log says so, once")
+raw, drew = s.raw(image, 1.5)
+check(drew and raw != before and lib.sg_drawn_mode() == BLUR and not status()["off"], "the GPU let go: blurred again, the pass on")
+# images handed back out of order, as a present layer may: image 0 again two presents after its last one
+got, skips, touched = held_frames([0, 1, 0, 1, 2, 0], 1.6)
+drew = [g["drew"] for g in got]
+check(drew == [True] * 5 + [False] and skips == 1 and touched == 0,
+      f"images out of order (0 1 0 1 2 0), the GPU held: an image's first two frames drawn, the third left alone, no held slot used again "
+      f"({drew}, {touched})")
+check(not any(g["waits"] for g in got[:5]) and max(g["longest"] for g in got) <= 2_000_000, "no wait while a slot was free, none over 2 ms")
+check(log_text().count("a frame went out without the backdrop") == said + 1, "and no second kiln.log line for the same pass")
+raw, drew = s.raw(image, 1.8)
+check(drew and raw != before and lib.sg_drawn_mode() == BLUR, "blurred again after")
+let_go(1)
 lib.sg_clear()
 
 tag("failure unsupported")

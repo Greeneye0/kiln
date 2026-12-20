@@ -9,6 +9,7 @@
 #include <vulkan/vulkan.h>
 
 #include "chain.h"
+#include "frames.h"
 
 #include <atomic>
 #include <chrono>
@@ -35,7 +36,7 @@ alignas(4) const unsigned char kFragment[] = {
 #embed "shaders/build/screen_fs.spv"
 };
 
-constexpr uint64_t kFrameWaitNs = 2'000'000;       // the most a present ever waits for an earlier use of its image
+constexpr uint64_t kFrameWaitNs = 2'000'000;       // the most a present ever waits for an earlier frame of its image (all its slots in flight)
 constexpr uint64_t kGoneWaitNs = 1'000'000'000;
 constexpr uint32_t kMaxSkipsInARow = 600;          // that many frames with the GPU not done: it is not coming back
 constexpr uint32_t kMaxImages = 16;
@@ -94,6 +95,7 @@ struct Pass::Impl {
     mutable std::mutex status_mu;
     PassStatus stats;
     bool logged_first = false;
+    bool logged_skip = false;  // a frame with a backdrop left alone (every slot of its image on the GPU): said once per pass build
     uint32_t skips_in_a_row = 0;
     // the backdrop's chain (chain.cpp): built on a thread of its own once the rest is Ready and a backdrop is asked for. While cstate is
     // Building the chain belongs to its builder; Ready: to the callers of present and gone. A chain that cannot be built turns the backdrop
@@ -128,17 +130,20 @@ struct Pass::Impl {
     VkPipeline pipeline = VK_NULL_HANDLE;
     uint32_t family = UINT32_MAX;
     VkCommandPool pool = VK_NULL_HANDLE;
-    // the swapchain's
+    // the swapchain's: per image
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkExtent2D extent{};
     int transfer = 0;
     std::vector<VkImage> images;
     std::vector<VkImageView> views;
     std::vector<VkFramebuffer> framebuffers;
+    std::vector<VkSemaphore> done;  // what the present of that image waits on
+    // per frame slot (frames.h: kSlotsPerImage for each image)
     std::vector<VkCommandBuffer> commands;
     std::vector<VkFence> fences;
     std::vector<uint8_t> in_flight;
-    std::vector<VkSemaphore> done;
+    std::vector<uint64_t> submitted;  // when the slot's last frame was submitted (submits then): the oldest is looked at first
+    uint64_t submits = 0;
     std::vector<VkDescriptorSet> sets;
     VkDescriptorPool descriptors = VK_NULL_HANDLE;
     VkBuffer uniforms = VK_NULL_HANDLE;
@@ -355,18 +360,21 @@ struct Pass::Impl {
     bool build_swapchain_objects(const KilnUiPreOverlay& p) {
         VkResult r;
         const uint32_t n = static_cast<uint32_t>(images.size());
+        const uint32_t m = slot_count(n);  // frame slots
         views.assign(n, VK_NULL_HANDLE);
         framebuffers.assign(n, VK_NULL_HANDLE);
-        fences.assign(n, VK_NULL_HANDLE);
-        in_flight.assign(n, 0);
         done.assign(n, VK_NULL_HANDLE);
-        sets.assign(n, VK_NULL_HANDLE);
-        commands.assign(n, VK_NULL_HANDLE);
+        fences.assign(m, VK_NULL_HANDLE);
+        in_flight.assign(m, 0);
+        submitted.assign(m, 0);
+        submits = 0;
+        sets.assign(m, VK_NULL_HANDLE);
+        commands.assign(m, VK_NULL_HANDLE);
 
         VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         ai.commandPool = pool;
         ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        ai.commandBufferCount = n;
+        ai.commandBufferCount = m;
         if ((r = fn.vkAllocateCommandBuffers(device, &ai, commands.data())) != VK_SUCCESS) {
             commands.clear();
             return no("command buffers", r);
@@ -399,10 +407,10 @@ struct Pass::Impl {
         vi.image = copy;
         if ((r = fn.vkCreateImageView(device, &vi, nullptr, &copy_view)) != VK_SUCCESS) return no("a view of the frame's copy", r);
 
-        // one set of parameters per image, as each image's last frame may still be reading its own
+        // one set of parameters per frame slot, as each slot's last frame may still be reading its own
         uniform_stride = (sizeof(GpuFrame) + 255) & ~VkDeviceSize{255};  // 256 is the largest minUniformBufferOffsetAlignment Vulkan allows
         VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        bi.size = uniform_stride * n;
+        bi.size = uniform_stride * m;
         bi.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
         if ((r = fn.vkCreateBuffer(device, &bi, nullptr, &uniforms)) != VK_SUCCESS) return no("the parameters' buffer", r);
         fn.vkGetBufferMemoryRequirements(device, uniforms, &req);
@@ -418,16 +426,16 @@ struct Pass::Impl {
         if ((r = fn.vkMapMemory(device, uniforms_memory, 0, VK_WHOLE_SIZE, 0, &mapped)) != VK_SUCCESS) return no("a mapping of the parameters", r);
         uniforms_map = static_cast<uint8_t*>(mapped);
 
-        VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, n}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, n}};
+        VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, m}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, m}};
         VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        dp.maxSets = n;
+        dp.maxSets = m;
         dp.poolSizeCount = 2;
         dp.pPoolSizes = sizes;
         if ((r = fn.vkCreateDescriptorPool(device, &dp, nullptr, &descriptors)) != VK_SUCCESS) return no("a descriptor pool", r);
-        std::vector<VkDescriptorSetLayout> set_layouts(n, set_layout);
+        std::vector<VkDescriptorSetLayout> set_layouts(m, set_layout);
         VkDescriptorSetAllocateInfo sa{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         sa.descriptorPool = descriptors;
-        sa.descriptorSetCount = n;
+        sa.descriptorSetCount = m;
         sa.pSetLayouts = set_layouts.data();
         if ((r = fn.vkAllocateDescriptorSets(device, &sa, sets.data())) != VK_SUCCESS) return no("descriptor sets", r);
 
@@ -442,17 +450,19 @@ struct Pass::Impl {
             fi.height = extent.height;
             fi.layers = 1;
             if ((r = fn.vkCreateFramebuffer(device, &fi, nullptr, &framebuffers[i])) != VK_SUCCESS) return no("a framebuffer", r);
-            VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-            fc.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-            if ((r = fn.vkCreateFence(device, &fc, nullptr, &fences[i])) != VK_SUCCESS) return no("a fence", r);
             VkSemaphoreCreateInfo sc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
             if ((r = fn.vkCreateSemaphore(device, &sc, nullptr, &done[i])) != VK_SUCCESS) return no("a semaphore", r);
+        }
+        for (uint32_t s = 0; s < m; ++s) {
+            VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+            fc.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+            if ((r = fn.vkCreateFence(device, &fc, nullptr, &fences[s])) != VK_SUCCESS) return no("a fence", r);
 
-            VkDescriptorBufferInfo ub{uniforms, uniform_stride * i, sizeof(GpuFrame)};
+            VkDescriptorBufferInfo ub{uniforms, uniform_stride * s, sizeof(GpuFrame)};
             VkDescriptorImageInfo im{VK_NULL_HANDLE, copy_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkWriteDescriptorSet w[2]{};
             w[0].sType = w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            w[0].dstSet = w[1].dstSet = sets[i];
+            w[0].dstSet = w[1].dstSet = sets[s];
             w[0].dstBinding = 0;
             w[0].descriptorCount = 1;
             w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -502,6 +512,9 @@ struct Pass::Impl {
         views.clear();
         fences.clear();
         in_flight.clear();
+        submitted.clear();
+        submits = 0;
+        logged_skip = false;
         done.clear();
         commands.clear();
         sets.clear();
@@ -538,27 +551,29 @@ struct Pass::Impl {
         device = VK_NULL_HANDLE;
     }
 
-    // False: the GPU is still using them after the wait. Nothing may be destroyed then.
+    // False: the GPU is still using them after the wait. Nothing may be destroyed then. One wait for every frame slot in flight, so timeout_ns
+    // bounds the whole wait however many slots there are (one wait per fence could take up to that many timeouts).
     bool wait_for_flight(uint64_t timeout_ns) {
-        for (size_t i = 0; i < fences.size(); ++i) {
-            if (!in_flight[i] || !fences[i]) continue;
-            const VkResult r = fn.vkWaitForFences(device, 1, &fences[i], VK_TRUE, timeout_ns);
-            if (r == VK_TIMEOUT) return false;
-            in_flight[i] = 0;  // a lost device counts as done: nothing runs any more
-        }
+        std::vector<VkFence> busy;
+        for (size_t s = 0; s < fences.size(); ++s)
+            if (in_flight[s] && fences[s]) busy.push_back(fences[s]);
+        const uint32_t n = static_cast<uint32_t>(busy.size());
+        if (n && fn.vkWaitForFences(device, n, busy.data(), VK_TRUE, timeout_ns) == VK_TIMEOUT) return false;
+        for (auto& f : in_flight) f = 0;  // a lost device counts as done: nothing runs any more
         return true;
     }
 
-    // effects: the effects' pass (frame in uniforms slot i). backdrop: KILN_SCREEN_BACKDROP_BLUR or DIM over what is in the image then.
-    void record(uint32_t i, VkImage image, bool effects, uint32_t backdrop, const BackdropFrame& bd) {
-        VkCommandBuffer cb = commands[i];
+    // Frame slot `slot` (frames.h) records a frame of swapchain image i. effects: the effects' pass (frame in uniforms slot `slot`). backdrop:
+    // KILN_SCREEN_BACKDROP_BLUR or DIM over what is in the image then.
+    void record(uint32_t slot, uint32_t i, VkImage image, bool effects, uint32_t backdrop, const BackdropFrame& bd) {
+        VkCommandBuffer cb = commands[slot];
         fn.vkResetCommandBuffer(cb, 0);
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         fn.vkBeginCommandBuffer(cb, &begin);
         // the backdrop's own cost is timed on frames without effects
         const bool timed = backdrop && !effects;
-        if (timed) chain.stamp_begin(cb, i);
+        if (timed) chain.stamp_begin(cb, slot);
 
         VkImageMemoryBarrier b[2]{};
         b[0].sType = b[1].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -596,7 +611,7 @@ struct Pass::Impl {
             rp.renderArea.extent = extent;
             fn.vkCmdBeginRenderPass(cb, &rp, VK_SUBPASS_CONTENTS_INLINE);
             fn.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-            fn.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &sets[i], 0, nullptr);
+            fn.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &sets[slot], 0, nullptr);
             VkViewport viewport{0, 0, static_cast<float>(extent.width), static_cast<float>(extent.height), 0, 1};
             VkRect2D scissor{{0, 0}, extent};
             fn.vkCmdSetViewport(cb, 0, 1, &viewport);
@@ -624,10 +639,19 @@ struct Pass::Impl {
             }
         }
         if (backdrop) {
-            chain.record(cb, i, framebuffers[i], backdrop, bd);
-            if (timed) chain.stamp_end(cb, i);
+            chain.record(cb, slot, i, framebuffers[i], backdrop, bd);
+            if (timed) chain.stamp_end(cb, slot);
         }
         fn.vkEndCommandBuffer(cb);
+    }
+
+    // A frame slot's last frame is done: its times and its exposure measurement go in.
+    void finished(uint32_t slot) {
+        in_flight[slot] = 0;
+        if (cstate.load(std::memory_order_acquire) == Ready) {
+            chain.collect(slot);
+            judge_cost();
+        }
     }
 
     // Once the rest is Ready: the chain for this swapchain, on its own thread. Never waits.
@@ -644,7 +668,7 @@ struct Pass::Impl {
         t.format = format;
         t.extent = extent;
         t.transfer = transfer;
-        t.images = static_cast<uint32_t>(images.size());
+        t.slots = slot_count(static_cast<uint32_t>(images.size()));
         t.copy_view = copy_view;
         t.render_pass = render_pass;
         t.views = views;
@@ -831,13 +855,34 @@ bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, const BackdropFra
         d.turn_off("present of an image the swapchain did not list");
         return false;
     }
-    // The present never waits long for this image's last frame. Skipped, it shows the game's own picture once.
-    if (d.in_flight[i]) {
-        const VkResult w = d.fn.vkWaitForFences(d.device, 1, &d.fences[i], VK_TRUE, kFrameWaitNs);
+    // This image's frames still on the GPU, oldest first: those done by now are collected (their times, their exposure measurement), no wait.
+    const uint32_t n = static_cast<uint32_t>(d.images.size());
+    uint32_t busy[kSlotsPerImage];
+    const uint32_t nbusy = busy_slots(i, n, d.in_flight.data(), d.submitted.data(), busy);
+    for (uint32_t k = 0; k < nbusy; ++k) {
+        const VkResult w = d.fn.vkWaitForFences(d.device, 1, &d.fences[busy[k]], VK_TRUE, 0);
+        if (w == VK_TIMEOUT) continue;
+        if (w != VK_SUCCESS) {
+            d.turn_off("waiting for the last frame gave VkResult %d", static_cast<int>(w));
+            return false;
+        }
+        d.finished(busy[k]);
+    }
+    // A free slot of the image records this frame, so a last frame of the image still on the GPU holds nothing up (frames.h). Only with every
+    // slot on the GPU does the present wait for the oldest, never long; skipped, the frame shows the game's own picture once.
+    uint32_t slot = free_slot(i, n, d.in_flight.data());
+    if (slot == kNoSlot) {
+        slot = busy[0];
+        const VkResult w = d.fn.vkWaitForFences(d.device, 1, &d.fences[slot], VK_TRUE, kFrameWaitNs);
         if (w == VK_TIMEOUT) {
             {
                 std::lock_guard<std::mutex> lk(d.status_mu);
                 ++d.stats.skipped;
+            }
+            if (backdrop && !d.logged_skip) {
+                d.logged_skip = true;
+                d.logf(KILN_LOG_WARN, "screen: a frame went out without the backdrop behind Kiln's menu: the GPU had not finished this image's last %u "
+                       "frames after 2 ms (kiln.screen's status counts these frames as skipped)", kSlotsPerImage);
             }
             if (++d.skips_in_a_row >= kMaxSkipsInARow) d.turn_off("the GPU has not finished a frame for %u frames", kMaxSkipsInARow);
             return false;
@@ -846,14 +891,10 @@ bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, const BackdropFra
             d.turn_off("waiting for the last frame gave VkResult %d", static_cast<int>(w));
             return false;
         }
-        d.in_flight[i] = 0;
-        if (d.cstate.load(std::memory_order_acquire) == Impl::Ready) {
-            d.chain.collect(i);
-            d.judge_cost();
-        }
+        d.finished(slot);
     }
     d.skips_in_a_row = 0;
-    VkResult r = d.fn.vkResetFences(d.device, 1, &d.fences[i]);
+    VkResult r = d.fn.vkResetFences(d.device, 1, &d.fences[slot]);
     if (r != VK_SUCCESS) {
         d.turn_off("resetting a fence gave VkResult %d", static_cast<int>(r));
         return false;
@@ -861,13 +902,13 @@ bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, const BackdropFra
     frame.resolution[0] = static_cast<float>(p.width);
     frame.resolution[1] = static_cast<float>(p.height);
     frame.transfer = static_cast<uint32_t>(d.transfer);
-    if (effects) std::memcpy(d.uniforms_map + d.uniform_stride * i, &frame, sizeof frame);
+    if (effects) std::memcpy(d.uniforms_map + d.uniform_stride * slot, &frame, sizeof frame);
     if (backdrop && !effects && backdrop != d.measuring) {
         // the window holds the frames of one way of drawing
         d.chain.forget_times();
         d.measuring = backdrop;
     }
-    d.record(i, d.images[i], effects, backdrop, bd);
+    d.record(slot, i, d.images[i], effects, backdrop, bd);
 
     VkPipelineStageFlags stages[kMaxWaits];
     for (uint32_t k = 0; k < p.wait_count; ++k) stages[k] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
@@ -876,16 +917,17 @@ bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, const BackdropFra
     si.pWaitSemaphores = reinterpret_cast<const VkSemaphore*>(p.wait_semaphores);
     si.pWaitDstStageMask = stages;
     si.commandBufferCount = 1;
-    si.pCommandBuffers = &d.commands[i];
+    si.pCommandBuffers = &d.commands[slot];
     si.signalSemaphoreCount = 1;
-    si.pSignalSemaphores = &d.done[i];
+    si.pSignalSemaphores = &d.done[i];  // one per image: the image's last present waited on it before the image came back
     // The last thing that can go wrong, on purpose: until it returns the game's semaphores are the game's.
-    r = d.fn.vkQueueSubmit(static_cast<VkQueue>(p.queue), 1, &si, d.fences[i]);
+    r = d.fn.vkQueueSubmit(static_cast<VkQueue>(p.queue), 1, &si, d.fences[slot]);
     if (r != VK_SUCCESS) {
         d.turn_off("submitting the pass gave VkResult %d", static_cast<int>(r));
         return false;
     }
-    d.in_flight[i] = 1;
+    d.in_flight[slot] = 1;
+    d.submitted[slot] = ++d.submits;
     *out_semaphore = static_cast<void*>(d.done[i]);
     d.drawn_mode = backdrop;
     {
