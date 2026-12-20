@@ -8202,6 +8202,13 @@
           "gamePending": true
         },
         {
+          "title": "Mods can aim, cast and choose spells",
+          "text": "A mod's secondary attack now aims a bow, staff or wand the way the right mouse button does, and mods can choose a staff's spell or a bow's arrow. The held weapon can also be read on servers you joined.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Mods can change fog while you play",
           "text": "A mod's fog changes used to need a restart. On the current game client they now show at the game's next fog update. Only the look on each player's own screen changes, not the Shroud's place, danger or timer.",
           "area": "content",
