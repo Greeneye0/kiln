@@ -481,6 +481,62 @@ public sealed class NativeBaitTests : IDisposable
     }
 
     [Fact]
+    public void Zero_generation_is_not_an_animal_identity_even_when_the_read_succeeded()
+    {
+        _w.Generations[Dog] = 0;
+        var result = NativeTaming.PlaceBait(Dog);
+        Assert.True(result.IsCompletedSuccessfully && result.Result.IsNone);
+        Assert.Empty(_w.Spawned);
+    }
+
+    [Fact]
+    public void Zero_generation_is_never_published_or_kept_for_later_removal_by_serial()
+    {
+        _w.Generations[Placed(_w)] = 0;
+        var result = NativeTaming.PlaceBait(Dog);
+        Assert.True(result.IsCompletedSuccessfully && result.Result.IsNone);
+        Assert.Empty(_w.Published);
+        Assert.Equal([Placed(_w)], _w.Destroyed); // rollback before any callback
+        Assert.Equal(0, NativeBaitRuntime.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_body_no_longer_transient_is_neither_credited_nor_destroyed(bool inHandler)
+    {
+        void MakePersistent(EntityRef bait) => _w.Parts.Remove((bait.Id, "DoNotSave"));
+        if (inHandler) _w.OnPublish = MakePersistent;
+        var result = NativeTaming.PlaceBait(Dog);
+        if (!inHandler)
+        {
+            _w.RejectDestroy = true;
+            Step(16);
+            Assert.Equal(1, NativeBaitRuntime.Count);
+            MakePersistent(Assert.Single(_w.Published));
+            _w.RejectDestroy = false;
+        }
+        Step();
+        Assert.True(result.IsCompletedSuccessfully && result.Result.IsNone);
+        Assert.Empty(_w.Destroyed);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+    }
+
+    [Fact]
+    public void A_failed_cleanup_cannot_reach_another_native_session_with_matching_stamps()
+    {
+        var task = NativeTaming.PlaceBait(Dog);
+        _w.RejectDestroy = true;
+        Step(16);
+        Assert.True(task.IsCompletedSuccessfully && task.Result.IsNone);
+        _w.RejectDestroy = false;
+        ++_w.NativeSession;
+        Step();
+        Assert.Empty(_w.Destroyed);
+        Assert.Equal(0, NativeBaitRuntime.Count);
+    }
+
+    [Fact]
     public void Unknown_identity_during_cleanup_never_downgrades_to_a_bare_id()
     {
         var t = NativeTaming.PlaceBait(Dog);

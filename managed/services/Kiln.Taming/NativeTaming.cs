@@ -458,14 +458,25 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
     }
 
     private ulong _reader;
+    private long _readerBinding;
+
+    // Without the lifetime ledger the engine field can be a parent id. It cannot distinguish reuse.
+    private static bool CanIdentify => Capabilities.Is("world.entity_incarnation") && Capabilities.Is(WorldConcurrent.Capability);
 
     public bool BaitReady(Guid template, out string? why)
     {
         why = "the server or its entity identity service is unavailable";
         if (!Lifecycle.IsServerRunning || GameSystems.InHookCallback || !Spawn.WorldRunning ||
-            !WorldConcurrent.IsAvailable || !Capabilities.Is("spawn.world") || !Capabilities.Is("spawn.destroy") ||
+            !CanIdentify || !WorldConcurrent.IsAvailable || !Capabilities.Is("spawn.world") || !Capabilities.Is("spawn.destroy") ||
             !Capabilities.Is("spawn.create") || !Capabilities.Is("identity.entities") || !Capabilities.Is("world.find")) return false;
-        if (_reader == 0 && (_reader = Backend.Current.OwnerCreate("kiln.taming.bait")) == 0) return false;
+        var binding = Capabilities.CurrentBinding.Epoch;
+        if (_reader == 0 || _readerBinding != binding)
+        {
+            // Service ticks and retirement have no active calling mod to own WorldConcurrent.Open.
+            _reader = Backend.Current.OwnerCreate("kiln.taming.bait");
+            if (_reader == 0) return false;
+            _readerBinding = binding;
+        }
         why = $"no FoodBait component on favourite template {template}";
         if (!Content.GameDataAvailable || Content.Templates.Get(template) is not { } entry || entry.Guid != template ||
             entry.GetJson("FoodBait") is not System.Text.Json.Nodes.JsonObject marker || marker["absent"] is not null) return false;
@@ -477,6 +488,8 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
     // generation and session as well, including across a public callback or a retry after an unload.
     public BaitIdentity Identity(EntityId entity)
     {
+        if (!CanIdentify || _reader == 0 || _readerBinding != Capabilities.CurrentBinding.Epoch)
+            throw new InvalidOperationException("server entity lifetime unavailable");
         var read = WorldConcurrent.OpenForService(_reader, entity);
         if (read.Status == ReadStatus.Absent) return default;
         if (!read.IsOk || read.Value.IsNone || read.Value.Id != entity || read.Value.Session == 0)

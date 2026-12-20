@@ -45,7 +45,7 @@ internal static class NativeBaitRuntime
     internal static Task<EntityId> Place(object? owner, NativeTamingState s, WorldPosition? at, double distance)
     {
         var creature = s.Creature;
-        if (owner is null || !Active(owner)) return Refuse(owner, "Unloaded", "no live server mod");
+        if (!Active(owner)) return Refuse(owner, "Unloaded", "no live server mod");
         if (!s.Bait.IsNone || s.Phase is NativeTamingPhase.PursuingBait or NativeTamingPhase.EatingBait)
             return Refuse(owner, "HasBait", $"{creature} already chose {s.Bait}");
         if (s.Required <= s.Progress) return Refuse(owner, "Complete", $"{creature} has no remaining steps");
@@ -58,7 +58,7 @@ internal static class NativeBaitRuntime
             if (!World.BaitReady(s.BaitTemplate, out var why))
                 return Refuse(owner, "Unavailable", why ?? "bait support is off");
             var target = World.Identity(creature);
-            if (target.Id != creature || target.Session == 0 || World.Position(creature) is not { } from)
+            if (target.Id != creature || target.Session == 0 || target.Generation == 0 || World.Position(creature) is not { } from)
                 return Refuse(owner, "CreatureGone", $"cannot identify or locate {creature}");
 
             var range = s.SensorRangeMeters;
@@ -95,6 +95,7 @@ internal static class NativeBaitRuntime
                 body = World.Identity(bait.Id);
                 if (body.Id != bait.Id || body.Session != target.Session)
                     return Refuse(owner, "BaitGone", $"no matching live body for {bait}");
+                if (body.Generation == 0) throw new InvalidOperationException($"no incarnation for {bait}");
             }
             catch
             {
@@ -150,7 +151,7 @@ internal static class NativeBaitRuntime
     {
         if (World.Identity(p.Bait.Id) != p.Body || (p.Bait.HasSerial && !World.BaitAlive(p.Bait))) return false;
         var template = World.TemplateOf(p.Bait.Id) ?? throw new InvalidOperationException("cannot inspect live bait");
-        return template == p.Favourite;
+        return template == p.Favourite && World.Has(p.Bait.Id, "DoNotSave");
     }
 
     private static void Inspect(Placement p, bool published)

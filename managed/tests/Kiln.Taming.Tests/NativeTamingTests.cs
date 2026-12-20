@@ -59,6 +59,7 @@ public sealed class NativeTamingTests : IDisposable
         public string? SpawnWhy;
         public bool Ready = true;
         public bool NoSerial;
+        public ulong NativeSession = 1;
         public readonly Dictionary<EntityId, uint> Generations = new();
         public readonly List<EntityRef> Published = new();
         public Action<EntityRef>? OnPublish;
@@ -73,7 +74,7 @@ public sealed class NativeTamingTests : IDisposable
         public BaitIdentity Identity(EntityId entity)
         {
             if (FailLookup) throw new InvalidOperationException("identity offline");
-            return Alive.Contains(entity) ? new(entity, 1, Generations.GetValueOrDefault(entity)) : default;
+            return Alive.Contains(entity) ? new(entity, NativeSession, Generations.GetValueOrDefault(entity, 1u)) : default;
         }
 
         public void PublishBait(EntityRef bait, Guid template, WorldPosition at)
@@ -100,6 +101,7 @@ public sealed class NativeTamingTests : IDisposable
             var e = new EntityId(9000u + (uint)Spawned.Count);
             Alive.Add(e);
             Templates[e] = template;
+            Parts[(e, "DoNotSave")] = [1];
             Serials[e] = NoSerial ? 0 : 100u + (ulong)Spawned.Count;
             return new EntityRef(e, Serials[e]);
         }
