@@ -17,4 +17,9 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-unused-parameter -Wno-unused-f
     -I"$native/services" -I"$here/render_harness" -I"$native/third_party/imgui/vulkan-headers/include" \
     "$here/game_art_cache_test.cpp" "$native/services/ui/game_art.cpp" "$out/game_art_cache_bc7decomp.o" \
     "$out/game_art_cache_rgbcx.o" -o "$out/game_art_cache_test"
-"$out/game_art_cache_test"
+rc=0
+"$out/game_art_cache_test" || rc=1
+"$out/game_art_cache_test" bundle || rc=1
+"$out/game_art_cache_test" cancel || rc=1
+"$out/game_art_cache_test" retire || rc=1
+exit "$rc"

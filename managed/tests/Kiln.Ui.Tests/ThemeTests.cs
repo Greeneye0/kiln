@@ -25,6 +25,7 @@ public sealed unsafe class ThemeTests : IDisposable
     private static (uint Style, float X, float Y, string Text, float Size, uint Flags, uint Layer) _lastText;
     private static bool _pushOk = true;
     private static bool _quiet;  // the fake records nothing (the allocation test measures Kiln.Ui's side only)
+    private static UiArtState _heldState;
 
     public ThemeTests() => Install(present: true);
 
@@ -150,6 +151,15 @@ public sealed unsafe class ThemeTests : IDisposable
     private static int ArtPath(NativeStr path, ThemeNative.Art* a)
     {
         if (!_quiet) Calls.Add("art_path " + Str(path));
+        if (new ReadOnlySpan<byte>(path.Ptr, (int)path.Len).SequenceEqual("menu.held"u8))
+        {
+            a->State = (uint)_heldState;
+            a->Image = 4242;  // an older provider can return a handle before Ready
+            a->Width = 272;
+            a->Height = 96;
+            a->Border[0] = 0.25f;
+            return 0;
+        }
         a->State = 0;
         return 0;
     }
@@ -413,6 +423,43 @@ public sealed unsafe class ThemeTests : IDisposable
         finally
         {
             _quiet = false;
+        }
+    }
+
+    [Fact]
+    public void ArtAt_keeps_ready_copies_and_images_drawable_after_path_eviction()
+    {
+        _quiet = true;
+        UiGameLook.ResetPathsForTests();
+        try
+        {
+            _heldState = UiArtState.Loading;
+            var loading = UiGameLook.ArtAt("menu.held")!;
+            _heldState = UiArtState.Failed;
+            var failed = UiGameLook.ArtAt("menu.held")!;
+            _heldState = UiArtState.Ready;
+            var art = UiGameLook.ArtAt("menu.held")!;
+            var image = art.Image!;
+            Assert.Null(loading.Image);
+            Assert.Null(failed.Image);
+            Assert.Equal(UiArtState.Failed, failed.State);
+            Parallel.For(0, UiGameLook.MaxPaths + 32, i =>
+                UiGameLook.ArtAt("menu.churn" + i.ToString(CultureInfo.InvariantCulture)));
+            var again = UiGameLook.ArtAt("menu.held")!;
+            Assert.NotSame(art, again);
+            Assert.Equal(UiGameLook.MaxPaths, UiGameLook.PathCacheCount);
+            Assert.Equal(("menu.held", 272, 96, 0.25f), (art.Path, art.Width, art.Height, art.Border.Left));
+            image.Dispose();
+            Assert.True(new UiDraw().NineSlice(art, 0, 0, 10, 10));
+            Assert.Equal(4242ul, _lastImage);
+            Assert.Equal(_lastImage, image.Handle);
+            Assert.Equal(_lastImage, again.Image!.Handle);
+        }
+        finally
+        {
+            _quiet = false;
+            _heldState = UiArtState.Missing;
+            UiGameLook.ResetPathsForTests();
         }
     }
 

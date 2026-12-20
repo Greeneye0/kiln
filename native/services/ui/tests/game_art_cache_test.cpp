@@ -52,9 +52,12 @@ struct Img {
 std::map<KilnHandle, Img> live;
 std::vector<KilnHandle> freed;
 size_t loads = 0;
+size_t high_water = 0, dying = 0;       // style.cpp also counts freed images until the backend drains them
+bool defer_destroy = false;
 size_t budget = 960;                    // the overlay's images: a load past it is refused (0), as image_room_locked does
 int32_t upload_state = kui::img::kReady;  // what a new image becomes: kReady, or kFailed (no descriptor set)
 bool throw_next = false;                // the next load throws std::bad_alloc (image_load_rgba allocates)
+std::atomic<bool> throw_free{false}, pause_load{false}, loading{false}, pause_state{false}, reading_state{false};
 KilnHandle next = 5000;                 // never reused, as next_handle()
 size_t live_count() {
     std::lock_guard lk(mu);
@@ -73,6 +76,7 @@ bool was_freed(KilnHandle h) {
 namespace kui {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 7;
+std::atomic<bool> g_overlay_failed{false};
 void logf(int, const char* fmt, ...) {
     char buf[1024];
     va_list ap;
@@ -85,21 +89,29 @@ void logf(int, const char* fmt, ...) {
 }
 uint64_t now_ms() { return g_clock.load(); }
 KilnHandle image_load_rgba(KilnOwner, const uint8_t* rgba, uint32_t w, uint32_t h) {
+    if (fake::pause_load) {
+        fake::loading = true;
+        fake::pause_load.wait(true);
+    }
     std::lock_guard lk(fake::mu);
     if (fake::throw_next) {
         fake::throw_next = false;
         throw std::bad_alloc();
     }
-    if (!rgba || !w || !h || fake::live.size() >= fake::budget) return 0;
+    if (!rgba || !w || !h || fake::live.size() + fake::dying >= fake::budget) return 0;
     const KilnHandle handle = fake::next++;
     fake::live[handle] = {w, h, fake::upload_state};
+    fake::high_water = std::max(fake::high_water, fake::live.size());
     ++fake::loads;
     return handle;
 }
 int32_t image_state(KilnHandle h) {
-    std::lock_guard lk(fake::mu);
+    std::unique_lock lk(fake::mu);
     const auto it = fake::live.find(h);
-    return it == fake::live.end() ? img::kUnknown : it->second.state;
+    const int32_t state = it == fake::live.end() ? img::kUnknown : it->second.state;
+    lk.unlock();
+    if (fake::pause_state && !fake::reading_state.exchange(true)) fake::pause_state.wait(true);
+    return state;
 }
 void image_free(KilnHandle h) {
     // game_art must not hold its own lock here (style.cpp's image_free takes kiln.ui's image lock, and a caller drawing
@@ -107,8 +119,9 @@ void image_free(KilnHandle h) {
     KilnUiThemeStatus st{};
     st.size = sizeof st;
     art_status(&st);
+    if (fake::throw_free.exchange(false)) throw std::bad_alloc();
     std::lock_guard lk(fake::mu);
-    fake::live.erase(h);
+    if (fake::live.erase(h) && fake::defer_destroy) ++fake::dying;
     fake::freed.push_back(h);
 }
 }  // namespace kui
@@ -128,12 +141,29 @@ KilnTypesApi g_types{};
 KilnAssetsApi g_assets{};
 KilnApi g_kapi{};
 std::atomic<size_t> g_field_calls{0}, g_tex_calls{0};
+std::atomic<bool> g_list_missing{false}, g_bundle_late{false}, g_bad_mip{false}, g_bad_read{false};
+KilnResult KILN_CALL list_bundle(uint32_t type, KilnAssetKey* out, size_t cap, size_t* n) {
+    if (g_list_missing.exchange(false)) return KILN_ERR_UNAVAILABLE;
+    return a_list(type, out, cap, n);
+}
+KilnResult KILN_CALL read_bundle(const KilnAssetKey* key, void* data, size_t cap, size_t* len) {
+    if (data && g_bundle_late.exchange(false)) return KILN_ERR_NOT_FOUND;
+    return a_read(key, data, cap, len);
+}
 KilnResult KILN_CALL count_field(const KilnType* t, uint32_t i, KilnTypeField* out) {
     ++g_field_calls;
     return ty_field(t, i, out);
 }
 KilnResult KILN_CALL count_tex(const KilnAssetKey* k, uint32_t min_side, uint8_t* rgba, size_t cap, uint32_t* w, uint32_t* h) {
     ++g_tex_calls;
+    if (g_bad_mip) {
+        *w = *h = min_side ? 4097 : 4096;
+        return rgba ? KILN_ERR_INVALID_ARGUMENT : KILN_ERR_BUFFER_TOO_SMALL;
+    }
+    if (rgba && g_bad_read) {
+        *w = *h = 0;
+        return KILN_OK;
+    }
     return a_tex(k, min_side, rgba, cap, w, h);
 }
 const void* KILN_CALL k_service(KilnStr name, uint32_t) {
@@ -148,8 +178,8 @@ void install_api() {
     g_types.type_info = &ty_info;
     g_types.type_field = &count_field;
     g_assets.header = {sizeof(KilnAssetsApi), KILN_ASSETS_VERSION};
-    g_assets.resource_list = &a_list;
-    g_assets.resource_read = &a_read;
+    g_assets.resource_list = &list_bundle;
+    g_assets.resource_read = &read_bundle;
     g_assets.blob_read = &a_blob;
     g_assets.texture_rgba = &count_tex;
     g_kapi.size = sizeof g_kapi;
@@ -286,6 +316,121 @@ constexpr size_t kShare = 384;                  // the pictures it holds at once
 
 // ---- the cases, in one process (game_art's state is the session's): the order matters ----
 
+void full_queue_restarts() {
+    g_list_missing = true;
+    ask("zz.backlog0");
+    check(wait_for([] { return status().note[0] != 0; }), "the first bundle read waits");
+    for (size_t i = 1; i < kPaths; ++i) ask("zz.backlog" + std::to_string(i));
+    g_clock += 5000;
+    ask("kiln.a");  // no repeat of any of the 4096 paths in the queue
+    check(wait_for([] { return status().data_state == 2; }), "a new path restarts a full queue after a bundle delay");
+    settle("zz.backlog4095");  // drain even on a regression
+}
+
+void temporary_bundle_failure() {
+    g_bundle_late = true;
+    ask("kiln.a");
+    check(wait_for([] { return status().note[0] != 0; }), "the bundle read failed after the size probe");
+    check(status().data_state == 1, "a late bundle is not permanently missing");
+    g_clock += 5000;
+    check(settle("kiln.a").state == KILN_UI_ART_READY, "a temporary failure of the bundle's second read recovers");
+}
+
+// A new missing field behind the current requests is a barrier on the reader's FIFO queue.
+void drain() {
+    static int n = 0;
+    check(settle("zz.barrier" + std::to_string(++n)).state == KILN_UI_ART_MISSING, "worker reached the barrier");
+}
+
+void upload_race_and_backoff() {
+    {
+        std::lock_guard lk(fake::mu);
+        fake::upload_state = kui::img::kWaiting;
+    }
+    ask("kiln.wait");
+    ask("kiln.wait_alias");
+    drain();
+    const auto waiting = ask("kiln.wait");
+    check(waiting.state == KILN_UI_ART_LOADING && !waiting.image, "pending uploads do not expose a handle");
+    fake::pause_state = true;
+    KilnUiArt concurrent{};
+    concurrent.size = sizeof concurrent;
+    std::thread reader([&] { kui::art_lookup("kiln.wait", 9, &concurrent); });
+    check(wait_for([] { return fake::reading_state.load(); }), "paused a lookup after observing an upload");
+    KilnHandle handle;
+    {
+        std::lock_guard lk(fake::mu);
+        handle = fake::live.rbegin()->first;
+        fake::live.at(handle).state = fake::upload_state = kui::img::kFailed;
+    }
+    check(ask("kiln.wait_alias").state == KILN_UI_ART_FAILED, "another caller observes the failed upload");
+    fake::pause_state = false;
+    fake::pause_state.notify_all();
+    reader.join();
+    check(!concurrent.image, "a late answer never hands out the retired handle");
+    drain();
+    check(fake::was_freed(handle), "failed upload retired");
+    const size_t loads = fake::load_count();
+    g_clock += 5000;
+    ask("kiln.wait");
+    ask("kiln.wait_alias");
+    drain();
+    check(ask("kiln.wait").state == KILN_UI_ART_FAILED, "second upload fails too");
+    drain();
+    check(fake::load_count() == loads + 1, "both aliases retry with a single upload");
+    g_clock += 9999;
+    ask("kiln.wait_alias");
+    drain();
+    check(fake::load_count() == loads + 1, "two failed uploads wait ten seconds before another try");
+    {
+        std::lock_guard lk(fake::mu);
+        fake::upload_state = kui::img::kReady;
+    }
+    ++g_clock;
+    ask("kiln.wait");
+    drain();
+    const KilnUiArt recovered = ask("kiln.wait");
+    check(recovered.state == KILN_UI_ART_READY && recovered.image != handle, "upload recovers after the doubled wait");
+    const auto alias = until("kiln.wait_alias", KILN_UI_ART_READY);
+    check(alias.state == KILN_UI_ART_READY && alias.image == recovered.image, "both aliases share the recovered handle");
+    g_clock += kLater;
+}
+
+void malformed() {
+    const size_t tex = g_tex_calls.load();
+    g_bad_mip = true;
+    check(settle("kiln.mip").state == KILN_UI_ART_FAILED, "oversized mip is refused");
+    g_bad_mip = false;
+    check(g_tex_calls == tex + 2, "invalid mip dimensions are rejected before allocating and reading pixels");
+    g_bad_read = true;
+    check(settle("kiln.bad_read").state == KILN_UI_ART_FAILED, "invalid dimensions from a successful read are refused");
+    g_bad_read = false;
+    const size_t after = g_tex_calls.load();
+    g_clock += kLater;
+    ask("kiln.bad_read");
+    ask("kiln.mip");
+    drain();
+    check(g_tex_calls == after, "malformed dimensions stay failed");
+}
+
+void cancellation(bool retire_owner) {
+    fake::pause_load = true;
+    ask("kiln.a");
+    check(wait_for([] { return fake::loading.load(); }), "an image is being registered");
+    ask("kiln.fresh");
+    if (retire_owner) {
+        auto& gone = kui::gone_owners();
+        std::lock_guard lk(gone.mu);
+        gone.owners.insert(kui::g_owner);
+    } else {
+        kui::g_overlay_failed = true;  // overlay_turned_off: no further frames this session
+    }
+    fake::pause_load = false;
+    fake::pause_load.notify_all();
+    check(wait_for([] { return fake::load_count() && !fake::live_count(); }), "cancelled registration released");
+    check(fake::load_count() == 1 && !status().art_ready, "no queued picture loaded or published after cancellation");
+}
+
 // Two fields of one texture and border share a picture; a variant and another border have their own; borders stay.
 KilnUiArt g_a;
 void aliases_and_variants() {
@@ -340,6 +485,17 @@ void temporary_failures() {
     const size_t tex = g_tex_calls.load();
     for (int i = 0; i < 50; ++i) ask("kiln.late");
     check(g_tex_calls.load() == tex, "no new read while it waits");
+    for (const uint64_t wait : {5000, 10000, 20000, 40000, 80000, 160000, 300000, 300000}) {
+        const auto calls = g_tex_calls.load();
+        g_clock += wait - 1;
+        ask("kiln.late");
+        drain();
+        check(g_tex_calls == calls, "a temporary read failure waits until the deadline");
+        ++g_clock;
+        ask("kiln.late");
+        drain();
+        check(g_tex_calls == calls + 1, "the delay doubles up to five minutes and retries once when due");
+    }
     put_texture(2);
     g_clock += kLater;
     check(until("kiln.late", KILN_UI_ART_READY).state == KILN_UI_ART_READY, "a texture readable later loads when asked again");
@@ -376,7 +532,7 @@ void temporary_failures() {
             if (im.state == kui::img::kFailed) dead = h;
         if (!dead && !fake::freed.empty()) dead = fake::freed.back();
     }
-    check(dead && fake::was_freed(dead), "its image is freed (it never drew)");
+    check(dead && wait_for([&] { return fake::was_freed(dead); }), "the worker frees it (it never drew)");
     check(!g_ready.count(dead), "it was never answered READY");
     {
         std::lock_guard lk(fake::mu);
@@ -391,20 +547,28 @@ void temporary_failures() {
     const size_t tex2 = g_tex_calls.load();
     g_clock += kLater;
     for (int i = 0; i < 20; ++i) check(ask("kiln.bc2").state == KILN_UI_ART_FAILED, "it stays FAILED");
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    drain();
     check(g_tex_calls.load() == tex2, "an unsupported format is not read again");
 }
 
 // The share: handed-out pictures stay; one nobody was handed makes room; a full share is FAILED for now.
 void the_share() {
-    // asked once and never again: loaded, but no answer handed its handle out
+    // Two paths poll this picture while it is waiting. No answer has handed its handle out.
     const size_t live0 = fake::live_count();
+    {
+        std::lock_guard lk(fake::mu);
+        fake::upload_state = kui::img::kWaiting;
+    }
     ask("kiln.unhanded");
+    ask("kiln.unhanded_alias");
+    drain();
+    check(ask("kiln.unhanded").state == KILN_UI_ART_LOADING && !ask("kiln.unhanded_alias").image, "a polled upload is still pending");
     check(wait_for([&] { return fake::live_count() == live0 + 1; }), "kiln.unhanded loads on the worker");
     KilnHandle unhanded = 0;
     {
         std::lock_guard lk(fake::mu);
         unhanded = fake::live.rbegin()->first;
+        fake::upload_state = fake::live.at(unhanded).state = kui::img::kReady;
     }
     for (int i = 0; fake::live_count() < kShare && i < 400; ++i)
         if (until("share." + std::to_string(i), KILN_UI_ART_READY).state != KILN_UI_ART_READY) {
@@ -412,20 +576,68 @@ void the_share() {
             break;
         }
     check(fake::live_count() == kShare, "the share is full");
+    float b[4];
+    check(kui::art_border(unhanded, b) && b[0] == 0.125f, "the pending picture had a border");
+    check(settle("kiln.invalid").state == KILN_UI_ART_FAILED, "unsupported art at capacity fails");
+    check(!fake::was_freed(unhanded), "a malformed texture does not discard a valid picture");
+    // An alias lookup has sampled kReady in the registry but has yet to claim the picture. Eviction wins
+    // this race. Even a throwing image_free must retain its slot and be retried before the next admission.
+    fake::reading_state = false;
+    fake::pause_state = true;
+    KilnUiArt late{};
+    late.size = sizeof late;
+    std::thread reader([&] {
+        constexpr std::string_view alias = "kiln.unhanded_alias";
+        kui::art_lookup(alias.data(), alias.size(), &late);
+    });
+    check(wait_for([] { return fake::reading_state.load(); }), "paused an alias just before publication");
+    fake::throw_free = true;
+    check(settle("kiln.after_share").state == KILN_UI_ART_FAILED, "a failed release prevents the replacement");
+    fake::pause_state = false;
+    fake::pause_state.notify_all();
+    reader.join();
+    check(!late.image && late.state != KILN_UI_ART_READY, "a stale ready sample cannot publish a retired handle");
+    check(!fake::was_freed(unhanded) && fake::live_count() == kShare, "the old slot is still occupied");
+    {
+        std::lock_guard lk(fake::mu);
+        fake::defer_destroy = true;
+        fake::budget = kShare;  // other overlay users occupy the rest
+    }
+    g_clock += 5000;
+    ask("kiln.after_share");
+    drain();
+    check(fake::was_freed(unhanded) && fake::live_count() == kShare - 1, "release retried and the dying image still costs a slot");
+    {
+        std::lock_guard lk(fake::mu);
+        fake::dying = 0;  // the renderer has now destroyed the old image
+        fake::budget = 960;
+        fake::defer_destroy = false;
+    }
+    g_clock += 10000;
     const KilnUiArt after = until("kiln.after_share", KILN_UI_ART_READY);
     check(after.state == KILN_UI_ART_READY, "a new picture at a full share takes the place of one nobody was handed");
     check(fake::was_freed(unhanded), "the picture nobody was handed is freed");
     check(fake::live_count() == kShare, "the share stays bounded");
+    check(g_ready.size() == kShare, "384 distinct retained READY handles fill the share");
+    const size_t tex = g_tex_calls.load();
     const KilnUiArt full = settle("kiln.after_share2");
     check(full.state == KILN_UI_ART_FAILED, "past the share with every picture handed out: FAILED for now");
     g_clock += kLater;
-    check(settle("kiln.after_share2").state == KILN_UI_ART_FAILED, "and still FAILED while nothing makes room");
+    ask("kiln.after_share2");
+    drain();
+    check(ask("kiln.after_share2").state == KILN_UI_ART_FAILED, "and still FAILED while nothing makes room");
+    check(g_tex_calls == tex, "no pixel work for excess pictures when every handle is retained");
     check(fake::live_count() == kShare, "nothing handed out was freed to make room");
     // the forgotten path never answers the freed handle
     const KilnUiArt back = settle("kiln.unhanded");
     check(back.image != unhanded, "a freed handle is never answered again");
-    float b[4];
+    check(settle("kiln.unhanded_alias").image == 0, "its alias does not return the freed handle");
     check(!kui::art_border(unhanded, b), "a freed picture has no border record");
+    {
+        std::lock_guard lk(fake::mu);
+        check(fake::high_water == kShare, "no more than 384 simultaneous live registrations, even during a failed release");
+        check(std::count(fake::freed.begin(), fake::freed.end(), unhanded) == 1, "one successful release across both aliases");
+    }
 }
 
 void handed_out_handles_stay() {
@@ -441,7 +653,7 @@ void handed_out_handles_stay() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     std::atomic<bool> done{false};
     std::thread([&done] {
         for (int i = 0; i < 1800 && !done.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -461,8 +673,14 @@ int main() {
     add_art("kiln.budget", 3);
     add_art("kiln.oom", 4);
     add_art("kiln.nodesc", 5);
+    add_art("kiln.wait", 8);
+    add_art("kiln.wait_alias", 8);
+    add_art("kiln.mip", 9);
+    add_art("kiln.bad_read", 10);
+    add_art("kiln.invalid", 11, {}, true, 135);
     add_art("kiln.bc2", 6, {}, true, 135);  // BC2: kiln.assets refuses it (INVALID_ARGUMENT)
-    add_art("kiln.unhanded", 600);
+    add_art("kiln.unhanded", 600, {0.125f, 0.125f, 0.125f, 0.125f});
+    add_art("kiln.unhanded_alias", 600, {0.125f, 0.125f, 0.125f, 0.125f});
     add_art("kiln.after_share", 601);
     add_art("kiln.after_share2", 602);
     for (int i = 0; i < 400; ++i) add_art("share." + std::to_string(i), 100 + i);
@@ -474,16 +692,27 @@ int main() {
         void (*fn)();
     };
     const Case cases[] = {
+        {"a fresh path can restart a full queue", &full_queue_restarts},
         {"aliases and variants share or keep their pictures", &aliases_and_variants},
         {"temporary failures are tried again, permanent ones are not", &temporary_failures},
+        {"a delayed lookup cannot return a retired upload and retries back off", &upload_race_and_backoff},
+        {"malformed dimensions stay failed", &malformed},
         {"paths past the remembered ones are still looked up", &paths_past_the_remembered_ones},
         {"the share keeps handed-out pictures and reuses the rest", &the_share},
         {"handed-out handles stay for the session", &handed_out_handles_stay},
     };
-    for (const Case& c : cases) {
-        const int before = g_failures;
-        c.fn();
-        std::printf("%s  %s\n", g_failures == before ? "ok  " : "FAIL", c.name);
+    if (argc == 2) {
+        const std::string_view mode = argv[1];
+        std::printf("game_art_cache_test: %s\n", argv[1]);
+        if (mode == "cancel" || mode == "retire") cancellation(mode == "retire");
+        else if (mode == "bundle") temporary_bundle_failure();
+        else check(false, "unknown test mode");
+    } else {
+        for (const Case& c : cases) {
+            const int before = g_failures;
+            c.fn();
+            std::printf("%s  %s\n", g_failures == before ? "ok  " : "FAIL", c.name);
+        }
     }
     done = true;
     std::printf("game_art_cache_test: %s (%d failed checks)\n", g_failures ? "FAILED" : "passed", g_failures);
