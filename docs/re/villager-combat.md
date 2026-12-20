@@ -174,6 +174,24 @@ read with `tools/kfc`. A state's id is the FNV-1a of its GUID. The merge copies 
   arsenal's enable and disable actions move the bit between the two masks (`0x121e71`, `0x121259`) [static].
 - None of these motions has been seen live on a villager.
 
+### 1.8 The chase leash [static] [data]
+Server 27410843 and client 27410447. Nothing in this section was run in a game.
+
+- enemy01 reads `EnemySettings.maxTargetDistanceToHomeZone` (+0x3c, float32) per entity while it fights (server `0x1353af`-`0x1354f0`,
+  client `0x377d2f`): the straight distance from the target to `homeZonePosition`. Without the component, or with 0, there is no limit.
+- With the target outside, the inside flag (dynamic state +0x151) goes off and combat goes to its sub-state `TargetOutsideLeash` (16)
+  for 15 to 20 s, unless it is in the middle of an attack. Nothing in 16 attacks, and the flag is one of the attack choice's conditions, so
+  no attack starts from where he stands either. He strolls around home meanwhile (`0x12bba9`) and fights on when the target is inside again
+  (`0x1368e9`). His target stays set the whole time: the game neither drops it nor picks another for this reason. That is why Kiln's
+  `Hold` adds its own part (VillagerFights.Leash.cs).
+- `homeZoneSetup.radius` is another thing: where the walk home ends. It limits no chase.
+- **The first step writes over two things, once.** Entering Start, enemy01 copies `EnemySettings`' two feature masks over its own when the
+  creature has that component (`0x1258d6`, client `0x368256`); entering Spawning, it makes the place it stands its home (`0x13c781`). On a
+  villager the first step comes only after an order turned `Combat` on, so an empty component alone would turn it off again. Kiln puts its
+  layers back at the first Pre after that step.
+- The game's own use [data]: 544 of 552 enemy templates have `homeZoneSetup.radius` 10. 108 templates carry `EnemySettings`, all of them
+  spawners, all with leash 0. 58 of the 4,249 placed spawn points set one, 20 to 200 m.
+
 ## 2. The lab proof (server only, no player, readiness forced)
 
 Kiln 0.2.0-dev.31.31's server package, a fresh world, one lab at a time. The probe mod is a boot resource patch on

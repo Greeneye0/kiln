@@ -60,6 +60,7 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
         public EntityId Target;
         public bool Held;  // his Attack order holds the target (a preference: a forget leaves the pick)
         public Guid Arsenal;
+        public readonly HashSet<EntityId> Ignored = [];  // enemies beyond his Hold's leash
     }
 
     private KilnHarness? _harness;
@@ -220,6 +221,17 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
     public void Post(EntityId v, WorldPosition post, double radius, double leash) => Calls.Add($"{v}: post {post}");
     public void ReturnToPost(EntityId v, WorldPosition post) => Calls.Add($"{v}: return to post {post}");
     public string? Walker(EntityId v) => null;
+
+    public bool Ignore(EntityId v, EntityId enemy, bool on)
+    {
+        if (Of(v) is not { } x) return false;
+        if (on ? x.Ignored.Add(enemy) : x.Ignored.Remove(enemy)) Calls.Add($"{v}: {(on ? "ignores" : "sees again")} {enemy}");
+        return true;
+    }
+
+    public void IgnoreNone(EntityId v) => Of(v)?.Ignored.Clear();
+
+    public void Leave(EntityId v, EntityId target) => Forget(v, target);
 
     public void Attack(EntityId v, EntityId target)
     {

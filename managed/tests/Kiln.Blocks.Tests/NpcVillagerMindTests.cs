@@ -598,11 +598,15 @@ public sealed class VillagerMindRuntimeTests : IDisposable
     [Fact]
     public void An_order_holds_what_its_options_wrote_and_while_he_fights_its_own_parts()
     {
-        const string arsenal = "EnemyArsenalReference.arsenal", health = "EnemyScaling.enemyLevelScaling.healthScaleFactor";
+        const string arsenal = "EnemyArsenalReference.arsenal", health = "EnemyScaling.enemyLevelScaling.healthScaleFactor",
+            leash = "EnemySettings.maxTargetDistanceToHomeZone";
         var hold = new VillagerFightOrder.Hold(default);
         var plain = new VillagerFightOptions();
         Assert.Equal([arsenal], GameVillagerCombat.Holds(hold, plain, fighting: false));
-        Assert.Equal([arsenal, "homeZoneSetup.radius", "combatCommitmentSetup.gain.inRange.range"], GameVillagerCombat.Holds(hold, plain, fighting: true));
+        Assert.Equal([arsenal, "homeZoneSetup.radius", "combatCommitmentSetup.gain.inRange.range", leash], GameVillagerCombat.Holds(hold, plain, fighting: true));
+        // no leash written: an unlimited Hold, a Watch
+        foreach (var order in new VillagerFightOrder[] { new VillagerFightOrder.Hold(default, Leash: double.PositiveInfinity), new VillagerFightOrder.Watch(default) })
+            Assert.Equal([arsenal, "homeZoneSetup.radius", "combatCommitmentSetup.gain.inRange.range"], GameVillagerCombat.Holds(order, plain, fighting: true));
         Assert.Equal([arsenal, "guardSetup.targetDistance", "guardSetup.startDistance"],
             GameVillagerCombat.Holds(new VillagerFightOrder.Escort(new EntityId(5)), plain, fighting: true));
         Assert.Equal([arsenal], GameVillagerCombat.Holds(new VillagerFightOrder.Attack(Foe), plain, fighting: true));
@@ -619,9 +623,9 @@ public sealed class VillagerMindRuntimeTests : IDisposable
     {
         var combat = typeof(VillagerCombat).Assembly.GetType("Kiln.GameVillagerCombat", throwOnError: true)!;
         var written = combat.GetFields(BindingFlags.NonPublic | BindingFlags.Static)
-            .Where(f => f.IsLiteral && f.FieldType == typeof(string) && f.Name is "GuardTarget" or "GuardStart" or "HomeRadius" or "Aggro" or "HealthScale")
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string) && f.Name is "GuardTarget" or "GuardStart" or "HomeRadius" or "Aggro" or "HealthScale" or "LeashPath")
             .Select(f => (string)f.GetRawConstantValue()!).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(5, written.Length);
+        Assert.Equal(6, written.Length);
         Assert.Equal(written.Concat(VillagerRanged.Paths).Append("EnemyArsenalReference.arsenal").Order(StringComparer.Ordinal),
             VillagerMind.OrderPaths.Order(StringComparer.Ordinal));
         Assert.True(VillagerMind.IsOrderPath("Enemy01BehaviorState.homeZoneSetup.radius"));

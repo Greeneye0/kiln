@@ -51,11 +51,13 @@ internal sealed class VillagerMind
     public ModInfo? Instance;
 
     /// <summary>The fields of his enemy brain a fight order writes under its own owner (GameVillagerCombat: GuardTarget, GuardStart,
-    /// HomeRadius, Aggro, HealthScale): his values for these go on only while he has no order, so the order's stay on top.</summary>
+    /// HomeRadius, Aggro, HealthScale, LeashPath): his values for these go on only while no order holds them, so the order's stay on
+    /// top.</summary>
     internal static readonly string[] OrderPaths =
     [
         "guardSetup.targetDistance", "guardSetup.startDistance", "homeZoneSetup.radius", "combatCommitmentSetup.gain.inRange.range",
-        "EnemyScaling.enemyLevelScaling.healthScaleFactor", "EnemyArsenalReference.arsenal", .. VillagerRanged.Paths,
+        "EnemyScaling.enemyLevelScaling.healthScaleFactor", "EnemyArsenalReference.arsenal", ChaseLeash.Component + "." + ChaseLeash.Field,
+        .. VillagerRanged.Paths,
     ];
 
     internal static bool IsOrderPath(string path) => OrderPaths.Contains(Bare(path), StringComparer.OrdinalIgnoreCase);

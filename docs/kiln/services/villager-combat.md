@@ -54,8 +54,8 @@ Tick thread, server side (a dedicated server, or a game that hosts its world).
 | Order | He | Ends |
 |---|---|---|
 | `Escort(Player, Distance = 4, CatchUp = 40)` | follows the player (the game's own guard order on the player, kept by Kiln), fights who hurts the player and what the player hits; beyond `CatchUp` m (0: never) he is teleported next to the player with Kiln's teleport (since 0.2.0-dev.31.34 not while the player glides, falls or flies, Kiln's character flight included: once they have landed) | the player leaves the world: he stands down (`PlayerLeft`) |
-| `Hold(Post, Radius = 15, Leash = 30)` | holds the post: the post is his enemy brain's home zone. Away from it with no target, he walks there with the game's own walk home and stays there ([Walking to the post](#walking-to-the-post)); his worker stays skipped, so the game never takes him home to his bed. He takes on hostiles within `Radius` m, on his way there too, and walks back to the post once the fight ends. `Leash` is accepted and checked but is not a limit his enemy brain has: he follows a fight as far as it goes | `Stand`, another order |
-| `Watch(Post, AlertRadius = 25, CalmAfter = 10 s)` | lives his own life (a civilian) until a hostile comes within `AlertRadius` m of the post; then he fights as a `Hold` of it (`Alarm`), and once no hostile was near for `CalmAfter` he is a civilian again (`Calm`) and keeps watching | `Stand`, another order |
+| `Hold(Post, Radius = 15, Leash = 30)` | holds the post: the post is his enemy brain's home zone. Away from it with no target, he walks there with the game's own walk home and stays there ([Walking to the post](#walking-to-the-post)); his worker stays skipped, so the game never takes him home to his bed. He takes on hostiles within `Radius` m, on his way there too, and walks back to the post once the fight ends. He goes no farther than `Leash` m from the post after an enemy ([The leash](#the-leash)) | `Stand`, another order |
+| `Watch(Post, AlertRadius = 25, CalmAfter = 10 s)` | lives his own life (a civilian) until a hostile comes within `AlertRadius` m of the post; then he fights as a `Hold` of it without a leash (`Alarm`), and once no hostile was near for `CalmAfter` he is a civilian again (`Calm`) and keeps watching | `Stand`, another order |
 | `Attack(Target)` | goes for the target (the game's threat, held as his target and held again every 4 s) | the target is gone or dead: he stands down (`TargetGone`) |
 
 A Watch is the mod's order, not Kiln's: Kiln never makes a villager fight by itself. Its check runs once a second
@@ -91,9 +91,36 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
   walks him back.
 - **Another order ends the walk.** A new order, `Stand`, a calm `Watch` or a downing ends a walk to the post at once
   (his brain back in `Idle`), so an `Escort` does not first finish the walk to the old post.
-- **`Leash` holds no one.** The game's chase leash is a template setting (`EnemySettings.maxTargetDistanceToHomeZone`)
-  that villager bodies do not have, and the post's radius only ends the walk home. So `Leash` (checked: at least
-  `Radius`, at most 200) limits nothing.
+
+#### The leash
+
+Since 1.0, a `Hold`'s `Leash` is how far from the post a guard goes after an enemy: 30 m unless the order says otherwise.
+Before 1.0 the number was checked and then limited nothing, so he followed any fight as far as it went.
+
+- **An enemy that leaves the leash is let go.** Once it stands farther than `Leash` m from the post, he attacks it no more.
+  Within about a quarter of a second Kiln makes him forget it and ignore it. He walks back to the post and takes on others.
+  The distance is the game's own: from the post to where the enemy stands, in a straight line, up and down included.
+- **He does not answer from a distance either.** While its target is outside, the game lets no attack of his start, from
+  where he stands too, also with a bow or a spell. **So an enemy that shoots at him from beyond the leash can hit him
+  without an answer.** There are two ways out: a longer `Leash`, or `Leash: double.PositiveInfinity`, which is no limit (what
+  every Hold did before 1.0).
+- **Each hit can turn him toward it for a moment.** The game makes an attacker his target even when he ignores it. Kiln calls
+  him back at its next look, up to a quarter of a second later, so under steady fire he may step toward the shooter again and
+  again. He does not leave the leash for it.
+- **It is his again when it comes back:** at once within 80 % of the leash, or after it has stayed inside the leash for
+  10 seconds. An enemy that walks to and fro across the edge therefore does not turn him round each time.
+- **On his way to a far post** the leash counts from the post as well: he passes by enemies that stand beyond it.
+- `Leash` is at least `Radius` and has no upper limit. `Watch`, `Escort` and `Attack` have no leash.
+- **What a mod set for the two stays.** He ignores the enemy through a mark of Kiln's on top of `Factions.RelatePair`, for this
+  guard and this enemy alone. The mod's own value is kept under it, can be set or cleared meanwhile, and counts again
+  afterwards. The mark goes with the order (another order, `Stand`, a downing, the mod's unload), with either of the two,
+  and with the world. The same `Hold` sent again goes on as it was.
+- A target that a mod's `CreatureRef.PreferTarget` holds on him stays his target; beyond the leash he does not attack it.
+- **Where a part is missing** (a game build Kiln does not know yet), the order still stands and kiln.log says what is missing,
+  once: without the game's own field Kiln still calls him back; without the mark he does not chase the enemy, but looks at no
+  one else while it is his target.
+
+Not yet seen in a running game.
 
 ### Options
 

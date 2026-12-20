@@ -7,7 +7,7 @@ namespace Kiln.Blocks.Tests;
 /// time, orders, refusals, Watch's alarm and calm, the downing's outcomes, a mod's unload, a new world; and the fight's hold
 /// in VillagerHolds (kiln.routines' worker skip). What the brains do natively is kiln.routines' and kiln.creatures' host
 /// tests (native/services/routines/tests, native/services/creatures/tests/brains_test.cpp).</summary>
-public sealed class VillagerFightTests
+public sealed partial class VillagerFightTests
 {
     private sealed class Game : IVillagerCombatGame
     {
@@ -35,7 +35,12 @@ public sealed class VillagerFightTests
         public string? Unavailable() => Off;
         public bool HasBody(EntityId v) => Bodies.Contains(v);
         public VillagerState StateOf(EntityId v) => States.TryGetValue(v, out var s) ? s : VillagerState.Idle;
-        public bool TryGetPosition(EntityId e, out WorldPosition p) => Positions.TryGetValue(e, out p);
+        public int PositionReads;
+        public bool TryGetPosition(EntityId e, out WorldPosition p)
+        {
+            PositionReads++;
+            return Positions.TryGetValue(e, out p);
+        }
         public bool IsPlayerHere(EntityId p) => Players.Contains(p);
         public int? PlayerLevel(EntityId p) => PlayerLevels.TryGetValue(p, out var l) ? l : null;
         public bool Alive(EntityId e) => Positions.ContainsKey(e) && !Dead.Contains(e);
@@ -99,6 +104,27 @@ public sealed class VillagerFightTests
         public void Escort(EntityId v, EntityId player, double distance, double catchUp) => Calls.Add($"escort {player} {distance} {catchUp}");
         public void Post(EntityId v, WorldPosition post, double radius, double leash) => Calls.Add($"post {post} {radius} {leash}");
         public void ReturnToPost(EntityId v, WorldPosition post) => Calls.Add($"return to post {post}");
+        // a Hold's leash (VillagerFightTests.Leash.cs): the marks as kiln.npcai has them, one guard's answer about one enemy
+        public readonly HashSet<(EntityId Guard, EntityId Enemy)> Marks = [];
+        public bool MarksHere = true;
+        public bool Ignore(EntityId v, EntityId enemy, bool on)
+        {
+            if (!MarksHere) return false;
+            Calls.Add($"{(on ? "ignore" : "see")} {v} {enemy}");
+            if (on) Marks.Add((v, enemy));
+            else Marks.Remove((v, enemy));
+            return true;
+        }
+        public void IgnoreNone(EntityId v)
+        {
+            Calls.Add($"ignore none {v}");
+            Marks.RemoveWhere(m => m.Guard == v);
+        }
+        public void Leave(EntityId v, EntityId target)
+        {
+            Calls.Add($"leave {v} {target}");
+            if (Targets.GetValueOrDefault(v) == target) Targets.Remove(v);
+        }
         public string? WalkerWord = "path walker TargetNotReachable, last path result NoPathFound";
         public string? Walker(EntityId v) => WalkerWord;
         public readonly List<string> Notes = [];
@@ -397,7 +423,7 @@ public sealed class VillagerFightTests
         f.Pump();
         Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
         Assert.Equal(VillagerCombatChange.Alarm, g.Last<VillagerCombatChangedEvent>().Reason);
-        Assert.Contains($"post {Home} 25 40", g.Calls);
+        Assert.Contains($"post {Home} 25 {double.PositiveInfinity}", g.Calls);  // a Watch has no leash
         // the Vukah is gone: calm after 5 s without a hostile near
         g.Foes.Clear();
         for (var i = 0; i < 5; i++)
@@ -1460,7 +1486,8 @@ public sealed class VillagerFightTests
     public void TheTargetIsReadOnlyWhileAHandlerListensAndTheFirstLookOnlyTakesIt()
     {
         var (g, f, mod) = Setup();
-        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        // without a leash: a Hold with one reads his target for that (VillagerFightTests.Leash.cs)
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home, Leash: double.PositiveInfinity), new VillagerFightOptions(), mod).Ok);
         void Look() { g.Now += VillagerFights.PumpMs; f.Pump(); }
         g.Targets[Gunther] = Deer;
         Look();

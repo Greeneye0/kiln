@@ -40,8 +40,11 @@ public abstract record VillagerFightOrder
     /// on its navigation grid near players) and stays; after a fight he walks back.</summary>
     /// <param name="Post">Where he stands.</param>
     /// <param name="Radius">How near a hostile has to come before he takes it on (metres; 2 to 100).</param>
-    /// <param name="Leash">Checked (metres; at least <paramref name="Radius"/>, at most 200) but no limit on his chase: the
-    /// game's chase leash is a setting his enemy brain does not have, so he follows a fight as far as it goes.</param>
+    /// <param name="Leash">How far from the post he goes after an enemy (metres in a straight line; at least
+    /// <paramref name="Radius"/>). An enemy farther from the post than this he attacks no more, not from where he stands either: he
+    /// forgets it, walks back and takes on others. So one that shoots at him from beyond the leash hits him without an answer. A
+    /// longer leash, or <see cref="double.PositiveInfinity"/> for no limit, lets him go after it. Before 1.0 he followed any fight
+    /// as far as it went.</param>
     public sealed record Hold(WorldPosition Post, double Radius = 15, double Leash = 30) : VillagerFightOrder;
 
     /// <summary>A Vanguard who lives his own life until a hostile comes within <paramref name="AlertRadius"/> metres of
