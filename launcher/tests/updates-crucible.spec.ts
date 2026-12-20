@@ -13,7 +13,8 @@ async function desktop(page: Page, query = "") {
 }
 const mock = (page: Page, fn: string, ...args: unknown[]) =>
   page.evaluate(([f, a]) => (window as unknown as { __kilnUpdatesMock: Record<string, (...x: unknown[]) => unknown> }).__kilnUpdatesMock[f as string](...(a as unknown[])), [fn, args] as const);
-const list = (page: Page) => page.locator(".k-hero").getByRole("list", { name: "Mods" });
+// the main screen's list: Classic's hero, Hearth Dusk's card
+const list = (page: Page) => page.locator(".k-hero, .k-d6-load").getByRole("list", { name: "Mods" });
 const row = (page: Page, name: string) => list(page).getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
 
 const cases = [
