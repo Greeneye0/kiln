@@ -691,20 +691,32 @@ class Lock(unittest.TestCase):
         self.assertTrue(any("migrations/things-0.1.0-0.2.0.json" in e for e in self.errs()), self.errs())
 
     def test_stable_major(self):
+        # 1.x is the stable line (freeze.py, tests/test_freeze.py): ids.lock.json format 1 records no 1.x version, and a
+        # stable registry takes no breaking step, with a migration or without (a change that needs one is a new registry)
         s = copy.deepcopy(MINI)
         s["version"] = "1.0.0"
         self.t.write(s)
+        with self.assertRaises(rg.LockError) as e:
+            rg.update_lock(self.t.root)
+        self.assertIn("format 2", str(e.exception))
+        self.t.write(MINI)
         rg.update_lock(self.t.root)
+        rg.update_lock(self.t.root, fmt=2)                 # the opt-in upgrade, then the freeze step 0.1.0 -> 1.0.0
+        s["stability"] = "stable"
+        del s["experimentalId"]
+        self.t.write(s)
+        rg.update_lock(self.t.root)
+        self.assertEqual(self.errs(), [])
         s["version"] = "1.1.0"
         s["fields"]["size"]["min"] = 2            # narrower within 1.x
         self.t.write(s)
-        self.assertTrue(any("things.size" in e and "2.0.0" in e for e in self.errs()), self.errs())
+        self.assertTrue(any("things.size" in e and "stable" in e for e in self.errs()), self.errs())
         s["version"] = "2.0.0"
         self.t.write(s)
-        self.assertTrue(any("migrations/things-1.0.0-2.0.0.json" in e for e in self.errs()))
         migration(self.t, "1.0.0", "2.0.0")
-        rg.update_lock(self.t.root)
-        self.assertEqual(self.errs(), [])
+        self.assertTrue(any("no breaking step" in e for e in self.errs()), self.errs())
+        with self.assertRaises(rg.LockError):
+            rg.update_lock(self.t.root)
 
     def test_migration_shape(self):
         rg.update_lock(self.t.root)
