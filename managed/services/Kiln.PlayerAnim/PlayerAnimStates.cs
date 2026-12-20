@@ -5,6 +5,8 @@
 // hash) and a definition from code.
 // Both sides, any thread. Capability: anim.player_states.
 using System.Buffers;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -140,6 +142,7 @@ public static unsafe partial class PlayerAnimStates
         "the service no longer takes definitions for this start: the player's graph is merged once, when the game's resources come up";
 
     private static readonly Guid Namespace = new("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77");
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     private static PlayerAnimNative.Table* _table;
     private static PlayerAnimNative.Table* T => _table != null ? _table : (_table = PlayerAnimNative.Get());
@@ -384,20 +387,25 @@ public static unsafe partial class PlayerAnimStates
     /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     [AnyThread]
     [RequiresCapability("anim.player_states")]
+    [MethodImpl(MethodImplOptions.NoInlining)] // GetCallingAssembly needs the caller of Define.
     public static PlayerAnimDefineResult Define(PlayerAnimState state)
     {
         Validate(state);
         var t = T;
         if (t == null) throw new KilnUnavailableException(Capability, "the kiln.playeranim service is not loaded on this side");
         if (Graph == PlayerAnimGraphState.Off) throw new KilnUnavailableException(Capability, Capabilities.Why(Capability));
-        var mod = ModContext.CurrentMod?.Info
+        var active = ModContext.CurrentMod
             ?? throw new InvalidOperationException("PlayerAnimStates.Define must be called from a mod's code (its OnBoot)");
+        // A callback can run on the next author's thread, even without flowing its ExecutionContext.
+        // Use the host's existing attribution for the calling assembly and for framework invokers.
+        var boot = BootFrame.Current;
+        var caller = boot == null ? active : ModAttribution.Calling("PlayerAnimStates.Define", Assembly.GetCallingAssembly()) ?? active;
+        var mod = caller.Info;
         var guid = GuidOf(mod.Id, state.Name);
         var id = IdOf(guid);
         PlayerAnimDefineResult Result(PlayerAnimStateStatus status, string? reason) => new(mod.Id, state.Name, guid, id, status, reason);
 
         // Only the calling mod's own open OnBoot frame (Kiln.Host's boot authoring) has a boot generation to stage for.
-        var boot = BootFrame.Current;
         if (boot == null) return Result(PlayerAnimStateStatus.Refused, OnlyInOnBoot);
         if (boot.ModId != mod.Id)
             return Result(PlayerAnimStateStatus.Refused,
@@ -407,6 +415,22 @@ public static unsafe partial class PlayerAnimStates
             return Result(PlayerAnimStateStatus.Refused,
                 "mods.boot is off: no boot generation takes definitions from code; write the state in assets/player-states.json");
         if (boot.Generation == 0) return Result(PlayerAnimStateStatus.Refused, "the OnBoot frame has no boot generation");
+
+        // RunBootAuthor installs one transient context. A stale logical flow or instance cannot use it.
+        if (!ReferenceEquals(active, caller) || !ReferenceEquals(ModAttribution.FlowedMod, active))
+            return Result(PlayerAnimStateStatus.Refused, "the callback does not belong to this mod's open OnBoot");
+
+        // Utf8JsonWriter replaces lone surrogates with U+FFFD. That could claim a different name or clip.
+        try
+        {
+            StrictUtf8.GetByteCount(state.Name);
+            StrictUtf8.GetByteCount(state.Clip);
+            StrictUtf8.GetByteCount(state.Like);
+        }
+        catch (EncoderFallbackException)
+        {
+            return Result(PlayerAnimStateStatus.Refused, "the state name, clip and neighbour must be valid Unicode text");
+        }
 
         // The service's rc decides: OK staged it (pending until the merge), anything else refused it. The report only
         // carries the reason, so a missing or malformed report never turns into an accepted or live state.

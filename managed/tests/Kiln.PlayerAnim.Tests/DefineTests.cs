@@ -66,15 +66,13 @@ public sealed unsafe class DefineTests
         {
             var mod = kiln.Load<ProbeMod>(new ModManifest(ModId));
             kiln.Step();
-            var current = typeof(ModContext).GetField("CurrentMod", BindingFlags.Static | BindingFlags.NonPublic)!;
             var bootFrame = typeof(BootContext).Assembly.GetType("Kiln.BootFrame")!.GetField("Current", BindingFlags.Static | BindingFlags.NonPublic)!;
             var ran = false;
-            kiln.Run(() =>
+            kiln.As(mod, () =>
             {
-                current.SetValue(null, mod.Context);
                 bootFrame.SetValue(null, frame());
                 try { body(); ran = true; }
-                finally { bootFrame.SetValue(null, null); current.SetValue(null, null); }
+                finally { bootFrame.SetValue(null, null); }
             });
             Assert.True(ran);
         });
@@ -154,6 +152,65 @@ public sealed unsafe class DefineTests
                 Assert.Contains("OnBoot", result.Reason);
                 Assert.Equal(0, calls);
             }
+        });
+    }
+
+    [Fact]
+    public void Earlier_authors_callback_cannot_use_the_next_authors_boot_frame()
+    {
+        defineRc = 0; defineReport = """{"status":"pending"}""";
+        WithNativeTable(2, kiln =>
+        {
+            // Cancel runs both earlier registrations on the second author's thread. Only Register
+            // restores the first author's flow. Both callbacks still belong to the first assembly.
+            using var source = new CancellationTokenSource();
+            var refused = new List<string>();
+            var previous = AppContext.GetData(CallbackProbe.Key);
+            AppContext.SetData(CallbackProbe.Key, (source, refused));
+            try
+            {
+                foreach (var id in new[] { "first-author", "second-author" })
+                {
+                    var folder = Directory.CreateDirectory(Path.Combine(kiln.KilnDirectory, id)).FullName;
+                    File.Copy(typeof(CallbackProbe).Assembly.Location, Path.Combine(folder, "Author.dll"));
+                    File.WriteAllText(Path.Combine(folder, "kiln.mod.json"), $$"""
+                        {"id":"{{id}}","name":"Callback probe","version":"1.0.0","apiVersion":"0.2",
+                         "entryAssembly":"Author.dll","entryType":"Kiln.PlayerAnimTests.CallbackProbe",
+                         "boot":true,"side":"both","clients":"mod"}
+                        """);
+                    var run = kiln.BootPhase.Run(folder);
+                    Assert.True(run.Ok, run.Reason);
+                }
+                Assert.Contains("flowed", refused);
+                Assert.Contains("unflowed", refused);
+                Assert.Equal(1, calls);
+                using var doc = JsonDocument.Parse(lastJson!);
+                Assert.Equal("second-author", doc.RootElement.GetProperty("mod").GetString());
+                Assert.Equal("own", doc.RootElement.GetProperty("name").GetString());
+            }
+            finally { AppContext.SetData(CallbackProbe.Key, previous); }
+        });
+    }
+
+    [Fact]
+    public void Define_does_not_replace_invalid_text_with_another_states_name_or_clip()
+    {
+        defineRc = 0; defineReport = """{"status":"pending"}""";
+        WithTable(2, () => Frame(ModId, 1), () =>
+        {
+            foreach (var invalid in new PlayerAnimState[] {
+                new("bad\ud800", "clip", "Parry_FullBody"),
+                new("state", "clip\udc00", "Parry_FullBody"),
+                new("state", "clip", "Parry\ud800_FullBody") })
+            {
+                var result = PlayerAnimStates.Define(invalid);
+                Assert.True(result.Status == PlayerAnimStateStatus.Refused, $"{result.Status} with {lastJson}");
+                Assert.Contains("Unicode", result.Reason);
+            }
+            Assert.Equal(0, calls);
+            var actual = PlayerAnimStates.Define(new("bad\ufffd", "clip\U0001f409", "Parry_FullBody"));
+            Assert.Equal(PlayerAnimStateStatus.Pending, actual.Status);
+            Assert.Equal(1, calls);
         });
     }
 
@@ -339,6 +396,35 @@ public sealed unsafe class DefineTests
 
 public sealed class ProbeMod : Mod
 {
+    public override void OnLoad() { }
+}
+
+public sealed class CallbackProbe : Mod
+{
+    public const string Key = "Kiln.PlayerAnimTests.CallbackProbe";
+
+    public override void OnBoot(BootContext boot)
+    {
+        var (source, refused) = ((CancellationTokenSource, List<string>))AppContext.GetData(Key)!;
+        if (boot.ModId == "first-author")
+        {
+            void TryEarlierAuthor(string name)
+            {
+                var stale = PlayerAnimStates.Define(new(name, "x", "Parry_FullBody"));
+                if (stale.Status != PlayerAnimStateStatus.Refused || stale.Mod != boot.ModId ||
+                    stale.Guid != PlayerAnimStates.GuidOf(boot.ModId, name) || stale.Id != PlayerAnimStates.IdOf(stale.Guid))
+                    throw new InvalidOperationException($"{boot.ModId} callback got {stale}");
+                refused.Add(name);
+            }
+            source.Token.Register(() => TryEarlierAuthor("flowed"));
+            source.Token.UnsafeRegister(_ => TryEarlierAuthor("unflowed"), null);
+            return;
+        }
+        source.Cancel();
+        var own = PlayerAnimStates.Define(new("own", "x", "Parry_FullBody"));
+        if (own.Status != PlayerAnimStateStatus.Pending) throw new InvalidOperationException(own.Reason);
+    }
+
     public override void OnLoad() { }
 }
 

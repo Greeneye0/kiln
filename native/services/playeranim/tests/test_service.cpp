@@ -975,11 +975,14 @@ bool boot_state_staging_tests() {
     author_view.header.version = 0;
     const bool wrong_version = check_view();
     author_view = good_view;
+    ++author_view.header.version;
+    const bool future_version = check_view();
+    author_view = good_view;
     author_view.open = nullptr;
     const bool no_open = check_view();
     author_view = good_view;
-    say(legacy && short_view && wrong_version && no_open && !g_boot_poses.contains({"b", "view"}),
-        "define_json: states need a complete private view, old cores still take poses and actor sequences");
+    say(legacy && short_view && wrong_version && future_version && no_open && !g_boot_poses.contains({"b", "view"}),
+        "define_json: states need the exact private view version and a complete table, old cores still take poses and actor sequences");
 
     // Refused declarations take no name: a stale generation and a wrong definition leave "fresh" free for the valid one.
     const DefineAnswer stale = define_json(boot_state(kLunge, 6, "b", "fresh"));

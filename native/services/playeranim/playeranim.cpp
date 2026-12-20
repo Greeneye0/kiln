@@ -1147,7 +1147,7 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
         using namespace kiln::boot_svc;
         const auto* authors = static_cast<const AuthorApi*>(api->service({author_service, sizeof(author_service) - 1}, author_version));
         if (!authors ? doc.contains("playerState") :
-            (authors->header.size < sizeof(AuthorApi) || authors->header.version < author_version || !authors->open))
+            (authors->header.size < sizeof(AuthorApi) || authors->header.version != author_version || !authors->open))
             return refuse_define(KILN_ERR_UNAVAILABLE, prefix + "kiln.boot cannot check an open OnBoot on this core");
         if (authors && !authors->open({mod.data(), mod.size()}, generation))
             return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "only this mod's open OnBoot on the boot thread can define it");
