@@ -9,6 +9,8 @@ then brings them back (not with --stay-away), reads every pit's water and pours 
 Prints one RESULT line; exits 0 when the question is answered, 3 when fewer than --need chunks got wet, 1 on a broken run.
 --expect stuck|freed makes the answer a check. pits-*.json in the output hold each pit's water and answer, so two runs can be
 compared pit by pit (--compare A B, no lab needed): the pits that still took water in A must hold the same water in B.
+It restarts the lab server (the debug channel is read at start), which a win1 lab cannot do from a driver: run it on hz1 or
+the PC (tools/run lab ... --need wine).
 """
 import argparse
 import json
@@ -58,6 +60,9 @@ if a.compare:
     sys.exit(0)
 
 lab, name = os.environ["KILN_LAB_DIR"], os.environ["KILN_LAB_NAME"]
+if not os.environ.get("KILN_LAB_CTL") and os.name == "nt":
+    raise SystemExit("verify_water_wake.py restarts the lab server, and a win1 lab gives its driver no way to: run it on hz1 "
+                     "or the PC (tools/run lab ... --need wine)")
 dbg, klog = os.path.join(lab, "kiln/data/kiln.build"), os.path.join(lab, "kiln/logs/kiln.log")
 out = open(os.path.join(os.environ.get("KILN_LAB_OUT", "."), "driver.log"), "a", buffering=1)
 COUNTS = re.compile(r"mode (-?\d+), flowing (-?\d+), sleeping (-?\d+), wake requests (-?\d+), failed wakes (-?\d+).*reloading (-?\d+)")
