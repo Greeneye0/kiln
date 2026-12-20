@@ -120,6 +120,8 @@ fn deps_of(m: &LMod) -> HashSet<String> {
 
 pub(crate) fn run(l: &mut Linter) {
     let schema_errors: HashSet<String> = l.diags.iter().filter(|d| d.severity == Severity::Error && (d.code.starts_with("KL0") || d.code.starts_with("KL1"))).map(|d| d.file.clone()).collect();
+    // where those errors are, for a rule that asks which definitions are valid
+    let schema_spans: Vec<(String, Span)> = l.diags.iter().filter(|d| d.severity == Severity::Error && schema_errors.contains(&d.file)).map(|d| (d.file.clone(), d.span)).collect();
     let mut out = Out { diags: vec![], mods: &l.mods };
     let cat = l.catalog.as_ref();
     let defs = Defs::collect(&l.mods);
@@ -152,6 +154,7 @@ pub(crate) fn run(l: &mut Linter) {
         loot_slots_cap(&mut out, m);
         quests(&mut out, m);
         blocks(&mut out, m, &code, cat);
+        resource_ids(&mut out, m, &schema_spans);
         ui_rows(&mut out, m);
         run_bindings(&mut out, m);
         leech_places(&mut out, m);
@@ -409,7 +412,7 @@ fn block_item_names(mods: &[LMod]) -> Vec<DefRec> {
     let mut names = Vec::new();
     for (mi, m) in mods.iter().enumerate() {
         let Some(id) = m.id.as_deref() else { continue };
-        // A block key defined twice is the blocks rule's KL305 (the later block replaces the earlier): one item, one finding.
+        // A block key defined twice is the blocks rule's KL305 (which_stays says what it comes to): one item, one finding.
         let mut keys = HashSet::new();
         for f in m.files.iter().filter(|f| f.kind == "blocks") {
             let Some(root) = &f.root else { continue };
@@ -2379,9 +2382,10 @@ fn quests(out: &mut Out, m: &LMod) {
     let mut seen: HashMap<(&'static str, String), (String, Span)> = HashMap::new();
     for f in &files {
         for (kind, key) in [("quest", "quests"), ("NPC", "npcs"), ("dialogue", "dialogues")] {
-            for (id, span) in section(f, key) {
+            for b in f.root.as_ref().and_then(|r| r.get(key)).and_then(Node::as_object).into_iter().flatten() {
+                let (id, span) = (b.key.clone(), b.key_span);
                 if let Some((file, first)) = seen.get(&(kind, id.clone())) {
-                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, span, &format!("{kind} \"{id}\" is defined twice in this mod (the later one replaces the earlier)")).with_related(file, *first, "first here"));
+                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, span, &format!("{kind} \"{id}\" is defined twice in this mod ({})", which_stays(kind, &b.value, *file == f.display))).with_related(file, *first, "first here"));
                 } else {
                     seen.insert((kind, id), (f.display.clone(), span));
                 }
@@ -2512,6 +2516,59 @@ fn quests(out: &mut Out, m: &LMod) {
     }
 }
 
+/// What a block, quest, NPC or dialogue defined twice under one name comes to. Kiln.Blocks and Kiln.Quests keep the later one. What the game's start
+/// builds comes from the first one, of most kinds the first valid one: cook_mods (native/services/vfx/cook/pack.cpp), the world tables (native/services/worldtables/worldtables.cpp) and
+/// the quest journal (native/services/quests/questpack.cpp). Of two in one file every reader keeps the later.
+fn which_stays(kind: &str, block: &Node, one_file: bool) -> &'static str {
+    match kind {
+        _ if one_file => "the later one replaces the earlier",
+        "material" | "vfx" => "the game's start builds only the first valid one",
+        "material tweak" | "building material" | "terrain material" | "blueprint" | "scaled shape" => "the game's start takes the first valid one, the rest of Kiln the last",
+        "strength" | "surface" | "building material pool" | "tool material pool" => "the game's start takes the first one, the rest of Kiln the last",
+        "quest" | "NPC" => "the game's journal and conversations take the first one, the rest of Kiln the last",
+        "prop" | "station" | "container" | "door" | "bed" | "seat" if block.get("provides").and_then(Node::as_bool) == Some(true) => "the game's crafting takes the first valid one, the rest of Kiln the last",
+        _ => "the later one replaces the earlier",
+    }
+}
+
+/// Two materials or two VFX of a mod with one id: the game's start refuses the second (cook_mods in native/services/vfx/cook/pack.cpp). A material's id is
+/// that of the game material it replaces, else it follows from its name or the one it had. A definition that is refused anyway takes no id.
+fn resource_ids(out: &mut Out, m: &LMod, schema_errors: &[(String, Span)]) {
+    let mut files: Vec<&LFile> = m.files.iter().filter(|f| f.kind == "blocks").collect();
+    // the start reads neither from a file of another format, and the schema takes 1.0 for 1 (supported_format in pack.cpp)
+    files.retain(|f| {
+        let format = f.root.as_ref().and_then(|r| r.get("format"));
+        if let Some(n) = format.filter(|n| n.as_f64() == Some(1.0) && n.kind() != "integer")
+            && ["materials", "vfx"].iter().any(|s| f.root.as_ref().is_some_and(|r| r.get(s).is_some()))
+        {
+            out.push(Diagnostic::new(&f.display, codes::FORMAT_VERSION, n.span, "format is written 1: the game's start refuses this file's materials and VFX"));
+        }
+        format.is_none_or(|n| n.as_f64() == Some(1.0) && n.kind() == "integer")
+    });
+    for (section, kind) in [("materials", "material"), ("vfx", "vfx")] {
+        let mut names: HashSet<&str> = HashSet::new();
+        let mut ids: HashMap<(bool, String), (&str, &str, Span)> = HashMap::new();
+        for f in &files {
+            let blocks = f.root.as_ref().and_then(|r| r.get(section)).and_then(Node::as_object).unwrap_or_default();
+            let last: HashMap<&str, Span> = blocks.iter().map(|b| (b.key.as_str(), b.key_span)).collect();
+            for b in blocks.iter().filter(|b| last[b.key.as_str()] == b.key_span) {
+                let refused = schema_errors.iter().any(|(file, at)| *file == f.display && b.key_span.start <= at.start && at.end <= b.value.span.end);
+                if refused || !names.insert(b.key.as_str()) {
+                    continue;
+                }
+                let replaces = b.value.str_of("replaces").filter(|_| section == "materials");
+                let id = replaces.map_or_else(|| (false, b.value.str_of("was").unwrap_or(&b.key).to_string()), |g| (true, g.to_ascii_lowercase()));
+                let Some((other, file, first)) = ids.get(&id) else {
+                    ids.insert(id, (b.key.as_str(), f.display.as_str(), b.key_span));
+                    continue;
+                };
+                let why = if replaces.is_some() { format!("replaces the same game material as \"{other}\"") } else { format!("has the id of \"{other}\" (check \"was\")") };
+                out.push(Diagnostic::new(&f.display, codes::DUPLICATE_GUID, b.key_span, &format!("{kind} \"{}\" {why}: the game's start refuses the second one", b.key)).with_related(file, *first, "first here"));
+            }
+        }
+    }
+}
+
 /// Names inside a mod's blocks/*.json: a block field takes a block inline or by name. A name with ':' is another mod's and is not checked; blocks the
 /// mod's code defines count when the name appears in its code, so these are warnings. The rest is what Kiln.Blocks refuses at load, said earlier.
 fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
@@ -2544,12 +2601,17 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                 if let Some((other, file, first)) = known.get(&b.key) {
                     // an affix or an affix pool shares its name with no other kind of block: Kiln.Blocks refuses that, it does not replace
                     let affix = |k: &str| matches!(k, "affix" | "affix pool");
+                    let mut severity = Severity::Error;
                     let message = if *other != kind && (affix(other) || affix(kind)) {
                         format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: an affix or an affix pool shares its name with no other block of its mod, so Kiln.Blocks keeps the one it compiles first and refuses the other", b.key, a_or_an(other), a_or_an(kind))
+                    } else if *other != kind {
+                        // Kiln.Blocks makes both, and keeps one handle per name
+                        severity = Severity::Warning;
+                        format!("block \"{}\" is defined twice in this mod, as {} {other} and as {} {kind}: both are made, but the name alone means the later one", b.key, a_or_an(other), a_or_an(kind))
                     } else {
-                        format!("block \"{}\" is defined twice in this mod (the later one replaces the earlier)", b.key)
+                        format!("{kind} \"{}\" is defined twice in this mod ({})", b.key, which_stays(kind, &b.value, *file == f.display))
                     };
-                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, b.key_span, &message).with_related(file, *first, "first here"));
+                    out.push(Diagnostic::new(&f.display, codes::DUPLICATE_NAME, b.key_span, &message).severity(severity).with_related(file, *first, "first here"));
                 } else {
                     known.insert(b.key.clone(), (kind, f.display.clone(), b.key_span));
                 }

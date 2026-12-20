@@ -1467,6 +1467,34 @@ fn block_shapes_and_relational_bounds_match_compiler_contract() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// schema/fixtures/material-readers.json, which every reader of a mod's materials is held to: kiln lint has an error where the game's start refuses a
+/// definition, and none where it serves them all.
+#[test]
+fn materials_lint_as_the_games_start_reads_them() {
+    let root = repo();
+    let shared: Value = serde_json::from_str(&std::fs::read_to_string(root.join("schema/fixtures/material-readers.json")).unwrap()).unwrap();
+    let dir = tmp("material-readers");
+    let mut bad = Vec::new();
+    for (i, c) in shared["cases"].as_array().unwrap().iter().enumerate() {
+        let m = dir.join(i.to_string());
+        for (file, text) in c["files"].as_object().unwrap() {
+            let path = m.join("blocks").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text.as_str().unwrap()).unwrap();
+        }
+        std::fs::write(m.join("kiln.mod.json"), r#"{"id":"glassworks","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+        std::fs::create_dir_all(m.join("shaders")).unwrap();
+        std::fs::copy(root.join("schema/fixtures/lint/cases/material-ids/shaders/pane.spv"), m.join("shaders/pane.spv")).unwrap();
+        let r = run(&[m], &opts());
+        let got: std::collections::BTreeSet<String> = r.diagnostics.iter().filter(|d| d.severity == Severity::Error).map(|d| d.code.to_string()).collect();
+        let want = c["lint"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+        if got != want {
+            bad.push(format!("{}: want {want:?}, got {:?}", c["say"], r.diagnostics.iter().map(|d| format!("{:?} {} {}:{} {}", d.severity, d.code, d.file, d.line, d.message)).collect::<Vec<_>>()));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// Template clones accept copyComponents (donor by name, GUID, 0x id, or item:<name>) and growArrays (integer 1..64 or
 /// {"count": 1..64, "type": "<TypeName>"}) with no unknown-key warnings, and refuse malformed shapes; AJV agrees.
 #[test]

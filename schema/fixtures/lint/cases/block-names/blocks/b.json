@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "strengths": { "hard": { "health": 900 } },
+  "effects": { "zap": { "heal": 3 } },
+  "vfx": { "mist": { "light": { "radius": 8 } } },
+  "materials": { "steel": { "kind": "metal" } }
+}

@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "materials": {
+    "steel": { "kind": "cloth" },
+    "iron": { "was": "steel" },
+    "glass": {},
+    "reskin_too": { "replaces": "39745562-5D58-4749-BC64-582E5630324A" },
+    "smooth": { "was": "rough" },
+    "fine": { "was": "fine" }
+  }
+}

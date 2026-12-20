@@ -1,0 +1,37 @@
+{
+  "description": "A block name defined twice in one mod: which of the two stays depends on the kind, and two kinds may share a name.",
+  "diagnostics": [
+    {
+      "code": "KL305",
+      "col": 18,
+      "file": "blocks/b.json",
+      "line": 3,
+      "message": "strength \"hard\" is defined twice in this mod (the game's start takes the first one, the rest of Kiln the last)",
+      "severity": "error"
+    },
+    {
+      "code": "KL305",
+      "col": 16,
+      "file": "blocks/b.json",
+      "line": 4,
+      "message": "effect \"zap\" is defined twice in this mod (the later one replaces the earlier)",
+      "severity": "error"
+    },
+    {
+      "code": "KL305",
+      "col": 12,
+      "file": "blocks/b.json",
+      "line": 5,
+      "message": "vfx \"mist\" is defined twice in this mod (the game's start builds only the first valid one)",
+      "severity": "error"
+    },
+    {
+      "code": "KL305",
+      "col": 18,
+      "file": "blocks/b.json",
+      "line": 6,
+      "message": "block \"steel\" is defined twice in this mod, as an effect and as a material: both are made, but the name alone means the later one",
+      "severity": "warning"
+    }
+  ]
+}

@@ -207,7 +207,7 @@
       "col": 28,
       "file": "refs/quests/b.json",
       "line": 1,
-      "message": "quest \"one\" is defined twice in this mod (the later one replaces the earlier)",
+      "message": "quest \"one\" is defined twice in this mod (the game's journal and conversations take the first one, the rest of Kiln the last)",
       "severity": "error"
     },
     {

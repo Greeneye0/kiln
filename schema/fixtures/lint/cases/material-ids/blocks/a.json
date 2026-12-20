@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "materials": {
+    "steel": { "kind": "metal" },
+    "pane": { "kind": "transparent", "shader": "shaders/pane.spv", "was": "glass" },
+    "reskin": { "replaces": "39745562-5d58-4749-bc64-582e5630324a" },
+    "packed": { "params": "tex/ok.png", "reflectance": "params" },
+    "rough": { "roughness": 2 },
+    "unpacked": { "reflectance": "params" },
+    "renamed_reskin": { "replaces": "00000000-0000-4000-8000-000000000001", "was": "old" }
+  },
+  "vfx": {
+    "mist": { "light": { "radius": 4 } },
+    "fog": { "light": { "radius": 4 }, "was": "mist" }
+  }
+}

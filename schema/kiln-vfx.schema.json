@@ -249,6 +249,10 @@
       },
       "additionalProperties": false,
       "not": { "anyOf": [ { "required": ["params", "metallicRoughness"] }, { "required": ["params", "occlusion"] } ] },
+      "allOf": [
+        { "not": { "required": ["replaces", "was"] }, "x-kiln-message": "a material that replaces one of the game's has that one's id: \"was\" has no meaning here" },
+        { "if": { "properties": { "reflectance": { "const": "params" } }, "required": ["reflectance"] }, "then": { "required": ["params"] } }
+      ],
       "if": { "properties": { "kind": { "const": "transparent" } }, "required": ["kind"] },
       "then": { "required": ["shader"], "propertyNames": { "enum": ["kind", "tint", "shader", "shaderConstants", "was", "comment"] } },
       "else": { "not": { "anyOf": [ { "required": ["shader"] }, { "required": ["shaderConstants"] } ] } }

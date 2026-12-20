@@ -1,0 +1,69 @@
+{
+  "description": "Materials and VFX the game's start refuses though each field is fine: two blocks with one id (through \"was\", or two that replace the same game material; a block that is refused anyway takes no id), a replacement with \"was\", reflectance from a params map there is none of. And a name defined twice, where the first stays.",
+  "diagnostics": [
+    {
+      "code": "KL107",
+      "col": 29,
+      "file": "blocks/a.json",
+      "line": 8,
+      "message": "2 is above the maximum 1",
+      "severity": "error"
+    },
+    {
+      "code": "KL104",
+      "col": 5,
+      "file": "blocks/a.json",
+      "line": 9,
+      "message": "missing \"params\"",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 5,
+      "file": "blocks/a.json",
+      "line": 10,
+      "message": "a material that replaces one of the game's has that one's id: \"was\" has no meaning here",
+      "severity": "error"
+    },
+    {
+      "code": "KL301",
+      "col": 5,
+      "file": "blocks/a.json",
+      "line": 14,
+      "message": "vfx \"fog\" has the id of \"mist\" (check \"was\"): the game's start refuses the second one",
+      "severity": "error"
+    },
+    {
+      "code": "KL305",
+      "col": 5,
+      "file": "blocks/b.json",
+      "line": 4,
+      "message": "material \"steel\" is defined twice in this mod (the game's start builds only the first valid one)",
+      "severity": "error"
+    },
+    {
+      "code": "KL301",
+      "col": 5,
+      "file": "blocks/b.json",
+      "line": 5,
+      "message": "material \"iron\" has the id of \"steel\" (check \"was\"): the game's start refuses the second one",
+      "severity": "error"
+    },
+    {
+      "code": "KL301",
+      "col": 5,
+      "file": "blocks/b.json",
+      "line": 6,
+      "message": "material \"glass\" has the id of \"pane\" (check \"was\"): the game's start refuses the second one",
+      "severity": "error"
+    },
+    {
+      "code": "KL301",
+      "col": 5,
+      "file": "blocks/b.json",
+      "line": 7,
+      "message": "material \"reskin_too\" replaces the same game material as \"reskin\": the game's start refuses the second one",
+      "severity": "error"
+    }
+  ]
+}

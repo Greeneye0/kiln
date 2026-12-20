@@ -492,11 +492,14 @@ Fix: follow the reader's message (for an id: pick one that does not start with `
 ## KL3xx: ids, GUIDs and names
 
 ### KL301 duplicate-guid
-Error. One mod defines a GUID twice. Templates, sequences, perks and buffs share one id space.
+Error. One mod defines a GUID twice. Templates, sequences, perks and buffs share one id space. Two material blocks or two
+VFX blocks of one id count too: the game's start refuses the second one.
 ```text
 content/x.json:12:15: error KL301: GUID 7c6c2a10-9b1e-4c3a-8d7f-1e2a3b4c5d60 is defined twice in this mod (the later definition replaces the earlier one)
+blocks/x.json:5:5: error KL301: material "iron" has the id of "steel" (check "was"): the game's start refuses the second one
 ```
-Fix: give one of them a new GUID.
+Fix: give one of them a new GUID. A block's id follows from its name, or the old name in `was`: take out the `was` that names
+another block.
 
 ### KL302 profile-duplicate-guid
 Error. Two mods linted together define the same GUID (use `--profile` or lint both).
@@ -520,10 +523,11 @@ content/x.json:9:15: error KL304: GUID <this GUID> hashes to id 0x1234abcd, like
 Fix: pick a new GUID. A released definition keeps its GUID, so change the newer one.
 
 ### KL305 duplicate-name
-Error. A debug name is defined twice in one mod, or a talent tree has a node id twice. A variant id given twice is a
-warning.
+Error. A debug name or a block is defined twice in one mod, or a talent tree has a node id twice. For a block the message says
+which of the two stays, which depends on its kind. A variant id given twice, and one name for blocks of two kinds, are warnings.
 ```text
 content/x.json:9:17: warning KL305: variant id "dup" is defined twice in this mod
+blocks/b.json:4:5: error KL305: material "steel" is defined twice in this mod (the game's start builds only the first valid one)
 skills/trees.json:14:15: error KL305: tree my-mod:arts: node "a" twice (Kiln.Skills refuses the tree)
 ```
 Fix: rename one of them.
