@@ -48,11 +48,15 @@ function OldRuntimesDialog({ list, onClose }: { list: OldRuntime[]; onClose: () 
     },
     onError: (e) => toast.error(e),
   });
+  // while files go the dialog stays (Escape, a click beside it, Close), so what could not be removed is said in it. Not
+  // `locked`: that moves the focus out of the dialog and back
+  const busy = remove.isPending;
+  const close = () => { if (!busy) onClose(); };
   return (
-    <Modal open onClose={onClose} title={t("runtime.old.button")} width={680} footer={(
+    <Modal open onClose={close} title={t("runtime.old.button")} width={720} footer={(
       <>
-        <Button variant="ghost" onClick={onClose}>{t("common.close")}</Button>
-        <Button variant="primary" data-testid="old-runtimes-remove" disabled={!rows.length} loading={remove.isPending} onClick={() => { setResult(null); remove.mutate(); }}>
+        <Button variant="ghost" disabled={busy} onClick={close}>{t("common.close")}</Button>
+        <Button variant="primary" data-testid="old-runtimes-remove" disabled={!rows.length} loading={busy} onClick={() => { setResult(null); remove.mutate(); }}>
           {rows.length ? t("runtime.old.remove", { count: rows.length, size }) : t("runtime.old.removeNone")}
         </Button>
       </>
@@ -73,7 +77,7 @@ function OldRuntimesDialog({ list, onClose }: { list: OldRuntime[]; onClose: () 
         <div role="group" aria-label={t("runtime.old.list")} data-testid="old-runtimes-offered">
           {view.offered.map((r) => (
             <label key={rowId(r)} className="k-list-item clickable" title={r.file}>
-              <input type="checkbox" className="k-check" checked={isTicked(r, ticks)} disabled={remove.isPending} onChange={(e) => { const on = e.target.checked; setTicks((x) => ({ ...x, [rowId(r)]: on })); }} />
+              <input type="checkbox" className="k-check" checked={isTicked(r, ticks)} disabled={busy} onChange={(e) => { const on = e.target.checked; setTicks((x) => ({ ...x, [rowId(r)]: on })); }} />
               <Row r={r} note={r.setAside ? t("runtime.old.setAside") : !r.ticked ? t("runtime.old.recent") : undefined} />
             </label>
           ))}
@@ -82,7 +86,8 @@ function OldRuntimesDialog({ list, onClose }: { list: OldRuntime[]; onClose: () 
       {view.kept.length > 0 && (
         <div data-testid="old-runtimes-kept">
           <h3 className="k-card-title" data-testid="old-runtimes-stay" style={{ fontSize: 17, margin: "4px 0 10px" }}>{t("runtime.old.stay")}</h3>
-          {view.kept.map((r) => <div key={rowId(r)} className="k-list-item" title={r.file}><Row r={r} note={keptWords(t, r.kept!)} /></div>)}
+          {/* in line with the rows above, where the tick is */}
+          {view.kept.map((r) => <div key={rowId(r)} className="k-list-item" title={r.file}><span className="k-check-gap" /><Row r={r} note={keptWords(t, r.kept!)} /></div>)}
         </div>
       )}
     </Modal>
@@ -95,7 +100,8 @@ function Row({ r, note }: { r: OldRuntime; note?: string }) {
     <>
       <span className="k-stack" style={{ gap: 1, flex: 1, minWidth: 0 }}>
         <span className="k-mono k-ellipsis">{r.version}</span>
-        {note && <span className="k-hint">{note}</span>}
+        {/* two even lines where a long language needs them, never one word alone */}
+        {note && <span className="k-hint" style={{ textWrap: "balance" }}>{note}</span>}
       </span>
       <span className="k-muted" style={{ flex: "none" }}>{built && !Number.isNaN(built.getTime()) ? built.toLocaleDateString(formatLocale(), { dateStyle: "medium" }) : "-"}</span>
       <span style={{ flex: "none", minWidth: 68, textAlign: "right" }}>{fmtBytes(r.size)}</span>

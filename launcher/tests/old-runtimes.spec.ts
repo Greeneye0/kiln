@@ -1,7 +1,7 @@
 // Runtime's "Remove old runtimes" (src-tauri/src/pair.rs old_runtimes / remove_old over kiln_manage::runtime_cleanup):
 // the button with its size, the dialog whose total follows the ticks, the reasons of what stays, a file another program
 // holds, a server that cannot be read, and the Nexus Mods build's words. All of it in both looks (Classic Hearth, Hearth Dusk).
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { OldRuntime } from "../src/api/commands";
@@ -42,6 +42,20 @@ async function openWith(page: Page, look: Look, query: string, ...setUp: [string
 
 const open = (page: Page, look: Look, rows: OldRuntime[], query = "") => openWith(page, look, query, "setOldRuntimes", rows);
 
+/** The language, as Settings sets it (kept in the mock's settings) and at once (as tests/refresh-shots.spec.ts). */
+async function language(page: Page, tag: string) {
+  await page.evaluate(async (t) => {
+    const api = (await import("/src/api/commands.ts")) as unknown as { appSettingsGet: () => Promise<Record<string, unknown>>; appSettingsSet: (s: unknown) => Promise<unknown> };
+    await api.appSettingsSet({ ...(await api.appSettingsGet()), language: t });
+    const i18n = (await import("/src/i18n/index.ts")) as unknown as { ensureLanguage: (p: string) => Promise<void>; setLanguage: (p: string) => void };
+    await i18n.ensureLanguage(t);
+    i18n.setLanguage(t);
+    localStorage.setItem("kiln.language", t);
+  }, tag);
+  await expect.poll(() => page.evaluate(() => document.documentElement.lang.toLowerCase())).toBe(tag.toLowerCase());
+}
+const LANGUAGES = ["en", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"];
+
 const button = (page: Page) => page.getByTestId("old-runtimes");
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Remove old runtimes" });
 const offered = (page: Page) => dialog(page).getByTestId("old-runtimes-offered").locator("label");
@@ -70,6 +84,9 @@ for (const look of ["classic", "new"] as const) {
     const [head, first] = [await kept.getByTestId("old-runtimes-stay").boundingBox(), await kept.locator(".k-list-item").first().boundingBox()];
     expect(first!.y - (head!.y + head!.height)).toBeGreaterThanOrEqual(8);
     await expect(kept.locator("input")).toHaveCount(0);
+    // in line with the rows above, where the tick is
+    const left = async (l: Locator) => (await l.locator(".k-mono").first().boundingBox())!.x;
+    expect(Math.abs(await left(kept.locator(".k-list-item").first()) - await left(offered(page).first()))).toBeLessThan(1);
     await expect(remove(page)).toHaveText("Remove 3 runtimes (421 MB)");
     if (process.env.SHOTS !== "0") {
       mkdirSync(SHOTS, { recursive: true });
@@ -133,6 +150,48 @@ for (const look of ["classic", "new"] as const) {
     await expect(dialog(page).locator("input")).toHaveCount(0);
     await expect(dialog(page).getByTestId("old-runtimes-kept").locator(".k-list-item")).toHaveText([/Belongs to this launcher/, /Could be used by My server/, /Could be used by My server/]);
     await expect(remove(page)).toBeDisabled();
+  });
+
+  test(`${name}: while the files go, the dialog stays, and so does the focus`, async ({ page }) => {
+    await open(page, look, ROWS);
+    await mock(page, "planCommand", "runtime_remove_old", { gate: "old-runtimes" });
+    await button(page).click();
+    await remove(page).click();
+    await expect(dialog(page).getByRole("button", { name: "Close" })).toBeDisabled();
+    await expect(offered(page).locator("input").first()).toBeDisabled();
+    // nothing behind the dialog takes the focus
+    expect(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement?.closest("[role=dialog]"))).toBe(true);
+    await page.keyboard.press("Escape");
+    await page.mouse.click(4, 4);
+    await expect(dialog(page)).toBeVisible();
+    await mock(page, "openGate", "old-runtimes");
+    await expect(page.locator(".k-toast", { hasText: "3 runtimes removed, 421 MB freed" })).toBeVisible();
+    await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test(`${name}: every language fits at the Steam Deck's size`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const far = { ticked: false, kept: { why: "unknown" as const, by: [{ name: "Server of the Northern Shroud", path: "/mnt/games/northern" }] } };
+    await open(page, look, [...ROWS.slice(0, 3), { ...row(19, "2026-12-15", 141), ...far }, ...ROWS.slice(3)]);
+    for (const lang of LANGUAGES) {
+      await language(page, lang);
+      expect(await button(page).evaluate((b) => b.scrollWidth <= b.clientWidth + 1), `${lang}: the page's button`).toBe(true);
+      await button(page).click();
+      const box = page.getByRole("dialog");
+      await expect(box.getByTestId("old-runtimes-offered")).toBeVisible();
+      const fit = await box.evaluate((d) => {
+        const lines = (e: Element) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; };
+        return {
+          wider: d.scrollWidth > d.clientWidth + 1,
+          cut: [...d.querySelectorAll("button, .k-list-item .k-ellipsis")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
+          long: [...d.querySelectorAll(".k-list-item .k-hint")].filter((e) => lines(e) > 2).map((e) => e.textContent),
+        };
+      });
+      expect(fit, lang).toEqual({ wider: false, cut: [], long: [] });
+      await page.keyboard.press("Escape");
+      await expect(box).toHaveCount(0);
+    }
   });
 
   test(`${name}: Nexus build: the same, and nothing about a download`, async ({ page }) => {

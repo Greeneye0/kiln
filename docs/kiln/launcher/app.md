@@ -643,16 +643,19 @@ runtime zips that can go, with the size of what it removes when you change nothi
 the button in it removes the ticked ones, and nothing is removed before that.
 
 - **Ticked:** every runtime nothing needs, and old copies Kiln set aside when its own file took their place.
-- **Not ticked:** the newest two for games and for servers. They are handy for a roll back. Tick them if you want the space;
-  when only these are left, the button shows no size.
+- **Not ticked:** the two newest versions for games and for servers (a copy of one under another name is that version, not
+  the next). They are handy for a roll back. Tick them if you want the space; when only these are left, the button shows no
+  size.
 - **Stays, with the reason:** the launcher's own runtime, every runtime a game or server on this PC or a rented server you
-  linked uses, and one that is being installed.
-- **A game or server whose Kiln cannot be read** is named, and no runtime that could be its is offered. Repair it, or take it
-  off the launcher, then open the list again. The button shows for this too, even when nothing can be removed.
+  linked uses (as the launcher read it last: a rented server it has never read counts as using none), and one that is being
+  installed.
+- **A game or server whose Kiln cannot be read** (its drive is not plugged in, its files are damaged, a newer launcher wrote
+  its record) is named, and no runtime that could be its is offered. Once it can be read again, open the list again. The
+  button shows for this too, even when nothing can be removed.
 - Kiln can't tell a zip an older launcher left from one you added yourself, so look before you remove. A removed runtime can
   be downloaded or added again.
 - A file another program holds, such as an antivirus, is named and stays; the others go. The size shown as freed is what
-  really went.
+  really went. The list stays open until the removal is done.
 
 The Deck interface does not list runtimes, so it has no such button: use the desktop interface.
 
