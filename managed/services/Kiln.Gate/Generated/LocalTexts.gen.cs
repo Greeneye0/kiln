@@ -9,7 +9,7 @@ public static class LocalTexts
 {
     /// <summary>The registry's name: <c>localTexts</c>.</summary>
     public const string Name = "localTexts";
-    /// <summary>The languages the game ships ("en-us", "de-de", ...), in the game's order; the same under every key. (read-only; read and written as JSON)</summary>
+    /// <summary>The languages the game ships ("en-us", "de-de", ...), in the game's order; the same under every key. (read-only; read as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Languages = new("localTexts", "languages");
     /// <summary>The game ships the key's language. (read-only)</summary>
     public static readonly global::Kiln.GateField<bool> Shipped = new("localTexts", "shipped");
@@ -17,6 +17,6 @@ public static class LocalTexts
     public static readonly global::Kiln.GateField<int> Count = new("localTexts", "count");
     /// <summary>Pages of the language's table: texts reads page 0 .. pages - 1. (read-only)</summary>
     public static readonly global::Kiln.GateField<int> Pages = new("localTexts", "pages");
-    /// <summary>The key's page of the table: whole texts in the table's order, at most 60 KiB of JSON; a text whose row is larger than that is a page of its own (at most 65,535 bytes, one Gate read). A page past the last is not found. A later text of the same tag replaces an earlier one (both rows are served). (read-only; read and written as JSON)</summary>
+    /// <summary>The key's page of the table: whole texts in the table's order, at most 60 KiB of JSON; a text whose row is larger than that is a page of its own (at most 65,535 bytes, one Gate read). A page past the last is not found. A later text of the same tag replaces an earlier one (both rows are served). (read-only; read as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Texts = new("localTexts", "texts");
 }

@@ -5,7 +5,7 @@ Generated from schema/registry/playerCamera.json by tools/registrygen/registryge
 A player's camera as the server sets it (kiln.camera's SERVER_MODE: a stock camera mode for a time, reaching vanilla clients; REMOTE_VISUAL: a render-only lease sent to that player's Kiln client). Server-owned: one player's camera, never another's.
 
 - Key: `entity` (one value per entity); side: server; version 0.1.0, experimental (KILNX032)
-- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `PlayerCamera.<Field>`; refs: `playerCamera[<key>].<field>`.
+- Read-only: mods read these values; the Gate refuses a write or a hold of any of them; the actions below are requests of their own. A read can still fail: on the wrong side or thread, or for a key with no value. Kiln.Gate: `PlayerCamera.<Field>`; refs: `playerCamera[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |
 |---|---|---|---|---|---|

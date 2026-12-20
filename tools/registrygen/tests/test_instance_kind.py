@@ -157,8 +157,35 @@ class InstanceKind(unittest.TestCase):
             self.assertIn("pin, min, max | step | world |", doc)
             self.assertIn("unproven: writes refused (the faction's write is not traced yet)", doc)
             self.assertIn("| `damage` | `amount` (number) |", doc)
+            # a mixed page keeps the write and hold promise of its writable fields; a read-only unproven field's state blocks no
+            # read, and a write or hold of it is refused with gate:unproven (the core names the state before read-only)
+            self.assertIn("- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied "
+                          "at its cadence until released. Kiln.Gate: `CreatureState.<Field>`; refs: `creatureState[<key>].<field>`.", doc)
+            self.assertNotIn("- Read-only:", doc)
+            self.assertIn("| `healthMax` | int 0..1000000 | - | - | world | read-only; unproven: reads not blocked, writes and holds "
+                          "refused with gate:unproven unless an ordinary check refuses them first (no lab proof of this field on this "
+                          "game build yet) |", doc)
+            self.assertNotIn("read-only; unproven: writes refused", doc)
+            # ... and a writable list or enum still says it is written as JSON
+            self.assertIn("(read and written as JSON)</summary>\n    public static readonly global::Kiln.GateField<string> Faction", cs)
+            self.assertIn("(read and written as JSON)</summary>\n    public static readonly global::Kiln.GateField<string> Buffs", cs)
+            self.assertNotIn("read as JSON)", cs)
             # deterministic
             self.assertEqual(out, rg.render(rg.load(t.root), t.lock()))
+        finally:
+            t.close()
+
+    def test_a_page_of_writable_fields_only(self):
+        s = copy.deepcopy(CREATURE)
+        del s["fields"]["healthMax"]
+        t = self.tree(s)
+        try:
+            rg.update_lock(t.root)
+            doc = rg.render(rg.load(t.root), t.lock())[f"{rg.DOCS}/creatureState.md"]
+            self.assertIn("- Values are live: a write applies at the Gate's next turn", doc)
+            self.assertNotIn("Read-only", doc)
+            self.assertNotIn("reads not blocked", doc)
+            self.assertIn("unproven: writes refused (the faction's write is not traced yet)", doc)
         finally:
             t.close()
 
@@ -184,8 +211,40 @@ class InstanceKind(unittest.TestCase):
             self.assertIn('{{"texts", 5}, KILN_REGISTRY_TYPE_LIST', native)
             self.assertNotIn("texts[].text", native)  # a list element's leaf is no field of its own
             self.assertEqual(t.lock()["registries"]["localTexts"]["fields"]["languages"]["element"], "text")
-            self.assertIn("| `languages` | list of text |", out[f"{rg.DOCS}/localTexts.md"])
-            self.assertIn('global::Kiln.GateField<string> Texts', out[f"{rg.GATE_CS_DIR}/LocalTexts.gen.cs"])
+            page = out[f"{rg.DOCS}/localTexts.md"]
+            self.assertIn("| `languages` | list of text |", page)
+            cs = out[f"{rg.GATE_CS_DIR}/LocalTexts.gen.cs"]
+            self.assertIn('global::Kiln.GateField<string> Texts', cs)
+            # every field read-only: the page promises no write or hold, the statics no write
+            self.assertNotIn("Values are live", page)
+            self.assertNotIn("a write applies", page)
+            self.assertIn("- Read-only: mods read these values; the Gate refuses a write or a hold of any of them. A read can still fail: "
+                          "on the wrong side or thread, or for a key with no value. Kiln.Gate: `LocalTexts.<Field>`; "
+                          "refs: `localTexts[<key>].<field>`.", page)
+            self.assertIn("| `pages` | int 1..9 | - | - | session | read-only; unproven: reads not blocked, writes and holds refused "
+                          "with gate:unproven unless an ordinary check refuses them first (no lab proof of this field on this game "
+                          "build yet) |", page)
+            self.assertNotIn("writes refused (", page)
+            self.assertIn("(read-only; read as JSON)</summary>\n    public static readonly global::Kiln.GateField<string> Languages", cs)
+            self.assertIn("(read-only; read as JSON)</summary>\n    public static readonly global::Kiln.GateField<string> Texts", cs)
+            self.assertNotIn("written", cs)
+        finally:
+            t.close()
+
+        # proven read-only fields have no state note; the page's actions are requests of their own
+        proven = copy.deepcopy(texts)
+        for f in proven["fields"].values():
+            f["state"] = "proven"
+        proven["actions"] = {"refresh": {"doc": "Reads the table again."}}
+        t = self.tree(proven)
+        try:
+            rg.update_lock(t.root)
+            page = rg.render(rg.load(t.root), t.lock())[f"{rg.DOCS}/localTexts.md"]
+            self.assertIn("| `pages` | int 1..9 | - | - | session | read-only |", page)
+            self.assertIn("- Read-only: mods read these values; the Gate refuses a write or a hold of any of them; the actions below are "
+                          "requests of their own. A read can still fail:", page)
+            self.assertNotIn("unproven: reads", page)
+            self.assertIn("| `refresh` | - | Reads the table again. Unproven: refused", page)
         finally:
             t.close()
 

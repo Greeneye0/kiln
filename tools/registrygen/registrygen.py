@@ -3093,6 +3093,11 @@ def check_gate_cs_names(reg):
     return errs
 
 
+def gate_json_note(r):
+    """How a GateField<string>'s value travels (instance and asset statics): a read-only field is only ever read."""
+    return "read as JSON" if r.read_only else "read and written as JSON"
+
+
 def render_gate_cs(reg):
     xid = reg.doc.get("experimentalId")
     exp = f'[global::System.Diagnostics.CodeAnalysis.Experimental("{xid}")]\n' if reg.doc.get("stability") == "experimental" and xid else ""
@@ -3124,7 +3129,7 @@ def render_gate_cs(reg):
             if r.spec.get("holdLimit") == "step":
                 bits.append("the game acts on it inside one step: a hold restores it after the step")
             if cs == "string":
-                bits.append("read and written as JSON")
+                bits.append(gate_json_note(r))
             tail = f" ({'; '.join(bits)})" if bits else ""
             lines.extend(summary((r.spec.get("doc") or r.path) + tail, pad))
             lines.append(f"{pad}public static readonly global::Kiln.GateField<{cs}> {pascal(key)} = new({json.dumps(reg.name)}, {json.dumps(r.path)});")
@@ -3137,15 +3142,24 @@ def render_gate_cs(reg):
 
 def render_gate_doc(reg, lock):
     q = "\x60"
+    fields = gate_fields(reg)
+    acts = reg.doc.get("actions") or {}
+    refs = "Kiln.Gate: " + q + f"{reg.type_name}.<Field>" + q + "; refs: " + q + f"{reg.name}[<key>].<field>" + q + "."
+    if any(not r.read_only for r in fields):
+        values = ("- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its "
+                  "cadence until released. " + refs)
+    else:  # nothing here takes a write or a hold (gate_core.cpp refuses both); a read keeps its own refusals
+        values = ("- Read-only: mods read these values; the Gate refuses a write or a hold of any of them"
+                  + ("; the actions below are requests of their own" if acts else "")
+                  + ". A read can still fail: on the wrong side or thread, or for a key with no value. " + refs)
     lines = [f"# {reg.name} (instance registry)", "",
              f"Generated from schema/registry/{reg.src} by tools/registrygen/registrygen.py: edit the schema, never this page.", "",
              reg.doc.get("doc", ""), "",
              f"- Key: {q}{reg.doc['key']}{q} (one value per {reg.doc['key']}); side: {reg.doc.get('side', 'server')}; version {reg.version}"
              + (f", experimental ({reg.doc.get('experimentalId')})" if reg.doc.get("stability") == "experimental" else ""),
-             "- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence "
-             "until released. Kiln.Gate: " + q + f"{reg.type_name}.<Field>" + q + "; refs: " + q + f"{reg.name}[<key>].<field>" + q + ".", "",
+             values, "",
              "| Field | Type | Holds | Cadence | Saved | Notes |", "|---|---|---|---|---|---|"]
-    for r in gate_fields(reg):
+    for r in fields:
         notes = []
         if r.read_only:
             notes.append("read-only")
@@ -3154,12 +3168,15 @@ def render_gate_doc(reg, lock):
         if r.spec.get("replicates"):
             notes.append(f"replicated by {r.spec['replicates']}")
         if r.spec.get("state", "unproven") == "unproven":
-            notes.append("unproven: writes refused (" + (r.spec.get("reason") or "no lab proof of this field on this game build yet") + ")")
+            why = r.spec.get("reason") or "no lab proof of this field on this game build yet"
+            # the state blocks no read; gate_core.cpp names it (gate:unproven) before read-only on a write or hold, after the
+            # ordinary checks of the request (its ref and key, the binder)
+            notes.append(f"unproven: reads not blocked, writes and holds refused with gate:unproven unless an ordinary check refuses "
+                         f"them first ({why})" if r.read_only else f"unproven: writes refused ({why})")
         if r.spec.get("doc"):
             notes.append(r.spec["doc"])
         lines.append(f"| {q}{r.path}{q} | {type_text(r)} | {', '.join(r.spec.get('holds', [])) or '-'} | {r.spec.get('cadence', '-')} | "
                      f"{r.spec.get('save', 'world')} | {'; '.join(notes)} |")
-    acts = reg.doc.get("actions") or {}
     if acts:
         lines += ["", "| Action | Arguments | What it does |", "|---|---|---|"]
         for a, spec in acts.items():
@@ -3243,7 +3260,7 @@ def render_gate_assets_cs(reg):
         cs = "long" if r.kind == "int" else GATE_CS_TYPE.get(r.kind, "string")  # an asset's whole numbers are 64-bit (loaded scalars)
         bits = ["read-only" if r.read_only else "a layer of the writing mod"]
         if cs == "string":
-            bits.append("read and written as JSON")
+            bits.append(gate_json_note(r))
         lines.extend(summary((r.spec.get("doc") or r.path) + f" ({'; '.join(bits)})", "    "))
         lines.append(f"    public static readonly global::Kiln.GateField<{cs}> {pascal(r.path)} = new({json.dumps(reg.name)}, {json.dumps(r.path)}, global::Kiln.GateSpace.Asset);")
     lines.append("}")
