@@ -26,6 +26,9 @@
 //        surface ABI, verifies each and links it alone into Kiln's surface module as the cook would (spirv-val on the result when it is
 //        installed). A transparent material's "shader" names one: "surfaces/build/NAME.spv". 0 = all built and fine.
 //   kiln-vfxcook surface check FILE.spv ...  the cook's verify-and-link on built surface hooks (JSON). 0 = all fine.
+//   kiln-vfxcook surface graft GRID_FS.spv SURFACE.spv --out OUT.spv
+//        The game's Grid fragment shader with a cooked surface module (cooked/surface.spv) grafted in, as kiln.ui hands it to the driver;
+//        spirv-val on the result when it is installed (JSON: verdict grafted, not_grid or refused, and why). 0 = grafted and valid.
 //   kiln-vfxcook material-roundtrip FILE
 //        FILE holds {u32 size, bytes} records of RenderMaterialResources: reads and rewrites each with the builder's own code. JSON; 0 = all byte-identical.
 #include <algorithm>
@@ -589,6 +592,85 @@ bool validate(const Bytes& linked, const fs::path& tmp, ojson& o) {
     return good;
 }
 
+// shader check / surface check: each FILE.spv read as a mod's module and checked as the cook checks it. One JSON object per file.
+int check_files(const Args& a, ojson (*check)(const Bytes&, Bytes*)) {
+    ojson all = ojson::array();
+    bool ok = a.rest.size() > 1;
+    for (size_t i = 1; i < a.rest.size(); ++i) {
+        Bytes code;
+        std::string why;
+        const bool read = read_mod_module(a.rest[i], &code, &why);
+        ojson o = check(code, nullptr);
+        if (!read) { o["ok"] = false; o["problem"] = why; }
+        o["file"] = a.rest[i];
+        ok = ok && o["ok"].get<bool>();
+        all.push_back(std::move(o));
+    }
+    std::cout << all.dump(1) << "\n";
+    return ok ? 0 : 1;
+}
+
+// shader build / surface build: every <folder>/*.hlsl of the mod compiled against Kiln's kit with glslangValidator into
+// <folder>/build/<name>.spv, stamped, checked and linked as the cook does, and the linked module through spirv-val (kept as
+// <name>.linked.spv with keep_linked). One JSON object per source.
+int build_sources(const Args& a, const char* folder, const fs::path& kit, bool (*stamp)(Bytes*, std::string*),
+                  ojson (*check)(const Bytes&, Bytes*), bool keep_linked) {
+    const fs::path mod = a.mods[0], src = mod / folder, outdir = src / "build";
+    std::vector<fs::path> sources;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(src, ec))
+        if (e.path().extension() == ".hlsl") sources.push_back(e.path());
+    std::sort(sources.begin(), sources.end());
+    if (sources.empty()) {
+        std::fprintf(stderr, "%s: no %s/*.hlsl\n", u8(mod).c_str(), folder);
+        return 1;
+    }
+    write_kit(kit);
+    const std::string glslang = a.glslang.empty() ? "glslangValidator" : a.glslang;
+    ojson all = ojson::array();
+    bool ok = true;
+    fs::create_directories(outdir, ec);
+    for (const fs::path& s : sources) {
+        const fs::path spv = outdir / (s.stem().string() + ".spv");
+        // -Od keeps the hook functions apart (HLSL legalisation would inline them into the stub entry); the driver optimises the linked module.
+        const std::string cmd = quote(glslang) + " -V -D -Od -e cs_main -S comp --target-env vulkan1.2 -I" + quote(u8(kit)) + " -I" + quote(u8(src)) + " " +
+                                quote(u8(s)) + " -o " + quote(u8(spv));
+        ojson o = ojson::object();
+        o["source"] = u8(s);
+        o["file"] = u8(spv);
+        auto fail = [&](const std::string& why) {
+            o["ok"] = false;
+            o["problem"] = why;
+            ok = false;
+            all.push_back(std::move(o));
+        };
+        if (std::system((cmd + kNull).c_str()) != 0) {
+            std::system((cmd + " 1>&2").c_str());  // again, with its messages shown
+            fail("the compiler failed (" + glslang + "; install the Vulkan SDK or glslang, or pass --glslang): see its messages above");
+            continue;
+        }
+        Bytes code;
+        std::string why;
+        if (!read_mod_module(u8(spv), &code, &why)) { fail(why); continue; }
+        if (!stamp(&code, &why)) { fail(why); continue; }
+        spit(spv, code.data(), code.size());
+        Bytes linked;
+        ojson c = check(code, &linked);
+        for (auto it = c.begin(); it != c.end(); ++it) o[it.key()] = it.value();
+        if (o["ok"].get<bool>()) {
+            if (keep_linked) spit(outdir / (s.stem().string() + ".linked.spv"), linked.data(), linked.size());
+            if (!validate(linked, outdir / (s.stem().string() + ".linked.tmp"), o)) {
+                o["ok"] = false;
+                o["problem"] = "the linked module fails spirv-val: send the source to Kiln, this is Kiln's bug or a construct the linker should refuse";
+            }
+        }
+        ok = ok && o["ok"].get<bool>();
+        all.push_back(std::move(o));
+    }
+    std::cout << all.dump(1) << "\n";
+    return ok ? 0 : 1;
+}
+
 int cmd_shader(const Args& a) {
     const std::string sub = a.rest.empty() ? "" : a.rest[0];
     if (sub == "kit") {
@@ -613,22 +695,7 @@ int cmd_shader(const Args& a) {
         std::cout << o.dump(1) << "\n";
         return o["ok"].get<bool>() ? 0 : 1;
     }
-    if (sub == "check") {
-        ojson all = ojson::array();
-        bool ok = a.rest.size() > 1;
-        for (size_t i = 1; i < a.rest.size(); ++i) {
-            Bytes code;
-            std::string why;
-            const bool read = read_mod_module(a.rest[i], &code, &why);
-            ojson o = check_one(code);
-            if (!read) { o["ok"] = false; o["problem"] = why; }
-            o["file"] = a.rest[i];
-            ok = ok && o["ok"].get<bool>();
-            all.push_back(std::move(o));
-        }
-        std::cout << all.dump(1) << "\n";
-        return ok ? 0 : 1;
-    }
+    if (sub == "check") return check_files(a, &check_one);
     if (sub != "build" || a.mods.size() != 1) {
         std::fprintf(stderr, "usage: kiln-vfxcook shader build --mod DIR [--glslang PATH] [--linked] | shader check FILE.spv ... | shader kit --out DIR\n");
         return 2;
@@ -637,66 +704,10 @@ int cmd_shader(const Args& a) {
         std::fprintf(stderr, "shader build: hook modules are built with glslangValidator (glslc always inlines HLSL): pass --glslang PATH\n");
         return 2;
     }
-    const fs::path mod = a.mods[0], src = mod / "shaders", outdir = src / "build";
-    std::vector<fs::path> sources;
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator(src, ec))
-        if (e.path().extension() == ".hlsl") sources.push_back(e.path());
-    std::sort(sources.begin(), sources.end());
-    if (sources.empty()) {
-        std::fprintf(stderr, "%s: no shaders/*.hlsl\n", u8(mod).c_str());
-        return 1;
-    }
     const fs::path kit = fs::temp_directory_path() / ("kiln-vfx-hook-kit-" + std::to_string(KILN_HOOKS_ABI));
-    write_kit(kit);
-    const std::string glslang = a.glslang.empty() ? "glslangValidator" : a.glslang;
-    ojson all = ojson::array();
-    bool ok = true;
-    fs::create_directories(outdir, ec);
-    for (const fs::path& s : sources) {
-        const fs::path spv = outdir / (s.stem().string() + ".spv");
-        // -Od keeps the hook functions apart (HLSL legalisation would inline them into the stub entry); the driver optimises the linked module.
-        const std::string cmd = quote(glslang) + " -V -D -Od -e cs_main -S comp --target-env vulkan1.2 -I" + quote(u8(kit)) + " -I" + quote(u8(src)) + " " +
-                                quote(u8(s)) + " -o " + quote(u8(spv)) + kNull;
-        ojson o = ojson::object();
-        o["source"] = u8(s);
-        o["file"] = u8(spv);
-        auto fail = [&](const std::string& why) {
-            o["ok"] = false;
-            o["problem"] = why;
-            ok = false;
-            all.push_back(std::move(o));
-        };
-        if (std::system(cmd.c_str()) != 0) {
-            // run it again with its messages shown
-            std::system((quote(glslang) + " -V -D -Od -e cs_main -S comp --target-env vulkan1.2 -I" + quote(u8(kit)) + " -I" + quote(u8(src)) + " " + quote(u8(s)) +
-                         " -o " + quote(u8(spv)) + " 1>&2").c_str());
-            fail("the compiler failed (" + glslang + "; install the Vulkan SDK or glslang, or pass --glslang): see its messages above");
-            continue;
-        }
-        Bytes code;
-        std::string why;
-        if (!read_mod_module(u8(spv), &code, &why)) { fail(why); continue; }
-        if (!stamp_module(&code, &why)) { fail(why); continue; }
-        spit(spv, code.data(), code.size());
-        Bytes linked;
-        ojson c = check_one(code, &linked);
-        for (auto it = c.begin(); it != c.end(); ++it) o[it.key()] = it.value();
-        if (o["ok"].get<bool>()) {
-            if (a.linked) spit(outdir / (s.stem().string() + ".linked.spv"), linked.data(), linked.size());
-            if (!validate(linked, outdir / (s.stem().string() + ".linked.tmp"), o)) {
-                o["ok"] = false;
-                o["problem"] = "the linked module fails spirv-val: send the source to Kiln, this is Kiln's bug or a construct the linker should refuse";
-            }
-        }
-        ok = ok && o["ok"].get<bool>();
-        all.push_back(std::move(o));
-    }
-    std::cout << all.dump(1) << "\n";
-    return ok ? 0 : 1;
+    return build_sources(a, "shaders", kit, &stamp_module, &check_one, a.linked);
 }
 
-// One surface hook: the cook's verify, and the module it links into alone (JSON).
 ojson check_surface_one(const Bytes& code, Bytes* linked_out = nullptr) {
     HookLinkInfo info;
     Bytes linked;
@@ -719,78 +730,50 @@ ojson check_surface_one(const Bytes& code, Bytes* linked_out = nullptr) {
 
 int cmd_surface(const Args& a) {
     const std::string sub = a.rest.empty() ? "" : a.rest[0];
-    if (sub == "check") {
-        ojson all = ojson::array();
-        bool ok = a.rest.size() > 1;
-        for (size_t i = 1; i < a.rest.size(); ++i) {
-            Bytes code;
-            std::string why;
-            const bool read = read_mod_module(a.rest[i], &code, &why);
-            ojson o = check_surface_one(code);
-            if (!read) { o["ok"] = false; o["problem"] = why; }
-            o["file"] = a.rest[i];
-            ok = ok && o["ok"].get<bool>();
-            all.push_back(std::move(o));
+    if (sub == "check") return check_files(a, &check_surface_one);
+    if (sub == "graft") {
+        // The game's Grid fragment shader with this start's surface module grafted in, as kiln.ui hands it to the driver (kiln.internal.vfx.surface):
+        // for the harnesses (test_surface.py, grid_gpu.py). surface graft FS.spv SURFACE.spv --out OUT.spv
+        if (a.rest.size() != 3 || a.out.empty()) {
+            std::fprintf(stderr, "usage: kiln-vfxcook surface graft GRID_FS.spv SURFACE.spv --out OUT.spv\n");
+            return 2;
         }
-        std::cout << all.dump(1) << "\n";
+        const std::string fs_text = slurp(a.rest[1]), surface = slurp(a.rest[2]);
+        ojson o = ojson::object();
+        o["fs"] = a.rest[1];
+        o["surface"] = a.rest[2];
+        if (fs_text.size() % 4) {
+            o["verdict"] = "not_grid";
+            o["why"] = "not whole SPIR-V words";
+            std::cout << o.dump(1) << "\n";
+            return 1;
+        }
+        std::vector<uint32_t> fs_words(fs_text.size() / 4), grafted;
+        std::memcpy(fs_words.data(), fs_text.data(), fs_text.size());
+        const GridGraftInfo g = graft_grid_surface(fs_words.data(), fs_words.size(), reinterpret_cast<const uint8_t*>(surface.data()), surface.size(), &grafted);
+        o["verdict"] = g.verdict == GridGraft::grafted ? "grafted" : g.verdict == GridGraft::not_grid ? "not_grid" : "refused";
+        o["why"] = g.why;
+        o["functions"] = g.functions;
+        o["privates"] = g.privates;
+        o["bound"] = g.bound;
+        bool ok = g.verdict == GridGraft::grafted;
+        if (ok) {
+            spit(a.out, grafted.data(), grafted.size() * 4);
+            o["file"] = a.out;
+            o["bytes"] = grafted.size() * 4;
+            Bytes bytes(grafted.size() * 4);
+            std::memcpy(bytes.data(), grafted.data(), bytes.size());
+            ok = validate(bytes, fs::path(a.out).replace_extension(".val.tmp"), o);
+        }
+        std::cout << o.dump(1) << "\n";
         return ok ? 0 : 1;
     }
     if (sub != "build" || a.mods.size() != 1) {
-        std::fprintf(stderr, "usage: kiln-vfxcook surface build --mod DIR [--glslang PATH] | surface check FILE.spv ...\n");
+        std::fprintf(stderr, "usage: kiln-vfxcook surface build --mod DIR [--glslang PATH] | surface check FILE.spv ... | surface graft GRID_FS.spv SURFACE.spv --out OUT.spv\n");
         return 2;
     }
-    const fs::path mod = a.mods[0], src = mod / "surfaces", outdir = src / "build";
-    std::vector<fs::path> sources;
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator(src, ec))
-        if (e.path().extension() == ".hlsl") sources.push_back(e.path());
-    std::sort(sources.begin(), sources.end());
-    if (sources.empty()) {
-        std::fprintf(stderr, "%s: no surfaces/*.hlsl\n", u8(mod).c_str());
-        return 1;
-    }
     const fs::path kit = fs::temp_directory_path() / ("kiln-vfx-surface-kit-" + std::to_string(KILN_SURFACE_ABI));
-    write_kit(kit);
-    const std::string glslang = a.glslang.empty() ? "glslangValidator" : a.glslang;
-    ojson all = ojson::array();
-    bool ok = true;
-    fs::create_directories(outdir, ec);
-    for (const fs::path& s : sources) {
-        const fs::path spv = outdir / (s.stem().string() + ".spv");
-        // -Od keeps kiln_surface_hook apart (HLSL legalisation would inline it into the stub entry); the driver optimises the linked module.
-        const std::string cmd = quote(glslang) + " -V -D -Od -e cs_main -S comp --target-env vulkan1.2 -I" + quote(u8(kit)) + " -I" + quote(u8(src)) + " " +
-                                quote(u8(s)) + " -o " + quote(u8(spv));
-        ojson o = ojson::object();
-        o["source"] = u8(s);
-        o["file"] = u8(spv);
-        auto fail = [&](const std::string& why) {
-            o["ok"] = false;
-            o["problem"] = why;
-            ok = false;
-            all.push_back(std::move(o));
-        };
-        if (std::system((cmd + kNull).c_str()) != 0) {
-            std::system((cmd + " 1>&2").c_str());  // again, with its messages shown
-            fail("the compiler failed (" + glslang + "; install the Vulkan SDK or glslang, or pass --glslang): see its messages above");
-            continue;
-        }
-        Bytes code;
-        std::string why;
-        if (!read_mod_module(u8(spv), &code, &why)) { fail(why); continue; }
-        if (!stamp_surface_module(&code, &why)) { fail(why); continue; }
-        spit(spv, code.data(), code.size());
-        Bytes linked;
-        ojson c = check_surface_one(code, &linked);
-        for (auto it = c.begin(); it != c.end(); ++it) o[it.key()] = it.value();
-        if (o["ok"].get<bool>() && !validate(linked, outdir / (s.stem().string() + ".linked.tmp"), o)) {
-            o["ok"] = false;
-            o["problem"] = "the linked module fails spirv-val: send the source to Kiln, this is Kiln's bug or a construct the linker should refuse";
-        }
-        ok = ok && o["ok"].get<bool>();
-        all.push_back(std::move(o));
-    }
-    std::cout << all.dump(1) << "\n";
-    return ok ? 0 : 1;
+    return build_sources(a, "surfaces", kit, &stamp_surface_module, &check_surface_one, false);
 }
 
 }  // namespace

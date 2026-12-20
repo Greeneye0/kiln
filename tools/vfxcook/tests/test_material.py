@@ -300,10 +300,6 @@ class Transparent(Base):
         for block, want, files in (
             ({"kind": "transparent", "shader": "g.png"}, "materials.x.shader: expected the path of a compiled .spv", None),
             ({"kind": "transparent", "shader": 3}, "materials.x.shader: expected the path of a compiled .spv", None),
-            ({"kind": "transparent", "shader": "no.spv"}, "materials.x.shader: no.spv: can't read it", None),
-            ({"kind": "transparent", "shader": "../up.spv"}, "materials.x.shader: ../up.spv: must be relative", None),
-            ({"kind": "transparent", "shader": "g.spv"}, "materials.x.shader: g.spv: not SPIR-V", {"g.spv": struct.pack(">5I", 0x07230203, 0x00010500, 0, 1, 0)}),
-            ({"kind": "transparent", "shader": "g.spv"}, "materials.x.shader: g.spv: not SPIR-V", {"g.spv": SPV[:16]}),
             ({"kind": "transparent", "shader": "g.spv", "albedo": "a.png"}, "materials.x.albedo: a transparent material draws with its own shader", {"g.spv": SPV}),
             ({"kind": "transparent", "shader": "g.spv", "roughness": 0.5}, "materials.x.roughness: a transparent material draws with its own shader", {"g.spv": SPV}),
             ({"kind": "transparent", "shader": "g.spv", "replaces": "c0ffee00-0000-0000-0000-000000000000"}, "materials.x.replaces: a transparent material can't replace",
@@ -319,6 +315,26 @@ class Transparent(Base):
                 c = cook(MatMod(folder, "m", {"x": block}, files=files), tmp=folder, ok=(1,))
                 self.assertTrue(any(want in e for e in c.report["errors"]), c.report["errors"])
                 self.assertEqual(c.report["materials"], [])
+
+    def test_a_shader_file_it_cant_use_draws_the_tinted_grid_and_warns(self):
+        # The owner's choice (2026-12-20): a missing, unreadable, outside or non-SPIR-V shader file is no refusal. The material is served with the
+        # game's grid in its tint, and the warning says why; a path outside the mod's folder is never read.
+        runs = 0
+        for shader, want, files in (
+            ("no.spv", "materials.x.shader: no.spv: can't read it", None),
+            ("../up.spv", "materials.x.shader: ../up.spv: must be relative, inside the mod's folder (not read)", None),
+            ("g.spv", "materials.x.shader: g.spv: not SPIR-V", {"g.spv": struct.pack(">5I", 0x07230203, 0x00010500, 0, 1, 0)}),
+            ("g.spv", "materials.x.shader: g.spv: not SPIR-V", {"g.spv": SPV[:16]}),
+        ):
+            runs += 1
+            with self.subTest(want=want):
+                folder = self.tmp / f"fall{runs}"
+                c = cook(MatMod(folder, "m", {"x": {"kind": "transparent", "tint": "#336699", "shader": shader}}, files=files), tmp=folder)
+                self.assertEqual(c.report["errors"], [])
+                self.assertTrue(any(want in w and "draws the game's grid in its tint instead" in w for w in c.report["warnings"]), c.report["warnings"])
+                m = blocks_in(c)["x"]
+                self.assertEqual((m["effect"], m["hook"]), ("Grid", False))
+                self.assertNotIn("surfaceModule", c.report)
 
     def test_a_particle_cant_take_a_transparent_material(self):
         c = cook(MatMod(self.tmp, "m", {"glass": {"kind": "transparent", "shader": "g.spv"}}, vfx={"fx": {"particles": [{"burst": 1, "material": "glass"}]}},

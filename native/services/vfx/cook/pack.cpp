@@ -592,11 +592,11 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             MaterialBuilt m;
             std::string field, why, note;
             if (is_surface(b.def)) {
-                // A transparent surface: effect Grid, numbers only, no textures, nothing carried or recorded. Its hook file has to be there now: a material
-                // whose shader is missing or isn't SPIR-V is refused and says why (its models then draw nothing, as for any material that isn't registered),
-                // never served as something else. A hook that fails its checks (or mods' shaders turned off) leaves the material with the stock pattern in
-                // its tint, with a warning, as a particle falls back to Kiln's sprite. Whether the linked hooks run is kiln.ui's to qualify when the game
-                // creates the pass; until then the pass draws the stock pattern.
+                // A transparent surface: effect Grid, numbers only, no textures, nothing carried or recorded. A shader that is off (mods' shaders turned
+                // off), missing, unreadable, outside the mod's folder, not SPIR-V or failing its checks leaves the material with the stock pattern in its
+                // tint, with a warning, as a particle falls back to Kiln's sprite (the owner's choice, 2026-12-20: "use the tinted grid and warn"). A path
+                // outside the mod's folder is never read. Whether the linked hooks run is kiln.ui's to find out when the game creates the pass (the row
+                // vfx.surface_transparent); until then, and wherever it can't, the pass draws the stock pattern.
                 say("material", b.def.name);
                 const std::string at = b.def.where + ".shader: " + b.def.shader + ": ";
                 Bytes code;
@@ -604,24 +604,18 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     diag.errors.push_back(b.def.where + ": transparent materials are off this start (" + opt.skip_surfaces + ")");
                     continue;
                 }
-                if (!safe_rel(b.def.shader)) {
-                    diag.errors.push_back(at + "must be relative, inside the mod's folder");
-                    continue;
-                }
-                if (!read(mod.dir + "/" + b.def.shader, &code, &why)) {
-                    diag.errors.push_back(at + "can't read it (" + why + ")");
-                    continue;
-                }
-                uint32_t magic = 0;
-                if (code.size() >= 4) std::memcpy(&magic, code.data(), 4);
-                if (code.size() < 20 || code.size() % 4 || magic != 0x07230203u) {
-                    diag.errors.push_back(at + "not SPIR-V (a compiled surface hook)");
-                    continue;
-                }
                 std::string hook_why;
                 HookLinkInfo hook_info;
+                const auto spirv = [](const Bytes& c) {
+                    uint32_t magic = 0;
+                    if (c.size() >= 4) std::memcpy(&magic, c.data(), 4);
+                    return c.size() >= 20 && c.size() % 4 == 0 && magic == 0x07230203u;
+                };
                 if (opt.skip_shaders) hook_why = "mods' own shaders are off (kiln/config/vfx.json \"shaders\": false)";
                 else if (opt.skip_shader_mods.count(mod.id)) hook_why = "this mod's shaders are off (kiln/config/vfx.json \"skipShaderMods\")";
+                else if (!safe_rel(b.def.shader)) hook_why = "must be relative, inside the mod's folder (not read)";
+                else if (!read(mod.dir + "/" + b.def.shader, &code, &why)) hook_why = "can't read it (" + why + ")";
+                else if (!spirv(code)) hook_why = "not SPIR-V (a compiled surface hook)";
                 else hook_why = check_surface_hook(code.data(), code.size(), &hook_info);
                 if (!hook_why.empty()) {
                     diag.warnings.push_back(at + hook_why + ": the material draws the game's grid in its tint instead");
@@ -824,7 +818,11 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             out.surface_module.clear();
             out.surface = SurfaceLinkInfo{};
         } else {
-            for (size_t i : surface_case_of) out.materials[i].hook = true;
+            for (size_t k = 0; k < surface_case_of.size(); ++k) {
+                BuiltMaterialBlock& m = out.materials[surface_case_of[k]];
+                m.hook = true;
+                m.hook_hash = content_hash(surface_cases[k].hook.data(), surface_cases[k].hook.size());
+            }
         }
     }
     out.used_vfx = budget.used_vfx();

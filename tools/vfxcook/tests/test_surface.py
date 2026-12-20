@@ -10,8 +10,11 @@ Needs glslangValidator (skipped without it); spirv-val checks the linked modules
 required). What it shows: a hook module holds one stamped function and no resource; the cook links every material's hook once per distinct
 module into one switch over the start's tags; kiln_surface_dispatch draws only for the exact record the cook wrote (a changed word, the stock
 record or an unknown tag misses); each case gets its own tint and constants; and hostile hooks (endless loops, wild indices, NaN, huge
-values) end and give a blendable colour. What it can't show: the game's Grid shader calling the dispatch (kiln.ui's patch is not built), a
-GPU running it, or anything drawn in the game.
+values) end and give a blendable colour. With KILN_GAME (a game folder, read only) the graft kiln.ui asks kiln.vfx for
+(kiln.internal.vfx.surface, cook/spvlink.cpp graft_grid_surface) runs on the game's own Grid fragment shader: it keeps every one of the game's
+instructions, the colour's two uses (the alpha test and the store) take the dispatch's choice, and the result passes spirv-val; another
+fragment shader is "not_grid", and shapes the graft doesn't know (a second store, an older SPIR-V) are refused, so kiln.ui leaves them as
+they are. What it can't show: a GPU running the grafted shader (grid_gpu.py does), the driver of a player, or anything drawn in the game.
 """
 import json
 import math
@@ -100,6 +103,49 @@ def without_stamp(code, replace=None):
 
 def floats(words):
     return [u2f(x) for x in words]
+
+
+GRID_PIPELINE = "GridRfx_Transparent_GpuCulling2_Instanced"
+_GAME_FS = []
+
+
+def game_fragment_shaders():
+    """(the Grid pass's fragment shader, another pipeline's) from the game folder in KILN_GAME, read only; None without it."""
+    if not os.environ.get("KILN_GAME"):
+        return None
+    if not _GAME_FS:
+        import gpu  # native/services/vfx/shaders/test: reads renderer.gpc through tools/kfc
+        g = gpu.GpcLayouts()
+        r = g.gpc["renderer/renderer.gpc"]
+        grid = next(x for x in r["rasterPipelines"] if x["name"] == GRID_PIPELINE)
+        other = next(x for x in r["rasterPipelines"]
+                     if x["name"] != GRID_PIPELINE and (x.get("fsShaderCode") or {}).get("variants")
+                     and g.module("renderer/renderer.gpc", x["fsShaderCode"]) != g.module("renderer/renderer.gpc", grid["fsShaderCode"]))
+        _GAME_FS.extend([g.module("renderer/renderer.gpc", grid["fsShaderCode"]), g.module("renderer/renderer.gpc", other["fsShaderCode"])])
+    return tuple(_GAME_FS)
+
+
+def instructions(code):
+    """[(opcode, operand words...)] of a SPIR-V module, after its header."""
+    w = struct.unpack(f"<{len(code) // 4}I", code)
+    out, i = [], 5
+    while i < len(w):
+        wc = w[i] >> 16
+        out.append((w[i] & 0xFFFF, *w[i + 1:i + wc]))
+        i += wc
+    return out
+
+
+def graft(fs, surface):
+    """kiln-vfxcook surface graft: (its report, the grafted bytes or None)."""
+    with tempfile.TemporaryDirectory() as d:
+        a, b, out = Path(d) / "fs.spv", Path(d) / "surface.spv", Path(d) / "grafted.spv"
+        a.write_bytes(fs)
+        b.write_bytes(surface)
+        p = run("surface", "graft", a, b, "--out", out, ok=(0, 1))
+        r = json.loads(p.stdout)
+        r["rc"] = p.returncode
+        return r, (out.read_bytes() if out.exists() and p.returncode == 0 else None)
 
 
 class Probe:
@@ -283,6 +329,66 @@ class Cooked(unittest.TestCase):
             self.assertEqual(col[3], 1.0, name)
         for name in ("h1", "h2", "h3", "h4", "h5"):
             self.assertTrue(all(math.isfinite(x) for x in self.probe(self.record("d", name))[1]))
+
+    # ---- the graft into the game's Grid shader (what kiln.ui hands the driver)
+
+    def test_the_surface_module_is_not_a_grid_shader(self):
+        r, out = graft(self.code, self.code)
+        self.assertEqual((r["verdict"], r["rc"], out), ("not_grid", 1, None), r)
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_the_games_grid_shader_takes_the_hooks_and_keeps_its_own_code(self):
+        fs, _ = game_fragment_shaders()
+        r, out = graft(fs, self.code)
+        self.assertEqual((r["verdict"], r["rc"]), ("grafted", 0), r)
+        self.assertGreater(r["functions"], 1)
+        if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
+            self.assertIn("spirv-val passed", json.dumps(r), r)
+        game, got = instructions(fs), instructions(out)
+        out_var = next(i[2] for i in game if i[0] == 59 and i[3] == 3)  # OpVariable ... Output
+        store = next(i for i in game if i[0] == 62 and i[1] == out_var)
+        colour = store[2]
+        selects = [i for i in got if i[0] == 169 and i[5] == colour]  # OpSelect %v4 %hit %hook %colour
+        self.assertEqual(len(selects), 1, "one select between the hook's colour and the game's")
+        chosen = selects[0][2]
+        self.assertIn((62, out_var, chosen), got, "the store writes the chosen colour")
+        kept = set(got)
+        for i in game:
+            if i[0] == 15:  # the entry point: its interface may grow (SPIR-V 1.4+ lists every global used)
+                ep = next(x for x in got if x[0] == 15 and x[2] == i[2])
+                self.assertTrue(set(i[3:]) <= set(ep[3:]), "the entry point keeps its name and interface")
+                continue
+            # every use of the colour now reads the chosen one (the colour's own definition stays as it was)
+            moved = tuple(chosen if (k > 0 and x == colour) else x for k, x in enumerate(i))
+            self.assertTrue(i in kept or moved in kept, f"the game's instruction {i} is gone")
+        kills = lambda m: sum(1 for i in m if i[0] in (252, 4416))  # noqa: E731  OpKill, OpTerminateInvocation
+        self.assertEqual((kills(got) > 0, kills(got)), (True, kills(game)), "the alpha test still discards")
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_another_fragment_shader_is_not_grid(self):
+        _, other = game_fragment_shaders()
+        r, out = graft(other, self.code)
+        self.assertEqual((r["verdict"], r["rc"], out), ("not_grid", 1, None), r)
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_a_grid_shader_of_another_shape_is_refused(self):
+        fs, _ = game_fragment_shaders()
+        w = list(struct.unpack(f"<{len(fs) // 4}I", fs))
+        out_var = next(i[2] for i in instructions(fs) if i[0] == 59 and i[3] == 3)
+        # a second store of the colour, right after the first
+        i = 5
+        while not (w[i] & 0xFFFF == 62 and w[i] >> 16 == 3 and w[i + 1] == out_var):
+            i += w[i] >> 16
+        twice = w[:i + 3] + w[i:i + 3] + w[i + 3:]
+        r, out = graft(struct.pack(f"<{len(twice)}I", *twice), self.code)
+        self.assertEqual((r["verdict"], out), ("refused", None), r)
+        self.assertIn("2 stores of the colour", r["why"])
+        # an older SPIR-V (1.0) than Kiln's module: the module's code can't go into it
+        self.assertGreater(struct.unpack_from("<I", self.code, 4)[0], 0x00010000)
+        older = [w[0], 0x00010000, *w[2:]]
+        r, out = graft(struct.pack(f"<{len(older)}I", *older), self.code)
+        self.assertEqual((r["verdict"], out), ("refused", None), r)
+        self.assertIn("newer SPIR-V", r["why"])
 
 
 @unittest.skipUnless(HAVE_GLSLANG, "needs glslangValidator")

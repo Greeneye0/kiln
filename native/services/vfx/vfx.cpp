@@ -10,12 +10,14 @@
 #include <cstddef>
 #include <cstring>
 #include <string>
+#include <string_view>
 
 #include "boot.h"
 #include "game.h"
 #include "kiln_boot_collector.hpp"
 #include "nlohmann/json.hpp"
 #include "services/kiln_caps.h"
+#include "surface.h"
 
 namespace kvx {
 
@@ -211,7 +213,7 @@ uint64_t now_ms() { return GetTickCount64(); }
 // say wrong-side instead of service-missing. Keep "services" in step with the register_service calls below
 // (native/core/tests/test-caps.sh checks it).
 extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
-    return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_VFX_SERVICE "\"]}";
+    return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_VFX_SERVICE "\",\"kiln.internal.vfx.surface\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -253,6 +255,15 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc == KILN_OK) {
         core_set_build_hooks(&build_on_update, &build_refuses, &build_one_shot_ns);
         budget_start(api, owner);  // the rows of the appended members, with the table (before the mods load)
+        // kiln.internal.vfx.surface (kiln_vfx_surface_internal.h): this start's transparent materials' hooks for kiln.ui, and the row
+        // vfx.surface_transparent. The name is spelled out for the manifest check (native/core/tests/service_manifests_test.py reads only
+        // core/abi's macros); the static_assert keeps it the header's.
+        static_assert(std::string_view{"kiln.internal.vfx.surface"} == KILN_VFX_SURFACE_INTERNAL_SERVICE);
+        kvx::surface::start(api, owner);
+        if (api->register_service(owner, KilnStr{"kiln.internal.vfx.surface", sizeof("kiln.internal.vfx.surface") - 1}, kvx::surface::table()) != KILN_OK) {
+            KV_W("vfx: registering kiln.internal.vfx.surface failed: transparent materials draw the game's grid in their tints");
+            kvx::surface::unpublished();
+        }
         info->on_ready = &on_ready;
         // Keep client file builds at start until boot staging is implemented. Server/config-off
         // cases returned above; non-client lab routes preserve their previous choice.

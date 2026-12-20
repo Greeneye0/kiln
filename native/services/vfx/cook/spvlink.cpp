@@ -90,7 +90,18 @@ std::string printable(std::string s) {
 bool terminated(const uint32_t* w, size_t words) { return strnlen(reinterpret_cast<const char*>(w), words * 4) < words * 4; }
 
 bool is_terminator(uint32_t op) {
-    return op == OpBranch || op == OpBranchConditional || op == OpSwitch || op == OpReturn || op == OpReturnValue || op == OpUnreachable;
+    // OpKill (252) and OpTerminateInvocation (4416) end blocks of the game's fragment shaders (the graft reads them); a hook module has neither
+    return op == OpBranch || op == OpBranchConditional || op == OpSwitch || op == OpReturn || op == OpReturnValue || op == OpUnreachable || op == 252 ||
+           op == 4416;
+}
+
+// The module head's instructions other than OpEntryPoint: capabilities, extensions, imports, the memory model, execution modes and the
+// debug and annotation instructions. A module's copy (link, graft) keeps them as they are; the strict parse checks them by hand.
+bool is_head_op(uint32_t op) {
+    return op == OpCapability || op == OpExtension || op == OpExtInstImport || op == OpMemoryModel || op == OpExecutionMode || op == OpExecutionModeId ||
+           op == OpString || op == OpSource || op == OpSourceContinued || op == OpSourceExtension || op == OpName || op == OpMemberName ||
+           op == OpModuleProcessed || op == OpDecorate || op == OpMemberDecorate || op == OpDecorateId || op == OpDecorateString ||
+           op == OpMemberDecorateString || op == OpDecorationGroup || op == OpGroupDecorate || op == OpGroupMemberDecorate;
 }
 
 // What the operands of an instruction are. T: a type id, V: a value id, L: a label, F: a function, X: an ext inst set, S: a string, R: the
@@ -321,12 +332,7 @@ public:
             if (strict) {
                 std::string why;
                 // headers and debug/annotation instructions are checked below by hand
-                const bool special = op == OpCapability || op == OpExtension || op == OpExtInstImport || op == OpMemoryModel || op == OpEntryPoint ||
-                                     op == OpExecutionMode || op == OpExecutionModeId || op == OpSource || op == OpSourceContinued || op == OpSourceExtension ||
-                                     op == OpName || op == OpMemberName || op == OpString || op == OpModuleProcessed || op == OpDecorate ||
-                                     op == OpMemberDecorate || op == OpDecorateString || op == OpMemberDecorateString || op == OpDecorationGroup ||
-                                     op == OpGroupDecorate || op == OpGroupMemberDecorate || op == OpDecorateId || op == OpFunction ||
-                                     op == OpFunctionParameter || op == OpFunctionEnd;
+                const bool special = is_head_op(op) || op == OpEntryPoint || op == OpFunction || op == OpFunctionParameter || op == OpFunctionEnd;
                 if (!special) {
                     why = layout(w + i, wc, in_function, &in.kinds);
                     if (!why.empty()) return why;
@@ -1459,11 +1465,7 @@ public:
                 ep.insert(ep.end(), privates_.begin(), privates_.end());
                 ep[0] = static_cast<uint32_t>(ep.size()) << 16 | OpEntryPoint;
                 o.insert(o.end(), ep.begin(), ep.end());
-            } else if (op == OpCapability || op == OpExtension || op == OpExtInstImport || op == OpMemoryModel || op == OpExecutionMode ||
-                       op == OpExecutionModeId || op == OpString || op == OpSource || op == OpSourceContinued || op == OpSourceExtension ||
-                       op == OpName || op == OpMemberName || op == OpModuleProcessed || op == OpDecorate || op == OpMemberDecorate ||
-                       op == OpDecorateId || op == OpDecorateString || op == OpMemberDecorateString || op == OpDecorationGroup ||
-                       op == OpGroupDecorate || op == OpGroupMemberDecorate) {
+            } else if (is_head_op(op)) {
                 o.insert(o.end(), w_.w + i, w_.w + i + wc);
             } else {
                 head_end = i;
@@ -1896,6 +1898,66 @@ private:
     }
 };
 
+// A mod's hook module of either kind (a particle's, a transparent material's), held to what both are held to before their own linking:
+// its size, its Kiln stamp (one OpSourceExtension "<stamp><abi>" of this kind and this Kiln's ABI; another kind's stamp is refused with
+// that kind's reason), then a strict parse and the Verifier. The kinds differ only in this table.
+struct StampRefusal {
+    const char* stamp;
+    const char* why;
+};
+struct HookKind {
+    const char* module;  // the size refusal's noun
+    const char* name;    // the stamp's and the ABI's: "hook", "surface"
+    const char* stamp;   // the stamp's prefix
+    uint32_t abi;
+    const char* build;   // the kiln-vfxcook command that builds it
+    const StampRefusal* others;
+    size_t n_others;
+};
+constexpr StampRefusal kParticleOthers[] = {
+    {"kiln-vfx-abi-", "is a whole particle module from an older Kiln (kiln-vfx-abi stamp): rebuild it with this Kiln's kiln-vfxcook shader build, which builds "
+                      "hook modules"},
+    {"kiln-vfx-surface-", "is a transparent material's surface hook (kiln-vfx-surface stamp): a particle takes a hook module built with kiln-vfxcook shader build"},
+};
+constexpr const char* kNotSurface =
+    "is a particle hook module: a transparent material takes a surface hook, built with kiln-vfxcook surface build from kiln_surface_main.hlsl";
+constexpr StampRefusal kSurfaceOthers[] = {{"kiln-vfx-hooks-", kNotSurface}, {"kiln-vfx-abi-", kNotSurface}};
+constexpr HookKind kParticleHook{"a hook module", "hook", "kiln-vfx-hooks-", KILN_HOOKS_ABI, "kiln-vfxcook shader build", kParticleOthers, 2};
+constexpr HookKind kSurfaceHook{"a surface hook", "surface", "kiln-vfx-surface-", KILN_SURFACE_ABI, "kiln-vfxcook surface build", kSurfaceOthers, 2};
+
+// *words keeps the words *hook was parsed over; out->abi and out->instructions are set.
+std::string verify_hook(const uint8_t* data, size_t size, const HookKind& kind, Words* words, SpvModule* hook, HookLinkInfo* out) {
+    if (!data || size < 20 || size % 4) return "not whole SPIR-V words";
+    if (size > kMaxHookBytes) return std::string(kind.module) + " of " + std::to_string(size) + " bytes (at most " + std::to_string(kMaxHookBytes) + ")";
+    words->assign(size / 4, 0);
+    std::memcpy(words->data(), data, size);
+    const Words& hw = *words;
+    for (size_t i = 5; i < hw.size();) {
+        const uint32_t op = hw[i] & 0xffff, wc = hw[i] >> 16;
+        if (wc == 0 || i + wc > hw.size()) return "a broken instruction";
+        if (op == OpSourceExtension && wc >= 2) {
+            const std::string s = text_of(hw.data() + i + 1, wc - 1);
+            if (s.rfind(kind.stamp, 0) == 0) {
+                if (!out->abi.empty()) return std::string("has multiple Kiln ") + kind.name + " stamps";
+                out->abi = printable(s.substr(std::strlen(kind.stamp)));
+            } else {
+                for (size_t k = 0; k < kind.n_others; ++k)
+                    if (s.rfind(kind.others[k].stamp, 0) == 0) return kind.others[k].why;
+            }
+        }
+        i += wc;
+    }
+    if (out->abi.empty()) return std::string("has no Kiln ") + kind.name + " stamp: build it with " + kind.build;
+    if (out->abi != std::to_string(kind.abi))
+        return std::string("was built for ") + kind.name + " ABI " + out->abi + ", and this Kiln has " + kind.name + " ABI " + std::to_string(kind.abi) +
+               ": rebuild it with this Kiln's " + kind.build;
+    std::string why = hook->parse(words->data(), words->size(), true);
+    if (!why.empty()) return why;
+    for (const Function& f : hook->funcs) out->instructions += static_cast<uint32_t>(f.own);
+    Verifier v(*hook);
+    return v.run();
+}
+
 }  // namespace
 
 std::string hook_abi_marker() { return "kiln-vfx-hooks-" + std::to_string(KILN_HOOKS_ABI); }
@@ -1910,36 +1972,10 @@ std::string link_hook_module(const uint8_t* data, size_t size, Bytes* linked, Ho
     HookLinkInfo& out = info ? *info : local;
     out = HookLinkInfo{};
     if (linked) linked->clear();
-    if (!data || size < 20 || size % 4) return "not whole SPIR-V words";
-    if (size > kMaxHookBytes) return "a hook module of " + std::to_string(size) + " bytes (at most " + std::to_string(kMaxHookBytes) + ")";
-    Words hw(size / 4);
-    std::memcpy(hw.data(), data, size);
-    // the stamp
-    for (size_t i = 5; i < hw.size();) {
-        const uint32_t op = hw[i] & 0xffff, wc = hw[i] >> 16;
-        if (wc == 0 || i + wc > hw.size()) return "a broken instruction";
-        if (op == OpSourceExtension && wc >= 2) {
-            const std::string s = text_of(hw.data() + i + 1, wc - 1);
-            if (s.rfind("kiln-vfx-hooks-", 0) == 0) {
-                if (!out.abi.empty()) return "has multiple Kiln hook stamps";
-                out.abi = printable(s.substr(15));
-            } else if (s.rfind("kiln-vfx-abi-", 0) == 0) {
-                return "is a whole particle module from an older Kiln (kiln-vfx-abi stamp): rebuild it with this Kiln's kiln-vfxcook shader build, which builds hook modules";
-            } else if (s.rfind("kiln-vfx-surface-", 0) == 0) {
-                return "is a transparent material's surface hook (kiln-vfx-surface stamp): a particle takes a hook module built with kiln-vfxcook shader build";
-            }
-        }
-        i += wc;
-    }
-    if (out.abi.empty()) return "has no Kiln hook stamp: build it with kiln-vfxcook shader build";
-    if (out.abi != std::to_string(KILN_HOOKS_ABI))
-        return "was built for hook ABI " + out.abi + ", and this Kiln has hook ABI " + std::to_string(KILN_HOOKS_ABI) + ": rebuild it with this Kiln's kiln-vfxcook shader build";
+    Words hw;
     SpvModule hook;
-    std::string why = hook.parse(hw.data(), hw.size(), true);
+    std::string why = verify_hook(data, size, kParticleHook, &hw, &hook, &out);
     if (!why.empty()) return why;
-    for (const Function& f : hook.funcs) out.instructions += static_cast<uint32_t>(f.own);
-    Verifier v(hook);
-    if ((why = v.run()).size()) return why;
     const ModuleInfo& wi = linkable_sprite();
     Words ww(wi.size / 4);
     std::memcpy(ww.data(), wi.data, wi.size);
@@ -1963,37 +1999,9 @@ const ModuleInfo& linkable_surface() {
 
 namespace {
 
-// One surface hook module, read and checked: the stamp, then everything a particle hook module is held to (Verifier). *words keeps the
-// words *hook was parsed over.
+// One surface hook module, read and checked as a particle hook module is (verify_hook), under its own stamp and ABI.
 std::string verify_surface_hook(const uint8_t* data, size_t size, Words* words, SpvModule* hook, HookLinkInfo* out) {
-    if (!data || size < 20 || size % 4) return "not whole SPIR-V words";
-    if (size > kMaxHookBytes) return "a surface hook of " + std::to_string(size) + " bytes (at most " + std::to_string(kMaxHookBytes) + ")";
-    words->assign(size / 4, 0);
-    std::memcpy(words->data(), data, size);
-    const Words& hw = *words;
-    for (size_t i = 5; i < hw.size();) {
-        const uint32_t op = hw[i] & 0xffff, wc = hw[i] >> 16;
-        if (wc == 0 || i + wc > hw.size()) return "a broken instruction";
-        if (op == OpSourceExtension && wc >= 2) {
-            const std::string s = text_of(hw.data() + i + 1, wc - 1);
-            if (s.rfind("kiln-vfx-surface-", 0) == 0) {
-                if (!out->abi.empty()) return "has multiple Kiln surface stamps";
-                out->abi = printable(s.substr(17));
-            } else if (s.rfind("kiln-vfx-hooks-", 0) == 0 || s.rfind("kiln-vfx-abi-", 0) == 0) {
-                return "is a particle hook module: a transparent material takes a surface hook, built with kiln-vfxcook surface build from kiln_surface_main.hlsl";
-            }
-        }
-        i += wc;
-    }
-    if (out->abi.empty()) return "has no Kiln surface stamp: build it with kiln-vfxcook surface build";
-    if (out->abi != std::to_string(KILN_SURFACE_ABI))
-        return "was built for surface ABI " + out->abi + ", and this Kiln has surface ABI " + std::to_string(KILN_SURFACE_ABI) +
-               ": rebuild it with this Kiln's kiln-vfxcook surface build";
-    std::string why = hook->parse(words->data(), words->size(), true);
-    if (!why.empty()) return why;
-    for (const Function& f : hook->funcs) out->instructions += static_cast<uint32_t>(f.own);
-    Verifier v(*hook);
-    return v.run();
+    return verify_hook(data, size, kSurfaceHook, words, hook, out);
 }
 
 // Kiln's surface module with these cases written and hooks[k] linked into the copy for hook k. infos[k]: what linking hook k found.
@@ -2105,6 +2113,565 @@ std::string link_surface_module(const std::vector<SurfaceCase>& cases, Bytes* li
     out.hooks = static_cast<uint32_t>(first.size());
     out.linked_size = linked->size();
     return "";
+}
+
+
+// ---- the game's Grid fragment shader, with Kiln's surface dispatch grafted in -------------------------------------------------------
+// The game's transparent pass draws every Grid record with one fragment shader (docs/re/shaders.md 3): it reads the pixel's record from
+// g_rfxMaterials (set 2, binding 0, 40-byte records) by a flat material index, draws its grid lines and writes one premultiplied colour,
+// discarding it at alpha 0.01 or less. The graft keeps every instruction of it and adds, in its first block (uniform control flow):
+// the record's ten words (bitcast), fwidth of world X/Z, and a call of kiln_surface_dispatch, taken from this start's surface module with
+// everything it calls. Right after the shader's colour is made, a select takes the dispatch's colour where it hit: the alpha test and the
+// store then see that colour, and a record that isn't Kiln's (the building grid's) draws bit for bit as before. The game's code is matched
+// by its interface and the shape of those few places, not by its bytes; anything else is not_grid or refused, and the game's shader stays.
+namespace {
+
+constexpr uint32_t OpTypeRuntimeArray = 29, OpKill = 252, OpTerminateInvocation = 4416, OpFwidth = 209, OpCopyLogical = 400;
+constexpr uint32_t kDecBlock = 2, kDecArrayStride = 6, kDecFlat = 14, kDecLocation = 30, kDecBinding = 33, kDecDescriptorSet = 34,
+                   kDecOffset = 35, kDecNoContraction = 42;
+constexpr uint32_t kInput = 1, kOutput = 3, kStorageBuffer = 12;
+constexpr uint32_t kFragment = 4;
+
+// Operand kinds of one instruction of the game's fragment shader: what a hook module may hold, and derivatives, OpCopyLogical and the
+// invocation's end. "" or why not.
+std::string fs_layout(const uint32_t* w, uint32_t wc, std::string* k) {
+    const uint32_t op = w[0] & 0xffff;
+    if ((op >= 207 && op <= 215) || op == OpCopyLogical) {  // OpDPdx .. OpFwidthCoarse, OpCopyLogical
+        if (wc != 4) return "a malformed instruction (opcode " + std::to_string(op) + ")";
+        *k = "TRV";
+        return "";
+    }
+    if (op == OpKill || op == OpTerminateInvocation || op == 5380 /*OpDemoteToHelperInvocation*/) {
+        if (wc != 1) return "a malformed instruction (opcode " + std::to_string(op) + ")";
+        k->clear();
+        return "";
+    }
+    return layout(w, wc, true, k);
+}
+
+// The words of a NUL-terminated literal string at w (at most max words), its terminator included; 0: not terminated.
+size_t string_words(const uint32_t* w, size_t max) {
+    for (size_t i = 0; i < max; ++i)
+        for (int b = 0; b < 4; ++b)
+            if (((w[i] >> (8 * b)) & 0xff) == 0) return i + 1;
+    return 0;
+}
+
+class Grafter {
+public:
+    Grafter(SpvModule& fs, SpvModule& sm) : f_(fs), s_(sm) {}
+
+    GridGraftInfo run(Words* out) {
+        GridGraftInfo info;
+        info.why = match();
+        if (!info.why.empty()) {
+            info.verdict = GridGraft::not_grid;
+            return info;
+        }
+        info.verdict = GridGraft::refused;
+        if ((info.why = body()).size() || (info.why = dispatch()).size() || (info.why = emit(out)).size()) {
+            out->clear();
+            return info;
+        }
+        info.verdict = GridGraft::grafted;
+        info.functions = static_cast<uint32_t>(std::count(reach_.begin(), reach_.end(), 1));
+        info.privates = static_cast<uint32_t>(privates_.size());
+        info.bound = next_;
+        return info;
+    }
+
+private:
+    SpvModule& f_;
+    SpvModule& s_;
+    // the game's shader
+    std::map<uint32_t, std::map<uint32_t, uint32_t>> dec_;                        // id -> decoration -> first operand (or 1)
+    std::map<std::pair<uint32_t, uint32_t>, std::map<uint32_t, uint32_t>> mdec_;  // (struct, member) -> decoration -> operand
+    std::map<uint32_t, const Inst*> var_;                                         // global variables by id
+    uint32_t entry_ = 0, idx_ = 0, xz_ = 0, out_ = 0, buffer_ = 0, record_t_ = 0, f32_ = 0, v4_ = 0;
+    const Function* e_ = nullptr;
+    std::vector<std::vector<std::string>> kinds_;  // per block of the entry, per instruction
+    uint32_t xz_value_ = 0, xz_t_ = 0, record_ = 0, color_ = 0;
+    size_t insert_at_ = 0;                        // in the entry's first block: the dispatch goes before this instruction
+    size_t color_block_ = 0, color_at_ = 0;       // where the colour is made
+    // the surface module
+    uint32_t dispatch_ = 0;
+    std::vector<uint32_t> params_;                // the dispatch's parameter types (pointers to Function memory)
+    std::vector<uint8_t> reach_;
+    // the result
+    uint32_t next_ = 0;
+    std::unordered_map<uint32_t, uint32_t> map_;  // surface module id -> result id
+    std::map<std::string, uint32_t> type_table_;
+    std::vector<uint32_t> privates_;
+    Words globals_, functions_;
+    uint32_t glsl_ = 0;
+    bool new_glsl_ = false;
+
+    uint32_t fresh() { return next_++; }
+    uint32_t mapped(uint32_t sid) {
+        const auto it = map_.find(sid);
+        if (it != map_.end()) return it->second;
+        const uint32_t id = fresh();
+        map_[sid] = id;
+        return id;
+    }
+    static std::string key(uint32_t op, const uint32_t* w, size_t n) {
+        std::string k = std::to_string(op);
+        for (size_t i = 0; i < n; ++i) k += "," + std::to_string(w[i]);
+        return k;
+    }
+    uint32_t type_id(uint32_t op, std::vector<uint32_t> operands) {
+        const std::string k = key(op, operands.data(), operands.size());
+        const auto it = type_table_.find(k);
+        if (it != type_table_.end()) return it->second;
+        const uint32_t id = fresh();
+        globals_.push_back(static_cast<uint32_t>(2 + operands.size()) << 16 | op);
+        globals_.push_back(id);
+        globals_.insert(globals_.end(), operands.begin(), operands.end());
+        type_table_[k] = id;
+        return id;
+    }
+
+    // ---- types of a module, structurally
+    static const Type* type(const SpvModule& m, uint32_t id) {
+        const auto it = m.types.find(id);
+        return it == m.types.end() ? nullptr : &it->second;
+    }
+    static bool f32(const SpvModule& m, uint32_t id) {
+        const Type* t = type(m, id);
+        return t && t->op == OpTypeFloat && t->w.size() == 1 && t->w[0] == 32;
+    }
+    static bool u32(const SpvModule& m, uint32_t id) {
+        const Type* t = type(m, id);
+        return t && t->op == OpTypeInt && t->w.size() == 2 && t->w[0] == 32 && t->w[1] == 0;
+    }
+    static bool boolean(const SpvModule& m, uint32_t id) {
+        const Type* t = type(m, id);
+        return t && t->op == OpTypeBool;
+    }
+    static bool vec(const SpvModule& m, uint32_t id, bool (*comp)(const SpvModule&, uint32_t), uint32_t n) {
+        const Type* t = type(m, id);
+        return t && t->op == OpTypeVector && t->w.size() == 2 && t->w[1] == n && comp(m, t->w[0]);
+    }
+    // the pointee of a pointer type in storage class sc, or 0
+    static uint32_t pointee(const SpvModule& m, uint32_t id, uint32_t sc) {
+        const Type* t = type(m, id);
+        return t && t->op == OpTypePointer && t->w.size() == 2 && t->w[0] == sc ? t->w[1] : 0;
+    }
+    uint32_t decoration(uint32_t id, uint32_t d) const {
+        const auto it = dec_.find(id);
+        if (it == dec_.end()) return UINT32_MAX;
+        const auto jt = it->second.find(d);
+        return jt == it->second.end() ? UINT32_MAX : jt->second;
+    }
+    uint32_t member_decoration(uint32_t id, uint32_t member, uint32_t d) const {
+        const auto it = mdec_.find({id, member});
+        if (it == mdec_.end()) return UINT32_MAX;
+        const auto jt = it->second.find(d);
+        return jt == it->second.end() ? UINT32_MAX : jt->second;
+    }
+
+    // ---- is it the Grid shader: one fragment entry point whose interface is exactly the Grid pass's
+    std::string match() {
+        if (f_.entries.size() != 1) return "not one entry point";
+        const Inst& ep = f_.entries[0];
+        if (ep.wc < 4 || f_.word(ep, 1) != kFragment) return "not a fragment shader";
+        entry_ = f_.word(ep, 2);
+        const size_t nw = string_words(f_.w + ep.at + 3, ep.wc - 3);
+        if (!nw) return "a broken entry point";
+        std::vector<uint32_t> iface(f_.w + ep.at + 3 + nw, f_.w + ep.at + ep.wc);
+        for (const Inst& a : f_.annotations) {
+            const uint32_t op = f_.op(a);
+            if (op == OpDecorate && a.wc >= 3) dec_[f_.word(a, 1)].emplace(f_.word(a, 2), a.wc >= 4 ? f_.word(a, 3) : 1u);
+            if (op == OpMemberDecorate && a.wc >= 4) mdec_[{f_.word(a, 1), f_.word(a, 2)}].emplace(f_.word(a, 3), a.wc >= 5 ? f_.word(a, 4) : 1u);
+        }
+        for (const Inst& g : f_.globals)
+            if (f_.op(g) == OpVariable && g.wc >= 4) var_[f_.word(g, 2)] = &g;
+        if (iface.size() != 4) return "an interface of " + std::to_string(iface.size()) + " variables (the Grid shader's has 4)";
+        for (uint32_t id : iface) {
+            const auto it = var_.find(id);
+            if (it == var_.end()) return "an interface id that is no variable";
+            const uint32_t ptr = f_.word(*it->second, 1), sc = f_.word(*it->second, 3);
+            const uint32_t to = pointee(f_, ptr, sc);
+            if (sc == kInput && u32(f_, to) && decoration(id, kDecFlat) != UINT32_MAX && decoration(id, kDecLocation) == 0) idx_ = id;
+            else if (sc == kInput && vec(f_, to, f32, 2) && decoration(id, kDecLocation) == 1) xz_ = id;
+            else if (sc == kOutput && vec(f_, to, f32, 4) && decoration(id, kDecLocation) == 0) out_ = id;
+            else if (sc == kStorageBuffer && decoration(id, kDecDescriptorSet) == 2 && decoration(id, kDecBinding) == 0) buffer_ = id;
+            else return "an interface variable the Grid shader doesn't have";
+        }
+        if (!idx_ || !xz_ || !out_ || !buffer_) return "not the Grid shader's interface";
+        // g_rfxMaterials: a Block of one runtime array of 40-byte records {f32 @0, f32 @4, float4 @8, float4 @24}
+        const uint32_t block = pointee(f_, f_.word(*var_.at(buffer_), 1), kStorageBuffer);
+        const Type* bt = type(f_, block);
+        if (!bt || bt->op != OpTypeStruct || bt->w.size() != 1 || decoration(block, kDecBlock) == UINT32_MAX || member_decoration(block, 0, kDecOffset) != 0)
+            return "set 2 binding 0 isn't the Grid records' block";
+        const Type* rt = type(f_, bt->w[0]);
+        if (!rt || rt->op != OpTypeRuntimeArray || rt->w.size() != 1 || decoration(bt->w[0], kDecArrayStride) != 40) return "set 2 binding 0 isn't 40-byte records";
+        record_t_ = rt->w[0];
+        const Type* r = type(f_, record_t_);
+        if (!r || r->op != OpTypeStruct || r->w.size() != 4 || !f32(f_, r->w[0]) || !f32(f_, r->w[1]) || !vec(f_, r->w[2], f32, 4) || r->w[3] != r->w[2])
+            return "a record that isn't the Grid material's (f32, f32, float4, float4)";
+        const uint32_t offsets[4] = {0, 4, 8, 24};
+        for (uint32_t k = 0; k < 4; ++k)
+            if (member_decoration(record_t_, k, kDecOffset) != offsets[k]) return "a record that isn't the Grid material's layout";
+        f32_ = r->w[0];
+        v4_ = r->w[2];
+        return "";
+    }
+
+    // ---- its code: the record's load and the colour's store, in shapes the graft knows
+    std::string body() {
+        const auto fi = f_.func_index.find(entry_);
+        if (fi == f_.func_index.end()) return "no entry function";
+        e_ = &f_.funcs[fi->second];
+        if (!e_->params.empty() || !type(f_, e_->ret) || type(f_, e_->ret)->op != OpTypeVoid) return "an entry function with parameters or a result";
+        kinds_.resize(e_->blocks.size());
+        uint32_t stores = 0;
+        for (size_t b = 0; b < e_->blocks.size(); ++b)
+            for (const Inst& in : e_->blocks[b].body) {
+                std::string k;
+                if (std::string why = fs_layout(f_.w + in.at, in.wc, &k); !why.empty()) return "an instruction the graft doesn't read (" + why + ")";
+                const uint32_t op = f_.op(in);
+                if (op == OpLoopMerge) return "a loop";
+                for (size_t i = 0; i < k.size(); ++i)
+                    if (k[i] == 'V' && f_.word(in, static_cast<uint32_t>(i + 1)) == out_) {
+                        if (op != OpStore || i != 0) return "a colour written another way than one store";
+                        ++stores;
+                        color_ = f_.word(in, 2);
+                    }
+                kinds_[b].push_back(std::move(k));
+            }
+        if (stores != 1) return std::to_string(stores) + " stores of the colour (the graft knows one)";
+        // the first block: the index and world X/Z loaded, the record loaded through g_rfxMaterials[0][index]
+        const Block& b0 = e_->blocks[0];
+        uint32_t index = 0, chain = 0;
+        size_t xz_at = SIZE_MAX, record_at = SIZE_MAX;
+        for (size_t i = 0; i < b0.body.size(); ++i) {
+            const Inst& in = b0.body[i];
+            const uint32_t op = f_.op(in);
+            if (op == OpLoad && in.wc == 4 && f_.word(in, 3) == idx_ && !index) index = f_.word(in, 2);
+            else if (op == OpLoad && in.wc == 4 && f_.word(in, 3) == xz_ && xz_at == SIZE_MAX) xz_t_ = f_.word(in, 1), xz_value_ = f_.word(in, 2), xz_at = i;
+            else if ((op == OpAccessChain || op == OpInBoundsAccessChain) && in.wc == 6 && f_.word(in, 3) == buffer_ && index && f_.word(in, 5) == index &&
+                     f_.constant.count(f_.word(in, 4)) && f_.constant.at(f_.word(in, 4)) == 0 && !chain)
+                chain = f_.word(in, 2);
+            else if (op == OpLoad && in.wc == 4 && chain && f_.word(in, 3) == chain && f_.word(in, 1) == record_t_ && record_at == SIZE_MAX)
+                record_ = f_.word(in, 2), record_at = i;
+        }
+        if (xz_at == SIZE_MAX || record_at == SIZE_MAX) return "no record read the graft knows in the first block";
+        insert_at_ = std::max(xz_at, record_at) + 1;
+        // where the colour is made: after the dispatch, and of the output's type
+        bool found = false;
+        for (size_t b = 0; b < e_->blocks.size() && !found; ++b)
+            for (size_t i = 0; i < e_->blocks[b].body.size(); ++i)
+                if (kinds_[b][i].size() >= 2 && kinds_[b][i][1] == 'R' && f_.word(e_->blocks[b].body[i], 2) == color_) {
+                    if (f_.word(e_->blocks[b].body[i], 1) != v4_) return "a colour that isn't a float4";
+                    if (b == 0 && i < insert_at_) return "a colour made before the record is read";
+                    color_block_ = b, color_at_ = i, found = true;
+                    break;
+                }
+        if (!found) return "a colour that isn't made in the shader's code";
+        return "";
+    }
+
+    // ---- the surface module: kiln_surface_dispatch, its signature, what it reaches
+    std::string dispatch() {
+        if (s_.version > f_.version) return "Kiln's surface module is a newer SPIR-V than the game's shader";
+        for (const Inst& c : s_.caps) {
+            bool have = false;
+            for (const Inst& fc : f_.caps) have |= f_.word(fc, 1) == s_.word(c, 1);
+            if (!have) return "Kiln's surface module needs capability " + std::to_string(s_.word(c, 1)) + ", which the game's shader doesn't declare";
+        }
+        for (const Function& fn : s_.funcs) {
+            const auto it = s_.names.find(fn.id);
+            if (it != s_.names.end() && it->second.rfind("kiln_surface_dispatch(", 0) == 0) {
+                if (dispatch_) return "two kiln_surface_dispatch in Kiln's surface module (Kiln's bug)";
+                dispatch_ = fn.id;
+            }
+        }
+        if (!dispatch_) return "Kiln's surface module has no kiln_surface_dispatch (Kiln's bug)";
+        const Function& d = s_.funcs[s_.func_index.at(dispatch_)];
+        const Type* ft = type(s_, d.type);
+        if (!ft || ft->op != OpTypeFunction || ft->w.size() != 7 || !boolean(s_, ft->w[0])) return "kiln_surface_dispatch has another signature (Kiln's bug)";
+        const uint32_t kFunctionSc = kFunction;
+        const bool ok = vec(s_, pointee(s_, ft->w[1], kFunctionSc), u32, 4) && vec(s_, pointee(s_, ft->w[2], kFunctionSc), u32, 4) &&
+                        vec(s_, pointee(s_, ft->w[3], kFunctionSc), u32, 2) && vec(s_, pointee(s_, ft->w[4], kFunctionSc), f32, 2) &&
+                        vec(s_, pointee(s_, ft->w[5], kFunctionSc), f32, 2) && vec(s_, pointee(s_, ft->w[6], kFunctionSc), f32, 4);
+        if (!ok) return "kiln_surface_dispatch has another signature (Kiln's bug)";
+        params_.assign(ft->w.begin() + 1, ft->w.end());
+        // what it calls, from the bodies (the callee is word 3 of OpFunctionCall)
+        reach_.assign(s_.funcs.size(), 0);
+        std::vector<size_t> todo{s_.func_index.at(dispatch_)};
+        while (!todo.empty()) {
+            const size_t i = todo.back();
+            todo.pop_back();
+            if (reach_[i]) continue;
+            reach_[i] = 1;
+            for (const Block& b : s_.funcs[i].blocks)
+                for (const Inst& in : b.body)
+                    if (s_.op(in) == OpFunctionCall && in.wc >= 4) {
+                        const auto it = s_.func_index.find(s_.word(in, 3));
+                        if (it == s_.func_index.end()) return "a call of no function in Kiln's surface module (Kiln's bug)";
+                        todo.push_back(it->second);
+                    }
+        }
+        return "";
+    }
+
+    std::string emit(Words* out) {
+        next_ = f_.bound;
+        // the game's types, for the surface module's to be found in (decorated aggregates stay its own)
+        for (const Inst& g : f_.globals) {
+            const uint32_t op = f_.op(g);
+            if (op < OpTypeVoid || op > OpTypeFunction) continue;
+            const uint32_t id = f_.word(g, 1);
+            if (dec_.count(id) && (op == OpTypeStruct || op == OpTypeArray || op == OpTypeRuntimeArray)) continue;
+            type_table_[key(op, f_.w + g.at + 2, g.wc - 2)] = id;
+        }
+        if (s_.glsl) {
+            glsl_ = f_.glsl ? f_.glsl : fresh();
+            new_glsl_ = !f_.glsl;
+            map_[s_.glsl] = glsl_;
+        }
+        // 1. what the reached functions name, and what they define themselves
+        std::set<uint32_t> needed, locals;
+        std::vector<std::vector<std::vector<std::string>>> kinds(s_.funcs.size());
+        for (size_t i = 0; i < s_.funcs.size(); ++i) {
+            if (!reach_[i]) continue;
+            const Function& fn = s_.funcs[i];
+            needed.insert(fn.ret);
+            needed.insert(fn.type);
+            for (const Inst& p : fn.params) needed.insert(s_.word(p, 1)), locals.insert(s_.word(p, 2));
+            kinds[i].resize(fn.blocks.size());
+            for (size_t b = 0; b < fn.blocks.size(); ++b) {
+                locals.insert(fn.blocks[b].label);
+                for (const Inst& in : fn.blocks[b].body) {
+                    std::string k;
+                    if (std::string why = layout(s_.w + in.at, in.wc, true, &k); !why.empty())
+                        return "Kiln's surface module holds what the graft doesn't read (" + why + "; Kiln's bug)";
+                    for (size_t j = 0; j < k.size(); ++j) {
+                        const uint32_t id = s_.word(in, static_cast<uint32_t>(j + 1));
+                        if (k[j] == 'T' || k[j] == 'V') needed.insert(id);
+                        if (k[j] == 'R') locals.insert(id);
+                    }
+                    kinds[i][b].push_back(std::move(k));
+                }
+            }
+        }
+        // 2. the globals they name, and what those name
+        struct Global {
+            const Inst* in;
+            std::string kinds;
+        };
+        std::map<uint32_t, Global> sglobal;
+        for (const Inst& g : s_.globals) {
+            std::string k;
+            if (!layout(s_.w + g.at, g.wc, false, &k).empty()) continue;  // a global the graft can't read: an error only if it is needed (below)
+            const size_t r = k.find('R');
+            if (r != std::string::npos) sglobal[s_.word(g, static_cast<uint32_t>(r + 1))] = Global{&g, k};
+        }
+        for (bool more = true; more;) {
+            more = false;
+            for (const auto& [id, g] : sglobal) {
+                if (!needed.count(id)) continue;
+                for (size_t j = 0; j < g.kinds.size(); ++j)
+                    if ((g.kinds[j] == 'T' || g.kinds[j] == 'V') && needed.insert(s_.word(*g.in, static_cast<uint32_t>(j + 1))).second) more = true;
+            }
+        }
+        for (uint32_t id : needed)
+            if (!locals.count(id) && !sglobal.count(id))
+                return "kiln_surface_dispatch reaches id " + std::to_string(id) + ", which the graft can't take (Kiln's bug)";
+        for (const Inst& g : s_.globals) {
+            std::string k;
+            if (!layout(s_.w + g.at, g.wc, false, &k).empty()) continue;
+            const size_t r = k.find('R');
+            if (r == std::string::npos) continue;
+            const uint32_t rid = s_.word(g, static_cast<uint32_t>(r + 1));
+            if (!needed.count(rid)) continue;
+            const uint32_t op = s_.op(g);
+            Words ins(s_.w + g.at, s_.w + g.at + g.wc);
+            for (size_t j = 0; j < k.size(); ++j)
+                if (k[j] == 'T' || k[j] == 'V') ins[j + 1] = mapped(ins[j + 1]);
+            if (op >= OpTypeVoid && op <= OpTypeFunction) {
+                const std::string kk = key(op, ins.data() + 2, g.wc - 2);
+                const auto found = type_table_.find(kk);
+                if (found != type_table_.end() && !map_.count(rid)) {
+                    map_[rid] = found->second;
+                    continue;
+                }
+                ins[1] = mapped(rid);
+                type_table_.emplace(kk, ins[1]);
+                globals_.insert(globals_.end(), ins.begin(), ins.end());
+                continue;
+            }
+            if (op == OpVariable) {
+                if (s_.word(g, 3) != kPrivate) return "kiln_surface_dispatch reaches a variable that isn't private (Kiln's bug)";
+                privates_.push_back(mapped(rid));
+            }
+            ins[r + 1] = mapped(rid);
+            globals_.insert(globals_.end(), ins.begin(), ins.end());
+        }
+        // 3. the functions themselves
+        Words fns;
+        for (size_t i = 0; i < s_.funcs.size(); ++i) {
+            if (!reach_[i]) continue;
+            const Function& fn = s_.funcs[i];
+            Words def(s_.w + fn.def.at, s_.w + fn.def.at + fn.def.wc);
+            def[1] = mapped(def[1]);
+            def[2] = mapped(def[2]);
+            def[4] = mapped(def[4]);
+            fns.insert(fns.end(), def.begin(), def.end());
+            for (const Inst& p : fn.params) fns.insert(fns.end(), {3u << 16 | OpFunctionParameter, mapped(s_.word(p, 1)), mapped(s_.word(p, 2))});
+            for (size_t b = 0; b < fn.blocks.size(); ++b) {
+                fns.insert(fns.end(), {2u << 16 | OpLabel, mapped(fn.blocks[b].label)});
+                for (size_t n = 0; n < fn.blocks[b].body.size(); ++n) {
+                    const Inst& in = fn.blocks[b].body[n];
+                    const std::string& k = kinds[i][b][n];
+                    Words ins(s_.w + in.at, s_.w + in.at + in.wc);
+                    for (size_t j = 0; j < k.size(); ++j)
+                        if (k[j] == 'T' || k[j] == 'V' || k[j] == 'L' || k[j] == 'F' || k[j] == 'X' || k[j] == 'R') ins[j + 1] = mapped(ins[j + 1]);
+                    fns.insert(fns.end(), ins.begin(), ins.end());
+                }
+            }
+            fns.push_back(1u << 16 | OpFunctionEnd);
+        }
+
+        // the shader's new values: the record's words, fwidth, the call, the select
+        const uint32_t u32t = type_id(OpTypeInt, {32, 0}), boolt = type_id(OpTypeBool, {});
+        const uint32_t uv2 = type_id(OpTypeVector, {u32t, 2}), uv4 = type_id(OpTypeVector, {u32t, 4}), v2 = xz_t_;
+        const uint32_t bv4 = type_id(OpTypeVector, {boolt, 4});
+        std::vector<uint32_t> vars;
+        Words head;  // the first block's variables
+        for (uint32_t p : params_) {
+            vars.push_back(fresh());
+            head.insert(head.end(), {4u << 16 | OpVariable, mapped(p), vars.back(), kFunction});
+        }
+        Words call;
+        const uint32_t a = fresh(), l = fresh(), c0 = fresh(), c1 = fresh(), au = fresh(), lu = fresh(), c0u = fresh(), c1u = fresh();
+        const uint32_t c0xy = fresh(), w0 = fresh(), w1 = fresh(), w2 = fresh(), fw = fresh(), hit = fresh(), color = fresh(), hit4 = fresh();
+        call.insert(call.end(), {5u << 16 | OpCompositeExtract, f32_, a, record_, 0u});
+        call.insert(call.end(), {5u << 16 | OpCompositeExtract, f32_, l, record_, 1u});
+        call.insert(call.end(), {5u << 16 | OpCompositeExtract, v4_, c0, record_, 2u});
+        call.insert(call.end(), {5u << 16 | OpCompositeExtract, v4_, c1, record_, 3u});
+        call.insert(call.end(), {4u << 16 | OpBitcast, u32t, au, a});
+        call.insert(call.end(), {4u << 16 | OpBitcast, u32t, lu, l});
+        call.insert(call.end(), {4u << 16 | OpBitcast, uv4, c0u, c0});
+        call.insert(call.end(), {4u << 16 | OpBitcast, uv4, c1u, c1});
+        call.insert(call.end(), {7u << 16 | OpVectorShuffle, uv2, c0xy, c0u, c0u, 0u, 1u});
+        call.insert(call.end(), {6u << 16 | OpCompositeConstruct, uv4, w0, au, lu, c0xy});
+        call.insert(call.end(), {9u << 16 | OpVectorShuffle, uv4, w1, c0u, c1u, 2u, 3u, 4u, 5u});
+        call.insert(call.end(), {7u << 16 | OpVectorShuffle, uv2, w2, c1u, c1u, 2u, 3u});
+        call.insert(call.end(), {4u << 16 | OpFwidth, v2, fw, xz_value_});
+        const uint32_t args[5] = {w0, w1, w2, xz_value_, fw};
+        for (int i = 0; i < 5; ++i) call.insert(call.end(), {3u << 16 | OpStore, vars[i], args[i]});
+        call.insert(call.end(), {10u << 16 | OpFunctionCall, boolt, hit, mapped(dispatch_), vars[0], vars[1], vars[2], vars[3], vars[4], vars[5]});
+        call.insert(call.end(), {4u << 16 | OpLoad, v4_, color, vars[5]});
+        call.insert(call.end(), {7u << 16 | OpCompositeConstruct, bv4, hit4, hit, hit, hit, hit});
+        const uint32_t chosen = fresh();
+        const Words select = {6u << 16 | OpSelect, v4_, chosen, hit4, color, color_};
+        // the dispatch's result type is the surface module's bool, mapped onto the game's (or emitted) one
+        const Function& d = s_.funcs[s_.func_index.at(dispatch_)];
+        if (mapped(d.ret) != boolt) return "kiln_surface_dispatch's bool didn't map onto the shader's (Kiln's bug)";
+
+        // assemble
+        Words o(f_.w, f_.w + 5);
+        bool imported = false;
+        for (size_t i = 5; i < f_.n;) {
+            const uint32_t op = f_.w[i] & 0xffff, wc = f_.w[i] >> 16;
+            if (op == OpMemoryModel && new_glsl_ && !imported) {
+                o.insert(o.end(), {6u << 16 | OpExtInstImport, glsl_, 0x4c534c47u, 0x6474732eu, 0x3035342eu, 0u});  // "GLSL.std.450"
+                imported = true;
+            }
+            if (op == OpEntryPoint) {
+                Words ep(f_.w + i, f_.w + i + wc);
+                if (f_.version >= 0x00010400u) ep.insert(ep.end(), privates_.begin(), privates_.end());  // 1.4: every global the entry reaches
+                ep[0] = static_cast<uint32_t>(ep.size()) << 16 | OpEntryPoint;
+                o.insert(o.end(), ep.begin(), ep.end());
+            } else if (is_head_op(op)) {
+                o.insert(o.end(), f_.w + i, f_.w + i + wc);
+            } else {
+                break;
+            }
+            i += wc;
+        }
+        // NoContraction on the surface module's values keeps its arithmetic as Kiln's tests ran it
+        for (const Inst& an : s_.annotations)
+            if (s_.op(an) == OpDecorate && an.wc == 3 && s_.word(an, 2) == kDecNoContraction && map_.count(s_.word(an, 1)))
+                o.insert(o.end(), {3u << 16 | OpDecorate, map_.at(s_.word(an, 1)), kDecNoContraction});
+        for (const Inst& g : f_.globals) o.insert(o.end(), f_.w + g.at, f_.w + g.at + g.wc);
+        o.insert(o.end(), globals_.begin(), globals_.end());
+        for (const Function& fn : f_.funcs) {
+            o.insert(o.end(), f_.w + fn.def.at, f_.w + fn.def.at + fn.def.wc);
+            for (const Inst& p : fn.params) o.insert(o.end(), f_.w + p.at, f_.w + p.at + p.wc);
+            const bool entry = fn.id == entry_;
+            bool after = false;  // past the colour: its uses take the chosen one
+            for (size_t b = 0; b < fn.blocks.size(); ++b) {
+                o.insert(o.end(), {2u << 16 | OpLabel, fn.blocks[b].label});
+                if (entry && b == 0) o.insert(o.end(), head.begin(), head.end());
+                for (size_t i = 0; i < fn.blocks[b].body.size(); ++i) {
+                    const Inst& in = fn.blocks[b].body[i];
+                    if (entry && b == 0 && i == insert_at_) o.insert(o.end(), call.begin(), call.end());
+                    Words ins(f_.w + in.at, f_.w + in.at + in.wc);
+                    if (entry && after)
+                        for (size_t j = 0; j < kinds_[b][i].size(); ++j)
+                            if (kinds_[b][i][j] == 'V' && ins[j + 1] == color_) ins[j + 1] = chosen;
+                    o.insert(o.end(), ins.begin(), ins.end());
+                    if (entry && b == color_block_ && i == color_at_) {
+                        o.insert(o.end(), select.begin(), select.end());
+                        after = true;
+                    }
+                }
+            }
+            o.push_back(1u << 16 | OpFunctionEnd);
+        }
+        o.insert(o.end(), fns.begin(), fns.end());
+        o[3] = next_;
+        if (next_ > kMaxSurfaceIdBound) return "the grafted shader needs more ids than SPIR-V allows (" + std::to_string(next_) + ")";
+        if ((o.size() - f_.n) * 4 > kMaxSurfaceModuleBytes) return "the grafted shader would be larger than " + std::to_string(kMaxSurfaceModuleBytes) + " bytes";
+        SpvModule check;
+        if (std::string why = check.parse(o.data(), o.size(), false); !why.empty()) return "the grafted shader doesn't parse (" + why + "; Kiln's bug)";
+        *out = std::move(o);
+        return "";
+    }
+};
+
+}  // namespace
+
+GridGraftInfo graft_grid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* surface, size_t surface_size, std::vector<uint32_t>* out) {
+    GridGraftInfo info;
+    out->clear();
+    try {
+        SpvModule f;
+        if (!fs || fs_words < 5) {
+            info.why = "not SPIR-V";
+            return info;
+        }
+        if (std::string why = f.parse(fs, fs_words, false); !why.empty()) {
+            info.why = why;
+            return info;
+        }
+        if (!surface || surface_size < 20 || surface_size % 4 || surface_size > kMaxSurfaceModuleBytes) {
+            info.verdict = GridGraft::refused;
+            info.why = "no surface module to graft";
+            return info;
+        }
+        Words sw(surface_size / 4);
+        std::memcpy(sw.data(), surface, surface_size);
+        SpvModule s;
+        if (std::string why = s.parse(sw.data(), sw.size(), false); !why.empty()) {
+            // the interface decides whether this is the Grid shader at all; the module's fault is a refusal of a Grid shader only
+            Grafter probe(f, s);
+            Words ignored;
+            info = probe.run(&ignored);
+            if (info.verdict != GridGraft::not_grid) info = GridGraftInfo{GridGraft::refused, "Kiln's surface module doesn't parse (" + why + ")"};
+            return info;
+        }
+        Grafter g(f, s);
+        return g.run(out);
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& e) {
+        out->clear();
+        return GridGraftInfo{GridGraft::refused, std::string("the graft failed (") + e.what() + ")"};
+    }
 }
 
 }  // namespace kvb

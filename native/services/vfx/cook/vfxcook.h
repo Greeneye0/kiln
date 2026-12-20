@@ -566,6 +566,20 @@ std::string link_surface_module(const std::vector<SurfaceCase>& cases, Bytes* li
 // Writes this surface ABI's stamp into a hook module (replacing any Kiln stamp).
 bool stamp_surface_module(Bytes* spv, std::string* why);
 
+// The game's Grid fragment shader with kiln_surface_dispatch grafted in (kiln.ui asks for it through kiln.internal.vfx.surface when the game
+// creates that shader; docs/re/shaders.md 3). grafted: *out holds the shader, which draws a Kiln record's hook colour and every other record
+// exactly as before. not_grid: fs is another shader (why says what didn't match). refused: it is the Grid shader's interface, but its code or
+// the surface module is not what the graft knows; the game's shader stays as it is.
+enum class GridGraft : uint8_t { grafted, not_grid, refused };
+struct GridGraftInfo {
+    GridGraft verdict = GridGraft::not_grid;
+    std::string why;
+    uint32_t functions = 0;  // taken from the surface module: kiln_surface_dispatch and what it calls
+    uint32_t privates = 0;   // its private variables (loop counters), added to the entry point's interface
+    uint32_t bound = 0;      // the result's id bound
+};
+GridGraftInfo graft_grid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* surface, size_t surface_size, std::vector<uint32_t>* out);
+
 // ---- what comes out ------------------------------------------------------------------------------------------------------------
 struct ServedBlob {
     ContentHash hash;
@@ -661,6 +675,7 @@ struct BuiltMaterialBlock {
     std::vector<float> constants; // and the numbers it reads
     std::array<uint32_t, kGridWords> record{};  // a transparent surface's keen::GridRfxRenderMaterial words, as served
     bool hook = false;            // a transparent surface whose hook is linked into CookResult.surface_module (else it draws the stock grid in its tint)
+    ContentHash hook_hash{};      // with hook: the hash of the hook module's bytes (a definition from code compares it with the boot build's)
 };
 // What one material block was built from and into (kiln-vfx's boot build records it): its definition (the hash of its block's JSON,
 // as BuiltMaterialBlock.definition), every file it read with the hash of that file's bytes, and what the build gave that a report or the

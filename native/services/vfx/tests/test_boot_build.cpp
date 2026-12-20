@@ -16,6 +16,7 @@
 #include <type_traits>
 #include "services/kiln_assets.h"
 #include "services/kiln_assets_vfx.h"
+#include "services/kiln_caps.h"
 #define KV_I(...) ((void)0)
 #define KV_W(...) ((void)0)
 #define KV_E(...) ((void)0)
@@ -26,6 +27,11 @@ static void set_status(const char*, const std::string&, const kvb::CookResult*) 
 static void refuse_required(bool, bool, const std::string&) { ++refusals; }
 void build_forget();
 namespace kvx::mp { void forget() { ++mp_forgets; } }
+static unsigned surface_forgets = 0, surface_offs = 0;
+namespace kvx::surface {  // surface.cpp's row: here only that a failed build says so and a forget clears the module
+void forget() { ++surface_forgets; }
+void publish(const std::vector<uint8_t>& m, uint32_t, uint32_t, uint32_t off_reason, const std::string&) { surface_offs += m.empty() && off_reason != 0; }
+}
 namespace ledger = kvx::ledger;  // boot.cpp's code is in namespace kvx; here it is included at file scope
 using kvx::BuildFailure;
 #include "boot_build_impl.inc"
@@ -89,6 +95,7 @@ int main() {
           serving_failures.front().mod == "required-vfx", "ordinary serving retains the originating mod for its required prepare");
     build_serve(r, &required);
     check(refusals == 1, "failed serving reaches the required-participant refusal check");
+    check(surface_offs == 1 && surface_forgets >= 1, "failed serving drops the surface module and its row says why");
     check(resources.empty() && blobs.empty(), "failed serving rolls back before returning");
     build_forget(); check(resources.empty() && blobs.empty(), "rollback removes all served data");
     fail_type = kvb::kTypeVfx;

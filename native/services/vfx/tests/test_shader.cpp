@@ -118,5 +118,30 @@ int main(int argc, char** argv) {
         CookResult r = cook_mods({mod}, opt);
         require(r.mod_modules == 0 && r.warnings.size() == 1, "a truncated module falls back");
     }
+
+    // A transparent material under the same switches, and with a hook its checks refuse (here a particle hook): no refusal. The owner's choice
+    // (2026-12-20, "use the tinted grid and warn"): the material is served as the game's Grid in its tint, nothing is linked, and the one
+    // warning says why.
+    spit(out / "shaders/hooks.spv", swirl);
+    ModInput glass;
+    glass.id = "glass-safety";
+    glass.dir = out.string();
+    glass.documents.emplace_back("test", R"({"format":1,"materials":{"pane":{"kind":"transparent","tint":"#336699","shader":"shaders/hooks.spv"}}})");
+    auto tinted = [&](const char* warning) {
+        const CookResult r = cook_mods({glass}, opt);
+        require(r.errors.empty() && r.materials.size() == 1, "the transparent material is served");
+        const BuiltMaterialBlock& m = r.materials[0];
+        require(m.effect == kEffectGrid && m.tag != 0 && !m.hook && r.surface_module.empty(), "it draws the game's grid in its tint, nothing linked");
+        require(r.warnings.size() == 1 && r.warnings[0].find(warning) != std::string::npos &&
+                    r.warnings[0].find("the material draws the game's grid in its tint instead") != std::string::npos,
+                warning);
+    };
+    opt.skip_shaders = true;
+    tinted("\"shaders\": false");
+    opt.skip_shaders = false;
+    opt.skip_shader_mods.insert(glass.id);
+    tinted("skipShaderMods");
+    opt.skip_shader_mods.clear();
+    tinted("materials.pane.shader: shaders/hooks.spv: ");  // switches on: the particle hook fails the surface hook's checks
     std::puts("shader safety: link, determinism, stamps, no manifest opt-in, kill switches and fallback passed");
 }
