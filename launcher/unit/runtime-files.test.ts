@@ -1,7 +1,7 @@
 // Inbox 85 (29.18): Runtime tells a receipt file that is gone (an antivirus took it) from one that is there with other
 // bytes (src/shell/runtimeFiles.ts).
 import { expect, test } from "bun:test";
-import { blockedFile, fewPaths, fileProblems, gamePath } from "../src/shell/runtimeFiles";
+import { asHalfInstalled, blockedFile, fewPaths, fileProblems, gamePath, halfInstalled } from "../src/shell/runtimeFiles";
 
 test("missing files come out of the changed ones; a DLL among them is said", () => {
   const p = fileProblems({ modified: ["kiln/kiln-core.dll", "kiln/plugins/kiln-greeneye.dll"], missingFiles: ["kiln/plugins/kiln-greeneye.dll"] });
@@ -41,4 +41,15 @@ test("a file Windows refused is read from the error's detail; anything else is n
   }
   expect(blockedFile(null)).toBeNull();
   expect(blockedFile(undefined)).toBeNull();
+});
+
+test("a failure over a half-installed Kiln is said as one, keeping what it said before", () => {
+  const io = { code: "io" as const, message: "x", detail: { blocked: { path: "kiln/kiln-core.dll", osError: 5 } } };
+  const half = asHalfInstalled(io);
+  expect(halfInstalled(half)).toBe(true);
+  expect(blockedFile(half)).toEqual({ path: "kiln/kiln-core.dll", osError: 5 });
+  expect(halfInstalled(io)).toBe(false); // not changed in place
+  expect(asHalfInstalled(half)).toBe(half);
+  expect(asHalfInstalled({ code: "canceled", message: "Canceled." }).detail).toEqual({ halfInstalled: true });
+  expect(asHalfInstalled({ code: "io", message: "x", detail: "kiln/kiln-core.dll" }).detail).toEqual({ halfInstalled: true, detail: "kiln/kiln-core.dll" });
 });

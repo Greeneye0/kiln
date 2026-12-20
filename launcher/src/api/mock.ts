@@ -845,8 +845,10 @@ type TaskStep = string | { stage: string; message: string };
 type TaskHold = { gate: string; fail?: string | KilnError; stage?: string };
 
 /** A fake long task: `steps` progress messages and optional stage IDs, then `finish()` gives the result. `failed`:
- *  called when it fails instead (a held task's `fail`, or `finish` throwing). */
-function startTask(kind: string, title: string, steps: readonly TaskStep[], finish: () => unknown, stepMs = 450, failed?: () => void): string {
+ *  called when it fails instead (a held task's `fail`, or `finish` throwing). `ended`: it failed or was canceled with
+ *  this error; what it gives back is the error the task ends with (what the backend says of what it left behind). */
+function startTask(kind: string, title: string, steps: readonly TaskStep[], finish: () => unknown, stepMs = 450, failed?: () => void,
+  ended?: (e: KilnError) => KilnError): string {
   const id = `t${++taskSeq}-${kind}`;
   let t: Task = { id, kind, title, state: "running", progress: 0, message: null, started: now(), finished: null };
   const emitStep = (step: TaskStep, progress: number) => {
@@ -869,11 +871,15 @@ function startTask(kind: string, title: string, steps: readonly TaskStep[], fini
       if (typeof hold?.fail === "string") reject("io", hold.fail);
       if (hold?.fail) reject(hold.fail.code, hold.fail.message, hold.fail.detail);
       result = finish();
-    } catch (e) { state = "failed"; error = e as KilnError; failed?.(); }
+    } catch (e) { state = "failed"; error = e as KilnError; failed?.(); if (ended) error = ended(error); }
     emitTask({ ...t, state, progress: 1, message: error ? error.message : "Done", finished: now(), result, error });
   };
   const tick = () => {
-    if (cancels.has(id)) { emitTask({ ...t, state: "canceled", message: "Canceled", finished: now(), error: { code: "canceled", message: "Canceled." } }); return; }
+    if (cancels.has(id)) {
+      const canceled: KilnError = { code: "canceled", message: "Canceled." };
+      emitTask({ ...t, state: "canceled", message: "Canceled", finished: now(), error: ended ? ended(canceled) : canceled });
+      return;
+    }
     // held: a cancel ends it at once (the task feed's Cancel), else it goes on when the gate opens
     if (hold && holds()) {
       heldTasks.set(id, tick);
@@ -1048,6 +1054,17 @@ export function scriptStoppedStart(kind: StopScript) { stopScript = kind; }
 function refusePending(gameId: string) {
   if (mockHoldsNextStart(gameId, !!live(gameId))) reject("busy", "The game is already starting.", { kind: "already_starting" });
 }
+/** How an install that failed or was canceled ends (kiln_manage::install): one that says it left the game half installed
+ *  marks the game (InstallState.halfInstalled, until an install goes through), and one over a marked game says so too
+ *  (undone, the game is as it was: half installed). */
+function halfEnd(gameId: string, e: KilnError): KilnError {
+  const st = runtime[gameId];
+  const said = !!e.detail && typeof e.detail === "object" && (e.detail as { halfInstalled?: unknown }).halfInstalled === true;
+  if (!said && !st?.halfInstalled) return e;
+  if (st && !st.halfInstalled) { runtime[gameId] = { ...st, halfInstalled: true }; emitGame(gameId, "status"); }
+  return said ? e : { ...e, detail: { ...(e.detail && typeof e.detail === "object" ? e.detail as object : {}), halfInstalled: true } };
+}
+
 function launch(gameId: string, req: LaunchRequest): LaunchResult {
   // launch_play never starts a start whose warnings nobody acknowledged
   if (!sfConfirming) sfChecks.push(`play ${gameId} ${req.mode}`);
@@ -1059,6 +1076,10 @@ function launch(gameId: string, req: LaunchRequest): LaunchResult {
   // a scripted start Steam never made a game for (noProcess) is no game: Play again replaces it (once its wait is over)
   if (running[gameId] && running[gameId]!.from !== Infinity) reject("game_running", "The game is already running.");
   refusePending(gameId);
+  // kiln_manage::launch: a Kiln an install left half installed starts only vanilla (install::half_refusal)
+  if (req.mode !== "vanilla" && runtime[gameId]?.halfInstalled) {
+    reject("refused", "Kiln is only partly installed in this folder: an install stopped before it finished and could not put every file back, or the launcher closed while it ran. Repair Kiln on the Runtime page, then start again. Nothing was started.", { halfInstalled: true });
+  }
   if (req.mode === "once" && !req.profileId) reject("invalid_argument", "Pick a profile to play once.");
   const st = runtime[gameId];
   if (!st?.installed && req.mode !== "vanilla") reject("unsupported", "Kiln is not installed in this game.");
@@ -2706,7 +2727,7 @@ const handlers: Record<string, Handler> = {
       // the active profile, written again for this runtime (quick::resume_active): a planned report stands for what it kept
       const activation = activationPlan && activations[gameId] ? activate(activations[gameId]!.profileId, gameId) : null;
       return { ...receipt, changedBackedUp: changed, backup, resumedProfile: null, activation } satisfies InstallResult;
-    });
+    }, 450, undefined, (e) => halfEnd(gameId, e));
   },
   runtime_uninstall: (a) => {
     const gameId = S(a.gameId);
@@ -4917,6 +4938,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   },
   setGameFileUsers: (users: Record<string, string[]>) => { gameFileUsers = users; },
   failNextInstall: (failure: string | KilnError) => { failNextInstall = failure; },
+  /** The game's Kiln as an install left it half installed before this launcher started (InstallState.halfInstalled). */
+  markHalfInstalled: (gameId: string) => { const st = runtime[gameId]; if (st) { runtime[gameId] = { ...st, halfInstalled: true }; emitGame(gameId, "status"); } },
   setNeededParts: (parts: string[]) => { neededParts = [...parts]; },
   /** The player changes a mod's files in its Library folder ("Open folder", mod.json edited): its newest version. */
   editInLibrary: (kind: ModKind, id: string, change: { name?: string; version?: string }) => {

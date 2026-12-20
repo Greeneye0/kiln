@@ -634,6 +634,10 @@ export interface InstallState {
    *  the receipt's version while the file is the receipt's. Absent: no core, one that cannot be told, older backends.
    *  The last start's boot.json says only which core ran then. */
   coreVersion?: string | null;
+  /** An install stopped in the game and could not put every file back, or the launcher closed while one ran
+   *  (kiln_manage::install::half_refusal): every start with Kiln is refused until an install goes through, so Runtime
+   *  offers Repair even when every file the receipt lists is as it says. Absent: no such stop, older backends. */
+  halfInstalled?: boolean;
 }
 
 // profiles

@@ -164,6 +164,58 @@ test("Play after a switch back that stopped halfway: the game does not start wit
   await expect.poll(() => launches(page)).toBe(1);
 });
 
+/** The client game's id. */
+const clientId = (page: Page) => page.evaluate(async () => {
+  const api = await import("/src/api/commands.ts");
+  return (await api.gameList()).find((x) => x.kind === "client")!.id;
+});
+const REFUSED = "The game did not start: Kiln is only partly installed. Repair Kiln, then press Play again";
+const HALF_TEXT = "Kiln is only partly installed in this game. Install or repair it again before you play.";
+
+test("a Kiln an install left half installed before a restart: Play refuses with Repair, Runtime offers it, and Repair puts it right", async ({ page }) => {
+  await open(page, "");
+  await mock(page, "markHalfInstalled", await clientId(page));
+  await page.getByRole("button", { name: /^Play / }).first().click();
+  const said = errors(page).filter({ hasText: REFUSED });
+  await expect(said).toBeVisible();
+  expect(await launches(page)).toBe(0);
+  // every file the receipt lists is as it says: only the half install itself tells Runtime to offer Repair
+  await said.getByRole("button", { name: "Repair" }).click();
+  await expect(page.getByTestId("runtime-half-status")).toHaveText(HALF_TEXT);
+  const row = page.getByRole("row").filter({ hasText: BUNDLE });
+  await expect(row.getByRole("button", { name: "Repair" })).toBeEnabled();
+  await page.locator(".k-banner").filter({ has: page.getByTestId("runtime-half-status") }).getByRole("button", { name: "Repair" }).click();
+  await page.getByRole("dialog", { name: "Install Kiln 0.2.0-dev" }).getByRole("button", { name: "Install" }).click();
+  await expect(page.locator(".k-toast").filter({ hasText: `Kiln ${BUNDLE} installed` })).toBeVisible({ timeout: 8000 });
+  await expect(page.getByTestId("runtime-half-status")).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#/"; });
+  await page.getByRole("button", { name: /^Play / }).first().click();
+  await expect.poll(() => launches(page)).toBe(1);
+});
+
+test("Runtime's Repair that stops halfway, then a canceled retry: Runtime keeps saying so and Play still refuses", async ({ page }) => {
+  await open(page, "", "/runtime");
+  await mock(page, "setModified", ["kiln/kiln-core.dll"]);
+  await mock(page, "failNextInstall", HALF);
+  const row = page.getByRole("row").filter({ hasText: BUNDLE });
+  const repair = async () => {
+    await row.getByRole("button", { name: "Repair" }).click();
+    await page.getByRole("dialog", { name: "Install Kiln 0.2.0-dev" }).getByRole("button", { name: "Install" }).click();
+  };
+  await repair();
+  await expect(page.getByTestId("runtime-half").first()).toHaveText(HALF_TEXT);
+  // the next try, canceled: undone, the game is as the first one left it
+  await mock(page, "holdTasks", "runtime_install", { gate: "again" });
+  await repair();
+  await page.getByRole("button", { name: "Cancel Install Kiln 0.2.0-dev" }).first().click();
+  await expect(page.getByRole("button", { name: /^Cancel Install Kiln/ })).toHaveCount(0);
+  await expect(page.getByTestId("runtime-half").first()).toHaveText(HALF_TEXT);
+  await page.evaluate(() => { location.hash = "#/"; });
+  await page.getByRole("button", { name: /^Play / }).first().click();
+  await expect(errors(page).filter({ hasText: REFUSED })).toBeVisible();
+  expect(await launches(page)).toBe(0);
+});
+
 test("the download's errors are in the player's language", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "languages", { get: () => ["de-DE"] }));
   await open(page, "runtime=download");

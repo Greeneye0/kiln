@@ -11,7 +11,7 @@ import { coreStep } from "../shell/chainCore";
 import { applyRuntimeGreeneye, runtimeGreeneyeAction, type RuntimeGreeneyeAction } from "../shell/greeneye";
 import { GREENEYE_DLL, GREENEYE_PART, installedParts, isDefault, partRows, partsFor, resolveParts, selectParts, type PartState } from "../shell/parts";
 import { installBundle, isOlder, runRuntimeChange } from "../shell/runtimeChange";
-import { ANTIVIRUS_DOCS, fewPaths, fileProblems } from "../shell/runtimeFiles";
+import { ANTIVIRUS_DOCS, fewPaths, fileProblems, halfInstalled } from "../shell/runtimeFiles";
 import { RuntimeFailure, WithoutPart } from "../shell/RuntimeFailure";
 import { DownloadSize, useRuntimeDownload } from "../shell/runtimeDownload";
 import { buildLine, currentBuild, type CurrentBuild } from "../shell/gameBuild";
@@ -127,8 +127,9 @@ export default function RuntimePage() {
       // (33.17) no action until the game's Kiln is read: without it every bundle would say Install (HTR, Play's card)
       if (!st) return null;
       const older = !!current && isOlder(b.version, current, bundles.data ?? []);
-      // Installing the same bundle restores missing or changed files, keeping changed copies in backups.
-      const damaged = files.missing.length > 0 || files.changed.length > 0;
+      // Installing the same bundle restores missing or changed files, keeping changed copies in backups; and a Kiln an
+      // install left half installed (files the receipt does not list may be the other version's)
+      const damaged = files.missing.length > 0 || files.changed.length > 0 || !!st.halfInstalled;
       const repair = !st?.repairBlocked && b.version === current && (missing.length > 0 || damaged);
       const word = repair ? t(damaged ? "runtime.repair" : "runtime.reinstall") : b.version === current ? t("runtime.installed") : !current ? t("common.install") : older ? t("runtime.rollBack") : t("common.update");
       return (
@@ -187,6 +188,13 @@ export default function RuntimePage() {
         <Button ref={repairButton} size="s" autoFocus={focusRepair} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick({ bundle: installedBundle, mode: "install" }))}>{t("runtime.repair")}</Button>
       )}>{rich("runtime.changedText", { count: files.changed.length, files: <span className="k-mono">{fewPaths(files.changed, game.platform)}</span> })}{!installedBundle && bundles.isSuccess && !files.missing.length && <div>{t("runtime.filesMissingNoBundle", { count: files.changed.length, version: current ?? "" })}</div>}</Banner>}
       {st?.repairBlocked && <Banner tone="warn" title={t("runtime.repair")}>{st.repairBlocked}</Banner>}
+      {/* an install stopped and could not put every file back, or the launcher closed meanwhile: Play refuses every start
+          with Kiln until one goes through. Said here unless the change below says it already */}
+      {st?.halfInstalled && change?.state !== "running" && !(change?.state === "failed" && halfInstalled(change.error)) && (
+        <Banner tone="err" title={t("runtime.repair")} actions={!st.repairBlocked && installedBundle && (
+          <Button ref={files.missing.length === 0 && files.changed.length === 0 ? repairButton : undefined} size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick({ bundle: installedBundle, mode: "install" })}>{t("runtime.repair")}</Button>
+        )}><span data-testid="runtime-half-status">{t("shell.runtimeHalf")}</span></Banner>
+      )}
       {st?.installed && coreStep(st, null).differs && (
         <Banner tone="warn" title={t("runtime.versionsDiffer")} actions={!st.repairBlocked && installedBundle && (
           <Button size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick({ bundle: installedBundle, mode: "install" })}>{t("runtime.repair")}</Button>

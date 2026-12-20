@@ -26,7 +26,7 @@ import { useApplying, type Applying } from "./applying";
 import { gameState, playState, runStarted, type GameStateView } from "./gameState";
 import { notifyActivation, notifyActivationOf, notifyInstall } from "./notices";
 import { blockedLine } from "./RuntimeFailure";
-import { halfInstalled } from "./runtimeFiles";
+import { asHalfInstalled, halfInstalled } from "./runtimeFiles";
 import { isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch, showsProgress, STEAM_WAIT_MS } from "./startProgress";
 import { t } from "../i18n";
 // the warning before Play
@@ -447,7 +447,10 @@ export async function partsFirst(gameId: string, req: api.LaunchRequest): Promis
   const version = receipt.runtime.version;
   // a short notice: one that stays is a dialog on the Deck, over the progress and its Cancel
   const notice = toast.info(t("shell.play.partsAdding", { parts: names }), t("shell.play.partsAddedDetail"));
-  const { put, clear } = useRuntimeChanges.getState();
+  const { put, clear, last } = useRuntimeChanges.getState();
+  // an earlier try that left the game half installed: this one, when it does not go through, leaves it so
+  const earlier = last[gameId];
+  const wasHalf = earlier?.state === "failed" && halfInstalled(earlier.error);
   const change: RuntimeChange = { what: t("shell.play.partsAdding", { parts: names }), version, taskId: null, state: "running", error: null, at: Date.now() };
   put(gameId, change);
   let half: KilnError | null = null;
@@ -458,14 +461,15 @@ export async function partsFirst(gameId: string, req: api.LaunchRequest): Promis
     notifyInstall(r);
     return true;
   } catch (e) {
-    const err = api.toKilnError(e), blocked = blockedLine(err, undefined);
+    const got = api.toKilnError(e), err = wasHalf ? asHalfInstalled(got) : got, blocked = blockedLine(err, undefined);
     if (halfInstalled(err)) half = err;
     if (err.code !== "canceled") toast.error(blocked ? { ...err, message: `${blocked} ${err.message}` } : e, t("shell.play.partsFailed", { parts: names }));
     // the start ends here, said once (the canceled start is not toasted again)
     throw canceledStart();
   } finally {
     toast.dismiss(notice);
-    if (half) put(gameId, { ...change, state: "failed", error: half });
+    // the player's Cancel of a try over a half-installed game: what Runtime said of the earlier try stays
+    if (half) put(gameId, half.code === "canceled" && wasHalf ? earlier! : { ...change, state: "failed", error: half });
     else clear(gameId);
   }
 }

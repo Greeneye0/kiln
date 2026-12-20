@@ -91,8 +91,8 @@ export default function Kiln() {
       )}
       {wantRepair && fresh.error && <p className="deck-note">{api.toKilnError(fresh.error).message}</p>}
       {!game && <DeckButton id="go-home" onClick={() => nav("/deck")}>{t("deck.shared.home")}</DeckButton>}
-      {wantRepair && game && rt && rt.modified.length > 0 && (rt.repairBlocked ? <p className="deck-note">{rt.repairBlocked}</p>
-        : !bundle ? !k.loading && <><p className="deck-note">{t("runtime.filesMissingNoBundle", { count: rt.modified.length, version: current ?? "" })}</p>
+      {wantRepair && game && rt && (rt.modified.length > 0 || rt.halfInstalled) && (rt.repairBlocked ? <p className="deck-note">{rt.repairBlocked}</p>
+        : !bundle ? !k.loading && <><p className="deck-note">{rt.modified.length > 0 ? t("runtime.filesMissingNoBundle", { count: rt.modified.length, version: current ?? "" }) : t("shell.runtimeHalf")}</p>
           <DeckButton onClick={() => nav(`/runtime?${params}`)}>{t("deck.shared.desktopUi")}</DeckButton></>
         : !fresh.isFetching && !blocked && rt.proxy?.kind !== "shroudforge" && <Dialog name="repair" title={t("runtime.repair")} onClose={closeRepair} buttons={<>
           <DeckButton onClick={closeRepair}>{t("common.cancel")}</DeckButton>
