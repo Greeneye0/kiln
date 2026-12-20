@@ -585,6 +585,13 @@ internal static unsafe class Lengths
         if (t == null) return;
         var now = Environment.TickCount64;
         List<(Tracked X, int Length)> due = new();
+        List<(uint Id, Tracked X, int Length)> reading = new();  // started narrations
+        void End(uint id, Tracked x, int length)
+        {
+            Live.Remove(id);
+            Ended[id] = now;
+            due.Add((x, length));
+        }
         lock (Lock)
         {
             foreach (var (id, x) in Live.ToArray())
@@ -602,11 +609,14 @@ internal static unsafe class Lengths
                     if (x.Line is not null && i.LanguageSlot < CookIndex.Slots.Length) Live.Remove(id);  // no length for this voice language
                     continue;
                 }
-                if (now - (long)i.StartedMs < length + MarginMs(length)) continue;
-                Live.Remove(id);
-                Ended[id] = now;
-                due.Add((x, length));
+                if (i.Kind == AudioNative.KindNarration) reading.Add((id, x, length));
+                if (now - (long)i.StartedMs >= length + MarginMs(length)) End(id, x, length);
             }
+            // The game's lore queue keeps one entry per line: read once, it is over for every handle that joined it. One that
+            // joined late would hold the queue for its own length.
+            foreach (var over in reading.Where(r => !Live.ContainsKey(r.Id)).ToArray())
+                foreach (var (id, x, length) in reading)
+                    if (x.Line?.Id == over.X.Line?.Id && Live.ContainsKey(id)) End(id, x, length);
             foreach (var k in Ended.Where(kv => now - kv.Value > 120_000).Select(kv => kv.Key).ToList()) Ended.Remove(k);
             if (Live.Count == 0)
             {
