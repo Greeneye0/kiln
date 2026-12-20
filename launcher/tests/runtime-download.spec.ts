@@ -169,6 +169,12 @@ const clientId = (page: Page) => page.evaluate(async () => {
   const api = await import("/src/api/commands.ts");
   return (await api.gameList()).find((x) => x.kind === "client")!.id;
 });
+/** Whether the client game runs (launches counts every launch_play, also one that is refused). */
+const started = (page: Page) => page.evaluate(async () => {
+  const api = await import("/src/api/commands.ts");
+  const g = (await api.gameList()).find((x) => x.kind === "client")!;
+  return !!(await api.gameStatus(g.id)).running;
+});
 const REFUSED = "The game did not start: Kiln is only partly installed. Repair Kiln, then press Play again";
 const HALF_TEXT = "Kiln is only partly installed in this game. Install or repair it again before you play.";
 
@@ -178,7 +184,7 @@ test("a Kiln an install left half installed before a restart: Play refuses with 
   await page.getByRole("button", { name: /^Play / }).first().click();
   const said = errors(page).filter({ hasText: REFUSED });
   await expect(said).toBeVisible();
-  expect(await launches(page)).toBe(0);
+  expect(await started(page)).toBe(false);
   // every file the receipt lists is as it says: only the half install itself tells Runtime to offer Repair
   await said.getByRole("button", { name: "Repair" }).click();
   await expect(page.getByTestId("runtime-half-status")).toHaveText(HALF_TEXT);
@@ -190,7 +196,7 @@ test("a Kiln an install left half installed before a restart: Play refuses with 
   await expect(page.getByTestId("runtime-half-status")).toHaveCount(0);
   await page.evaluate(() => { location.hash = "#/"; });
   await page.getByRole("button", { name: /^Play / }).first().click();
-  await expect.poll(() => launches(page)).toBe(1);
+  await expect.poll(() => started(page)).toBe(true);
 });
 
 test("Runtime's Repair that stops halfway, then a canceled retry: Runtime keeps saying so and Play still refuses", async ({ page }) => {
@@ -213,7 +219,7 @@ test("Runtime's Repair that stops halfway, then a canceled retry: Runtime keeps 
   await page.evaluate(() => { location.hash = "#/"; });
   await page.getByRole("button", { name: /^Play / }).first().click();
   await expect(errors(page).filter({ hasText: REFUSED })).toBeVisible();
-  expect(await launches(page)).toBe(0);
+  expect(await started(page)).toBe(false);
 });
 
 test("the download's errors are in the player's language", async ({ page }) => {
