@@ -165,8 +165,8 @@ public sealed partial class WaterWakeTestMod : Mod
 
     // ---- the reset's 30 minutes ------------------------------------------------------------------------------------
 
-    // Server 27410843, 0x6cba40 (the check of unused SceneChunks): mov rax, 1800000000000 ns at 0x6cc054.
-    private const int ResetAt = 0x6cc054;
+    // Server 27410843, 0x6cba40 (the check of unused SceneChunks): mov rax, 1800000000000 ns at 0x6cc052.
+    private const int ResetAt = 0x6cc052;
     private const long HalfHour = 1_800_000_000_000;
     private long _reset = HalfHour;
 
@@ -180,7 +180,7 @@ public sealed partial class WaterWakeTestMod : Mod
     private unsafe string Reset(double seconds)
     {
         var at = (byte*)GetModuleHandle(0) + ResetAt;
-        if (at[0] != 0x48 || at[1] != 0xb8 || Marshal.ReadInt64((nint)at, 2) != _reset) throw new InvalidOperationException("not server 27410843: the reset's 30 minutes are not at 0x6cc054");
+        if (at[0] != 0x48 || at[1] != 0xb8 || Marshal.ReadInt64((nint)at, 2) != _reset) throw new InvalidOperationException("not server 27410843: the reset's 30 minutes are not at 0x6cc052");
         var ns = (long)(seconds * 1e9);
         if (!VirtualProtect((nint)at, 16, 0x40, out var old)) throw new InvalidOperationException("VirtualProtect refused");
         *(long*)(at + 2) = ns;   // 8 bytes inside one cache line
