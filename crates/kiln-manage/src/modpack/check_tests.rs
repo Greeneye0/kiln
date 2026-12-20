@@ -191,6 +191,56 @@ fn a_zip_bomb_and_too_many_entries_are_refused() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// The launcher's own reads of a pack a player opens (the format peek, the install and verify read, a server's drop) use
+/// the check's entry guard before the zip crate builds its table: the hostile shapes above (more entries than a pack may
+/// have behind a stray end record that claims 1, or an end record marked for zip64) are refused with a plain message,
+/// and so is a bare end record that claims too many, which has no table to build (without the guard it was "no zip").
+#[test]
+fn the_install_read_refuses_too_many_entries_from_the_end_record() {
+    let d = tmp("install-many");
+    let refused = |p: &Path| {
+        let reads = [pack::peek_format(p).map(|_| ()), pack::read(p, None, None).map(|_| ()), pack::peek_parts(p).map(|_| ())];
+        for r in reads {
+            let e = r.unwrap_err();
+            assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
+            assert!(e.message.ends_with(&format!("more than {MAX_ENTRIES} entries, more than a pack may hold")), "{}", e.message);
+        }
+    };
+    let many = d.join("many.kilnpack");
+    {
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&many).unwrap());
+        let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for i in 0..(MAX_ENTRIES + 1) {
+            w.start_file(format!("mods/kiln/a/{i}"), o).unwrap();
+        }
+        w.finish().unwrap();
+    }
+    let real = std::fs::read(&many).unwrap();
+    refused(&many);
+    // a stray end record after the real one claims 1 entry
+    let mut bytes = real.clone();
+    bytes.extend_from_slice(b"PK\x05\x06\0\0\0\0\x01\0\x01\0\0\0\0\0\0\0\0\0\xff\xff");
+    std::fs::write(&many, &bytes).unwrap();
+    assert_eq!(claimed_entries(&many), Some(MAX_ENTRIES as u64 + 1));
+    refused(&many);
+    // the real end record marked for zip64 (its counts at 0xffff): the central headers are counted
+    let mut bytes = real.clone();
+    let end = bytes.len() - 22;
+    assert_eq!(&bytes[end..end + 4], b"PK\x05\x06");
+    bytes[end + 8..end + 12].copy_from_slice(&[0xff; 4]);
+    std::fs::write(&many, &bytes).unwrap();
+    refused(&many);
+    // an end record alone that claims one entry more than a pack may hold: refused before any table is read
+    let mut bare = b"PK\x05\x06\0\0\0\0".to_vec();
+    let n = u16::try_from(MAX_ENTRIES + 1).unwrap().to_le_bytes();
+    bare.extend_from_slice(&[n[0], n[1], n[0], n[1], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(bare.len(), 22);
+    std::fs::write(&many, &bare).unwrap();
+    assert!(zip::ZipArchive::new(std::fs::File::open(&many).unwrap()).is_err(), "no zip the crate reads");
+    refused(&many);
+    std::fs::remove_dir_all(&d).ok();
+}
+
 #[test]
 fn blocked_hashes_secrets_and_missing_dependencies_are_errors() {
     let d = tmp("block");

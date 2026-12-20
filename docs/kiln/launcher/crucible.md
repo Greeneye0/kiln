@@ -58,8 +58,9 @@ No kiln.json in packs and no client world settings (decided).
 - every entry belongs to a listed mod, the layer or a listed override; no symlinks, absolute or `..` paths, no two
   entries one file on Windows or macOS (NFC + Unicode lower case: `A.json`/`a.json`, `Ä`/`ä`), no dot entries (kdh1
   skips them, so no hash would cover one; the build never packs them), no Windows device names (`aux`, `nul.json`,
-  `COM1`); at most 50 000 entries, 512 MiB a file, 4 GiB unpacked, 64 KiB an override and
-  1 MiB of overrides;
+  `COM1`); at most 50 000 entries (counted from the zip's end records before its table is built, as the pack check
+  does, so a file that claims millions is refused without reading them; 33.19), 512 MiB a file, 4 GiB unpacked, 64 KiB
+  an override and 1 MiB of overrides;
 - each mod's and the layer's kdh1 recomputed from the entries; each override's sha256 (and size when given); a Kiln mod carrying cook
   outputs (`assets/cooked/`) is refused (they are made on each machine);
 - JSON and INI overrides must parse.

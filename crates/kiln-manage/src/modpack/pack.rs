@@ -536,12 +536,35 @@ impl ReadPack {
     }
 }
 
+/// Whether a zip may list more than [`MAX_ENTRIES`] entries, read from its end records before the zip crate builds its
+/// table of every entry ([`super::check::claimed_entries`], the pack check's guard): a hostile file a player opens could
+/// otherwise make that table several GB big before any count runs.
+#[cfg(feature = "zip")]
+fn claims_too_many(zip_file: &Path) -> bool {
+    super::check::claimed_entries(zip_file).is_some_and(|n| n > MAX_ENTRIES as u64)
+}
+
+/// A pack zip's table: refused from its end records when it may list more than [`MAX_ENTRIES`] entries
+/// ([`claims_too_many`]), and by the table's real size once built.
+#[cfg(feature = "zip")]
+fn open_pack_zip(zip_file: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
+    let many = || err(ErrorCode::Refused, format!("{}: more than {MAX_ENTRIES} entries, more than a pack may hold", zip_file.display()));
+    if claims_too_many(zip_file) {
+        return Err(many());
+    }
+    let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
+    let a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
+    if a.len() > MAX_ENTRIES {
+        return Err(many());
+    }
+    Ok(a)
+}
+
 /// The format of the kiln-modpack.json at a zip's root (1: a server modpack, 2: a Crucible pack).
 #[cfg(feature = "zip")]
 pub fn peek_format(zip_file: &Path) -> Result<u32> {
     use std::io::Read;
-    let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
-    let mut a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
+    let mut a = open_pack_zip(zip_file)?;
     let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
     let mut b = Vec::new();
     e.take(4 << 20).read_to_end(&mut b)?;
@@ -555,12 +578,7 @@ pub fn peek_format(zip_file: &Path) -> Result<u32> {
 #[cfg(feature = "zip")]
 pub(crate) fn peek_parts(zip_file: &Path) -> Result<(PackIndex, BTreeSet<(ModKind, String)>)> {
     use std::io::Read;
-    let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
-    let zerr = |e: zip::result::ZipError| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display()));
-    let mut a = zip::ZipArchive::new(f).map_err(zerr)?;
-    if a.len() > MAX_ENTRIES {
-        return Err(err(ErrorCode::Refused, format!("{}: more than {MAX_ENTRIES} entries", zip_file.display())));
-    }
+    let mut a = open_pack_zip(zip_file)?;
     let index: PackIndex = {
         let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
         let mut b = Vec::new();
@@ -629,12 +647,8 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
     if let Some(want) = sha256 && !have_sha.eq_ignore_ascii_case(want) {
         return Err(err(ErrorCode::HashMismatch, format!("{}: sha256 {have_sha}, expected {want}", zip_file.display())));
     }
-    let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
     let zerr = |e: zip::result::ZipError| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display()));
-    let mut a = zip::ZipArchive::new(f).map_err(zerr)?;
-    if a.len() > MAX_ENTRIES {
-        return Err(err(ErrorCode::Refused, format!("{}: more than {MAX_ENTRIES} entries", zip_file.display())));
-    }
+    let mut a = open_pack_zip(zip_file)?;
     let index: PackIndex = {
         let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
         let mut b = Vec::new();
@@ -1654,10 +1668,14 @@ pub fn assemble_for(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&PackMod) -> 
             }
             let sha = file.as_ref().map(|f| f.sha256.clone()).ok_or_else(|| err(ErrorCode::Schema, format!("{id}: the index names no file for it")))?;
             let arc = archives.get(&sha).ok_or_else(|| err(ErrorCode::NotFound, format!("{id}: its archive was not downloaded")))?;
+            let many = || err(ErrorCode::Refused, format!("{id}: its archive has more than {MAX_ENTRIES} entries"));
+            if claims_too_many(arc) {
+                return Err(many());
+            }
             let af = std::fs::File::open(arc).map_err(crate::util::io_at(arc, "opening"))?;
             let mut a = zip::ZipArchive::new(af).map_err(|e| err(ErrorCode::Parse, format!("{id}: its archive is no zip ({e})")))?;
             if a.len() > MAX_ENTRIES {
-                return Err(err(ErrorCode::Refused, format!("{id}: its archive has more than {MAX_ENTRIES} entries")));
+                return Err(many());
             }
             let mut files = 0usize;
             for i in 0..a.len() {
