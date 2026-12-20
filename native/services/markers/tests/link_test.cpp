@@ -2163,6 +2163,79 @@ void respawn_keeps_target_layer() {
     kmk_test::end("link.respawn_keeps_target_layer: a player's per-player markers survive an entity id change on one connection");
 }
 
+// Two mods use one key for the same player, who leaves and joins again as another character. The player's new connection
+// takes the old one's slot before the old one's end arrives, and the old one's last acknowledgement comes later still.
+void two_mods_one_key_and_another_character() {
+    kmk_test::begin();
+    World w;
+    CHECK_EQ(w.srv.store.bind(6, KilnStr{"other", 5}), KILN_OK);
+    const auto text = [](const Proc& p, const char* ns) {
+        for (const ClientRow& r : p.received())
+            if (r.ns == ns && r.key == "camp") return std::string(r.rec.text);
+        return std::string();
+    };
+    const auto send = [&](KilnOwner who, KilnEntity to, const char* label, uint32_t status = KILN_MARKER_ACCEPTED) {
+        Spec s("camp", label);
+        KilnMarkerResult r = res();
+        CHECK_EQ(w.srv.server->send(who, to, &s, &r), KILN_OK);
+        CHECK(r.status == status && r.committed == 1);
+    };
+    Proc& p = w.client();
+    Proc& q = w.client();
+    Conn& old = w.net.join(&p, 0x81, 101);
+    w.net.join(&q, 0x82, 102);
+    w.net.settle();
+    send(5, 0, "author, all");
+    send(6, 0, "other, all");
+    send(5, 101, "author, first character");
+    send(5, 102, "author, second player");
+    std::vector<uint8_t> ack;
+    w.net.filter = [&](bool to_client, Conn& c, uint32_t message, const std::vector<uint8_t>& bytes) {
+        if (!to_client && message == wire::kAck && &c == &old) ack = bytes;
+        return 1;
+    };
+    send(6, 101, "other, first character");
+    w.net.settle();
+    CHECK(p.received().size() == 2 && q.received().size() == 2);
+    CHECK(text(p, "author") == "author, first character");
+    CHECK(text(p, "other") == "other, first character");
+    CHECK(text(q, "author") == "author, second player");
+    CHECK(text(q, "other") == "other, all");
+    // one mod takes its marker back: its broadcast shows again, the other mod's marker with that key stays
+    CHECK_EQ(w.unsend(101, "camp").status, KILN_MARKER_ACCEPTED);
+    w.net.settle();
+    CHECK(text(p, "author") == "author, all");
+    CHECK(text(p, "other") == "other, first character");
+
+    // back as another character: the new connection first, then the old one's end, then its last acknowledgement
+    old.up = false;
+    CHECK_EQ(p.bridge->peer_down(1, kServerPeer, old.cgen), KILN_OK);
+    p.receiver->world_stopping();
+    p.store.world_stopping(KILN_WORLD_CLIENT);
+    p.store.world_started(KILN_WORLD_CLIENT);
+    p.receiver->world_started();
+    w.net.join(&p, 0x81, 103);
+    send(6, 103, "other, next character", KILN_MARKER_NOT_READY);  // before its handshake: stored, delivered after it
+    w.srv.bridge->peer_down(0, 0x81, old.sgen);
+    CHECK(!ack.empty());
+    w.net.deliver(false, old, wire::kAck, ack);
+    w.net.settle();
+    CHECK_EQ(p.received().size(), size_t{2});
+    CHECK(text(p, "author") == "author, all");
+    CHECK(text(p, "other") == "other, next character");
+    CHECK_EQ(w.srv.server->sent_count(101), 0u);
+    CHECK_EQ(w.srv.server->sent_count(102), 1u);
+    CHECK_EQ(w.srv.server->sent_count(103), 0u);  // counts accepted sends only
+    send(6, 103, "other, next character");
+    CHECK_EQ(w.srv.server->sent_count(103), 1u);
+    Spec late("camp", "for a character who left");
+    const KilnMarkerResult gone = w.send(101, late);
+    CHECK(gone.status == KILN_MARKER_NOT_FOUND && gone.committed == 0);
+    CHECK(text(q, "author") == "author, second player");
+    CHECK(text(q, "other") == "other, all");
+    kmk_test::end("link.two_mods_one_key_and_another_character");
+}
+
 void hello_backs_off() {  // a server that never answers (an older Kiln refusing this client's HELLO, a link gone silent)
     kmk_test::begin();
     World w;
@@ -2345,6 +2418,7 @@ int main(int argc, char** argv) {
     inbox_flood();
     fuzz_wire_and_roles();
     respawn_keeps_target_layer();
+    two_mods_one_key_and_another_character();
     limits();
     server_holds_more_than_1024();
     per_player_limits();
