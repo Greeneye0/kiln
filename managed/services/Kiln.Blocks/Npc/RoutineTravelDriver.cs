@@ -27,9 +27,10 @@ internal static unsafe class RoutineTravelDriver
     internal static Func<(double Minute, uint Counter)?> Clock = GameClock;
     /// <summary>The villager's current task as kiln.routines has it: its invocation and state; null when it has none.</summary>
     internal static Func<uint, (ulong Invocation, RoutineTaskState State)?> TaskOf = NativeTask;
+    internal static Func<EntityId, EntityRef> Capture = EntityRef.Of;
     internal static Func<EntityId, WorldPosition?> PositionOf = e => World.TryGetPosition(e, out var p) ? p : null;
     /// <summary>How many of an item an inventory holds, and how many of its slots of a category are empty; null unreadable.</summary>
-    internal static Func<EntityId, ItemId, int?> StockOf = (e, item) => Inventory(e)?.Count(item);
+    internal static Func<EntityId, ItemId, int?> StockOf = CountStock;
     internal static Func<EntityId, InventoryCategory, int?> FreeOf = (e, category) => Inventory(e)?.FreeSlots(category);
     /// <summary>The world's routine book (assignments and jobs whose effect began); null while the world's data is not there.</summary>
     internal static Func<RoutineBook?> Book = RoutineSaves.CurrentBook;
@@ -47,6 +48,8 @@ internal static unsafe class RoutineTravelDriver
         public readonly string Name = name;
         public readonly RoutineStation Def = def;
         public readonly uint[] Seats = new uint[def.Spots.Count];
+        public readonly Dictionary<EntityId, EntityRef> Inventories =
+            def.Needs.Select(n => n.Inventory).Concat(def.Room.Select(r => r.Inventory)).Distinct().ToDictionary(e => e, Capture);
     }
 
     // one job's stock and room, reserved
@@ -83,7 +86,7 @@ internal static unsafe class RoutineTravelDriver
         public readonly ModContext Mod = mod;
         public readonly Villager Npc = npc;
         public readonly string Name = name;
-        public readonly EntityId Target = target;
+        public readonly EntityRef Target = Capture(target);
         public WorldPosition? Sent;  // null: TargetGone (or nothing yet)
         public bool Told;
     }
@@ -95,12 +98,15 @@ internal static unsafe class RoutineTravelDriver
     private static readonly List<Hold> Holds = [];
     private static readonly List<Job> Effects = [];  // effects under way that no worker holds (released, or a replay)
     private static readonly HashSet<Guid> Live = [];  // jobs of this session whose effect began
-    private static readonly Dictionary<uint, long> Since = new();  // when each villager began to want his station
+    private static readonly Dictionary<uint, ulong> Last = new();  // high water per worker, scoped to this world
+    private static readonly Dictionary<uint, (Station Station, long Order)> Since = new();  // when each villager began to want his station
     private static readonly Dictionary<(string Mod, uint Npc, string Name), ulong> Waiting = new();  // StationBusy sent, by owner
     private static readonly Dictionary<(string Mod, uint Npc, string Name), Follower> Follows = new();
     private static readonly Dictionary<(string Mod, uint Npc, string Name), WorldPosition> Points = new();  // SetPlace's
     private static readonly Dictionary<uint, Villager> Known = new();
-    private static readonly Dictionary<uint, (double Leash, double Need)> Widened = new();
+    private static readonly Dictionary<uint, (Villager Actor, double Leash, double Need, string Mod)> Widened = new();
+    private static RoutineBook? _restored;
+    private static bool _scanned;
     private static readonly HashSet<ModContext> Watched = [];
     private static readonly Dictionary<EntityId, InventoryContents?> Read = new();
     private static (double Minute, uint Counter)? _clock;
@@ -123,7 +129,16 @@ internal static unsafe class RoutineTravelDriver
         return !(MathF.Abs(x) <= FltEpsilon && MathF.Abs(y) <= FltEpsilon && MathF.Abs(z) <= FltEpsilon);
     }
 
-    public static int Send(ulong owner, uint npcId, string name, WorldPosition? at) => Place(owner, npcId, name, at, RoutineNative.WhyNone);
+    private static bool Seated(string mod, uint npc, string name) =>
+        Workers.TryGetValue(npc, out var w) && w.Station.Name == name && w.Station.Mod.Info.Id == mod ||
+        Waiting.ContainsKey((mod, npc, name));
+
+    public static int Send(ulong owner, uint npcId, string name, WorldPosition? at)
+    {
+        if (Workers.TryGetValue(npcId, out var w) && w.Station.Mod.Owner == owner && w.Station.Name == name ||
+            Waiting.Any(x => x.Value == owner && x.Key.Npc == npcId && x.Key.Name == name)) return RoutineNative.Ok;
+        return Place(owner, npcId, name, at, RoutineNative.WhyNone);
+    }
 
     /// <summary>A place SetPlace or ClearPlace set: kept for the leash.</summary>
     public static void Placed(ModContext mod, Villager npc, string name, WorldPosition? at)
@@ -146,24 +161,39 @@ internal static unsafe class RoutineTravelDriver
 
     public static void Unfollow(string mod, uint npcId, string name) => Follows.Remove((mod, npcId, name));
 
-    public static int SettleNative(ulong owner, uint npcId, ulong invocation, RoutineJobOutcome outcome) =>
-        Settle(owner, npcId, invocation, Why(outcome));
+    public static int SettleNative(ulong owner, uint npcId, ulong invocation, RoutineJobOutcome outcome)
+    {
+        if (Effects.Any(j => j.NpcId == npcId && j.Invocation == invocation)) return RoutineNative.NotFound;
+        var result = Settle(owner, npcId, invocation, Why(outcome));
+        if (result == RoutineNative.Ok)
+        {
+            Last[npcId] = invocation;
+            if (Workers.TryGetValue(npcId, out var w) && w.Job?.Invocation == invocation) w.Job = null;
+        }
+        return result;
+    }
 
     public static void Define(ModContext mod, string name, RoutineStation def)
     {
+        CheckSession();
+        var station = new Station(mod, name, def);
         Watch(mod);
-        Undefine(mod.Info.Id, name, keepPlaces: true);
-        Stations[(mod.Info.Id, name)] = new Station(mod, name, def);
+        Undefine(mod.Info.Id, name);
+        Stations[(mod.Info.Id, name)] = station;
         // a job of this station whose effect began in an earlier session (or before the mod's reload) and did not end
-        if (Book() is { } book) Replay(book, mod.Info.Id, name);
+        if (_restored is { } book && ReferenceEquals(Book(), book)) Replay(book, mod.Info.Id, name);
     }
 
-    public static bool Undefine(string mod, string name) => Undefine(mod, name, keepPlaces: false);
-
-    private static bool Undefine(string mod, string name, bool keepPlaces)
+    public static bool Undefine(string mod, string name)
     {
         if (!Stations.Remove((mod, name), out var s)) return false;
-        foreach (var w in Workers.Values.Where(w => w.Station == s).ToList()) Release(w, clearPlace: !keepPlaces);
+        foreach (var w in Workers.Values.Where(w => w.Station == s).ToList()) Release(w, clearPlace: true);
+        foreach (var (key, owner) in Waiting.Where(x => x.Key.Mod == mod && x.Key.Name == name).ToList())
+        {
+            Waiting.Remove(key);
+            RestorePlace(owner, key.Mod, key.Npc, key.Name);
+        }
+        foreach (var npc in Since.Where(x => x.Value.Station == s).Select(x => x.Key).ToList()) Since.Remove(npc);
         return true;
     }
 
@@ -172,17 +202,25 @@ internal static unsafe class RoutineTravelDriver
     /// <summary>Kiln.Blocks' data tick: from then on the driver runs every step (its own service tick).</summary>
     public static void Tick() => _tick ??= BlocksBridge.AddTick("kiln blocks routine travel", _ => Step());
 
-    public static void Step()
+    public static void CheckSession()
     {
-        ReportRows();
-        if (!(Client.IsDedicatedServer || Client.IsHosting) && !Testing) return;
         var session = Session();
         if (session != _session)
         {
             if (_session != -1) WorldGone();
             _session = session;
         }
-        if (Flags() == 0) return;
+    }
+
+    public static void Step()
+    {
+        ReportRows();
+        if (!Testing && (!(Client.IsDedicatedServer || Client.IsHosting) || Lifecycle.Phase is ServerPhase.Stopping or ServerPhase.Idle)) return;
+        CheckSession();
+        if (Flags() == 0) { if (Widened.Count != 0) ClearLeashes(); return; }
+        if (Stations.Count == 0 && Effects.Count == 0 && Widened.Count == 0 && Points.Count == 0 && Follows.Count == 0) return;
+        Known.Clear();
+        _scanned = false;
         Read.Clear();
         var plans = Plans(Book());
         var clock = Clock();
@@ -194,8 +232,12 @@ internal static unsafe class RoutineTravelDriver
         }
         _clock = clock;
         foreach (var f in Follows.Values.ToList()) Track(f, plans);
-        if (clock is { } now) Seat(plans, (int)Math.Floor(now.Minute) % RoutinePlan.MinutesPerDay);
-        Work(passed);
+        if (clock is { } now)
+        {
+            int minute = (int)Math.Floor(now.Minute) % RoutinePlan.MinutesPerDay;
+            Seat(plans, minute);
+            Work(passed);
+        }
         Reach(plans, clock is { } at ? (int)Math.Floor(at.Minute) % RoutinePlan.MinutesPerDay : -1);
     }
 
@@ -208,7 +250,7 @@ internal static unsafe class RoutineTravelDriver
         var r = new Dictionary<uint, (SavedRoutine, RoutinePlan)>();
         if (book == null) return r;
         foreach (var row in book.Assignments)
-            if (RoutineRegistry.Find(row.Key)?.Plan is { } plan && plan.ContentHash == row.ContentHash)
+            if (RoutineRegistry.Find(row.Key)?.Plan is { } plan && plan.ContentHash == row.ContentHash && plan.Version == row.PlanVersion && RoutineIdentity.ModOf(row.Key) == row.Owner)
                 r[row.NpcId] = (row, plan);
         return r;
     }
@@ -217,15 +259,24 @@ internal static unsafe class RoutineTravelDriver
     private static void Track(Follower f, Dictionary<uint, (SavedRoutine Row, RoutinePlan Plan)> plans)
     {
         var owner = f.Mod.Owner;
-        if (PositionOf(f.Target) is not { } p || !Walkable(p))
+        if (Seated(f.Mod.Info.Id, f.Npc.NpcId, f.Name)) { f.Told = false; return; }
+        if (f.Target.IsNone || Capture(f.Target) != f.Target || PositionOf(f.Target) is not { } p || !Walkable(p))
         {
             if (f.Sent == null && f.Told) return;
             if (Place(owner, f.Npc.NpcId, f.Name, null, RoutineNative.WhyTargetGone) == RoutineNative.Ok) (f.Sent, f.Told) = (null, true);
             return;
         }
-        if (f.Sent is { } sent && sent.DistanceTo(p) <= HalfRadius(plans, f)) return;
+        if (f.Told && f.Sent is { } sent && (sent == p ||
+            ((float)sent.Y == (float)p.Y && sent.DistanceTo(p) <= HalfRadius(plans, f) &&
+             VillagerOf(f.Npc.NpcId) is { } actor && PositionOf(actor.Entity) is { } feet && feet.DistanceTo(sent) > MaxReach(plans, f)))) return;
         if (Place(owner, f.Npc.NpcId, f.Name, p, RoutineNative.WhyNone) == RoutineNative.Ok) (f.Sent, f.Told) = (p, true);
     }
+
+    // Near arrival even a sub-threshold movement can put the target outside the measure.
+    private static double MaxReach(Dictionary<uint, (SavedRoutine Row, RoutinePlan Plan)> plans, Follower f) =>
+        !plans.TryGetValue(f.Npc.NpcId, out var a) ? double.PositiveInfinity :
+        a.Plan.Windows.ToArray().Where(w => RoutineKinds.Travels(w.Task) && w.Place == f.Name)
+            .Select(w => (w.RadiusMm + (double)w.HeightMm) / 1000).DefaultIfEmpty(double.PositiveInfinity).Max();
 
     // Half the smallest radius of the windows of the villager's plan (the follower's mod's) that name the place; none: never.
     private static double HalfRadius(Dictionary<uint, (SavedRoutine Row, RoutinePlan Plan)> plans, Follower f)
@@ -252,27 +303,37 @@ internal static unsafe class RoutineTravelDriver
         if (Stations.Count > 0)
             foreach (var (npc, (row, plan)) in plans)
             {
-                if (row.ManualSuspended) continue;  // a manual command holds him: his spot goes to those at work
+                if (row.ManualSuspended || VillagerOf(npc) == null) continue;  // a manual command holds him: his spot goes to those at work
                 var mod = RoutineIdentity.ModOf(row.Key);
-                if ((StationAt(plan, mod, minute) ?? StationAt(plan, mod, (minute + 1) % RoutinePlan.MinutesPerDay)) is { } s) want[npc] = s;
+                var station = StationAt(plan, mod, minute);
+                if (station == null && plan.TaskAt(plan.Select(minute)) != RoutineKind.GoTo)
+                    station = StationAt(plan, mod, (minute + 1) % RoutinePlan.MinutesPerDay);
+                if (station != null && station.Mod.Alive) want[npc] = station;
             }
         foreach (var w in Workers.Values.ToList())
             if (!want.TryGetValue(w.NpcId, out var s) || s != w.Station) Release(w, clearPlace: true);
         foreach (var npc in Since.Keys.ToList())
-            if (!want.ContainsKey(npc)) Since.Remove(npc);
+            if (!want.TryGetValue(npc, out var station) || Since[npc].Station != station) Since.Remove(npc);
         // one who waited and no longer wants that station: his place goes
         foreach (var ((mod, npc, name), owner) in Waiting.ToList())
             if (!want.TryGetValue(npc, out var s) || s.Mod.Info.Id != mod || s.Name != name)
             {
                 Waiting.Remove((mod, npc, name));
-                Place(owner, npc, name, null, RoutineNative.WhyNone);
+                RestorePlace(owner, mod, npc, name);
             }
-        foreach (var (npc, s) in want.OrderBy(x => Since.TryGetValue(x.Key, out var t) ? t : long.MaxValue).ThenBy(x => x.Key))
+        foreach (var (npc, s) in want.OrderBy(x => Since.TryGetValue(x.Key, out var t) ? t.Order : long.MaxValue).ThenBy(x => x.Key))
         {
-            if (!Since.ContainsKey(npc)) Since[npc] = ++_since;
+            if (!Since.ContainsKey(npc)) Since[npc] = (s, ++_since);
+            if (Effects.Any(j => j.NpcId == npc) && !Workers.ContainsKey(npc))
+            {
+                SendBusy(s, npc);
+                continue;
+            }
             if (!Workers.TryGetValue(npc, out var w))
             {
-                var spot = Array.IndexOf(s.Seats, 0u);
+                var spot = Array.FindIndex(s.Seats, id => id == 0);
+                while (spot >= 0 && Effects.Any(j => j.Station.Mod == s.Mod && j.Station.Name == s.Name && j.Spot == spot))
+                    spot = Array.IndexOf(s.Seats, 0u, spot + 1);
                 if (spot < 0)
                 {
                     SendBusy(s, npc);
@@ -282,7 +343,7 @@ internal static unsafe class RoutineTravelDriver
                 Workers[npc] = w = new Worker(npc, s, spot);
                 if (Waiting.Remove((s.Mod.Info.Id, npc, s.Name))) w.Sent = RoutineNative.WhyStationBusy;
             }
-            if (w.Hold == null && w.Job == null) Ready(w);
+            if (w.Job?.Effect == null) Ready(w);
         }
     }
 
@@ -297,28 +358,57 @@ internal static unsafe class RoutineTravelDriver
     // Reserves the next job's stock and room: the spot becomes his place, or his place says why he waits.
     private static void Ready(Worker w)
     {
-        var why = Reserve(w.Station.Def);
-        if (why == RoutineNative.WhyNone) Holds.Add(w.Hold = new Hold(w.Station.Def));
-        if (w.Sent == why) return;
-        var spot = w.Station.Def.Spots[w.Spot];
-        if (Place(w.Station.Mod.Owner, w.NpcId, w.Station.Name, why == RoutineNative.WhyNone ? spot : null, why) == RoutineNative.Ok) w.Sent = why;
+        var why = Reserve(w.Station, w.Hold);
+        if (why != RoutineNative.WhyNone && w.Hold != null)
+        {
+            Holds.Remove(w.Hold);
+            w.Hold = null;
+            w.Job = null;
+        }
+        if (w.Sent != why)
+        {
+            var spot = w.Station.Def.Spots[w.Spot];
+            if (Place(w.Station.Mod.Owner, w.NpcId, w.Station.Name, why == RoutineNative.WhyNone ? spot : null, why) != RoutineNative.Ok)
+            {
+                w.Sent = NotSent;
+                return;
+            }
+            w.Sent = why;
+        }
+        if (why == RoutineNative.WhyNone && w.Hold == null) Holds.Add(w.Hold = new Hold(w.Station.Def));
     }
 
-    private static uint Reserve(RoutineStation def)
+    // When availability shrinks, older reservations have priority. An effect already in flight
+    // keeps its reservation until it resolves, even after the worker leaves.
+    private static uint Reserve(Station station, Hold? own)
     {
-        foreach (var (inventory, item) in def.Needs.Select(n => (n.Inventory, n.Item)).Distinct())
+        var def = station.Def;
+        var earlier = Holds.TakeWhile(h => h != own).Concat(Effects.Select(j => j.Hold)).Distinct();
+        bool Same(EntityId e) => !station.Inventories[e].IsNone && station.Inventories[e] == Capture(e);
+        foreach (var group in def.Needs.GroupBy(n => (n.Inventory, n.Item)))
         {
-            var need = def.Needs.Where(n => n.Inventory == inventory && n.Item == item).Sum(n => (long)n.Count);
-            var held = Holds.SelectMany(h => h.Def.Needs).Where(n => n.Inventory == inventory && n.Item == item).Sum(n => (long)n.Count);
-            if ((StockOf(inventory, item) ?? 0) - held < need) return RoutineNative.WhyNoIngredients;
+            var (inventory, item) = group.Key;
+            var held = earlier.SelectMany(h => h.Def.Needs).Where(n => n.Inventory == inventory && n.Item == item).Sum(n => (long)n.Count);
+            if (!Same(inventory) || (StockOf(inventory, item) ?? 0) - held < group.Sum(n => (long)n.Count)) return RoutineNative.WhyNoIngredients;
         }
-        foreach (var (inventory, category) in def.Room.Select(r => (r.Inventory, r.Category)).Distinct())
+        foreach (var group in def.Room.GroupBy(r => (r.Inventory, r.Category)))
         {
-            var need = def.Room.Where(r => r.Inventory == inventory && r.Category == category).Sum(r => (long)r.Slots);
-            var held = Holds.SelectMany(h => h.Def.Room).Where(r => r.Inventory == inventory && r.Category == category).Sum(r => (long)r.Slots);
-            if ((FreeOf(inventory, category) ?? 0) - held < need) return RoutineNative.WhyNoOutputSpace;
+            var (inventory, category) = group.Key;
+            var held = earlier.SelectMany(h => h.Def.Room).Where(r => r.Inventory == inventory && r.Category == category).Sum(r => (long)r.Slots);
+            if (!Same(inventory) || (FreeOf(inventory, category) ?? 0) - held < group.Sum(r => (long)r.Slots)) return RoutineNative.WhyNoOutputSpace;
         }
         return RoutineNative.WhyNone;
+    }
+
+    private static void RestorePlace(ulong owner, string mod, uint npc, string name)
+    {
+        var key = (mod, npc, name);
+        if (Follows.TryGetValue(key, out var f))
+        {
+            f.Told = false;
+            Track(f, Plans(Book()));
+        }
+        else Place(owner, npc, name, Points.TryGetValue(key, out var p) ? p : null, RoutineNative.WhyNone);
     }
 
     // He leaves the station: his spot frees, a job at work ends without its effect (one whose effect began finishes on its
@@ -327,9 +417,10 @@ internal static unsafe class RoutineTravelDriver
     {
         Workers.Remove(w.NpcId);
         if (w.Station.Seats[w.Spot] == w.NpcId) w.Station.Seats[w.Spot] = 0;
-        if (w.Job is { Effect: not null } j) Effects.Add(j);  // its hold goes when the effect ends
-        else if (w.Hold != null) Holds.Remove(w.Hold);
-        if (clearPlace && w.Sent != NotSent) Place(w.Station.Mod.Owner, w.NpcId, w.Station.Name, null, RoutineNative.WhyNone);
+        if (w.Hold != null && !Effects.Any(j => j.Hold == w.Hold)) Holds.Remove(w.Hold);
+        w.Job = null;
+        w.Hold = null;
+        if (clearPlace) RestorePlace(w.Station.Mod.Owner, w.Station.Mod.Info.Id, w.NpcId, w.Station.Name);
     }
 
     // ---- the work ---------------------------------------------------------------------------------------------------------
@@ -348,91 +439,115 @@ internal static unsafe class RoutineTravelDriver
             return;
         if (e.To == RoutineTaskState.Working)
         {
-            if (w.Job is { } job)
-            {
-                if (job.Invocation == e.Invocation) return;  // the same job seen again: it goes on
-                // another job began while one was held (its stop was not seen): one whose effect began keeps its hold
-                if (job.Effect != null)
-                {
-                    Effects.Add(job);
-                    w.Hold = null;
-                }
-                w.Job = null;
-            }
-            if (w.Hold == null)
-            {
-                Ready(w);  // nothing reserved yet: now, or his place says why and kiln.routines stops him
-                if (w.Hold == null) return;
-            }
+            if (e.Invocation == 0 || e.Invocation <= Last.GetValueOrDefault(e.NpcId) ||
+                w.Job?.Invocation == e.Invocation || w.Job?.Effect != null || w.Sent != RoutineNative.WhyNone || w.Hold == null) return;
             w.Job = new Job(Guid.NewGuid(), w.Station, w.NpcId, w.Spot, e.Invocation, task.Minutes, w.Hold);
         }
-        else if (e.From == RoutineTaskState.Working && w.Job is { Effect: null } stopped && stopped.Invocation == e.Invocation)
-            w.Job = null;  // no effect; the reservation stays his for the next job
+        else if (e.From == RoutineTaskState.Working && w.Job is { } stopped && stopped.Invocation == e.Invocation)
+        {
+            if (stopped.Effect != null)
+            {
+                // An interrupted asynchronous effect still owns its reservation and spot until it finishes.
+                Release(w, clearPlace: false);
+                SendBusy(w.Station, w.NpcId);
+                return;
+            }
+            w.Job = null;
+            Yield(w);
+        }
+    }
+
+    private static void Yield(Worker w)
+    {
+        if (!Workers.TryGetValue(w.NpcId, out var current) || current != w) return;
+        Since[w.NpcId] = (w.Station, ++_since);
+        if (Waiting.Keys.Any(k => k.Mod == w.Station.Mod.Info.Id && k.Name == w.Station.Name))
+        {
+            Release(w, clearPlace: false);
+            SendBusy(w.Station, w.NpcId);
+        }
+        else
+        {
+            if (w.Hold != null) Holds.Remove(w.Hold);
+            w.Hold = null;
+            // Already seated workers with an earlier claim on inventory get the next reservation.
+            foreach (var other in Workers.Values.Where(x => x.Hold == null && x.Job == null)
+                         .OrderBy(x => Since[x.NpcId].Order)) Ready(other);
+        }
     }
 
     private static void Work(double passed)
     {
         foreach (var w in Workers.Values.ToList())
         {
-            if (w.Job is not { } j) continue;
-            if (j.Effect == null)
-            {
-                j.Worked += passed;
-                if (j.Worked < j.Minutes) continue;
-                // the effect only for a job kiln.routines has at work now: a stop whose event was lost ends it here
-                if (TaskOf(w.NpcId) is not { State: RoutineTaskState.Working } now || now.Invocation != j.Invocation)
-                {
-                    w.Job = null;
-                    continue;
-                }
-                Begin(j, replay: false);
-            }
-            if (j.Effect!.IsCompleted) Finish(j, w);
+            if (w.Job is not { Effect: null } j || !w.Station.Mod.Alive || !Workers.TryGetValue(w.NpcId, out var current) || current != w) continue;
+            j.Worked += passed;
+            if (j.Worked < j.Minutes) continue;
+            // Missing proof (including query budget) defers dispatch. The next native event ends or replaces stale work.
+            if (TaskOf(w.NpcId) is not { State: RoutineTaskState.Working } now || now.Invocation != j.Invocation) continue;
+            Read.Clear();
+            Ready(w);
+            if (w.Job != j || w.Sent != RoutineNative.WhyNone || Book() is not { } book) continue;
+            Begin(j, book, replay: false);
+            // A synchronous take is already reflected in the next read. Release its hold before another worker checks.
+            if (j.Effect is { IsCompleted: true } && Effects.Remove(j)) Finish(j);
         }
         foreach (var j in Effects.ToList())
-            if (j.Effect!.IsCompleted)
-            {
-                Effects.Remove(j);
-                Finish(j, null);
-            }
+            if (j.Effect is { IsCompleted: true } && Effects.Remove(j)) Finish(j);
     }
 
-    private static void Begin(Job j, bool replay)
+    private static void Begin(Job j, RoutineBook book, bool replay)
     {
-        Live.Add(j.Id);
-        if (!replay && Book() is { } book)
-            book.Jobs.Add(new SavedJob { Id = j.Id, Mod = j.Station.Mod.Info.Id, Station = j.Station.Name, NpcId = j.NpcId, Spot = j.Spot });
+        var mod = j.Station.Mod;
+        using var admission = ModAttribution.Admit(mod);
+        if (!mod.Alive || admission.Refused || !Live.Add(j.Id)) return;
+        if (!replay)
+        {
+            Last[j.NpcId] = j.Invocation;
+            book.Jobs.Add(new SavedJob { Id = j.Id, Mod = mod.Info.Id, Station = j.Station.Name, NpcId = j.NpcId, Spot = j.Spot });
+        }
+        else Holds.Add(j.Hold);
+        Effects.Add(j);  // before entering mod code: Work may replace its own station or start a reload
         var job = new RoutineJob(j.Id, j.NpcId, j.Station.Name, j.Spot, j.Invocation, replay);
+        var previous = ModAttribution.Capture();
+        previous.SwitchToScheduled(mod);
         try
         {
             j.Effect = j.Station.Def.Work(job) ?? Task.FromResult(RoutineJobOutcome.Failed);
         }
         catch (Exception e)
         {
-            Log(LogLevel.Warn, $"routines: {j.Station.Mod.Info.Id}: the job {j.Id} at station {j.Station.Name} threw: {e.Message}");
+            Log(LogLevel.Warn, $"routines: {mod.Info.Id}: the job {j.Id} at station {j.Station.Name} threw: {e.Message}");
             j.Effect = Task.FromResult(RoutineJobOutcome.Failed);
+        }
+        finally
+        {
+            previous.Restore();
+            Read.Clear();
         }
     }
 
-    private static void Finish(Job j, Worker? w)
+    private static void Finish(Job j)
     {
-        RoutineJobOutcome outcome;
-        if (j.Effect!.IsCompletedSuccessfully) outcome = j.Effect.Result;
-        else
+        var outcome = j.Effect!.IsCompletedSuccessfully ? j.Effect.Result : RoutineJobOutcome.Failed;
+        if (!j.Effect.IsCompletedSuccessfully)
+            Log(LogLevel.Warn, $"routines: {j.Station.Mod.Info.Id}: job {j.Id} failed: {j.Effect.Exception?.GetBaseException().Message ?? "canceled"}");
+        if (j.Invocation != 0 && j.Station.Mod.Alive)
         {
-            outcome = RoutineJobOutcome.Failed;
-            Log(LogLevel.Warn, $"routines: {j.Station.Mod.Info.Id}: the job {j.Id} at station {j.Station.Name} failed: {j.Effect.Exception?.GetBaseException().Message ?? "canceled"}");
+            var rc = Settle(j.Station.Mod.Owner, j.NpcId, j.Invocation, Why(outcome));
+            if (rc != RoutineNative.Ok)
+                Log(LogLevel.Warn, $"routines: job {j.Id} ended after its invocation stopped (settle result {rc})");
         }
-        // one result per job: kiln.routines takes it while he is still at work under that invocation (a replay's task was
-        // the earlier session's)
-        if (j.Invocation != 0) Settle(j.Station.Mod.Owner, j.NpcId, j.Invocation, Why(outcome));
         Live.Remove(j.Id);
         if (Book() is { } book) book.Jobs.RemoveAll(s => s.Id == j.Id);
         Holds.Remove(j.Hold);
-        if (w == null || w.Job != j) return;
-        w.Job = null;
-        w.Hold = null;
-        Ready(w);  // the next job: at once, so his place says why before kiln.routines starts it
+        Read.Clear();
+        if (Workers.TryGetValue(j.NpcId, out var w) && w.Job == j)
+        {
+            w.Job = null;
+            w.Hold = null;
+            Yield(w);
+        }
     }
 
     private static uint Why(RoutineJobOutcome outcome) => outcome switch
@@ -447,20 +562,24 @@ internal static unsafe class RoutineTravelDriver
     /// when their station is defined (now, or when the mod defines it).</summary>
     public static void Restored(RoutineBook book)
     {
-        book.Jobs.RemoveAll(j => !OwnerLoaded(j.Mod));
+        CheckSession();
+        _restored = book;
+        var seen = new HashSet<Guid>();
+        book.Jobs.RemoveAll(j => j == null || j.Id == Guid.Empty || j.NpcId == 0 || j.Spot < 0 ||
+            string.IsNullOrEmpty(j.Mod) || string.IsNullOrEmpty(j.Station) || !OwnerLoaded(j.Mod) || !seen.Add(j.Id));
         foreach (var (mod, name) in book.Jobs.Select(j => (j.Mod, j.Station)).Distinct().ToList()) Replay(book, mod, name);
     }
 
     private static void Replay(RoutineBook book, string mod, string name)
     {
-        if (!Stations.TryGetValue((mod, name), out var s)) return;
+        if ((Flags() & RoutineNative.TravelJob) == 0 || !Stations.TryGetValue((mod, name), out var s)) return;
         foreach (var saved in book.Jobs.Where(j => j.Mod == mod && j.Station == name && !Live.Contains(j.Id)).ToList())
         {
+            if (!Stations.TryGetValue((mod, name), out var active) || active != s || !s.Mod.Alive) return;
+            if (saved.Spot >= s.Seats.Length) continue;  // wait for a definition that can recover this spot
             var hold = new Hold(s.Def);
-            Holds.Add(hold);
             var j = new Job(saved.Id, s, saved.NpcId, saved.Spot, 0, 0, hold);
-            Begin(j, replay: true);
-            Effects.Add(j);
+            Begin(j, book, replay: true);
         }
     }
 
@@ -481,10 +600,10 @@ internal static unsafe class RoutineTravelDriver
                 if (VillagerOf(npc) is not { } v || Leash.Home(v) is not { } home) continue;
                 need[npc] = home.DistanceTo(at) + w.RadiusMm / 1000.0;
             }
-        foreach (var (npc, (leash, _)) in Widened.ToList())
-            if (!need.TryGetValue(npc, out var d) || d <= leash)
+        foreach (var (npc, (actor, leash, _, _)) in Widened.ToList())
+            if (!need.TryGetValue(npc, out var d) || d <= leash || VillagerOf(npc)?.Entity != actor.Entity)
             {
-                if (VillagerOf(npc) is { } v && !Leash.Narrow(v)) continue;
+                if (!Leash.Narrow(actor) && VillagerOf(npc)?.Entity == actor.Entity) continue;
                 Widened.Remove(npc);
             }
         foreach (var (npc, d) in need)
@@ -493,7 +612,7 @@ internal static unsafe class RoutineTravelDriver
             var v = VillagerOf(npc)!;
             var leash = had.Need > 0 ? had.Leash : Leash.Of(v);
             if (double.IsNaN(leash) || d <= leash) continue;
-            if (Leash.Widen(v, d)) Widened[npc] = (leash, d);
+            if (Leash.Widen(v, d)) Widened[npc] = (v, leash, d, RoutineIdentity.ModOf(plans[npc].Row.Key));
             else if (!_toldLeash)
             {
                 _toldLeash = true;
@@ -507,31 +626,40 @@ internal static unsafe class RoutineTravelDriver
     {
         if (w.Task == RoutineKind.Job && Workers.TryGetValue(npc, out var worker) && worker.Station.Name == w.Place && worker.Station.Mod.Info.Id == mod)
             return worker.Sent == RoutineNative.WhyNone ? worker.Station.Def.Spots[worker.Spot] : null;
+        if (Waiting.ContainsKey((mod, npc, w.Place))) return null;
         if (Follows.TryGetValue((mod, npc, w.Place), out var f)) return f.Sent;
         return Points.TryGetValue((mod, npc, w.Place), out var p) ? p : null;
     }
 
     // ---- the world, mods, rows ------------------------------------------------------------------------------------------------
 
-    // The world stopped (or another one runs): kiln.routines dropped its places and tasks. Jobs at work end without their
-    // effect; effects under way finish and their saved rows stay with the world they began in.
-    private static void WorldGone()
+    private static void ClearLeashes()
     {
-        foreach (var w in Workers.Values.ToList())
-        {
-            if (w.Job is { Effect: not null } j) Effects.Add(j);
-            w.Job = null;
-        }
+        if (Widened.Count == 0) return;
+        Leash.NarrowAll();
+        Widened.Clear();
+    }
+
+    // No callbacks, reservations, inventory ids or continuations cross a world change.
+    // Unfinished ids stay in that world's saved book, never in the next world's live set.
+    internal static void WorldGone()
+    {
+        ClearLeashes();
+        Stations.Clear();
         Workers.Clear();
-        foreach (var s in Stations.Values) Array.Clear(s.Seats);
-        Holds.RemoveAll(h => !Effects.Any(j => j.Hold == h));
+        Holds.Clear();
+        Effects.Clear();
+        Live.Clear();
+        Last.Clear();
         Waiting.Clear();
         Since.Clear();
         Follows.Clear();
         Points.Clear();
         Known.Clear();
-        Widened.Clear();
+        Read.Clear();
+        _restored = null;
         _clock = null;
+        _scanned = false;
     }
 
     private static void Watch(ModContext mod)
@@ -540,14 +668,23 @@ internal static unsafe class RoutineTravelDriver
         mod.Retiring += () =>
         {
             Watched.Remove(mod);
-            Retire(mod.Info.Id);
+            Retire(mod);
         };
     }
 
     // A mod unloads: its stations, places and followers go (kiln.routines drops its places with its owner).
-    private static void Retire(string mod)
+    private static void Retire(ModContext owner)
     {
-        foreach (var (key, s) in Stations.Where(x => x.Key.Mod == mod).ToList())
+        var mod = owner.Info.Id;
+        foreach (var j in Effects.Where(j => j.Station.Mod == owner).ToList())
+        {
+            Effects.Remove(j);
+            Holds.Remove(j.Hold);
+            Live.Remove(j.Id);
+            if (j.Effect is { IsCompleted: true }) _restored?.Jobs.RemoveAll(s => s.Id == j.Id);
+        }
+        foreach (var npc in Since.Where(x => x.Value.Station.Mod == owner).Select(x => x.Key).ToList()) Since.Remove(npc);
+        foreach (var (key, s) in Stations.Where(x => x.Value.Mod == owner).ToList())
         {
             foreach (var w in Workers.Values.Where(w => w.Station == s).ToList()) Release(w, clearPlace: false);
             Stations.Remove(key);
@@ -555,6 +692,8 @@ internal static unsafe class RoutineTravelDriver
         foreach (var key in Follows.Keys.Where(k => k.Mod == mod).ToList()) Follows.Remove(key);
         foreach (var key in Points.Keys.Where(k => k.Mod == mod).ToList()) Points.Remove(key);
         foreach (var key in Waiting.Keys.Where(k => k.Mod == mod).ToList()) Waiting.Remove(key);
+        foreach (var (npc, widened) in Widened.Where(x => x.Value.Mod == mod).ToList())
+            if (Leash.Narrow(widened.Actor)) Widened.Remove(npc);
     }
 
     private static void ReportRows()
@@ -576,6 +715,9 @@ internal static unsafe class RoutineTravelDriver
         Holds.Clear();
         Effects.Clear();
         Live.Clear();
+        Last.Clear();
+        _restored = null;
+        _scanned = false;
         Since.Clear();
         Waiting.Clear();
         Follows.Clear();
@@ -597,8 +739,9 @@ internal static unsafe class RoutineTravelDriver
         Settle = NativeSettle;
         Clock = GameClock;
         TaskOf = NativeTask;
+        Capture = EntityRef.Of;
         PositionOf = e => World.TryGetPosition(e, out var p) ? p : null;
-        StockOf = (e, item) => Inventory(e)?.Count(item);
+        StockOf = CountStock;
         FreeOf = (e, category) => Inventory(e)?.FreeSlots(category);
         Book = RoutineSaves.CurrentBook;
         Session = () => Lifecycle.ServerSession;
@@ -646,18 +789,34 @@ internal static unsafe class RoutineTravelDriver
     private static (ulong, RoutineTaskState)? NativeTask(uint npcId) =>
         Routines.InspectId(npcId) is { } s ? (s.Invocation, s.TaskState) : null;
 
+    private static int? CountStock(EntityId e, ItemId item)
+    {
+        try { return Inventory(e)?.Count(item); }
+        catch (OverflowException) { return null; }
+    }
+
     private static InventoryContents? Inventory(EntityId e)
     {
         if (Read.TryGetValue(e, out var c)) return c;
-        try { c = Items.Read(e); }
+        try
+        {
+            c = Items.Read(e);
+            // An uninitialized setup has no meaningful slots. Missing links otherwise look like empty slots.
+            if (c is not { Initialized: true } || c.Inventories.Any(link => !World.Has(link.Inventory, "Inventory"))) c = null;
+        }
         catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { c = null; }
         return Read[e] = c;
     }
 
     private static Villager? FindVillager(uint npcId)
     {
-        if (Known.TryGetValue(npcId, out var v)) return v;
-        foreach (var x in Villagers.List()) Known.TryAdd(x.NpcId, x);
+        if (!_scanned)
+        {
+            Known.Clear();
+            foreach (var group in Villagers.List().GroupBy(x => x.NpcId))
+                if (group.Count() == 1) Known.Add(group.Key, group.First());
+            _scanned = true;
+        }
         return Known.GetValueOrDefault(npcId);
     }
 }
@@ -671,6 +830,7 @@ internal interface IRoutineLeash
     bool Widen(Villager v, double metres);
     /// <summary>Drops the widening; false when it could not run now.</summary>
     bool Narrow(Villager v);
+    void NarrowAll();
     /// <summary>His home; null when unreadable or none.</summary>
     WorldPosition? Home(Villager v);
 }
@@ -683,5 +843,6 @@ internal sealed class GameLeash : IRoutineLeash
     public double Of(Villager v) => _game.LeashOf(v);
     public bool Widen(Villager v, double metres) => _game.Widen(v, metres);
     public bool Narrow(Villager v) => _game.Narrow(v);
+    public void NarrowAll() => _game.NarrowAll();
     public WorldPosition? Home(Villager v) => GameVillagers.ReadHome(v.Entity, out var h) ? h : null;
 }

@@ -90,6 +90,7 @@ public static unsafe partial class Routines
     public static bool SettleJob(Villager npc, ulong invocation, RoutineJobOutcome outcome)
     {
         ArgumentNullException.ThrowIfNull(npc);
+        if (!Enum.IsDefined(outcome)) throw new ArgumentOutOfRangeException(nameof(outcome));
         var mod = Travel("Routines.SettleJob", Jobs, RoutineNative.TravelJob);
         return RoutineTravelDriver.SettleNative(mod.Owner, npc.NpcId, invocation, outcome) == RoutineNative.Ok;
     }
@@ -125,12 +126,16 @@ public static unsafe partial class Routines
         ArgumentNullException.ThrowIfNull(station);
         var mod = Travel("Routines.DefineStation", Jobs, RoutineNative.TravelJob);
         CheckName(name);
+        ArgumentNullException.ThrowIfNull(station.Spots);
+        ArgumentNullException.ThrowIfNull(station.Needs);
+        ArgumentNullException.ThrowIfNull(station.Room);
+        station = station with { Spots = station.Spots.ToArray(), Needs = station.Needs.ToArray(), Room = station.Room.ToArray() };
         if (station.Spots is not { Count: > 0 }) throw new ArgumentException("a station has a spot or more", nameof(station));
         if (station.Spots.Any(s => !RoutineTravelDriver.Walkable(s)))
             throw new ArgumentException("a spot is not a point a villager walks to: not finite, or (0, 0, 0)", nameof(station));
         if (station.Needs.Any(n => n.Inventory.IsNone || n.Item.IsNone || n.Count < 1))
             throw new ArgumentException("a need names an inventory, an item and a count of 1 or more", nameof(station));
-        if (station.Room.Any(r => r.Inventory.IsNone || r.Slots < 1))
+        if (station.Room.Any(r => r.Inventory.IsNone || r.Slots < 1 || !Enum.IsDefined(r.Category) || r.Category is InventoryCategory.None or InventoryCategory.Virtual))
             throw new ArgumentException("a room names an inventory and 1 slot or more", nameof(station));
         ArgumentNullException.ThrowIfNull(station.Work);
         RoutineTravelDriver.Define(mod, name, station);
@@ -158,6 +163,7 @@ public static unsafe partial class Routines
             throw ServiceCaps.Unavailable(capability, RoutineNative.HasTravel(t) ? "kiln.routines does not serve travel on this build (kiln.log says why)" : "this kiln.routines is older than 1.0");
         Services.RequireTickThread(api);
         var mod = Mod(api);
+        RoutineTravelDriver.CheckSession();
         RoutineNative.Claim(t, mod.Owner, mod.Info.Id);
         return mod;
     }

@@ -146,6 +146,8 @@ internal static class RoutineStore
     public static IReadOnlyList<(SavedRoutine Saved, RoutineRestoreDecision Decision)> Restore(RoutineBook book, string? world, Func<string, bool> ownerLoaded, Func<string, RoutinePlan?> definition)
     {
         var otherWorld = book.World != null && world != null && !string.Equals(book.World, world, StringComparison.Ordinal);
+        book.Jobs ??= [];
+        if (otherWorld) book.Jobs.Clear();
         var results = new List<(SavedRoutine, RoutineRestoreDecision)>(book.Assignments.Count);
         foreach (var saved in book.Assignments.ToList())
         {

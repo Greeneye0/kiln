@@ -51,6 +51,7 @@ public sealed class RoutineTravelTests : IDisposable
             Widens.Add((v.NpcId, metres));
             return true;
         }
+        public void NarrowAll() => Narrows.Add(0);
         public bool Narrow(Villager v)
         {
             Narrows.Add(v.NpcId);
@@ -93,6 +94,7 @@ public sealed class RoutineTravelTests : IDisposable
         };
         RoutineTravelDriver.Clock = () => (_minute, _counter);
         RoutineTravelDriver.TaskOf = npc => _tasks.TryGetValue(npc, out var t) ? t : null;
+        RoutineTravelDriver.Capture = e => new EntityRef(e, 1);
         RoutineTravelDriver.PositionOf = e => _entities.TryGetValue(e, out var p) ? p : null;
         RoutineTravelDriver.StockOf = (e, item) => _stock.TryGetValue((e, item), out var n) ? n : 0;
         RoutineTravelDriver.FreeOf = (e, _) => _free.TryGetValue(e, out var n) ? n : 0;
@@ -129,6 +131,53 @@ public sealed class RoutineTravelTests : IDisposable
         Windows = [new RoutineWindow(start, end, Mill, AllDay: allDay)],
         Fallback = new IdleTask(),
     };
+
+    [Fact]
+    public unsafe void Travel_requires_the_full_appended_table_and_every_member()
+    {
+        RoutineNative.Table table = default;
+        Assert.Equal(136, sizeof(RoutineNative.Table));
+        Assert.Equal(24, sizeof(RoutineNative.Place));
+        Assert.Equal(112, (byte*)&table.SetPlace - (byte*)&table);
+        Assert.Equal(120, (byte*)&table.SettleJob - (byte*)&table);
+        Assert.Equal(128, (byte*)&table.TravelFlags - (byte*)&table);
+        // Fill the pointers with non-null sentinels. Never call them.
+        new Span<byte>(&table, sizeof(RoutineNative.Table)).Fill(1);
+        foreach (var size in new uint[] { 64, 88, 112, 120, 128, 135 })
+        {
+            table.Header.Size = size;
+            Assert.Equal(0u, RoutineNative.Travel(&table));
+        }
+        table.Header.Size = (uint)sizeof(RoutineNative.Table);
+        Assert.True(RoutineNative.HasTravel(&table));
+        table.SettleJob = null;
+        Assert.False(RoutineNative.HasTravel(&table));
+    }
+
+    [Fact]
+    public void Synchronous_takes_do_not_count_a_spent_reservation_against_the_next_worker()
+    {
+        Assign(Mills(), 1, 2);
+        _stock[(Chest, Log)] = 2;
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA, SpotB], Needs = [new RoutineStock(Chest, Log, 1)],
+            Work = _ =>
+            {
+                --_stock[(Chest, Log)];
+                return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done);
+            },
+        });
+        Step();
+        foreach (uint id in new uint[] { 1, 2 })
+        {
+            _tasks[id] = (id, RoutineTaskState.Working);
+            RoutineTravelDriver.Observe(Task(id, id, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        }
+        Step(30);
+        Assert.Equal(0, _stock[(Chest, Log)]);
+        Assert.Equal(2, _settles.Count);
+    }
 
     // ---- the documents ---------------------------------------------------------------------------------------------------
 
@@ -220,8 +269,8 @@ public sealed class RoutineTravelTests : IDisposable
         Assert.Equal((1u, "mill", 0, 11ul, false), (job.NpcId, job.Station, job.Spot, job.Invocation, job.Replay));
         Assert.Equal([(1u, 11ul, RoutineNative.WhyNone)], _settles);
         Assert.Empty(_book.Jobs);  // the effect ended: nothing to replay
-        // his next job: 1 log left, so his place says why at once (before kiln.routines starts it)
-        Assert.Equal([(1u, "mill", (WorldPosition?)null, RoutineNative.WhyNoIngredients)], _places);
+        // His next turn goes behind the worker already waiting. The newly seated worker still needs two logs.
+        Assert.Equal([(1u, "mill", (WorldPosition?)null, RoutineNative.WhyStationBusy)], _places);
 
         // the job's events again, and more time: no second effect, no second settle
         RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Working, RoutineTaskState.Completed));
@@ -229,11 +278,12 @@ public sealed class RoutineTravelTests : IDisposable
         Assert.Single(effects);
         Assert.Single(_settles);
 
-        // logs come back: both workers' jobs fit (4 logs, 2 each); villager 3 still waits for a spot
+        Assert.Contains((3u, "mill", (WorldPosition?)null, RoutineNative.WhyNoIngredients), _places);
+        // Logs come back. Worker 3 takes the first spot and worker 2 keeps the second.
         _places.Clear();
         _stock[(Chest, Log)] = 4;
         Step();
-        Assert.Equal([(1u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), (2u, "mill", SpotB, RoutineNative.WhyNone)], _places.OrderBy(p => p.Npc));
+        Assert.Equal([(2u, "mill", (WorldPosition?)SpotB, RoutineNative.WhyNone), (3u, "mill", SpotA, RoutineNative.WhyNone)], _places.OrderBy(p => p.Npc));
     }
 
     [Fact]
@@ -358,7 +408,10 @@ public sealed class RoutineTravelTests : IDisposable
         // the process ends there; a new one loads that save, its mod defines the station again
         RoutineTravelDriver.Forget();
         Fakes();
-        RoutineTravelDriver.Restored(_book);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<RoutineBook>(System.Text.Json.JsonSerializer.Serialize(_book))!;
+        restored.Jobs.Add(restored.Jobs[0]);  // duplicate row in a save
+        RoutineTravelDriver.Book = () => restored;
+        RoutineTravelDriver.Restored(restored);
         Assert.Single(calls);  // no station yet: it waits for its definition
         var replay = new List<RoutineJob>();
         RoutineTravelDriver.Define(_mod, "mill", Station(job =>
@@ -369,7 +422,7 @@ public sealed class RoutineTravelTests : IDisposable
         var again = Assert.Single(replay);
         Assert.Equal((first.Id, true, 0ul), (again.Id, again.Replay, again.Invocation));
         Step();
-        Assert.Empty(_book.Jobs);
+        Assert.Empty(restored.Jobs);
         Assert.Empty(_settles);  // the task it settled was the earlier session's
         RoutineTravelDriver.Define(_mod, "mill", Station(job =>
         {
@@ -531,6 +584,71 @@ public sealed class RoutineTravelTests : IDisposable
         Assert.Empty(_book.Jobs);
     }
 
+    [Fact]
+    public void Changing_world_drops_old_callbacks_and_allows_replay_in_the_restored_world()
+    {
+        Assign(Mills(), 1);
+        var pending = new TaskCompletionSource<RoutineJobOutcome>();
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation { Spots = [SpotA], Work = _ => pending.Task });
+        Step();
+        _tasks[1] = (11, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        Step(30);
+        var job = Assert.Single(_book.Jobs);
+        RoutineTravelDriver.Session = () => 2;
+        RoutineTravelDriver.Restored(_book);
+        pending.SetResult(RoutineJobOutcome.Done);
+        Step();
+        Assert.Single(_book.Jobs);
+        Assert.Empty(_settles);
+        var replay = new List<RoutineJob>();
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA],
+            Work = j => { replay.Add(j); return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done); },
+        });
+        Step();
+        Assert.Equal(job.Id, Assert.Single(replay).Id);
+        Assert.Empty(_book.Jobs);
+    }
+
+    [Fact]
+    public void The_next_waiter_takes_the_seat_on_unload_and_slot_reuse_does_not_retarget()
+    {
+        Assign(Mills(), 1, 2);
+        _stock[(Chest, Log)] = 2;
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Needs = [new(Chest, Log, 2)],
+            Work = _ => System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done),
+        });
+        Step();
+        RoutineTravelDriver.VillagerOf = npc => npc == 1 ? null : new Villager(new EntityId(1234), npc);
+        Step();
+        Assert.Equal((2u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), _places.Last());
+        RoutineTravelDriver.Capture = e => new EntityRef(e, 2);
+        Step();
+        Assert.Equal(RoutineNative.WhyNoIngredients, _places.Last().Why);
+    }
+
+    [Fact]
+    public void Manual_settle_prevents_work_even_before_the_next_native_pre()
+    {
+        Assign(Mills(), 1);
+        var count = 0;
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Work = _ => { count++; return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done); },
+        });
+        Step();
+        _tasks[1] = (11, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        Assert.Equal(RoutineNative.Ok, RoutineTravelDriver.SettleNative(7, 1, 11, RoutineJobOutcome.Failed));
+        Step(30);
+        Assert.Equal(0, count);
+        Assert.Single(_settles);
+    }
+
     // ---- places that follow --------------------------------------------------------------------------------------------
 
     [Fact]
@@ -539,6 +657,7 @@ public sealed class RoutineTravelTests : IDisposable
         Assign(Travel, 1);  // the goTo's radius is 3 m: the place moves after 1.5 m
         var target = new EntityId(77);
         var npc = new Villager(new EntityId(1001), 1);
+        _entities[npc.Entity] = new WorldPosition(100, 0, 0);
         _entities[target] = new WorldPosition(5, 0, 0);
         RoutineTravelDriver.Follow(_mod, npc, "market", target);
         Assert.Equal([(1u, "market", (WorldPosition?)new WorldPosition(5, 0, 0), RoutineNative.WhyNone)], _places);

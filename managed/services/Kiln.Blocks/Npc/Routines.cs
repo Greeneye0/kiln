@@ -118,10 +118,10 @@ public static unsafe partial class Routines
     internal static RoutineSnapshot? InspectId(uint npcId)
     {
         var t = RoutineNative.T;
-        return t == null ? null : Inspect(t, npcId);
+        return t == null ? null : Inspect(t, npcId, forWork: true);
     }
 
-    private static RoutineSnapshot? Inspect(RoutineNative.Table* t, uint npcId)
+    private static RoutineSnapshot? Inspect(RoutineNative.Table* t, uint npcId, bool forWork = false)
     {
         var buffer = stackalloc byte[1024];
         nuint length = 0;
@@ -135,17 +135,18 @@ public static unsafe partial class Routines
                 rc = t->Inspect(npcId, p, length, &length);
                 if (rc == RoutineNative.NotFound) return null;
                 Check(rc, "Routines.Inspect");
-                return Read(new ReadOnlySpan<byte>(p, (int)length));
+                return Read(new ReadOnlySpan<byte>(p, (int)length), forWork);
             }
         }
         Check(rc, "Routines.Inspect");
-        return Read(new ReadOnlySpan<byte>(buffer, (int)length));
+        return Read(new ReadOnlySpan<byte>(buffer, (int)length), forWork);
     }
 
-    private static RoutineSnapshot Read(ReadOnlySpan<byte> json)
+    private static RoutineSnapshot? Read(ReadOnlySpan<byte> json, bool forWork)
     {
         var reader = new System.Text.Json.Utf8JsonReader(json);
         using var doc = System.Text.Json.JsonDocument.ParseValue(ref reader);
+        if (forWork && (!doc.RootElement.TryGetProperty("workCurrent", out var valid) || !valid.GetBoolean())) return null;
         return RoutineNative.Snapshot(doc.RootElement);
     }
 
@@ -349,7 +350,11 @@ internal static unsafe class RoutineRuntime
         {
             // on Post, on the tick thread; a world that stops off the tick thread: at the start of the next step
             var e = RoutineNative.Event(json.ToString());
-            if (e is RoutineAssignmentChangedEvent a) RoutineSaves.Observe(a);
+            if (e is RoutineAssignmentChangedEvent a)
+            {
+                RoutineSaves.Observe(a);
+                if (a.Teardown && Backend.Current.IsTickThread) RoutineTravelDriver.WorldGone();
+            }
             else if (e is RoutineTaskChangedEvent task && Backend.Current.IsTickThread) RoutineTravelDriver.Observe(task);  // a teardown off it: the driver sees the session end
             if (Backend.Current.IsTickThread) Events.Post(e);
             else Events.Enqueue(e);
