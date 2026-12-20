@@ -322,6 +322,14 @@ public sealed class ActionHoldsTestMod : Mod
             var undo = Button("BuildingUndo");
             var done = new List<string>();
             EntityRef selectedTable = default;
+            var tableTemplate = Guid.Empty;
+
+            // A table the bot placed. The game's prop placement gives it no SpawnTime (docs/re/build.md, section 6) and
+            // kiln.spawn does not track it, so EntityRef.Of carries no stamp for it and IsAlive alone only says that some
+            // entity has its id, which the game may hand to the next entity it makes. The table stands while its id is
+            // alive and still names an entity of the table's template.
+            bool Stands(EntityRef table) =>
+                table.IsAlive && (table.HasSerial || Spawn.Inspect(table.Id)?.Template == tableTemplate);
 
             async Task<bool> Feed(ulong pressed, ulong release, int frames, bool keepDown = false)
             {
@@ -330,7 +338,7 @@ public sealed class ActionHoldsTestMod : Mod
                 for (var i = 0; i < frames; i++)
                 {
                     // End both input and observation when the selected prop is gone.
-                    if ((pressed & dismantle) != 0 && !selectedTable.IsAlive) pressed = 0;
+                    if ((pressed & dismantle) != 0 && !Stands(selectedTable)) pressed = 0;
                     Aim();
                     Write(entity, "PlayerInput", bits, keepDown || i < pressFrames ? pressed : i == pressFrames ? release : 0UL);
                     await NextTick();
@@ -388,10 +396,11 @@ public sealed class ActionHoldsTestMod : Mod
             {
                 var template = Content.Templates.Get("Prop_Furniture_Comfort1_Table_A_Wood")
                     ?? throw new InvalidOperationException("could not resolve the stock table template");
+                tableTemplate = template.Guid;
                 EntityRef PlacedTable()
                 {
                     var placed = EntityRef.Of(Spawn.Find(template.Guid, place, 2).Single());
-                    Require(placed.HasSerial, "placed table has no spawn stamp");
+                    Require(Stands(placed), $"the placed table {placed} is not there");
                     return placed;
                 }
                 var table = PlacedTable();
@@ -418,7 +427,7 @@ public sealed class ActionHoldsTestMod : Mod
                 async Task AimToDismantle(EntityRef targetEntity)
                 {
                     await Select(shapeSlot);
-                    Require(targetEntity.IsAlive, "placed table disappeared before selection");
+                    Require(Stands(targetEntity), "placed table disappeared before selection");
                     selectedTable = targetEntity;
                     Write(entity, "PlayerInput", mask, (ushort)(Read<ushort>(entity, "PlayerInput", mask) | openMenu));
                     var placedAt = World.Transform(targetEntity)!.Value.Position;
@@ -428,13 +437,13 @@ public sealed class ActionHoldsTestMod : Mod
                     Write(entity, "PlayerInput", select + Field("CursorSelectObjectAction", "isRangeQueryFallback"), (byte)1);
                     Write(entity, "PlayerInput", select, Read<uint>(entity, "PlayerInput", select) + 1);
                     await Feed(0, 0, 10);
-                    Require(targetEntity.IsAlive && Read<ulong>(entity, "ServerCursor", cursorSelection) == targetEntity.Id.Value &&
+                    Require(Stands(targetEntity) && Read<ulong>(entity, "ServerCursor", cursorSelection) == targetEntity.Id.Value &&
                         Read<byte>(entity, "ServerCursor", cursorMethod) == pickUp, "stock cursor did not select the placed table for pickup");
                 }
 
                 await AimToDismantle(table);
                 var beforeRemoval = Inventory();
-                await Operation("dismantle prop", dismantle, 0, () => !table.IsAlive && Inventory() == beforeRemoval + 1 &&
+                await Operation("dismantle prop", dismantle, 0, () => !Stands(table) && Inventory() == beforeRemoval + 1 &&
                     _observedBuild.Any(e => e.Player == entity && e.Kind == BuildKind.PickUpProp && e.Target == table.Id &&
                         e.Outcome == BuildOutcome.Done));
 
@@ -450,14 +459,14 @@ public sealed class ActionHoldsTestMod : Mod
                     var beforeEvents = _observedBuild.Count;
                     using var late = player.HoldActions(PlayerActions.Building);
                     await Feed(dismantle, 0, 60, keepDown: true);
-                    Require(late.IsInstalled && next.IsAlive && Inventory() == paid && _observedBuild.Count == beforeEvents,
+                    Require(late.IsInstalled && Stands(next) && Inventory() == paid && _observedBuild.Count == beforeEvents,
                         "an in-flight stock dismantle reached its effect after a hold was acquired");
                     late.Dispose();
                     Require(!await Feed(dismantle, 0, 35, keepDown: true) &&
-                        next.IsAlive && Inventory() == paid && _observedBuild.Count == beforeEvents,
+                        Stands(next) && Inventory() == paid && _observedBuild.Count == beforeEvents,
                         "disposing a late hold replayed the in-flight dismantle");
                     await Feed(0, 0, 16);
-                    Require(await Feed(dismantle, 0, 70) && !next.IsAlive && Inventory() == paid + 1 &&
+                    Require(await Feed(dismantle, 0, 70) && !Stands(next) && Inventory() == paid + 1 &&
                         _observedBuild.Any(e => e.Player == entity && e.Kind == BuildKind.PickUpProp &&
                             e.Target == next.Id && e.Outcome == BuildOutcome.Done),
                         "the first fresh input did not start and complete the stock dismantle after a late hold");
