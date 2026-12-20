@@ -363,6 +363,20 @@ enum: None, Pending, Active, Removing
 - `const Touch = 413737516 -> uint` — The loca tag id of the game's prompt word with this field's name (Use, Open, Talk, Read, Sit, Sleep, Pet, Touch...
 - `const Use = 641956883 -> uint` — The loca tag id of the game's prompt word with this field's name (Use, Open, Talk, Read, Sit, Sleep, Pet, Touch...
 
+## PiecePlacingEvent `upcoming` — A player is about to place a building piece (a block or blueprint piece, or a prop) with the build tool.
+- `PiecePlacingEvent(DecisionId id, EventEntityKey player, BuildKind kind, ItemId item, ItemId material, WorldPosition position, Quaternion rotation)` — Makes the event (Kiln posts it; a mod has no reason to).
+- `DisplayName { get; } -> string` — What players call the piece, never null or empty: the game's text for `PiecePlacingEvent.Item`, else a name made...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `PiecePlacingEvent.DisplayName` comes from.
+- `Id { get; } -> DecisionId` — The decision; the same id is on its `DecisionCompletedEvent`.
+- `Involves(EntityId entity) -> bool` — Whether the event is about `entity` (the player).
+- `Item { get; } -> ItemId` — The piece's item (the block or blueprint piece, or the prop).
+- `Kind { get; } -> BuildKind` — `BuildKind.PlaceBlock` (a block or blueprint piece) or `BuildKind.PlaceProp`.
+- `Material { get; } -> ItemId` — The material item the block is built from; `ItemId.None` for a prop.
+- `Player { get; } -> EntityId` — The player placing the piece.
+- `PlayerKey { get; } -> EventEntityKey` — Which life of the player.
+- `Position { get; } -> WorldPosition` — Where the player aims to place the piece (world metres).
+- `Rotation { get; } -> Quaternion` — The piece's rotation as the player aims it.
+
 ## ProtectedObject `0.2.30` — One protected object: a chest, door, station, altar, bed, switch...
 - `AllowAdmins { get; init; } -> bool` — Players with the game's admin bit are allowed too.
 - `AllowedSteamIds { get; init; } -> IReadOnlyCollection<ulong>` — SteamID64s of the players allowed (the owners).
