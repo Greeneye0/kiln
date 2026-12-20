@@ -283,7 +283,8 @@ internal static unsafe class UiValueBridge
         public ulong Handle;
         public int Faults;
         public string? LastRefusal;
-        public UiValueRegistration? Public;
+        // The callback entry precedes native registration. Publish its accepted handle to the Gate only afterwards.
+        public volatile UiValueRegistration? Public;
     }
 
     private static readonly ConcurrentDictionary<long, Reg> Regs = new();
@@ -413,15 +414,7 @@ internal static unsafe class UiValueBridge
 
     internal static int Count => Regs.Count;
 
-    // localUi.provider (UiGateRemoval): this bridge's accepted registration of a native handle, from its own records (kiln.ui.values
-    // never reuses a handle); null when it keeps none
-    internal static Reg? GateFind(ulong handle)
-    {
-        if (handle == 0) return null;
-        foreach (var (_, reg) in Regs)
-            if (reg.Handle == handle && reg.Public is not null) return reg;
-        return null;
-    }
+    internal static Reg? GateFind(ulong handle) => UiGateRemoval.Find(Regs, handle);
 
     internal static void ResetForTests()
     {

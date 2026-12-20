@@ -619,15 +619,7 @@ internal static unsafe class UiTooltipNative
         UiValueEvents.ProviderChanged(reg, UiValueProviderChange.Faulted);
     }
 
-    // localUi.provider (UiGateRemoval): this bridge's accepted registration of a native handle, from its own records (kiln.ui.values
-    // never reuses a handle); null when it keeps none
-    internal static UiValueBridge.Reg? GateFind(ulong handle)
-    {
-        if (handle == 0) return null;
-        foreach (var (_, reg) in Regs)
-            if (reg.Handle == handle && reg.Public is not null) return reg;
-        return null;
-    }
+    internal static UiValueBridge.Reg? GateFind(ulong handle) => UiGateRemoval.Find(Regs, handle);
 
     internal static void ResetForTests() => Regs.Clear();
 }

@@ -260,9 +260,38 @@ public sealed unsafe class UiGateRemovalTests : IDisposable
     }
 
     [Fact]
+    public void A_faulted_provider_and_its_late_callback_cannot_remove_a_replacement()
+    {
+        var old = Mod("gate-fault", 70);
+        FakeUiValues.NextHandle = (0x5576ul << 48) | 1;
+        var reg = As(old, () => Ui.Values.Hud(HudValue.Health,
+            (in UiValueContext c, in UiItemView v, UiBarValue a) => throw new InvalidOperationException("provider")));
+        var id = (long)Assert.Single(FakeUiValues.Subscribed).User;
+        UiValuesNative.ProviderContext context = new() { Kind = (uint)UiValueKind.Health };
+        UiValuesNative.ItemView item = default;
+        UiValuesNative.BarValue bar = default;
+        UiValuesNative.BarEdit edit = default;
+        for (var i = 0; i < UiValueBridge.FaultLimit; i++)
+            Assert.Equal(UiValuesNative.Internal, UiValueBridge.Call(&context, &item, &bar, &edit, id));
+        old.Retire();
+        var replacement = As(Mod("gate-fault", 71), () => Ui.Values.Hud(HudValue.Health, Pass));
+        Assert.Equal(UiValuesNative.Ok, UiValueBridge.Call(&context, &item, &bar, &edit, id));
+        Assert.Equal(UiGateRemoval.NoneHere, FakeUiHost.Dispose(70, reg.Handle));
+        Assert.Equal(UiGateRemoval.AnotherMod, FakeUiHost.Dispose(70, replacement.Handle));
+        Assert.Equal([reg.Handle], FakeUiValues.Unsubscribed);
+        Assert.Equal(UiGateRemoval.Disposed, FakeUiHost.Dispose(71, replacement.Handle));
+        Assert.Equal([reg.Handle, replacement.Handle], FakeUiValues.Unsubscribed);
+        Assert.Equal([UiValueProviderChange.Added, UiValueProviderChange.Faulted,
+                      UiValueProviderChange.Added, UiValueProviderChange.Removed],
+                     Changes().Select(c => c.Item1));
+    }
+
+    [Fact]
     public void Tooltip_lines_values_and_details_are_removed_the_same_way()
     {
         var mod = Mod("gate-remove-tooltip", 70);
+        FakeUiValues.NextHandle = (0x5576ul << 48) | 1;
+        var bar = As(mod, () => Ui.Values.Hud(HudValue.Health, Pass));
         var lines = As(mod, () => Ui.Tooltip.AddLines((in UiValueContext c, in UiItemView v) => UiTooltipLines.None));
         var values = As(mod, () => Ui.Tooltip.AddValues((in UiValueContext c, in UiItemView v) => UiTooltipScale.None));
         var details = As(mod, () => Ui.Values.TooltipLines(default, (in UiValueContext c, in UiItemView v) => UiTooltipDecision.None));
@@ -272,10 +301,12 @@ public sealed unsafe class UiGateRemovalTests : IDisposable
         Assert.Equal(UiGateRemoval.Disposed, FakeUiHost.Dispose(70, values.Handle));
         Assert.Equal(UiGateRemoval.Disposed, FakeUiHost.Dispose(70, details.Handle));
         Assert.Equal([lines.Handle, values.Handle, details.Handle], FakeUiValues.Unsubscribed);
+        Assert.Equal(1, UiValueBridge.Count);  // the value bridge still owns its separate registration
+        Assert.Equal(UiGateRemoval.Disposed, FakeUiHost.Dispose(70, bar.Handle));
         foreach (var h in new[] { lines.Handle, values.Handle, details.Handle })
             Assert.Equal(UiGateRemoval.NoneHere, FakeUiHost.Dispose(70, h));
         var changes = Changes();
-        Assert.Equal(3, changes.Count(c => c.Item1 == UiValueProviderChange.Removed));
+        Assert.Equal(4, changes.Count(c => c.Item1 == UiValueProviderChange.Removed));
         Assert.All(changes, c => Assert.Equal("gate-remove-tooltip", c.Item2));
     }
 }

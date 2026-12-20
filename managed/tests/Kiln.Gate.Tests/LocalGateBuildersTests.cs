@@ -11,6 +11,17 @@ namespace Kiln.GateTests;
 public sealed class LocalGateBuildersTests
 {
     [Fact]
+    public void GameUiRemainsKeyOnly()
+    {
+        var inferred = LocalRender.GameUi;
+        Func<GateKey, GateAction> typed = LocalRender.GameUi;
+        var record = new GateAction("localRender[world].gameUi", "{}");
+        Assert.Equal(record, LocalRender.GameUi(key: GateKey.World));
+        Assert.Equal(record, inferred(GateKey.World));
+        Assert.Equal(record, typed(GateKey.World));
+    }
+
+    [Fact]
     public void PlayInputCarriesTheStepBesideTheKeyOnlyInput()
     {
         var world = GateKey.World;

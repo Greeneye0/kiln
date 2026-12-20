@@ -7,6 +7,7 @@
 // a second store, checks the registration's mod is the requester and disposes it as the mod's own Dispose does: the bridge
 // drops its record, kiln.ui.values removes the provider, ProviderChanged says Removed once. Handles of anything else (an
 // observer, a tint, a chest button, a native plugin's own registration) are not Kiln.Ui's to dispose: 0, nothing done.
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -40,6 +41,16 @@ internal static unsafe class UiGateRemoval
         if (Interlocked.CompareExchange(ref _bound, 1, 0) != 0) return;
         var rc = t->BindGateDisposer(&Dispose, null);
         if (rc != 0) Backend.Current.Log(0, LogLevel.Warn, $"ui.values: kiln.internal.ui.values.host refused Kiln.Ui's Gate disposer ({rc})");
+    }
+
+    // Callback ids are local to each bridge. The public registration carries the process-wide
+    // native handle and is published only after acceptance. Enumerate without copying or locking all buckets.
+    internal static UiValueBridge.Reg? Find(ConcurrentDictionary<long, UiValueBridge.Reg> regs, ulong handle)
+    {
+        if (handle == 0) return null;
+        foreach (var (_, reg) in regs)
+            if (reg.Public?.Handle == handle) return reg;
+        return null;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
