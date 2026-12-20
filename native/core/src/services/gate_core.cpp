@@ -3391,16 +3391,7 @@ struct Gate::Impl {
                 else finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, &receipt_before, owned ? &out : &hv, "", 0);
             }
         if (effect) effect_ready(W, c, effect_write, br, effect);
-        if (!owned && pending && bind_ticket) {
-            std::optional<KilnGateResult> early;
-            {
-                std::lock_guard l(rmu);
-                W.binding_ticket.store(0, std::memory_order_release);
-                if (W.early_completion && W.early_completion->ticket == bind_ticket)
-                    early = std::exchange(W.early_completion, std::nullopt);
-            }
-            if (early) complete(bind_ticket, &*early);
-        }
+        if (!owned && pending && bind_ticket) pending_ready(W, bind_ticket);
         if (holds_changed) {
             sync_inline(W, c, b, key);
             W.serial.fetch_add(1, std::memory_order_relaxed);
@@ -3470,6 +3461,19 @@ struct Gate::Impl {
             auto leader = results.find(bind_ticket);
             if (leader != results.end()) leader->second.followers.push_back(ticket);
         }
+    }
+
+    // A write or action can finish during the binder call (including on owner retirement).
+    // Release its early answer only after pend has published the ticket and any followers.
+    void pending_ready(World& W, uint64_t ticket) {
+        std::optional<KilnGateResult> early;
+        {
+            std::lock_guard l(rmu);
+            W.binding_ticket.store(0, std::memory_order_release);
+            if (W.early_completion && W.early_completion->ticket == ticket)
+                early = std::exchange(W.early_completion, std::nullopt);
+        }
+        if (early) complete(ticket, &*early);
     }
 
     KilnResult complete(uint64_t ticket, const KilnGateResult* r);
@@ -4040,7 +4044,10 @@ struct Gate::Impl {
         r.step = W.step;
         r.outcome = KILN_GATE_APPLIED;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!guarded(*b.kind, [&] { rc = b.desc.action(b.desc.user, &e.key, &bw, &r); })) {
+        W.binding_ticket.store(e.ticket, std::memory_order_release);
+        const bool ok = guarded(*b.kind, [&] { rc = b.desc.action(b.desc.user, &e.key, &bw, &r); });
+        if (!ok || r.outcome != KILN_GATE_PENDING) W.binding_ticket.store(0, std::memory_order_release);
+        if (!ok) {
             finish(W.kind, e.ticket, KILN_GATE_REFUSED, nullptr, nullptr, "gate:no_binder: the binder of " + b.reg() + " faulted", 0, ref);
             return;
         }
@@ -4049,8 +4056,10 @@ struct Gate::Impl {
             std::lock_guard l(W.tmx);
             ++W.action_counts[b.reg() + "." + b.nm() + "\x1f" + o.label];
         }
-        if (r.outcome == KILN_GATE_PENDING) pend(W, e.ticket, r.before, r.after, 0, 0, ref);
-        else finish(W.kind, e.ticket, r.outcome, &r.before, &r.after, r.reason, 0, ref);
+        if (r.outcome == KILN_GATE_PENDING) {
+            pend(W, e.ticket, r.before, r.after, 0, 0, ref);
+            pending_ready(W, e.ticket);
+        } else finish(W.kind, e.ticket, r.outcome, &r.before, &r.after, r.reason, 0, ref);
         if (r.outcome == KILN_GATE_REFUSED) note_refusal(W, o.mod, r.reason, b.space);
     }
 
