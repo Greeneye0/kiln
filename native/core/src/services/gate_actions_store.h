@@ -4,6 +4,7 @@
 // kiln.internal.gate.actions, ../gate_actions.h). No game memory here: binders run the actions.
 // gate: binder core (no game memory: the actions' binders touch it)
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -18,6 +19,11 @@
 
 namespace kiln::gate {
 
+// The Gate's word on one open action ticket (gate_core.h ActionDecision), read without a lock. The Gate writes it once.
+struct ActionDecision;
+using ActionOutcome = std::shared_ptr<const std::atomic<ActionDecision>>;
+ActionOutcome watch_action(uint64_t ticket);  // gate_service.cpp: Gate::watch_action
+
 struct ActionsEnv {
     void* user = nullptr;
     // what reports print for an owner ("bigstacks", "emf:big_stacks"); "" when unknown
@@ -26,6 +32,8 @@ struct ActionsEnv {
     uint32_t (*field_by_name)(void* user, std::string_view registry, std::string_view field) = nullptr;
     uint64_t (*now_us)(void* user) = nullptr;
     void (*log)(void* user, int level, const char* text) = nullptr;
+    // an open ticket's outcome, null when the Gate has ended it; absent in a standalone store (a test without the Gate's)
+    ActionOutcome (*watch_action)(void* user, uint64_t ticket) = nullptr;
 };
 
 class ActionStore {
@@ -82,12 +90,19 @@ private:
         std::string json;
         uint64_t at_us = 0;
     };
-    struct Open {  // a PENDING call waiting for its answer (Table::complete): whose counts the answer settles
+    struct Open {  // a PENDING call until the Gate ends its ticket: whose counts and recent row its outcome settles
+        ActionOutcome gate;     // the Gate's word on the ticket; null in a standalone store (the answer stands by itself)
         std::string action, who;
-        uint64_t at_us = 0;
+        uint64_t recent = 0;    // its row: the calls recorded before it
+        bool recorded = false;  // false: its answer came before dispatch recorded the call
+        uint32_t answer = KILN_GATE_PENDING;  // Table::complete's, not public before the Gate took it
+        uint64_t step = 0, at_us = 0;
+        std::string reason, receipt;
     };
 
-    void prune_open_locked(uint64_t now_us, bool adding);
+    bool settle_open_locked(uint64_t ticket, bool evict = false);
+    void prune_open_locked(bool adding);
+    void keep_receipt_locked(uint64_t ticket, std::string json, uint64_t at_us);
     Entry* by_field_locked(uint32_t field);
     Entry* by_name_locked(std::string_view name);
     bool alive_locked(const Entry& e);
@@ -102,10 +117,12 @@ private:
     std::deque<std::unique_ptr<Entry>> entries_;           // never freed: find()'s pointers stay valid
     std::map<std::pair<std::string, std::string>, Count> counts_;  // (action, who)
     std::deque<Recent> recent_;
+    uint64_t next_recent_ = 0;  // calls recorded so far
     std::unordered_map<uint64_t, Receipt> receipts_;
     std::deque<uint64_t> receipt_order_;
-    std::unordered_map<uint64_t, Open> open_;  // PENDING calls by ticket (as long as receipts are kept, at most kReceipts)
+    std::unordered_map<uint64_t, Open> open_;  // PENDING calls by ticket, until the Gate ends them (at most kReceipts)
     std::deque<uint64_t> open_order_;
+    size_t answers_ = 0;  // answers since the open calls were last swept
 };
 
 }  // namespace kiln::gate

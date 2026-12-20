@@ -86,6 +86,7 @@ struct Side {
     std::unique_ptr<kiln::gate::ActionStore> store;
     KilnOwner svc = 0, mod = 0, other = 0;
     uint64_t step = 0;
+    std::shared_ptr<std::atomic<kiln::gate::ActionDecision>> simulated;  // synthetic traffic in the history test
     Side() {
         core.side = KILN_SIDE_CLIENT;
         core.worlds[KILN_WORLD_SERVER] = false, core.worlds[KILN_WORLD_CLIENT] = true;
@@ -104,6 +105,11 @@ struct Side {
         env.field_by_name = [](void* u, std::string_view r, std::string_view f) { return static_cast<Side*>(u)->g->field_by_name(r, f); };
         env.now_us = [](void* u) { return static_cast<Side*>(u)->core.clock.load(); };
         env.log = [](void*, int, const char*) {};
+        env.watch_action = [](void* u, uint64_t ticket) -> kiln::gate::ActionOutcome {
+            auto& side = *static_cast<Side*>(u);
+            if (side.simulated) return side.simulated;
+            return side.g->watch_action(ticket);
+        };
         store = std::make_unique<kiln::gate::ActionStore>(env);
         g_store = store.get();
         svc = core.make("service:kiln-client");
@@ -141,6 +147,11 @@ struct Side {
         if ((store.get()->*fn)(buf.data(), buf.size(), &n) != KILN_OK) return {};
         buf.resize(std::min(n, buf.size()));
         return buf;
+    }
+    std::string receipt(uint64_t ticket) {
+        char buf[256]{};
+        size_t n = 0;
+        return store->receipt_json(ticket, buf, sizeof buf, &n) == KILN_OK ? std::string(buf, n) : std::string();
     }
     std::string records() { return json_of(&kiln::gate::ActionStore::records_json); }
     std::string catalog() { return json_of(&kiln::gate::ActionStore::catalog_json); }
@@ -588,13 +599,22 @@ void active_hold_after_history_wrap() {
     call.field = f.kind->field(gs::kLocalPlayerFieldInput);
     call.owner = f.c.other;
     call.key = cg::world_key();
+    bool all = true;
     for (size_t i = 0; i < kiln::gate::ActionStore::kReceipts; ++i) {
+        f.c.simulated = std::make_shared<std::atomic<kiln::gate::ActionDecision>>();
         call.ticket = UINT64_MAX - i;
         call.outcome = KILN_GATE_PENDING;
-        f.c.store->record(&call);
+        call.flags = 0;
+        all &= f.c.store->record(&call) == KILN_OK;
         call.outcome = KILN_GATE_APPLIED;
-        f.c.store->record(&call);
+        call.flags = KILN_GATE_ACTION_COMPLETION;
+        call.receipt = ks("{}");
+        all &= f.c.store->record(&call) == KILN_OK;
+        call.receipt = {};
+        f.c.simulated->store({KILN_GATE_APPLIED, true});
     }
+    f.c.simulated.reset();
+    check(all && f.c.receipt(UINT64_MAX) == "{}", "history: completed an entire receipt ring behind a live hold");
     const uint64_t release = f.c.ask(f.c.mod, R"({"step":"release","action":"block"})");
     const uint64_t up = sample_digital();
     char buf[256];
@@ -603,17 +623,53 @@ void active_hold_after_history_wrap() {
               f.c.store->receipt_json(h, buf, sizeof buf, &n) == KILN_OK &&
               has(f.c.records(), R"("who":"keys","calls":2,"noted":0,"refused":0,"pending":0)"),
           "history: completed tickets do not evict a live hold or lose its receipt");
+    check(f.c.receipt(UINT64_MAX).empty() && f.c.receipt(UINT64_MAX - 2) == "{}" &&
+              has(f.c.records(), R"("who":"other","calls":16384,"noted":0,"refused":0,"pending":0)"),
+          "history: the hold and release receipts rolled exactly two older answers out");
+}
+
+void early_answer(bool before) {
+    Fixture f;
+    before_record = before;
+    on_pending_record = [] { sample(); sample(); };
+    const auto t = f.c.ask(f.c.mod, R"({"step":"press","action":"jump"})");
+    on_pending_record = nullptr;
+    check(f.c.result(t).outcome == KILN_GATE_APPLIED && has(f.c.receipt(t), R"("samples":2)") &&
+              has(f.c.records(), R"("calls":1,"noted":0,"refused":0,"pending":0)"),
+          "publication: an answer during admission reaches both the ticket and its receipt once");
 }
 
 // ---- the Gate's result keep time ----
-void result_expiry() {
+void answer_before_prune() {
     Fixture f;
-    const uint64_t h = f.c.ask(f.c.mod, R"({"step": "hold", "action": "block"})");
+    const uint64_t h = f.c.ask(f.c.mod, R"({"step":"hold","action":"block"})");
+    check(sample_digital() == kBlock, "before prune: block down");
+    const uint64_t rel = f.c.ask(f.c.mod, R"({"step":"release","action":"block"})");
+    // The game resumes at the input writer before another Gate turn can expire either ticket.
+    f.c.core.clock.fetch_add(660'000'000);
+    check(f.c.result(h).outcome == KILN_GATE_PENDING && has(f.c.records(), R"("pending":2)"),
+          "before prune: both calls remain pending until the Gate decides them");
+    const auto up = sample_digital();
+    char buf[256];
+    size_t n = 0;
+    check(!up && f.c.result(h).outcome == KILN_GATE_APPLIED && f.c.result(rel).outcome == KILN_GATE_APPLIED &&
+              f.c.store->receipt_json(h, buf, sizeof buf, &n) == KILN_OK && has(std::string(buf, n), R"("samples":2)") &&
+              f.c.store->receipt_json(rel, buf, sizeof buf, &n) == KILN_OK && has(std::string(buf, n), R"("samples":1)") &&
+              has(f.c.records(), R"("calls":2,"noted":0,"refused":0,"pending":0)"),
+          "before prune: the Gate accepted both answers and each retained its own receipt");
+}
+
+void result_expiry(uint64_t queue_us = 0) {
+    Fixture f;
+    const uint64_t h = f.c.write(f.c.mod, R"({"step": "hold", "action": "block"})");
+    // Ticket age starts at submission. The store first sees the request at dispatch.
+    f.c.core.clock.fetch_add(queue_us);
+    f.c.turn();
     check(sample_digital() == kBlock, "expiry: block down");
     // Both the actions store and the Gate age. A busy client also rolls past the recent records.
     for (size_t i = 0; i < kiln::gate::ActionStore::kRecent; ++i)
         f.kind->noted(f.c.other, gs::kLocalPlayerActInput, cg::world_key(), "kiln.client.game_input play");
-    f.c.core.clock.fetch_add(11ull * 60 * 1'000'000);  // past the 10 minutes a result is kept
+    f.c.core.clock.fetch_add(queue_us ? 600'000'000 - queue_us / 2 : 660'000'000);  // past the ticket's ten minutes
     f.c.turn();
     KilnGateResult r = f.c.result(h);
     check(r.outcome == KILN_GATE_UNCERTAIN && has(r.reason, "gate:no_binder"),
@@ -699,7 +755,11 @@ int main() {
     retire_during_dispatch(false);
     session_ended();
     active_hold_after_history_wrap();
+    early_answer(false);
+    early_answer(true);
+    answer_before_prune();
     result_expiry();
+    result_expiry(50'000);
     reentrant();
     return finish("client_gate_input_test");
 }

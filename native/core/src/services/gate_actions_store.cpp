@@ -2,6 +2,7 @@
 // The Gate's actions framework, in-core: the catalog, receipts, counts and the recent ring (gate_actions_store.h).
 // gate: binder core (no game memory: the actions' binders touch it)
 #include "gate_actions_store.h"
+#include "gate_core.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -197,69 +198,101 @@ KilnResult ActionStore::register_actions(KilnOwner service, const KilnGateKindDe
     return KILN_OK;
 }
 
-void ActionStore::prune_open_locked(uint64_t t_now, bool adding) {
-    // A long hold can sit at the front while thousands of other calls finish.
-    // Reclaim those holes before applying the bound to a still-live ticket.
-    if (adding && open_order_.size() >= kReceipts && open_.size() < kReceipts)
-        std::erase_if(open_order_, [this](uint64_t t) { return !open_.count(t); });
-    bool expired = false;
-    while (!open_order_.empty()) {
-        auto it = open_.find(open_order_.front());
-        if (it != open_.end()) {
-            if ((!adding || open_order_.size() < kReceipts) &&
-                (t_now <= kKeepUs || it->second.at_us >= t_now - kKeepUs)) break;
-            auto& count = counts_.at({it->second.action, it->second.who});
-            if (count.pending) --count.pending;
-            open_.erase(it);
-            expired = true;
-        }
-        open_order_.pop_front();
+// Table::complete records its answer here, then hands it to the Gate. Until the Gate has taken it the answer is private:
+// the Gate alone decides whether it came in time (ActionDecision), so a report, a lost completion or this store's clock
+// never ends a call. Settled lazily, at the next read or record; no timer. False: the Gate still waits.
+bool ActionStore::settle_open_locked(uint64_t ticket, bool evict) {
+    auto it = open_.find(ticket);
+    if (it == open_.end()) return true;
+    Open& o = it->second;
+    ActionDecision d = o.gate ? o.gate->load(std::memory_order_acquire) : ActionDecision{o.answer, true};
+    if (d.outcome == KILN_GATE_PENDING) {
+        if (!evict) return false;
+        d = {KILN_GATE_UNCERTAIN, false};
     }
-    if (expired) {
-        for (auto& row : recent_)
-            if (row.ticket && row.outcome == KILN_GATE_PENDING && !open_.count(row.ticket)) {
-                row.outcome = KILN_GATE_UNCERTAIN;
+    const bool answered = d.answered && d.outcome == o.answer;
+    if (o.recorded) {
+        Count& c = counts_.at({o.action, o.who});
+        if (c.pending) --c.pending;
+        if (d.outcome == KILN_GATE_REFUSED || d.outcome == KILN_GATE_DROPPED) ++c.refused;
+        if (answered) c.last_step = std::max(c.last_step, o.step);
+        // its row, unless 256 later calls rolled it out of the recent ring
+        if (const uint64_t age = next_recent_ - o.recent; age <= recent_.size()) {
+            Recent& row = recent_[recent_.size() - age];
+            row.outcome = d.outcome;
+            if (answered) {
+                row.reason = o.reason, row.receipt = o.receipt;
+            } else if (d.outcome == KILN_GATE_UNCERTAIN) {
                 row.reason = "gate:no_binder: the pending action expired";
             }
+        }
+    }
+    if (answered && !o.receipt.empty()) keep_receipt_locked(ticket, std::move(o.receipt), o.at_us);
+    open_.erase(it);
+    return true;
+}
+
+void ActionStore::prune_open_locked(bool adding) {
+    // Settled calls go from both ends: a long hold at the front keeps none of the newer ones. The middle is swept for a
+    // report, and at the bound only when an answer came since the last sweep (else nothing there can go).
+    while (!open_order_.empty() && settle_open_locked(open_order_.front())) open_order_.pop_front();
+    while (!open_order_.empty() && settle_open_locked(open_order_.back())) open_order_.pop_back();
+    if (!adding || (open_order_.size() >= kReceipts && answers_)) {
+        std::erase_if(open_order_, [this](uint64_t t) { return settle_open_locked(t); });
+        answers_ = 0;
+    }
+    if (adding && open_order_.size() >= kReceipts) {
+        settle_open_locked(open_order_.front(), true);
+        open_order_.pop_front();
     }
 }
 
 KilnResult ActionStore::record(const KilnGateActionRecord* r) {
     // 128 bytes: a record without elapsed_ns (before the review of G10)
     if (!r || r->size < offsetof(KilnGateActionRecord, elapsed_ns) || !r->field) return KILN_ERR_INVALID_ARGUMENT;
+    const bool pending = r->ticket && r->outcome == KILN_GATE_PENDING;
+    const bool completion = (r->flags & KILN_GATE_ACTION_COMPLETION) != 0;
+    if (completion && (!r->ticket || pending || r->outcome == KILN_GATE_QUEUED || r->outcome > KILN_GATE_UNCERTAIN))
+        return KILN_ERR_INVALID_ARGUMENT;
+    // Asked before this store's lock. Null: the Gate has ended this ticket already, so nothing answers it any more.
+    ActionOutcome gate;
+    if ((pending || completion) && env_.watch_action && !(gate = env_.watch_action(env_.user, r->ticket))) return KILN_ERR_NOT_FOUND;
     const std::string who = r->owner && env_.owner_label ? env_.owner_label(env_.user, r->owner) : std::string();
     std::lock_guard l(mu_);
     const Entry* e = by_field_locked(r->field);
-    std::string action = e ? e->full : "#" + std::to_string(r->field);
+    const std::string action = e ? e->full : "#" + std::to_string(r->field);
     const bool noted = (r->flags & KILN_GATE_ACTION_NOTED) != 0;
-    const uint64_t t_now = now();
-    // A completion can outlive both the recent ring and the retained pending ticket
-    // (e.g. releasing a long-held input). Retire the original count, never create
-    // another call or a fresh receipt for a forgotten ticket.
-    const bool pending = r->ticket && r->outcome == KILN_GATE_PENDING;
-    const bool completion = (r->flags & KILN_GATE_ACTION_COMPLETION) != 0;
-    if (pending || completion) prune_open_locked(t_now, pending);
-    bool answer = false;
-    std::string asker = who.empty() ? std::string("?") : who;
-    if (r->ticket && !pending) {
-        if (auto o = open_.find(r->ticket); o != open_.end()) {
-            answer = true;
-            action = o->second.action, asker = o->second.who;
-            open_.erase(o);
-        } else if (completion) return KILN_ERR_NOT_FOUND;
-        if (answer) {
-            for (auto it = recent_.rbegin(); it != recent_.rend(); ++it)
-                if (it->ticket == r->ticket) {
-                    it->outcome = r->outcome;
-                    if (r->receipt.len) it->receipt = cut(sv(r->receipt), actions::kMaxReceipt);
-                    if (r->reason.len) it->reason = cut(sv(r->reason), 160);
-                    break;
-                }
+    const std::string asker = who.empty() ? std::string("?") : who;
+    if (pending || completion) {
+        auto it = open_.find(r->ticket);
+        if (it == open_.end()) {
+            // A completion first: its handler, or another thread, answered before dispatch recorded the call. The Gate
+            // keeps such an answer until it has published the ticket; so does this. Without the Gate: a forgotten ticket.
+            if (completion && !gate) return KILN_ERR_NOT_FOUND;
+            prune_open_locked(true);
+            it = open_.try_emplace(r->ticket).first;
+            it->second.gate = std::move(gate);
+            open_order_.push_back(r->ticket);
+        } else if (pending && it->second.recorded) {
+            return KILN_ERR_INVALID_ARGUMENT;
+        }
+        if (pending) {
+            Open& o = it->second;
+            o.action = action, o.who = asker, o.recent = next_recent_, o.recorded = true;
         }
     }
-    if (pending) {
-        auto [o, fresh] = open_.try_emplace(r->ticket, Open{action, asker, t_now});
-        if (fresh) open_order_.push_back(r->ticket);
+    if (r->ticket && !pending) {
+        if (auto it = open_.find(r->ticket); it != open_.end()) {
+            Open& o = it->second;
+            if (completion || o.recorded) {  // the answer of the call: not another one
+                if (o.answer != KILN_GATE_PENDING) return KILN_ERR_NOT_FOUND;  // the first answer stands
+                o.answer = r->outcome, o.step = r->step, o.at_us = now();
+                o.reason = cut(sv(r->reason), 160), o.receipt = cut(sv(r->receipt), actions::kMaxReceipt);
+                ++answers_;
+                return KILN_OK;
+            }
+            open_.erase(it);  // the handler completed the call, then answered it at once after all: the Gate takes that one
+        }
     }
     Count& c = counts_[{action, asker}];
     // the handler's time inside the Gate's turn (records of 136 bytes): one past the turn's whole budget is named once
@@ -277,38 +310,36 @@ KilnResult ActionStore::record(const KilnGateActionRecord* r) {
                         "must not search, load or wait there; it answers PENDING and finishes later (Table::complete)";
         }
     }
-    if (answer) {
-        if (c.pending) --c.pending;
-        if (r->outcome == KILN_GATE_REFUSED || r->outcome == KILN_GATE_DROPPED) ++c.refused;
-    } else {
-        ++c.calls;
-        if (noted) ++c.noted;
-        if (r->outcome == KILN_GATE_REFUSED || r->outcome == KILN_GATE_DROPPED) ++c.refused;
-        if (r->outcome == KILN_GATE_PENDING) ++c.pending;
-        Recent x;
-        x.ticket = r->ticket, x.step = r->step, x.outcome = r->outcome, x.noted = noted;
-        x.action = action, x.who = who, x.key = key_text(e, r->key);
-        x.args = cut(sv(r->arguments), 512), x.receipt = cut(sv(r->receipt), actions::kMaxReceipt), x.reason = cut(sv(r->reason), 160);
-        x.source = cut(sv(r->source), 160);
-        recent_.push_back(std::move(x));
-        if (recent_.size() > kRecent) recent_.pop_front();
-    }
+    ++c.calls;
+    if (noted) ++c.noted;
+    if (r->outcome == KILN_GATE_REFUSED || r->outcome == KILN_GATE_DROPPED) ++c.refused;
+    if (r->outcome == KILN_GATE_PENDING) ++c.pending;
+    Recent x;
+    x.ticket = r->ticket, x.step = r->step, x.outcome = r->outcome, x.noted = noted;
+    x.action = action, x.who = who, x.key = key_text(e, r->key);
+    x.args = cut(sv(r->arguments), 512), x.receipt = cut(sv(r->receipt), actions::kMaxReceipt), x.reason = cut(sv(r->reason), 160);
+    x.source = cut(sv(r->source), 160);
+    recent_.push_back(std::move(x));
+    ++next_recent_;
+    if (recent_.size() > kRecent) recent_.pop_front();
     c.last_step = std::max(c.last_step, r->step);
-    if (r->ticket && r->receipt.len && r->outcome != KILN_GATE_PENDING) {
-        const uint64_t t = t_now;
-        auto [it, fresh] = receipts_.try_emplace(r->ticket);
-        it->second.json = cut(sv(r->receipt), actions::kMaxReceipt);
-        it->second.at_us = t;
-        if (fresh) receipt_order_.push_back(r->ticket);
-        while (receipt_order_.size() > kReceipts ||
-               (!receipt_order_.empty() && t > kKeepUs && receipts_.count(receipt_order_.front()) &&
-                receipts_[receipt_order_.front()].at_us + kKeepUs < t)) {
-            receipts_.erase(receipt_order_.front());
-            receipt_order_.pop_front();
-        }
-    }
+    if (r->ticket && r->receipt.len && !pending) keep_receipt_locked(r->ticket, cut(sv(r->receipt), actions::kMaxReceipt), now());
     if (!slow_line.empty()) log(KILN_LOG_WARN, slow_line);  // a leaf: the core's log takes no Gate lock
     return KILN_OK;
+}
+
+void ActionStore::keep_receipt_locked(uint64_t ticket, std::string json, uint64_t t) {
+    auto [it, fresh] = receipts_.try_emplace(ticket);
+    it->second = {std::move(json), t};
+    if (fresh) receipt_order_.push_back(ticket);
+    while (!receipt_order_.empty()) {
+        auto first = receipts_.find(receipt_order_.front());
+        if (first != receipts_.end()) {
+            if (receipt_order_.size() <= kReceipts && (t <= kKeepUs || first->second.at_us >= t - kKeepUs)) break;
+            receipts_.erase(first);
+        }
+        receipt_order_.pop_front();
+    }
 }
 
 KilnResult ActionStore::catalog_json(char* buf, size_t cap, size_t* out_len) {
@@ -391,10 +422,11 @@ KilnResult ActionStore::receipt_json(uint64_t ticket, char* buf, size_t cap, siz
     std::string text;
     {
         std::lock_guard l(mu_);
+        if (!settle_open_locked(ticket)) return KILN_ERR_NOT_FOUND;
         auto it = receipts_.find(ticket);
         if (it == receipts_.end()) return KILN_ERR_NOT_FOUND;
         const uint64_t t = now();
-        if (t > kKeepUs && it->second.at_us + kKeepUs < t) return KILN_ERR_NOT_FOUND;
+        if (t > kKeepUs && it->second.at_us < t - kKeepUs) return KILN_ERR_NOT_FOUND;
         text = it->second.json;
     }
     return copy_out(text, buf, cap, out_len);
@@ -405,7 +437,7 @@ KilnResult ActionStore::records_json(char* buf, size_t cap, size_t* out_len) {
     std::string j = "{\"actions\":[";
     {
         std::lock_guard l(mu_);
-        prune_open_locked(now(), false);
+        prune_open_locked(false);
         bool first = true;
         for (const auto& [k, c] : counts_) {
             if (!first) j += ',';
