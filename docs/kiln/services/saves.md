@@ -600,7 +600,9 @@ process's.
   snapshot only when it descends from the last one it took or made (A to B and back, or A to B to C and back). An
   older snapshot never rolls values back; the same revision with other contents, lost ancestry, or a character save
   that is not the snapshot's are kept for inspection and attach nothing. A complete empty snapshot removes the
-  character's carried values.
+  character's carried values. When the world accepts a complete snapshot, it sets aside any carried values
+  still waiting for a missing item in that character's physical inventory. They remain available for inspection
+  and cannot attach automatically to a later look-alike. World values and linked storage keep their usual matching.
 - **Attaching.** An entry goes only to the item entity the join built at its own place, with the same item id and
   record hash, still in the player's inventory when the offer is decided; everything else is kept with its reason
   (`ParkedCount`). A failed capture never becomes an empty snapshot. Values of a mod that is not loaded are kept on the
@@ -642,6 +644,9 @@ companion together within the writer's close deadline. The game's save format do
    acknowledges only a write that landed, and only to the visit it came for: one that failed, did not read, or landed
    after that visit ended is not acknowledged, and the file before stays. An update not acknowledged goes again, the
    same id and bytes, every 5 seconds up to 6 times, and again at the next publish.
+   A delayed retry cannot roll back a newer write from the same visit. A new visit checks any pending update
+   before offering it. The player uses a valid older copy if the current one is damaged. If neither copy is
+   readable or the disk is temporarily inaccessible, the player withholds the offer and takes no updates.
 
 A visit takes part only when this world's lineage replaces the player's copy: the copy was taken, was the same, was
 older, was missing, or was made on another character save. A conflicting lineage, a mod's veto, imports off, a copy
@@ -665,7 +670,8 @@ world changed after the character's last snapshot) is kept here, and the player'
   the player's next copy is kept, not taken over it, until this world's next snapshot of the character.
 - **Claim.** A kept value goes only onto an item of the record's type in that character's inventory, under the rules
   of its visit: imports on, not a server-held character, a visit decided and not refused by the progress decision, the
-  key still Carried and allowed on that item, and `CarriedItemsImportingEvent` not canceled (a claim is an import).
+  key still declared Carried by a loaded mod and allowed on that item, and `CarriedItemsImportingEvent` not
+  canceled (a claim is an import). The declaration must remain active through the callback.
   Only the declaring mod can resolve its part through the mod API. Kiln stores the JSON without running a mod's converter. `InstanceData.Parked` reads a copy only for a matching
   declaration. Claiming or discarding one mod's part leaves the others parked. `/instances claim` and
   `/instances discard` of a kept offer's record need a reason after the command; an opaque offer is only discarded, by
