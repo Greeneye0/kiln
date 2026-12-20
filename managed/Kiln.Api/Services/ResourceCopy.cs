@@ -26,19 +26,27 @@ internal static unsafe class ResourceCopy
     public static byte[]? Read(ResourceId id, GameType type, out int own)
     {
         own = 0;
+        var list = "";
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var bytes = ResourceStore.Read(id);
             own = bytes?.Length ?? 0;
-            if (bytes == null || new Walk(bytes, 0, copy: false).Run(type.Resolved)) return bytes;   // nothing outside: nearly every resource
-            if (!ResourceStore.TryLocate(id, out var address)) break;
+            if (bytes == null) return null;
+            var check = new Walk(bytes, 0, copy: false);
+            if (check.Run(type.Resolved)) return bytes;                                              // nothing outside: nearly every resource
+            list = check.Where;
+            if (!ResourceStore.TryLocate(id, out var address))
+                throw new ResourceCopyException(Outside(list) + "where the game reads the resource was not found");
             var walk = new Walk(bytes, address, copy: true);
             walk.Run(type.Resolved);
             if (ResourceStore.TryLocate(id, out var after) && after == address && ResourceStore.Read(id).AsSpan().SequenceEqual(bytes))
                 return walk.Bytes;                                                                   // else a rule changed it meanwhile
         }
-        throw new ResourceCopyException("a list of it lies outside its own bytes (where a data rule puts a list it changes) and could not be read there");
+        throw new ResourceCopyException(Outside(list) + "a data rule changed the resource each time it was copied: try again later");
     }
+
+    private static string Outside(string list) =>
+        $"the list '{list}' lies outside the resource's own bytes (where a data rule puts a list it changes), and ";
 
     private static bool ReadMemory(nint address, Span<byte> into)
     {
@@ -95,13 +103,16 @@ internal static unsafe class ResourceCopy
 
         public readonly byte[] Bytes => _length == _out.Length ? _out : _out.AsSpan(0, _length).ToArray();
 
+        /// <summary>Without copy, after Run said false: the path of the first list that lies outside.</summary>
+        public readonly string Where => string.Join('.', _path);
+
         /// <summary>Without copy: whether every reference stays inside the bytes. With it: brings the others in, always true.</summary>
         public bool Run(GameType root) => Visit(root, 0, address, 0);
 
         private readonly int I32(long at) => BinaryPrimitives.ReadInt32LittleEndian(_out.AsSpan((int)at, 4));
         private readonly uint U32(long at) => BinaryPrimitives.ReadUInt32LittleEndian(_out.AsSpan((int)at, 4));
 
-        private readonly ResourceCopyException Fail(string why) => new($"the list '{string.Join('.', _path)}' lies outside the resource's own bytes (where a data rule puts a list it changes) and {why}");
+        private readonly ResourceCopyException Fail(string why) => new(Outside(Where) + why);
 
         // The value of `type` at `at` in the bytes; `from`: where it lies in memory, which its offsets are relative to.
         private bool Visit(GameType type, long at, long from, int depth)

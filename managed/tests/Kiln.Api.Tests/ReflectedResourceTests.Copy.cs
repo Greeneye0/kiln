@@ -93,6 +93,38 @@ public partial class ReflectedResourceTests
     }
 
     [Fact]
+    public void An_edit_is_refused_when_where_the_game_reads_the_resource_is_unknown()
+    {
+        BinaryPrimitives.WriteInt32LittleEndian(_game.Resources[(Sword, FakeGame.ItemHash, 0)].AsSpan(40), 1 << 20);   // tags: far behind it
+
+        var result = Res(Sword).Set("weight", 8f);
+
+        Assert.Equal(OverrideStatus.Unavailable, result.Status);
+        Assert.Contains("the list 'tags'", result.Message);
+        Assert.Contains("where the game reads the resource was not found", result.Message);
+        Assert.Equal(0, _game.Puts);
+        Assert.Empty(Overrides.Active);
+    }
+
+    [Fact]
+    public void An_edit_is_refused_when_a_rule_changes_the_list_each_time_it_is_copied()
+    {
+        using var memory = _game.NearMemory();
+        _game.RuleSetsTags(Sword, (7, 10));
+        ushort n = 0;
+        _game.BeforeListRead = () => { n++; _game.RuleSetsTags(Sword, (n, n)); };
+
+        var result = Res(Sword).Set("weight", 8f);
+
+        Assert.Equal(OverrideStatus.Unavailable, result.Status);
+        Assert.Contains("the list 'tags'", result.Message);
+        Assert.Contains("changed the resource each time it was copied", result.Message);
+        Assert.Equal(3, n);
+        Assert.Equal(0, _game.Puts);
+        Assert.Empty(Overrides.Active);
+    }
+
+    [Fact]
     public void An_edit_of_a_resource_that_holds_its_lists_copies_nothing_else()
     {
         using var memory = _game.NearMemory();
