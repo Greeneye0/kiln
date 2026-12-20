@@ -352,6 +352,23 @@ int main() {
     const auto reports_failing=material_reports;pass_reads();pass_reads();CHECK(material_reports==reports_failing&&unavailable(1));
     inventories[1502].fault=false;pass_reads();
     CHECK(ok(1)&&material_runtime::unknown_players.load()==0&&material_row().text.find("last refresh: 0")!=std::string::npos);
+    // Nobody served while players are in game: every call refuses, so the row waits instead of saying AVAILABLE.
+    {
+        const auto everyone=players;
+        const auto waits=[&](const char* left){return material_row().state==KILN_CAP_PENDING&&material_row().reason==KILN_CAP_REASON_SESSION&&
+            material_row().text.find(left)!=std::string::npos;};
+        const auto available=[&]{return material_row().state==KILN_CAP_AVAILABLE&&material_row().reason==KILN_CAP_REASON_NONE;};
+        players.resize(1);inventories[1502].fault=true;pass_reads();CHECK(unavailable(1)&&waits("last refresh: 1"));
+        const auto reports_waiting=material_reports;pass_reads();pass_reads();CHECK(material_reports==reports_waiting);
+        inventories[1502].fault=false;pass_reads();CHECK(ok(1)&&available());
+        players=everyone;inventories[2].fault=inventories[3].fault=true;pass_reads();
+        CHECK(ok(1)&&unavailable(2)&&unavailable(3)&&available()); // one is served: the text names the rest
+        CHECK(material_row().text.find("last refresh: 2")!=std::string::npos);
+        players[0].p.state=KILN_PLAYER_LEAVING;step();CHECK(unavailable(1)&&unavailable(2)&&waits("last refresh: 2")); // before a refresh
+        inventories[2].fault=inventories[3].fault=false;pass_reads();CHECK(ok(2)&&ok(3)&&available());
+        players.clear();pass_reads();CHECK(unavailable(1)&&available()); // nobody in game: nothing failed
+        players=everyone;pass_reads();CHECK(ok(1)&&ok(2)&&ok(3)&&available());
+    }
     inventories[1502].initialized=false;pass_reads();CHECK(unavailable(1));inventories[1502].initialized=true;
     inventories[1502].short_read=true;pass_reads();CHECK(unavailable(1));inventories[1502].short_read=false;
     inventories[1502].links=40;pass_reads();CHECK(unavailable(1)); // more slots than any player or chest links: refused

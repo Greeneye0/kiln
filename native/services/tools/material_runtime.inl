@@ -170,10 +170,14 @@ Readiness readers(uintptr_t world) {
     return Readiness::Ready;
 }
 void reset_cadence() {steps.store(0,std::memory_order_relaxed);families_known.store(false,std::memory_order_relaxed);}
+// Players are in game and none has a publication: every call refuses now, whoever it asks about (no player in game is no
+// failure). A step that retires the last publication counts too, not only a refresh.
+bool nobody_served() {return unknown_players.load(std::memory_order_relaxed)!=0&&producer.size()==0;}
 // presentation's report_caps runs at install and on hook events; this row also follows the session: report it again when
-// what it says changes (the server world, the readers' readiness, the count of reads left unpublished).
+// what it says changes (the server world, the readers' readiness, the count of reads left unpublished, anyone served).
 void report_if_changed() {
-    const uint64_t key=uint64_t(readiness.load())|(unknown_players.load(std::memory_order_relaxed)<<4);
+    static_assert(uint64_t(Readiness::Ready)<8);
+    const uint64_t key=uint64_t(readiness.load())|uint64_t(nobody_served())<<3|(unknown_players.load(std::memory_order_relaxed)<<4);
     if(reported.exchange(key)!=key)report_caps();
 }
 } // namespace material_runtime
@@ -323,6 +327,14 @@ void kiln_tools_material_report(const KilnCapsApi* caps,KilnOwner owner,bool onl
             why=ready==Readiness::Players?"waiting for the server world's player records, BasicPlayerInfos and positions":
                 ready==Readiness::Items?"waiting for the server world's inventory reader":
                 ready==Readiness::Bases?"waiting for the server world's bases":"waiting for the server world's Pre";
+        } else if(nobody_served()) {
+            // The readers work, but no in-game player's supplies could be read in full: AVAILABLE would promise a count
+            // that no call returns. The next refresh tries again.
+            state=KILN_CAP_PENDING;reason=KILN_CAP_REASON_SESSION;
+            try {
+                why="waiting for a full read of any in-game player's supplies; players left unpublished by the last refresh: "+
+                    std::to_string(unknown_players.load(std::memory_order_relaxed));
+            } catch(...) {why.clear();}
         } else {
             state=KILN_CAP_AVAILABLE;
             try {

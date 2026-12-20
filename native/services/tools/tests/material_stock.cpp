@@ -175,6 +175,21 @@ int main() {
     CHECK(pass.published==3&&pass.unknown==0);
     CHECK(producer.read(1,tool,now_for(a,7,172),families,out)==ReadResult::Ok&&row(out,dirt).magic_chests==30);
     CHECK(producer.read(3,tool,now_for(c,7,172),families,out)==ReadResult::Ok&&row(out,dirt).magic_chests==20&&row(out,sand).magic_chests==1);
+    // One base failing leaves the other's count whole: its list unreadable, or another of its chests after the shared one.
+    // The shared chest unreadable takes out both bases, never the player without access (b, in base 4).
+    const auto stock_of=[&](const Player& p,ReadResult want){return producer.read(p.entity,tool,now_for(p,7,172),families,out)==want;};
+    game.storage_unreadable.insert(4);pass=producer.refresh(7,172,gen,game,families);game.storage_unreadable.clear();
+    CHECK(pass.unknown==1&&stock_of(a,ReadResult::Unavailable)&&stock_of(b,ReadResult::Ok)&&stock_of(c,ReadResult::Ok)&&row(out,dirt).magic_chests==20);
+    game.unreadable.insert(1501);pass=producer.refresh(7,172,gen,game,families);game.unreadable.clear();
+    CHECK(pass.unknown==1&&stock_of(a,ReadResult::Unavailable)&&stock_of(c,ReadResult::Ok)&&row(out,dirt).magic_chests==20);
+    game.unreadable.insert(1500);pass=producer.refresh(7,172,gen,game,families);game.unreadable.clear();
+    CHECK(pass.unknown==2&&stock_of(a,ReadResult::Unavailable)&&stock_of(b,ReadResult::Ok)&&stock_of(c,ReadResult::Unavailable));
+    // Every base lists every chest: each player counts each chest once, in either base (one base pays, never the sum).
+    game.storage_lists[4]={1500,1501,1600};game.storage_lists[5]={1600,1500,1501};producer.refresh(7,172,gen,game,families);
+    CHECK(stock_of(a,ReadResult::Ok)&&row(out,dirt).magic_chests==30&&row(out,sand).magic_chests==1);
+    CHECK(stock_of(c,ReadResult::Ok)&&row(out,dirt).magic_chests==30&&row(out,sand).magic_chests==1);
+    game.base[1]=5;producer.refresh(7,172,gen,game,families);CHECK(stock_of(a,ReadResult::Ok)&&row(out,dirt).magic_chests==30);
+    game.base[1]=4;game.storage_lists[4]={1500,1501};game.storage_lists[5]={1600,1500};
     // Two roots on one page stay ambiguous for every base that lists either; one answer naming a page twice, for its own.
     game.pages_of[1600]={1501};pass=producer.refresh(7,172,gen,game,families);
     CHECK(pass.published==1&&pass.unknown==2&&producer.read(2,tool,now_for(b,7,172),families,out)==ReadResult::Ok);
