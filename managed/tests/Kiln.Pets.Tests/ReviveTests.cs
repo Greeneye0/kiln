@@ -314,6 +314,121 @@ public sealed class ReviveTests : IDisposable
         Assert.Empty(t.Result.Costs);
     }
 
+    // the debit settles at kiln.item_costs' own tick, between two steps of the roster: a cut in that gap found it settled and
+    // not yet read, and answered CanceledNoCost for a cost that was taken
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_cut_right_after_the_debit_settled_reports_what_was_taken(bool logout)
+    {
+        var (d, t) = Debiting();
+        _costs.HeldCommit!.SetResult(new CostReceipt(new ItemId(77), 3, 3, true));
+        if (logout) _t.World.Leave(_t.A);
+        else _t.Roster.Unload(["mod-a:paid"]);
+        _t.Step();
+        Assert.True(t.IsCompleted);
+        Assert.StartsWith("CanceledCostCommitted", t.Result.Reason);
+        Assert.Equal(3, Assert.Single(t.Result.Costs).Taken);
+        Assert.Empty(_t.World.Bodies);
+        Assert.Equal((PetLife.Downed, PetTransition.None), (_t.Roster.Get(d.Id)!.Life, _t.Roster.Get(d.Id)!.Transition));
+    }
+
+    /// <summary>A revive whose exact debit is in flight (HeldCommit settles it).</summary>
+    private (PetSnapshot Pet, Task<PetResult> Revive) Debiting(Guid? id = null)
+    {
+        var d = Downed();
+        _costs.HeldCommit = new TaskCompletionSource<CostReceipt>();
+        var t = Revive(d, id);
+        for (var i = 0; i < 200 && _costs.Commits == 0; i++) _t.Step();
+        Assert.Equal(1, _costs.Commits);
+        return (d, t);
+    }
+
+    // the world ends while the debit is taken: kiln.item_costs settles it all the same (it ran, it is uncertain, or it never
+    // ran), so the answer waits for that receipt, as a logout's does
+    [Theory]
+    [InlineData(CostState.Committed, false)]
+    [InlineData(CostState.Committed, true)]
+    [InlineData(CostState.Uncertain, false)]
+    [InlineData(CostState.Uncertain, true)]
+    [InlineData(CostState.Refused, false)]
+    [InlineData(CostState.Refused, true)]
+    public void A_world_ending_during_the_debit_reports_what_was_taken(CostState state, bool settledBefore)
+    {
+        var (d, t) = Debiting();
+        var receipt = state == CostState.Refused
+            ? new CostReceipt(new ItemId(77), 3, 0, false) { Refusal = CostRefusal.WorldEnded }
+            : new CostReceipt(new ItemId(77), 3, 3, state == CostState.Committed) { Uncertain = state == CostState.Uncertain };
+        if (settledBefore) _costs.HeldCommit!.SetResult(receipt);
+        _t.World.WorldEpoch++;
+        _t.Step();
+        if (!settledBefore)
+        {
+            Assert.False(t.IsCompleted);   // not "nothing was taken" while that is not known
+            Assert.True(_t.Roster.HasPendingWork);
+            _costs.HeldCommit!.SetResult(receipt);
+            _t.Step();
+        }
+        Assert.True(t.IsCompleted);
+        Assert.Equal((false, PetRefusal.WorldEnded, d.Id), (t.Result.Ok, t.Result.Refusal, t.Result.Pet!.Id));
+        if (state == CostState.Refused) Assert.Empty(t.Result.Costs);
+        else Assert.Equal((3, state), (Assert.Single(t.Result.Costs).Taken, t.Result.Costs[0].State));
+        Assert.Equal(1, _costs.Commits);
+        Assert.DoesNotContain(_t.Roster.AllStates, p => p.Id == d.Id);   // the next world has nothing of it
+        Assert.Equal(state == CostState.Committed, t.Result.Reason!.Contains("after its cost was taken", StringComparison.Ordinal));
+        Assert.Equal(state == CostState.Uncertain, t.Result.Reason!.Contains("not known", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_cancel_waiting_for_the_debit_ends_with_its_world(bool settledBefore)
+    {
+        var id = Guid.NewGuid();
+        var (d, t) = Debiting(id);
+        var c = Cancel(d, id);
+        _t.Step();
+        Assert.False(c.IsCompleted);
+        if (settledBefore) _costs.HeldCommit!.SetResult(new CostReceipt(new ItemId(77), 3, 3, true));
+        _t.World.WorldEpoch++;
+        _t.Step();
+        if (!settledBefore) _costs.HeldCommit!.SetResult(new CostReceipt(new ItemId(77), 3, 3, true));
+        _t.Step();
+        Assert.True(t.IsCompleted && c.IsCompleted);
+        Assert.Equal((PetRefusal.WorldEnded, PetRefusal.WorldEnded), (t.Result.Refusal, c.Result.Refusal));
+        Assert.Equal((3, 3), (Assert.Single(t.Result.Costs).Taken, Assert.Single(c.Result.Costs).Taken));
+    }
+
+    // a debit whose task ended without a receipt: nobody knows what it did, so it is never "nothing was taken"
+    [Fact]
+    public void A_debit_that_ended_without_a_receipt_is_uncertain()
+    {
+        var (d, t) = Debiting();
+        _costs.HeldCommit!.SetException(new InvalidOperationException("in the test"));
+        var r = _t.Run(t);
+        Assert.Equal(PetRefusal.UncertainCommit, r.Refusal);
+        var receipt = Assert.Single(r.Costs);
+        Assert.Equal((CostState.Uncertain, 3, 0), (receipt.State, receipt.Requested, receipt.Taken));
+        Assert.Equal(PetLife.Downed, _t.Roster.Get(d.Id)!.Life);
+    }
+
+    [Fact]
+    public void A_fault_after_the_debit_is_tried_again_and_its_cost_counts_once()
+    {
+        var (d, t) = Debiting();
+        var other = _t.Grant(_t.A);
+        _costs.HeldCommit!.SetResult(new CostReceipt(new ItemId(77), 3, 3, true));
+        _t.World.ActivateFaults = 1;
+        var summon = _t.Roster.Submit(_t.Op(PetRoster.Kind.Summon, _t.A, other.Id));
+        _t.Step();
+        Assert.False(t.IsCompleted);
+        var r = _t.Run(t);
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal((PetLife.Ready, 1), (_t.Roster.Get(d.Id)!.Life, _costs.Commits));
+        Assert.Equal(3, Assert.Single(r.Costs).Taken);
+        Assert.True(_t.Run(summon).Ok);   // the other pet's request went on meanwhile
+    }
+
     // dev.32 TAME: an uncertain receipt (a fault inside the game's change) is neither paid nor free: it is reported as it
     // is, with the receipt, and never as "nothing was taken"
     [Fact]

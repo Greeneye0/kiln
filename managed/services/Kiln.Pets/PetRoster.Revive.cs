@@ -202,18 +202,16 @@ internal sealed partial class PetRoster
                 if (rv.Commit is { IsCompleted: false }) return;
                 if (rv.Commit is { } commit)
                 {
-                    var receipt = commit.IsCompletedSuccessfully ? commit.Result : new CostReceipt(rv.Def.Revive.Cost!.Item, rv.Def.Revive.Cost.Count, 0, false);
-                    if (receipt.Committed) op.Costs.Add(receipt);
-                    else if (receipt.Uncertain)
+                    var receipt = Paid(op, commit, rv);
+                    if (receipt.Uncertain)
                     {
                         // neither paid nor free: reported as it is, never as "nothing was taken", and the pet stays downed
-                        op.Costs.Add(receipt);
                         DropPreview(op, p);
                         EndChannel(op, p, "UncertainCommit: whether the cost was taken is not known (the receipt says what was read); the pet stays downed",
                             rv.Cut is null && rv.CancelRequested ? PetChangeCause.Request : PetChangeCause.Channel);
                         return;
                     }
-                    else if (!rv.CancelRequested)
+                    if (!receipt.Committed && !rv.CancelRequested)
                     {
                         DropPreview(op, p);
                         EndChannel(op, p, "CostUnavailable: the cost could not be taken at completion (nothing was taken)", PetChangeCause.Channel);
@@ -262,6 +260,39 @@ internal sealed partial class PetRoster
                 if (rv.CancelOp is { } late) Complete(late, false, "AlreadyCompleted: the revive had completed", p);
                 return;
         }
+    }
+
+    /// <summary>A settled debit's receipt, kept once in the request's costs unless nothing was taken. A debit that ended
+    /// without a receipt is uncertain: nothing says it took nothing.</summary>
+    private static CostReceipt Paid(Op op, Task<CostReceipt> commit, Revival rv)
+    {
+        var receipt = commit.IsCompletedSuccessfully
+            ? commit.Result
+            : new CostReceipt(rv.Def.Revive.Cost!.Item, rv.Def.Revive.Cost.Count, 0, false)
+                { Uncertain = true, Reason = $"the cost ended without a receipt ({commit.Exception?.GetBaseException().Message ?? "canceled"})" };
+        if (receipt.State != CostState.Refused && op.Costs.Count == 0) op.Costs.Add(receipt);
+        return receipt;
+    }
+
+    /// <summary>Ends a running request with its world; false while a revive's debit is still in flight. kiln.item_costs
+    /// settles every cost, also one whose world ended (taken, not known, or never run), so the answer waits for that receipt
+    /// and holds it: a cost that was taken is never left out.</summary>
+    private bool EndWithWorld(Op op, PetRecord p)
+    {
+        var rv = op.Extra as Revival;
+        if (rv?.Commit is { } commit)
+        {
+            if (!commit.IsCompleted) return false;
+            Paid(op, commit, rv);
+        }
+        var cost = op.Costs.Count == 0 ? "" : op.Costs[0].Uncertain ? " (whether the revive's cost was taken is not known)" : " after its cost was taken";
+        Complete(op, false, WorldEnded + cost, p);
+        if (rv?.CancelOp is { } cancel)
+        {
+            cancel.Costs.AddRange(op.Costs);
+            Complete(cancel, false, WorldEnded + cost, p);
+        }
+        return true;
     }
 
     private static string? Quoted(Task<string?> quote) =>
@@ -323,21 +354,22 @@ internal sealed partial class PetRoster
         if (((Revival)op.Extra!).CancelOp is { } done) Complete(done, true, null, p);
     }
 
-    /// <summary>A channel is cut by the world, not a request (the owner left, the pet went down meanwhile). A debit in
-    /// flight settles first: its receipt goes into the answer (CanceledCostCommitted), never lost behind a CanceledNoCost.</summary>
+    /// <summary>A channel is cut by the world, not a request (the owner left, the pet went down meanwhile). A debit that was
+    /// submitted answers first, in flight or settled since the last step: its receipt goes into the answer
+    /// (CanceledCostCommitted), never lost behind a CanceledNoCost.</summary>
     private void CancelChannel(PetRecord p, PetChangeCause cause)
     {
         if (p.Running is { Kind: Kind.Revive } op && !op.Source.Task.IsCompleted)
         {
             DropPreview(op, p);
-            if (op.Extra is Revival { Commit: { IsCompleted: false } } settling)
+            if (op.Extra is Revival { Commit: not null } settling)
             {
-                // the preview is gone now; the answer waits for the exact receipt (AdvanceRevive's phase 5)
+                // the preview is gone now; the answer is phase 5's, with the exact receipt (AdvanceRevive)
                 settling.CancelRequested = true;
                 settling.Cut ??= cause.ToString();
                 return;
             }
-            EndChannel(op, p, op.Costs.Count > 0 ? "ReviveFailedCostCommitted: the revive was cut after its cost was taken" : $"CanceledNoCost: the revive was cut ({cause})", cause);
+            EndChannel(op, p, $"CanceledNoCost: the revive was cut ({cause})", cause);
             return;
         }
         if (p.ReviveOperation is null) return;

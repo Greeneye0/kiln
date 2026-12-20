@@ -127,10 +127,11 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   channel runs in simulation time (leaving range, the owner leaving or going down always cancel; moving past
   `MaxOwnerDisplacement` and being hurt when the definition says so); at completion everything is checked again, an inert
   preview body is prepared (invulnerable, harmless), the cost is taken exactly once, and only then is the pet Ready and
-  Live. A channel cut by a logout or an unload while its debit settles waits for the exact receipt and answers
-  `CanceledCostCommitted` with it. The cost goes through the exact-cost adapter (`kiln.item_costs`, Kiln.Items'
-  `ItemCosts`, [item-costs.md](item-costs.md)): `ItemCosts.Take` from one slot, all or nothing, under one request id per
-  revive request and world. One way to pay: the definition's `PetRevivePolicy.Cost` says what a revive costs, and the
+  Live. A channel cut by a logout or an unload once its debit was submitted waits for the exact receipt and answers
+  `CanceledCostCommitted` with it. When the server world ends meanwhile, the answer is `WorldEnded`, also with that
+  receipt (`Costs` empty: nothing was taken); the pet stays downed. The cost goes through the exact-cost adapter
+  (`kiln.item_costs`, Kiln.Items' `ItemCosts`, [item-costs.md](item-costs.md)): `ItemCosts.Take` from one slot, all or
+  nothing, under one request id per revive request and world. One way to pay: the definition's `PetRevivePolicy.Cost` says what a revive costs, and the
   request's `selection` (Kiln.Items' `ItemSelection`) only says which slot pays it (as `Taming.Advance` takes the slot that
   pays a feed step): the owner's plain stack of the cost's item holding at least the cost, and only that slot pays; with none, the first slot holding a plain stack of the
   whole cost pays (`ItemCosts.Choose`: a cost split over two stacks is not taken). An uncertain receipt (a fault inside the
@@ -631,13 +632,15 @@ unproven until a lab proves them: the Gate refuses them `gate:unproven` before a
 - **A new world**: Kiln.Pets takes its requests once the roster is in it (the tick after its first), so none is judged by
   the world before.
 - **Its answer** comes once, when the request settles (a revive: when its channel ends): applied, or refused
-  `gate:refused: <the Pets reason>`, or dropped `gate:stale_key: WorldEnded` when the world ended first. The receipt
+  `gate:refused: <the Pets reason>`, or dropped `gate:stale_key: WorldEnded` when the world ended first (a revive whose
+  cost is being taken at that moment: once the cost has settled, a step or so later). The receipt
   holds `requestId`, `pet`, `result` (`Ok` or the `PetRefusal` word), and of the pet's record `stateRevision`, `life`
   (`ready`, `downed`, `released`), `presence` (`absent`, `live`, `recoveryAnchor`, `retiring`), `summoned` and `order`
   (`follow`, `stay`, `attack`, as petState's field). A revive adds `costs`, each `item`, `requested`, `taken` and `state`:
-  `committed`, also on a refusal after the debit, or `uncertain` with the refusal `UncertainCommit` (the pet stays downed,
-  and whether the cost was taken is not known: neither paid nor free). A fault while Kiln.Pets takes one request refuses
-  that one alone. Kiln.Pets answers through `state_answer`; kiln.pets calls no managed code.
+  `committed`, also when the request is refused or dropped after the debit, or `uncertain` with the refusal
+  `UncertainCommit` or a drop (the pet stays downed, and whether the cost was taken is not known: neither paid nor free). A
+  fault while Kiln.Pets takes or starts one request refuses that one alone (`Failed` when it had started). Kiln.Pets
+  answers through `state_answer`; kiln.pets calls no managed code.
 - **Dropped by kiln.pets itself**: a call of a world that ended before Kiln.Pets took it (`gate:stale_key`), of a mod
   removed or reloaded meanwhile (`gate:revoked`), or one nobody took for 600 steps (`gate:unavailable`; new calls are
   refused while Kiln.Pets takes none). At most 65,536 calls wait (`gate:queue_full`).
@@ -676,8 +679,9 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   withdrawal, worker reads under ASan and UBSan); `tests/test-pet-state.sh` (`pet_state_test.cpp`: petState's reads,
   the held refunds, noted requests, and the Gate requests' checks, take, answer and drops, under the real Gate core).
 - Gate requests, managed: `PetsGateTests.cs` (`PetsGateRequestTests`: a taken request run as the owner's request, a
-  repeated request id, refusals, the world ending, never noted; and the tick's `Serve` against a native table of the
-  test's: each taken request answered once, a fault in one, a new world, a table without the requests).
+  repeated request id, also by a second mod, refusals, costs, the world ending, never noted; and the tick's `Serve`
+  against a native table of the test's: each taken request answered once, a veto or a fault in one, requests of one pet in
+  their order, a new world, a table without the requests).
 - Clearance: `ClearanceTests.cs` (format 1, the sources and their order, build, scale and body checks, the template
   scale, a body read again, game ids in any case, body profiles, the follower's pair, every shipped profile, the
   wildlife and farm ones included);

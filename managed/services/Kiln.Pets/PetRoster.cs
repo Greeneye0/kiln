@@ -108,7 +108,7 @@ internal sealed partial class PetRoster
     internal int ActivePets => _pets.Count;
 
     internal bool HasPendingWork =>
-        _queue.Count > 0 || _leftovers.Count > 0 || _retained.Count > 0 || _online.Count > 0 ||
+        _queue.Count > 0 || _leftovers.Count > 0 || _ended.Count > 0 || _retained.Count > 0 || _online.Count > 0 ||
         _presenceChanged || _hostile.Count > 0 || _hostileDirty || _events.Count > 0 || _world.WorldEpoch != _epoch;
 
     /// <summary>Where settled after-events go (PetsRuntime's queue; tests read them).</summary>
@@ -237,7 +237,8 @@ internal sealed partial class PetRoster
         public PetAdoptOptions? Adopt;
         public readonly TaskCompletionSource<PetResult> Source = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public double DoneAt = double.NaN;
-        public int Phase;
+        public int Phase;          // 0: not under way
+        public bool Faulted;       // a step of it threw (logged once)
         public double Since;
         public PetBody? Body;
         public PetOwner Owner;
@@ -299,6 +300,7 @@ internal sealed partial class PetRoster
     internal IReadOnlyList<PetOwner> StepWithOnline()
     {
         if (_world.WorldEpoch != _epoch) WorldChanged();
+        if (_ended.Count > 0) SettleEnded();
         IReadOnlyList<PetOwner> online;
         if (_epoch == 0)
         {
@@ -363,7 +365,7 @@ internal sealed partial class PetRoster
     {
         foreach (var p in _pets.Values)
         {
-            if (p.Running is { } op) Complete(op, false, "WorldEnded: the server world ended", p);
+            if (p.Running is { } op && !EndWithWorld(op, p)) _ended.Add((op, p));
             p.Body = null;
             p.Decor = null;   // gone with its world
             p.Presence = PetPresence.Absent;
@@ -374,7 +376,7 @@ internal sealed partial class PetRoster
             DropSession(p);
         }
         _leftovers.Clear();   // gone with their world
-        foreach (var op in _queue) Complete(op, false, "WorldEnded: the server world ended", null);
+        foreach (var op in _queue) Complete(op, false, WorldEnded, null);
         _queue.Clear();
         _owners.Clear();
         _pets.Clear();
@@ -390,6 +392,16 @@ internal sealed partial class PetRoster
     }
 
     internal event Action? OnWorldChanged;
+
+    private const string WorldEnded = "WorldEnded: the server world ended";
+    // revives whose world ended while their debit was in flight: answered once kiln.item_costs has settled it
+    private readonly List<(Op Op, PetRecord Pet)> _ended = [];
+
+    private void SettleEnded()
+    {
+        for (var i = _ended.Count - 1; i >= 0; i--)
+            if (EndWithWorld(_ended[i].Op, _ended[i].Pet)) _ended.RemoveAt(i);
+    }
 
     /// <summary>The mods that defined <paramref name="definitions"/> unloaded: requests of their pets end, bodies are retired
     /// (their health and the owner's wish kept), anchors stay. The records stay, dormant until a definition comes back.</summary>
@@ -876,7 +888,9 @@ internal sealed partial class PetRoster
             for (var i = 0; i < _petScratch.Count; i++)
             {
                 var p = _petScratch[i];
-                if (p.Running is { } op && !op.Source.Task.IsCompleted) Advance(op, p);
+                if (p.Running is not { } op || op.Source.Task.IsCompleted) continue;
+                try { Advance(op, p); }
+                catch (Exception e) { Faulted(op, e); }
             }
         }
         finally
@@ -893,7 +907,12 @@ internal sealed partial class PetRoster
         _queue.Clear();
         try
         {
-            for (var i = 0; i < _opScratch.Count; i++) Start(_opScratch[i]);
+            for (var i = 0; i < _opScratch.Count; i++)
+            {
+                // a fault in one is its own: the requests after it have left the queue too, and start all the same
+                try { Start(_opScratch[i]); }
+                catch (Exception e) { Faulted(_opScratch[i], e); }
+            }
         }
         finally
         {
@@ -968,6 +987,22 @@ internal sealed partial class PetRoster
             case Kind.Revive: StartRevive(op, p); break;
             default: Complete(op, false, "Unsupported", p); break;
         }
+    }
+
+    /// <summary>A request that threw (a fault of Kiln's or the game's: mods' handlers are guarded where they run). One not
+    /// under way yet is answered Failed, its pet left as it was; one under way goes on at the next step.</summary>
+    private void Faulted(Op op, Exception e)
+    {
+        if (!op.Faulted) PetsRuntime.Log(LogLevel.Error, $"Kiln.Pets: a {op.Kind} request of pet {op.Pet} threw: {e}");
+        op.Faulted = true;
+        if (op.Phase != 0 || op.Source.Task.IsCompleted) return;
+        var p = State(op.Pet);
+        if (p is { Transition: PetTransition.Spawning } && ReferenceEquals(p.Running, op))
+        {
+            p.Snapshot = null;
+            Mutate(p, op.OperationId, PetChangeCause.Request, s => s.Transition = PetTransition.None, c => new PetTransitionChangedEvent(c));
+        }
+        Complete(op, false, $"Failed: Kiln.Pets could not run the request ({e.GetType().Name}: {e.Message})", p);
     }
 
     private PetOwner? Refuse(Op op, PetRecord p, string? why)

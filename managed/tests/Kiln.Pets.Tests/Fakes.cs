@@ -57,7 +57,7 @@ internal sealed class FakeWorld : IPetWorld
     {
         reason = null;
         foreach (var o in Online.Values)
-            if (o.Entity.Id == who.Entity.Id) return o;
+            if (o.Entity.Id == who.Entity.Id) return o.Key == OwnerFault ? throw new NullReferenceException("in the test") : o;
         reason = "OwnerOffline: the owner is not in game";
         return null;
     }
@@ -112,9 +112,13 @@ internal sealed class FakeWorld : IPetWorld
         return PetBodyPoll.Ready;
     }
 
+    /// <summary>The next activations that throw.</summary>
+    public int ActivateFaults { get; set; }
+
     public bool Activate(PetBody body, out string? reason)
     {
         reason = null;
+        if (ActivateFaults > 0 && ActivateFaults-- > 0) throw new NullReferenceException("in the test");
         Bodies[body.Entity.Id.Value].Active = true;
         return true;
     }

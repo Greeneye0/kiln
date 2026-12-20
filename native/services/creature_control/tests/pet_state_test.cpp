@@ -69,6 +69,8 @@ struct Fixture {
         env.field_by_name = [](void* u, std::string_view r, std::string_view n) { return static_cast<Fixture*>(u)->g->field_by_name(r, n); };
         env.now_us = [](void*) { return uint64_t{1000}; };
         env.log = [](void*, int, const char*) {};
+        // as gate_actions_service.cpp: the Gate's one decision on a ticket settles its record and receipt
+        env.watch_action = [](void* u, uint64_t t) { return static_cast<Fixture*>(u)->g->watch_action(t); };
         store = std::make_unique<kiln::gate::ActionStore>(env);
         g_store = store.get();
         svc = core.make("service:kiln-pets");
@@ -133,6 +135,11 @@ struct Fixture {
         store->records_json(rec.data(), rec.size(), &len);
         rec.resize(len);
         return rec;
+    }
+    std::string receipt(uint64_t ticket) {  // "" : none (not answered, or the Gate took no answer)
+        char buf[4096];
+        size_t len = 0;
+        return store->receipt_json(ticket, buf, sizeof buf, &len) == KILN_OK ? std::string(buf, len) : std::string();
     }
     KilnContentValue read(const char* f, const char* guid) {
         KilnContentValue v{};
@@ -319,6 +326,43 @@ void test_gate_request_refused_and_dropped() {
     check(f.b.answer(12345, KILN_GATE_APPLIED, "", "") == KILN_ERR_NOT_FOUND, "a ticket never handed out: NOT_FOUND");
 }
 
+// The Gate's one decision on a ticket is its record's and receipt's too, whenever Kiln.Pets answers: after the world it was
+// asked in ended (a revive whose cost settled late: dropped, with the cost), or after the Gate gave the call up (uncertain:
+// the late answer is not taken, and no receipt says otherwise)
+void test_gate_request_late_answers() {
+    Fixture f;
+    f.serve();
+    f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"(","downed":true}]})", nullptr);
+    const KilnOwner m = f.core.make("mod:kennel");
+    f.take();
+    const uint64_t ended = f.ask(m, "revive", Fixture::key(kPet), "{}");
+    f.turn();
+    check(has(f.take(), std::to_string(ended)), "the revive is handed out");
+    check(f.receipt(ended).empty() && has(f.records(), R"("pending":1)"), "no receipt before its answer: " + f.records());
+    f.g->world_stopping(KILN_WORLD_SERVER);
+    g_epoch = 8;
+    f.g->world_started(KILN_WORLD_SERVER, 8);
+    f.pre();
+    check(f.b.taken() == 1 && res(*f.g, ended).outcome == KILN_GATE_PENDING, "handed out: its answer is Kiln.Pets', not the new world's Pre");
+    const std::string paid = R"({"result":"WorldEnded","costs":[{"item":77,"requested":3,"taken":3,"state":"committed"}]})";
+    check(f.b.answer(ended, KILN_GATE_DROPPED, paid, "gate:stale_key: WorldEnded: the server world ended after its cost was taken") == KILN_OK,
+          "answered in the next world");
+    check(res(*f.g, ended).outcome == KILN_GATE_DROPPED && f.receipt(ended) == paid, "dropped, and the receipt holds the cost: " + f.receipt(ended));
+    check(has(f.records(), R"("action":"petState.revive","who":"kennel","calls":1,"noted":0,"refused":1,"pending":0)"), "one call, settled: " + f.records());
+
+    const uint64_t lost = f.ask(m, "dismiss", Fixture::key(kPet), "{}");
+    f.turn();
+    check(has(f.take(), std::to_string(lost)), "a dismiss is handed out");
+    f.core.clock += 601ull * 1000 * 1000;  // the Gate keeps a pending call 10 minutes
+    f.turn();
+    f.turn();
+    check(res(*f.g, lost).outcome == KILN_GATE_UNCERTAIN, "never answered: uncertain");
+    check(f.b.answer(lost, KILN_GATE_APPLIED, R"({"result":"Ok"})", "") == KILN_ERR_NOT_FOUND, "a later answer is not taken");
+    check(f.receipt(lost).empty() && f.b.taken() == 0, "and leaves no receipt");
+    check(has(f.records(), R"("action":"petState.dismiss","who":"kennel","calls":1,"noted":0,"refused":0,"pending":0)") &&
+              has(f.records(), R"("outcome":"uncertain")"), "its record says the same: " + f.records());
+}
+
 // what is refused at the turn, before anything waits: the request's members, the key's record, the pet the request names
 void test_gate_request_checks() {
     Fixture f;
@@ -386,8 +430,15 @@ void test_gate_request_checks() {
     check(f.b.answer(attack, KILN_GATE_REFUSED, "", "gate:refused: test") == KILN_OK, "answered");
     f.b.publish(std::string(R"({"gone":[")") + kPet + R"("]})", nullptr);
     const uint64_t gone = f.ask(m, "summon", pet, "{}");
+    // a release asked again: its key names no pet any more, naming the pet reaches Kiln.Pets (which kept its answer)
+    const uint64_t bare = f.ask(m, "release", pet, R"({"request":{"requestId":")" + kReq + R"("}})");
+    const uint64_t full = f.ask(m, "release", pet, R"({"request":{"requestId":")" + kReq + R"(","pet":")" + kPet + R"("}})");
     f.turn();
     check(res(*f.g, gone).outcome == KILN_GATE_REFUSED && has(res(*f.g, gone).reason, "gate:no_key"), "a pet that went: no_key");
+    check(res(*f.g, bare).outcome == KILN_GATE_REFUSED && has(res(*f.g, bare).reason, "gate:no_key"), "its release asked again by key: no_key");
+    const nlohmann::json r = nlohmann::json::parse(f.take(), nullptr, false);
+    check(res(*f.g, full).outcome == KILN_GATE_PENDING && r.is_array() && r.size() == 1 && r[0]["pet"] == kPet && r[0]["request"]["requestId"] == kReq,
+          "...by request.pet: handed to Kiln.Pets with its request id");
 }
 
 // no taker (Kiln.Pets' managed service is not running), no server world, the world ending, the owner revoked, nobody taking
@@ -466,6 +517,7 @@ int main() {
     test_noted_requests();
     test_gate_request_applied();
     test_gate_request_refused_and_dropped();
+    test_gate_request_late_answers();
     test_gate_request_checks();
     test_gate_request_lifecycle();
     return finish("pet_state_test");

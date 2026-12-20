@@ -476,4 +476,184 @@ public sealed class PetsGateRequestTests : IDisposable
         var a = Assert.Single(Answered);
         Assert.DoesNotContain("WorldEnded", a.Reason);
     }
+
+    // ---- round 2: batches, world changes and payments, as Serve answers them ----
+
+    private static readonly CharacterKey B = new(0xB, new Guid("bbbbbbbb-0000-0000-0000-00000000000b"));
+    private static readonly CharacterKey C = new(0xC, new Guid("cccccccc-0000-0000-0000-00000000000c"));
+
+    private unsafe void Served() => NativeTable((uint)sizeof(PetsNative.TableGateRequests));
+
+    private static (ulong Ticket, uint Outcome, string Receipt, string Reason) AnswerTo(ulong ticket) => Assert.Single(Answered, a => a.Ticket == ticket);
+
+    private static JsonElement ReceiptTo(ulong ticket) => JsonDocument.Parse(AnswerTo(ticket).Receipt).RootElement;
+
+    private void AllAnsweredOnce(params ulong[] tickets)
+    {
+        Tick(3);  // nothing comes late or twice
+        Assert.Equal(tickets.Order(), Answered.Select(a => a.Ticket).Order());
+    }
+
+    private PetId DownedPetOf(CharacterKey key)
+    {
+        var pet = Granted(Join(key));
+        Assert.Equal(PetsNative.GateApplied, Ask(1, "summon", pet).Outcome);
+        _world.Bodies[_roster.Get(pet)!.Body.Id.Value].Health = 0;
+        Step();
+        _world.Move(key, _roster.Get(pet)!.RecoveryAnchor!.Value);
+        return pet;
+    }
+
+    // a handler that throws decides nothing, a veto refuses its own revive: neither touches the rest of the batch
+    [Fact]
+    public void A_throwing_handler_and_a_veto_in_a_batch_touch_only_their_own_request()
+    {
+        var (a, b, c) = (DownedPetOf(_a), DownedPetOf(B), DownedPetOf(C));
+        Served();
+        _roster.AskReviving = e =>
+        {
+            if (e.Pet.Id == a) throw new InvalidOperationException("a mod's handler, in the test");
+            if (e.Pet.Id == b) e.Cancel();
+            return e;
+        };
+        Waiting.Enqueue(Batch(Taken(11, "revive", a), Taken(12, "revive", b), Taken(13, "revive", c), Taken(14, "dismiss", b)));
+        Tick(100);
+        Assert.Equal((PetsNative.GateApplied, PetsNative.GateApplied), (AnswerTo(11).Outcome, AnswerTo(13).Outcome));
+        Assert.StartsWith("gate:refused: RefusedByMod", AnswerTo(12).Reason);
+        Assert.False(ReceiptTo(12).TryGetProperty("costs", out _));
+        Assert.Equal(2, _costs.Commits);
+        // the batch's order is the requests' order: the dismiss came while the revive before it was being decided or after it ended
+        Assert.Equal(PetsNative.GateApplied, AnswerTo(14).Outcome);
+        AllAnsweredOnce(11, 12, 13, 14);
+    }
+
+    // a fault as one request starts (the roster's step, after the take) is that request's answer: the others start
+    [Fact]
+    public void A_request_that_faults_as_it_starts_is_answered_and_the_others_run()
+    {
+        var (theirs, mine) = (Granted(Join(B)), Granted(Join(_a)));
+        Served();
+        Waiting.Enqueue(Batch(Taken(11, "summon", theirs), Taken(12, "summon", mine)));
+        PetsGate.Serve(_roster);
+        _world.OwnerFault = B;
+        Step();
+        _world.OwnerFault = null;
+        Tick(20);
+        Assert.Equal(PetsNative.GateRefused, AnswerTo(11).Outcome);
+        Assert.StartsWith("gate:refused: Failed", AnswerTo(11).Reason);
+        Assert.Equal(PetsNative.GateApplied, AnswerTo(12).Outcome);
+        AllAnsweredOnce(11, 12);
+        Assert.Equal((PetPresence.Absent, PetTransition.None), (_roster.Get(theirs)!.Presence, _roster.Get(theirs)!.Transition));
+        Assert.Equal(PetsNative.GateApplied, Ask(15, "summon", theirs).Outcome);  // the pet is not left busy
+    }
+
+    // requests of one pet in one batch run in order; the second finds the first at work and says so
+    [Fact]
+    public void A_batchs_requests_of_one_pet_run_in_order()
+    {
+        var pet = Granted(Join(_a));
+        Served();
+        Waiting.Enqueue(Batch(Taken(11, "summon", pet), Taken(12, "command", pet, new { order = "stay" })));
+        Tick(10);
+        Waiting.Enqueue(Batch(Taken(13, "command", pet, new { order = "stay" }), Taken(14, "release", pet), Taken(15, "summon", pet)));
+        Tick(10);
+        Assert.Equal(PetsNative.GateApplied, AnswerTo(11).Outcome);
+        Assert.StartsWith("gate:refused: Busy", AnswerTo(12).Reason);
+        Assert.Equal((PetsNative.GateApplied, "stay"), (AnswerTo(13).Outcome, ReceiptTo(13).GetProperty("order").GetString()));
+        Assert.Equal((PetsNative.GateApplied, "released"), (AnswerTo(14).Outcome, ReceiptTo(14).GetProperty("life").GetString()));
+        Assert.StartsWith("gate:refused: AlreadyReleased", AnswerTo(15).Reason);
+        AllAnsweredOnce(11, 12, 13, 14, 15);
+    }
+
+    // a request id is the owner's, whichever mod asks: the same request once, each ask answered; another request conflicts
+    [Fact]
+    public void Two_mods_asking_with_one_request_id_share_the_request()
+    {
+        var pet = Granted(Join(_a));
+        Served();
+        var id = Guid.NewGuid().ToString("D");
+        static JsonElement By(string mod, JsonElement e)
+        {
+            var o = System.Text.Json.Nodes.JsonNode.Parse(e.GetRawText())!;
+            o["owner"] = mod;
+            return JsonDocument.Parse(o.ToJsonString()).RootElement.Clone();
+        }
+        Waiting.Enqueue(Batch(By("101", Taken(11, "summon", pet, new { requestId = id })), By("202", Taken(12, "summon", pet, new { requestId = id })),
+            By("202", Taken(13, "dismiss", pet, new { requestId = id }))));
+        Tick(10);
+        Assert.Equal((PetsNative.GateApplied, PetsNative.GateApplied), (AnswerTo(11).Outcome, AnswerTo(12).Outcome));
+        Assert.False(ReceiptTo(11).TryGetProperty("repeat", out _));
+        Assert.True(ReceiptTo(12).GetProperty("repeat").GetBoolean());
+        Assert.StartsWith("gate:refused: RequestConflict", AnswerTo(13).Reason);
+        Assert.False(ReceiptTo(13).TryGetProperty("repeat", out _));
+        AllAnsweredOnce(11, 12, 13);
+        Assert.Single(_world.Bodies);
+    }
+
+    // a world change with a body being made, a channel running and a request of the new world waiting
+    [Fact]
+    public void A_world_change_answers_every_request_once_and_never_judges_the_new_worlds()
+    {
+        var (summoned, down) = (Granted(Join(B)), DownedPetOf(_a));
+        Served();
+        _world.ReadySteps = 1000;
+        var id = Guid.NewGuid().ToString("D");
+        Waiting.Enqueue(Batch(Taken(11, "summon", summoned, new { requestId = id }), Taken(12, "revive", down)));
+        Tick(3);
+        Assert.Empty(Answered);
+        _world.WorldEpoch++;
+        Waiting.Enqueue(Batch(Taken(13, "summon", summoned, new { requestId = id })));  // the same id, asked in the new world
+        Tick(10);
+        Assert.Equal((PetsNative.GateDropped, PetsNative.GateDropped), (AnswerTo(11).Outcome, AnswerTo(12).Outcome));
+        Assert.All(new ulong[] { 11, 12 }, t => Assert.StartsWith("gate:stale_key: WorldEnded", AnswerTo(t).Reason));
+        Assert.False(ReceiptTo(12).TryGetProperty("costs", out _));  // the channel had not reached its cost
+        Assert.Equal(0, _costs.Commits);
+        Assert.DoesNotContain("WorldEnded", AnswerTo(13).Reason);
+        AllAnsweredOnce(11, 12, 13);
+    }
+
+    [Theory]
+    [InlineData(false, "committed")]
+    [InlineData(true, "uncertain")]
+    public void A_world_ending_while_a_revives_cost_is_taken_drops_it_with_the_cost(bool uncertain, string state)
+    {
+        var pet = DownedPetOf(_a);
+        Served();
+        _costs.HeldCommit = new TaskCompletionSource<CostReceipt>();
+        Waiting.Enqueue(Batch(Taken(11, "revive", pet)));
+        Tick(100);
+        Assert.Equal(1, _costs.Commits);
+        _world.WorldEpoch++;
+        Tick(3);
+        Assert.Empty(Answered);  // what became of the cost is not known yet
+        _costs.HeldCommit.SetResult(new CostReceipt(new ItemId(77), 3, 3, !uncertain) { Uncertain = uncertain });
+        Tick(5);
+        Assert.Equal(PetsNative.GateDropped, AnswerTo(11).Outcome);
+        Assert.StartsWith("gate:stale_key: WorldEnded", AnswerTo(11).Reason);
+        Assert.Equal("WorldEnded", ReceiptTo(11).GetProperty("result").GetString());
+        var cost = Assert.Single(ReceiptTo(11).GetProperty("costs").EnumerateArray().ToArray());
+        Assert.Equal((3, 3, state), (cost.GetProperty("requested").GetInt32(), cost.GetProperty("taken").GetInt32(), cost.GetProperty("state").GetString()));
+        AllAnsweredOnce(11);
+    }
+
+    // what the game took is what the receipt says, asked for or not; a debit it refused took nothing and is in no receipt
+    [Fact]
+    public void A_partial_payment_is_reported_as_taken_and_a_refused_one_is_not_a_cost()
+    {
+        var pet = DownedPetOf(_a);
+        Served();
+        _costs.CommitFails = true;
+        Waiting.Enqueue(Batch(Taken(11, "revive", pet)));
+        Tick(100);
+        Assert.StartsWith("gate:refused: CostUnavailable", AnswerTo(11).Reason);
+        Assert.False(ReceiptTo(11).TryGetProperty("costs", out _));
+        _costs.HeldCommit = new TaskCompletionSource<CostReceipt>();
+        _costs.HeldCommit.SetResult(new CostReceipt(new ItemId(77), 3, 2, true) { Disposition = CostDisposition.Partial });
+        Waiting.Enqueue(Batch(Taken(12, "revive", pet)));
+        Tick(100);
+        Assert.Equal(PetsNative.GateApplied, AnswerTo(12).Outcome);
+        var cost = Assert.Single(ReceiptTo(12).GetProperty("costs").EnumerateArray().ToArray());
+        Assert.Equal((3, 2, "committed"), (cost.GetProperty("requested").GetInt32(), cost.GetProperty("taken").GetInt32(), cost.GetProperty("state").GetString()));
+        AllAnsweredOnce(11, 12);
+    }
 }
