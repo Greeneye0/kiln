@@ -81,9 +81,38 @@ stock entry, a different tool, a different player or a different session is not 
 ## Material observations
 
 `ToolMaterials.TrySnapshot(actor, tool, out snapshot)` is read-only. A successful `ToolMaterialSnapshot` owns at most
-64 immutable `ToolMaterialStock` entries, with backpack and connected magic-chest counts. It retains no game pointer.
+64 immutable `ToolMaterialStock` entries, in pool order, with two separate counts per entry. It retains no game pointer.
 A snapshot is **not authority** for payment or editing: a native invocation rechecks its current policy and game
 supplies. An unavailable producer returns `false`; Kiln does not invent counts or return another player's cached view.
+
+The two counts come from the sources the game pays a building stroke from ([tool payment](tool-payment.md)), each read
+in full and never added together:
+
+- `Backpack`: every slot of every inventory linked to the player's entity, the inventories the game's item removal
+  takes from.
+- `MagicChests`: the storage containers of the base at the player's position (the game's base lookup and its base
+  storage list), only when the player's entry in the game's player infos grants inventory access, the same test the
+  game uses. Outside a base, or without that access, this is a known 0. Ordinary chests, water storage, production
+  station outputs and other links are never counted.
+
+`SelectedItem` and `SelectedMaterial` follow the server's own slot selection for that player: the held item (a brush
+counts as its family's tool) and its terrain-material selection. They are set only when the selected item is a pool
+entry with stock in either source.
+
+The producer runs on a dedicated server's tick: the player records, their access bytes and the base reads it needs are
+server-side game data. It refreshes every in-game player every 4 server steps, and at once when the set of tool families
+changes. A refresh replaces every player's observation; `Revision` changes only when that player's counts or selection
+changed. `TrySnapshot` returns `false`, and nothing is kept for that player, when:
+
+- the actor or tool is 0, or the tool is not a defined family's tool (a brush item is not a tool);
+- a source could not be read completely: an unreadable or uninitialized inventory or container, a failed position or base
+  lookup, or a player record that changed while it was read;
+- the observation belongs to another session, is more than 64 server steps old, or the player left, relogged or changed
+  account since it was taken;
+- the process is a client, hosting or joined (`WRONG_SIDE`).
+
+The row's text ends with how many in-game players the last refresh left unpublished. Counts may be up to 4 server steps
+behind the game. Counts above 2^64-1 saturate.
 
 ## Capability and qualification status
 
@@ -92,7 +121,7 @@ supplies. An unavailable producer returns `false`; Kiln does not invent counts o
 | `tools.actions` | The complete authoritative action pipeline is qualified. Its text (and that of `tools.actions.remove` / `tools.actions.add`) ends with how many tool programs this process bound, the last stroke's state and every stroke counter ("Reading the action trace"). | Missing required hook/context, offline or no session. |
 | `tools.material_lookup` | The installed invocation-scoped lookup refuses terrain cells outside an Add policy's material pool. | Missing lookup hook, offline or hooks disabled; supported on client and server. |
 | `tools.material_picker` | Terrain group2 is filtered only when the owned held-tool observation and the current call's resolved item agree; the game's aggregate supply counts are retained. | Missing selector/held-tool mapping; client-only presentation on a server. |
-| `tools.material_snapshot` | A separate per-player backpack/magic-chest observation producer is qualified. | Currently unavailable: aggregate selector counts are never fabricated into two sources. |
+| `tools.material_snapshot` | The per-player producer on the dedicated server's tick reads backpack and magic-chest stock separately ("Material observations"). Its text ends with the in-game players left unpublished. | Offline or hooks disabled; any client (`WRONG_SIDE`); the build is not qualified for the presentation hooks; a reader service, player record, player-infos, base-read or GetComponent mapping missing; pending until a server world with readable players and bases exists. |
 | `tools.preview` | The explicit-item preview has an owned bounded row adapter. | Missing constructor mapping, wrong side or hooks disabled. |
 | `tools.brush_families` | A checked call-site adapter changes only the current tool frame's owned brush-query GUIDs and writes the held family's rows into that call's fresh output. Its text ends with the picker trace ("Reading the brush picker trace"). | Missing exact frame/query/held-tool context, checked-hook refusal or wrong side. |
 | `tools.identity` | The explicit-item root identity adapter is qualified. | Missing root helper, wrong side or hooks disabled. |
@@ -251,7 +280,11 @@ evidence of what the player holds.
 ## Checks without running the game
 
 `native/services/tools/tests/test-ammo.sh` runs the presentation fixtures on the host, among them the brush-frame
-adapter (`brush_frame.cpp`: rows, declared order, every refusal) and its trace (`brush_trace.cpp`). `test-impact.sh`
+adapter (`brush_frame.cpp`: rows, declared order, every refusal) and its trace (`brush_trace.cpp`), and the material
+observations: the producer over a scripted game (`material_stock.cpp`: separate sources, the same item in both, two and
+three players, every incomplete read refused, known zeros, revisions, stale players and sessions) and the service's
+server path over fake player, item and base services (`material_runtime.cpp`: start refusals, capability states,
+cadence, the live access byte, a lost container, relogs and leaving players, unload). `test-impact.sh`
 runs the action trace (`action_trace.cpp`: names, stroke outcomes, publication once per change) and the impact binding
 over the engine's iterator layout, every exit recorded (`impact_dispatch_test.cpp`); `test-terrain-carve.sh` checks
 what the filtered kernel notes for a stroke (minable allowed cells, the removal report, a stroke left unmeasured without

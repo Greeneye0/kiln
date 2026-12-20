@@ -445,7 +445,7 @@ void report_caps() {
     report("ui.ammo.pick",ammo::available(),"native pick suppression and backpack-source validation are not qualified or installed");
     report("tools.material_lookup",kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP),"scoped terrain material lookup symbol or original entry bytes did not qualify","scoped terrain material lookup hook was refused or its owner could not be created",false,KILN_TOOL_HOOK_MATERIAL_LOOKUP,true);
     report("tools.material_picker",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER),"material selector taps or owned held-tool observer mapping is unavailable","material selector hook was refused or its owner could not be created",true,KILN_TOOL_HOOK_SELECTOR_BUILDER,true);
-    report("tools.material_snapshot",false,"separate per-player backpack/magic-chest observations are not qualified; aggregate selector counts are not split or fabricated");
+    kiln_tools_material_report(caps,parent_owner,online,enabled,pres_qualified,build.side==KILN_SIDE_CLIENT); // tools.material_snapshot (material_runtime.inl)
     report("tools.preview",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW),"owned preview constructor symbol or original entry bytes did not qualify","owned preview constructor hook was refused or its owner could not be created",true,KILN_TOOL_HOOK_PREVIEW,true);
     report("tools.brush_families",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_BRUSH_PICKER),"caller-scoped brush frame, query bytes or owned held-tool observer mapping is unavailable","brush-frame hook was refused or faulted at runtime",true,KILN_TOOL_HOOK_BRUSH_PICKER,true);
     report("tools.identity",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_IDENTITY),"root identity symbol or original entry bytes did not qualify","root identity hook was refused or its owner could not be created",true,KILN_TOOL_HOOK_IDENTITY,true);
@@ -594,12 +594,12 @@ KilnResult KILN_CALL kiln_tools_remove_family(KilnOwner owner,KilnHandle handle)
     if(i->second.owner!=owner)return KILN_ERR_INVALID_ARGUMENT;
     remove_locked(i->second);registrations.erase(i);return KILN_OK;
 }
-KilnResult KILN_CALL kiln_tools_material_snapshot(KilnEntity,uint32_t,KilnToolMaterialSnapshot* out) {
+KilnResult KILN_CALL kiln_tools_material_snapshot(KilnEntity actor,uint32_t tool,KilnToolMaterialSnapshot* out) {
     if(!out||out->size<sizeof(*out))return KILN_ERR_INVALID_ARGUMENT;
     *out={};out->size=sizeof(*out);
-    // Selector rows currently expose only aggregate stock. No qualified per-actor/source producer exists;
-    // do not fabricate separate backpack/magic-chest counts or return another player's cached selection.
-    return KILN_ERR_UNAVAILABLE;
+    // The server world's per-player publication (material_runtime.inl): the backpack and the player's base's Magic chests,
+    // each read in full. Never the selector's aggregate rows split by guesswork, nor another player's selection.
+    return kiln_tools_material_read(actor,tool,out);
 }
 KilnResult KILN_CALL kiln_tools_presentation_status(KilnToolPresentationStatus* out) {
     if(!out||out->size<sizeof(*out))return KILN_ERR_INVALID_ARGUMENT;
@@ -696,10 +696,12 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
     }
     if(ammo_client&&!client&&install_selector())ammo::start();
     if(!client) {kiln_tools_report_hook(KILN_TOOL_HOOK_SELECTOR_BUILDER,0);kiln_tools_report_hook(KILN_TOOL_HOOK_BRUSH_PICKER,0);}
+    kiln_tools_material_start(); // per-player material observations; the tools.material_snapshot row says whether they run
 }
 void kiln_tools_presentation_uninstall() {
     KilnOwner retiring_child=0;
     {std::lock_guard lock(gate);retiring_child=child;child=0;retiring=0;} // Close family admission before stopping producers.
+    kiln_tools_material_stop(); // no material publication outlives the families it was read for
     ammo::stop();
     brush_frame_sub.reset();
     selector_body_sub.reset();selector_done_sub.reset();
@@ -721,3 +723,5 @@ void kiln_tools_presentation_uninstall() {
 }
 
 const KilnUiAmmoApi* kiln_tools_ammo_api() {return &ammo::table;}
+// Per-player material observations (material_snapshot): this file's family registry, api, gate functions and owners.
+#include "../material_runtime.inl"

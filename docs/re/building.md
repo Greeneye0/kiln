@@ -275,8 +275,12 @@ function-local disassembly) and LLVM disassembly. No client execution was perfor
   world events and missing or changed state clear the observation. No preview identity becomes held state.
 
 The qualified material lookup may refuse a non-pool cell only while an Add policy is scoped around the native call.
-Outside that scope it must call the vanilla continuation unchanged. The per-player producer separating backpack and
-magic-chest observations remains missing: aggregate selector counts must not be represented as separate-source data.
+Outside that scope it must call the vanilla continuation unchanged. The aggregate selector counts are never represented
+as separate-source data. The per-player producer behind `tools.material_snapshot` (dedicated server only) reads the two
+sources itself: the player entity's linked inventories through kiln.items, and, when BasicPlayerInfos[player-1]+0x9D bit
+0x02 (CanAccessInventories) is set for that player's entity, the base-storage list of BaseAtPosition(player position)
+through kiln.stations; selection is the server's SlotSelection (`materialSelection.terrainMaterialItemId` by reflection).
+No game run has confirmed it yet.
 Static qualification and portable fixtures do not establish actual menu rendering or real-game behavior.
 
 #### HUD ammunition and spell lists on the same selector (0.2.0-dev.30.6, `kiln.ui.ammo`) **[dec]**

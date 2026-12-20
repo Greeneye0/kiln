@@ -33,7 +33,7 @@ extern "C" void kiln_tools_payment_uninstall();
 #define KILN_TOOLS_PRESENTATION 1
 #else
 #define KILN_TOOLS_PRESENTATION 0
-// A build without the presentation package advertises no family publication, never an unrestricted fallback.
+static void kiln_tools_material_world(uintptr_t) {} // without presentation: no family, no material observation, no fallback
 static KilnResult KILN_CALL kiln_tools_define_family(KilnOwner,const KilnToolFamilyDef*,KilnHandle* out) {
     if(out)*out=0;return KILN_ERR_UNAVAILABLE;
 }
@@ -242,13 +242,13 @@ const kt::ToolPackage packages[]={
 };
 void KILN_CALL pre(const KilnTickInfo*,void*) {
     const auto w=lifecycle.load() && api->server_world ? api->server_world() : 0;
-    world.store(w);kiln_tools_impact_world(w);publish_action_trace();report_caps();
+    world.store(w);kiln_tools_impact_world(w);kiln_tools_material_world(w);publish_action_trace();report_caps();
     kiln_tools_gate_flush(api,service_owner);  // the Gate counts each family owner's strokes (lane G10)
 }
 void KILN_CALL changed(const KilnWorldEvent* event,void*) {
     if(event && event->kind==KILN_WORLD_SERVER) {
         // STARTED is not a license to use the world before its first safe Pre. STOPPING invalidates admission now.
-        world.store(0);kiln_tools_impact_world(0);
+        world.store(0);kiln_tools_impact_world(0);kiln_tools_material_world(0);
     }
     report_caps();
 }

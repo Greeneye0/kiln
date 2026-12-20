@@ -43,6 +43,13 @@ public static class ToolMaterials
     public static bool Available => Capabilities.Is("tools.material_snapshot");
     /// <summary>Reads an owned observation. False when offline, on the wrong side, outside a session, or when a required
     /// symbol/source is missing; <c>Capabilities.Why("tools.material_snapshot")</c> explains capability refusal.</summary>
+    /// <remarks>A dedicated server observes every in-game player on its tick, at most 4 server steps behind the game.
+    /// <c>Backpack</c> counts every inventory linked to the player, those a build pays from first; <c>MagicChests</c> counts
+    /// the storage of the base at the player's position, only when the game grants that player inventory access (0 outside
+    /// a base or without it). Ordinary chests and station outputs never count. The two are separate reads, never one total
+    /// split in two. The selection is the server's own for that player. False, with nothing kept for the player, when the
+    /// tool is not a defined family's tool, a read was incomplete, or the observation is stale: another session, more than
+    /// 64 server steps old, or the player left or relogged. Any client, hosting or joined, is the wrong side.</remarks>
     [AnyThread]
     public static bool TrySnapshot(EntityId actor,ItemId tool,out ToolMaterialSnapshot? snapshot) => ToolsNative.Read(actor,tool,out snapshot);
 }
