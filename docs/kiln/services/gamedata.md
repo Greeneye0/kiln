@@ -171,6 +171,34 @@ copy). An entity with a private copy keeps reading its copy; kiln.creatures re-c
 `ContentReadyEvent` (and keeps its overrides on top), so global edits reach it after the next application. A variant
 that needs its own permanent numbers and its own name is a **clone**.
 
+### Field edits and data rules on one resource
+A mod can change a field of a resource in code (`ReflectedResource.Set`, `resource["field"] = value`, `Overrides`) while data
+rules change the same resource. The rules (a pack's change, a clone's own fields, a list a rule made longer) are written where
+the game was served the resource when the world's registries were listed. A field edit is served as a copy. Since 1.0,
+kiln.content keeps one record per edited resource (`kiln.internal.resource_rules`, [README](README.md#kiln-internal-tables))
+and composes, in this order:
+
+1. the resource's bytes without rules;
+2. the edits made before the world started;
+3. the rules' current values, a list a rule made longer included;
+4. the edits made while the world runs.
+
+A field you set before the world starts is the value that data rules work on; a field you set while the world runs replaces their
+result until that world ends.
+
+- A rule that is added, changed or removed while the world runs reaches the edited copy after the store's next batch. The copy
+  changes in place when its size and lists stay the same, else it is served anew (kiln.assets keeps the old bytes, so a reader
+  that holds them reads them whole; the game takes the new ones at its next lookup). A resource with no field edit costs nothing.
+- At the world's end the copy goes back to the bytes without rules with every edit in, and each edit counts as made before the
+  next world, so the next world applies each rule once (a second hosted world, a reload, no restart in between).
+- When the last edit is given back while the world runs and the rules lie on kiln.content's copy, the resource keeps the rules
+  until the world ends; then the override goes.
+- An edit of an element of a list that a rule replaced is refused, and the message names the list: the game reads the rule's list,
+  so the edit would change nothing. A rule that replaces the list after the edit was taken logs a warning, once.
+- `Original(path)` of an edited resource is its value without the rules (the value they work on).
+- The Gate's asset `override` that names another asset copies that asset without its data rules, every list inside the copy; one
+  whose list can't be read is refused with the list's name.
+
 ## Clones (`"add"`)
 Since 0.2.0-dev.32 every clone a mod makes (this section's `"add"` lists, `define()`, `Content.<Section>.Define`, Kiln.Blocks'
 statuses, perks, abilities and spells) is also an entry of the registry its base is an entry of (`creatures`, `impacts`, `buffs`,

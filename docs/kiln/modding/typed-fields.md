@@ -210,7 +210,12 @@ sword.Restore("maxStackSize");                      // the original comes back; 
   resource and the field (the indexer logs it too and does not throw), and what was changed before holds again when the resource is
   back.
 - `Overrides.Active` lists every claim in force. `sword.HeldBy("path")` says who has a field. `sword.Original("path")` reads what the
-  game had before any change.
+  game had before any change (of a changed resource, without data packs' rules: the value they work on).
+- **Data rules on the same resource** (a data pack's change of it, a list a pack made longer): a field you set before the world
+  starts is the value that data rules work on; a field you set while the world runs replaces their result until that world ends.
+  Fields you don't set keep the rules' values, also when a rule is added, changed or removed while the world runs, and each rule
+  counts once in the next world. An element of a list a rule replaced can't be set: the write is refused and names the list
+  ([gamedata.md](../services/gamedata.md#field-edits-and-data-rules-on-one-resource)).
 - The game uses a changed resource when it next loads it. **Data the game copies once at its start is out of reach of a
   write in `OnLoad`:** the write changes what Kiln serves, and the game keeps the copy it made before any mod's `OnLoad` ran.
   Seen with `keen::BalancingTable` on 0.2.0-dev.27, on a test server: `experienceNeedPerLevel[0]` set to 1234 in `OnLoad` left

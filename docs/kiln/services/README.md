@@ -282,8 +282,18 @@ sends with it) may have changed, the same while nothing did; the content sync bu
 ([sync.md](../sync.md#content-sync)). v7 (136 bytes, null-item) adds the four members of a Kiln client's "Missing mod item" report:
 `missing_state()` (bit 0 answering, bit 1 overflow, bits 32-63 the lacking set's generation), `missing_index(json)` (the server's
 `@kilnItems`), `missing_prepare()` and `missing_list(ids, cap, count)`; Kiln.Content reads them by offset
-([content.md](content.md)). Kiln.Host checks the version (1 to 7) and the size it has (24, 32, 80, 88, 96, 104, 136) and logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
-`KilnApi` resolves, and only the published table of a Kiln service owner.
+([content.md](content.md)). Kiln.Host checks the version (1 to 7) and the size it has (24, 32, 80, 88, 96, 104, 136) and logs a mismatch. Like the
+other published names `api_service_managed_host` lists (`native/core/src/api.cpp`), the managed host's `KilnApi` resolves it
+only as the published table of a Kiln service owner.
+
+Another table of kiln-content.dll is read by Kiln.Api and by kiln-assets.dll: `kiln.internal.resource_rules` (since 1.0,
+`native/services/content/include/kiln_resource_rules.h`, v1, 32 bytes). It composes a resource's field edits
+(`Overrides`, `ReflectedResource.Set`) with the data rules on that resource. `read` gives the resource's bytes without what
+data rules changed in them, with every list, text, optional and variant they refer to inside them; a list that can't be read is
+`KILN_ERR_INVALID_ARGUMENT`, its name in the message. `put` serves those bytes with the edits for an owner and keeps a record that
+follows the rules while the world runs; `remove` ends it. Kiln.Api (`ResourceRules.cs`) takes the earlier path, a copy of the
+served bytes, without the table or when it says `KILN_ERR_UNAVAILABLE`. The Gate binder of kiln-assets.dll reads an asset an
+`override` names through `read`, so the copy brings the lists along ([gamedata.md](gamedata.md#field-edits-and-data-rules-on-one-resource)).
 
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from
 plugins and from stale or foreign service DLLs. It is no defence against arbitrary native code already in the process,
