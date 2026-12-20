@@ -9,18 +9,28 @@
 //    {"set": [...]} / {"clear": true}), the Gate saves it with the world (G1b's gate/ bundles) and hands it back at the
 //    next load (BIND_ONCE | BIND_F_SAVED, the whole list); Kiln.Taming reads it back with read_json;
 //  - counts Kiln.Pets' requests (summon, dismiss, command, revive, release) as noted actions of the asking mod
-//    (kiln.pets state_noted: G10's action records, never journaled).
+//    (kiln.pets state_noted: G10's action records, never journaled);
+//  - since 1.0, serves the same five as Gate requests: each handler checks the call at the turn (its key names one pet,
+//    by the full id Kiln.Pets published or the one the request names; the request's members) and answers PENDING; Kiln.Pets
+//    takes the call at its own tick (take: kiln.pets state_take) and runs it as the Kiln.Pets request a mod makes, then
+//    answers it once (answer: state_answer -> Table::complete). The direct requests stay noted, never also a Gate call.
 // Keys: KILN_GATE_KEY_PET, a = the 64-bit folding of the record's 128-bit id (pet or tame attempt), b = 0 (the text form
 // "pet:<a>" is G1b's persistent key as it is). Threads: publish and read on any thread (a leaf mutex); the Gate's write
-// callback on the server tick thread at the turn.
+// and action callbacks on the server tick thread at the turn; take, answer and pre on the server tick thread, outside the
+// turn. No Gate call is made under the binder's mutex.
 #pragma once
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "../../core/src/gate_actions.h"
@@ -61,6 +71,16 @@ inline bool guid_words(std::string_view t, uint64_t* lo, uint64_t* hi) {
     std::memcpy(lo, bytes, 8);
     std::memcpy(hi, bytes + 8, 8);
     return true;
+}
+// The two words -> the GUID's text (D format, lower case), as .NET's Guid.ToString("D") writes it (guid_words' inverse)
+inline std::string guid_text(uint64_t lo, uint64_t hi) {
+    uint8_t b[16];
+    std::memcpy(b, &lo, 8);
+    std::memcpy(b + 8, &hi, 8);
+    char t[40];
+    std::snprintf(t, sizeof t, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[3], b[2], b[1], b[0], b[5],
+                  b[4], b[7], b[6], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+    return t;
 }
 inline bool key_of_text(std::string_view t, uint64_t* a) {
     uint64_t lo = 0, hi = 0;
@@ -106,6 +126,7 @@ public:
         desc_.read_json = &s_read_json;
         desc_.write = &s_write;
         desc_.action = &s_action;
+        for (uint32_t i = 0; i < kiln::gate::schema::kPetStateActionCount; ++i) table_.on(i, &s_request, this);
     }
     const KilnGateKindDesc& desc() const { return desc_; }
     kiln::gate::actions::Table& actions() { return table_; }
@@ -131,7 +152,9 @@ public:
                 if (!r.is_object() || !r.contains("id") || !r["id"].is_string() || !key_of_text(r["id"].get<std::string>(), &a))
                     return fail(why, std::string(list) + ": a row without its id (a GUID)");
                 if (rows_.size() >= kMaxRows && !rows_.count(a)) return fail(why, "more than 65,536 pets and attempts");
-                each(rows_[a], r);
+                Row& row = rows_[a];
+                identify(row, r["id"].get<std::string>());
+                each(row, r);
             }
             return true;
         };
@@ -155,7 +178,7 @@ public:
                 if (id.is_string() && key_of_text(id.get<std::string>(), &a)) {
                     auto it = rows_.find(a);
                     if (it != rows_.end() && it->second.refunds.empty()) rows_.erase(it);  // a held refund outlives its attempt
-                    else if (it != rows_.end()) it->second.pet = it->second.attempt = false;
+                    else if (it != rows_.end()) it->second.pet = it->second.attempt = it->second.has_id = it->second.clash = false;
                 }
             }
         return true;
@@ -165,15 +188,265 @@ public:
         return rows_.size();
     }
 
+    // ---- Gate requests (since 1.0): petState's five actions, run by Kiln.Pets ----
+
+    // gate: the core's kiln.internal.gate (its complete() answers a pending call; owner_info tells a revoked owner); epoch:
+    // the server world's session now (0: none). Without both, a request is refused at its turn.
+    void serve(const KilnGateInternalApi* gate, uint64_t (*epoch)()) {
+        std::lock_guard l(mu_);
+        gate_ = gate;
+        epoch_ = epoch;
+    }
+
+    // Each Pre of the server tick: a call of a world that ended, or one nobody took within kTakePres Pres, is answered
+    // DROPPED; a handed-out call never answered after the Gate's 10 minutes is forgotten (the Gate made it UNCERTAIN).
+    void pre(uint64_t epoch, uint64_t step) {
+        const uint64_t now = ++pres_;
+        step_ = step;
+        if (waiting_.load(std::memory_order_acquire) == 0 && taken_count_.load(std::memory_order_acquire) == 0) return;
+        std::vector<std::pair<Wait, const char*>> drops;
+        {
+            std::lock_guard l(mu_);
+            for (auto it = ready_.begin(); it != ready_.end();) {
+                const char* why = it->epoch != epoch ? "gate:stale_key: the server world's session ended before Kiln.Pets took the request"
+                                  : now - it->born > kTakePres ? "gate:unavailable: Kiln.Pets took no request for 600 steps (is its managed service running?)"
+                                                               : nullptr;
+                if (!why) {
+                    ++it;
+                    continue;
+                }
+                drops.emplace_back(std::move(*it), why);
+                it = ready_.erase(it);
+            }
+            waiting_.store(ready_.size(), std::memory_order_release);
+            const auto old = std::chrono::steady_clock::now() - kTakenKeep;
+            for (auto it = taken_.begin(); it != taken_.end();) it = it->second.taken < old ? taken_.erase(it) : std::next(it);
+            taken_count_.store(taken_.size(), std::memory_order_release);
+        }
+        for (auto& [w, why] : drops) settle(w, KILN_GATE_DROPPED, {}, why);
+    }
+
+    // Kiln.Pets takes the waiting calls (oldest first; as many as fit in buf) as one JSON array; see kiln_pets.h state_take.
+    KilnResult take(uint64_t epoch, char* buf, size_t cap, size_t* len) {
+        if (!len) return KILN_ERR_INVALID_ARGUMENT;
+        *len = 0;
+        if (!buf) cap = 0;
+        last_take_.store(pres_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        taker_.store(true, std::memory_order_relaxed);
+        if (buf && cap) buf[0] = '\0';
+        if (waiting_.load(std::memory_order_acquire) == 0) return KILN_OK;
+        std::vector<Wait> batch;
+        {
+            std::lock_guard l(mu_);
+            batch.assign(std::make_move_iterator(ready_.begin()), std::make_move_iterator(ready_.end()));
+            ready_.clear();
+            waiting_.store(0, std::memory_order_release);
+        }
+        // checked outside the binder's lock (owner_info takes the Gate's owner lock)
+        std::vector<std::pair<Wait, const char*>> drops;
+        std::vector<Wait> keep;
+        for (Wait& w : batch) {
+            if (w.epoch != epoch) drops.emplace_back(std::move(w), "gate:stale_key: the server world's session ended before Kiln.Pets took the request");
+            else if (revoked(w.owner)) drops.emplace_back(std::move(w), "gate:revoked: its owner was revoked before Kiln.Pets took the request");
+            else keep.push_back(std::move(w));
+        }
+        std::string out = "[";
+        size_t n = 0;
+        KilnResult rc = KILN_OK;
+        for (; n < keep.size(); ++n) {
+            const std::string one = keep[n].json();
+            if (out.size() + (n ? 1 : 0) + one.size() + 2 > cap) {  // the closing ] and the NUL
+                if (n == 0) *len = one.size() + 2, rc = KILN_ERR_BUFFER_TOO_SMALL;
+                break;
+            }
+            if (n) out += ',';
+            out += one;
+        }
+        if (n) {
+            out += ']';
+            std::memcpy(buf, out.c_str(), out.size() + 1);
+            *len = out.size();
+        }
+        {
+            std::lock_guard l(mu_);
+            for (size_t i = keep.size(); i > n; --i) ready_.push_front(std::move(keep[i - 1]));  // not handed out: first next time
+            for (size_t i = 0; i < n; ++i) {
+                keep[i].taken = std::chrono::steady_clock::now();
+                const uint64_t ticket = keep[i].ticket;
+                taken_[ticket] = std::move(keep[i]);
+            }
+            waiting_.store(ready_.size(), std::memory_order_release);
+            taken_count_.store(taken_.size(), std::memory_order_release);
+        }
+        for (auto& [w, why] : drops) settle(w, KILN_GATE_DROPPED, {}, why);
+        return rc;
+    }
+
+    // Kiln.Pets' answer to a call it took (once); see kiln_pets.h state_answer.
+    KilnResult answer(uint64_t ticket, uint32_t outcome, std::string_view receipt, std::string_view reason) {
+        if (!ticket || (outcome != KILN_GATE_APPLIED && outcome != KILN_GATE_REFUSED && outcome != KILN_GATE_DROPPED))
+            return KILN_ERR_INVALID_ARGUMENT;
+        if (!receipt.empty()) {
+            const nlohmann::json r = nlohmann::json::parse(receipt.begin(), receipt.end(), nullptr, false);
+            if (!r.is_object()) return KILN_ERR_INVALID_ARGUMENT;
+        }
+        Wait w;
+        {
+            std::lock_guard l(mu_);
+            auto it = taken_.find(ticket);
+            if (it == taken_.end()) return KILN_ERR_NOT_FOUND;
+            w = std::move(it->second);
+            taken_.erase(it);
+            taken_count_.store(taken_.size(), std::memory_order_release);
+        }
+        std::string why(reason);
+        if (outcome == KILN_GATE_REFUSED && why.empty()) why = "gate:refused: Kiln.Pets refused it";
+        if (outcome == KILN_GATE_DROPPED && why.empty()) why = "gate:stale_key: Kiln.Pets dropped it (the world or the pet moved on)";
+        if (outcome == KILN_GATE_APPLIED) why.clear();  // applied as asked: no reason
+        return settle(w, outcome, receipt, why);
+    }
+
+    // waiting for Kiln.Pets / handed out and not answered (tests and the report)
+    size_t waiting() const { return waiting_.load(std::memory_order_acquire); }
+    size_t taken() const { return taken_count_.load(std::memory_order_acquire); }
+
 private:
     struct Row {
         bool pet = false, attempt = false;
         int64_t summoned = 0, order = 0, downed = 0, level = 1, health = 0, health_max = 0, progress = 0, steps = 0;
         std::string refunds;                       // taming.heldRefunds: the list (JSON array text); "" = []
         std::map<KilnOwner, std::string> before;  // each owner's list before its first op (its revert)
+        // the full 128-bit id published under this key (a pet's or an attempt's); clash: another id folded to it too
+        uint64_t lo = 0, hi = 0;
+        bool has_id = false, clash = false;
+    };
+    // One Gate request of petState's actions, from its turn until Kiln.Pets answers it
+    struct Wait {
+        uint64_t ticket = 0, epoch = 0, born = 0;
+        uint32_t index = 0;
+        KilnOwner owner = 0;
+        KilnGateKey key{};
+        std::string pet;           // the full pet id, GUID text
+        nlohmann::json request;    // the request's checked members
+        std::chrono::steady_clock::time_point taken{};
+        std::string json() const {
+            nlohmann::json j = nlohmann::json::object();
+            j["ticket"] = std::to_string(ticket);
+            j["action"] = std::string(kiln::gate::actions::sv(kiln::gate::schema::kPetStateActions[index].name));
+            j["owner"] = std::to_string(owner);
+            j["pet"] = pet;
+            j["request"] = request;
+            return j.dump();
+        }
     };
     static constexpr size_t kMaxRows = 65536;
     static constexpr size_t kMaxList = 64 * 1024;
+    static constexpr size_t kMaxWaiting = 65536;    // requests waiting for or held by Kiln.Pets, as the Gate's world queue
+    static constexpr uint64_t kTakePres = 600;      // Pres a request waits for Kiln.Pets to take it (it takes at every tick)
+    static constexpr std::chrono::minutes kTakenKeep{11};  // after the Gate's 10 minutes a pending call is UNCERTAIN there
+
+    void identify(Row& row, const std::string& text) {
+        uint64_t lo = 0, hi = 0;
+        if (!guid_words(text, &lo, &hi)) return;  // a key's own text names no full id
+        if (row.has_id && (row.lo != lo || row.hi != hi)) row.clash = true;
+        if (!row.has_id) row.lo = lo, row.hi = hi, row.has_id = true;
+    }
+    bool revoked(KilnOwner owner) const {
+        if (!gate_ || !gate_->owner_info) return false;
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        return gate_->owner_info(owner, &info) == KILN_ERR_REVOKED;
+    }
+    KilnResult settle(const Wait& w, uint32_t outcome, std::string_view receipt, std::string_view reason) {
+        return table_.complete(gate_, w.ticket, w.index, w.owner, w.key, step_.load(std::memory_order_relaxed), outcome, receipt, reason);
+    }
+
+    // The checks of one request at its turn: the request's members (per action), the pet the key names. false: refused (why)
+    bool check(const kiln::gate::actions::Call& c, std::string* pet, nlohmann::json* request, std::string* why) {
+        const std::string act(kiln::gate::actions::sv(c.action.name));
+        auto bad = [&](const std::string& w) { return fail(why, "gate:range: " + act + ": " + w); };
+        const nlohmann::json& in = c.args.json("request");
+        if (!in.is_null() && !in.is_object()) return bad("request is one JSON object ({\"requestId\": \"<guid>\", ...})");
+        const bool command = c.index == kiln::gate::schema::kPetStateActCommand;
+        *request = nlohmann::json::object();
+        std::string named;
+        if (in.is_object())
+            for (auto it = in.begin(); it != in.end(); ++it) {
+                const std::string& k = it.key();
+                const nlohmann::json& v = it.value();
+                uint64_t lo = 0, hi = 0;
+                if (k == "requestId" || k == "pet") {
+                    if (!v.is_string() || !guid_words(v.get<std::string>(), &lo, &hi) || (lo == 0 && hi == 0))
+                        return bad("request." + k + " is a GUID (\"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx\", not all zero)");
+                    if (k == "pet") {
+                        if (fold(lo, hi) != c.key.a)
+                            return bad("request.pet " + guid_text(lo, hi) + " is not the pet the key names (pet:" + std::to_string(c.key.a) + ")");
+                        named = guid_text(lo, hi);
+                    } else (*request)["requestId"] = guid_text(lo, hi);
+                } else if (k == "expectedStateRevision") {
+                    uint64_t n = 0;
+                    if (v.is_number_unsigned()) n = v.get<uint64_t>();
+                    else if (v.is_number_integer() && v.get<int64_t>() >= 0) n = static_cast<uint64_t>(v.get<int64_t>());
+                    else if (!v.is_string() || !decimal(v.get<std::string>(), &n))
+                        return bad("request.expectedStateRevision is a whole number of 0 or more (0: any revision)");
+                    (*request)["expectedStateRevision"] = std::to_string(n);
+                } else if (command && k == "order") {
+                    if (!v.is_string() || (v != "follow" && v != "stay" && v != "attack"))
+                        return bad("request.order is \"follow\", \"stay\" or \"attack\"");
+                    (*request)["order"] = v;
+                } else if (command && k == "target") {
+                    uint64_t id = 0, serial = 0;
+                    if (!v.is_string() || !entity_text(v.get<std::string>(), &id, &serial))
+                        return bad("request.target is an entity, \"e:<id>\" or \"e:<id>.<serial>\"");
+                    (*request)["target"] = "e:" + std::to_string(id) + (serial ? "." + std::to_string(serial) : std::string());
+                } else
+                    return bad("request has no member \"" + k + "\" (" + (command ? "requestId, expectedStateRevision, pet, order, target"
+                                                                                   : "requestId, expectedStateRevision, pet") + ")");
+            }
+        if (command) {
+            if (!request->contains("order")) return bad("request.order is required (\"follow\", \"stay\" or \"attack\")");
+            const bool attack = (*request)["order"] == "attack";
+            if (attack && !request->contains("target")) return bad("an attack order needs request.target (\"e:<id>\")");
+            if (!attack && request->contains("target")) return bad("request.target goes with an attack order only");
+        }
+        if (!named.empty()) {
+            *pet = named;
+            return true;
+        }
+        // the key alone: the one full id Kiln.Pets published under it (pet ids and tame attempts share the key space)
+        std::lock_guard l(mu_);
+        auto it = rows_.find(c.key.a);
+        const std::string k = "pet:" + std::to_string(c.key.a);
+        if (it == rows_.end() || (!it->second.pet && !it->second.attempt))
+            return fail(why, "gate:no_key: no pet is known under " + k + " (Kiln.Pets publishes a pet once its owner's records are read)");
+        if (it->second.clash || (it->second.pet && it->second.attempt))
+            return fail(why, "gate:no_key: " + k + " names more than one record (two ids fold to it): name the pet, request.pet \"<guid>\"");
+        if (!it->second.pet) return fail(why, "gate:no_key: " + k + " is a tame attempt of Kiln.Taming, not a pet");
+        if (!it->second.has_id) return fail(why, "gate:no_key: " + k + " was published without its full id: name the pet, request.pet \"<guid>\"");
+        *pet = guid_text(it->second.lo, it->second.hi);
+        return true;
+    }
+    static bool decimal(std::string_view t, uint64_t* out) {
+        if (t.empty() || t.size() > 20) return false;
+        uint64_t v = 0;
+        for (char ch : t) {
+            if (ch < '0' || ch > '9') return false;
+            const uint64_t d = static_cast<uint64_t>(ch - '0');
+            if (v > (UINT64_MAX - d) / 10) return false;
+            v = v * 10 + d;
+        }
+        *out = v;
+        return true;
+    }
+    // "e:4711" or "e:4711.<serial>" (an EntityRef's id and serial, as GateKey.Of(EntityRef) writes it)
+    static bool entity_text(std::string_view t, uint64_t* id, uint64_t* serial) {
+        if (t.size() < 3 || t.substr(0, 2) != "e:") return false;
+        const std::string_view rest = t.substr(2);
+        const size_t dot = rest.find('.');
+        if (!decimal(rest.substr(0, dot), id) || *id == 0 || *id > 0xffffffffull) return false;
+        *serial = 0;
+        return dot == std::string_view::npos || (decimal(rest.substr(dot + 1), serial) && *serial != 0);
+    }
 
     static bool fail(std::string* why, std::string w) {
         if (why) *why = std::move(w);
@@ -317,7 +590,46 @@ private:
         return KILN_OK;
     }
     static KilnResult KILN_CALL s_action(void* u, const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out) {
-        return self(u)->table_.dispatch(key, w, out);  // no handler: Gate calls of Kiln.Pets' requests are unproven
+        return self(u)->table_.dispatch(key, w, out);  // the five requests: s_request (the core refuses an unproven one first)
+    }
+
+    // One of the five at its turn: checked here, then PENDING until Kiln.Pets takes and answers it. The call waits in staged_
+    // until the Gate has recorded it as pending (s_recorded), so no answer can reach the Gate before its pending record.
+    static void s_request(void* u, kiln::gate::actions::Call& c) {
+        Binder& b = *self(u);
+        if (!b.gate_ || !b.epoch_) return c.refuse("gate:unavailable: kiln.pets serves no Gate requests on this build");
+        const uint64_t epoch = b.epoch_();
+        if (!epoch) return c.refuse("gate:no_world: no server world runs here");
+        const uint64_t now = b.pres_.load(std::memory_order_relaxed);
+        if (!b.taker_.load(std::memory_order_relaxed) || now - b.last_take_.load(std::memory_order_relaxed) > kTakePres)
+            return c.refuse("gate:unavailable: Kiln.Pets takes no Gate requests here (its managed service is not running)");
+        if (!c.w.ticket) return c.refuse("gate:refused: a Kiln.Pets request through the Gate needs the Gate's ticket");
+        std::string pet, why;
+        nlohmann::json request;
+        if (!b.check(c, &pet, &request, &why)) return c.refuse(why);
+        Wait w;
+        w.ticket = c.w.ticket, w.epoch = epoch, w.born = now, w.index = c.index, w.owner = c.w.owner, w.key = c.key;
+        w.pet = std::move(pet), w.request = std::move(request);
+        uint64_t id = 0;
+        {
+            std::lock_guard l(b.mu_);
+            if (b.staged_.size() + b.ready_.size() + b.taken_.size() >= kMaxWaiting)
+                return c.refuse("gate:queue_full: 65,536 pet requests are waiting for Kiln.Pets");
+            id = ++b.next_id_;
+            b.staged_.emplace(id, std::move(w));
+        }
+        c.pending_recorded = &s_recorded;
+        c.pending_id = id;
+        c.pending();
+    }
+    static void s_recorded(void* u, uint64_t id) {
+        Binder& b = *self(u);
+        std::lock_guard l(b.mu_);
+        auto it = b.staged_.find(id);
+        if (it == b.staged_.end()) return;
+        b.ready_.push_back(std::move(it->second));
+        b.staged_.erase(it);
+        b.waiting_.store(b.ready_.size(), std::memory_order_release);
     }
 
     std::vector<KilnGateFieldDesc> fields_;
@@ -327,6 +639,16 @@ private:
     kiln::gate::actions::Table table_{kiln::gate::schema::kPetStateActions, kiln::gate::schema::kPetStateActionCount};
     std::mutex mu_;
     std::map<uint64_t, Row> rows_;
+    // Gate requests (since 1.0): serve() sets gate_ and epoch_ once, at the registration, before any turn
+    const KilnGateInternalApi* gate_ = nullptr;
+    uint64_t (*epoch_)() = nullptr;
+    std::unordered_map<uint64_t, Wait> staged_;  // by pending id: answered PENDING, the Gate's record not yet written
+    std::deque<Wait> ready_;                     // waiting for Kiln.Pets to take them, oldest first
+    std::unordered_map<uint64_t, Wait> taken_;   // by ticket: handed out, waiting for Kiln.Pets' answer
+    uint64_t next_id_ = 0;
+    std::atomic<size_t> waiting_{0}, taken_count_{0};
+    std::atomic<uint64_t> pres_{0}, last_take_{0}, step_{0};
+    std::atomic<bool> taker_{false};
 };
 
 }  // namespace kcc::petstate

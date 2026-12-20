@@ -11,7 +11,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`
 
 ## services/kiln_pets.h — service `kiln.pets`
-### KilnPetsApi — 112 bytes
+### KilnPetsApi — 128 bytes
 - kiln_pets.h `KilnPetsApi.bind` @8 `0.2.33` — A guard row for a body the owner bound in kiln.creature_control.
 - kiln_pets.h `KilnPetsApi.activate` @16 `0.2.33` — A staging row becomes a pet's guarded body (its final lease is Active).
 - kiln_pets.h `KilnPetsApi.inspect_body` @24 `0.2.33` — The row now.
@@ -25,6 +25,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pets.h `KilnPetsApi.withdraw` @88 `0.2.33` — Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new...
 - kiln_pets.h `KilnPetsApi.state_publish` @96 `0.2.33` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
 - kiln_pets.h `KilnPetsApi.state_noted` @104 `0.2.33`
+- kiln_pets.h `KilnPetsApi.state_take` @112 `upcoming` — petState's actions asked through the Gate (summon, dismiss, command, revive, release). kiln.pets checks...
+- kiln_pets.h `KilnPetsApi.state_answer` @120 `upcoming`
 
 ## services/kiln_pins.h — service `kiln.pins`
 ### KilnPinsApi — 56 bytes

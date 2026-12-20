@@ -546,7 +546,8 @@ Native, in the pinned broker DLL, POD records, no managed code on a worker:
 - Ceilings: 256 rows, 256 hostile pairs; a full table refuses before anything is made.
 
 Table: `bind`, `activate`, `inspect_body`, `collect_dirty`, `retire_binding`, `death_policy`, `hit_policy`, `involved`,
-`set_owner_entity`, `set_hostile`, `withdraw` (records 96/80/56 bytes, pack 8; the header documents every field).
+`set_owner_entity`, `set_hostile`, `withdraw` (records 96/80/56 bytes, pack 8; the header documents every field); the
+Gate's petState: `state_publish`, `state_noted` (dev.32), `state_take`, `state_answer` (1.0, below).
 
 ## The owner's view and the bar
 
@@ -607,6 +608,33 @@ dropped unanswered. Decide on the answer's `Refusal` (`PetRefusal.RateLimited`, 
 every other Pets result; its `Reason` is for logs. Lab proof with a bot player: a lab peer stands in for the bot's game (`Network.LabStandIn`,
 labbot-test's `standin`), out/pets-2.
 
+## Requests through the Gate (petState, since 1.0)
+
+petState's five actions (`PetState.Summon`, `Dismiss`, `Command`, `Revive`, `Release` in Kiln.Gate; `petState[pet:<key>]`)
+are the same requests as `Pets.Summon` ... `Pets.Release`, asked through the Gate instead of called. They stay
+unproven until a lab proves them: the Gate refuses them `gate:unproven` before anything below runs.
+
+- **At the turn** kiln.pets (native) checks the call and answers it PENDING: the key names one pet (the full id
+  Kiln.Pets published under it; a key two ids fold to, a tame attempt's key or a key nobody published is `gate:no_key`;
+  `request.pet` names the pet outright and must fold to the key), and the optional `request` object holds only
+  `requestId` (a GUID), `expectedStateRevision` (0: any), `pet`, and for `command` `order` (`follow`, `stay`, `attack`)
+  and, with an attack only, `target` (`"e:<id>"` or `"e:<id>.<serial>"`). Anything else is `gate:range`.
+- **At its tick** Kiln.Pets takes the waiting calls (`state_take`, a JSON array) and runs each as the request a mod
+  makes, for the pet's owner in game (`OwnerOffline` otherwise): the same checks (`NotOwner`, `StaleRevision`, `Busy`,
+  the target rule, the revive's cost and channel; a revive pays from the owner's first slot that holds the whole cost),
+  the same payload and the same request ids. A request id asked again, through the Gate or by a direct call, is the same
+  request: its first answer, nothing done twice (the receipt says `"repeat": true`); the same id for another request is
+  `RequestConflict`. No request id: Kiln.Pets makes a new one.
+- **Its answer** comes once, when the request settles (a revive: when its channel ends): applied, or refused
+  `gate:refused: <the Pets reason>`, or dropped `gate:stale_key: WorldEnded` when the world ended first. The receipt
+  holds the request id, the pet, its result, revision, life, presence, order, and the costs taken (also on a refusal
+  after a debit). Kiln.Pets answers through `state_answer`; kiln.pets calls no managed code.
+- **Dropped by kiln.pets itself**: a call of a world that ended before Kiln.Pets took it (`gate:stale_key`), of a mod
+  removed or reloaded meanwhile (`gate:revoked`), or one nobody took for 600 steps (`gate:unavailable`; new calls are
+  refused while Kiln.Pets takes none). At most 65,536 calls wait (`gate:queue_full`).
+- **Counted once**: a Gate request is the Gate's own action record; a direct `Pets.*` call of a mod stays a noted action
+  (`state_noted`), never both.
+
 ## Capabilities
 
 Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapability)`; a `KilnUnavailableException`'s
@@ -636,7 +664,10 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   kit's broker, following, the target rule, revive, the view and the bar); `Kiln.Blocks.Tests/PetBlockTests.cs`;
   `Kiln.Saves.Tests/ServiceCharactersTests.cs`.
 - Native, host: `native/services/creature_control/tests/run.sh` (`pets_test.cpp`: rows, death and hit policies, pairs,
-  withdrawal, worker reads under ASan and UBSan).
+  withdrawal, worker reads under ASan and UBSan); `tests/test-pet-state.sh` (`pet_state_test.cpp`: petState's reads,
+  the held refunds, noted requests, and the Gate requests' checks, take, answer and drops, under the real Gate core).
+- Gate requests, managed: `PetsGateTests.cs` (`PetsGateRequestTests`: a taken request run as the owner's request, a
+  repeated request id, refusals, the world ending, never noted).
 - Clearance: `ClearanceTests.cs` (format 1, the sources and their order, build, scale and body checks, the template
   scale, a body read again, game ids in any case, body profiles, the follower's pair, every shipped profile, the
   wildlife and farm ones included);

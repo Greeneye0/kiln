@@ -2,7 +2,9 @@
 // Host test of the petState binder (../pet_state.h) under the real Gate core and G10's action store: reads of what Kiln.Pets
 // and Kiln.Taming publish, the held taming refunds (a LIST field the binder keeps: list ops, the journal's list rows, the
 // record G1b's save stages, the value handed back at a restart's load, a removed mod's revert), refusals, the key forms and
-// Kiln.Pets' requests counted as noted actions. Run by test-pet-state.sh (ASan/UBSan). PETSTATE_RED=1: no binder.
+// Kiln.Pets' requests counted as noted actions, and (since 1.0) the five as Gate requests: checked at the turn, PENDING
+// until Kiln.Pets takes and answers each once (take, answer), dropped when the world ends, the owner is revoked or nobody
+// takes them. Run by test-pet-state.sh (ASan/UBSan). PETSTATE_RED=1: no binder.
 #include <cstdlib>
 
 #include "../../../core/tests/gate_test_support.h"
@@ -25,6 +27,20 @@ const KilnGateActionsInternalApi kActionsInternal = {
     },
     [](const KilnGateActionRecord* r) -> KilnResult { return g_store->record(r); },
 };
+
+// the Gate's internal table as kiln.pets gets it (owner_info, complete: what serve() uses)
+kiln::gate::Gate* g_gate = nullptr;
+KilnGateInternalApi internal_table() {
+    KilnGateInternalApi t{};
+    t.header = {sizeof(KilnGateInternalApi), KILN_GATE_INTERNAL_VERSION};
+    t.kind_desc_size = sizeof(KilnGateKindDesc);
+    t.bind_write_size = sizeof(KilnGateBindWrite);
+    t.owner_info = [](KilnOwner o, KilnGateOwnerInfo* out) { return g_gate->owner_info(o, out); };
+    t.complete = [](uint64_t tk, const KilnGateResult* r) { return g_gate->complete(tk, r); };
+    return t;
+}
+uint64_t g_epoch = 7;  // the server world's session (0: none)
+uint64_t epoch_now() { return g_epoch; }
 
 constexpr const char* kPet = "0f8e1c2a-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
 constexpr const char* kAttempt = "c0ffee00-1111-4222-8333-444455556666";
@@ -81,6 +97,42 @@ struct Fixture {
         const std::string ref = std::string("petState[pet:") + guid + "].taming.heldRefunds";
         if (g->read_json(svc, ks(ref), buf, sizeof buf, &len) != KILN_OK) return "?";
         return std::string(buf, len);
+    }
+    // since 1.0: petState's actions as Gate requests, served (the five mapped: the test's stand-in for a lab's proof)
+    KilnGateInternalApi table{};
+    void serve() {
+        g_gate = g.get();
+        g_epoch = 7;
+        table = internal_table();
+        b.serve(&table, &epoch_now);
+        for (const char* a : {"summon", "dismiss", "command", "revive", "release"}) g->set_mapping(field(a), KILN_REGISTRY_MAPPED, ks(""));
+    }
+    uint64_t ask(KilnOwner o, const char* action, KilnGateKey k, const std::string& args) {
+        KilnGateWrite w = wr(field(action), k, KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
+        w.json = ks(args);
+        uint64_t t = 0;
+        return g->write(o, &w, &t) == KILN_OK ? t : 0;
+    }
+    // Kiln.Pets' take at its tick: the JSON array ("" when nothing waits)
+    std::string take(size_t cap = 1 << 16, KilnResult* rc = nullptr, size_t* need = nullptr) {
+        std::string buf(cap, '\0');
+        size_t len = 0;
+        const KilnResult r = b.take(g_epoch, cap ? buf.data() : nullptr, cap, &len);
+        if (rc) *rc = r;
+        if (need) *need = len;
+        buf.resize(r == KILN_OK ? len : 0);
+        return buf;
+    }
+    void pre(int n = 1) {
+        for (int i = 0; i < n; ++i) b.pre(g_epoch, ++step);
+    }
+    std::string records() {
+        size_t len = 0;
+        store->records_json(nullptr, 0, &len);
+        std::string rec(len + 1, '\0');
+        store->records_json(rec.data(), rec.size(), &len);
+        rec.resize(len);
+        return rec;
     }
     KilnContentValue read(const char* f, const char* guid) {
         KilnContentValue v{};
@@ -208,6 +260,203 @@ void test_noted_requests() {
     check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unproven"), "a Gate call of summon: unproven");
 }
 
+// ---- since 1.0: petState's five actions as Gate requests ----
+
+const std::string kReq = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+// pending at the turn, taken once by Kiln.Pets (its JSON: ticket, action, asking owner, the full pet id, the checked request),
+// answered once: the Gate's result and one call in the action records (never also noted)
+void test_gate_request_applied() {
+    Fixture f;
+    f.serve();
+    check(f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"(","summoned":false}]})", nullptr), "a pet is published");
+    const KilnOwner m = f.core.make("mod:kennel");
+    check(f.take().empty(), "nothing waits: an empty take (Kiln.Pets is the taker from now on)");
+    const uint64_t t = f.ask(m, "summon", Fixture::key(kPet), R"({"request":{"requestId":")" + kReq + R"(","expectedStateRevision":3}})");
+    check(t != 0, "a summon is asked through the Gate");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING, "at its turn the summon is PENDING (Kiln.Pets runs it)");
+    check(f.b.waiting() == 1 && f.b.taken() == 0, "one request waits for Kiln.Pets");
+    const std::string got = f.take();
+    const nlohmann::json j = nlohmann::json::parse(got, nullptr, false);
+    check(j.is_array() && j.size() == 1, "Kiln.Pets takes it: " + got);
+    if (j.is_array() && j.size() == 1) {
+        const nlohmann::json& e = j[0];
+        check(e["ticket"] == std::to_string(t) && e["action"] == "summon" && e["owner"] == std::to_string(m), "its ticket, action and asking mod");
+        check(e["pet"] == kPet, "the pet's full id (the key named it alone)");
+        check(e["request"]["requestId"] == kReq && e["request"]["expectedStateRevision"] == "3", "the checked request: " + e["request"].dump());
+    }
+    check(f.take().empty() && f.b.waiting() == 0 && f.b.taken() == 1, "handed out once");
+    check(f.b.answer(t, KILN_GATE_APPLIED, R"({"requestId":")" + kReq + R"(","result":"Ok","stateRevision":4})", "") == KILN_OK, "Kiln.Pets answers it");
+    const KilnGateResult r = res(*f.g, t);
+    check(r.outcome == KILN_GATE_APPLIED, "the Gate's result: applied (" + std::string(r.reason) + ")");
+    check(f.b.answer(t, KILN_GATE_APPLIED, "", "") == KILN_ERR_NOT_FOUND && f.b.taken() == 0, "answered once: a second answer is NOT_FOUND");
+    const std::string rec = f.records();
+    check(has(rec, R"("action":"petState.summon","who":"kennel","calls":1,"noted":0,"refused":0,"pending":0)"), "one Gate call, settled, never noted: " + rec);
+    check(has(rec, R"("outcome":"applied")") && has(rec, R"("stateRevision":4)"), "its completion record carries the receipt");
+}
+
+// Kiln.Pets refuses (its request's own reason) or drops (the world ended under it): the Gate's result says so
+void test_gate_request_refused_and_dropped() {
+    Fixture f;
+    f.serve();
+    f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"("}]})", nullptr);
+    const KilnOwner m = f.core.make("mod:kennel");
+    f.take();
+    const uint64_t a = f.ask(m, "dismiss", Fixture::key(kPet), "{}");
+    const uint64_t b = f.ask(m, "release", Fixture::key(kPet), "{}");
+    f.turn();
+    check(f.b.waiting() == 2, "two requests wait");
+    const nlohmann::json j = nlohmann::json::parse(f.take(), nullptr, false);
+    check(j.is_array() && j.size() == 2 && j[0]["ticket"] == std::to_string(a) && j[1]["ticket"] == std::to_string(b), "taken oldest first");
+    check(j.is_array() && j.size() == 2 && j[0]["request"].empty(), "no request members: none sent (Kiln.Pets makes a request id)");
+    check(f.b.answer(a, KILN_GATE_REFUSED, "", "gate:refused: NotOwner: the pet is another character's") == KILN_OK, "a refusal");
+    check(res(*f.g, a).outcome == KILN_GATE_REFUSED && has(res(*f.g, a).reason, "NotOwner"), "refused with Kiln.Pets' reason");
+    check(f.b.answer(b, 99, "", "") == KILN_ERR_INVALID_ARGUMENT && f.b.taken() == 1, "no such outcome: refused, the call stays taken");
+    check(f.b.answer(b, KILN_GATE_DROPPED, "[1]", "") == KILN_ERR_INVALID_ARGUMENT, "a receipt is a JSON object");
+    check(f.b.answer(b, KILN_GATE_DROPPED, "", "") == KILN_OK && res(*f.g, b).outcome == KILN_GATE_DROPPED && has(res(*f.g, b).reason, "gate:stale_key"),
+          "dropped (the world moved on)");
+    check(f.b.answer(12345, KILN_GATE_APPLIED, "", "") == KILN_ERR_NOT_FOUND, "a ticket never handed out: NOT_FOUND");
+}
+
+// what is refused at the turn, before anything waits: the request's members, the key's record, the pet the request names
+void test_gate_request_checks() {
+    Fixture f;
+    f.serve();
+    // a second id folding to kPet's key (pet ids and tame attempts share the key space): the key alone is ambiguous
+    uint64_t lo = 0, hi = 0;
+    kcc::petstate::guid_words(kPet, &lo, &hi);
+    const uint64_t hi2 = hi + 1, lo2 = lo ^ (hi * 0x9E3779B97F4A7C15ull) ^ (hi2 * 0x9E3779B97F4A7C15ull);
+    const std::string twin = kcc::petstate::guid_text(lo2, hi2);
+    check(kcc::petstate::fold(lo2, hi2) == kcc::petstate::fold(lo, hi) && twin != kPet, "two ids fold to one key");
+    check(kcc::petstate::guid_text(lo, hi) == kPet, "guid_text is guid_words' inverse");
+    f.b.publish(std::string(R"({"attempts":[{"id":")") + kAttempt + R"(","progress":1,"steps":3}]})", nullptr);
+    const KilnOwner m = f.core.make("mod:kennel");
+    // a taming mod's held-refund record (Kiln.Taming's RecordOf: a GUID key of its own, no pet, no attempt)
+    constexpr const char* kHold = "5eed0000-aaaa-4bbb-8ccc-dddddddddddd";
+    check(f.list(m, kHold, R"({"set":[{"item":"game:food_t2_dog_bait","taken":1}]})") != 0, "a held refund is written");
+    f.turn();
+    check(f.refunds(kHold) != "[]", "the held-refund record exists");
+    f.take();
+    struct Case {
+        const char* action;
+        KilnGateKey key;
+        std::string args, token, what;
+    };
+    const KilnGateKey pet = Fixture::key(kPet);
+    const std::vector<Case> cases = {
+        {"summon", pet, "{}", "gate:no_key", "a pet nobody published"},
+        {"summon", Fixture::key(kAttempt), "{}", "tame attempt", "a tame attempt's key"},
+        {"summon", Fixture::key(kHold), "{}", "gate:no_key", "a held-refund record's key"},
+        {"summon", pet, R"({"request":5})", "gate:range", "a request that is no object"},
+        {"summon", pet, R"({"request":{"colour":"red"}})", "gate:range", "an unknown member"},
+        {"summon", pet, R"({"request":{"requestId":"nope"}})", "gate:range", "a request id that is no GUID"},
+        {"summon", pet, R"({"request":{"requestId":"00000000-0000-0000-0000-000000000000"}})", "gate:range", "an empty request id"},
+        {"summon", pet, R"({"request":{"expectedStateRevision":-1}})", "gate:range", "a negative revision"},
+        {"summon", pet, R"({"request":{"order":"stay"}})", "gate:range", "an order on a summon"},
+        {"command", pet, R"({"request":{}})", "gate:range", "a command without its order"},
+        {"command", pet, R"({"request":{"order":"dance"}})", "gate:range", "no such order"},
+        {"command", pet, R"({"request":{"order":"attack"}})", "gate:range", "an attack without a target"},
+        {"command", pet, R"({"request":{"order":"stay","target":"e:5"}})", "gate:range", "a target without an attack"},
+        {"command", pet, R"({"request":{"order":"attack","target":"5"}})", "gate:range", "a target that is no entity"},
+        {"summon", pet, std::string(R"({"request":{"pet":")") + kAttempt + R"("}})", "gate:range", "request.pet of another key"},
+    };
+    std::vector<uint64_t> tickets;
+    for (const Case& c : cases) tickets.push_back(f.ask(m, c.action, c.key, c.args));
+    f.turn();
+    for (size_t i = 0; i < cases.size(); ++i) {
+        const KilnGateResult r = res(*f.g, tickets[i]);
+        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, cases[i].token), cases[i].what + ": " + r.reason);
+    }
+    check(f.b.waiting() == 0 && f.take().empty(), "nothing refused waits for Kiln.Pets");
+    // the twin published too: the key alone names two pets; naming one in the request picks it
+    f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"("},{"id":")" + twin + R"("}]})", nullptr);
+    const uint64_t amb = f.ask(m, "summon", pet, "{}");
+    const uint64_t named = f.ask(m, "summon", pet, std::string(R"({"request":{"pet":")") + twin + R"("}})");
+    const uint64_t attack = f.ask(m, "command", pet, std::string(R"({"request":{"pet":")") + kPet + R"(","order":"attack","target":"e:42.9"}})");
+    f.turn();
+    check(res(*f.g, amb).outcome == KILN_GATE_REFUSED && has(res(*f.g, amb).reason, "more than one record"), "an ambiguous key is refused");
+    check(res(*f.g, named).outcome == KILN_GATE_PENDING && res(*f.g, attack).outcome == KILN_GATE_PENDING, "the named pet's requests wait");
+    const nlohmann::json j = nlohmann::json::parse(f.take(), nullptr, false);
+    check(j.is_array() && j.size() == 2 && j[0]["pet"] == twin && j[1]["pet"] == kPet, "each with the pet the request named");
+    check(j.is_array() && j.size() == 2 && j[1]["request"]["order"] == "attack" && j[1]["request"]["target"] == "e:42.9", "the attack's order and target");
+    check(j.is_array() && j.size() == 2 && !j[0]["request"].contains("pet"), "request.pet is the take's pet, not a request member");
+    // a released pet's key is gone: no_key again (its record left the roster)
+    check(f.b.answer(named, KILN_GATE_REFUSED, "", "gate:refused: test") == KILN_OK, "answered");
+    check(f.b.answer(attack, KILN_GATE_REFUSED, "", "gate:refused: test") == KILN_OK, "answered");
+    f.b.publish(std::string(R"({"gone":[")") + kPet + R"("]})", nullptr);
+    const uint64_t gone = f.ask(m, "summon", pet, "{}");
+    f.turn();
+    check(res(*f.g, gone).outcome == KILN_GATE_REFUSED && has(res(*f.g, gone).reason, "gate:no_key"), "a pet that went: no_key");
+}
+
+// no taker (Kiln.Pets' managed service is not running), no server world, the world ending, the owner revoked, nobody taking
+void test_gate_request_lifecycle() {
+    {
+        Fixture f;
+        f.g->set_mapping(f.field("summon"), KILN_REGISTRY_MAPPED, ks(""));
+        f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"("}]})", nullptr);
+        const uint64_t t = f.ask(f.core.make("mod:kennel"), "summon", Fixture::key(kPet), "{}");
+        f.turn();
+        check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unavailable"), "not served: unavailable");
+    }
+    Fixture f;
+    f.serve();
+    f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"("}]})", nullptr);
+    const KilnOwner m = f.core.make("mod:kennel");
+    const KilnGateKey pet = Fixture::key(kPet);
+    uint64_t t = f.ask(m, "summon", pet, "{}");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "takes no Gate requests"), "never taken by Kiln.Pets: unavailable");
+    f.take();
+    g_epoch = 0;
+    t = f.ask(m, "summon", pet, "{}");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:no_world"), "no server world: no_world");
+    g_epoch = 7;
+    // the world ends before Kiln.Pets takes it: dropped at the next Pre (and a take of the new world hands nothing out)
+    t = f.ask(m, "summon", pet, "{}");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING, "pending");
+    g_epoch = 8;
+    f.pre();
+    check(res(*f.g, t).outcome == KILN_GATE_DROPPED && has(res(*f.g, t).reason, "gate:stale_key"), "the world ended: dropped at the Pre");
+    t = f.ask(m, "summon", pet, "{}");
+    f.turn();
+    g_epoch = 9;
+    check(f.take().empty() && res(*f.g, t).outcome == KILN_GATE_DROPPED && has(res(*f.g, t).reason, "gate:stale_key"), "...or at the take");
+    // the asking mod revoked (removed, reloaded) before the take: dropped, never handed to Kiln.Pets
+    t = f.ask(m, "release", pet, "{}");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING, "pending");
+    f.core.revoke(m);
+    check(f.take().empty() && f.b.taken() == 0, "a revoked owner's request is not taken");
+    const KilnGateResult rv = res(*f.g, t);  // a settled result reads twice at most
+    check(rv.outcome == KILN_GATE_DROPPED && has(rv.reason, "gate:revoked"), "dropped: revoked (" + std::string(rv.reason) + ")");
+    // nobody takes for 600 Pres: dropped; then new requests are refused until a take
+    const KilnOwner m2 = f.core.make("mod:kennel");
+    t = f.ask(m2, "summon", pet, "{}");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING, "pending");
+    f.pre(600);
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING, "600 Pres: still waiting");
+    f.pre();
+    check(res(*f.g, t).outcome == KILN_GATE_DROPPED && has(res(*f.g, t).reason, "gate:unavailable"), "601: dropped, Kiln.Pets took nothing");
+    t = f.ask(m2, "summon", pet, "{}");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "takes no Gate requests"), "then refused until Kiln.Pets takes again");
+    // a buffer too small for the oldest: BUFFER_TOO_SMALL with the size, nothing handed out
+    f.take();
+    t = f.ask(m2, "summon", pet, "{}");
+    f.turn();
+    KilnResult rc = KILN_OK;
+    size_t need = 0;
+    check(f.take(8, &rc, &need).empty() && rc == KILN_ERR_BUFFER_TOO_SMALL && need > 8 && f.b.waiting() == 1, "too small: the size, kept");
+    const std::string got = f.take(need + 1, &rc);  // the text and its NUL
+    check(rc == KILN_OK && has(got, std::to_string(t)) && f.b.taken() == 1, "that size takes it");
+    check(f.b.answer(t, KILN_GATE_APPLIED, "", "") == KILN_OK && res(*f.g, t).outcome == KILN_GATE_APPLIED, "and it is answered");
+}
+
 }  // namespace
 
 int main() {
@@ -215,5 +464,9 @@ int main() {
     test_held_refunds();
     test_restart_restores();
     test_noted_requests();
+    test_gate_request_applied();
+    test_gate_request_refused_and_dropped();
+    test_gate_request_checks();
+    test_gate_request_lifecycle();
     return finish("pet_state_test");
 }

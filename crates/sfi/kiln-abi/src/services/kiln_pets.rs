@@ -106,4 +106,6 @@ pub struct KilnPetsApi {
     pub withdraw: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub state_publish: Option<unsafe extern "C" fn(KilnOwner, KilnStr) -> KilnResult>,
     pub state_noted: Option<unsafe extern "C" fn(KilnOwner, KilnStr, KilnStr, KilnStr, KilnStr, KilnStr) -> KilnResult>,
+    pub state_take: Option<unsafe extern "C" fn(KilnOwner, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
+    pub state_answer: Option<unsafe extern "C" fn(KilnOwner, u64, u32, KilnStr, KilnStr) -> KilnResult>,
 }

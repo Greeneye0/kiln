@@ -8775,14 +8775,16 @@
             "retire_binding": 40,
             "set_hostile": 80,
             "set_owner_entity": 72,
+            "state_answer": 120,
             "state_noted": 104,
             "state_publish": 96,
+            "state_take": 112,
             "withdraw": 88
           },
-          "size": 112
+          "size": 128
         }
       },
-      "sha256": "0da1859a8dba194e408b359c89f1fd52b4c72abb23a099df8ab85a2c7e483e54"
+      "sha256": "9ebf400bfc1a515870f192392fe5941d723209258f254424294cded37c5abe60"
     },
     "native/core/abi/services/kiln_pins.h": {
       "function_macros": [],
@@ -16746,7 +16748,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "f763aaeed00989d3f9d801d4406047df55c081d8f25c09b3c5b41261e7e2c42b",
+    "src/layout.rs": "9fa5b458e90e48017238890559af5a81ace49b3ab59cf88d2652af3f0b0a8c6f",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16824,7 +16826,7 @@
     "src/services/kiln_npcai.rs": "479ad37b5babfc928b3cbb617ca391a623f64a11f3e4f8cf24e42e8a9241cdfa",
     "src/services/kiln_npcspeech.rs": "4c558200c0f57867b9917ac0fc24f37a04230ec2b56352f01e800f584d731388",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
-    "src/services/kiln_pets.rs": "e35d65f5f461c8b9374efab0102c0893c254850613b5d1184ba93fd04a13331d",
+    "src/services/kiln_pets.rs": "9e54aab4a164ba6b11df92f2857221b2c03519b652c6f210ebc24d0b37e60bbd",
     "src/services/kiln_pins.rs": "ff0f5a756b7ecfdb09a6d0ec91fe4b238efbb4c14636844224221587f0f01d8d",
     "src/services/kiln_player_action_holds.rs": "c13bafde98125d49d1a49ee83a7d555d5eb62e868262dffb2959bb3224f9a4c3",
     "src/services/kiln_playeranim.rs": "2300166bd6797295d8d4a6abbaf9942112f253cd5c4c5ac31a49cffa60105525",

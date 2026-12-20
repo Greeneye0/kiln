@@ -219,6 +219,7 @@ internal static partial class PetsRuntime
         }
         if (Roster is { } roster)
         {
+            PetsGate.Serve(roster);  // petState's Gate requests (since 1.0): answers out, waiting requests in
             // Immediate zero-work early-out when no pet definitions and no active/pending pet state exist.
             if (RegisteredPets == 0 && roster.ActivePets == 0 && !roster.HasPendingWork)
             {

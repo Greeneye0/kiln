@@ -100,6 +100,29 @@ internal static unsafe class PetsNative
         }
     }
 
+    /// <summary>Since 1.0 (appended): petState's actions asked through the Gate (summon, dismiss, command, revive, release),
+    /// taken and answered by Kiln.Pets at its tick (kiln_pets.h state_take, state_answer).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableGateRequests
+    {
+        public TableGate V1Gate;
+        public delegate* unmanaged[Cdecl]<ulong, byte*, nuint, nuint*, int> StateTake;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, uint, NativeStr, NativeStr, int> StateAnswer;
+    }
+
+    /// <summary>The Gate's outcomes a taken request is answered with (kiln_gate.h).</summary>
+    public const uint GateApplied = 1, GateRefused = 3, GateDropped = 4;
+
+    /// <summary>The table with the Gate requests' members, or null (kiln.pets missing, or a runtime before 1.0's).</summary>
+    public static TableGateRequests* TRequests
+    {
+        get
+        {
+            var t = T;
+            return t == null || t->Header.Size < (uint)sizeof(TableGateRequests) ? null : (TableGateRequests*)t;
+        }
+    }
+
     private static Table* _table;
 
     /// <summary>The table, or null when kiln.pets' native module is not here (asked for again at the next use).</summary>

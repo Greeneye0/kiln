@@ -6,6 +6,8 @@
 // decisions.native_guards (its death hook faulted), every row is marked ProtectionLost at once and Kiln.Pets retires the
 // bodies at the next Pre; rows go only with their bodies. Contract: native/core/abi/services/kiln_pets.h.
 // The Gate (dev.32 round 3): the petState kind (pet_state.h) is served here, from what Kiln.Pets and Kiln.Taming publish.
+// Since 1.0 its five actions are Gate requests too: Kiln.Pets takes them at its tick (state_take) and answers each once
+// (state_answer); kiln.pets never calls managed code.
 #include <windows.h>
 
 #include <atomic>
@@ -135,6 +137,21 @@ KilnResult KILN_CALL p_state_noted(KilnOwner owner, KilnStr pet, KilnStr action,
     }
     return KILN_ERR_NOT_FOUND;
 }
+// since 1.0: the Gate requests of petState's actions, taken and answered by Kiln.Pets at its tick (kiln_pets.h)
+KilnResult KILN_CALL p_state_take(KilnOwner, char* buf, size_t cap, size_t* len) {
+    if (!len) return KILN_ERR_INVALID_ARGUMENT;
+    *len = 0;
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!g_pet_state_on) return KILN_ERR_UNAVAILABLE;
+    return pet_state().take(server_epoch(), buf, cap, len);
+}
+KilnResult KILN_CALL p_state_answer(KilnOwner, uint64_t ticket, uint32_t outcome, KilnStr receipt, KilnStr reason) {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!g_pet_state_on) return KILN_ERR_UNAVAILABLE;
+    if ((receipt.len && !receipt.ptr) || (reason.len && !reason.ptr)) return KILN_ERR_INVALID_ARGUMENT;
+    auto sv = [](KilnStr s) { return s.ptr ? std::string_view(s.ptr, s.len) : std::string_view(); };
+    return pet_state().answer(ticket, outcome, sv(receipt), sv(reason));
+}
 
 void pet_state_register(const KilnApi* api, KilnOwner owner) {
     const auto* t = static_cast<const KilnGateInternalApi*>(
@@ -152,6 +169,8 @@ void pet_state_register(const KilnApi* api, KilnOwner owner) {
     const auto* actions = static_cast<const KilnGateActionsInternalApi*>(api->service(
         KilnStr{KILN_GATE_ACTIONS_INTERNAL_SERVICE, sizeof(KILN_GATE_ACTIONS_INTERNAL_SERVICE) - 1}, KILN_GATE_ACTIONS_INTERNAL_VERSION));
     pet_state().actions().attach(actions, owner, pet_state().desc(), first);
+    if (t->header.size >= offsetof(KilnGateInternalApi, complete) + sizeof(void*) && t->complete)
+        pet_state().serve(t, &server_epoch);  // the Gate requests of its actions (complete() answers them)
     g_pet_state_on = true;
     logf(KILN_LOG_INFO, "kiln.pets: petState is a kind of the Gate (%u fields; the held taming refunds are saved with the world)",
          pet_state().desc().field_count);
@@ -161,6 +180,7 @@ const KilnPetsApi kPetsTable = {
     {sizeof(KilnPetsApi), KILN_PETS_VERSION},
     &p_bind, &p_activate, &p_inspect, &p_collect, &p_retire, &p_death, &p_hit, &p_involved, &p_owner_entity, &p_hostile, &p_withdraw,
     &p_state_publish, &p_state_noted,
+    &p_state_take, &p_state_answer,
 };
 
 }  // namespace
@@ -185,6 +205,7 @@ void pets_pre(uint64_t epoch, uint64_t step) {
     }
     if (safety().pre(epoch, step, off))
         logf(KILN_LOG_WARN, "kiln.pets: decisions.native_guards went off: every pet body is retired at the next Pre, and no new one is made");
+    if (g_pet_state_on) pet_state().pre(epoch, step);  // petState's Gate requests: stale or untaken ones are dropped
 }
 
 }  // namespace kcc

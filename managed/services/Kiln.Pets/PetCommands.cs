@@ -304,7 +304,7 @@ internal sealed class PetCommandHost
         };
     }
 
-    private static EntityRef TargetOf(EntityId e)
+    internal static EntityRef TargetOf(EntityId e)
     {
         try { return EntityRef.Of(e) is { IsNone: false } r ? r : new EntityRef(e, 0); }
         catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return new EntityRef(e, 0); }

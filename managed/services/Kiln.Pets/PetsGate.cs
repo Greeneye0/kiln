@@ -3,6 +3,12 @@
 // so it publishes each pet's state there when it changes (state_publish: summoned, order, downed, level, health) and counts
 // each request it takes for a mod (state_noted: summon, dismiss, command, revive, release). kiln.pets never calls managed
 // code; nothing here changes what Kiln.Pets does. A runtime without the Gate's tail of kiln.pets: no-ops.
+// Since 1.0 the same five are Gate requests too (petState.summon ... release): kiln.pets checks one at its turn and holds it
+// PENDING; Kiln.Pets takes it at its tick (state_take, Serve), runs it as the request a mod makes through Pets (Summon,
+// Dismiss, Command, Revive, Release: the same checks, payload and retained request ids), for the pet's owner in game, and
+// answers it once when its task settles (state_answer). A Gate request is the Gate's record, never also noted.
+using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -76,5 +82,174 @@ internal static unsafe class PetsGate
         fixed (byte* pi = id, pa = act, pr = args, ps = src)
             t->StateNoted(owner, new NativeStr { Ptr = pi, Len = (nuint)id.Length }, new NativeStr { Ptr = pa, Len = (nuint)act.Length },
                 new NativeStr { Ptr = pr, Len = (nuint)args.Length }, default, new NativeStr { Ptr = ps, Len = (nuint)src.Length });
+    }
+
+    // ---- Gate requests (since 1.0) ----
+
+    /// <summary>A taken Gate request's answer: its ticket, the Gate's outcome (applied, refused, dropped), the receipt (a JSON
+    /// object) and the reason (a gate: token first; empty when applied).</summary>
+    internal readonly record struct GateAnswer(ulong Ticket, uint Outcome, string Receipt, string Reason);
+
+    /// <summary>The ticket of the Gate request being submitted (tick thread, from Run to PetRoster.Submit): that request is the
+    /// Gate's record, so Submit does not also note it.</summary>
+    [ThreadStatic] internal static ulong Asking;
+
+    private static readonly ConcurrentQueue<GateAnswer> Answers = new();
+    private static byte[] _taken = new byte[16 * 1024];
+    private const int MaxTakes = 8;  // takes per tick (each as many requests as fit)
+
+    /// <summary>The pets tick (tick thread): sends the settled answers, then takes the waiting Gate requests and runs each.
+    /// A runtime without 1.0's tail of kiln.pets: nothing.</summary>
+    internal static void Serve(PetRoster roster)
+    {
+        var t = PetsNative.TRequests;
+        if (t == null) return;
+        Flush(t);
+        for (var i = 0; i < MaxTakes; i++)
+        {
+            nuint len = 0;
+            int rc;
+            fixed (byte* b = _taken) rc = t->StateTake(0, b, (nuint)_taken.Length, &len);
+            if (rc == PetsNative.BufferTooSmall && len > 0 && len < 64u << 20)
+            {
+                _taken = new byte[(int)len + 1];
+                continue;
+            }
+            if (rc != PetsNative.Ok || len == 0) break;
+            List<Task<GateAnswer>> run;
+            try
+            {
+                using var doc = JsonDocument.Parse(_taken.AsMemory(0, (int)len));
+                run = RunAll(roster, doc.RootElement);
+            }
+            catch (JsonException) { break; }  // never written by kiln.pets: what was handed out waits for the Gate's timeout
+            foreach (var task in run) _ = task.ContinueWith(x => Answers.Enqueue(x.Result), CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously | TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+        }
+        Flush(t);
+    }
+
+    private static void Flush(PetsNative.TableGateRequests* t)
+    {
+        while (Answers.TryDequeue(out var a))
+        {
+            if (a.Ticket == 0) continue;
+            var receipt = Encoding.UTF8.GetBytes(a.Receipt);
+            var reason = Encoding.UTF8.GetBytes(a.Reason);
+            fixed (byte* pr = receipt, pw = reason)
+                t->StateAnswer(0, a.Ticket, a.Outcome, new NativeStr { Ptr = pr, Len = (nuint)receipt.Length }, new NativeStr { Ptr = pw, Len = (nuint)reason.Length });
+        }
+    }
+
+    /// <summary>The requests of one take (state_take's JSON array), each run; their tasks give the answers. Tick thread.</summary>
+    internal static List<Task<GateAnswer>> RunAll(PetRoster roster, JsonElement taken)
+    {
+        var all = new List<Task<GateAnswer>>();
+        if (taken.ValueKind != JsonValueKind.Array) return all;
+        foreach (var e in taken.EnumerateArray()) all.Add(Run(roster, e));
+        return all;
+    }
+
+    /// <summary>One taken request ({"ticket", "action", "owner", "pet", "request": {...}}, as kiln.pets checked it at its
+    /// turn) run as the Pets request it names, for the pet's owner in game. The task gives its answer once the request
+    /// settles (a revive: when its channel ends). Tick thread.</summary>
+    internal static Task<GateAnswer> Run(PetRoster roster, JsonElement e)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !ulong.TryParse(Text(e, "ticket"), NumberStyles.None, CultureInfo.InvariantCulture, out var ticket) || ticket == 0)
+            return Task.FromResult(new GateAnswer(0, PetsNative.GateRefused, "", ""));  // no ticket: nothing to answer
+        var action = Text(e, "action");
+        if (!Guid.TryParse(Text(e, "pet"), out var g) || g == Guid.Empty) return Refused(ticket, "gate:range: the request names no pet");
+        var req = e.TryGetProperty("request", out var r) && r.ValueKind == JsonValueKind.Object ? r : default;
+        var requestId = Guid.TryParse(Text(req, "requestId"), out var id) && id != Guid.Empty ? id : Guid.NewGuid();
+        var expected = ulong.TryParse(Text(req, "expectedStateRevision"), NumberStyles.None, CultureInfo.InvariantCulture, out var x) ? x : 0;
+        var pet = new PetId(g);
+        // the pet's record and its owner now: the request is that owner's, as a direct request names them
+        if (roster.Get(pet) is not { } snapshot) return Refused(ticket, $"gate:no_key: Kiln.Pets has no pet {g:D} in this world");
+        if (roster.World.OnlineOwner(snapshot.Owner) is not { } owner) return Refused(ticket, "gate:refused: OwnerOffline: the pet's owner is not in game");
+        var who = new PlayerRef(owner.Key.Account, owner.Key.Id, owner.Entity);
+        var request = new PetRequest(requestId, expected);
+        var repeat = roster.Retains(owner.Key, requestId);
+        Task<PetResult>? task;
+        Asking = ticket;
+        try
+        {
+            task = action switch
+            {
+                "summon" => Pets.Summon(who, pet, request),
+                "dismiss" => Pets.Dismiss(who, pet, request),
+                "command" => Pets.Command(who, pet, OrderOf(Text(req, "order")), TargetOf(Text(req, "target")), request),
+                "revive" => Pets.Revive(who, pet, request),
+                "release" => Pets.Release(who, pet, request),
+                _ => null,
+            };
+        }
+        catch (KilnUnavailableException u) { return Refused(ticket, "gate:unavailable: " + u.Message); }
+        catch (ArgumentException a) { return Refused(ticket, "gate:range: " + a.Message); }
+        catch (InvalidOperationException o) { return Refused(ticket, "gate:unavailable: " + o.Message); }
+        finally { Asking = 0; }
+        if (task is null) return Refused(ticket, $"gate:unmapped: \"{action}\" is not one of petState's actions");
+        return task.ContinueWith(t => AnswerOf(ticket, pet, repeat, t), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    // a settled request's answer: Ok applied; the world ended first dropped (its session went, as the Gate's other kinds);
+    // any other refusal refused with the request's own reason. The receipt carries the costs taken, also on a refusal.
+    private static GateAnswer AnswerOf(ulong ticket, PetId pet, bool repeat, Task<PetResult> t)
+    {
+        if (!t.IsCompletedSuccessfully)
+            return new(ticket, PetsNative.GateRefused, "", $"gate:refused: Kiln.Pets did not finish the request ({t.Exception?.InnerException?.GetType().Name ?? "canceled"})");
+        var r = t.Result;
+        var receipt = ReceiptOf(r, pet, repeat);
+        if (r.Ok) return new(ticket, PetsNative.GateApplied, receipt, "");
+        var why = string.IsNullOrEmpty(r.Reason) ? "Refused" : r.Reason;
+        return why.StartsWith("WorldEnded", StringComparison.Ordinal)
+            ? new(ticket, PetsNative.GateDropped, receipt, "gate:stale_key: " + why)
+            : new(ticket, PetsNative.GateRefused, receipt, "gate:refused: " + why);
+    }
+
+    internal static string ReceiptOf(PetResult r, PetId pet, bool repeat)
+    {
+        var o = new Dictionary<string, object?>
+        {
+            ["requestId"] = r.RequestId.ToString("D"),
+            ["pet"] = pet.Value.ToString("D"),
+            ["result"] = r.Ok ? "Ok" : r.Refusal.ToString(),
+        };
+        if (r.Pet is { } p)
+        {
+            o["stateRevision"] = p.StateRevision;
+            o["life"] = p.Life.ToString();
+            o["presence"] = p.Presence.ToString();
+            o["summoned"] = p.WantsSummoned;
+            o["order"] = p.RequestedOrder.ToString();
+        }
+        if (repeat) o["repeat"] = true;  // the request id named a request Kiln.Pets already had: its answer, nothing done again
+        if (r.Costs.Count > 0)
+            o["costs"] = r.Costs.Select(c => new { item = c.Item.Value, requested = c.Requested, taken = c.Taken, committed = c.Committed }).ToArray();
+        return JsonSerializer.Serialize(o);
+    }
+
+    private static Task<GateAnswer> Refused(ulong ticket, string why) => Task.FromResult(new GateAnswer(ticket, PetsNative.GateRefused, "", why));
+
+    private static string? Text(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    // kiln.pets checked these at the turn: "follow", "stay" or "attack"; "e:<id>" or "e:<id>.<serial>"
+    private static PetOrder OrderOf(string? order) => order switch
+    {
+        "follow" => PetOrder.Follow,
+        "stay" => PetOrder.Stay,
+        "attack" => PetOrder.Attack,
+        _ => (PetOrder)(-1),  // not an order: Pets.Command refuses it (ArgumentException)
+    };
+
+    private static EntityRef TargetOf(string? target)
+    {
+        if (target is null || !target.StartsWith("e:", StringComparison.Ordinal)) return EntityRef.None;
+        var rest = target.AsSpan(2);
+        var dot = rest.IndexOf('.');
+        if (!uint.TryParse(dot < 0 ? rest : rest[..dot], NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id == 0) return EntityRef.None;
+        if (dot >= 0 && ulong.TryParse(rest[(dot + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var serial) && serial != 0)
+            return new EntityRef(new EntityId(id), serial);
+        return PetCommandHost.TargetOf(new EntityId(id));  // no serial: the entity's own now, as a player's command
     }
 }

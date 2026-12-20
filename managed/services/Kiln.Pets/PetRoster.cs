@@ -244,6 +244,8 @@ internal sealed partial class PetRoster
         public int Level;
         public object? Extra;
         public List<CostReceipt> Costs = [];
+        /// <summary>The Gate's ticket when the request came through the Gate (petState's action; since 1.0), else 0.</summary>
+        public ulong GateTicket;
         public bool Internal => Kind == Kind.LoginSummon;
     }
 
@@ -257,9 +259,14 @@ internal sealed partial class PetRoster
                 : Task.FromResult(new PetResult(false, "RequestConflict: this operation id was used for another request", Get(op.Pet), op.OperationId, []));
         _retained[key] = op;
         _queue.Add(op);
-        PetsGate.Noted(op.Kind, op.Pet, op.Payload, "Pets." + op.Kind);  // the Gate counts a mod's request (petState's action)
+        op.GateTicket = PetsGate.Asking;
+        // the Gate counts a mod's request (petState's action); one asked through the Gate is its own record, never noted too
+        if (op.GateTicket == 0) PetsGate.Noted(op.Kind, op.Pet, op.Payload, "Pets." + op.Kind);
         return op.Source.Task;
     }
+
+    /// <summary>True when the owner's request id names a request still retained (a retry gets its first answer).</summary>
+    internal bool Retains(CharacterKey owner, Guid operation) => _retained.ContainsKey((owner, operation));
 
     private void Complete(Op op, bool ok, string? reason, PetRecord? p)
     {

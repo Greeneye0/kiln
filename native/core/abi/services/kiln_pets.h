@@ -162,6 +162,24 @@ typedef struct KilnPetsApi {
     KilnResult(KILN_CALL* state_publish)(KilnOwner owner, KilnStr json);
     KilnResult(KILN_CALL* state_noted)(KilnOwner owner, KilnStr pet, KilnStr action, KilnStr arguments, KilnStr receipt,
                                        KilnStr source);
+
+    /* ---- since 1.0 (appended; check header.size >= offsetof(KilnPetsApi, state_answer) + sizeof(void*)) ----
+     * petState's actions asked through the Gate (summon, dismiss, command, revive, release). kiln.pets checks each call at
+     * the Gate's turn (its key names one pet; the "request" argument's members) and answers it PENDING; Kiln.Pets takes the
+     * calls at its own tick and runs each as the same Kiln.Pets request a mod makes, then answers it once. kiln.pets still
+     * calls no managed code. A call nobody takes, or one of a world that ended or of an owner that was revoked, is answered
+     * DROPPED by kiln.pets itself.
+     * state_take hands out the waiting calls, oldest first, as one JSON array written to buf (NUL-terminated, *len without
+     * the NUL): [{"ticket": "<decimal>", "action": "summon", "owner": "<decimal KilnOwner of the asking mod>", "pet":
+     * "<guid>", "request": {"requestId": "<guid>", "expectedStateRevision": "<decimal>", "order": "follow" | "stay" |
+     * "attack", "target": "e:<entity>"}}] (request members left out were not asked). As many as fit; each call is handed
+     * out once. Nothing waiting: KILN_OK with *len 0. KILN_ERR_BUFFER_TOO_SMALL: not even the oldest fits (*len: the length
+     * it needs without the NUL, so cap > *len; nothing was taken). Server tick thread (KILN_ERR_WRONG_THREAD elsewhere).
+     * state_answer settles a call state_take handed out: outcome KILN_GATE_APPLIED, REFUSED or DROPPED; receipt a JSON
+     * object or empty; reason a gate: token first when not applied. KILN_ERR_NOT_FOUND: no handed-out call has that ticket
+     * (never taken, or answered already). Server tick thread. */
+    KilnResult(KILN_CALL* state_take)(KilnOwner owner, char* buf, size_t cap, size_t* len);
+    KilnResult(KILN_CALL* state_answer)(KilnOwner owner, uint64_t ticket, uint32_t outcome, KilnStr receipt, KilnStr reason);
 } KilnPetsApi;
 
 #ifdef __cplusplus
@@ -182,6 +200,10 @@ static_assert(offsetof(KilnPetHitQuery, world_epoch) == 8 && offsetof(KilnPetHit
                   offsetof(KilnPetHitQuery, health_change) == 28 && offsetof(KilnPetHitQuery, reaction) == 40 &&
                   offsetof(KilnPetHitQuery, aggro) == 44 && offsetof(KilnPetHitQuery, root_faction) == 48,
               "KilnPetHitQuery offsets");
-static_assert(sizeof(KilnPetsApi) == 8 + 13 * sizeof(void*), "KilnPetsApi is 112 bytes in v1 with the Gate's tail (96 before it)");
+static_assert(sizeof(KilnPetsApi) == 8 + 15 * sizeof(void*),
+              "KilnPetsApi is 128 bytes in v1 with the Gate's requests (112 with the Gate's tail, 96 before it)");
+static_assert(offsetof(KilnPetsApi, state_publish) == 96 && offsetof(KilnPetsApi, state_noted) == 104 &&
+                  offsetof(KilnPetsApi, state_take) == 112 && offsetof(KilnPetsApi, state_answer) == 120,
+              "KilnPetsApi tail offsets");
 #endif
 #endif
