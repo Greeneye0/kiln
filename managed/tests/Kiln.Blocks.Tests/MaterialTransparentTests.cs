@@ -57,9 +57,6 @@ public sealed class MaterialTransparentTests
     public static TheoryData<MaterialBlock, string, string> Mistakes() => new()
     {
         { Glass with { Shader = "fx/glass.png" }, "shader", "expected the path of a compiled .spv" },
-        { Glass with { Shader = "../glass.spv" }, "shader", "must be relative" },
-        { Glass with { Shader = "/abs/glass.spv" }, "shader", "must be relative" },
-        { Glass with { Shader = "C:glass.spv" }, "shader", "must be relative" },
         { Glass with { Albedo = "a.png" }, "albedo", "draws with its own shader" },
         { Glass with { Roughness = 0.5f }, "roughness", "draws with its own shader" },
         { Glass with { DoubleSided = true }, "doubleSided", "draws with its own shader" },
@@ -81,6 +78,53 @@ public sealed class MaterialTransparentTests
         var e = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("glassworks", 1), "bad", block));
         Assert.Equal(field, e.Field);
         Assert.Contains(want, e.Problem);
+    }
+
+    [Fact]
+    public void A_shader_the_builder_will_not_read_keeps_the_material_id_without_a_renderer()
+    {
+        var mod = new ModBlocks("glassworks", 1);
+        foreach (var path in new[] { "../glass.spv", "/abs/glass.spv", "C:glass.spv", "fx/glass..blue.spv" })
+        {
+            var (h, _, _) = Compiler.Lower(mod, "veil", Glass with { Shader = path });
+            Assert.Equal(BlockIds.Derive(mod.Id, "material", "veil"), h.Guid);
+            Assert.Equal(VfxBlockStatus.NotHere, Assert.IsType<MaterialBlockHandle>(h).Status);
+        }
+    }
+
+    [Fact]
+    public void The_server_counts_grid_and_pbr_separately_including_same_named_blocks_of_other_mods()
+    {
+        var owner = AffixBlockFace.TheBlocks.ModFor("glass-pool-test", () => 1);
+        var other = new ModBlocks("glass-pool-other", 2);
+        void Add(string name, MaterialBlock block)
+        {
+            var id = BlockIds.Derive(owner.Id, "material", name);
+            owner.Handles[name] = new MaterialBlockHandle(owner.Id, name, id, block, VfxBlockStatus.NotHere);
+        }
+        try
+        {
+            for (var i = 0; i < 127; ++i) Add($"pane{i}", Glass);
+            Compiler.Lower(other, "last", Glass);
+            Add("pane127", Glass);
+            var over = Assert.Throws<BlockError>(() => Compiler.Lower(other, "pane0", Glass));
+            Assert.Contains("128", over.Problem);
+            Compiler.Lower(owner, "pane0", Glass); // redefinition uses its own slot
+            var metal = new MaterialBlock { Kind = MaterialKind.Metal };
+            for (var i = 0; i < Compiler.MaterialRoom - 1; ++i) Add($"metal{i}", metal);
+            var reskin = metal with { Replaces = "39745562-5d58-4749-bc64-582e5630324a" };
+            Add("reskin", reskin);
+            Compiler.Lower(other, "last", metal);
+            Add("last", metal);
+            Assert.Throws<BlockError>(() => Compiler.Lower(other, "last", metal));
+            Compiler.Lower(other, "another-reskin", reskin);
+            owner.Handles.TryRemove("pane127", out _);
+            Compiler.Lower(other, "last-pane", Glass);
+        }
+        finally
+        {
+            owner.Handles.Clear();
+        }
     }
 
     [Fact]

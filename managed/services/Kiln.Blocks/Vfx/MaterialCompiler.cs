@@ -11,6 +11,8 @@ internal static partial class Compiler
 {
     /// <summary>The room for new materials when the game's own count isn't known: the 4,096 it can hold less the 3,471 it has (client 27410447). The builder reads the real one.</summary>
     internal const int MaterialRoom = 4096 - 3471;
+    // kvb::Capacity::grid_materials. The building grid shares this pool, so this is an upper bound.
+    private const int GridCapacity = 128;
 
     internal static JsonObject MaterialDefinition(MaterialBlock m) => (JsonObject)JsonSerializer.SerializeToNode(m, VfxWrite)!;
 
@@ -30,21 +32,32 @@ internal static partial class Compiler
         var handle = new MaterialBlockHandle(mod, name, guid, m, VfxBlockStatus.NotHere);
         // from a data file: the bytes the boot build read, so an unchanged block is known to be the same one
         ctx.Mod.VfxRaw.Remove(name, out var raw);
-        handle.Status = BuildMaterial(ctx, low, name, raw ?? definition.ToJsonString(), guid);
+        handle.Status = BuildMaterial(ctx, low, handle, raw ?? definition.ToJsonString());
         if (m.Replaces != null && handle.Status == VfxBlockStatus.Registered) Reskins.Registered(mod);
         return handle;
     }
 
-    private static VfxBlockStatus BuildMaterial(BlockContext ctx, Lowered low, string name, string blockJson, Guid guid)
+    private static VfxBlockStatus BuildMaterial(BlockContext ctx, Lowered low, MaterialBlockHandle handle, string blockJson)
     {
         var mod = ctx.Mod;
+        var name = handle.Name;
+        var guid = handle.Guid;
         var status = VfxNative.BuildStatusJson();
         if (status == null)
         {
             // Nothing is built on this side. What would overflow a client's game is still the author's to hear.
-            var count = Blocks.AllMods.Sum(m => m.Handles.Values.Count(h => h is MaterialBlockHandle && h.Name != name));
-            if (count >= MaterialRoom)
-                throw new BlockError(ctx.Block, null, $"over the game's limit: it has room for {MaterialRoom} new materials across all mods, and {count} are defined already. A client refuses a whole mod that does not fit");
+            if (handle.Block.Replaces != null) return VfxBlockStatus.NotHere;
+            var grid = handle.Block.Kind == MaterialKind.Transparent;
+            var room = grid ? GridCapacity : MaterialRoom;
+            var count = Blocks.AllMods.SelectMany(m => m.Handles.Values).OfType<MaterialBlockHandle>()
+                .Where(h => h.Block.Replaces == null && (h.Block.Kind == MaterialKind.Transparent) == grid &&
+                            (h.Mod != mod.Id || h.Name != name) && h.Guid != guid)
+                .Select(h => h.Guid).Distinct().Count();
+            if (count >= room)
+            {
+                var pool = grid ? "transparent materials (shared with the building grid)" : "Pbr materials";
+                throw new BlockError(ctx.Block, null, $"over the game's limit: it has room for at most {room} new {pool} across all mods, and {count} are defined already. A client refuses a whole mod that does not fit");
+            }
             return VfxBlockStatus.NotHere;
         }
         foreach (var refused in VfxRefusals(status, mod.Id)) throw new BlockError(ctx.Block, null, refused);
@@ -185,8 +198,8 @@ internal static partial class Compiler
         colour("tint", m.Tint);
         if (m.Shader == null) fail("shader", "a transparent material needs one: the path of its compiled surface hook (.spv) in your mod");
         else if (m.Shader.Length < 5 || !m.Shader.EndsWith(".spv", StringComparison.OrdinalIgnoreCase)) fail("shader", $"expected the path of a compiled .spv in your mod, got \"{m.Shader}\"");
-        else if (m.Shader.StartsWith('/') || m.Shader.StartsWith('\\') || m.Shader.Contains("..", StringComparison.Ordinal) || m.Shader.Contains(':'))
-            fail("shader", $"{m.Shader}: must be relative, inside the mod's folder");
+        // The client cook checks containment before reading and warns with a tinted grid on rejection.
+        // A server only needs the same material identity, and never opens a shader file.
         if (m.ShaderConstants is { } k)
         {
             if (k.Count > SurfaceMaxConstants) fail("shaderConstants", $"{k.Count} numbers: a surface hook reads {SurfaceMaxConstants} at most");
