@@ -465,7 +465,7 @@ public sealed class RoutinesTravelTestMod : Mod
         var mark = _tasks.Count;
         var counter = Counter(a);
         Exception? error = null;
-        CostReceipt? paid = null, refund = null;
+        CostReceipt? paid = null, rejected = null, refund = null;
         Routines.DefineStation("kiln", new RoutineStation
         {
             Spots = [spot],
@@ -487,14 +487,13 @@ public sealed class RoutinesTravelTestMod : Mod
                     if (began.Count == 1)
                     {
                         // The test mod compensates a rejected job. Kiln must report failure and start a new invocation.
+                        rejected = take;
                         refund = await ItemCosts.Refund(take, Guid.NewGuid());
                         RequireOwner();
                         var again = await ItemCosts.Refund(take, Guid.NewGuid());
-                        if (!refund.Committed || refund.Taken != 1 || refund.RefundOf != job.Id ||
+                        if (refund is not { Committed: true, Uncertain: false, Taken: 1, Kind: CostKind.StackRefund } || refund.RefundOf != job.Id ||
                             again.Committed || again.Refusal != CostRefusal.AlreadyRefunded || Remaining(stock) != 5)
                             throw new InvalidOperationException($"invalid compensation {refund} / {again}");
-                        Origin(take);
-                        Origin(refund);
                         return RoutineJobOutcome.Failed;
                     }
                     _run!.PendingJob = job.Id;
@@ -515,7 +514,10 @@ public sealed class RoutinesTravelTestMod : Mod
         var events = _tasks.Skip(mark).Where(e => e.NpcId == a.NpcId && e.Key == Me + ":slow" && e.Revision == r.Revision).ToList();
         Check(paid != null && began.Count == 2 && began[0].Id != began[1].Id && began[0].Invocation != began[1].Invocation &&
             began.All(j => events.Count(e => e.Invocation == j.Invocation && e.To == RoutineTaskState.Working) == 1), "pending-started");
-        Check(refund != null && events.Count(e => e.Invocation == began[0].Invocation &&
+        // A world save may have settled the task quietly. Its event follows at the next normal ItemCosts pump.
+        if (!await Until(() => _costs.Any(e => e.Receipt.RequestId == paid!.RequestId), 10))
+            throw new InvalidOperationException("missing cost settlement");
+        Check(refund != null && rejected != null && Origin(rejected) == Me && events.Count(e => e.Invocation == began[0].Invocation &&
             e.To == RoutineTaskState.Refused && e.Reason == "JobFailed") == 1 && events.All(e => e.To != RoutineTaskState.Completed),
             "rollback", $"job={began[0].Id:N} owner={Origin(refund!)} before=5 paid=4 refunded=5");
         var debit = paid!;
