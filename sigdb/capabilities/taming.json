@@ -61,7 +61,7 @@
       },
       "writes": [
         {
-          "what": "a bait placed that the game senses (PlaceBait); the row is held off on every build (policy: not proven)",
+          "what": "a bait placed that the game senses (PlaceBait); the row is held off on every build (policy: shown in a server lab on build 27410843, not switched on)",
           "at": "managed/services/Kiln.Taming/NativeTaming.cs:236"
         }
       ],

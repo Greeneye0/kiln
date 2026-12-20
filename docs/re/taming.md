@@ -537,7 +537,7 @@ program lists of `sigdb/programs/server/8fbc801b….json` and `tools/kfc` over t
 - **Kiln's component reads miss it.** `World.Has`, `World.Find` and `GetComponent` read the entity components (`+0x88`,
   sigdb `world/registry.components`), never the template's (`+0x30`, `world/registry.templates`): their "no FoodBait" is
   the wrong map (section 6, corrected).
-- **Ordinary pickup remains available** [static], no lab has shown one yet. The template supplies `RuntimePickupItem`,
+- **Ordinary pickup remains available** [static, and lab: trial 5 below]. The template supplies `RuntimePickupItem`,
   `DestroyOnLoot` and the interaction offer. Kiln adds no special pickup restriction or inventory charge. Mods decide cost.
   - **It takes two requests.** `interaction_attempt` (`0xa6840`) answers an `AcceptOfferedInteractionEvent` only with
     `InteractionAcceptedEvent` or `DeclinedInteraction` and notes guest and offer in `lastAcceptData`. No item moves.
@@ -590,14 +590,32 @@ wild dogs (`Animal_Wildlife_Dog_05_white_AG2`), each 2 m from its favourite bait
   zeroes it (`0x221f9a`). The step came 225 updates (3.75 s) after `PetStep`.
 - **A dog that runs from a player keeps its chosen bait** and comes back for it, again and again, while the player stays near.
 
-**Open server proof.** Production remains unavailable by policy with KILNX002. Only the dedicated lab driver
-with `labbot.join` and `kiln/control/taming-bait.lab` exercises the implementation. Still to be shown is an ordinary
-pickup of a placed bait by a player who is no admin: the accept, then the loot request (`tf loot` of `taming-flow-test`),
-with the game's own receipt. Use a thrown bait as the control if it fails. Other animals, animals the world spawned itself,
-spots to the side or with something in between, and what a real client draws have not been tried.
+**Trial 5** (27410843, December 20, 4:56 to 5:05 PM Eastern, dedicated server, a bot player who is no admin, Kiln at
+`90b0af3b7d`; `dev33/out/v1-bait/TRIAL-5.md` and `REVIEW-13.md`). All twelve phases and the restart passed:
+
+- **A player picks a placed bait up through the game's own pickup.** A fresh dog chose `PlaceBait`'s bait (update 14139)
+  and `PlaceBait` answered it. The bot went 0.8 m beside it (the dog ran), labbot's accept was taken by the game (update
+  14183, offer 1, guest the bot), then `tf loot` sent the loot request without the bypass. At update 14197 the game's
+  item receipt (`ItemsReceivedEvent`) named this bait, the bot, `Food_T2_Dog_Bait`, count 1, a world pickup, no mod grant
+  and the placing mod as the spawn's origin. The bait went, the bot had one item more, the dog no progress and no meal.
+- **The rest again, with the corrected checks.** Three placed baits (in front, at an exact spot, after a cat's bait the dog
+  ignored for 5 s) were eaten to the end, each past 15.5 of its 16 s. A petting step on a placed bait counted for the bot
+  (timer 0.233 s after it). A pending bait 4.5 m behind a dog went with the placing mod's reload. An exact spot 9.5 m away
+  was refused at once (`OutOfRange`) and spawned nothing. A chosen bait whose dog was then removed lived through two world
+  writes (to revision 11), and after a restart of the same world (revision 13 loaded, a new process) none was there.
+- **A bait the player throws carries `DoNotSave` too** (the scans of `player`), so the game never saves a bait; a placed
+  one is the same, whichever of Kiln's transient flag and the template's own component put it there.
+- **Kiln's watch reports a bait taken away mid-meal as eaten.** In `old` the lab mod destroyed a plain spawned bait 0.18 s
+  into the meal, and `NativeBaitEatenEvent` said `eaten (no step)` before the dog was removed. The watch checks only that
+  the bait entity is gone, so a pickup during a meal would read the same. This is the watch, for thrown baits as well.
+
+**Still open.** Production remains unavailable by policy with KILNX002. Only the dedicated lab driver with `labbot.join`
+and `kiln/control/taming-bait.lab` exercises the implementation. Not tried: a hosted world (the game in the client exe,
+27410447), animals other than this dog, animals the world spawned itself, spots to the side or with something in between,
+two players, many baits at once, and a real client (what it draws, its own pickup key).
 
 For persistence, witness a live untracked bait across two successful world writes. Keep the world id, revision,
 process start and bait location from `save.json`. Restart the same server world, verify a later process start and
 at least that revision, load the previous spot and check for residue with `--phases residue --witness <save.json>`.
-A reload alone, an unloaded area, a failed scan or a fresh world cannot prove cleanup. This passed on December 20. It does
-not tell Kiln's transient flag from the template's own `DoNotSave`: either alone would do.
+A reload alone, an unloaded area, a failed scan or a fresh world cannot prove cleanup. This passed on December 20 (trials
+4 and 5).

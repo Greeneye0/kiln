@@ -231,7 +231,7 @@ Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and
 | Call or event | What it is |
 |---|---|
 | `NativeTaming.Read(creature)` | the animal's taming now: tameable, progress, required steps, phase (wild, pursuing, eating, tamed, dead), its bait and favourite bait template, sensor range, eat time |
-| `NativeTaming.PlaceBait(creature, at, distance)` | **Held in production** (`taming.native_bait` off by policy, KILNX002). Throws and spawns nothing. The dedicated lab driver tests whether the requested animal chooses that exact favourite bait. |
+| `NativeTaming.PlaceBait(creature, at, distance)` | **Held in production** (`taming.native_bait` off by policy, KILNX002). Throws and spawns nothing. In a server lab on build 27410843 (a dedicated server with a bot player), wild dogs chose, pursued and ate baits it placed, a petting step on one counted for the player, a player who is no admin picked one up through the game's own pickup, and none was left after a restart. It is not switched on. |
 | `NativeTaming.PetStep(creature)` / `PetStep(creature, by)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), and the game counts the step 3.75 s later, consuming the bait (refused unless it eats its bait and needs steps). Lab-proven with a bot player (round 2). With `by`, the step is that player's: `by` is a player in game now (one who is not, who left or never joined, is refused `OwnerOffline` and nothing is played), named as they are in game, also where `taming.native_observe` is off. `PetStep(creature, by)` is a normal API (owner 11-27); `PetStep(creature)`, nobody named, stays **experimental (KILNX002)** until a real client shows the pet animation |
 | `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait eaten with or without a step |
 | `NativeTaming.Hook(creature, hook)` | a mod's hook on the game's own taming of its creatures: their steps, baits and tame, and what becomes of the tamed animal (below) |
@@ -242,6 +242,8 @@ Since 0.2.0-dev.32.16, the native reader resolves `DynamicWildlife`, `Actor` and
 favourite and three-dimensional sensor range. The dog has 8.5 m and the goat has 10 m on build 27410843. The 8 m
 item placement setting belongs to player use. The game checks line of sight and, beyond a short distance, the
 animal's facing. It can choose a nearer eligible bait. See [the sensor trace](../../re/taming.md#11-placing-a-bait-the-game-senses-v1-bait-server-27410843-static).
+The ground probe sees terrain and building voxels, not props: a bait aimed inside a statue or a brazier comes to rest on
+top of it (seen up to 4.2 m high), where an animal may not reach it. Next to props, pass `at` yourself.
 
 Kiln charges nothing. Mods decide cost and ordinary pickup remains available to every player. Only the requested
 live animal naming this live bait completes the task with its id. Pursuit, eating and a taming step each require

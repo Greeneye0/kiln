@@ -239,7 +239,9 @@ tame, and `NativeTaming.PetStep(creature, player)` lets a server mod make a step
 it: lab-proven; a player who is not in game is refused, `OwnerOffline`). `PetStep(creature)`, with nobody named, is
 still experimental (KILNX002) until a real client shows the pet animation; opt in with `NoWarn` KILNX002.
 
-`NativeTaming.PlaceBait` remains experimental (KILNX002) and throws in production until server proof and review.
+`NativeTaming.PlaceBait` remains experimental (KILNX002) and throws while `taming.native_bait` is off, as it is on every
+build so far. A server lab has shown it working with a dog on build 27410843, including a player's pickup; it is not
+switched on yet.
 A player can still throw the normal bait item. The placement under test uses the animal's current favourite and
 sensor range (8.5 m for the dog). An explicit position takes precedence over distance. Otherwise Kiln finds ground
 ahead. Your mod decides cost. Kiln takes no inventory and any player can pick up the bait. Only the animal choosing
