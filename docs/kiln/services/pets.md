@@ -54,6 +54,7 @@ and committed with the world's other mod data). A random `PetId`, the definition
 - `PetPresence`: Absent, Live (a body), RecoveryAnchor (a downed pet's spot: no entity, no collision, never a target),
   Retiring.
 - `PetTransition`: what is happening (Spawning, Downing, Dismissing, Reviving, Releasing); requests meanwhile are `Busy`.
+  They are too while the body of a pet whose owner or mod left is not gone yet (a rider getting off).
 - `WantsSummoned`: set by Summon, cleared by Dismiss, kept through logout (the next login brings the pet back; a downed
   one comes back as its anchor, never its health).
 
@@ -144,6 +145,9 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   was taken), `ReviveFailedCostCommitted` or `UncertainCommit` with the receipt after the debit, `RetireFailed` for a
   dismiss or release (the pet keeps its body) and for a revive whose lying body cannot be removed (nothing was taken). A logout or an unload while a summon's body is being made ends it the same
   way (`OwnerLeft`, `DefinitionUnloaded`), and the pet is summoned again at the next login when its owner wanted it out.
+  A fault in reading, holding or moving one pet's body outside any request is logged once and stops nobody's requests.
+- **The live limits** (`PetLimits.LivePerCharacter`, `LivePerWorld`) are looked at when a summon starts; a revive looks at
+  `LivePerCharacter` when it starts and when its channel completes, and its pet counts as live from then on.
 - **Events:** every change is a `PetChangeEvent` (subscribe to the base for all): Granted, TransitionChanged, Summoned,
   Dismissed, CommandChanged, RecoveryAnchorChanged, BodyRetired, BodyLost, Downed, ReviveStarted, ReviveCanceled,
   Revived, Released, StatsChanged, ProtectionLost. Also `PetDowningEvent` (the outcome), `PetRevivingEvent` (cancelable),
@@ -686,7 +690,9 @@ Each row's name is a public constant of `Pets` (`Capabilities.Is(Pets.SummonCapa
   bodies, no walking and no save receipts.
 - Managed, offline: `managed/tests/Kiln.Pets.Tests` (definitions, the life table, receipts, the broker's leases on the
   kit's broker, following, the target rule, revive, the view and the bar; `RequestEndTests.cs`: every way a revive can end
-  with what it took, a cost that never settles, a fault at every step, a logout or an unload while a body is made); `Kiln.Blocks.Tests/PetBlockTests.cs`;
+  with what it took, a cost that never settles, a fault at every step, a logout or an unload while a body is made;
+  `RequestModelTests.cs`: seeded runs of any requests, logouts, unloads, downs, saves, world ends and faults, with the rules
+  that hold whatever came; `KILN_PETS_MODEL_RUNS` and `KILN_PETS_MODEL_SEED` make a longer hunt); `Kiln.Blocks.Tests/PetBlockTests.cs`;
   `Kiln.Saves.Tests/ServiceCharactersTests.cs`.
 - Native, host: `native/services/creature_control/tests/run.sh` (`pets_test.cpp`: rows, death and hit policies, pairs,
   withdrawal, worker reads under ASan and UBSan); `tests/test-pet-state.sh` (`pet_state_test.cpp`: petState's reads,

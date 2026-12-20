@@ -418,10 +418,11 @@ public sealed class ReviveTests : IDisposable
     public void A_fault_after_the_debit_is_tried_again_and_its_cost_counts_once()
     {
         var (d, t) = Debiting();
-        var other = _t.Grant(_t.A);
+        _t.World.Join(_t.B, new WorldPosition(40, 0, 10));
+        var other = _t.Grant(_t.B);   // another owner's: this one's only slot is the revived pet's
         _costs.HeldCommit!.SetResult(new CostReceipt(new ItemId(77), 3, 3, true));
         _t.World.ActivateFaults = 1;
-        var summon = _t.Roster.Submit(_t.Op(PetRoster.Kind.Summon, _t.A, other.Id));
+        var summon = _t.Roster.Submit(_t.Op(PetRoster.Kind.Summon, _t.B, other.Id));
         _t.Step();
         Assert.False(t.IsCompleted);
         var r = _t.Run(t);

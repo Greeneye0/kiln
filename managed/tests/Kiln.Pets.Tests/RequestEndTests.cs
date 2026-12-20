@@ -469,4 +469,299 @@ public sealed class RequestEndTests : IDisposable
         Assert.True(_t.Run(Revive(pet, Guid.NewGuid()), 400).Ok);
         Assert.Single(_t.World.Bodies);
     }
+
+    // ---- review round 4 ----
+
+    private static void DefineWolf() => Pets.DefineAs(new PetDefinition { Id = "mod-a:wolf", Creature = "game:enemy_wildbeast_wolf" }, "mod-a");
+
+    private static void Undefine(string id)
+    {
+        PetsRuntime.ResetForTests();
+        if (id != "mod-a:wolf") DefineWolf();
+    }
+
+    // a mod reloads while its pet's rider still gets off (or the game does not let go of the body yet): the pet is leaving, so
+    // a request meanwhile is Busy. It used to be taken: the leaving body went from under it and it never ended (the pet Busy
+    // for ever), or it was answered Ok of a body that was about to go
+    [Theory]
+    [InlineData(PetRoster.Kind.Dismiss)]
+    [InlineData(PetRoster.Kind.Release)]
+    [InlineData(PetRoster.Kind.Summon)]
+    [InlineData(PetRoster.Kind.Command)]
+    public void A_request_of_a_pet_whose_body_is_leaving_is_Busy_and_the_pet_is_free_after_it(object kind)
+    {
+        var pet = _t.Summoned(_t.A).Id;
+        _t.BodyOf(pet).Riders = 3;
+        Undefine("mod-a:wolf");
+        _t.Roster.Unload(["mod-a:wolf"]);
+        DefineWolf();
+        var op = _t.Op((PetRoster.Kind)kind, _t.A, pet);
+        op.Order = PetOrder.Stay;
+        var r = _t.Run(_t.Roster.Submit(op));
+        Assert.Equal((false, PetRefusal.Busy), (r.Ok, r.Refusal));
+        _t.Step(5);
+        Assert.Empty(_t.World.Bodies);
+        var p = _t.Roster.Get(pet)!;
+        Assert.Equal((PetLife.Ready, PetPresence.Absent, PetTransition.None), (p.Life, p.Presence, p.Transition));
+        Assert.True(_t.Do(PetRoster.Kind.Summon, _t.A, pet).Ok);
+        Assert.Single(_t.World.Bodies);
+    }
+
+    // the wish is kept through a logout, also when the owner is back before the body is gone
+    [Fact]
+    public void An_owner_back_before_the_body_is_gone_gets_the_pet_back()
+    {
+        var pet = _t.Summoned(_t.A).Id;
+        _t.World.RetireRefuses = true;
+        _t.World.Leave(_t.A);
+        _t.Step(2);
+        _t.World.Join(_t.A, new WorldPosition(10, 0, 10));
+        _t.Step(2);
+        _t.World.RetireRefuses = false;
+        _t.Step(10);
+        var p = _t.Roster.Get(pet)!;
+        Assert.Equal((PetPresence.Live, true), (p.Presence, p.WantsSummoned));
+        Assert.Single(_t.World.Bodies);
+    }
+
+    // the same for a downed pet whose revive the logout cut after its debit was submitted: it still runs when the owner is back
+    [Fact]
+    public void An_owner_back_before_a_cut_revives_cost_settled_gets_the_anchor_back()
+    {
+        var pet = Downed().Id;
+        _costs.HeldCommit = new TaskCompletionSource<CostReceipt>();
+        var t = Revive(pet, Guid.NewGuid());
+        ToTheDebit();
+        _t.World.Leave(_t.A);
+        _t.Step(2);
+        _t.World.Join(_t.A, new WorldPosition(10, 0, 10));
+        _t.Step(2);
+        Assert.False(t.IsCompleted);
+        _costs.HeldCommit.SetResult(Receipt(CostState.Committed));
+        _t.Step(3);
+        Assert.True(t.IsCompleted);
+        Assert.Equal(PetRefusal.CanceledCostCommitted, t.Result.Refusal);
+        var p = _t.Roster.Get(pet)!;
+        Assert.Equal((PetLife.Downed, PetPresence.RecoveryAnchor), (p.Life, p.Presence));
+    }
+
+    /// <summary>B's pet takes a request in one step each, whatever is wrong with A's.</summary>
+    private void OthersGoOn(PetId others)
+    {
+        Assert.True(_t.Do(PetRoster.Kind.Dismiss, _t.B, others, maxStepsOverride: 3).Ok);
+        Assert.True(_t.Do(PetRoster.Kind.Summon, _t.B, others, maxStepsOverride: 10).Ok);
+    }
+
+    // reading one body outside a request, holding one, steering one: a fault there stops nobody's requests
+    [Theory]
+    [InlineData("read", "live")]
+    [InlineData("read", "logout")]
+    [InlineData("read", "unload")]
+    [InlineData("read", "leaving")]
+    [InlineData("read", "save")]
+    [InlineData("read", "lying")]
+    [InlineData("read", "lost")]
+    [InlineData("hold", "lying")]
+    [InlineData("order", "target ended")]
+    [InlineData("hostility", "live")]
+    public void A_fault_about_one_pets_body_outside_a_request_never_stops_the_other_pets_requests(string call, string when)
+    {
+        Pets.DefineAs(new PetDefinition { Id = "mod-a:lying", Creature = "game:enemy_wildbeast_wolf", Downed = new PetDownedPolicy { Outcome = PetDownedOutcome.Body } }, "mod-a");
+        var others = _t.Summoned(_t.B).Id;
+        _t.World.Join(_t.A, new WorldPosition(10, 0, 10));
+        var pet = _t.Grant(_t.A, when == "lying" ? "mod-a:lying" : "mod-a:wolf").Id;
+        Assert.True(_t.Do(PetRoster.Kind.Summon, _t.A, pet).Ok);
+        var body = _t.BodyOf(pet);
+        if (when == "lying")
+        {
+            body.Health = 0;
+            _t.Step(2);
+            body = _t.World.Bodies[_t.Roster.Get(pet)!.DownedBody.Id.Value];
+        }
+        if (when == "leaving") body.Riders = 4;
+        if (when is "leaving" or "unload") { Undefine("mod-a:wolf"); DefineWolf(); }
+        if (when == "leaving") _t.Roster.Unload(["mod-a:wolf"]);
+        if (when == "lost")
+        {
+            _t.World.RetireRefuses = true;
+            _t.World.Bodies.Remove(body.Entity);
+            _t.Step();
+        }
+        if (when == "target ended")
+        {
+            _t.Roster.Mover = new FakeMover { Fight = true, TargetAlive = false };
+            _t.World.Targets[900] = new PetTargetInfo(true, true, false, CharacterKey.None, Faction.WildBeast, true);
+            var attack = _t.Op(PetRoster.Kind.Command, _t.A, pet);
+            (attack.Order, attack.Target) = (PetOrder.Attack, new EntityRef(new EntityId(900), 1));
+            Assert.True(_t.Run(_t.Roster.Submit(attack), 1).Ok);
+        }
+        if (call == "hostility") _t.World.Faulty.Add(call);
+        else body.Faulty = [call];
+        if (when == "logout") _t.World.Leave(_t.A);
+        if (when == "unload") _t.Roster.Unload(["mod-a:wolf"]);
+        if (call == "hostility") _t.World.Join(new CharacterKey(0xA, Guid.NewGuid()));
+        if (when == "save")
+        {
+            _t.Store.Docs.Clear();
+            _t.Store.Stage(1, snapshot: true);
+            Assert.Equal(2, _t.Store.Docs.Count);   // everyone's records are written
+        }
+        if (when == "lost") _t.World.RetireRefuses = false;
+        if (when == "unload") _t.Step();
+        _t.Step(3);
+        OthersGoOn(others);
+        _t.Step(700);   // long enough for one tried once in 60 steps
+        body.Faulty = null;
+        _t.World.Faulty.Clear();
+        _t.Step(70);
+        Assert.Empty(_t.World.Bodies.Keys.Except(_t.Roster.AllStates.SelectMany(p => new[] { p.Body, p.Decor }).OfType<PetBody>().Select(b => b.Entity.Id.Value)));
+        var said = _log.Lines.Count(l => l.Contains("in the test", StringComparison.Ordinal));
+        Assert.InRange(said, 1, 3);   // told, not every step
+    }
+
+    // a released pet's lying body that does not go yet: the save that drops the pet's record must not leave it in the world
+    [Fact]
+    public void A_released_pets_lying_body_goes_also_after_its_record_is_dropped()
+    {
+        Pets.DefineAs(new PetDefinition { Id = "mod-a:lying", Creature = "game:enemy_wildbeast_wolf", Downed = new PetDownedPolicy { Outcome = PetDownedOutcome.Body } }, "mod-a");
+        var pet = Downed("mod-a:lying").Id;
+        Assert.Single(_t.World.Bodies);
+        _t.World.RetireRefuses = true;
+        Assert.True(_t.Do(PetRoster.Kind.Release, _t.A, pet).Ok);
+        _t.Store.Stage(1, snapshot: true);
+        _t.Store.Commit(1);
+        Assert.Null(_t.Roster.Get(pet));
+        _t.Step(3);
+        _t.World.RetireRefuses = false;
+        _t.Step(3);
+        Assert.Empty(_t.World.Bodies);
+    }
+
+    // a world that ends lets its bodies go; a fault there runs the end again at the next step
+    [Fact]
+    public void A_fault_as_a_body_of_an_ended_world_is_let_go_stops_nothing()
+    {
+        var pet = _t.Summoned(_t.A).Id;
+        var dismiss = _t.Roster.Submit(_t.Op(PetRoster.Kind.Dismiss, _t.A, pet));
+        _t.World.Faulty.Add("retire");
+        _t.World.WorldEpoch = 2;
+        _t.Step();
+        Assert.True(dismiss.IsCompleted);
+        Assert.Equal(PetRefusal.WorldEnded, dismiss.Result.Refusal);
+        _t.World.Faulty.Clear();
+        _t.World.Bodies.Clear();
+        Assert.True(_t.Do(PetRoster.Kind.Summon, _t.B, _t.Summoned(_t.B).Id).Ok);
+    }
+
+    // the definition's limit counts a pet whose revive is about to give it a body
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Two_requests_at_once_never_bring_out_more_pets_than_the_definition_allows(bool summon)
+    {
+        var pet = Downed().Id;
+        var other = _t.Grant(_t.A, "mod-a:paid").Id;
+        if (!summon)
+        {
+            // a second downed pet of the same owner at the same anchor
+            Assert.True(_t.Do(PetRoster.Kind.Summon, _t.A, other).Ok);
+            _t.BodyOf(other).Health = 0;
+            _t.Step(2);
+            _t.World.Move(_t.A, _t.Roster.Get(pet)!.RecoveryAnchor!.Value);
+        }
+        _costs.HeldCommit = new TaskCompletionSource<CostReceipt>();
+        var first = Revive(pet, Guid.NewGuid());
+        var second = summon ? null : Revive(other, Guid.NewGuid());
+        ToTheDebit();
+        second ??= _t.Roster.Submit(_t.Op(PetRoster.Kind.Summon, _t.A, other));
+        _t.Step(20);
+        _costs.HeldCommit.SetResult(Receipt(CostState.Committed));
+        _t.Step(20);
+        Assert.True(first.IsCompleted && second.IsCompleted);
+        Assert.Equal([true, false], new[] { first.Result.Ok, second.Result.Ok }.OrderDescending());
+        Assert.Equal(PetRefusal.Capacity, (first.Result.Ok ? second : first).Result.Refusal);
+        Assert.Equal(1, _costs.Commits);
+        Assert.Single(_t.World.Bodies);
+    }
+
+    // a pet going down (its body is still being removed) is down once: a logout or an unload meanwhile does not ask the mods
+    // again and does not turn it into a ready pet
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void A_pet_going_down_as_its_owner_or_mod_leaves_is_down_once(bool logout, bool control)
+    {
+        var asked = 0;
+        _t.Roster.AskDowning = e => { asked++; return e; };
+        var pet = _t.Summoned(_t.A).Id;
+        var body = _t.BodyOf(pet);
+        if (control) body.ControlLost = "ControlLost: in the test";
+        else body.Health = 0;
+        body.Riders = 3;
+        _t.Step();
+        Assert.Equal(PetTransition.Downing, _t.Roster.Get(pet)!.Transition);
+        if (logout) _t.World.Leave(_t.A);
+        else
+        {
+            Undefine("mod-a:wolf");
+            _t.Roster.Unload(["mod-a:wolf"]);
+        }
+        _t.Step(6);
+        var names = _t.Names();
+        Assert.Equal(1, asked);
+        Assert.Equal(PetLife.Downed, _t.Roster.Get(pet)!.Life);
+        Assert.Equal((1, 1), (names.Count(n => n == "Downed"), names.Count(n => n == "TransitionChanged")));
+        Assert.Empty(_t.World.Bodies);
+    }
+
+    // the wait for a receipt (PetRoster.CostSettleSteps): one that is there by its last step is the answer, exact; one later is
+    // told by kiln.items' own event, under the id the answer holds. The request asked again never asks for a second debit
+    [Theory]
+    [InlineData(-1, CostState.Committed)]
+    [InlineData(0, CostState.Committed)]
+    [InlineData(1, CostState.Committed)]
+    [InlineData(-1, CostState.Refused)]
+    [InlineData(0, CostState.Refused)]
+    [InlineData(1, CostState.Refused)]
+    public void A_cost_that_settles_around_the_end_of_the_wait_is_told_as_it_is_and_never_asked_twice(int offset, CostState state)
+    {
+        var pet = Downed().Id;
+        _costs.HeldCommit = new TaskCompletionSource<CostReceipt>();
+        var id = Guid.NewGuid();
+        var t = Revive(pet, id);
+        ToTheDebit();   // the step of the debit itself is over
+        _t.Step(PetRoster.CostSettleSteps + offset - 1);
+        Assert.Equal(offset > 0, t.IsCompleted);
+        var late = Receipt(state) with { RequestId = _costs.Requests[0] };
+        _costs.HeldCommit.SetResult(late);
+        _t.Step(2);
+        var r = t.Result;
+        if (offset > 0)
+        {
+            Assert.Equal((false, PetRefusal.UncertainCommit), (r.Ok, r.Refusal));
+            var c = Assert.Single(r.Costs);
+            Assert.Equal((CostState.Uncertain, late.RequestId), (c.State, c.RequestId));
+        }
+        else if (state == CostState.Committed)
+        {
+            Assert.True(r.Ok, r.Reason);
+            Assert.Same(late, Assert.Single(r.Costs));
+        }
+        else
+        {
+            Assert.Equal((PetRefusal.CostUnavailable, 0), (r.Refusal, r.Costs.Count));
+        }
+        Assert.Equal(r.Ok ? 1 : 0, _t.World.Bodies.Count);
+        Assert.Same(t, Revive(pet, id));   // asked again: the first answer
+        Assert.Equal(1, _costs.Commits);
+        if (offset <= 0) return;
+        // asked again once the answer is let go: the same debit id, which kiln.items never takes twice
+        _t.World.Now += PetRoster.RetainSeconds + 1;
+        _t.Step();
+        var again = _t.Run(Revive(pet, id), 400);
+        Assert.Equal((2, 1), (_costs.Commits, _costs.Requests.Distinct().Count()));
+        Assert.Equal(state == CostState.Committed, again.Ok);
+    }
 }

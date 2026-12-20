@@ -79,9 +79,9 @@ internal sealed class PetFollower
     {
         if (_ticket is { } t)
         {
-            m.CancelPath(t);
             _ticket = null;
             _inFlight = Math.Max(0, _inFlight - 1);
+            m.CancelPath(t);
         }
     }
 
