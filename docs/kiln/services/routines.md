@@ -127,8 +127,10 @@ walk, and a player's or a mod's GoTo, Reset, `HoldAt` or `Follow` still suspends
 | `Routines.SettleJob(Villager, invocation, RoutineJobOutcome)` | ends the job task at work under that invocation (from its `Working` task event): `Done` completes it, `Failed`, `NoIngredients`, `NoOutputSpace` refuse it with that reason. One result per job; false when he is not at work under it |
 | `Routines.DefineStation(name, RoutineStation)` / `RemoveStation(name)` | the calling mod's station for its `job` windows: spots, the stock and room each job reserves, and the job's effect |
 
-**Arrival.** On the server tick, Kiln resolves one live villager for the roster id and reads the server’s
-`CurrentTransform` and `TeleportCount`. The worker must be within `radius` horizontally and `height` vertically.
+**Arrival.** On the server tick, Kiln resolves one live villager for the roster id and checks the server session,
+entity generation, current schedule window, `CurrentTransform` and `TeleportCount`. A missing read suspends
+travel and preserves the last counter for the next readable step. The worker must be within `radius` horizontally
+and `height` vertically.
 The game often stops 2 to 3 m short of its target (docs/re/creatures.md §18), so small radii can produce
 `ShortOfPlace`. Ending a walk or waiting longer cannot establish arrival.
 
@@ -138,9 +140,11 @@ including a ray budget refusal, defers the decision. This check cannot identify 
 entire path. Use a place on loaded terrain or building voxels. Travel also needs `routines.keep_home` so base
 adoption cannot silently move the worker’s home.
 
-Entity places and station inventories use `EntityRef`. A source that supplies a zero serial can establish existence
-only. Set the place or define the station again for a replacement entity. A station supplies its own point while a
-worker is seated or queued and releases it back to any explicit place when the worker leaves.
+Entity places and station inventories use `EntityRef` plus the session and generation returned by
+`WorldConcurrent.Open` on the server. This also covers entities with a zero spawn serial. Set the place or
+define the station again after a failed initial capture or for a replacement entity. A station supplies its own
+point while a worker is seated or queued and restores any explicit place when the worker leaves. Switching
+between those two owners of the point starts a fresh invocation even at identical coordinates.
 
 | Task reason | Means |
 |---|---|
@@ -168,8 +172,9 @@ cycles under one invocation until the job is settled. A station (`RoutineStation
 - **Stock and room.** A job reserves its `Needs` and `Room` against earlier claims. Kiln uses `Items.Read` to
   check them before the walk and again before the effect. An unreadable or depleted inventory gives
   `NoIngredients` or `NoOutputSpace`. Players can still move items. Use checked inventory operations in `Work`.
-- **Work time.** After the specified game minutes of `Working`, Kiln checks the invocation, actor, station,
-  surface, position and teleport counter again. An interruption before dispatch cancels the work. An effect in
+- **Work time.** Each counted step needs the current invocation, schedule window, actor, station, supported
+  surface, position and teleport counter. A clock change adds no work time. If the clock becomes unavailable,
+  Kiln releases seats and unstarted reservations. An interruption before dispatch cancels the work. An effect in
   flight retains its reservation until it finishes. `Work` runs under the defining mod and its outcome settles the
   invocation if it still exists. Exceptions and cancellation give `Failed`.
 - **Recovery.** Before calling `Work`, Kiln records the job id, worker, station and spot in the world’s routine book.
@@ -375,11 +380,15 @@ lives in `managed/tests/Kiln.Blocks.Tests/RoutineTravelTests.cs`. The driver’s
 Use `mods/tests/routines-travel-test` on a new disposable lab with the lab save and bot support. Its bot keeps
 the two spawned villagers active without forcing decisions. The mod checks server positions and teleport counters,
 a moving and missing target, a manual order and resume, a point in midair within tolerance, a point above the height limit,
-and a deliberate teleport onto the destination that must fail even on retry. It checks two workers’ overlapping jobs, then leaves one unfinished
-effect whose id is saved alongside a mod-owned mutation. A second server process must replay that same job
-exactly once without a second mutation.
+and a deliberate teleport onto the destination that must fail even on retry. It checks two workers at distinct
+spots simultaneously. The test mod needs `Items`, exact stack costs and world saves. It spawns a disposable
+chest, refunds a failed job’s debit, checks a repeat refund is refused and leaves a second job pending after
+one debit. The settlement must name the mod. A second server process must replay that job once, recover the
+first process’s exact ticket and step, and leave a fresh three-item stack and the saved mutation count unchanged.
+The measured walks, refund, owner, stack counts and receipt identity are checked in the two transcripts.
 
-The coordinator runs the same `lab_driver.py` after each approved `labstart`, with `--phase 1` or `--phase 2`,
+The coordinator runs the same `lab_driver.py` through `tools/run exec` with `--need lab-local` after each
+approved `labstart`, with `--phase 1` or `--phase 2`,
 `--lab-dir` set to that lab and `--out` set to the same fresh evidence directory. Before each start create the
 corresponding empty marker there, `boot1.request` or `boot2.request`. After the first checkpoint, cleanly stop only
 that server, copy its `kiln/state/exit-code.txt` to `stop1.txt` in the evidence directory and restart on the same

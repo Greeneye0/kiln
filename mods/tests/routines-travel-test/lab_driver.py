@@ -10,6 +10,7 @@ Only a successful phase 2 is a verdict. See docs/kiln/services/routines.md.
 """
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -20,8 +21,8 @@ CHECKS = {
     1: ("capabilities bot base actors assigned walk moved follow manual yield resume return unsupported-setup unsupported floor "
         "teleport-start teleport-outside teleport-landed teleport-refused teleport-retry walk-back "
         "left rejoined gone workers-assigned workers-complete simultaneous effects-once released "
-        "pending-assigned pending-started pending-saved").split(),
-    2: "capabilities restored replay replay-once cleanup".split(),
+        "pending-assigned pending-started rollback debit pending-saved").split(),
+    2: "capabilities restored replay receipt replay-once cleanup".split(),
 }
 GUID = r"([a-f0-9]{32})"
 TICKS_AT_EPOCH = 621355968000000000
@@ -43,6 +44,20 @@ def require(ok, why):
         raise ValueError(why)
 
 
+def walk(row, worker):
+    point = r"\(([^()]+)\)"
+    match = re.fullmatch(rf"PASS [\w-]+ npc={worker} task=([1-9]\d*) before={point} after={point} target={point} counters=(\d+),(\d+)", row)
+    require(match and match[5] == match[6] and int(match[5]) <= 255, "wrong walker or teleport counter")
+    before, after, target = [tuple(map(float, match[i].split(","))) for i in (2, 3, 4)]
+    require(all(len(p) == 3 and all(map(math.isfinite, p)) for p in (before, after, target)), "invalid walk positions")
+
+    def within(p):
+        return math.hypot(p[0] - target[0], p[2] - target[2]) <= 4 and abs(p[1] - target[1]) <= 2
+
+    require(not within(before) and within(after) and math.dist(after, target) < math.dist(before, target), "unproven arrival")
+    return match[1]
+
+
 def validate(rows, phase, requested, first=None):
     """One ordered, complete run of this scenario. No partial or skipped controls."""
     require(len(rows) == len(CHECKS[phase]) + 2, f"run {phase} missing, extra or repeated evidence")
@@ -60,17 +75,25 @@ def validate(rows, phase, requested, first=None):
     if phase == 1:
         actors = re.fullmatch(r"PASS actors first=([1-9]\d*) second=([1-9]\d*)", checks["actors"])
         require(actors and actors[1] == worker and actors[2] != worker, "worker identity mismatch")
-        walks = [re.match(r"PASS [\w-]+ npc=([1-9]\d*) task=([1-9]\d*) ", checks[k])
-                 for k in ("walk", "follow", "return", "walk-back")]
-        require(all(w and w[1] == worker for w in walks) and len({w[2] for w in walks}) == 4,
-                "wrong walker or reused task")
+        walks = {walk(checks[k], worker) for k in ("walk", "follow", "return", "walk-back")}
+        require(len(walks) == 4, "reused task")
+        effects = re.fullmatch(r"PASS workers-complete effects=(\d+)", checks["workers-complete"])
+        require(effects and int(effects[1]) >= 4, "insufficient completed worker effects")
+        refund = re.fullmatch(rf"PASS rollback job={GUID} owner={MOD} before=5 paid=4 refunded=5", checks["rollback"])
+        require(refund and int(refund[1], 16) and refund[1] != job, "missing or reused compensated job")
+        payment, counts = "debit", "before=5 after=4"
         tag = "pending-saved"
     else:
         require(first and first[:3] == (scenario, job, worker), "different scenario, job or worker")
         require(int(boot) > first[3], "same process or earlier boot")
+        payment, counts = "receipt", "before=3 after=3"
         tag = "restored"
     require(checks[tag] == f"PASS {tag} worker={worker} job={job}", "saved identity mismatch")
-    return scenario, job, worker, int(boot)
+    receipt = re.fullmatch(rf"PASS {payment} job={job} owner={MOD} ticket=([1-9]\d*) step=([1-9]\d*) {counts}", checks[payment])
+    require(receipt, "incorrect debit, receipt owner or slot count")
+    if phase == 2:
+        require(receipt.groups() == first[4:], "different receipt after restart")
+    return scenario, job, worker, int(boot), *receipt.groups()
 
 
 def requested(out, phase):

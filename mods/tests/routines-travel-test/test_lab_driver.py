@@ -15,9 +15,13 @@ JOB, SCENARIO = "a" * 32, "b" * 32
 def fixture(phase, start):
     tags = driver.CHECKS[phase]
     saved = f" worker=7 job={JOB}"
-    detail = {"actors": " first=7 second=9", "pending-saved": saved, "restored": saved}
+    payment = f" job={JOB} owner={driver.MOD} ticket=31 step=42"
+    detail = {"actors": " first=7 second=9", "pending-saved": saved, "restored": saved,
+              "workers-complete": " effects=4",
+              "rollback": f" job={'c' * 32} owner={driver.MOD} before=5 paid=4 refunded=5",
+              "debit": payment + " before=5 after=4", "receipt": payment + " before=3 after=3"}
     for task, tag in enumerate(("walk", "follow", "return", "walk-back"), 1):
-        detail[tag] = f" npc=7 task={task} position"
+        detail[tag] = f" npc=7 task={task} before=(0,1,2) after=(8,1,2) target=(9,1,2) counters=0,0"
     return [f"RUN{phase} BEGIN scenario={SCENARIO} boot={start} pid=8",
             *(f"PASS {tag}{detail.get(tag, '')}" for tag in tags),
             f"RUN{phase} DONE pass={len(tags)} fail=0 job={JOB} worker=7"]
@@ -61,6 +65,11 @@ class DriverTests(unittest.TestCase):
         bad = [[], rows[:-1], rows + rows, rows + ["FAIL late"], rows[1:]]
         for a, b in (("PASS floor", "PASS walk"), ("PASS unsupported", "PASS floor"), ("npc=7", "npc=8"), ("task=2", "task=1"),
                      ("second=9", "second=7"), ("fail=0", "fail=1"), ("pass=", "pass=9"),
+                     ("effects=4", "effects=3"), ("counters=0,0", "counters=0,1"), ("target=", "missing="),
+                     ("(0,1,2)", "(8,1,2)"), ("(8,1,2)", "(8,3.01,2)"), ("(8,1,2)", "(4.99,1,2)"),
+                     ("(8,1,2)", "(nan,1,2)"), ("counters=0,0", "counters=256,256"),
+                     ("c" * 32, JOB), ("refunded=5", "refunded=6"), ("after=4", "after=5"),
+                     (f"owner={driver.MOD}", "owner=kiln"), ("ticket=31", "ticket=0"),
                      ("PASS teleport-landed", "FAIL teleport-landed"), ("boot=5", "boot=1")):
             bad.append([r.replace(a, b) for r in rows])
         for sample in bad:
@@ -70,6 +79,8 @@ class DriverTests(unittest.TestCase):
     def test_same_process_or_different_save(self):
         first = driver.validate(fixture(1, 5), 1, 1)
         for a, b in (("boot=8", "boot=5"), ("worker=7", "worker=10"), (SCENARIO, JOB),
+                     ("after=3", "after=2"), ("ticket=31", "ticket=32"), ("step=42", "step=43"),
+                     (f"owner={driver.MOD}", "owner=kiln"), ("PASS receipt", "PASS debit"),
                      (JOB, SCENARIO), ("PASS replay-once", "PASS replay")):
             with self.assertRaises(ValueError):
                 driver.validate([r.replace(a, b) for r in fixture(2, 8)], 2, 1, first)

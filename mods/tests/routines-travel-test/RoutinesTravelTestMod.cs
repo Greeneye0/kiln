@@ -16,6 +16,8 @@ public sealed class TravelTestRun
     public int Mutations { get; set; }
     public Guid PendingJob { get; set; }
     public uint Worker { get; set; }
+    public ulong Ticket { get; set; }
+    public ulong PaidStep { get; set; }
 }
 
 public sealed class RoutinesTravelTestMod : Mod
@@ -30,7 +32,9 @@ public sealed class RoutinesTravelTestMod : Mod
     private readonly List<RoutineJob> _jobs = [];
     private readonly List<RoutineJob> _replays = [];
     private readonly Dictionary<uint, Villager> _actors = [];
-    private readonly Dictionary<uint, EntityRef> _lives = [];
+    private readonly Dictionary<uint, ConcurrentEntity> _lives = [];
+    private readonly List<ItemCostSettledEvent> _costs = [];
+    private WorldPosition[] _bench = [];
     private readonly Dictionary<RoutineTaskChangedEvent, (WorldPosition Feet, WorldPosition Bot, byte Count)> _arrivals = [];
     private readonly Dictionary<(uint Npc, ulong Invocation), int> _effects = [];
     private readonly Dictionary<uint, ulong> _working = [];
@@ -54,13 +58,19 @@ public sealed class RoutinesTravelTestMod : Mod
 
     private WorldPosition Feet(Villager v)
     {
-        if (!_lives.TryGetValue(v.NpcId, out var life) || life.IsNone || EntityRef.Of(v.Entity) != life ||
+        if (!_lives.TryGetValue(v.NpcId, out var life) || life.Id != v.Entity || WorldConcurrent.Validate(life) != ReadStatus.Ok ||
             Villagers.Of(v.Entity)?.NpcId != v.NpcId || World.Position(v.Entity) is not { } p)
             throw new InvalidOperationException($"lost worker {v.NpcId}/{v.Entity}");
         return p;
     }
 
     private WorldPosition Target() => World.Position(Bot()) ?? throw new InvalidOperationException("lost bot position");
+
+    private static ConcurrentEntity Open(EntityId id) => WorldConcurrent.Open(id) is { IsOk: true } found
+        ? found.Value : throw new InvalidOperationException($"missing server generation for {id}");
+
+    [Subscribe]
+    private void OnCost(ItemCostSettledEvent e) => _costs.Add(e);
 
     [Subscribe]
     private void OnTask(RoutineTaskChangedEvent e)
@@ -75,7 +85,8 @@ public sealed class RoutinesTravelTestMod : Mod
             else if (e.From == RoutineTaskState.Working) _working.Remove(e.NpcId);
             if (_working.Count == 2 && _working.All(x =>
                 Routines.Inspect(_actors[x.Key]) is { TaskState: RoutineTaskState.Working, Key: Me + ":work" } current &&
-                current.Invocation == x.Value)) _together = true;
+                current.Invocation == x.Value) && _bench.Length == 2 &&
+                _bench.All(spot => _actors.Values.Count(actor => Within(Feet(actor), spot)) == 1)) _together = true;
         }
         Info($"task event {e}");
     }
@@ -191,7 +202,8 @@ public sealed class RoutinesTravelTestMod : Mod
         if (_run.Run == 1) _run.Scenario = Guid.NewGuid();
         using var process = Process.GetCurrentProcess();
         Log.Info($"{Me}: RUN{_run.Run} BEGIN scenario={_run.Scenario:N} boot={process.StartTime.ToUniversalTime().Ticks} pid={process.Id}");
-        Check(_run.Run is 1 or 2 && Capabilities.Is("routines.anchors") && Capabilities.Is("routines.jobs"), "capabilities");
+        Check(_run.Run is 1 or 2 && Capabilities.Is("routines.anchors") && Capabilities.Is("routines.jobs") &&
+            await Until(() => Items.Available && ItemCosts.StacksAvailable, 60), "capabilities");
         if (_run.Run == 2)
         {
             await Replayed();
@@ -229,7 +241,7 @@ public sealed class RoutinesTravelTestMod : Mod
         await Steps(60);
         var actor = Villagers.Of(e) ?? throw new InvalidOperationException($"no villager for {template} ({e})");
         _actors.Add(actor.NpcId, actor);
-        _lives.Add(actor.NpcId, EntityRef.Of(e));
+        _lives.Add(actor.NpcId, Open(e));
         Info($"{template} {e} npc={actor.NpcId} at {Feet(actor)}");
         return actor;
     }
@@ -245,6 +257,8 @@ public sealed class RoutinesTravelTestMod : Mod
     private static bool Within(WorldPosition a, WorldPosition b) =>
         (a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z) <= Radius * Radius && Math.Abs(a.Y - b.Y) <= Height;
 
+    private static string Point(WorldPosition p) => FormattableString.Invariant($"({p.X:R},{p.Y:R},{p.Z:R})");
+
     private (int Mark, WorldPosition Feet, byte Count) Before(Villager v) => (_tasks.Count, Feet(v), Counter(v));
 
     private async Task Arrival(Villager v, (int Mark, WorldPosition Feet, byte Count) start, EntityId bot, string name)
@@ -257,7 +271,7 @@ public sealed class RoutinesTravelTestMod : Mod
         Check(bot == Bot() && events.LastOrDefault()?.To == RoutineTaskState.Started &&
             !Within(start.Feet, at.Bot) && Within(at.Feet, at.Bot) && at.Count == start.Count &&
             at.Feet.DistanceTo(at.Bot) < start.Feet.DistanceTo(at.Bot), name,
-            $"npc={v.NpcId} task={done!.Invocation} before={start.Feet} after={at.Feet} target={at.Bot} counter={at.Count}");
+            $"npc={v.NpcId} task={done!.Invocation} before={Point(start.Feet)} after={Point(at.Feet)} target={Point(at.Bot)} counters={start.Count},{at.Count}");
     }
 
     private async Task Arrives(Villager a, EntityId bot)
@@ -342,11 +356,11 @@ public sealed class RoutinesTravelTestMod : Mod
     private async Task TargetGone(Villager a)
     {
         var mark = _tasks.Count;
-        var old = EntityRef.Of(Bot());
+        var old = Open(Bot());
         LabBots.Leave(_bot);
         Check(await Until(() => LabBots.Info(_bot) is null or { Ended: true }, 90), "left");
         Check(await JoinBot() && await MoveBot(Base with { X = Base.X + 14, Y = Base.Y + 2 }) &&
-            EntityRef.Of(Bot()) != old, "rejoined");
+            Open(Bot()) != old && await Until(() => WorldConcurrent.Validate(old) is ReadStatus.Stale or ReadStatus.Absent, 90), "rejoined");
         Check(await Until(() => Go(a, mark).Any(e => e.Reason == "TargetGone"), 90) &&
             Go(a, mark).All(e => e.To != RoutineTaskState.Completed), "gone");
     }
@@ -355,6 +369,7 @@ public sealed class RoutinesTravelTestMod : Mod
     {
         var p = Target();
         WorldPosition[] spots = [Ground(p with { X = p.X + 5 }), Ground(p with { X = p.X - 5 })];
+        _bench = spots;
         var mark = _tasks.Count;
         var counters = _actors.ToDictionary(x => x.Key, x => Counter(x.Value));
         Routines.DefineStation("bench", new RoutineStation
@@ -362,6 +377,7 @@ public sealed class RoutinesTravelTestMod : Mod
             Spots = spots,
             Work = job =>
             {
+                RequireOwner();
                 _jobs.Add(job);
                 var actor = _actors[job.NpcId];
                 if (job.Replay || job.Station != "bench" || job.Id == Guid.Empty || job.Invocation == 0 ||
@@ -394,6 +410,43 @@ public sealed class RoutinesTravelTestMod : Mod
             _jobs.Count == completed.Count, "released");
     }
 
+    private void RequireOwner()
+    {
+        if (!ReferenceEquals(WorldData.Get<TravelTestRun>(Me), _run))
+            throw new InvalidOperationException("station callback did not enter the owning mod's world data");
+    }
+
+    // Only the chest spawned for this probe may be touched, even on an existing lab save.
+    private async Task<ItemSelection> Supply(int count)
+    {
+        var chest = await Spawn.Entity("LootChest_Random_Cairn_Sarcophagus_Wood", Base with { Z = Base.Z + count + 4 });
+        if (!await Until(() => Items.Read(chest) is { Initialized: true } c && c.FreeSlots() >= 2, 60))
+            throw new InvalidOperationException($"test chest {chest} did not initialize");
+        var logs = Items.Lookup("Material_T1_Wood_Logs")!.Id;
+        var before = Items.Read(chest)!;
+        var occupied = before.Slots.Where(s => !s.IsEmpty).Select(s => s.Slot).ToHashSet();
+        var given = await Items.Give(chest, logs, count, options: GiveOptions.NoMerge);
+        var after = Items.Read(chest)!;
+        if (given.Status != ItemsStatus.Done || after.Count(logs) != before.Count(logs) + count)
+            throw new InvalidOperationException($"could not seed {count} logs in {chest}");
+        var slot = after.Slots.Single(s => !occupied.Contains(s.Slot) && s.Item == logs && s.Count == count);
+        return ItemSelection.Of(EntityRef.Of(chest), slot);
+    }
+
+    private static int Remaining(ItemSelection pick) => Items.Read(pick.InventoryOwner)?.Slots
+        .SingleOrDefault(s => s.Slot == pick.Slot && s.Item == pick.ExpectedItem && !s.IsEmpty)?.Count ?? -1;
+
+    private static bool Paid(CostReceipt r, Guid id, ItemId item) =>
+        r is { Committed: true, Uncertain: false, Taken: 1, Requested: 1, Disposition: CostDisposition.Exact,
+            Kind: CostKind.StackTake, Selection.ExpectedCount: 5, NativeTicket: > 0, Step: > 0 } && r.RequestId == id && r.Item == item;
+
+    private string Origin(CostReceipt receipt)
+    {
+        var settled = _costs.Single(e => e.Receipt.RequestId == receipt.RequestId);
+        if (settled.Origin != Me || settled.Receipt != receipt) throw new InvalidOperationException($"wrong settlement {settled}");
+        return settled.Origin;
+    }
+
     // A mod-owned mutation and its idempotency key live together in the world's save.
     private void Apply(Guid id)
     {
@@ -406,30 +459,71 @@ public sealed class RoutinesTravelTestMod : Mod
     {
         var p = Target();
         var spot = Ground(p with { X = p.X + 3 });
+        var stock = await Supply(5);
         var never = new TaskCompletionSource<RoutineJobOutcome>();
         var began = new List<RoutineJob>();
         var mark = _tasks.Count;
+        var counter = Counter(a);
+        Exception? error = null;
+        CostReceipt? paid = null, refund = null;
         Routines.DefineStation("kiln", new RoutineStation
         {
             Spots = [spot],
-            Work = job =>
+            Needs = [new RoutineStock(stock.InventoryOwner, stock.ExpectedItem, 1)],
+            Room = [new RoutineRoom(stock.InventoryOwner, 1)],
+            Work = async job =>
             {
-                began.Add(job);
-                if (job.Replay || job.Spot != 0 || job.NpcId != a.NpcId || !Within(Feet(a), spot)) return never.Task;
-                _run!.PendingJob = job.Id;
-                _run.Worker = job.NpcId;
-                Apply(job.Id);
-                return never.Task;
+                try
+                {
+                    RequireOwner();
+                    began.Add(job);
+                    if (began.Count > 2 || job.Replay || job.Spot != 0 || job.NpcId != a.NpcId || job.Invocation == 0 ||
+                        !Within(Feet(a), spot) || Counter(a) != counter || Remaining(stock) != 5)
+                        throw new InvalidOperationException($"invalid station attempt {job}");
+                    var take = await ItemCosts.Take(stock, 1, job.Id);
+                    RequireOwner();
+                    if (!Paid(take, job.Id, stock.ExpectedItem) || Remaining(stock) != 4)
+                        throw new InvalidOperationException($"invalid station debit {take}");
+                    if (began.Count == 1)
+                    {
+                        // The test mod compensates a rejected job. Kiln must report failure and start a new invocation.
+                        refund = await ItemCosts.Refund(take, Guid.NewGuid());
+                        RequireOwner();
+                        var again = await ItemCosts.Refund(take, Guid.NewGuid());
+                        if (!refund.Committed || refund.Taken != 1 || refund.RefundOf != job.Id ||
+                            again.Committed || again.Refusal != CostRefusal.AlreadyRefunded || Remaining(stock) != 5)
+                            throw new InvalidOperationException($"invalid compensation {refund} / {again}");
+                        Origin(take);
+                        Origin(refund);
+                        return RoutineJobOutcome.Failed;
+                    }
+                    _run!.PendingJob = job.Id;
+                    _run.Worker = job.NpcId;
+                    _run.Ticket = take.NativeTicket;
+                    _run.PaidStep = take.Step;
+                    Apply(job.Id);
+                    paid = take;
+                }
+                catch (Exception e) { error = e; }
+                return await never.Task;
             },
         });
         var r = await Routines.Assign(a, _slow);
         Check(r.Ok, "pending-assigned");
-        Check(await Until(() => began.Count > 0, 240) && _run!.PendingJob != Guid.Empty &&
-            _tasks.Skip(mark).Any(e => e.NpcId == a.NpcId && e.Key == Me + ":slow" && e.Revision == r.Revision &&
-                e.Invocation == began[0].Invocation && e.To == RoutineTaskState.Working), "pending-started");
+        await Until(() => paid != null || error != null, 300);
+        if (error != null) throw new InvalidOperationException("station callback failed", error);
+        var events = _tasks.Skip(mark).Where(e => e.NpcId == a.NpcId && e.Key == Me + ":slow" && e.Revision == r.Revision).ToList();
+        Check(paid != null && began.Count == 2 && began[0].Id != began[1].Id && began[0].Invocation != began[1].Invocation &&
+            began.All(j => events.Count(e => e.Invocation == j.Invocation && e.To == RoutineTaskState.Working) == 1), "pending-started");
+        Check(refund != null && events.Count(e => e.Invocation == began[0].Invocation &&
+            e.To == RoutineTaskState.Refused && e.Reason == "JobFailed") == 1 && events.All(e => e.To != RoutineTaskState.Completed),
+            "rollback", $"job={began[0].Id:N} owner={Origin(refund!)} before=5 paid=4 refunded=5");
+        var debit = paid!;
+        Check(debit.RequestId == _run!.PendingJob && Remaining(stock) == 4, "debit",
+            $"job={debit.RequestId:N} owner={Origin(debit)} ticket={debit.NativeTicket} step={debit.Step} before=5 after={Remaining(stock)}");
         // Leave only the in-flight effect. A new schedule must never supply a substitute on boot two.
-        Check((await Routines.Remove(a)).Ok && began.Count == 1 && _run!.Mutations == 1 &&
-            !_tasks.Skip(mark).Any(e => e.Invocation == began[0].Invocation && e.To == RoutineTaskState.Completed),
+        Check((await Routines.Remove(a)).Ok && began.Count == 2 && _run.Mutations == 1 &&
+            !_tasks.Skip(mark).Any(e => e.Invocation == began[1].Invocation && e.To == RoutineTaskState.Completed),
             "pending-saved", $"worker={_run!.Worker} job={_run.PendingJob:N}");
     }
 
@@ -438,22 +532,37 @@ public sealed class RoutinesTravelTestMod : Mod
         var saved = _run!.PendingJob;
         Check(saved != Guid.Empty && _run.Worker != 0 && _run.Applied == saved && _run.Mutations == 1,
             "restored", $"worker={_run.Worker} job={saved:N}");
+        var stock = await Supply(3);
+        Task<CostReceipt>? recovered = null;
+        var returned = false;
         RoutineStation Station() => new()
         {
             Spots = [Base],
-            Work = job =>
+            Work = async job =>
             {
+                RequireOwner();
                 (job.Replay ? _replays : _jobs).Add(job);
+                if (!job.Replay || job.Id != saved || job.NpcId != _run.Worker || job.Invocation != 0)
+                    return RoutineJobOutcome.Failed;
+                recovered = ItemCosts.Take(stock, 1, job.Id);
+                var original = await recovered;
+                RequireOwner();
+                if (!Paid(original, saved, stock.ExpectedItem)) return RoutineJobOutcome.Failed;
                 Apply(job.Id);
-                return Task.FromResult(RoutineJobOutcome.Done);
+                returned = true;
+                return RoutineJobOutcome.Done;
             },
         };
         Routines.DefineStation("kiln", Station());
-        Check(await Until(() => _replays.Count > 0, 60) && _replays.Single() is { Replay: true, Invocation: 0, Spot: 0, Station: "kiln" } j &&
+        Check(await Until(() => recovered is { IsCompleted: true }, 60) && _replays.Single() is { Replay: true, Invocation: 0, Spot: 0, Station: "kiln" } j &&
             j.Id == saved && j.NpcId == _run.Worker, "replay");
+        var receipt = await recovered!;
         await Steps(60);
         Routines.DefineStation("kiln", Station());
         await Steps(60);
+        Check(returned && Paid(receipt, saved, stock.ExpectedItem) && receipt.NativeTicket == _run.Ticket && receipt.Step == _run.PaidStep &&
+            Remaining(stock) == 3 && _costs.All(e => e.Receipt.RequestId != saved), "receipt",
+            $"job={receipt.RequestId:N} owner={Me} ticket={receipt.NativeTicket} step={receipt.Step} before=3 after={Remaining(stock)}");
         Check(_replays.Count == 1 && _jobs.Count == 0 && _run.Mutations == 1 && _run.Applied == saved, "replay-once");
         Check(Routines.RemoveStation("kiln"), "cleanup");
     }
