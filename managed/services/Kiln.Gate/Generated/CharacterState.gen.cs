@@ -124,7 +124,7 @@ public static class CharacterState
         if (force != null) a.Set("force", force.Value);
         return global::Kiln.GateActions.Of(Name, key, "lock", a);
     }
-    /// <summary>Grants a knowledge entry through the game's knowledge path. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Grants a knowledge entry through the game's knowledge path. The receipt's status is one of three words. done: the entry changed. unchanged: the character had it so already. unconfirmed: the game took the grant, but the entry did not read as set when Kiln looked. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction GrantKnowledge(global::Kiln.GateKey key, long id, long? value = null)
     {
         var a = new global::Kiln.GateArgs();
@@ -132,7 +132,7 @@ public static class CharacterState
         if (value != null) a.Set("value", value.Value);
         return global::Kiln.GateActions.Of(Name, key, "grantKnowledge", a);
     }
-    /// <summary>Takes a knowledge entry back. The game finishes it in a later step (its result is pending first).</summary>
+    /// <summary>Takes a knowledge entry back. The receipt's status is one of two words. done: the entry is gone. unchanged: the character did not have it. The game finishes it in a later step (its result is pending first).</summary>
     public static global::Kiln.GateAction RevokeKnowledge(global::Kiln.GateKey key, long id)
     {
         var a = new global::Kiln.GateArgs();

@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "playerState",
   "typeName": "CharacterState",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "stability": "experimental",
   "experimentalId": "KILNX032",
   "doc": "One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity is this registry's, whatever entity the character plays). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.",
@@ -64,7 +64,7 @@
       "type": "list",
       "of": {
         "type": "int",
-        "min": 0,
+        "min": 1,
         "max": 4294967295
       },
       "ops": "list",
@@ -79,7 +79,7 @@
       "type": "list",
       "of": {
         "type": "int",
-        "min": 0,
+        "min": 1,
         "max": 4294967295
       },
       "ops": "list",
@@ -560,7 +560,7 @@
       "reason": "no lab proof of this action on this game build yet"
     },
     "grantKnowledge": {
-      "doc": "Grants a knowledge entry through the game's knowledge path.",
+      "doc": "Grants a knowledge entry through the game's knowledge path. The receipt's status is one of three words. done: the entry changed. unchanged: the character had it so already. unconfirmed: the game took the grant, but the entry did not read as set when Kiln looked.",
       "arguments": {
         "id": {
           "type": "int",
@@ -585,7 +585,7 @@
       "reason": "no lab proof of this action on this game build yet"
     },
     "revokeKnowledge": {
-      "doc": "Takes a knowledge entry back.",
+      "doc": "Takes a knowledge entry back. The receipt's status is one of two words. done: the entry is gone. unchanged: the character did not have it.",
       "arguments": {
         "id": {
           "type": "int",

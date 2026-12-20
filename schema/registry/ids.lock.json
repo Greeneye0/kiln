@@ -5948,7 +5948,7 @@
     },
     "playerState": {
       "id": 28,
-      "version": "0.1.2",
+      "version": "0.2.0",
       "since": "0.1.0",
       "history": [
         {
@@ -5959,6 +5959,10 @@
         },
         {
           "version": "0.1.2"
+        },
+        {
+          "version": "0.2.0",
+          "breaking": true
         }
       ],
       "fields": {
@@ -6019,8 +6023,9 @@
           "applies": "now",
           "ops": "list",
           "readOnly": false,
+          "joinedClient": "now",
           "element": "int",
-          "min": 0,
+          "min": 1,
           "max": 4294967295
         },
         "knowledge": {
@@ -6030,8 +6035,9 @@
           "applies": "now",
           "ops": "list",
           "readOnly": false,
+          "joinedClient": "now",
           "element": "int",
-          "min": 0,
+          "min": 1,
           "max": 4294967295
         },
         "rules.flyAnywhere": {

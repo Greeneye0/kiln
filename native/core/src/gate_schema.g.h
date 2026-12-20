@@ -487,7 +487,7 @@ inline constexpr KilnGateFieldDesc kItemStateFields[] = {
 };
 inline constexpr uint32_t kItemStateFieldCount = sizeof(kItemStateFields) / sizeof(kItemStateFields[0]);
 
-// playerState 0.1.2: key character, side server
+// playerState 0.2.0: key character, side server
 inline constexpr const char kCharacterStateRegistry[] = "playerState";
 inline constexpr uint32_t kCharacterStateKey = KILN_GATE_KEY_CHARACTER;
 inline constexpr uint32_t kCharacterStateSide = KILN_SIDE_SERVER;
@@ -668,9 +668,9 @@ inline constexpr KilnGateActionDesc kCharacterStateActions[] = {
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
     {sizeof(KilnGateActionDesc), 39, {"lock", 4}, {"Locks a skill node (or one level of it).", 40}, {"{\"nodes\":\"int\",\"skillPoints\":\"int\"}", 35}, kCharacterStateLockArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 40, {"grantKnowledge", 14}, {"Grants a knowledge entry through the game's knowledge path.", 59}, {"{\"status\":\"string\"}", 19}, kCharacterStateGrantKnowledgeArgs, 2u,
+    {sizeof(KilnGateActionDesc), 40, {"grantKnowledge", 14}, {"Grants a knowledge entry through the game's knowledge path. The receipt's status is one of three words. done: the entry changed. unchanged: the character had it so already. unconfirmed: the game took the grant, but the entry did not read as set when Kiln looked.", 262}, {"{\"status\":\"string\"}", 19}, kCharacterStateGrantKnowledgeArgs, 2u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
-    {sizeof(KilnGateActionDesc), 41, {"revokeKnowledge", 15}, {"Takes a knowledge entry back.", 29}, {"{\"status\":\"string\"}", 19}, kCharacterStateRevokeKnowledgeArgs, 1u,
+    {sizeof(KilnGateActionDesc), 41, {"revokeKnowledge", 15}, {"Takes a knowledge entry back. The receipt's status is one of two words. done: the entry is gone. unchanged: the character did not have it.", 138}, {"{\"status\":\"string\"}", 19}, kCharacterStateRevokeKnowledgeArgs, 1u,
      KILN_GATE_ACTION_F_PENDING | KILN_GATE_ACTION_F_RECEIPT},
 };
 inline constexpr uint32_t kCharacterStateActionCount = sizeof(kCharacterStateActions) / sizeof(kCharacterStateActions[0]);
