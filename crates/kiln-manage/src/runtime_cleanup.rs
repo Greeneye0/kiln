@@ -675,6 +675,53 @@ mod tests {
         assert!(!lab.file(&f).exists());
     }
 
+    /// Every file below `dir` with its bytes.
+    fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
+            if e.file_type().unwrap().is_dir() { out.extend(tree(&e.path())) } else { out.push((e.path(), std::fs::read(e.path()).unwrap())) }
+        }
+        out.sort();
+        out
+    }
+
+    /// An install that stopped halfway (the launcher closed, or its undo could not put every file back) leaves its mark,
+    /// `kiln/.install.changing`, and the receipt as it was: Repair installs that receipt's version again, so that one
+    /// stays. A removal never writes a game or server folder: the mark, the receipt and the half of the other version
+    /// are as they were, and the refusal of a start with Kiln goes on until an install goes through.
+    #[test]
+    fn a_half_installed_folder_keeps_the_runtime_its_repair_needs_and_its_mark() {
+        let lab = Lab::new("half");
+        let v: Vec<String> = (1..=5).map(|n| lab.add(n)).collect();
+        let half = |name: &str, had: &str| {
+            let dir = lab.folder(name, Some(had));
+            let receipt = crate::util::sha256(&dir.join("kiln/.install.json")).unwrap();
+            std::fs::write(dir.join("kiln/.install.changing"), serde_json::json!({ "receipt": receipt }).to_string()).unwrap();
+            // a file of the version the install was putting in (3)
+            std::fs::create_dir_all(dir.join("kiln/core")).unwrap();
+            std::fs::write(dir.join("kiln/core/kiln-core.dll"), b"half of 0.2.0-dev.90.3").unwrap();
+            dir
+        };
+        let game = half("Enshrouded", &v[1]);
+        lab.game("g-1", &game, Some(&v[1]));
+        let servers = [server("My server", half("EnshroudedServer", &v[0]))];
+        let before = [tree(&game), tree(&servers[0].dir)];
+        let keep = || Keep { paired: Some(v[4].clone()), installing: Vec::new(), users: users(&lab.dirs, &servers) };
+        let list = plan(&lab.dirs, &keep());
+        // the version the stopped install was putting in is an old runtime like any other: no Repair asks for it
+        assert_eq!(say(&list), said(&[("5", "launcher"), ("4", "-"), ("3", "x"), ("2", "used by Enshrouded"), ("1", "used by My server")]));
+        let all: Vec<&str> = list.iter().map(|o| o.file.as_str()).collect();
+        let out = remove(&lab.dirs, &picks(&list, &all), &keep).unwrap();
+        assert_eq!(out.removed.iter().map(|g| g.file.as_str()).collect::<Vec<_>>(), [bundle::file_name(&v[3]), bundle::file_name(&v[2])]);
+        assert!(lab.file(&bundle::file_name(&v[1])).is_file() && lab.file(&bundle::file_name(&v[0])).is_file());
+        assert_eq!([tree(&game), tree(&servers[0].dir)], before);
+        // its receipt cannot be read now (damaged while it was changed): nothing of that side is offered, and the version
+        // the launcher's copy of the receipt names is still said
+        std::fs::write(game.join("kiln/.install.json"), "{").unwrap();
+        lab.add(3);
+        assert_eq!(say(&plan(&lab.dirs, &keep())), said(&[("5", "launcher"), ("3", "unknown: Enshrouded"), ("2", "used by Enshrouded"), ("1", "used by My server")]));
+    }
+
     #[test]
     fn who_cannot_be_read_is_named_and_nothing_that_could_be_theirs_is_offered() {
         let lab = Lab::new("unread");
