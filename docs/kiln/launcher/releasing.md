@@ -594,11 +594,15 @@ sources that passed preflight.
    package identity, unique paths and the complete set of reference assemblies from the last full release's
    projects, including Kiln.Testing, Kiln.Game and the services. The metadata reader runs offline with the .NET 10
    SDK and its installed .NET reference pack. It checks each assembly name and version and reads the actual
-   `Kiln.Mods.ApiVersion`, `Kiln.Build` and `Kiln.BuildCreated` from Kiln.Api. An older build stamp is accepted
-   only for an ancestor with unchanged SDK inputs under the resume rules. In a release folder,
-   `SHA256SUMS` must list the package exactly once and match the copied bytes. This applies on both sides
-   of a package symlink. When present, `README.txt` must match its checksum and identify the release
-   and commit, and `updates/github/latest.json` must name the same release. A beta can carry the same
+   `Kiln.Mods.ApiVersion`, `Kiln.Build` and `Kiln.BuildCreated` from Kiln.Api. For an SDK reused on
+   `--resume`, the original build commit must be available and all SDK inputs must agree under the resume
+   rules. If that commit is outside the release's ancestry, keep the release folder with its checksums and
+   the original `README.txt` naming the reused `sdk` stage and commit. In a release folder,
+   `SHA256SUMS` must list the package exactly once and match the copied bytes. This also covers the
+   `sdk/feed/flatcontainer/` copy, the flat assets staged by `github-draft.sh` with their own checksums,
+   and both sides of a package symlink. When present, `README.txt` must match its checksum and identify
+   the release and commit. The GitHub manifest (`updates/github/latest.json` or the staged `latest.json`)
+   must name the same release when present. A beta can carry the same
    NuGet version as the final build. The guard rejects beta folders and test builds identified by those files.
    A standalone package or extracted directory has no independent release checksum or channel evidence.
    Supply a trusted copy from the last full release.

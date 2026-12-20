@@ -169,6 +169,20 @@ def release_folder(root, version, entries):
     return pkg
 
 
+def feed_copy(package):
+    """Use the release's feed writer for the second copy of the same package."""
+    feed = package.parent / "feed"
+    code, out = quiet(rg.feed.main, "build", "--out", str(feed), "--base-url", "https://example.invalid/",
+                      str(package))
+    if code:
+        raise AssertionError(out)
+    copy, = feed.rglob("*.nupkg")
+    root = package.parent.parent
+    with (root / "SHA256SUMS").open("a") as sums:
+        sums.write(f"{rg.sha256_file(copy)}  {copy.relative_to(root)}\n")
+    return copy
+
+
 class Repo:
     def __init__(self, root):
         self.root = root
@@ -426,6 +440,28 @@ class SdkBaseline(Base):
         self.assertEqual(copy.read_bytes(), pkg.read_bytes())
         self.assertTrue(any("5 assemblies, mod API 0.2.69" in n for n in notes), notes)
 
+    def test_release_feed_and_github_copies_keep_their_own_checksums(self):
+        pkg = release_folder(self.tmp / f"kiln-{self.VERSION}", self.VERSION, self.entries())
+        feed = feed_copy(pkg)
+        # github-draft.sh stages flat names and its own SHA256SUMS and latest.json.
+        stage = self.tmp / f"kiln-{self.VERSION}.github"
+        stage.mkdir()
+        asset = stage / pkg.name
+        shutil.copyfile(pkg, asset)
+        latest = stage / "latest.json"
+        latest.write_text(json.dumps({"version": self.VERSION}))
+        (stage / "SHA256SUMS").write_text(f"{rg.sha256_file(asset)}  {asset.name}\n")
+        for path in (feed, asset):
+            with self.subTest(path=path):
+                _, verified, _ = self.check(path)
+                self.assertTrue(verified)
+            with self.subTest(replaced=path):
+                write_nupkg(path, self.entries(), zipfile.ZIP_STORED)
+                self.refused(path, "SHA256SUMS lists")
+        shutil.copyfile(pkg, asset)
+        latest.write_text(json.dumps({"version": self.VERSION + "+beta.2"}))
+        self.refused(asset, "latest.json")
+
     def test_a_bare_package_and_an_unzipped_one_pass(self):
         bare = write_nupkg(self.tmp / "baseline" / f"Kiln.Api.{self.VERSION}.nupkg", self.entries())
         copy, verified, notes = self.check(bare)
@@ -645,6 +681,37 @@ class SdkBaseline(Base):
         self.r.git("checkout", "-q", self.sha)
         self.sha = self.r.commit({"docs/guide.md": "new docs"})
         self.check(write_nupkg(self.tmp / "resume.nupkg", self.entries(revision=self.r.git("rev-parse", "HEAD^"))))
+
+    def test_resumed_sdk_from_another_branch_needs_the_recorded_stage_and_unchanged_inputs(self):
+        # A docs fix can be replaced by another one before release. The plan compares the two trees.
+        self.r.git("checkout", "-q", self.sha)
+        built = self.r.commit({"docs/guide.md": "first fix"})
+        self.r.git("checkout", "-q", self.sha)
+        self.sha = self.r.commit({"docs/guide.md": "final fix"})
+        key = {"version": self.VERSION}
+        resume.write_stamp(self.work, "sdk", built, key, [])
+        self.assertIsNone(resume.why_stale(self.work, self.r.root, "sdk", self.sha, key))
+        root = self.tmp / f"kiln-{self.VERSION}"
+        pkg = release_folder(root, self.VERSION, self.entries(revision=built))
+        readme = root / "README.txt"
+
+        def record(stages, revision=built):
+            readme.write_text(f"Kiln {self.VERSION}\nBuilt 2026-01-01 from commit {self.sha[:7]}; "
+                              f"its stages {stages} as built at {revision[:7]}, since none of their inputs changed "
+                              "(dev channel).\n")
+            (root / "SHA256SUMS").write_text(f"{rg.sha256_file(pkg)}  sdk/{pkg.name}\n"
+                                            f"{rg.sha256_file(readme)}  README.txt\n")
+
+        self.refused(pkg, "Kiln.Build")
+        record("runtime")
+        self.refused(pkg, "Kiln.Build")
+        record("sdk", self.sha)
+        self.refused(pkg, "Kiln.Build")
+        record("runtime, sdk, samples")
+        self.check(pkg)
+        self.sha = self.r.commit({"managed/Kiln.Api/Extra.cs": "// changed input"})
+        record("runtime, sdk, samples")
+        self.refused(pkg, "Kiln.Build")
 
     def test_cannot_recycle_the_copy_as_the_next_baseline(self):
         pkg = write_nupkg(self.tmp / "valid.nupkg", self.entries())
@@ -1044,9 +1111,11 @@ class ReleaseSh(Base):
         self.push()
         # No retained proof of the quick fix. The beta has a package, but the final release has none.
         beta = release_folder(self.tmp / "kiln-1.0.0-beta.2", "1.0.0", package_entries("1.0.0", "1.0.0", revision=cut))
-        code, out = self.release("1.0.1", "--resume", baseline=beta)
-        self.assertEqual(code, 1, out)
-        self.assertIn("beta folder", out)
+        for package in (beta, feed_copy(beta)):
+            with self.subTest(package=package):
+                code, out = self.release("1.0.1", "--resume", baseline=package)
+                self.assertEqual(code, 1, out)
+                self.assertIn("beta folder", out)
         self.quick_fix("1.0.0", cut)
         code, out = self.release("1.0.1", "--resume", baseline=self.baseline())
         self.assertEqual(code, 0, out)

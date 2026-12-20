@@ -293,7 +293,7 @@ def metadata(pkg, dlls):
         return json.loads((Path(tmp) / "metadata.json").read_text())
 
 
-def matches_build(repo, sha, version, fields):
+def matches_build(repo, sha, version, fields, sdk_stamps=()):
     """Directory.Build.targets records the UTC commit time and abbreviated object ID. A release may reuse
     an older SDK on --resume, but only when the SDK's inputs (and all earlier stages' inputs) agree."""
     match = re.fullmatch(re.escape(version) + r"\+(\d{8})\.([0-9a-f]{7,40})", fields.get("Kiln.Build") or "")
@@ -301,8 +301,12 @@ def matches_build(repo, sha, version, fields):
         return False
     day, short = match.groups()
     built = sha if sha.startswith(short) else commit_of(repo, short)
+    if not built or not built.startswith(short) or any(not built.startswith(s) for s in sdk_stamps):
+        return False
     if built != sha:
-        if not built or not built.startswith(short) or not ancestor(repo, built, sha):
+        # resume.py compares trees even across branches. Require the release's explicit SDK stage
+        # record in that case. A bare package still needs an ancestor.
+        if not sdk_stamps and not ancestor(repo, built, sha):
             return False
         paths = resume.changed(str(repo), built, sha)
         if paths is None or any(resume.invalidates(p, "sdk") for p in paths):
@@ -313,23 +317,27 @@ def matches_build(repo, sha, version, fields):
 
 
 def release_checksum(package, version, sha):
-    """(the SHA-256 the release folder lists for PACKAGE, where) when PACKAGE is <root>/sdk/<name> and <root> has
-    SHA256SUMS with a line for sdk/<name>; (None, why) otherwise. The lines are release.py sums's ("<sha256>  <path>",
-    as sha256sum writes them); release.py sums --check checks a whole folder, this is one file of it."""
-    if package.parent.name != "sdk":
-        return None, f"{package} is not in a release folder's sdk/: no {CHECKSUMS} to check it with"
-    sums = package.parent.parent / CHECKSUMS
-    if sums.parent.name.startswith(f"kiln-{version}-beta."):
-        raise Refused([f"{sums.parent} is a beta folder, not the release of {version}"])
+    """Check the one package named by the caller, including the copies made by feed.py and github-draft.sh."""
+    folder = package.parent
+    if folder.name == "sdk":
+        root = folder.parent
+    elif folder.match("sdk/feed/flatcontainer/*/*"):
+        root = folder.parents[4]  # <root>/sdk/feed/flatcontainer/<id>/<version>
+    elif folder.suffix == ".github" or ((folder / "latest.json").is_file() and (folder / CHECKSUMS).is_file()):
+        root = folder  # GitHub assets have flat names and their own SHA256SUMS
+    else:
+        return None, f"{package} is outside a release folder: no {CHECKSUMS} to check it with", None
+    sums = root / CHECKSUMS
+    manifest = "latest.json" if root == folder else "updates/github/latest.json"
+    if root.name.startswith(f"kiln-{version}-beta."):
+        raise Refused([f"{root} is a beta folder, not the release of {version}"])
     if not sums.exists() and not sums.is_symlink():
-        if (sums.parent.name == f"kiln-{version}" or (sums.parent / "README.txt").is_file()
-                or (sums.parent / "updates/github/latest.json").is_file()):
+        if (root.name in (f"kiln-{version}", f"kiln-{version}.github") or (root / "README.txt").is_file()
+                or (root / manifest).is_file()):
             raise Refused([f"release folder is missing {sums}"])
-        return None, f"no {sums} to check it with"
-    want = f"sdk/{package.name}"
-    digest = listed_hash(sums, want)
-    check_release_identity(sums.parent, version, sha)
-    return digest, str(sums)
+        return None, f"no {sums} to check it with", None
+    digest = listed_hash(sums, package.relative_to(root).as_posix())
+    return digest, str(sums), check_release_identity(root, version, sha, manifest=manifest)
 
 
 def listed_hash(sums, want, *, without_sdk=False):
@@ -352,9 +360,9 @@ QUICK_NOTICE = ("Mod authors:\n  This quick fix ships the launcher and the runti
                 "keep the SDK of the release before it\n")
 
 
-def check_release_identity(root, version, sha, *, quick=False):
-    """Test builds can have the same package version and commit. Use the release metadata when retained."""
-    manifest = root / "updates/github/latest.json"
+def check_release_identity(root, version, sha, *, quick=False, manifest="updates/github/latest.json"):
+    """Confirm retained metadata and return the reused SDK commit if release.sh recorded one."""
+    manifest = root / manifest
     if manifest.exists() and beta_guard.read_manifest(manifest) != version:
         raise Refused([f"{manifest} does not name release {version}"])
     readme = root / "README.txt"
@@ -372,6 +380,11 @@ def check_release_identity(root, version, sha, *, quick=False):
             or not built or not sha.startswith(built) or (QUICK_NOTICE in text) != quick
             or not sums.is_file() or listed_hash(sums, "README.txt", without_sdk=quick) != sha256_file(readme)):
         raise Refused([f"cannot confirm release v{version} ({sha[:10]}) from {root}"])
+    # release.sh groups the reused stages by build commit in the README's "from commit" line.
+    reused = r"; its stages ([a-z, -]+) as built at ([0-9a-f]{7}), since none of their inputs changed"
+    for stages, rev in re.findall(reused, text):
+        if "sdk" in stages.split(", "):
+            return rev
 
 
 def launcher_only(releases, tag, sha):
@@ -474,12 +487,13 @@ def sdk_baseline(repo, tag, sha, baseline, snapshot):
     copy = snapshot / (f"{API_PACKAGE}.{version}.nupkg" if src.is_file() else "unpacked")
     notes, problems = [], []
     verified = False
+    sdk_stamps = set()
     try:
         if src.is_file():
             shutil.copyfile(src, copy)
             # A link into or out of sdk/ must not discard either release folder's evidence.
             for package in dict.fromkeys((Path(baseline).absolute(), src)):
-                want, where = release_checksum(package, version, sha)
+                want, where, stamp = release_checksum(package, version, sha)
                 if want is None:
                     continue
                 if sha256_file(copy) != want:
@@ -487,14 +501,16 @@ def sdk_baseline(repo, tag, sha, baseline, snapshot):
                                     f"replaced, damaged or from another build")
                     break
                 verified = True
-                notes.append(f"SDK baseline: the bytes {where} lists for sdk/{package.name}")
+                if stamp:
+                    sdk_stamps.add(stamp)
+                notes.append(f"SDK baseline: the bytes {where} lists for {package}")
             if not verified and not problems:
                 notes.append(f"SDK baseline: {where}; checked against {tag}'s tree alone")
         else:
             _copy_tree(src, copy)
         pkg = Package(copy)
         try:
-            problems += _package_problems(repo, tag, sha, version, pkg, notes)
+            problems += _package_problems(repo, tag, sha, version, pkg, notes, sdk_stamps)
         finally:
             pkg.close()
         if problems:
@@ -505,7 +521,7 @@ def sdk_baseline(repo, tag, sha, baseline, snapshot):
     return copy, verified, notes
 
 
-def _package_problems(repo, tag, sha, version, pkg, notes):
+def _package_problems(repo, tag, sha, version, pkg, notes, sdk_stamps):
     problems = []
     names = list(pkg.sizes)
     folded = {}
@@ -584,7 +600,7 @@ def _package_problems(repo, tag, sha, version, pkg, notes):
         if n == api_dll:
             if fields.get("ApiVersion") != api:
                 problems.append(f"{n} does not hold {tag}'s mod API {api} (Kiln.Mods.ApiVersion)")
-            if not matches_build(repo, sha, version, fields):
+            if not matches_build(repo, sha, version, fields, sdk_stamps):
                 problems.append(f"{n}: Kiln.Build and Kiln.BuildCreated do not match {tag} ({sha[:10]})")
     if unstamped:
         more = f" and {len(unstamped) - 3} more" if len(unstamped) > 3 else ""
