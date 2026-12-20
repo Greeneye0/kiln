@@ -1366,12 +1366,17 @@ struct Contents {
     /// A VFX only the mod's own files can give a client: a block of the `vfx` section, or a `vfx` field that names one.
     new_vfx: Option<(String, Span, &'static str)>,
     client_assets: Option<(String, Span, String)>,
-    png_icon: bool,
+    /// The PNG icon of an item: optional, so it asks nothing of players' games, but only a game with the mod draws it.
+    item_icon: Option<(String, Span)>,
     anything: bool,
 }
 
+/// The fields of blocks/*.json that hold an item's look, and the sections whose blocks are one (Kiln.Sdk's DataClients has the same lists).
+const ITEM_LOOK_FIELDS: [&str; 7] = ["visual", "look", "head", "chest", "arms", "legs", "feet"];
+const ITEM_LOOK_SECTIONS: [&str; 2] = ["looks", "wornLooks"];
+
 fn contents(m: &LMod) -> Contents {
-    let mut c = Contents { definition: None, game_nodes: None, native_journal: None, voice_asset: None, talent_tree: None, block_talents: None, new_vfx: None, client_assets: None, png_icon: false, anything: false };
+    let mut c = Contents { definition: None, game_nodes: None, native_journal: None, voice_asset: None, talent_tree: None, block_talents: None, new_vfx: None, client_assets: None, item_icon: None, anything: false };
     for f in &m.files {
         if matches!(f.kind.as_str(), "content" | "assets" | "cook") {
             c.anything = true;
@@ -1429,8 +1434,9 @@ fn contents(m: &LMod) -> Contents {
                         c.definition = Some((f.display.clone(), b.key_span, what.to_string()));
                     }
                 }
-                // what only the players' game can hold: a look's PNG icon or a model of the mod's own (Kiln.Blocks refuses these below clients "mod")
-                fn own_look(n: &Node, out: &mut Option<(Span, &'static str)>) {
+                // what only the players' game can hold: a model of the mod's own, or a status's or a perk's PNG icon (Kiln.Blocks refuses these below
+                // clients "mod"). `item_look`: the object is an item's look, whose PNG icon is optional: a game without the file draws the item's other icon
+                fn own_look(n: &Node, item_look: bool, out: &mut Option<(Span, &'static str)>, item_icon: &mut Option<Span>) {
                     if out.is_some() {
                         return;
                     }
@@ -1442,7 +1448,13 @@ fn contents(m: &LMod) -> Contents {
                             }
                             let text = mm.value.as_str().unwrap_or("");
                             if mm.key == "icon" && text.to_ascii_lowercase().ends_with(".png") {
-                                *out = Some((mm.value.span, "a PNG item icon"));
+                                if item_look {
+                                    item_icon.get_or_insert(mm.value.span);
+                                } else {
+                                    out.get_or_insert((mm.value.span, "a PNG icon that isn't an item's"));
+                                }
+                            } else if mm.key == "animated" && ["model", "graph"].iter().any(|k| mm.value.str_of(k).is_some_and(|s| !s.is_empty())) {
+                                out.get_or_insert((mm.value.span, "a model of the mod's own"));
                             } else if mm.key == "model" && text.len() == 36 && text.bytes().filter(|b| *b == b'-').count() == 4 {
                                 *out = Some((mm.value.span, "a model of the mod's own"));
                             } else if matches!(mm.key.as_str(), "model" | "female") && { let t = text.to_ascii_lowercase(); t.ends_with(".glb") || t.ends_with(".gltf") } {
@@ -1450,22 +1462,26 @@ fn contents(m: &LMod) -> Contents {
                             } else if mm.key == "sound" && !text.is_empty() && !is_guid(text) && !text.contains(':') {
                                 *out = Some((mm.value.span, "a sound of the mod's own"));
                             } else {
-                                own_look(&mm.value, out);
+                                own_look(&mm.value, ITEM_LOOK_FIELDS.contains(&mm.key.as_str()), out, item_icon);
                             }
                         }
                     } else if let Some(a) = n.as_array() {
                         for x in a {
-                            own_look(x, out);
+                            own_look(x, item_look, out, item_icon);
                         }
                     }
                 }
-                let mut look = None;
-                own_look(r, &mut look);
-                if let Some((span, what)) = look {
-                    c.png_icon = true;
-                    if c.client_assets.is_none() {
-                        c.client_assets = Some((f.display.clone(), span, what.into()));
+                let (mut look, mut icon) = (None, None);
+                for s in r.as_object().into_iter().flatten().filter(|s| s.key != "vfx") {
+                    for b in s.value.as_object().into_iter().flatten() {
+                        own_look(&b.value, ITEM_LOOK_SECTIONS.contains(&s.key.as_str()), &mut look, &mut icon);
                     }
+                }
+                if let Some(span) = icon {
+                    c.item_icon.get_or_insert((f.display.clone(), span));
+                }
+                if let Some((span, what)) = look {
+                    c.client_assets.get_or_insert((f.display.clone(), span, what.into()));
                 }
             }
             "assets" => {
@@ -1481,17 +1497,14 @@ fn contents(m: &LMod) -> Contents {
             "content" => {
                 for it in r.pointer("/items/add").and_then(Node::as_array).into_iter().flatten() {
                     if let Some(icon) = it.get("icon").filter(|i| i.as_str().is_some_and(|s| s.to_ascii_lowercase().ends_with(".png"))) {
-                        c.png_icon = true;
-                        if c.client_assets.is_none() {
-                            c.client_assets = Some((f.display.clone(), icon.span, "a PNG item icon".into()));
-                        }
+                        c.item_icon.get_or_insert((f.display.clone(), icon.span));
                     }
                 }
             }
             "cook" if r.str_of("tool") != Some("impact") => {
                 for s in r.get("steps").and_then(Node::as_array).into_iter().flatten() {
                     let what = match s.str_of("op") {
-                        Some("model") => "a cooked 3D model",
+                        Some("model" | "worn") => "a cooked 3D model",
                         Some("sound") | Some("cue") => "cooked sounds (heard only on clients)",
                         Some("voiceover") => "cooked voice-overs (heard only on clients)",
                         _ => continue,
@@ -1603,7 +1616,7 @@ fn manifest_rules(out: &mut Out, m: &LMod, _defs: &Defs, _mi: usize) {
         && clients != "mod"
     {
         let why = if clients == "kiln" {
-            "the server does not send assets (PNG icons, textures, models): Kiln clients without the mod show the base's look"
+            "the server does not send assets (textures, models, sounds, the PNG icon of a status or a perk): Kiln clients without the mod go without them"
         } else {
             "players without the mod never see them"
         };
@@ -1625,8 +1638,22 @@ fn manifest_rules(out: &mut Out, m: &LMod, _defs: &Defs, _mi: usize) {
         }
         out.push(d);
     }
+    // an item's PNG icon needs nothing, but nobody who joins sees it from a server-side mod
+    if side == "server"
+        && c.client_assets.is_none()
+        && let Some((file, span)) = &c.item_icon
+    {
+        let sat = root.member("side").map(|x| x.value.span).unwrap_or(at);
+        let mut d = Diagnostic::new(&mf.display, codes::SIDE_ASSETS, sat, "a PNG item icon is drawn from the mod's own files, but side \"server\" mods do not load on a joined client (only when a player hosts): players who join see the item's other icon (the item its look is like, or its base). Use side \"both\" for players who install the mod to see the PNG, with \"clients\": \"kiln\" if the others may still join").with_related(file, *span, "here");
+        if root.member("side").is_some() {
+            d.fixes.push(Fix::new("Set \"side\": \"both\"", vec![TextEdit::new(&mf.display, sat, "\"both\"")]));
+        } else if let Some(fx) = insert_member_fix(mf, "side", "both") {
+            d.fixes.push(fx);
+        }
+        out.push(d);
+    }
     // (kiln.skills reads gameTree natively for every mod in the load order, on any side: not a contradiction there)
-    if side == "server" && clients == "mod" && explicit && c.client_assets.is_none() && c.game_nodes.is_none() {
+    if side == "server" && clients == "mod" && explicit && c.client_assets.is_none() && c.item_icon.is_none() && c.game_nodes.is_none() {
         out.push(Diagnostic::new(&mf.display, codes::SIDE_CLIENTS, at, "\"clients\": \"mod\" makes players install this mod, but a side \"server\" mod never loads on a joined client: did you mean side \"both\", or \"clients\": \"kiln\" / \"none\"?"));
     }
     if let Some((file, span)) = &c.native_journal

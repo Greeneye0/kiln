@@ -23,7 +23,7 @@
       "col": 1,
       "file": "kiln.mod.json",
       "line": 1,
-      "message": "this mod ships a PNG item icon but says no \"clients\" (side \"server\" means \"none\"): players without the mod never see them; declare \"clients\": \"mod\" so the server's modpack delivers it",
+      "message": "this mod ships assets.json icon but says no \"clients\" (side \"server\" means \"none\"): players without the mod never see them; declare \"clients\": \"mod\" so the server's modpack delivers it",
       "severity": "warning"
     },
     {
@@ -31,7 +31,7 @@
       "col": 1,
       "file": "kiln.mod.json",
       "line": 1,
-      "message": "a PNG item icon is drawn by clients, but side \"server\" mods do not load on a joined client (only when a player hosts); use side \"both\"",
+      "message": "assets.json icon is drawn by clients, but side \"server\" mods do not load on a joined client (only when a player hosts); use side \"both\"",
       "severity": "warning"
     },
     {

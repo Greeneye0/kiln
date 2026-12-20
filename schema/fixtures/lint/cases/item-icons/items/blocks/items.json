@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "looks": { "plain": { "icon": "icons/a.png" } },
+  "wornLooks": { "hood": { "like": "Weapon_Fixture_Sword", "icon": "icons/a.png" } },
+  "items": { "gem": { "name": "Gem", "visual": { "icon": "icons/a.png" } } },
+  "props": { "lamp": { "name": "Lamp", "visual": { "icon": "icons/a.png" } } },
+  "cosmetics": { "hat": { "name": "Hat", "slot": "head", "look": { "like": "Weapon_Fixture_Sword", "icon": "icons/a.png" } } },
+  "hair": { "crop": { "name": "Crop", "look": { "like": "Weapon_Fixture_Sword", "icon": "icons/a.png" } } },
+  "armorSets": { "ember": { "head": { "icon": "icons/a.png" }, "chest": { "icon": "icons/a.png" }, "feet": { "icon": "icons/a.png" } } }
+}

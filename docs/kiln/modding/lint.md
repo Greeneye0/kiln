@@ -360,20 +360,22 @@ fix adds `kiln`. With either one, a server running the mod refuses vanilla clien
 (`kiln/config/network.json`, [network.md](../network.md)). See [manifest.md](manifest.md).
 
 ### KL202 clients-assets
-Warning. The mod ships what only clients use (PNG icons, textures, model, material and UI texture resources, cooked
-models, sounds or voice-overs) but does not say `"clients": "mod"`. The server never sends assets, so players without
-the mod do not get them.
+Warning. The mod ships what only clients use (textures, model, material and UI texture resources, cooked models, sounds,
+voice-overs, the PNG icon of a status or a perk) but does not say `"clients": "mod"`. The server never sends assets, so
+players without the mod do not get them. An item's PNG icon is no reason (since 1.0): a player without the mod sees the
+item's other icon ([blocks.md](blocks.md#a-png-icon-of-your-own)).
 ```text
-kiln.mod.json:7:3: warning KL202: this mod ships a PNG item icon but says no "clients" (side "server" means "none"): players without the mod never see them; declare "clients": "mod" so the server's modpack delivers it
+kiln.mod.json:1:118: warning KL202: this mod ships a PNG icon that isn't an item's but says "clients": "kiln": the server does not send assets (textures, models, sounds, the PNG icon of a status or a perk): Kiln clients without the mod go without them; declare "clients": "mod" so the server's modpack delivers it
 ```
 Fix: declare `"clients": "mod"` (quick fix).
 
 ### KL203 side-assets
 Warning. Client-only assets in a `side: "server"` mod, which does not load on a joined client (only when a player hosts).
 ```text
-kiln.mod.json:7:11: warning KL203: a PNG item icon is drawn by clients, but side "server" mods do not load on a joined client (only when a player hosts); use side "both"
+kiln.mod.json:1:81: warning KL203: a PNG item icon is drawn from the mod's own files, but side "server" mods do not load on a joined client (only when a player hosts): players who join see the item's other icon (the item its look is like, or its base). Use side "both" for players who install the mod to see the PNG, with "clients": "kiln" if the others may still join
 ```
-Fix: declare `"side": "both"` (quick fix).
+Fix: declare `"side": "both"` (quick fix). Without `clients`, `both` means `mod`: for an item's PNG icon say `"clients":
+"kiln"` too, unless every player should install the mod.
 
 ### KL204 side-clients
 Info. `"clients": "mod"` with `side: "server"` and nothing a client would use: players must install a mod that never

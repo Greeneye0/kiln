@@ -1,0 +1,30 @@
+{
+  "catalog": true,
+  "description": "An item's own PNG icon asks nothing more than clients \"kiln\", wherever an item's look can be (items, content). A status's PNG asks \"mod\" (status), as a model of the mod's own does beside an item's PNG (model). In a side \"server\" mod nobody who joins sees the PNG (server, KL203).",
+  "diagnostics": [
+    {
+      "code": "KL202",
+      "col": 117,
+      "file": "model/kiln.mod.json",
+      "line": 1,
+      "message": "this mod ships a model of the mod's own but says \"clients\": \"kiln\": the server does not send assets (textures, models, sounds, the PNG icon of a status or a perk): Kiln clients without the mod go without them; declare \"clients\": \"mod\" so the server's modpack delivers it",
+      "severity": "warning"
+    },
+    {
+      "code": "KL203",
+      "col": 81,
+      "file": "server/kiln.mod.json",
+      "line": 1,
+      "message": "a PNG item icon is drawn from the mod's own files, but side \"server\" mods do not load on a joined client (only when a player hosts): players who join see the item's other icon (the item its look is like, or its base). Use side \"both\" for players who install the mod to see the PNG, with \"clients\": \"kiln\" if the others may still join",
+      "severity": "warning"
+    },
+    {
+      "code": "KL202",
+      "col": 118,
+      "file": "status/kiln.mod.json",
+      "line": 1,
+      "message": "this mod ships a PNG icon that isn't an item's but says \"clients\": \"kiln\": the server does not send assets (textures, models, sounds, the PNG icon of a status or a perk): Kiln clients without the mod go without them; declare \"clients\": \"mod\" so the server's modpack delivers it",
+      "severity": "warning"
+    }
+  ]
+}

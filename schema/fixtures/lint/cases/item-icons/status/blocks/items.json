@@ -1,0 +1,5 @@
+{
+  "format": 1,
+  "items": { "gem": { "name": "Gem", "visual": { "icon": "icons/a.png" } } },
+  "statuses": { "warm": { "name": "Warm", "seconds": 5, "icon": "icons/a.png" } }
+}

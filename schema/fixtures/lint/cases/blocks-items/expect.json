@@ -167,7 +167,7 @@
       "col": 82,
       "file": "kiln.mod.json",
       "line": 1,
-      "message": "a PNG item icon is drawn by clients, but side \"server\" mods do not load on a joined client (only when a player hosts); use side \"both\"",
+      "message": "a PNG item icon is drawn from the mod's own files, but side \"server\" mods do not load on a joined client (only when a player hosts): players who join see the item's other icon (the item its look is like, or its base). Use side \"both\" for players who install the mod to see the PNG, with \"clients\": \"kiln\" if the others may still join",
       "severity": "warning"
     },
     {
@@ -177,14 +177,6 @@
       "line": 1,
       "message": "this mod adds a new weapon (and maybe more) but says \"clients\": \"none\": vanilla clients cannot show it (\"[Invalid Item Stack]\"); declare \"clients\": \"kiln\" (the server sends the definitions to Kiln clients and refuses vanilla ones) or \"mod\" (players install the mod)",
       "severity": "error"
-    },
-    {
-      "code": "KL202",
-      "col": 103,
-      "file": "kiln.mod.json",
-      "line": 1,
-      "message": "this mod ships a PNG item icon but says \"clients\": \"none\": players without the mod never see them; declare \"clients\": \"mod\" so the server's modpack delivers it",
-      "severity": "warning"
     }
   ]
 }

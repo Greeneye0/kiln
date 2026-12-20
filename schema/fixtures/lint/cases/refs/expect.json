@@ -111,7 +111,7 @@
       "col": 93,
       "file": "kiln.mod.json",
       "line": 1,
-      "message": "this mod ships assets.json resource keen::RenderModel but says \"clients\": \"kiln\": the server does not send assets (PNG icons, textures, models): Kiln clients without the mod show the base's look; declare \"clients\": \"mod\" so the server's modpack delivers it",
+      "message": "this mod ships assets.json resource keen::RenderModel but says \"clients\": \"kiln\": the server does not send assets (textures, models, sounds, the PNG icon of a status or a perk): Kiln clients without the mod go without them; declare \"clients\": \"mod\" so the server's modpack delivers it",
       "severity": "warning"
     }
   ]
