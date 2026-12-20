@@ -365,6 +365,31 @@ public sealed class BakeUnitTests
         }
     }
 
+    // schema/fixtures/material-readers.json, which every reader of a mod's materials is held to: the bake writes no material from code that a data file defines.
+    [Fact]
+    public void TheBakeKnowsTheMaterialsOfADataFileAsTheGamesStartReadsThem()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Self())!, "../../.."));
+        foreach (var c in JsonNode.Parse(File.ReadAllText(Path.Combine(root, "schema/fixtures/material-readers.json")))!["cases"]!.AsArray())
+        {
+            var dir = Directory.CreateTempSubdirectory("kiln-mod-").FullName;
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(dir, "blocks"));
+                var files = c!["files"]!.AsObject().Where(f => !f.Key.Contains('/')).ToArray();
+                foreach (var (file, text) in files) File.WriteAllText(Path.Combine(dir, "blocks", file), (string)text!);
+                var want = c["serves"]!.AsObject().Select(m => m.Key).Concat(c["refused"]?.AsArray().Select(n => (string)n!) ?? [])
+                    .Where(n => files.Any(f => ((string)f.Value!).Contains($"\"{n}\"")));
+                Assert.Equal(want.Select(n => "materials/" + n).Order(StringComparer.Ordinal), Baker.DataBlockNames(dir).Order(StringComparer.Ordinal));
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+        static string Self([System.Runtime.CompilerServices.CallerFilePath] string self = "") => self;
+    }
+
     // The bake reads only vfx and materials, but a repeated key of any kind in the file used to stop it.
     [Theory]
     [InlineData("""{"weapons":{"axe":{}},"weapons":{"bow":{}},"vfx":{"from_data":{}}}""")]
@@ -387,6 +412,27 @@ public sealed class BakeUnitTests
         {
             VfxNative.Baking = false;
             VfxNative.ForgetBaked("vfx-repeat");
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void AnAuthorsFileWithARepeatedKeyWhereTheBakeWritesIsLeftAlone()
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-mod-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "kiln.mod.json"), """{"id":"plain","name":"Plain","version":"1.0.0","apiVersion":"0.2"}""");
+            var own = Path.Combine(dir, Baker.VfxFile("plain"));
+            Directory.CreateDirectory(Path.GetDirectoryName(own)!);
+            const string Text = """{"format":1,"materials":{"steel":{}},"materials":{"steel":{"kind":"metal"}}}""";
+            File.WriteAllText(own, Text);
+            Assert.False(Baker.IsBaked(own));
+            Assert.Empty(Baker.Run(dir).Removed);
+            Assert.Equal(Text, File.ReadAllText(own));
+        }
+        finally
+        {
             Directory.Delete(dir, true);
         }
     }

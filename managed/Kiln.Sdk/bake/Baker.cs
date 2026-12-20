@@ -325,7 +325,7 @@ internal static class Baker
         {
             return BakedFiles.Read(folder, relative, followLinks: false) is { } text && JsonNode.Parse(text, documentOptions: Relaxed) is JsonObject o && (string?)o["comment"] == Comment;
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)  // the last: a key given twice, which the bake never writes
         {
             return false;
         }
