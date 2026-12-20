@@ -174,7 +174,9 @@ cycles under one invocation until the job is settled. A station (`RoutineStation
 - **Spots.** Loaded workers with a current job window can hold a spot. Kiln can prepare a spot one minute ahead
   unless a `goTo` window is active. Workers waiting for a spot get the next turn in arrival
   order. If the walk is refused or interrupted before arrival, the next worker gets a turn at the spot,
-  stock and room. Manual suspension, unloading and the end of the window release the worker.
+  stock and room. A worker can give up a spot as soon as the effect finishes. Kiln checks the result
+  at the original spot before sending that worker to another one. Manual suspension, unloading and
+  the end of the window release the worker.
 - **Stock and room.** A job reserves its `Needs` and `Room` against earlier claims. Kiln uses `Items.Read` to
   check them before the walk and again before the effect. An unreadable or depleted inventory gives
   `NoIngredients` or `NoOutputSpace`. Players can still move items. Use checked inventory operations in `Work`.

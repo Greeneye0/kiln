@@ -25,8 +25,9 @@ internal static unsafe class RoutineTravelDriver
     internal static Func<ulong, uint, ulong, uint, int> Settle = NativeSettle;
     /// <summary>The minute of the game day (fractional) and the clock's change counter; null when unknown.</summary>
     internal static Func<(double Minute, uint Counter)?> Clock = GameClock;
-    /// <summary>The villager's current task as kiln.routines has it: its invocation and state; null when it has none.</summary>
-    internal static Func<uint, (ulong Invocation, RoutineTaskState State)?> TaskOf = NativeTask;
+    /// <summary>Read the published task, or require current work proof before dispatch.</summary>
+    internal delegate (ulong Invocation, RoutineTaskState State)? ReadTask(uint npcId, bool forWork);
+    internal static ReadTask TaskOf = NativeTask;
     internal static Func<ModContext, EntityId, (EntityRef Ref, ulong Session, uint Generation)?> Capture = CaptureEntity;
     internal static Func<EntityId, WorldPosition?> PositionOf = e => World.TryGetPosition(e, out var p) ? p : null;
     /// <summary>How many of an item an inventory holds, and how many of its slots of a category are empty; null unreadable.</summary>
@@ -424,6 +425,11 @@ internal static unsafe class RoutineTravelDriver
         }
         if (w.Sent != why)
         {
+            // Late Pre verifies a queued settlement against its original aim. A busy or depleted
+            // station preserves that aim, but publishing the next spot would replace its serial.
+            // A pending result already makes workCurrent false, so check the published task here.
+            if (why == RoutineNative.WhyNone && w.Sent != NotSent && Last.TryGetValue(w.NpcId, out var last) &&
+                TaskOf(w.NpcId, forWork: false) == (last, RoutineTaskState.Working)) return;
             var spot = w.Station.Def.Spots[w.Spot];
             if (Place(w.Station.Mod.Owner, w.NpcId, w.Station.Name, why == RoutineNative.WhyNone ? spot : null, why) != RoutineNative.Ok)
             {
@@ -577,7 +583,7 @@ internal static unsafe class RoutineTravelDriver
                 _clock = null;  // the next readable sample is a new baseline, even with the old counter
                 break;
             }
-            if (TaskOf(w.NpcId) is not { State: RoutineTaskState.Working } now || now.Invocation != j.Invocation) continue;
+            if (TaskOf(w.NpcId, forWork: true) is not { State: RoutineTaskState.Working } now || now.Invocation != j.Invocation) continue;
             j.Worked += passed;
             if (j.Worked < j.Minutes) continue;
             Read.Clear();
@@ -893,8 +899,8 @@ internal static unsafe class RoutineTravelDriver
         }
     }
 
-    private static (ulong, RoutineTaskState)? NativeTask(uint npcId) =>
-        Routines.InspectId(npcId) is { } s ? (s.Invocation, s.TaskState) : null;
+    private static (ulong, RoutineTaskState)? NativeTask(uint npcId, bool forWork) =>
+        Routines.InspectId(npcId, forWork) is { } s ? (s.Invocation, s.TaskState) : null;
 
     // Loaded entities can have an EntityRef serial of zero. Also bind the server ECS generation and session.
     private static (EntityRef Ref, ulong Session, uint Generation)? CaptureEntity(ModContext mod, EntityId e)

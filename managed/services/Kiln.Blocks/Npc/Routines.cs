@@ -119,10 +119,10 @@ public static unsafe partial class Routines
 
     /// <summary>The routine on a villager by its NpcId, for Kiln's own use (the travel driver); null when it has none or
     /// kiln.routines is not here.</summary>
-    internal static RoutineSnapshot? InspectId(uint npcId)
+    internal static RoutineSnapshot? InspectId(uint npcId, bool forWork)
     {
         var t = RoutineNative.T;
-        return t == null ? null : Inspect(t, npcId, forWork: true);
+        return t == null ? null : Inspect(t, npcId, forWork);
     }
 
     private static RoutineSnapshot? Inspect(RoutineNative.Table* t, uint npcId, bool forWork = false)

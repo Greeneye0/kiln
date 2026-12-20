@@ -3233,7 +3233,7 @@ void test_travel_managed_pre() {
 
     // An effect submitted in the host Pre hands the seat on at once. Its settlement must
     // still wait for the next Pre and verify the original spot, including through an Idle cycle.
-    for (bool displaced : {false, true}) {
+    auto handoff = [](uint32_t why, bool displaced, bool reoffer) {
         Traveller t(job_at("mill"));
         t.s.fixes[7] = fix_at(100, 20, 100);
         t.s.tick();
@@ -3241,8 +3241,8 @@ void test_travel_managed_pre() {
         CHECK_STR(t.since(), "Started>Working:null");
         t.s.pre([&] {
             CHECK_EQ(t.s.book.settle_job(1, 7, id, 0), KILN_OK);
-            const auto busy = place_at(0, 0, 0, KILN_ROUTINE_WHY_STATION_BUSY);
-            CHECK_EQ(t.s.book.set_place(1, 7, "mill", &busy), KILN_OK);
+            const auto wait = place_at(0, 0, 0, why);
+            CHECK_EQ(t.s.book.set_place(1, 7, "mill", &wait), KILN_OK);
             t.s.assign(1, 8, wire("m:other", Kind::Idle, {}));
         });
         t.v.state() = native::DecideTask;
@@ -3250,10 +3250,24 @@ void test_travel_managed_pre() {
         t.s.post();
         CHECK(t.since().empty() && t.s.inspect(8).empty());
         if (displaced) t.s.fixes[7] = fix_at(130, 20, 100);
-        t.s.tick();
+        t.s.pre([&] {
+            const Locator current = [&](uint32_t npc, Fix& f) { f = t.s.fixes.at(npc); return true; };
+            std::string state;
+            CHECK(t.s.book.inspect(7, state, &current) && has(state, "\"taskState\":\"Working\"") && has(state, "\"workCurrent\":false"));
+            if (reoffer) {  // even the same point after a wait is a different claim
+                const auto point = place_at(100, 20, 100);
+                CHECK_EQ(t.s.book.set_place(1, 7, "mill", &point), KILN_OK);
+            }
+        });
+        t.s.post();
         CHECK(!t.s.inspect(8).empty());
-        if (displaced) CHECK(has(t.since(), "Working>Suspended:"));
+        if (displaced || reoffer) CHECK(has(t.since(), "Working>Suspended:"));
         else CHECK_STR(t.since(), "Working>Completed:null");
+    };
+    for (auto why : {KILN_ROUTINE_WHY_STATION_BUSY, KILN_ROUTINE_WHY_NO_INGREDIENTS, KILN_ROUTINE_WHY_NO_OUTPUT_SPACE}) {
+        handoff(why, false, false);
+        handoff(why, true, false);
+        handoff(why, false, true);
     }
 }
 

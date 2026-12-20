@@ -31,7 +31,7 @@ public sealed class RoutineTravelTests : IDisposable
     private readonly List<(uint Npc, ulong Invocation, uint Why)> _settles = [];
     private readonly Dictionary<(EntityId, ItemId), int> _stock = new();
     private readonly Dictionary<EntityId, int> _free = new();
-    private readonly Dictionary<uint, (ulong, RoutineTaskState)> _tasks = new();
+    private readonly Dictionary<uint, (ulong Invocation, RoutineTaskState State)> _tasks = new();
     private readonly Dictionary<EntityId, WorldPosition> _entities = new();
     private readonly RoutineBook _book = new();
     private readonly FakeLeash _leash = new();
@@ -94,7 +94,8 @@ public sealed class RoutineTravelTests : IDisposable
             return RoutineNative.Ok;
         };
         RoutineTravelDriver.Clock = () => (_minute, _counter);
-        RoutineTravelDriver.TaskOf = npc => _tasks.TryGetValue(npc, out var t) ? t : null;
+        RoutineTravelDriver.TaskOf = (npc, forWork) => _tasks.TryGetValue(npc, out var t) &&
+            !(forWork && _settles.Any(s => s.Npc == npc && s.Invocation == t.Invocation)) ? t : null;
         RoutineTravelDriver.Capture = (_, e) => (new EntityRef(e, 0), 1ul, 1u);
         RoutineTravelDriver.PositionOf = e => _entities.TryGetValue(e, out var p) ? p : null;
         RoutineTravelDriver.StockOf = (e, item) => _stock.TryGetValue((e, item), out var n) ? n : 0;
@@ -294,6 +295,70 @@ public sealed class RoutineTravelTests : IDisposable
         _stock[(Chest, Log)] = 4;
         Step();
         Assert.Equal([(2u, "mill", (WorldPosition?)SpotB, RoutineNative.WhyNone), (3u, "mill", SpotA, RoutineNative.WhyNone)], _places.OrderBy(p => p.Npc));
+    }
+
+    [Fact]
+    public void Two_finishes_with_one_waiter_do_not_reaim_before_the_results_are_published()
+    {
+        Assign(Mills(), 1, 2, 3);
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA, SpotB], Work = _ => System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done),
+        });
+        Step();
+        foreach (uint id in new uint[] { 1, 2 })
+        {
+            _tasks[id] = (id, RoutineTaskState.Working);
+            RoutineTravelDriver.Observe(Task(id, id, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        }
+        Step(30);
+        Assert.Equal(2, _settles.Count);
+        _places.Clear();
+        // Native Pre has taken both results. The host refreshes seats before late Pre verifies the original aims.
+        Step();
+        Assert.Contains((3u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), _places);
+        Assert.DoesNotContain(_places, p => p.Npc != 3 && p.At != null);
+        foreach (uint id in new uint[] { 1, 2 })
+        {
+            _tasks[id] = (id, RoutineTaskState.Completed);
+            RoutineTravelDriver.Observe(Task(id, id, Mill, RoutineTaskState.Working, RoutineTaskState.Completed));
+        }
+        Step();
+        Assert.Contains((1u, "mill", (WorldPosition?)SpotB, RoutineNative.WhyNone), _places);
+        Assert.Equal(2, _settles.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Replenishment_does_not_replace_the_aim_of_a_pending_settlement(bool room)
+    {
+        Assign(Mills(), 1);
+        _free[Shelf] = _stock[(Chest, Log)] = 1;
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA],
+            Needs = room ? [] : [new(Chest, Log, 1)],
+            Room = room ? [new(Shelf, 1)] : [],
+            Work = _ =>
+            {
+                _free[Shelf] = _stock[(Chest, Log)] = 0;
+                return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done);
+            },
+        });
+        Step();
+        _tasks[1] = (11, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        Step(30);
+        Assert.Equal(room ? RoutineNative.WhyNoOutputSpace : RoutineNative.WhyNoIngredients, _places.Last().Why);
+        _places.Clear();
+        _free[Shelf] = _stock[(Chest, Log)] = 1;
+        Step();
+        Assert.Empty(_places);  // re-sending even the same coordinates would replace the serial
+        _tasks[1] = (11, RoutineTaskState.Completed);
+        Step();  // a dropped Post event must not leave the worker stuck
+        Assert.Equal(SpotA, Assert.Single(_places).At);
+        Assert.Single(_settles);
     }
 
     [Fact]
