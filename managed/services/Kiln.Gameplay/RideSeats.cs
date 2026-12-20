@@ -14,8 +14,18 @@ public static class RideSeats
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
 
-    internal readonly record struct LabRiderIdentity(
-        int Id, int Slot, uint Connection, uint Machine, ulong JoinedStep, ulong InGameStep);
+    /// <summary>Where an admitted rider comes from: a real player (the game's own in-game record) or a kiln.labbot bot
+    /// (lab only). kiln.world's admission (attachments.player) decides; this side mirrors it to refuse early.</summary>
+    internal enum RiderSource { None = 0, Player = 1, Lab = 2 }
+
+    /// <summary>The exact rider a seat admitted: a later check must find the same source and the same identity. A
+    /// player's Id and InGameStep are 0; a lab bot's Id is its kiln.labbot id.</summary>
+    internal readonly record struct AdmittedRiderIdentity(
+        RiderSource Source, int Id, int Slot, uint Connection, uint Machine, ulong JoinedStep, ulong InGameStep);
+
+    /// <summary>kiln.world's row: a new mortal rider can be admitted now (fall protection, recovery and the stock teleport
+    /// guard are up, and a rider source is open: player carry, on by default, or a marked lab).</summary>
+    internal const string PlayerCarryCapability = "attachments.player";
 
     /// <summary>Reserves the seat and starts boarding. Poll <see cref="Inspect"/> until the result is active or ended.
     /// Use from an offer's callback with the player it identifies.</summary>
@@ -29,11 +39,16 @@ public static class RideSeats
         var flight = ValidateFlight(seat.Flight);
         if (frame == RideReason.InvalidSeat || flight == RideReason.InvalidSeat)
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
+        // No rider can be admitted now (player carry off on this server, fall protection or recovery missing, the
+        // teleport guard still installing, or a held fault): refuse before any capture, lease or seat work.
+        if (!Capabilities.Is(PlayerCarryCapability))
+            return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.ProtectionUnavailable);
         var session = PlayerStates.InputSessionOf(player);
-        LabRiderIdentity? labIdentity = session is { } candidate && TryResolveLabRider(candidate, out var resolvedLab)
-            ? resolvedLab : null;
-        if (frame == RideReason.ProtectionUnavailable) frame = ValidateFrame(seat, labIdentity.HasValue);
-        if (flight == RideReason.ProtectionUnavailable) flight = ValidateFlight(seat.Flight, labIdentity.HasValue);
+        AdmittedRiderIdentity? admitted = session is { } candidate && TryResolveAdmittedRider(candidate, out var resolved)
+            ? resolved : null;
+        var source = admitted?.Source ?? RiderSource.None;
+        if (frame == RideReason.ProtectionUnavailable) frame = ValidateFrame(seat, source);
+        if (flight == RideReason.ProtectionUnavailable) flight = ValidateFlight(seat.Flight, source);
         if (frame != RideReason.None)
             return new(default, player, owner.Info.Id, RideStatus.Refused, frame);
         if (flight != RideReason.None)
@@ -43,7 +58,7 @@ public static class RideSeats
             rider.Key.PlayerSession != ExpectedPlayerStamp(input))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.Stale);
 
-        var result = Seats.Board(new LiveRide(owner, seat, rider, input, labIdentity));
+        var result = Seats.Board(new LiveRide(owner, seat, rider, input, admitted));
         if (result.Status is RideStatus.Boarding or RideStatus.Active)
         {
             if (!Owners.ContainsKey(owner))
@@ -66,19 +81,19 @@ public static class RideSeats
         return result;
     }
 
-    internal static RideReason ValidateFrame(RideSeat seat, bool labRider = false)
+    internal static RideReason ValidateFrame(RideSeat seat, RiderSource rider = RiderSource.None)
     {
         if (seat.Target.Kind == AttachmentTarget.Root.Kind)
             return seat.InheritScale ? RideReason.None : RideReason.InvalidSeat;
         if (seat.Target.Kind != AttachmentTarget.Point(0).Kind || seat.Target.Slot >= 36 || seat.InheritScale)
             return RideReason.InvalidSeat;
 
-        // Only the exact synthetic session can exercise an animated seat. The native
-        // provider separately requires a marked lab, protection and a live slot.
-        return labRider ? RideReason.None : RideReason.ProtectionUnavailable;
+        // An animated seat needs an admitted rider (a real player or a lab bot). The native provider separately admits
+        // the exact rider, holds its fall protection and checks the live slot.
+        return rider != RiderSource.None ? RideReason.None : RideReason.ProtectionUnavailable;
     }
 
-    internal static RideReason ValidateFlight(RideFlight? flight, bool labRider = false)
+    internal static RideReason ValidateFlight(RideFlight? flight, RiderSource rider = RiderSource.None)
     {
         if (flight is not { } f) return RideReason.None;
         switch (f.Mode)
@@ -96,9 +111,9 @@ public static class RideSeats
                 return RideReason.InvalidSeat;
         }
 
-        // Flying seats stay gated until S4 real-character restart recovery is verified.
-        // Native flight separately requires its disposable ridden-flight lab switch.
-        return labRider ? RideReason.None : RideReason.ProtectionUnavailable;
+        // Ridden flight carries lab bots only until S4 (real-character restart recovery) is verified; a real player's
+        // flying seat is refused. Native flight separately requires its disposable ridden-flight lab switch.
+        return rider == RiderSource.Lab ? RideReason.None : RideReason.ProtectionUnavailable;
     }
 
     private static bool ValidFlightProfile(FlightProfile profile) =>
@@ -122,38 +137,62 @@ public static class RideSeats
         return IdentitySources.Stamp(EntitySourceOrder.Players, value);
     }
 
+// The admitted rider of a live input session, as kiln.world admits it (attachment_rider.h): a kiln.labbot bot that
+    // matches exactly is a lab rider; a slot a live bot holds is never a player; otherwise the game's own in-game record
+    // with this connection and join is a player rider. An outage of either roster refuses. kiln.world still decides
+    // (its lab source also needs the lab marker; player carry can be off): this only refuses early and pins the identity.
 #pragma warning disable KILNX001
-    internal static bool TryResolveLabRider(PlayerInputSession session, out LabRiderIdentity identity)
+    internal static bool TryResolveAdmittedRider(PlayerInputSession session, out AdmittedRiderIdentity identity)
     {
         identity = default;
-        if (session.Native.WorldSession == 0 || !session.Entity.IsPlayer ||
-            session.Connection == 0 || session.Peer == 0 ||
+        if (session.Native.WorldSession == 0 || !session.Entity.IsPlayer || session.Connection == 0 ||
             (session.Connection & 63u) != session.Entity.Value - 1)
             return false;
-        if (!Capabilities.Is(LabBots.Capability)) return false;
+        var expectedSlot = checked((int)(session.Entity.Value - 1));
+        if (Capabilities.Is(LabBots.Capability))
+        {
+            try
+            {
+                if (LabBots.Status().Available)
+                {
+                    var bots = LabBots.All();
+                    foreach (var b in bots)
+                    {
+                        if (b.InGame && b.Id > 0 && b.Entity == session.Entity && b.Slot == expectedSlot &&
+                            session.Peer != 0 && b.Machine == session.Peer && b.Connection == session.Connection &&
+                            b.JoinedStep != 0 && b.InGameStep >= b.JoinedStep)
+                        {
+                            identity = new(RiderSource.Lab, b.Id, b.Slot, b.Connection, b.Machine, b.JoinedStep, b.InGameStep);
+                            return true;
+                        }
+                    }
+                    foreach (var b in bots)
+                        if ((b.Entity == session.Entity || b.Slot == expectedSlot) &&
+                            b.Phase is >= LabBotPhase.Connecting and <= LabBotPhase.Leaving)
+                            return false;  // a live bot holds the slot: only that exact bot may ride there
+                }
+            }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+            {
+                return false;
+            }
+        }
         try
         {
-            if (!LabBots.Status().Available) return false;
-            var expectedSlot = checked((int)(session.Entity.Value - 1));
-            foreach (var b in LabBots.All())
-            {
-                if (!b.InGame || b.Id <= 0 || b.Entity != session.Entity || b.Slot != expectedSlot ||
-                    b.Machine != session.Peer || b.Connection != session.Connection ||
-                    b.JoinedStep == 0 || b.InGameStep < b.JoinedStep)
-                    continue;
-                identity = new(b.Id, b.Slot, b.Connection, b.Machine, b.JoinedStep, b.InGameStep);
-                return true;
-            }
+            if (Players.Find(session.Entity) is not { InGame: true } player || player.Slot != expectedSlot ||
+                player.Handle != session.Connection || player.JoinedStep != session.Native.JoinedStep)
+                return false;
+            identity = new(RiderSource.Player, 0, player.Slot, player.Handle, session.Peer, player.JoinedStep, 0);
+            return true;
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
         {
             return false;
         }
-        return false;
     }
 
-    private static bool MatchesLabRider(PlayerInputSession session, LabRiderIdentity expected) =>
-        TryResolveLabRider(session, out var current) && current == expected;
+    private static bool MatchesAdmittedRider(PlayerInputSession session, AdmittedRiderIdentity expected) =>
+        TryResolveAdmittedRider(session, out var current) && current == expected;
 #pragma warning restore KILNX001
 
     internal static bool ValidateOffset(AttachmentOffset offset)
@@ -490,7 +529,7 @@ public static class RideSeats
         private readonly RideSeat _seat;
         private readonly AttachmentEntity _rider;
         private readonly PlayerInputSession _input;
-        private readonly LabRiderIdentity? _labRider;
+        private readonly AdmittedRiderIdentity? _admitted;
         private readonly RideSteering _steering = new();
         private readonly RideSeatFlightController? _flight;
         private ControlLeaseId _lease;
@@ -500,13 +539,13 @@ public static class RideSeats
         private WorldPosition? _lastPosition;
 
         public LiveRide(ModContext owner, RideSeat seat, AttachmentEntity rider, PlayerInputSession input,
-            LabRiderIdentity? labRider)
+            AdmittedRiderIdentity? admitted)
         {
             _owner = owner;
             _seat = seat;
             _rider = rider;
             _input = input;
-            _labRider = labRider;
+            _admitted = admitted;
             Candidate = new(seat.Body.World, seat.Body.Id, seat.Body.Key.Generation, rider.Id, owner.Owner, owner.Info.Id);
             _hasCapturedHeading = CaptureBodyHeading();
             if (seat.Flight is { } flight)
@@ -523,11 +562,13 @@ public static class RideSeats
         public bool OwnerAlive => _owner.Alive;
         public ControlLeaseId ControlLease => _lease;
         public bool SameRider(IRideBinding other) =>
-            other is LiveRide ride && ride.Input == Input && ride._labRider == _labRider && ride.Seat == Seat;
+            other is LiveRide ride && ride.Input == Input && ride._admitted == _admitted && ride.Seat == Seat;
         private PlayerInputSession Input => _input;
         private RideSeat Seat => _seat;
 
-        private bool ExactLabRider() => _labRider is { } expected && MatchesLabRider(_input, expected);
+        // Still the exact rider the seat admitted (same source, record, connection, machine and join).
+        private bool ExactRider() => _admitted is { } expected && MatchesAdmittedRider(_input, expected);
+        private bool ExactLabRider() => _admitted is { Source: RiderSource.Lab } && ExactRider();
 
         private bool CaptureBodyHeading()
         {
@@ -548,10 +589,11 @@ public static class RideSeats
                 return RideReason.Disconnected;
             if (AsOwner(() => Attachments.Capture(EntityRef.Of(_seat.Body.Id))) is not { } body || !body.Equals(_seat.Body))
                 return RideReason.Stale;
-            if (_seat.Target.Kind != AttachmentTarget.Root.Kind)
-            {
-                if (!Capabilities.Is("attachments.slot") || !ExactLabRider()) return RideReason.ProtectionUnavailable;
-            }
+            // Every seat: still the exact rider admitted at boarding (a player's record or a lab bot); an animated seat
+            // also needs live attachment slots.
+            if (!ExactRider()) return RideReason.ProtectionUnavailable;
+            if (_seat.Target.Kind != AttachmentTarget.Root.Kind && !Capabilities.Is("attachments.slot"))
+                return RideReason.ProtectionUnavailable;
             if (_seat.Flight is { } flight)
             {
                 if (!ExactLabRider()) return RideReason.ProtectionUnavailable;
@@ -565,7 +607,7 @@ public static class RideSeats
             }
             else
             {
-                if (_seat.Target.Kind == AttachmentTarget.Root.Kind && !Eligible()) return RideReason.Ineligible;
+                if (!Eligible()) return RideReason.Ineligible;
                 if (!Attachments.RootAvailable || !Attachments.CanForceEnd ||
                     !CreatureControl.Available || !Capabilities.Is("creature_control") ||
                     !Capabilities.Is("creature_control.ground") ||

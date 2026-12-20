@@ -191,8 +191,9 @@ is 56 bytes. Existing `bind_body` cannot claim a mover created through this path
 Since 0.2.0-dev.33.20, scripted flight and default movement profiles no longer require a flight lab.
 Check `creature_control.flight` on the dedicated server or the host, including in solo play. Kiln checks
 that it can track each creature's lifetime before every server step. [Controlled landing](#controlled-landing)
-stays unavailable on every current build. The separate Ridden lab switch still exercises lease authority only:
-ordinary mortal carry remains refused, and flight carry still requires S4 recovery evidence for a real character.
+stays unavailable on every current build. The separate Ridden lab switch still exercises lease authority only.
+Ground carry of players is on by default since 0.2.0-dev.33.20 ([ride seats](ride-seats.md)). Flight carry still
+requires S4 recovery evidence for a real character, so ridden flight stays lab-only.
 
 Scripted flight requires an active `PetFollow` lease on a body with the native `Flying` template and runtime
 flight state. Start the controller with `CreatureControl.StartFlight(authority, profile)`. Use the same current

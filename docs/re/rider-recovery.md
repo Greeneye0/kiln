@@ -1,6 +1,6 @@
 # Mortal rider recovery
 
-The native attachment safety provider owns rider recovery independently of the mod that requested the relation. Boarding requires the trusted destination provider (`kiln.internal.rider_recovery.destinations` v2, registered by kiln.world) and working fall protection for that exact player generation, server world and player session. The production provider refuses every mortal admission while the Beta 1 owner decision is pending: no switch on a player's server opens it, and the attachment API reports `GuardUnavailable` for mortal riders, including direct calls from mods.
+The native attachment safety provider owns rider recovery independently of the mod that requested the relation. Boarding requires the trusted destination provider (`kiln.internal.rider_recovery.destinations` v2, registered by kiln.world) and working fall protection for that exact player generation, server world and player session. Since 0.2.0-dev.33.20 the production provider admits real players (player carry, on by default; a server's `kiln.json` `"riding": {"playerCarry": false}` turns it off) and, on a marked lab, kiln.labbot bots ([Who may ride](#who-may-ride)). A rider that is not admitted gets `GuardUnavailable` from the attachment API, including direct calls from mods, and the `attachments.player` capability row says why no rider can be admitted now.
 
 A forced exit invalidates carry authority immediately and keeps fall protection on the captured rider (L06: the fall state and velocity reset each Pre; ordinary damage still applies). The recovery waits for the attachment service to confirm removal and then works through a bounded ladder of destinations, at most one guarded stock move per rung:
 
@@ -54,29 +54,56 @@ A positive overlap, displacement or a lift fails the move and takes the next run
 
 ## Order of the step
 
-kiln.world's server Pre opens the rider realm proofs for the step before the teleport guard runs, so the final revalidation in the consuming step can use them (the dedicated fixture found the opposite order refusing every guarded move with `RealmUnavailable`). Earlier Pre subscribers (such as chat commands, net messages, or tick hops asking for a voluntary exit before kiln.world's own Pre runs) open the same Pre frame on first `resolve()` once `kiln.window_clock` is in `KILN_WINDOW_PRE` and the server step is live, and kiln.world's Pre preserves proofs already published for that step. The stock teleport guard installs its program wrap on first use and is ready one step later; the first admission after a server start would therefore be refused once (safe). It is not installed when the service starts: the wrap needs the stock program's index in the world's program directory, which exists only once a server world runs, and it activates at the next Pre. Installing it at world start today would take the one REPLACE slot of the stock teleport program on every server and route every stock teleport through the guard while no rider can be admitted. When mortal admission opens, install it in the first server Pre.
+kiln.world's server Pre opens the rider realm proofs for the step before the teleport guard runs, so the final revalidation in the consuming step can use them (the dedicated fixture found the opposite order refusing every guarded move with `RealmUnavailable`). Earlier Pre subscribers (such as chat commands, net messages, or tick hops asking for a voluntary exit before kiln.world's own Pre runs) open the same Pre frame on first `resolve()` once `kiln.window_clock` is in `KILN_WINDOW_PRE` and the server step is live, and kiln.world's Pre preserves proofs already published for that step. The stock teleport guard installs its program wrap on first use and is ready one step later; the first admission after a server start would therefore be refused once (safe). It is not installed when the service starts: the wrap needs the stock program's index in the world's program directory, which exists only once a server world runs, and it activates at the next Pre. With a rider source open (player carry, or a marked lab) kiln.world installs it in the first server Pre, so the first admission after a start is not refused; `attachments.player` stays pending until it is ready. With player carry off and no marked lab nothing touches the stock teleport program, so such a server keeps the program's one REPLACE slot and its stock teleports unguarded.
 
 ## Identity on this build
 
-The realm proof takes the rider's identity from `kiln.attachments.open`, backed by the qualified entity lifetime ledger (`world.entity_incarnation`, qualified on dedicated servers 27054986 and 27235125 and hosted server worlds on 27234833). On any unqualified build or client where the entity lifetime hold keeps `kiln.attachments` closed (`open` answers `UNAVAILABLE`), no proof can be published and every guarded move is refused: on a player's server the recovery would end Stranded without moving anyone. That cannot happen today, because mortal admission stays refused by default. Without the mortal-admission lab marker, the lab drill installs a direct player-record check that stands in only for that refusal.
+The realm proof takes the rider's identity from `kiln.attachments.open`, backed by the qualified entity lifetime ledger (`world.entity_incarnation`, qualified on dedicated servers 27054986 and 27235125 and hosted server worlds on 27234833). On any unqualified build or client where the entity lifetime hold keeps `kiln.attachments` closed (`open` answers `UNAVAILABLE`), no proof can be published and every guarded move is refused. No player can be carried there either: the same hold keeps `attachments.root` and `attachments.slot` unavailable, so no ride starts and there is nothing to recover. Without the mortal-admission lab marker, the lab drill installs a direct player-record check that stands in only while `kiln.attachments` is held (lab only; `kiln.labbot` must be available).
 
-## Lab-only mortal admission
+## Who may ride
 
-The M1 bot-ride qualification needs admitted mortal riders on a dedicated lab. The production provider opens admission
-only when `kiln/data/kiln.world/rider-mortal-admission-lab` existed when kiln.world started **and** kiln.labbot is
-available at admission (kiln.json policy `any` and kiln.net's lab port; `deploy-server.sh` installs kiln-labbot only
-on such a lab). The marker is read once; kiln.labbot is checked on every request, so a lab that loses its lab port
-refuses again. Both root and animated seats require the exact in-game bot. The player session, peer, slot,
-bot ID and join times must keep matching through detachment and recovery. A replacement bot cannot
-inherit another rider's placement or protection. A player's server has no kiln.labbot and refuses every mortal rider, as before. With the marker present
-the stock teleport guard is installed in the first server Pre, so the first admission after a start is not refused;
-without it nothing touches the stock teleport program. Admission uses the production identity path: the request's
-keys come from `kiln.attachments.open` under the qualified lifetime ledger, and when the marker is present the lab
-drill does not install its player-record stand-in, so every realm proof takes its identity from the same service.
+Admission picks a source once, on the tick thread, and binds the rider's identity to the recovery slot and its fall
+hold (`native/services/world/attachment_rider.h`, `rider_identity::AdmittedRider`). Every later check (the recovery's
+Pre, the fall hold's validation, the worker's revalidation inside the write) asks only the bound source.
+
+- **Player** (on by default since 0.2.0-dev.33.20). The server's live input session for the slot (kiln.playerstate,
+  which reads the game's raw record: InGame, same handle, entity and account as the roster) must match the request's
+  world, entity, slot (`connection & 63 == entity - 1`) and player session stamp (`entitystamp::player(connection,
+  join step)`), and kiln.players' snapshot must show the same in-game record (`FROM_RECORDS`, same handle and join
+  step). The binding keeps the connection, the machine (`peer`; 0 is the local machine of a hosted world) and the join
+  step. A disconnect, another join in the slot (a reconnect), or a changed record or machine is `Replaced`: the
+  recovery ends, protection is released. A roster or input outage is `Unknown`: carry authority is revoked, nobody is
+  moved, protection stays. The worker check (inside the step's write, off the tick thread) reproduces the stamp from
+  the binding and reads only the any-thread roster snapshot.
+- **Lab** (the M1 bot-ride qualification). `kiln/data/kiln.world/rider-mortal-admission-lab` existed when kiln.world
+  started **and** kiln.labbot is available at admission (kiln.json policy `any` and kiln.net's lab port;
+  `deploy-server.sh` installs kiln-labbot only on such a lab). The marker is read once; kiln.labbot is checked on every
+  request, so a lab that loses its lab port refuses again. Both root and animated seats require the exact in-game bot.
+  The player session, peer, slot, bot ID and join times must keep matching through detachment and recovery. A
+  replacement bot cannot inherit another rider's placement or protection.
+
+Order: with the lab source open, a slot kiln.labbot lists with a live bot (connecting through leaving) is admitted
+only as that exact bot; a complete bot roster without a live bot in the slot moves on to the player source; a bot
+roster or input outage refuses (never falls through). The lab drill opens only the lab source.
+
+Player carry is read once, from `<game>/kiln/kiln.json` when kiln.world starts: top-level `"riding": {"playerCarry":
+false}` turns it off, and a `"server"` or `"client"` section's `"riding"` replaces it on that side (the server world
+runs in the dedicated server, or in the host's game client for a hosted or local world). A wrong type or an unreadable
+file keeps the default (on) and says so in kiln.log. It is a server owner's setting, not a Kiln limit and not the
+client gate (`kiln_caps.h`: the gate stays the only "off until the game test" switch).
+
+`attachments.player` (session row): pending until a server world's first Pre decides it, again when the world stops,
+and while the stock teleport guard installs; unavailable with `policy` (no source open: player carry off and no
+marked lab), `service-missing` (fall protection or destinations provider missing), `symbol-missing` (rider fall
+protection unavailable, see `world.rider_fall`) or `faulted` (a stranded rider or a latched recovery fault holds new
+carry until it resolves or, for a latched fault, until the process restarts); available otherwise. `RideSeats.Board`
+refuses with `ProtectionUnavailable` unless it is available. Admission uses the production identity path: the
+request's keys come from `kiln.attachments.open` under the qualified lifetime ledger, and every realm proof takes its
+identity from the same service.
 
 ## Lab drill
 
-`kiln.internal.rider_recovery.drill` exists only on a lab server (kiln.labbot available: policy `any` and a lab port) when `kiln/data/kiln.world/rider-recovery-drill` is present at start. It starts a core-owned recovery as an admitted ride followed by a forced end would (protection acquired, carry authority revoked, optionally removal confirmed), bypassing only the production admission refusal, and exposes repeated exits, the removal confirmation, outcomes, a seam for fixtures, a probe and (at its tail) the recovery token a real ride's rider holds, so a fixture can follow a real exit's outcome. `native/services/world/tests/rider_recovery_lab.cpp` drives it; it is never built by default or staged.
+`kiln.internal.rider_recovery.drill` exists only on a lab server (kiln.labbot available: policy `any` and a lab port) when `kiln/data/kiln.world/rider-recovery-drill` is present at start. It starts a core-owned recovery as an admitted ride followed by a forced end would (protection acquired, carry authority revoked, optionally removal confirmed), bypassing only the production admission (its rider is the exact lab bot: the drill's frame opens only the lab source), and exposes repeated exits, the removal confirmation, outcomes, a seam for fixtures, a probe and (at its tail) the recovery token a real ride's rider holds, so a fixture can follow a real exit's outcome. `native/services/world/tests/rider_recovery_lab.cpp` drives it; it is never built by default or staged.
 
 ## Examined engine paths
 

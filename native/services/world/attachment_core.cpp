@@ -122,7 +122,7 @@ uint32_t Lifecycle::check_parent(const Request& request) {
     return KILN_ATTACH_NONE;
 }
 
-uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player, LabRider& rider, bool worker) {
+uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player, AdmittedRider& rider, bool worker) {
     if (request.size < sizeof(Request) || request.reserved || !request.child.entity || !request.parent.entity ||
         !valid_offset(request.offset)) return KILN_ATTACH_INVALID;
     if (!request.child.generation || !request.parent.generation) return KILN_ATTACH_STALE;
@@ -158,7 +158,7 @@ State Lifecycle::attach(KilnOwner owner, Request request) {
         return answer(KILN_ATTACH_BUSY);
     if (!old && rows_.size() >= kMaxLinks) return answer(KILN_ATTACH_BUSY);
     bool player = false;
-    LabRider rider{};
+    AdmittedRider rider{};
     if (const auto reason = validate(request, old, &player, rider)) return answer(reason);
     if (player && (old || !game_.safety())) return answer(KILN_ATTACH_GUARD_UNAVAILABLE);
 

@@ -11,9 +11,10 @@ inline constexpr uint32_t kRiderRecoveryDestinationsVersion = 2u;
 
 struct RiderRecoveryDestinationsApi {
     KilnServiceHeader header;
-    // Mortal admission for the exact player and seat. The production provider refuses every request while the
-    // Beta 1 owner decision is pending: no switch on a player's server opens it. Only a disposable lab opens it
-    // (kiln.labbot available and the lab-only marker present when kiln.world started; docs/re/rider-recovery.md).
+    // Mortal admission for the exact player and seat, from the sources open now (attachment_rider.h): a real player
+    // (player carry, on by default; kiln.json "riding": {"playerCarry": false} turns it off) or, on a disposable lab
+    // (kiln.labbot available and the lab-only marker present when kiln.world started), the exact lab bot
+    // (docs/re/rider-recovery.md "Who may ride").
     bool(KILN_CALL* seat)(const KilnAttachmentRequest* request);
     kw::recover::Live(KILN_CALL* live)(const KilnAttachmentKey* rider);
     // Cheap current readiness of the services a recovery needs. Repeated every Pre while mounted.

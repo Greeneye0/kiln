@@ -29,8 +29,8 @@ public sealed partial class LabBotTestMod
         var range = request["range"]?.GetValue<float>() ?? 10f;
         var hasOffset = request["x"] != null || request["y"] != null || request["z"] != null;
         RideSeat seat;
-        // A point uses a local offset in metres. The provider verifies the lab marker,
-        // session and slot again on boarding. Never convert a refused point to a root ride.
+        // A point uses a local offset in metres. The provider admits the rider again on boarding (the exact lab bot on a
+        // marked lab, else the exact in-game player), with its session and slot. Never convert a refused point to a root ride.
         if (request["point"] != null)
         {
             var slot = U32(request, "point");
@@ -148,6 +148,8 @@ public sealed partial class LabBotTestMod
             ["flightAvailable"] = Capabilities.Is("creature_control.flight"),
             ["flightLandingAvailable"] = Capabilities.Is("creature_control.flight.landing"),
             ["flightProfilesAvailable"] = Capabilities.Is("creature_control.flight.profiles"),
+            ["playerCarry"] = Capabilities.Why("attachments.player"),
+            ["playerCarryAvailable"] = Capabilities.Is("attachments.player"),
             ["attachmentInstalled"] = World.Has(player, "EntityAttachment"),
             ["slotInstalled"] = World.Has(player, "ServerSlotAttachment"),
             ["attempts"] = new JsonArray(_seatAttempts.Select(attempt =>

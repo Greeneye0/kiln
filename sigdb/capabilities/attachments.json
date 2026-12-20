@@ -59,7 +59,7 @@
             "keen::ecs::Actor@size",
             "keen::ecs::Actor.currentState"
           ],
-          "at": "native/services/world/attachments.cpp:323",
+          "at": "native/services/world/attachments.cpp:324",
           "enums": [
             "keen::actor::StateFlag.Dead"
           ]
@@ -70,12 +70,12 @@
       ],
       "evidence": [
         "docs/re/mounts.md:12-45",
-        "native/services/world/attachments.cpp:380-386",
-        "native/services/world/attachments.cpp:596-602",
-        "native/services/world/attachments.cpp:735-740"
+        "native/services/world/attachments.cpp:381-387",
+        "native/services/world/attachments.cpp:597-603",
+        "native/services/world/attachments.cpp:736-741"
       ],
       "confidence": "checked",
-      "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite. dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
+      "note": "The engine program must expose server root transform read and write access. Mortal player admission has a separate native safety prerequisite (attachments.player). dev.33: both attachment rows stay unavailable unless kiln.world's entity lifetime ledger covers the server world (world.entity_incarnation), and a capture refuses an entity without an incarnation."
     },
     "attachments.slot": {
       "kind": "service-row",
@@ -95,14 +95,15 @@
       ],
       "evidence": [
         "docs/re/mounts.md:24-39",
-        "native/services/world/attachments.cpp:564-585",
-        "native/services/world/attachment_lab_rider.h:21-45"
+        "native/services/world/attachments.cpp:565-586",
+        "native/services/world/attachment_lab_rider.h:23-65",
+        "native/services/world/attachment_rider.h:107-135"
       ],
       "confidence": "checked",
-      "note": "Server animated slot for a non-player child with a live initialized slot on the exact parent. The only player exception is a protected synthetic rider matched to its lab session. Hosted or joined client presentation requires separate qualification.",
+      "note": "Server animated slot for a non-player child with a live initialized slot on the exact parent. A player child must be an admitted mortal rider (attachments.player): the exact in-game player, or a protected synthetic rider matched to its lab session. Hosted or joined client presentation requires separate qualification.",
       "writes": [
         {
-          "what": "Adds, updates or removes the owned ServerSlotAttachment on a qualified non-player child or that protected lab rider.",
+          "what": "Adds, updates or removes the owned ServerSlotAttachment on a qualified non-player child or an admitted, protected mortal rider.",
           "layouts": [
             "keen::ecs::ServerSlotAttachment@size",
             "keen::ecs::ServerSlotAttachment.offset",
@@ -112,9 +113,48 @@
             "keen::ecs::ServerSlotAttachment.ignoreOrientation",
             "keen::ecs::ServerAnimationGraphSlotComponent.slotsInitialized"
           ],
-          "at": "native/services/world/attachments.cpp:321"
+          "at": "native/services/world/attachments.cpp:322"
         }
       ]
+    },
+    "attachments.player": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "attachments.root",
+          "world.rider_fall",
+          "world.rider_teleport",
+          "world.rider_realm",
+          "kiln.players",
+          "kiln.playerstate"
+        ],
+        "features": [
+          "world.lifecycle"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Chooses whether a player child is carried: kiln.attachments' root and slot writes, the rider fall hold and bounded recovery run for an admitted rider only",
+          "at": "native/services/world/attachments.cpp:128-131"
+        }
+      ],
+      "api": [
+        "Kiln.RideSeats.Board"
+      ],
+      "evidence": [
+        "native/services/world/rider_recovery.cpp:226-245",
+        "native/services/world/attachment_rider.h:37-87",
+        "native/services/world/rider_carry_settings.h:30-60",
+        "native/services/world/tests/rider_recovery_test.cpp:488-591"
+      ],
+      "confidence": "checked",
+      "note": "Session row: pending until a server world decides it, and again when it stops or while the stock teleport guard installs. Available when a new mortal rider can be admitted now: a rider source is open (player carry, on by default since 0.2.0-dev.33.20; or a marked lab's kiln.labbot bots), fall protection and the recovery provider are present, the guard is installed and no recovery fault is held. A player is admitted only as the exact in-game record of its slot (connection, machine and join), never while a live lab bot holds the slot. kiln.json \"riding\": {\"playerCarry\": false} turns player carry off on that server (policy). Ridden flight stays lab-only."
     },
     "kiln.attachment_points": {
       "kind": "service",
@@ -185,12 +225,12 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:270"
+          "at": "native/services/world/attachments.cpp:271"
         }
       ],
       "evidence": [
-        "native/services/world/attachments.cpp:225-253",
-        "native/services/world/attachments.cpp:700-713",
+        "native/services/world/attachments.cpp:226-254",
+        "native/services/world/attachments.cpp:701-714",
         "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96"
       ],
       "confidence": "checked",
@@ -236,7 +276,7 @@
             "keen::ecs::ScaleComponent.uniformScale",
             "keen::ecs::ModelResource.model"
           ],
-          "at": "native/services/world/attachments.cpp:270"
+          "at": "native/services/world/attachments.cpp:271"
         }
       ]
     }

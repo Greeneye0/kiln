@@ -75,7 +75,7 @@ class Recovery {
         bool detached = false;
         bool voluntary = false;
         Seat seat{};
-        rider_identity::LabRider bot{};
+        rider_identity::AdmittedRider admitted{};  // bound at begin; every later live() asks its own source
     };
 
     struct Finished {
@@ -204,13 +204,14 @@ public:
                                slot.relation == relation)) return 0;
             if (!slot.token && !free) free = &slot;
         }
-        rider_identity::LabRider bot{};
-        if (!free || game.live(rider, bot) != Live::Same || !game.qualified(rider)) return 0;
-        const auto protection = game.acquire(rider, bot);
+        // live() admits the rider (binding its identity source) and acquire() pins that identity to the fall hold.
+        rider_identity::AdmittedRider admitted{};
+        if (!free || game.live(rider, admitted) != Live::Same || !admitted.bound() || !game.qualified(rider)) return 0;
+        const auto protection = game.acquire(rider, admitted);
         if (!protection) return 0;
         *free = Slot{rider, ++next_, relation, protection};
         free->seat = seat;
-        free->bot = bot;
+        free->admitted = admitted;
         writable(*free).store(free->token, std::memory_order_release);
         return free->token;
     }
@@ -219,7 +220,7 @@ public:
     bool valid(KilnHandle token, Game& game) {
         auto* slot = find(token);
         if (!slot || !worker_valid(token)) return false;
-        const auto live = game.live(slot->rider, slot->bot);
+        const auto live = game.live(slot->rider, slot->admitted);
         if (live == Live::Same && game.qualified(slot->rider) && game.protected_now(slot->protection)) return true;
         if (terminal(live)) finish(*slot, game, Outcome::Ended);
         else revoke(*slot);
@@ -293,7 +294,7 @@ public:
                 finish(slot, game, Outcome::Ended);
                 continue;
             }
-            const auto live = game.live(slot.rider, slot.bot);
+            const auto live = game.live(slot.rider, slot.admitted);
             // A death ends the recovery even before the attachment confirms the removal: a respawn keeps the entity,
             // generation and session, so a slot kept open would hand the next life its protection and its moves.
             if (terminal(live)) {

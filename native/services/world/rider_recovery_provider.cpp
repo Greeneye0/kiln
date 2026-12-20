@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // gate: binder frame (the production rider recovery destinations: guarded stock moves and native standing checks)
-// The production provider of kiln.internal.rider_recovery.destinations. It refuses every mortal admission while the
-// Beta 1 owner decision is pending (only a disposable lab server with the lab-only marker opens it, below), and
-// implements bounded forced recovery for riders that hold core protection: the candidate ladder's searches, one guarded
-// stock move at a time, and native verification after each move.
+// The production provider of kiln.internal.rider_recovery.destinations. It admits mortal riders (seat): real players
+// while player carry is on (the default since 0.2.0-dev.33.20; kiln.json "riding": {"playerCarry": false} turns it
+// off) and, on a disposable lab with the lab-only marker, kiln.labbot bots (below). It implements bounded forced
+// recovery for riders that hold core protection: the candidate ladder's searches, one guarded stock move at a time,
+// and native verification after each move.
 #include "rider_identity.h"
 #include "attachment_core.h"
-#include "attachment_lab_rider.h"
+#include "attachment_rider.h"
+#include "rider_carry_settings.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
 #include "rider_landing_checks.h"
@@ -20,6 +22,8 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 namespace kw {
@@ -108,15 +112,19 @@ void log_move(const char* what, const Agent& a, const char* why) {
          why ? why : "");
 }
 
-// ---- lab-only mortal admission (the M1 bot-ride qualification) ----
-// Mortal carry admission stays refused by default: Beta 1 is pending by owner decision (D8). As kiln.world's rider
-// recovery drill, it opens only on a disposable lab server: <kiln data>/kiln.world/rider-mortal-admission-lab must exist
-// when kiln.world starts, and kiln.labbot must be available at every admission (kiln.json policy "any" and kiln.net's lab
-// port; deploy-server.sh installs kiln-labbot only on such a lab). A player's server has neither, so nothing opens it
-// there. Admission then uses the production identity path: the request's keys come from kiln.attachments.open under
-// the qualified lifetime ledger, and the realm proofs take the rider's identity from the same service.
+// ---- mortal admission: who may be a rider (attachment_rider.h) ----
+// Two sources, fixed when kiln.world starts:
+// - players: player carry, on by default since 0.2.0-dev.33.20 (dev.33 plan D8, owner 12-19). A server owner turns it
+//   off with kiln.json "riding": {"playerCarry": false} (rider_carry_settings.h). A real player is admitted by the game's
+//   own player record: the live input session and the roster's in-game record for the exact key.
+// - lab: the M1 bot-ride qualification. <kiln data>/kiln.world/rider-mortal-admission-lab must exist when kiln.world
+//   starts, and kiln.labbot must be available at every admission (kiln.json policy "any" and kiln.net's lab port;
+//   deploy-server.sh installs kiln-labbot only on such a lab). A player's server has neither.
+// Either way the request's keys come from kiln.attachments.open under the qualified lifetime ledger, and the realm
+// proofs take the rider's identity from the same service.
 constexpr char kLabAdmissionMarker[] = "rider-mortal-admission-lab";
 bool lab_marker = false;     // read once, when kiln.world starts
+bool player_carry = true;    // read once, when kiln.world starts (kiln.json riding.playerCarry)
 bool guard_primed = false;   // this server world's stock teleport guard is installed
 
 bool lab_available() {
@@ -137,16 +145,52 @@ bool marker_present() {
 
 bool lab_admission_open() { return lab_marker && lab_available(); }
 
+attachments::RiderAdmission admission() { return {lab_admission_open(), player_carry}; }
+
+std::string kiln_json() {
+    char buf[1024];
+    size_t n = 0;
+    if (!g_api->path || g_api->path(KILN_PATH_KILN, buf, sizeof buf, &n) != KILN_OK || !n || n > sizeof buf) return {};
+    std::error_code ec;
+    const auto file = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(buf), n)) / "kiln.json";
+    if (!std::filesystem::is_regular_file(file, ec) || std::filesystem::file_size(file, ec) > (1u << 20)) return {};
+    std::ifstream in(file, std::ios::binary);
+    return in ? std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()) : std::string{};
+}
+
+// A refused admission says why in kiln.log, once per reason and rider until another reason or rider comes up.
+void refused(const KilnAttachmentKey& child, const char* why) {
+    static KilnEntity last_rider = 0;
+    static const char* last_why = nullptr;
+    if (last_rider == child.entity && last_why == why) return;
+    last_rider = child.entity;
+    last_why = why;
+    KW_I("rider recovery: rider %u not admitted: %s", child.entity, why);
+}
+
 bool KILN_CALL seat(const KilnAttachmentRequest* r) {
-    if (!r || r->size < sizeof *r || !phase_ok() || !lab_admission_open() ||
+    if (!r || r->size < sizeof *r || !phase_ok() ||
         !r->parent.entity || !r->child.entity || !r->parent.world || r->parent.world != r->child.world ||
         r->parent.world != game_world_session(kServer) || r->parent.entity == r->child.entity || r->reserved ||
         !r->parent.generation || !r->child.generation || !attachments::valid_offset(r->offset)) return false;
     const bool root = r->target == KILN_ATTACH_TARGET_ROOT && !r->point && r->flags == KILN_ATTACH_INHERIT_SCALE;
     const bool point = r->target == KILN_ATTACH_TARGET_POINT && r->point < attachments::kSlotCount && !r->flags;
-    return (root || point) && attachments::lab_rider(r->child,
-        attachments::lab_bots(g_api),
-        attachments::lab_player_state(g_api));
+    if (!root && !point) return false;
+    const auto open = admission();
+    if (!open.any()) {
+        refused(r->child, player_carry ? "no rider source is open" :
+            "player carry is off on this server (kiln.json \"riding\": {\"playerCarry\": false})");
+        return false;
+    }
+    attachments::AdmittedRider rider{};
+    if (!attachments::admitted_rider(r->child, open, attachments::lab_bots(g_api), attachments::rider_players(g_api),
+                                     attachments::rider_player_state(g_api), &rider)) {
+        refused(r->child, open.players ? "not the exact in-game player of this request (player record, input session "
+                                         "or session stamp did not match, or kiln.labbot lists the slot)"
+                                       : "not the exact in-game lab bot of this request (player carry is off)");
+        return false;
+    }
+    return true;
 }
 
 Live KILN_CALL live(const KilnAttachmentKey* r) {
@@ -569,6 +613,12 @@ constexpr RiderRecoveryDestinationsApi api{
 
 void rider_recovery_provider_ready() {
     lab_marker = marker_present();
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    const bool server_side = !g_api->build_info || g_api->build_info(&build) != KILN_OK || build.side == KILN_SIDE_SERVER;
+    const auto carry = rider_settings::carry(kiln_json(), server_side);
+    player_carry = carry.players;
+    if (!carry.note.empty()) KW_W("rider recovery: kiln.json: %s", carry.note.c_str());
     guard_primed = false;
     if (g_api->register_service(g_owner, kstr(kRiderRecoveryDestinationsService), &api) != KILN_OK)
         KW_W("rider recovery: the destinations provider could not register");
@@ -580,19 +630,32 @@ void rider_recovery_provider_stop() {
     guard_primed = false;
 }
 
-// Every server Pre. With lab admission open, install the stock teleport guard now (its wrap is active a step after the
-// first request) instead of on the first rider's readiness check, which would refuse the first admission after a
-// start. Without it nothing here touches the stock teleport program, so a player's server keeps its one REPLACE slot.
+// Every server Pre. With an admission source open (player carry, or a marked lab), install the stock teleport guard now
+// (its wrap is active a step after the first request) instead of on the first rider's readiness check, which would
+// refuse the first admission after a start. With none open nothing here touches the stock teleport program, so a server
+// with player carry off keeps its one REPLACE slot.
 void rider_recovery_provider_pre() {
-    if (guard_primed || !phase_ok() || !lab_admission_open()) return;
+    if (guard_primed || !phase_ok()) return;
+    const auto open = admission();
+    if (!open.any()) return;
     const auto* stock = service<RiderRecoveryTeleportApi>(kRiderRecoveryTeleportService, kRiderRecoveryTeleportVersion);
     if (!stock || !stock->ready || !stock->ready()) return;
     guard_primed = true;
-    KW_I("rider recovery: LAB mortal admission: the stock teleport guard is installed (step %llu)",
+    KW_I("rider recovery: mortal admission open (%s%s%s): the stock teleport guard is installed (step %llu)",
+         open.players ? "players" : "", open.players && open.lab ? ", " : "", open.lab ? "LAB bots" : "",
          static_cast<unsigned long long>(step_now()));
 }
 
 // The lab-only admission marker was present when kiln.world started (kiln.labbot is still checked per admission).
 bool rider_recovery_lab_admission() { return lab_marker; }
+
+// Player carry as kiln.world started (kiln.json riding.playerCarry, on by default).
+bool rider_recovery_player_carry() { return player_carry; }
+
+// This server world's stock teleport guard answered ready in a Pre with an admission source open.
+bool rider_recovery_guard_primed() { return guard_primed; }
+
+// The sources that may admit a new rider now (the lab source also needs kiln.labbot available at this moment).
+attachments::RiderAdmission rider_recovery_admission() { return admission(); }
 
 }  // namespace kw

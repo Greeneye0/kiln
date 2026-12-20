@@ -1,8 +1,19 @@
 # Ride seats
 
-**Player carry is off by default.** A server may support ground drive, flight and attachments while refusing a player
-seat. Handle `RideReason.ProtectionUnavailable` by leaving the player on foot. Direct attachment checks the
-same protection and recovery requirements.
+**Players can ride (since 0.2.0-dev.33.20).** Player carry is on by default: a real player (joined, or the host of a
+hosted or local world) boards a ground root or point seat with fall protection and bounded recovery. A server owner can
+turn it off in that server's `kiln.json`:
+
+```json
+{ "riding": { "playerCarry": false } }
+```
+
+The capability row `attachments.player` says whether a new rider can be admitted now, and why not
+(`Capabilities.Why("attachments.player")`): player carry off on this server, fall protection or the recovery provider
+missing, the teleport guard still installing (pending), or a held recovery fault. While it is not available `Board`
+refuses with `RideReason.ProtectionUnavailable` before it touches the seat or the creature: leave the player on foot.
+Direct attachment checks the same admission, protection and recovery requirements. Ridden flight stays lab-only (see
+[flying seats](#flying-seats)).
 
 `RideSeats` coordinates one driver on a creature. Capture the body with
 `Attachments.Capture` for the current world and pass the resulting key to `RideSeat` with a local offset and
@@ -11,12 +22,24 @@ usually from the owning mod's verified offer callback.
 
 The four-argument `RideSeat` constructor selects a ground root seat (`Flight = null`). A named point can be made explicit with
 `Target = AttachmentTarget.Point(serverSlot)` and `InheritScale = false`. [Resolve the server slot by name](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint)
-from the cooked point that matches the live body and use `point.OffsetMetres(parentScale)` for the offset. A joined or hosted player receives
-`ProtectionUnavailable` before taking the seat or creature lease. A marked disposable server can
-exercise the point path with a matching synthetic connection, an initialized slot and the same
-protection and recovery checks used for root seats. Losing that connection, slot or protection ends
-the ride. Live rider prediction, rendering and recovery at an animated point remain unverified.
+from the cooked point that matches the live body and use `point.OffsetMetres(parentScale)` for the offset. A point seat
+takes the same admitted riders as a root seat and also needs `attachments.slot` and an initialized slot; it runs the
+same protection and recovery checks. Losing the rider's record, the slot or protection ends the ride. Live rider
+prediction and rendering at an animated point are not yet checked in a game client.
 Use the attachment service directly for a cosmetic prop or creature on a qualified server point.
+
+### Who may ride
+
+Kiln admits a rider once, at boarding, from one of two sources, and binds the seat, the fall protection and the
+recovery to that exact identity:
+
+- **A player**: the game's own in-game player record for the rider's slot, with the same connection, machine and join
+  as the rider's live input session and attachment key. A reconnect, another player in the slot, or a changed record
+  ends the ride (forced exit, protected). A roster outage revokes carry authority without moving anyone.
+- **A lab bot** (Kiln's test labs only): the exact kiln.labbot bot on a lab server marked for mortal admission. A slot a
+  live lab bot holds is never admitted as a player.
+
+Kiln never falls through from one source to the other on an outage: if a roster cannot be read, the board is refused.
 
 ## Flying seats
 
@@ -34,10 +57,10 @@ Set `RideSeat.Flight` to a `RideFlight` value to bind a confirmed protected seat
 - Flight mode is fixed at boarding. Active rides never switch between hover and momentum; attempting to re-board the
   same body with a different flight configuration returns `RideReason.SeatBusy`.
 
-**Ridden flight is lab-only until S4 real-character restart recovery is verified.** Hosted, joined and real players
-receive `RideReason.ProtectionUnavailable` before reserving the seat or acquiring a creature lease. A positive flying
-seat requires a matching synthetic lab session pinned to its exact bot identity (connection, peer, slot, bot ID, and
-join/in-game steps) and player session stamp, qualified rider protection and recovery, `creature_control`,
+**Ridden flight is lab-only until S4 real-character restart recovery is verified.** Player carry does not open it:
+hosted, joined and real players receive `RideReason.ProtectionUnavailable` before reserving the seat or acquiring a
+creature lease. A positive flying seat requires a matching synthetic lab session pinned to its exact bot identity
+(connection, peer, slot, bot ID, and join/in-game steps) and player session stamp, qualified rider protection and recovery, `creature_control`,
 `creature_control.flight`, `creature_control.flight.landing` (see [controlled landing](creature-control.md#controlled-landing);
 no current build has verified collider registration, so this stays unavailable),
 `creature_control.flight.profiles` for declared defaults, `attachments.slot` for an animated point frame, the native
@@ -71,7 +94,8 @@ An accepted board first returns `Boarding` with a session ID. Keep the ID and re
 steps. The seat and player are reserved while Kiln waits for the creature broker's winning lease. It checks the
 connection, body generation, range and current peer eligibility again before attaching and driving. A joined
 peer's Kiln handshake must show the owning mod and version. A hosted player uses its locally loaded mod. The
-dedicated bot fixture uses its synthetic producer and exact lab connection.
+dedicated bot fixture uses its synthetic producer and exact lab connection. Every check also asks again whether the
+rider is still the exact admitted one (its player record, or its lab bot).
 
 The player action hold covers movement and glider deployment. Boarding awaits confirmed installation of the hold
 for the exact rider. An unconfirmed hold and lease are released if boarding times out or the rider disconnects.

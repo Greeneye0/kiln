@@ -18,9 +18,12 @@ public sealed class RideSeatTests
         var point = root with { Target = AttachmentTarget.Point(5), InheritScale = false };
         Assert.Equal(AttachmentTarget.Point(5), point.Target);
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFrame(point));
-        Assert.Equal(RideReason.None, RideSeats.ValidateFrame(point, labRider: true));
-        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { InheritScale = true }, labRider: true));
-        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { Target = AttachmentTarget.Point(36) }, labRider: true));
+        // Any admitted rider: a real player (since 0.2.0-dev.33.20) or a lab bot.
+        Assert.Equal(RideReason.None, RideSeats.ValidateFrame(point, RideSeats.RiderSource.Player));
+        Assert.Equal(RideReason.None, RideSeats.ValidateFrame(point, RideSeats.RiderSource.Lab));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { InheritScale = true }, RideSeats.RiderSource.Lab));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { InheritScale = true }, RideSeats.RiderSource.Player));
+        Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { Target = AttachmentTarget.Point(36) }, RideSeats.RiderSource.Player));
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { InheritScale = true }));
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFrame(point with { Target = AttachmentTarget.Point(255) }));
     }

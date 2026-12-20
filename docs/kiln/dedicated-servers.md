@@ -259,6 +259,10 @@ then rename it to `test.cmd`: Kiln then never reads a half-uploaded file. Detail
 
 Restart the server after adding or removing mods.
 
+**Riding (0.2.0-dev.33.20).** Players can ride the seats riding and mount mods offer, with Kiln's fall protection and
+safe dismount. To turn that off on this server, add `"riding": {"playerCarry": false}` to `kiln/kiln.json` (or to its
+`"server"` section) and restart; the mods then leave players on foot. Flying mounts still carry Kiln's test bots only.
+
 **Changing a mod while the server runs.** `kiln reload <id>` (or a `reload <id>` line in `kiln/control/<name>.cmd`) loads
 a Kiln mod's new version without a restart: its code, data packs, `blocks/` and `quests/` files apply again. Some parts
 only change at the next start, and the reload says so (since 0.2.0-dev.31.17):

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "../attachment_safety.h"
+#include "../attachment_rider.h"
 #include "../rider_fall_internal.h"
 #include "../rider_landing.h"
 #include "../rider_recovery.h"
@@ -7,7 +8,9 @@
 #include "../rider_recovery_drill.h"
 #include "../world_internal.h"
 #include "../wraps.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_labbot.h"
+#include "services/kiln_players.h"
 #include "services/kiln_playerstate.h"
 #include "../../../core/src/entity_stamp.h"
 
@@ -24,16 +27,30 @@
 #include <unistd.h>
 #include <vector>
 
+// The sources rider_recovery_provider.cpp would report open (its kiln.json setting and lab marker are its own tests).
+kw::attachments::RiderAdmission svc_admission{true, false};
+bool svc_fall_ready = true, svc_guard_primed = true;
+namespace {
+extern bool svc_labbot_present;
+extern uint32_t svc_labbot_available;
+}  // namespace
 namespace kw {
 void rider_recovery_ready();
 namespace rider_fall {
-bool bind_lab_rider(KilnHandle h, const rider_identity::LabRider& bot) { return h == 9 && bot.id != 0; }
+bool bind_rider(KilnHandle h, const rider_identity::AdmittedRider& rider) { return h == 9 && rider.complete(); }
+bool ready() { return svc_fall_ready; }
 }
 namespace rider_realm {
 void set_lab_player(bool (*)(const KilnAttachmentKey&)) {}
 }
 void rider_recovery_provider_pre() {}
 bool rider_recovery_lab_admission() { return false; }
+bool rider_recovery_player_carry() { return svc_admission.players; }
+bool rider_recovery_guard_primed() { return svc_guard_primed; }
+// As the provider: the lab source is open only while kiln.labbot is available.
+attachments::RiderAdmission rider_recovery_admission() {
+    return {svc_admission.lab && svc_labbot_present && svc_labbot_available, svc_admission.players};
+}
 }  // namespace kw
 
 namespace {
@@ -58,6 +75,11 @@ kw::recover::Place svc_place_answer = kw::recover::Place::Pending;
 bool svc_standing_here_answer = false;
 uint32_t svc_hold_logs = 0;
 uint32_t svc_resume_logs = 0;
+uint32_t svc_peer = 42;            // the machine the live input session reports
+bool svc_players_present = false;  // kiln.players: the roster lists entity 16 (handle 79, joined 5) in game
+// The last attachments.player report.
+std::string svc_cap_detail = "none";
+uint32_t svc_cap_state = 0, svc_cap_reason = 0, svc_cap_reports = 0;
 
 KilnResult KILN_CALL fake_labbot_status(KilnLabBotStatus* out) {
     out->available = svc_labbot_available;
@@ -70,7 +92,7 @@ const KilnPlayerStateApi svc_input = [] {
     KilnPlayerStateApi t{};
     t.header = {offsetof(KilnPlayerStateApi, gear_visibility), KILN_PLAYERSTATE_VERSION};
     t.input_session = [](KilnEntity e, KilnPlayerInputSession* session) -> KilnResult {
-        *session = {svc_world_session, 5, e, 79, 42, 0};
+        *session = {svc_world_session, 5, e, 79, svc_peer, 0};
         return KILN_OK;
     };
     return t;
@@ -95,6 +117,28 @@ KilnLabBotApi make_labbot_api() {
     return t;
 }
 const KilnLabBotApi svc_labbot = make_labbot_api();
+const KilnPlayersApi svc_players = [] {
+    KilnPlayersApi t{};
+    t.header = {sizeof(KilnPlayersApi), KILN_PLAYERS_VERSION};
+    t.get = [](KilnEntity e, KilnPlayer* out) -> KilnResult {
+        if (e != 16) return KILN_ERR_NOT_FOUND;
+        out->entity = 16, out->slot = 15, out->state = KILN_PLAYER_IN_GAME, out->flags = KILN_PLAYER_FROM_RECORDS;
+        out->handle = 79, out->joined_step = 5;
+        return KILN_OK;
+    };
+    return t;
+}();
+const KilnCapsApi svc_caps = [] {
+    KilnCapsApi t{};
+    t.header = {sizeof(KilnCapsApi), KILN_CAPS_VERSION};
+    t.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t reason, KilnStr text) -> KilnResult {
+        if (std::string_view(name.ptr, name.len) != "attachments.player") return KILN_OK;
+        svc_cap_state = state, svc_cap_reason = reason, svc_cap_detail.assign(text.ptr ? text.ptr : "", text.len);
+        ++svc_cap_reports;
+        return KILN_OK;
+    };
+    return t;
+}();
 
 bool KILN_CALL fake_dest_seat(const KilnAttachmentRequest*) { return true; }
 kw::recover::Live KILN_CALL fake_dest_live(const KilnAttachmentKey*) { return kw::recover::Live::Same; }
@@ -146,6 +190,8 @@ const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     if (id == KILN_LABBOT_SERVICE) return svc_labbot_present ? &svc_labbot : nullptr;
     if (id == kRiderRecoveryDestinationsService) return svc_destination_present ? &svc_dest : nullptr;
     if (id == KILN_RIDER_FALL_SERVICE) return &svc_fall;
+    if (id == KILN_PLAYERS_SERVICE) return svc_players_present ? &svc_players : nullptr;
+    if (id == KILN_CAPS_SERVICE) return &svc_caps;
     return nullptr;
 }
 KilnResult KILN_CALL fake_register_service(KilnOwner, KilnStr name, const void* table) {
@@ -229,6 +275,8 @@ static void drill_service_guards() {
     svc_qualified_calls = 0;
     kw::rider_recovery_ready();
     assert(svc_safety && svc_drill && svc_pre && svc_world_event);
+    // attachments.player is a session row: pending from the start, before any mod loads.
+    assert(svc_cap_reports == 1 && svc_cap_state == KILN_CAP_PENDING && svc_cap_reason == KILN_CAP_REASON_SESSION);
 
     KilnTickInfo tick{};
     tick.size = sizeof tick;
@@ -433,6 +481,115 @@ static void drill_service_guards() {
     std::cout << "rider recovery drill guards: PASS\n";
 }
 
+// A real player through the production safety service: admitted by the player source (no kiln.labbot at all) and bound
+// to the game's record. A machine swap under the same stamp ends the recovery at once (protection released); a roster
+// outage revokes carry authority without ending or moving anything; player carry off admits nobody; attachments.player
+// says why each time.
+static void player_service_path() {
+    KilnWorldEvent stop{};
+    stop.size = sizeof stop;
+    stop.kind = KILN_WORLD_SERVER;
+    stop.event = KILN_WORLD_STOPPING;
+    svc_world_event(&stop, svc_world_event_user);
+    assert(svc_cap_state == KILN_CAP_PENDING && svc_cap_reason == KILN_CAP_REASON_SESSION);
+    ++svc_world_session;
+    // The drill fixture above deliberately latched a provider fault; clear it as a lab would before the next drill.
+    svc_labbot_present = true;
+    svc_labbot_available = 1;
+    assert(svc_drill->reset() == KILN_OK && !svc_drill->faulted());
+    svc_labbot_present = false;
+    svc_labbot_available = 0;
+    svc_players_present = true;
+    svc_admission = {false, true};
+    svc_place_answer = kw::recover::Place::Pending;
+    svc_standing_here_answer = false;
+    KilnTickInfo tick{};
+    tick.size = sizeof tick;
+    tick.world_kind = KILN_WORLD_SERVER;
+    tick.step = svc_step;
+    tick.clock = svc_clock;
+    auto pre = [&] {
+        ++tick.step;
+        tick.clock += 2;
+        svc_clock = tick.clock;
+        svc_pre(&tick, svc_pre_user);
+    };
+    pre();
+    assert(svc_cap_state == KILN_CAP_AVAILABLE && svc_cap_reason == KILN_CAP_REASON_NONE);
+
+    const KilnAttachmentKey player{16, 3, svc_world_session, player_stamp};
+    KilnAttachmentRequest r{};
+    r.size = sizeof r;
+    r.child = player;
+    r.target = KILN_ATTACH_TARGET_ROOT;
+    r.flags = KILN_ATTACH_INHERIT_SCALE;
+    r.parent = {8000, 1, player.world, 0};
+    KilnHandle tok = 0;
+    assert(svc_safety->begin(7, 200, &r, &tok) == KILN_OK && tok && svc_safety->valid(tok));
+    pre();
+    assert(svc_safety->valid(tok));
+    // Another machine in the slot under the same record and stamp: Replaced, ended, protection released at once.
+    const auto before = svc_releases;
+    svc_peer = 43;
+    pre();
+    assert(!svc_safety->valid(tok) && svc_releases == before + 1);
+    svc_safety->complete_end(tok, KILN_ATTACH_CHILD_GONE);
+    svc_peer = 42;
+    // The same player boards again: a fresh admission binds the current record.
+    KilnHandle again = 0;
+    assert(svc_safety->begin(7, 202, &r, &again) == KILN_OK && again && again != tok && svc_safety->valid(again));
+    // A roster outage is not a disconnect: carry authority is revoked, nothing ends, nothing is released.
+    svc_players_present = false;
+    const auto during = svc_releases;
+    pre();
+    assert(!svc_safety->valid(again) && svc_releases == during);
+    svc_players_present = true;
+    // The disconnect itself is terminal: ended and released, the next session inherits nothing.
+    assert(svc_safety->prepare_end(again, KILN_ATTACH_DISCONNECTED) == KILN_OK && svc_releases == during + 1);
+    svc_safety->complete_end(again, KILN_ATTACH_DISCONNECTED);
+    pre();
+    assert(svc_cap_state == KILN_CAP_AVAILABLE);
+    // Player carry off: nobody is admitted, and the row names the setting.
+    svc_admission = {false, false};
+    KilnHandle off = 0;
+    assert(svc_safety->begin(7, 203, &r, &off) == KILN_ERR_UNAVAILABLE && !off);
+    pre();
+    assert(svc_cap_state == KILN_CAP_UNAVAILABLE && svc_cap_reason == KILN_CAP_REASON_POLICY &&
+           svc_cap_detail.find("playerCarry") != std::string::npos);
+    // A marked lab with player carry off: a real player (no bot in the roster) is still refused.
+    svc_admission = {true, false};
+    svc_labbot_present = true;
+    svc_labbot_available = 1;
+    const auto saved_bot = bot_id;
+    bot_id = 0;
+    assert(svc_safety->begin(7, 204, &r, &off) == KILN_ERR_UNAVAILABLE && !off);
+    bot_id = saved_bot;
+    svc_labbot_present = false;
+    svc_labbot_available = 0;
+    // The row follows the safety frame: fall protection, the teleport guard, the seal.
+    svc_admission = {false, true};
+    svc_fall_ready = false;
+    pre();
+    assert(svc_cap_state == KILN_CAP_UNAVAILABLE && svc_cap_reason == KILN_CAP_REASON_SYMBOL_MISSING);
+    svc_fall_ready = true;
+    svc_guard_primed = false;
+    pre();
+    assert(svc_cap_state == KILN_CAP_PENDING && svc_cap_reason == KILN_CAP_REASON_SESSION);
+    svc_guard_primed = true;
+    pre();
+    assert(svc_cap_state == KILN_CAP_AVAILABLE);
+    // A report goes out on change only.
+    const auto reports = svc_cap_reports;
+    pre();
+    pre();
+    assert(svc_cap_reports == reports);
+    svc_world_event(&stop, svc_world_event_user);
+    ++svc_world_session;
+    svc_admission = {true, false};
+    svc_players_present = false;
+    std::cout << "rider recovery player service path: PASS\n";
+}
+
 using namespace kw::recover;
 
 struct Game {
@@ -452,9 +609,15 @@ struct Game {
     std::vector<Destination> moves;
 
     bool qualified(const Key&) const { return qualification && qualified_alternate; }
-    KilnHandle acquire(const Key&, const kw::rider_identity::LabRider&) const { return protection_ok ? 9 : 0; }
+    bool admits = true;  // live() binds an identity source for an unbound rider
+    KilnHandle acquire(const Key&, const kw::rider_identity::AdmittedRider& r) const {
+        return protection_ok && r.bound() ? 9 : 0;
+    }
     bool protected_now(KilnHandle token) const { return token == 9 && protection_ok; }
-    Live live(const Key&, kw::rider_identity::LabRider&) const { return state; }
+    Live live(const Key&, kw::rider_identity::AdmittedRider& r) const {
+        if (state == Live::Same && admits && !r.bound()) r = {0, 64, 7, 12, 0, 0, kw::rider_identity::RiderSource::player};
+        return state;
+    }
     Place answer(Destination route) const {
         return route == Destination::Nearby ? nearby : route == Destination::Escape ? escape : engine;
     }
@@ -937,5 +1100,6 @@ int main() {
         assert(next != 0 && next != token && service.worker_valid(next));
     }
     drill_service_guards();
+    player_service_path();
     std::cout << "rider recovery: PASS\n";
 }
