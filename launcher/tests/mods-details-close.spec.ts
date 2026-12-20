@@ -14,6 +14,15 @@ type MockApi = {
 
 const NAME = "Flamebound Ledger of the Very Long Northern Relay Network";
 
+/** Wait out the pane's slide-in, the backdrop's fade and the ×'s move instead of a fixed sleep: two frames (the
+ *  IntersectionObserver reports between them), then every finite animation and transition in the pane. */
+const settle = (pane: Locator) => pane.evaluate(async (el) => {
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  await Promise.all(el.getAnimations({ subtree: true })
+    .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+    .map((a) => a.finished.catch(() => undefined)));
+});
+
 async function openLongMod(page: Page, look: "new" | "classic") {
   await page.goto(`/?look=${look}#/about`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
@@ -41,7 +50,7 @@ async function openLongMod(page: Page, look: "new" | "classic") {
   await expect(pane).toBeVisible();
   await expect(pane.locator(".k-mod-detail-title")).toHaveText(NAME);
   // the pane slides in (220 ms) and must scroll for this test to mean anything
-  await page.waitForTimeout(400);
+  await settle(pane);
   expect(await pane.evaluate((el) => el.scrollHeight - el.clientHeight), "the long mod scrolls the panel").toBeGreaterThan(200);
   return pane;
 }
@@ -73,7 +82,7 @@ const probe = (pane: Locator) => pane.evaluate((el): Probe => {
 async function scrollTo(pane: Locator, top: number) {
   await pane.evaluate((el, y) => { el.scrollTop = y; }, top);
   // the backdrop and the ×'s move take 160 ms
-  await pane.page().waitForTimeout(300);
+  await settle(pane);
 }
 
 for (const look of ["new", "classic"] as const) {
@@ -141,4 +150,28 @@ test("Hearth Dusk: the × keeps a visible keyboard ring on the lifted bar", asyn
   expect(ring.top, "the ring fits under the panel's top edge").toBeGreaterThanOrEqual(ring.width + Math.max(0, ring.offset));
   const hit = await probe(pane);
   expect(hit.hit, `under the focused × is ${hit.hitWhat}`).toBe(true);
+});
+
+/** The ×'s transitioned properties, and whether a move of its `top` is running now. */
+const motion = (close: Locator) => close.evaluate((el) => ({
+  props: getComputedStyle(el).transitionProperty.split(/,\s*/),
+  sliding: el.getAnimations().some((a) => (a as CSSTransition).transitionProperty === "top"),
+}));
+
+test("Hearth Dusk: the × keeps the buttons' hover fades, and slides into the bar only without reduced motion", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
+  const pane = await openLongMod(page, "new");
+  const close = page.getByTestId("mod-details-close");
+  const fades = ["background", "color", "border-color", "transform"];
+  const normal = await motion(close);
+  expect(normal.props).toEqual(expect.arrayContaining([...fades, "top"]));
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const reduced = await motion(close);
+  expect(reduced.props, "reduced motion keeps the hover fades").toEqual(expect.arrayContaining(fades));
+  expect(reduced.props, "reduced motion: no slide").not.toContain("top");
+  await pane.evaluate((el) => { el.scrollTop = 400; });
+  await expect(pane).toHaveAttribute("data-scrolled", "");
+  expect((await motion(close)).sliding, "reduced motion: the × does not slide into the bar").toBe(false);
+  expect((await probe(pane)).hit).toBe(true);
 });
