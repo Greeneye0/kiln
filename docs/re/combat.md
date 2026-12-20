@@ -355,15 +355,16 @@ not known statically (the lab cannot press Respawn with a bot).
 queue layout as `EntityDiedEvent` above; the record's size and offsets from reflection) and reports `KILN_COMBAT_REVIVED`
 in Pre. Kiln.Combat tells the ways back apart (`PlayerReviveWatch`): REVIVED is a revive (`PlayerRevivedEvent`, kind
 `KilnRevive` when Kiln.Abilities started a `Players.Revive` of that player naming that reviver in the 24 calls before,
-else `Revive`), posted at once. Otherwise Kiln decides 12 listener calls after the clear: the player's respawn action
-(kiln.playerstate's current action: trigger Respawn, or sequence `Player_Respawn`) at the clear or in those calls, or a
+else `Revive`), posted at once. Otherwise Kiln decides 12 listener calls after the clear: the player's respawn sequence
+(kiln.playerstate's current action is `Player_Respawn`) at the clear or in those calls, or a
 teleport of the downed player (kiln.gameplay's `TeleportEvent`, observed at Monitor) from the moment they went down, is
 a give-up (`PlayerGaveUpEvent`); neither is a heal (`PlayerRevivedEvent` kind `Heal`). A revive in those calls wins.
 The reports reach Pre from different places in the step, so they may come in any order. A downed player who is not back
 is kept however long they stay down, and forgotten once they are not in the game (looked at every 24 calls). Not known
 statically: whether the respawn's sequence is the actor's current action when the clear is reported (the sequence
-name comes from kiln.playerstate's sequence-name read; the trigger from the reflected `triggerContext.triggerType`); a
-respawn read by neither, whose teleport comes after the window, would read as a heal (lab: a bot cannot press Respawn).
+name comes from kiln.playerstate's sequence-name read); the action trigger `Respawn` is not used, as what else the game
+starts with it is not known (the lab logs it at a heal); a respawn whose sequence is not read and whose teleport comes
+after the window would read as a heal (lab: a bot cannot press Respawn).
 
 **Who is reviving whom** (`Players.ReviveTargetOf`, review 12-20) [static]: `getLockedTarget` (native hash `0x1f5adf94`)
 reads the caller's `SelectedTargets.targets[type].targetEntityId`: `imul rcx, rax, 0x88; mov eax, [rcx+rdx+0x64]`

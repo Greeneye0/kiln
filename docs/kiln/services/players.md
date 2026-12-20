@@ -112,7 +112,7 @@ var downed = Players.ReviveTargetOf(friend);        // the downed player `friend
 | `Players.ReviveTargetOf(reviver)` | The downed player `reviver` is holding revive on now; `None` when nobody (not holding revive, not a player, or it cannot be read). The game's revive state of the reviver (`Reviving`) and its interaction target, the one the game's revive program revives when the hold ends. Server, tick thread |
 | `PlayerReviveResult.Reason` | Not downed (they respawned, were healed, or another revive came first), not a player in the game, the server world closed, or Kiln's program could not run |
 | `PlayerRevivedEvent.Kind` | How they got up: `Revive` (the game's revive, a friend's hold), `KilnRevive` (`Players.Revive`, also a `revives` block effect), `Heal` (any heal). `DisplayName()` names it for players. `Reviver` is the friend or the reviver a mod named (None for a heal) |
-| `PlayerGaveUpEvent` | They respawned: Kiln saw the game's respawn (the player's respawn action, or its teleport to their altar or bed) with no revive |
+| `PlayerGaveUpEvent` | They respawned: Kiln saw the game's respawn (the player's respawn sequence, or its teleport to their altar or bed) with no revive |
 
 It runs on the server, so it works for every player in the world, the host of a hosted world too. `healthShare` is
 more than 0 and at most 1 (`ArgumentOutOfRangeException` otherwise). Kiln sets no other limit: who may revive whom,
@@ -128,13 +128,13 @@ PlayerStateId.ReviveGettingRevived)` (the downed one), and the attributes `Reviv
 it is; after the fact, `PlayerRevivedEvent.Reviver` names who revived whom.
 
 **How Kiln tells them apart.** A revive sends the game's RevivedPlayerEvent (`Revive`; `KilnRevive` when a
-`Players.Revive` started for that player with that reviver). A respawn is the game's respawn action (its trigger
-`Respawn`, the sequence `Player_Respawn`, 1.75 s), which teleports the player to their altar or bed (kiln.gameplay's
+`Players.Revive` started for that player with that reviver). A respawn is the game's respawn sequence (`Player_Respawn`,
+1.75 s), which teleports the player to their altar or bed (kiln.gameplay's
 `TeleportEvent`). Kiln decides `PlayerGaveUpEvent.WindowSteps` steps after the player's `PlayerRespawnEvent` (the downed
-state cleared): a revive in that time is a revive (posted when it comes); else the respawn action seen when they were
+state cleared): a revive in that time is a revive (posted when it comes); else the respawn sequence seen when they were
 back or in that time, or a teleport from the moment they went down, is a give-up (`PlayerGaveUpEvent`); else it was a
-heal (`PlayerRevivedEvent` of kind `Heal`). The limits: a respawn whose action Kiln cannot read (it reads the sequence
-from kiln.playerstate) and whose teleport comes after the window reads as a heal; a mod that teleports a downed player
+heal (`PlayerRevivedEvent` of kind `Heal`). The limits: a respawn whose sequence Kiln cannot read (it reads it from
+kiln.playerstate) and whose teleport comes after the window reads as a heal; a mod that teleports a downed player
 and then heals them reads as a give-up; a downed player who leaves the game gets neither. Heals and give-ups need
 kiln.gameplay's teleport events; without them only revives are posted.
 

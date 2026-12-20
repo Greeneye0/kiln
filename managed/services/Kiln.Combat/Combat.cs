@@ -770,15 +770,15 @@ public static unsafe partial class Combat
     /// idle and teleports them to their altar or bed (its TeleportToTargetEvent): docs/re/combat.md "Revive".</summary>
     internal const string RespawnSequence = "Player_Respawn";  // kiln-game-value: kept: the name of the game's ActorSequenceResource 04a0b842-e6a6-4b33-8853-ed5e65353196 (decoded game data, holster-hk re-anim sequences.json; 1.75 s, TeleportToTargetEvent), compared with kiln.playerstate's read of the sequence name (players.sequence_names), which reads "" where it does not resolve: then only the teleport tells a respawn (api-player-revive review 12-20)
 
-    /// <summary>The player runs the game's respawn now: their current action was triggered as a respawn (the game's
-    /// ActionSequenceTrigger.Respawn, <see cref="PlayerStateId.ActionRespawn"/>) or plays <see cref="RespawnSequence"/>;
-    /// false when neither can be read. Tests replace it.</summary>
+    /// <summary>The player runs the game's respawn now: their current action plays <see cref="RespawnSequence"/>, the
+    /// sequence with the respawn's teleport; false when it cannot be read. Not the action trigger
+    /// (<see cref="PlayerStateId.ActionRespawn"/>): what else the game starts with that trigger is not known, and a heal
+    /// must not read as a give-up (the end-phase lab logs it). Tests replace it.</summary>
     internal static Func<uint, bool> RespawnRunning = static player =>
     {
         try
         {
-            return PlayerStates.Read(new EntityId(player)) is { } s
-                && (s.Check(PlayerStateId.ActionRespawn) == true || s.Action?.SequenceName == RespawnSequence);
+            return PlayerStates.Read(new EntityId(player))?.Action?.SequenceName == RespawnSequence;
         }
         catch (Exception x) when (x is InvalidOperationException or NotSupportedException or KilnUnavailableException)
         {

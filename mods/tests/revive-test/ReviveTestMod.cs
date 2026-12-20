@@ -14,7 +14,7 @@
 //    one PlayerRevivedEvent (KilnRevive or Heal) and no give-up; the log says which came first;
 //  - a heal (Combat.Heal, a quarter of the maximum) of a downed Ash: up where they lay, PlayerRevivedEvent kind Heal
 //    after PlayerGaveUpEvent.WindowSteps, no give-up (owner 12-20: any heal stands a downed player up); the log says
-//    which action Ash runs when back (a heal must not read as the game's respawn action);
+//    which action Ash runs when back (a heal must not read as the game's respawn sequence);
 //  - a give-up: a lab bot cannot press the game's Respawn, so the stand-in is what Kiln reads of one, a teleport of the
 //    downed Ash (Teleport.To, kiln.gameplay's TeleportEvent) then a health write: PlayerGaveUpEvent, no heal.
 using System.Diagnostics;
@@ -122,7 +122,8 @@ public sealed class ReviveTestMod : Mod
 
     private static bool Near(int hp, int max, double share) => Math.Abs(hp - max * share) <= 1;
 
-    // the player's current action as Kiln.Combat reads it to tell the game's respawn (trigger Respawn, Player_Respawn)
+    // the player's current action: Kiln.Combat reads its sequence (Player_Respawn) to tell the game's respawn; the trigger
+    // is logged to learn whether a heal's stand-up uses the trigger Respawn too
     private static string Action(EntityId p) => PlayerStates.Read(p) is { } s
         ? $"sequence '{s.Action?.SequenceName}' trigger Respawn {s.Check(PlayerStateId.ActionRespawn)}"
         : "not read";

@@ -756,8 +756,8 @@ public sealed class PlayerRevivedEvent : KilnEvent, IEntityEvent
 
 /// <summary>A downed player gave up and respawned (since 0.2.0-dev.33.23), at a flame altar or bed: the only way back in
 /// a world of one. Kiln tells it from a revive and a heal by the game's respawn: when the downed state cleared, or within
-/// <see cref="WindowSteps"/> steps after, the player ran the game's respawn action (its trigger Respawn, or the sequence
-/// Player_Respawn) or the game teleported them (kiln.gameplay's <c>TeleportEvent</c>, from the moment they went down),
+/// <see cref="WindowSteps"/> steps after, the player played the game's respawn sequence (Player_Respawn) or the game
+/// teleported them (kiln.gameplay's <c>TeleportEvent</c>, from the moment they went down),
 /// and no revive came. Posted when that window ends, so a revive in it wins. A mod that teleports a downed player and then
 /// heals them gets this event too; a downed player who leaves the game gets neither event. Not posted where
 /// <see cref="CombatStatus.Revives"/> is false or kiln.gameplay's teleport events are not available.</summary>
