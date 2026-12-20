@@ -148,6 +148,12 @@ public:
         return true;
     }
 
+    // The rider entity a token recovers (0 when the token is not held), for kiln.log lines.
+    uint32_t rider_of(KilnHandle token) const {
+        const auto* slot = find(token);
+        return slot ? slot->rider.child : 0;
+    }
+
     bool faulted() const { return faulted_ || has_stranded(); }
 
     // Lab drill only (never reachable on a player's server): clear the admission seal a deliberate stranded

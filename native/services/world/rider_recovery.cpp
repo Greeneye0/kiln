@@ -181,8 +181,20 @@ bool terminal_rider_loss(uint32_t reason) {
            reason == KILN_ATTACH_DISCONNECTED || reason == KILN_ATTACH_WORLD_ENDED;
 }
 
+// A voluntary exit Kiln could not allow yet says why in kiln.log, once per reason and rider (asking again with the same
+// result adds nothing). The rider stays seated and protected; the provider logs its own look-ahead reasons.
+void voluntary_refused(uint32_t rider, const char* why) {
+    static uint32_t last_rider = 0;
+    static const char* last_why = nullptr;
+    if (!rider || (last_rider == rider && last_why == why)) return;
+    last_rider = rider;
+    last_why = why;
+    KW_I("rider recovery: rider %u voluntary exit not allowed yet: %s", rider, why);
+}
+
 KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
     if (!edge()) return KILN_ERR_WRONG_THREAD;
+    const uint32_t rider = recovery.rider_of(token);
     KilnTickInfo tick{};
     const bool forced = reason != KILN_ATTACH_VOLUNTARY;
     auto game = frame();
@@ -193,8 +205,17 @@ KilnResult KILN_CALL prepare_end(KilnHandle token, uint32_t reason) {
         const bool ended = present ? recovery.end_terminal(token, game) : recovery.defer_terminal(token, game);
         return ended ? KILN_OK : KILN_ERR_UNAVAILABLE;
     }
-    if (!forced && (!clock_ready || !present)) return KILN_ERR_UNAVAILABLE;
-    return recovery.prepare(token, forced, clock, game) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (!forced && (!clock_ready || !present)) {
+        voluntary_refused(rider, !present ? "fall protection or the recovery destinations provider is missing"
+                                          : "no server step is running");
+        return KILN_ERR_UNAVAILABLE;
+    }
+    if (recovery.prepare(token, forced, clock, game)) return KILN_OK;
+    // A refused voluntary exit: either the exact admitted rider is not valid now (valid() already revoked or ended
+    // it, and asking again changes nothing), or the provider's look ahead found no checked ground (it logs why).
+    if (!forced && !recovery.valid(token, game))
+        voluntary_refused(rider, "the rider is not the exact admitted rider with fall protection now");
+    return KILN_ERR_UNAVAILABLE;
 }
 
 void KILN_CALL complete_end(KilnHandle token, uint32_t) {

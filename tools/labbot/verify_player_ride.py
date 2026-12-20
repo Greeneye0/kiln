@@ -3,8 +3,9 @@
 """A player-source ride on a disposable lab WITHOUT the mortal-admission marker (0.2.0-dev.33.20 player carry).
 
 kiln.world admits the bot through the player source there (its in-game player record), as it admits any real player.
-The rider boards a stock Sit seat, gets off voluntarily, boards again and is thrown off by an admin's `rides end`:
-each exit must leave it standing on the ground with its health unchanged and the seat closed."""
+The rider boards a stock Sit seat and is thrown off by an admin's `rides end`, then boards again and gets off
+voluntarily: each exit must leave it standing on the ground with its health unchanged and the seat closed. If the
+voluntary exit is never allowed, an admin `rides end` still recovers the rider before the check fails."""
 import argparse
 import os
 import time
@@ -36,6 +37,16 @@ def board(lab, bot, target, count):
     assert attempt["initial"] == "Boarding" and attempt["status"] == "Active", active
     assert active["attachmentInstalled"] and active["held"] != "None", active
     return attempt
+
+
+def forced(lab, bot, session, before, what):
+    command = bot.command(f"rides end {session}")
+    report(f"{what} forced end", result=command)
+    assert command["found"] and not command["denied"], command
+    _, row = closed(lab, bot, session, "forced")
+    after = standing(bot)
+    report(f"{what} forced exit recovered", attempt=row, motion=after)
+    assert after["hp"] == before["hp"], (before, after)
 
 
 def dismount(lab, bot, session):
@@ -90,23 +101,22 @@ def main():
             assert lab.call("seat_fixture", target=target)["added"]
             fixture_installed = True
 
-            # 1. Board, then get off voluntarily: the look ahead finds ground beside the mount.
+            # 1. Board, then an admin ends the ride: a forced exit into Kiln's bounded recovery.
             ride = board(lab, rider, target, 1)
-            ended, tries = dismount(lab, rider, ride["id"])
+            forced(lab, rider, ride["id"], before, "first ride")
+
+            # 2. Board again, then get off voluntarily: the look ahead must find checked ground beside the mount.
+            ride = board(lab, rider, target, 2)
+            try:
+                ended, tries = dismount(lab, rider, ride["id"])
+            except AssertionError as refused:
+                report("voluntary end refused", error=str(refused))
+                forced(lab, rider, ride["id"], before, "after the refused voluntary exit")
+                raise
             report("voluntary end", result=ended, asks=len(tries), refusals=sorted(set(tries[:-1])))
-            state, row = closed(lab, rider, ride["id"], "voluntary")
+            _, row = closed(lab, rider, ride["id"], "voluntary")
             after = standing(rider)
             report("voluntary exit", attempt=row, motion=after)
-            assert after["hp"] == before["hp"], (before, after)
-
-            # 2. Board again, then an admin ends the ride: a forced exit into Kiln's bounded recovery.
-            ride = board(lab, rider, target, 2)
-            command = rider.command(f"rides end {ride['id']}")
-            report("forced end", result=command)
-            assert command["found"] and not command["denied"], command
-            state, row = closed(lab, rider, ride["id"], "forced")
-            after = standing(rider)
-            report("forced exit recovered", attempt=row, motion=after)
             assert after["hp"] == before["hp"], (before, after)
         finally:
             try:
