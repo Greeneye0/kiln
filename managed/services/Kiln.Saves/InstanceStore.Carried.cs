@@ -146,10 +146,16 @@ internal sealed partial class InstanceStore
 
     internal bool KeptIndexed(CharacterKey character, IReadOnlyList<CarriedParked> offers)
     {
-        if (EntryOfCharacter(character, create: false) is not { } h) return true;
-        foreach (var r in h.Records)
-            if (IsKeptOffer(r) && !offers.Any(p => p.Records.Contains(r.Id, StringComparer.OrdinalIgnoreCase))) return false;
-        return true;
+        var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var offer in offers)
+            foreach (var id in offer.Records)
+                if (!expected.TryAdd(id, offer.Id)) return false;
+        if (EntryOfCharacter(character, create: false) is { } h)
+            foreach (var r in h.Records.Where(IsKeptOffer))
+                if (!expected.Remove(r.Id, out var id) || !r.Reason.StartsWith($"carried offer {id} ", StringComparison.Ordinal) ||
+                    r.Values.IsEmpty || r.Values.ByMod.Values.Any(keys => keys.Values.Any(slot => !slot.Carried || slot.Session)))
+                    return false;
+        return expected.Count == 0;
     }
 
     /// <summary>Whether <paramref name="character"/>'s holder has record <paramref name="id"/> now.</summary>
@@ -165,12 +171,14 @@ internal sealed partial class InstanceStore
     /// <summary>Why the values of a kept carried offer's record cannot go onto <paramref name="live"/> (null: they can). They
     /// came from a player's machine, so a claim is an import: this world must take carried data (importProgress), the item
     /// must be the record's own item type in the inventory of the record's character, whose visit is decided and whose
-    /// progress import no mod refused, every key a loaded mod declares must be Carried and allow the item, and no
+    /// progress import no mod refused, every key must still be declared Carried and allow the item, and no
     /// <see cref="CarriedItemsImportingEvent"/> handler may refuse it. The values stay Carried: they never become proof.</summary>
     private string? CarriedClaimRefusal(HolderEntry h, SavedRecord r, CarriedParked offer, LiveItem live,
         IReadOnlyList<KeyValuePair<string, SortedDictionary<string, InstanceSlot>>> parts)
     {
         var character = h.Key.Character;
+        if (!IsKeptOffer(r) || !_owner.Carried.OffersIntact(character, _owner.Carried.RecordOf(character)))
+            return "the kept offer and its records do not agree";
         if (ServerCharacters.Enabled) return "server-held characters keep carried values on this server: a kept offer is not claimed";
         if (!CharacterSettings.Load().ImportProgress)
             return "this world takes no carried data from players (importProgress in kiln/config/characters.json): the kept offer stays";
@@ -184,17 +192,19 @@ internal sealed partial class InstanceStore
             return "no current visit with a confirmed character and import decision";
         if (CharacterSync.ProgressGate(live.Place.Holder, character, out var vetoed) != CharacterSync.Progress.Open)
             return $"a mod refused this visit's progress import ({vetoed}): no carried values are taken in it";
+        var declarations = new List<InstanceKeyInfo>();
         foreach (var (mod, keys) in parts)
         {
             if (mod.Contains(':')) return $"owner {mod} is Kiln's own: it never travels";
             if (keys.Values.Any(slot => !slot.Carried || slot.Session))
                 return $"the record of {mod} is missing its carried scope: it stays set aside";
             foreach (var key in keys.Keys)
-                if (KeyOf(mod, key) is { } info)
-                {
-                    if (info.Persist != Persist.Carried) return $"{mod}:{key} is declared Persist.{info.Persist} here: the kept value is not read as it";
-                    if (info.Items is { } allowed && !allowed.Contains(live.Ref.Item)) return $"{mod}:{key} is not for item {ItemText(live.Ref.Item)} here";
-                }
+            {
+                if (KeyOf(mod, key) is not { } info) return $"{mod}:{key} has no current declaration: the kept value stays set aside";
+                if (info.Persist != Persist.Carried) return $"{mod}:{key} is declared Persist.{info.Persist} here: the kept value is not read as it";
+                if (info.Items is { } allowed && !allowed.Contains(live.Ref.Item)) return $"{mod}:{key} is not for item {ItemText(live.Ref.Item)} here";
+                declarations.Add(info);
+            }
         }
         if (live.Holder.Visit != visit.Stamp || World?.Read(live.Ref) is not { } target ||
             target.Place.Holder != visit.Entity || target.Fields.Item != r.Fields.Item || target.Place.FlatSlot >= PlayerStorageStore.BandBase)
@@ -207,12 +217,51 @@ internal sealed partial class InstanceStore
         try { Events.Post(ev); }
         finally { _claiming.Remove(r); }
         if (ev.Canceled) return $"a mod refused the claim: {ev.Reason}";
+        if (!declarations.All(IsDeclared)) return "a declaration changed during the claim";
+        if (!ReferenceEquals(CarriedOfferOf(h, r), offer)) return "the kept offer changed during the claim";
         if (!CarriedSync.Current(visit) || !IsParked(h, r, null) || LiveOf(live.Ref) != live ||
             World?.Read(live.Ref) is not { } now || now.Place.Holder != visit.Entity || now.Fields.Item != r.Fields.Item || now.Place.FlatSlot >= PlayerStorageStore.BandBase ||
             parts.Any(p => !r.Values.ByMod.TryGetValue(p.Key, out var keys) || !ReferenceEquals(keys, p.Value) ||
                 (live.Values.ByMod.TryGetValue(p.Key, out var existing) && p.Value.Keys.Any(existing.ContainsKey))))
             return "the visit, record or destination changed during the claim";
         return null;
+    }
+
+    // A complete accepted snapshot supersedes the previous physical inventory. A value left
+    // waiting by the ordinary join pass must never attach automatically to a later look-alike.
+    // Keep it inspectable and leave other scopes and linked storage on their existing records.
+    internal void SetAsideSupersededCarried(CharacterKey character, string snapshot)
+    {
+        if (EntryOfCharacter(character, create: false) is not { } h) return;
+        foreach (var r in h.Records.ToArray())
+        {
+            if (r.Aside || LoadOrder.IsStorageSlot(r.Slot) || r.Alt.Any(a => LoadOrder.IsStorageSlot(a.Slot))) continue;
+            SavedRecord? aside = null;
+            foreach (var (mod, keys) in r.Values.ByMod.ToArray())
+            {
+                foreach (var (key, slot) in keys.Where(k => k.Value.Carried).ToArray())
+                {
+                    aside ??= new SavedRecord
+                    {
+                        Id = NewRecordId(), Slot = r.Slot, Fields = r.Fields, Seen = r.Seen, Aside = true, Since = _owner.Generation,
+                        Reason = $"no matching item when character {character} took carried snapshot {snapshot[..12]}",
+                    };
+                    if (!aside.Values.ByMod.TryGetValue(mod, out var kept))
+                        aside.Values.ByMod[mod] = kept = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
+                    kept[key] = slot;
+                    keys.Remove(key);
+                }
+                if (keys.Count == 0) r.Values.ByMod.Remove(mod);
+            }
+            if (aside is null) continue;
+            if (r.Values.IsEmpty)
+            {
+                aside.Id = r.Id;
+                h.Records.Remove(r);
+            }
+            h.Records.Add(aside);
+            Parked(h, aside, InstanceParkReason.NoCandidate);
+        }
     }
 
     /// <summary>The carried (mod, key) pairs on a live item now.</summary>

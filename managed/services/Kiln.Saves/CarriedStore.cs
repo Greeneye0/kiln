@@ -47,10 +47,14 @@ internal sealed record CarriedParked(string Id, string Hash, string Reason, stri
         var bytes = o["bytes64"]?.GetValue<string>() is { } b64 ? Convert.FromBase64String(b64)
             : o["bytes"]?.GetValue<string>() is { } text ? Encoding.UTF8.GetBytes(text) : null;
         var hash = o["hash"]?.GetValue<string>() ?? (bytes is null ? throw new FormatException("a kept offer without its hash") : CarriedStore.HashOf(bytes));
+        if (o.ContainsKey("records") && o["records"] is not JsonArray) throw new FormatException("invalid kept record list");
         var records = (o["records"] as JsonArray ?? []).Select(r => r?.GetValue<string>() ?? throw new FormatException("a kept offer's record id is null")).ToList();
-        if (bytes is null && records.Count == 0) throw new FormatException("a kept offer with neither bytes nor records");
+        if ((bytes is null) == (records.Count == 0) || (o["bytes"] is not null && o["bytes64"] is not null))
+            throw new FormatException("a kept offer needs either bytes or records");
+        var timestamp = o["unixMs"]?.GetValue<long>() ?? 0;
+        _ = DateTimeOffset.FromUnixTimeMilliseconds(timestamp);  // safe to display in /instances
         return new CarriedParked(o["id"]?.GetValue<string>() ?? hash[..16], hash, o["reason"]?.GetValue<string>() ?? "", o["source"]?.GetValue<string>() ?? "",
-            o["unixMs"]?.GetValue<long>() ?? 0, o["revision"]?.GetValue<ulong>() ?? 0, bytes, records);
+            timestamp, o["revision"]?.GetValue<ulong>() ?? 0, bytes, records);
     }
 }
 
@@ -163,6 +167,7 @@ internal sealed class CarriedStore(WorldStore owner)
                 throw new FormatException("its last snapshot is not the ledger's");
         }
         else if (r.Ledger.LastId is not null) throw new FormatException("its last snapshot is missing");
+        if (o.ContainsKey("parked") && o["parked"] is not JsonArray) throw new FormatException("invalid parked offer list");
         foreach (var p in o["parked"] as JsonArray ?? [])
             r.Parked.Add(CarriedParked.Read(p as JsonObject ?? throw new FormatException("a parked offer is not an object")));
         r.Degraded = o["degraded"]?.GetValue<string>();
@@ -460,7 +465,7 @@ internal sealed class CarriedStore(WorldStore owner)
 
     // The index and the set-aside values live in separate bundles. A missing bundle is not a resolution.
     internal bool OffersIntact(CharacterKey character, Record record) =>
-        record.Parked.All(p => Unresolved(character, p)) && owner.Instances.KeptIndexed(character, record.Parked);
+        record.Unreadable is null && owner.Instances.KeptIndexed(character, record.Parked);
 
     /// <summary>The unresolved offers of an account's characters on this world.</summary>
     internal int UnresolvedOf(ulong account)
@@ -480,13 +485,21 @@ internal sealed class CarriedStore(WorldStore owner)
         return null;
     }
 
-    /// <summary>A record of a kept offer was claimed or discarded: an offer that holds nothing any more is resolved (it goes
-    /// with the next save). Tick thread.</summary>
-    internal void Resolved(CharacterKey character, CarriedParked offer)
+    /// <summary>Remove exactly the record explicitly resolved. Other missing records are still owed
+    /// by the archive. A partial claim of one mod leaves the shared record indexed.</summary>
+    internal void Resolved(CharacterKey character, CarriedParked offer, string record)
     {
         var r = RecordOf(character);
-        if (r.Unreadable is not null || Unresolved(character, offer) || !r.Parked.Remove(offer)) return;
-        SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: kept offer {offer.Id} is resolved (its records were claimed or discarded)");
+        if (r.Unreadable is not null || owner.Instances.HasRecord(character, record)) return;
+        var index = r.Parked.IndexOf(offer);
+        if (index < 0) return;
+        var remaining = offer.Records.Where(id => !string.Equals(id, record, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (remaining.Length > 0) r.Parked[index] = offer with { Records = remaining };
+        else
+        {
+            r.Parked.RemoveAt(index);
+            SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: kept offer {offer.Id} is resolved (its records were claimed or discarded)");
+        }
         Write(character, r);
     }
 

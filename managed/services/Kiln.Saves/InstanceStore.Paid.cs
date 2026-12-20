@@ -61,6 +61,7 @@ internal sealed partial class InstanceStore
         s.Value = null;
         s.Type = null;
         s.TooBig = 0;
+        s.SerializationFailed = false;
         s.Session = false;
         s.Carried = carried;
     }

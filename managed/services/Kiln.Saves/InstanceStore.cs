@@ -835,7 +835,7 @@ internal sealed partial class InstanceStore
         var detail = $"claimed by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})";
         if (offer is null && MoveUid(r, live, detail) && (mod is null || mod == UidOwner)) names.Add(mod is null ? $"{UidOwner}:{UidKeyName}" : UidKeyName);
         if (r.Values.IsEmpty) h.Records.Remove(r);
-        if (offer is not null) _owner.Carried.Resolved(h.Key.Character, offer);
+        if (offer is not null) _owner.Carried.Resolved(h.Key.Character, offer, r.Id);
         if (offer is null && !r.Values.ByMod.ContainsKey(GateOwner)) Returned(r.Id, live.Values, live.Ref);  // Kiln's mark moved with it
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data {string.Join(", ", names)} {detail} onto {live.Ref}");
         if (Events.HasSubscribers<InstanceDataRestoredEvent>())
@@ -858,7 +858,7 @@ internal sealed partial class InstanceStore
         }
         if (r.Values.IsEmpty) h.Records.Remove(r);
         var offer = CarriedOfferOf(h, r);
-        if (offer is not null) _owner.Carried.Resolved(h.Key.Character, offer);
+        if (offer is not null) _owner.Carried.Resolved(h.Key.Character, offer, r.Id);
         var detail = $"discarded by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})" +
                      (offer is null ? "" : $", of kept carried offer {offer.Id}");
         var told = gone;
@@ -2019,9 +2019,10 @@ internal sealed partial class InstanceStore
             foreach (var record in records)
             {
                 if (record is not JsonObject r || r["slot"]?.GetValue<int>() == null ||
-                    r["rec"] is not JsonArray fields || r["keys"] is not JsonObject)
+                    r["rec"] is not JsonArray fields || r["keys"] is not JsonObject keys)
                     throw new InvalidDataException("incomplete item record");
                 _ = ReadFields(fields, 0);
+                _ = ReadCarriedKeys(r, keys);
                 _ = r["id"]?.GetValue<string>();
                 _ = r["seen"]?.GetValue<uint>();
                 _ = r["state"]?.GetValue<string>();
@@ -2038,6 +2039,20 @@ internal sealed partial class InstanceStore
                             throw new InvalidDataException("incomplete item observation");
             }
         }
+    }
+
+    // Absence is the old World format. A damaged scope list must fail the same generation
+    // check as the rest of the record, before any of the holder is absorbed.
+    private static HashSet<string>? ReadCarriedKeys(JsonObject record, JsonObject keys)
+    {
+        if (!record.TryGetPropertyValue("carried", out var node)) return null;
+        if (node is not JsonArray names) throw new InvalidDataException("invalid carried key list");
+        var carried = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in names)
+            if (name is not JsonValue value || !value.TryGetValue<string>(out var key) || string.IsNullOrEmpty(key) ||
+                !keys.ContainsKey(key) || !carried.Add(key))
+                throw new InvalidDataException("invalid carried key");
+        return carried;
     }
 
     private void AbsorbHolder(JsonObject o, string mod, CharacterKey character)
@@ -2158,9 +2173,7 @@ internal sealed partial class InstanceStore
                 if (!r.Values.ByMod.TryGetValue(mod, out var keys))
                     r.Values.ByMod[mod] = keys = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
                 // since 1.0.0: the keys of this record whose value is Persist.Carried; none (an older record): all World
-                var carried = ro["carried"] is JsonArray ca
-                    ? new HashSet<string>(ca.Select(c => c?.GetValue<string>() ?? throw new FormatException("carried entry")), StringComparer.Ordinal)
-                    : null;
+                var carried = ReadCarriedKeys(ro, ks);
                 foreach (var (k, v) in ks) keys[k] = new InstanceSlot { Json = v?.ToJsonString() ?? "null", Carried = carried?.Contains(k) == true };
             }
         }

@@ -1758,6 +1758,309 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Equal(original, slot.Json);
     }
 
+    [Fact]
+    public void CarriedRoundTwoLateRetryCannotRollBackTheLandedCopy()
+    {
+        var (a, first) = FirstVisit();
+        var token = CarriedSync.VisitOf(a)!.Token;
+        SetTravels(_h.World.At(a, 3), 41);
+        Save(a, 2);
+        var latest = Copy()!;
+        Assert.True(latest.Revision > first.Revision);
+        Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, token, first.Id, CarriedCodec.Encode(first), false)));
+        Written();
+        Assert.Equal(latest.Id, Copy()!.Id);
+        Assert.Empty(CarriedSync.ClientAcks());
+
+        // A different world can legitimately replace the player's file with its own earlier revision.
+        var visit = Guid.NewGuid();
+        CarriedSync.ClientHello(new(Hero.Id, visit, CarriedSync.Format, 0, true), 0);
+        Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, visit, first.Id, CarriedCodec.Encode(first), false)));
+        Written();
+        Assert.Equal(first.Id, Assert.Single(CarriedSync.ClientAcks()).Id);
+        Assert.Equal(first.Id, Copy()!.Id);
+    }
+
+    [Fact]
+    public void CarriedRoundTwoAnUncheckedPendingUpdateIsNotAnOffer()
+    {
+        var (a, first) = FirstVisit();
+        var other = Dispute(first, 19);
+        Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, CarriedSync.VisitOf(a)!.Token, first.Id, CarriedCodec.Encode(other), false)));
+        var offer = CarriedSync.ClientHello(new(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 0, true), 0);
+        Assert.Equal(CarriedCodec.Encode(first), offer.Snapshot);
+        Written();
+        Assert.Empty(CarriedSync.ClientAcks());
+    }
+
+    [Fact]
+    public void CarriedRoundTwoAnUnreadableDiskDoesNotMeanNoCopy()
+    {
+        var (_, first) = FirstVisit();
+        WorldStore.IoHook = op => { if (op == "read") throw new IOException("temporarily inaccessible"); };
+        var visit = Guid.NewGuid();
+        var offer = CarriedSync.ClientHello(new(Hero.Id, visit, CarriedSync.Format, 0, true), 0);
+        Assert.NotNull(offer.Withheld);
+        Assert.Null(offer.Snapshot);
+        var other = Dispute(first, 19);
+        Assert.False(CarriedSync.ClientUpdate(new(Hero.Id, visit, other.Id, CarriedCodec.Encode(other), false)));
+        Assert.False(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(other), out _));
+        WorldStore.IoHook = _hook;
+        Assert.Equal(first.Id, Copy()!.Id);
+    }
+
+    [Fact]
+    public void CarriedRoundTwoDamagedCurrentFormatCannotReplaceTheBackup()
+    {
+        var (_, first) = FirstVisit();
+        var path = CarriedCompanion.PathOf(Hero.Id);
+        File.Copy(path, path + ".prev");
+        var broken = JsonNode.Parse(CarriedCodec.Encode(first))!;
+        broken["revision"] = 88;
+        File.WriteAllText(path, broken.ToJsonString());
+        Assert.Equal(CarriedCodec.Encode(first), CarriedCompanion.Load(Hero.Id).Bytes);
+        Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(Dispute(first, 19)), out _));
+        Assert.Equal(CarriedCodec.Encode(first), File.ReadAllBytes(path + ".prev"));
+        Assert.Equal(broken.ToJsonString(), File.ReadAllText(Assert.Single(Directory.GetFiles(CarriedCompanion.Dir, "*.corrupt-*"))));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("false")]
+    [InlineData("[null]")]
+    [InlineData("[\"unknown\"]")]
+    [InlineData("[\"travels\",\"travels\"]")]
+    public void CarriedRoundTwoInvalidScopeCannotBecomeWorldOrDropTheHolder(string value)
+    {
+        FirstVisit();
+        var scope = $"{InstanceStore.CharacterPrefix}{Hero.Text}/sword-mod";
+        var doc = _h.Bundle(1, scope)!;
+        InstanceStore.ValidateHolders(scope, doc);
+        var record = doc["holders"]![0]!["records"]![0]!;
+        Assert.Equal("travels", record["carried"]![0]!.GetValue<string>());
+        record["carried"] = JsonNode.Parse(value);
+        Assert.Throws<InvalidDataException>(() => InstanceStore.ValidateHolders(scope, doc));
+    }
+
+    [Fact]
+    public void CarriedRoundTwoAClaimCannotOutliveItsDeclaration()
+    {
+        var (a, first) = FirstVisit();
+        var d = Dispute(first, 100);
+        Assert.True(Store.Carried.Park(Hero, CarriedCodec.Encode(d), d.Entries, 1, "conflict", "test").Kept);
+        var kept = Assert.Single(KeptHere());
+        var sword = _h.World.At(a, 3);
+        TestMods.As(_h.Mod, () => sword.Remove(_travels));
+        using (Events.On<CarriedItemsImportingEvent>(_ => TestMods.Retire(_h.Mod)))
+            Assert.False(TestMods.As(_h.Mod, () => InstanceData.Claim(kept, sword)).Ok);
+        Assert.Empty(Store.Instances.CarriedKeysOf(sword));
+        Assert.Single(RecordHere().Parked);
+        RegisterCommand();
+        var result = Commands.Execute(CommandSource.Console, $"/instances claim {kept.RecordId} {a.Value} 3 restore");
+        Assert.Contains("no current declaration", string.Join("\n", result.Output));
+        Assert.Empty(Store.Instances.CarriedKeysOf(sword));
+        Assert.Single(RecordHere().Parked);
+    }
+
+    [Fact]
+    public void CarriedRoundTwoInvalidParkedIndexSurvivesRestaging()
+    {
+        var (a, _) = FirstVisit();
+        var slot = Store.GetBundleRaw(CarriedStore.Scope(Hero), CarriedStore.Mod).Keys[CarriedStore.Key];
+        var record = JsonNode.Parse(slot.Json!)!.AsObject();
+        record["parked"] = new JsonObject { ["bytes"] = "recover me" };
+        var original = slot.Json = record.ToJsonString();
+        Store.Carried.Clear();
+        Assert.Equal(original, RecordHere().Unreadable);
+        SetTravels(_h.World.At(a, 3), 12);
+        Save(a, 2);
+        Enter(_h.Root, "world-a", 2);
+        Assert.Equal(original, RecordHere().Unreadable);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriedRoundTwoACompleteRemovalCannotReappearOnALaterLookalike(bool mixed)
+    {
+        var (original, _) = FirstVisit();
+        if (mixed)
+        {
+            _h.Tag(_h.World.At(original, 3), 53);
+            Save(original, 2);
+        }
+        var w = Enter(_rootB, "world-b", null);
+        var b = Join(w);
+        Step((b, new TestLink(b)));
+        var sword = w.At(b, 3);
+        w.Move(sword, w.Chest(ChestTemplate, A), 0);
+        Save(b, 1);
+        Assert.Empty(Copy()!.Entries);
+        Assert.Equal(7, Travels(sword));
+
+        var a = Join(Enter(_h.Root, "world-a", mixed ? 2u : 1u));
+        Step((a, new TestLink(a)));
+        Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(a)!.Verdict);
+        Assert.Equal(ParkedState.SetAside, Assert.Single(KeptHere()).State);
+        Save(a, 3);
+        Assert.Empty(Copy()!.Entries);
+        w = Enter(_h.Root, "world-a", 3);
+        w.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword)), (5, Rec.Of(Rec.Bow))];
+        a = Join(w);
+        Step((a, new TestLink(a) { HasChannel = false }));
+        Assert.Equal(-1, Travels(w.At(a, 3)));
+        Assert.Equal(7, Assert.Single(KeptHere()).Value!.Count);
+        if (mixed) Assert.Equal(53, _h.Count(w.At(a, 3)));
+    }
+
+    [Fact]
+    public void CarriedRoundTwoTerminalRevisionCannotWriteAnUnreadableGeneration()
+    {
+        var (_, s) = FirstVisit();
+        var last = new CarriedSnapshot(Hero.Id, "world-x", 1, ulong.MaxValue - 1, [], s.Witness, s.Entries);
+        Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(last), out _));
+        var b = Join(Enter(_rootB, "world-b", null));
+        Step((b, new TestLink(b)));
+        Assert.Equal(CarriedVerdict.Accept, CarriedSync.VisitOf(b)!.Verdict);
+        SetTravels(_h.World.At(b, 3), 12);
+        Save(b, 1);
+        Enter(_rootB, "world-b", 1);
+        Assert.Null(RecordHere().Unreadable);
+        Assert.Equal(last.Id, RecordHere().Last!.Id);
+        Assert.NotNull(RecordHere().Degraded);
+    }
+
+    [Fact]
+    public void CarriedRoundTwoServerConnectionMustStillBeCurrentWhenAnUpdateArrives()
+    {
+        var (a, first) = FirstVisit();
+        var second = new CarriedSnapshot(Hero.Id, "world-a", 2, 2, [first.Id], first.Witness, []);
+        var update = new CarriedUpdate(Hero.Id, CarriedSync.VisitOf(a)!.Token, second.Id, CarriedCodec.Encode(second), false);
+        var peer = (NetPeer)Activator.CreateInstance(typeof(NetPeer), Hidden, null, [uint.MaxValue], null)!;
+        var ctx = (NetContext)Activator.CreateInstance(typeof(NetContext), Hidden, null, [null, peer, NetDirection.ToClient], null)!;
+        const BindingFlags shared = BindingFlags.NonPublic | BindingFlags.Static;
+        var server = typeof(Network).Assembly.GetType("Kiln.NetEngine")!.GetField("_link", shared)!;
+        var saved = server.GetValue(null);
+        var handler = typeof(CarriedSync).GetMethod("OnUpdate", shared)!;
+        try
+        {
+            typeof(CarriedSync).GetField("_clientServer", shared)!.SetValue(null, peer);
+            server.SetValue(null, Activator.CreateInstance(typeof(NetPeer), Hidden, null, [uint.MaxValue], null));
+            handler.Invoke(null, [update, ctx]);
+            Written();
+            Assert.Equal(first.Id, Copy()!.Id);
+            Assert.Empty(CarriedSync.ClientAcks());
+            server.SetValue(null, peer);
+            handler.Invoke(null, [update, ctx]);
+            Written();
+            Assert.Equal(second.Id, Assert.Single(CarriedSync.ClientAcks()).Id);
+        }
+        finally { server.SetValue(null, saved); }
+    }
+
+    [Fact]
+    public void CarriedRoundTwoServerRouteBindsAccountAsWellAsEntityAndConnection()
+    {
+        var (a, _) = FirstVisit();
+        var peers = typeof(Network).Assembly.GetType("Kiln.NetEngine")!.GetField("_serverSnapshot", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var saved = peers.GetValue(null);
+        var peer = (NetPeer)Activator.CreateInstance(typeof(NetPeer), Hidden, null, [22u], null)!;
+        typeof(NetPeer).GetProperty(nameof(NetPeer.Player))!.SetValue(peer, a);
+        typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(peer, NetPeerState.Ready);
+        var account = typeof(NetPeer).GetProperty(nameof(NetPeer.AccountId))!;
+        var type = typeof(CarriedSync).GetNestedType("PeerLink", BindingFlags.NonPublic)!;
+        var link = (ICarriedLink)Activator.CreateInstance(type, Hidden | BindingFlags.Public, null, [null, a, Hero.Account, peer], null)!;
+        try
+        {
+            peers.SetValue(null, new[] { peer });
+            Assert.False(link.Ready);
+            account.SetValue(peer, Hero.Account + 1);
+            Assert.False(link.Ready);
+            account.SetValue(peer, Hero.Account);
+            Assert.True(link.Ready);
+            peers.SetValue(null, Array.Empty<NetPeer>());
+            Assert.False(link.Ready);
+            var visit = CarriedSync.VisitOf(a)!;
+            visit.Link = link;
+            var gone = (ICarriedLink)Activator.CreateInstance(type, AnyHidden, null, [null, a, Hero.Account, null], null)!;
+            Step((a, gone));
+            Assert.Same(visit, CarriedSync.VisitOf(a));  // a lost peer cannot reopen an already decided visit
+        }
+        finally { peers.SetValue(null, saved); }
+    }
+
+    [Fact]
+    public void CarriedRoundTwoPartiallyMissingKeptOfferIsNotAResolution()
+    {
+        var (a, s) = FirstVisit();
+        var d = new CarriedSnapshot(Hero.Id, "world-z", 1, 1, [], s.Witness,
+            [s.Entries[0], s.Entries[0] with { Index = 5 }]);
+        Assert.True(Store.Carried.Park(Hero, CarriedCodec.Encode(d), d.Entries, 1, "conflict", "test").Kept);
+        var kept = KeptHere().First();
+        Assert.True(kept.Entry!.Records.Remove(kept.Record!));
+        Assert.False(Store.Carried.OffersIntact(Hero, RecordHere()));
+        kept.Entry.Records.Add(kept.Record!);
+        Assert.True(TestMods.As(_h.Mod, () => InstanceData.Discard(kept)));
+        var remaining = Assert.Single(Assert.Single(RecordHere().Parked).Records);
+        Save(a, 2);
+        var back = Join(Enter(_h.Root, "world-a", 2));
+        Step((back, new TestLink(back)));
+        Assert.True(Store.Carried.OffersIntact(Hero, RecordHere()));
+        Assert.Equal(remaining, Assert.Single(KeptHere()).RecordId);
+        Assert.Equal(7, Travels(_h.World.At(back, 3)));
+    }
+
+    [Fact]
+    public void CarriedRoundTwoClaimRechecksIndexWhenACallbackDiscardsAnotherRecord()
+    {
+        var (a, s) = FirstVisit();
+        var d = new CarriedSnapshot(Hero.Id, "world-z", 1, 1, [], s.Witness,
+            [s.Entries[0], s.Entries[0] with { Index = 5 }]);
+        Assert.True(Store.Carried.Park(Hero, CarriedCodec.Encode(d), d.Entries, 1, "conflict", "test").Kept);
+        var kept = KeptHere();
+        var sword = _h.World.At(a, 3);
+        TestMods.As(_h.Mod, () => sword.Remove(_travels));
+        using (Events.On<CarriedItemsImportingEvent>(_ => TestMods.As(_h.Mod, () => InstanceData.Discard(kept[1]))))
+            Assert.False(TestMods.As(_h.Mod, () => InstanceData.Claim(kept[0], sword)).Ok);
+        Assert.True(Store.Carried.OffersIntact(Hero, RecordHere()));
+        Assert.Equal(kept[0].RecordId, Assert.Single(KeptHere()).RecordId);
+        Assert.Equal(-1, Travels(sword));
+    }
+
+    [Fact]
+    public void CarriedRoundTwoPaidReplacementAfterFailedSerializationCanTravel()
+    {
+        var (a, s) = FirstVisit();
+        var values = Store.Instances.LiveOf(_h.World.At(a, 3))!.Values;
+        var slot = values.ByMod[_travels.Mod][_travels.Name];
+        slot.SerializationFailed = true;
+        InstanceStore.PutJson(values, _travels.Mod, _travels.Name, """{"Count":27,"Tag":null}""", carried: true);
+        Save(a, 2);
+        Assert.NotEqual(s.Id, Copy()!.Id);
+        Assert.Contains("27", Assert.Single(Copy()!.Entries).Json);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(127)]
+    [InlineData(128)]
+    [InlineData(16383)]
+    [InlineData(16384)]
+    [InlineData(2097152)]
+    public void CarriedRoundTwoWireSizeIncludesExactlyTheLengthPrefixAndEnvelope(int length)
+    {
+        var data = new byte[length];
+        var visit = Guid.NewGuid();
+        var update = new CarriedUpdate(Hero.Id, visit, new string('a', 64), data, true);
+        var offer = new CarriedOffer(Hero.Id, visit, CarriedSync.Format, 0, data, null);
+        var writer = new NetWriter();
+        update.Encode(writer);
+        Assert.Equal(writer.Length, update.EncodedSize);
+        writer.Clear();
+        offer.Encode(writer);
+        Assert.Equal(writer.Length, offer.EncodedSize);
+    }
+
     [Theory]
     [InlineData(4, 256 * 1024)]
     [InlineData(255, CarriedCodec.MaxBytes)]
@@ -1774,8 +2077,19 @@ public sealed class CarriedDeliveryTests : IDisposable
         var w = Enter(_rootB, "world-b", null);
         var b = Join(w);
         var link = new TestLink(b) { Limit = limit, HoldOffers = true };
+        CarriedCompanion.ResetForTests();
+        var cold = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(CarriedCompanion.State.Ok, CarriedCompanion.Load(Hero.Id).State);
+        cold.Stop();
+        var hello = System.Diagnostics.Stopwatch.StartNew();
         Step((b, link));
+        hello.Stop();
         Assert.Equal(bytes.Length, link.Offers[0].Snapshot!.Length);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var measured = link.Offers[0].EncodedSize;
+        var sizing = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(measured > bytes.Length);
+        Assert.True(sizing < bytes.Length);
         link.Deliver();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Step((b, link));
@@ -1802,7 +2116,8 @@ public sealed class CarriedDeliveryTests : IDisposable
         var reload = sw.Elapsed.TotalMilliseconds;
         Assert.Equal(count + 1, loaded!.Entries.Count);
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"carry timing bytes={bytes.Length} admission={admit:F2}ms stages={stages:F2}ms stages+drain={durable:F2}ms publication+loopback={publish:F2}ms reload={reload:F2}ms");
+            $"carry timing bytes={bytes.Length} admission={admit:F2}ms stages={stages:F2}ms stages+drain={durable:F2}ms publication+loopback={publish:F2}ms reload={reload:F2}ms " +
+            $"cold-read={cold.Elapsed.TotalMilliseconds:F2}ms hello+loopback={hello.Elapsed.TotalMilliseconds:F2}ms size-check={sizing}B");
     }
 
     [Fact]

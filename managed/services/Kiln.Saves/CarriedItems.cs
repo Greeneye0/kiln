@@ -346,6 +346,8 @@ internal sealed class CarriedLedger
     /// <summary>The snapshot of this world's next save: one revision on from the last, descending from it.</summary>
     public CarriedSnapshot Next(Guid character, string world, ulong generation, ulong witness, IEnumerable<CarriedEntry> entries)
     {
+        // Decode needs a representable successor. Keep the last readable generation on exhaustion.
+        if (LastRevision >= ulong.MaxValue - 1) throw new InvalidDataException("no representable next carried snapshot");
         var ancestry = LastId is null ? [] : new[] { LastId }.Concat(LastAncestry);
         return new CarriedSnapshot(character, world, generation, LastRevision + 1, ancestry, witness, entries);
     }

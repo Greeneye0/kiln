@@ -10,7 +10,6 @@
 // The values in it are readable and editable by whoever controls this machine: the next world validates them, and a world
 // never takes them as proof of anything (docs/kiln/services/saves.md "Carried values", privacy).
 using System.Collections.Concurrent;
-using System.Text.Json;
 
 namespace Kiln;
 
@@ -25,7 +24,7 @@ internal static class CarriedCompanion
         /// <summary>A snapshot of this format: <see cref="Read.Bytes"/>.</summary>
         Ok,
 
-        /// <summary>Another format (a newer Kiln wrote it): kept as it is, never offered or replaced by this Kiln.</summary>
+        /// <summary>Another format or unavailable on disk: never offered or replaced by this Kiln.</summary>
         Unknown,
 
         /// <summary>Unreadable (and so is its older copy): not offered; a good update moves it aside first.</summary>
@@ -38,7 +37,45 @@ internal static class CarriedCompanion
 
     /// <summary>Writes still to do, by path: the newest bytes (the writer's job takes them), the snapshot they are, and for a
     /// world's update to this player (<see cref="Visit"/> not empty) that they are still to be decoded and checked.</summary>
-    private sealed record Job(Guid Id, byte[] Bytes, string SnapshotId, Guid Visit);
+    private sealed class Job(Guid id, byte[] bytes, string snapshotId, Guid visit)
+    {
+        internal readonly Guid Id = id, Visit = visit;
+        internal readonly byte[] Bytes = bytes;
+        internal readonly string SnapshotId = snapshotId;
+
+        // Usually only the writer reads this. A new hello can overtake that writer and needs the same check.
+        private readonly Lazy<(ulong Revision, string Why)> _check = new(() =>
+        {
+            var snapshot = CarriedCodec.Decode(bytes, id, out var why, out _);
+            if (snapshot is null) return (0, why);
+            return snapshot.Id == snapshotId ? (snapshot.Revision, "") : (0, "its id is not the update's");
+        });
+
+        internal bool Valid(out ulong revision, out string why)
+        {
+            revision = 0;
+            why = "";
+            if (Visit == Guid.Empty) return true;  // the hosted world froze this copy
+            (revision, why) = _check.Value;
+            if (why.Length != 0) return false;
+            lock (Pending)
+                if (_landed.Character == Id && _landed.Visit == Visit &&
+                    (revision < _landed.Revision || (revision == _landed.Revision && SnapshotId != _landed.Id)))
+                {
+                    why = "this visit already wrote a later or conflicting snapshot";
+                    return false;
+                }
+            return true;
+        }
+    }
+
+    // Only updates within one visit are ordered. A different world may replace a mismatched lineage.
+    private static (Guid Character, Guid Visit, ulong Revision, string Id) _landed;
+
+    // One exact file fingerprint, never a timestamp or an unchecked id from the file. A quick rejoin
+    // after a verified write need not decode and rebuild the snapshot a second time on the tick.
+    private sealed record Verified(Guid Character, string Hash);
+    private static volatile Verified? _verified;
 
     private static readonly Dictionary<string, Job> Pending = new(StringComparer.Ordinal);
 
@@ -56,12 +93,12 @@ internal static class CarriedCompanion
     internal static Read Load(Guid id)
     {
         var path = PathOf(id);
-        lock (Pending)
-            if (Pending.TryGetValue(path, out var waiting))
-                return new Read(State.Ok, waiting.Bytes, "");
-        var first = Classify(path);
+        Job? waiting;
+        lock (Pending) Pending.TryGetValue(path, out waiting);
+        if (waiting is not null && waiting.Valid(out _, out _)) return new Read(State.Ok, waiting.Bytes, "");
+        var first = Classify(path, id);
         if (first.State is State.Ok or State.Unknown) return first;
-        var older = Classify(path + ".prev");
+        var older = Classify(path + ".prev", id);
         if (older.State is State.Ok or State.Unknown)
         {
             if (first.State == State.Damaged)
@@ -71,35 +108,35 @@ internal static class CarriedCompanion
         return first.State == State.Damaged ? first : older.State == State.Damaged ? older : new Read(State.None, null, "");
     }
 
-    private static Read Classify(string path)
+    private static Read Classify(string path, Guid id)
     {
         byte[] bytes;
         try
         {
-            if (!File.Exists(path)) return new Read(State.None, null, "");
-            WorldStore.Io("read");
             using var file = File.OpenRead(path);
+            WorldStore.Io("read");
             if (file.Length > CarriedCodec.MaxBytes) return new Read(State.Damaged, null, $"{file.Length} bytes, over {CarriedCodec.MaxBytes}");
             bytes = new byte[(int)file.Length];
             file.ReadExactly(bytes);
         }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new Read(State.None, null, "");
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return new Read(State.Damaged, null, e.Message);
+            // Do not report a missing copy, rotate it, or disclose a local path to the server.
+            SavesRuntime.Log(LogLevel.Warn, $"carried: {Path.GetFileName(path)} could not be read: {e.Message}");
+            return new Read(State.Unknown, null, "the player's copy could not be read from disk");
         }
-        try
+        var fingerprint = new Verified(id, CarriedStore.HashOf(bytes));
+        if (_verified != fingerprint)
         {
-            using var doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = CarriedCodec.MaxDepth });
-            if (doc.RootElement.ValueKind != JsonValueKind.Object) return new Read(State.Damaged, null, "not a JSON object");
-            var schema = doc.RootElement.TryGetProperty("schema", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out var n) ? n : 0;
-            return schema == CarriedSnapshot.Schema ? new Read(State.Ok, bytes, "")
-                : schema > CarriedSnapshot.Schema ? new Read(State.Unknown, bytes, $"format {schema}, written by a newer Kiln")
-                : new Read(State.Damaged, null, $"format {schema}");
+            if (CarriedCodec.Decode(bytes, id, out var why, out var unknown) is null)
+                return new Read(unknown ? State.Unknown : State.Damaged, null, why);
+            _verified = fingerprint;
         }
-        catch (JsonException e)
-        {
-            return new Read(State.Damaged, null, "not JSON: " + e.Message);
-        }
+        return new Read(State.Ok, bytes, "");
     }
 
     /// <summary>Writes <paramref name="bytes"/> (a snapshot of this format) as the character's copy, through to the disk,
@@ -112,7 +149,7 @@ internal static class CarriedCompanion
         {
             try
             {
-                var now = Classify(path);
+                var now = Classify(path, id);
                 if (now.State == State.Unknown)
                 {
                     why = $"{Path.GetFileName(path)} is {now.Why}: it is kept as it is";
@@ -125,6 +162,7 @@ internal static class CarriedCompanion
                 }
                 var disk = new DiskTime();
                 CharacterSidecar.Replace(path, bytes, now.State == State.Ok, ref disk);
+                _verified = new Verified(id, CarriedStore.HashOf(bytes));
                 why = "";
                 return true;
             }
@@ -163,26 +201,18 @@ internal static class CarriedCompanion
         Job? job;
         lock (Pending)
             if (!Pending.TryGetValue(path, out job)) return new DiskTime();
-        var why = "";
-        var ok = (job.Visit == Guid.Empty || Valid(job, out why)) && Write(job.Id, job.Bytes, out why);
+        var ok = job.Valid(out var revision, out var why) && Write(job.Id, job.Bytes, out why);
         lock (Pending)
+        {
+            if (ok && job.Visit != Guid.Empty) _landed = (job.Id, job.Visit, revision, job.SnapshotId);
             // written, or a world's update that does not read (never written): the job is done; a hosted write that failed waits
             if (Pending.TryGetValue(path, out var now) && ReferenceEquals(now, job) && (ok || job.Visit != Guid.Empty)) Pending.Remove(path);
+        }
         if (!ok) SavesRuntime.Log(LogLevel.Warn, $"carried: {Path.GetFileName(path)} not written ({why}); " +
                                                  (job.Visit == Guid.Empty ? "the next save tries again" : "not acknowledged: the world sends it again"));
         if (job.Visit == Guid.Empty) Done.Enqueue((job.Id, job.SnapshotId, ok));
         else ClientDone.Enqueue((job.Id, job.Visit, job.SnapshotId, ok, why));
         return new DiskTime();
-    }
-
-    // a world's update: a snapshot of this format of the character, with the id the update named
-    private static bool Valid(Job job, out string why)
-    {
-        var snapshot = CarriedCodec.Decode(job.Bytes, job.Id, out why, out _);
-        if (snapshot is null) return false;
-        if (snapshot.Id == job.SnapshotId) return true;
-        why = "its id is not the update's";
-        return false;
     }
 
     /// <summary>Hosted writes still to do are tried again (every save and a world's close).</summary>
@@ -208,7 +238,12 @@ internal static class CarriedCompanion
     /// <summary>Tests: a new process (writes still queued are forgotten).</summary>
     internal static void ResetForTests()
     {
-        lock (Pending) Pending.Clear();
+        lock (Pending)
+        {
+            Pending.Clear();
+            _landed = default;
+            _verified = null;
+        }
         while (Done.TryDequeue(out _)) { }
         while (ClientDone.TryDequeue(out _)) { }
     }

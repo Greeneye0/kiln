@@ -30,12 +30,21 @@ internal sealed record CarriedHello(Guid Character, Guid Visit, int Format, int 
 /// <see cref="MaxBytes"/>: the largest message the player's game takes on the channel (its kiln.net limit; 0: unknown).</summary>
 internal sealed record CarriedOffer(Guid Character, Guid Visit, int Format, int MaxBytes, byte[]? Snapshot, string? Withheld)
 {
-    public void Encode(NetWriter w)
+    public void Encode(NetWriter w) => Write(w, measure: false);
+
+    internal int EncodedSize => Write(new NetWriter(), measure: true);
+
+    private int Write(NetWriter w, bool measure)
     {
         w.Guid(Character).Guid(Visit).Int32(Format).Int32(MaxBytes).Bool(Snapshot is not null);
-        if (Snapshot is not null) w.Bytes(Snapshot);
+        if (Snapshot is not null)
+        {
+            if (measure) w.VarUInt((ulong)Snapshot.Length);
+            else w.Bytes(Snapshot);
+        }
         w.Bool(Withheld is not null);
         if (Withheld is not null) w.String(Withheld);
+        return w.Length + (measure ? Snapshot?.Length ?? 0 : 0);
     }
 
     public static CarriedOffer Decode(ref NetReader r)
@@ -59,7 +68,18 @@ internal sealed record CarriedResult(Guid Character, Guid Visit, CarriedVerdict 
 
 internal sealed record CarriedUpdate(Guid Character, Guid Visit, string Id, byte[] Snapshot, bool Final)
 {
-    public void Encode(NetWriter w) => w.Guid(Character).Guid(Visit).String(Id).Bytes(Snapshot).Bool(Final);
+    public void Encode(NetWriter w) => Write(w, measure: false);
+
+    internal int EncodedSize => Write(new NetWriter(), measure: true);
+
+    private int Write(NetWriter w, bool measure)
+    {
+        w.Guid(Character).Guid(Visit).String(Id);
+        if (measure) w.VarUInt((ulong)Snapshot.Length);
+        else w.Bytes(Snapshot);
+        w.Bool(Final);
+        return w.Length + (measure ? Snapshot.Length : 0);
+    }
 
     public static CarriedUpdate Decode(ref NetReader r) => new(r.Guid(), r.Guid(), r.String(64), r.Bytes(), r.Bool());
 }
@@ -260,7 +280,7 @@ internal static class CarriedSync
             if (Visits.TryGetValue(p.Entity.Value, out var v))
             {
                 if (v.Key == p.Key && v.Local == p.Local && Current(v) &&
-                    !(v.HelloSent && v.Link is PeerLink bound && p.Link is PeerLink next && !bound.SameConnection(next)))
+                    !(v.HelloSent && !v.Decided && v.Link is PeerLink bound && p.Link is PeerLink next && !bound.SameConnection(next)))
                 {
                     if (!v.HelloSent) v.Link = p.Link ?? v.Link;
                     continue;
@@ -416,6 +436,7 @@ internal static class CarriedSync
                 v.Offer = file.Bytes;
                 break;
             case CarriedCompanion.State.Unknown:
+            case CarriedCompanion.State.Damaged:
                 v.Withheld = file.Why;
                 break;
         }
@@ -559,7 +580,7 @@ internal static class CarriedSync
         {
             var ev = new CarriedItemsImportingEvent(v.Key, v.Entity, display, source, snapshot.Revision, record.Ledger.LastRevision, candidates);
             Events.Post(ev);
-            if (ev.Canceled)
+            if (ev.Canceled && Current(v))
             {
                 var refused = $"a mod refused the import: {ev.Reason}";
                 Decide(v, CarriedVerdict.Parked, Keep(v, bytes, snapshot.Entries, snapshot.Revision, refused) is { } nk
@@ -616,6 +637,7 @@ internal static class CarriedSync
                 now.Fields.Item.Value != pair.Item || now.Place.FlatSlot >= PlayerStorageStore.BandBase) continue;
             foreach (var (mod, key) in store.Instances.CarriedKeysOf(built.Ref).ToArray()) store.Instances.PutCarried(built.Ref, mod, key, null);
         }
+        store.Instances.SetAsideSupersededCarried(v.Key, snapshot.Id);
         store.Carried.Took(v.Key, snapshot);
         Imports++;
         v.AckedId = snapshot.Id;  // the player's copy is this snapshot
@@ -698,7 +720,7 @@ internal static class CarriedSync
             return;
         }
         var update = new CarriedUpdate(v.Key.Id, v.Token, s.Id, bytes, v.Closed);
-        if (Limit(v) is > 0 and var limit && SizeOf(update.Encode) is var size && size > limit)
+        if (Limit(v) is > 0 and var limit && update.EncodedSize is var size && size > limit)
         {
             // the connection carries no message this big (kiln.net's maxMessageBytes on this world or the player's game)
             v.Blocked = $"this world's snapshot {s.Id[..12]} is {size} bytes as a message, over the {limit}-byte kiln.net message limit " +
@@ -719,13 +741,6 @@ internal static class CarriedSync
     {
         var own = v.Link?.MaxBytes ?? 0;
         return own > 0 && v.PeerMax > 0 ? Math.Min(own, v.PeerMax) : Math.Max(own, v.PeerMax);
-    }
-
-    private static int SizeOf(Action<NetWriter> encode)
-    {
-        var w = new NetWriter();
-        encode(w);
-        return w.WrittenSpan.Length;
     }
 
     private static void Retry(Visit v)
@@ -861,6 +876,8 @@ internal static class CarriedSync
     /// does not take them. <paramref name="ownMax"/>: the largest message this game takes on the channel (0: unknown).</summary>
     internal static CarriedOffer ClientHello(CarriedHello m, int ownMax)
     {
+        if (m.Character == Guid.Empty || m.Visit == Guid.Empty)
+            return new CarriedOffer(m.Character, m.Visit, Format, Math.Max(0, ownMax), null, "missing character or visit");
         _clientCharacter = m.Character;
         _clientVisit = m.Visit;
         _clientTakesUpdates = false;
@@ -872,17 +889,18 @@ internal static class CarriedSync
         {
             CarriedCompanion.State.Ok => new CarriedOffer(m.Character, m.Visit, Format, ownMax, file.Bytes, null),
             CarriedCompanion.State.Unknown => new CarriedOffer(m.Character, m.Visit, Format, ownMax, null, file.Why),
+            CarriedCompanion.State.Damaged => new CarriedOffer(m.Character, m.Visit, Format, ownMax, null, "the player's copy is damaged"),
             _ => new CarriedOffer(m.Character, m.Visit, Format, ownMax, null, null),
         };
         var limit = ownMax > 0 && m.MaxBytes > 0 ? Math.Min(ownMax, m.MaxBytes) : Math.Max(ownMax, m.MaxBytes);
-        if (offer.Snapshot is not null && limit > 0 && SizeOf(offer.Encode) is var size && size > limit)
+        if (offer.Snapshot is not null && limit > 0 && offer.EncodedSize is var size && size > limit)
             return offer with
             {
                 Snapshot = null,
                 Withheld = $"the copy is {size} bytes as a message, over the {limit}-byte kiln.net message limit between the player and the world " +
                            "(maxMessageBytes in the network settings): it stays with the player",
             };
-        _clientTakesUpdates = offer.Withheld is null && m.Character != Guid.Empty && m.Visit != Guid.Empty;
+        _clientTakesUpdates = offer.Withheld is null;
         return offer;
     }
 
@@ -922,18 +940,19 @@ internal static class CarriedSync
 
     private static void OnHello(CarriedHello m, NetContext ctx)
     {
+        if (!ctx.Sender.IsServer || ctx.Sender != Network.Server || m.Character == Guid.Empty || m.Visit == Guid.Empty) return;
         _clientServer = ctx.Sender;
         ctx.Reply(ClientHello(m, _channel?.MaxMessageBytes ?? 0));
     }
 
     private static void OnUpdate(CarriedUpdate m, NetContext ctx)
     {
-        if (ctx.Sender == _clientServer) ClientUpdate(m);
+        if (ctx.Sender == _clientServer && ctx.Sender == Network.Server) ClientUpdate(m);
     }
 
     private static void OnResult(CarriedResult m, NetContext ctx)
     {
-        if (ctx.Sender != _clientServer || m.Character != _clientCharacter || m.Visit != _clientVisit) return;
+        if (ctx.Sender != _clientServer || ctx.Sender != Network.Server || m.Character != _clientCharacter || m.Visit != _clientVisit) return;
         SavesRuntime.Log(m.Verdict is CarriedVerdict.Accept or CarriedVerdict.Same or CarriedVerdict.Missing ? LogLevel.Info : LogLevel.Warn,
             $"carried: the world's answer for character {m.Character}: {m.Verdict}: {m.Reason}");
     }
@@ -953,7 +972,8 @@ internal static class CarriedSync
     private sealed class PeerLink(NetChannel channel, EntityId player, ulong account, NetPeer? connection) : ICarriedLink
     {
         // Never re-route a queued update to the player now occupying a vacated entity.
-        private NetPeer? Peer => connection is { } p && p.Player == player && (p.AccountId == 0 || p.AccountId == account) &&
+        private NetPeer? Peer => connection is { State: NetPeerState.Ready } p && p.Player == player &&
+            ((account != 0 && p.AccountId == account) || (p.IsLab && p.StandsIn && p.AccountId == 0)) &&
             Network.PeerOf(player) == p ? p : null;
 
         public bool Owns(NetPeer sender) => sender == Peer;
@@ -961,7 +981,7 @@ internal static class CarriedSync
         public bool SameConnection(PeerLink other) => connection == other.Connection;
         private NetPeer? Connection => connection;
 
-        public bool Ready => Peer is { State: NetPeerState.Ready };
+        public bool Ready => Peer is not null;
 
         public bool Speaks => Peer is { } p && p.HasChannel(ChannelName);
 
