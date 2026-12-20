@@ -428,6 +428,9 @@ internal sealed class CarriedLedger
     /// <summary>Ids this world took or made before the last, newest first (at most <see cref="MaxKnown"/>).</summary>
     public List<string> Known { get; } = [];
 
+    /// <summary>Whether this world took or made the snapshot itself: the values here are that one's or later.</summary>
+    public bool Had(string id) => id == LastId || Known.Contains(id);
+
     /// <summary>Records <paramref name="s"/> as this world's last: taken from a visit, or made at a save and staged.</summary>
     public void Take(CarriedSnapshot s)
     {

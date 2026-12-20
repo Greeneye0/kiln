@@ -171,7 +171,7 @@ public sealed class CarriedDeliveryTests : IDisposable
     /// <summary>kiln.net between the world and the player's Kiln, in one process: every message is encoded and decoded.</summary>
     private sealed class TestLink(EntityId player) : ICarriedLink
     {
-        public bool IsReady = true, HasChannel = true, DropAcks, HoldOffers, HoldWrites;
+        public bool IsReady = true, HasChannel = true, DropAcks, DropUpdates, HoldOffers, HoldWrites;
         public int Limit = 256 * 1024;  // kiln.net's default maxMessageBytes, on both ends
         public readonly List<object> Sent = [];
         public readonly List<CarriedOffer> Offers = [];
@@ -202,6 +202,7 @@ public sealed class CarriedDeliveryTests : IDisposable
         {
             Assert.True(Size(m) <= Limit, "the world sent a message over the connection's limit");
             Sent.Add(m);
+            if (DropUpdates) return true;  // the connection went before it arrived
             CarriedSync.ClientUpdate(Wire(m, (x, w) => x.Encode(w), CarriedUpdate.Decode));
             if (!HoldWrites) Land();
             return true;
@@ -3157,5 +3158,78 @@ public sealed class CarriedDeliveryTests : IDisposable
         });
         Written();
         Assert.Equal(first.Id, Copy()!.Id);
+    }
+
+    // The player's game can close before a world's last update arrives (a lost connection, a crash). The next visit then
+    // brings an older snapshot of this same world. Any number of them leaves delivery working and the archive usable.
+    [Fact]
+    public void CarriedRoundSevenLostUpdatesNeverStopDelivery()
+    {
+        var (_, last) = FirstVisit();
+        var revision = 1u;
+        for (var i = 1; i <= CarriedStore.MaxParked + 2; i++)
+        {
+            var again = Join(Enter(_h.Root, "world-a", revision));
+            var link = new TestLink(again);
+            Step((again, link));
+            var v = CarriedSync.VisitOf(again)!;
+            Assert.Equal(i == 1 ? CarriedVerdict.Same : CarriedVerdict.Stale, v.Verdict);
+            Assert.True(v.Participates, $"visit {i}: {v.Reason}");
+            var sword = _h.World.At(again, 3);
+            Assert.Equal(i == 1 ? 7 : 200 + i - 1, Travels(sword));  // never rolled back
+            SetTravels(sword, 100 + i);
+            Save(again, ++revision);
+            Assert.NotEqual(last.Id, Copy()!.Id);
+            last = Copy()!;
+            Assert.Contains($"\"Count\":{100 + i}", Assert.Single(last.Entries).Json);
+            SetTravels(sword, 200 + i);
+            link.DropUpdates = true;
+            Save(again, ++revision);
+            Assert.Equal(last.Id, Copy()!.Id);
+        }
+        ADisputeIsStillKept(revision);
+    }
+
+    // The character plays where Kiln is not: its inventory changes, the copy does not. This world's own last snapshot
+    // comes back with another inventory, visit after visit.
+    [Fact]
+    public void CarriedRoundSevenVisitsToWorldsWithoutKilnNeverStopDelivery()
+    {
+        FirstVisit();
+        var revision = 1u;
+        for (var i = 1; i <= CarriedStore.MaxParked + 2; i++)
+        {
+            _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword)), (9 + i, Rec.Of(Rec.Ring))];
+            var again = Join(Enter(_h.Root, "world-a", revision));
+            Step((again, new TestLink(again)));
+            var v = CarriedSync.VisitOf(again)!;
+            Assert.Equal(CarriedVerdict.Parked, v.Verdict);
+            Assert.True(v.Participates, $"visit {i}: {v.Reason}");
+            var sword = _h.World.At(again, 3);
+            Assert.Equal(i == 1 ? 7 : 100 + i - 1, Travels(sword));
+            SetTravels(sword, 100 + i);
+            Save(again, ++revision);
+            Assert.Contains($"\"Count\":{100 + i}", Assert.Single(Copy()!.Entries).Json);
+        }
+        ADisputeIsStillKept(revision);
+    }
+
+    // Another world's branch is not this world's to drop: it still finds room here, and stays the player's copy.
+    private void ADisputeIsStillKept(uint revision)
+    {
+        Assert.Single(RecordHere().Parked);  // one of this world's own copies for an admin, not one a visit
+        var other = Dispute(RecordHere().Last!, 900);
+        Assert.True(CarriedCompanion.Write(Hero.Id, CarriedCodec.Encode(other), out var why), why);
+        var b = Join(Enter(_h.Root, "world-a", revision), witness: other.Witness);
+        var link = new TestLink(b);
+        Step((b, link));
+        var v = CarriedSync.VisitOf(b)!;
+        Assert.Equal((CarriedVerdict.Parked, false), (v.Verdict, v.Participates));
+        Assert.DoesNotContain("not kept", v.Reason);
+        Assert.Contains(KeptHere(), p => p.Value!.Count == 900);
+        SetTravels(_h.World.At(b, 3), 901);
+        Save(b, revision + 1);
+        Assert.Empty(link.Of<CarriedUpdate>());
+        Assert.Equal(other.Id, Copy()!.Id);
     }
 }

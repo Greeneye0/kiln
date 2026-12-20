@@ -562,6 +562,14 @@ internal static class CarriedSync
             case CarriedVerdict.Accept:
                 Accept(v, snapshot, bytes, join, record);
                 return;
+            case CarriedVerdict.Stale or CarriedVerdict.Parked when record.Ledger.Had(snapshot.Id):
+            {
+                // This world's own snapshot came back: its last update never arrived, or the character played where Kiln is not.
+                // This can happen at any visit. The values here are that one's or later: delivery goes on, kept or not.
+                var nk = Keep(v, bytes, snapshot.Entries, snapshot.Revision, d.Reason, own: true);
+                Decide(v, d.Verdict, nk is null ? d.Reason : $"{d.Reason}; {nk}", participates: true);
+                return;
+            }
             case CarriedVerdict.Stale:
             {
                 // this world's lineage replaces the player's older copy only once that copy is kept here
@@ -587,11 +595,12 @@ internal static class CarriedSync
     }
 
     /// <summary>Keeps (part of) the visit's offer here (CarriedStore.Park). Null when it is kept, else why not: then the
-    /// player's copy must stay theirs (the visit takes no updates).</summary>
-    private static string? Keep(Visit v, byte[] bytes, IReadOnlyList<CarriedEntry>? entries, ulong revision, string reason, bool partial = false)
+    /// player's copy must stay theirs (the visit takes no updates), unless the offer is this world's <paramref name="own"/>.</summary>
+    private static string? Keep(Visit v, byte[] bytes, IReadOnlyList<CarriedEntry>? entries, ulong revision, string reason, bool partial = false,
+        bool own = false)
     {
-        var kept = SavesRuntime.Store.Carried.Park(v.Key, bytes, entries, revision, reason, Source(v), partial);
-        return kept.Kept ? null : $"it is not kept here ({kept.Why}): the player's copy stays theirs";
+        var kept = SavesRuntime.Store.Carried.Park(v.Key, bytes, entries, revision, reason, Source(v), partial, own);
+        return kept.Kept ? null : own ? $"no copy of it is kept ({kept.Why})" : $"it is not kept here ({kept.Why}): the player's copy stays theirs";
     }
 
     private static string Source(Visit v) => v.Local ? "this machine's player" : $"player {v.Name}";

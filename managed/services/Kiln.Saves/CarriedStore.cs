@@ -469,8 +469,11 @@ internal sealed class CarriedStore(WorldStore owner)
     /// attached), with why and from where. Values that read (<paramref name="entries"/>) become set-aside records of the
     /// character's holder, which nothing attaches by itself; bytes that do not read are kept as they came. The same bytes
     /// unresolved already: kept. Not kept, with why: over the account's bound or the holder's record cap (nothing kept is
-    /// dropped for it), over the wire bound, or the character's record here is unreadable. Tick thread.</summary>
-    internal CarriedKept Park(CharacterKey character, byte[] bytes, IReadOnlyList<CarriedEntry>? entries, ulong revision, string reason, string source, bool partial = false)
+    /// dropped for it), over the wire bound, or the character's record here is unreadable. A snapshot this world took or made
+    /// itself (<paramref name="own"/>) holds nothing it lacks: one is kept for an admin while nothing else of the account
+    /// waits, so any number of them leaves the room to offers this world never had. Tick thread.</summary>
+    internal CarriedKept Park(CharacterKey character, byte[] bytes, IReadOnlyList<CarriedEntry>? entries, ulong revision, string reason, string source,
+        bool partial = false, bool own = false)
     {
         var r = RecordOf(character);
         if (r.Unreadable is not null) return new CarriedKept(false, "this world's record of the character is unreadable: nothing more is kept in it", null);
@@ -489,6 +492,8 @@ internal sealed class CarriedStore(WorldStore owner)
         }
         if (r.Parked.FirstOrDefault(p => p.Hash == hash && Unresolved(character, p)) is { } already) return new CarriedKept(true, "kept already", already);
         var held = UnresolvedOf(character.Account);
+        if (own && held > 0)
+            return new CarriedKept(false, $"this world had it before, and {held} offer(s) of the account already wait", null);
         if (held >= MaxParked)
             return new CarriedKept(false, $"this world keeps {held} unresolved offer(s) of the account already, the most it keeps ({MaxParked}; resolve one " +
                                           "with /instances claim or discard): this one is not kept", null);

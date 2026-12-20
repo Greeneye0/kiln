@@ -698,6 +698,10 @@ world changed after the character's last snapshot) is kept here, and the player'
   evict live data. If the next offer would exceed either bound, Kiln refuses the whole offer, logs why and leaves
   the player's copy and existing records intact. Resolving an offer makes room. Kept offers survive a restart.
   New character records follow the existing `maxCharactersPerAccount` setting. Lowering it leaves existing records usable.
+- **This world's own snapshots.** A snapshot this world took or made itself can come back: the last update before the
+  player left never arrived, or the character played on a world without Kiln. The values here are the same or later, so
+  they stay and the next save updates the player's copy. Kiln keeps such a snapshot only while no other offer of the account
+  waits, so it never takes the room of an offer from another world.
 
 Privacy, before anyone relies on it: a Carried value has to leave the server. It is stored on the carrier's machine,
 readable and editable there, whatever `Sync` says (Sync is the live view only), and the next world takes it from that
