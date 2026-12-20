@@ -467,8 +467,11 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
         return Err(Error::not_found(format!("{} has no {} (install it first)", dir.display(), super::game::EXE)));
     }
     // an install stopped there and could not put every file back (or the launcher closed meanwhile): a world loaded with
-    // half of one Kiln and half of another can lose its mods' blocks and items at its next save
-    if let Some(e) = crate::install::half_refusal(dir) {
+    // half of one Kiln and half of another can lose its mods' blocks and items at its next save. A start without Kiln
+    // (KILN_DISABLE=1 in what this start passes the server: adopt.rs) loads none of it and goes on, as Vanilla does.
+    if let Some(e) = crate::install::half_refusal(dir)
+        && super::adopt::expected_at_start(instance) != Some(false)
+    {
         return Err(e);
     }
     // user group rights an older Kiln wrote under keys the game does not read: moved before the game reads the file
@@ -1394,8 +1397,11 @@ mod unix_runner {
         // meanwhile (install::half_refusal): kilnctl start, the systemd unit and its restarts, the control port, the Docker
         // image and a start over SSH all come here, so none loads a world with half of one Kiln and half of another (it can
         // lose its mods' blocks and items at its next save). Nothing is started; kilnctl exits 1, which the unit does not
-        // restart (RestartPreventExitStatus) and the Docker image takes as a refusal.
-        if let Some(mut e) = crate::install::half_refusal(&inst.dir) {
+        // restart (RestartPreventExitStatus) and the Docker image takes as a refusal. A start without Kiln (KILN_DISABLE=1,
+        // the Docker image's KILN_ENABLE=false: the proxy loads nothing) goes on, as the launcher's Vanilla start does.
+        if let Some(mut e) = crate::install::half_refusal(&inst.dir)
+            && inst.env.get("KILN_DISABLE").map(String::as_str) != Some("1")
+        {
             e.message = format!("Kiln is only partly installed in {}: an install stopped before it finished and could not put every \
                 file back, or the program installing it was closed meanwhile. Install Kiln there again (kilnctl deploy {} --bundle \
                 <kiln-runtime zip>, or Repair in the Kiln Launcher; an up-to-date Docker image does it at its next start), then \
@@ -1882,6 +1888,17 @@ mod restart_tests {
         assert!(!spawned);
         assert_eq!((e.code, e.detail.as_ref().map(|d| d["halfInstalled"].clone())), (crate::ErrorCode::Refused, Some(true.into())), "{e}");
         assert!(e.message.contains("kilnctl deploy srv --bundle") && !e.message.contains("Runtime page"), "{e}");
+        // KILN_DISABLE=1 (the Docker image's KILN_ENABLE=false): the proxy loads nothing and the server runs without Kiln,
+        // as the launcher's Vanilla start does, so the half-installed Kiln does not keep it from starting (the mark stays)
+        let mut vanilla = inst.clone();
+        vanilla.env.insert("KILN_DISABLE".into(), "1".into());
+        let mut spawned = false;
+        let code = unix_runner::run_foreground_with(None, &vanilla, &mut |_, _| {
+            spawned = true;
+            Ok(std::process::Command::new("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap())
+        }, false).expect("a start without Kiln was refused for a half-installed Kiln");
+        assert_eq!((code, spawned), (0, true));
+        assert!(dir.join(crate::install::CHANGING).exists());
         // an install went through since (it wrote a receipt): the start goes on
         std::fs::write(dir.join("kiln/.install.json"), b"{}").unwrap();
         let code = unix_runner::run_foreground_with(None, &inst, &mut |_, _| {

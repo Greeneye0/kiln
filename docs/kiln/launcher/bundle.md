@@ -142,7 +142,9 @@ is deprecated and kept only for `KILN_EMF_LUA_ARCHIVE` test comparisons against 
    every start with Kiln and every start of a local server there is refused with `refused` and `detail.halfInstalled`
    (vanilla still starts), `InstallState.halfInstalled` is set and Runtime offers Repair. A kilnctl instance's `kilnctl run`
    refuses too, so `kilnctl start`, the `kiln@` unit and its restarts, the control port and the Docker image do (kilnctl
-   names `kilnctl deploy <name> --bundle <zip>`; the Docker image installs Kiln again at its next start, `UPDATE_ON_START`).
+   names `kilnctl deploy <name> --bundle <zip>`; the Docker image installs Kiln again at its next start, the receipt's
+   version when the update feed cannot be reached or `UPDATE_ON_START=false`, never an older one). A start without Kiln
+   (`KILN_DISABLE=1`, as Vanilla) is not refused.
    An install that fails or is canceled over such a folder says `detail.halfInstalled` too: undone, the folder is as the
    earlier one left it. The game's own start from Steam's library, without the launcher, does not read the mark.
 9. Upgrade: an `adopted` file the new bundle changes is backed up first and its record becomes `replaced`. Files of the
