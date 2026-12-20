@@ -31,11 +31,11 @@ DIR_NAME = "library-check"
 MANIFEST_NAME = "manifest.json"
 LOCAL_API_FLOOR = "0.2.63"
 EXPECTED_BINDING_PIN = "csharp/1/1/0.2.63"
-BARE_ZERO_SEMVER = re.compile(r"^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 # The pin, not the API, names the binding. A stable 1.x API keeps binding 1 with the same pin, as the
 # host (LibraryManifest.QualifiedRuntimeApi) and launcher (qualified_runtime_api) read it. Never 2.x.
 LAST_BINDING_MAJOR = 1
-BARE_BINDING_MAJOR_SEMVER = re.compile(rf"^{LAST_BINDING_MAJOR}\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+API_PART = r"(?:0|[1-9][0-9]{0,9})"
+BARE_BINDING_API = re.compile(rf"(?:0|{LAST_BINDING_MAJOR})\.{API_PART}\.{API_PART}")
 
 PLATFORMS = {
     "linux-x86_64": "Kiln.LibraryCheck",
@@ -168,13 +168,24 @@ def check_pe64_exe(path: Path) -> None:
 
 
 def validate_runtime_api(api: str, source: str) -> str:
-    if isinstance(api, str) and BARE_BINDING_MAJOR_SEMVER.fullmatch(api):
-        return api
-    if not isinstance(api, str) or not BARE_ZERO_SEMVER.fullmatch(api):
+    # Match the host and launcher parsers, including their signed 32-bit numeric parts.
+    if not isinstance(api, str) or not BARE_BINDING_API.fullmatch(api) or max(_ver_tuple(api)) > 2147483647:
         raise Fail(f"{source}: expected bare 0.x.y ApiVersion (>={LOCAL_API_FLOOR}) or bare {LAST_BINDING_MAJOR}.x.y, found {api!r}")
     if _ver_tuple(api) < _ver_tuple(LOCAL_API_FLOOR):
         raise Fail(f"{source}: ApiVersion {api!r} is below the local library floor {LOCAL_API_FLOOR}")
     return api
+
+
+def check_marker(path: Path, expected_pin: str) -> None:
+    # Keep the pairs so a second binding field cannot hide an earlier one.
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(513)
+        if len(data) <= 512 and json.loads(data.decode("utf-8"), object_pairs_hook=tuple) == (("binding", expected_pin),):
+            return
+    except ValueError:
+        pass
+    raise Fail(f"{path}: expected a single binding {expected_pin}")
 
 
 def read_repo_contract(repo: Path):
@@ -189,11 +200,8 @@ def read_repo_contract(repo: Path):
     marker_path = repo / "managed" / "Kiln.Host" / "Kiln.Libraries.json"
     if not marker_path.is_file():
         raise Fail(f"missing {marker_path}")
-    marker = json.loads(marker_path.read_text(encoding="utf-8"))
-    pin = marker.get("binding") if isinstance(marker, dict) else None
-    if pin != EXPECTED_BINDING_PIN or set(marker.keys()) != {"binding"}:
-        raise Fail(f"{marker_path}: expected binding {EXPECTED_BINDING_PIN}, got {marker!r}")
-    return api, pin
+    check_marker(marker_path, EXPECTED_BINDING_PIN)
+    return api, EXPECTED_BINDING_PIN
 
 
 def parse_platforms(raw: str | None, checker_dir: Path) -> list[str]:
@@ -270,9 +278,7 @@ def validate_directory_files(checker_dir: Path, platforms: list[str], expected_p
         raise Fail(f"{checker_dir}: missing required files: {', '.join(missing)}")
 
     # Verify Kiln.Libraries.json matches the expected binding pin.
-    marker = json.loads((checker_dir / "Kiln.Libraries.json").read_text(encoding="utf-8"))
-    if not isinstance(marker, dict) or set(marker.keys()) != {"binding"} or marker.get("binding") != expected_pin:
-        raise Fail(f"{checker_dir / 'Kiln.Libraries.json'}: expected binding {expected_pin}, got {marker!r}")
+    check_marker(checker_dir / "Kiln.Libraries.json", expected_pin)
 
     # Verify Kiln.LibraryCheck.deps.json is RID-agnostic and every runtime DLL it names is present.
     deps = json.loads((checker_dir / "Kiln.LibraryCheck.deps.json").read_text(encoding="utf-8"))

@@ -280,6 +280,18 @@ printf 'publish' > "$2/Kiln.LibraryCheck"
         populate_checker_dir(sdk2 / "library-check", deps_target=".NETCoreApp,Version=v10.0/linux-x64")
         self.assertEqual(self.run_lc("finalize", "--repo", str(REPO), "--sdk", str(sdk2), "--version", v), 1)
 
+    def test_runtime_api_uses_the_loaders_numeric_grammar(self):
+        for text in ("1.0.1\u0662", "1.2147483648.0", "1.0.2147483648", "1.0." + "9" * 5000):
+            with self.subTest(text=text[:24]), self.assertRaises(lc.Fail):
+                lc.validate_runtime_api(text, "test")
+        self.assertEqual(lc.validate_runtime_api("1.0.2147483647", "test"), "1.0.2147483647")
+
+    def test_a_duplicate_binding_cannot_attest_the_checker_payload(self):
+        populate_checker_dir(self.checker)
+        marker = self.checker / "Kiln.Libraries.json"
+        marker.write_text('{"binding":"old","binding":"csharp/1/1/0.2.63"}', encoding="utf-8")
+        self.assertEqual(self.run_lc("finalize", "--repo", str(REPO), "--sdk", str(self.sdk), "--version", "1.0.0"), 1)
+
     def test_newer_runtime_api_preserves_binding_pin_and_rejects_mismatches_and_floor_violations(self):
         v = "0.2.0-dev.34.0"
 
