@@ -3037,6 +3037,112 @@ void test_review_list_removal() {
           "a list the binder cannot revert: kept, the report says why");
 }
 
+// A removed mod's list its binder puts back later (PENDING: a character's unlocks and knowledge, which the game applies in a
+// later step): the row reads "pending" until the binder's complete(), as a field's does, and then what became of it.
+void test_list_revert_later() {
+    struct Removal : Fixture {
+        uint64_t ticket = 0;  // the revert's own, as the binder got it
+        explicit Removal(uint32_t field, bool later = true, kiln::gate::Config c = kiln::gate::Config()) : Fixture(c) {
+            const KilnOwner a = mod("a");
+            KilnGateWrite w = wr(cr.field(field), Creatures::key(1), field == 5 ? KilnContentValue{} : vi(300));
+            if (field == 5) w.json = ks(R"(["haste"])");
+            uint64_t t = 0;
+            g->write(a, &w, &t);
+            turn();
+            cr.pending = later;
+            core.revoke(a);
+            for (int i = 0; i < 3; ++i) turn();
+            for (const auto& call : cr.calls)
+                if (call.bind == KILN_GATE_BIND_REVERT) ticket = call.ticket;
+        }
+        // the outcome of the mod's only row ("": no row, or more than one)
+        std::string row() {
+            const std::string rep = report(*g), open = R"({"mod":"a","ref":"creatureState[e:1.1].)", key = R"("outcome":")";
+            const size_t at = rep.find(open);
+            if (at == std::string::npos || rep.find(open, at + 1) != std::string::npos) return {};
+            const size_t from = rep.find(key, at) + key.size();
+            return rep.substr(from, rep.find('"', from) - from);
+        }
+    };
+    struct Answer { uint32_t outcome; const char* reason; const char* row; };
+    for (const Answer& x : {Answer{KILN_GATE_APPLIED, "", "reverted"}, Answer{KILN_GATE_DROPPED, "gate:stale_key: it left", "dropped"},
+                            Answer{KILN_GATE_REFUSED, "gate:refused: the game said no", "kept: gate:refused: the game said no"},
+                            Answer{KILN_GATE_REFUSED, "gate:drifted: another mod holds it", "drifted"},
+                            Answer{KILN_GATE_REFUSED, "", "kept: the binder could not put it back"},
+                            Answer{KILN_GATE_UNCERTAIN, "gate:refused: not read", "uncertain"}}) {
+        Removal f(5);
+        const std::string name = std::string("a list put back later, ") + x.row + ": ";
+        check(f.ticket != 0 && f.row() == "pending" && res(*f.g, f.ticket).outcome == KILN_GATE_PENDING,
+              name + "the revert has its own ticket and its row waits for the answer (\"" + f.row() + "\")");
+        const std::string before = journal(*f.g, "creatureState[e:1.1].buffs");
+        KilnGateResult done{};
+        done.size = sizeof done;
+        done.outcome = x.outcome;
+        done.after = vi(7);  // a list has no value of its own: whatever an answer carries stays out of the cell
+        std::snprintf(done.reason, sizeof done.reason, "%s", x.reason);
+        check(f.g->complete(f.ticket, &done) == KILN_OK && f.row() == x.row, name + "the row says what became of it (\"" + f.row() + "\")");
+        check(journal(*f.g, "creatureState[e:1.1].buffs") == before, name + "the answer's value stays out of the list's record");
+        done.outcome = KILN_GATE_DROPPED;
+        check(f.g->complete(f.ticket, &done) == KILN_ERR_NOT_FOUND && f.row() == x.row, name + "one answer");
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.row() == x.row && f.cr.count(KILN_GATE_BIND_REVERT) == 1, name + "the list is put back once");
+    }
+    // the world ends while the answer is open: a list's row and a field's say the same, whatever comes
+    for (const uint32_t answer : {0u, static_cast<uint32_t>(KILN_GATE_DROPPED), static_cast<uint32_t>(KILN_GATE_APPLIED)}) {
+        std::string said[2][3];
+        for (int i = 0; i < 2; ++i) {
+            kiln::gate::Config c;
+            c.result_keep_us = 1000000;
+            Removal f(i ? 0 : 5, true, c);
+            f.g->world_stopping(KILN_WORLD_SERVER);
+            said[i][0] = f.row();
+            f.g->world_started(KILN_WORLD_SERVER, 2);
+            f.turn();
+            KilnGateResult done{};
+            done.size = sizeof done;
+            done.outcome = answer;
+            if (answer) f.g->complete(f.ticket, &done);
+            said[i][1] = f.row();
+            f.core.clock += 5000000;
+            for (int k = 0; k < 2; ++k) f.turn();
+            said[i][2] = f.row();
+        }
+        const std::string end = answer == KILN_GATE_DROPPED ? "dropped" : answer ? "reverted" : "pending";
+        check(said[0][0] == "pending" && said[0][1] == end && said[0][2] == (answer ? end : "uncertain"),
+              "the world stops first: a list's row says " + said[0][0] + ", " + said[0][1] + ", " + said[0][2]);
+        for (int k = 0; k < 3; ++k) check(said[0][k] == said[1][k], "the world stops first: a field's row says the same (" + said[1][k] + ")");
+    }
+    // a binder that answers at once: the rows as before, and no ticket left behind
+    Removal now(5, false);
+    check(now.ticket != 0 && now.row() == "reverted" && now.cr.get(1).buffs == "[]" && res(*now.g, now.ticket).outcome == 99,
+          "a list put back at once: reverted, no ticket left");
+    Fixture no;
+    const KilnOwner b = no.mod("b");
+    KilnGateWrite w = wr(no.cr.field(5), Creatures::key(4), KilnContentValue{});
+    w.json = ks(R"(["slow"])");
+    uint64_t t = 0;
+    for (const bool fault : {false, true}) {
+        const KilnOwner o = fault ? no.mod("c") : b;
+        no.g->write(o, &w, &t);
+        no.turn();
+        no.core.revoke(o);
+        no.turn();
+        (fault ? no.cr.fault_next : no.cr.refuse_writes) = true;
+        no.turn();
+        no.turn();
+        no.cr.refuse_writes = no.cr.fault_next = false;
+        check(has(report(*no.g), std::string(R"("mod":")") + (fault ? "c" : "b") + R"(","ref":"creatureState[e:4.1].buffs","outcome":"kept: gate:)" +
+                                     (fault ? "no_binder" : "save_check")),
+              fault ? "a list whose binder faults: kept, and why" : "a list refused at once: kept, and why");
+        uint32_t open = 0;
+        for (uint64_t k = 1; k <= t + 8; ++k) {
+            const uint32_t outcome = res(*no.g, k).outcome;
+            open += outcome == KILN_GATE_PENDING || outcome == KILN_GATE_QUEUED;
+        }
+        check(!open, "...and no ticket is left open");
+    }
+}
+
 // A saved hold row carries what its removal puts back: the value beneath the holds (G1b's remove_absent reverts to it).
 void test_review_saved_hold_base() {
     Fixture f;
@@ -3371,6 +3477,7 @@ int main() {
     test_late_saved_pin();
     test_review_notices_bounded();
     test_review_list_removal();
+    test_list_revert_later();
     test_review_saved_hold_base();
     test_restored_hold_base();
     test_order_generations();

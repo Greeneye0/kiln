@@ -148,7 +148,8 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   else the value before it) and the holds that stay are recomposed over it, but only if the field still holds what the
   holds left. A value no hold changed (another mod's write within a max) stays;
 - **lists** (D11): a list write is put back by its binder (`BIND_REVERT` of the list field for that owner: the binder keeps
-  each owner's list ops as its layers). A binder that cannot says why, and the row reads `kept: <reason>`. After a
+  each owner's list ops as its layers). A binder that cannot says why, and the row reads `kept: <reason>`. A binder that puts
+  it back later (the game applies it in a later step) answers `PENDING`, and the row reads `pending` until it did. After a
   restart (the binder kept no layer of a mod that is no longer installed), the saved list before the mod's first op is
   put back instead (`BIND_REVERT` with `KILN_GATE_BIND_F_SAVED`, json the whole list), if the list still is the mod's
   (compared as JSON);
@@ -172,10 +173,11 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   `reverted` at once). `keep` needs no key: `kept` at once. The same mod back before the key: its value is its own again.
 
 Every outcome is a row of the report's `removed[]`: `reverted`, `kept`, `drifted`, `parked`, `dropped` (the thing is gone),
-`restored` (a patch). A revert its binder answers `PENDING` (kiln.assets puts a loaded scalar back off the world thread) gets a
-ticket of its own and reads `pending` until the binder's `complete(ticket)`: then `reverted` (APPLIED), `dropped` (DROPPED),
-`drifted` (REFUSED with a reason starting `gate:drifted`) or `kept: <reason>` (another REFUSED); `uncertain` when the binder
-never answered within the results' keep time. Until then the field keeps the mod's value in the Gate's records.
+`restored` (a patch). A revert its binder answers `PENDING` (kiln.assets puts a loaded scalar back off the world thread, a list
+may go back in a later step) has a ticket of its own and reads `pending` until the binder's `complete(ticket)`: then
+`reverted` (APPLIED), `dropped` (DROPPED), `drifted` (REFUSED with a reason starting `gate:drifted`) or `kept: <reason>`
+(another REFUSED); `uncertain` when the binder never answered within the results' keep time. Until then the field keeps the
+mod's value in the Gate's records.
 
 A write its binder answers `PENDING` that the game keeps another value of (CLAMPED in `complete()`, its own bounds: a
 durability within the maximum) leaves that value as Kiln's in the cell (INT3): the next check sees no game change, a hold

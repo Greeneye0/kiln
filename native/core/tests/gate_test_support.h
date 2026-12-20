@@ -158,6 +158,7 @@ struct Creatures {
         std::string json;    // the bind write's json (list ops, or a saved list)
         uint32_t flags;      // the bind write's flags (KILN_GATE_BIND_F_SAVED)
         std::string source;  // the bind write's source (a removal's: the removed mod, G5b)
+        uint64_t ticket = 0;  // the bind write's ticket (a revert's own: the binder may answer it later)
     };
     std::vector<Call> calls;
     bool pending = false;       // writes answer PENDING (ECS-like)
@@ -267,7 +268,7 @@ struct Creatures {
             if (c->record)
                 c->calls.push_back(Call{w->bind, w->field, w->value, w->hi, w->owner, w->generation, k->a,
                                         w->json.len ? std::string(w->json.ptr, w->json.len) : std::string(), w->flags,
-                                        w->source.len ? std::string(w->source.ptr, w->source.len) : std::string()});
+                                        w->source.len ? std::string(w->source.ptr, w->source.len) : std::string(), w->ticket});
             if (c->refuse_writes || (c->refuse_key && c->refuse_key == k->a)) {
                 out->outcome = KILN_GATE_REFUSED;
                 std::snprintf(out->reason, sizeof out->reason, "gate:save_check:test: the binder refused");

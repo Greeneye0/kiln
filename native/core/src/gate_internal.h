@@ -62,7 +62,10 @@ enum {
                                   widened bounds). A transaction rollback carries BIND_F_TXN.
                                   A KILN_GATE_F_LIST field (D11): put back what owner's list ops changed (value and
                                   json empty; the binder keeps each owner's list ops as its own layers); REFUSED with a
-                                  gate: reason when it cannot (reported "kept: <reason>") */
+                                  gate: reason when it cannot (reported "kept: <reason>").
+                                  `ticket` is the removal's own (0: none, as in a rollback or for a saved list): a binder
+                                  that puts the value or the list back later answers PENDING and then complete()s that
+                                  ticket once, whatever happens (the report's row reads "pending" until then) */
     KILN_GATE_BIND_ARM = 4,    /* inline cadence: enforce [value, hi] (the composed holds of the cell) from now on */
     KILN_GATE_BIND_DISARM = 5, /* inline cadence: the cell has no inline hold any more */
     KILN_GATE_BIND_LAYER = 6,  /* a LAYERED kind (definitions): one owner's write as its layer, op and value as asked */

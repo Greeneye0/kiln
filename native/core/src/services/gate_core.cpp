@@ -4895,7 +4895,7 @@ struct Gate::Impl {
         if (r.removal == KILN_GATE_REMOVAL_KEEP) {
             outcome = "kept";
         } else if (r.kind == kRowList) {
-            // a list: the binder puts back what this owner's list ops changed (its own layers), or says why it cannot
+            // a list: the binder puts back what this owner's list ops changed (its own layers), or says why it cannot, now or later
             if (alive(b, c.gkey) != 1) {
                 outcome = "dropped";
             } else {
@@ -4903,8 +4903,22 @@ struct Gate::Impl {
                 bw.bind = KILN_GATE_BIND_REVERT;
                 bw.owner = r.owner, bw.generation = r.gen, bw.removal = KILN_GATE_REMOVAL_REVERT;
                 bw.source = KilnStr{r.source.data(), r.source.size()};
+                // the revert's own ticket, as a field's below: a binder that puts the list back later (PENDING: the game
+                // applies a character's nodes and knowledge in a later step) says with complete() what became of it. A list
+                // has no value of its own: the ticket holds none, so complete() compares none
+                bw.ticket = new_ticket(r.owner, c.key.field, W.kind, 0, &c.gkey);
+                pend(W, bw.ticket, Value{}, Value{}, 0);
                 KilnGateResult res{};
                 bwrite(W, b, c.gkey, bw, &res, Value{});
+                if (res.outcome == KILN_GATE_PENDING) {
+                    r.kind = kRowClosed;
+                    removed_row(W, r.mod, ref, "pending", {}, bw.ticket);
+                    return;
+                }
+                {
+                    std::lock_guard l(rmu);
+                    results.erase(bw.ticket);
+                }
                 outcome = res.outcome == KILN_GATE_REFUSED ? std::string("kept: ") + (res.reason[0] ? res.reason : "the binder cannot revert list ops")
                                                            : "reverted";
             }
