@@ -5634,7 +5634,7 @@
         "eyes": { "$ref": "#/$defs/lookRef", "description": "An eye colour block or one of the game's eye colours." },
         "parts": {
           "type": "object",
-          "description": "Body part items by part (head, and neck to feet), kept for the lane that draws body parts: nothing draws them yet.",
+          "description": "Applying this preset replaces custom body parts. For each slot, use a matching bodyParts block name or handle, a game part such as VC_Body_Hands_01, or \"none\" to hide the part. Use \"mod:name\" to identify a block from another mod. Omitted slots use the base preset. Missing or mismatched parts also use the base and produce a diagnostic.",
           "propertyNames": { "enum": ["head", "neck", "collar", "chest", "waist", "crotch", "upperArms", "lowerArms", "hands", "upperLegs", "lowerLegs", "feet"] },
           "additionalProperties": { "$ref": "#/$defs/itemRef" }
         },

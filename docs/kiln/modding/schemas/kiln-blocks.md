@@ -641,7 +641,7 @@ A character preset (CharacterPresetBlock, experimental KILNX037). Every field le
 | `hair` | [lookRef](#lookref) |  | A hair block, one of the game's hairstyles, or "none". |
 | `hairColor` | [lookRef](#lookref) |  | A hair colour block or one of the game's hair colours. |
 | `name` | string | yes | The preset's name on every picker. min length 1 |
-| `parts` | object |  | Body part items by part (head, and neck to feet), kept for the lane that draws body parts: nothing draws them yet. |
+| `parts` | object |  | Applying this preset replaces custom body parts. For each slot, use a matching bodyParts block name or handle, a game part such as VC_Body_Hands_01, or "none" to hide the part. Use "mod:name" to identify a block from another mod. Omitted slots use the base preset. Missing or mismatched parts also use the base and produce a diagnostic. |
 | `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers: a PNG in the mod's folder. |
 | `skin` | [lookRef](#lookref) |  | A skin colour block or one of the game's skin colours. |
 | `unlock` | [lookUnlock](#lookunlock) |  |  |
