@@ -13,7 +13,12 @@
 // Then the ordinary enemy's maximum health is raised (a status that modifies max-health) and the share ticks again: each
 // tick takes 10% of the new maximum. An elite that takes no poison (a skeleton) is skipped for the next one.
 // The reads: CreatureRanks.Of(target) is Ordinary / Elite / Boss, and each tick also matches what
-// DamageBlock.MaxHealthShareFor(its maximum, that rank) says the share adds.
+// DamageBlock.MaxHealthShareFor(its maximum, that rank) says the share adds; MaxHealthShareFor(target) says the same.
+// The witness (review 33.23): Combat.OnDamageCalculated records each gas hit's damage setup (Raw.Poison = 6 + the share the
+// native added) and the target's poison multiplier then (Susceptible / PreTarget). The share each hit carried must equal
+// MaxHealthShareFor(the maximum, the rank): that settles lab 1's boss ticks (11 where a x (6 + 15) - b said 16.8), a wrong
+// maximum read (a share under 15) against a multiplier that changed in the fight (the share 15, the multiplier lower). When the
+// multiplier at a tick is not the one the probes measured, the tick's amount check is INFO (the model does not apply then).
 using System.Diagnostics;
 using Kiln;
 
@@ -28,6 +33,19 @@ public sealed class MaxHealthShareTestMod : Mod
     private readonly List<EntityDamagedEvent> _damaged = [];
     private readonly List<EntityId> _spawned = [];
     private BlockHandle<StatusBlock>? _gas, _probeLow, _probeHigh, _bulk;
+    // what the game's damage calculation saw of each poison hit while a gas runs (any thread: the handler runs on a worker)
+    private readonly record struct Witness(EntityId Target, uint Program, bool HasRaw, float Raw, float PreTarget, float Susceptible,
+        float Final, int Amount)
+    {
+        /// <summary>The target's own poison multiplier (its susceptibility) at this hit.</summary>
+        public float Multiplier => PreTarget > 0 ? Susceptible / PreTarget : float.NaN;
+        /// <summary>What the hit dealt per point of its setup's poison, all told (the caster's scaling and the target's multiplier).</summary>
+        public float Factor => Raw > 0 ? Final / Raw : float.NaN;
+    }
+    private readonly List<Witness> _calc = [];
+    private volatile bool _watching;
+    private bool _witness;
+    private readonly Dictionary<EntityId, float> _probeFactor = [];   // Final / Raw of the probes' hits, per target
     private static readonly DamageBlock GasDamage = new()
     {
         Poison = Fixed, Flat = true,
@@ -130,7 +148,8 @@ public sealed class MaxHealthShareTestMod : Mod
             }
             if (bot.IsNone) { Check(false, "a lab bot joined (no player came within 15 minutes)"); return; }
             Info($"bot {bot} at {at}; gas {_gas?.Guid} probes {_probeLow?.Guid} {_probeHigh?.Guid} bulk {_bulk?.Guid}");
-            Info($"capabilities: abilities natives sync {Capabilities.Get("abilities.natives.sync")}; abilities.programs {Capabilities.Get("abilities.programs")}");
+            Info($"capabilities: abilities natives sync {Capabilities.Get("abilities.natives.sync")}; abilities.programs {Capabilities.Get("abilities.programs")}; combat.damage_calc {Capabilities.Get("combat.damage_calc")}");
+            Watch();
             await Steps(120);
 
             var grunt = await Make("Enemy_Vukah_Melee", new WorldPosition(at.X + 6, at.Y + 0.5, at.Z));
@@ -174,6 +193,31 @@ public sealed class MaxHealthShareTestMod : Mod
         }
     }
 
+    // the witness: each poison hit's setup and multipliers at the game's damage calculation, while a gas runs
+    private void Watch()
+    {
+        if (!Capabilities.Is("combat.damage_calc"))
+        {
+            Info("combat.damage_calc is not available: no witness of the share each hit carried (the tick model only)");
+            return;
+        }
+        try
+        {
+            Combat.OnDamageCalculated((ref DamageCalculation hit) =>
+            {
+                if (!_watching || hit.Raw.Poison <= 0) return;
+                var w = new Witness(hit.Target, hit.ProgramId, hit.HasRaw, hit.Raw.Poison, hit.PreTarget.Poison, hit.Susceptible.Poison,
+                    hit.Final.Poison, hit.GameAmount);
+                lock (_calc) _calc.Add(w);
+            }, priority: int.MinValue);
+            _witness = true;
+        }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException or NotSupportedException)
+        {
+            Info($"no damage-calculation witness: {e.Message}");
+        }
+    }
+
     private readonly Dictionary<EntityId, string> _names = [];
     private string Name(EntityId e) => _names.TryGetValue(e, out var n) ? n : "none";
 
@@ -214,10 +258,15 @@ public sealed class MaxHealthShareTestMod : Mod
     {
         Full(target);
         var since = Mark();
+        var calcSince = CalcMark();
+        _watching = true;
         await Abilities.ApplyBuff(target, probe.Guid, source: bot);
         await Steps(150);
+        _watching = false;
         var ticks = On(target, since);
-        Info($"{who}: {probe.Block.Name}: {Show(ticks)}");
+        var seen = Seen(target, calcSince);
+        if (seen.Count > 0) _probeFactor[target] = seen[0].Factor;
+        Info($"{who}: {probe.Block.Name}: {Show(ticks)}{(_witness ? "; damage calculation: " + ShowCalc(seen) : "")}");
         return ticks.Count > 0 ? ticks[0].Amount : 0;
     }
 
@@ -263,31 +312,65 @@ public sealed class MaxHealthShareTestMod : Mod
     {
         Full(target);
         var attr = Attributes.Get(target, HealthMaxAttribute);
+        var rank = CreatureRanks.Of(target);
+        var maxNow = Combat.GetHealth(target)?.Max ?? 0;
+        // the entity read (review 33.23): the share the next hit on this target adds, its maximum and rank now
+        var byEntity = GasDamage.MaxHealthShareFor(target).Poison;
+        Check(Math.Abs(byEntity - GasDamage.MaxHealthShareFor(maxNow, rank).Poison) < 0.01,
+            $"{who}: MaxHealthShareFor(target) says {byEntity:0.##} poison = MaxHealthShareFor({maxNow}, {rank?.DisplayName() ?? "unknown"})");
         var since = Mark();
+        var calcSince = CalcMark();
+        _watching = true;
         await Abilities.ApplyBuff(target, _gas!.Guid, source: bot);
         await Steps(300);
+        _watching = false;
         var ticks = On(target, since);
+        var seen = Seen(target, calcSince);
         Info($"{who}: the gas's ticks: {Show(ticks)}; Health_Max attribute {attr}");
         Check(ticks.Count >= 2, $"{who}: the gas ticked ({ticks.Count} tick(s))");
-        var rank = CreatureRanks.Of(target);
         var wantRank = who switch { "elite" => CreatureRank.Elite, "boss" => CreatureRank.Boss, _ => CreatureRank.Ordinary };
         Check(rank == wantRank, $"{who}: CreatureRanks.Of(target) is {rank?.DisplayName() ?? "unknown"} (want {wantRank.DisplayName()})");
-        foreach (var t in ticks)
+        // the witness: the share each hit carried (its setup's poison less the block's 6) against the read
+        var shareWant = GasDamage.MaxHealthShareFor(maxNow, rank).Poison;
+        if (_witness)
         {
+            Info($"{who}: the game's damage calculation of the gas hits: {ShowCalc(seen)}");
+            if (Check(seen.Count > 0 && seen.All(w => w.HasRaw), $"{who}: the damage calculation saw the gas hits with their setup ({seen.Count})"))
+                foreach (var w in seen)
+                    Check(Math.Abs(w.Raw - Fixed - shareWant) <= 0.05,
+                        $"{who}: WITNESS the share the native added {w.Raw - Fixed:0.##} = MaxHealthShareFor({maxNow}, {rank?.DisplayName() ?? "unknown"}).Poison {shareWant:0.##}");
+        }
+        var probeFactor = _probeFactor.TryGetValue(target, out var pf) ? pf : float.NaN;
+        for (var i = 0; i < ticks.Count; i++)
+        {
+            var t = ticks[i];
             var read = GasDamage.MaxHealthShareFor(t.HealthMax, rank).Poison;
             var byRead = m.A * (Fixed + read) - m.B;
-            Check(Math.Abs(t.Amount - byRead) <= 1.5,
-                $"{who}: MaxHealthShareFor({t.HealthMax}, {rank?.DisplayName() ?? "unknown"}) says the share adds {read:0.#} poison: a tick of {byRead:0.#}, it took {t.Amount}");
             var share = Share * t.HealthMax;
             var raw = Fixed + (cap is { } c ? Math.Min(c, share) : share);
             var want = m.A * raw - m.B;
             var rawSeen = (t.Amount + m.B) / m.A;
-            Check(Math.Abs(t.Amount - want) <= 1.5,
-                $"{who}: a tick took {t.Amount} = {m.A:0.###} x (6 + {(cap is { } cc && share > cc ? $"the cap {cc}" : $"10% of {t.HealthMax}")}) - {m.B:0.##} = {want:0.#} (the hit it took: {rawSeen:0.#} poison)");
+            var model = $"{who}: a tick took {t.Amount} = {m.A:0.###} x (6 + {(cap is { } cc && share > cc ? $"the cap {cc}" : $"10% of {t.HealthMax}")}) - {m.B:0.##} = {want:0.#} (the hit it took: {rawSeen:0.#} poison); by MaxHealthShareFor({t.HealthMax}, {rank?.DisplayName() ?? "unknown"}) = {read:0.#}: {byRead:0.#}";
+            // the model holds while the hit's factor (Final / Raw) is the probes'; in a fight the target's multiplier can change
+            var factor = seen.Count == ticks.Count ? seen[i].Factor : float.NaN;
+            if (float.IsNaN(factor) || float.IsNaN(probeFactor) || Math.Abs(factor - probeFactor) <= 0.05 * probeFactor)
+                Check(Math.Abs(t.Amount - want) <= 1.5 && Math.Abs(t.Amount - byRead) <= 1.5, model);
+            else
+                Info($"{model}; not checked: this hit's factor was x{factor:0.###} (target multiplier x{seen[i].Multiplier:0.###}), the probes' x{probeFactor:0.###}: the witness checks the share");
         }
         Full(target);
         return ticks;
     }
+
+    private int CalcMark() { lock (_calc) return _calc.Count; }
+
+    private List<Witness> Seen(EntityId target, int since)
+    {
+        lock (_calc) return _calc.Skip(since).Where(w => w.Target == target).ToList();
+    }
+
+    private static string ShowCalc(IEnumerable<Witness> ws) => string.Join(", ", ws.Select(w =>
+        $"setup {w.Raw:0.##} poison (beyond 6: {w.Raw - Fixed:0.##}), pre-target {w.PreTarget:0.##}, target multiplier x{w.Multiplier:0.###}, final {w.Final:0.##} (x{w.Factor:0.###} of the setup), amount {w.Amount}, program {w.Program:x8}"));
 
     private async Task Raised(EntityId bot, EntityId grunt, (double A, double B) m)
     {
