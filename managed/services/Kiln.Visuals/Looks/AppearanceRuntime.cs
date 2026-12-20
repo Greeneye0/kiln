@@ -504,24 +504,28 @@ internal static class AppearanceRuntime
 
         // A later choice of another field must neither grant the discarded id nor
         // lose the parts of the accepted preset. Respect each changed field.
-        public CharacterLook Accepted(CharacterLook game)
+        public CharacterLook Accepted(CharacterLook game) =>
+            Correction is { } c ? ApplyEdits(c.Restore, c.Raw, game, game) : game;
+
+        // Compare the visible choices, but take changed fields from their
+        // game setup. A mod style and its vanilla base can look different
+        // to Kiln even when switching between them needs no component write.
+        public static CharacterLook ApplyEdits(CharacterLook basis, CharacterLook before, CharacterLook after, CharacterLook game)
         {
-            if (Correction is not { } c) return game;
-            var (raw, restore) = c;
-            if (game == raw) return restore;
+            if (after == before) return basis;
             return game with
             {
-                Body = game.Body == raw.Body ? restore.Body : game.Body,
-                Voice = game.Voice == raw.Voice ? restore.Voice : game.Voice,
-                NewProportions = game.NewProportions == raw.NewProportions ? restore.NewProportions : game.NewProportions,
-                Preset = game.Preset == raw.Preset ? restore.Preset : game.Preset,
-                Hair = game.Hair == raw.Hair ? restore.Hair : game.Hair,
-                Beard = game.Beard == raw.Beard ? restore.Beard : game.Beard,
-                HairColor = game.HairColor == raw.HairColor ? restore.HairColor : game.HairColor,
-                BeardColor = game.BeardColor == raw.BeardColor ? restore.BeardColor : game.BeardColor,
-                Skin = game.Skin == raw.Skin ? restore.Skin : game.Skin,
-                EyeBrows = game.EyeBrows == raw.EyeBrows ? restore.EyeBrows : game.EyeBrows,
-                Eyes = game.Eyes == raw.Eyes ? restore.Eyes : game.Eyes,
+                Body = after.Body == before.Body ? basis.Body : game.Body,
+                Voice = after.Voice == before.Voice ? basis.Voice : game.Voice,
+                NewProportions = after.NewProportions == before.NewProportions ? basis.NewProportions : game.NewProportions,
+                Preset = after.Preset == before.Preset ? basis.Preset : game.Preset,
+                Hair = after.Hair == before.Hair ? basis.Hair : game.Hair,
+                Beard = after.Beard == before.Beard ? basis.Beard : game.Beard,
+                HairColor = after.HairColor == before.HairColor ? basis.HairColor : game.HairColor,
+                BeardColor = after.BeardColor == before.BeardColor ? basis.BeardColor : game.BeardColor,
+                Skin = after.Skin == before.Skin ? basis.Skin : game.Skin,
+                EyeBrows = after.EyeBrows == before.EyeBrows ? basis.EyeBrows : game.EyeBrows,
+                Eyes = after.Eyes == before.Eyes ? basis.Eyes : game.Eyes,
             };
         }
 
@@ -1164,10 +1168,17 @@ internal static class AppearanceRuntime
                 {
                     if (priorDraft.Pending is not null || previous != look.Preset)
                         s.LateDraft = priorDraft.Completed();
-                    else if (Writing.ContainsKey(entity.Value) && look.WithoutParts() != (s.Overlay?.Over(s.Game) ?? s.Game).WithoutParts())
-                        // The server explicitly edited the same preset's other fields.
-                        // Its successful write now takes precedence over the draft.
-                        s.LateDraft = priorDraft with { Target = newGame };
+                    else
+                    {
+                        var current = s.Overlay?.Over(s.Game) ?? s.Game;
+                        // A tracked edit takes precedence when the write succeeds.
+                        // An overlay edit already succeeded. Keep the fields it
+                        // changed while the rest of the approved setup arrives.
+                        if (look.WithoutParts() != current.WithoutParts())
+                            s.LateDraft = Writing.ContainsKey(entity.Value)
+                                ? priorDraft with { Target = newGame }
+                                : priorDraft with { Accepted = Seen.ApplyEdits(priorDraft.Accepted, current, look, newGame) };
+                    }
                 }
                 s.Bytes = newBytes;
                 s.Game = newGame;

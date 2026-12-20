@@ -2059,6 +2059,62 @@ public sealed class PresetPartsTests : IDisposable
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
+    public void Revealing_a_game_field_during_a_partial_preset_keeps_that_choice_and_receives_the_other_field(bool submitted, bool restoreSkin)
+    {
+        var original = Game(0).Look with { Hair = Game(1).Look.Hair };
+        var preset = ModPresetOf(Tiefling, "tiefling", TieflingParts);
+        var skin = CharacterCatalog.SkinColors.First(c => !c.IsMod && c.Id != original.Skin).Id;
+        ModLooks.Register(new ModStyle("races", "braid", ModLooksTests.Braid, LookItemKind.Hair, preset.Look.Hair.Value, [], null, LookUnlock.Always));
+        ModLooks.Register(new ModColor("races", "ember", ModLooksTests.Ember, "Ember", CharacterColorKind.Skin,
+            ModLooksTests.EmberRgb, ModLooksTests.EmberRgb, skin, LookUnlock.Always));
+        var look = restoreSkin ? preset.Look with { Skin = new(ModLooksTests.Ember) }
+            : preset.Look with { Hair = new(ModLooksTests.Braid), Skin = skin };
+        ModLooks.Register(preset with { Look = look });
+        Spawn(original);
+        var editor = OpenHostedBarber(original);
+        try
+        {
+            var pick = original.WithPreset(new(Tiefling)) with { NewProportions = !original.NewProportions };
+            CharacterEditor.SetDraft(pick);
+            var game = CharacterLook.DecodeComponent(editor.DraftSetup);
+            var first = FirstBarberStep(original, game);
+            Assert.NotEqual(first.Hair, game.Hair);
+            Assert.NotEqual(first.Skin, game.Skin);
+            _host.Setups[P.Value] = Component(first);
+            _host.RejectWrites = !submitted;
+            _host.FailSubmittedWrite = submitted;
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            AppearanceRuntime.Pump(1);
+            var current = Appearance.Of(P)!;
+            Assert.Equal(pick.Preset, current.Preset);
+
+            // Removing the mod override selects the game value already in the
+            // component. It succeeds even while setup writes are unavailable.
+            _host.FailSubmittedWrite = false;
+            _host.RejectWrites = true;
+            if (restoreSkin) Assert.True(Appearance.Set(P, current with { Skin = first.Skin }));
+            else Assert.True(AppearanceRuntime.WearStyle(P, first.Hair.Value, beard: false));
+            Assert.Equal(first with { Preset = pick.Preset, Parts = pick.Parts }, Appearance.Of(P));
+            Assert.Equal(first, Appearance.GameLook(P));
+            _host.RejectWrites = false;
+
+            _host.Setups[P.Value] = Component(game);
+            AppearanceRuntime.Pump(1);
+            var expected = restoreSkin ? game with { Skin = first.Skin } : game with { Hair = first.Hair };
+            Assert.Equal(expected with { Preset = pick.Preset, Parts = pick.Parts }, Appearance.Of(P));
+            Assert.Equal(expected, Appearance.GameLook(P));
+            SameParts(pick.Parts, _host.Store[Key]);
+            Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+            Vanilla(CharacterLook.Decode(expected.Encode()));
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
     public void A_partial_preset_with_mod_hair_still_receives_the_game_style_and_colours(bool submitted, bool editSlot)
     {
         const uint hair = 0x7e5e7901;
