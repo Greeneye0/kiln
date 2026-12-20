@@ -22,10 +22,12 @@ public sealed class KilnFedRegistriesTests : IDisposable
         public readonly Dictionary<string, ulong> Owners = new(StringComparer.Ordinal);
         public int Calls;
         public string? Refuse;
+        public string? Broken;
         public (int Rc, string Text) Declare(ulong owner, string schema) => (0, "{\"ok\":true}");
         public (int Rc, string Text) Entries(ulong owner, string registry, string entries)
         {
             Calls++;
+            if (registry == Broken) return (1, "");
             if (Refuse is { } why) return (1, new JsonObject { ["ok"] = false, ["error"] = why }.ToJsonString());
             Owners[registry] = owner;
             Text[registry] = entries;
@@ -54,8 +56,9 @@ public sealed class KilnFedRegistriesTests : IDisposable
     private readonly Fake _fake = new();
     private readonly NpcFixtureScope _scope = new(pets: true);
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "kiln-fed-registries-" + Guid.NewGuid().ToString("N"));
-    private readonly Dictionary<uint, string?> _names = new() { [77] = "Material_T1_Wood_Logs", [88] = "mod-a.twig", [66] = "" };
+    private readonly Dictionary<uint, string?> _names = new() { [77] = "Material_T1_Wood_Logs", [88] = "Twig", [66] = "" };
     private double _clock;
+    private readonly bool _inline = OffTickPoller.InlineForTests;
 
     public KilnFedRegistriesTests()
     {
@@ -68,7 +71,7 @@ public sealed class KilnFedRegistriesTests : IDisposable
         PetsRuntime.ResetForTests();
         PetCreatures.ResetForTests();
         PetCreatures.Source = new NotReady();
-        PetDeclared.ItemName = item => _names.TryGetValue(item.Value, out var n) ? n : null;
+        PetDeclared.Lookup = item => _names.GetValueOrDefault(item.Value) is { } n ? (n, Guid.Empty, true) : null;
         Directory.CreateDirectory(_dir);
         OffTickPoller.InlineForTests = true;
         PetClearance.ResetForTests();
@@ -87,15 +90,16 @@ public sealed class KilnFedRegistriesTests : IDisposable
         PetsRuntime.ResetForTests();
         PetClearance.ResetForTests();
         _scope.Dispose();
+        OffTickPoller.InlineForTests = _inline;
         DeclaredNative.TestBackend = null;
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }
 
     // ---- kiln:toolFamilies ----
 
-    private static void Publish(string mod, string name, Guid? pool = null, int materials = 0, bool add = false)
+    private static void Publish(string mod, string name, Guid? pool = null, int materials = 0, bool add = false, ulong owner = 42)
     {
-        var m = new ModBlocks(mod, 42) { ManifestClients = "mod" };
+        var m = new ModBlocks(mod, owner) { ManifestClients = "mod" };
         var brush = new BlockHandle<TerrainBrushBlock>(mod, "small", BlockIds.Derive(mod, "item", "small"), $"{mod}.small", new TerrainBrushBlock { Name = "Small", Radius = 1.5 });
         var remove = new TerrainToolAction { Mode = TerrainToolMode.Remove, RemoveMaterials = [8], TerrainOnly = true };
         var primary = add ? new TerrainToolAction { Mode = TerrainToolMode.Add, TerrainOnly = true } : remove;
@@ -190,6 +194,45 @@ public sealed class KilnFedRegistriesTests : IDisposable
         Assert.Equal([ToolId(ModA, "pick")], Registries.Declared(Families)!.Ids);
     }
 
+    [Fact]
+    public void A_late_service_and_a_failed_last_removal_recover_without_another_tool_operation()
+    {
+        var defines = 0;
+        var removes = 0;
+        ToolFamilyRuntime.TestDefine = (_, _) => (0, (ulong)++defines);
+        ToolFamilyRuntime.TestRemove = (_, _) => ++removes;
+        DeclaredNative.TestBackend = null;
+        Publish(ModA, "pick");
+        DeclaredNative.TestBackend = _fake;
+        ToolFamilyRegistry.Retry();
+        Assert.Equal([ToolId(ModA, "pick")], Registries.Declared(Families)?.Ids);
+        _fake.Refuse = "try later";
+        ToolFamilyRuntime.Forget(ModA);
+        _fake.Refuse = null;
+        ToolFamilyRegistry.Retry();
+        Assert.Empty(Registries.Declared(Families)!.Ids);
+        Assert.Equal((1, 1), (defines, removes));
+    }
+
+    [Fact]
+    public void A_failed_snapshot_never_blocks_native_removal_or_removes_the_next_owners_tool()
+    {
+        var removed = new List<ulong>();
+        ToolFamilyRuntime.TestRemove = (owner, _) => removed.Add(owner);
+        Publish(ModA, "pick", owner: 41);
+        Publish(ModA, "hatchet", owner: 42);
+        _fake.Broken = Families;
+        ToolFamilyRuntime.Forget(ModA, 41);
+        Assert.Equal([41ul], removed);
+        _fake.Broken = null;
+        ToolFamilyRegistry.Retry();
+        Assert.Equal([ToolId(ModA, "hatchet")], Registries.Declared(Families)!.Ids);
+        ToolFamilyRuntime.Forget(ModA, 41);
+        ToolFamilyRuntime.Forget(ModA, 42);
+        Assert.Equal([41ul, 42ul], removed);
+        Assert.Empty(Registries.Declared(Families)!.Ids);
+    }
+
     // ---- kiln:itemCosts ----
 
     private static PetDefinition Pet(string id, uint item = 0, int count = 1, bool revive = true, string creature = "game:enemy_wildbeast_wolf", double scale = 1) => new()
@@ -220,7 +263,7 @@ public sealed class KilnFedRegistriesTests : IDisposable
         var values = Registries.Declared(Costs)!;
         Assert.Equal(["mod-a:hound.revive", "mod-a:nameless.revive", "mod-a:wolf.revive"], values.Ids);
         Assert.Equal(("game:material_t1_wood_logs", 3), (values.Get<string>("mod-a:wolf.revive", "item"), values.Get<int>("mod-a:wolf.revive", "count")));
-        Assert.Equal(("mod-a:twig", 999), (values.Get<string>("mod-a:hound.revive", "item"), values.Get<int>("mod-a:hound.revive", "count")));
+        Assert.Equal(("game:twig", 999), (values.Get<string>("mod-a:hound.revive", "item"), values.Get<int>("mod-a:hound.revive", "count")));
         Assert.Equal("game:item_00000042", values.Get<string>("mod-a:nameless.revive", "item"));
         Publish(ModA, "pick");
         Assert.Equal(_fake.Owners[Families], _fake.Owners[Costs]);  // both under Kiln's one owner, not a mod's
@@ -252,9 +295,9 @@ public sealed class KilnFedRegistriesTests : IDisposable
     {
         Define(Pet("mod-a:wolf", 77, 3), "mod-a");
         Define(Pet("mod-a:late", 99, 4), "mod-a");  // its item not readable here yet (a pet block's cost before content ready)
-        Define(Pet("mod-a:wolf~2", 77, 1), "mod-a");  // a definition id the declared host cannot hold
+        Define(Pet("mod-a:wolf~2", 77, 1), "mod-a");  // a real definition id, including its tilde
         Tick();
-        Assert.Equal(["mod-a:wolf.revive"], Registries.Declared(Costs)!.Ids);
+        Assert.Equal(["mod-a:wolf.revive", "mod-a:wolf~2.revive"], Registries.Declared(Costs)!.Ids);
         _names[99] = "Food_Meat_Cooked";
         _clock += 1;
         Tick();
@@ -278,9 +321,274 @@ public sealed class KilnFedRegistriesTests : IDisposable
         Assert.Equal(["mod-a:wolf.revive"], Registries.Declared(Costs)!.Ids);
     }
 
+    [Fact]
+    public void Dotted_and_unusual_game_names_are_readable_registry_refs()
+    {
+        _names[77] = "Raw.Twig (A)!";
+        Define(Pet("mod-a:wolf", 77), "mod-a");
+        Tick();
+        Assert.Equal("game:raw.twig__a__", Registries.Declared(Costs)!.Get<RegistryId>("mod-a:wolf.revive", "item").Value);
+    }
+
+    [Fact]
+    public void An_item_clash_uses_the_world_index_and_the_same_ref_resolves_back()
+    {
+        var guid = Guid.Parse("abcdef01-0000-4000-8000-000000000002");
+        const string debug = "A.B é!";
+        var first = new ItemInfo(new ItemId(71), debug, null, 100, ItemCategory.Materials, ItemRarity.Common, false, 1, 1, 0, 0, Guid.NewGuid());
+        var second = first with { Id = new ItemId(77), Guid = guid };
+        var before = ItemRegistryNames.ListOverride;
+        try
+        {
+            ItemRegistryNames.ListOverride = () => [first, second];
+            PetDeclared.Lookup = _ => (debug, guid, true);
+            Define(Pet("mod-a:wolf", 77), "mod-a");
+            Tick();
+            var item = Registries.Declared(Costs)!.Get<RegistryId>("mod-a:wolf.revive", "item");
+            Assert.Equal("game:a.b____~abcdef01", item.Value);
+            Assert.Equal(77u, ItemRegistryNames.IdOf(item.Value));
+        }
+        finally { ItemRegistryNames.ListOverride = before; }
+    }
+
+    [Fact]
+    public void A_game_item_renamed_after_its_id_was_pinned_uses_the_running_sides_id_table()
+    {
+        var before = KilnPaths.Root;
+        var guid = Guid.Parse("2b929588-d795-45cf-ba2c-46181e0b3bd0");
+        var sha = new string('a', 64);
+        var path = Path.Combine(_dir, "data", "content", "registry", $"ids-server-{sha}.json");
+        void Ledger(string side, string exe, string id) => Put(path, new JsonObject
+        {
+            ["format"] = 1, ["side"] = side, ["exeSha256"] = exe,
+            ["registries"] = new JsonObject { ["items"] = new JsonObject { [guid.ToString()] = id } }
+        }.ToJsonString());
+        try
+        {
+            KilnPaths.Root = _dir;
+            RunningGame.Configure(sha, null, "server");
+            Ledger("server", sha, "game:pre_rename");
+            PetDeclared.Lookup = _ => ("Current_Name", guid, true);
+            Define(Pet("mod-a:wolf", 77), "mod-a");
+            Tick();
+            Assert.Equal("game:pre_rename", Registries.Declared(Costs)!.Get<RegistryId>("mod-a:wolf.revive", "item").Value);
+            Ledger("client", sha, "game:wrong_side");
+            _clock += 11;
+            Tick();
+            Assert.Empty(Registries.Declared(Costs)!.Ids);
+            Ledger("server", new string('b', 64), "game:wrong_exe");
+            _clock += 11;
+            Tick();
+            Assert.Empty(Registries.Declared(Costs)!.Ids);
+            Ledger("server", sha, "game:pre_rename");
+            _clock += 11;
+            Tick();
+            Assert.Equal("game:pre_rename", Registries.Declared(Costs)!.Get<RegistryId>("mod-a:wolf.revive", "item").Value);
+        }
+        finally
+        {
+            KilnPaths.Root = before;
+            RunningGame.SetForTests(false, null);
+        }
+    }
+
+    [Fact]
+    public void Mod_items_follow_the_registered_identity_even_for_dotted_owners_and_registry_adds()
+    {
+        var older = Guid.Parse("bbbbbbbb-0000-4000-8000-000000000002");
+        var added = Guid.Parse("aaaaaaaa-0000-4000-8000-000000000001");
+        var bare = Guid.Parse("cccccccc-0000-4000-8000-000000000003");
+        ContentNames.ResetForTests();
+        try
+        {
+            ContentNames.Clock = () => 100;
+            ContentNames.ListingOverride = () => $$"""
+                [
+                  {"kind":"item","state":"registered","guid":"{{older}}","mod":"a.mod","name":"a.mod.Twig (+1)"},
+                  {"kind":"item","state":"registered","guid":"{{bare}}","mod":"a.mod","name":"plain.twig"},
+                  {"kind":"item","state":"registered","guid":"{{added}}","mod":"a.mod","name":"Kiln_Registry_items_aaaaaaaa",
+                   "definition":{"registryKind":"items","registryId":"a.mod:oak.twig"} }
+                ]
+                """;
+            ContentNames.Read();
+            PetDeclared.Lookup = i => ("", i.Value == NewContent.IdOf(added) ? added : i.Value == NewContent.IdOf(bare) ? bare : older, false);
+            Define(Pet("mod-a:fox", NewContent.IdOf(older)), "mod-a");
+            Define(Pet("mod-a:bear", NewContent.IdOf(added)), "mod-a");
+            Define(Pet("mod-a:cat", NewContent.IdOf(bare)), "mod-a");
+            Tick();
+            var values = Registries.Declared(Costs)!;
+            Assert.Equal("a.mod:twig___1_", values.Get<RegistryId>("mod-a:fox.revive", "item").Value);
+            Assert.Equal("a.mod:oak.twig", values.Get<RegistryId>("mod-a:bear.revive", "item").Value);
+            Assert.Equal("a.mod:plain.twig", values.Get<RegistryId>("mod-a:cat.revive", "item").Value);
+            var listing = ContentNames.ListingOverride;
+            ContentNames.ListingOverride = () => null;
+            ContentNames.Read();
+            _clock += 11;
+            Tick();
+            Assert.Empty(Registries.Declared(Costs)!.Ids);
+            ContentNames.ListingOverride = listing;
+            ContentNames.Read();
+            _clock += 11;
+            Tick();
+            Assert.Equal(3, Registries.Declared(Costs)!.Ids.Count);
+            ContentNames.ListingOverride = () => $$"""
+                [{"kind":"item","state":"orphaned","guid":"{{older}}","mod":"a.mod","name":"a.mod.Twig (+1)"}]
+                """;
+            ContentNames.Read();
+            _clock += 11;
+            Tick();
+            Assert.Empty(Registries.Declared(Costs)!.Ids);
+        }
+        finally { ContentNames.ResetForTests(); }
+    }
+
+    [Fact]
+    public void Explicit_registry_ids_are_reserved_before_older_definitions_are_adopted()
+    {
+        var legacy = Guid.Parse("bbbbbbbb-0000-4000-8000-000000000002");
+        var added = Guid.Parse("aaaaaaaa-0000-4000-8000-000000000001");
+        var sync = Guid.Parse("cccccccc-0000-4000-8000-000000000003");
+        var defs = ContentNames.Parse($$"""
+            [
+              {"kind":"item","state":"registered","guid":"{{legacy}}","mod":"a.mod","name":"a.mod.Oak.Twig"},
+              {"kind":"item","state":"registered","guid":"{{added}}","mod":"a.mod","name":"Kiln_Registry_items_aaaaaaaa",
+               "definition":{"registryKind":"items","registryId":"a.mod:oak.twig"} },
+              {"kind":"item","state":"registered","guid":"{{sync}}","mod":"a.mod","name":"a.mod.Pine","owner":"server sync"}
+            ]
+            """);
+        Assert.Equal("a.mod:oak.twig-bbbbbbbb", defs[NewContent.IdOf(legacy)].ItemRef);
+        Assert.Equal("a.mod:oak.twig", defs[NewContent.IdOf(added)].ItemRef);
+        Assert.Null(defs[NewContent.IdOf(sync)].ItemRef);
+    }
+
+    [Fact]
+    public void A_retiring_context_does_not_clear_the_replacements_rows_or_write_another_mods_cost()
+    {
+        var prior = HostAccess.Current;
+        var first = HostAccess.CreateContext(new ModInfo("mod-a", "first", "1", _dir), 21, "");
+        var next = HostAccess.CreateContext(new ModInfo("mod-a", "next", "1", _dir), 22, "");
+        try
+        {
+            HostAccess.Current = first;
+            Assert.Throws<ArgumentException>(() => Pets.Define(Pet("mod-b:fox", 77)));
+            Assert.True(Pets.Define(Pet("mod-a:fox", 77)).Ok);
+            HostAccess.Current = next;
+            Assert.True(Pets.Define(Pet("mod-a:fox", 77)).Ok);
+            HostAccess.Current = null;
+            first.Retire();
+            Tick();
+            Assert.Equal(["mod-a:fox.revive"], Registries.Declared(Costs)!.Ids);
+            next.Retire();
+            Tick();
+            Assert.Empty(Registries.Declared(Costs)!.Ids);
+        }
+        finally
+        {
+            first.Retire();
+            next.Retire();
+            HostAccess.Current = prior;
+        }
+    }
+
+    [Fact]
+    public async Task A_mods_load_worker_still_owns_only_its_own_pet_cost()
+    {
+        var prior = HostAccess.Current;
+        var owner = HostAccess.CreateContext(new ModInfo("mod-a", "worker", "1", _dir), 33, "");
+        try
+        {
+            HostAccess.Current = owner;
+            var load = Task.Run(() =>
+            {
+                Assert.Throws<ArgumentException>(() => Pets.Define(Pet("mod-b:fox", 77)));
+                Assert.True(Pets.Define(Pet("mod-a:fox", 77)).Ok);
+            });
+            HostAccess.Current = prior;
+            await load;
+            Tick();
+            Assert.Equal(["mod-a:fox.revive"], Registries.Declared(Costs)!.Ids);
+            owner.Retire();
+            Tick();
+            Assert.Empty(Registries.Declared(Costs)!.Ids);
+        }
+        finally
+        {
+            owner.Retire();
+            HostAccess.Current = prior;
+        }
+    }
+
+    [Fact]
+    public void A_data_only_block_reset_removes_both_rows_and_keeps_other_definitions()
+    {
+        Calibrated();
+        var find = PetCompiler.FindItem;
+        try
+        {
+            PetCompiler.FindItem = _ => (new ItemId(77), false);
+            var mod = new ModBlocks("mod-a", 101) { ManifestClients = "none" };
+            Compiler.Lower(mod, "wolf", CostBlock()).Low.CommitAfter();
+            Define(Pet("mod-a:other", 88, scale: 2), "mod-a");
+            Tick();
+            Assert.Single(Registries.Declared(Clearance)!.Ids);
+            Assert.Equal(2, Registries.Declared(Costs)!.Ids.Count);
+            BlockJson.Unloaded(mod);
+            Tick();
+            Assert.Null(Pets.Definition("mod-a:wolf"));
+            Assert.Equal(["mod-a:other.revive"], Registries.Declared(Costs)!.Ids);
+            Assert.Empty(Registries.Declared(Clearance)!.Ids);
+        }
+        finally { PetCompiler.FindItem = find; }
+    }
+
+    private static PetBlock CostBlock() => new()
+    {
+        Creature = "game:enemy_wildbeast_wolf",
+        Revive = new ReviveBlock { Cost = new ReviveCostBlock("Material_T1_Twigs", 3) },
+    };
+
+    [Fact]
+    public void Pending_is_not_a_real_maximum_id_and_a_late_cost_cannot_change_a_replacement()
+    {
+        var find = PetCompiler.FindItem;
+        try
+        {
+            PetCompiler.FindItem = _ => null;
+            _names[uint.MaxValue] = "A_Real_Item";
+            var mod = new ModBlocks("mod-a", 103) { ManifestClients = "none" };
+            Compiler.Lower(mod, "wolf", CostBlock()).Low.CommitAfter();
+            Define(Pet("mod-a:real", uint.MaxValue), "mod-a");
+            Tick();
+            Assert.Equal(["mod-a:real.revive"], Registries.Declared(Costs)!.Ids);
+            Define(Pet("mod-a:wolf", 88, 2), "mod-a");
+            PetCompiler.FindItem = _ => (new ItemId(77), false);
+            foreach (var check in mod.ReadyChecks) check(Assert.Fail);
+            Tick();
+            Assert.Equal(88u, Pets.Definition("mod-a:wolf")!.Revive.Cost!.Item.Value);
+            Assert.Equal("game:twig", Registries.Declared(Costs)!.Get<string>("mod-a:wolf.revive", "item"));
+        }
+        finally { PetCompiler.FindItem = find; }
+    }
+
+    [Fact]
+    public void A_failed_item_read_removes_its_cost_without_blocking_the_other_rows()
+    {
+        Calibrated();
+        Define(Pet("mod-a:wolf", 77), "mod-a");
+        Define(Pet("mod-b:cat", 88), "mod-b");
+        Tick();
+        var lookup = PetDeclared.Lookup;
+        PetDeclared.Lookup = i => i.Value == 77 ? throw new InvalidOperationException("unavailable") : lookup(i);
+        PetClearance.GameBuild = () => null;
+        _clock += 11;
+        Tick();
+        Assert.Equal(["mod-b:cat.revive"], Registries.Declared(Costs)!.Ids);
+        Assert.Empty(Registries.Declared(Clearance)!.Ids);
+    }
+
     // ---- kiln:clearance ----
 
-    private static string Profile(string creature = "game:enemy_wildbeast_wolf", double scale = 1, int game = Build, double h = 1, double v = 2) => new JsonObject
+    private static string Profile(string creature = "game:enemy_wildbeast_wolf", double scale = 1, long game = Build, double h = 1, double v = 2) => new JsonObject
     {
         ["creature"] = creature, ["scale"] = scale, ["game"] = game, ["horizontalSpace"] = h, ["verticalSpace"] = v,
         ["body"] = BodyJson(Wolf), ["calibration"] = new JsonObject { ["lab"] = "test" },
@@ -395,6 +703,67 @@ public sealed class KilnFedRegistriesTests : IDisposable
         PetDeclared.ServerWorld = () => false;  // a game client: its pets walk no routes
         _clock += 11;
         Tick();
+        Assert.Empty(Registries.Declared(Clearance)!.Ids);
+    }
+
+    [Fact]
+    public void A_creature_clash_suffix_survives_scaling_and_server_loss_clears_it_at_once()
+    {
+        Calibrated();
+        const string creature = "game:fox~ab012345";
+        PetClearance.ShippedJson = () => File1(Profile(creature, 1.001));
+        Define(Pet("mod-a:fox", creature: creature, scale: 1.001), "mod-a");
+        Tick();
+        Assert.Equal(["game:fox~ab012345.s100.1"], Registries.Declared(Clearance)?.Ids);
+        PetDeclared.ServerWorld = () => false;
+        Tick();
+        Assert.Empty(Registries.Declared(Clearance)!.Ids);
+    }
+
+    [Fact]
+    public void Build_numbers_are_unsigned_in_the_profile_the_record_and_the_snapshot()
+    {
+        Calibrated();
+        var path = Path.Combine(_dir, "server", "sha.json");
+        Put(path, """{"sha256":"sha","side":"server","svn":4294967295}""");
+        PetClearance.GameBuild = () => RunningGame.RecordOf(_dir, "sha", "server").Svn;
+        PetClearance.ShippedJson = () => File1(Profile(game: uint.MaxValue));
+        Define(Pet("mod-a:fox"), "mod-a");
+        Tick();
+        Assert.Equal(4294967295L, Registries.Declared(Clearance)!.Get<long>("game:enemy_wildbeast_wolf", "build"));
+        Put(path, """{"sha256":"sha","side":"server","svn":4294967296}""");
+        Assert.Null(PetClearance.GameBuild());
+        Assert.Empty(PetClearance.Parse(File1(Profile(game: 4294967296L)), "test", out _));
+        _clock += 11;
+        Tick();
+        Assert.Empty(Registries.Declared(Clearance)!.Ids);
+    }
+
+    [Fact]
+    public void An_operator_body_beats_both_mod_profiles_and_removal_exposes_the_first_live_definition()
+    {
+        Calibrated();
+        Put(ModFile("mod-a"), File1(Profile(h: 0.4)));
+        Put(ModFile("mod-b"), File1(Profile(h: 0.8)));
+        Put(ServerFile, File1(BodyProfile(h: 0.3)));
+        Define(Pet("mod-b:fox", 88), "mod-b");
+        Define(Pet("mod-a:fox", 77), "mod-a");
+        _fake.Broken = Costs;
+        Tick();
+        var clearance = Registries.Declared(Clearance)!;
+        var body = Assert.Single(clearance.Ids);
+        Assert.True(clearance.Get<bool>(body, "byBody"));
+        Assert.Equal("server", clearance.Get<string>(body, "source"));
+        File.Delete(ServerFile);
+        _fake.Broken = null;
+        _clock += 11;
+        Tick();
+        Assert.Equal(0.4, Registries.Declared(Clearance)!.Get<double>("game:enemy_wildbeast_wolf", "horizontalSpace"));
+        Assert.Equal(2, Registries.Declared(Costs)!.Ids.Count);
+        PetsRuntime.ModUnloaded("mod-a");
+        Tick();
+        Assert.Equal(0.8, Registries.Declared(Clearance)!.Get<double>("game:enemy_wildbeast_wolf", "horizontalSpace"));
+        PetDeclared.ServerStopped();
         Assert.Empty(Registries.Declared(Clearance)!.Ids);
     }
 

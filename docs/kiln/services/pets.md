@@ -499,9 +499,9 @@ so for a body that does not walk the next creature profile down answers.
 - `creature` is the Kiln id, `scale` the definition's `Level.Scale` (a number, 0.25..4; none is 1, text is no scale). A
   game creature's id matches whatever its case, as the creatures registry resolves it; a creature block's id matches
   exactly. A body profile has `"match": "body"` and no `creature`.
-- `game` is the game's own build number (svn), as Kiln's build record of the running exe names it
-  (`kiln/sigdb/builds/<side>/<sha256>.json`); the dedicated server and a client that hosts share it. Kiln hashes the
-  running exe once, off the tick thread.
+- `game` is the game's own build number (svn), shared by a dedicated server and a hosting client. Kiln uses the record
+  for the running executable and side under `sigdb/builds/<side>/<sha256>.json` in the active build pack, or in
+  `kiln/` when no pack is active.
 - `body` is the creature's template as it was measured: the path walker's `horizontalRadius`/`height`, the movement
   collider's `width`/`height` (unscaled) and `templateScale`, the template's own `ScaleComponent.uniformScale` (a
   creature block's `Body.Scale`; default 1, a body profile states it). A body that differs now (a game update, a creature
@@ -519,11 +519,12 @@ walk); it was measured on another game build (a game update needs a new calibrat
 measured; the body cannot be read here; Kiln does not know this game build; the build is still being identified (the
 first moment after start).
 
-**Read by mods:** the declared registry `kiln:clearance` holds, where a server world runs, the profile each registered
-definition's pets walk with now (the same choice; a forced test or lab profile is no calibration and is not in it), by the
-creature's id and scale or by a body's hash, with its game build, scale, both spaces and source (`server`, `mod`, `kiln`), never
-a file's path. `kiln:itemCosts` holds each definition's revive cost (`<mod>:<pet>.revive`). Both are read-only snapshots that
-Kiln.Pets gives at its tick after a definition changes and every 10 s ([declared registries](../modding/registries/declared.md)).
+Mods can read the server world's measured profiles in `kiln:clearance`. Each row gives the build, scale, both spaces and
+source (`server`, `mod`, `kiln`) for a creature and scale or a body hash. Forced profiles from tests or the calibration lab
+stay out. Where definitions share a key the highest-priority source supplies the row, with ties settled by definition id.
+The `kiln:itemCosts` snapshot gives the item and count for each enabled, resolved revive cost under `<mod>:<pet>.revive`.
+Kiln.Pets refreshes both [declared registries](../modding/registries/declared.md) on the tick after definitions change
+and checks again every 10 s.
 
 ## The native safety module (kiln.pets v1)
 

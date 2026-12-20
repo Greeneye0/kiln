@@ -146,7 +146,12 @@ internal static class LootTableRegistry
         lock (Gate) return Overrides.TryGetValue(plan, out var o) ? o : plan;
     }
 
-    internal static string ItemId(string gameName) => ItemRegistryNames.RefOf(gameName);  // as kiln:itemCosts names its items
+    internal static string ItemId(string gameName)
+    {
+        var dot = gameName.IndexOf('.');
+        var lower = gameName.ToLowerInvariant();
+        return dot > 0 ? $"{lower[..dot]}:{lower[(dot + 1)..]}" : "game:" + lower;
+    }
 
     private static void Give()
     {
@@ -231,57 +236,91 @@ internal static class ToolFamilyRegistry
 {
     internal const string Name = "kiln:toolFamilies";
     private static readonly object Gate = new();
-    private static readonly object Giving = new();
-    private static readonly Dictionary<string, (string Mod, ToolFamilyDefinition Family)> Families = new(StringComparer.Ordinal);
+    // The accepted handles are the source of truth. Retrying a snapshot never defines or removes a tool.
+    private static readonly List<(string Mod, ulong Owner, ulong Handle, ToolFamilyDefinition Family)> Handles = [];
     private static string _given = "{}";
+    private static bool _giving;
+    private static volatile bool _pending;
 
-    /// <summary>A family's entry: its tool item's 32-bit id (kiln.tools names the tool by its identity's hash) in 8 hex digits.</summary>
-    internal static string IdOf(ToolFamilyDefinition family) => $"kiln:tool_{BlockIds.Fnv(family.Identity):x8}";
-
-    /// <summary>kiln.tools took a mod's family (ToolFamilyRuntime.Publish): its entry, replacing one of the same tool.</summary>
-    internal static void Accepted(string mod, ToolFamilyDefinition family)
-    {
-        lock (Gate) Families[IdOf(family)] = (mod, family);
-        Give();
-    }
-
-    /// <summary>A mod's blocks are reset (reload, unload): its families leave the registry.</summary>
-    internal static void Forget(string mod)
+    internal static void Accepted(string mod, ulong owner, ulong handle, ToolFamilyDefinition family)
     {
         lock (Gate)
-            foreach (var k in Families.Where(f => f.Value.Mod == mod).Select(f => f.Key).ToList()) Families.Remove(k);
-        Give();
+        {
+            Handles.Add((mod, owner, handle, family));
+            _pending = true;
+        }
+        Retry();
+    }
+
+    internal static List<(ulong Owner, ulong Handle)> Forget(string mod, ulong? owner)
+    {
+        List<(ulong Owner, ulong Handle)> removed = [];
+        lock (Gate)
+        {
+            Handles.RemoveAll(h =>
+            {
+                if (h.Mod != mod || (owner.HasValue && h.Owner != owner)) return false;
+                removed.Add((h.Owner, h.Handle));
+                return true;
+            });
+            if (removed.Count != 0) _pending = true;
+        }
+        return removed;
     }
 
     private static string ActionName(ToolFamilyAction a) => a.Action?.Mode switch { TerrainToolMode.Add => "add", TerrainToolMode.Remove => "remove", _ => "none" };
 
-    // one giving at a time, of the families as they are then: the last one given is the families' latest state
-    private static void Give()
+    // Also called by the existing blocks data tick. Never hold Gate across the declared registry's change callbacks.
+    internal static void Retry()
     {
-        lock (Giving)
+        if (!_pending) return;
+        var entries = new JsonObject();
+        lock (Gate)
         {
-            var entries = new JsonObject();
-            lock (Gate)
-                foreach (var (id, (_, f)) in Families.OrderBy(f => f.Key, StringComparer.Ordinal))
-                    entries[id] = new JsonObject
-                    {
-                        ["tool"] = (long)BlockIds.Fnv(f.Identity), ["pool"] = (long)f.Pool, ["materials"] = f.Materials.Length,
-                        ["primary"] = ActionName(f.Primary), ["secondary"] = ActionName(f.Secondary),
-                    };
+            if (_giving || !_pending) return;
+            foreach (var (_, _, _, f) in Handles.OrderBy(h => BlockIds.Fnv(h.Family.Identity)))
+            {
+                var tool = BlockIds.Fnv(f.Identity);
+                entries[$"kiln:tool_{tool:x8}"] = new JsonObject
+                {
+                    ["tool"] = (long)tool, ["pool"] = (long)f.Pool, ["materials"] = f.Materials.Length,
+                    ["primary"] = ActionName(f.Primary), ["secondary"] = ActionName(f.Secondary),
+                };
+            }
+            _pending = false;
+            _giving = true;
+        }
+        try
+        {
             var text = entries.ToJsonString();
             if (text == _given) return;
             if (KilnDeclared.Provide(Name, entries) is { } why)
             {
-                // not taken (no declared registries here: an older kiln.content, a test kit): given again at the next change
-                if (!why.Contains("not here", StringComparison.Ordinal)) BlocksBridge.Log(LogLevel.Warn, $"blocks: {Name} did not take the tool families: {why}");
+                _pending = true;
+                if (!why.Contains("not here", StringComparison.Ordinal)) Warn(why);
                 return;
             }
             _given = text;
+            _lastWarning = null;
         }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            _pending = true;
+            Warn(e.Message);
+        }
+        finally { lock (Gate) _giving = false; }
+    }
+
+    private static string? _lastWarning;
+    private static void Warn(string why)
+    {
+        if (_lastWarning == why) return;
+        _lastWarning = why;
+        BlocksBridge.Log(LogLevel.Warn, $"blocks: {Name} did not take the tool families: {why}");
     }
 
     internal static void ResetForTests()
     {
-        lock (Giving) lock (Gate) { Families.Clear(); _given = "{}"; }
+        lock (Gate) { Handles.Clear(); _given = "{}"; _pending = false; _lastWarning = null; }
     }
 }

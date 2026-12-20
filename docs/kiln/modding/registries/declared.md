@@ -102,10 +102,17 @@ and `select` take a declared registry's name too.
 Their schemas are `schema/registry/kiln/*.json`. Kiln's services are their binders: a block's or a layout's own values are the
 base, every mod's edits compose on top, and the service takes the result (kiln.log names what it changed: "rarity rolls:
 kiln:rarityRolls gives ...", "blocks: kiln:lootTables gives ...", "registry: kiln:stationMenus moves layout ...").
-Kiln gives the entries of the three read-only ones and takes nothing back: Kiln.Blocks those of kiln:toolFamilies when kiln.tools
-accepts a family and when the mod's blocks are reset, Kiln.Pets those of kiln:itemCosts and kiln:clearance at its tick after a
-definition comes, changes or goes with its mod, and every 10 s (a clearance file, the game build, a body or an item's name can
-change). An entry is only ever a real definition's or calibration's: what cannot be named yet stays out until it can.
+Kiln.Blocks updates `kiln:toolFamilies` when kiln.tools accepts a family or the mod's blocks reset. If the declared
+registry is unavailable, the next blocks data pass retries the latest snapshot without defining or removing tools again.
+Read the numeric tool, pool and build fields with `Get<long>` to keep all 32 bits.
+
+Kiln.Pets updates `kiln:itemCosts` and `kiln:clearance` on the next pets tick after registration, replacement or removal.
+It checks again every 10 s for changed files, item names, bodies or build information. A pending item waits for a readable
+items registry id. Game items use the running build's registry id table where available, preserving ids across renames.
+The snapshots keep the complete definition and creature ids, including `~` before `.revive` or the scale.
+Read these keys as strings from `Ids`. Clearance leaves when the server world stops. If definitions share a clearance key,
+the server's profile wins, followed by a mod's, then Kiln's. For equal priority, the first definition by ordinal id supplies
+the row. Each pet still uses the calibration selected for its own definition.
 
 ## Limits
 

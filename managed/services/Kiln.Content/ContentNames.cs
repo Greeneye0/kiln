@@ -23,6 +23,9 @@ internal static class ContentNames
         /// item an older API defined.</summary>
         public string? RegistryId { get; init; }
 
+        /// <summary>The items registry ref for a live cost, including entries adopted from older front-ends.</summary>
+        public string? ItemRef { get; init; }
+
         /// <summary>The game item at the end of its BaseOn chain as kiln.content recorded it when it built the item
         /// ("rootBase", since 0.2.0-dev.32.9: the client hooks on the game's shown-item swap decide by it); null until then.</summary>
         public uint? RootBase { get; init; }
@@ -53,9 +56,25 @@ internal static class ContentNames
         lock (Gate)
         {
             _defs.TryGetValue(id, out var d);
-            if ((d is null || refresh) && _reading == null && (_readAt == 0 || Clock() - _readAt >= Stale))
-                _reading = Task.Run(Read);
+            if (d is null || refresh) RefreshIfDue(Stale);
             return d;
+        }
+    }
+
+    // Gate held. One background read supplies names, icons and live item references.
+    private static void RefreshIfDue(long age)
+    {
+        if (_reading == null && (_readAt == 0 || Clock() - _readAt >= age)) _reading = Task.Run(Read);
+    }
+
+    /// <summary>The last successful listing's live reference for this item. A failed read leaves names usable
+    /// for display, but invalidates references until the next good listing.</summary>
+    internal static string? ItemRefOf(uint id, Guid guid, long refreshMs)
+    {
+        lock (Gate)
+        {
+            RefreshIfDue(Math.Min(Stale, refreshMs));
+            return _lastListing is not null && _defs.TryGetValue(id, out var d) && d.Guid == guid ? d.ItemRef : null;
         }
     }
 
@@ -98,7 +117,7 @@ internal static class ContentNames
         {
             if (next != null) _defs = next;
             _unchanged = json != null && json != _lastListing ? 0 : _unchanged + 1;
-            _lastListing = json;
+            _lastListing = next == null ? null : json;
             _readAt = Clock();
             _reading = null;
         }
@@ -124,6 +143,8 @@ internal static class ContentNames
         var map = new Dictionary<uint, Def>();
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.ValueKind != JsonValueKind.Array) return map;
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var adopted = new List<(uint Id, string Name)>();
         foreach (var e in doc.RootElement.EnumerateArray())
         {
             if (Str(e, "kind") != "item" || !Guid.TryParse(Str(e, "guid"), out var guid)) continue;
@@ -144,8 +165,27 @@ internal static class ContentNames
                         if (Str(t.Value, "description") is { } d) descriptions[t.Name.Trim()] = d;
                     }
             }
+            string? itemRef = null;
+            if (Str(e, "state") == "registered" && !(e.TryGetProperty("placeholder", out var ph) && ph.ValueKind == JsonValueKind.True)
+                && Str(e, "mod") is { Length: > 0 } mod && Str(e, "name") is { } name)
+            {
+                if (registryId != null)
+                {
+                    if (registryId.StartsWith(mod + ":", StringComparison.OrdinalIgnoreCase) && taken.Add(registryId))
+                        itemRef = registryId;
+                }
+                else if (Str(e, "owner") != "server sync" && ItemRegistryNames.ModRef(mod, name) is { } legacy)
+                    adopted.Add((id, legacy));
+            }
             map[id] = new Def(id, guid, Ref(Str(e, "iconGuid")), Ref(Str(e, "baseGuid")), display is { Length: > 0 } ? display : null, names,
-                Str(e, "iconFile") is { Length: > 0 }) { Descriptions = descriptions, RootBase = Hex(Str(e, "rootBase")), RegistryId = registryId };
+                Str(e, "iconFile") is { Length: > 0 }) { Descriptions = descriptions, RootBase = Hex(Str(e, "rootBase")), RegistryId = registryId, ItemRef = itemRef };
+        }
+        // registry_entries_adopt reserves every explicit id first, then nc_front_end_entries walks the same store order.
+        foreach (var (id, name) in adopted)
+        {
+            var d = map[id];
+            var itemRef = taken.Add(name) ? name : name + "-" + d.Guid.ToString("N")[..8];
+            if (itemRef == name || taken.Add(itemRef)) map[id] = d with { ItemRef = itemRef };
         }
         return map;
     }

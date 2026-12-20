@@ -2,6 +2,9 @@
 // Kiln.Pets' face (19d §5.3): definitions, owned records, bodies, orders, revives. Every call that changes a pet runs on the
 // server's tick thread and is serialized per pet; the answer is a task that completes at a later step with the settled
 // snapshot (or the refusal and its reason). docs/kiln/services/pets.md.
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>
@@ -83,21 +86,24 @@ public static partial class Pets
     /// </code></example>
     /// <seealso cref="PetDefinition"/>
     [RequiresCapability("pets.definitions")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static PetDefinitionResult Define(PetDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         if (PetsRuntime.Roster is not null && !Backend.Current.IsTickThread)
             throw new InvalidOperationException("Pets.Define: a server world runs here, so define pets on the tick thread (Scheduler.Post), or in OnLoad before the world runs");
-        if (ModContext.CurrentMod is { } mod && !definition.Id.StartsWith(mod.Info.Id.ToLowerInvariant() + ":", StringComparison.Ordinal))
+        var mod = ModContext.CurrentMod ?? ModAttribution.Calling("Pets.Define", Assembly.GetCallingAssembly());
+        if (mod is not null && !definition.Id.StartsWith(mod.Info.Id.ToLowerInvariant() + ":", StringComparison.Ordinal))
             throw new ArgumentException($"pet definition ids of mod {mod.Info.Id} start with \"{mod.Info.Id.ToLowerInvariant()}:\", not \"{definition.Id}\"", nameof(definition));
-        return PetsRuntime.Define(definition, ModContext.CurrentMod?.Info.Id);
+        return PetsRuntime.Define(definition, mod?.Info.Id, mod);
     }
 
     /// <summary>Kiln.Blocks: a PetBlock's definition, as the mod that defined the block (its id is that mod's already).</summary>
-    internal static PetDefinitionResult DefineAs(PetDefinition definition, string mod)
+    internal static PetDefinitionResult DefineAs(PetDefinition definition, string mod, ulong? blockOwner = null,
+        bool pendingCost = false, PetDefinition? expected = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        return PetsRuntime.Define(definition, mod);
+        return PetsRuntime.Define(definition, mod, blockOwner: blockOwner, pendingCost: pendingCost, expected: expected);
     }
 
     /// <summary>The definition registered under <paramref name="id"/>, or null. Any thread.</summary>

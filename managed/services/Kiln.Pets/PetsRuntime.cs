@@ -10,8 +10,10 @@ internal static partial class PetsRuntime
     private static readonly object Gate = new();
     // by id: the definition, its mod's id, and that mod's context when it was the one running at Define (weak: never keeps
     // an unloaded mod alive)
-    private static readonly Dictionary<string, (PetDefinition Definition, string? Mod, WeakReference<ModContext>? Context)> Defs =
-        new(StringComparer.Ordinal);
+    // A data-only block has a ledger owner even without a ModContext. Pending is separate from the
+    // numeric item id: uint.MaxValue can also be the id of a real item.
+    internal sealed record Registration(PetDefinition Definition, string? Mod, WeakReference<ModContext>? Context, ulong? BlockOwner, bool PendingCost);
+    private static readonly Dictionary<string, Registration> Defs = new(StringComparer.Ordinal);
     private static readonly Queue<KilnEvent> PendingEvents = new();
     private static int _defCount;
     private static int _pendingCount;
@@ -33,7 +35,8 @@ internal static partial class PetsRuntime
 
     internal static string CanonicalJson(PetDefinition d) => JsonSerializer.Serialize(d, Canon);
 
-    internal static PetDefinitionResult Define(PetDefinition d, string? mod)
+    internal static PetDefinitionResult Define(PetDefinition d, string? mod, ModContext? caller = null,
+        ulong? blockOwner = null, bool pendingCost = false, PetDefinition? expected = null)
     {
         var levelMax = (int?)null;
         string? note = null;
@@ -55,17 +58,34 @@ internal static partial class PetsRuntime
         PetDefinition? before;
         lock (Gate)
         {
-            if (Defs.TryGetValue(d.Id, out var have))
+            Defs.TryGetValue(d.Id, out var have);
+            if (expected is not null && (have is null || !ReferenceEquals(have.Definition, expected) || have.BlockOwner != blockOwner || !have.PendingCost))
+                return new PetDefinitionResult(false, "DefinitionUnloaded: the pending definition was replaced", null);
+            var owner = caller ?? ModContext.CurrentMod;
+            if (owner is not null && !string.Equals(owner.Info.Id, mod, StringComparison.OrdinalIgnoreCase)) owner = null;
+            if (owner is not null && Watched.Add(owner))
+                owner.Retiring += () => ModUnloaded(owner.Info.Id, retiring: owner);
+            if (owner is { Alive: false })
             {
-                if (CanonicalJson(have.Definition) == CanonicalJson(d)) return new PetDefinitionResult(true, null, have.Definition);
+                Watched.Remove(owner);
+                return new PetDefinitionResult(false, "DefinitionUnloaded: the defining mod unloaded", null);
+            }
+            before = have?.Definition;
+            var context = owner is not null ? new WeakReference<ModContext>(owner) : null;
+            if (have is not null)
+            {
+                if (have.Mod is not null && !string.Equals(have.Mod, mod, StringComparison.OrdinalIgnoreCase))
+                    return new PetDefinitionResult(false, "NotOwner: the definition belongs to another mod", null);
+                if (have.BlockOwner == blockOwner) context ??= have.Context;
+                if (have.Mod == mod && have.PendingCost == pendingCost && CanonicalJson(have.Definition) == CanonicalJson(d))
+                {
+                    Defs[d.Id] = have with { BlockOwner = blockOwner, Context = context };
+                    return new PetDefinitionResult(true, null, have.Definition);
+                }
                 if (InUse(d.Id))
                     return new PetDefinitionResult(false, $"DefinitionInUse: a pet of {d.Id} has a live body or a revive running; the definition changes once none has", have.Definition);
-                before = have.Definition;
             }
-            else before = null;
-            var running = ModContext.CurrentMod is { } c && string.Equals(c.Info.Id, mod, StringComparison.OrdinalIgnoreCase)
-                ? new WeakReference<ModContext>(c) : null;
-            Defs[d.Id] = (d, mod, running ?? (before is not null && have.Mod == mod ? have.Context : null));
+            Defs[d.Id] = new(d, mod, context, blockOwner, pendingCost);
             Volatile.Write(ref _defCount, Defs.Count);
             PendingEvents.Enqueue(new PetDefinitionChangedEvent(before, d));
             Volatile.Write(ref _pendingCount, PendingEvents.Count);
@@ -73,8 +93,6 @@ internal static partial class PetsRuntime
         PetDeclared.Changed();  // kiln:itemCosts and kiln:clearance at the next pets tick
         if (note is not null) Log(LogLevel.Info, $"Kiln.Pets: pet {d.Id}: {note}");
         PetClearance.WatchFiles(d.Id);  // its clearance files read on the pool now, not at its first walk on the tick
-        // the defining mod unloads: its pets' bodies are retired (records and wishes kept; the definition goes dormant)
-        if (ModContext.CurrentMod is { } owner && Watched.Add(owner)) owner.Retiring += () => ModUnloaded(owner.Info.Id);
         EnsureTick();
         return new PetDefinitionResult(true, null, d);
     }
@@ -87,12 +105,16 @@ internal static partial class PetsRuntime
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>A mod unloaded: its definitions go (records of them stay dormant) and the roster retires their bodies.</summary>
-    internal static void ModUnloaded(string mod)
+    internal static void ModUnloaded(string mod, ulong? blockOwner = null, ModContext? retiring = null)
     {
         List<string> ids;
         lock (Gate)
         {
-            ids = Defs.Where(kv => string.Equals(kv.Value.Mod, mod, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
+            if (retiring is not null) Watched.Remove(retiring);
+            ids = Defs.Where(kv => string.Equals(kv.Value.Mod, mod, StringComparison.OrdinalIgnoreCase)
+                && (blockOwner is null || kv.Value.BlockOwner == blockOwner)
+                && (retiring is null || (kv.Value.Context is { } weak && weak.TryGetTarget(out var owner) && owner == retiring)))
+                .Select(kv => kv.Key).ToList();
             foreach (var id in ids) Defs.Remove(id);
             Volatile.Write(ref _defCount, Defs.Count);
         }
@@ -138,6 +160,11 @@ internal static partial class PetsRuntime
     internal static IReadOnlyList<PetDefinition> AllDefinitions()
     {
         lock (Gate) return Defs.Values.Select(v => v.Definition).OrderBy(d => d.Id, StringComparer.Ordinal).ToList();
+    }
+
+    internal static IReadOnlyList<Registration> DeclaredDefinitions()
+    {
+        lock (Gate) return Defs.Values.Where(v => v.Mod is not null).OrderBy(v => v.Definition.Id, StringComparer.Ordinal).ToList();
     }
 
     internal static void ResetForTests()

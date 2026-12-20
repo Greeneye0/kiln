@@ -9,8 +9,7 @@
 //    Kiln's, a creature's before a body's (PetClearance.For). A creature profile by its creature's id and scale, a body
 //    profile by a hash of its body and scale. A test's or the calibration lab's forced profile is no calibration: left out.
 // The pets' service tick gives them when a definition came, changed or went with its mod, and looks again every 10 s (a
-// clearance file, the game build, a body or an item's name can change). An entry that cannot be named yet (its item not
-// readable here, an id the declared host cannot hold) stays out until it can: nothing is made up.
+// clearance file, the game build, a body or an item's name can change). Unresolved costs wait for their item.
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -26,9 +25,8 @@ internal static class PetDeclared
 {
     internal const string Costs = "kiln:itemCosts";
     internal const string Clearance = "kiln:clearance";
-    private const double RecheckSeconds = 10;
-
     private static readonly object Gate = new();
+    private static long? _server;
     private static readonly HashSet<string> Warned = new(StringComparer.Ordinal);
     private static int _dirty = 1;
     private static double _due = double.NegativeInfinity;
@@ -38,9 +36,7 @@ internal static class PetDeclared
     /// process's own only there. Tests set it.</summary>
     internal static Func<bool> ServerWorld { get; set; } = DefaultServerWorld;
 
-    /// <summary>An item's game name (its debug name, <c>&lt;mod&gt;.&lt;name&gt;</c> for a mod's; "" when it has none), or null
-    /// while it is not readable here. Tests set it.</summary>
-    internal static Func<ItemId, string?> ItemName { get; set; } = GameName;
+    internal static Func<ItemId, (string Name, Guid Guid, bool Game)?> Lookup { get; set; } = LookupItem;
 
     /// <summary>A definition came, changed or went: the next pets tick gives the registries again.</summary>
     internal static void Changed() => Volatile.Write(ref _dirty, 1);
@@ -49,24 +45,28 @@ internal static class PetDeclared
     internal static void Step()
     {
         var now = PetClearance.Clock();
-        if (Volatile.Read(ref _dirty) == 0 && now < _due) return;
-        Volatile.Write(ref _dirty, 0);
-        _due = now + RecheckSeconds;
-        try { Publish(); }
-        catch (Exception e) when (e is not OutOfMemoryException)
+        lock (Gate)
         {
-            Warn("publish:" + e.GetType().Name, $"Kiln.Pets: {Costs} and {Clearance} were not given: {e.Message}");
+            long? server = ServerWorld() ? Lifecycle.ServerSession : null;
+            if (Volatile.Read(ref _dirty) == 0 && server == _server && now < _due) return;
+            Interlocked.Exchange(ref _dirty, 0);
+            _server = server;
+            _due = now + PetClearance.RecheckSeconds;
+            if (PetsRuntime.RegisteredPets == 0 && _costs == "{}" && _clearance == "{}") return;
+            var defs = PetsRuntime.DeclaredDefinitions();
+            Give(Costs, CostEntries(defs), ref _costs);
+            Give(Clearance, server.HasValue ? ClearanceEntries(defs) : new JsonObject(), ref _clearance);
         }
     }
 
-    /// <summary>Both registries' entries as the definitions are now. Tick thread.</summary>
-    internal static void Publish()
+    // The hosted world can stop without another server tick.
+    internal static void ServerStopped()
     {
-        var defs = PetsRuntime.AllDefinitions();
         lock (Gate)
         {
-            Give(Costs, CostEntries(defs), ref _costs);
-            Give(Clearance, ServerWorld() ? ClearanceEntries(defs) : new JsonObject(), ref _clearance);
+            _server = null;
+            Give(Clearance, new JsonObject(), ref _clearance);
+            Changed();
         }
     }
 
@@ -74,27 +74,42 @@ internal static class PetDeclared
     {
         var text = entries.ToJsonString();
         if (text == given) return;
-        if (KilnDeclared.Provide(registry, entries) is { } why)
+        try
         {
-            // not taken: given again at the next look (no declared registries here, an older kiln.content or a test kit, is
-            // nothing to warn about)
-            if (!why.Contains("not here", StringComparison.Ordinal)) Warn(registry + "\n" + why, $"Kiln.Pets: {registry} did not take Kiln's entries: {why}");
-            return;
+            if (KilnDeclared.Provide(registry, entries) is { } why)
+            {
+                if (!why.Contains("not here", StringComparison.Ordinal)) Warn(registry + "\n" + why, $"Kiln.Pets: {registry} did not take Kiln's entries: {why}");
+                return;
+            }
+            given = text;
         }
-        given = text;
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Warn(registry + e.GetType().Name, $"Kiln.Pets: {registry} could not be given: {e.Message}");
+        }
     }
 
     /// <summary>kiln:itemCosts' entries: each definition's revive cost, by <c>&lt;definition&gt;.revive</c>. A definition whose revive
     /// is off charges nothing and has none; a cost whose item is not readable here yet waits for the next look.</summary>
-    internal static JsonObject CostEntries(IReadOnlyList<PetDefinition> defs)
+    private static JsonObject CostEntries(IReadOnlyList<PetsRuntime.Registration> defs)
     {
         var entries = new JsonObject();
-        foreach (var d in defs)
+        foreach (var registration in defs)
         {
-            if (!d.Revive.Allowed || d.Revive.Cost is not { } cost) continue;
-            var id = d.Id + ".revive";
-            if (!Holdable(Costs, id) || ItemRef(cost.Item) is not { } item) continue;
-            entries[id] = new JsonObject { ["item"] = item, ["count"] = cost.Count };
+            var d = registration.Definition;
+            if (registration.PendingCost || !d.Revive.Allowed || d.Revive.Cost is not { } cost) continue;
+            try
+            {
+                if (Lookup(cost.Item) is not { } info) continue;
+                var item = info.Game ? ItemRegistryNames.GameRef(info.Name, cost.Item.Value, info.Guid)
+                    : ContentNames.ItemRefOf(cost.Item.Value, info.Guid, (long)(PetClearance.RecheckSeconds * 1000));
+                if (!RegistryId.IsValid(item)) continue;
+                entries[d.Id + ".revive"] = new JsonObject { ["item"] = item, ["count"] = cost.Count };
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Warn(Costs + e.GetType().Name, $"Kiln.Pets: {d.Id}'s cost item could not be read: {e.Message}");
+            }
         }
         return entries;
     }
@@ -102,14 +117,21 @@ internal static class PetDeclared
     /// <summary>kiln:clearance's entries: the profile PetClearance accepts for each definition's pets. Definitions that share a
     /// profile's id share its entry; where two answer it differently (a mod's own file for its pets), the higher source of the
     /// two (the server's, a mod's, Kiln's) is the entry, between two mods the first definition's by id. Tick thread.</summary>
-    internal static JsonObject ClearanceEntries(IReadOnlyList<PetDefinition> defs)
+    private static JsonObject ClearanceEntries(IReadOnlyList<PetsRuntime.Registration> defs)
     {
         var chosen = new Dictionary<string, (int Rank, JsonObject Entry)>(StringComparer.Ordinal);
-        foreach (var d in defs)
+        foreach (var registration in defs)
         {
-            if (PetClearance.Accepted(d, out _) is not { } p || PetClearance.SourceKind(p) is not { } source) continue;
+            var d = registration.Definition;
+            PetClearanceEntry? p;
+            try { p = PetClearance.Accepted(d, out _); }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Warn(Clearance + e.GetType().Name, $"Kiln.Pets: {d.Id}'s calibration could not be read: {e.Message}");
+                continue;
+            }
+            if (p is null || PetClearance.SourceKind(p) is not { } source) continue;
             var id = p.ByBody ? BodyId(p) : CreatureId(d.Creature, p.Scale);
-            if (!Holdable(Clearance, id)) continue;
             var rank = source switch { "server" => 0, "mod" => 1, _ => 2 };
             if (chosen.TryGetValue(id, out var have) && have.Rank <= rank) continue;
             chosen[id] = (rank, new JsonObject
@@ -140,26 +162,14 @@ internal static class PetDeclared
         return "kiln:body_" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
     }
 
-    // The declared host's entry ids (declared.cpp entry_id_ok): the one id grammar, without a clash suffix.
-    private static bool Holdable(string registry, string id)
-    {
-        if (RegistryId.IsValid(id) && !id.Contains('~')) return true;
-        Warn(registry + "\n" + id, $"Kiln.Pets: {registry} cannot hold an entry {id} (a declared registry's ids are <mod>:<name> in lower case, without '~'): it is left out");
-        return false;
-    }
-
-    // An item as Kiln's declared registries name it (ItemRegistryNames.RefOf, kiln:lootTables' rule); null while it is not
-    // readable here (no item 0; a block's cost that waits for content ready names no item yet).
-    private static string? ItemRef(ItemId item) =>
-        item.Value != 0 && ItemName(item) is { } name ? ItemRegistryNames.RefOf(name, item.Value) : null;
-
     // The item catalog first, then the game's data (a dedicated server has it at content ready, before its world runs), as
     // Kiln.Blocks' pet blocks find a cost's item by name.
-    private static string? GameName(ItemId item)
+    private static (string Name, Guid Guid, bool Game)? LookupItem(ItemId item)
     {
+        var game = ItemCatalog.Ships(item.Value) || GameNames.ItemGuid(item).HasValue;
         try
         {
-            if (Items.Available && Items.Get(item) is { } info) return info.Name;
+            if (Items.Available && Items.Get(item) is { } info) return (info.Name, info.Guid, game);
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
         {
@@ -167,7 +177,7 @@ internal static class PetDeclared
         }
         try
         {
-            return Content.Items.Get(item)?.Name;
+            return Content.Items.Get(item) is { } entry ? (entry.Name, entry.Guid, game) : null;
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException or KeyNotFoundException)
         {
@@ -186,11 +196,12 @@ internal static class PetDeclared
 
     internal static void ResetForTests()
     {
-        lock (Gate) { _costs = "{}"; _clearance = "{}"; }
+        _costs = _clearance = "{}";
+        _server = null;
         lock (Warned) Warned.Clear();
         Volatile.Write(ref _dirty, 1);
         _due = double.NegativeInfinity;
         ServerWorld = DefaultServerWorld;
-        ItemName = GameName;
+        Lookup = LookupItem;
     }
 }

@@ -5,6 +5,8 @@
 // the item that builds it (game:station_<id> without one), and the name is ItemNames' chain (the game's text, Kiln's
 // shipped name, the mod's name, one made from the debug name). Kiln.Items' start registers them (ItemsStartup); Kiln.Api asks
 // Register() itself when a name is read before that start. Any thread; never waits: the index is made once per item list.
+using System.Text.Json;
+
 namespace Kiln;
 
 internal static class ItemRegistryNames
@@ -24,6 +26,8 @@ internal static class ItemRegistryNames
     private static readonly object Gate = new();
     private static (IReadOnlyList<ItemInfo> List, Dictionary<string, uint> Ids)? _world;
     private static Dictionary<string, uint>? _shipped;
+    private sealed record Ledger(WatchedFiles.Text Stamp, Dictionary<Guid, string> Items);
+    private static Task<Ledger?>? _ledger;
 
     /// <summary>An item's (or its loot entry's) name by its Kiln id, or null when no item has the id.</summary>
     internal static (string Name, DisplayNameSource Source)? Item(string id)
@@ -58,22 +62,77 @@ internal static class ItemRegistryNames
         return Item(id);
     }
 
-    /// <summary>How Kiln's own declared registries name an item (kiln:lootTables' and kiln:itemCosts' <c>item</c>), from its game
-    /// name: a mod's item <c>&lt;mod&gt;.&lt;name&gt;</c> is <c>&lt;mod&gt;:&lt;name&gt;</c>, a game item <c>game:&lt;name&gt;</c>, lower case; an
-    /// item without a name (<paramref name="item"/> its id) is <c>game:item_&lt;id&gt;</c>.</summary>
-    internal static string RefOf(string gameName, uint item = 0)
+    // regmap and front_end_id replace each byte outside the ASCII id grammar with '_'.
+    private static string Stable(string name) => DisplayNames.StableName(System.Text.Ascii.IsValid(name)
+        ? name : System.Text.Encoding.ASCII.GetString(System.Text.Encoding.UTF8.GetBytes(name)));
+
+    private static string GameKey(string name, uint item) => name.Length == 0 ? $"game:item_{item:x8}" : "game:" + Stable(name);
+
+    /// <summary>The game item's actual key, using the same first holder and GUID suffixes as the display-name index.</summary>
+    internal static string? GameRef(string name, uint item, Guid guid)
     {
-        if (gameName.Length == 0 && item != 0) return $"game:item_{item:x8}";
-        var dot = gameName.IndexOf('.');
-        var lower = gameName.ToLowerInvariant();
-        return dot > 0 ? $"{lower[..dot]}:{lower[(dot + 1)..]}" : "game:" + lower;
+        // The native stage's id table also knows which names were pinned before a game update renamed an item.
+        // A view's guid: selector is only available for advanced views, not for the items registry.
+        if (guid != Guid.Empty && RunningGame.Identity is { } game)
+        {
+            var path = Path.Combine(KilnPaths.Root, "data", "content", "registry", $"ids-{game.Side}-{game.Sha}.json");
+            var stamp = WatchedFiles.Get(path, read: false);
+            if (stamp.Exists || stamp.Pending)
+            {
+                lock (Gate)
+                {
+                    if (_ledger is { IsCompleted: false }) return null;
+                    if (_ledger is { IsCompletedSuccessfully: true, Result: { } have } && ReferenceEquals(have.Stamp, stamp))
+                        return have.Items.GetValueOrDefault(guid);
+                    _ledger = OffTickPoller.InlineForTests ? Task.FromResult(ReadLedger(path, game))
+                        : Task.Run(() => ReadLedger(path, game));
+                    return _ledger.IsCompletedSuccessfully ? _ledger.Result?.Items.GetValueOrDefault(guid) : null;
+                }
+            }
+        }
+        var key = GameKey(name, item);
+        var ids = WorldIndex();
+        if (!ids.TryGetValue(key, out var first) || first == item) return key;
+        if (guid == Guid.Empty) return null;
+        var suffix = $"{key}~{guid.ToString("N")[..8]}";
+        return ids.GetValueOrDefault(suffix) == item ? suffix : null;
     }
 
-    /// <summary>The item id of a Kiln id of the items registry: the world's item list first (the registry's own rule), then
-    /// the catalog Kiln ships (a game client without a world's list); null when neither has it.</summary>
-    internal static uint? IdOf(string id)
+    // stage.cpp writes this once per build (Model::id_table_json). Keep only the item ids, never the whole document.
+    private static Ledger? ReadLedger(string path, (string Side, string Sha) game)
     {
-        if (DisplayNames.HexId(id, "item_") is { } hex) return hex;
+        var seen = WatchedFiles.Get(path, read: false);
+        try
+        {
+            using var file = File.OpenRead(path);
+            using var doc = JsonDocument.Parse(file);
+            var root = doc.RootElement;
+            var ids = new Dictionary<Guid, string>();
+            if (root.GetProperty("format").GetInt32() == 1 && root.GetProperty("side").GetString() == game.Side &&
+                string.Equals(root.GetProperty("exeSha256").GetString(), game.Sha, StringComparison.OrdinalIgnoreCase))
+                foreach (var e in root.GetProperty("registries").GetProperty("items").EnumerateObject())
+                    if (Guid.TryParse(e.Name, out var guid) && e.Value.GetString() is { } id && id.StartsWith("game:", StringComparison.Ordinal))
+                        ids[guid] = id;
+            return new Ledger(seen, ids);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            return new Ledger(seen, []);
+        }
+    }
+
+    /// <summary>The id of an older front-end's item (registry_entries.cpp, front_end_id). The owner may itself contain dots.</summary>
+    internal static string? ModRef(string mod, string name)
+    {
+        if (name.StartsWith(mod + ".", StringComparison.OrdinalIgnoreCase) || name.StartsWith(mod + ":", StringComparison.OrdinalIgnoreCase))
+            name = name[(mod.Length + 1)..];
+        var key = mod.ToLowerInvariant() + ":" + Stable(name);
+        return name.Length > 0 && key.Length <= 200 ? key : null;
+    }
+
+    private static Dictionary<string, uint> WorldIndex()
+    {
         IReadOnlyList<ItemInfo> list;
         try
         {
@@ -83,13 +142,18 @@ internal static class ItemRegistryNames
         {
             list = [];
         }
-        Dictionary<string, uint> world;
         lock (Gate)
         {
             if (_world is not { } w || !ReferenceEquals(w.List, list)) _world = w = (list, Index(list));
-            world = w.Ids;
+            return w.Ids;
         }
-        if (world.TryGetValue(id, out var item)) return item;
+    }
+
+    /// <summary>The item id of a Kiln id of the items registry: the world's item list first, then the shipped catalog.</summary>
+    internal static uint? IdOf(string id)
+    {
+        if (DisplayNames.HexId(id, "item_") is { } hex) return hex;
+        if (WorldIndex().TryGetValue(id, out var item)) return item;
         // 0.2.0-dev.32.37 (lane G): a mod's item a registry add made (its definition carries its Kiln id)
         if (!id.StartsWith("game:", StringComparison.Ordinal) && DefinedNames.ItemOfRegistryId(id) is { } added) return added;
         if (Volatile.Read(ref _shipped) is not { } shipped)
@@ -116,19 +180,19 @@ internal static class ItemRegistryNames
         foreach (var (item, name, _) in all)
         {
             if (item == 0) continue;
-            var key = name.Length > 0 ? "game:" + DisplayNames.StableName(name) : $"game:item_{item:x8}";
+            var key = GameKey(name, item);
             if (!ids.TryAdd(key, item)) shared.Add(key);
         }
         foreach (var (item, name, guid) in all)
-            if (item != 0 && name.Length > 0 && guid != Guid.Empty && shared.Contains("game:" + DisplayNames.StableName(name)))
-                ids.TryAdd($"game:{DisplayNames.StableName(name)}~{guid.ToString("N")[..8]}", item);
+            if (item != 0 && name.Length > 0 && guid != Guid.Empty && shared.Contains(GameKey(name, item)))
+                ids.TryAdd($"{GameKey(name, item)}~{guid.ToString("N")[..8]}", item);
         return ids;
     }
 
     /// <summary>Tests: forget the indexes.</summary>
     internal static void ResetForTests()
     {
-        lock (Gate) _world = null;
+        lock (Gate) { _world = null; _ledger = null; }
         Volatile.Write(ref _shipped, null);
         ListOverride = null;
     }

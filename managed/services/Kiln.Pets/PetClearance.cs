@@ -28,7 +28,6 @@
 // ScaleComponent.uniformScale, a creature block's Body.Scale. "calibration" is the evidence summary; the loader does not
 // read it. A game creature's id matches whatever its case, as the creatures registry resolves it.
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
 namespace Kiln;
@@ -63,7 +62,7 @@ internal sealed record PetClearanceBody(double WalkerRadius, double WalkerHeight
 
 /// <summary>One profile as a file lists it: a creature's (<paramref name="Creature"/> its Kiln id) or a body's
 /// (<paramref name="Creature"/> null, "match": "body": every walking creature with <paramref name="Body"/>).</summary>
-internal sealed record PetClearanceEntry(string? Creature, double Scale, int Game, PetClearanceProfile Profile, PetClearanceBody Body, string Source)
+internal sealed record PetClearanceEntry(string? Creature, double Scale, long Game, PetClearanceProfile Profile, PetClearanceBody Body, string Source)
 {
     public bool ByBody => Creature is null;
 }
@@ -74,7 +73,7 @@ internal static class PetClearance
     internal const string FileName = "clearance.json";
     internal const string ShippedResource = "Kiln.Pets.clearance.json";
     internal const string Unverified = "ClearanceMappingUnverified";
-    private const double RecheckSeconds = 10;
+    internal const double RecheckSeconds = 10;
 
     private static readonly object Gate = new();
     private static readonly Dictionary<(string Creature, double Scale), PetClearanceProfile> Overrides = [];
@@ -89,7 +88,7 @@ internal static class PetClearance
     // ---- seams (tests replace them; the defaults read the game) ----
 
     /// <summary>The running game's build number (svn); null while it is not known (yet).</summary>
-    internal static Func<int?> GameBuild { get; set; } = RunningBuild;
+    internal static Func<long?> GameBuild { get; set; } = RunningBuild;
     /// <summary>The body a definition's pets have (its creature's template), or null when it cannot be read here.</summary>
     internal static Func<PetDefinition, PetClearanceBody?> BodyOf { get; set; } = TemplateBody;
     /// <summary>Kiln's shipped profiles (the embedded clearance.json), or null.</summary>
@@ -365,7 +364,7 @@ internal static class PetClearance
 
     private static double? Num(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
 
-    private static int? Int(JsonNode? n) => Num(n) is { } d && d == Math.Floor(d) && d is >= int.MinValue and <= int.MaxValue ? (int)d : null;
+    private static long? Int(JsonNode? n) => Num(n) is { } d && d == Math.Floor(d) && d is >= 0 and <= uint.MaxValue ? (long)d : null;
 
     // ---- the defaults ----
 
@@ -384,9 +383,8 @@ internal static class PetClearance
         return null;
     }
 
-    // The running exe's build: its SHA-256 (hashed once, off the tick thread, as Kiln.Game does) names Kiln's build record
-    // (kiln/sigdb/builds/<side>/<sha256>.json), whose "svn" is the game's own build number.
-    private static readonly Lazy<Task<int?>> Running = new(() => Task.Run(BuildOfProcess));
+    // The host already identified the running exe, side and active pack. Keep the first record read off the tick.
+    private static readonly Lazy<Task<long?>> Running = new(() => Task.Run(() => RunningGame.Record.Svn));
 
     /// <summary>Starts identifying the running build (a definition is registered long before a pet walks).</summary>
     internal static void Warm()
@@ -412,42 +410,13 @@ internal static class PetClearance
 
     private static bool Identifying() => GameBuild == RunningBuild && !Running.Value.IsCompleted;
 
-    private static int? RunningBuild()
+    private static long? RunningBuild()
     {
         var t = Running.Value;
         return t.IsCompletedSuccessfully ? t.Result : null;
     }
 
-    private static int? BuildOfProcess()
-    {
-        try
-        {
-            var exe = Environment.ProcessPath;
-            if (string.IsNullOrEmpty(exe)) return null;
-            string sha;
-            using (var f = File.OpenRead(exe)) sha = Convert.ToHexStringLower(SHA256.HashData(f));
-            return BuildNumber(Path.Combine(KilnPaths.Root, "sigdb", "builds"), sha);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
-    }
-
-    /// <summary>The "svn" of the build record <c>&lt;builds&gt;/&lt;side&gt;/&lt;sha256&gt;.json</c> of either side; null when there is none.</summary>
-    internal static int? BuildNumber(string builds, string sha256)
-    {
-        foreach (var side in new[] { "server", "client" })
-        {
-            var path = Path.Combine(builds, side, sha256 + ".json");
-            if (!File.Exists(path)) continue;
-            try
-            {
-                if (JsonNode.Parse(File.ReadAllText(path)) is JsonObject o && Int(o["svn"]) is { } svn && svn > 0) return svn;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
-        }
-        return null;
-    }
-
-    private static readonly Dictionary<Guid, (PetClearanceBody? Body, double At)> Bodies = [];
+    private static readonly Dictionary<Guid, (PetClearanceBody? Body, double At, long Session)> Bodies = [];
 
     /// <summary>A template's body as the game data holds it now (tests replace it).</summary>
     internal static Func<Guid, PetClearanceBody?> TemplateReader { get; set; } = ReadTemplate;
@@ -460,9 +429,9 @@ internal static class PetClearance
         if (info is null) return null;
         var now = Clock();
         lock (Gate)
-            if (Bodies.TryGetValue(info.Template, out var known) && now - known.At < RecheckSeconds) return known.Body;
+            if (Bodies.TryGetValue(info.Template, out var known) && known.Session == Lifecycle.ServerSession && now - known.At < RecheckSeconds) return known.Body;
         var body = TemplateReader(info.Template);
-        lock (Gate) Bodies[info.Template] = (body, now);
+        lock (Gate) Bodies[info.Template] = (body, now, Lifecycle.ServerSession);
         return body;
     }
 
