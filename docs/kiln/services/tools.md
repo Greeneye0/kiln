@@ -106,8 +106,9 @@ observations. `Revision` changes with counts, base, access, selection, login or 
 Use the player's server-world entity for `actor` and the family root for `tool`. `TrySnapshot` returns `false` when
 either is zero, the tool is undefined or a brush, or the client joined another machine's world (`WRONG_SIDE`).
 It also refuses an incomplete read, including an unreadable inventory page, a failed base lookup, or a storage list
-whose length changed during the copy, and a page that two different inventories link (its owner is ambiguous). The producer reads the complete list within the stations reader's existing
-bounds. A failed refresh leaves the affected player without an observation until a subsequent successful refresh.
+whose length changed during the copy, and a page that two different inventories link (its owner is ambiguous). The
+producer reads the complete list within the stations reader's existing bounds. A failed refresh leaves the affected
+player without an observation until a subsequent successful refresh.
 
 Readers on any thread see at most four steps of age during normal operation. They reject observations from a
 different session, family set or login, and any older than eight server steps if refreshes stop. The capability text
