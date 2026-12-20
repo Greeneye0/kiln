@@ -60,12 +60,15 @@ sdk_pkg=$(find "$feed" -maxdepth 1 -name 'Kiln.Sdk.*.nupkg' | head -1)
 [[ -f "$sdk_pkg" ]] || { echo "Missing packed Kiln.Sdk nupkg in $feed" >&2; exit 1; }
 version=$(basename "$sdk_pkg" .nupkg)
 version=${version#Kiln.Sdk.}
-echo "Packed local version: $version"
+api=$(python3 -I "$repo/tools/release/lib/apigate.py" --repo "$repo" api-version --worktree)
+echo "Packed local version: $version, mod API: $api"
 
-python3 - "$feed" "$version" <<'PY'
+python3 - "$feed" "$version" "$api" <<'PY'
 import json, pathlib, sys, zipfile
 feed = pathlib.Path(sys.argv[1])
 version = sys.argv[2]
+# The SDK omits a zero patch in its props. The built-for stamp retains all three parts.
+props_api = sys.argv[3].removesuffix(".0")
 assert "-dev.local." in version, f"Expected non-release local pack version, got {version}"
 
 def open_pkg(name):
@@ -79,7 +82,7 @@ with open_pkg("Kiln.Sdk") as z:
         assert req in names, f"Kiln.Sdk missing {req}"
     vp = z.read("Sdk/Kiln.Version.props").decode("utf-8")
     assert f"<KilnSdkVersion>{version}</KilnSdkVersion>" in vp, vp
-    assert "<KilnModApiVersion>0.2.64</KilnModApiVersion>" in vp, vp
+    assert f"<KilnModApiVersion>{props_api}</KilnModApiVersion>" in vp, vp
 
 with open_pkg("Kiln.Api") as z:
     names = set(z.namelist())
@@ -226,9 +229,9 @@ provider_doc="$work/AcmeMarket/obj/Release/net10.0/acme-market.api.md"
 [[ -f "$provider_contract" && -f "$provider_doc" ]]
 cp "$provider_contract" "$provider_doc" "$out/contracts/"
 
-python3 - "$provider_kiln" "$provider_contract" "$provider_doc" "$work" <<'PY'
+python3 - "$provider_kiln" "$provider_contract" "$provider_doc" "$work" "$api" <<'PY'
 import json, pathlib, sys, zipfile
-kiln_path, contract_path, doc_path, work = sys.argv[1:]
+kiln_path, contract_path, doc_path, work, api = sys.argv[1:]
 with zipfile.ZipFile(kiln_path) as z:
     names = sorted(z.namelist())
     expected = ["AcmeMarket.dll", "AcmeMarket.pdb", "kiln.mod.json", "mod-icon.png"]
@@ -237,7 +240,7 @@ with zipfile.ZipFile(kiln_path) as z:
     manifest = json.loads(z.read("kiln.mod.json").decode("utf-8"))
     assert manifest["apiVersion"] == "0.2.63"
     assert manifest["gate"] == 1
-    assert manifest["kilnBuild"]["api"] == "0.2.64"
+    assert manifest["kilnBuild"]["api"] == api, manifest["kilnBuild"]
 contract = json.loads(pathlib.Path(contract_path).read_text(encoding="utf-8"))
 assert contract["owner"] == "acme-market" and contract["format"] == 1 and contract["binding"] == 1
 assert {m["shape"]["id"] for m in contract["members"]} == {
@@ -627,18 +630,18 @@ namespace PackedUnitTests;
 public sealed class ModTests
 {
     [Fact]
-    public void Template_provider_loads_through_TestKit_targets_when_opted_in()
+    public void Template_provider_loads_through_TestKit_targets_by_default()
     {
-        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true });
+        using var kiln = new KilnHarness();
         var mod = kiln.Load<AcmeMarket.AcmeMarketMod>();
         kiln.Step(2);
         Assert.True(mod.IsLoaded, mod.Error ?? kiln.DumpLogs());
     }
 
     [Fact]
-    public void Default_harness_without_opt_in_refuses_template_provider()
+    public void Harness_with_community_libraries_disabled_refuses_template_provider()
     {
-        using var kiln = new KilnHarness();
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = false });
         kiln.Load<AcmeMarket.AcmeMarketMod>();
         Assert.Throws<ModLoadException>(() => kiln.Step());
     }
