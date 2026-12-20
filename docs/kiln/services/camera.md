@@ -259,8 +259,12 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
   it anyway if you keep its number), a timed-out update ends its lease `TransportTimeout` (`Changed` `Ended`), so the
   player's camera is free again. The client lets go by itself at the lease's duration, when the
   server's heartbeat is missing for 3 s, and when the connection or a world ends; it reports its own end, which arrives as
-  `Changed` `Ended` with the client's reason (`Expired`, `TargetLost`, `SafetyRejected` ...). A player who leaves ends
-  the lease `PeerDisconnected`. Kiln.Network takes up to its handshake timeout (`HandshakeTimeoutSeconds`, 20 s by
+  `Changed` `Ended` with the client's reason (`Expired`, `TargetLost`, `SafetyRejected` ...). If the client's reports no
+  longer name the lease and no such report of its end arrives within 3 s, the server ends it as `AuthorityTimeout`. After
+  3 s without any heartbeat the client starts its camera binding over: nothing the server sent before can act any more,
+  the server ends what it still held for that player as `AuthorityTimeout`, and a request that was on its way is refused
+  `PeerUnavailable` with `MayHaveApplied`, although the player is still connected. The next request works again.
+  A player who leaves ends the lease `PeerDisconnected`. Kiln.Network takes up to its handshake timeout (`HandshakeTimeoutSeconds`, 20 s by
   default) to call a client vanilla; until then a request for a vanilla player is refused `Negotiation`, after it
   `RequiresKilnClient`.
 - **The host's own player** (a client that hosts) goes through a local queue from the server world to the client world:

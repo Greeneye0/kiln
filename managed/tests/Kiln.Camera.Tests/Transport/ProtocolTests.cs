@@ -599,6 +599,84 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public void A_camera_works_again_after_a_Hello_the_server_never_took_comes_late()
+    {
+        var rig = Bound();
+        // a world that came and went: its Hello is still on the way when the next one binds
+        rig.Client.Close();
+        rig.DropToServer = (id, _) => id == CameraMessage.Hello;
+        rig.Client = rig.NewClient(0xB0B1, 4);
+        rig.Client.Start();
+        rig.Pump();
+        var late = rig.SentToServer[^1];
+        Assert.Equal(CameraMessage.Hello, late.Id);
+        rig.DropToServer = (_, _) => false;
+        rig.Client.Close();
+        rig.Client = rig.NewClient(0xB0B2, 5);
+        rig.Client.Start();
+        rig.Pump();
+        rig.Advance(ServerBinding.HelloRebindIntervalMs + 100);
+        rig.Server.Receive(late.Id, late.Body);
+        rig.Pump();
+        Assert.NotEqual(rig.Server.Binding, rig.Client.Binding);  // the server cannot tell which world is the newer one
+        rig.Advance(ClientBinding.AuthorityTimeoutMs + ClientBinding.HelloRetryMs);
+        Assert.Equal(rig.Server.Binding, rig.Client.Binding);
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Lens());
+        rig.Tick();
+        Assert.Equal((true, 1000ul), (Last(rig).Ok, rig.Client.ActiveLease));
+    }
+
+    [Fact]
+    public void Requests_from_before_a_silence_never_act_after_it()
+    {
+        var rig = Bound();
+        rig.DropToClient = (_, _) => true;
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Lens());
+        rig.Pump();
+        var late = rig.SentToClient[^1];
+        Assert.Equal(CameraMessage.Apply, late.Id);
+        rig.Advance(ClientBinding.AuthorityTimeoutMs + 100);
+        rig.DropToClient = (_, _) => false;
+        rig.Client.Receive(late.Id, late.Body);
+        rig.Pump();
+        Assert.Empty(rig.Endpoint.Started);
+        rig.Advance(ClientBinding.HelloRetryMs);
+        Assert.Equal((ServerBindingState.Bound, ClientBindingState.Bound), (rig.Server.State, rig.Client.State));
+        Assert.Equal(rig.Server.Binding, rig.Client.Binding);
+    }
+
+    [Fact]
+    public void A_lease_the_client_let_go_ends_on_the_server_also_when_its_Ended_was_lost()
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Lens(durationMs: 60000));
+        rig.Tick();
+        rig.DropToServer = (id, _) => id == CameraMessage.Ended;
+        rig.Client.LocalEnded(1000, CameraEndReasons.TargetLost, CameraReasons.None, 600);
+        for (var ms = 0L; rig.Ended.Count == 0 && ms < ServerBinding.CleanupGraceMs + 2 * ServerBinding.HeartbeatIntervalMs; ms += 50) rig.Advance(50);
+        Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), (Assert.Single(rig.Ended).Lease, rig.Ended[0].EndReason));
+        Assert.True(CameraWire.TryHeartbeat(rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body, out var hb));
+        Assert.Equal(0ul, hb.Lease);
+    }
+
+    [Fact]
+    public void After_an_outage_the_server_hears_that_the_client_let_go_and_the_next_camera_works()
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Lens(durationMs: 60000));
+        rig.Tick();
+        rig.DropToClient = rig.DropToServer = (_, _) => true;
+        rig.Advance(ClientBinding.AuthorityTimeoutMs + 100);
+        Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), Assert.Single(rig.Endpoint.Released));
+        rig.DropToClient = rig.DropToServer = (_, _) => false;
+        rig.Advance(ClientBinding.HelloRetryMs + 100);
+        Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout, CameraReasons.None), (Assert.Single(rig.Ended).Lease, rig.Ended[0].EndReason, rig.Ended[0].Reason));
+        rig.Submit(TransportOp.Apply, lease: 2000, request: Requests.Lens());
+        rig.Tick();
+        Assert.Equal((true, 2000ul), (Last(rig).Ok, rig.Client.ActiveLease));
+    }
+
+    [Fact]
     public void Closing_ends_everything_on_both_ends()
     {
         var rig = Bound(r => r.Endpoint.Auto = false);
