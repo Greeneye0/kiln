@@ -80,6 +80,7 @@ public static class Overrides
         public byte[] Original = original;   // what the game served before the first claim; of a resource a mod made, what that mod registered last (Rebase)
         public readonly GameType Type = type;
         public readonly List<FieldClaim> Claims = [];
+        public int Own = original.Length;    // how much of Original is the resource's own; lists a rule moved out of it follow (ResourceCopy)
     }
 
     // Who a change belongs to: the mod running on this thread, else the mod that made the handle (a ReflectedResource keeps
@@ -326,13 +327,19 @@ public static class Overrides
         Hook(who);
         var what = $"{path} of {id.Describe(type)}";
         Resources.TryGetValue(id, out var existing);
-        var original = existing?.Original ?? ResourceStore.Read(id);
+        byte[]? original;
+        var own = existing?.Own ?? 0;
+        try { original = existing?.Original ?? ResourceCopy.Read(id, type, out own); }   // served elsewhere from now on, so with everything it refers to
+        catch (ResourceCopyException e)
+        {
+            return new(OverrideStatus.Unavailable, $"{what} was not changed for mod '{who.Mod}': {e.Message}");
+        }
         if (original == null) return new(OverrideStatus.NotFound, $"{id.Describe(type)} is not served by the game: nothing was changed");
-        var spot = ResourceLayout.Locate(original, type, path);       // a bad path or value throws here, before anything changes
+        var spot = ResourceLayout.Locate(original.AsSpan(0, own), type, path);   // a bad path or value throws here, before anything changes; a list a rule moved out too
         var bytes = ResourceLayout.Encode(spot, value, path);
         if (existing?.Claims.FirstOrDefault(c => c.Holder != who && Overlaps(c, spot.Offset, bytes.Length)) is { } other)
             return Conflict(who, other.Holder.Mod, what, $" (set to {other.Value})");
-        var state = existing ?? new ResourceState(original, type);
+        var state = existing ?? new ResourceState(original, type) { Own = own };
         var before = state.Claims.ToList();
         state.Claims.RemoveAll(c => c.Holder == who && Overlaps(c, spot.Offset, bytes.Length));
         var shown = Show(spot.Type, bytes);
@@ -384,15 +391,20 @@ public static class Overrides
             foreach (var (id, st) in Resources.Where(r => ResourceStore.IsNew(r.Key)).ToList())
             {
                 ResourceStore.Remove(SharedOwner, id);                   // now a read gives what is registered
-                if (ResourceStore.Read(id) is { } now && !now.AsSpan().SequenceEqual(st.Original))
+                byte[]? now = null;
+                var own = 0;
+                try { now = ResourceCopy.Read(id, st.Type, out own); }
+                catch (ResourceCopyException e) { gone.Add((st.Claims[^1].Holder, $"{id.Describe(st.Type)}: the changes stay on the bytes from before: {e.Message}")); }
+                if (now != null && !now.AsSpan().SequenceEqual(st.Original))
                 {
                     st.Original = now;
+                    st.Own = own;
                     for (var i = st.Claims.Count - 1; i >= 0; i--)
                     {
                         var claim = st.Claims[i];
                         try
                         {
-                            var spot = ResourceLayout.Locate(now, st.Type, claim.Path);
+                            var spot = ResourceLayout.Locate(now.AsSpan(0, own), st.Type, claim.Path);
                             if (spot.Type.Size == claim.Size)
                             {
                                 st.Claims[i] = claim with { Offset = spot.Offset };
