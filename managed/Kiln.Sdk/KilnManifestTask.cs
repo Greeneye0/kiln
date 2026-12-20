@@ -157,6 +157,11 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         if (manifest.Icon is { } icon && ProjectDirectory.Length > 0 && IconProblem(Path.Combine(ProjectDirectory, icon)) is { } why)
             Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0,
                 $"kiln.mod.json: icon '{icon}' {why}: the mod shows the default Kiln emblem (docs/kiln/modding/manifest.md, \"icon\")");
+        // before 1.0 an item's PNG icon made the build say "mod": a mod rebuilt since then is no longer one players are asked to install
+        if (!own && Clients.Trim().Length == 0 && manifest.Clients == ManifestClients.Kiln && ItemPng())
+            Log.LogWarning(null, "KILN003", null, null, 0, 0, 0, 0,
+                "clients is \"kiln\", so players can join without this mod, and then they see another icon in place of its items' PNG icons (before Kiln 1.0 such an icon made it \"mod\"). " +
+                "Say which you want: <KilnClients>kiln</KilnClients>, or <KilnClients>mod</KilnClients> to have every player install the mod (docs/kiln/modding/blocks.md, \"A PNG icon of your own\")");
         if (!SemVersion.TryParse(manifest.Version, out var v) || manifest.Version.Split('-')[0].Split('.').Length != 3)
             Log.LogWarning(null, "KILN003", null, own ? Source : null, 0, 0, 0, 0,
                 $"version '{manifest.Version}' is not a full semantic version (MAJOR.MINOR.PATCH); Kiln reads it as {v}");
@@ -331,7 +336,12 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
     }
 
     // [assembly: AssemblyMetadata("Kiln.Clients", "kiln")], from Kiln.Analyzers. The manifest is written after the assembly is built.
-    private string? ClientsOfAssembly()
+    private string? ClientsOfAssembly() => OfAssembly("Kiln.Clients", "none", "kiln", "mod");
+
+    // An item's PNG icon: the mod's code says so the same way, its data files themselves.
+    private bool ItemPng() => OfAssembly("Kiln.ItemIcon", "png") != null || DataDirectory() is { } dir && DataClients.ItemPng(dir);
+
+    private string? OfAssembly(string key, params string[] values)
     {
         if (AssemblyPath.Length == 0 || !File.Exists(AssemblyPath)) return null;
         try
@@ -342,10 +352,10 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
             {
                 var value = md.GetBlobBytes(md.GetCustomAttribute(h).Value);
                 var text = Encoding.UTF8.GetString(value);
-                var at = text.IndexOf("Kiln.Clients", StringComparison.Ordinal);
+                var at = text.IndexOf(key, StringComparison.Ordinal);
                 if (at < 0) continue;
-                foreach (var level in new[] { "none", "kiln", "mod" })
-                    if (text.IndexOf(level, at + 12, StringComparison.Ordinal) >= 0) return level;
+                foreach (var v in values)
+                    if (text.IndexOf(v, at + key.Length, StringComparison.Ordinal) >= 0) return v;
             }
         }
         catch (Exception e) when (e is IOException or BadImageFormatException or InvalidOperationException)
@@ -356,12 +366,10 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
     }
 
     // What the mod's data files ask for (DataClients): blocks/*.json beside the project, and the other data folders there.
-    private string? ClientsOfData()
-    {
-        if (BlocksDirectory.Length == 0) return null;
-        var dir = Path.GetDirectoryName(Path.GetFullPath(BlocksDirectory.TrimEnd('/', '\\')));
-        return dir == null ? null : DataClients.OfFolder(dir, text => Log.LogMessage(MessageImportance.Low, $"kiln.mod.json: {text}"));
-    }
+    private string? ClientsOfData() =>
+        DataDirectory() is { } dir ? DataClients.OfFolder(dir, text => Log.LogMessage(MessageImportance.Low, $"kiln.mod.json: {text}")) : null;
+
+    private string? DataDirectory() => BlocksDirectory.Length == 0 ? null : Path.GetDirectoryName(Path.GetFullPath(BlocksDirectory.TrimEnd('/', '\\')));
 
     // The higher of what the code and the data files ask for.
     private string? ClientsNeeded() => DataClients.Max(ClientsOfAssembly(), ClientsOfData());

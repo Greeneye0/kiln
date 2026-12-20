@@ -82,6 +82,23 @@ internal static class DataClients
         return Max(level, Read(Path.Combine(dir, "assets", "player-states.json"), OfPlayerStates, log));
     }
 
+    /// <summary>Whether an item of the folder's data files (blocks/*.json, content/*.json) has a PNG icon. For a folder that asks no more than kiln: every PNG
+    /// icon left in its blocks is an item's, any other asks mod.</summary>
+    public static bool ItemPng(string dir)
+    {
+        static bool Png(JsonElement e) => e.ValueKind switch
+        {
+            JsonValueKind.Object => Text(e, "icon").EndsWith(".png", StringComparison.OrdinalIgnoreCase) || e.EnumerateObject().Any(p => Png(p.Value)),
+            JsonValueKind.Array => e.EnumerateArray().Any(Png),
+            _ => false,
+        };
+        static bool Added(JsonElement root) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Object
+            && items.TryGetProperty("add", out var add) && Png(add);
+        bool Any(string folder, Func<JsonElement, bool> has) => Directory.Exists(Path.Combine(dir, folder))
+            && Directory.EnumerateFiles(Path.Combine(dir, folder), "*.json").Any(f => Read(f, root => has(root) ? Kiln : null, null) != null);
+        return Any("blocks", Png) || Any("content", Added);
+    }
+
     private static string? Read(string file, Func<JsonElement, string?> of, Action<string>? log)
     {
         if (!File.Exists(file)) return null;

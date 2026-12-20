@@ -739,7 +739,13 @@ The server never sends the picture. A player who has the mod sees it. A player w
 | A status or a perk: their data names the picture itself, and a game without the file has nothing in its place | `mod` |
 | A talent, a building or terrain material, a building tool, a quest, an icon entry in `assets/assets.json` | `mod`, with or without a PNG |
 
-Another file of the mod's own in the same block, a model or a cue, still asks `mod`. Before 1.0 every PNG icon did.
+Another file of the mod's own in the same block, a model or a cue, still asks `mod`.
+
+**An icon borrowed from a mod's item** (`Like` or `Icon = "item:<name>"` that names an item of your mod or another). A player who has your mod sees what that item shows: its PNG, or the icon it has without one. A player who hasn't gets your item from the server, and what they see depends on the other item's mod:
+- It says `mod`: every player has it, and they see the PNG.
+- It says `kiln`: they see the game icon behind the PNG, even if they have that other mod. The server names the game item, because Kiln before 1.0 follows a borrowed icon only one item further.
+
+**Rebuilding a mod from before 1.0.** A PNG icon asked `mod` then. A mod that leaves `KilnClients` out and has no other file of its own now gets `kiln`: players are no longer asked to install it, and those without it see the other icon. The build says so (warning `KILN003`) until you choose: `<KilnClients>mod</KilnClients>` keeps it as it was, `<KilnClients>kiln</KilnClients>` takes the new rule. A mod you don't rebuild stays as it is.
 
 ## Going below a block
 A block doesn't cover every game field. `Tweak` sets the rest on what it made, and wins over what the block sets ([typed-fields.md](typed-fields.md)):

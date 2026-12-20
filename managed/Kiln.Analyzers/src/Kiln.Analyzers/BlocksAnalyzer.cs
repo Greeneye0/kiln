@@ -55,6 +55,12 @@ internal static class BlockFacts
         return null;
     }
 
+    /// <summary>An item's look whose icon is a PNG of the mod's (<c>VisualBlock.Icon</c>, <c>WornLook.Icon</c>): it asks nothing of players' games, and only those
+    /// that have the mod draw it.</summary>
+    public static bool ItemPng(AssignmentExpressionSyntax assignment, SemanticModel model) =>
+        model.GetSymbolInfo(assignment.Left).Symbol is IPropertySymbol { Name: "Icon", ContainingType: { Name: "VisualBlock" or "WornLook", ContainingNamespace.Name: "Kiln" } }
+        && model.GetConstantValue(assignment.Right) is { HasValue: true, Value: string value } && value.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The block kind a string converts to where a block is named, or null. The kind is <see cref="KindOf"/>'s for that block type
     /// ("effect", "status", "vfx", "sound", "perk", "ability", "material", "station", "screeneffect"), plus "item" (any item-like block) and
     /// "template" (game templates only). <c>IBlockRef&lt;T&gt;</c> names a T.</summary>
@@ -289,6 +295,8 @@ public sealed class BlocksAnalyzer : DiagnosticAnalyzer
 public sealed class ModClientsGenerator : IIncrementalGenerator
 {
     public const string MetadataKey = "Kiln.Clients";
+    /// <summary>Written ("png") when an item has a PNG icon: the manifest task then tells an author who leaves the level to the build who sees it.</summary>
+    public const string ItemIconKey = "Kiln.ItemIcon";
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -300,10 +308,15 @@ public sealed class ModClientsGenerator : IIncrementalGenerator
                 AssignmentExpressionSyntax a => BlockFacts.OwnFiles(a, c.SemanticModel) != null ? BlockFacts.Mod : -1,
                 _ => -1,
             }).Where(static l => l >= 0).Collect();
-        context.RegisterSourceOutput(levels, static (spc, all) =>
+        var icons = context.SyntaxProvider.CreateSyntaxProvider(
+            static (n, _) => n is AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax, Left: IdentifierNameSyntax { Identifier.ValueText: "Icon" } },
+            static (c, _) => BlockFacts.ItemPng((AssignmentExpressionSyntax)c.Node, c.SemanticModel)).Where(static png => png).Collect();
+        context.RegisterSourceOutput(levels.Combine(icons), static (spc, found) =>
         {
+            var (all, pngs) = found;
             if (all.IsEmpty) return;
             var text = $"// What this mod's blocks ask of players' games.\n[assembly: global::System.Reflection.AssemblyMetadata(\"{MetadataKey}\", \"{BlockFacts.LevelNames[all.Max()]}\")]\n";
+            if (!pngs.IsEmpty) text += $"[assembly: global::System.Reflection.AssemblyMetadata(\"{ItemIconKey}\", \"png\")]\n";
             spc.AddSource("KilnClients.g.cs", SourceText.From(text, Encoding.UTF8));
         });
     }

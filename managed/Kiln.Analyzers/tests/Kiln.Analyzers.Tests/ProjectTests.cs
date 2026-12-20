@@ -349,6 +349,18 @@ public sealed class BlocksTests
         Assert.Contains($"\"{ModClientsGenerator.MetadataKey}\", \"{level}\"", text);
     }
 
+    // the manifest task tells an author who leaves the level to the build that only players with the mod see it
+    [Theory]
+    [InlineData("""Blocks.Define("i", new ItemBlock { Name = "x", Visual = new VisualBlock { Icon = "icons/x.PNG" } });""", true)]
+    [InlineData("""Blocks.Define("c", new CosmeticBlock { Name = "x", Slot = CosmeticSlot.Head, Look = new WornLook { Like = "Hat", Icon = "icons/x.png" } });""", true)]
+    [InlineData("""Blocks.Define("i", new ItemBlock { Name = "x", Visual = new VisualBlock { Icon = "item:Hat" } });""", false)]
+    [InlineData("""Blocks.Define("s", new StatusBlock { Name = "x", Seconds = 1, Icon = "icons/x.png" });""", false)]
+    public void The_generator_says_when_an_item_has_a_png_icon(string body, bool says)
+    {
+        var driver = Microsoft.CodeAnalysis.CSharp.CSharpGeneratorDriver.Create(new ModClientsGenerator()).RunGenerators(Compile(Mod(body)));
+        Assert.Equal(says, driver.GetRunResult().GeneratedTrees.Single().ToString().Contains($"\"{ModClientsGenerator.ItemIconKey}\", \"png\"", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void No_blocks_nothing_written()
     {
