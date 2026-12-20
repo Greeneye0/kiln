@@ -7,7 +7,7 @@
 // 64 KiB list read, a row one byte longer left out, the refusals (a language the game does not ship, a page past the last, a key
 // that is no language, the collection or a blob not readable yet and read again after 5 s, a blob that is no table, a dedicated
 // server), and that the fields' unproven state refuses no read and only names the refusal of a write or a hold (the same writes
-// and holds are refused gate:read_only, or on a server gate:client_owned, once a proof maps the field). It proves nothing about
+// and holds are refused gate:read_only once mapped, except a server's write gets gate:client_owned). It proves nothing about
 // the game's own tables, a game client or the HUD: no game runs here. localtexts_gate_test.sh builds and runs it.
 #include <cstdarg>
 #include <cstdio>
@@ -210,7 +210,9 @@ struct Fixture {
     explicit Fixture(uint32_t side_ = KILN_SIDE_CLIENT) {
         g_side = side_;
         core.side = side_;
-        core.any_thread = true;  // the kind reads on any thread (KILN_GATE_KIND_READ_ANY_THREAD)
+        // Leave world_thread unset. GameTextStore reads on a worker, even with no client world in the menu.
+        // Only KILN_GATE_KIND_READ_ANY_THREAD should let both lists and scalars through.
+        core.worlds[KILN_WORLD_SERVER] = side_ == KILN_SIDE_SERVER;
         g = std::make_unique<Gate>(core.env());
         core.gate = g.get();
         g_gate = g.get();
@@ -258,7 +260,8 @@ struct Fixture {
     }
     std::string value(const std::string& ref) {
         std::string t;
-        return read(ref, &t) == KILN_OK ? t : "<rc " + std::to_string(read(ref)) + ">";
+        const auto rc = read(ref, &t);
+        return rc == KILN_OK ? t : "<rc " + std::to_string(rc) + ">";
     }
     KilnGateResult write(const std::string& ref, KilnContentValue v, const char* json_ops = nullptr) {
         KilnGateWrite w{};
@@ -309,8 +312,8 @@ std::vector<Row> german() {
             {0, "kein Tag"},
             {2, nul},
             {1, "Schwert II"},
-            {3, text_for_row(3, lt::kMaxPage - 2)},
-            {4, text_for_row(4, lt::kMaxPage - 1)},
+            {3, text_for_row(3, 65533)},
+            {4, text_for_row(4, 65534)},
             {5, std::string(lt::kMaxTextBytes + 1, 'x')},
             {6, std::string(lt::kMaxPage / 2, '"')},
             {7, std::string("a\xff" "b")},
@@ -319,10 +322,11 @@ std::vector<Row> german() {
 
 void reset_game() {
     g_game = Game{};
-    g_game.langs.push_back({0, 0xe0, blob({}), true});           // en-us: an empty table
-    g_game.langs.push_back({2, 0xde, blob(german()), true});     // de-de
+    // Collection order differs from both numeric and alphabetical order.
     g_game.langs.push_back({4, 0xb2, blob({{9, "Toras"}}), false});  // pt-br: not readable yet
+    g_game.langs.push_back({2, 0xde, blob(german()), true});     // de-de
     g_game.langs.push_back({8, 0x88, blob({{9, "?"}}), true});   // a value without a LanguageId name: left out
+    g_game.langs.push_back({0, 0xe0, blob({}), true});           // en-us: an empty table
 }
 
 void test_reads() {
@@ -331,24 +335,30 @@ void test_reads() {
     check(g_kind != 0 && g_first != 0, "the binder registers localTexts with the Gate (kind " + std::to_string(g_kind) + ")");
 
     // languages: the shipped ones with a name, in the game's order, under any key (a language the game does not ship too)
-    check(f.value("localTexts[en-us].languages") == R"(["en-us","de-de","pt-br"])",
-          "languages: the shipped languages in the game's order (" + f.value("localTexts[en-us].languages") + ")");
-    check(f.value("localTexts[fr-fr].languages") == f.value("localTexts[de-de:5].languages"), "languages: the same under every key");
+    const auto languages = f.value("localTexts[en-us].languages");
+    check(languages == R"(["pt-br","de-de","en-us"])", "languages: in collection order in the menu (" + languages + ")");
+    f.core.worlds[KILN_WORLD_CLIENT] = true;  // joined client, no server world here
+    check(f.value("localTexts[fr-fr].languages") == languages && f.value("localTexts[de-de:5].languages") == languages,
+          "languages: the same under every key on a joined client");
     // shipped
     check(f.value("localTexts[de-de].shipped") == "true" && f.value("localTexts[pt-br].shipped") == "true", "shipped: true for a shipped language");
     check(f.value("localTexts[fr-fr].shipped") == "false", "shipped: false for a language the game names but ships no table of");
 
     // count, pages, texts of de-de
-    const auto t = lt::table(g_game.langs[1].bytes.data(), g_game.langs[1].bytes.size(), lt::reflected(&g_types_api));
-    check(t.has_value() && t->count == 6 && t->left_out == 3 && t->pages() == 3, "the de-de table: 6 rows served, 3 left out, 3 pages");
+    check(g_game.blob_reads == 0, "languages and shipped need no text blob");
     check(f.value("localTexts[de-de].count") == "6", "count: the rows the pages serve (a repeated tag twice; tag 0 and left-out texts not)");
     check(f.value("localTexts[de-de].pages") == "3", "pages: 3");
     std::string p0, p1, p2;
-    check(f.read("localTexts[de-de].texts", &p0) == KILN_OK && p0 == lt::page_json(*t, 0), "texts: the key without a page is page 0");
+    check(f.read("localTexts[de-de].texts", &p0) == KILN_OK &&
+              p0 == R"([{"tag":1,"text":"<b>Schwert</b>"},{"tag":2,"text":"Holz"},{"tag":1,"text":"Schwert II"}])",
+          "texts: page 0 keeps the markup and both rows of a repeated tag in table order");
     check(f.value("localTexts[de-de:0].texts") == p0, "texts: :0 is page 0");
-    check(f.read("localTexts[de-de:1].texts", &p1) == KILN_OK && p1.size() == lt::kMaxPage && p1 == lt::page_json(*t, 1),
+    const auto rc = f.read("localTexts[de-de:1].texts", &p1);
+    check(rc == KILN_OK && p1.size() == 65535 && p1 == R"([{"tag":3,"text":")" + text_for_row(3, 65533) + R"("}])",
           "texts: the 65,533-byte row alone on page 1, all 65,535 bytes through the Gate's 64 KiB read (" + std::to_string(p1.size()) + ")");
-    check(f.read("localTexts[de-de:2].texts", &p2) == KILN_OK && p2 == lt::page_json(*t, 2), "texts: page 2");
+    check(f.read("localTexts[de-de:2].texts", &p2) == KILN_OK &&
+              p2 == R"([{"tag":7,"text":"a)" "\xef\xbf\xbd" R"(b"},{"tag":8,"text":"danach"}])",
+          "texts: page 2 keeps the rows after the omitted texts in order");
     std::map<uint32_t, std::string> rows;
     size_t n = 0;
     for (const std::string& p : {p0, p1, p2})
@@ -358,7 +368,7 @@ void test_reads() {
             ++n;
         }
     check(n == 6, "every row once across the pages (" + std::to_string(n) + " = count)");
-    check(rows.size() == 5 && rows[1] == "Schwert II" && rows[2] == "Holz" && rows[3].size() == text_for_row(3, lt::kMaxPage - 2).size() &&
+    check(rows.size() == 5 && rows[1] == "Schwert II" && rows[2] == "Holz" && rows[3].size() == text_for_row(3, 65533).size() &&
               rows[7] == "a\xef\xbf\xbd" "b" && rows[8] == "danach",
           "the rows: the later of a repeated tag, trailing NULs off, the largest row whole, U+FFFD for a byte that is not UTF-8");
     check(!rows.count(0) && !rows.count(4) && !rows.count(5) && !rows.count(6),
@@ -389,6 +399,28 @@ void test_reads() {
     f.value("localTexts[de-de:2].texts");
     f.value("localTexts[de-de].count");
     check(g_game.blob_reads == blobs, "a parsed table is read again from memory (" + std::to_string(g_game.blob_reads) + " blob reads)");
+    // two languages stay parsed: a third (pt-br) drops the one read longest ago (en-us), which is then read again
+    g_game.langs[0].resident = true;
+    check(f.value("localTexts[pt-br].count") == "1" && f.value("localTexts[de-de].count") == "6" && g_game.blob_reads == blobs + 1,
+          "a third language: its blob alone is read, de-de is still parsed");
+    check(f.value("localTexts[en-us].count") == "0" && g_game.blob_reads == blobs + 2, "... and en-us is read again");
+}
+
+void test_byte_limits() {
+    reset_game();
+    // Padding makes the raw byte limit observable independently of the much smaller escaped row.
+    std::string padded = "ok";
+    padded.resize(65536, '\0');
+    const std::string small = R"({"tag":1,"text":"ok"})";
+    const std::string fill = text_for_row(3, 60 * 1024 - small.size() - 3);  // two brackets and a comma
+    g_game.langs[1].bytes = blob({{1, padded}, {2, padded + '\0'}, {3, fill}, {4, "next"}});
+    Fixture f;
+    const auto page = f.value("localTexts[de-de].texts");
+    check(f.value("localTexts[de-de].count") == "3" && page.starts_with("[" + small + ","),
+          "raw length before trimming: 65,536 bytes kept, 65,537 omitted");
+    check(page.size() == 60 * 1024 && f.value("localTexts[de-de].pages") == "2" &&
+              f.value("localTexts[de-de:1].texts") == R"([{"tag":4,"text":"next"}])",
+          "a multi-row page fills exactly 60 KiB including brackets and comma, then splits");
 }
 
 void test_not_yet_and_no_table() {
@@ -404,19 +436,20 @@ void test_not_yet_and_no_table() {
     g_game.collection_listed = true;
     check(f.read("localTexts[en-us].languages") == KILN_ERR_UNAVAILABLE, "... and still unavailable within 5 s of the failed read");
     g_ticks += 5001;
-    check(f.value("localTexts[en-us].languages") == R"(["en-us","de-de","pt-br"])", "... then read once 5 s have passed");
+    check(f.value("localTexts[en-us].languages") == R"(["pt-br","de-de","en-us"])", "... then read once 5 s have passed");
     // a blob not readable yet: unavailable, again within 5 s, then read
     check(f.read("localTexts[pt-br].count") == KILN_ERR_UNAVAILABLE, "pt-br's blob not readable yet: count unavailable");
-    g_game.langs[2].resident = true;
+    g_game.langs[0].resident = true;
     check(f.read("localTexts[pt-br].texts") == KILN_ERR_UNAVAILABLE, "... and still unavailable within 5 s");
     g_ticks += 5001;
     check(f.value("localTexts[pt-br].count") == "1" && f.value("localTexts[pt-br].texts") == R"([{"tag":9,"text":"Toras"}])",
           "... then read once 5 s have passed");
-    // a blob that does not read as a table: internal, for good, said once in the log
+    // A malformed blob stays failed while its slot is cached, with only one warning.
     check(f.read("localTexts[de-de].count") == KILN_ERR_INTERNAL, "de-de's blob is no table: count internal");
+    const int reads = g_game.blob_reads;
     g_ticks += 60000;
-    check(f.read("localTexts[de-de:0].texts") == KILN_ERR_INTERNAL && f.read("localTexts[de-de].pages") == KILN_ERR_INTERNAL,
-          "... texts and pages too, and not read again later");
+    check(f.read("localTexts[de-de:0].texts") == KILN_ERR_INTERNAL && f.read("localTexts[de-de].pages") == KILN_ERR_INTERNAL &&
+              g_game.blob_reads == reads, "... texts and pages too, without retrying a cached malformed blob");
     size_t said = 0;
     for (const std::string& l : kc::g_log) said += l.find("does not read as a text table") != std::string::npos;
     check(said == 1, "kiln.log says so once (" + std::to_string(said) + ")");
@@ -433,7 +466,9 @@ void test_unproven_and_read_only() {
           "the catalog: count unproven, with the schema's reason (" + why + ")");
     check(f.value("localTexts[de-de].count") == "6" && f.read("localTexts[de-de:1].texts") == KILN_OK,
           "the unproven state refuses no read");
-    KilnGateResult w = f.write("localTexts[de-de].count", gt::vi(5));
+    KilnGateResult w = f.write("localTexts[de-de:x].count", gt::vi(5));
+    check(w.outcome == KILN_GATE_REFUSED && starts(w.reason, "gate:no_key: "), "a malformed text key fails before the mapping check");
+    w = f.write("localTexts[de-de].count", gt::vi(5));
     check(w.outcome == KILN_GATE_REFUSED && starts(w.reason, "gate:unproven: "), std::string("a write: refused gate:unproven (") + w.reason + ")");
     w = f.write("localTexts[de-de].texts", KilnContentValue{}, R"({"add":[{"tag":1,"text":"x"}]})");
     check(w.outcome == KILN_GATE_REFUSED && starts(w.reason, "gate:unproven: "), std::string("a list write: refused gate:unproven (") + w.reason + ")");
@@ -469,10 +504,17 @@ void test_dedicated_server() {
     KilnGateResult w = f.write("localTexts[de-de].count", gt::vi(5));
     check(w.outcome == KILN_GATE_REFUSED && starts(w.reason, "gate:unproven: "),
           std::string("a server's write while unproven: refused gate:unproven (") + w.reason + ")");
+    KilnResult rc = KILN_OK;
+    auto h = f.hold("localTexts[de-de].count", gt::vi(5), &rc);
+    check(rc == KILN_ERR_UNAVAILABLE && h.outcome == KILN_GATE_REFUSED && starts(h.reason, "gate:unproven: "),
+          "a server's native hold while unproven: gate:unproven on the ticket");
     f.g->set_mapping(g_first + lt::kCount, KILN_REGISTRY_MAPPED, ks(""));
     w = f.write("localTexts[de-de].count", gt::vi(5));
     check(w.outcome == KILN_GATE_REFUSED && starts(w.reason, "gate:client_owned: "),
           std::string("mapped, a server's write: refused gate:client_owned (") + w.reason + ")");
+    h = f.hold("localTexts[de-de].count", gt::vi(5), &rc);
+    check(rc == KILN_ERR_UNAVAILABLE && h.outcome == KILN_GATE_REFUSED && starts(h.reason, "gate:read_only: "),
+          "mapped, a server's native hold: gate:read_only before side");
 }
 
 // the binder names at most 256 languages in keys (its memory bound): a language named before still resolves
@@ -495,6 +537,7 @@ void test_key_bound() {
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // every line before a sanitizer stops the run
     test_reads();
+    test_byte_limits();
     test_not_yet_and_no_table();
     test_unproven_and_read_only();
     test_dedicated_server();
