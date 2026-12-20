@@ -5,7 +5,7 @@
 use super::bundle::{ApiMember, ApiType, Bundle, CapRow, REPO, SITE, page_url};
 use super::explain;
 use super::text::{self, cut};
-use kiln_manage::semver::{SemVersion, VersionRange};
+use kiln_manage::semver::{self, ApiRequirement, SemVersion, VersionRange};
 use serde_json::Value;
 use std::fmt::Write as _;
 
@@ -755,6 +755,23 @@ pub fn channel_of(version: &str) -> &'static str {
     }
 }
 
+/// The mod APIs of `apis` that `requirement` admits, as the loader decides (ApiRequirement::admits).
+fn accepted_apis<'a>(requirement: &ApiRequirement, apis: &'a [String], last_zero: Option<&SemVersion>) -> Vec<&'a String> {
+    apis.iter().filter(|x| SemVersion::try_parse(x).is_some_and(|v| requirement.admits(&v, last_zero))).collect()
+}
+
+/// How a bare apiVersion reads; empty for a range. A 0.x one also says how far it carries onto a stable Kiln 1.x.
+fn bare_note(requirement: &ApiRequirement, last_zero: Option<&SemVersion>) -> String {
+    let Some(floor) = &requirement.floor else { return String::new() };
+    let same = "a bare version: this mod API or a later one with the same major";
+    match last_zero {
+        Some(z) if floor.major == 0 && semver::carries_zero_floor(floor, &SemVersion::new(1, 0, 0), Some(z)) =>
+            format!(" ({same}; a stable Kiln 1.x also loads it, as it loads 0.x mods up to mod API {z})"),
+        Some(z) if floor.major == 0 => format!(" ({same}; a stable Kiln 1.x loads 0.x mods only up to mod API {z})"),
+        _ => format!(" ({same})"),
+    }
+}
+
 fn resolve_release<'a>(b: &'a Bundle, q: &str) -> Option<&'a str> {
     let q = q.trim().trim_start_matches('v');
     if q.eq_ignore_ascii_case("latest") || q.eq_ignore_ascii_case("current") {
@@ -768,22 +785,21 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
     let mut out = String::new();
     let current = b.released.first().map(|r| r.version.clone()).unwrap_or_else(|| b.meta.kiln.clone());
     if let Some(av) = opt(a, "apiVersion")? {
-        let range = match SemVersion::try_parse(av) {
-            Some(v) => VersionRange::at_least_same_major(&v),
-            None => VersionRange::parse(av).map_err(|e| format!("apiVersion \"{av}\": {}", e.message))?,
-        };
+        // the loader's own decision (ApiRequirement), with this build's last 0.x mod API
+        let requirement = ApiRequirement::parse(av).map_err(|e| format!("apiVersion \"{av}\": {}", e.message))?;
+        let last_zero = semver::last_zero_api();
         let mut apis: Vec<String> = b.versions.iter().map(|r| r.mod_api.clone()).collect();
         apis.push(b.meta.mod_api.clone());
         apis.sort_by(|x, y| match (SemVersion::try_parse(x), SemVersion::try_parse(y)) { (Some(p), Some(q)) => p.compare(&q), _ => x.cmp(y) });
         apis.dedup();
-        let ok: Vec<&String> = apis.iter().filter(|x| SemVersion::try_parse(x).is_some_and(|v| range.satisfies(&v))).collect();
-        let _ = writeln!(out, "apiVersion \"{av}\"{}:", if SemVersion::try_parse(av).is_some() { " (a bare version: this mod API or a later one with the same major)" } else { "" });
+        let ok = accepted_apis(&requirement, &apis, last_zero.as_ref());
+        let _ = writeln!(out, "apiVersion \"{av}\"{}:", bare_note(&requirement, last_zero.as_ref()));
         let _ = writeln!(out, "- Accepted mod APIs: {}", if ok.is_empty() { "none of the released ones".to_string() } else { ok.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ") });
-        let first = b.released.iter().rev().find(|r| mod_api_of(b, &r.version).and_then(|x| SemVersion::try_parse(&x)).is_some_and(|v| range.satisfies(&v)));
+        let first = b.released.iter().rev().find(|r| mod_api_of(b, &r.version).and_then(|x| SemVersion::try_parse(&x)).is_some_and(|v| requirement.admits(&v, last_zero.as_ref())));
         if let Some(r) = first {
             let _ = writeln!(out, "- The first release that loads it: Kiln {} (mod API {})", r.version, mod_api_of(b, &r.version).unwrap_or_default());
         }
-        let cur = SemVersion::try_parse(&b.meta.mod_api).is_some_and(|v| range.satisfies(&v));
+        let cur = SemVersion::try_parse(&b.meta.mod_api).is_some_and(|v| requirement.admits(&v, last_zero.as_ref()));
         let _ = writeln!(out, "- Kiln {} (mod API {}): {}", b.meta.kiln, b.meta.mod_api, if cur { "loads it" } else { "refuses it (`apiVersion ... is not provided`)" });
         let _ = write!(out, "Write the mod API you build against (`\"apiVersion\": \"{}\"`), not a range, unless you mean one. {}", b.meta.mod_api, page_url("docs/modding/manifest.md", "version-ranges"));
         finish(&mut out, b);
@@ -1046,6 +1062,26 @@ mod tests {
         assert_eq!(validate_name(Some("mods/x/content/pack.json"), None, "").unwrap(), "content/pack.json");
         assert_eq!(validate_name(None, Some("blocks"), "").unwrap(), "blocks/blocks.json");
         assert_eq!(validate_name(None, None, "{\"id\":\"x\",\"apiVersion\":\"0.2\"}").unwrap(), "kiln.mod.json");
+    }
+
+    #[test]
+    fn api_versions_are_read_as_the_loader_reads_them() {
+        let z = kiln_manage::semver::last_zero_api().unwrap();
+        let zs = z.to_string();
+        let apis: Vec<String> = ["0.2.26", "0.2.28", zs.as_str(), "1.0.0", "1.2.0", "1.3.0-beta.1", "2.0.0"].iter().map(|s| s.to_string()).collect();
+        let accepted = |api: &str| accepted_apis(&ApiRequirement::parse(api).unwrap(), &apis, Some(&z)).into_iter().map(|s| s.as_str()).collect::<Vec<_>>();
+        // a bare 0.x floor: its 0.x APIs and the stable 1.x ones, never 2.x or a 1.x pre-release
+        assert_eq!(accepted("0.2.28"), ["0.2.28", zs.as_str(), "1.0.0", "1.2.0"]);
+        // explicit ranges keep their meaning; a bare 1.x floor keeps the same-major reading
+        assert_eq!(accepted("^0.2"), ["0.2.26", "0.2.28", zs.as_str()]);
+        assert_eq!(accepted(">=0.2"), ["0.2.26", "0.2.28", zs.as_str(), "1.0.0", "1.2.0", "1.3.0-beta.1", "2.0.0"]);
+        assert_eq!(accepted("1.0"), ["1.0.0", "1.2.0", "1.3.0-beta.1"]);
+        let past = format!("{}.{}.{}", z.major, z.minor, z.patch + 1);
+        assert!(!accepted(&past).contains(&"1.0.0"));
+        assert!(bare_note(&ApiRequirement::parse("0.2").unwrap(), Some(&z)).contains(&format!("a stable Kiln 1.x also loads it, as it loads 0.x mods up to mod API {z}")));
+        assert!(bare_note(&ApiRequirement::parse(&past).unwrap(), Some(&z)).contains("only up to"));
+        assert_eq!(bare_note(&ApiRequirement::parse("1.0").unwrap(), Some(&z)), " (a bare version: this mod API or a later one with the same major)");
+        assert_eq!(bare_note(&ApiRequirement::parse("^0.2").unwrap(), Some(&z)), "");
     }
 
     #[test]

@@ -331,7 +331,7 @@
     },
     "apiVersion": {
       "type": "string",
-      "description": "Kiln mod API the mod needs. A bare version (\"0.2\") means that version or any later one with the same major (the API is additive within a major, 0.x included); anything else is a range checked against Kiln.Mods.ApiVersion."
+      "description": "Kiln mod API the mod needs. A bare version (\"0.2\") means that version or any later one with the same major (the API is additive within a major, 0.x included). A bare 0.x version up to the last 0.x mod API also loads on a stable Kiln 1.x mod API, so 0.x mods keep working without a repack; never on 2.x. Anything else is a range checked against Kiln.Mods.ApiVersion and keeps its meaning: \"^0.2\", \">=0.2 <1\" and \"=0.2.69\" do not take 1.x. Docs: docs/kiln/modding/manifest.md, \"Versions and ranges\"."
     },
     "side": { "enum": ["server", "client", "both"], "default": "server", "description": "Where the mod loads; mods for the other side are skipped." },
     "clients": {

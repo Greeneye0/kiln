@@ -35,7 +35,7 @@
 use super::status::{Compatibility, Coverage, UnknownReason, UpdateState};
 use crate::manifest::{expand_asset, Side, UpdateChannel};
 use crate::release_binding::{self, ReleaseBinding};
-use crate::semver::{SemVersion, VersionRange};
+use crate::semver::{ApiRequirement, SemVersion};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
@@ -484,17 +484,12 @@ impl Verdict {
 pub fn compatibility(declared: Option<&Declared>, api_version: &str, installed_side: Option<Side>) -> Compatibility {
     let Some(d) = declared else { return Compatibility::Unknown };
     let Some(current) = SemVersion::try_parse(api_version) else { return Compatibility::Unknown };
-    // as the manifest reads apiVersion: a bare version means "this or a later one of the same major"
-    let range = match SemVersion::try_parse(&d.api_version) {
-        Some(min) => VersionRange::at_least_same_major(&min),
-        None => match VersionRange::try_parse(&d.api_version) {
-            Ok(r) => r,
-            Err(_) => return Compatibility::Unknown,
-        },
-    };
+    // as the loader decides apiVersion (ApiRequirement): a bare version means "this or a later one of the same major", and a
+    // bare 0.x one up to the last 0.x mod API also loads on a stable 1.x Kiln
+    let Ok(requirement) = ApiRequirement::try_parse(&d.api_version) else { return Compatibility::Unknown };
     // a candidate that no longer loads on the side the installed copy loads on is not a drop-in update
     let side_ok = installed_side.is_none_or(|s| d.side == Side::Both || d.side == s);
-    if range.satisfies(&current) && side_ok { Compatibility::Compatible } else { Compatibility::Incompatible }
+    if requirement.admits_here(&current) && side_ok { Compatibility::Compatible } else { Compatibility::Incompatible }
 }
 
 /// Compares what is installed with a source's selection.
@@ -959,6 +954,17 @@ mod tests {
         assert_eq!(compatibility(Some(&d(Side::Both, "1.0")), "0.2.3", None), Compatibility::Incompatible);
         assert_eq!(compatibility(Some(&d(Side::Both, ">=0.2 <0.2.3")), "0.2.3", None), Compatibility::Incompatible);
         assert_eq!(compatibility(Some(&d(Side::Both, ">=0.2 <1")), "0.2.3", None), Compatibility::Compatible);
+        // Kiln 1.0: a bare 0.x apiVersion up to the last 0.x mod API is a drop-in on a stable 1.x Kiln, as the loader decides
+        let z = crate::semver::last_zero_api().unwrap();
+        let next = format!("{}.{}.{}", z.major, z.minor, z.patch + 1);
+        assert_eq!(compatibility(Some(&d(Side::Both, "0.2")), "1.0.0", None), Compatibility::Compatible);
+        assert_eq!(compatibility(Some(&d(Side::Both, &z.to_string())), "1.3.0", None), Compatibility::Compatible);
+        assert_eq!(compatibility(Some(&d(Side::Both, &next)), "1.0.0", None), Compatibility::Incompatible, "past the last 0.x API");
+        assert_eq!(compatibility(Some(&d(Side::Both, "^0.2")), "1.0.0", None), Compatibility::Incompatible, "an explicit range keeps its meaning");
+        assert_eq!(compatibility(Some(&d(Side::Both, ">=0.2 <1")), "1.0.0", None), Compatibility::Incompatible);
+        assert_eq!(compatibility(Some(&d(Side::Both, "0.2")), "2.0.0", None), Compatibility::Incompatible, "never 2.x");
+        assert_eq!(compatibility(Some(&d(Side::Both, "0.2")), "1.0.0-rc.1", None), Compatibility::Incompatible, "not a stable 1.x");
+        assert_eq!(compatibility(Some(&d(Side::Client, "0.2")), "1.0.0", Some(Side::Server)), Compatibility::Incompatible, "the side still counts");
         // the installed copy loads on the server; a candidate for clients only is not a drop-in update
         assert_eq!(compatibility(Some(&d(Side::Client, "0.2")), "0.2.3", Some(Side::Server)), Compatibility::Incompatible);
         assert_eq!(compatibility(Some(&d(Side::Server, "0.2")), "0.2.3", Some(Side::Both)), Compatibility::Incompatible);

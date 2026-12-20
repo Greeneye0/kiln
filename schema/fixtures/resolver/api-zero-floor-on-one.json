@@ -1,0 +1,282 @@
+{
+  "description": "Kiln 1.0 compatibility on a stable API 1.0.0: a bare 0.x apiVersion up to the last 0.x mod API loads unrepacked (0.2 and 0.2.69 are at or below it whatever patch train is current); a 0.x floor past it, explicit ranges, an exact pin, the kiln dependency, features, the side, dependencies and incompatibilities keep their meaning",
+  "env": {
+    "kiln": "1.0.0",
+    "api": "1.0.0",
+    "side": "server",
+    "unavailableFeatures": [
+      "missing.feature"
+    ],
+    "loaded": []
+  },
+  "mods": [
+    {
+      "dir": "/mods/a-floor-02",
+      "manifest": {
+        "id": "floor-02",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/b-floor-0269",
+      "manifest": {
+        "id": "floor-0269",
+        "version": "1.0.0",
+        "apiVersion": "0.2.69",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/c-floor-past",
+      "manifest": {
+        "id": "floor-past",
+        "version": "1.0.0",
+        "apiVersion": "0.99",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/d-caret",
+      "manifest": {
+        "id": "caret",
+        "version": "1.0.0",
+        "apiVersion": "^0.2",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/e-below-one",
+      "manifest": {
+        "id": "below-one",
+        "version": "1.0.0",
+        "apiVersion": ">=0.2 <1",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/f-wildcard",
+      "manifest": {
+        "id": "wildcard",
+        "version": "1.0.0",
+        "apiVersion": "0.x",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/g-exact",
+      "manifest": {
+        "id": "exact",
+        "version": "1.0.0",
+        "apiVersion": "=0.2.69",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/h-open",
+      "manifest": {
+        "id": "open",
+        "version": "1.0.0",
+        "apiVersion": ">=0.2",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/i-one",
+      "manifest": {
+        "id": "one",
+        "version": "1.0.0",
+        "apiVersion": "1.0",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/j-two",
+      "manifest": {
+        "id": "two",
+        "version": "1.0.0",
+        "apiVersion": "2.0",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/k-core-pinned",
+      "manifest": {
+        "id": "core-pinned",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll",
+        "dependencies": {
+          "kiln": "^0.2"
+        }
+      }
+    },
+    {
+      "dir": "/mods/l-core-open",
+      "manifest": {
+        "id": "core-open",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll",
+        "dependencies": {
+          "kiln": ">=0.2"
+        }
+      }
+    },
+    {
+      "dir": "/mods/m-feature",
+      "manifest": {
+        "id": "feature",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll",
+        "features": [
+          "missing.feature"
+        ]
+      }
+    },
+    {
+      "dir": "/mods/n-needs-caret",
+      "manifest": {
+        "id": "needs-caret",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll",
+        "dependencies": {
+          "caret": "*"
+        }
+      }
+    },
+    {
+      "dir": "/mods/o-unrelated-ok",
+      "manifest": {
+        "id": "unrelated-ok",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll",
+        "dependencies": {
+          "floor-02": "^1.0"
+        }
+      }
+    },
+    {
+      "dir": "/mods/p-unrelated-bad",
+      "manifest": {
+        "id": "unrelated-bad",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll",
+        "dependencies": {
+          "floor-02": "^2"
+        }
+      }
+    },
+    {
+      "dir": "/mods/q-side",
+      "manifest": {
+        "id": "client-only",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll",
+        "side": "client"
+      }
+    },
+    {
+      "dir": "/mods/r-incompatible",
+      "manifest": {
+        "id": "rival",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll",
+        "incompatible": {
+          "open": "*"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "order": [
+      "core-open",
+      "floor-02",
+      "floor-0269",
+      "one",
+      "open",
+      "unrelated-ok"
+    ],
+    "rejected": [
+      {
+        "id": "floor-past",
+        "dir": "/mods/c-floor-past",
+        "state": "failed",
+        "reason": "needs Kiln API 0.99; this Kiln provides API 1.0.0"
+      },
+      {
+        "id": "caret",
+        "dir": "/mods/d-caret",
+        "state": "failed",
+        "reason": "needs Kiln API ^0.2; this Kiln provides API 1.0.0"
+      },
+      {
+        "id": "below-one",
+        "dir": "/mods/e-below-one",
+        "state": "failed",
+        "reason": "needs Kiln API >=0.2 <1; this Kiln provides API 1.0.0"
+      },
+      {
+        "id": "wildcard",
+        "dir": "/mods/f-wildcard",
+        "state": "failed",
+        "reason": "needs Kiln API 0.x; this Kiln provides API 1.0.0"
+      },
+      {
+        "id": "exact",
+        "dir": "/mods/g-exact",
+        "state": "failed",
+        "reason": "needs Kiln API =0.2.69; this Kiln provides API 1.0.0"
+      },
+      {
+        "id": "two",
+        "dir": "/mods/j-two",
+        "state": "failed",
+        "reason": "needs Kiln API 2.0; this Kiln provides API 1.0.0"
+      },
+      {
+        "id": "core-pinned",
+        "dir": "/mods/k-core-pinned",
+        "state": "failed",
+        "reason": "needs Kiln ^0.2; this is Kiln 1.0.0"
+      },
+      {
+        "id": "feature",
+        "dir": "/mods/m-feature",
+        "state": "failed",
+        "reason": "needs feature missing.feature, unavailable on this game build"
+      },
+      {
+        "id": "needs-caret",
+        "dir": "/mods/n-needs-caret",
+        "state": "failed",
+        "reason": "dependency caret * did not load (failed: needs Kiln API ^0.2; this Kiln provides API 1.0.0)"
+      },
+      {
+        "id": "unrelated-bad",
+        "dir": "/mods/p-unrelated-bad",
+        "state": "failed",
+        "reason": "needs floor-02 ^2, found floor-02 1.0.0"
+      },
+      {
+        "id": "client-only",
+        "dir": "/mods/q-side",
+        "state": "skipped",
+        "reason": "side 'client': not loaded on a server"
+      },
+      {
+        "id": "rival",
+        "dir": "/mods/r-incompatible",
+        "state": "failed",
+        "reason": "incompatible with open 1.0.0 (declared in its incompatible list)"
+      }
+    ]
+  }
+}

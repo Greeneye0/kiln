@@ -203,7 +203,8 @@ internal sealed class VersionRange
     }
 
     /// <summary><paramref name="v"/> or any later version with the same major (an <c>apiVersion</c> written as a bare
-    /// version: Kiln's API is additive within a major, 0.x included).</summary>
+    /// version: Kiln's API is additive within a major, 0.x included). The loader's decision adds the Kiln 1.0 rule on top:
+    /// <c>ApiRequirement</c> (ApiRequirement.cs, in Kiln.Host only).</summary>
     public static VersionRange AtLeastSameMajor(SemVersion v) =>
         new(v.ToString(), [[new Comparator(Op.Ge, v.Release), new Comparator(Op.Lt, new SemVersion(v.Major + 1, 0, 0).Lowest)]]);
 

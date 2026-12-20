@@ -238,8 +238,8 @@ pub fn explain(text: &str) -> Explained {
                 if let Some(why) = after(m, " not loaded: ") {
                     let (fid, fix): (&'static str, &str) = if why.contains("needs a newer Kiln runtime") {
                         ("missing-member", MISSING_FIX)
-                    } else if why.contains("apiVersion") || why.contains("mod API") {
-                        ("api-version", "the manifest's apiVersion asks for a newer mod API than this Kiln: update Kiln, or build against the MDK of the installed release (kiln_versions)")
+                    } else if why.contains("apiVersion") || why.contains("mod API") || why.contains("needs Kiln API ") {
+                        ("api-version", "the manifest's apiVersion does not take this Kiln's mod API: update Kiln when the mod needs a newer one, or build against the MDK of the installed release. Kiln 1.x loads a bare 0.x apiVersion only up to the last 0.x mod API, and a range that ends before 1.0 keeps refusing it (kiln_versions)")
                     } else if why.contains("needs Kiln ") {
                         ("kiln-range", "the manifest's `kiln` dependency does not accept this Kiln: update Kiln, or widen the range (kiln_versions checks one)")
                     } else if why.contains("unavailable") || why.contains("features") || why.contains("capabilit") {
@@ -414,6 +414,7 @@ mod tests {
 [I 10:00:01.000] [host] mod good-mod 1.0.0 loaded in 12.5 ms
 [E 10:00:01.100] [host] mod new-mod not loaded: new-mod needs a newer Kiln runtime (it uses Kiln.ActionSpeed.SetDefault, which runtime 0.2.0-dev.31.29 doesn't have): update Kiln on the launcher's Runtime page
 [E 10:00:01.200] [host] mod old-api not loaded: apiVersion 0.3 is not provided by this Kiln (mod API 0.2.28)
+[E 10:00:01.300] [host] mod ranged not loaded: needs Kiln API ^0.2; this Kiln provides API 1.0.0
 [W 10:00:02.000] [host] mod flaky fault in OnTick (1/5): KilnUnavailableException: combat.action_speed is not available: kiln.combat.speed is not loaded
 [E 10:00:03.000] [host] mod flaky disabled after 5 faults in 60 s; `reload flaky` to try again
 [W 10:00:04.000] [kiln] hooks: typed hook on game/Foo refused: another module patched it
@@ -429,6 +430,11 @@ mod tests {
         for want in ["missing-member", "api-version", "mod-faulted", "capability-off", "mod-disabled", "hook-refused", "hook-overlap", "mod-errors", "mods-loaded"] {
             assert!(ids.contains(&want), "{want} in {ids:?}");
         }
+        // the loader's own refusal text ("needs Kiln API ...") is the apiVersion, not the `kiln` dependency
+        let api: Vec<_> = e.findings.iter().filter(|f| f.id == "api-version").collect();
+        assert!(api.iter().any(|f| f.text.contains("ranged")) && api.iter().any(|f| f.text.contains("old-api")), "{api:?}");
+        assert!(!e.findings.iter().any(|f| f.id == "kiln-range"), "{:?}", e.findings);
+        assert!(api[0].fix.as_deref().unwrap().contains("up to the last 0.x mod API"), "{api:?}");
         let mm = e.findings.iter().find(|f| f.id == "missing-member").unwrap();
         assert!(mm.text.contains("new-mod") && mm.fix.as_deref().unwrap().contains("update Kiln"), "{mm:?}");
         let cap = e.findings.iter().find(|f| f.id == "capability-off").unwrap();

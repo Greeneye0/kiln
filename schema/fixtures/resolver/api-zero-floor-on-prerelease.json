@@ -1,0 +1,53 @@
+{
+  "description": "Kiln 1.0 compatibility needs a stable 1.x API: on a pre-release API (1.1.0-beta.1) a bare 0.x apiVersion is refused, while a bare 1.0 keeps its same-major reading and explicit ranges keep theirs",
+  "env": {
+    "kiln": "1.1.0-beta.1",
+    "api": "1.1.0-beta.1",
+    "side": "server",
+    "unavailableFeatures": [],
+    "loaded": []
+  },
+  "mods": [
+    {
+      "dir": "/mods/a-floor-02",
+      "manifest": {
+        "id": "floor-02",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/b-one",
+      "manifest": {
+        "id": "one",
+        "version": "1.0.0",
+        "apiVersion": "1.0",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/c-open",
+      "manifest": {
+        "id": "open",
+        "version": "1.0.0",
+        "apiVersion": ">=0.2",
+        "entryAssembly": "M.dll"
+      }
+    }
+  ],
+  "expect": {
+    "order": [
+      "one",
+      "open"
+    ],
+    "rejected": [
+      {
+        "id": "floor-02",
+        "dir": "/mods/a-floor-02",
+        "state": "failed",
+        "reason": "needs Kiln API 0.2; this Kiln provides API 1.1.0-beta.1"
+      }
+    ]
+  }
+}

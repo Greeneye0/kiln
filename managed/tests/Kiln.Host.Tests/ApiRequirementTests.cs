@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MIT
+// Kiln 1.0 compatibility (ApiRequirement.cs): the cutoff's one recorded value and its rule against this build's API stamp,
+// and a 0.x mod on a simulated API 1.0.0 host. The case table is schema/fixtures/semver/api-requirement.json (FixtureTests,
+// and kiln-manage's parity.rs for the launcher); the whole-profile cases are schema/fixtures/resolver/api-zero-floor-*.json.
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace Kiln.Host.Tests;
+
+public sealed class ApiRequirementTests
+{
+    private static string Repo([CallerFilePath] string self = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self)!, "..", "..", ".."));
+
+    private static readonly SemVersion One = SemVersion.Parse("1.0.0");
+
+    private static ModCandidate Mod(string id, string api, string extra = "") => new()
+    {
+        Directory = "/mods/" + id,
+        Manifest = Manifest.Parse($$"""{"id":"{{id}}","version":"1.0.0","apiVersion":"{{api}}","entryAssembly":"M.dll"{{extra}}}"""),
+    };
+
+    private static ResolveResult On(SemVersion api, params ModCandidate[] mods) =>
+        Resolver.Resolve([.. mods], new ResolveEnvironment(api, api, ManifestSide.Server, _ => true, ResolveEnvironment.NoneLoaded));
+
+    private static string Why(ResolveResult r, string id) => r.Rejected.Single(x => x.Candidate.Id == id).Reason;
+
+    /// <summary>The cutover check. While the API stamp is 0.x nothing is recorded (or the stamp itself, in its last 0.x
+    /// release) and the cutoff is the stamp, so a patch train's bump-api moves it. The change that bumps the stamp to 1.x must
+    /// record the final 0.x API in ApiRequirement.FinalZeroApi, semver.rs FINAL_ZERO_API and api-requirement.json: this
+    /// fails until it does, instead of refusing every 0.x mod.</summary>
+    [Fact]
+    public void The_cutoff_follows_the_api_stamp_until_the_final_zero_api_is_recorded()
+    {
+        var stamp = SemVersion.Parse(Kiln.Mods.RuntimeApiVersion);
+        string? recorded = ApiRequirement.FinalZeroApi;
+        if (stamp.Major == 0)
+        {
+            Assert.True(recorded is null || recorded == Kiln.Mods.RuntimeApiVersion,
+                $"FinalZeroApi {recorded} is recorded early: leave it null until the API {stamp} train ends");
+            Assert.Equal(stamp, ApiRequirement.LastZeroApi);
+        }
+        else
+        {
+            Assert.True(recorded is not null,
+                $"the mod API is {stamp}: record the final 0.x mod API in ApiRequirement.FinalZeroApi, semver.rs FINAL_ZERO_API and api-requirement.json");
+            Assert.NotNull(ApiRequirement.LastZeroApi);
+            Assert.Equal(SemVersion.Parse(recorded!), ApiRequirement.LastZeroApi);
+            Assert.Equal(0, ApiRequirement.LastZeroApi!.Value.Major);
+        }
+    }
+
+    [Fact]
+    public void The_launcher_records_the_same_final_zero_api()
+    {
+        var rust = File.ReadAllText(Path.Combine(Repo(), "crates", "kiln-manage", "src", "semver.rs"));
+        var m = Regex.Match(rust, @"pub const FINAL_ZERO_API: Option<&str> = (None|Some\(""([^""]*)""\));");
+        Assert.True(m.Success, "semver.rs has no FINAL_ZERO_API");
+        string? recorded = ApiRequirement.FinalZeroApi;
+        Assert.Equal(recorded, m.Groups[1].Value == "None" ? null : m.Groups[2].Value);
+    }
+
+    [Fact]
+    public void A_mod_built_for_the_last_zero_api_loads_on_a_simulated_api_1_0_host()
+    {
+        var z = ApiRequirement.LastZeroApi!.Value;
+        var next = new SemVersion(z.Major, z.Minor, z.Patch + 1);
+        var r = On(One, Mod("built-last", z.ToString()), Mod("built-early", "0.1"), Mod("future-floor", next.ToString()),
+            Mod("future-range", ">=" + next), Mod("caret", "^" + z), Mod("pinned", "=" + z), Mod("before-one", $">={z} <1"),
+            Mod("core-old", z.ToString(), ""","dependencies":{"kiln":"^0.2"}"""),
+            Mod("core-any", z.ToString(), ""","dependencies":{"kiln":">=0.2"}"""));
+        Assert.Equal(["built-early", "built-last", "core-any", "future-range"], r.Order.Select(c => c.Id));
+        // a floor past the last 0.x API was never a compatible 0.x mod; explicit ranges and pins keep their meaning
+        Assert.Equal($"needs Kiln API {next}; this Kiln provides API 1.0.0", Why(r, "future-floor"));
+        Assert.Equal($"needs Kiln API ^{z}; this Kiln provides API 1.0.0", Why(r, "caret"));
+        Assert.Equal($"needs Kiln API ={z}; this Kiln provides API 1.0.0", Why(r, "pinned"));
+        Assert.Equal($"needs Kiln API >={z} <1; this Kiln provides API 1.0.0", Why(r, "before-one"));
+        Assert.Equal("needs Kiln ^0.2; this is Kiln 1.0.0", Why(r, "core-old"));
+
+        // the same mods on this build's own API: the same-major reading, as before
+        var here = On(z, Mod("built-last", z.ToString()), Mod("future-floor", next.ToString()), Mod("caret", "^" + z));
+        Assert.Equal(["built-last", "caret"], here.Order.Select(c => c.Id));
+        Assert.Equal($"needs Kiln API {next}; this Kiln provides API {z}", Why(here, "future-floor"));
+
+        // never on 2.x, and not on a 1.x pre-release
+        Assert.Empty(On(SemVersion.Parse("2.0.0"), Mod("built-last", z.ToString())).Order);
+        Assert.Empty(On(SemVersion.Parse("1.1.0-beta.1"), Mod("built-last", z.ToString())).Order);
+        Assert.Single(On(SemVersion.Parse("1.4.2+ci.7"), Mod("built-last", z.ToString())).Order);
+    }
+
+    [Fact]
+    public void The_carry_never_reaches_past_the_manifests_own_range_for_library_bindings_or_the_gate()
+    {
+        // a library binding stays the binding's decision (LibraryTarget.Refusal): without a verified target it is refused
+        var market = LibraryManifestTests.Candidate(LibraryVectorTests.Fixture("market").Replace("=0.2.63-libraries.1", "0.2.63"));
+        Assert.True(ApiRequirement.Admits(market.Manifest!, One));
+        Assert.False(market.Manifest!.ApiRange.Satisfies(One));
+        var r = On(One, market);
+        Assert.Empty(r.Order);
+        Assert.StartsWith("Unavailable: market", Why(r, "market"));
+
+        // the Gate generation still reads the floor as written, whatever runtime runs it
+        var data = Manifest.Parse("""{"id":"pack","version":"1.0.0","apiVersion":"0.2.69"}""");
+        Assert.Equal(1, GateGeneration.Of(data));
+        Assert.True(ApiRequirement.Admits(data, One));
+        Assert.Equal(0, GateGeneration.Of(Manifest.Parse("""{"id":"old","version":"1.0.0","apiVersion":"0.2.1"}""")));
+    }
+}

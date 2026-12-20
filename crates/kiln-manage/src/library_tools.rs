@@ -4,7 +4,7 @@
 use crate::community_libraries::{self, FIXTURE_API, GAME_FUNCTION_API, LOCAL_API, Member, Target};
 use crate::manifest::{self, KILN_MANIFEST, KilnManifest, RunSide};
 use crate::resolver::{self, Candidate, Environment, ModState, Rejection};
-use crate::semver::{SemVersion, VersionRange};
+use crate::semver::{ApiRequirement, SemVersion};
 use crate::{Error, Result, jsonc, mod_package};
 use serde::Serialize;
 use serde_json::json;
@@ -226,10 +226,9 @@ pub fn migrate(path: &Path, frozen: Option<u8>, proposed: Option<u8>) -> Result<
             return Err(Error::invalid(format!("Resolve ambiguous manifest key {key} before migration")));
         }
     }
-    let api = match SemVersion::try_parse(&old.api_version) {
-        Some(v) => VersionRange::at_least_same_major(&v),
-        None => VersionRange::parse(&old.api_version)?,
-    };
+    // The range as written: a library binding names one 0.x API, so the Kiln 1.0 carry of a bare 0.x floor
+    // (ApiRequirement::admits) never widens what a migration may request.
+    let api = ApiRequirement::parse(&old.api_version)?.range;
     // Migrating an existing fixture never turns its prerelease binary into
     // a local package. A local package must be rebuilt by the new SDK.
     let requested = if old.api_version == format!("={FIXTURE_API}") || old.api_version == GAME_FUNCTION_API {

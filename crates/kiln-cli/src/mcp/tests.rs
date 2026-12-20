@@ -185,6 +185,8 @@ fn versions_releases_ranges_and_one_release() {
     assert!(t.contains("0.2.0-dev.31.29") && t.contains("mod API 0.2.26"), "{t}");
     let t = ok("kiln_versions", json!({"apiVersion": "0.2.26"}));
     assert!(t.contains("Accepted mod APIs: 0.2.26, 0.2.28") && t.contains("first release that loads it: Kiln 0.2.0-dev.31.29") && t.contains("loads it"), "{t}");
+    // a bare 0.x apiVersion also says how far it carries onto Kiln 1.x (the loader's rule)
+    assert!(t.contains("a stable Kiln 1.x also loads it, as it loads 0.x mods up to mod API"), "{t}");
     let t = ok("kiln_versions", json!({"apiVersion": "0.3"}));
     assert!(t.contains("none of the released ones") && t.contains("refuses it"), "{t}");
     let t = ok("kiln_versions", json!({"kiln": ">=0.2.0-dev.31.30"}));

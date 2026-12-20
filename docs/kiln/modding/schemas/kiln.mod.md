@@ -14,7 +14,7 @@ Validated by Kiln.Host at load time and by Kiln.Sdk at build time (managed/Kiln.
 |---|---|---|---|
 | `$schema` | string |  |  |
 | `advanced` | boolean |  | Legacy ModInfo.Advanced metadata. Omit in new manifests. Has no effect on API access. |
-| `apiVersion` | string | yes | Kiln mod API the mod needs. A bare version ("0.2") means that version or any later one with the same major (the API is additive within a major, 0.x included); anything else is a range checked against Kiln.Mods.ApiVersion. |
+| `apiVersion` | string | yes | Kiln mod API the mod needs. A bare version ("0.2") means that version or any later one with the same major (the API is additive within a major, 0.x included). A bare 0.x version up to the last 0.x mod API also loads on a stable Kiln 1.x mod API, so 0.x mods keep working without a repack; never on 2.x. Anything else is a range checked against Kiln.Mods.ApiVersion and keeps its meaning: "^0.2", ">=0.2 <1" and "=0.2.69" do not take 1.x. Docs: docs/kiln/modding/manifest.md, "Versions and ranges". |
 | `author` | string |  | Shorthand for a single author. |
 | `authors` | string or array of string |  |  |
 | `boot` | boolean or `"required"` |  | The mod's Mod.OnBoot stages block definitions before the game is entered (docs/kiln/modding/manifest.md). true: a failure of its boot content drops that content; "required": it stops the start. Default `false`. |

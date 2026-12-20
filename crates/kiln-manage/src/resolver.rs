@@ -3,7 +3,7 @@
 //! compared as a set (sorted by dir, then id); reasons must match Resolver.cs's texts exactly.
 
 use crate::manifest::{Dependency, KILN_ID, KilnManifest, RunSide, Side};
-use crate::semver::{SemVersion, VersionRange};
+use crate::semver::{ApiRequirement, SemVersion, VersionRange};
 use crate::{Error, ErrorCode, Result};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
@@ -91,7 +91,7 @@ impl Candidate {
 struct Parsed<'a> {
     m: &'a KilnManifest,
     version: SemVersion,
-    api: VersionRange,
+    api: ApiRequirement,
     deps: Vec<(&'a Dependency, VersionRange)>,
     incompatible: Vec<(&'a str, VersionRange)>,
 }
@@ -99,10 +99,7 @@ struct Parsed<'a> {
 fn parsed(m: &KilnManifest) -> Result<Parsed<'_>> {
     let bad = |what: &str, e: Error| Error::new(ErrorCode::Schema, format!("mod {}: {what}: {}", m.id, e.message));
     let version = SemVersion::parse(&m.parsed_version).map_err(|e| bad("version", e))?;
-    let api = match SemVersion::try_parse(&m.api_version) {
-        Some(v) => VersionRange::at_least_same_major(&v),
-        None => VersionRange::parse(&m.api_version).map_err(|e| bad("apiVersion", e))?,
-    };
+    let api = ApiRequirement::parse(&m.api_version).map_err(|e| bad("apiVersion", e))?;
     let mut deps = Vec::new();
     for d in &m.dependencies {
         deps.push((d, VersionRange::parse(&d.range).map_err(|e| bad("dependency", e))?));
@@ -180,6 +177,8 @@ fn resolve_once(candidates: &[Candidate], env: &Environment, target: Option<&cra
     let kiln = SemVersion::parse(&env.kiln).map_err(|e| Error::invalid(format!("env.kiln: {}", e.message)))?;
     let api = SemVersion::parse(&env.api).map_err(|e| Error::invalid(format!("env.api: {}", e.message)))?;
     let has_feature = |f: &str| !env.unavailable_features.iter().any(|u| u == f);
+    // ApiRequirement.LastZeroApi: how far a bare 0.x apiVersion carries onto a stable 1.x API
+    let last_zero = crate::semver::last_zero_api();
     let mut loaded: BTreeMap<&str, Parsed> = BTreeMap::new();
     for m in &env.loaded {
         loaded.insert(m.id.as_str(), parsed(m)?);
@@ -230,7 +229,7 @@ fn resolve_once(candidates: &[Candidate], env: &Environment, target: Option<&cra
             reject(&mut out, &mut rejected, c, ModState::Skipped, format!("side '{}': not loaded on a {on}", side_name(m.side)));
             continue;
         }
-        if !p.api.satisfies(&api) {
+        if !p.api.admits(&api, last_zero.as_ref()) {
             let reason = format!("needs Kiln API {}; this Kiln provides API {api}", m.api_version);
             reject(&mut out, &mut rejected, c, ModState::Failed, reason);
             continue;

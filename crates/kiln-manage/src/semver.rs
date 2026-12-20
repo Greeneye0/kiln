@@ -1,4 +1,5 @@
-//! A port of managed/Kiln.Host/SemVer.cs (SemVersion, VersionRange). Parity: schema/fixtures/semver.
+//! A port of managed/Kiln.Host/SemVer.cs (SemVersion, VersionRange) and ApiRequirement.cs (ApiRequirement: whether a
+//! manifest's `apiVersion` admits a mod API). Parity: schema/fixtures/semver.
 //!
 //! Numeric parts follow C#'s `int`: a part above 2147483647 does not parse. A numeric pre-release identifier has no
 //! such limit: it compares by its value at any length ([`compare_numeric`]). Build metadata is kept but never
@@ -301,7 +302,8 @@ impl VersionRange {
         VersionRange { text: "*".into(), sets: vec![Vec::new()] }
     }
 
-    /// VersionRange.AtLeastSameMajor (a bare apiVersion): `v` or any later version with the same major.
+    /// VersionRange.AtLeastSameMajor (a bare apiVersion): `v` or any later version with the same major. The loader's
+    /// decision adds the Kiln 1.0 rule on top: [`ApiRequirement::admits`].
     pub fn at_least_same_major(v: &SemVersion) -> VersionRange {
         VersionRange {
             text: v.to_string(),
@@ -332,6 +334,69 @@ impl VersionRange {
 impl fmt::Display for VersionRange {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.text)
+    }
+}
+
+/// The final 0.x mod API (ApiRequirement.FinalZeroApi in managed/Kiln.Host/ApiRequirement.cs), recorded in the change that
+/// bumps the mod API to 1.0.0 and never again. None while the API is 0.x: the cutoff is then [`crate::profile::KILN_API`],
+/// so each patch train's bump-api moves it. schema/fixtures/semver/api-requirement.json "finalZeroApi" is the recorded
+/// value; tests/parity.rs keeps this, the C# constant and that file equal.
+pub const FINAL_ZERO_API: Option<&str> = None;
+
+/// ApiRequirement.Cutoff: the recorded final 0.x API when it is a 0.x release, else the API stamp while it is 0.x. None
+/// when neither: a 1.x stamp with nothing recorded, or a recorded value that is not a 0.x release.
+pub fn zero_api_cutoff(final_zero: Option<&str>, stamp: &str) -> Option<SemVersion> {
+    match final_zero {
+        Some(f) => SemVersion::try_parse(f).filter(|f| f.major == 0 && !f.is_prerelease() && f.build.is_empty()),
+        None => SemVersion::try_parse(stamp).filter(|s| s.major == 0),
+    }
+}
+
+/// ApiRequirement.LastZeroApi: the last 0.x mod API whose bare floor a stable 1.x API admits, for this build.
+pub fn last_zero_api() -> Option<SemVersion> {
+    zero_api_cutoff(FINAL_ZERO_API, crate::profile::KILN_API)
+}
+
+/// ApiRequirement.CarriesZeroFloor (the Kiln 1.0 rule alone): a bare 0.x `floor` at or below `last_zero` on a stable 1.x
+/// `runtime` (no pre-release; build metadata never counts). The floor is read as its release, as at_least_same_major does.
+pub fn carries_zero_floor(floor: &SemVersion, runtime: &SemVersion, last_zero: Option<&SemVersion>) -> bool {
+    floor.major == 0 && last_zero.is_some_and(|z| floor.release().compare(z) != Ordering::Greater)
+        && runtime.major == 1 && !runtime.is_prerelease()
+}
+
+/// A manifest's `apiVersion` as Kiln decides it (managed/Kiln.Host/ApiRequirement.cs; parity:
+/// schema/fixtures/semver/api-requirement.json). `range` is the range as written, a bare version read as
+/// [`VersionRange::at_least_same_major`]: library bindings and migrations use it. [`ApiRequirement::admits`] adds the
+/// Kiln 1.0 rule: a bare 0.x floor up to the last 0.x mod API also loads on a stable 1.x API, never on 2.x. An explicit
+/// range, an exact pin and a wildcard keep their meaning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiRequirement {
+    pub range: VersionRange,
+    /// The bare version, when `apiVersion` is one.
+    pub floor: Option<SemVersion>,
+}
+
+impl ApiRequirement {
+    pub fn parse(text: &str) -> Result<ApiRequirement> {
+        ApiRequirement::try_parse(text).map_err(|e| Error::new(ErrorCode::Parse, e))
+    }
+
+    /// Manifest.Parse's reading: a semantic version is a bare floor, anything else a range (C#'s error text).
+    pub fn try_parse(text: &str) -> std::result::Result<ApiRequirement, String> {
+        Ok(match SemVersion::try_parse(text) {
+            Some(floor) => ApiRequirement { range: VersionRange::at_least_same_major(&floor), floor: Some(floor) },
+            None => ApiRequirement { range: VersionRange::try_parse(text)?, floor: None },
+        })
+    }
+
+    /// ApiRequirement.Admits: the range as written, or the 0.x floor carried to a stable 1.x API up to `last_zero`.
+    pub fn admits(&self, runtime: &SemVersion, last_zero: Option<&SemVersion>) -> bool {
+        self.range.satisfies(runtime) || self.floor.as_ref().is_some_and(|f| carries_zero_floor(f, runtime, last_zero))
+    }
+
+    /// [`ApiRequirement::admits`] with this build's cutoff ([`last_zero_api`]).
+    pub fn admits_here(&self, runtime: &SemVersion) -> bool {
+        self.admits(runtime, last_zero_api().as_ref())
     }
 }
 

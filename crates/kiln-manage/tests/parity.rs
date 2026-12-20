@@ -4,7 +4,7 @@
 use kiln_manage::jsonc::{self, Node};
 use kiln_manage::manifest::{self, KilnManifest};
 use kiln_manage::resolver::{self, Candidate, Environment};
-use kiln_manage::semver::{SemVersion, VersionRange};
+use kiln_manage::semver::{self, ApiRequirement, SemVersion, VersionRange};
 use serde_json::{Value, json};
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -89,10 +89,37 @@ fn semver_api() {
     }
 }
 
+/// Kiln 1.0 compatibility: the launcher decides apiVersion as Kiln.Host's ApiRequirement does, and records the same cutoff.
+#[test]
+fn semver_api_requirement() {
+    let (_, doc) = load(&fixtures("semver").join("api-requirement.json"));
+    // the one recorded cutoff: this file, semver.rs FINAL_ZERO_API and ApiRequirement.cs FinalZeroApi
+    assert_eq!(doc["finalZeroApi"].as_str(), semver::FINAL_ZERO_API, "api-requirement.json finalZeroApi vs FINAL_ZERO_API");
+    let host = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../managed/Kiln.Host/ApiRequirement.cs")).unwrap();
+    let declared = match semver::FINAL_ZERO_API {
+        None => "public const string? FinalZeroApi = null;".to_string(),
+        Some(v) => format!("public const string? FinalZeroApi = \"{v}\";"),
+    };
+    assert!(host.contains(&declared), "ApiRequirement.cs does not say `{declared}`");
+    for c in doc["cutoffs"].as_array().unwrap() {
+        let (fin, stamp) = (c["finalZero"].as_str(), c["stamp"].as_str().unwrap());
+        let got = semver::zero_api_cutoff(fin, stamp).map(|v| v.to_string());
+        assert_eq!(got.as_deref(), c["lastZero"].as_str(), "cutoff of {fin:?} and {stamp}");
+    }
+    let cases = doc["cases"].as_array().unwrap();
+    assert!(cases.len() > 30);
+    for c in cases {
+        let (api, current) = (c["api"].as_str().unwrap(), c["current"].as_str().unwrap());
+        let last_zero = c["lastZero"].as_str().map(v);
+        let got = ApiRequirement::try_parse(api).unwrap_or_else(|e| panic!("{api}: {e}")).admits(&v(current), last_zero.as_ref());
+        assert_eq!(got, c["admits"].as_bool().unwrap(), "{api} on {current} (last 0.x {last_zero:?})");
+    }
+}
+
 #[test]
 fn semver_has_no_unknown_files() {
     let names: Vec<String> = files("semver").iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
-    assert_eq!(names, ["api.json", "order.json", "parse.json", "ranges.json"]);
+    assert_eq!(names, ["api-requirement.json", "api.json", "order.json", "parse.json", "ranges.json"]);
 }
 
 /// FixtureTests.Describe: "updates" only when the manifest has a readable one, "steamMessages" only when it is true, "views"

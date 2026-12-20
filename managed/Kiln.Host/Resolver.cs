@@ -174,7 +174,7 @@ internal static class Resolver
                 Reject(c, ModState.Skipped, $"side '{Lower(m.Side)}': not loaded on a {(env.Side == ManifestSide.Client ? "client" : "server")}");
                 continue;
             }
-            if (!m.ApiRange.Satisfies(env.ApiVersion))
+            if (!ApiRequirement.Admits(m, env.ApiVersion))
             {
                 Reject(c, ModState.Failed, $"needs Kiln API {m.ApiVersion}; this Kiln provides API {env.ApiVersion}");
                 continue;

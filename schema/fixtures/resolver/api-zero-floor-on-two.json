@@ -1,0 +1,93 @@
+{
+  "description": "Kiln 1.0 compatibility never reaches API 2.x: a bare 0.x or 1.x apiVersion is refused on a stable API 2.0.0; explicit ranges that take 2.0.0 keep loading",
+  "env": {
+    "kiln": "2.0.0",
+    "api": "2.0.0",
+    "side": "server",
+    "unavailableFeatures": [],
+    "loaded": []
+  },
+  "mods": [
+    {
+      "dir": "/mods/a-floor-02",
+      "manifest": {
+        "id": "floor-02",
+        "version": "1.0.0",
+        "apiVersion": "0.2",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/b-floor-0269",
+      "manifest": {
+        "id": "floor-0269",
+        "version": "1.0.0",
+        "apiVersion": "0.2.69",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/c-one",
+      "manifest": {
+        "id": "one",
+        "version": "1.0.0",
+        "apiVersion": "1.0",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/d-open",
+      "manifest": {
+        "id": "open",
+        "version": "1.0.0",
+        "apiVersion": ">=0.2",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/e-any",
+      "manifest": {
+        "id": "any",
+        "version": "1.0.0",
+        "apiVersion": "*",
+        "entryAssembly": "M.dll"
+      }
+    },
+    {
+      "dir": "/mods/f-two",
+      "manifest": {
+        "id": "two",
+        "version": "1.0.0",
+        "apiVersion": "2.0",
+        "entryAssembly": "M.dll"
+      }
+    }
+  ],
+  "expect": {
+    "order": [
+      "any",
+      "open",
+      "two"
+    ],
+    "rejected": [
+      {
+        "id": "floor-02",
+        "dir": "/mods/a-floor-02",
+        "state": "failed",
+        "reason": "needs Kiln API 0.2; this Kiln provides API 2.0.0"
+      },
+      {
+        "id": "floor-0269",
+        "dir": "/mods/b-floor-0269",
+        "state": "failed",
+        "reason": "needs Kiln API 0.2.69; this Kiln provides API 2.0.0"
+      },
+      {
+        "id": "one",
+        "dir": "/mods/c-one",
+        "state": "failed",
+        "reason": "needs Kiln API 1.0; this Kiln provides API 2.0.0"
+      }
+    ]
+  }
+}

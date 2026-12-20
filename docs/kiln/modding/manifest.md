@@ -485,7 +485,8 @@ requires the key to name the assembly it builds (KILN001).
 
 An exclusive upper bound `<X.Y.Z` also excludes the pre-releases of X.Y.Z (`<2` rejects `2.0.0-beta`); pre-releases
 inside a range match. **apiVersion** is special: a bare version means "this API or a later one with the same
-major" (the mod API stays additive within a major, 0.x included), so `"0.1"` mods load on API 0.2. The running
+major" (the mod API stays additive within a major, 0.x included), so `"0.1"` mods load on API 0.2, and a bare 0.x one
+also loads on Kiln 1.x (see [0.x mods on Kiln 1.x](#0x-mods-on-kiln-1x)). The running
 Kiln's API: `Kiln.Mods.RuntimeApiVersion` (0.2.37 in 0.2.0-dev.32.9). The const `Kiln.Mods.ApiVersion` is obsolete: it is copied into a
 mod when the mod is built, so it says the API the mod was built against. A release refuses to ship when a public
 member of the previous release was removed (`tools/release/api-gate.sh`, and `pack.sh` compares against
@@ -497,6 +498,35 @@ uses `UiKit`, `UiDraw.MeasureHintBar`, `Combat.OnDamageCalculated`, `ActionSpeed
 calls, `ClientSkills.Unlock` / `Unlearn` / `ResetAll`, `NoClip.SetQuietly`, `ModIcons.Image` or `UiGameArt.Image` needs it:
 a Kiln before 0.2.0-dev.32.9 refuses the mod at load. Also put `"kiln": ">=0.2.0-dev.32.9"` under `dependencies`, so players see the floor in plain words (see
 [action-speed.md](action-speed.md#detecting-it)).
+
+### 0.x mods on Kiln 1.x
+
+Kiln 1.0 freezes the mod API as 1.0.0, and a 0.x mod keeps loading without a rebuild or a repack. A **bare** 0.x
+`apiVersion` (`"0.2"`, `"0.2.69"`: what the SDK writes) up to the last 0.x mod API also loads on a stable Kiln 1.x mod
+API (1.0.0, 1.4.2), never on 2.x. Until Kiln 1.0, the last 0.x mod API is the newest release's; from 1.0 on it stays
+fixed. Nothing else changes:
+
+- A 0.x version past the last 0.x mod API (built for an API no release had) is refused, as before.
+- An explicit range keeps its meaning: `"^0.2"`, `"~0.2"`, `">=0.2 <1"`, `"0.2.x"`, `"=0.2.69"` and `"[0.2.69]"` end
+  before 1.0, so Kiln 1.x refuses those mods; `">=0.2"` and `"*"` already take 1.x.
+- A pre-release mod API (`1.1.0-beta.1`) is not a stable one: it reads a bare 0.x `apiVersion` the same-major way, so
+  it refuses it. Build metadata (`1.0.0+ci.7`) does not count.
+- The `kiln` dependency, `features`, `side`, the other dependencies, `incompatible`, a library binding and the Gate
+  generation are checked as before: a mod with `"kiln": "^0.2"` still needs a 0.2 Kiln.
+
+A mod that wrote a range ending before 1.0 is the one that needs a new version for Kiln 1.x. A bare floor and an open
+`kiln` range are enough, with no rebuild of the code:
+
+```jsonc
+// before: Kiln 1.x refuses it (both ranges end before 1.0)
+{ "id": "lantern-glow", "version": "1.9.0", "apiVersion": "^0.2", "entryAssembly": "LanternGlow.dll",
+  "dependencies": { "kiln": "^0.2" } }
+// after: loads on 0.2.x and on stable 1.x
+{ "id": "lantern-glow", "version": "1.9.1", "apiVersion": "0.2", "entryAssembly": "LanternGlow.dll",
+  "dependencies": { "kiln": ">=0.2" } }
+```
+
+`kiln_versions` in the [MCP server](mcp.md) answers which releases a given `apiVersion` loads on.
 
 ### Requiring a particular Kiln dev release
 
