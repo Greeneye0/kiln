@@ -55,8 +55,13 @@ for (const { name, offer, ask } of cases) {
     const installs = await mock(page, "crucibleInstalls") as { acceptAuthors?: boolean; versionId: string }[];
     expect(installs.map((r) => !!r.acceptAuthors)).toEqual(ask ? [false, true] : [false]);
     expect(installs.every((r) => r.versionId === "pv_ember2")).toBe(true);
+    // the Library changed, so Kiln checks again and the row's notice goes; the dialog stays until the player is done
+    await expect(badge).toHaveCount(0);
+    await expect(dialog).toContainText("Big Stacks 0.4.0 is in your Library");
     // the profile keeps 0.3.1 until "Use 0.4.0"
+    await expect(row(page, "Big Stacks")).toContainText("0.3.1");
     await dialog.getByRole("button", { name: "Use 0.4.0" }).click();
     await expect(dialog).toBeHidden();
+    await expect(row(page, "Big Stacks")).toContainText("0.4.0");
   });
 }
