@@ -9,6 +9,7 @@
 
 #include <future>
 #include <optional>
+#include <utility>
 
 using namespace gt;
 using kiln::gate::Gate;
@@ -1243,7 +1244,8 @@ void test_action_crossing_start() {
         std::promise<void> resolved, resume;
         std::atomic<bool> pause{false};
     };
-    for (const auto kind : {KILN_WORLD_CLIENT, KILN_WORLD_SERVER}) {
+    enum class Race { OtherWorld, Replace, Stop, Once, Hold };
+    for (auto race : {Race::OtherWorld, Race::Replace, Race::Stop, Race::Once, Race::Hold}) {
         Clock core;
         core.world_thread[KILN_WORLD_SERVER] = std::this_thread::get_id();
         auto env = core.env();
@@ -1264,17 +1266,123 @@ void test_action_crossing_start() {
         const auto owner = core.make("mod:author");
         auto w = wr(cr.field(6), Creatures::key(1), vi(0), KILN_GATE_OP_SET, KILN_GATE_ACTION);
         uint64_t t = 0;
+        KilnHandle h = 0;
         core.pause = true;
-        auto submit = std::async(std::launch::async, [&] { return g.write(owner, &w, &t); });
+        auto submit = std::async(std::launch::async, [&] {
+            if (race == Race::Hold) {
+                auto pin = hd(cr.field(0), Creatures::key(1), KILN_GATE_PIN, vi(110));
+                return g.hold(owner, &pin, &h, &t);
+            }
+            if (race == Race::Once) w = wr(cr.field(0), Creatures::key(1), vi(110));
+            return g.write(owner, &w, &t);
+        });
         const auto gap = core.resolved.get_future().wait_for(std::chrono::seconds(5));
-        if (gap == std::future_status::ready) g.world_started(kind, 2);
+        if (gap == std::future_status::ready) {
+            if (race == Race::Stop) g.world_stopping(KILN_WORLD_SERVER);
+            else g.world_started(race == Race::OtherWorld ? KILN_WORLD_CLIENT : KILN_WORLD_SERVER, 2);
+        }
         core.resume.set_value();
-        check(submit.get() == KILN_OK && t && gap == std::future_status::ready, "replacement: action paused before enqueue");
+        check(submit.get() == KILN_OK && t && gap == std::future_status::ready, "replacement: paused before enqueue");
+        if (race == Race::Stop) {
+            check(res(g, t).outcome == KILN_GATE_DROPPED && !g.stats(KILN_WORLD_SERVER).queued,
+                  "replacement: stopping during admission settles without another turn");
+            continue;
+        }
         g.turn(KILN_WORLD_SERVER, 1);
-        const bool stale = kind == KILN_WORLD_SERVER;
+        const bool stale = race != Race::OtherWorld;
         check(res(g, t).outcome == (stale ? KILN_GATE_DROPPED : KILN_GATE_APPLIED) && cr.get(1).health == (stale ? 100 : 110),
+              race == Race::Once ? "replacement: no stale ONCE" : race == Race::Hold ? "replacement: no stale hold" :
               "replacement: only a change of the target world during admission drops the action");
+        if (race == Race::Hold) check(h && g.release(owner, h, 0) == KILN_ERR_NOT_FOUND, "replacement: stale hold freed");
     }
+}
+
+void test_request_session() {
+    // request() can route locally, or forward a joined client's action.
+    // Change worlds during its first side check, or just before handoff.
+    struct Client : Core {
+        Gate* gate_at_side = nullptr;
+        Gate* gate_at_ticket = nullptr;
+        Gate* reconnect = nullptr;
+        kiln::gate::RequestSink sink = nullptr;
+        uint32_t rotate = KILN_WORLD_SERVER;
+        uint64_t session = 1;
+        unsigned sent = 0;
+        KilnOwner sender = 0;
+        void replace(Gate*& at) {
+            if (at) std::exchange(at, nullptr)->world_started(rotate, ++session);
+        }
+    } c;
+    c.side = KILN_SIDE_CLIENT;
+    c.worlds[KILN_WORLD_CLIENT] = true;
+    auto env = c.env();
+    env.side = [](void* user) {
+        auto& client = *static_cast<Client*>(static_cast<Core*>(user));
+        client.replace(client.gate_at_side);
+        return client.side;
+    };
+    env.now_us = [](void* user) {
+        auto& client = *static_cast<Client*>(static_cast<Core*>(user));
+        client.replace(client.gate_at_ticket);
+        if (auto* gate = std::exchange(client.reconnect, nullptr)) {
+            gate->set_request_sink(nullptr, nullptr);
+            gate->set_request_sink(client.sink, &client);
+        }
+        return client.clock.load();
+    };
+    Gate g(env);
+    Creatures cr;
+    cr.add(g, c.make("service:kiln-combat"));
+    cr.spawn(1);
+    g.world_started(KILN_WORLD_SERVER, 1);
+    g.world_started(KILN_WORLD_CLIENT, 1);
+    const auto author = c.make("mod:author");
+    auto w = wr(cr.field(6), Creatures::key(1), vi(0), KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    w.json = ks("{}");
+    uint64_t t = 0;
+    c.gate_at_side = &g;
+    check(g.request(author, &w, &t) == KILN_OK && t, "request: hosting client's local ticket");
+    g.turn(KILN_WORLD_SERVER, 1);
+    check(res(g, t).outcome == KILN_GATE_DROPPED && cr.calls.empty(),
+          "request: local admission starts before the first target check");
+    g.world_stopping(KILN_WORLD_SERVER);
+    c.gate_at_side = &g;
+    check(g.write(author, &w, &t) == KILN_OK && t, "request: action started in a stop subscriber");
+    g.turn(KILN_WORLD_SERVER, 2);
+    check(res(g, t).outcome == KILN_GATE_DROPPED && cr.calls.empty(),
+          "request: restart during target checks cannot revive a stopped action");
+    const auto acceptor = c.make("mod:acceptor");
+    check(g.apply_request(acceptor, w, "client via acceptor", &t) == KILN_OK && t, "request: accepted server action");
+    g.turn(KILN_WORLD_SERVER, 3);
+    check(res(g, t).outcome == KILN_GATE_APPLIED && cr.calls.size() == 1 && cr.calls.back().owner == acceptor,
+          "request: fresh accepted action runs once under the accepting mod");
+
+    g.world_stopping(KILN_WORLD_SERVER);
+    c.worlds[KILN_WORLD_SERVER] = false;
+    c.rotate = KILN_WORLD_CLIENT;
+    c.sink = [](KilnOwner o, const KilnGateWrite&, std::string_view, uint64_t, void* user) -> KilnResult {
+        auto& client = *static_cast<Client*>(user);
+        ++client.sent;
+        client.sender = o;
+        return KILN_OK;
+    };
+    g.set_request_sink(c.sink, &c);
+    for (bool explicit_request : {false, true}) {
+        c.gate_at_ticket = &g;
+        const auto rc = explicit_request ? g.request(author, &w, &t) : g.write(author, &w, &t);
+        const auto r = res(g, t);
+        check(rc == KILN_OK && (r.flags & KILN_GATE_RESULT_REQUEST) && r.outcome == KILN_GATE_DROPPED && !c.sent,
+              "request: a replaced client cannot forward an old action");
+    }
+    c.reconnect = &g;
+    check(g.request(author, &w, &t) == KILN_OK && res(g, t).outcome == KILN_GATE_DROPPED && !c.sent,
+          "request: reconnect with the same sink cannot inherit an old action");
+    g.world_stopping(KILN_WORLD_CLIENT);
+    check(g.request(author, &w, &t) == KILN_OK && res(g, t).outcome == KILN_GATE_REFUSED && !c.sent,
+          "request: a stop subscriber cannot forward an action");
+    g.world_started(KILN_WORLD_CLIENT, ++c.session);
+    check(g.request(author, &w, &t) == KILN_OK && res(g, t).outcome == KILN_GATE_QUEUED && c.sent == 1 && c.sender == author,
+          "request: fresh joined client forwards once under the calling mod");
 }
 
 void test_budget_round_robin() {
@@ -2997,6 +3105,7 @@ int main() {
     test_replacement_without_stop();
     test_replacement_carry_and_completion();
     test_action_crossing_start();
+    test_request_session();
     test_review_int3a_kept_bound_rises();
     test_review_int3a_kept_pending_retry();
     test_int3_menu_actions();
