@@ -10,6 +10,16 @@ use crate::semver::SemVersion;
 use std::path::Path;
 
 const MARKER: &str = "kiln/host/Kiln.Libraries.json";
+pub(crate) const MAX_MARKER_BYTES: u64 = 512;
+
+pub(crate) fn valid_marker(bytes: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Pin { binding: String }
+    // Serde also deserializes a struct from a positional array. The marker must be an object.
+    bytes.trim_ascii_start().starts_with(b"{") &&
+        serde_json::from_slice::<Pin>(bytes).is_ok_and(|pin| pin.binding == LOCAL_PIN)
+}
 
 /// Read-only evidence shared by the profile preview and Doctor. Only a
 /// complete successful check constructs a target. An issue grants nothing.
@@ -45,6 +55,11 @@ impl Target {
     }
 
     pub(crate) fn installation(dirs: &DataDirs, game: &Path, side: RunSide) -> Result<Self, InstallIssue> {
+        Self::verified_runtime(dirs, game, side).map(|(target, _)| target)
+    }
+
+    /// Keep the product supplying the verified API for the preview's core dependency checks.
+    pub(crate) fn verified_runtime(dirs: &DataDirs, game: &Path, side: RunSide) -> Result<(Self, String), InstallIssue> {
         use InstallIssue::*;
         let setting = library_setting(game)?;
         if setting == Some(false) { return Err(Off); }
@@ -57,7 +72,8 @@ impl Target {
         if !Self::supported(&manifest) || !manifest.files.iter().any(|f| f.path == MARKER) { return Err(Binding); }
         // The 33.7 host (API 0.2.63) required an explicit opt-in, including after a rollback.
         if setting.is_none() && manifest.api.as_deref() == Some(LOCAL_API) { return Err(Off); }
-        Self::matching_files(game, &receipt, &manifest).ok_or(Files)
+        let target = Self::matching_files(game, &receipt, &manifest).ok_or(Files)?;
+        Ok((target, manifest.kiln))
     }
 
     // The bundle's API only has to be a release that can carry binding 1. The marker pin,
@@ -70,7 +86,16 @@ impl Target {
     fn matching_files(game: &Path, receipt: &InstallReceipt, manifest: &RuntimeManifest) -> Option<Self> {
         let api = manifest.api.as_deref()?;
         if receipt.runtime.version != manifest.version || !Self::supported(manifest) { return None; }
-        for name in ["kiln/kiln-core.dll", "kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll", MARKER] {
+        // The product can advance ahead of the API, but must agree with the runtime in the receipt.
+        let product = SemVersion::try_parse(&manifest.kiln)?;
+        if product.to_string() != manifest.kiln || receipt.runtime.version.split('+').next()? != manifest.kiln { return None; }
+        let core = ["kiln/kiln-core.dll", "kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll", MARKER];
+        let services: &[&str] = if api.starts_with("1.") {
+            // Both service assemblies ship in 1.x core.
+            if product.major != 1 { return None; }
+            &["kiln/host/Kiln.Blocks.dll", "kiln/host/Kiln.Hooks.dll"]
+        } else { &[] };
+        for name in core.into_iter().chain(services.iter().copied()) {
             let mut files = manifest.files.iter().filter(|f| f.path.eq_ignore_ascii_case(name));
             let file = files.next()?;
             let mut records = receipt.files.iter().filter(|f| f.path.eq_ignore_ascii_case(name));
@@ -78,18 +103,14 @@ impl Target {
             if files.next().is_some() || records.next().is_some() || file.config || record.config ||
                 file.path != name || record.path != name || file.component != "core" || file.size == 0 ||
                 record.component.as_deref() != Some("core") || record.sha256 != file.sha256 ||
-                record.size != Some(file.size) || (name == MARKER && file.size > 512) { return None; }
+                record.size != Some(file.size) || (name == MARKER && file.size > MAX_MARKER_BYTES) { return None; }
             let path = game.join(name);
             crate::engine_mods::refuse_symlink_path(game, &path).ok()?;
             let metadata = std::fs::metadata(&path).ok()?;
             if !metadata.is_file() || metadata.len() != file.size { return None; }
             if name == MARKER {
-                #[derive(serde::Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Pin { binding: String }
                 let bytes = std::fs::read(&path).ok()?;
-                if crate::hash::sha256_hex(&bytes) != file.sha256 ||
-                    serde_json::from_slice::<Pin>(&bytes).ok()?.binding != LOCAL_PIN { return None; }
+                if crate::hash::sha256_hex(&bytes) != file.sha256 || !valid_marker(&bytes) { return None; }
             } else if crate::hash::sha256_file(&path).ok()?.0 != file.sha256 { return None; }
         }
         Some(Self { api: api.into(), format: 1, binding: 1 })
@@ -236,13 +257,28 @@ mod tests {
             manifest.api = Some(api.to_owned());
             assert!(Target::matching_files(game, &receipt, &manifest).is_none(), "{api}");
         }
-        // A stable 1.x bundle keeps binding 1 with the same pin. Every file, the receipt and the
-        // marker are still checked. The bundle's API never stands in for that evidence.
-        for api in ["0.2.69", "1.0.0", "1.4.2"] {
+        manifest.api = Some("0.2.69".into());
+        assert_eq!(Target::matching_files(game, &receipt, &manifest).unwrap().api, "0.2.69");
+        // Kiln 1.x ships both services in core. The marker and pins alone cannot attest
+        // to the files that will actually implement the legacy service references.
+        manifest.kiln = "1.4.2".into();
+        manifest.version = "1.4.2+fixture".into();
+        receipt.runtime.version.clone_from(&manifest.version);
+        for name in ["kiln/host/Kiln.Blocks.dll", "kiln/host/Kiln.Hooks.dll"] {
+            let bytes = name.as_bytes();
+            fs::write(game.join(name), bytes).unwrap();
+            let row = json!({"path":name,"component":"core","size":bytes.len(),"sha256":hash::sha256_hex(bytes)});
+            manifest.files.push(serde_json::from_value(row.clone()).unwrap());
+            receipt.files.push(serde_json::from_value(row).unwrap());
+        }
+        for api in ["1.0.0", "1.4.2"] {
             manifest.api = Some(api.to_owned());
             assert_eq!(Target::matching_files(game, &receipt, &manifest).unwrap().api, api);
         }
         manifest.api = Some("1.0.0".to_owned());
+        manifest.kiln = "1.4.3".into();
+        assert!(Target::matching_files(game, &receipt, &manifest).is_none());
+        manifest.kiln = "1.4.2".into();
         for file in &manifest.files {
             let path = game.join(&file.path);
             let mut bytes = fs::read(&path).unwrap();
@@ -252,9 +288,12 @@ mod tests {
             bytes[0] ^= 1;
             fs::write(&path, bytes).unwrap();
         }
+        let hooks = receipt.files.pop().unwrap();
+        assert!(Target::matching_files(game, &receipt, &manifest).is_none());
+        receipt.files.push(hooks);
         receipt.runtime.version = "1.0.0".into();
         assert!(Target::matching_files(game, &receipt, &manifest).is_none());
-        receipt.runtime.version = "0.2.0".into();
+        receipt.runtime.version.clone_from(&manifest.version);
         // Another binding in the marker is refused on 1.x as on 0.x.
         let other = br#"{"binding":"csharp/1/1/1.0.0"}"#;
         fs::write(game.join(MARKER), other).unwrap();
@@ -275,7 +314,7 @@ mod tests {
         let harvester_raw = include_str!("../../../../schema/fixtures/libraries/game-functions/harvester.json");
         let market_raw = include_str!("../../../../mods/samples/Community/Local/Market/kiln.mod.json");
 
-        let setup = |api: &str| {
+        let setup = |api: &str, kiln: &str, market_raw: &str, orchard_raw: &str| {
             let temp = TempDir::new(&std::env::temp_dir(), "kiln-gf-installed").unwrap();
             let root = temp.path();
             let stage = root.join("stage");
@@ -291,14 +330,15 @@ mod tests {
                 steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
             };
             fs::write(stage.join(bundle::MANIFEST), json!({
-                "format":1, "kiln":crate::VERSION, "abi":1, "api":api, "dotnet":"10.0.14",
+                "format":1, "kiln":kiln, "abi":1, "api":api, "dotnet":"10.0.14",
                 "components":{"core":{"sides":["server","client"],"default":true}},
                 "config":["kiln/kiln.json"]
             }).to_string()).unwrap();
             let proxy = crate::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"],
                 b"KilnProxy/2 0.2.0-dev+libraries\0");
             fs::write(stage.join("core/dinput8.dll"), proxy).unwrap();
-            for name in ["kiln/kiln-core.dll", "kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll"] {
+            for name in ["kiln/kiln-core.dll", "kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll",
+                         "kiln/host/Kiln.Blocks.dll", "kiln/host/Kiln.Hooks.dll"] {
                 fs::write(stage.join("core").join(name), name).unwrap();
             }
             fs::write(stage.join("core").join(MARKER), include_bytes!("../../../../managed/Kiln.Host/Kiln.Libraries.json")).unwrap();
@@ -334,7 +374,7 @@ mod tests {
         };
 
         // 0.2.64 installed runtime admits both 0.2.63 (market) and 0.2.64 gameFunction (orchard, harvester) with clean Doctor.
-        let (_t64, dirs64, game64, server64, profile64) = setup("0.2.64");
+        let (_t64, dirs64, game64, server64, profile64) = setup("0.2.64", crate::VERSION, market_raw, orchard_raw);
         assert_eq!(Target::installed(&dirs64, &game64, RunSide::Server).unwrap().api, "0.2.64");
         let settings = game64.join("kiln/kiln.json");
         fs::write(&settings, r#"{"mods":{"community_libraries":false}}"#).unwrap();
@@ -356,7 +396,7 @@ mod tests {
 
         // 0.2.63 installed runtime still admits 0.2.63 (market), refuses 0.2.64 gameFunction in preview,
         // and Doctor reports community-libraries reason="api" naming only the 0.2.64 mods.
-        let (_t63, dirs63, game63, server63, profile63) = setup("0.2.63");
+        let (_t63, dirs63, game63, server63, profile63) = setup("0.2.63", crate::VERSION, market_raw, orchard_raw);
         assert_eq!(Target::installed(&dirs63, &game63, RunSide::Server).unwrap().api, "0.2.63");
         let preview63 = crate::profile::resolve_preview_in(&dirs63, &profile63, RunSide::Server, Some(&game63)).unwrap().kiln;
         assert_eq!(preview63.order, ["market"]);
@@ -367,6 +407,16 @@ mod tests {
         }).findings.into_iter().find(|f| f.id == "community-libraries").expect("0.2.63 runtime must warn on 0.2.64 mods");
         assert_eq!(finding63.args["reason"], "api");
         assert_eq!(finding63.args["mods"], "harvester, orchard");
+
+        // A verified library preview must check the core dependency against the product
+        // that supplies this API, even when the launcher has a different version.
+        let market = market_raw.replacen('{', r#"{"dependencies":{"kiln":"=1.4.2"},"#, 1);
+        let orchard = orchard_raw.replacen('{', r#"{"dependencies":{"kiln":"^0.2"},"#, 1);
+        let (_t, dirs, game, _server, profile) = setup("1.0.0", "1.4.2", &market, &orchard);
+        let preview = crate::profile::resolve_preview_in(&dirs, &profile, RunSide::Server, Some(&game)).unwrap().kiln;
+        assert_eq!(preview.order, ["market"], "{:?}", preview.rejected);
+        assert!(preview.rejected.iter().any(|r| r.id == "orchard" && r.reason.contains("needs Kiln ^0.2; this is Kiln 1.4.2")));
+        assert!(preview.rejected.iter().any(|r| r.id == "harvester"));
     }
 
     #[cfg(feature = "zip")]

@@ -1272,8 +1272,9 @@ pub fn resolve_preview(dirs: &DataDirs, profile: &Profile, side: RunSide) -> Res
 /// the player's own world ([`hosted_server_mods`]), and EMF's dependencies over the game's emf/mods folder too.
 /// Resolver-planned native mods use this game's receipt's runtime version for `native.json`'s `kiln` requirement.
 /// Missing/unreadable/invalid receipts (including an invalid runtime version) keep the launcher-scoped native preview,
-/// with a warning; a readable receipt is a snapshot, not a check of the installed DLLs or its age. Managed mods retain
-/// their launcher-scoped environment/API; game-folder placements retain their separate planning rules.
+/// with a warning; a readable receipt is a snapshot, not a check of the installed DLLs or its age. A managed preview
+/// with verified community libraries uses the installed API and, for 1.x, the product supplying it. Other managed
+/// previews remain launcher-scoped. Game-folder placements retain their separate planning rules.
 pub fn resolve_preview_in(dirs: &DataDirs, profile: &Profile, side: RunSide, game: Option<&Path>) -> Result<ResolvePreview> {
     preview_with(dirs, profile, side, game.is_none_or(hosted_server_mods), game)
 }
@@ -1325,14 +1326,17 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
     let has_libraries = candidates.iter().any(|c| c.manifest.as_ref().is_some_and(|m| m.libraries.is_some()));
     let mut managed_env = environment(side);
     let library_target = if has_libraries {
-        let target = game.and_then(|root| crate::community_libraries::Target::installed(dirs, root, side));
-        if let Some(verified) = &target {
+        if let Some((verified, kiln)) = game.and_then(|root| crate::community_libraries::Target::verified_runtime(dirs, root, side).ok()) {
+            if verified.api.starts_with("1.") || managed_env.api.starts_with("1.") {
+                managed_env.kiln = kiln;
+            }
             managed_env.api.clone_from(&verified.api);
             warnings.push("Community libraries have a matching installation. This is a static preview. Check the running host for live status.".into());
+            Some(verified)
         } else {
             warnings.push("Community library runtime unverified. Use matching host and API files. Check Doctor for missing providers or disabled library support.".into());
+            None
         }
-        target
     } else { None };
     let mut kiln = crate::resolver::resolve_process(&candidates, &managed_env, library_target.as_ref(), hosted)?;
     let mut starts_with_world = Vec::new();

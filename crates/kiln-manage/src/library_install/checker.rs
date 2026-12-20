@@ -323,7 +323,18 @@ fn verify_manifest(dir: &Path, expected: &Expected<'_>) -> Result<usize> {
             )));
         }
         let path = dir.join(name);
-        let (got_sha, _) = hash::sha256_file(&path)?;
+        let got_sha = if name == "Kiln.Libraries.json" {
+            use crate::community_libraries::installed::{MAX_MARKER_BYTES, valid_marker};
+            let bytes = read_regular_bounded(&path, MAX_MARKER_BYTES, name)?;
+            if !valid_marker(&bytes) {
+                return Err(conflict(format!(
+                    "Kiln.LibraryCheck file {name} must declare binding {LOCAL_PIN}. Restore the matching {archive} beside kiln."
+                )));
+            }
+            hash::sha256_hex(&bytes)
+        } else {
+            hash::sha256_file(&path)?.0
+        };
         if &got_sha != want_sha {
             return Err(conflict(format!(
                 "Kiln.LibraryCheck file {} does not match its manifest SHA-256. Restore the matching {archive} beside kiln.",
@@ -581,6 +592,7 @@ mod tests {
         for name in REQUIRED_PAYLOAD.iter().chain(extra_payload.iter()).copied() {
             fs::write(dir.join(name), format!("fixture {name}")).unwrap();
         }
+        fs::write(dir.join("Kiln.Libraries.json"), json!({"binding":pin}).to_string()).unwrap();
         if with_manifest {
             let mut files = BTreeMap::new();
             for name in REQUIRED_PAYLOAD
@@ -603,6 +615,25 @@ mod tests {
             fs::write(dir.join(MANIFEST_NAME), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
         } else if dir.join(MANIFEST_NAME).exists() {
             fs::remove_file(dir.join(MANIFEST_NAME)).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_hashed_marker_for_another_binding_does_not_qualify_a_1x_checker() {
+        let scratch = TempDir::new(&std::env::temp_dir(), "cli-checker-marker").unwrap();
+        let root = scratch.path();
+        let dir = root.join(DIR_NAME);
+        let exp = expected_with_api("1.0.1", "1.0.0", true);
+        write_fake_checker(&dir, exp.kiln, exp.api, LOCAL_PIN, true, true);
+        let marker = "Kiln.Libraries.json";
+        for bytes in [r#"{"binding":"csharp/1/1/1.0.0"}"#, r#"{"binding":"unknown","binding":"csharp/1/1/0.2.63"}"#,
+                      r#"["csharp/1/1/0.2.63"]"#] {
+            fs::write(dir.join(marker), bytes).unwrap();
+            let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(dir.join(MANIFEST_NAME)).unwrap()).unwrap();
+            manifest["files"][marker] = json!(hash::sha256_hex(bytes.as_bytes()));
+            fs::write(dir.join(MANIFEST_NAME), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+            let err = verify_in(root, &exp, true).unwrap_err();
+            assert!(err.message.contains(marker), "{}", err.message);
         }
     }
 

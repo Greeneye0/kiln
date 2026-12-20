@@ -429,6 +429,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
         for name in required {
             std::fs::write(dir.join(name), format!("fixture {name}")).unwrap();
         }
+        std::fs::write(dir.join("Kiln.Libraries.json"), include_bytes!("../../../managed/Kiln.Host/Kiln.Libraries.json")).unwrap();
         if with_manifest {
             let mut files = BTreeMap::new();
             for name in required.iter().copied().chain(std::iter::once("Kiln.LibraryCheck")) {
