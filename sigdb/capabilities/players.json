@@ -1503,7 +1503,7 @@
       },
       "writes": [
         {
-          "what": "one revive (Players.Revive, the blocks' revives effect): Kiln's Impact program revive_player spawned at the downed player through Abilities.RunProgram; the game's natives isInState(Dead), fetchAttribute, mul and setAttribute (Health = HealthMax x the share; the reviver's FogResistance, BodyHeat and Oxygen copied) and SendRevivedPlayerEvent, as the game's revive program bde68244 runs them after its hold",
+          "what": "one revive (Players.Revive, the blocks' revives effect): Kiln's Impact program revive_player spawned at the downed player through Abilities.RunProgram; the game's natives isInState(Dead), fetchAttribute, mul and setAttribute (Health = HealthMax x the share; a standing player reviver's FogResistance, BodyHeat and Oxygen copied) and SendRevivedPlayerEvent, as the game's revive program bde68244 runs them after its hold",
           "literals": [
             "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:31 61f22138-a061-4b3f-a15e-35953e731112",
             "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:32 99d04119-2cee-41c0-b886-c1d69c48963d",
@@ -1512,7 +1512,7 @@
             "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:35 ca75e932-51df-4789-99e7-f1d31bc5ceaf",
             "managed/services/Kiln.Abilities/Revive/programs/revive_player.kimp:30 actor.StateFlag Dead"
           ],
-          "at": "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs:118-135"
+          "at": "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs:140-159"
         }
       ],
       "api": [
@@ -1520,8 +1520,8 @@
         "Players.ReviveCapability"
       ],
       "evidence": [
-        "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs:282-292",
-        "managed/services/Kiln.Players/PlayerRevive.cs:103"
+        "managed/services/Kiln.Abilities/Revive/PlayerRevives.cs:308-320",
+        "managed/services/Kiln.Players/PlayerRevive.cs:105"
       ],
       "confidence": "checked",
       "note": "the attribute GUIDs and the Dead flag are the game's revive program's own (docs/re/combat.md \"Revive\"); a native the build lacks makes kiln.abilities refuse the program at registration and Players.Revive answers why"
