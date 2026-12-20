@@ -130,6 +130,58 @@ test("Play after a switch back whose download fails: the game starts with the Ki
   await expect(errors(page).filter({ hasText: STARTS_WITH_BETA })).toContainText("No connection to frostdev.io or GitHub.");
 });
 
+/** An install that was canceled (or failed) and could not put every file back: what the backend says then. */
+const HALF = {
+  code: "io", message: "Put kiln/kiln-core.dll back by hand from /home/player/.local/share/kiln/backups/install/x.",
+  detail: { halfInstalled: true },
+};
+
+test("Play after a switch back that stopped halfway: the game does not start with half a Kiln, and Runtime keeps saying so", async ({ page }) => {
+  await open(page, "runtime=download");
+  await switchedBack(page, { ...DOWNLOAD, fail: HALF });
+  await page.getByRole("button", { name: /^Play / }).first().click();
+  await mock(page, "openGate", "download");
+  const said = errors(page).filter({ hasText: "The game did not start: Kiln is only partly installed. Repair Kiln, then press Play again" });
+  await expect(said).toContainText(HALF.message);
+  await expect(page.locator(".k-toast", { hasText: STARTS_WITH_BETA })).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#/runtime"; });
+  await expect(page.getByTestId("runtime-half").first()).toHaveText("Kiln is only partly installed in this game. Install or repair it again before you play.");
+  expect(await launches(page)).toBe(0);
+
+  // the next try, canceled: the game still has what the first one left
+  await page.evaluate(() => { location.hash = "#/"; });
+  await mock(page, "setRuntimePending", BUNDLE);
+  await mock(page, "holdTasks", "runtime_install", { ...DOWNLOAD, gate: "again" });
+  await page.getByRole("button", { name: /^Play / }).first().click();
+  await page.getByRole("button", { name: /^Tasks: Install Kiln 0\.2\.0-dev/ }).click();
+  await page.getByRole("button", { name: "Cancel Install Kiln 0.2.0-dev" }).click();
+  await expect(page.getByRole("button", { name: /^Cancel Install Kiln/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Play / }).first()).toBeEnabled();
+  expect(await launches(page)).toBe(0);
+  // and one that goes through starts it
+  await mock(page, "holdTasks", "runtime_install", null);
+  await page.getByRole("button", { name: /^Play / }).first().click();
+  await expect.poll(() => launches(page)).toBe(1);
+});
+
+test("the download's errors are in the player's language", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "languages", { get: () => ["de-DE"] }));
+  await open(page, "runtime=download");
+  await switchedBack(page, { ...DOWNLOAD, fail: {
+    code: "network", message: "Kiln 0.2.0-dev could not be downloaded: the download servers can't be reached.",
+    detail: { runtimeFile: { why: "full", kiln: "0.2.0-dev", free: 52_428_800, need: 209_715_200 } },
+  } });
+  const door = page.locator(".k-door");
+  await expect(door).toHaveAccessibleName(/Spielen/);
+  await door.click();
+  await mock(page, "openGate", "download");
+  const said = errors(page).filter({ hasText: "Für den Download von Kiln 0.2.0-dev ist nicht genug Platz" });
+  await expect(said).toContainText("50 MB frei");
+  await expect(said).toContainText("gebraucht werden 200 MB");
+  await expect(said).not.toContainText("can't be reached");
+  await expect.poll(() => launches(page)).toBe(1); // with the Kiln the game has
+});
+
 test.describe("Deck", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
   test("Play after a switch back shows the download, and the Kiln screen's Cancel starts the game with the Kiln it has", async ({ page }) => {
@@ -142,6 +194,25 @@ test.describe("Deck", () => {
     await page.evaluate(() => { location.hash = "#/deck/kiln"; });
     await page.locator('[data-deck-id="cancel-download"]').click();
     await expect.poll(() => launches(page)).toBe(1);
+  });
+
+  test("Play that first adds a part of Kiln a mod needs shows its download, and the Kiln screen's Cancel ends the start without an error", async ({ page }) => {
+    await page.goto("/?runtime=download&deck=steamdeck#/deck");
+    await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
+    await mock(page, "setNeededParts", ["admin"]);
+    const installed = await page.evaluate(async () => {
+      const api = await import("/src/api/commands.ts");
+      return (await api.runtimeStatus("client-steam")).receipt!.runtime.version;
+    });
+    await mock(page, "setRuntimePending", installed);
+    await mock(page, "holdTasks", "runtime_install", DOWNLOAD);
+    await page.locator('[data-deck-id="mouth"]').click();
+    await expect(page.getByTestId("deck-kiln-state")).toContainText("78 MB of 78 MB");
+    await page.evaluate(() => { location.hash = "#/deck/kiln"; });
+    await page.locator('[data-deck-id="cancel-download"]').click();
+    await expect(page.locator('[data-deck-id="cancel-download"]')).toHaveCount(0);
+    await expect(errors(page)).toHaveCount(0);
+    expect(await launches(page)).toBe(0);
   });
 
   test("the install says its size and progress, and the Kiln screen cancels the download", async ({ page }) => {

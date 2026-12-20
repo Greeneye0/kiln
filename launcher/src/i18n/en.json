@@ -5253,7 +5253,18 @@
       "size": "{size} to download",
       "left": "{left} of {size} left to download",
       "again": "The file on this PC is not the right one, so it is downloaded again.",
-      "byHand": "No internet on this PC? Get {file} ({size}) on another one and add it here."
+      "byHand": "No internet on this PC? Get {file} ({size}) on another one and add it here.",
+      "error": {
+        "offline": "Kiln {kiln} could not be downloaded: the download servers can't be reached. Nothing was installed. Check this PC's internet connection, then try again. If an antivirus or a firewall blocks it, the Runtime page has the file to get by hand.",
+        "stopped": "The download of Kiln {kiln} stopped because the connection was lost. Try again: it goes on where it stopped.",
+        "unavailable": "Kiln {kiln} can't be downloaded right now. Nothing was installed. Try again later, or get {file} yourself and add it on the Runtime page.",
+        "full": "There is not enough room to download Kiln {kiln}: the disk with Kiln's data folder has {free} free, and {need} is needed. Free some space, then try again.",
+        "unwritable": "Kiln could not save its download in {folder}. Make sure the disk has room and no antivirus blocks that folder, then try again. Nothing was installed.",
+        "gone": "A file Kiln downloaded is gone from {folder}. An antivirus may have removed it: add an exclusion for that folder, then try again. Nothing was installed.",
+        "inTheWay": "{path} is in the way of the download. Move it somewhere else, then try again.",
+        "wrongFile": "{name} is not the Kiln {kiln} that goes with this launcher. The file may be damaged or cut short. Get {file} again from {url}.",
+        "changed": "The file with Kiln {kiln} changed while it was being installed. Nothing was installed. Try again."
+      }
     },
     "uninstallAsk": "Uninstall Kiln?",
     "uninstallFiles": "Kiln's unchanged files leave the game folder and the files it replaced come back, such as the original dinput8.dll, unless another loader's file has taken its name since: that one stays, and the result says where the original is. Unchanged mod copies it placed outside kiln/ go too; changed ones stay and are listed. kiln/ (configs, data, logs) stays.",
@@ -6645,6 +6656,7 @@
       "switchBackDetail": "This game had Kiln {from} from the beta; the release's goes with this launcher.",
       "profileNotReady": "The game did not start. Check your profile in Settings and try again. {reason}",
       "switchBackFailed": "Kiln {to} could not be installed: the game starts with Kiln {from} from the beta",
+      "halfInstalled": "The game did not start: Kiln is only partly installed. Repair Kiln, then press Play again",
       "partsAdding": "Adding Kiln's {parts} part before the game starts",
       "partsAdded": "Kiln's {parts} part added",
       "partsAddedDetail": "A mod you switched on needs it.",
@@ -7132,6 +7144,7 @@
         "other": "{files} are gone from the launcher's folder. An antivirus may have quarantined them. Restore them from the quarantine and add an exclusion, or install the launcher again."
       }
     },
+    "runtimeHalf": "Kiln is only partly installed in this game. Install or repair it again before you play.",
     "runtimeBlocked": {
       "file": "Windows did not let Kiln write {file}.",
       "why": "An antivirus or another program may be blocking it.",

@@ -2049,11 +2049,11 @@ is one sentence for the user; `detail` is anything that helps (paths, OS error t
 | `permission` | the OS refused access. (dev.29.18) An install, update, Repair or rollback that Windows refused a DLL or exe of (access denied, os error 5; a sharing violation, os error 32, and Windows Security's virus errors 225 and 226 come as `io`) has `detail.blocked: {path, osError}` (game-relative path): an antivirus or another program may be blocking it (`blocked`) |
 | `unsupported` | not possible here (platform, setup, untranslatable path) |
 | `network` | download / TCP / SSH failure |
-| `hash_mismatch` | a sha256 or kdh1 did not match |
+| `hash_mismatch` | a sha256 or kdh1 did not match. The errors about a runtime file (this code, `network`, `refused`, `io`, `permission`, `not_found`) have `detail.runtimeFile: {why, …}`, which the window says in the player's language ([bundle.md](bundle.md#the-runtime-a-direct-launcher-downloads)) |
 | `consent_required` | remote code without the user's yes |
 | `refused` | refused on purpose (ShroudForge proxy, http URL, a symlink in a mod folder) |
 | `timeout` | waited too long |
-| `canceled` | the user canceled the task |
+| `canceled` | the user canceled the task, and nothing of it is left. An install that could not put everything back has another code and `detail.halfInstalled: true` |
 | `busy` | too many tasks/requests in flight |
 | `auth_failed` | KAP/1 handshake refused |
 | `admin_unavailable` | no admin transport reaches the server |

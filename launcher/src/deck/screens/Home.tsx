@@ -405,7 +405,7 @@ export default function Home() {
                   {kilnVer && <code className="deck-mono" title={kilnLabel(kilnVer)}>{kilnVer.split("+")[0]}</code>}
                 </span>
                 <span className={`deck-d6-stat-val ${runtimeTone}`} data-testid="deck-kiln-state">
-                  {rt?.installed && !rt.upgradeAvailable && !rt.switchBack && change?.state !== "failed" ? t("newLook.runtimeReady") : kilnWord.text}
+                  {rt?.installed && !rt.upgradeAvailable && !rt.switchBack && change?.state !== "failed" && change?.state !== "running" ? t("newLook.runtimeReady") : kilnWord.text}
                 </span>
               </button>
 

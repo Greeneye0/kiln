@@ -134,7 +134,9 @@ is deprecated and kept only for `KILN_EMF_LUA_ARCHIVE` test comparisons against 
    `<data>/backups/install/<installId>/`. A Kiln folder deployed by deploy-server.sh or client.sh is thus adopted
    file by file, and uninstall gives it back unchanged.
 8. Files move into place (rename from staging; the previous file waits in `staging/previous/`), `dinput8.dll` last.
-   Any failure undoes every step in reverse (files, moved proxies, chain lines); the backups stay.
+   Any failure undoes every step in reverse (files, moved proxies, chain lines); the backups stay. When the undo itself
+   cannot put everything back, the error says what is left and where, is never `canceled`, and has `detail.halfInstalled: true`:
+   the game has neither the Kiln it had nor the new one whole.
 9. Upgrade: an `adopted` file the new bundle changes is backed up first and its record becomes `replaced`. Files of the
    previous receipt that the new bundle no longer has are deleted only when unchanged (empty folders below `kiln/` go
    too); an adopted one stays, a replaced one gets its original back; changed ones stay and are reported.
@@ -325,17 +327,25 @@ repair) is the same as with a zip added by hand. `tools/release/lib/runtimepack.
    from there at its next try. On Windows a rename waits up to five seconds for an antivirus that reads the new file.
 5. Right before each install the paired runtime is read and checked again, every byte. A file that only has its name is not
    it: it is downloaded again. An earlier download of Kiln's own is replaced; any other file goes to `<data>/runtime/replaced/`.
-   When several zips there say they are one version, the one with that version's own file name is used (`bundle::named`):
-   it is the one that was checked.
-6. What stopped it is said with what to do: no connection (the Runtime page has the file to get by hand), a connection that
-   broke (what arrived is kept), a server that sent something else, a folder that cannot be written (room, permission,
-   antivirus), a file that is gone again (an antivirus). The system's own words are in the error's `detail.system`.
+   The paired runtime is always the file at its own path, never another zip there that says it is the same version.
+6. The check gives the install the manifest it found (`InstallOptions.checked`, never over the API). The install opens the
+   file again, and when it holds another manifest by then, it stops before anything is changed (`hash_mismatch`); every file
+   it takes out is checked against that manifest as always. The same for a local server's install and a rented server's plan.
+7. Cancel ends it at once, also while the connection gives nothing (`Cancelable`: each request runs on a thread of its own).
+   What arrived is kept.
+8. What stopped it is said with what to do, and as a reason the window says in the player's language: `detail.runtimeFile`
+   `{why, …}` with `why` one of `offline` (the Runtime page has the file to get by hand), `stopped` (the connection broke;
+   what arrived is kept), `unavailable` (a server sent something else), `full`, `unwritable` (room, permission, antivirus),
+   `gone` (an antivirus took it), `inTheWay` (a file or link where a folder belongs), `wrongFile` (a zip added by hand that is
+   not it) and `changed` (6.). The system's own words are in `detail.system`.
 
 **When** (`launcher/src-tauri/src/pair.rs`): when the player installs, updates, rolls back or repairs with it, and once after a
 start when a game or server that has Kiln is offered it (after a launcher update, or after going back from a test build). The
 second one also runs while the game runs. The runtime goes into a game only while the game is closed. Play waits for it in one
 case, after going back from a test build ([releasing.md](releasing.md)): there **Cancel**, in the tasks or on the Deck's Kiln
-screen, starts the game with the Kiln it has.
+screen, starts the game with the Kiln it has. It never starts a game whose install stopped halfway and could not put every
+file back (`detail.halfInstalled`): the start ends, and Runtime says that Kiln must be installed or repaired first. When Play
+adds a part of Kiln a mod needs and the game's runtime has to be downloaded again for it, Cancel ends the start.
 
 **By hand, offline:** the launcher's Runtime page names the zip. A zip that says it is the paired version must be that very file
 (`hash_mismatch` otherwise); every other version imports as before.
@@ -344,7 +354,8 @@ screen, starts the game with the Kiln it has.
 `<data>/runtime/fetched.json` when Kiln downloaded them are looked at, and only while size, time and SHA-256 are still the ones
 noted. Kept: the paired runtime, the newest two of each side, every version a known game, local server or rented server's copy
 has (by its receipt, or the launcher's copy of it when the game's folder is not there), and what an install uses right now. When
-one of those cannot be read, nothing is removed. Versions are compared without regard to case, as Windows compares file
+one of those cannot be read, nothing is removed: also when it is only the record of a server (`servers/*/server.json`, a
+kilnctl `<name>.toml`; `runtime_fetch::unread_server`), because nobody knows then which runtime that server has. Versions are compared without regard to case, as Windows compares file
 names. Notes a newer launcher wrote in another format are left as they are, and nothing is removed by them. **A zip the player imported is never removed**, whatever its name or version, also
 when Kiln had downloaded the same file before: the import takes the note away. Bundles an earlier launcher brought have no note
 and stay too.

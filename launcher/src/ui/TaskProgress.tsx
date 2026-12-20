@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { onKilnEvent, taskCancel, taskList, type CookRun, type KilnError, type Task, type TaskId } from "../api/commands";
 import { t, useT } from "../i18n";
 import { IconButton } from "./Button";
+import { inWords } from "./format";
 import { useExitGhost } from "./motion";
 import { toast } from "./Toast";
 
@@ -41,8 +42,11 @@ function endedText(task: Task): string {
 export const useTasks = create<TaskStore>((set, get) => ({
   tasks: {},
   order: [],
-  upsert: (task) => {
+  upsert: (news) => {
     const s = get();
+    // every page shows a task's error from here, so it is put into the player's language once
+    const error = news.error && inWords(news.error);
+    const task = error ? { ...news, error, message: news.message === news.error?.message ? error.message : news.message } : news;
     // a task never runs again once it ended: task_list's answer at start can arrive after the event of its end, and
     // must not bring it back to running (Play waits for running activations, shell/applying.ts)
     const was = s.tasks[task.id];

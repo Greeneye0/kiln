@@ -180,6 +180,9 @@ const ACTIVATE_MS = 1500;
 /** The next runtime install fails with this message as an `io` error, or with this whole error (a `permission` error with
  *  `detail.blocked`: a DLL Windows refused, inbox 92) (tests: `__kilnMock.failNextInstall`). */
 let failNextInstall: string | KilnError | null = null;
+/** The parts of Kiln a switched-on mod needs and the game lacks (ResolvePreview.runtimeParts; tests:
+ *  `__kilnMock.setNeededParts`). */
+let neededParts: string[] = [];
 /** Steam does not load Kiln's proxy (tests: `__kilnMock.setNoProxy`): starts keep play-once.ini, write no boot.json, the
  *  launch option is not set, and the process "started" 31 s before the launch so the launcher's grace has passed. */
 let noProxy = false;
@@ -834,12 +837,12 @@ let taskSeq = 0;
 function emitTask(t: Task) { tasks.set(t.id, t); mockEmit("kiln://task", clone(t)); }
 
 /** Tasks of a kind held before their last step until a test opens the gate (`__kilnMock.holdTasks(kind, gate)`): a slow
- *  activation of that kind. `fail`: the task then fails with this message instead of finishing. */
+ *  activation of that kind. `fail`: the task then fails with this message, or this whole error, instead of finishing. */
 const taskHolds = new Map<string, TaskHold>();
 
 type TaskStep = string | { stage: string; message: string };
 /** Waits for `gate` before the task's end, or before it leaves `stage`; then goes on, or fails with `fail`. */
-type TaskHold = { gate: string; fail?: string; stage?: string };
+type TaskHold = { gate: string; fail?: string | KilnError; stage?: string };
 
 /** A fake long task: `steps` progress messages and optional stage IDs, then `finish()` gives the result. `failed`:
  *  called when it fails instead (a held task's `fail`, or `finish` throwing). */
@@ -863,7 +866,8 @@ function startTask(kind: string, title: string, steps: readonly TaskStep[], fini
     let result: unknown = null;
     let error: KilnError | undefined;
     try {
-      if (hold?.fail) reject("io", hold.fail);
+      if (typeof hold?.fail === "string") reject("io", hold.fail);
+      if (hold?.fail) reject(hold.fail.code, hold.fail.message, hold.fail.detail);
       result = finish();
     } catch (e) { state = "failed"; error = e as KilnError; failed?.(); }
     emitTask({ ...t, state, progress: 1, message: error ? error.message : "Done", finished: now(), result, error });
@@ -2761,7 +2765,10 @@ const handlers: Record<string, Handler> = {
     }
     return null;
   },
-  profile_resolve: (a) => resolve(profiles.get(S(a.profileId)) ?? reject("not_found", "No such profile."), (a.side as "client" | "server") ?? "client", a.gameId ? S(a.gameId) : null),
+  profile_resolve: (a) => {
+    const pre = resolve(profiles.get(S(a.profileId)) ?? reject("not_found", "No such profile."), (a.side as "client" | "server") ?? "client", a.gameId ? S(a.gameId) : null);
+    return neededParts.length ? { ...pre, runtimeParts: [...neededParts] } : pre;
+  },
   // the real activation answers after it has resolved and written the profile (seconds with big mods): the UI must
   // not wait for the answer to show the new name
   profile_activate: async (a) => {
@@ -4910,6 +4917,7 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   },
   setGameFileUsers: (users: Record<string, string[]>) => { gameFileUsers = users; },
   failNextInstall: (failure: string | KilnError) => { failNextInstall = failure; },
+  setNeededParts: (parts: string[]) => { neededParts = [...parts]; },
   /** The player changes a mod's files in its Library folder ("Open folder", mod.json edited): its newest version. */
   editInLibrary: (kind: ModKind, id: string, change: { name?: string; version?: string }) => {
     const e = library.find((l) => l.kind === kind && l.id === id);

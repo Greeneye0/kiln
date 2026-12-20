@@ -5027,7 +5027,18 @@
       "size": "{size} da scaricare",
       "left": "Ancora {left} di {size} da scaricare",
       "again": "Il file su questo PC non è quello giusto e viene scaricato di nuovo.",
-      "byHand": "Questo PC non ha internet? Scarica {file} ({size}) su un altro e aggiungilo qui."
+      "byHand": "Questo PC non ha internet? Scarica {file} ({size}) su un altro e aggiungilo qui.",
+      "error": {
+        "offline": "Non è stato possibile scaricare Kiln {kiln}: i server di download non sono raggiungibili. Non è stato installato nulla. Controlla la connessione internet di questo PC, poi riprova. Se un antivirus o un firewall lo blocca, nella pagina Runtime trovi il file da scaricare a mano.",
+        "stopped": "Il download di Kiln {kiln} si è fermato perché la connessione è caduta. Riprova: riparte da dove si era fermato.",
+        "unavailable": "Kiln {kiln} non si può scaricare in questo momento. Non è stato installato nulla. Riprova più tardi, oppure scarica tu {file} e aggiungilo nella pagina Runtime.",
+        "full": "Non c'è abbastanza spazio per scaricare Kiln {kiln}: il disco con la cartella dati di Kiln ha {free} liberi e ne servono {need}. Libera spazio, poi riprova.",
+        "unwritable": "Kiln non ha potuto salvare il download in {folder}. Controlla che il disco abbia spazio e che nessun antivirus blocchi quella cartella, poi riprova. Non è stato installato nulla.",
+        "gone": "Un file scaricato non è più in {folder}. Forse un antivirus lo ha rimosso: aggiungi un'esclusione per quella cartella, poi riprova. Non è stato installato nulla.",
+        "inTheWay": "{path} è d'intralcio al download. Spostalo altrove, poi riprova.",
+        "wrongFile": "{name} non è il Kiln {kiln} di questo launcher. Il file potrebbe essere danneggiato o incompleto. Scarica di nuovo {file} da {url}.",
+        "changed": "Il file di Kiln {kiln} è cambiato durante l'installazione. Non è stato installato nulla. Riprova."
+      }
     },
     "uninstallAsk": "Disinstallare Kiln?",
     "uninstallFiles": "I file non modificati di Kiln escono dalla cartella del gioco e tornano i file che aveva sostituito, come il dinput8.dll originale, a meno che nel frattempo un file di un altro loader non abbia preso il suo nome: quello resta, e il risultato dice dov'è l'originale. Vanno via anche le copie non modificate delle mod che ha messo fuori da kiln/; quelle modificate restano e vengono elencate. kiln/ (config, dati, log) resta.",
@@ -6408,6 +6419,7 @@
       "switchBackDetail": "Questo gioco aveva Kiln {from} dalla beta; quello della release va con questo launcher.",
       "profileNotReady": "Il gioco non è stato avviato. Controlla il profilo nelle impostazioni e riprova. {reason}",
       "switchBackFailed": "Non è stato possibile installare Kiln {to}: il gioco parte con Kiln {from} dalla beta",
+      "halfInstalled": "Il gioco non è stato avviato: Kiln è installato solo in parte. Ripara Kiln, poi riavvia il gioco",
       "directly": "Avviato direttamente."
     },
     "startProgress": {
@@ -6884,6 +6896,7 @@
         "other": "{files} non ci sono più nella cartella del launcher. Potrebbe averli messi in quarantena un antivirus. Ripristinali dalla quarantena e aggiungi un'esclusione, o installa di nuovo il launcher."
       }
     },
+    "runtimeHalf": "Kiln è installato solo in parte in questo gioco. Installalo o riparalo di nuovo prima di giocare.",
     "runtimeBlocked": {
       "file": "Windows non ha permesso a Kiln di scrivere {file}.",
       "why": "Un antivirus o un altro programma potrebbe bloccarlo.",

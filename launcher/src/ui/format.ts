@@ -1,5 +1,5 @@
 // Small formatters.
-import { toKilnError } from "../api/shared";
+import { toKilnError, type KilnError } from "../api/shared";
 import { formatLocale, t } from "../i18n";
 
 export function fmtBytes(n: number | null | undefined): string {
@@ -54,6 +54,33 @@ export function splitPath(path: string): [string, string] {
   return [trimmed.slice(0, i), trimmed.slice(i)];
 }
 
+/** What the backend says in parts about the runtime's file (kiln_manage bundle::SAID: the runtime's download, a file added
+ *  by hand, one that changed), in the player's language; null for any other error, or one a newer backend brings. */
+function runtimeFileText(detail: unknown): string | null {
+  const d = detail && typeof detail === "object" && !Array.isArray(detail) ? (detail as { runtimeFile?: Record<string, unknown> }).runtimeFile : undefined;
+  if (!d || typeof d !== "object") return null;
+  const s = (k: string) => String(d[k] ?? "");
+  const size = (k: string) => fmtBytes(typeof d[k] === "number" ? d[k] : null);
+  switch (d.why) {
+    case "offline": return t("runtime.download.error.offline", { kiln: s("kiln") });
+    case "stopped": return t("runtime.download.error.stopped", { kiln: s("kiln") });
+    case "unavailable": return t("runtime.download.error.unavailable", { kiln: s("kiln"), file: s("file") });
+    case "full": return t("runtime.download.error.full", { kiln: s("kiln"), free: size("free"), need: size("need") });
+    case "unwritable": return t("runtime.download.error.unwritable", { folder: s("folder") });
+    case "gone": return t("runtime.download.error.gone", { folder: s("folder") });
+    case "inTheWay": return t("runtime.download.error.inTheWay", { path: s("path") });
+    case "wrongFile": return t("runtime.download.error.wrongFile", { name: s("name"), kiln: s("kiln"), file: s("file"), url: s("url") });
+    case "changed": return t("runtime.download.error.changed", { kiln: s("kiln") });
+    default: return null;
+  }
+}
+
+/** `e` as the player reads it: its message, or the same in their language where the backend says what it is. */
+export function inWords(e: KilnError): KilnError {
+  const message = runtimeFileText(e.detail);
+  return message === null ? e : { ...e, message };
+}
+
 export function errorText(e: unknown): string {
-  return toKilnError(e).message;
+  return inWords(toKilnError(e)).message;
 }
