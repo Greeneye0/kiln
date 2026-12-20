@@ -1050,33 +1050,41 @@ void test_play_layout() {
 void test_stick_layout() {
     const char* why = nullptr;
     check(gi::stick_layout(0x2b8, 0x2bc, 0x2b8, 8, 1544, &why) == 0x2b8, "stick: the capture is the reflection");
-    check(gi::stick_layout(0, 4, 0x2b8, 8, 1544, &why) == 0 && std::string(why).find("missing") != std::string::npos,
-          "stick: no capture", why);
-    check(gi::stick_layout(0x2b8, 0x2c0, 0x2b8, 8, 1544, &why) == 0 && std::string(why).find("disagree") != std::string::npos,
-          "stick: y is not the float after x", why);
-    check(gi::stick_layout(0x2b8, 0x2bc, 0, 8, 1544, &why) == 0 && std::string(why).find("no keen::ecs") != std::string::npos,
-          "stick: no reflected field", why);
-    check(gi::stick_layout(0x2b8, 0x2bc, 0x2c0, 8, 1544, &why) == 0 && std::string(why).find("not this build") != std::string::npos,
-          "stick: the capture is not the reflection", why);
-    check(gi::stick_layout(0x2b8, 0x2bc, 0x2b8, 12, 1544, &why) == 0 && std::string(why).find("8 bytes") != std::string::npos,
-          "stick: not a float2", why);
-    check(gi::stick_layout(0x2b8, 0x2bc, 0x2b8, 8, 0x2bc, &why) == 0 && std::string(why).find("outside") != std::string::npos,
-          "stick: outside the record", why);
+    struct Case { const char* text; int64_t x, y; uint64_t refl; uint32_t size, record; const char* has; };
+    const Case cases[] = {
+        {"stick: no capture", 0, 4, 0x2b8, 8, 1544, "missing"},
+        {"stick: y is not the float after x", 0x2b8, 0x2c0, 0x2b8, 8, 1544, "disagree"},
+        {"stick: no reflected field", 0x2b8, 0x2bc, 0, 8, 1544, "no keen::ecs"},
+        {"stick: the capture is not the reflection", 0x2b8, 0x2bc, 0x2c0, 8, 1544, "not this build"},
+        {"stick: not a float2", 0x2b8, 0x2bc, 0x2b8, 12, 1544, "8 bytes"},
+        {"stick: outside the record", 0x2b8, 0x2bc, 0x2b8, 8, 0x2bc, "outside"},
+    };
+    for (const Case& c : cases) {
+        why = nullptr;
+        const uint32_t got = gi::stick_layout(c.x, c.y, c.refl, c.size, c.record, &why);
+        check(got == 0 && why && std::string(why).find(c.has) != std::string::npos, c.text, why ? why : "(no reason)");
+    }
     // the row's reason, as the action bar's: the sigdb part, then the first use's check
     fresh();
     gi::set_installer(&installer);
-    check(!gi::stick_usable(&why) && std::string(why).find("client.movement_input") != std::string::npos,
-          "stick: unusable without sigdb client.movement_input", why);
+    why = nullptr;
+    bool usable = gi::stick_usable(&why);
+    check(!usable && why && std::string(why).find("client.movement_input") != std::string::npos,
+          "stick: unusable without sigdb client.movement_input", why ? why : "(no reason)");
     gi::stick_unbound(nullptr);
     check(gi::stick_usable(&why), "stick: usable once sigdb has it (before the first use)");
     KilnGameInputSample s{};
     s.size = sizeof s;
     gi::last(client(), &s, nullptr);  // bound with layout(): no stick offset
-    check(!gi::stick_usable(&why) && std::string(why).find("not checked") != std::string::npos,
-          "stick: bound without the offset: unusable", why);
+    why = nullptr;
+    usable = gi::stick_usable(&why);
+    check(!usable && why && std::string(why).find("not checked") != std::string::npos,
+          "stick: bound without the offset: unusable", why ? why : "(no reason)");
     gi::stick_refused("the capture is not the reflection (a test)");
-    check(!gi::stick_usable(&why) && std::string(why) == "the capture is not the reflection (a test)",
-          "stick: the first use's reason", why);
+    why = nullptr;
+    usable = gi::stick_usable(&why);
+    check(!usable && why && std::string(why) == "the capture is not the reflection (a test)",
+          "stick: the first use's reason", why ? why : "(no reason)");
 }
 
 void test_play_refusals() {
