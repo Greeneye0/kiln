@@ -1248,19 +1248,70 @@ void edit_caps_are_per_registry() {
     registry_live_revert(74, hh, &reply);
 }
 // The cap's cost (owner: check memory and the world thread's time before raising it): every field of every table of the real
-// data's size (797 tables x 16 fields = 12,752 edits) in one WorldLoad call, submitted and committed through the real back-end.
+// data's size (797 tables x 16 fields = 12,752 edits) in one WorldLoad call, submitted and committed through the real back-end,
+// then Registry.Reauthor's sequence on the tick (review of registry-loot, dev.32; the lab measured a whole Loot Rarity Leveler
+// re-author on the server): the new pass's commit over the earlier layer, then the earlier layer taken back.
+// The times guard a real regression, not the runner's speed. Fixed wall budgets (2,000 ms for the call, 4,000 ms for the
+// re-author) failed on loaded runners with unchanged code: the runner logs of 12-11..12-20 have this sanitizer build at 1.3 to
+// 5.0 s for the call and 2.7 to 5.7 s for the re-author, the process's CPU time close to its wall time. So each check cancels
+// or outlasts load:
+// - growth with the call's size: per edit, the full call and the full re-author cost under kGrowth times what the same
+//   sequence over the first kSmall tables (a 16th of the edits) costs in this process just before it. Runner speed, load and
+//   the sanitizer cancel out: unchanged code measures 0.9 to 1.25 times. A pass quadratic in the call's edits heads for 16 times;
+//   one that adds 1.8 times the linear cost at 12,752 edits already crosses 2.5 (a quadratic loop injected into submit that
+//   made the call about 3.5 times slower measured 2.8 to 3.4 times, and failed every attempt);
+// - a several-fold slowdown of every edit: the full call within 6,000 ms and the re-author within 12,000 ms, three times the
+//   old budgets and above the slowest loaded runs logged (5.0 and 5.7 s), about four times a quiet runner's;
+// - a measurement that meets a load spike is taken again, up to kAttempts times; a real regression fails every attempt.
+struct LootCost {
+    double sub = 0, com = 0, sub2 = 0, com2 = 0, rev = 0;
+    double call() const { return sub + com; }
+    double reauthor() const { return sub2 + com2 + rev; }
+};
+constexpr size_t kCostAt = 0xA0000, kCostStride = 0x40;
+// One timed sequence over the first `tables` cost tables (16 edits each). Every step is checked as it lands, and the last revert
+// gives the world back as it was, so the sequence can run again.
+LootCost random_loot_cost(size_t tables, const std::string& ir, const std::string& ir2) {
+    using clock = std::chrono::steady_clock;
+    const auto ms = [](clock::time_point a, clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+    const size_t last = kCostAt + (tables - 1) * kCostStride, edits = tables * 16;
+    RegistryLiveReply reply; uint64_t h = 0, h2 = 0;
+    const auto start = clock::now();
+    check(registry_live_begin(71, "leveler", KILN_REGISTRY_LIVE_WORLD_LOAD, &h) == KILN_OK, "begin");
+    check(registry_live_submit(71, h, ir, &reply, nullptr) == KILN_OK && reply.accepted == edits, std::to_string(edits) + " edits taken in one call");
+    const auto submitted = clock::now();
+    registry_live_commit(71, h, &reply);
+    const auto committed = clock::now();
+    check(reply.outcome == RegistryLiveOutcome::Applied && reply.accepted == edits && at<uint8_t>(last + 0x08) == 1 && at<float>(last + 0x14) == 3.0f,
+          "every field of every table written: " + reply.reason);
+    const auto again = clock::now();
+    check(registry_live_begin(71, "leveler", KILN_REGISTRY_LIVE_WORLD_LOAD, &h2) == KILN_OK, "begin again");
+    check(registry_live_submit(71, h2, ir2, &reply, nullptr) == KILN_OK && reply.accepted == edits, "the new pass's edits taken");
+    const auto submitted2 = clock::now();
+    registry_live_commit(71, h2, &reply);
+    const auto committed2 = clock::now();
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<float>(last + 0x14) == 4.0f, "the new pass wins over the earlier layer");
+    registry_live_revert(71, h, &reply);
+    const auto reverted = clock::now();
+    check(reply.outcome == RegistryLiveOutcome::Reverted && at<float>(last + 0x14) == 4.0f, "taking the earlier layer back keeps the new one");
+    registry_live_revert(71, h2, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Reverted && at<uint8_t>(last + 0x08) == 3, "and reverts");
+    return {ms(start, submitted), ms(submitted, committed), ms(again, submitted2), ms(submitted2, committed2), ms(committed2, reverted)};
+}
 void a_full_random_loot_call_has_bounded_cost() {
     random_loot_world();
-    constexpr size_t kTables = 797, kAt = 0xA0000, kStride = 0x40;
+    constexpr size_t kTables = 797, kSmall = 50;
+    constexpr double kGrowth = 2.5, kCallMs = 6000, kReauthorMs = 12000;
+    constexpr int kAttempts = 3;
     Registry& T = g_regs[KILN_CONTENT_RANDOM_LOOT];
     RegistryLive installed = *g.in;
     const registry::BaseModel::Entry model = installed.base.registries.at("randomLoot").back();
-    std::string edits;
+    std::string edits, small;
     static const char* const fields[] = {"level.value", "levelOffset.value", "levelOffsetRange.min", "levelOffsetRange.max"};
     static const char* const rar[5] = {"common", "uncommon", "rare", "epic", "legendary"};
     for (size_t i = 0; i < kTables; ++i) {
         const std::string name = "world_cost_" + std::to_string(i), id = "game:" + name;
-        const size_t at = kAt + i * kStride;
+        const size_t at = kCostAt + i * kCostStride;
         add_entry(T, static_cast<uint32_t>(0x10000 + i), name.c_str(), at, G3);
         mem<uint8_t>(at + 0x00, 3), mem<uint8_t>(at + 0x08, 3);
         for (int r = 0; r < 5; ++r) mem<uint8_t>(at + 0x18 + 8 * r, 3);
@@ -1273,46 +1324,38 @@ void a_full_random_loot_call_has_bounded_cost() {
         for (const char* f : fields) edits += "{" + sel + R"("field":")" + f + R"(","op":3},)";
         for (const char* r : rar)
             edits += "{" + sel + R"("field":"rarity.)" + r + R"(.mode","op":"multiply"},{)" + sel + R"("field":"rarity.)" + r + R"(.weight","op":2},)";
+        if (i + 1 == kSmall) small = edits;
     }
     registry_live_install(std::move(installed)); registry_live_world_begin(); apply_registry_files({});
-    const std::string ir = doc("leveler", list_of(edits));
-    RegistryLiveReply reply; uint64_t h = 0;
-    const auto start = std::chrono::steady_clock::now();
-    check(registry_live_begin(71, "leveler", KILN_REGISTRY_LIVE_WORLD_LOAD, &h) == KILN_OK, "begin");
-    check(registry_live_submit(71, h, ir, &reply, nullptr) == KILN_OK && reply.accepted == kTables * 16, "12,752 edits taken in one call");
-    const auto submitted = std::chrono::steady_clock::now();
-    registry_live_commit(71, h, &reply);
-    const auto end = std::chrono::steady_clock::now();
-    const double sub = std::chrono::duration<double, std::milli>(submitted - start).count(), com = std::chrono::duration<double, std::milli>(end - submitted).count();
-    std::printf("randomLoot: %zu edits (%zu tables x 16 fields, %zu KiB of IR) in one call: submit %.2f ms, commit %.2f ms\n", kTables * 16, kTables, ir.size() / 1024,
-                sub, com);
-    check(reply.outcome == RegistryLiveOutcome::Applied && reply.accepted == kTables * 16 && at<uint8_t>(kAt + 0x08 + 796 * kStride) == 1 &&
-              at<float>(kAt + 0x14 + 796 * kStride) == 3.0f,
-          "every field of every table written: " + reply.reason);
-    check(sub + com < 2000, "a full randomLoot call stays within the 2,000 ms sanitizer-host budget");
-    // review of registry-loot (dev.32): Registry.Reauthor's sequence on the tick, timed: the new pass's commit over the earlier
-    // layer, then the earlier layer taken back (the lab measured a whole Loot Rarity Leveler re-author on the server)
-    std::string edits2 = edits;
-    for (size_t at = 0; (at = edits2.find(R"("op":3})", at)) != std::string::npos; at += 7) edits2.replace(at, 7, R"("op":4})");
-    uint64_t h2 = 0;
-    const auto again = std::chrono::steady_clock::now();
-    check(registry_live_begin(71, "leveler", KILN_REGISTRY_LIVE_WORLD_LOAD, &h2) == KILN_OK, "begin again");
-    check(registry_live_submit(71, h2, doc("leveler", list_of(edits2)), &reply, nullptr) == KILN_OK, "the new pass's edits taken");
-    const auto submitted2 = std::chrono::steady_clock::now();
-    registry_live_commit(71, h2, &reply);
-    const auto committed2 = std::chrono::steady_clock::now();
-    check(reply.outcome == RegistryLiveOutcome::Applied && at<float>(kAt + 0x14 + 796 * kStride) == 4.0f, "the new pass wins over the earlier layer");
-    registry_live_revert(71, h, &reply);
-    const auto reverted = std::chrono::steady_clock::now();
-    check(reply.outcome == RegistryLiveOutcome::Reverted && at<float>(kAt + 0x14 + 796 * kStride) == 4.0f, "taking the earlier layer back keeps the new one");
-    const double sub2 = std::chrono::duration<double, std::milli>(submitted2 - again).count(),
-                 com2 = std::chrono::duration<double, std::milli>(committed2 - submitted2).count(),
-                 rev = std::chrono::duration<double, std::milli>(reverted - committed2).count();
-    std::printf("randomLoot re-author of %zu edits: submit %.2f ms, commit over the earlier layer %.2f ms, the earlier layer taken back %.2f ms\n",
-                kTables * 16, sub2, com2, rev);
-    check(sub2 + com2 + rev < 4000, "a full re-author stays within twice the sanitizer-host budget");
-    registry_live_revert(71, h2, &reply);
-    check(reply.outcome == RegistryLiveOutcome::Reverted && at<uint8_t>(kAt + 0x08 + 796 * kStride) == 3, "and reverts");
+    const auto next_pass = [](std::string e) {  // the re-author's pass: the same fields, new values
+        for (size_t at = 0; (at = e.find(R"("op":3})", at)) != std::string::npos; at += 7) e.replace(at, 7, R"("op":4})");
+        return e;
+    };
+    const std::string ir = doc("leveler", list_of(edits)), ir2 = doc("leveler", list_of(next_pass(edits))),
+                      small_ir = doc("leveler", list_of(small)), small_ir2 = doc("leveler", list_of(next_pass(small)));
+    for (int attempt = 1;; ++attempt) {
+        const LootCost s = random_loot_cost(kSmall, small_ir, small_ir2), f = random_loot_cost(kTables, ir, ir2);
+        // per edit, the full sequence against the small one (the 16 edits a table cancel)
+        const double call_growth = (f.call() / kTables) / (s.call() / kSmall), reauthor_growth = (f.reauthor() / kTables) / (s.reauthor() / kSmall);
+        std::printf("randomLoot: %zu edits (%zu tables x 16 fields, %zu KiB of IR) in one call: submit %.2f ms, commit %.2f ms (attempt %d)\n", kTables * 16,
+                    kTables, ir.size() / 1024, f.sub, f.com, attempt);
+        std::printf("randomLoot re-author of %zu edits: submit %.2f ms, commit over the earlier layer %.2f ms, the earlier layer taken back %.2f ms\n",
+                    kTables * 16, f.sub2, f.com2, f.rev);
+        std::printf("randomLoot per edit against %zu edits in this process (call %.2f ms, re-author %.2f ms): call %.2fx, re-author %.2fx (limit %.1fx)\n",
+                    kSmall * 16, s.call(), s.reauthor(), call_growth, reauthor_growth, kGrowth);
+        const bool linear = call_growth < kGrowth && reauthor_growth < kGrowth, bounded = f.call() < kCallMs && f.reauthor() < kReauthorMs;
+        if (linear && bounded) break;
+        if (attempt == kAttempts) {
+            char why[256];
+            std::snprintf(why, sizeof why, "per edit, a full randomLoot call (%.2fx) and re-author (%.2fx) cost under %.1f times %zu edits' in this process",
+                          call_growth, reauthor_growth, kGrowth, kSmall * 16);
+            check(linear, why);
+            std::snprintf(why, sizeof why, "a full randomLoot call (%.0f ms) stays within %.0f ms and a full re-author (%.0f ms) within %.0f ms on a sanitizer host",
+                          f.call(), kCallMs, f.reauthor(), kReauthorMs);
+            check(bounded, why);
+        }
+        std::printf("randomLoot: attempt %d over a limit (a load spike or a regression), measuring again\n", attempt);
+    }
 }
 // review-registry-proof nit: a read-only bitmask is refused as read-only, not as "is not a bitmask"
 void loot_flags_read_only_is_refused_as_read_only() {
