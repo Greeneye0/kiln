@@ -35,6 +35,17 @@ class Placed(unittest.TestCase):
             self.assertEqual((steps[0]["op"], steps[0]["mode"], steps[0]["materials"], steps[0]["name"], steps[0]["stem"]), ("model", "new", "gltf", "models/lamp", "models_lamp"))
             self.assertEqual(steps[0]["tool"], "modelcook", "mixed recipes must dispatch these steps to modelcook")
 
+    def test_files_the_game_reads_are_read_here_too(self):
+        """Kiln.Blocks takes a byte order mark (Windows editors write one) and any case of the extension: a prop in such a file must not go uncooked."""
+        for name, mark in (("a.json", b"\xef\xbb\xbf"), ("A.JSON", b"")):
+            with self.subTest(name=name, mark=mark), tempfile.TemporaryDirectory() as t:
+                d = Path(t)
+                for folder in ("blocks", "models"):
+                    (d / folder).mkdir()
+                (d / "models/lamp.glb").write_bytes(b"glTF")
+                (d / "blocks" / name).write_bytes(mark + b'{ "props": { "lamp": { "visual": { "model": "models/lamp.glb" } } } }')
+                self.assertEqual(PL.files_from_blocks(d), ["models/lamp.glb"])
+
     def test_malformed_sections_do_not_break_model_discovery(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)

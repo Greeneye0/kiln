@@ -10,8 +10,9 @@ import subprocess
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[2] / "kfc")]
 from sndcook import blocks as SB  # noqa: E402
 
 
@@ -63,6 +64,70 @@ class Blocks(unittest.TestCase):
             _, _, doc, _ = SB.write(d)
             self.assertEqual(doc["steps"], [own])
             self.assertNotIn("blockSounds", doc)
+
+    def test_a_comma_before_a_bracket_in_quotes_stays(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"hum": {"clips": ["audio/low,] hum.wav"]}})
+            (d / "audio/low,] hum.wav").write_bytes(b"RIFF")
+            self.assertEqual(SB.write(d)[2]["steps"][0]["src"], "../audio/low,] hum.wav")
+
+    def test_files_the_game_reads_are_read_here_too(self):
+        """Kiln.Blocks takes a byte order mark (Windows editors write one) and any case of the extension. A file skipped here loses its steps."""
+        for name, mark in (("s.json", b"\xef\xbb\xbf"), ("S.JSON", b"")):
+            with self.subTest(name=name, mark=mark), tempfile.TemporaryDirectory() as t:
+                d = mod(t, {"hum": {"clips": ["audio/a.wav"]}})
+                SB.write(d)
+                text = (d / "blocks/s.json").read_bytes()
+                (d / "blocks/s.json").unlink()
+                (d / "blocks" / name).write_bytes(mark + text)
+                changed, _, doc, names = SB.write(d)
+                self.assertEqual((changed, names, [s["name"] for s in doc["steps"]]), (False, ["hum"], ["hum.1", "hum"]))
+
+    def test_a_file_in_a_windows_code_page_keeps_its_steps(self):
+        """Kiln.Blocks reads such a file, so its sounds are played: the cook must not pass it over and take their steps out of the recipe."""
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"hum": {"clips": ["audio/a.wav"]}})
+            SB.write(d)
+            (d / "blocks/s.json").write_bytes(b"// Ger\xe4usche\n" + (d / "blocks/s.json").read_bytes())
+            changed, _, doc, names = SB.write(d)
+            self.assertEqual((changed, names, len(doc["steps"])), (False, ["hum"], 2))
+
+    def test_the_authors_recipe_keeps_its_letters_on_windows(self):
+        """Path.read_text() takes the PC's own code page when nothing else is said: cp1252 on a Windows PC."""
+        real = Path.read_text
+        own = {"op": "sound", "name": "own", "src": "../audio/gl\u00f6ckchen.wav"}
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(Path, "read_text", lambda p, encoding=None, errors=None: real(p, encoding or "cp1252", errors)):
+            d = mod(t, {"hum": {"clips": ["audio/a.wav"]}}, {"format": 1, "tool": "soundcook", "steps": [own]})
+            for page in ("utf-8", "cp1252"):
+                (d / "assets/cook.json").write_bytes(json.dumps({"format": 1, "tool": "soundcook", "steps": [own]}, ensure_ascii=False).encode(page))
+                SB.write(d)
+                self.assertEqual(json.loads((d / "assets/cook.json").read_bytes())["steps"][0], own, page)
+
+    def test_a_recipe_behind_a_long_path_is_not_taken_for_a_missing_one(self):
+        """From 260 characters on Windows only finds a file by its extended path, which is how the cook writes it."""
+        own = {"op": "sound", "name": "own", "src": "../audio/a.wav"}
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"hum": {"clips": ["audio/a.wav"]}}, {"format": 1, "tool": "soundcook", "steps": [own]})
+            recipe, extended = d / "assets/cook.json", d / "assets/extended.json"
+            recipe.rename(extended)
+            with mock.patch.object(SB.CP, "fs_path", lambda p: extended if Path(p) == recipe else Path(p)):
+                SB.write(d)
+            self.assertIn(own, json.loads(extended.read_bytes())["steps"])
+
+    def test_a_recipe_that_cannot_be_written_stays_and_is_named(self):
+        """Windows does not replace a read-only file, or one another program holds open."""
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"hum": {"clips": ["audio/a.wav"]}}, {"format": 1, "tool": "soundcook", "steps": []})
+            before = (d / "assets/cook.json").read_bytes()
+            with mock.patch.object(SB.CP.os, "replace", side_effect=PermissionError(13, "Access is denied")), self.assertRaisesRegex(SB.BlocksError, "cook.json: .*Access is denied"):
+                SB.write(d)
+            self.assertEqual(((d / "assets/cook.json").read_bytes(), [f.name for f in (d / "assets").iterdir()]), (before, ["cook.json"]))
+
+    def test_the_namespace_follows_a_manifest_with_a_byte_order_mark(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"hum": {"clips": ["audio/a.wav"]}})
+            (d / "kiln.mod.json").write_bytes(b"\xef\xbb\xbf" + (d / "kiln.mod.json").read_bytes())
+            self.assertEqual(SB.write(d)[2]["guidNamespace"], SB.derived_namespace("my-mod"))
 
     def test_errors(self):
         with tempfile.TemporaryDirectory() as t:

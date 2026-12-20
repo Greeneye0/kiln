@@ -19,6 +19,8 @@ import re
 import uuid
 from pathlib import Path
 
+from kfc import modjson as J
+
 from . import cookpaths as CP
 
 BLOCK_NS = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")  # Kiln.Blocks' BlockIds
@@ -30,16 +32,9 @@ class BlocksError(Exception):
     pass
 
 
-def _relaxed(text):
-    """JSON with // comments and trailing commas, as the block loader reads it."""
-    text = re.sub(r"(?m)^\s*//.*$", "", text)
-    text = re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", text, flags=re.S)
-    return re.sub(r",(\s*[}\]])", r"\1", text)
-
-
 def mod_id(mod_dir):
     try:
-        return json.loads(_relaxed((Path(mod_dir) / "kiln.mod.json").read_text()))["id"]
+        return J.read(Path(mod_dir) / "kiln.mod.json")["id"]
     except (OSError, ValueError, KeyError):
         return Path(mod_dir).name
 
@@ -52,9 +47,9 @@ def derived_namespace(mod):
 def read_blocks(mod_dir):
     """{block name: block} of every blocks/*.json "sounds" section, in file order."""
     out = {}
-    for f in sorted((Path(mod_dir) / "blocks").glob("*.json")):
+    for f in J.files(Path(mod_dir) / "blocks"):
         try:
-            doc = json.loads(_relaxed(f.read_text()))
+            doc = J.read(f)
         except ValueError:
             continue  # the block loader and kiln lint say what is wrong with it
         if not isinstance(doc, dict) or not isinstance(doc.get("sounds"), dict):
@@ -120,9 +115,14 @@ def write(mod_dir, check=False, mod=None):
     mod_dir = Path(mod_dir)
     blocks = read_blocks(mod_dir)
     path = mod_dir / "assets" / "cook.json"
-    if path.exists():
+    on_disk = CP.fs_path(path)  # the path CP.write takes: a recipe it can replace must not look missing here
+    if on_disk.exists():
         try:
-            doc = json.loads(path.read_text())
+            raw = on_disk.read_bytes()
+            try:
+                doc = json.loads(raw.decode("utf-8"))
+            except UnicodeDecodeError:
+                doc = json.loads(on_disk.read_text())  # saved in this PC's own code page: the recipe's readers take it so
         except (OSError, ValueError) as e:
             raise BlocksError(f"{path}: {e}") from e
     elif not blocks:
@@ -169,7 +169,7 @@ def write(mod_dir, check=False, mod=None):
         out["blockSounds"] = names
     else:
         out.pop("blockSounds", None)
-    changed = json.dumps(out, sort_keys=True) != json.dumps(doc, sort_keys=True) or not path.exists()
+    changed = json.dumps(out, sort_keys=True) != json.dumps(doc, sort_keys=True) or not on_disk.exists()
     if changed and not check:
         # through a temporary file renamed over it (cookpaths.write): a cook stopped halfway, or a launcher that died, never
         # leaves the author's recipe cut; the bytes are the ones a text write made (the platform's line ends)
@@ -180,4 +180,6 @@ def write(mod_dir, check=False, mod=None):
             CP.write(path, (json.dumps(out, indent=2) + "\n").replace("\n", os.linesep).encode())
         except CP.Refused as e:
             raise BlocksError(str(e)) from e
+        except OSError as e:  # read-only, or open in another program: the recipe is as it was
+            raise BlocksError(f"{path}: {e}") from e
     return changed, path, out, list(blocks)

@@ -26,10 +26,11 @@ joints (anicook/retarget.py) and the skeleton stays the body's.
 """
 import json
 import os
-import re
 import warnings
 from collections import Counter
 from pathlib import Path
+
+from kfc import modjson as J
 
 from . import bodyrig
 from .playerstates import f32
@@ -45,38 +46,6 @@ INLINE = ("creatures", "npcs")
 
 class BlocksError(Exception):
     pass
-
-
-def _relaxed(text):
-    """JSON with // comments and trailing commas, as the block loader reads it."""
-    out, i, n, in_str = [], 0, len(text), False
-    while i < n:
-        c = text[i]
-        if in_str:
-            out.append(c)
-            if c == "\\" and i + 1 < n:
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if c == '"':
-                in_str = False
-            i += 1
-            continue
-        if c == '"':
-            in_str = True
-            out.append(c)
-        elif text.startswith("//", i):
-            while i < n and text[i] != "\n":
-                i += 1
-            continue
-        elif text.startswith("/*", i):
-            j = text.find("*/", i + 2)
-            i = n if j < 0 else j + 2
-            continue
-        else:
-            out.append(c)
-        i += 1
-    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
 
 
 def stem(path):
@@ -121,9 +90,9 @@ def clip_key(skeleton, animation, loop_default, c):
 def read(mod_dir):
     """(file, name, kind, block) of every animation and body of the mod's blocks/*.json, inline ones of creatures and NPCs as "<name>.animation", "<name>.body"."""
     out = []
-    for f in sorted((Path(mod_dir) / "blocks").glob("*.json")):
+    for f in J.files(Path(mod_dir) / "blocks"):
         try:
-            doc = json.loads(_relaxed(f.read_text()))
+            doc = J.read(f)
         except ValueError:
             continue  # the block loader and kiln lint say what is wrong with it
         if not isinstance(doc, dict):
@@ -496,7 +465,7 @@ def add_to(doc, recipe_path):
             extra.append(st)
     if extra or p["physics"]:
         doc = dict(doc, steps=list(doc.get("steps", [])) + extra)
-        doc["blocksSources"] = sorted(os.path.relpath(f, Path(recipe_path).resolve().parent) for f in (mod / "blocks").glob("*.json"))
+        doc["blocksSources"] = sorted(os.path.relpath(f, Path(recipe_path).resolve().parent) for f in J.files(mod / "blocks"))
     if p["physics"]:
         # a body's cloth and chains, whichever step cooks its model (one of the recipe's wins over the block's): modelcook reads them with physics.json
         doc["blocksPhysics"] = p["physics"]
@@ -512,7 +481,7 @@ FISHER_INTERACTION = "81ed77f9-4c72-4730-8b05-a5ddee9c7164"
 def _manifest_id(root):
     """Read only when a qualified part or material needs the id; manifests use the loader's relaxed JSON dialect."""
     try:
-        document = json.loads(_relaxed((Path(root) / "kiln.mod.json").read_text()))
+        document = J.read(Path(root) / "kiln.mod.json")
     except (OSError, ValueError) as error:
         raise BlocksError(f"kiln.mod.json: cannot read the mod id: {error}") from error
     if not isinstance(document, dict) or not isinstance(document.get("id"), str) or not document["id"].strip():
@@ -526,9 +495,9 @@ def npc_bodies(mod_dir):
     if not (root / "blocks").is_dir():
         return {}
     definitions = {s: {} for s in ("npcs", "creatures", "looks", "bodies", "animations", "npcMotions")}
-    for f in sorted((root / "blocks").glob("*.json")):
+    for f in J.files(root / "blocks"):
         try:
-            doc = json.loads(_relaxed(f.read_text()))
+            doc = J.read(f)
         except ValueError:
             continue  # the block loader diagnoses malformed JSON
         if not isinstance(doc, dict):
@@ -842,10 +811,10 @@ def body_manifest(recipe_path, entries, update, selected=None, producer="modelco
             elif isinstance(value, str) and value.lower().endswith(".png"):
                 checked = CP.source(recipe_path, value)
                 sources[checked.relative_to(root).as_posix()] = hashlib.sha256(checked.read_bytes()).hexdigest()
-        for material_file in sorted((Path(root) / "blocks").glob("*.json")):
+        for material_file in J.files(Path(root) / "blocks"):
             relative = material_file.relative_to(root).as_posix()
             raw = CP.source(recipe_path, relative).read_bytes()
-            document = object_value(json.loads(_relaxed(raw.decode("utf-8"))), material_file.name)
+            document = object_value(J.loads(raw), material_file.name)
             material_blocks = object_value(document.get("materials") or {}, f"{material_file.name}.materials")
             if material_blocks:
                 sources[relative] = hashlib.sha256(raw).hexdigest()

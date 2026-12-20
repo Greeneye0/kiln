@@ -82,6 +82,25 @@ class Blocks(unittest.TestCase):
         self.write({"format": 1, "creatures": {"golem": {"body": BODY, "animation": dict(ANIM, run="Slam")}}})
         self.assertTrue(R.needs_cook(self.mod / "assets" / "cook.json"), "editing a block asks for a cook")
 
+    def test_a_comma_before_a_bracket_in_quotes_stays(self):
+        self.write({"format": 1, "animations": {"golem-moves": dict(ANIM, idle="Idle (low,] calm)")}})
+        clips = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s["op"] == "clips")["clips"]
+        self.assertEqual(clips["golem.Idle (low,] calm)"]["animation"], "Idle (low,] calm)")
+
+    def test_files_the_game_reads_are_read_here_too(self):
+        """Kiln.Blocks takes a byte order mark (Windows editors write one) and any case of the extension: the cook must not pass such a body over."""
+        text = json.dumps({"format": 1, "creatures": {"golem": {"body": BODY, "animation": ANIM}}}).encode()
+        manifest = (self.mod / "kiln.mod.json").read_bytes()
+        for name, mark in (("golem.json", b"\xef\xbb\xbf"), ("Golem.JSON", b"")):
+            with self.subTest(name=name, mark=mark):
+                (self.mod / "kiln.mod.json").write_bytes(mark + manifest)
+                (self.mod / "blocks" / name).write_bytes(mark + text)
+                doc = R.load(self.mod / "assets" / "cook.json")
+                self.assertIn("golem", [s.get("name") for s in doc["steps"]])
+                self.assertEqual(doc["blocksSources"], [f"../blocks/{name}"])
+                self.assertEqual(R.mod_id(doc, self.mod / "assets" / "cook.json"), "golem-mod")
+                (self.mod / "blocks" / name).unlink()
+
     def test_mistakes(self):
         self.write({"format": 1, "animations": {"a": dict(ANIM, idle=None)}})
         with self.assertRaises(R.RecipeError) as e:

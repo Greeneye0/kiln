@@ -19,6 +19,7 @@ import re
 import struct
 from pathlib import Path
 
+from kfc import modjson as J
 from kfc.animgraph import fnv_guid
 
 from .graphgen import derive
@@ -223,12 +224,6 @@ def parse(text, mod, side, clients, source=FILE_NAME):
     return ModStates(mod, side, clients, source, states)
 
 
-def read_manifest(path):
-    """kiln.mod.json, read as recipe.mod_id reads it: whole-line // comments and trailing commas allowed."""
-    text = re.sub(r"^\s*//.*$", "", Path(path).read_text(encoding="utf-8"), flags=re.M)
-    return json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
-
-
 def find_manifest(path):
     for d in Path(path).resolve().parents:
         m = d / "kiln.mod.json"
@@ -246,7 +241,7 @@ def load(path, mod=None, side=_UNSET, clients=_UNSET):
         if m is None:
             raise DefinitionError(f"{p}: no kiln.mod.json above it: player states need the mod's id")
         try:
-            man = read_manifest(m)
+            man = J.read(m)
         except (OSError, ValueError) as e:
             raise DefinitionError(f"{m}: {e}") from e
         mod = man.get("id")

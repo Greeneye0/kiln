@@ -7,11 +7,12 @@ A look can also be a block of the "looks" section that one of those names. Each 
 material blocks ("materials": "gltf"). A model's GUID follows from <mod>:model:<its path without the extension>, as a worn look's does (cook/worn.py), and
 Kiln.Blocks works out the same from the block (World/PropCompiler.cs). A prop written in code is not visible here: its file needs a model step in assets/cook.json.
 """
-import json
 import os
 from pathlib import Path
 
-from . import material as MB, worn as W
+from kfc import modjson as J
+
+from . import worn as W
 
 SECTIONS = ("props", "stations", "containers", "doors", "beds", "seats")
 
@@ -24,9 +25,9 @@ def files_from_blocks(mod_dir):
     """The glTF files placed things of a mod's blocks/*.json show, each once, in file and name order. Files that aren't in the mod's folder are left out."""
     out, seen = [], set()
     docs = []
-    for f in sorted((Path(mod_dir) / "blocks").glob("*.json")):
+    for f in J.files(Path(mod_dir) / "blocks"):
         try:
-            doc = json.loads(MB._relaxed(f.read_text()))
+            doc = J.read(f)
             if isinstance(doc, dict):
                 docs.append(doc)
         except ValueError:
