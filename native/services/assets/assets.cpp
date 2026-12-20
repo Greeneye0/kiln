@@ -1377,7 +1377,7 @@ bool ring_here(std::string* why) {
 void warn_late_locked(const std::string& who) {
     if (!g_ioring_warned.insert(who).second) return;
     if (g_ioring_mode.load() == IoRingMode::On)
-        LOGW("assets: %s has files for Kiln to serve, but kiln.json \"assets\": {\"ioRing\": \"on\"} keeps the game's own file "
+        LOGW("assets: %s has files for Kiln to serve, but \"ioRing\": \"on\" keeps the game's own file "
              "loading: they do not load (its new items keep their base item's icon)", who.c_str());
     else
         LOGW("assets: %s added files for Kiln to serve after the game had opened its files with nothing to serve: they do not "

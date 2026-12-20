@@ -139,7 +139,8 @@ int main() {
                   on.find("kept off") == std::string::npos && on.find("NOT") == std::string::npos,
               "ioring.startup-line: the installed hook is reported with the decision pending, not as a game kept off the ring");
         check(off.find("hook NOT installed") != std::string::npos && off.find("kept off") == std::string::npos &&
-                  off.find("--disable-ioring") != std::string::npos && off.find("decision pending") == std::string::npos,
+                  off.find("--disable-ioring") != std::string::npos && off.find("decision pending") == std::string::npos &&
+                  off.find("empty file") == std::string::npos,
               "ioring.startup-line: a hook that is not installed is said as such");
         check(std::string(KA_IORING_DECISION).find("I/O ring decision") != std::string::npos &&
                   on.find("I/O ring decision") != std::string::npos,

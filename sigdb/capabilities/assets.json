@@ -113,12 +113,12 @@
         {
           "site": "enshrouded IAT KERNEL32.dll CreateFileW (patch_iat): the game's open of Kiln's content file also shares writing",
           "mode": "steer",
-          "at": "native/services/assets/hooks.cpp:644-664"
+          "at": "native/services/assets/hooks.cpp:684-704"
         },
         {
           "site": "enshrouded IAT KERNEL32.dll CloseHandle (patch_iat), withdraw the disk queue when its read handle closes",
           "mode": "observe",
-          "at": "native/services/assets/hooks.cpp:696-721"
+          "at": "native/services/assets/hooks.cpp:737-762"
         }
       ],
       "writes": [
@@ -135,13 +135,13 @@
       "evidence": [
         "native/services/assets/container_disk_win.cpp:177-208",
         "native/services/assets/container_disk_win.cpp:117-174",
-        "native/services/assets/store.cpp:1108-1127",
-        "native/services/assets/store.cpp:507-524",
+        "native/services/assets/store.cpp:1333-1352",
+        "native/services/assets/store.cpp:732-749",
         "native/services/assets/assets.cpp:1389-1416",
-        "native/services/assets/hooks.cpp:472-556"
+        "native/services/assets/hooks.cpp:484-568"
       ],
       "confidence": "checked",
-      "note": "the default since 0.2.0-dev.33.20 (\"ioRing\": \"auto\" or \"disk\"; kIoRingDiskByDefault; owner, 2026-12-19: game tested by players on Windows 11); \"off\" keeps the protective I/O ring gate with the container Kiln serves from memory. Disk admission requires one queue and one matching reader on its creation thread. Withdrawal is final for this process. Client 27234833's ring open (0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) and GetFileSizeEx only as a check, so the file may grow after the open; read statically. A server, Windows 10, Wine and --disable-ioring keep the container Kiln serves from memory."
+      "note": "Since 0.2.0-dev.33.20 the default \"auto\" requests the disk container just like \"disk\" on Windows 11. Use \"off\" for the memory queue. Disk admission requires one queue and one matching reader on its creation thread. Withdrawal is final for this process. Client 27234833's ring open (0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, NO_BUFFERING|OVERLAPPED) and GetFileSizeEx only as a check, so the file may grow after the open; read statically. A server, Windows 10, Wine and --disable-ioring keep the container Kiln serves from memory."
     },
     "assets.loaded": {
       "kind": "service-row",
