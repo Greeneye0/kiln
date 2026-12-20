@@ -354,9 +354,9 @@ enum {
     KILN_UI_POPUP_UNKNOWN = 2u, /* a panel whose rectangle Kiln could not read (its first frame, more than
                                    KILN_UI_POPUPS_MAX panels): treat everything as covered */
     KILN_UI_POPUP_ERROR = 4u,   /* the game's error popup (a modal window over the whole canvas) */
-    KILN_UI_POPUP_TOOLTIP = 8u, /* since 0.2.0-dev.33.23 (GitHub issue 360): the game's floating item tooltip was drawn
-                                   (feature ui.item_viewer_popup); its rectangle is among rect[] when Kiln could read it
-                                   (not on its first frame). Not a panel: KILN_UI_POPUP_PANEL stays as it was */
+    KILN_UI_POPUP_TOOLTIP = 8u, /* since 0.2.0-dev.33.23 (GitHub issue 360, ui.item_viewer_popup): the game's item
+                                   tooltip was drawn; its rectangle is in rect[] when Kiln could read it (not on its first
+                                   frame). Not a menu: "is a menu open" tests PANEL | UNKNOWN | ERROR, not flags != 0 */
 };
 typedef struct KilnUiPopupRect {
     float x, y, width, height;
@@ -365,7 +365,7 @@ typedef struct KilnUiPopups {
     uint32_t size;      /* set to sizeof(KilnUiPopups) before calling popups() */
     uint32_t available; /* 1: Kiln reads the game's popup panels on this build (feature ui.popups) */
     uint32_t flags;     /* KILN_UI_POPUP_* of the last completed UI frame (0: none open) */
-    uint32_t count;     /* rect[0 .. count) are the panels' rectangles */
+    uint32_t count;     /* rect[0 .. count) are the panels' rectangles (and the tooltip's, in the order drawn) */
     uint64_t frame;     /* the game UI frame they are of (KilnUiScreen.frame; 0 = none yet) */
     KilnUiPopupRect rect[KILN_UI_POPUPS_MAX];
 } KilnUiPopups;
