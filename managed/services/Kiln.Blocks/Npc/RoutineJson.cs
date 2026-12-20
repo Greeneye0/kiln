@@ -117,6 +117,7 @@ internal sealed class RoutineTaskConverter : JsonConverter<RoutineTask>
         int? minutes = null;
         foreach (var p in doc.RootElement.EnumerateObject())
         {
+            if (p.Name == "kind" && kind != null) throw new JsonException("a task takes kind only once");
             if (p.Name == "kind" && p.Value.ValueKind == JsonValueKind.String) kind = p.Value.GetString();
             else if (p.Name == "kind") throw new JsonException("a task's kind is a name: \"idle\"");
             else if (p.Name is "anchor" or "station" && p.Value.ValueKind == JsonValueKind.String && place == null) (place, placeName) = (p.Value.GetString(), p.Name);

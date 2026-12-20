@@ -94,7 +94,7 @@ public sealed class RoutineTravelTests : IDisposable
         };
         RoutineTravelDriver.Clock = () => (_minute, _counter);
         RoutineTravelDriver.TaskOf = npc => _tasks.TryGetValue(npc, out var t) ? t : null;
-        RoutineTravelDriver.Capture = e => new EntityRef(e, 1);
+        RoutineTravelDriver.Capture = (_, e) => (new EntityRef(e, 0), 1ul, 1u);
         RoutineTravelDriver.PositionOf = e => _entities.TryGetValue(e, out var p) ? p : null;
         RoutineTravelDriver.StockOf = (e, item) => _stock.TryGetValue((e, item), out var n) ? n : 0;
         RoutineTravelDriver.FreeOf = (e, _) => _free.TryGetValue(e, out var n) ? n : 0;
@@ -200,6 +200,15 @@ public sealed class RoutineTravelTests : IDisposable
         Assert.Equal(plan.ContentHash, RoutinePlan.Parse(shuffled).ContentHash);
         // another radius is another plan
         Assert.Contains("contentHash", Assert.Throws<FormatException>(() => RoutinePlan.Parse(plan.Wire.Replace("\"radiusMm\":3000", "\"radiusMm\":3001"))).Message);
+    }
+
+    [Fact]
+    public void A_data_file_cannot_change_the_task_kind_with_a_duplicate_member()
+    {
+        Assert.Throws<System.Text.Json.JsonException>(() => BlockJson.Parse<RoutineBlock>("""
+            { "version": 1, "fallback": { "kind": "idle" }, "windows": [
+              { "startMinute": 360, "endMinute": 720, "task": { "kind": "job", "kind": "goTo", "anchor": "market", "radius": 3, "height": 1.5 } } ] }
+            """));
     }
 
     [Fact]
@@ -360,6 +369,92 @@ public sealed class RoutineTravelTests : IDisposable
         Step(40);
         Assert.Equal(0, effects);
         Assert.Empty(_settles);
+    }
+
+    [Fact]
+    public void Only_verified_minutes_of_the_current_assignment_count_across_midnight_and_a_clock_change()
+    {
+        Assign(Mills(), 1);
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Work = _ => System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done),
+        });
+        _minute = 1400;
+        Step();
+        _tasks[1] = (11, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(new RoutineTaskChangedEvent(1, $"{Mod}:day", 1, 7, 11, Mill,
+            RoutineTaskState.Started, RoutineTaskState.Working, null, false));
+        Step(30);
+        Assert.Empty(_settles);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        Step(15);  // crosses midnight
+        _counter++;
+        Step(60);  // a set, no time worked
+        _tasks.Clear();
+        Step(14);  // no proof
+        _tasks[1] = (11, RoutineTaskState.Working);
+        Step(1);
+        Assert.Empty(_settles);
+        Step(14);
+        Assert.Single(_settles);
+    }
+
+    [Fact]
+    public void A_clock_change_by_one_callback_cannot_dispatch_the_next_on_the_old_clock()
+    {
+        Assign(Mills(), 1, 2);
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA, SpotB],
+            Work = _ => { ++_counter; return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done); },
+        });
+        Step();
+        foreach (var npc in new uint[] { 1, 2 })
+        {
+            _tasks[npc] = (npc, RoutineTaskState.Working);
+            RoutineTravelDriver.Observe(Task(npc, npc, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        }
+        Step(30);
+        Assert.Single(_settles);
+        Step(120);
+        Assert.Single(_settles);
+        Step(30);
+        Assert.Equal(2, _settles.Count);
+    }
+
+    [Fact]
+    public void A_missing_clock_releases_the_seat_and_invalidates_even_an_identical_shadowed_point()
+    {
+        Assign(Mills(), 1);
+        RoutineTravelDriver.Placed(_mod, new Villager(new EntityId(1001), 1), "mill", SpotA);
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA], Work = _ => System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done),
+        });
+        Step();
+        _places.Clear();
+        RoutineTravelDriver.Clock = () => null;
+        Step();
+        Assert.Equal([(1u, "mill", (WorldPosition?)null, RoutineNative.WhyNone), (1u, "mill", SpotA, RoutineNative.WhyNone)], _places);
+    }
+
+    [Fact]
+    public void A_completed_effect_retires_from_the_original_book_even_when_the_service_is_temporarily_unavailable()
+    {
+        Assign(Mills(), 1);
+        var pending = new TaskCompletionSource<RoutineJobOutcome>();
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation { Spots = [SpotA], Work = _ => pending.Task });
+        Step();
+        _tasks[1] = (11, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        Step(30);
+        Assert.Single(_book.Jobs);
+        RoutineTravelDriver.Book = () => null;
+        RoutineTravelDriver.Flags = () => 0;
+        pending.SetResult(RoutineJobOutcome.Done);
+        Step();
+        Assert.Empty(_book.Jobs);
+        Assert.Null(_places.Last().At);
     }
 
     [Fact]
@@ -651,7 +746,7 @@ public sealed class RoutineTravelTests : IDisposable
         RoutineTravelDriver.VillagerOf = npc => npc == 1 ? null : new Villager(new EntityId(1234), npc);
         Step();
         Assert.Equal((2u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), _places.Last());
-        RoutineTravelDriver.Capture = e => new EntityRef(e, 2);
+        RoutineTravelDriver.Capture = (_, e) => (new EntityRef(e, 0), 1ul, 2u);
         Step();
         Assert.Equal(RoutineNative.WhyNoIngredients, _places.Last().Why);
     }
@@ -675,6 +770,24 @@ public sealed class RoutineTravelTests : IDisposable
     }
 
     // ---- places that follow --------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_nearby_worker_tracks_small_target_changes_and_cannot_follow_a_recycled_entity()
+    {
+        Assign(Travel, 1);
+        var target = new EntityId(77);
+        var npc = new Villager(new EntityId(1001), 1);
+        _entities[npc.Entity] = new WorldPosition(2.1, 0, 0);
+        _entities[target] = new WorldPosition(5, 0, 0);
+        RoutineTravelDriver.Follow(_mod, npc, "market", target);
+        _entities[target] = new WorldPosition(5.5, 0, 0);
+        Step();
+        Assert.Equal((WorldPosition?)_entities[target], _places.Last().At);
+        RoutineTravelDriver.Capture = (_, e) => (new EntityRef(e, 0), 1ul, 2u);
+        Step();
+        Assert.Equal(RoutineNative.WhyTargetGone, _places.Last().Why);
+        Assert.Null(_places.Last().At);
+    }
 
     [Fact]
     public void A_followed_place_moves_past_half_the_smallest_radius_and_says_TargetGone_while_away()
