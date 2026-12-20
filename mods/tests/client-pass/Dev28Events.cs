@@ -11,8 +11,8 @@ namespace ClientPass;
 //   the server (no death screen, no ghost item, no ring shown as worn), and the allowed controls work. It confirms
 //   events.death and events.pickup in a real game: both are on since 0.2.0-dev.29 without it (nothing ships held);
 //   events.equip shares the verdict of PlayerClientActionEvent (shipped in dev.26) and is checked here as well.
-// - 07-piece-rollback: player build pieces; blocked: events.build.pieces is not built in this release (its replay
-//   gate S0 and the adapter S9 wait for 06a's program wraps). The check says so and skips: it can never pass.
+// - 07-piece-rollback: a refused block and prop placement (PiecePlacingEvent) leave no piece and cost nothing on the
+//   player's own client, and the allowed controls place one piece each. It confirms events.build.pieces in a real game.
 // - 07-native-terraform: the existing native terraform policy of Gameplay.Protect (not a managed event): a refused dig,
 //   add or flatten inside a protected zone converges on the client. It gates nothing of 07.
 public sealed partial class ClientPassMod
@@ -229,14 +229,88 @@ public sealed partial class ClientPassMod
     }
 
     [ClientCheck("07-piece-rollback", "Supported building primitive correction", Area = "Cancelable events", Since = Dev29,
-        Needs = ClientCheckNeeds.Hosted, Tags = [Visual, VanillaClient], Order = 2901)]
+        Needs = ClientCheckNeeds.Hosted, Tags = [Visual, VanillaClient], Order = 2901,
+        Confirm = "This asks you to place a building block and a prop, each refused once and then allowed once. The allowed " +
+                  "ones use up your materials. Use a copied world and a spot where you may build.")]
     public async Task EventsPieceRollback(CheckContext c)
     {
-        // events.build.pieces is not built in this release: its replay research gate (07 S0) and the adapter (S9) wait for
-        // 06a's program wraps. Nothing here could refuse a piece, so the check can never pass yet.
-        c.Instruct("This check tests refusing a player's building piece. That part is not in this build of Kiln yet " +
-                   $"(events.build.pieces: {Capabilities.Why("events.build.pieces")}). Nothing to do: it is skipped.");
-        await c.Skip("events.build.pieces is not built in this release");
+        if (!await NeedPlayer(c) || !await NeedOpen(c, "events.build.pieces")) return;
+        var p = c.Player;
+        var outcomes = new List<DecisionResult>();
+        var placing = new List<(PiecePlacingEvent Event, int Piece, int Material)>();  // the stock when it was asked
+        var built = new List<BuildEvent>();
+        var allow = false;
+        int Stock(ItemId item) => item == ItemId.None ? 0 : Items.Read(p)?.Count(item) ?? 0;
+        var subs = new List<IDisposable>();
+        c.OnEnd(() =>
+        {
+            foreach (var s in subs) s.Dispose();
+        });
+        try
+        {
+            subs.Add(Events.On<DecisionCompletedEvent>(e => outcomes.Add(e.Result), EventFilter.ForEntity(p)));
+            subs.Add(Events.On<BuildEvent>(e => { if (e.Player == p && e.IsPlacement) built.Add(e); }));
+            subs.Add(Events.On<PiecePlacingEvent>(e =>
+            {
+                placing.Add((e, Stock(e.Item), Stock(e.Material)));
+                if (!allow) e.Cancel();
+            }, EventFilter.ForEntity(p)));
+        }
+        catch (KilnUnavailableException e)
+        {
+            c.Expect(false, $"{e.Capability} is on", e.Message);
+            await c.Verdict();
+            return;
+        }
+        var wait = TimeSpan.FromSeconds(120);
+        // A subscription made outside safe Pre can be pending: ask for nothing until the taps are in.
+        await c.Until(() => Capabilities.Get("events.build.pieces").State != CapabilityState.Pending, wait, "the placement hooks' safe Pre installation");
+        if (!c.Expect(Capabilities.Is("events.build.pieces"), "the placement hooks are installed", Capabilities.Why("events.build.pieces")))
+        {
+            await c.Verdict();
+            return;
+        }
+        DecisionResult? EndOf(PiecePlacingEvent e) => outcomes.LastOrDefault(o => o.Id == e.Id);
+
+        async Task Step(int step, BuildKind kind, string piece, bool allowed)
+        {
+            allow = allowed;
+            int asked = placing.Count, placed = built.Count;
+            bool Mine(PiecePlacingEvent e) => e.Kind == kind;
+            c.Instruct($"Step {step} of 4: take out your build tool, choose {piece} you have the materials for, aim at a valid spot, hold " +
+                       "still and place it ONCE. " + (allowed
+                           ? "This one is allowed: one piece should appear, and its materials go once."
+                           : "Kiln refuses this one: nothing should be placed and nothing used up. Watch for a piece that shows up and vanishes."));
+            await c.Until(() => placing.Skip(asked).Any(a => Mine(a.Event) && EndOf(a.Event) is not null), wait, $"a placement decision for {piece}");
+            if (allowed) await c.Until(() => built.Skip(placed).Any(b => b.Kind == kind), TimeSpan.FromSeconds(10), $"the game's result for {piece}");
+            await c.Ticks(60);  // a second placement would show by now
+            var mine = placing.Skip(asked).Where(a => Mine(a.Event)).ToList();
+            var ends = mine.Select(a => EndOf(a.Event)).ToList();
+            var results = built.Skip(placed).Where(b => b.Kind == kind).ToList();
+            var seen = $"{mine.Count} event(s), outcomes {string.Join(", ", ends.Select(o => o?.Status.ToString() ?? "none"))}; " +
+                       $"placements {string.Join(", ", results.Select(b => b.Outcome))}";
+            if (allowed)
+            {
+                c.Expect(mine.Count > 0 && ends.All(o => o is { Status: DecisionTerminal.Allowed }) &&
+                         results.Count(b => b.Outcome == BuildOutcome.Done) is var done && done > 0 && done <= mine.Count,
+                    $"the allowed placement of {piece} was asked for and the game placed it, no more than once each", seen);
+                return;
+            }
+            var paid = mine.Where(a => Stock(a.Event.Item) != a.Piece || Stock(a.Event.Material) != a.Material).ToList();
+            c.Expect(mine.Count > 0 && ends.All(o => o is { Status: DecisionTerminal.Prevented }) && results.Count == 0 && paid.Count == 0,
+                $"the placement of {piece} was asked for and refused; the server placed nothing and took nothing",
+                mine.Count == 0 ? "no placement decision came for it" : $"{seen}; {paid.Count} with another stock than when asked");
+        }
+
+        await Step(1, BuildKind.PlaceBlock, "a building block", allowed: false);
+        await Step(2, BuildKind.PlaceBlock, "the same building block", allowed: true);
+        await Step(3, BuildKind.PlaceProp, "a prop (furniture, a torch)", allowed: false);
+        await Step(4, BuildKind.PlaceProp, "the same prop", allowed: true);
+        c.Instruct("Pass when both refused placements left nothing behind on your screen and used up nothing, and both allowed ones placed " +
+                   "one piece. If a second player is joined (best a vanilla one, without Kiln), ask them to place a block too while " +
+                   "this is open, and note what they saw. A ghost piece, a piece that appears twice or materials that differ after " +
+                   "leaving and rejoining is a fail, even if every line above says yes.");
+        await c.Verdict();
     }
 
     [ClientCheck("07-native-terraform", "Separate native policy presentation", Area = "Cancelable events", Since = Dev29,
