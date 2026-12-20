@@ -35,6 +35,7 @@ public sealed unsafe class ItemCostsTests : IDisposable
         public readonly HashSet<ulong> Acked = new();
         public readonly HashSet<(ulong, ulong)> Closed = new();
         public int NextRc;  // a submit refusal to answer once
+        public int PeekRc;  // what every peek answers instead
         public ulong NextTicket = 100;
         public ulong Epoch = 5;
         public bool Stacks = true, Wear = true;
@@ -62,8 +63,23 @@ public sealed unsafe class ItemCostsTests : IDisposable
             return ItemCostsNative.Ok;
         }
 
-        public int Peek(ulong ticket, out ItemCostsNative.CostResult r) =>
-            Results.TryGetValue(ticket, out r) ? ItemCostsNative.Ok : ItemCostsNative.NotFound;
+        public int Peek(ulong ticket, out ItemCostsNative.CostResult r)
+        {
+            r = default;
+            if (PeekRc != 0) return PeekRc;
+            return Results.TryGetValue(ticket, out r) ? ItemCostsNative.Ok : ItemCostsNative.NotFound;
+        }
+
+        /// <summary>A receipt nobody read for 10 minutes: the ticket goes, its request id stays closed (costs_logic.h expire).</summary>
+        public void Expire(ulong ticket)
+        {
+            Results.Remove(ticket);
+            foreach (var (k, _) in ByRequest.Where(e => e.Value == ticket).ToList())
+            {
+                ByRequest.Remove(k);
+                Closed.Add(k);
+            }
+        }
 
         public int Acknowledge(ulong ticket)
         {
@@ -305,6 +321,77 @@ public sealed unsafe class ItemCostsTests : IDisposable
         ItemCosts.Runtime.SessionOf = _ => (false, false, 0ul);
         ItemCosts.Take(Stack() with { InventoryOwner = new EntityRef(new EntityId(5000), 0) }, 1, Guid.NewGuid());
         Assert.Equal(0ul, Assert.Single(_table.Submitted).CharacterSession);
+    }
+
+    // kiln.item_costs lets a settled receipt go unread after 10 minutes (a world paused right after the step that settled it):
+    // its ticket is unknown from then on, so the cost ends as not known, once, and never waits for ever
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_cost_whose_ticket_the_native_side_let_go_is_uncertain_and_never_charged_again(bool gear)
+    {
+        var id = Guid.NewGuid();
+        Task<CostReceipt> Ask() => gear ? ItemCosts.Wear(Tool(), 2, id) : ItemCosts.Take(Stack(), 2, id);
+        var task = Ask();
+        _table.Expire(100);
+        ItemCosts.Runtime.Pump();
+        Assert.True(task.IsCompletedSuccessfully, "the cost waits for ever");
+        var r = task.Result;
+        Assert.Equal((CostState.Uncertain, false, 2, 0, id, 100ul, 5ul), (r.State, r.Committed, r.Requested, r.Taken, r.RequestId, r.NativeTicket, r.WorldEpoch));
+        Assert.Equal((CostDisposition.None, CostRefusal.None, (int?)null, (int?)null), (r.Disposition, r.Refusal, r.DurabilityBefore, r.DurabilityAfter));
+        Assert.NotEqual("", r.Reason);
+        Assert.Equal(r, Assert.Single(_events.OfType<ItemCostSettledEvent>()).Receipt);
+        Assert.Empty(_events.OfType<ItemsTakenEvent>());  // nothing says items moved
+        ItemCosts.Runtime.Pump();
+        Assert.Single(_events);  // told once
+        var again = Ask();
+        Assert.True(again.IsCompletedSuccessfully);
+        Assert.Same(r, again.Result);
+        Assert.Single(_table.Submitted);  // never a second debit
+        Assert.Equal(CostRefusal.NothingToRefund, ItemCosts.Refund(r, Guid.NewGuid()).Result.Refusal);
+    }
+
+    [Theory]
+    [InlineData(ItemCostsNative.Unavailable)]
+    [InlineData(ItemCostsNative.WrongThread)]
+    [InlineData(ItemCostsNative.InvalidArgument)]
+    public void A_peek_refused_for_another_reason_keeps_the_cost_waiting(int rc)
+    {
+        var task = ItemCosts.Take(Stack(), 2, Guid.NewGuid());
+        _table.Settle(100, ItemCostsNative.Committed, taken: 2);
+        _table.PeekRc = rc;
+        ItemCosts.Runtime.Pump();
+        Assert.False(task.IsCompleted);
+        Assert.Empty(_table.Acked);
+        _table.PeekRc = 0;
+        ItemCosts.Runtime.Pump();
+        Assert.Equal((CostState.Committed, 2), (task.Result.State, task.Result.Taken));
+    }
+
+    [Fact]
+    public void A_refund_whose_ticket_the_native_side_let_go_closes_its_paid_cost()
+    {
+        var paid = ItemCosts.Take(Stack(), 2, Guid.NewGuid());
+        _table.Settle(100, ItemCostsNative.Committed, taken: 2);
+        ItemCosts.Runtime.Pump();
+        var refund = ItemCosts.Refund(paid.Result, Guid.NewGuid());
+        _table.Expire(101);
+        ItemCosts.Runtime.Pump();
+        Assert.True(refund.IsCompletedSuccessfully, "the refund waits for ever");
+        Assert.Equal((CostState.Uncertain, CostKind.StackRefund, paid.Result.RequestId), (refund.Result.State, refund.Result.Kind, refund.Result.RefundOf));
+        Assert.Equal(CostRefusal.AlreadyRefunded, ItemCosts.Refund(paid.Result, Guid.NewGuid()).Result.Refusal);  // it may have come back
+        Assert.Equal(2, _table.Submitted.Count);
+    }
+
+    [Fact]
+    public void A_cost_let_go_unread_never_completes_for_a_mod_that_unloaded()
+    {
+        var task = ItemCosts.Take(Stack(), 2, Guid.NewGuid());
+        _mod.Retire();
+        _table.Expire(100);
+        ItemCosts.Runtime.Pump();
+        Assert.False(task.IsCompleted);
+        Assert.Single(_events.OfType<ItemCostSettledEvent>());
     }
 
     [Fact]
