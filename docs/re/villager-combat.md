@@ -136,6 +136,30 @@ No faction change is needed for him to fight. kiln.npcai can give him relations 
   4.5 m/s at 1.125x -> Player Sprint 6.75 m/s at 1.0x) and `Main/Run` (Run 4.5 m/s at 1.125x -> Player Sprint 6.75 m/s at
   1.0x), synced across `Main/Walk` <-> `Main/Run` via `syncNodes` (docs/kiln/services/villager-moves.md).
 
+### 1.6 His graph and the enemy brain's motions [data]
+Server 27410843: the three brain templates, the sequences they name, villager graph `402df515` and the player's `21319e83`
+read with `tools/kfc`. A state's id is the FNV-1a of its GUID. The merge copies the player's `Block_FullBody`,
+`Hit_FullBody`, `Stun_FullBody`, `Die_FullBody` and `Idle_Combat_FullBody` with the melee states (`playeranim/villager.cpp`
+`kTransplant`).
+
+| Motion | Field | State | In his graph |
+|---|---|---|---|
+| Sleep | `sleepSetup.sleepAnimation` `ea9acc29` (every brain) | `0x44e4f057` | yes: his own `Sleep` |
+| Idle turn | `turnSetup.turn*Sequence` (12 sequences) | `0x108329b9`, `0x06ce1743`, `0xaf4cab42`, `0xc81c7d33` | yes: his own four `Turn_*` |
+| Block | `blockingSetup.blockSequence` | `0xeb2a5b2e` | yes: the player's `Block_FullBody`, merged |
+| Combat idle | `combatSetup.combatIdleAnimation` `3f4d9c3e` | `0x5d8fed2b` | yes: merged |
+| Flee | `fleeSetup.fleeAnimation` `1a892ccd` (companion, Scavenger), `903e834c` (Vukah) | `0x4f93c537`, `0x000f8e2b` | no; `Walk` `0x1a8dbbbb` is |
+| Taunt | `tauntSetup.tauntSequence` | `0x2f52ce18` | no |
+| Call for help | `callForHelpSequence` | `0x436f1bff` | no |
+| Spawn show | `spawnSequence` | `0x3c8b0d84` (companion); `Idle` `0x1490bed7` (Vukah, Scavenger) | companion no, the others yes |
+
+- The Flee state (`0x138c15`) is the only reader of `fleeAnimation`. It reads it through the entity's template slot, so a
+  per-entity value counts [static].
+- `DynamicEnemy01BehaviorState.enabledFeatures` is read first: with its bit there, a feature is on. Otherwise its bit in
+  `disabledFeatures` turns it off, and without either the template decides (Combat: `0x12e5ac`, `0x12e5bd`, `0x12e5d2`). The
+  arsenal's enable and disable actions move the bit between the two masks (`0x121e71`, `0x121259`) [static].
+- None of these motions has been seen live on a villager.
+
 ## 2. The lab proof (server only, no player, readiness forced)
 
 Kiln 0.2.0-dev.31.31's server package, a fresh world, one lab at a time. The probe mod is a boot resource patch on

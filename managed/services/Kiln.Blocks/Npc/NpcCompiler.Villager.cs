@@ -5,18 +5,25 @@
 // brain as they tune a creature's: its AI values and feature switches as layers on his entity, his faction and a target picker while he
 // fights, a brain of Kiln's that drives him while he fights, an attack picker over game sequences, and the behaviour's own attacks, rules
 // and phases on the arsenal his fight order gives him (an arsenal of his own from his style's: VillagerArsenals; VillagerMinds runs them).
-// What has no reader on a villager is refused by field, with the reason, never dropped. The npc file the boot build reads stays as it was.
+// What has no reader on a villager is refused by field, with the reason, never dropped; a motion his graph lacks is taken with a warning.
+// The npc file the boot build reads stays as it was.
 using System.Text.Json.Nodes;
 
 namespace Kiln;
 
 internal static partial class NpcCompiler
 {
-    // Enemy brain features a villager's mind may not turn on. Combat: he fights only when a mod's order turns it on for him (VillagerCombat),
-    // and its being off in his body is the guard where the brain switch is missing. The others play a motion of his brain's creature (its
-    // taunt, block, spawn show, call for help, idle turn, sleep) in a state his graph (the player's, with the fight styles' moves) does not
-    // have, or (Interact) start the enemy brain's own interactions beside his villager talk.
-    private const EnemyFeatures VillagerNeverOn = OwnStatesOff | EnemyFeatures.Interact | EnemyFeatures.Combat;
+    // The enemy brain's motions whose state his graph lacks, and the field that names each one's sequence. His graph is the villager's with
+    // the player's melee, block, hit, stun and combat idle merged in; docs/re/villager-combat.md 1.6 has every motion's state from the
+    // game's data. The rest of them (sleep, idle turn, block) are there. Without a state he does it with no motion to see.
+    private static readonly (EnemyFeatures Feature, string Field, string? Brain)[] VillagerLacks =
+    [
+        (EnemyFeatures.UseTaunt, "tauntSetup.tauntSequence", null),
+        (EnemyFeatures.CallForHelp, "callForHelpSequence", null),
+        (EnemyFeatures.ShowSpawnSequence, "spawnSequence", "companion"),   // the other brains' show plays Idle
+    ];
+    // What a flee plays: the brains' own is a state of their creature's graph. His has Walk, as a body of a mod's own does (TemplateFields).
+    private const string FleeMotion = "fleeSetup.fleeAnimation";
 
     /// <summary>His fighting mind, or null when the block has neither <c>ai</c> nor <c>behaviour</c>.</summary>
     private static VillagerMind? VillagerMindOf(BlockContext ctx, Lowered low, string name, string key, NpcBlock n, string cloneName, Guid cloneGuid)
@@ -40,6 +47,7 @@ internal static partial class NpcCompiler
         var values = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var on = EnemyFeatures.None;
         var off = EnemyFeatures.None;
+        List<ArsenalRule> fleeRules = [];
         Func<NpcView, EntityId>? pickTarget = null;
         if (n.AI != null)
         {
@@ -60,19 +68,16 @@ internal static partial class NpcCompiler
                 throw new BlockError(ctx.Block, "ai.template",
                     $"his enemy brain is {brainAi.Template}'s (combat.brain \"{combat.Brain}\"), built into his body before the game starts: " +
                     $"an AI of {t} has no body to run in. Leave template out, or choose his brain with combat.brain ({string.Join(", ", VillagerCombatBlock.Brains)})");
-            const string fights = "a villager with a combat body fights when a mod's order makes him (VillagerCombat.Fight), and only then: one who never fights needs no combat body; leave combat out";
+            // the game reads DynamicEnemy01BehaviorState.enabledFeatures, where the order's switch is, before disabledFeatures
+            const string fights = "a villager with a combat body fights when a mod's order makes him (VillagerCombat.Fight), whose switch the game reads before this one, so it would change nothing: one who never fights needs no combat body; leave combat out";
             if (ai.Fights == false) throw new BlockError(ctx.Block, "ai.fights", fights);
             off = AiLowering.Disabled(ai);
             if ((off & EnemyFeatures.Combat) != 0) throw new BlockError(ctx.Block, "ai.disable", fights);
-            if (ai.CallsForHelp == true)
-                throw new BlockError(ctx.Block, "ai.callsForHelp", $"a call for help plays {brainAi.Template}'s call, a state his graph (the player's) does not have: leave it out, or false");
             on = AiLowering.Enabled(ai);
-            if ((on & VillagerNeverOn) is var never and not EnemyFeatures.None)
-                throw new BlockError(ctx.Block, "ai.enable", (never & EnemyFeatures.Combat) != 0
-                    ? "Combat: a villager fights only when a mod's order turns it on for him (VillagerCombat.Fight)"
-                    : $"{never & ~EnemyFeatures.Combat}: each plays a motion of {brainAi.Template} in a state his graph (the player's) does not have, or starts the enemy brain's own interactions beside his talk");
-            if (ai.Flee?.Below != null)
-                throw new BlockError(ctx.Block, "ai.flee.below", FleeProblem(brainAi.Template) + ". flee.min, flee.max and flee.seconds tune the game's own flee and are taken");
+            // his villager worker and his enemy brain write the same movement and animation: only an order hands him from one to the other
+            if ((on & EnemyFeatures.Combat) != 0)
+                throw new BlockError(ctx.Block, "ai.enable", "Combat: both his brains would move him at once. A mod's order turns it on for him and rests the other (VillagerCombat.Fight)");
+            fleeRules = AiLowering.Rules(ai, name);
             // AIs.Heavy supplies 40 as a preset. The boot body already has that arrival radius.
             // Writing it here would claim a chase limit and could override an actual return-home setting.
             if (ai.Leash is { } leash)
@@ -96,7 +101,7 @@ internal static partial class NpcCompiler
         Func<NpcBrain>? brain = null;
         Func<NpcView, string?>? pickAttack = null;
         var attacks = new SortedDictionary<string, VillagerMindAttack>(StringComparer.Ordinal);
-        var ownAttacks = new List<(string Name, AttackBlock Block)>();
+        var ownAttacks = new List<(string Name, AttackBlock Block, int Index)>();
         if (n.Behaviour != null)
         {
             var part = PartOf<BehaviourBlock>(ctx, n.Behaviour, null, name, "behaviour");
@@ -115,8 +120,8 @@ internal static partial class NpcCompiler
             CheckBehaviour(ctx, bh, "behaviour", used: true);
             if (bh.Template != null)
                 throw new BlockError(ctx.Block, "behaviour.template",
-                    $"a villager's arsenal starts from his fight style's moves (combat.styles); {bh.Template}'s attacks play that creature's states, which his graph does not have");
-            // his attacks come after his style's moves in one arsenal (kiln.creatures' writer holds 32)
+                    $"an arsenal starts from one other, and a villager's starts from his fight style's moves (combat.styles). For an attack of {bh.Template}, give one of attacks its sequence");
+            // his attacks come after his style's moves in one arsenal (the game keeps 32 per creature)
             var room = MaxArsenalAttacks - VillagerMoves.Styles.Max(st => st.Landing.Count);
             if (bh.Attacks is { Count: var count } && count > room)
                 throw new BlockError(ctx.Block, "behaviour.attacks", $"{count} attacks: his arsenal holds {MaxArsenalAttacks}, and his fight style's moves take up to {MaxArsenalAttacks - room} of them, so {room} are his");
@@ -131,15 +136,12 @@ internal static partial class NpcCompiler
             {
                 var path = $"behaviour.attacks[{i}]";
                 var a = ctx.Part(list[i], path);
-                if (a.Sequence is not { } sequence)
-                    throw new BlockError(ctx.Block, $"{path}.sequence",
-                        "an attack of its own is a sequence Kiln makes from a creature's attack, on that creature's skeleton; a villager plays game sequences: " +
-                        "give it sequence, a game sequence's GUID (one of the player's moves, say)");
-                var aname = a.Name ?? $"attack{i}";
-                attacks[aname] = new VillagerMindAttack(sequence, a.Range, a.MinRange, a.Cooldown, a.Chance);
-                ownAttacks.Add((aname, a));
+                // without a sequence, Kiln makes one that plays this state: as on a creature with a game's body, a state of the game's graph
+                if (a.Sequence == null && a.Plays is { IsGame: false, EngineName: null } state)
+                    throw new BlockError(ctx.Block, $"{path}.plays", $"\"{state}\" is a state of this mod's, and his graph is the game's: name one of its states by GUID (one of the player's melee states his styles bring, say), or give the attack a game sequence");
+                ownAttacks.Add((a.Name ?? $"attack{i}", a, i));
             }
-            if (pickAttack != null && attacks.Count == 0)
+            if (pickAttack != null && ownAttacks.Count == 0)
                 throw new BlockError(ctx.Block, "behaviour.pickAttack", "a villager's attack picker names one of the behaviour's attacks, and it has none");
             if (NpcPerception.Problem(bh.Perception) is { } wrong) throw new BlockError(ctx.Block, "behaviour.perception", wrong);
             if (bh.Perception != new NpcPerceptionPolicy() && brain == null)
@@ -154,28 +156,54 @@ internal static partial class NpcCompiler
             // no TemplateGuid: NpcRuntime's poll never takes him; VillagerMinds starts his brain while he fights, and stops it after
             Brain = brain, Sight = ai?.Sight ?? 30, Faction = ai?.Faction, Perception = bh?.Perception ?? new NpcPerceptionPolicy(), Context = brainContext,
         };
-        foreach (var (attack, a) in attacks) info.AttackSequences[attack] = a.Sequence;
+        foreach (var (aname, a, i) in ownAttacks)
+        {
+            var sequence = a.Sequence ?? AttackSequence(ctx, low, mod, key, name, aname, a, $"behaviour.attacks[{i}]", null, info);
+            attacks[aname] = new VillagerMindAttack(sequence, a.Range, a.MinRange, a.Cooldown, a.Chance);
+            info.AttackSequences[aname] = sequence;
+        }
 
         // ---- his own attacks, rules and phases: on the arsenal his fight order gives him ----
         VillagerAdditions? own = null;
         var ownRules = new List<ArsenalRule>();
-        if (bh != null && (ownAttacks.Count > 0 || bh.Rules is { Count: > 0 }))
+        var shown = on;
+        var flees = fleeRules.Count > 0;
+        if (ownAttacks.Count > 0 || bh?.Rules is { Count: > 0 } || flees)
         {
             var names = ownAttacks.Select(x => x.Name).ToList();
-            var phases = bh.Phases?.ToHashSet(StringComparer.Ordinal);
-            ownRules = ArsenalRules(ctx, low, mod, key, name, bh.Rules ?? [], phases, names, info, (act, path) => VillagerAction(ctx, act, path, brainAi.Template));
+            var phases = bh?.Phases?.ToHashSet(StringComparer.Ordinal);
+            if ((bh?.Rules?.Count ?? 0) + fleeRules.Count > MaxArsenalRules)
+                throw new BlockError(ctx.Block, "ai.flee.below", $"his arsenal holds {MaxArsenalRules} rules (the game keeps that many per creature), the behaviour has {bh!.Rules!.Count}, and running away is one more");
+            ownRules = ArsenalRules(ctx, low, mod, key, name, bh?.Rules ?? [], phases, names, info, fleeRules, act =>
+            {
+                flees |= Flees(act);
+                shown |= TurnsOn(act);
+            });
+            ownRules.AddRange(fleeRules);
             own = new VillagerAdditions
             {
                 Name = $"{mod}: npc {name}", Mod = mod, Key = key, Owner = info.Owner, Context = live,
-                Attacks = ownAttacks.Select(x => ArsenalAttackOf(mod, x.Name, x.Block, x.Block.Sequence!.Value)).ToList(),
+                Attacks = ownAttacks.Select(x => ArsenalAttackOf(mod, x.Name, x.Block, attacks[x.Name].Sequence)).ToList(),
                 Rules = ownRules,
             };
+        }
+
+        // ---- the motions of his enemy brain ----
+        bool Tuned(string field) => values.Keys.Any(k => VillagerMind.Bare(k).Equals(field, StringComparison.OrdinalIgnoreCase));
+        if (flees && !Tuned(FleeMotion)) values[FleeMotion] = AnimState.Walk.Guid(mod)!.Value.ToString();
+        var without = EnemyFeatures.None;
+        foreach (var (feature, field, of) in VillagerLacks)
+        {
+            if ((shown & feature) == 0 || of != null && of != brainAi.Key || Tuned(field)) continue;
+            without |= feature;
+            low.AfterCommit(() => BlocksBridge.Log(LogLevel.Warn,
+                $"blocks: {mod}: npc {name}: {feature}: {brainAi.Template}'s motion for it is a state his graph does not have, so nothing is seen of it. Set ai.tune[\"{field}\"] to a game sequence his graph can play"));
         }
         low.Json["villagerMind"] = new JsonObject
         {
             ["brainOf"] = brainAi.Key,
             ["values"] = new JsonObject(values.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
-            ["enable"] = on.ToString(), ["disable"] = off.ToString(), ["faction"] = ai?.Faction?.ToString(),
+            ["enable"] = on.ToString(), ["disable"] = off.ToString(), ["withoutMotion"] = without.ToString(), ["faction"] = ai?.Faction?.ToString(),
             ["relations"] = ai?.Relations is { Count: > 0 }, ["senseFilter"] = ai?.SenseFilter != null || ai?.SenseFilterName != null,
             ["pickTarget"] = pickTarget != null, ["pickAttack"] = pickAttack != null, ["pickEvery"] = pickEvery, ["brain"] = brain != null,
             ["attacks"] = new JsonObject(attacks.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value.Sequence.ToString()))),
@@ -194,26 +222,13 @@ internal static partial class NpcCompiler
         };
     }
 
-    // kiln.creatures' arsenal writer (native/services/creatures/arsenal.cpp kMaxAttacks): attacks in one arsenal
-    private const int MaxArsenalAttacks = 32;
+    // The game's per-creature tables (DynamicEnemy01BehaviorState.attackExecutionCount, nextBehaviorCheckTime) have 32 places each.
+    private const int MaxArsenalAttacks = 32, MaxArsenalRules = 32;
 
-    private static string FleeProblem(string brain) =>
-        $"running away plays his brain's flee motion (fleeSetup.fleeAnimation, a state of {brain}'s graph), which his graph (the player's, with the fight styles' moves) " +
-        "does not have: leave it out";
+    private static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) ? t : null;
 
-    /// <summary>An action of his own rules that has no reader on a villager: running away, and the feature switches his ai refuses.</summary>
-    private static void VillagerAction(BlockContext ctx, RuleAction act, string path, string brain)
-    {
-        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) ? t : null;
-        var type = Text(act.Json["type"]);
-        if (type == "TriggerStateConditionAction" && Text(act.Json["condition"]) == "WantsToFlee")
-            throw new BlockError(ctx.Block, path, FleeProblem(brain));
-        if (type is not ("EnableFeatureAction" or "DisableFeatureAction") || !Enum.TryParse<EnemyFeatures>(Text(act.Json["feature"]), out var f)) return;
-        if (type == "EnableFeatureAction" && (f & VillagerNeverOn) != 0)
-            throw new BlockError(ctx.Block, path, f == EnemyFeatures.Combat
-                ? "Combat: a villager fights only when a mod's order turns it on for him (VillagerCombat.Fight)"
-                : $"{f}: it plays a motion of {brain} in a state his graph (the player's) does not have, or starts the enemy brain's own interactions beside his talk");
-        if (type == "DisableFeatureAction" && f == EnemyFeatures.Combat)
-            throw new BlockError(ctx.Block, path, "Combat: his fight order turns it on and his stand-down off (VillagerCombat.Fight, Stand)");
-    }
+    private static bool Flees(RuleAction act) => Text(act.Json["type"]) == "TriggerStateConditionAction" && Text(act.Json["condition"]) == "WantsToFlee";
+
+    private static EnemyFeatures TurnsOn(RuleAction act) =>
+        Text(act.Json["type"]) == "EnableFeatureAction" && Enum.TryParse<EnemyFeatures>(Text(act.Json["feature"]), out var f) ? f : EnemyFeatures.None;
 }

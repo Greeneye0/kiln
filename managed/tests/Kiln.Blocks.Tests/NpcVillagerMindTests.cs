@@ -255,12 +255,6 @@ public sealed class NpcVillagerMindTests : IDisposable
     [InlineData("fights", "ai.fights")]
     [InlineData("disableCombat", "ai.disable")]
     [InlineData("enableCombat", "ai.enable")]
-    [InlineData("taunt", "ai.enable")]
-    [InlineData("block", "ai.enable")]
-    [InlineData("sleep", "ai.enable")]
-    [InlineData("interact", "ai.enable")]
-    [InlineData("callsForHelp", "ai.callsForHelp")]
-    [InlineData("flee", "ai.flee.below")]
     [InlineData("sight", "ai.sight")]
     [InlineData("bothOnAndOff", "ai.enable")]
     [InlineData("leash", "ai.leash")]
@@ -271,12 +265,6 @@ public sealed class NpcVillagerMindTests : IDisposable
             "fights" => new AIBlock { Fights = false },
             "disableCombat" => new AIBlock { Disable = EnemyFeatures.Combat },
             "enableCombat" => new AIBlock { Enable = EnemyFeatures.Combat },
-            "taunt" => new AIBlock { Enable = EnemyFeatures.UseTaunt },
-            "block" => new AIBlock { Enable = EnemyFeatures.UseBlocking },
-            "sleep" => new AIBlock { Enable = EnemyFeatures.Sleep },
-            "interact" => new AIBlock { Enable = EnemyFeatures.Interact },
-            "callsForHelp" => new AIBlock { CallsForHelp = true },
-            "flee" => new AIBlock { Flee = new FleeBlock { Below = 0.3 } },
             "sight" => new AIBlock { Sight = double.NaN },
             "bothOnAndOff" => new AIBlock { Enable = EnemyFeatures.Prowl, Disable = EnemyFeatures.Prowl },
             "leash" => new AIBlock { Leash = 30 },
@@ -292,19 +280,6 @@ public sealed class NpcVillagerMindTests : IDisposable
         NpcRuntime.Named(NpcRuntime.Brains, "villager-mind-guard", () => new StillBrain());
         AttackBlock jab = new() { Name = "jab", Sequence = Jab };
         Assert.Equal("behaviour.template", Refused(Tobin(behaviour: Behaviours.VukahMelee)).Field);
-        // his own rules take what his graph and his order can honor: no running away, no switch of a motion he lacks, Combat is his order's
-        Assert.Equal("behaviour.rules[0].do[1]", Refused(Tobin(behaviour: new BehaviourBlock
-        {
-            Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.Immune(), Act.Flee()] }],
-        })).Field);
-        Assert.Equal("behaviour.rules[0].do[0]", Refused(Tobin(behaviour: new BehaviourBlock
-        {
-            Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.EnableFeature(EnemyFeatures.UseTaunt)] }],
-        })).Field);
-        Assert.Equal("behaviour.rules[0].do[0]", Refused(Tobin(behaviour: new BehaviourBlock
-        {
-            Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.DisableFeature(EnemyFeatures.Combat)] }],
-        })).Field);
         // a phase a rule names must be the behaviour's, as on a creature
         Assert.Equal("behaviour.rules[0].do[0]", Refused(BlockJson.Parse<NpcBlock>("""
             {"name":"Tobin","body":"fisher","combat":{},
@@ -315,8 +290,8 @@ public sealed class NpcVillagerMindTests : IDisposable
         {
             Attacks = Enumerable.Range(0, 29).Select(i => (PartRef<AttackBlock>)(jab with { Name = $"jab{i}" })).ToArray(),
         })).Field);
-        // an attack of its own is a generated sequence of a creature's skeleton: a villager plays game sequences
-        Assert.Equal("behaviour.attacks[0].sequence", Refused(Tobin(behaviour: new BehaviourBlock
+        // an attack Kiln makes plays a state of his graph: the game's, never one of an animation of this mod's
+        Assert.Equal("behaviour.attacks[0].plays", Refused(Tobin(behaviour: new BehaviourBlock
         {
             PickAttackName = "villager-mind-jab",
             Attacks = [new AttackBlock { Name = "jab", Plays = "Attack", OnHit = [new EffectBlock { Heal = 1 }] }],
@@ -333,6 +308,111 @@ public sealed class NpcVillagerMindTests : IDisposable
         {
             PickAttackName = "villager-mind-jab", Attacks = [jab with { Name = "two words" }],
         })).Field);
+    }
+
+    // docs/re/villager-combat.md, "His graph and the enemy brain's motions": the states read from the game's data.
+    [Fact]
+    public void The_enemy_brains_motions_his_graph_has_are_taken()
+    {
+        const EnemyFeatures has = EnemyFeatures.Sleep | EnemyFeatures.IdleTurn | EnemyFeatures.UseBlocking | EnemyFeatures.Interact;
+        var mind = Mind(Lower(Tobin(new AIBlock { Enable = has }, new BehaviourBlock
+        {
+            Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.EnableFeature(EnemyFeatures.UseBlocking), Act.DisableFeature(EnemyFeatures.Sleep)] }],
+        })));
+        Assert.Equal(has.ToString(), (string?)mind["enable"]);
+        Assert.Equal("None", (string?)mind["withoutMotion"]);
+    }
+
+    [Fact]
+    public void A_motion_his_graph_lacks_is_taken_and_named_until_the_mod_gives_it_a_sequence()
+    {
+        Assert.Equal("UseTaunt", (string?)Mind(Lower(Tobin(new AIBlock { Enable = EnemyFeatures.UseTaunt })))["withoutMotion"]);
+        Assert.Equal("CallForHelp", (string?)Mind(Lower(Tobin(new AIBlock { CallsForHelp = true })))["withoutMotion"]);
+        Assert.Equal("UseTaunt", (string?)Mind(Lower(Tobin(behaviour: new BehaviourBlock
+        {
+            Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.EnableFeature(EnemyFeatures.UseTaunt)] }],
+        })))["withoutMotion"]);
+        // the companion's spawn show has a state of its own; the other brains' plays Idle
+        var show = new AIBlock { Enable = EnemyFeatures.ShowSpawnSequence };
+        Assert.Equal("ShowSpawnSequence", (string?)Mind(Lower(Tobin(show)))["withoutMotion"]);
+        Assert.Equal("None", (string?)Mind(Lower(Tobin(show, combat: new NpcCombat { Brain = "vukah" })))["withoutMotion"]);
+        foreach (var path in new[] { "tauntSetup.tauntSequence", "Enemy01BehaviorState.TauntSetup.tauntSequence" })
+            Assert.Equal("None", (string?)Mind(Lower(Tobin(new AIBlock
+            {
+                Enable = EnemyFeatures.UseTaunt, Tune = new Dictionary<string, string> { [path] = Jab.ToString() },
+            })))["withoutMotion"]);
+    }
+
+    [Fact]
+    public void Running_away_plays_his_own_walk_unless_the_mod_names_a_motion()
+    {
+        const string motion = "fleeSetup.fleeAnimation";
+        var walk = AnimState.Walk.Guid("village").ToString();
+        var below = Mind(Lower(Tobin(new AIBlock { Flee = new FleeBlock { Below = 0.3, Cooldown = 9 } })));
+        Assert.Equal(walk, (string?)below["values"]![motion]);
+        var rule = Assert.Single(below["rules"]!.AsArray())!;
+        Assert.Equal(("tobin.flee", 9d), ((string?)rule["name"], (double)rule["cooldown"]!));
+        Assert.True((bool)below["ownArsenal"]!);
+        var act = new BehaviourBlock { Rules = [new RuleBlock { When = [Is.InCombat], Do = [Act.Immune(), Act.Flee()] }] };
+        Assert.Equal(walk, (string?)Mind(Lower(Tobin(behaviour: act)))["values"]![motion]);
+        foreach (var path in new[] { motion, "Enemy01BehaviorState." + motion })
+        {
+            var values = Mind(Lower(Tobin(new AIBlock { Tune = new Dictionary<string, string> { [path] = Slash.ToString() } }, act)))["values"]!.AsObject();
+            Assert.Equal(Slash.ToString(), (string?)Assert.Single(values).Value);
+        }
+        // nothing that flees: his brain's own value stays
+        Assert.Null(Mind(Lower(Tobin(new AIBlock { Flee = new FleeBlock { Min = 4, Max = 9 } })))["values"]![motion]);
+    }
+
+    [Fact]
+    public void His_flee_rule_shares_the_arsenals_32_rules()
+    {
+        BehaviourBlock Rules(int n) => new() { Rules = Enumerable.Range(0, n).Select(_ => (PartRef<RuleBlock>)new RuleBlock { When = [Is.InCombat], Do = [Act.Immune()] }).ToArray() };
+        var flee = new AIBlock { Flee = new FleeBlock { Below = 0.3 } };
+        Assert.Equal(32, Mind(Lower(Tobin(behaviour: Rules(32))))["rules"]!.AsArray().Count);
+        Assert.Equal(32, Mind(Lower(Tobin(flee, Rules(31))))["rules"]!.AsArray().Count);
+        Assert.Equal("ai.flee.below", Refused(Tobin(flee, Rules(32))).Field);
+    }
+
+    [Fact]
+    public void A_rule_may_rest_his_fight_and_take_it_up_again()
+    {
+        var mind = Mind(Lower(Tobin(behaviour: new BehaviourBlock
+        {
+            Rules =
+            [
+                new RuleBlock { When = [Is.HealthBelow(0.5)], Do = [Act.DisableFeature(EnemyFeatures.Combat)] },
+                new RuleBlock { When = [Is.InCombat], Do = [Act.EnableFeature(EnemyFeatures.Combat)] },
+            ],
+        })));
+        Assert.Equal(2, mind["rules"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public void Rules_of_one_name_each_keep_an_id_of_their_own()
+    {
+        RuleBlock Rule(string? name) => new() { Name = name, When = [Is.InCombat], Do = [Act.Immune()] };
+        var mind = Mind(Lower(Tobin(new AIBlock { Flee = new FleeBlock { Below = 0.3 } }, new BehaviourBlock
+        {
+            Rules = [Rule("rage"), Rule("rage"), Rule("tobin.rule3"), Rule(null), Rule("tobin.flee"), Rule("rage")],
+        })));
+        var names = mind["rules"]!.AsArray().Select(r => (string)r!["name"]!).ToList();
+        Assert.Equal(names.Count, names.Distinct().Count());
+        Assert.Equal(["rage", "rage#2", "tobin.rule3", "tobin.rule3#2", "tobin.flee#2", "rage#3", "tobin.flee"], names);
+    }
+
+    [Fact]
+    public void An_attack_kiln_makes_plays_a_game_state_and_lands_its_effects()
+    {
+        var low = Lower(Tobin(behaviour: new BehaviourBlock
+        {
+            Attacks = [new AttackBlock { Name = "jab", Plays = Slash.ToString(), HitAt = 0.4, Length = 1.1, Range = 3, OnHit = [new EffectBlock { Heal = 1 }] }],
+        }));
+        var sequence = BlockIds.Derive("village", "sequence", "tobin.jab").ToString();
+        Assert.Equal(sequence, (string?)Mind(low)["attacks"]!["jab"]);
+        var clone = Assert.Single(low.Json["sequences"]!.AsArray())!;
+        Assert.Equal(1.1, (double)clone["fields"]!["length"]!, 12);
+        Assert.Equal(Slash.ToString(), (string?)clone["fields"]!["events[SetAnimationEvent#0].animationName"]);
     }
 
     [Fact]
@@ -919,8 +999,13 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         Steps(1);
         Assert.Equal("own- 40 gone", _game.Calls[0]);
         Assert.DoesNotContain("clear 40", _game.Calls);
-        // the hosted world stopped: let go without setting anything
+        // his own wait for an order of the new body's: the one he still has is the old body's
         Steps(6);
+        Assert.DoesNotContain("own+ 40", _game.Calls);
+        Fight(Him, VillagerCombatMode.Fighting);
+        Steps(6);
+        Assert.Single(_game.Calls, "own+ 40");
+        // the hosted world stopped: let go without setting anything
         _game.Calls.Clear();
         _game.ServerNow = false;
         _game.WorldGone = true;
@@ -997,9 +1082,11 @@ public sealed class VillagerMindRuntimeTests : IDisposable
         Steps(6);
         Assert.Null(_game.Chooser!(old));
         Assert.DoesNotContain("brain+ 40", _game.Calls);
+        Assert.DoesNotContain("own+ 40", _game.Calls);  // it would put the old order's arsenal on the new body
         Assert.DoesNotContain(_game.Calls, c => c.StartsWith("target", StringComparison.Ordinal));
         Fight(Him, VillagerCombatMode.Fighting, order, Foe);
         Steps(6);
+        Assert.Contains("own+ 40", _game.Calls);
         Assert.Contains("brain+ 40", _game.Calls);
         Assert.NotNull(_game.Chooser!(Ask(Him)));
     }
@@ -1246,7 +1333,21 @@ public sealed unsafe class VillagerMindTrackingTests : IDisposable
 
     [UnmanagedCallersOnly]
     private static uint Owner(AiNative.Str name) =>
-        Marshal.PtrToStringUTF8((nint)name.Ptr, (int)name.Len) == "mod:blocks:mind-table:npc:one" ? 51u : 52u;
+        Marshal.PtrToStringUTF8((nint)name.Ptr, (int)name.Len) switch { "mod:blocks:mind-table:npc:one" => 51u, "mod:mind-table" => 53u, _ => 52u };
+
+    [UnmanagedCallersOnly]
+    private static int Pair(uint owner, uint e, uint other, uint relation, float seconds)
+    {
+        Writes.Add($"{owner}/{e}/{other}={relation}");
+        return 0;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int Release(uint owner)
+    {
+        Writes.Add($"release {owner}");
+        return 0;
+    }
 
     [UnmanagedCallersOnly]
     private static int Row(uint owner, uint e, byte* row)
@@ -1277,6 +1378,8 @@ public sealed unsafe class VillagerMindTrackingTests : IDisposable
         _fake->OwnerOpen = &Owner;
         _fake->EntityRow = &Row;
         _fake->PairClear = &Clear;
+        _fake->PairSet = &Pair;
+        _fake->OwnerRelease = &Release;
         _fake->EntityLifetime = &Lifetime;
         Table.SetValue(null, Pointer.Box(_fake, typeof(AiNative.Table*)));
         Looked.SetValue(null, true);
@@ -1285,6 +1388,7 @@ public sealed unsafe class VillagerMindTrackingTests : IDisposable
     public void Dispose()
     {
         _context.Retire();
+        AiRuntime.Retire("mind-table");
         Live.Remove(One.Value);
         Live.Remove(Two.Value);
         AiNative.Forget("blocks:mind-table:npc:one");
@@ -1349,5 +1453,73 @@ public sealed unsafe class VillagerMindTrackingTests : IDisposable
         Assert.Equal(0, calls);
         AiRuntime.DetachVillager(old, One, true);
         Assert.Equal(["51/99211/on", "51/99211/off", "51/99211/clear"], Writes);
+    }
+
+    // ---- a creature block (its variant's definition) ----
+
+    private static NpcCreature Creature(string name) => new()
+    {
+        Mod = "mind-table", Name = name, Variant = $"mind-table:{name}", Template = "clone", Owner = Creatures.OwnerKey.Named("mod:mind-table"),
+    };
+    private static AIBlock Senses(Relation wildlife = Relation.Neutral) => new()
+    {
+        Relations = new Dictionary<Faction, Relation> { [Faction.Wildlife] = wildlife }, SenseFilter = (_, _) => false,
+    };
+    private void Spawn(string name, EntityId e)
+    {
+        var info = Creature(name);
+        AiRuntime.Attach(info, Senses());
+        AiRuntime.Spawned(info, e);
+        Assert.Same(info, Live[e.Value].Creature.Info);
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("changed")]
+    [InlineData("unloaded")]
+    public void A_creature_defined_again_never_runs_its_old_filter_again(string now)
+    {
+        Spawn("imp", One);
+        Spawn("bat", Two);
+        var calls = new List<string>();
+        Live[One.Value].Schedule(_context, () => calls.Add("imp"));
+        Live[Two.Value].Schedule(_context, () => calls.Add("bat"));
+        if (now == "unloaded") AiRuntime.Retire("mind-table");
+        else AiRuntime.Attach(Creature("imp"), now == "none" ? new AIBlock() : Senses());
+        while (_context.Pending.TryDequeue(out var run)) run();
+        Assert.Equal(now == "unloaded" ? [] : ["bat"], calls);
+    }
+
+    [Fact]
+    public void A_creature_defined_again_gives_back_only_what_its_old_definition_set()
+    {
+        Spawn("imp", One);
+        Spawn("bat", Two);
+        var bat = Live[Two.Value];
+        Live[One.Value].Refused.Add(77);
+        Writes.Clear();
+        AiRuntime.Attach(Creature("imp"), new AIBlock());
+        AiRuntime.Redefined();
+        // its row and the pair its filter set; a clear of the entity would take the mod's own Factions.RelatePair pairs with them
+        Assert.Equal([$"53/{One.Value}/off", $"53/{One.Value}/77={(uint)Relation.Game}"], Writes);
+        Assert.False(Live.ContainsKey(One.Value));
+
+        Spawn("imp", One);
+        Writes.Clear();
+        var again = Creature("imp");
+        AiRuntime.Attach(again, Senses(Relation.Friendly));
+        AiRuntime.Redefined();
+        Assert.Equal([$"53/{One.Value}/off", $"53/{One.Value}/on"], Writes);
+        Assert.Same(again, Live[One.Value].Creature.Info);
+
+        // a body the entity id was given to since: what was set went with the old one
+        AiRuntime.Attach(Creature("imp"), new AIBlock());
+        Writes.Clear();
+        _life = 2;
+        AiRuntime.Redefined();
+        Assert.Empty(Writes);
+        Assert.Same(bat, Live[Two.Value]);
+        AiRuntime.Redefined();
+        Assert.Empty(Writes);
     }
 }

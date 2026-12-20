@@ -717,14 +717,16 @@ public sealed record NpcBlock : INpcBlock
     /// feature switches apply when the server finds his combat body. A field a fight order also writes waits while his order holds it.
     /// His faction and <see cref="AIBlock.PickTarget"/> apply while he fights. An explicit Attack order owns the target.
     /// Needs <see cref="Combat"/>. His villager worker handles talk, work, sleep and routine. The template is his brain's
-    /// (<see cref="NpcCombat.Brain"/>) and fields that need a state his graph does not have are refused by field. Only the server runs it.
+    /// (<see cref="NpcCombat.Brain"/>). A motion his graph does not have is named in kiln.log until <see cref="AIBlock.Tune"/> gives it a
+    /// sequence of his. Only the server runs it.
     /// See docs/kiln/modding/npc-blocks.md, "AI and behaviour for a villager".</summary>
     public PartRef<AIBlock>? AI { get; init; }
     /// <summary>Decides for him while he fights: a <see cref="BehaviourBlock.Brain"/> drives him (moves, faces, attacks) from the moment a
     /// fight order is ready and his movement lease is active. Losing either ends its control. <see cref="BehaviourBlock.PickAttack"/>
-    /// can name one of <see cref="BehaviourBlock.Attacks"/> when the game's brain asks for a move. Its attacks (game sequences), rules and
+    /// can name one of <see cref="BehaviourBlock.Attacks"/> when the game's brain asks for a move. Its attacks, rules and
     /// phases go on the arsenal of his fight order, after his fight style's moves, and its rules run while he fights. Only the server runs it.
-    /// Needs <see cref="Combat"/>. A template, a generated attack and a rule that flees or switches a motion his graph lacks are refused by field.</summary>
+    /// Needs <see cref="Combat"/>. An attack without a <see cref="AttackBlock.Sequence"/> plays a game state of his graph. A template is refused:
+    /// his arsenal starts from his fight style's moves.</summary>
     public PartRef<BehaviourBlock>? Behaviour { get; init; }
     /// <summary>What it says: a dialogue (<c>Dialogues.Define</c>), or the handle of a <see cref="DialogueBlock"/>: <c>Talk = Blocks.Define("tobin-talk", new DialogueBlock { ... })</c>.</summary>
     [JsonIgnore]

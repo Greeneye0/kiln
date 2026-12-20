@@ -287,16 +287,18 @@ internal static class VillagerMinds
             l.Applied = true;
         }
         if (!Current(l, v)) return;
-        if (m.Own != null && !l.Owned)
+        var fight = Game.Fight(v);
+        // Binding his own sets his order's arsenal again: never an order of the body this entity id had before.
+        var stale = l.Obsolete != null && ReferenceEquals(l.Obsolete, fight?.Generation);
+        if (m.Own != null && !l.Owned && !stale)
         {
             l.Owned = true;
             var life = l.Incarnation;
             Game.AddOwn(m, v, () => life == l.Incarnation && Current(l, v));
             if (!Current(l, v)) return;
         }
-        var fight = Game.Fight(v);
         if (!l.HeldOn) Hold(l, v);
-        if (l.Obsolete != null && ReferenceEquals(l.Obsolete, fight?.Generation)) return;
+        if (stale) return;
         l.Obsolete = null;
         var generation = fight is { Mode: VillagerCombatMode.Fighting, Ready: true } f ? f.Generation : null;
         if (l.Generation != null && !ReferenceEquals(l.Generation, generation))

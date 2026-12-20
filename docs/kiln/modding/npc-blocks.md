@@ -440,22 +440,35 @@ the server retires the dependent mind. Define the NPC again to bind replacement 
 The compiler reports unsupported settings at their fields.
 
 - `ai.template` must match the brain selected by `combat.brain` at startup. Changing the combat body needs a restart.
-- Combat orders control when the villager fights. The adapter rejects `ai.fights = false` and changes to the Combat switch.
-- `ai.callsForHelp = true` and enabling call for help, taunt, block, spawn show, idle turn or sleep (in `ai` or by a
-  rule's `enableFeature`) need motions outside the supported player graph. Enabling the enemy brain's Interact
-  alongside villager talk is unsupported. A rule cannot turn Combat on or off: his orders own it.
+- Combat orders control when the villager fights. `ai.fights = false` and Combat in `ai.disable` are rejected because the
+  game reads the order's switch first, so they would change nothing. Combat in `ai.enable` is rejected because his villager
+  brain and his enemy brain write the same movement and animation: only an order hands him from one to the other.
 - A combat body has no chase leash. The heavy preset carries a legacy 40 m value. Kiln warns and leaves the
   body's arrival radius alone. Other `ai.leash` settings are rejected. To set the distance where the walk home
   ends, use `tune` with `homeZoneSetup.radius`.
-- Running away plays a flee motion his graph does not have: `ai.flee.below` and a rule that flees are rejected.
-- His arsenal starts from his fight style's moves. The adapter rejects `behaviour.template` and an attack without
-  `sequence` (a generated attack plays a creature's skeleton). The style's moves take up to 4 of an arsenal's
-  32 attacks, so a behaviour has at most 28.
+- An arsenal starts from one other, and his starts from his fight style's moves, so `behaviour.template` is rejected.
+  For one attack of a creature, give an attack that creature's `sequence`.
+- The game keeps 32 attacks and 32 rules for each creature. The style's moves take up to 4 of the attacks, so a behaviour
+  has at most 28. `ai.flee.below` is one of the 32 rules.
+- An attack Kiln makes (no `sequence`) plays a state of his graph. Give `plays` a game state's GUID, such as one of the
+  player's melee states his styles bring. A state of your own animation is rejected: his graph does not have it.
 - A picker needs attacks. Custom perception needs a custom brain.
 
-Setting `helpRadius` alone changes the stored radius. The call still needs its motion.
-The flee cooldown only applies to the unsupported health trigger. A custom brain's `NpcControl.Effect` runs the
-effects his behaviour's rules name: the compiler builds their programs from those rules.
+**Motions of his enemy brain.** The game's data says which of them his graph can play
+([states](../../re/villager-combat.md#16-his-graph-and-the-enemy-brains-motions-data)). None has been seen in a real game yet.
+
+| Setting | On a villager |
+| --- | --- |
+| Sleep, idle turn, block | His graph has these states. `Enable` and a rule's `enableFeature` take them. |
+| Running away: `ai.flee.below`, a rule's `flee` | His brain's own flee state is missing, so he uses his own walk, which becomes a run at speed. To choose another state, set `tune["fleeSetup.fleeAnimation"]`. |
+| Taunt, call for help (`callsForHelp`), the companion brain's spawn show | Taken, but he shows no motion and kiln.log warns. To show one, set `tune` to a game sequence his graph can play: `tauntSetup.tauntSequence`, `callForHelpSequence` or `spawnSequence`. |
+| Interact | Taken. The place he interacts with names the motion. |
+
+A rule may turn Combat off and on again, for example to rest him in a phase. His order stands meanwhile, and the next order
+that makes him fight turns Combat on.
+
+A custom brain's `NpcControl.Effect` runs the effects his behaviour's rules name: the compiler builds their programs from
+those rules.
 
 A new definition replaces the previous mind. Cleanup runs on the server tick. The next incarnation receives
 fresh settings. A missing combat body causes a warning and the mind waits. A brain that throws stops. A picker

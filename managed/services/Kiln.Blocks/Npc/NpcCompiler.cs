@@ -866,12 +866,12 @@ internal static partial class NpcCompiler
             var aname = a.Name ?? $"attack{i}";
             names.Add(aname);
             var path = $"behaviour.attacks[{i}]";
-            var sequence = a.Sequence ?? AttackSequence(ctx, low, mod, key, name, aname, a, path, anim, own, info);
+            var sequence = a.Sequence ?? AttackSequence(ctx, low, mod, key, name, aname, a, path, own ? anim : null, info);
             info.AttackSequences[aname] = sequence;
             list.Add(ArsenalAttackOf(mod, aname, a, sequence));
         }
 
-        var outRules = ArsenalRules(ctx, low, mod, key, name, rules, phases, names, info);
+        var outRules = ArsenalRules(ctx, low, mod, key, name, rules, phases, names, info, aiRules);
         outRules.AddRange(aiRules);   // npcai
 
         Func<NpcView, string?>? pick = null;
@@ -907,12 +907,20 @@ internal static partial class NpcCompiler
     }
 
     /// <summary>The behaviour's rules as its arsenal's: conditions and actions lowered, an effect made a program, a cast lowered, and a
-    /// phase or attack a rule names checked against the behaviour's. <paramref name="check"/> sees each lowered action (a villager's
-    /// refusals).</summary>
+    /// phase or attack a rule names checked against the behaviour's. A rule's name is its id, and an arsenal with two rules of one id is
+    /// refused whole: a name taken before (or by <paramref name="after"/>, the rules that follow these) gets a number.
+    /// <paramref name="see"/> is told each lowered action.</summary>
     private static List<ArsenalRule> ArsenalRules(BlockContext ctx, Lowered low, string mod, string key, string name, IReadOnlyList<PartRef<RuleBlock>> rules,
-        HashSet<string>? phases, List<string> names, NpcCreature info, Action<RuleAction, string>? check = null)
+        HashSet<string>? phases, List<string> names, NpcCreature info, IReadOnlyList<ArsenalRule> after, Action<RuleAction>? see = null)
     {
         var outRules = new List<ArsenalRule>();
+        var taken = after.Select(r => r.Name).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        string Free(string rule)
+        {
+            var free = rule;
+            for (var n = 2; !taken.Add(free); n++) free = $"{rule}#{n}";
+            return free;
+        }
         for (var i = 0; i < rules.Count; i++)
         {
             var r = ctx.Part(rules[i], $"behaviour.rules[{i}]");
@@ -926,11 +934,11 @@ internal static partial class NpcCompiler
                 if (NpcRuntime.EffectOf(act) is { } eff) act = EffectAction(ctx, low, mod, key, eff.Effect, eff.On, $"{path}.do[{k}].effect", info);
                 act = AiLowering.Lower(ctx, low, mod, key, name, act, $"{path}.do[{k}]", info) ?? act;   // npcai: casts
                 CheckNames(ctx, act.Json, $"{path}.do[{k}]", mod, phases, names);
-                check?.Invoke(act, $"{path}.do[{k}]");
+                see?.Invoke(act);
                 actions.Add(act);
             }
             foreach (var (cond, k) in when.Select((x, k) => (x, k))) CheckNames(ctx, cond.Json, $"{path}.when[{k}]", mod, phases, null);
-            outRules.Add(new ArsenalRule { Name = r.Name ?? $"{name}.rule{i}", When = r.On, Every = r.Every, Cooldown = r.Cooldown, Chance = r.Chance, If = when, Do = actions });
+            outRules.Add(new ArsenalRule { Name = Free(r.Name ?? $"{name}.rule{i}"), When = r.On, Every = r.Every, Cooldown = r.Cooldown, Chance = r.Chance, If = when, Do = actions });
         }
         return outRules;
     }
@@ -991,14 +999,14 @@ internal static partial class NpcCompiler
         return Act.Custom(npc => NpcRuntime.RunProgram(info, program, on, npc.Entity, npc.Target));
     }
 
-    /// <summary>An attack's sequence: a clone of a game attack, whose states are the attack's and whose spawn event places its hit (a cone in front, or its delivery) at <see cref="AttackBlock.HitAt"/>.</summary>
-    private static Guid AttackSequence(BlockContext ctx, Lowered low, string mod, string key, string name, string aname, AttackBlock a, string path, Part<AnimationBlock> anim, bool own, NpcCreature info)
+    /// <summary>An attack's sequence (<paramref name="ownAnim"/>: the animation of a body of the mod's own, null on a game body): a clone of a game attack, whose states are the attack's and whose spawn event places its hit (a cone in front, or its delivery) at <see cref="AttackBlock.HitAt"/>.</summary>
+    private static Guid AttackSequence(BlockContext ctx, Lowered low, string mod, string key, string name, string aname, AttackBlock a, string path, Part<AnimationBlock>? ownAnim, NpcCreature info)
     {
         var akey = $"{key}.{aname}";
-        var stateMod = own ? anim.Mod : mod;
+        var stateMod = ownAnim?.Mod ?? mod;
         var state = a.Plays!.Guid(stateMod)!.Value;
         var length = a.Length;
-        if (length == null && own && anim.Block.States.TryGetValue(a.Plays!, out var clip))
+        if (length == null && ownAnim is { } anim && anim.Block.States.TryGetValue(a.Plays!, out var clip))
         {
             length = ClipLength(ctx, anim.Mod, anim.Block.Skeleton ?? Stem(anim.Block.Clips!), clip, false);
             // Preserve the fallback for older packs without a clip sidecar, for blends, and for the tolerated empty name the cook makes no clip of.
