@@ -59,19 +59,24 @@ internal static class BlockJson
     internal static BlockHandle Make<T>(ModBlocks mod, string name, JsonElement e) where T : class, IBlock =>
         Compiler.Define(mod, name, e.Deserialize<T>(Options) ?? throw new JsonException("null"));
 
-    // kiln.vfx read this section at boot, as the game lists VFX once before mod code runs. Here it becomes a block for others to name, and the builder is told the same text.
-    private static BlockHandle MakeVfx(ModBlocks mod, string name, JsonElement e)
+    private static BlockHandle MakeVfx(ModBlocks mod, string name, JsonElement e) => MakeBuilderBlock<VfxBlock>(mod, name, e);
+    private static BlockHandle MakeMaterial(ModBlocks mod, string name, JsonElement e) => MakeBuilderBlock<MaterialBlock>(mod, name, e);
+
+    // kiln.vfx read these sections at boot. Give the builder the same text, only for this
+    // definition. A failed parse or validation must not pass it to a retry from code.
+    private static BlockHandle MakeBuilderBlock<T>(ModBlocks mod, string name, JsonElement e) where T : class, IBlock
     {
         mod.VfxRaw[name] = e.GetRawText();
-        return Make<VfxBlock>(mod, name, e);
+        try { return Make<T>(mod, name, e); }
+        finally { mod.VfxRaw.Remove(name); }
     }
 
-    // The same for a material: kiln.vfx read the section at boot, as the game lists every material's textures once before mod code runs.
-    private static BlockHandle MakeMaterial(ModBlocks mod, string name, JsonElement e)
-    {
-        mod.VfxRaw[name] = e.GetRawText();
-        return Make<MaterialBlock>(mod, name, e);
-    }
+    // Read binds each pending data name to DataEntry.Compile. Inspect the selected entry
+    // without running it. A forward reference in a particle must not register a material.
+    internal static bool IsTransparentMaterial(ModBlocks mod, string name) =>
+        mod.Authored.Pending.TryGetValue(name, out var pending) && pending.Target is DataEntry { Section: "materials" } entry
+            ? entry.IsSurface
+            : mod.TryHandle(name, out var handle) && handle is MaterialBlockHandle { Block.Kind: MaterialKind.Transparent };
 
     private static IEnumerable<string> BlockNames(string directory, bool followLinks)
     {
@@ -218,6 +223,16 @@ internal static class BlockJson
                 Fail(mod, $"{rel}: {e.Message}");
             }
         }
+
+        // A glTF default and an authored surface can name the same material. Both modelcook
+        // and kiln.vfx take the first in file order. Keep early lookups and the full pass on
+        // that same entry without changing redefinition of ordinary blocks or code.
+        foreach (var group in entries.Where(e => e.Section == "materials").GroupBy(e => e.Name))
+        {
+            if (group.Count() < 2 || !group.Any(e => e.IsSurface)) continue;
+            mod.Pending[group.Key] = group.First().Compile;
+            foreach (var entry in group) entry.KeepFirstMaterial = true;
+        }
     }
 
     /// <summary>How many blocks <see cref="Read"/> would make an entry for in a mod's blocks/*.json, for progress.json's count only: the same
@@ -271,14 +286,17 @@ internal static class BlockJson
         mod.Data = null;
         mod.DataLoaded = true;
         var n = 0;
+        var selected = new HashSet<string>();
         foreach (var entry in data.Entries)
         {
             var (file, section, name) = (entry.File, entry.Section, entry.Name);
             each?.Invoke(section, name);
+            if (entry.KeepFirstMaterial && selected.Contains(name)) continue;
             try
             {
                 mod.Compiling.Add(name);
                 Compiler.AffixDataPass(mod, name, entry.Compile(), file);
+                if (entry.KeepFirstMaterial) selected.Add(name);
                 n++;
             }
             catch (JsonException e)
@@ -363,6 +381,9 @@ internal static class BlockJson
     {
         internal readonly string File = file, Section = section, Name = name;
         internal readonly JsonElement Value = value;
+        internal bool KeepFirstMaterial;
+        internal bool IsSurface => Section == "materials" && Value.ValueKind == JsonValueKind.Object &&
+            Value.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String && kind.ValueEquals("transparent");
         internal Func<ModBlocks, string, JsonElement, BlockHandle> Make = make;
         private BlockHandle? _done;
 

@@ -236,6 +236,10 @@ internal static partial class Compiler
         {
             var p = particles[i];
             var at = $"particles[{i}]";
+            // The native builder resolves a sprite's material within the same mod, even when
+            // the material is in a later file. A rendererless server has no builder to ask.
+            if (p.Material is { Name: { Length: > 0 } name } && BlockJson.IsTransparentMaterial(ctx.Mod, name))
+                Fail($"{at}.material", $"\"{name}\" is a transparent surface: it has no texture or light for a particle to take. Give the particle its own texture and color");
             if ((p.Burst ?? 0) == 0 && (p.Rate ?? 0) <= 0) Fail(at, "spawns nothing: give it a burst or a rate");
             Between($"{at}.burst", p.Burst, 0, 65535);
             Not($"{at}.rate", p.Rate, 0);

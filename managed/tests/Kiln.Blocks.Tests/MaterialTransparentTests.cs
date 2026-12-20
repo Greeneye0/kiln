@@ -10,6 +10,134 @@ public sealed class MaterialTransparentTests
 {
     private static readonly MaterialBlock Glass = new() { Kind = MaterialKind.Transparent, Tint = "#80c0ff", Shader = "fx/glass.spv", ShaderConstants = [1.5f, -2f] };
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void Data_handles_follow_the_first_material_served_by_native_boot(bool gridFirst, bool early)
+    {
+        using var dir = new TemporaryBlocks();
+        const string grid = """{"materials":{"veil":{"kind":"transparent","shader":"veil.spv","was":"pane"}}}""";
+        const string pbr = """{"materials":{"veil":{"kind":"metal"},"grip":{}}}""";
+        dir.Write("a.JsOn", gridFirst ? grid : pbr);
+        dir.Write("z.json", gridFirst ? pbr : grid);
+        dir.Write("m.json", """{"vfx":{"mist":{"particles":[{"burst":1,"material":"veil"}]}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.Read(mod, dir.Root);
+        var first = early ? mod.Pending["veil"]() : null;
+        var attempted = 0;
+        BlockJson.LoadMod(mod, dir.Root, (_, _) => attempted++);
+        Assert.Equal(4, attempted);
+        if (gridFirst) Assert.Contains("particles[0].material", Assert.Single(mod.Errors));
+        else Assert.Empty(mod.Errors);
+        Assert.Equal(!gridFirst, mod.Handles.ContainsKey("mist"));
+        var h = Assert.IsType<MaterialBlockHandle>(mod.Handles["veil"]);
+        Assert.Equal(BlockIds.Derive(mod.Id, "material", gridFirst ? "pane" : "veil"), h.Guid);
+        Assert.Equal(gridFirst ? MaterialKind.Transparent : MaterialKind.Metal, h.Block.Kind);
+        if (early) Assert.Same(first, h);
+        Assert.Contains("grip", mod.Handles.Keys);
+    }
+
+    [Fact]
+    public void A_bad_surface_cannot_hide_a_later_valid_material_or_taint_a_retry()
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("a.json", """{"materials":{"veil":{"kind":"transparent"},"bad":{"kind":"transparent","shader":"a.spv","albedo":"a.png"},"broken":{"kind":"transparent","shader":42}}}""");
+        dir.Write("b.json", """{"materials":{"veil":{"kind":"metal"}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Equal(3, mod.Errors.Count);
+        Assert.Equal(MaterialKind.Metal, Assert.IsType<MaterialBlockHandle>(mod.Handles["veil"]).Block.Kind);
+        Assert.Empty(mod.VfxRaw);
+    }
+
+    [Fact]
+    public void The_builder_receives_the_corrected_code_after_a_failed_data_block()
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("a.json", """{"materials":{"pane":{"kind":"transparent","shader":"veil.spv"},"bad":{"kind":"transparent"}},"vfx":{"mist":{"particles":[{"burst":1,"material":"pane"}]}}}""");
+        var mod = new ModBlocks("glass-retry", 1);
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Equal(2, mod.Errors.Count);
+        var previous = VfxNative.Baking;
+        try
+        {
+            VfxNative.Baking = true;
+            var metal = new MaterialBlock { Kind = MaterialKind.Metal };
+            var mist = new VfxBlock { Particles = [new ParticleBlock { Burst = 2 }] };
+            Compiler.Lower(mod, "bad", metal);
+            Compiler.Lower(mod, "mist", mist);
+            var sent = VfxNative.BakedOf(mod.Id);
+            Assert.True(JsonNode.DeepEquals(Compiler.MaterialDefinition(metal), sent["materials"]["bad"]));
+            Assert.True(JsonNode.DeepEquals(Compiler.VfxDefinition(mist), sent["vfx"]["mist"]));
+        }
+        finally
+        {
+            VfxNative.Baking = previous;
+            VfxNative.ForgetBaked(mod.Id);
+        }
+    }
+
+    [Fact]
+    public void Checking_a_particle_does_not_register_a_later_material()
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("data.json", """{"materials":{"veil":{"kind":"transparent","shader":"veil.spv"},"grip":{}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.Read(mod, dir.Root);
+        try
+        {
+            static VfxBlock Sprite(string name) => new() { Particles = [new ParticleBlock { Burst = 1, Material = name }] };
+            Compiler.Lower(mod, "dust", Sprite("grip"));
+            Assert.Throws<BlockError>(() => Compiler.Lower(mod, "mist", Sprite("veil")));
+            Assert.Empty(mod.Handles);
+        }
+        finally { BlockJson.Unloaded(mod); }
+    }
+
+    [Fact]
+    public void A_particle_cannot_take_a_transparent_material_even_without_a_renderer()
+    {
+        var mod = new ModBlocks("glassworks", 1);
+        var pane = (MaterialBlockHandle)Compiler.Define(mod, "pane", Glass);
+        var bad = new VfxBlock { Particles = [new ParticleBlock { Burst = 1, Material = pane }] };
+        var e = Assert.Throws<BlockError>(() => Compiler.Define(mod, "mist", bad));
+        Assert.Equal("particles[0].material", e.Field);
+        Assert.Contains("transparent", e.Problem);
+        Assert.DoesNotContain("mist", mod.Handles.Keys);
+        Compiler.Define(mod, "pane", new MaterialBlock());
+        Compiler.Define(mod, "mist", bad);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_particle_cannot_take_a_data_surface_in_either_file_order(bool gridFirst)
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write(gridFirst ? "a.json" : "z.json", """{"materials":{"pane":{"kind":"transparent","shader":"veil.spv"},"grip":{}}}""");
+        dir.Write("m.json", """{"vfx":{"mist":{"particles":[{"burst":1,"material":"pane"}]},"dust":{"particles":[{"burst":1,"material":"grip"}]}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Contains("particles[0].material", Assert.Single(mod.Errors));
+        Assert.DoesNotContain("mist", mod.Handles.Keys);
+        Assert.Contains("dust", mod.Handles.Keys);
+        Assert.Contains("pane", mod.Handles.Keys);
+        Assert.Empty(mod.VfxRaw); // rejected JSON must not replace a corrected code definition
+    }
+
+    private sealed class TemporaryBlocks : IDisposable
+    {
+        internal string Root { get; } = Directory.CreateTempSubdirectory("glass-").FullName;
+        internal void Write(string file, string data)
+        {
+            var blocks = Directory.CreateDirectory(Path.Combine(Root, "blocks"));
+            File.WriteAllText(Path.Combine(blocks.FullName, file), data);
+        }
+        public void Dispose() => Directory.Delete(Root, true);
+    }
+
     [Fact]
     public void The_kinds_keep_their_numbers_and_transparent_comes_last()
     {
