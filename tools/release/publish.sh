@@ -24,9 +24,12 @@
 #   (created when missing). Never the dev or stable manifests, updates-dev, Nexus Mods (--nexus is refused) or sdk/.
 # 1. Checks the folder: built from a commit (README.txt says so; a test build of the working tree is refused before
 #    anything else), SHA256SUMS, the updater signatures against the launcher's built-in key in tauri.conf.json.
+#    The draft must hold both files of the runtime the launchers download (runtime/kiln-runtime-*.tar.zst and .zip), whole.
 # 2. frostdev.io: uploads the folder to <host>:/opt/frostdev-downloads/kiln/downloads/<version>/, then the manifests
 #    (updates/frostdev.io/<channel>/latest.json) to /opt/frostdev-downloads/kiln/updates/<channel>/, each through a
-#    temporary name, so a manifest never points at files that are not there yet. Then reads them back over https.
+#    temporary name, so a manifest never points at files that are not there yet. Before the first manifest, both runtime
+#    files must answer over https with their whole size: a launcher without its runtime is never offered. Then reads the
+#    manifests back over https.
 #    Never nexus/ (the Nexus Mods build, no self-update: only nexus.py uploads it), sdk/feed/ and sdk/api/ only with
 #    --sdk-site; the SHA256SUMS that goes up lists what goes up.
 # 3. GitHub: publishes the draft v<version> (a pre-release for dev builds; "latest" for a stable one) and points the
@@ -109,11 +112,19 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["plugins"]["upda
   "$repo_dir/launcher/src-tauri/tauri.conf.json" >"$pub"
 mapfile -t signed < <(find "$dir/linux" "$dir/windows" -name '*.sig' | sed 's/\.sig$//')
 python3 "$here/lib/release.py" verify --pubkey "$pub" --version "$build_id" "${signed[@]}"
+# what the launchers in this folder download: their runtime as a .tar.zst, and the zip itself (release.sh, 4.)
+runtime_files=()
+for f in "$dir/runtime/kiln-runtime-$version".{tar.zst,zip}; do [[ -f $f ]] && runtime_files+=("$f"); done
 if ((dry)); then
-  echo "would check: gh release view $tag --repo $gh_repo (a draft)"
+  echo "would check: gh release view $tag --repo $gh_repo (a draft, with ${runtime_files[*]##*/})"
 else
   gh release view "$tag" --repo "$gh_repo" --json isDraft -q .isDraft | grep -qx true \
     || { echo "no draft $tag on $gh_repo (tools/release/github-draft.sh first)" >&2; exit 1; }
+  assets=$(gh release view "$tag" --repo "$gh_repo" --json assets -q '.assets[] | "\(.size) \(.name)"')
+  for f in "${runtime_files[@]}"; do
+    grep -qxF "$(stat -c %s "$f") ${f##*/}" <<<"$assets" ||
+      { echo "the draft $tag does not hold ${f##*/} whole, which its launchers download (tools/release/github-draft.sh again). Nothing was published." >&2; exit 1; }
+  done
 fi
 
 # the channels this folder moves: a test build only beta; a release its own, dev for a stable one (unless
@@ -301,6 +312,18 @@ update_status_feed() {
   rm -f "$tmp_feed"
 }
 
+# both runtime files answer on frostdev.io with their whole size, or nothing is offered
+runtime_served() {
+  local f url size
+  for f in "${runtime_files[@]}"; do
+    url=https://frostdev.io/kiln/downloads/$name/runtime/${f##*/}
+    if ((dry)); then echo "would check: $url answers with $(stat -c %s "$f") bytes"; continue; fi
+    size=$(curl -fsSIL --connect-timeout 15 --max-time 60 "$url" | tr -d '\r' | awk 'tolower($1) == "content-length:" {n = $2} END {print n}') || size=""
+    [[ $size == "$(stat -c %s "$f")" ]] ||
+      { echo "$url does not answer with the whole file (${size:-no} bytes, not $(stat -c %s "$f")): no manifest was moved, so no launcher is offered without its runtime. Run this again once it does." >&2; return 1; }
+  done
+}
+
 echo "== frostdev.io ($host:$remote)"
 if ask "Upload $name to $host:$remote/downloads/$name and switch the manifests of ${channels[*]}?"; then
   r ssh "$host" mkdir -p "$remote/downloads" "${channels[@]/#/$remote/updates/}"
@@ -311,6 +334,7 @@ if ask "Upload $name to $host:$remote/downloads/$name and switch the manifests o
   grep -Ev "^[0-9a-f]+  ($sums_skip)/" "$dir/SHA256SUMS" >"$sums"
   r rsync -a --chmod=D755,F644 "${rsync_skip[@]}" "$dir/" "$host:$remote/downloads/$name/"
   r rsync -a --chmod=F644 "$sums" "$host:$remote/downloads/$name/SHA256SUMS"
+  runtime_served || exit 1
   for ch in "${channels[@]}"; do
     f=$dir/updates/frostdev.io/$ch/latest.json
     r rsync -a --chmod=F644 "$f" "$host:$remote/updates/$ch/.latest.json.new"

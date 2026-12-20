@@ -238,7 +238,8 @@ Direct builds only (the Nexus Mods build has none, above).
   Kiln <x> from a test build; Play puts this launcher's Kiln <y> in first", "Updated to" offers Update game, and the
   next Play (not a vanilla start) installs it first through the ordinary install: the same receipt and backups, the same
   refusals (the game running, Steam updating, a folder that is not Kiln's). When that fails, the start goes on with the
-  Kiln the game has and says why. A test build itself keeps whatever the game has and offers its own newer Kiln as an
+  Kiln the game has and says why. A launcher that has to download that Kiln first shows it as the game's runtime change,
+  and its Cancel starts the game with the Kiln it has. A test build itself keeps whatever the game has and offers its own newer Kiln as an
   update. A release launcher offers only its shipped runtime as an ordinary update, even when a newer test runtime is cached. Other cached bundles remain selectable on Runtime. An unbundled release offers no automatic runtime update. The first switch back of all goes to 0.2.0-dev.28, which has none of this: its Play keeps the beta's Kiln in
   the game until the player installs dev.28's on Runtime (a dev.28 launcher with a dev.29 Kiln in the game is the case
   testers should report on).
@@ -350,6 +351,10 @@ launcher:
   (`kiln-<name>`, a test build's with `-beta.<n>`);
 - `https://github.com/frostdev-ops/kiln/releases/download/v<name>/`: github-draft.sh puts both on the draft of the tag
   `v<name>`. A draft's files cannot be downloaded: this address works once publish.sh has published the release.
+
+publish.sh checks both: it stops before it uploads anything when the draft does not hold both files with their whole size, and
+before it moves the first manifest when one of them does not answer on frostdev.io with its whole size. Then no launcher was
+offered, and the same command goes on once they do.
 
 The file names carry the Kiln version without `-beta.<n>`.
 

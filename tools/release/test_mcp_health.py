@@ -593,6 +593,15 @@ if [[ $1 == release && $2 == view && " $* " == *" --json isDraft "* ]]; then
   echo true
   exit 0
 fi
+# the draft's files, as github-draft.sh put them there (STUB_DRAFT_GONE: one that is not; STUB_DRAFT_CUT: one cut off)
+if [[ $1 == release && $2 == view && " $* " == *" --json assets "* ]]; then
+  for f in "$STUB_RELEASE_DIR"/runtime/kiln-runtime-*; do
+    n=${{f##*/}}
+    [[ -n ${{STUB_DRAFT_GONE:-}} && $n == *"$STUB_DRAFT_GONE" ]] && continue
+    if [[ -n ${{STUB_DRAFT_CUT:-}} && $n == *"$STUB_DRAFT_CUT" ]]; then echo "1 $n"; else echo "$(stat -c %s "$f") $n"; fi
+  done
+  exit 0
+fi
 exit 0
 """
         )
@@ -609,6 +618,13 @@ case "$url" in
     ;;
   */SHA256SUMS)
     exit 0
+    ;;
+  # the launchers' runtime download (STUB_SITE_GONE: one that answers 404; STUB_SITE_CUT: one cut off)
+  */downloads/*/runtime/kiln-runtime-*)
+    if [[ -n ${{STUB_SITE_GONE:-}} && $url == *"$STUB_SITE_GONE" ]]; then echo "curl: (22) 404" >&2; exit 22; fi
+    size=$(stat -c %s "$STUB_RELEASE_DIR/runtime/${{url##*/}}") || exit 22
+    [[ -n ${{STUB_SITE_CUT:-}} && $url == *"$STUB_SITE_CUT" ]] && size=1
+    printf 'HTTP/2 200\r\nContent-Length: %s\r\n\r\n' "$size"
     ;;
   *)
     echo "unexpected curl url: $url" >&2
@@ -704,6 +720,7 @@ esac
         stdin_text=None,
         fail_mcp_move=False,
         fail_roadmap=False,
+        stubs=None,
     ):
         if self.cmd_log.exists():
             self.cmd_log.unlink()
@@ -716,6 +733,7 @@ esac
         env["KILN_MCP_HEALTH_URL"] = health_url
         env["KILN_MCP_HEALTH_TIMEOUT"] = str(timeout)
         env["KILN_SITE_DIR"] = str(self.tmp / "site")
+        env.update(stubs or {})
         r = subprocess.run(
             ["bash", str(self.repo / "tools/release/publish.sh"), str(release_dir), "--host", "example-host", *extra_args],
             cwd=self.repo,
@@ -732,6 +750,51 @@ esac
         srv = LocalHealthServer(handler_fn)
         self.addCleanup(srv.close)
         return srv
+
+    # ---- the runtime the launchers download (docs/kiln/launcher/bundle.md): there before a launcher is offered
+
+    def test_both_runtime_files_answer_before_any_manifest_moves(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        log = self.cmd_log.read_text().splitlines()
+        first_move = next(i for i, c in enumerate(log) if "/updates/" in c and c.startswith("ssh") and " mv -f " in c)
+        files = [f"https://frostdev.io/kiln/downloads/0.2.0-dev.34/runtime/kiln-runtime-0.2.0-dev.34.{e}" for e in ("tar.zst", "zip")]
+        for url in files:
+            asked = [i for i, c in enumerate(log) if c.startswith("curl") and c.endswith(url)]
+            self.assertTrue(asked and asked[0] < first_move, f"{url} is asked for before the first manifest: {log}")
+        draft = [i for i, c in enumerate(log) if c.startswith("gh release view v0.2.0-dev.34 ") and "--json assets" in c]
+        self.assertTrue(draft and draft[0] < first_move, log)
+
+    def test_a_runtime_file_that_is_not_served_whole_stops_before_any_manifest(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        for stub in ("STUB_SITE_GONE", "STUB_SITE_CUT"):
+            for end in (".tar.zst", ".zip"):
+                with self.subTest(stub=stub, file=end):
+                    r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={stub: end})
+                    self.assertNotEqual(r.returncode, 0, r.stdout)
+                    self.assertIn(f"runtime/kiln-runtime-0.2.0-dev.34{end}", r.stderr)
+                    self.assertIn("no launcher is offered", r.stderr)
+                    log = self.cmd_log.read_text()
+                    self.assertNotIn(" mv -f ", log)
+                    self.assertNotIn("gh release edit", log)
+                    self.assertNotIn("gh release upload", log)
+
+    def test_a_draft_without_a_whole_runtime_file_stops_before_anything_is_uploaded(self):
+        d = self.make_release_dir("0.2.0-dev.34", with_sdk=False)
+        srv = self.start_server(static_responder(health_json("0.2.0-dev.34", "0.2.0-dev.34")))
+        for stub in ("STUB_DRAFT_GONE", "STUB_DRAFT_CUT"):
+            for end in (".tar.zst", ".zip"):
+                with self.subTest(stub=stub, file=end):
+                    r = self.run_publish(d, health_url=srv.url, extra_args=("--yes",), stubs={stub: end})
+                    self.assertNotEqual(r.returncode, 0, r.stdout)
+                    self.assertIn(f"kiln-runtime-0.2.0-dev.34{end}", r.stderr)
+                    self.assertIn("github-draft.sh", r.stderr)
+                    log = self.cmd_log.read_text()
+                    self.assertNotIn("rsync", log)
+                    self.assertNotIn("gh release edit", log)
 
     def test_matching_and_newer_programs_succeed_without_warning(self):
         d335 = self.make_release_dir("0.2.0-dev.33.5", with_sdk=True)

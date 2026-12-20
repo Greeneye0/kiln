@@ -211,6 +211,11 @@ class Scripts(unittest.TestCase):
         self.assertIn("channels to move: beta", out)
         self.assertIn("downloads/0.2.0-dev.29-beta.3/", out)
         self.assertIn("updates/beta/latest.json", out)
+        # its launchers' runtime is asked for first, under the test build's folder
+        for e in ("tar.zst", "zip"):
+            asked = f"would check: https://frostdev.io/kiln/downloads/0.2.0-dev.29-beta.3/runtime/kiln-runtime-0.2.0-dev.29.{e} answers with 1 bytes"
+            self.assertIn(asked, out)
+            self.assertLess(out.index(asked), out.index("updates/beta/.latest.json.new"))
         self.assertIn("gh release edit v0.2.0-dev.29-beta.3 --repo frostdev-ops/kiln --draft=false --prerelease", out)
         self.assertIn("gh release upload updates-beta", out)
         self.assertIn("--exclude /sdk/", out)
