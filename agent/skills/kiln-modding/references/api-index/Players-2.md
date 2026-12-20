@@ -294,7 +294,7 @@ enum: SetLevel, AddExperience, SetExperience, GiveSkillPoints, Unlock, Lock, Res
 
 ## ProgressionResult — What a progression request did.
 - `ProgressionResult(ulong Request, ProgressionOp Op, EntityId Entity, bool Ok, string Status, int Applied, int Steps, ProgressionSnapshot? Before, ProgressionSnapshot? After, string Reason)`
-- `After { get; init; } -> ProgressionSnapshot?` — The player's progression after the change; null when the game gave none (a request refused before it ran).
+- `After { get; init; } -> ProgressionSnapshot?` — The player's progression after the change; null when the game gave none (a request refused before it ran) or when...
 - `Applied { get; init; } -> int` — SetLevel: the level set.
 - `Before { get; init; } -> ProgressionSnapshot?` — The player's progression before the change; null when the game gave none (a request refused before it ran).
 - `Entity { get; init; } -> EntityId` — The player's entity.
