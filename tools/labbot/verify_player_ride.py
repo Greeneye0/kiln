@@ -31,9 +31,16 @@ def standing(bot):
 
 def board(lab, bot, target, count):
     wait_for(lambda: lab.call("offer_state", target=target), lambda s: s.get("offered"), "Sit offer available")
-    bot.accept(target)
-    active = wait_for(lambda: seat(lab, bot), lambda s: len(s["attempts"]) == count and
-                      last(s)["status"] in ("Active", "Ended", "Refused"), "board attempt settles", seconds=30)
+    accepted = bot.accept(target)
+    try:
+        active = wait_for(lambda: seat(lab, bot), lambda s: len(s["attempts"]) == count and
+                          last(s)["status"] in ("Active", "Ended", "Refused"), "board attempt settles", seconds=30)
+    except AssertionError:
+        # No attempt: the accept never reached the seat. The offer's own state says why (a declined accept shows as a
+        # "server guard" result).
+        report("board without an attempt", accept=accepted, offer=lab.call("offer_state", target=target),
+               motion=bot.motion())
+        raise
     attempt = last(active)
     report("board", attempt=attempt, playerCarry=active.get("playerCarry"), attached=active["attachmentInstalled"])
     assert attempt["initial"] == "Boarding" and attempt["status"] == "Active", active
