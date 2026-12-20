@@ -20,7 +20,8 @@ public enum Relation
     Neutral = 3,
 }
 
-/// <summary>How a creature runs from a fight: below a share of its health, as far as the game's flee goes. The game's <c>fleeSetup</c> and its Flee state.</summary>
+/// <summary>How a creature runs from a fight: below a share of its health, as far as the game's flee goes. The game's <c>fleeSetup</c> and its Flee state.
+/// When it has stopped running it goes on, to fight or home: Kiln adds the rule that ends the game's <c>WaitAfterFlee</c>, unless one of your rules does.</summary>
 public sealed record FleeBlock
 {
     /// <summary>0..1: it runs once its health is at or below this share. Null: only when a rule says so (<c>Act.Flee()</c>).</summary>

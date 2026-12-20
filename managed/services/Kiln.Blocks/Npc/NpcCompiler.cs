@@ -871,7 +871,12 @@ internal static partial class NpcCompiler
             list.Add(ArsenalAttackOf(mod, aname, a, sequence));
         }
 
-        var outRules = ArsenalRules(ctx, low, mod, key, name, rules, phases, names, info, aiRules);
+        var after = AfterFlee(name);
+        var flees = aiRules.Count > 0;
+        var outRules = ArsenalRules(ctx, low, mod, key, name, rules, phases, names, info, [.. aiRules, after], act => flees |= Flees(act));
+        var below = aiRules.Count > 0;
+        if (flees && !outRules.Any(EndsFleeWait)) aiRules.Add(after);
+        CheckRuleCount(ctx, bh, outRules.Count, aiRules.Count, below, pickTarget != null);
         outRules.AddRange(aiRules);   // npcai
 
         Func<NpcView, string?>? pick = null;
@@ -890,6 +895,24 @@ internal static partial class NpcCompiler
             From = bh.Template is { } t ? Arsenals.OfTemplate(t) : null,
             Attacks = list, Rules = outRules, PickAttack = pick, PickTarget = pickTarget, PickEvery = bh.PickEvery ?? ai.PickEvery ?? 0.25,
         };
+    }
+
+    /// <summary>The game keeps 32 rules for each creature. With one more, kiln.creatures refuses the whole arsenal when it writes it, attacks and
+    /// all, so the block says which setting is one too many.</summary>
+    private static void CheckRuleCount(BlockContext ctx, BehaviourBlock bh, int rules, int flee, bool below, bool picker)
+    {
+        var from = 0;
+        if (bh.Template is { } t && Creatures.Available && Game.IsTickThread)
+            try { from = Arsenals.OfTemplate(t) is { } id && Arsenals.Info(id) is { IsKiln: false } game ? game.Rules.Count : 0; }
+            catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { }   // not readable now: the writer refuses it by its own count
+        var all = from + rules + flee + (picker ? 1 : 0);
+        if (all <= MaxArsenalRules) return;
+        var field = from + rules > MaxArsenalRules || from + rules + flee > MaxArsenalRules && !below ? "behaviour.rules" : from + rules + flee > MaxArsenalRules ? "ai.flee.below" : "ai.pickTarget";
+        var parts = new List<string> { $"the behaviour has {rules}" };
+        if (from > 0) parts.Add($"the arsenal of {bh.Template} it starts from has {from}");
+        if (flee > 0) parts.Add($"running away adds {flee}");
+        if (picker) parts.Add("the target picker is one more");
+        throw new BlockError(ctx.Block, field, $"its arsenal holds {MaxArsenalRules} rules (the game keeps that many per creature), and this makes {all}: {string.Join(", ", parts)}");
     }
 
     /// <summary>An attack of the behaviour as its arsenal's: chosen by the game's selection within its range, after its cooldown since

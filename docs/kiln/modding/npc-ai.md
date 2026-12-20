@@ -40,7 +40,7 @@ Every creature of the block gets its own copy of the values (kiln.creatures' pri
 | `Hears`, `Hearing` | Reacts to noise at all; share of the game's noise ranges | `noiseListenerSetup.isEnabled`, `listenRangeFactor` |
 | `Threat` | How much it draws enemies' attention, 1 as the game has it | `threatFactor` |
 | `Roam { Min, Max, FromHome }` | Wanders while idle; turns the game's Roaming on | `roamingSetup.*` |
-| `Flee { Below, Min, Max, Seconds, Cooldown }` | Runs from a fight below a share of its health (a rule Kiln adds to its arsenal), as far and as long as said | `fleeSetup.*`, the game's Flee state |
+| `Flee { Below, Min, Max, Seconds, Cooldown }` | Runs from a fight below a share of its health, as far and as long as said. See [Running away](#running-away) | `fleeSetup.*`, the game's Flee state |
 | `ReturnsHome = false` | Never walks home after a fight | features ReturnHome, FleeHome off |
 | `CallsForHelp`, `HelpRadius` | Calls the friends around it into its fights | feature CallForHelp, `callForHelpSetup.radius` |
 | `Enable`, `Disable` | Any of the game's feature switches (`EnemyFeatures.Prowl \| EnemyFeatures.Circling`) | `enabledFeatures` |
@@ -64,6 +64,16 @@ A player with a bow who stands outside the leash can therefore hit it without an
   Before 1.0, `Leash` set that one, and the chase had no limit.
 - The creature needs a place for the value. Kiln gives it one when it spawns the creature, and so do the game's spawners. When one has none,
   kiln.log says `leash: ...` with the reason, and the creature is otherwise as the block says.
+
+### Running away
+`Flee.Below` makes a creature run once its health is at or below that share; a rule can make it run too, with `Act.Flee()`. When it has run far
+enough or long enough it goes on as it would have: it fights again if it still has a target, and otherwise walks home.
+
+- In the game a creature that stops running cowers where it is until something hits it (the state `WaitAfterFlee`); only a rule ends that. Kiln adds
+  the rule the game gives its own birds. If you want something else there, write a rule of your own with `Is.InState(EnemyState.WaitAfterFlee)` that
+  does `TriggerStateConditionAction` with `IsFinished`: Kiln then adds none, and yours decides how long it waits.
+- The game keeps 32 rules for a creature, and Kiln's count. `Flee.Below` takes two of them, a rule that makes it run takes one besides itself, and
+  `PickTarget` takes one. A block with more is refused at the field that is too much, with the numbers.
 
 ### Who fights whom
 The game decides it in five small functions over the factions (`keen::FactionType`): "would a fight b" (enemy targeting's candidate check and the

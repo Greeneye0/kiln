@@ -108,6 +108,80 @@ public sealed class NpcAiTests : IDisposable
         Assert.Equal("25", v["Ai"]!["homeZoneSetup.radius"]!.GetValue<string>());
     }
 
+    // The game's flee ends in WaitAfterFlee, and only a hit or a raised IsFinished ends that (docs/re/villager-combat.md 1.6): a creature a block
+    // makes run stood there until something hit it.
+    [Fact]
+    public void After_running_away_a_creature_stops_waiting_and_can_fight_again()
+    {
+        var made = 0;
+        List<JsonNode> Back(AIBlock ai, params RuleBlock[] rules)
+        {
+            var mod = Mod($"ai-after-flee-{made++}");
+            Compiler.Define(mod, "runner", new CreatureBlock { Body = Bodies.Vukah, AI = ai, Behaviour = Behaviours.None with { Rules = [.. rules.Select(PartRef<RuleBlock> (r) => r)] } });
+            return Rules(mod, "runner").AsArray().Where(r => r!["do"]!.ToJsonString().Contains("IsFinished", StringComparison.Ordinal)).Select(r => r!).ToList();
+        }
+        var below = AIs.Vukah with { Flee = new FleeBlock { Below = 0.3 } };
+        var runs = new RuleBlock { When = [Is.InCombat], Do = [Act.Flee()] };
+        foreach (var rules in new[] { Back(below), Back(AIs.Vukah, runs), Back(below, runs) })
+        {
+            var back = Assert.Single(rules);
+            Assert.Equal(("runner.afterFlee", "OnEnterState", 0d, 0d), ((string?)back["name"], (string?)back["on"], (double)back["every"]!, (double)back["cooldown"]!));
+            Assert.Contains("WaitAfterFlee", Assert.Single(back["when"]!.AsArray())!.ToJsonString(), StringComparison.Ordinal);
+        }
+        // a mod that ends the wait itself decides when; a rule that only does something then does not end it
+        RuleBlock Waits(RuleAction then) => new() { When = [Is.InState(EnemyState.WaitAfterFlee), Is.HealthBelow(0.9)], Do = [then] };
+        Assert.Equal("runner.rule0", (string?)Assert.Single(Back(below, Waits(Act.Game("TriggerStateConditionAction", ("condition", "IsFinished")))))["name"]);
+        Assert.Equal("runner.afterFlee", (string?)Assert.Single(Back(below, Waits(Act.Immune())))["name"]);
+        // nothing that makes it run: no rule
+        Assert.Empty(Back(AIs.Vukah, new RuleBlock { When = [Is.InCombat], Do = [Act.Immune()] }));
+    }
+
+    // The game keeps 32 rules for each creature. Running away is two of them (it starts, it stops waiting) and a target picker one, so a full
+    // behaviour has no room for them: before this check the creature lost its whole arsenal when kiln.creatures wrote it.
+    [Theory]
+    [InlineData(32, false, false, null)]
+    [InlineData(30, true, false, null)]
+    [InlineData(29, true, true, null)]
+    [InlineData(31, true, false, "ai.flee.below")]
+    [InlineData(31, true, true, "ai.flee.below")]
+    [InlineData(32, false, true, "ai.pickTarget")]
+    [InlineData(30, true, true, "ai.pickTarget")]
+    public void The_rules_Kiln_adds_count_with_the_behaviours(int rules, bool flee, bool picker, string? refused)
+    {
+        var block = new CreatureBlock
+        {
+            Body = Bodies.Vukah,
+            AI = AIs.Vukah with { Flee = flee ? new FleeBlock { Below = 0.3 } : null, PickTarget = picker ? _ => default : null },
+            Behaviour = Behaviours.None with { Rules = [.. Enumerable.Range(0, rules).Select(PartRef<RuleBlock> (_) => new RuleBlock { When = [Is.HealthBelow(0.5)], Do = [Act.Immune()] })] },
+        };
+        var mod = Mod($"ai-rules-{rules}-{flee}-{picker}");
+        if (refused == null)
+        {
+            Compiler.Define(mod, "full", block);
+            return;
+        }
+        var e = Assert.Throws<BlockError>(() => Compiler.Define(mod, "full", block));
+        Assert.Equal(refused, e.Field);
+        Assert.Contains("holds 32 rules", e.Problem, StringComparison.Ordinal);
+        Assert.Contains($"this makes {rules + (flee ? 2 : 0) + (picker ? 1 : 0)}: the behaviour has {rules}", e.Problem, StringComparison.Ordinal);
+    }
+
+    // a rule that makes it run brings the rule that ends the wait, also without ai.flee
+    [Theory]
+    [InlineData(31, null)]
+    [InlineData(32, "behaviour.rules")]
+    public void A_rule_that_makes_it_run_takes_two_of_the_32(int rules, string? refused)
+    {
+        var mod = Mod($"ai-runs-{rules}");
+        var block = new CreatureBlock
+        {
+            Body = Bodies.Vukah, AI = AIs.Vukah,
+            Behaviour = Behaviours.None with { Rules = [.. Enumerable.Range(0, rules).Select(PartRef<RuleBlock> (i) => new RuleBlock { When = [Is.HealthBelow(0.5)], Do = [i == 0 ? Act.Flee() : Act.Immune()] })] },
+        };
+        if (refused == null) Compiler.Define(mod, "full", block);
+        else Assert.Equal(refused, Assert.Throws<BlockError>(() => Compiler.Define(mod, "full", block)).Field);
+    }
+
     [Theory]
     [InlineData("flee.below", 1.5)]
     [InlineData("nightSight", -1.0)]

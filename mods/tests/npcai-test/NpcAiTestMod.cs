@@ -17,6 +17,7 @@ public sealed class NpcAiTestMod : Mod
     private CreatureHandle? _peacekeeper, _hunter, _picky, _wary, _waryJson, _runner;
     private readonly List<string> _transitions = [];
     private EntityId _watched;
+    private string? _endedWait;   // what took _watched out of WaitAfterFlee first
     private static EntityId _refused;
     private bool _relatedInOnLoad;
     private EntityId _fighter;
@@ -89,6 +90,7 @@ public sealed class NpcAiTestMod : Mod
         });
         Events.On<CreatureStateEvent>(ev =>
         {
+            if (ev.Entity == _watched && ev.From == EnemyState.WaitAfterFlee) _endedWait ??= ev.Condition.ToString();
             if (ev.Entity == _watched && _transitions.Count < 40) _transitions.Add($"{ev.From}->{ev.To} ({ev.Condition})");
         });
         // the rules fight: every hit on the wary (who, through what, how much), for the log
@@ -464,15 +466,17 @@ public sealed class NpcAiTestMod : Mod
         var rmax = cr.Inspect()?.HealthMax ?? 0;
         Combat.SetHealth(r, (int)(rmax * 0.2));
         var states = new Dictionary<EnemyState, int>();
-        for (var i = 0; i < 240; i++)
+        // it runs 5 s at most, then comes WaitAfterFlee, which Kiln's rule ends with IsFinished; without the rule only a hit ends it
+        for (var i = 0; i < 240 || i < 1200 && _endedWait == null; i++)
         {
-            if (i % 40 == 0) cr.Command.Attack(o, 5000);
+            if (i < 240 && i % 40 == 0) cr.Command.Attack(o, 5000);
             await Steps(1);
             if (cr.Inspect() is { } me) states[me.State] = states.GetValueOrDefault(me.State) + 1;
         }
         Info($"runner states below 30 %: {string.Join(", ", states.Select(x => $"{x.Key} x{x.Value}"))}; transitions {string.Join(", ", _transitions)}");
         Check(states.ContainsKey(EnemyState.Flee) || states.ContainsKey(EnemyState.FleeHome) || states.ContainsKey(EnemyState.WaitAfterFlee),
             "below 30 % its AI block's flee rule sends it into the game's Flee");
+        Check(_endedWait == "IsFinished", $"when it has stopped running it goes on, instead of cowering in WaitAfterFlee until a hit (ended by {_endedWait ?? "nothing"})");
         _watched = default;
         Gone(r, o);
         await Steps(5);
