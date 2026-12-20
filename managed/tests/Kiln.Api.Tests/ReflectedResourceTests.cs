@@ -567,6 +567,36 @@ public class ReflectedResourceTests : KilnTest
         Assert.True(Backend.Logged("Warn: overrides: stack of Test::Item"));
     }
 
+    // ---- resources mods register ----------------------------------------------------------------------------------
+
+    private static readonly Guid Made = Guid.Parse("4d622bd9-8170-41b1-822e-d3984b386d95");
+    private static byte[] MadeItem(int stack = 10, string name = "Made") => FakeGame.Item(id: 4, stack: stack, weight: 1f, rarity: 0, flag: false,
+        reference: Guid.Empty, name: name, tags: [(1, 2)], extraPower: null, partX: null);
+
+    // 33.21 answered Applied here (and the game lost the resource), so a mod that does it in OnLoad loaded: it still has to.
+    [Theory]
+    [InlineData("maker")]
+    [InlineData("other")]
+    public void AFieldEditOfAResourceAModRegisteredNeverStopsTheMod(string editor)
+    {
+        var maker = NewMod("maker");
+        var other = NewMod("other");
+        _game.Register(1, Made, MadeItem());
+        As(editor == "maker" ? maker : other, () =>
+        {
+            Res(Made)["stack"] = 20;                                          // the indexer does not throw
+            Assert.True(Backend.Logged($"Warn: overrides: stack of Test::Item {Made} was not changed for mod '{editor}'"));
+            var result = Res(Made).Set("stack", 21);                          // Set says what happened
+            Assert.Equal(OverrideStatus.Unavailable, result.Status);
+            Assert.Contains("registered", result.Message);
+        });
+        Assert.Equal(MadeItem(), _game.Served(Made));                         // the registered resource is as it was
+        Assert.Empty(Overrides.Active);
+        maker.Retire();
+        other.Retire();
+        Assert.Equal(MadeItem(), _game.Served(Made));
+    }
+
     [Fact]
     public void WithoutTheServicesEverythingFindsNothing()
     {
@@ -621,6 +651,7 @@ public class ReflectedResourceTests : KilnTest
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ListFn(uint type, nint keys, nuint capacity, nint outCount);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int PutFn(ulong owner, nint key, nint data, nuint length, uint flags);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int RemoveFn(ulong owner, nint key);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int IsNewFn(nint key);
 
         private sealed record Meta(string Name, GameTypeKind Kind, int Size, nint Inner, (string Name, nint Type, int Offset)[] Fields,
                                    (string, long)[] Values, uint Hash);
@@ -630,7 +661,10 @@ public class ReflectedResourceTests : KilnTest
         private readonly Dictionary<string, nint> _byName = new();
 
         public readonly Dictionary<(Guid, uint, uint), byte[]> Resources = new();
-        public readonly List<(ulong Owner, (Guid, uint, uint) Key, byte[] Bytes)> Overrides = [];
+        // What mods have put and the game takes, the way kiln.assets' store binds it (native/services/assets/tests/test_store.cpp
+        // own_puts runs the same cases on the store itself): a put that does not fit is skipped and never read.
+        public readonly List<(ulong Owner, (Guid, uint, uint) Key, byte[] Bytes, bool New)> Overrides = [];
+        private readonly HashSet<(Guid, uint, uint)> _everNew = [];
         public bool IgnorePuts;
         public int Puts, Removes;
         public ulong Owner => 777;
@@ -718,8 +752,9 @@ public class ReflectedResourceTests : KilnTest
             Bind<TypesNative.Table>(types, "ComponentTypeCount", new CountFn(() => 0));
             _services.Add(new(backend.Tables, "kiln.types", types));
 
-            var assets = Alloc(Marshal.SizeOf<ResourceStore.Table>() + 64);   // longer than the prefix, like the real table
-            Marshal.WriteInt32(assets, Marshal.SizeOf<ResourceStore.Table>() + 64);
+            var assets = Alloc(Marshal.SizeOf<ResourceStore.TableReads>());   // longer than the prefix, like the real table
+            Marshal.WriteInt32(assets, Marshal.SizeOf<ResourceStore.TableReads>());
+            Bind<ResourceStore.TableReads>(assets, "ResourceIsNew", new IsNewFn(IsNew));
             Bind<ResourceStore.Table>(assets, "ResourceRead", new ReadFn(Read));
             Bind<ResourceStore.Table>(assets, "ResourceList", new ListFn(List));
             Bind<ResourceStore.Table>(assets, "ResourcePut", new PutFn(Put));
@@ -781,7 +816,7 @@ public class ReflectedResourceTests : KilnTest
 
         private int List(uint type, nint keys, nuint capacity, nint outCount)
         {
-            var list = Resources.Keys.Where(k => k.Item2 == type).ToList();
+            var list = Resources.Keys.Concat(Overrides.Where(o => o.New).Select(o => o.Key)).Where(k => k.Item2 == type).ToList();
             Marshal.WriteIntPtr(outCount, list.Count);
             if (capacity < (nuint)list.Count) return 5;
             for (var i = 0; i < list.Count; i++)
@@ -797,12 +832,26 @@ public class ReflectedResourceTests : KilnTest
         {
             Puts++;
             var k = KeyAt(key);
-            if (IgnorePuts || ((flags & 2) != 0 && !Resources.ContainsKey(k))) return 0;   // the native side skips it and still says ok
+            if (IgnorePuts) return 0;                                                       // the native side skips it and still says ok
             var bytes = new byte[(int)length];
             Marshal.Copy(data, bytes, 0, bytes.Length);
-            Overrides.RemoveAll(o => o.Owner == owner && o.Key == k);                       // an owner's put replaces its earlier one
-            Overrides.Add((owner, k, bytes));
+            Place(owner, k, bytes, flags);
             return 0;
+        }
+
+        private void Place(ulong owner, (Guid, uint, uint) k, byte[] bytes, uint flags)
+        {
+            var at = Overrides.FindIndex(o => o.Owner == owner && o.Key == k);              // an owner's put replaces its earlier one
+            var game = Resources.ContainsKey(k);
+            var fits = game ? (flags & 1) == 0 || (at >= 0 && !Overrides[at].New) : (flags & 2) == 0 || (at >= 0 && Overrides[at].New);
+            if (!fits)
+            {
+                if (at >= 0) Overrides.RemoveAt(at);
+                return;
+            }
+            if (!game) _everNew.Add(k);
+            if (at >= 0) Overrides[at] = (owner, k, bytes, !game);
+            else Overrides.Add((owner, k, bytes, !game));
         }
 
         private int Remove(ulong owner, nint key)
@@ -812,6 +861,17 @@ public class ReflectedResourceTests : KilnTest
             Overrides.RemoveAll(o => o.Owner == owner && o.Key == k);
             return 0;
         }
+
+        private int IsNew(nint key) => _everNew.Contains(KeyAt(key)) ? 1 : 0;
+
+        /// <summary>A mod's Assets.Register (or its assets.json) of a Test::Item, with that mod's own owner.</summary>
+        public void Register(ulong owner, Guid guid, byte[] bytes) => Place(owner, (guid, ItemHash, 0), bytes, 1);
+
+        /// <summary>The core revokes the owner: everything it put goes.</summary>
+        public void Revoke(ulong owner) => Overrides.RemoveAll(o => o.Owner == owner);
+
+        public byte[]? Served(Guid guid) =>
+            Overrides.LastOrDefault(o => o.Key == (guid, ItemHash, 0u)).Bytes ?? Resources.GetValueOrDefault((guid, ItemHash, 0u));
 
         public void Dispose()
         {
