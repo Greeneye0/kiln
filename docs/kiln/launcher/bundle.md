@@ -140,8 +140,11 @@ is deprecated and kept only for `KILN_EMF_LUA_ARCHIVE` test comparisons against 
    the receipt's SHA-256 as it began) before its first change and removes the mark when it ends whole or is undone whole,
    so a launcher closed or crashed meanwhile leaves the same state. Until an install goes through (a receipt written since),
    every start with Kiln and every start of a local server there is refused with `refused` and `detail.halfInstalled`
-   (vanilla still starts), `InstallState.halfInstalled` is set and Runtime offers Repair. An install that fails or is
-   canceled over such a folder says `detail.halfInstalled` too: undone, the folder is as the earlier one left it.
+   (vanilla still starts), `InstallState.halfInstalled` is set and Runtime offers Repair. A kilnctl instance's `kilnctl run`
+   refuses too, so `kilnctl start`, the `kiln@` unit and its restarts, the control port and the Docker image do (kilnctl
+   names `kilnctl deploy <name> --bundle <zip>`; the Docker image installs Kiln again at its next start, `UPDATE_ON_START`).
+   An install that fails or is canceled over such a folder says `detail.halfInstalled` too: undone, the folder is as the
+   earlier one left it. The game's own start from Steam's library, without the launcher, does not read the mark.
 9. Upgrade: an `adopted` file the new bundle changes is backed up first and its record becomes `replaced`. Files of the
    previous receipt that the new bundle no longer has are deleted only when unchanged (empty folders below `kiln/` go
    too); an adopted one stays, a replaced one gets its original back; changed ones stay and are reported.

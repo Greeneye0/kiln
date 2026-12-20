@@ -1390,6 +1390,18 @@ mod unix_runner {
         if !inst.exe().exists() {
             return Err(Error::not_found(format!("{} missing (kilnctl install {})", inst.exe().display(), inst.name)));
         }
+        // An install stopped in this folder and could not put every file back, or the program installing was closed
+        // meanwhile (install::half_refusal): kilnctl start, the systemd unit and its restarts, the control port, the Docker
+        // image and a start over SSH all come here, so none loads a world with half of one Kiln and half of another (it can
+        // lose its mods' blocks and items at its next save). Nothing is started; kilnctl exits 1, which the unit does not
+        // restart (RestartPreventExitStatus) and the Docker image takes as a refusal.
+        if let Some(mut e) = crate::install::half_refusal(&inst.dir) {
+            e.message = format!("Kiln is only partly installed in {}: an install stopped before it finished and could not put every \
+                file back, or the program installing it was closed meanwhile. Install Kiln there again (kilnctl deploy {} --bundle \
+                <kiln-runtime zip>, or Repair in the Kiln Launcher; the Docker image does it at its next start), then start \
+                again. Nothing was started.", inst.dir.display(), inst.name);
+            return Err(e);
+        }
         // user group rights an older Kiln wrote under keys the game does not read: moved before the game reads the file
         if let Some(line) = super::super::settings::repair_legacy_rights(&inst.dir.join(super::super::game::CONFIG)) {
             log(line);
@@ -1820,6 +1832,62 @@ mod restart_tests {
         assert_eq!(run_update(false), RESTART_EXIT_CODE);
         assert!(!args.exists(), "no update asked: no SteamCMD");
         crate::server::steamcmd::set_program(None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An install stopped in a kilnctl instance's folder and could not put every file back, or the program that installed
+    /// was closed meanwhile (`kiln/.install.changing`, install::half_refusal): `kilnctl run`, which kilnctl start, the
+    /// systemd unit and its restarts, the control port and the Docker image all start the server through, does not start
+    /// Wine with half of one Kiln and half of another. It says how to install again with kilnctl, and an install that went
+    /// through (a receipt written since) ends the refusal.
+    #[test]
+    fn the_foreground_runner_refuses_a_half_installed_kiln() {
+        let root = temp("half");
+        let dir = root.join("server");
+        std::fs::create_dir_all(dir.join("kiln")).unwrap();
+        std::fs::write(dir.join(super::super::game::EXE), b"MZ").unwrap();
+        std::fs::write(dir.join(crate::install::CHANGING), r#"{"receipt":null}"#).unwrap();
+        let bin = root.join("wine/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for f in ["wine", "wineserver"] {
+            std::fs::write(bin.join(f), b"#!/bin/false\n").unwrap();
+            std::fs::set_permissions(bin.join(f), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let inst = super::super::instance::Instance {
+            name: "srv".into(),
+            file: root.join("srv.toml"),
+            dir: dir.clone(),
+            prefix: root.join("pfx"),
+            wine: crate::wine::WineSpec::Path(bin.join("wine")),
+            query_port: 15997,
+            backup_dir: root.join("backups"),
+            require_ntsync: false,
+            stop_timeout: Duration::from_secs(5),
+            kiln: super::super::instance::Kiln {
+                source: root.join("src"),
+                build: root.join("out"),
+                policy: Default::default(),
+                policy_explicit: false,
+                samples: false,
+            },
+            env: Default::default(),
+            steamcmd: None,
+            control_port: None,
+        };
+        let mut spawned = false;
+        let e = unix_runner::run_foreground_with(None, &inst, &mut |_, _| {
+            spawned = true;
+            Ok(std::process::Command::new("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap())
+        }, true).expect_err("kilnctl run started Wine with a half-installed Kiln");
+        assert!(!spawned);
+        assert_eq!((e.code, e.detail.as_ref().map(|d| d["halfInstalled"].clone())), (crate::ErrorCode::Refused, Some(true.into())), "{e}");
+        assert!(e.message.contains("kilnctl deploy srv --bundle") && !e.message.contains("Runtime page"), "{e}");
+        // an install went through since (it wrote a receipt): the start goes on
+        std::fs::write(dir.join("kiln/.install.json"), b"{}").unwrap();
+        let code = unix_runner::run_foreground_with(None, &inst, &mut |_, _| {
+            Ok(std::process::Command::new("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap())
+        }, false).unwrap();
+        assert_eq!(code, 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
