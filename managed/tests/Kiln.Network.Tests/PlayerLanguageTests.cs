@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace Kiln.Network.Tests;
@@ -9,7 +11,7 @@ namespace Kiln.Network.Tests;
 /// their language). The client puts the language of its game's texts in its HELLO as the handshake property "kiln.language". One engine plays both roles
 /// over a loopback (as HeldHelloTests): what the client role sends is what the server role reads.</summary>
 [Collection(nameof(SteamGuardRelayTests))]  // the engine's statics: never at once with the other engine tests
-public sealed class PlayerLanguageTests : IDisposable
+public sealed unsafe class PlayerLanguageTests : IDisposable
 {
     private const uint Peer = 0x102, Entity = 0x4242;
     private readonly AdmissionTests.FakeGate _gate = new();
@@ -138,6 +140,106 @@ public sealed class PlayerLanguageTests : IDisposable
         Assert.Equal(NetPeerState.Ready, p.State);
     }
 
+    // kiln.client's state (kiln_client.h KilnClientState), as GameHostTests serves it: { size, side, session, generation, local_player, flags, ... }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientTable
+    {
+        public uint Size, Version;
+        public delegate* unmanaged[Cdecl]<uint*, int> State;
+    }
+
+    private static uint s_host;  // the hosting game's own player; 0: this game hosts no world
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ServeHost(uint* s)
+    {
+        s[1] = 1;                          // a game client
+        s[2] = s_host != 0 ? 2u : 3u;      // hosting, else joined to another machine's world
+        s[4] = s_host;
+        s[5] = s_host != 0 ? 1u : 0u;      // its own character is known
+        return 0;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void In_a_hosted_world_the_hosts_own_player_reads_this_games_language(bool hosting)
+    {
+        // The server runs in the host's own game: its language is this game's, read here, never a network value (and current at once
+        // after a change, without the next ping). Its connection to itself says German; the game shows French now.
+        PlayerLanguage.Start();
+        var p = Connect();
+        _language = "fr-FR";
+        var table = (ClientTable*)NativeMemory.AllocZeroed((nuint)sizeof(ClientTable));
+        var previous = Backend.Current;
+        try
+        {
+            table->Size = (uint)sizeof(ClientTable);
+            table->Version = 1;
+            table->State = &ServeHost;
+            var backend = new SteamMessagesTests.FakeBackend();
+            backend.Tables["kiln.client"] = (nint)table;
+            Backend.Current = backend;
+            s_host = hosting ? Entity : 0;
+            Assert.Equal(hosting, Game.IsHostPlayer(new EntityId(Entity)));
+            Assert.Equal("de-de", p.Properties.GetValueOrDefault(PlayerLanguage.Key));
+            Assert.Equal(hosting ? "fr-fr" : "de-de", Players.LanguageOf(new EntityId(Entity)));
+            s_host = Entity + 1;   // another player hosts: this one is a guest, read from its connection
+            Assert.Equal("de-de", Players.LanguageOf(new EntityId(Entity)));
+            Assert.Equal("fr-fr", Players.LanguageOf(new EntityId(Entity + 1)));   // the host, with no connection of its own here
+            Assert.Null(Players.LanguageOf(EntityId.None));
+        }
+        finally
+        {
+            Backend.Current = previous;
+            s_host = 0;
+            NativeMemory.Free(table);
+        }
+    }
+
+    // The language is optional: a HELLO that fit without it still goes as it did (its count of properties, its bytes, the offer to compare boot
+    // content without personal resource patches), and goes without the language instead.
+    [Theory]
+    [InlineData(255, true)]
+    [InlineData(256, false)]
+    public void A_hello_at_its_property_limit_goes_without_the_language(int others, bool kept)
+    {
+        var props = Enumerable.Range(0, others).ToDictionary(i => $"mod.prop-{i}", _ => "", StringComparer.Ordinal);
+        props[PlayerLanguage.Key] = "de-de";
+        var frame = NetEngine.HelloFrame(new Wire.Hello(Wire.Protocol, "0.2.0-dev.33.23", 7, [], [], props), 8000, out var offerLeftOut);
+        var back = Wire.DecodeHello(frame, strict: true);
+        Assert.False(offerLeftOut);
+        Assert.Equal(kept, back.Properties.ContainsKey(PlayerLanguage.Key));
+        Assert.Equal(others + (kept ? 1 : 0), back.Properties.Count);
+    }
+
+    [Fact]
+    public void The_offer_to_compare_boot_content_goes_before_the_language_does_not()
+    {
+        var props = Enumerable.Range(0, 253).ToDictionary(i => $"mod.prop-{i}", _ => "", StringComparer.Ordinal);
+        props[BootGate.Key] = "x";
+        props[BootGate.PersonalKey] = "1";
+        props[BootGate.SharedKey] = "y";   // 256 with the offer: what fit before 0.2.0-dev.33.23
+        props[PlayerLanguage.Key] = "de-de";
+        var back = Wire.DecodeHello(NetEngine.HelloFrame(new Wire.Hello(Wire.Protocol, "0.2.0-dev.33.23", 7, [], [], props), 8000, out var offerLeftOut));
+        Assert.False(offerLeftOut);
+        Assert.True(back.Properties.ContainsKey(BootGate.PersonalKey) && back.Properties.ContainsKey(BootGate.SharedKey));
+        Assert.False(back.Properties.ContainsKey(PlayerLanguage.Key));
+    }
+
+    [Fact]
+    public void A_hello_at_its_byte_limit_goes_without_the_language()
+    {
+        var mods = Enumerable.Range(0, 400).Select(i => new Wire.ModEntry($"some-community-mod-{i:D3}", "1.2.3", ModSide.Both)).ToList();
+        var language = new Dictionary<string, string>(StringComparer.Ordinal) { [PlayerLanguage.Key] = "de-de" };
+        var with = new Wire.Hello(Wire.Protocol, "0.2.0-dev.33.23", 7, mods, [], language);
+        var without = with with { Properties = new Dictionary<string, string>(StringComparer.Ordinal) };
+        var max = Wire.EncodeHello(without).Length;   // it fits only without the language
+        Assert.True(Wire.EncodeHello(with).Length > max);
+        Assert.Equal(Wire.EncodeHello(without), NetEngine.HelloFrame(with, max));
+        Assert.Equal(Wire.EncodeHello(with), NetEngine.HelloFrame(with, max + 64));   // room for it: it goes
+    }
+
     [Theory]
     [InlineData("de-DE", "de-de")]
     [InlineData(" pt_BR ", "pt-br")]
@@ -150,6 +252,10 @@ public sealed class PlayerLanguageTests : IDisposable
     [InlineData("abcdefghijklm", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
+    [InlineData("d\u0130", null)]                     // only ASCII: no letter that lower-cases to one
+    [InlineData("de-\u212Aa", null)]
+    [InlineData("  de-de                                                                  ", null)]   // over the 64 characters read
+    [InlineData("      es-419      ", "es-419")]
     public void What_a_peer_says_reaches_mods_only_as_a_language_key(string? said, string? read)
     {
         Assert.Equal(read, PlayerLanguage.Normalize(said));
