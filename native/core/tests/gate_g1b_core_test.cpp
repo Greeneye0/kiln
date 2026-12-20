@@ -21,6 +21,8 @@
 #include <vector>
 
 #include "gate_test_support.h"
+#include "../src/gate_schema.g.h"
+#include "../src/services/client_gate.h"
 #include "nlohmann/json.hpp"
 #include "../src/services/gate_save.cpp"
 #include "../src/services/gate_net.cpp"
@@ -150,6 +152,98 @@ std::vector<uint64_t> take_tickets(const KilnGateNetApi* net) {
     for (const auto& row : nlohmann::json::parse(buf, buf + len))
         tickets.push_back(nlohmann::json::parse(row.get<std::string>()).at("ticket").get<uint64_t>());
     return tickets;
+}
+
+// Use the shipping descriptors and client binder without enabling an unproven
+// action. suppress and send use the same entity key formatter.
+void request_keys() {
+    namespace schema = kiln::gate::schema;
+    World c(KILN_SIDE_CLIENT);
+    auto& gate = *c.g;
+    const auto* net = kiln::gate_net::table();
+    const auto owner = c.core.make("mod:author");
+    const auto acceptor = c.core.make("mod:acceptor");
+    KilnGateInternalApi api = g_internal;
+    api.kind_desc_size = sizeof(KilnGateKindDesc);
+    api.bind_write_size = sizeof(KilnGateBindWrite);
+    api.register_kind = [](KilnOwner svc, const KilnGateKindDesc* desc, uint32_t* kind, uint32_t* first) {
+        return g_real->register_kind(svc, desc, kind, first);
+    };
+    kiln::clientgate::Kind markers(schema::kPlayerMarkersRegistry, schema::kPlayerMarkersFields, schema::kPlayerMarkersFieldCount,
+        schema::kPlayerMarkersActions, schema::kPlayerMarkersActionCount, schema::kPlayerMarkersKey,
+        KILN_WORLD_SERVER, schema::kPlayerMarkersSide, {});
+    struct Calls { unsigned count = 0; KilnOwner owner = 0; KilnGateKey key{}; } calls;
+    markers.table().on(schema::kPlayerMarkersActSuppress, [](void* u, kiln::gate::actions::Call& call) {
+        auto& seen = *static_cast<Calls*>(u);
+        ++seen.count;
+        seen.owner = call.w.owner;
+        seen.key = call.key;
+        call.applied();
+    }, &calls);
+    check(markers.attach(&api, nullptr, c.svc), "keys: registered unchanged playerMarkers kind");
+    gate.world_started(KILN_WORLD_CLIENT, 1);
+    auto w = wr(markers.field(schema::kPlayerMarkersFieldSuppress), KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_HOLDER, 100, 0},
+                vi(0), KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    w.json = ks(R"({"key":"camp"})");
+    uint64_t t = 0;
+    c.core.worlds[KILN_WORLD_SERVER] = true;
+    gate.world_started(KILN_WORLD_SERVER, 1);
+    check(gate.write(owner, &w, &t) == KILN_OK && t, "keys: submitted holder as a local recipient");
+    c.turn();
+    const auto local = res(gate, t);
+    check(local.outcome == KILN_GATE_REFUSED && has(local.reason, "gate:no_key") && !calls.count,
+          "keys: a holder is no local entity recipient");
+    gate.world_stopping(KILN_WORLD_SERVER);
+    c.core.worlds[KILN_WORLD_SERVER] = false;
+    net->client_channel(1);
+    std::vector<std::string> notices;
+    KilnHandle sub = 0;
+    gate.subscribe(owner, 1u << KILN_GATE_REFUSED, [](const KilnGateResult*, KilnStr ref, void* user) {
+        static_cast<std::vector<std::string>*>(user)->emplace_back(ref.ptr, ref.len);
+    }, &notices, &sub);
+    auto take = [&] {
+        char buf[4096];
+        size_t len = 0;
+        if (net->take_requests(buf, sizeof buf, &len) != KILN_OK) return nlohmann::json();
+        return nlohmann::json::parse(buf, buf + len);
+    };
+    for (bool explicit_request : {false, true}) {
+        const auto rc = explicit_request ? gate.request(owner, &w, &t) : gate.write(owner, &w, &t);
+        const auto result = res(gate, t);
+        const auto wrong = take();
+        check(rc == KILN_OK && t && result.field == w.field && result.outcome == KILN_GATE_REFUSED &&
+                  has(result.reason, "gate:no_key"), "keys: a joined holder is refused before encoding");
+        check(wrong.is_array() && wrong.empty(), "keys: holder must leave an empty outbox, got " + wrong.dump());
+    }
+    gate.turn(KILN_WORLD_CLIENT, 1);
+    check(notices == std::vector<std::string>(2, "playerMarkers.suppress"),
+          "keys: the client gets both refusals without inventing an entity ref");
+    gate.unsubscribe(sub);
+    w.field = markers.field(schema::kPlayerMarkersFieldSend);
+    check(gate.write(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:unproven") && take_tickets(net).empty(),
+          "keys: the unproven mapping still takes precedence");
+    w.field = markers.field(schema::kPlayerMarkersFieldSuppress);
+    w.key = kiln::clientgate::entity(100);
+    check(gate.write(owner, &w, &t) == KILN_OK && t, "keys: a joined entity can still request the action");
+    const auto batch = take();
+    check(batch.size() == 1 && nlohmann::json::parse(batch[0].get<std::string>()).at("ref") == "playerMarkers[e:100].suppress",
+          "keys: only the real entity request leaves the outbox");
+    if (batch.size() == 1) {
+        const auto wire = batch[0].get<std::string>();
+        char why[160]{};
+        c.core.worlds[KILN_WORLD_SERVER] = true;
+        gate.world_started(KILN_WORLD_SERVER, 2);
+        uint64_t accepted = 0;
+        check(net->accept(acceptor, ks(wire), ks("client via acceptor"), &accepted, why, sizeof why) == KILN_OK && accepted,
+              "keys: explicit acceptance under the server mod");
+        c.turn();
+        check(res(gate, accepted).outcome == KILN_GATE_APPLIED && calls.count == 1 && calls.owner == acceptor &&
+                  calls.key.kind == KILN_GATE_KEY_ENTITY && calls.key.a == 100 && !calls.key.b,
+              "keys: exactly one accepted entity action reaches the handler");
+        check(net->request_result(t, KILN_GATE_APPLIED, ks("")) == KILN_OK && res(gate, t).outcome == KILN_GATE_APPLIED,
+              "keys: the reply belongs to the valid client ticket");
+    }
+    net->client_channel(0);
 }
 
 // The registry removes an owner before dispatching its observers. The server thread
@@ -808,6 +902,7 @@ int main() {
     }
     request_lifetimes();
     request_boundaries();
+    request_keys();
     kiln::gate_net::set_core(nullptr);
     g_real = nullptr;
     g_core_env = nullptr;

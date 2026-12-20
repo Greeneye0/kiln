@@ -1808,9 +1808,10 @@ struct Gate::Impl {
         e.source = src_override.empty() ? std::string(sv(w->source)) : std::string(src_override);
         if (field && field == raw_field && !w->field) e.rawref = raw_ref_named(sv(w->ref));
         // ---- refusals known now: a REFUSED ticket, never an error code ----
-        bool request_ok = false;
+        bool remote = false;
+        std::string invalid_key_ref;
         uint32_t space = 0;
-        if (field) precheck(e, &why, &request_ok, &space);
+        if (field) precheck(e, &why, &remote, &space, &invalid_key_ref);
         else if (why.empty()) why = "gate:unmapped: no such field";
         if (joined && wk == KILN_WORLD_SERVER && why.empty() && env.has_world(env.user, wk)) {
             if (!w->txn) {
@@ -1841,12 +1842,12 @@ struct Gate::Impl {
                 txn.writes.push_back(std::move(e));
                 return KILN_OK;
             }
-            if (request_ok) why = "gate:txn: a transaction cannot include a request to another world";
+            if (remote) why = "gate:txn: a transaction cannot include a request to another world";
             if (txn.refusal.empty()) {
                 txn.refusal = why;
-                txn.refusal_world = request_ok ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
+                txn.refusal_world = remote ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
             }
-        } else if (!why.empty() && request_ok && route != Route::Accepted) {
+        } else if (!why.empty() && remote && invalid_key_ref.empty() && route != Route::Accepted) {
             return send_request(owner, *w, field, key, ticket, submission_epoch);
         } else if (why.empty() && w->kind == KILN_GATE_ACTION) {
             // tick clears the world pointer after the last STOPPING subscriber.
@@ -1855,9 +1856,10 @@ struct Gate::Impl {
             if (worlds[wk].txn_stopped) why = "gate:no_world: the action's world has stopped";
         }
         if (!why.empty()) {
-            const uint32_t world = request_ok ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
+            const uint32_t world = remote ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
             *ticket = new_ticket(owner, field, world);
-            refuse_now(world, *ticket, owner, why, space, field ? ref_text(field, key) : std::string());
+            refuse_now(world, *ticket, owner, why, space,
+                       !invalid_key_ref.empty() ? std::move(invalid_key_ref) : field ? ref_text(field, key) : std::string());
             return KILN_OK;
         }
         // NOW: raw data writes only, on the world's thread
@@ -1929,7 +1931,8 @@ struct Gate::Impl {
     }
 
     // checks of a write that need no game memory: mapping, read-only, side, kind vs field, type, range of a SET
-    void precheck(const Entry& e, std::string* reason, bool* request_ok, uint32_t* space) {
+    void precheck(const Entry& e, std::string* reason, bool* request_ok, uint32_t* space,
+                  std::string* invalid_key_ref = nullptr) {
         const uint32_t process_side = env.side(env.user);
         std::shared_lock l(kmu);
         Kind* k;
@@ -1966,18 +1969,25 @@ struct Gate::Impl {
             *reason = "gate:read_only: " + f->name + " cannot be written";
             return;
         }
-        if (!side.empty()) { *reason = std::move(side); return; }
+        if (!side.empty() && !*request_ok) { *reason = std::move(side); return; }
         // INT3: an action of a client world asked while none runs (the main menu) is refused now, never queued for the next
         // world (it would run there, in another session: review-gate-g15)
         if (action_field && !k->builtin_raw && world_of(*k) != KILN_WORLD_SERVER && !env.has_world(env.user, world_of(*k))) {
             *reason = "gate:no_world: " + k->registry + "." + f->name + " acts in a game world and none runs now (the main menu); ask again in one";
             return;
         }
-        if (k->builtin_raw || action_field) return;
-        if (e.key.kind != k->desc.key_kind && !(k->desc.key_kind == KILN_GATE_KEY_WORLD && e.key.kind == KILN_GATE_KEY_NONE)) {
+        if (k->builtin_raw) return;
+        // A formatter expects its registry's key kind and can turn a holder
+        // into a valid entity ref. Reject before formatting either a request
+        // or its notice. A missing world key still means the world.
+        if (e.key.kind != k->desc.key_kind && !(k->desc.key_kind == KILN_GATE_KEY_WORLD && e.key.kind == KILN_GATE_KEY_NONE) &&
+            !(action_field && k->desc.key_kind == KILN_GATE_KEY_NONE)) {
             *reason = "gate:no_key: " + k->registry + " is keyed by key kind " + std::to_string(k->desc.key_kind);
+            if (invalid_key_ref) *invalid_key_ref = k->registry + "." + f->name;
             return;
         }
+        if (!side.empty()) { *reason = std::move(side); return; }
+        if (action_field) return;
         if (f->desc.flags & KILN_GATE_F_LIST) {
             if (e.json.empty()) *reason = "gate:not_exact: a list field takes list ops in json";
             return;
