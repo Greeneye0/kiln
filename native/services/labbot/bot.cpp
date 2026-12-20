@@ -2,6 +2,7 @@
 // kiln.labbot's portable part: bot.h. Engine facts: docs/re/labbot.md.
 #include "bot.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -468,7 +469,7 @@ void Bot::ack_saves(Engine& g) {
     if (!s.readable || s.handle != entry.player || s.state != kSaveWaitAck || s.version == acked) return;
     // a keeping bot copies the save before it acknowledges it, as a client writes its file before it answers
     SaveCopy copy;
-    if (keep) copy = g.save_copy(entry.slot, entry.player);
+    if (keep) copy = g.save_copy(*this);
     bool fin = false;
     if (!g.save_receive(entry.player, save_ack(s.version), &fin)) return;
     acked = s.version;
@@ -487,7 +488,7 @@ void Bot::ack_saves(Engine& g) {
     }
     keep_why.clear();
     kept = std::move(copy);
-    final_confirmed = kept.final && final_acked;
+    final_confirmed = final_sent && phase == Phase::Leaving && kept.final && final_acked && !kept.upload.empty();
 }
 
 void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim) {
@@ -509,9 +510,13 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
         entity = r.entity;
         if (r.handle != entry.player) {
             if (phase == Phase::InGame) return go(Phase::Left, now, "the game removed the bot (its record was freed)");
-            if (phase == Phase::Leaving) return go(Phase::Left, now, "logged out (the game removed the record)");
+            if (phase == Phase::Leaving) {
+                logged_out = r.handle == 0;
+                return go(Phase::Left, now, "logged out (the game removed the record)");
+            }
             return fail(now, "the bot's player record was reset or taken by another connection");
         }
+        if (keep && r.peer != entry.machine) return fail(now, "the bot's player record belongs to another machine");
     }
     switch (phase) {
         case Phase::Connecting: {
@@ -538,7 +543,9 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
             const bool waits = ready.readable && ready.handle == entry.player && ready.state == kSaveWaitUpload;
             if (!upload_sent && waits) {
                 // a new character's creator choices, or (a saved rejoin) the character this name's keeping join kept
-                const std::vector<uint8_t> body = upload.empty() ? new_character_upload() : upload;
+                if (!new_character && (!keep || upload.empty()))
+                    return fail(now, "the saved login has no kept character to upload");
+                const std::vector<uint8_t> body = new_character ? new_character_upload() : upload;
                 const SaveView& cap = ready;
                 if (cap.upload_capacity && body.size() > cap.upload_capacity)
                     return fail(now, "the character upload (" + std::to_string(body.size()) + " bytes) does not fit the server's upload buffer (" +
@@ -556,6 +563,8 @@ void Bot::step(Engine& g, uint64_t now, const LoginLayout& L, const Limits& lim)
             if (s.readable && s.handle == entry.player && s.state != kSaveWaitUpload) {
                 if (s.status != 0)
                     return fail(now, "the game refused the character upload (save status " + std::to_string(s.status) + ")");
+                if (keep && (!upload_sent || s.has_entity != (new_character ? 0 : 1)))
+                    return fail(now, "Save2 did not take this bot's requested character upload");
                 return go(Phase::Loading, now);
             }
             if (in_phase > lim.login)
@@ -630,7 +639,7 @@ const KeptSaves::Entry* KeptSaves::at(const uint8_t character[16], uint64_t acco
     return nullptr;
 }
 
-void KeptSaves::joined(const uint8_t character[16], uint64_t account, bool keeps) {
+void KeptSaves::joined(uint64_t owner, const uint8_t character[16], uint64_t account, bool keeps) {
     Entry* e = at(character, account);
     if (!e) {
         if (!keeps) return;  // never kept: stays missing
@@ -640,7 +649,8 @@ void KeptSaves::joined(const uint8_t character[16], uint64_t account, bool keeps
         e->account = account;
     }
     // what was kept before is this join's now (a saved join copied it into its bot); this join decides what is next
-    e->upload.clear();
+    e->owner = owner;
+    e->upload = {};
     e->version = 0;
     if (keeps) {
         e->live = true;
@@ -653,12 +663,12 @@ void KeptSaves::joined(const uint8_t character[16], uint64_t account, bool keeps
     }
 }
 
-void KeptSaves::ended(const Bot& b) {
+void KeptSaves::ended(uint64_t owner, const Bot& b) {
     if (!b.keep) return;
     Entry* e = at(b.character, b.account);
-    if (!e || !e->live) return;  // another join took the character over meanwhile: that one decides
+    if (!e || !e->live || e->owner != owner) return;  // another join took the character over meanwhile: that one decides
     e->live = false;
-    if (b.kept.ok && b.final_confirmed) {
+    if (b.phase == Phase::Left && b.logged_out && !b.drop && b.kept.ok && b.final_confirmed) {
         e->state = Kept::Ok;
         e->upload = b.kept.upload;
         e->version = b.kept.version;
@@ -674,10 +684,14 @@ void KeptSaves::ended(const Bot& b) {
     }
 }
 
-Kept KeptSaves::find(const uint8_t character[16], uint64_t account, std::vector<uint8_t>* upload, uint32_t* version,
+void KeptSaves::retire(uint64_t owner) {
+    std::erase_if(list_, [owner](const Entry& e) { return e.owner == owner; });
+}
+
+Kept KeptSaves::find(uint64_t owner, const uint8_t character[16], uint64_t account, std::vector<uint8_t>* upload, uint32_t* version,
                      std::string* why) const {
     const Entry* e = at(character, account);
-    if (!e) {
+    if (!e || e->owner != owner) {
         if (why) *why = "no keeping join of this character in this server session";
         return Kept::Missing;
     }

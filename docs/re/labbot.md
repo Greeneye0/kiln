@@ -306,12 +306,13 @@ each with the whole body's hash and total and its own offset), and a new charact
 1. A keeping join (`LabBots.JoinKeepingSaves(name)`; labbot-test `join {name, keep: true}`) copies each save the server
    sends the bot from its Save2 slot (the bot's handle, state 4: waiting for the ack) just before it acknowledges it, and
    reads the slot again after the ack: state 5 (final ack received) at the same version is a confirmed final save.
-2. When that bot ends (Left or Failed), its join is decided: its confirmed final save is kept, or the reason it is not.
+2. A clean logout keeps a confirmed final save only for the joining mod. The machine, live character and account must
+   match, the server-held transport must be off and the game must free the record. An unload discards the mod's saves.
    kiln.log: `labbot: bot N 'name' kept its final save for a saved rejoin: version V, ... (memory only)` or `... keeps no
    saved character (state): why`.
 3. A saved join (`JoinKeepingSaves(name, savedCharacter: true)`; labbot-test `join {name, saved: true}`) logs in with
    the new-character byte 0 and uploads the kept character; the game takes the section as a saved entity (Save2
-   `+0x14c` = 0) and the spawn reads it. Its reason in game: `in game (its kept character, save version V)`. It keeps its
+   `has_entity` = 1) and the spawn reads it. Its reason in game: `in game (its kept character, save version V)`. It keeps its
    own saves in turn.
 4. Refused, each told apart: `missing` (no keeping join of this character in this server session), `incomplete` (a
    keeping join is still live, or the last one dropped or ended without a confirmed final save), `stale` (a join that
@@ -319,7 +320,7 @@ each with the whole body's hash and total and its own offset), and a new charact
    but could not be copied or converted, or the copy was of another version). The join then answers `KILN_OK` and the bot
    is FAILED at once, its reason `saved character refused (state): why`; it takes no slot, machine index or publish and
    never becomes a new character. A refused join changes nothing of what is kept.
-5. Only the bot's own identity: the one its name derives (a saved join with a `character_id` or `account` of its own is
+5. Only the bot's own identity: the one its name derives (a keeping or saved join with a `character_id` or `account` override is
    refused), and only what this server process's game sent that bot. Nothing is written to disk; when the world stops
    everything kept is discarded (`labbot: the world ended: N kept character(s) discarded`).
 6. Every kiln.labbot before 1.0.0 refuses both flags (`KILN_ERR_INVALID_ARGUMENT`, as every unknown flag since its first

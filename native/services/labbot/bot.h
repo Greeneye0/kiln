@@ -270,6 +270,7 @@ struct SaveCopy {
 
 // What a bot needs of the game: labbot.cpp implements it on the GameServer (inside its receive step, server thread);
 // tests on a fake. Calls that run game code return false when the call faulted.
+struct Bot;
 struct Engine {
     virtual ~Engine() = default;
     virtual bool in_snapshot(const SnapEntry& e) = 0;
@@ -283,9 +284,7 @@ struct Engine {
     virtual bool end_game(uint32_t slot) = 0;
     // A copy of the save `player`'s Save2 slot is sending (KILN_LABBOT_JOIN_KEEP_SAVES only; called just before the
     // bot acknowledges it). Not ok with why when this build cannot copy one.
-    virtual SaveCopy save_copy(uint32_t slot, uint32_t player) {
-        (void)slot;
-        (void)player;
+    virtual SaveCopy save_copy(const Bot&) {
         SaveCopy c;
         c.why = "this engine copies no saves";
         return c;
@@ -328,6 +327,7 @@ struct Bot {
     uint32_t upload_version = 0;     // the kept save `upload` is (0: none)
     SaveCopy kept;                   // the newest save copied and acknowledged (kept.ok)
     bool final_acked = false;        // the game took the acknowledgement of a final save (Save2 state 5)
+    bool logged_out = false;        // the game freed the record after the requested logout
     bool final_confirmed = false;    // ... and kept is that final save
     std::string keep_why;            // the last save that could not be copied: why
 
@@ -364,12 +364,13 @@ public:
     // A join of `character` starts (any join: a new character too). A keeping join holds the character as live until it
     // ends; a join that keeps nothing makes an earlier kept save stale (that character played on without it). A
     // character never kept stays unknown (Missing).
-    void joined(const uint8_t character[16], uint64_t account, bool keeps);
+    void joined(uint64_t owner, const uint8_t character[16], uint64_t account, bool keeps);
     // The join of `b` ended (Left or Failed): its confirmed final save is kept for the next saved join, else the reason
     // the character has none. Only a keeping join that holds the character changes it.
-    void ended(const Bot& b);
+    void ended(uint64_t owner, const Bot& b);
+    void retire(uint64_t owner);
     // What a saved join of `character` uploads: Ok with *upload and *version, else why not (*why).
-    Kept find(const uint8_t character[16], uint64_t account, std::vector<uint8_t>* upload, uint32_t* version,
+    Kept find(uint64_t owner, const uint8_t character[16], uint64_t account, std::vector<uint8_t>* upload, uint32_t* version,
               std::string* why) const;
     void clear() { list_.clear(); }
     size_t size() const { return list_.size(); }
@@ -378,6 +379,7 @@ private:
     struct Entry {
         uint8_t character[16] = {};
         uint64_t account = 0;
+        uint64_t owner = 0;
         Kept state = Kept::Missing;
         bool live = false;
         uint32_t version = 0;
