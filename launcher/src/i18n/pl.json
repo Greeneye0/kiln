@@ -5232,6 +5232,44 @@
         "changed": "Plik z Kiln {kiln} zmienił się w trakcie instalacji. Nic nie zostało zainstalowane. Spróbuj ponownie."
       }
     },
+    "old": {
+      "button": "Usuń stare środowiska",
+      "buttonSize": "Usuń stare środowiska ({size})",
+      "about": "Kiln nie potrafi odróżnić środowiska, które zostawił starszy launcher, od dodanego przez ciebie.",
+      "again": "Usunięte można pobrać lub dodać ponownie.",
+      "againNexus": "Usunięte można dodać ponownie.",
+      "unread": "Kiln nie może odczytać, którego środowiska używają: {names}. To, co mogłoby do nich należeć, nie jest proponowane.",
+      "list": "Środowiska, które można usunąć",
+      "recent": "Jedno z dwóch najnowszych, przydatne do przywrócenia poprzedniej wersji",
+      "setAside": "Stara kopia, której Kiln już nie używa",
+      "none": "Nie ma nic do usunięcia.",
+      "stay": "Te zostają",
+      "why": {
+        "launcher": "należy do tego launchera",
+        "used": "używane przez: {names}",
+        "installing": "właśnie instalowane",
+        "unknown": "może być używane przez: {names}"
+      },
+      "remove": {
+        "one": "Usuń {count} środowisko ({size})",
+        "few": "Usuń {count} środowiska ({size})",
+        "many": "Usuń {count} środowisk ({size})",
+        "other": "Usuń {count} środowiska ({size})"
+      },
+      "removeNone": "Usuń",
+      "removed": {
+        "one": "Usunięto {count} środowisko, zwolniono {size}",
+        "few": "Usunięto {count} środowiska, zwolniono {size}",
+        "many": "Usunięto {count} środowisk, zwolniono {size}",
+        "other": "Usunięto {count} środowiska, zwolniono {size}"
+      },
+      "notAll": "Nie wszystko zostało usunięte",
+      "freed": "Zwolniono {size}.",
+      "failed": "Nie udało się usunąć {file}. Możliwe, że antywirus lub inny program ma ten plik otwarty.",
+      "changed": "{file} to już nie ten plik, który był na liście.",
+      "gone": "Pliku {file} już nie było.",
+      "kept": "{file} zostaje: {reason}."
+    },
     "uninstallAsk": "Odinstalować Kiln?",
     "uninstallFiles": "Niezmienione pliki Kiln znikają z folderu gry, a pliki, które zastąpił, wracają, na przykład oryginalny dinput8.dll, chyba że od tamtej pory jego nazwę zajął plik innego loadera: ten zostaje, a wynik powie, gdzie jest oryginał. Niezmienione kopie modów, które umieścił poza kiln/, też znikają; zmienione zostają i są wymienione. kiln/ (konfiguracje, dane, logi) zostaje.",
     "uninstallEml": "Archiwa gry załatane przez EML zostają załatane. Aby to cofnąć, najpierw wyłącz mody EML i raz uruchom grę przez Kiln; to przywraca tylko archiwa, które zapisała wtyczka EML w Kiln i które od tamtej pory się nie zmieniły. Archiwa załatane przez inny loader zostają bez zmian.",

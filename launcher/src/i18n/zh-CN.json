@@ -4282,6 +4282,38 @@
         "changed": "安装过程中 Kiln {kiln} 的文件发生了变化。未安装任何内容。请重试。"
       }
     },
+    "old": {
+      "button": "移除旧的运行时",
+      "buttonSize": "移除旧的运行时（{size}）",
+      "about": "Kiln 无法区分旧版启动器留下的运行时和你自己添加的运行时。",
+      "again": "移除后可以重新下载或添加。",
+      "againNexus": "移除后可以重新添加。",
+      "unread": "Kiln 无法读取以下对象使用的运行时：{names}。可能属于它们的运行时不会列为可移除。",
+      "list": "可以移除的运行时",
+      "recent": "最新的两个之一，方便回退",
+      "setAside": "Kiln 不再使用的旧副本",
+      "none": "没有可移除的内容。",
+      "stay": "以下会保留",
+      "why": {
+        "launcher": "属于此启动器",
+        "used": "{names} 正在使用",
+        "installing": "正在安装",
+        "unknown": "{names} 可能在使用"
+      },
+      "remove": {
+        "other": "移除 {count} 个运行时（{size}）"
+      },
+      "removeNone": "移除",
+      "removed": {
+        "other": "已移除 {count} 个运行时，释放 {size}"
+      },
+      "notAll": "有些未能移除",
+      "freed": "已释放 {size}。",
+      "failed": "无法移除 {file}。可能有杀毒软件或其他程序正在打开它。",
+      "changed": "{file} 已不是列表中的那个文件。",
+      "gone": "{file} 早已不在。",
+      "kept": "{file} 会保留：{reason}。"
+    },
     "uninstallAsk": "卸载 Kiln？",
     "uninstallFiles": "卸载时，Kiln 会移除游戏目录中未经修改的 Kiln 文件，并还原它替换过的文件，例如原来的 dinput8.dll。如果其他加载器后来放入了同名文件，Kiln 会保留现有文件，并在卸载结果中列出原文件的位置。对于 Kiln 放在 kiln/ 以外的模组副本，只移除未经修改的副本，改动过的会保留并列出。kiln/ 目录里的配置、数据和日志都会保留。",
     "uninstallEml": "已被 EML 修改的游戏资源包不会随卸载还原。如需还原，请先停用 EML 模组，再通过 Kiln 启动一次游戏。该操作只会恢复 Kiln 的 EML 插件写入后未被改动的资源包。其他加载器修改的资源包将保留现状。",

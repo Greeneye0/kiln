@@ -4072,6 +4072,40 @@
         "changed": "O arquivo do Kiln {kiln} mudou durante a instalação. Nada foi instalado. Tente de novo."
       }
     },
+    "old": {
+      "button": "Remover runtimes antigos",
+      "buttonSize": "Remover runtimes antigos ({size})",
+      "about": "O Kiln não consegue distinguir um runtime deixado por um launcher antigo de um que você adicionou.",
+      "again": "Um runtime removido pode ser baixado ou adicionado de novo.",
+      "againNexus": "Um runtime removido pode ser adicionado de novo.",
+      "unread": "O Kiln não consegue ler qual runtime é usado aqui: {names}. Nada que possa ser deles é oferecido.",
+      "list": "Runtimes que podem ser removidos",
+      "recent": "Um dos dois mais novos, útil para reverter",
+      "setAside": "Uma cópia antiga que o Kiln não usa mais",
+      "none": "Não há nada para remover.",
+      "stay": "Estes ficam",
+      "why": {
+        "launcher": "pertence a este launcher",
+        "used": "em uso por {names}",
+        "installing": "sendo instalado agora",
+        "unknown": "pode estar em uso por {names}"
+      },
+      "remove": {
+        "one": "Remover {count} runtime ({size})",
+        "other": "Remover {count} runtimes ({size})"
+      },
+      "removeNone": "Remover",
+      "removed": {
+        "one": "{count} runtime removido, {size} liberados",
+        "other": "{count} runtimes removidos, {size} liberados"
+      },
+      "notAll": "Nem tudo foi removido",
+      "freed": "{size} liberados.",
+      "failed": "Não foi possível remover {file}. Um antivírus ou outro programa pode estar com ele aberto.",
+      "changed": "{file} não é mais o arquivo da lista.",
+      "gone": "{file} já não estava lá.",
+      "kept": "{file} fica: {reason}."
+    },
     "uninstallAsk": "Desinstalar o Kiln?",
     "uninstallFiles": "Os arquivos do Kiln não alterados saem da pasta do jogo e os arquivos que ele substituiu voltam, como o dinput8.dll original, a não ser que um arquivo de outro loader tenha pegado o nome dele desde então: esse fica, e o resultado diz onde está o original. As cópias de mods não alteradas que ele colocou fora de kiln/ saem também; as alteradas ficam e são listadas. kiln/ (configurações, dados, logs) fica.",
     "uninstallEml": "Os arquivos do jogo que o EML modificou continuam modificados. Para desfazer isso, desative os mods EML e inicie o jogo uma vez pelo Kiln antes; isso restaura só os arquivos que o plugin EML do Kiln gravou e que não mudaram desde então. Os arquivos que outro loader modificou ficam como estão.",

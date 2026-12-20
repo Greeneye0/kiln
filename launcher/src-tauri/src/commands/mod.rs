@@ -83,6 +83,8 @@ pub const NAMES: &[&str] = &[
     "game_start_set",
     "runtime_list",
     "runtime_import",
+    "runtime_old",
+    "runtime_remove_old",
     "runtime_status",
     "runtime_install",
     "runtime_uninstall",

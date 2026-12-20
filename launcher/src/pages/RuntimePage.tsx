@@ -14,6 +14,7 @@ import { installBundle, isOlder, runRuntimeChange } from "../shell/runtimeChange
 import { ANTIVIRUS_DOCS, fewPaths, fileProblems } from "../shell/runtimeFiles";
 import { RuntimeFailure, WithoutPart } from "../shell/RuntimeFailure";
 import { DownloadSize, useRuntimeDownload } from "../shell/runtimeDownload";
+import { useOldRuntimes } from "../shell/oldRuntimesDialog";
 import { buildLine, currentBuild, type CurrentBuild } from "../shell/gameBuild";
 import { rich, t, useT } from "../i18n";
 import {
@@ -40,6 +41,7 @@ export default function RuntimePage() {
   const [confirmGreeneye, setConfirmGreeneye] = useState(false);
   const change = useRuntimeChanges((s) => (game ? s.last[game.id] : undefined));
   useRuntimeDownload();
+  const oldRuntimes = useOldRuntimes();
   const { clear } = useRuntimeChanges.getState();
   const busy = change?.state === "running";
 
@@ -89,7 +91,7 @@ export default function RuntimePage() {
     else if (rt.receipt && rt.upgradeAvailable) { const b = bundles.data.find((x) => x.version === rt.upgradeAvailable); if (b) setPick({ bundle: b, mode: "install" }); }
   }, [wantInstall, rt, bundles.data, setParams]);
 
-  if (!game) return <Page><PageHeader title={t("runtime.title")} sub={t("runtime.noGame")} /></Page>;
+  if (!game) return <Page><PageHeader title={t("runtime.title")} sub={t("runtime.noGame")} actions={oldRuntimes ?? undefined} /></Page>;
   const st = rt;
   const running = !!status.data?.running;
   const newest = bundles.data?.[0];
@@ -227,7 +229,7 @@ export default function RuntimePage() {
         </Card>
       )}
 
-      <Card title={t("runtime.bundles")} sub={t("runtime.bundleCount", { count: bundles.data?.length ?? 0 })}>
+      <Card title={t("runtime.bundles")} sub={t("runtime.bundleCount", { count: bundles.data?.length ?? 0 })} actions={oldRuntimes}>
         {bundles.isLoading ? <Skeleton /> : bundles.error ? <EmptyState title={t("runtime.bundlesUnreadable")} hint={errorText(bundles.error)} /> : (
           <Table aria-label={t("runtime.bundlesLabel")} columns={cols} rows={bundles.data ?? []} rowKey={(b) => b.version} rowHeight={50}
             empty={<EmptyState title={t("runtime.noBundles")} />} />

@@ -72,7 +72,7 @@ are translated into the launcher's eleven built-in languages. Dedicated servers 
 | `/profiles` | Profiles (`pages/ProfilesPage.tsx`; optional header tab hidden by default in Settings > General > Tabs): the saved profiles list and actions ("Copy this profile…", "New empty profile…", single-dialog guided creation with 3 worlds & characters choices, automatic backup before touching saves, load-now switch and persistent summary banner, Load, Rename, Folders and notes, Worlds & characters, Delete, "No profile") and Crucible packs card, matching Settings > Mods & profiles | `profile_*`, `saves_profile_*` |
 | `/profiles/:id/<tab>`, `/library` | old places, redirected (`pages/mods/OldRoutes.tsx`): a tab of the loaded profile → its new place (Mods, EMF → Play; Native → `/mods/native`; Engines → `/mods/engines`; Configs → `/mods/configs`); Saves → `/saves`; another profile's → Settings, Profiles (where it can be loaded); `/library` → Play | |
 | `/catalog` | Enshrouded's mods on Nexus Mods ([catalog.md](catalog.md)): Kiln mods (default), All Enshrouded, Installed; search, sort; cards with endorsements, downloads, what the mod is and its state (Installed, Update <version>); an updates banner; `?mod=<id>` opens a mod's details (pictures, description, requirements, files, Add / Update / Download on Nexus Mods, Open on Nexus Mods). Mod Manager Download links are taken anywhere in the app (`shell/catalogInstall.tsx`, `NxmListener`) | `nexus_*` |
-| `/runtime` | install/update/rollback per bundle (bundles of one version and day are ordered by when they were built, never by the git id), uninstall (typed), proxy chain (receipt + live `boot.json` chain), switch from ShroudForge (typed), add bundle; while the launcher's own runtime is not downloaded: its size (and what is left of a download that stopped), and the file to add by hand on a PC without internet | `runtime_*` |
+| `/runtime` | install/update/rollback per bundle (bundles of one version and day are ordered by when they were built, never by the git id), uninstall (typed), proxy chain (receipt + live `boot.json` chain), switch from ShroudForge (typed), add bundle; while the launcher's own runtime is not downloaded: its size (and what is left of a download that stopped), and the file to add by hand on a PC without internet; "Remove old runtimes" with a tick per runtime (below) | `runtime_*` |
 | `/logs` | the support report above the tabs ("Save report..." through "What's in this report", where other mods' logs can be left out; "Copy summary": [support-report.md](support-report.md)); kiln.log, game log, proxy.log, the launcher's own launcher.log (Launcher tab, 0.2.0-dev.32, kiln#164; its Open folder shows the file in `<data>/logs`), mod logs (follow, filter), crash reports, tick stats (sparklines); Engines: one line per engine plugin that wrote `kiln/state/<engine>.json` or has mods in the active profile (EML `phase`, ShroudForge `mode`, `reason`, each mod's state and reason; ShroudForge's own per-mod runtime report while it is current, never shown as proof of a gameplay effect; the XHL-Core check when the profile has XHL companions or the host was recognized), plus read-only shared archive backup guidance | `logs_*`, `report_save`, `report_preview`, `report_summary`, `engine_status`, `eml_backup` |
 | `/saves` | save files, backups, manual backup, restore (refused while running; Steam Cloud hint), delete | `saves_*` |
 | `/conflicts` | Registry conflicts ([registry-conflicts.md](registry-conflicts.md)) | `registry_*` |
@@ -632,10 +632,29 @@ downloaded when you first press Install. The launcher from Nexus Mods carries it
   damaged: get it again.
 - **What gets cleaned up:** after a new runtime is downloaded, Kiln removes older ones it downloaded itself. It keeps the newest
   two and every one a game or server on this PC, or a rented server you linked, still uses. **A runtime zip you added yourself
-  is never deleted.** Runtimes that an older launcher brought stay too. On Windows, the launcher also removes the copy of the
-  runtime that an older launcher kept in its own program folder.
+  is never deleted by itself.** Runtimes that an older launcher brought stay too. On Windows, the launcher also removes the
+  copy of the runtime that an older launcher kept in its own program folder. The rest is yours to remove: see below.
 
 How it works inside: [bundle.md](bundle.md#the-runtime-a-direct-launcher-downloads).
+
+### Remove old runtimes
+Every launcher has this, the Nexus Mods one too. The Runtime page shows **Remove old runtimes** when the launcher keeps
+runtime zips that can go, with the size of what it removes when you change nothing. It opens a list with a tick per runtime;
+the button in it removes the ticked ones, and nothing is removed before that.
+
+- **Ticked:** every runtime nothing needs, and old copies Kiln set aside when its own file took their place.
+- **Not ticked:** the newest two for games and for servers. They are handy for a roll back. Tick them if you want the space;
+  when only these are left, the button shows no size.
+- **Stays, with the reason:** the launcher's own runtime, every runtime a game or server on this PC or a rented server you
+  linked uses, and one that is being installed.
+- **A game or server whose Kiln cannot be read** is named, and no runtime that could be its is offered. Repair it, or take it
+  off the launcher, then open the list again. The button shows for this too, even when nothing can be removed.
+- Kiln can't tell a zip an older launcher left from one you added yourself, so look before you remove. A removed runtime can
+  be downloaded or added again.
+- A file another program holds, such as an antivirus, is named and stays; the others go. The size shown as freed is what
+  really went.
+
+The Deck interface does not list runtimes, so it has no such button: use the desktop interface.
 
 ### Updating a pack without the game (0.2.0-dev.32.25)
 Owner 12-06: "crucible pack updates need to be quicker and allow the user to "update" the pack without launching the

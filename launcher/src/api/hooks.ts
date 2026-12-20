@@ -19,6 +19,8 @@ export const qk = {
   startSetup: (g: GameId) => ["game_start_get", g] as const,
   launchState: (g: GameId) => ["launch_state", g] as const,
   runtimeList: ["runtime_list"] as const,
+  /** Below runtimeList: whatever reads the list again reads this again too. */
+  runtimeOld: ["runtime_list", "old"] as const,
   runtimeStatus: (g: GameId) => ["runtime_status", g] as const,
   profiles: ["profile_list"] as const,
   profile: (p: ProfileId) => ["profile_get", p] as const,

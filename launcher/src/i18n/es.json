@@ -4072,6 +4072,40 @@
         "changed": "El archivo con Kiln {kiln} cambió mientras se instalaba. No se instaló nada. Vuelve a intentarlo."
       }
     },
+    "old": {
+      "button": "Eliminar runtimes antiguos",
+      "buttonSize": "Eliminar runtimes antiguos ({size})",
+      "about": "Kiln no puede distinguir un runtime que dejó un launcher anterior de uno que añadiste tú.",
+      "again": "Uno eliminado se puede volver a descargar o añadir.",
+      "againNexus": "Uno eliminado se puede volver a añadir.",
+      "unread": "Kiln no puede leer qué runtime se usa aquí: {names}. No se ofrece nada que pueda ser suyo.",
+      "list": "Runtimes que se pueden eliminar",
+      "recent": "Uno de los dos más nuevos, útil para revertir",
+      "setAside": "Una copia antigua que Kiln ya no usa",
+      "none": "No hay nada que eliminar.",
+      "stay": "Estos se quedan",
+      "why": {
+        "launcher": "pertenece a este launcher",
+        "used": "en uso por {names}",
+        "installing": "se está instalando ahora",
+        "unknown": "podría usarlo {names}"
+      },
+      "remove": {
+        "one": "Eliminar {count} runtime ({size})",
+        "other": "Eliminar {count} runtimes ({size})"
+      },
+      "removeNone": "Eliminar",
+      "removed": {
+        "one": "{count} runtime eliminado, {size} liberados",
+        "other": "{count} runtimes eliminados, {size} liberados"
+      },
+      "notAll": "No se eliminó todo",
+      "freed": "{size} liberados.",
+      "failed": "No se pudo eliminar {file}. Puede que un antivirus u otro programa lo tenga abierto.",
+      "changed": "{file} ya no es el archivo de la lista.",
+      "gone": "{file} ya no estaba.",
+      "kept": "{file} se queda: {reason}."
+    },
     "uninstallAsk": "¿Desinstalar Kiln?",
     "uninstallFiles": "Los archivos de Kiln sin cambios salen de la carpeta del juego y vuelven los archivos que reemplazó, como el dinput8.dll original, salvo que el archivo de otro cargador haya tomado ese nombre desde entonces: ese se queda, y el resultado indica dónde está el original. También se van las copias de mods sin cambios que puso fuera de kiln/; las modificadas se quedan y se listan. kiln/ (configuraciones, datos, registros) se queda.",
     "uninstallEml": "Los archivos del juego que EML parcheó siguen parcheados. Para deshacerlo, desactiva primero los mods de EML e inicia el juego una vez con Kiln; eso restaura solo los archivos que escribió el plugin EML de Kiln y que no han cambiado desde entonces. Los archivos que parcheó otro cargador se quedan como están.",
