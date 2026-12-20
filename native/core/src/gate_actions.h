@@ -57,6 +57,9 @@ typedef struct KilnGateActionDesc { /* one action of a binder kind (generated: g
     uint32_t flags;         /* KILN_GATE_ACTION_F_* */
 } KilnGateActionDesc;
 
+// A delayed answer to an existing call, never a new call even after its ticket expired.
+enum { KILN_GATE_ACTION_COMPLETION = 1u << 1 };
+
 typedef struct KilnGateActionRecord { /* one call (record()) */
     uint32_t size;          /* sizeof(KilnGateActionRecord) (136; 128 before elapsed_ns) */
     uint32_t field;         /* the action's field handle */
@@ -65,7 +68,7 @@ typedef struct KilnGateActionRecord { /* one call (record()) */
     KilnGateKey key;
     uint64_t step;          /* the world step it ran in */
     uint32_t outcome;       /* KILN_GATE_APPLIED, REFUSED, DROPPED, PENDING (a later record with the same ticket answers) */
-    uint32_t flags;         /* KILN_GATE_ACTION_NOTED */
+    uint32_t flags;         /* KILN_GATE_ACTION_NOTED or KILN_GATE_ACTION_COMPLETION */
     KilnStr arguments;      /* the arguments object as asked (JSON) */
     KilnStr receipt;        /* what the game did (JSON object), "" for none */
     KilnStr reason;         /* a gate: token first when refused or dropped */
@@ -291,6 +294,11 @@ struct Call {
     void refuse(std::string why) { outcome = KILN_GATE_REFUSED, reason = std::move(why); }
     void drop(std::string why) { outcome = KILN_GATE_DROPPED, reason = std::move(why); }
     void pending() { outcome = KILN_GATE_PENDING; }
+
+    // A binder that can be retired concurrently keeps its completion private until
+    // the pending record exists. The callback runs once, with the handler's user.
+    void (*pending_recorded)(void*, uint64_t) = nullptr;
+    uint64_t pending_id = 0;
 };
 
 using Handler = void (*)(void* user, Call& call);
@@ -366,6 +374,8 @@ public:
         out->after = c.after;
         answer(out, c.outcome, c.reason);
         record(index, w->ticket, w->owner, key, w->step, c.outcome, 0, sv(w->json), c.receipt, c.reason, sv(w->source), elapsed);
+        if (c.outcome == KILN_GATE_PENDING && c.pending_recorded)
+            c.pending_recorded(handlers_[index].user, c.pending_id);
         return KILN_OK;
     }
 
@@ -380,7 +390,7 @@ public:
         r.step = step;
         r.field = field_of(index);
         answer(&r, outcome, reason);
-        record(index, ticket, owner, key, step, outcome, 0, {}, receipt.size() > kMaxReceipt ? "{\"cut\":true}" : receipt, reason, {});
+        record(index, ticket, owner, key, step, outcome, KILN_GATE_ACTION_COMPLETION, {}, receipt.size() > kMaxReceipt ? "{\"cut\":true}" : receipt, reason, {});
         return gate->complete(ticket, &r);
     }
 

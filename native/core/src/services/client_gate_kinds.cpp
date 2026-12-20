@@ -105,7 +105,7 @@ void build(void*, kiln::gate::actions::Call& c) {
 
 // localPlayer.input's binder (v1-gate-local): kiln.client.game_input's plays under the requesting mod's owner
 input::Plays& plays() {
-    static input::Plays p({&game_input_play, &game_input_play_step, &game_input_unsubscribe}, &kind().table(),
+    static input::Plays p({&game_input_play, &game_input_play_step, &game_input_unsubscribe, &reg::owner_alive}, &kind().table(),
                           &kiln::gate::table_internal);
     return p;
 }

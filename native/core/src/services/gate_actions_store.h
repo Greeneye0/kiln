@@ -87,6 +87,7 @@ private:
         uint64_t at_us = 0;
     };
 
+    void prune_open_locked(uint64_t now_us, bool adding);
     Entry* by_field_locked(uint32_t field);
     Entry* by_name_locked(std::string_view name);
     bool alive_locked(const Entry& e);

@@ -62,6 +62,8 @@ KilnGateInternalApi g_internal = [] {
     return t;
 }();
 const KilnGateInternalApi* internal() { return g_real ? &g_internal : nullptr; }
+void (*on_pending_record)() = nullptr;
+bool before_record = false;
 const KilnGateActionsInternalApi kActionsInternal = {
     {sizeof(KilnGateActionsInternalApi), KILN_GATE_ACTIONS_INTERNAL_VERSION},
     sizeof(KilnGateActionDesc),
@@ -69,7 +71,13 @@ const KilnGateActionsInternalApi kActionsInternal = {
     [](KilnOwner s, const KilnGateKindDesc* k, uint32_t f, const KilnGateActionDesc* a, uint32_t n) -> KilnResult {
         return g_store->register_actions(s, k, f, a, n);
     },
-    [](const KilnGateActionRecord* r) -> KilnResult { return g_store->record(r); },
+    [](const KilnGateActionRecord* r) -> KilnResult {
+        const auto hook = r->outcome == KILN_GATE_PENDING ? on_pending_record : nullptr;
+        if (hook && before_record) hook();
+        const auto rc = g_store->record(r);
+        if (hook && !before_record) hook();
+        return rc;
+    },
 };
 
 struct Side {
@@ -94,14 +102,14 @@ struct Side {
             return rc == KILN_OK || rc == KILN_ERR_REVOKED ? std::string(info.label) : std::string();
         };
         env.field_by_name = [](void* u, std::string_view r, std::string_view f) { return static_cast<Side*>(u)->g->field_by_name(r, f); };
-        env.now_us = [](void*) -> uint64_t { return 1000; };
+        env.now_us = [](void* u) { return static_cast<Side*>(u)->core.clock.load(); };
         env.log = [](void*, int, const char*) {};
         store = std::make_unique<kiln::gate::ActionStore>(env);
         g_store = store.get();
         svc = core.make("service:kiln-client");
         mod = core.make("mod:keys");
         other = core.make("mod:other");
-        g->world_started(KILN_WORLD_CLIENT, 1);
+        g->world_started(KILN_WORLD_CLIENT, 3);
     }
     ~Side() { g_real = nullptr; }
     void turn() { g->turn(KILN_WORLD_CLIENT, ++step); }
@@ -231,7 +239,7 @@ struct Fixture {
     Side c;
     std::unique_ptr<cg::Kind> kind;
     std::unique_ptr<ci::Plays> plays;
-    explicit Fixture(bool activate = true, ci::Plays::Service svc = {&s_play, &s_step, &s_unsubscribe}) {
+    explicit Fixture(bool activate = true, ci::Plays::Service svc = {&s_play, &s_step, &s_unsubscribe, &alive}) {
         gi::reset_for_tests();
         gi::set_clock_for_tests(&fake_clock);
         g_game = &game;
@@ -356,6 +364,13 @@ void press() {
           "press: one record of the call, with its arguments, completed applied with its receipt (" + rec.substr(rec.find("\"recent\"")) + ")");
     sample();
     check(gi::subscriptions_for_tests() == 0 && g_unsubscribes == 1, "press: the ended play is out of the service's 64");
+    char buf[256]{};
+    size_t n = 0;
+    check(f.kind->table().complete(internal(), t, gs::kLocalPlayerActInput, f.c.mod, cg::world_key(), r.step,
+                                   KILN_GATE_APPLIED, "{}", {}) == KILN_ERR_NOT_FOUND &&
+              f.c.records() == rec && f.c.store->receipt_json(t, buf, sizeof buf, &n) == KILN_OK &&
+              has(std::string(buf, n), R"("samples":2)"),
+          "press: a repeated completion cannot count another call or overwrite its receipt");
     // a second request makes a new play
     const uint64_t t2 = f.c.ask(f.c.mod, R"({"step": "press", "action": "jump", "samples": 3})");
     f.settle();
@@ -477,19 +492,61 @@ void subscriptions_full() {
 }
 
 // ---- a revoked owner ----
-void owner_revoked() {
-    Fixture f;
-    const uint64_t h = f.c.ask(f.c.mod, R"({"step": "hold", "action": "block"})");
-    check(sample_digital() == kBlock, "revoke: block down");
+void retire(Fixture& f) {
     // kiln.client.game_input's owner-retiring, as the service runs it: the binder first, then the service's silent end
     g_dead.insert(f.c.mod);
     f.c.core.revoke(f.c.mod);
     f.plays->owner_gone(f.c.mod);
     gi::owner_gone(f.c.mod);
+}
+void owner_revoked() {
+    Fixture f;
+    const uint64_t h = f.c.ask(f.c.mod, R"({"step": "hold", "action": "block"})");
+    check(sample_digital() == kBlock, "revoke: block down");
+    retire(f);
     const KilnGateResult r = f.c.result(h);
     check(r.outcome == KILN_GATE_DROPPED && has(r.reason, "gate:revoked") && f.plays->open() == 0 && f.plays->plays() == 0,
           "revoke: the open hold is answered gate:revoked (" + text(r) + ")");
     check(sample_digital() == 0 && gi::subscriptions_for_tests() == 0, "revoke: block up at once, its play gone");
+}
+
+// Retirement between play admission and insertion into the service list. The owner lookup
+// returns its earlier live snapshot after the retirement notifications have run.
+Fixture* retiring = nullptr;
+KilnResult retiring_play(KilnOwner o, uint32_t flags, KilnGameInputDoneFn done, KilnHandle* out) {
+    auto e = env();
+    e.owner_alive = [](KilnOwner owner) {
+        const bool was_alive = alive(owner);
+        retire(*retiring);
+        return was_alive;
+    };
+    return gi::play(e, o, flags, done, out);
+}
+
+void retire_during_admission() {
+    Fixture f(true, {&retiring_play, &s_step, &s_unsubscribe, &alive});
+    retiring = &f;
+    const auto r = f.c.act(f.c.mod, R"({"step":"hold","action":"block"})");
+    retiring = nullptr;
+    const uint64_t d = sample_digital();
+    check(r.outcome == KILN_GATE_DROPPED && has(r.reason, "gate:revoked") && d == 0 &&
+              !f.plays->open() && !gi::subscriptions_for_tests(),
+          "retire: no orphaned hold after retirement during admission (" + text(r) + ", digital " + std::to_string(d) + ")");
+}
+
+// The provider has returned PENDING but the core has not yet published that result.
+void retire_during_dispatch(bool before) {
+    Fixture f;
+    retiring = &f;
+    before_record = before;
+    on_pending_record = [] { retire(*retiring); };
+    const auto r = f.c.act(f.c.mod, R"({"step":"hold","action":"block"})");
+    on_pending_record = nullptr;
+    retiring = nullptr;
+    check(r.outcome == KILN_GATE_DROPPED && has(r.reason, "gate:revoked") &&
+              !f.plays->open() && !gi::subscriptions_for_tests() && sample_digital() == 0 &&
+              has(f.c.records(), R"("calls":1,"noted":0,"refused":1,"pending":0)"),
+          "retire: completion at dispatch reaches both the ticket and the action record (" + text(r) + ")");
 }
 
 // ---- the client session ended ----
@@ -497,7 +554,11 @@ void session_ended() {
     Fixture f;
     const uint64_t h = f.c.ask(f.c.mod, R"({"step": "hold", "action": "block"})");
     check(sample_digital() == kBlock, "session: block down");
+    const uint64_t waiting = f.c.write(f.c.mod, R"({"step":"press","action":"jump"})");
+    f.c.g->world_stopping(KILN_WORLD_CLIENT);
     gi::session_ended(3);
+    check(f.c.result(waiting).outcome == KILN_GATE_DROPPED, "session: the Gate drops an undelivered press");
+    f.c.g->world_started(KILN_WORLD_CLIENT, 4);
     KilnGateResult r = f.c.result(h);
     check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:refused: input: the client world ended") && f.plays->open() == 0,
           "session: the hold refused when the client world ended (" + text(r) + ")");
@@ -516,22 +577,65 @@ void session_ended() {
     check(r.outcome == KILN_GATE_APPLIED, "session: the new session plays (" + text(r) + ")");
 }
 
+// A hold can be the oldest open ticket while other requests are continually answered.
+// The store's history limit counts live pending calls, not completed intervening calls.
+void active_hold_after_history_wrap() {
+    Fixture f;
+    const uint64_t h = f.c.ask(f.c.mod, R"({"step":"hold","action":"block"})");
+    check(sample_digital() == kBlock, "history: block down");
+    KilnGateActionRecord call{};
+    call.size = sizeof call;
+    call.field = f.kind->field(gs::kLocalPlayerFieldInput);
+    call.owner = f.c.other;
+    call.key = cg::world_key();
+    for (size_t i = 0; i < kiln::gate::ActionStore::kReceipts; ++i) {
+        call.ticket = UINT64_MAX - i;
+        call.outcome = KILN_GATE_PENDING;
+        f.c.store->record(&call);
+        call.outcome = KILN_GATE_APPLIED;
+        f.c.store->record(&call);
+    }
+    const uint64_t release = f.c.ask(f.c.mod, R"({"step":"release","action":"block"})");
+    const uint64_t up = sample_digital();
+    char buf[256];
+    size_t n = 0;
+    check(!up && f.c.result(h).outcome == KILN_GATE_APPLIED && f.c.result(release).outcome == KILN_GATE_APPLIED &&
+              f.c.store->receipt_json(h, buf, sizeof buf, &n) == KILN_OK &&
+              has(f.c.records(), R"("who":"keys","calls":2,"noted":0,"refused":0,"pending":0)"),
+          "history: completed tickets do not evict a live hold or lose its receipt");
+}
+
 // ---- the Gate's result keep time ----
 void result_expiry() {
     Fixture f;
     const uint64_t h = f.c.ask(f.c.mod, R"({"step": "hold", "action": "block"})");
     check(sample_digital() == kBlock, "expiry: block down");
+    // Both the actions store and the Gate age. A busy client also rolls past the recent records.
+    for (size_t i = 0; i < kiln::gate::ActionStore::kRecent; ++i)
+        f.kind->noted(f.c.other, gs::kLocalPlayerActInput, cg::world_key(), "kiln.client.game_input play");
     f.c.core.clock.fetch_add(11ull * 60 * 1'000'000);  // past the 10 minutes a result is kept
     f.c.turn();
     KilnGateResult r = f.c.result(h);
     check(r.outcome == KILN_GATE_UNCERTAIN && has(r.reason, "gate:no_binder"),
           "expiry: a hold past the result keep time reads UNCERTAIN (" + text(r) + ")");
     check(sample_digital() == kBlock, "expiry: the hold itself stays down");
+    check(has(f.c.records(), R"("who":"keys","calls":1,"noted":0,"refused":0,"pending":0)"),
+          "expiry: the expired ticket no longer counts as pending even before release");
     const uint64_t rel = f.c.ask(f.c.mod, R"({"step": "release", "action": "block"})");
     const uint64_t up = sample_digital();
     r = f.c.result(rel);
     check(up == 0 && r.outcome == KILN_GATE_APPLIED && f.plays->open() == 0 && f.plays->plays() == 0,
           "expiry: its release still finds and ends it (" + text(r) + ")");
+    const auto records = f.c.records();
+    check(has(records, R"("who":"keys","calls":2,"noted":0,"refused":0,"pending":0)") &&
+              has(records, R"("who":"other","calls":256,"noted":256)"),
+          "expiry: only the hold and release count for keys (" + records.substr(0, 320) + ")");
+    char buf[256];
+    size_t n = 0;
+    check(f.c.store->receipt_json(h, buf, sizeof buf, &n) == KILN_ERR_NOT_FOUND &&
+              f.c.store->receipt_json(rel, buf, sizeof buf, &n) == KILN_OK &&
+              f.c.result(h).outcome == KILN_GATE_UNCERTAIN,
+          "expiry: only the release has a receipt, the old ticket stays uncertain");
 }
 
 // ---- reentrancy: a done inside play_step; a play that ended under the binder ----
@@ -560,7 +664,7 @@ KilnResult fake_step(KilnHandle, const KilnGameInputStep*, void* user, KilnGameI
 KilnResult fake_unsubscribe(KilnHandle) { return ++g_unsubscribes, KILN_OK; }
 void reentrant() {
     {
-        Fixture f(true, {&fake_play, &fake_step, &fake_unsubscribe});
+        Fixture f(true, {&fake_play, &fake_step, &fake_unsubscribe, &alive});
         g_fake_mode = 0;
         g_fake_calls = 0;
         const KilnGateResult r = f.c.act(f.c.mod, R"({"step": "press", "action": "jump"})");
@@ -569,7 +673,7 @@ void reentrant() {
               "reentrant: a done inside play_step is answered by the handler itself, once (" + text(r) + ")");
     }
     {
-        Fixture f(true, {&fake_play, &fake_step, &fake_unsubscribe});
+        Fixture f(true, {&fake_play, &fake_step, &fake_unsubscribe, &alive});
         g_fake_mode = 1;
         g_fake_calls = 0;
         const KilnGateResult r = f.c.act(f.c.mod, R"({"step": "press", "action": "jump"})");
@@ -590,7 +694,11 @@ int main() {
     saturated_queue();
     subscriptions_full();
     owner_revoked();
+    retire_during_admission();
+    retire_during_dispatch(true);
+    retire_during_dispatch(false);
     session_ended();
+    active_hold_after_history_wrap();
     result_expiry();
     reentrant();
     return finish("client_gate_input_test");

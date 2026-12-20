@@ -145,6 +145,7 @@ public:
         KilnResult (*play)(KilnOwner owner, uint32_t flags, KilnGameInputDoneFn done, KilnHandle* out) = nullptr;
         KilnResult (*play_step)(KilnHandle play, const KilnGameInputStep* step, void* user, KilnGameInputResult* out) = nullptr;
         KilnResult (*unsubscribe)(KilnHandle handle) = nullptr;
+        bool (*owner_alive)(KilnOwner owner) = nullptr;
     };
     // table: the kind's actions (Table::complete records and answers); gate: kiln.internal.gate now (null: none)
     Plays(const Service& s, act::Table* table, const KilnGateInternalApi* (*gate)()) : svc_(s), table_(table), gate_(gate) {
@@ -164,6 +165,7 @@ public:
         Request q;
         std::string why;
         if (!step_from_args(c.args, &q, &why)) return c.refuse(why);
+        if (!svc_.owner_alive) return c.refuse(play_error(KILN_ERR_UNAVAILABLE));
         const KilnOwner owner = c.w.owner;
         const bool release = q.step.kind == KILN_GAME_STEP_RELEASE;
         for (int attempt = 0; attempt < 2; ++attempt) {
@@ -196,6 +198,7 @@ public:
                 KilnHandle made = 0;
                 const KilnResult rc = svc_.play ? svc_.play(owner, q.unfocused ? static_cast<uint32_t>(KILN_GAME_INPUT_WHILE_UNFOCUSED) : 0u, &s_done, &made)
                                                 : KILN_ERR_UNAVAILABLE;
+                if (rc == KILN_ERR_REVOKED) return c.drop(revoked().reason);
                 if (rc != KILN_OK) return c.refuse(play_error(rc));
                 KilnHandle extra = 0;
                 {
@@ -209,7 +212,10 @@ public:
             }
             KilnGameInputResult now{};
             now.size = sizeof now;
-            const KilnResult rc = svc_.play_step ? svc_.play_step(play, &q.step, token(id), &now) : KILN_ERR_UNAVAILABLE;
+            // Retirement may have run between the service's owner check and insertion of its play.
+            // Once both lists know the play, either this check or the retiring observer sees it.
+            const KilnResult rc = !svc_.owner_alive(owner) ? KILN_ERR_REVOKED
+                                : svc_.play_step ? svc_.play_step(play, &q.step, token(id), &now) : KILN_ERR_UNAVAILABLE;
             if (rc == KILN_ERR_NOT_FOUND && attempt == 0) {  // its play ended under it (unsubscribed elsewhere): a new one, once
                 forget_play(play, id);
                 continue;
@@ -231,10 +237,12 @@ public:
                     decided = true;
                     close = erase_locked(it);
                 } else {
-                    it->second.in_handler = false;
+                    c.pending_id = id;
+                    c.pending_recorded = [](void* user, uint64_t pending) { static_cast<Plays*>(user)->done(pending, nullptr); };
                 }
             }
             if (close && svc_.unsubscribe) svc_.unsubscribe(close);
+            if (rc == KILN_ERR_REVOKED) return c.drop(revoked().reason);
             if (rc != KILN_OK) return c.refuse(step_error(rc));
             if (now.status == KILN_GAME_RESULT_REFUSED) return answer(c, answer_of(now));
             if (decided) return answer(c, early);
@@ -303,7 +311,6 @@ private:
 
     static std::string play_error(KilnResult rc) {
         switch (rc) {
-            case KILN_ERR_REVOKED: return "gate:revoked: its owner was revoked";
             case KILN_ERR_UNAVAILABLE: return "gate:unavailable: input: game input is off here (row client.game_input: a server, this game build, or its hooks)";
             case KILN_ERR_BUFFER_TOO_SMALL: return "gate:queue_full: input: kiln.client.game_input keeps 64 subscriptions, players and plays together, and has them";
             default: return "gate:refused: input: kiln.client.game_input did not make a play (" + std::to_string(rc) + ")";
@@ -386,29 +393,34 @@ private:
         if (table_ && g) table_->complete(g, o.ticket, o.index, o.owner, o.key, o.step, a.outcome, a.receipt, a.reason);
     }
 
-    // a step's result (the service's done: the game's main thread, the service's list held)
+    // Service callbacks can arrive while the handler or Table::record is still running.
+    // A null result marks publication of the pending record and releases any early answer.
     static void KILN_CALL s_done(const KilnGameInputResult* r, void* user) {
         Plays* me = self().load(std::memory_order_acquire);
-        if (me && r) me->done(*r, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(user)));
+        if (me && r) me->done(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(user)), r);
     }
-    void done(const KilnGameInputResult& r, uint64_t id) {
+    void done(uint64_t id, const KilnGameInputResult* r) {
         Open o;
         KilnHandle close = 0;
         {
             std::lock_guard l(mu_);
             auto it = open_.find(id);
             if (it == open_.end()) return;  // answered already (owner_gone)
-            if (it->second.in_handler) {
-                it->second.decided = true;
-                it->second.early = answer_of(r);
+            Open& step = it->second;
+            if (!r) {
+                step.in_handler = false;
+                if (!step.decided) return;
+            } else if (step.in_handler) {
+                if (!step.decided) step.early = answer_of(*r);
+                step.decided = true;
                 return;
             }
-            o = it->second;
+            o = std::move(step);
             close = erase_locked(it);
         }
         // from inside the service's callback: an unsubscribe marks it, the dispatch drops it after this call
         if (close && svc_.unsubscribe) svc_.unsubscribe(close);
-        complete(o, answer_of(r));
+        complete(o, r ? answer_of(*r) : o.early);
     }
 
     Service svc_;
