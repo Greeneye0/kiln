@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 """One disposable lab, one synthetic bot. Observe the normal carried reader over two saved rejoins.
 
-Run only via tools/run lab with the pinned private export and --commit, --patch-sha256 and --stamp-sha256.
+Run the pinned archive via tools/run exec --need lab-local after private staging and labstart.
+Supply --server-dir, --port, --out, --commit, --archive-sha256, --patch-sha256 and --stamp-sha256.
 --judge DIR replays the captured evidence offline. Exit 0 means all checks passed, 1 a contradiction,
 2 missing prerequisites or incomplete evidence. No raw log, account, GUID or free-form peer reply is copied.
 """
@@ -24,7 +25,9 @@ ITEMS = {"backpack": "Backpack_T1", "ring": "Ring_T1_Ring_of_Health", "helmet": 
          "bow": "Weapon_T1_2H_Bow_01", "arrows": "Ammo_T1_Arrow_Flare_lvl10", "sword": "Weapon_T1_1H_Sword_01",
          "craft": "Weapon_T1_1H_Sword_Craft", "logs": "Material_T1_Wood_Logs"}
 STAMP = "kiln/host/Kiln.Saves.LabInstrumented.txt"
-FILES = ("kiln-core.dll", "host/Kiln.Host.dll", "host/Kiln.Api.dll", "host/Kiln.Saves.dll", "host/Kiln.Items.dll", "host/Kiln.Players.dll",
+FILES = ("dinput8.dll", "kiln-core.dll", "host/Kiln.Host.dll", "host/Kiln.Api.dll", "host/Kiln.Saves.dll", "host/Kiln.Items.dll", "host/Kiln.Players.dll",
+         "host/Kiln.Chat.dll", "host/Kiln.Network.dll", "services/kiln-world.dll", "services/kiln-net.dll",
+         "services/kiln-players.dll", "services/kiln-types.dll",
          "services/kiln-labbot.dll", "services/kiln-items.dll", "services/kiln-characters.dll",
          "services/kiln-saves.dll", "mods/labbot-test/LabBotTest.dll", "mods/labbot-test/kiln.mod.json",
          "mods/carried-lab-test/CarriedLabTest.dll", "mods/carried-lab-test/kiln.mod.json",
@@ -65,11 +68,13 @@ def valid_hash(s, length=64):
 
 
 def deployment_files(kiln, source=None):
-    """The pinned export and deployment share the same inventory. Include profiles supplied by the lab checkout."""
+    """The pinned export and deployment share the same inventory. Profiles come from the same archive."""
     files = {}
     for name in FILES:
         if name.endswith(".py"):
             path = (HERE.parent / "nettest" if name == "nettest.py" else HERE) / name
+        elif name == "dinput8.dll":
+            path = (kiln / "cmake/bin" if source else kiln.parent) / name
         elif source and (name.startswith("services/") or name == "kiln-core.dll"):
             path = kiln / "cmake/bin" / name
         else:
@@ -78,6 +83,9 @@ def deployment_files(kiln, source=None):
     profiles = source or kiln
     symbols = profiles / ("sigdb/symbols" if source else "sigdb")
     files["sigdb/server.json"] = symbols / "server.json"
+    for name in ("regmap/notread.json", "regmap/views.json"):
+        if (profiles / name).exists():
+            files[name] = profiles / name
     for folder in ("sigdb/server.d", "sigdb/builds/server", "sigdb/engine/server", "sigdb/mods/server",
                    "regmap/common", "regmap/server"):
         base = symbols / "server.d" if folder == "sigdb/server.d" else profiles / folder
@@ -115,12 +123,12 @@ _EVENTS = {
     "intent": r" is its kept character \(save version (\d+),",
     "creator": r" is a new character and keeps ",
     "accepted": r" Save2 accepted (saved entity|creator)$",
-    "kept": r" kept its final save for a saved rejoin: version (\d+),",
+    "kept": r" kept its final save for a saved rejoin: version (\d+), generation ([1-9]\d*),",
     "lost": r" keeps no saved character \((incomplete|refused|stale|missing)\)",
     "refused": r": saved character refused \((missing|refused|incomplete|stale)\)",
     "leave": r" leaves \((logout|drop)\)",
 }
-_KEYS = set(("kind id player revision left ok complete reason join seq tag slot witness character pairs place index "
+_KEYS = set(("kind ordinal id player revision left refused ok complete reason join seq tag slot witness character pairs place index "
              "ambiguous item count entity record event label bot selected generic available inventories slots inv "
              "link category empty equipped gear ref serial token to done").split()) | set(OWNED + REFS)
 
@@ -229,12 +237,13 @@ def page_layout(start, equipped):
     need(main and len(all_pages) > len(main), "no new backpack pages")
     check(all_pages[:len(main)] == main, "main pages changed on equipping backpack")
     links = [s["link"] for s in equipped["slots"] if s["category"] == "Generic" and s["index"] == 0]
+    inventory(equipped, len(main), links)
     check(not set(links[:len(main)]).intersection(links[len(main):]), "backpack shares a main link")
     return len(main), links
 
 
 def prepare(port, build):
-    return dict(version=2, port=port, build=build, visits={}, marks={}, roles={}, actions=[])
+    return dict(version=3, port=port, build=build, visits={}, marks={}, roles={}, actions=[])
 
 
 class Scenario:
@@ -444,7 +453,7 @@ def verify_pairs(row, at, capture=None):
     for place in ("worn", "main", "extra"):
         for dense, (_, cell) in enumerate(sorted(k for k in at if k[0] == place)):
             s = at[place, cell]
-            if capture is not None and not s["entity"]:
+            if row["kind"] == "join" and not s["entity"]:
                 continue
             key = (place, cell if place == "worn" else dense)
             expected[key] = (dense if place == "worn" else cell, s)
@@ -478,7 +487,7 @@ class Judge:
     def __init__(self, rows, plan):
         self.rows, self.p = rows, plan
         self.checks, self.snaps, self.results, self.joins = [], {}, {}, {}
-        self.version = self.last_join = self.seq = self.tag = self.revision = 0
+        self.version = self.last_join = self.seq = self.tag = self.revision = self.ordinal = 0
 
     def passed(self, message):
         self.checks.append(dict(status="pass", check=message))
@@ -493,6 +502,11 @@ class Judge:
         for i, row in enumerate(segment, start):
             if "kind" in row:
                 check(row["kind"] in ("join", "capture") and row["player"] == v["entity"], "foreign carried row")
+                if key not in SAVED:
+                    check(row["kind"] == "join" and row["id"] == 0 and row["ok"] is False,
+                          "fresh login produced saved evidence")
+                need(row["ordinal"] == self.ordinal + 1, "missing or reordered reader observation")
+                self.ordinal += 1
                 maps.append((i, row))
                 continue
             check(row["bot"] == bot, "wrong bot on log row")
@@ -540,18 +554,15 @@ class Judge:
                 self.version = int(native["kept"]["value"])
                 check(self.version > 0, "invalid kept version")
         if not saved:
-            check(all(m["kind"] == "join" and m["id"] == 0 and m["ok"] is False for _, m in maps),
-                  "fresh login produced saved evidence")
-            if key in ("A0", "A4"):
-                need(maps, "no observation of fresh login")
+            need(any(entered < i < leave for i, _ in maps), "no observation of fresh login in game")
             self.passed(key + " fresh login" + (" and incomplete drop" if key == "B1" else ""))
             return end
 
         joins = [(i, m) for i, m in maps if m["kind"] == "join" and m["id"] != 0]
         need(joins, "missing saved join")
         ji, join = joins[0]
-        check(events[1][0] < ji < leave, "join read outside the accepted visit")
-        check(all(m == join for _, m in joins), "conflicting join reads")
+        check(all(events[1][0] < i < leave for i, _ in joins), "join read outside the accepted visit")
+        check(all(m == dict(join, ordinal=m["ordinal"]) for _, m in joins), "conflicting join reads")
         check(join["id"] == join["join"] > self.last_join and join["seq"] == join["tag"] == join["revision"] == 0
               and join["left"] is False, "stale or mis-scoped join")
         self.last_join = join["join"]
@@ -565,6 +576,8 @@ class Judge:
                   "wrong map character, player slot or join")
             need(valid_hash(m["witness"], 16), "missing witness")
             if m["kind"] == "capture":
+                check(m["refused"] is False and events[1][0] < i < events[-2][0] and
+                      (m["left"] is False or (m["left"] is True and i > leave)), "refused or misplaced capture")
                 check(m["id"] == m["seq"] > self.seq and m["tag"] > self.tag and m["revision"] > self.revision,
                       "stale capture sequence, tag or revision")
                 self.seq, self.tag, self.revision = m["seq"], m["tag"], m["revision"]
@@ -609,7 +622,7 @@ class Judge:
         p = self.p
         if p.get("failure") == "mismatch":
             raise Mismatch("live observations disagree")
-        need(p["version"] == 2 and not p.get("failure") and not p.get("cleanup_failed"), "unfinished scenario")
+        need(p["version"] == 3 and not p.get("failure") and not p.get("cleanup_failed"), "unfinished scenario")
         need(all(valid_hash(p["build"][k], 40 if k == "commit" else 64) for k in ("commit", "patch", "archive", "stamp")),
              "missing build identity")
         preflight(self.rows[:2], p["port"])
@@ -623,6 +636,8 @@ class Judge:
               and second[0] < after[0] < p["visits"]["A2"]["leaving"] and third[0] < p["visits"]["A3"]["leaving"],
               "snapshot order")
         main, links = page_layout(start[1], equipped[1])
+        seed, _ = inventory(start[1], main, links[:main])
+        verify_pairs(self.joins["A1"][1], seed)
         (a, ar), (b, br), (c, cr), (d, dr) = [inventory(row, main, links) for _, row in (first, second, after, third)]
         check(contents(a) == contents(b) and contents(c) == contents(d) and ar == br == cr == dr,
               "rebuilt contents or references differ")
@@ -679,6 +694,14 @@ class Judge:
         w2 = self.cycle(2, save + 2, c, d)
         check(w1 != w2, "witness unchanged after removal")
         self.passed("Only the chosen twin disappeared and its cell stayed empty")
+        v = p["visits"]["A3"]
+        terminal = [r for r in self.rows[v["start"]:v["end"]] if r.get("kind") == "capture"]
+        final = only([r for r in terminal if r["left"]], "last logout capture")
+        check(terminal[-1] == final, "capture after last logout")
+        for row in terminal:
+            check(row["witness"] == w2, "last visit changed the witness")
+            verify_pairs(self.joins["A3"][1], d, verify_pairs(row, d))
+        self.passed("Seed join and final logout agree with their independent snapshots")
 
 
 def judge(rows, plan):
@@ -705,15 +728,39 @@ def write_verdict(out, rows, plan):
     return code
 
 
-def live(args):
-    # Driver environment supplied by tools/run lab only. Never select a server or arbitrary player via CLI.
-    root = Path(os.environ["KILN_LAB_DIR"])
-    out = Path(os.environ["KILN_LAB_OUT"])
-    port = int(os.environ["KILN_LAB_PORT"])
-    need(root.is_absolute() and out.is_absolute() and 0 < port <= 65535, "missing lab environment")
-    out.mkdir(parents=True, exist_ok=True)
-    need(not any((out / f).exists() for f in ("plan.json", "lines.log", "verdict.json", "VERDICT.md")), "used output")
+def deployment(args):
+    root, port = args.server_dir, args.port
+    need(root and root.is_absolute() and root.resolve(strict=True) == root and
+         re.fullmatch(r"v1-carry-[a-z0-9-]+", root.name) and port and 0 < port <= 65535, "missing private lab")
+    # lab.sh new supplies this name and private save directory. Only the loopback lab transport is used.
+    cfg = json.loads((root / "enshrouded_server.json").read_text())
+    need(cfg["name"] == "Kiln lab " + root.name and cfg["saveDirectory"] == "./savegame" and
+         cfg["queryPort"] != port, "wrong lab or port")
+    kiln = root / "kiln"
+    settings = json.loads((kiln / "kiln.json").read_text())
+    need(settings.get("server", {}).get("policy", settings.get("policy")) == "any" and
+         json.loads((kiln / "config/network.json").read_text())["labPort"] == port, "wrong lab policy or transport")
+    held = kiln / "config/server-characters.json"
+    need(not held.exists() or json.loads(held.read_text()).get("enabled") is False, "server characters must be off")
+    need({p.name for p in (kiln / "mods").iterdir() if p.is_dir()} == {"labbot-test", "carried-lab-test"},
+         "unexpected lab mods")
+    parts = json.loads((kiln / "sigdb/server.parts.json").read_text())
+    need(parts == dict(format=1, side="server", files=sorted(p.name for p in (kiln / "sigdb/server.d").glob("*.json"))),
+         "different server parts")
     build = instrumented(root, args.commit, args.patch_sha256, args.stamp_sha256)
+    need(build["archive"] == args.archive_sha256, "wrong archive")
+    return build
+
+
+def live(args):
+    root, port, out = args.server_dir, args.port, args.out
+    build = deployment(args)
+    if args.check_deployment:
+        print("Private lab deployment matches the pinned build")
+        return 0
+    need(out and out.is_absolute() and out.resolve() == out and root not in out.parents and
+         not out.exists(), "use a fresh private output outside the server")
+    out.mkdir(mode=0o700)
     log = KilnLog(root / "kiln/logs/kiln.log")
     plan = prepare(port, build)
     sys.path.insert(0, str(HERE))
@@ -747,8 +794,14 @@ def live(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--judge", type=Path, metavar="DIR")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--judge", type=Path, metavar="DIR")
+    mode.add_argument("--check-deployment", action="store_true", help="verify the staged lab without connecting")
+    ap.add_argument("--server-dir", type=Path)
+    ap.add_argument("--port", type=int)
+    ap.add_argument("--out", type=Path)
     ap.add_argument("--commit")
+    ap.add_argument("--archive-sha256")
     ap.add_argument("--patch-sha256")
     ap.add_argument("--stamp-sha256")
     args = ap.parse_args(argv)
@@ -761,7 +814,7 @@ def main(argv=None):
                 rows, plan = [], {}  # replace any earlier pass with an inconclusive verdict
             return write_verdict(args.judge, rows, plan)
         return live(args)
-    except (KeyError, OSError, ValueError, TypeError, Missing) as exc:
+    except (KeyError, OSError, ValueError, TypeError, AttributeError, Missing) as exc:
         print("carried lab inconclusive", str(exc) if isinstance(exc, Missing) else type(exc).__name__, file=sys.stderr)
         return 2
 

@@ -62,9 +62,13 @@ server-characters symbols on a verified build (`docs/re/labbot.md`, "Saved rejoi
 NAME --keep`, then `--saved`. A lab that needs it: `tools/labbot/verify_carried_rejoin.py` (kiln.items' carried pairs).
 
 For this scenario use a new disposable dedicated lab with server-held characters off and no other players or bots.
-Use the private archive build with both test mods already present. Run the driver with `--commit FULL_SHA`,
-`--patch-sha256 SHA256` and `--stamp-sha256 SHA256` from the build record. It verifies the deployed files and
-server profiles before joining. One fresh visit seeds the character. Three saved visits exercise capture, restoration,
+Stage the private archive build with both test mods in an isolated `v1-carry-...` lab. Keep the instrumented
+files out of shared caches. Use the driver from that archive with `--server-dir ABSOLUTE_LAB_DIRECTORY`,
+`--port LAB_PORT`, `--commit FULL_SHA`, `--archive-sha256 SHA256`, `--patch-sha256 SHA256` and
+`--stamp-sha256 SHA256` from the build record. Use `--check-deployment` before starting the lab with
+`labstart`. Run the scenario with `--out NEW_ABSOLUTE_DIRECTORY` through `tools/run exec` with
+`--need lab-local`. The driver verifies the deployed files and server profiles before joining.
+One fresh visit seeds the character. Three saved visits exercise capture, restoration,
 removal and restoration again. The same bot also tries missing, stale and incomplete saves. Use `--judge DIR` to
 evaluate the filtered lines and plan offline. A missing observation leaves the result inconclusive.
 

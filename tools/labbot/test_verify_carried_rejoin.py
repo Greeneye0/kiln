@@ -30,7 +30,7 @@ class FakeLab:
 
     def __init__(self, path, swap=False):
         self.path, self.swap = path, swap
-        self.id = self.revision = 0
+        self.id = self.revision = self.ordinal = 0
         self.active = False
         self.taken = None
         self.log("labbot: on (lab port 321, policy any; bot players for tests only, never on a public server)")
@@ -44,6 +44,9 @@ class FakeLab:
         self.log("labbot: bot %d 'CL Alder'" % self.id + s)
 
     def emit(self, row):
+        if "kind" in row:
+            self.ordinal += 1
+            row.update(ordinal=self.ordinal, refused=False)
         self.log("carried-lab: " + json.dumps(row))
 
     def players(self):
@@ -280,6 +283,33 @@ class JudgeTests(unittest.TestCase):
         self.get(kind="capture", seq=2)["left"] = False
         self.code(2)
 
+    def test_no_unchecked_seed_or_terminal_maps(self):
+        for case in ("seed", "terminal", "partial", "layout", "early-fresh", "late-join"):
+            with self.subTest(case=case):
+                self.setUp()
+                if case == "seed":
+                    self.get(kind="join", join=3)["pairs"] = self.get(kind="join", join=4)["pairs"]
+                elif case == "terminal":
+                    self.get(kind="capture", seq=5)["pairs"][0]["entity"] += 1
+                elif case == "partial":
+                    self.get(kind="capture", seq=1)["refused"] = True
+                elif case == "layout":
+                    self.get(label="a1-backpack")["slots"].pop()
+                elif case == "early-fresh":
+                    i = self.r.index(self.get(kind="join", id=0))
+                    self.r[i-1], self.r[i] = self.r[i], self.r[i-1]
+                else:
+                    i = self.r.index(self.get(kind="join", join=5))
+                    j = self.r.index(self.get(native="leave", bot=5))
+                    self.r[i], self.r[j] = self.r[j], self.r[i]
+                self.assertNotEqual(v.judge(self.r, self.p)[0], 0)
+
+    def test_discontinuous_observation_stream(self):
+        for row in self.r:
+            if row.get("kind") in ("join", "capture"):
+                row["ordinal"] = 7
+        self.assertNotEqual(v.judge(self.r, self.p)[0], 0)
+
     def test_missing_live_cell(self):
         self.get(label="j3-live")["slots"].pop(3)
         self.code(2)
@@ -408,6 +438,46 @@ class JudgeTests(unittest.TestCase):
             path.write_bytes(b"")
             with self.assertRaises(v.Missing):
                 log.mark()
+
+    def test_private_staging_and_explicit_driver_paths(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(v, "HERE", Path(d) / "labbot"):
+            root = Path(d).resolve() / "v1-carry-test"
+            kiln = root / "kiln"
+            (kiln / "config").mkdir(parents=True)
+            (kiln / "sigdb/server.d").mkdir(parents=True)
+            (kiln / "sigdb/server.d/fixture.json").write_text("{}")
+            (kiln / "sigdb/server.parts.json").write_text(json.dumps(dict(format=1, side="server", files=["fixture.json"])))
+            (root / "enshrouded_server.json").write_text(json.dumps(dict(name="Kiln lab v1-carry-test", queryPort=320,
+                                                                          saveDirectory="./savegame")))
+            (kiln / "kiln.json").write_text('{"policy":"any"}')
+            (kiln / "config/network.json").write_text('{"labPort":321}')
+            files = {}
+            for name, path in v.deployment_files(kiln).items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if not path.exists():
+                    path.write_bytes(name.encode())
+                files[name] = v.file_hash(path)
+            (root / v.STAMP).write_text(json.dumps(dict(commit=BUILD["commit"], archive=BUILD["archive"],
+                                                          patch=BUILD["patch"], files=files)))
+            args = ["--server-dir", str(root), "--port", "321", "--commit", BUILD["commit"],
+                    "--archive-sha256", BUILD["archive"], "--patch-sha256", BUILD["patch"],
+                    "--stamp-sha256", v.file_hash(root / v.STAMP)]
+            self.assertEqual(v.main(args + ["--check-deployment"]), 0)
+            for index, bad in ((1, "."), (3, "322"), (7, "a" * 64)):
+                changed = args.copy()
+                changed[index] = bad
+                self.assertEqual(v.main(changed + ["--check-deployment"]), 2)
+            for out in (root / "output", root.parent, Path("relative")):
+                self.assertEqual(v.main(args + ["--out", str(out)]), 2)
+            (kiln / "config/server-characters.json").write_text('{"enabled":true}')
+            self.assertEqual(v.main(args + ["--check-deployment"]), 2)
+            (kiln / "config/server-characters.json").write_text('{"enabled":false}')
+            self.assertEqual(v.main(args + ["--check-deployment"]), 0)
+            (kiln / "mods/extra").mkdir()
+            self.assertEqual(v.main(args + ["--check-deployment"]), 2)
+            (kiln / "mods/extra").rmdir()
+            (kiln / "sigdb/server.parts.json").write_text("{}")
+            self.assertEqual(v.main(args + ["--check-deployment"]), 2)
 
     def test_stamp_and_every_deployed_file(self):
         with tempfile.TemporaryDirectory() as d, patch.object(v, "HERE", Path(d) / "labbot"):
