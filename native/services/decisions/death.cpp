@@ -265,7 +265,7 @@ void world_stopped() {
     if (!g_holds.try_clear()) return;  // a fault left its lock held (the service is shut down): nothing more here
     const auto& s = g_holds.stats;
     if (g_arm.armed())
-        host::logf(KILN_LOG_INFO, "decisions: deaths this world: filed %llu (%llu on a worker thread), held visits %llu, released %llu, guarded %llu, metadata misses %llu, dropped %llu, other worlds' visits passed %llu",
+        host::logf(KILN_LOG_INFO, "decisions: deaths since this process started: filed %llu (%llu on a worker thread), held visits %llu, released %llu, guarded %llu, metadata misses %llu, dropped %llu, other worlds' visits passed %llu",
                    static_cast<unsigned long long>(s.filed.load()), static_cast<unsigned long long>(g_off_world.load()), static_cast<unsigned long long>(s.held.load()),
                    static_cast<unsigned long long>(s.released.load()), static_cast<unsigned long long>(s.guarded.load()),
                    static_cast<unsigned long long>(s.misses.load()), static_cast<unsigned long long>(s.dropped.load()),

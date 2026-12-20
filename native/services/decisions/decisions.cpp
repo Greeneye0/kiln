@@ -581,7 +581,7 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     pickup_producer::world_stopped();
     build_producer::world_stopped();
     const Counters c = g_broker->counters();
-    logf(KILN_LOG_INFO, "decisions: world stopped (filed %llu, dropped %llu, timeouts %llu, outcome gap %llu, metadata misses %llu)",
+    logf(KILN_LOG_INFO, "decisions: world stopped (since this process started: filed %llu, dropped %llu, timeouts %llu, outcome gap %llu, metadata misses %llu)",
          static_cast<unsigned long long>(c.filed), static_cast<unsigned long long>(c.queue_dropped),
          static_cast<unsigned long long>(c.timeouts), static_cast<unsigned long long>(c.outcome_gap),
          static_cast<unsigned long long>(c.metadata_misses));

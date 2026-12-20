@@ -316,7 +316,7 @@ void world_stopped() {
     const auto& s = g_holds.stats;
     if (g_arm.armed())
         host::logf(KILN_LOG_INFO,
-                   "decisions: piece placements this world: held %llu (%llu off the world thread), queued %llu, handed back %llu; "
+                   "decisions: piece placements since this process started: held %llu (%llu off the world thread), queued %llu, handed back %llu; "
                    "dropped: canceled %llu, ended %llu, changed %llu, other life %llu, not taken back %llu; passed: queue full %llu, "
                    "unread %llu, no metadata %llu, decision queue full %llu, other worlds %llu, locks busy %llu",
                    static_cast<unsigned long long>(s.filed.load()), static_cast<unsigned long long>(g_off_world.load()),
