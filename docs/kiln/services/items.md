@@ -2150,4 +2150,4 @@ is declared here as chapter 10 has it. Capability `events.equip`. [decisions.md]
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
-- `Items.SetBuffDuration(item, seconds)` → `Items.GearOf(item).BuffDuration` (new): the stamped seconds, or null for the default.
+- `Items.SetBuffDuration(item, seconds)` → `Items.GearOf(item)?.BuffDuration` (new): the stamped seconds, or null for the default (`GearOf` is null when the item is gone).
