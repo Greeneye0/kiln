@@ -11,6 +11,7 @@
 //     growArrays still copies the last element; non-empty variant list with explicit {"count", "type"} preserves existing
 //     elements and appends zeroed typed elements; count==0 with non-zero rel; refusals for empty variant without type,
 //     unrelated type, unknown type, type on non-variant list, non-zero-init-safe struct, bad counts/keys).
+//  4. A placeholder perk taken over by its mod: written again in place, its spare room left alone.
 #include <windows.h>
 
 #include <algorithm>
@@ -88,6 +89,27 @@ uintptr_t __fastcall fake_register(uintptr_t, const void* data, const uint8_t*, 
     return reinterpret_cast<uintptr_t>(data);
 }
 
+// One of the game's id maps (the perk registry's): id -> resource data, 64 slots.
+struct GameMap {
+    alignas(8) uint8_t header[128] = {};
+    uint64_t bits = 0, values[64] = {};
+    uint32_t keys[64] = {};
+    GameMap() {
+        auto set = [&](int64_t off, auto value) { std::memcpy(header + off, &value, sizeof value); };
+        set(kc::E.hm_cap, uint64_t{64}), set(kc::E.hm_bits, reinterpret_cast<uintptr_t>(&bits));
+        set(kc::E.hm_keys, reinterpret_cast<uintptr_t>(keys)), set(kc::E.hm_values, reinterpret_cast<uintptr_t>(values));
+    }
+    GameMap(const GameMap&) = delete;
+    GameMap& operator=(const GameMap&) = delete;
+    uintptr_t at() { return reinterpret_cast<uintptr_t>(header); }
+    uintptr_t find(uint32_t key) const {
+        for (uint64_t i = key & 63, n = 0; n < 64 && ((bits >> i) & 1); ++n, i = (i + 1) & 63)
+            if (keys[i] == key) return static_cast<uintptr_t>(values[i]);
+        return 0;
+    }
+};
+std::unique_ptr<GameMap> perk_map;  // this world's
+
 KilnResult KILN_CALL assets_put(KilnOwner, const KilnAssetKey* key, const void* data, size_t size, uint32_t) {
     if (!key || !data || !size) return KILN_ERR_INVALID_ARGUMENT;
     std::array<uint8_t, 16> g{};
@@ -138,6 +160,7 @@ TType t_box_shape, t_collider_data, t_box_collider, t_sphere_collider, t_unrelat
 TType t_collider_var, t_collider_arr_raw, t_collider_arr_td;
 TType t_jolt_setup, t_jolt_arr, t_collider_res_data, t_collider_res_arr, t_collider_comp;
 TType t_unsafe_kind, t_unsafe_struct, t_unsafe_arr, t_tag_list_comp;
+TType t_perk;
 
 void reg_type(TType& t) { all_types.push_back(&t); }
 
@@ -255,6 +278,9 @@ void init_types() {
     t_tag_list_comp.hash = kc::fnv1a(t_tag_list_comp.name), t_tag_list_comp.inner_rec = rec(t_comp_base);
     t_tag_list_comp.fields = {{"ids", rec(t_u32_arr), 0}, {"unsafeItems", rec(t_unsafe_arr), 8}};
 
+    t_perk.name = "keen::Perk", t_perk.brief = "Perk", t_perk.kind = K_STRUCT, t_perk.size = 16, t_perk.hash = kc::fnv1a(t_perk.name);
+    t_perk.fields = {{"debugName", rec(t_blob_str), 0}, {"power", rec(t_u32), 8}, {"isSet", rec(t_bool), 12}};
+
     for (TType* t : {&t_u8, &t_u32, &t_f32, &t_bool, &t_guid, &t_blob_str, &t_hash32, &t_vec3, &t_quat,
                      &t_u8_arr, &t_u32_arr, &t_comp_base, &t_comp_var, &t_comp_arr, &t_template, &t_template_ref,
                      &t_current_transform, &t_actor, &t_destructible,
@@ -263,7 +289,7 @@ void init_types() {
                      &t_box_shape, &t_collider_data, &t_box_collider, &t_sphere_collider, &t_unrelated,
                      &t_collider_var, &t_collider_arr_raw, &t_collider_arr_td, &t_jolt_setup, &t_jolt_arr,
                      &t_collider_res_data, &t_collider_res_arr, &t_collider_comp,
-                     &t_unsafe_kind, &t_unsafe_struct, &t_unsafe_arr, &t_tag_list_comp})
+                     &t_unsafe_kind, &t_unsafe_struct, &t_unsafe_arr, &t_tag_list_comp, &t_perk})
         reg_type(*t);
 }
 
@@ -306,6 +332,22 @@ std::vector<uint8_t> make_template(const std::string& name, const std::vector<Bu
         std::memcpy(b.data() + var_at + 8, &sz, 4);
         if (comps[i].populate) comps[i].populate(b, comp_at);
     }
+    return b;
+}
+
+void put_name(std::vector<uint8_t>& b, size_t field, size_t at, const std::string& name) {
+    const int32_t rel = static_cast<int32_t>(at - field);
+    const uint32_t len = static_cast<uint32_t>(name.size());
+    std::memcpy(b.data() + field, &rel, 4);
+    std::memcpy(b.data() + field + 4, &len, 4);
+    std::memcpy(b.data() + at, name.data(), name.size());
+}
+
+std::vector<uint8_t> make_perk(const std::string& name, uint32_t power) {
+    std::vector<uint8_t> b(align16(16 + name.size() + 1), 0);
+    put_name(b, 0, 16, name);
+    std::memcpy(b.data() + 8, &power, 4);
+    b[12] = 1;  // isSet: a placeholder clears it
     return b;
 }
 
@@ -1659,6 +1701,43 @@ void test_blocks_owner_base_resolution_and_remove_components() {
     }
 }
 
+// A mod that comes back takes its perk over from the placeholder: the record is written again in the block the game has.
+void test_placeholder_taken_over() {
+    std::printf("-- test_placeholder_taken_over\n");
+    const auto key = [](const char* guid) {
+        std::array<uint8_t, 16> g{};
+        kc::guid_parse(guid, g.data());
+        return std::make_pair(g, fake::t_perk.hash);
+    };
+    const char *base = "10000000-0000-4000-8000-000000000021", *plain = "70000000-0000-4000-8000-000000000011";
+    fake::game_res[key(base)] = fake::make_perk("Base_Perk", 1);
+    fake::perk_map = std::make_unique<fake::GameMap>();
+    g_perk_maps.push_back({fake::world_ptr, fake::perk_map->at()});
+    GRegistry& P = greg(KILN_GD_PERKS);
+    P.section = KILN_GD_PERKS, P.type = &fake::t_perk, P.available = true;
+    GEntry e;
+    e.name = "Base_Perk", e.id = kc::fnv1a(key(base).first.data(), 16), e.addr = reinterpret_cast<uintptr_t>(fake::game_res.at(key(base)).data());
+    kc::guid_parse(base, e.guid);
+    P.add(std::move(e));
+
+    std::string rep;
+    const auto define = [&](bool placeholder) {
+        kc::gjson def = {{"guid", plain}, {"name", "Perk_Gone_A"}, {"base", "Base_Perk"}};
+        if (placeholder) def["placeholder"] = {{"mod", "mod_a"}};
+        return clones_define(10, KILN_GD_PERKS, def.dump(), false, "content/test.json", &rep);
+    };
+    const auto is_set = [&] {
+        uint8_t v = 0xff;
+        kc::rd(fake::perk_map->find(kc::fnv1a(key(plain).first.data(), 16)) + 12, &v, 1);
+        return v;
+    };
+    check(define(true) == KILN_OK && is_set() == 0, "setup: a placeholder " + rep);
+    std::vector<uint8_t>& block = *fake::served_res.at(key(plain));
+    block[block.size() - kCloneRoom + 64] = 0xAB;  // a list near memory placed in the spare room
+    check(define(false) == KILN_OK && is_set() == 1, "the mod's record is back " + rep);
+    check(block[block.size() - kCloneRoom + 64] == 0xAB, "and what near memory placed in the block's spare room is still there");
+}
+
 void test_span_arena_runtime_clone_refusal() {
     std::printf("-- test_span_arena_runtime_clone_refusal (#272)\n");
     const uint64_t reg_before = fake::tstorage.count;
@@ -1695,6 +1774,7 @@ int main() {
     test_empty_grow_arrays();
     test_forward_template_refs();
     test_blocks_owner_base_resolution_and_remove_components();
+    test_placeholder_taken_over();
     test_span_arena_runtime_clone_refusal();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
