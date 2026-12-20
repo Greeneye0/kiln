@@ -76,12 +76,14 @@ size_t drain_posts() { return 0; }
 KilnResult remove(KilnHandle) { return KILN_OK; }
 KilnResult add_tick(KilnOwner, int, KilnTickFn, void*, KilnHandle*) { return KILN_OK; }
 KilnResult post(KilnOwner, KilnTaskFn, void*) { return KILN_OK; }
-std::vector<std::shared_ptr<TickSub>> tick_subs(int phase) {
+std::vector<std::shared_ptr<TickSub>> tick_subs(int phase, KilnHandle* out_next_handle) {
+    if (out_next_handle) *out_next_handle = 1;  // no handle was given out
     if (!want_post || phase != KILN_TICK_POST) return {};
     auto s = std::make_shared<TickSub>();
     s->fn = &::post;
     return {s};
 }
+bool has_tick_sub(KilnHandle, int) { return false; }  // no Post wish is set here, so nothing asks for one
 }
 namespace guard {
 bool task(KilnTaskFn f, void* u, unsigned long*) { f(u); return true; }
