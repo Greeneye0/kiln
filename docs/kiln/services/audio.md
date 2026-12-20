@@ -124,13 +124,18 @@ What holds for the mapping:
   says`.
 - Narration of an empty slot is not queued (the game would keep such an entry at the head of its lore queue forever:
   its update pops the head only when a non-zero instance ends, `docs/re/audio.md` addendum below), nor of a line that
-  is neither Kiln's nor the game's (`NotFound`).
+  is neither Kiln's nor the game's (`NotFound`). A line whose cue is neither a mod's nor the game's is `NotFound` too, in
+  both calls: the game would never end it.
 - **Subtitles**: `subtitle` (a `UiText`) or the cooked `subtitles` (text per language), drawn at the bottom of the
   screen (Kiln HUD) while the line plays and at least for its cooked duration (also when the line is silent, so a
   player without that voice language still reads it). The game's own lore UI may show the narration's name and
   description loca tags (`nameLoca`, `descriptionLoca`).
 - `Voiceover.Stop` stops Kiln's dialogue line; `Sound.Stop(handle)` on a narration stops it when it is the playing head
-  of the queue. A queued one reads `Stopped` at once and is stopped when it gets there.
+  of the queue. A queued one reads `Stopped` at once and is stopped when it gets there. When several handles narrate the
+  same line, the game keeps one entry for all of them: it sounds until the last of them is stopped.
+- A line asked for right after a stop, or just as the last one runs out, starts one frame later: the game's manager drops
+  a line it is given in the frame in which it notices that another has ended. A dialogue line stopped while its data still
+  loads is withdrawn and never heard.
 - **The Gate** (registry `localAudio`, client-owned): `LocalAudio.PlayVoiceover(key, line, speaker, at)` and
   `LocalAudio.NarrateVoiceover(key, line, nameLoca, descriptionLoca)` build the `voiceover` and `narrate` requests. The
   client's turn answers them with kiln.audio's `voiceover_play` and `narrate`, the calls `Voiceover.Play` and `Narrate`

@@ -530,6 +530,23 @@ T rd(uintptr_t a, T fallback = T{}) {
     return g_read(a, &v, sizeof v) ? v : fallback;
 }
 
+// The manager still counts a line as playing whose instance is gone: it has run out, or SoundStop ended it (that frees
+// the instance at once, whatever the fade). The manager notices in its next update.
+bool ended_unseen(uintptr_t playing, uintptr_t instance) {
+    const uint32_t inst = rd<uint32_t>(instance);
+    bool alive = false;
+    return rd<uint8_t>(playing) && (!inst || (g_sound_is_playing(inst, &alive) && !alive));
+}
+
+// Another handle (of any mod) that still narrates the line: the lore queue keeps one entry per line.
+bool narrated_by_another(const Entry& e) {
+    for (const auto& [id, o] : g_entries)
+        if (id != e.id && o.kind == KILN_AUDIO_KIND_NARRATION && o.pushed && !o.stop_req && !final_state(o.state) &&
+            std::memcmp(o.guid, e.guid, 16) == 0)
+            return true;
+    return false;
+}
+
 }  // namespace
 
 void on_scenes_captured() {
@@ -568,8 +585,14 @@ void on_vo_update_pre(uintptr_t mgr) {
             Entry& e = it->second;
             uint8_t pending[16];
             const bool ours = g_read(mgr + VL.pending, pending, 16) && std::memcmp(pending, e.guid, 16) == 0;
-            const uint32_t inst = rd<uint32_t>(mgr + VL.instance);
-            if (ours && inst) g_sound_stop(inst, e.stop_fade);
+            // the instance is only this line's once it plays; until then it is the last line's, and the manager starts
+            // this one as soon as its resource is loaded: withdraw it
+            if (ours && rd<uint8_t>(mgr + VL.playing)) {
+                if (const uint32_t inst = rd<uint32_t>(mgr + VL.instance)) g_sound_stop(inst, e.stop_fade);
+            } else if (ours) {
+                const uint8_t none[16] = {};
+                g_vo_request(mgr, none, 0);
+            }
             finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
         }
     }
@@ -578,16 +601,28 @@ void on_vo_update_pre(uintptr_t mgr) {
     if (H.narration) {
         for (auto& [id, e] : g_entries) {
             if (e.kind != KILN_AUDIO_KIND_NARRATION || !e.pushed || !e.stop_req || final_state(e.state)) continue;
+            if (narrated_by_another(e)) {  // the line is the other handle's now
+                finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
+                continue;
+            }
             uint8_t head[16];
             if (!rd<uint8_t>(mgr + VL.lore_count) || !g_read(mgr + VL.lore_base(), head, 16) ||
                 std::memcmp(head, e.guid, 16) != 0)
                 continue;
+            // not started yet, or interrupted by another line (its instance is the dead one): the manager starts it in
+            // this update, and the next one stops it
             const uint32_t inst = rd<uint32_t>(mgr + VL.lore_head_instance);
-            if (!inst) continue;  // not started yet: next frame
+            if (!inst || !rd<uint8_t>(mgr + VL.lore_head_playing)) continue;
             g_sound_stop(inst, e.stop_fade);
             finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
         }
     }
+    // In the update that notices a line has ended, the manager erases the line asked for since and drops the head of its
+    // lore queue. A line handed over now would go with them, so it waits for the next update.
+    const bool vo_wait = ended_unseen(mgr + VL.playing, mgr + VL.instance);
+    const bool lore_wait = H.narration && rd<uint8_t>(mgr + VL.lore_count) && rd<uint32_t>(mgr + VL.lore_head_instance) &&
+                           ended_unseen(mgr + VL.lore_head_playing, mgr + VL.lore_head_instance);
+    std::deque<KilnSound> later;
     while (!g_vo_queue.empty()) {
         const KilnSound id = g_vo_queue.front();
         g_vo_queue.pop_front();
@@ -597,6 +632,10 @@ void on_vo_update_pre(uintptr_t mgr) {
         if (final_state(e.state)) continue;
         if (e.stop_req) {
             finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
+            continue;
+        }
+        if (e.kind == KILN_AUDIO_KIND_VOICEOVER ? vo_wait : lore_wait) {
+            later.push_back(id);
             continue;
         }
         e.language_slot = slot;
@@ -612,6 +651,13 @@ void on_vo_update_pre(uintptr_t mgr) {
             KA_I("audio: #%u %s %s: no take for voice language id %u (slot %s): silent, as the cooked data says", e.id,
                  kind_text(e.kind), guid_text(e.guid).c_str(), lang, kSlotNames[slot]);
             finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_SILENT);
+            continue;
+        }
+        if (known && !cue_known(cue)) {
+            // an instance of a cue nobody has never ends (cue_known): a narration would hold the game's lore queue with it
+            KA_W("audio: #%u %s %s: its cue %s is neither the game's nor a mod's", e.id, kind_text(e.kind),
+                 guid_text(e.guid).c_str(), guid_text(cue).c_str());
+            finish(e, KILN_SOUND_FAILED, KILN_AUDIO_END_NOT_FOUND);
             continue;
         }
         if (e.kind == KILN_AUDIO_KIND_VOICEOVER) {
@@ -654,6 +700,7 @@ void on_vo_update_pre(uintptr_t mgr) {
                  known ? (" -> cue " + guid_text(cue)).c_str() : " (cue not checked)");
         }
     }
+    g_vo_queue = std::move(later);
 }
 
 void on_vo_update_post(uintptr_t mgr) {
