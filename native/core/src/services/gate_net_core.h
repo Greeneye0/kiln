@@ -68,11 +68,9 @@ public:
     }
 
     bool result(uint64_t ticket, uint32_t& outcome, std::string& reason) override {
-        const KilnGateApi* t = gate::table();
-        if (!t) return false;
         KilnGateResult res{};
         res.size = sizeof res;
-        if (t->result(ticket, &res) != KILN_OK) return false;
+        if (gate::accepted_result(ticket, &res) != KILN_OK) return false;
         outcome = res.outcome;
         reason.assign(res.reason, strnlen(res.reason, sizeof res.reason));
         return true;

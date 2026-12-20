@@ -82,6 +82,7 @@ void report_unmatched(std::string_view r, std::string_view k, std::string_view m
 void set_request_sink(RequestSink fn, void* user) { g_real->set_request_sink(fn, user); }
 void complete_request(uint64_t t, const KilnGateResult& r) { g_real->complete_request(t, r); }
 KilnResult apply_request(KilnOwner a, const KilnGateWrite& w, std::string_view src, uint64_t* t) { return g_real->apply_request(a, w, src, t); }
+KilnResult accepted_result(uint64_t t, KilnGateResult* out) { return g_real->accepted_result(t, out); }
 uint64_t change_serial(uint32_t w) { return g_real->change_serial(w); }
 void set_view(uint32_t f, const KilnGateKey& k, const std::vector<HoldView>& h) { g_real->set_view(f, k, h); }
 }  // namespace kiln::gate
@@ -251,6 +252,14 @@ void request_keys() {
         check(res(gate, accepted).outcome == KILN_GATE_APPLIED && calls.count == 1 && calls.owner == acceptor &&
                   calls.key.kind == KILN_GATE_KEY_ENTITY && calls.key.a == 100 && !calls.key.b,
               "keys: exactly one accepted entity action reaches the handler");
+        KilnGateResult expired{};
+        expired.size = sizeof expired;
+        check(res(gate, accepted).outcome == KILN_GATE_APPLIED && gate.result(accepted, &expired) == KILN_ERR_NOT_FOUND,
+              "reply: two public reads consume the accepted ticket");
+        uint32_t outcome = 0;
+        check(net->result(accepted, &outcome, why, sizeof why) == KILN_OK && outcome == KILN_GATE_APPLIED &&
+                  gate.result(accepted, &expired) == KILN_ERR_NOT_FOUND,
+              "reply: the network still sees the actual answer after public reads");
         check(net->request_result(t, KILN_GATE_APPLIED, ks("")) == KILN_OK && res(gate, t).outcome == KILN_GATE_APPLIED,
               "keys: the reply belongs to the valid client ticket");
     }
@@ -697,10 +706,24 @@ int main() {
         char why[160] = {};
         const std::string src = "client:76561198000000000 via keep";
         check(net->accept(keep, ks(req), ks(src), &ticket, why, sizeof why) == KILN_OK && ticket != 0, "server: an accepted request is queued in the core");
-        w.turn();
         uint32_t outcome = 0;
+        check(net->result(ticket, &outcome, why, sizeof why) == KILN_OK && outcome == KILN_GATE_QUEUED &&
+                  net->result(ticket, &outcome, why, sizeof why) == KILN_OK && outcome == KILN_GATE_QUEUED,
+              "reply: polling an open request preserves its eventual answer");
+        w.turn();
         check(w.cr.get(2).health == 300 && net->result(ticket, &outcome, why, sizeof why) == KILN_OK && outcome == KILN_GATE_APPLIED,
               "server: ... applied under the accepting mod's owner at the turn, its outcome APPLIED");
+        KilnGateResult gone{};
+        gone.size = sizeof gone;
+        check(res(*w.g, ticket).outcome == KILN_GATE_APPLIED && res(*w.g, ticket).outcome == KILN_GATE_APPLIED &&
+                  w.g->result(ticket, &gone) == KILN_ERR_NOT_FOUND,
+              "reply: network polling leaves both public reads available");
+        const auto missing = kiln::gate_net::encode_request(
+            kiln::gate_net::Request{78, "creatureState[e:2.1].missing", KILN_GATE_ONCE, KILN_GATE_OP_SET, vi(20), "", 0, 0, "client-mod", ""});
+        check(net->accept(keep, ks(missing), ks(src), &ticket, why, sizeof why) == KILN_OK &&
+                  res(*w.g, ticket).outcome == KILN_GATE_REFUSED && res(*w.g, ticket).outcome == KILN_GATE_REFUSED &&
+                  net->result(ticket, &outcome, why, sizeof why) == KILN_OK && outcome == KILN_GATE_REFUSED && has(why, "gate:unmapped"),
+              "reply: an immediate refusal keeps its reason after both public reads");
         uint64_t serial = 0;
         std::string buf(4096, '\0');
         size_t len = 0;

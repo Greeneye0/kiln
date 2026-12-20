@@ -115,6 +115,8 @@ void complete_request(uint64_t ticket, const KilnGateResult& r);
 // On the server: a request a server-side mod accepted, queued under the accepting mod's owner with source
 // "client:<steam id> via <mod>" (the caller builds the source).
 KilnResult apply_request(KilnOwner accepting, const KilnGateWrite& w, std::string_view source, uint64_t* ticket);
+// The server polls an accepted ticket until its first final answer, independently of public result reads.
+KilnResult accepted_result(uint64_t ticket, KilnGateResult* out);
 // The holds of a world, for client views (interest sets are G1b's).
 struct HoldView {
     uint32_t field = 0;
