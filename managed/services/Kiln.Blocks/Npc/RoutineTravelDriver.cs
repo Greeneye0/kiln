@@ -386,7 +386,7 @@ internal static unsafe class RoutineTravelDriver
             if (!Workers.TryGetValue(npc, out var w))
             {
                 var spot = Array.FindIndex(s.Seats, id => id == 0);
-                while (spot >= 0 && Effects.Any(j => j.Station.Mod == s.Mod && j.Station.Name == s.Name && j.Spot == spot))
+                while (spot >= 0 && SpotInUse(s, spot))
                     spot = Array.IndexOf(s.Seats, 0u, spot + 1);
                 if (spot < 0)
                 {
@@ -402,6 +402,10 @@ internal static unsafe class RoutineTravelDriver
             if (w.Job?.Effect == null) Ready(w);
         }
     }
+
+    // An effect keeps its spot even through a new definition of the station.
+    private static bool SpotInUse(Station s, int spot) =>
+        Effects.Any(j => j.Station.Mod == s.Mod && j.Station.Name == s.Name && j.Spot == spot);
 
     // A villager who waits for a spot: his place says StationBusy (no worker holds it for him).
     private static void SendBusy(Station s, uint npc)
@@ -443,21 +447,26 @@ internal static unsafe class RoutineTravelDriver
 
     // When availability shrinks, older reservations have priority. An effect already in flight
     // keeps its reservation until it resolves, even after the worker leaves.
-    private static uint Reserve(Station station, Hold? own)
+    private static uint Reserve(Station station, Hold? own, bool replay = false)
     {
         var def = station.Def;
-        var earlier = Holds.TakeWhile(h => h != own).Concat(Effects.Select(j => j.Hold)).Distinct();
+        // A saved effect began before any unstarted work. It may already have spent its
+        // stock or filled its slots, so only competing effects need a new availability check.
+        var earlier = Effects.Select(j => j.Hold);
+        if (!replay) earlier = Holds.TakeWhile(h => h != own).Concat(earlier).Distinct();
         bool Same(EntityId e) => station.Inventories[e] is { } saved && Capture(station.Mod, e) == saved;
         foreach (var group in def.Needs.GroupBy(n => (n.Inventory, n.Item)))
         {
             var (inventory, item) = group.Key;
             var held = earlier.SelectMany(h => h.Def.Needs).Where(n => n.Inventory == inventory && n.Item == item).Sum(n => (long)n.Count);
+            if (replay && held == 0) continue;
             if (!Same(inventory) || (StockOf(inventory, item) ?? 0) - held < group.Sum(n => (long)n.Count)) return RoutineNative.WhyNoIngredients;
         }
         foreach (var group in def.Room.GroupBy(r => (r.Inventory, r.Category)))
         {
             var (inventory, category) = group.Key;
             var held = earlier.SelectMany(h => h.Def.Room).Where(r => r.Inventory == inventory && r.Category == category).Sum(r => (long)r.Slots);
+            if (replay && held == 0) continue;
             if (!Same(inventory) || (FreeOf(inventory, category) ?? 0) - held < group.Sum(r => (long)r.Slots)) return RoutineNative.WhyNoOutputSpace;
         }
         return RoutineNative.WhyNone;
@@ -544,8 +553,7 @@ internal static unsafe class RoutineTravelDriver
             if (stopped.Effect != null)
             {
                 // An interrupted asynchronous effect still owns its reservation and spot until it finishes.
-                Release(w, clearPlace: false);
-                SendBusy(w.Station, w.NpcId);
+                Requeue(w);
                 return;
             }
             w.Job = null;
@@ -553,15 +561,18 @@ internal static unsafe class RoutineTravelDriver
         }
     }
 
+    private static void Requeue(Worker w)
+    {
+        Release(w, clearPlace: false);
+        SendBusy(w.Station, w.NpcId);
+    }
+
     private static void Yield(Worker w)
     {
         if (!Workers.TryGetValue(w.NpcId, out var current) || current != w) return;
         Since[w.NpcId] = (w.Station, ++_since);
         if (Waiting.Any(x => !x.Value.Restore && x.Key.Mod == w.Station.Mod.Info.Id && x.Key.Name == w.Station.Name))
-        {
-            Release(w, clearPlace: false);
-            SendBusy(w.Station, w.NpcId);
-        }
+            Requeue(w);
         else
         {
             if (w.Hold != null) Holds.Remove(w.Hold);
@@ -607,7 +618,14 @@ internal static unsafe class RoutineTravelDriver
             Last[j.NpcId] = j.Invocation;
             book.Jobs.Add(new SavedJob { Id = j.Id, Mod = mod.Info.Id, Station = j.Station.Name, NpcId = j.NpcId, Spot = j.Spot });
         }
-        else Holds.Add(j.Hold);
+        else
+        {
+            // A station may return after an approach or a timed job has already claimed
+            // its worker or spot. Release unstarted work before entering the replay callback.
+            if (Workers.TryGetValue(j.NpcId, out var worker)) Requeue(worker);
+            if (Workers.TryGetValue(j.Station.Seats[j.Spot], out var seated)) Requeue(seated);
+            Holds.Add(j.Hold);
+        }
         Effects.Add(j);  // before entering mod code: Work may replace its own station or start a reload
         var job = new RoutineJob(j.Id, j.NpcId, j.Station.Name, j.Spot, j.Invocation, replay);
         var previous = ModAttribution.Capture();
@@ -687,6 +705,11 @@ internal static unsafe class RoutineTravelDriver
             if (!ReferenceEquals(_restored, book) || !ReferenceEquals(Book(), book) || (Flags() & RoutineNative.TravelJob) == 0) return;
             if (!Stations.TryGetValue((mod, name), out var active) || active != s || !s.Mod.Alive) return;
             if (saved.Spot >= s.Seats.Length) continue;  // wait for a definition that can recover this spot
+            // A callback already in flight owns both claims. ReplayPending retries the saved id
+            // after Finish, including when the callback detached or redefined the station.
+            if (Effects.Any(effect => effect.NpcId == saved.NpcId) || SpotInUse(s, saved.Spot)) continue;
+            Read.Clear();  // Define can run between steps, after an inventory change
+            if (Effects.Count != 0 && Reserve(s, null, replay: true) != RoutineNative.WhyNone) continue;
             var hold = new Hold(s.Def);
             var j = new Job(saved.Id, s, saved.NpcId, saved.Spot, 0, 0, hold);
             Begin(j, book, replay: true);

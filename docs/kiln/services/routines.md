@@ -189,8 +189,11 @@ cycles under one invocation until the job is settled. A station (`RoutineStation
   A save containing unfinished work allows another call with that id, `Replay = true` and invocation zero when
   the owning mod defines the station again. If the book or travel service was unavailable, Kiln retries
   recovery before seating new workers when both return. Kiln checks access again before each replay, even
-  when several jobs use the same station. The spot index must still exist. A replay has no
-  active walk to settle.
+  when several jobs use the same station. The spot index must still exist. If the station returns
+  late, replay waits for any effect already using its worker or spot, or holding stock or slots that
+  cannot cover both jobs. A job whose effect has yet to start gives up a conflicting reservation.
+  After competing effects finish, replay can recover a receipt even if the original job used the
+  last item or slot. A replay has no active walk to settle.
   The mod controls pace, costs, output and compensation.
 - **Exactly-once effects.** Use a durable idempotency key. For the same cost and restored save generation,
   `ItemCosts.Take(selection, count, job.Id)` reuses the receipt. Handle `RequestConflict`, `WorldEnded` and

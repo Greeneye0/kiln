@@ -654,6 +654,189 @@ public sealed class RoutineTravelTests : IDisposable
         Assert.Empty(_book.Jobs);
     }
 
+    // The mill opens before the previous window's oven returns. Its effect is still in the save.
+    private SavedJob StartMillBeforeRecovery(RoutineStation mill, uint savedWorker = 1, int minutes = 30)
+    {
+        var saved = new SavedJob { Id = Guid.NewGuid(), Mod = Mod, Station = "oven", NpcId = savedWorker };
+        _book.Jobs.Add(saved);
+        RoutineTravelDriver.Restored(_book);
+        RoutineTravelDriver.Define(_mod, "mill", mill);
+        Step();
+        Assert.Contains((1u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), _places);
+        _tasks[1] = (11, RoutineTaskState.Working);
+        RoutineTravelDriver.Observe(Task(1, 11, Mill, RoutineTaskState.Started, RoutineTaskState.Working));
+        Step(minutes);
+        return saved;
+    }
+
+    [Fact]
+    public void A_late_replay_cannot_take_a_worker_with_an_effect_in_flight()
+    {
+        Assign(Mills(), 1, 2);
+        var pending = new TaskCompletionSource<RoutineJobOutcome>();
+        var recovery = new TaskCompletionSource<RoutineJobOutcome>();
+        var calls = new List<RoutineJob>();
+        var saved = StartMillBeforeRecovery(new RoutineStation
+        {
+            Spots = [SpotA],
+            Work = job => { calls.Add(job); return pending.Task; },
+        });
+        Assert.False(Assert.Single(calls).Replay);
+
+        RoutineTravelDriver.Define(_mod, "oven", new RoutineStation
+        {
+            Spots = [SpotB],
+            Work = job => { calls.Add(job); return recovery.Task; },
+        });
+        Step();
+        Assert.Single(calls);
+        Assert.Contains(saved, _book.Jobs);
+        pending.SetResult(RoutineJobOutcome.Done);
+        Step();
+        Step();
+        Assert.Equal(2, calls.Count);
+        Assert.Equal((saved.Id, 1u, true, 0ul), (calls[1].Id, calls[1].NpcId, calls[1].Replay, calls[1].Invocation));
+        Assert.Contains((2u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), _places);
+        recovery.SetResult(RoutineJobOutcome.Done);
+        Step();
+        Assert.Empty(_book.Jobs);
+        Assert.Single(_settles);
+        Assert.Equal(2, calls.Count);
+    }
+
+    [Fact]
+    public void A_late_replay_releases_the_workers_unstarted_reservation()
+    {
+        Assign(Mills(), 1, 2);
+        var recovery = new TaskCompletionSource<RoutineJobOutcome>();
+        var calls = new List<RoutineJob>();
+        _stock[(Chest, Log)] = 1;
+        var saved = StartMillBeforeRecovery(new RoutineStation
+        {
+            Spots = [SpotA], Needs = [new(Chest, Log, 1)],
+            Work = job => { calls.Add(job); return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done); },
+        }, minutes: 15);
+        RoutineTravelDriver.Define(_mod, "oven", new RoutineStation
+        {
+            Spots = [SpotB],
+            Work = job => { calls.Add(job); return recovery.Task; },
+        });
+        Assert.Equal(saved.Id, Assert.Single(calls).Id);
+        _places.Clear();
+        Step(15);
+        Assert.Single(calls);
+        Assert.Empty(_settles);
+        Assert.Contains((2u, "mill", (WorldPosition?)SpotA, RoutineNative.WhyNone), _places);
+        Assert.DoesNotContain(_places, x => x.Npc == 1 && x.At != null);
+        recovery.SetResult(RoutineJobOutcome.Done);
+        Step();
+        Assert.Empty(_book.Jobs);
+    }
+
+    [Fact]
+    public void A_replay_takes_its_spot_back_from_a_worker_still_approaching()
+    {
+        Assign(Mills(), 1);
+        var oven = new RoutineBlock { Windows = [new(0, 0, new JobTask("oven", 2, 1, 30), AllDay: true)] };
+        var plan = RoutineCompiler.Plan("routine bread", Mod, "bread", oven);
+        RoutineRegistry.Add(new RoutineDefinition(Mod, "bread", RoutineIdentity.Guid(Mod, "bread"), plan, oven));
+        _book.Record(2, Mod, plan, manualSuspended: false, revision: 2);
+        var pending = new TaskCompletionSource<RoutineJobOutcome>();
+        var recovery = new TaskCompletionSource<RoutineJobOutcome>();
+        var saved = StartMillBeforeRecovery(new RoutineStation { Spots = [SpotA], Work = _ => pending.Task });
+        var calls = new List<RoutineJob>();
+        RoutineTravelDriver.Define(_mod, "oven", new RoutineStation
+        {
+            Spots = [SpotB],
+            Work = job => { calls.Add(job); return recovery.Task; },
+        });
+        Step();
+        Assert.Empty(calls);
+        Assert.Contains((2u, "oven", (WorldPosition?)SpotB, RoutineNative.WhyNone), _places);
+        pending.SetResult(RoutineJobOutcome.Done);
+        Step();
+        _places.Clear();
+        Step();
+        Assert.Equal(saved.Id, Assert.Single(calls).Id);
+        Assert.Contains((2u, "oven", (WorldPosition?)null, RoutineNative.WhyStationBusy), _places);
+        Assert.DoesNotContain(_places, x => x.At == SpotB);
+        recovery.SetResult(RoutineJobOutcome.Done);
+        Step();
+        Assert.Contains((2u, "oven", (WorldPosition?)SpotB, RoutineNative.WhyNone), _places);
+        Assert.Empty(_book.Jobs);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    [InlineData(false, 2)]
+    public void Late_recovery_respects_active_inventory_claims_without_requiring_a_second_payment(bool item, int available)
+    {
+        Assign(Mills(), 1);
+        _stock[(Chest, Log)] = _free[Shelf] = available;
+        var pending = new TaskCompletionSource<RoutineJobOutcome>();
+        var calls = new List<RoutineJob>();
+        var station = new RoutineStation
+        {
+            Spots = [SpotA],
+            Needs = item ? [new(Chest, Log, 1)] : [],
+            Room = item ? [] : [new(Shelf, 1)],
+            Work = job =>
+            {
+                calls.Add(job);
+                return job.Replay ? System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done) : pending.Task;
+            },
+        };
+        var saved = StartMillBeforeRecovery(station, savedWorker: 2);
+        Assert.False(Assert.Single(calls).Replay);
+        RoutineTravelDriver.Define(_mod, "oven", station with { Spots = [SpotB] });
+        Step();
+        Assert.Equal(available, calls.Count);
+        // The live effect spends its claim. A replay might already have paid before the save.
+        _stock[(Chest, Log)] = _free[Shelf] = available - 1;
+        pending.SetResult(RoutineJobOutcome.Done);
+        Step();
+        Step();
+        Assert.Equal(2, calls.Count);
+        Assert.Equal(saved.Id, calls[1].Id);
+        Assert.True(calls[1].Replay);
+        Assert.Single(_settles);
+        Assert.Empty(_book.Jobs);
+    }
+
+    [Fact]
+    public void Replay_serializes_conflicting_spots_but_keeps_independent_effects_concurrent()
+    {
+        var jobs = new List<RoutineJob>();
+        var first = new TaskCompletionSource<RoutineJobOutcome>();
+        foreach (var npc in new uint[] { 1, 2, 3 })
+            _book.Jobs.Add(new SavedJob { Id = Guid.NewGuid(), Mod = Mod, Station = "mill", NpcId = npc, Spot = npc == 3 ? 1 : 0 });
+        var waiting = _book.Jobs[1].Id;
+        RoutineTravelDriver.Restored(_book);
+        var station = new RoutineStation
+        {
+            Spots = [SpotA, SpotB],
+            Work = j =>
+            {
+                jobs.Add(j);
+                return j.NpcId == 1 ? first.Task : System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done);
+            },
+        };
+        RoutineTravelDriver.Define(_mod, "mill", station);
+        Step();
+        RoutineTravelDriver.Define(_mod, "mill", station);
+        Assert.Equal([1u, 3u], jobs.Select(j => j.NpcId));
+        first.SetResult(RoutineJobOutcome.Done);
+        Step();
+        Step();
+        Assert.Equal([1u, 3u, 2u], jobs.Select(j => j.NpcId));
+        Assert.Equal(waiting, jobs.Last().Id);
+        Assert.All(jobs, j => Assert.True(j.Replay));
+        Assert.Empty(_book.Jobs);
+        Assert.Empty(_settles);
+    }
+
     [Fact]
     public void A_station_callback_can_remove_another_villagers_target_before_arrival()
     {
