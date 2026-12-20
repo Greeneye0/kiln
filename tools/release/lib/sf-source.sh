@@ -25,6 +25,9 @@ submodules = []
 def git(repo, *args):
     return subprocess.check_output(['git', '-C', repo, *args])
 def export(repo, rev, dst, prefix=''):
+    # (an empty submodule folder is not a checkout: git would look in the repository around it)
+    if not os.path.exists(os.path.join(repo, '.git')):
+        raise RuntimeError('uninitialized submodule: ' + repo)
     if git(repo, 'rev-parse', '--verify', rev + '^{commit}').decode().strip() != rev:
         raise RuntimeError('commit mismatch: ' + rev)
     if not check:
@@ -49,12 +52,13 @@ def export(repo, rev, dst, prefix=''):
         if not parts or any(p in ('..', '.') for p in parts) or path.startswith('/'):
             raise RuntimeError('unsafe gitlink path')
         sub = os.path.join(repo, path)
-        if not os.path.exists(os.path.join(sub, '.git')):
-            raise RuntimeError('uninitialized submodule: ' + sub)
         pin = sha.decode()
         submodules.append({'path': prefix + path, 'commit': pin})
         export(sub, pin, os.path.join(dst, path), prefix + path + '/')
-export(fork, commit, dest)
+try:
+    export(fork, commit, dest)
+except (RuntimeError, subprocess.CalledProcessError) as e:
+    sys.exit('sf-source: ' + str(e))
 if check:
     print('sf-source: ' + commit + ' and its ' + str(len(submodules)) + ' submodules are here')
     sys.exit(0)
