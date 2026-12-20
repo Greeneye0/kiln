@@ -12,21 +12,27 @@ It leaves the Shroud's location, danger and timer unchanged.
   from the weather every frame.
 
 Use a number to set a value or a relative operation to change it. For example, `{"mul": 0.5}` on `decorative.density`
-halves ordinary fog density. Kiln rejects the entire change if any result falls outside the finite 32-bit float range.
+halves ordinary fog density. Use finite numbers that fit a 32-bit float. Kiln checks the composed values before
+publishing a live change. If an operation over a frame's weather sample overflows, Kiln leaves that height field
+at the game's value for that update.
 
 ### When edits take effect
 
-- **GameStart** edits require a restart. Kiln writes the fog data before the game first copies it. Kiln refuses both
-  height fields here and explains why.
-- **WorldLoad** edits and **live changes** through `Registries.Change` or hot reload use the renderer's next fog update,
-  usually the next frame. A queued edit returns `PendingResource`. This confirms only that Kiln queued the change.
-  A relative height edit uses the game's fresh value on every frame, so the effect does not compound.
-- **On world exit**, Kiln restores the values it still owns. Changes made at mod load return in the next world.
-  World-specific changes expire.
+The table's `restart` timing and mapping status describe startup. Live fog has a separate client check.
 
-Live fog requires a qualified client build. Kiln checks `render.fog_live` for the 15 ordinary fields and
-`render.fog_height` for the height pair. When live editing is unavailable, ordinary fields return `RestartRequired`
-and height fields refuse the edit. Both responses explain why.
+- **Data packs and GameStart** write the 15 ordinary fields before the game copies them. Changing those startup
+  edits requires a restart, including after a data pack reload. Kiln refuses the two height fields at startup.
+- **WorldLoad, HotReload and `Registries.Change`** can edit all 17 fields on qualified clients. A change made before
+  a world is available can return `PendingWorld`. A live commit that returns `PendingResource` has queued the
+  composition for the next primary fog update. Neither result confirms a visible change. The Gate also reports
+  pending while it waits for the renderer. A relative height edit uses a fresh weather sample every frame.
+- **On revert or world exit**, the next primary fog update restores only values Kiln still owns. Changes made at
+  mod load return in the next world. World-specific changes expire.
+
+Kiln checks `render.fog_live` for the 15 ordinary fields and `render.fog_height` for the height pair. If a check
+fails, ordinary edits in that group return `RestartRequired` and height edits in that group are refused. A first
+edit can also fail while Kiln connects to the renderer. If the reason says that game threads could not be checked,
+the next fog change retries. A permanent installation failure disables live editing until restart.
 
 ## Edit it from C#
 
@@ -86,5 +92,7 @@ It records the skip in `kiln.log` and `registry.json`.
 
 - Only client build 27410447 currently qualifies for live fog. Offline checks cover the startup writer, the client's
   fog update instructions and simulated renderer memory. The visible effect still needs confirmation in a running game.
-- If another writer changes a value after Kiln writes it, Kiln preserves that change and stops writing the value.
+- If another writer changes an ordinary field, Kiln leaves it alone until the game refreshes the resource or replaces
+  the fog object. A height field that differs from its fresh source is skipped for that update.
+- Live edits target the primary renderer. Separate preview objects do not consume them.
 - The registry excludes noise, camera fade, height fog elevations and cloud scattering.

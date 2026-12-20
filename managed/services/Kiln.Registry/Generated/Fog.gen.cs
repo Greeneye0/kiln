@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln.Registry;
 
-/// <summary>An entry of the fog registry. Controls fog density and extinction on this client. The Shroud's location, danger and timer stay unchanged. Kiln excludes fog from network messages and join comparisons. GameStart edits require a restart. On qualified clients, WorldLoad and live edits return PendingResource while they wait for the next fog update. Height fields require live fog because the game recalculates them every frame. The visible effect still needs in-game confirmation. Since 0.2.0-dev.32.2.</summary>
+/// <summary>An entry of the fog registry. Client-authored fog settings control density and extinction on this client. They are never sent to a server or compared when a player joins. The Shroud's location, danger and timer stay unchanged. GameStart edits take effect after a restart. On qualified clients, WorldLoad and live edits return PendingResource while they wait for the next fog update. Height fields require live fog because the game recalculates them every frame. Not checked in a real game yet. Since 0.2.0-dev.32.2.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogEntry : IRegistryEntry
 {

@@ -159,9 +159,9 @@ public sealed class RegistryStage
     /// slider offers, client-authored. Restart fields: editable only at game start, applied on each player's own game, never sent or
     /// compared at the join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
     public DifficultyUiEntry DifficultyUi { get { Context.Ensure(); return new(new("game:difficulty_ui"), Cells("difficultyUi", "game:difficulty_ui")); } }
-    /// <summary>How the world's volumetric fog looks on this player's game (game:fog): the five fog materials' density and extinction,
-    /// the weather's and the Shroud barriers' extinctions; client-authored. Restart fields: editable only at game start, applied on
-    /// each player's own game, never sent or compared at the join (a dedicated server skips them). Since 0.2.0-dev.32.2.</summary>
+    /// <summary>Volumetric fog on this client (game:fog). GameStart edits require a restart and exclude height fog.
+    /// On qualified builds, WorldLoad and live edits wait for the primary renderer's next fog update. Without live support,
+    /// ordinary edits require a restart and height edits are refused. A dedicated server skips fog. Since 0.2.0-dev.32.2.</summary>
     public FogEntry Fog { get { Context.Ensure(); return new(new("game:fog"), Cells("fog", "game:fog")); } }
     /// <summary>The map's zoom levels on this player's game (game:map_zoom): each level's scale, written in place; client-authored.
     /// Restart fields: editable only at game start, applied on each player's own game, never sent or compared at the join (a
