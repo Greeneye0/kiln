@@ -5,11 +5,12 @@
 //   ww ground <x> <z>   the ground height there
 //   ww base <x> <z>     a Flame Altar on that ground, and its zone
 //   ww pits             in every water chunk of every zone that is loaded: a 3 m pit at the chunk's middle, filled with water
-//   ww pour <cells>     pours into every pit and counts the game's answers
-//   ww level            the water left in the pits: how many are wet, how much in all
+//   ww pour <cells>     pours into every pit; an asleep chunk refuses it. Writes each pit's answer to pits-pour.json
+//   ww level <name>     the water in the pits: how many are wet, how much in all. Writes each pit's water to pits-<name>.json
 //   ww reset <seconds>  the game's SceneChunk reset after <seconds> instead of 30 minutes (this process only, server 27410843)
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Kiln;
 
 namespace WaterWakeTest;
@@ -43,7 +44,7 @@ public sealed partial class WaterWakeTestMod : Mod
             "base" => Base(N(1), N(2)),
             "pits" => Pits(),
             "pour" => Pour(N(1)),
-            "level" => Task.FromResult(Level()),
+            "level" => Task.FromResult(Level(c.Args[1])),
             "reset" => Task.FromResult(Reset(N(1))),
             _ => throw new CommandException("ground | base | pits | pour | level | reset"),
         };
@@ -135,33 +136,51 @@ public sealed partial class WaterWakeTestMod : Mod
         return $"made {made} failed {failed} outside {outside} dry {dry} pits {_pits.Count}{(why.Count > 0 ? ": " + string.Join(", ", why.Select(w => $"{w.Key} x{w.Value}")) : "")}";
     }
 
+    // An asleep chunk answers "not loaded" until it wakes: half a second is enough for one that will.
+    private static readonly WaterOptions Quick = Wet with { LoadTimeout = TimeSpan.FromSeconds(0.5) };
+
     private async Task<string> Pour(double cells)
     {
         var ok = 0;
         var why = new Dictionary<string, int>();
-        foreach (var (floor, level) in _pits.Values.ToList())
+        var answers = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (chunk, (floor, level)) in _pits.ToList())
         {
-            var r = await Water.Pour(floor with { Y = level }, cells, 0.5, Wet);
+            var r = await Water.Pour(floor with { Y = level }, cells, 0.5, Quick);
+            answers[$"{chunk.X},{chunk.Z}"] = r.Ok ? "ok" : r.Reason;
             if (r.Ok) ok++;
             else why[r.Reason] = why.GetValueOrDefault(r.Reason) + 1;
         }
+        Write("pour", answers);
         return $"ok {ok} of {_pits.Count}{(why.Count > 0 ? ": " + string.Join(", ", why.Select(w => $"{w.Key} x{w.Value}")) : "")}";
     }
 
-    private string Level()
+    private string Level(string name)
     {
         int wet = 0, unread = 0;
         double cells = 0;
-        foreach (var (floor, level) in _pits.Values)
+        var pits = new SortedDictionary<string, double?>(StringComparer.Ordinal);
+        foreach (var (chunk, (floor, level)) in _pits)
         {
-            var box = Build.BoxBetween(floor, floor with { Y = level + 1.5 });
-            var c = Water.Column(box.X, box.Z, box.Y, box.Y + box.SizeY);
-            if (!c.Ok) { unread++; continue; }
-            if (c.Cells > 0) wet++;
-            cells += c.Cells;
+            var box = Build.BoxBetween(new WorldPosition(floor.X - PitHalf + 0.3, floor.Y, floor.Z - PitHalf + 0.3), new WorldPosition(floor.X + PitHalf - 0.3, level + 1.5, floor.Z + PitHalf - 0.3));
+            double? pit = 0;
+            for (var x = box.X; x < box.X + box.SizeX && pit is not null; x++)
+            for (var z = box.Z; z < box.Z + box.SizeZ && pit is not null; z++)
+            {
+                var c = Water.Column(x, z, box.Y, box.Y + box.SizeY);
+                pit = c.Ok ? pit + c.Cells : null;
+            }
+            pits[$"{chunk.X},{chunk.Z}"] = pit;
+            if (pit is null) { unread++; continue; }
+            if (pit > 0) wet++;
+            cells += pit.Value;
         }
-        return $"wet {wet} unread {unread} pits {_pits.Count} cells in the middle columns {F(cells)}";
+        Write(name, pits);
+        return $"wet {wet} unread {unread} pits {_pits.Count} cells {F(cells)}";
     }
+
+    private void Write(string name, object what) =>
+        File.WriteAllText(Path.Combine(Context.DataDirectory, $"pits-{name}.json"), JsonSerializer.Serialize(what));
 
     // ---- the reset's 30 minutes ------------------------------------------------------------------------------------
 
