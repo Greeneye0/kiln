@@ -316,18 +316,22 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   applied. A host draws its own world's shapes directly; a session change clears them.
 - **Drawn size** (`visuals.body_scale`, client): kiln.visuals wraps the client world's `render_transform`,
   `render_transform_with_teleport` and `render_transform_init` programs (AFTER, `systems.wraps.client`) once the first shape
-  arrives, and sets a shaped entity's `RenderTransform` scale to its `CurrentTransform` scale times (width, height, width).
-  Only the client world's draw copy changes: the game's transform, the save and the server are untouched. Worn equipment,
-  held items and other slot attachments follow, because the animation's slot matrices read that transform (RE:
-  character-editor-body.md R4).
-- **Held items under unequal axes** (`visuals.body_attach`, client): with `Width` other than `Height`, or a
-  `World.SetTransformScale` with unequal axes, the game splits a held item's slot matrix into a rotation and one scale
+  arrives, and sets a shaped entity's `RenderTransform` scale to the one scale the game would draw it at (its
+  `CurrentTransform` scale) times the shape's height, the same on all three axes. Only the client world's draw copy
+  changes: the game's transform, the save and the server are untouched. Worn equipment, held items and other slot
+  attachments follow, because the animation's slot matrices read that transform (RE: character-editor-body.md R4).
+  Kiln saves `Width` and sends it to clients, but **Width is not drawn**. A client logs this once if it differs from
+  `Height`. On 0.2.0-dev.33.18 and .19, unequal axes could move a weapon off the hand because the model used one
+  scale while the hand followed all three ([draw path](../../re/character-editor-body.md), section 3.1).
+- **Held items under unequal axes** (`visuals.body_attach`, client): with a `World.SetTransformScale` with unequal axes
+  (a body shape no longer draws unequal axes), the game splits a held item's slot matrix into a rotation and one scale
   z-axis first, which tilts the item out of the hand (about 30° at X/Z 1.3, Y 0.75; RE: character-editor-body.md 3.8).
   While a client program sees a holder whose drawn scale has unequal axes, kiln.visuals observes the `slotWorld` tap
   (`visuals.slotAttachment`) and redoes that split along the hand (y first, uniform scale the matrix's cube root of its
   determinant), so the grip axis follows the hand. A slot matrix whose axes are equal is left as the game made it, and
   with no unequally scaled holder the tap is not linked (before the first link nothing is patched; after it the
-  gate's patch stays and returns at once).
+  gate's patch stays and returns at once). Known limit (bug-body-scale-3319): the game draws such a body at its largest axis, so the
+  hand the slot follows is not the drawn hand; the tap turns the item but the item still sits at the per-axis hand.
 - **Labels** (`visuals.body_labels`, client): a Kiln client program (`kiln_visuals_body_labels`, writes `UiOffsets`)
   scales a shaped entity's health bar and interaction prompt offsets by `Labels`, from a copy of the game's values; factor
   1 puts the game's back. It runs only when a shape changed and every 20 steps while anything is shaped. It joins the next
@@ -355,7 +359,7 @@ A character's size ([Appearance, body shape](appearance.md#body-shape)): mods se
   bytes, `SERVER` and `CLIENT` scopes) holds collider, step and camera rows. Both use lock-free double-buffered tables
   with newest-wins across owners, up to 1024 shaped entities. Managed code uses `CharacterBody`, not the tables directly.
 - **Not changed**: `CurrentTransform.scale` and saves (players without Kiln see the game's size, but meet the server's
-  scaled colliders and step height: [what they experience](appearance.md#body-shape)); previews (drawn at the game's
+  scaled colliders and step height: [what they experience](appearance.md#body-shape)); in-game previews (drawn at the game's
   size); carried riders (`client_entity_attachment`). A client whose kiln.visuals lacks `body_shapes` or
   `kiln.internal.body_physics` (an older native core) logs that the missing part stays at the game's size.
 

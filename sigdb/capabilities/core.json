@@ -2063,7 +2063,7 @@
       "evidence": [
         "native/core/src/tasks_host.h:37-61",
         "native/core/src/services/tasks.cpp:236-264",
-        "native/core/src/api.cpp:388"
+        "native/core/src/api.cpp:396"
       ],
       "confidence": "checked",
       "note": "the managed host's lease/hop table over the same pool (tick hops, menu frame); no game memory of its own"
@@ -2097,7 +2097,7 @@
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:47",
         "native/core/src/api.cpp:300",
-        "native/core/src/api.cpp:438",
+        "native/core/src/api.cpp:451",
         "native/core/src/tick.cpp:326-331"
       ],
       "confidence": "checked",

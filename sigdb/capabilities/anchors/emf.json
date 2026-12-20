@@ -4,7 +4,7 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/emf.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "managed/services/Kiln.Ui/EmfSettingsService.cs:60": "try { _found = Of(Services",
-    "native/core/src/api.cpp:185-188": "return reg::post(owner",
+    "native/core/src/api.cpp:188-191": "return reg::post(owner",
     "native/core/src/boot.cpp:1050-1054": "if (!tick::install())",
     "native/core/src/log.cpp:220-225": "bool install_game_listener",
     "native/core/src/tick.cpp:630-647": {"text": "// A window service begun", "offset": 1},

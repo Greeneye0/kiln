@@ -34,7 +34,7 @@ void table_basics() {
     check(!t.may_hold(1) && !t.may_hold(2000), "empty may_hold false");
 
     check(!t.publish({{0, {2.f, 1.f, 1.f}, 0}}), "entity 0 refused");
-    std::vector<kbody_phys::Table::Entry> too_many(kbody_phys::kMaxRows + kbody_phys::kMaxResets + 1);
+    std::vector<kbody_phys::Table::Entry> too_many(kbody_phys::kMaxRows + 1);
     for (uint32_t i = 0; i < too_many.size(); ++i) too_many[i] = {i + 1, {2.f, 1.f, 1.f}, 0};
     check(!t.publish(too_many), "over capacity refused");
 
@@ -50,7 +50,7 @@ void table_basics() {
 
     kbody_phys::Factors f;
     uint8_t flags = 0xFF;
-    check(t.find(7, &f, &flags) && f.colliders == 2.f && f.step == 1.f && f.camera == 1.f && flags == 0, "find 7");
+    check(t.find_collider(7, &f, &flags) && f.colliders == 2.f && f.step == 1.f && f.camera == 1.f && flags == 0, "find 7");
     check(t.find(9, &f) && f.colliders == 1.f && f.step == 1.5f && f.camera == 1.f, "find 9");
     check(t.find(11, &f) && f.colliders == 1.f && f.step == 1.f && f.camera == 0.75f, "find 11");
     check(!t.find(8, &f), "missing entity");
@@ -59,7 +59,7 @@ void table_basics() {
     check(t.live() == 1 && t.nonplayer() == 1 && t.collider_count() == 1 && t.move_count() == 0 && t.camera_count() == 0,
           "reset-pending counts toward collider_count only");
     check(t.may_hold(5000), "nonplayer fast path open");
-    check(t.find(5000, &f, &flags) && (flags & kbody_phys::kEntryResetPending) != 0, "find reset flag");
+    check(t.find_collider(5000, &f, &flags) && (flags & kbody_phys::kEntryResetPending) != 0, "find reset flag");
 }
 
 void owners_rules() {
@@ -132,7 +132,7 @@ void collider_resets() {
     check(srv.pending_reset_count() == 1 && t.collider_count() == 1, "reset pending keeps collider hook armed");
     kbody_phys::Factors f;
     uint8_t flags = 0;
-    check(t.find(42, &f, &flags) && f.colliders == 1.f && f.step == 1.5f &&
+    check(t.find_collider(42, &f, &flags) && f.colliders == 1.f && f.step == 1.5f &&
               (flags & kbody_phys::kEntryResetPending) != 0,
           "entry carries both step and reset flag");
 
@@ -145,8 +145,9 @@ void collider_resets() {
     srv.clear_owner(1);
     check(srv.pending_reset_count() == 1 && t.collider_count() == 1 && t.move_count() == 0,
           "clear_owner queues reset-pending");
-    check(t.find(42, &f, &flags) && f.colliders == 1.f && (flags & kbody_phys::kEntryResetPending) != 0,
+    check(t.find_collider(42, &f, &flags) && f.colliders == 1.f && (flags & kbody_phys::kEntryResetPending) != 0,
           "standalone reset-pending row readable");
+    check(!t.find(42, &f), "old server reset must not mask a new client movement row with the same id");
 
     // Prune ages pending reset for 19 ticks and drops it on tick 20
     for (int i = 0; i < 19; ++i) srv.prune_resets(20);
@@ -160,6 +161,29 @@ void collider_resets() {
     check(srv.pending_reset_count() == 1, "pending again");
     srv.clear_resets();
     check(srv.pending_reset_count() == 0 && t.collider_count() == 0, "clear_resets drops immediately");
+
+    const float huge = std::numeric_limits<float>::max();
+    const KilnBodyPhysicsShape unsafe{42, huge, huge, huge};
+    check(srv.apply(1, &big, 1, sizeof big, 0) == KILN_OK && srv.apply(1, &unsafe, 1, sizeof unsafe, 0) == KILN_OK &&
+              t.find_collider(42, &f, &flags) && kbody_phys::unit(f) && (flags & kbody_phys::kEntryResetPending),
+          "a finite but unrepresentable size resets an already resized collider");
+    srv.clear_resets();
+
+    // Two full replacements before the next physics step. Every former collider needs a chance to rebuild.
+    std::vector<KilnBodyPhysicsShape> batch(kbody_phys::kMaxRows);
+    for (uint32_t wave = 0; wave < 3; ++wave) {
+        for (uint32_t i = 0; i < batch.size(); ++i)
+            batch[i] = {wave * kbody_phys::kMaxRows + i + 1, 0.8f, 1.f, 1.f};
+        check(srv.apply(1, batch.data(), batch.size(), sizeof big, KILN_BODY_PHYSICS_REPLACE) == KILN_OK,
+              "replace a full collider table");
+    }
+    unsigned missing = 0;
+    for (uint32_t i = 1; i <= 2 * kbody_phys::kMaxRows; ++i)
+        if (!t.find_collider(i, &f, &flags) || !kbody_phys::unit(f) || !(flags & kbody_phys::kEntryResetPending)) ++missing;
+    check(missing == 0, "all dropped collider rows survive until the next physics step");
+    srv.prune_resets(1);
+    check(t.live() == batch.size() && !t.find(1, &f) && t.find(batch.back().entity, &f) && f.colliders == 0.8f,
+          "pruning leaves exactly the current batch");
 }
 
 void collider_pose_math() {
@@ -224,6 +248,11 @@ void collider_pose_math() {
 
     // Simulate ShapeBuilder finishing reset
     std::memcpy(record + 0x04, &orig_hash, 4);
+
+    for (const float extreme : {std::numeric_limits<float>::max(), std::numeric_limits<float>::min()}) {
+        check(!kbody_phys::prepare_collider_pose(record, orig_pose, l, extreme, out_pose, &rebuilt) && !rebuilt,
+              "a scale with unrepresentable squared length never reaches Jolt");
+    }
 
     // 5. Next tick at factor 1.0 -> complete no-op
     check(!kbody_phys::prepare_collider_pose(record, orig_pose, l, 1.f, out_pose, &rebuilt), "already vanilla is no-op");
@@ -327,12 +356,20 @@ void move_collider_math() {
     std::memcpy(orig_after, orig, sizeof orig_after);
     check(std::memcmp(orig_after, init, sizeof init) == 0, "shared template never mutated");
 
+    check(!kbody_phys::scale_move_collider(orig, out, l, {1.1e19f, 1.f, 1.f}),
+          "height squared overflows even when width squared fits");
+
     // Step only leaves width/height untouched
     check(kbody_phys::scale_move_collider(orig, out, l, {1.f, 3.f, 1.f}), "step only");
     std::memcpy(got, out, sizeof got);
     check(near(got[0], 0.35f) && near(got[1], 1.80f) && near(got[2], 1.65f) && near(got[3], 1.50f),
           "step only keeps width/height");
 
+    const float huge = std::numeric_limits<float>::max();
+    check(!kbody_phys::scale_move_collider(orig, out, l, {huge, 1.f, 1.f}),
+          "an overflowing capsule never substitutes just its width");
+    check(!kbody_phys::scale_move_collider(orig, out, l, {1.f, huge, 1.f}),
+          "an unrepresentable step sweep stays vanilla");
     // Extreme small collider factor clamps safely above sweep margin (0.005 m) and divisor 0
     check(kbody_phys::scale_move_collider(orig, out, l, {0.001f, 0.001f, 1.f}), "tiny factor");
     std::memcpy(got, out, sizeof got);
@@ -361,6 +398,14 @@ void camera_profile_math() {
     std::memcpy(prof + 0x3c, &lz, 4);
     std::memcpy(prof + 0x40, &dist, 4);
 
+    uint8_t before[sizeof prof];
+    std::memcpy(before, prof, sizeof prof);
+    check(!kbody_phys::scale_camera_profile(prof, l, std::numeric_limits<float>::max()) &&
+              std::memcmp(before, prof, sizeof prof) == 0,
+          "camera overflow leaves the entire original profile intact");
+    std::memcpy(prof, before, sizeof prof);
+    check(!kbody_phys::scale_camera_profile(prof, l, 8.e18f) && std::memcmp(before, prof, sizeof prof) == 0,
+          "when only the boom overflows, the camera still keeps the original pivot");
     check(!kbody_phys::scale_camera_profile(prof, l, 1.f), "factor 1 is no-op");
     check(kbody_phys::scale_camera_profile(prof, l, 2.f), "scale camera 2x");
 
@@ -426,7 +471,7 @@ void unit_is_the_game_path() {
     float out_pose[8]{};
     bool rebuilt = true;
     uint8_t flags = 0xFF;
-    check(t.find(9, &f, &flags) && flags == 0, "camera-only entity found without a reset flag");
+    check(t.find_collider(9, &f, &flags) && flags == 0, "camera-only entity found without a reset flag");
     check(!kbody_phys::plan_collider(record, pose, l, f, flags, out_pose, &rebuilt) && !rebuilt &&
               std::memcmp(record, record_before, sizeof record) == 0,
           "colliders 1: ShapeBuilder keeps the game's pose and the record is untouched");
@@ -453,10 +498,13 @@ void unit_is_the_game_path() {
     check(srv.apply(1, &other, 1, sizeof other, 0) == KILN_OK, "8 shaped again");
     const KilnBodyPhysicsShape other_unit{8, 1.f, 1.f, 1.f};
     check(srv.apply(1, &other_unit, 1, sizeof other_unit, 0) == KILN_OK && srv.pending_reset_count() == 1, "8 pending");
-    check(t.find(8, &f, &flags) && (flags & kbody_phys::kEntryResetPending) != 0 && f.colliders == 1.f, "8 reset entry");
+    check(t.find_collider(8, &f, &flags) && (flags & kbody_phys::kEntryResetPending) != 0 && f.colliders == 1.f, "8 reset entry");
     check(!kbody_phys::plan_collider(record, pose, l, f, flags, out_pose, &rebuilt) && !rebuilt &&
               std::memcmp(record, record_before, sizeof record) == 0,
           "reset pending on a record already at the game's scale: untouched");
+    srv.clear_all();
+    check(!t.live() && !t.collider_count() && !srv.pending_reset_count(),
+          "a stopped server needs no more ticks to forget collider resets");
 }
 
 // Proven-interleaving concurrency test: 4 readers race a writer republishing until every reader has observed rows
@@ -478,8 +526,10 @@ void concurrent(int min_rounds) {
             started.fetch_add(1);
             while (!stop.load()) {
                 for (uint32_t e = 1; e <= 64; ++e) {
-                    if (!t.find(e, &f, &flags)) continue;
+                    if (!t.find_collider(e, &f, &flags)) continue;
                     ++n;
+                    if (flags && (flags != kbody_phys::kEntryResetPending || !kbody_phys::unit(f) || e <= 32))
+                        torn.fetch_add(1);
                     if (!(f.colliders == f.step && f.step == f.camera && f.colliders >= 1.f && f.colliders <= 7.f)) {
                         torn.fetch_add(1);
                         continue;
@@ -503,7 +553,9 @@ void concurrent(int min_rounds) {
         const float v = 1.f + static_cast<float>(round % 7);
         rows.assign(round % 3 == 0 ? 32 : 64, kbody_phys::Table::Entry{});
         for (uint32_t i = 0; i < rows.size(); ++i) rows[i] = {i + 1, {v, v, v}, 0};
-        check(t.publish(rows), "publish while readers read");
+        std::vector<uint32_t> resets;
+        for (uint32_t i = rows.size() + 1; i <= 64; ++i) resets.push_back(i);
+        check(t.publish(rows, std::move(resets)), "publish while readers read");
         std::this_thread::yield();
     }
     stop.store(true);

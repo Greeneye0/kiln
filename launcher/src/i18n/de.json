@@ -7705,6 +7705,7 @@
       "gameSize": "Normale Größe",
       "height": "Größe",
       "width": "Breite",
+      "widthSaved": "Breite (nur gespeichert)",
       "widthFollows": "Folgt der Größe",
       "play": "Stimme abspielen",
       "presetHint": "Eine Vorlage ändert alle Teile.",

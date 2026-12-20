@@ -118,21 +118,22 @@ layer (owner pick 2026-12-18): the game's bytes never hold it, so a save and pla
 ```csharp
 CharacterBody.Set(player.Entity, new BodyShape { Height = 1.2f });        // 1.2 times as tall and as wide
 var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;          // null until the character is set up
-CharacterBody.Set(player.Entity, shape with { Width = 0.9f });            // slimmer, same height
+CharacterBody.Set(player.Entity, shape with { Camera = 1f });            // camera at the game's height
 CharacterBody.Reset(player.Entity);                                       // the game's size
 ```
 
 | Factor | Effect |
 |---|---|
-| `Height` | The drawn body's height, about its feet; also the default for any other factor left null. Drawn on every Kiln client (`visuals.body_scale`). |
-| `Width` | The drawn body's X and Z; null follows `Height` (`visuals.body_scale`). A width other than the height keeps held weapons, shields and other slot items in the hand (`visuals.body_attach`). |
+| `Height` | The drawn body's size on every axis, about its feet, with its worn gear and held items; also the default for any other factor left null. Drawn on every Kiln client (`visuals.body_scale`). |
+| `Width` | Saved with the look and sent to Kiln clients. Null follows `Height`. **Width is not drawn** and has no effect on collision. The game and launcher preview use `Height` on every axis. When the two differ, the client logs this once. |
 | `Labels` | The heights of the nameplate, health bar and interaction prompt over the character (`UiOffsets`); null follows `Height` (`visuals.body_labels`). |
 | `Colliders` | Server Jolt hit/push colliders (`visuals.body_colliders`) and server/client movement collider width and height (`visuals.body_step`), without writing `CurrentTransform.scale`; null follows `Height`. |
 | `Step` | Maximum step-up height over voxels and props on the server and Kiln client movement prediction (`visuals.body_step`); null follows `Height`. |
 | `Camera` | Local Kiln client 3C camera pivot height, shoulder offset and boom arm distance for the local player (`visuals.body_camera`); null follows `Height`. A mod that wants a drawn-only size sets `Colliders`, `Step` and `Camera` to 1. |
 
-Every factor is finite and above 0; Kiln refuses nothing else (mechanism, not policy): a server that wants a range edits
-the change in `CharacterLookChangingEvent`. `BodyShape.Normal` (every factor 1) is the game's size, and `DisplayName`
+Every factor must be finite and above 0. A server can set its own range in `CharacterLookChangingEvent`.
+Kiln keeps the requested value even if a squared length would overflow or underflow a normal float. In that case
+the affected calculation uses the game's value. `BodyShape.Normal` (every factor 1) is the game's size, and `DisplayName`
 reads "Normal size" or "Height 1.2, width 0.9".
 
 The shape is part of the look:
@@ -162,7 +163,7 @@ What stays vanilla, by design:
   `client_entity_attachment` takes the parent's `RenderTransform` directly and is not multiplied in-place (when the parent
   is missing the game leaves `RenderTransform` untouched, and when present a scaled mount's transform already carries its
   scale).
-- Previews draw at the game's size. The equipment screen's paper doll and `Ui.CreateCharacterPreview` do show body tints
+- In-game previews draw at the game's size. The equipment screen's paper doll and `Ui.CreateCharacterPreview` do show body tints
   and mod styles ([Not yet](#not-yet)); the creator's and the character select screen's previews show the saved look.
 - Animation: the same clips play on the scaled body; feet may slide a little at large factors.
 
@@ -270,7 +271,7 @@ choices, the mods' by block name, so a mod that isn't loaded on the server shows
 
 `shape` sets the [body shape](#body-shape): `"appearance": {"set": {"preset": "Preset 07", "shape": {"height": 1.2,
 "width": 1.1}}}`. Its fields are `height` (default 1), `width`, `labels`, `colliders`, `step` and `camera` (left out:
-follows `height`), each finite and above 0. A shape alone keeps the character's own 38 bytes. It is saved to the
+follows `height`), each finite and above 0. Kiln saves `width` but draws only `height`. A shape alone keeps the character's own 38 bytes. It is saved to the
 character's look layer when the upload is committed, after the named looks; without a `shape` the character keeps the
 one it has. A captured profile carries the character's shape.
 
@@ -284,7 +285,7 @@ each later one by its item id in hex without `0x` ("910b2b2d"), which `FindStyle
 name (`mod:block`) shows as a card with the block's name made readable and its mod's name and icon, and can be taken
 off; it is not a name "from a newer game". The `parts` show as cards on the Body parts tab (each can be taken off; the
 launcher has no catalog of mod parts to add one from); the `shape`'s height and width are picked from figure tiles on
-the Body size tab (its other factors stay as they are). A preset tile takes the other game names out; the mod looks
+the Body size tab. The preview uses height on every axis and the editor saves width for later use. A preset tile takes the other game names out; the mod looks
 (`mod:block` names), the `parts`, the `shape` and any member the launcher doesn't know stay, as the server applies the
 preset first and then each named look and part. The Body type tab says so when there are mod looks.
 
@@ -319,8 +320,8 @@ preset, then every look it names, its body parts cleared and the body size kept,
 shows each slot on a small figure; a slot offers "The game's" (no part set), "Hidden" (0), the mods' parts and the
 game's own (the parts table Kiln ships, `character-looks.json` `parts`); a pick writes the layer's `Parts`. The Body
 size tab has the profile editor's height and width figure tiles; a pick writes the layer's `Shape` height and width and
-keeps every other factor and any member the launcher doesn't know; "Normal size" takes `Shape` out. The 3D view shows
-each pick at once. An enabled mod Kiln has not read yet is named in one sentence ("Start the game once so Kiln can read
+keeps every other factor and any member the launcher doesn't know; "Normal size" takes `Shape` out. The 3D view uses
+height on every axis. Changing width updates the saved look only. An enabled mod Kiln has not read yet is named in one sentence ("Start the game once so Kiln can read
 the looks of ..."). Each layer field needs a game Kiln that reads it (a mod hairstyle or beard 0.2.0-dev.33.17; colours,
 races, body parts and size 0.2.0-dev.33.18, which keeps them when it writes the layer again): with an older one the
 tiles stay off and one sentence opens the Runtime page (on the Mod looks tab also while a mod Kiln has not read yet

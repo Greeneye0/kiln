@@ -703,6 +703,7 @@ test("Body size: the height and width tiles write Shape, the factors they don't 
   await sizeTile(page, "height", 125).click();
   await sizeTile(page, "width", 115).click();
   expect((await model(page)).lookLayer.shape).toEqual({ Height: 1.25, Width: 1.15, Labels: null, Colliders: null, Step: 0.9, Camera: null });
+  await expect(page.getByRole("heading", { name: "Width (saved only)" })).toBeVisible();
   await expect(sizeTile(page, "width", true)).toHaveText("115%");
   await save(page).click();
   await expect(save(page)).toBeDisabled();

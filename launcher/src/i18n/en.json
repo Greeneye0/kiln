@@ -9315,6 +9315,7 @@
       "gameSize": "Normal size",
       "height": "Height",
       "width": "Width",
+      "widthSaved": "Width (saved only)",
       "widthFollows": "Follows height",
       "play": "Play voice",
       "presetHint": "A preset sets every part.",

@@ -649,6 +649,37 @@ public sealed class AppearanceTests : IDisposable
     }
 
     [Fact]
+    public void A_host_that_stops_before_joining_another_world_clears_both_body_tables()
+    {
+        Spawn(P, Preset().Look);
+        AppearanceRuntime.Pump(1);
+        Assert.True(CharacterBody.Set(P, BodyShape.Uniform(1.4f)));
+        var clears = _host.PhysicsClears;
+        VisualsRuntime.OnServerStopping();
+        Assert.Equal(clears + 1, _host.PhysicsClears);
+        Assert.Equal(clears + 1, _host.ShapeClears);
+    }
+
+    [Fact]
+    public void Reusing_a_player_id_between_ticks_drops_the_previous_characters_shape_even_before_setup()
+    {
+        Spawn(P, Preset().Look);
+        AppearanceRuntime.Pump(1);
+        Assert.True(CharacterBody.Set(P, BodyShape.Uniform(0.8f)));
+        _host.Keys[P.Value] = new CharacterKey(8, Guid.NewGuid());
+        var setup = _host.Setups[P.Value];
+        _host.Setups.Remove(P.Value);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal((P.Value, BodyShape.Normal), _host.Physics[^1]);
+        Assert.Equal((P.Value, BodyShape.Normal), _host.Shapes[^1]);
+        _host.Setups[P.Value] = setup;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(BodyShape.Normal, CharacterBody.Of(P));
+        Assert.Equal(0.8f, _host.Store[Key].Shape!.Height);
+        Assert.Equal(2, _changed.Count(e => e.Source == LookChangeSource.Join));
+    }
+
+    [Fact]
     public void A_villagers_shape_is_for_the_session_and_goes_with_its_entity()
     {
         var villager = new EntityId(30);

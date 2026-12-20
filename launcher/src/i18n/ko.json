@@ -7789,6 +7789,7 @@
       "gameSize": "기본 크기",
       "height": "키",
       "width": "너비",
+      "widthSaved": "너비 (저장만 됨)",
       "widthFollows": "키를 따름",
       "play": "목소리 재생",
       "presetHint": "프리셋은 모든 부분을 바꿉니다.",

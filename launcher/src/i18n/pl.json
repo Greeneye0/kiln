@@ -9500,6 +9500,7 @@
       "gameSize": "Zwykły rozmiar",
       "height": "Wzrost",
       "width": "Szerokość",
+      "widthSaved": "Szerokość (tylko zapisywana)",
       "widthFollows": "Jak wzrost",
       "play": "Odtwórz głos",
       "presetHint": "Szablon zmienia wszystkie części.",

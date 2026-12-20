@@ -16,10 +16,9 @@ namespace Kiln;
 /// <see cref="Appearance.Set"/> (it is <see cref="CharacterLook.Shape"/>). Since 0.2.0-dev.33.18 (experimental).
 /// </summary>
 /// <remarks>
-/// <para>Every factor is finite and above 0; Kiln refuses nothing else (mechanism, not policy): a mod picks its own range.
-/// A factor left null follows <see cref="Height"/>.</para>
-/// <para><see cref="Height"/> and <see cref="Width"/> scale the drawn body (with its worn gear and held items) and
-/// <see cref="Labels"/> scales the nameplate, health bar and interaction prompt heights on Kiln clients
+/// <para>Factors must be finite and above 0. A null factor follows <see cref="Height"/>. If the game cannot represent
+/// a squared length as a normal float, Kiln keeps the game's value for that calculation.</para>
+/// <para><see cref="Height"/> scales the drawn body (with its worn gear and held items) and <see cref="Labels"/> scales the nameplate, health bar and interaction prompt heights on Kiln clients
 /// (<see cref="CharacterBody.DrawnCapability"/>, <see cref="CharacterBody.LabelsCapability"/>). <see cref="Colliders"/>
 /// scales server hit/push colliders and movement collider width/height (<c>visuals.body_colliders</c>,
 /// <c>visuals.body_step</c>) without writing the game's transform scale so vanilla clients still draw the game's size.
@@ -27,6 +26,8 @@ namespace Kiln;
 /// <see cref="Camera"/> scales the local Kiln client's 3C camera height, shoulder offset and distance
 /// (<c>visuals.body_camera</c>). A mod that wants a drawn-only giant sets <see cref="Colliders"/>, <see cref="Step"/> and
 /// <see cref="Camera"/> to 1.</para>
+/// <para>Kiln saves <see cref="Width"/> with the look and sends it to clients. It has no visual or physics effect.
+/// The game and launcher preview use <see cref="Height"/> on all three axes.</para>
 /// </remarks>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record BodyShape
@@ -43,8 +44,8 @@ public sealed record BodyShape
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="factor"/> is not finite or not above 0.</exception>
     public static BodyShape Uniform(float factor) => new() { Height = factor };
 
-    /// <summary>The body's height factor: the drawn body scales by it upwards (and sideways while <see cref="Width"/> is
-    /// null), about the character's feet. 1 is the game's size. Applied on Kiln clients.</summary>
+    /// <summary>The body's size factor: the drawn body, its worn gear and held items scale by it (on every axis, about the
+    /// character's feet). 1 is the game's size. Applied on Kiln clients.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a value that is not finite or not above 0.</exception>
     public float Height
     {
@@ -52,9 +53,8 @@ public sealed record BodyShape
         init => _height = Check(value, nameof(Height));
     }
 
-    /// <summary>The drawn body's sideways factor (its X and Z); null follows <see cref="Height"/>. A width other than the
-    /// height draws a stockier or slimmer body; held weapons, shields and other items on a hand or other slot stay in the
-    /// hand (<c>visuals.body_attach</c>). Applied on Kiln clients.</summary>
+    /// <summary>Saved with the look and sent to clients. Null follows <see cref="Height"/>. Width is not drawn and
+    /// does not affect collision. The body, gear and held items use <see cref="Height"/> on every axis.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a value that is not finite or not above 0.</exception>
     public float? Width
     {
@@ -123,8 +123,8 @@ public sealed record BodyShape
     /// <summary><see cref="DisplayName"/>.</summary>
     public override string ToString() => DisplayName;
 
-    /// <summary>The drawn sideways factor: <see cref="Width"/>, else <see cref="Height"/>.</summary>
-    internal float DrawnWidth => _width ?? _height;
+    /// <summary>The stored sideways factor for the native row, currently unused for drawing. Uses <see cref="Width"/>, else <see cref="Height"/>.</summary>
+    internal float WidthFactor => _width ?? _height;
 
     /// <summary>The label factor: <see cref="Labels"/>, else <see cref="Height"/>.</summary>
     internal float LabelFactor => _labels ?? _height;
@@ -158,15 +158,16 @@ public sealed record BodyShape
 /// </summary>
 /// <example><code>
 /// CharacterBody.Set(player.Entity, BodyShape.Uniform(1.2f));                         // 20% taller, drawn on Kiln clients
-/// CharacterBody.Set(player.Entity, new BodyShape { Height = 0.8f, Width = 0.9f });  // shorter and a little slimmer
+/// CharacterBody.Set(player.Entity, new BodyShape { Height = 0.8f, Camera = 1f });   // shorter, camera at the game's height
 /// CharacterBody.Reset(player.Entity);                                                // the game's size again
 /// </code></example>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class CharacterBody
 {
     /// <summary>The capability of drawing a body's size on this game: <c>visuals.body_scale</c> (a Kiln client, or a
-    /// host's own client world). The body, its worn gear and held items follow <see cref="BodyShape.Height"/> and
-    /// <see cref="BodyShape.Width"/>. A dedicated server has no row: it keeps and sends shapes whatever this says.</summary>
+    /// host's own client world). The body, its worn gear and held items follow <see cref="BodyShape.Height"/>
+    /// (<see cref="BodyShape.Width"/> is not drawn). A dedicated server has no row: it keeps and sends shapes whatever this
+    /// says.</summary>
     public const string DrawnCapability = "visuals.body_scale";
 
     /// <summary>The capability of moving a body's nameplate, health bar and prompt heights on this game:

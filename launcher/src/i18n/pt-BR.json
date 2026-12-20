@@ -7705,6 +7705,7 @@
       "gameSize": "Tamanho normal",
       "height": "Altura",
       "width": "Largura",
+      "widthSaved": "Largura (apenas salva)",
       "widthFollows": "Segue a altura",
       "play": "Tocar voz",
       "presetHint": "Uma predefinição muda todas as partes.",

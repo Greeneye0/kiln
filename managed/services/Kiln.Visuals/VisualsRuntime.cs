@@ -1398,10 +1398,9 @@ internal static unsafe partial class VisualsRuntime
     {
         ServerPump();
         if (!_host.IsClient || _host.IsHosting)
-        {
             VisualsItemColors.Pump(_host.ServerWorldSession);
-            AppearanceRuntime.Pump(_host.ServerWorldSession);
-        }
+        // A joined client sees session zero. Retire a previous host even if the stop event was unavailable.
+        AppearanceRuntime.Pump(_host.ServerWorldSession);
         if (_host.IsClient || HasClientTrackingState())
             ClientPump();
     }
@@ -1479,6 +1478,8 @@ internal static unsafe partial class VisualsRuntime
         if (all is not null)
             PurgeEntities(all, broadcast: false);
         OnGlowServerStopping();
+        // A host can join a remote world next, with no more server ticks to retire its physics rows.
+        AppearanceRuntime.Pump(0);
     }
 
     private static void OnNetPeerLeft(NetPeerLeftEvent e)

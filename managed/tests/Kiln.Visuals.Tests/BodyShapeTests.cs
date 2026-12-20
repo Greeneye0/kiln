@@ -73,11 +73,11 @@ public sealed class BodyShapeTests : IDisposable
     {
         var tiny = new BodyShape { Height = 0.01f, Width = 50f };   // a mod picks its own range
         Assert.Equal(0.01f, tiny.Height);
-        Assert.Equal(50f, tiny.DrawnWidth);
+        Assert.Equal(50f, tiny.WidthFactor);
         Assert.Equal(0.01f, tiny.LabelFactor);
         var tall = BodyShape.Uniform(1.2f);
         Assert.Null(tall.Width);
-        Assert.Equal(1.2f, tall.DrawnWidth);
+        Assert.Equal(1.2f, tall.WidthFactor);
         Assert.Equal(1.2f, tall.LabelFactor);
         Assert.Equal(0.7f, (tall with { Labels = 0.7f }).LabelFactor);
     }
@@ -270,6 +270,37 @@ public sealed class BodyShapeTests : IDisposable
         Assert.Empty(_host.NativeCalls[^1].Rows);
         // a host takes no frames (its table is its own)
         Assert.False(BodyShapeSync.OnFrame(true, BodyShapeWire.MsgSet, BodyShapeWire.EncodeSet(Rows, 4096)[0]));
+    }
+
+    [Fact]
+    public void Retiring_a_former_host_after_a_remote_snapshot_preserves_the_joined_world()
+    {
+        _host.IsClient = true;
+        BodyShapeSync.Set(P, BodyShape.Uniform(0.6f));
+        _host.IsServer = false;
+        _host.ClientWorldSession = 2;
+        Assert.True(BodyShapeSync.OnFrame(true, BodyShapeWire.MsgSnapshot, BodyShapeWire.EncodeSnapshot(Rows, 4096)[0]));
+        BodyShapeSync.ClearAll();
+        Assert.Empty(BodyShapeSync.Held);
+        Assert.Equal(Rows, _host.NativeCalls[^1].Rows);
+        Assert.Equal(Rows, _host.PhysicsCalls[^1].Rows);
+        Assert.Single(_host.Broadcasts);
+    }
+
+    [Fact]
+    public void A_new_world_snapshot_before_the_client_tick_replaces_the_old_session()
+    {
+        _host.IsServer = false;
+        _host.IsClient = true;
+        _host.ClientWorldSession = 5;
+        Assert.True(BodyShapeSync.OnFrame(true, BodyShapeWire.MsgSnapshot, BodyShapeWire.EncodeSnapshot(Rows, 4096)[0]));
+        _host.ClientWorldSession = 6;
+        var row = new BodyShapeRow(10, new BodyShape { Height = 0.8f, Width = 1.048f });
+        Assert.True(BodyShapeSync.OnFrame(true, BodyShapeWire.MsgSnapshot, BodyShapeWire.EncodeSnapshot([row], 4096)[0]));
+        BodyShapeSync.ClientTick();
+        Assert.Equal(row.Shape, Assert.Single(BodyShapeSync.ClientShapes).Value);
+        Assert.Equal(row, Assert.Single(_host.PhysicsCalls[^1].Rows));
+        Assert.Equal(row, Assert.Single(_host.NativeCalls[^1].Rows));
     }
 
     [Fact]

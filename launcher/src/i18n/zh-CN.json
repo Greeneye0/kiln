@@ -8073,6 +8073,7 @@
       "gameSize": "标准尺寸",
       "height": "身高",
       "width": "宽度",
+      "widthSaved": "宽度（仅保存）",
       "widthFollows": "跟随身高",
       "play": "播放声音",
       "presetHint": "预设会改变所有部分。",

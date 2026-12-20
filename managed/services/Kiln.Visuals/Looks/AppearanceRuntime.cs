@@ -551,6 +551,24 @@ internal static class AppearanceRuntime
         bytes is { Length: CharacterLook.ComponentSize } && bytes.AsSpan().IndexOfAnyExcept((byte)0) >= 0
             ? CharacterLook.DecodeComponent(bytes) : null;
 
+    // A player slot can be occupied again between pumps. Retire the old look, including an in-flight
+    // setup write, before consulting it for the new character. A temporarily unavailable key proves nothing.
+    private static CharacterKey CurrentKey(EntityId entity)
+    {
+        var key = _host.KeyOf(entity);
+        if (key.IsNone) return key;
+        lock (Gate)
+        {
+            if (SeenPlayers.TryGetValue(entity.Value, out var old) && !old.Key.IsNone && old.Key != key)
+            {
+                SeenPlayers.Remove(entity.Value);
+                Writing.Remove(entity.Value);
+                DrawLocked(entity, null, old.Drawn, old.DrawnParts, ref old.DrawnShape);
+            }
+        }
+        return key;
+    }
+
     private static LookOverlayValue? OverlayOf(EntityId entity, CharacterKey key)
     {
         lock (Gate)
@@ -573,8 +591,10 @@ internal static class AppearanceRuntime
     internal static CharacterLook? Of(EntityId entity)
     {
         VisualsRuntime.RequireServerTick("Appearance.Of");
-        if (entity.IsNone || GameOf(ReadSetup(entity)) is not { } game) return null;
-        return OverlayOf(entity, _host.KeyOf(entity)) is { } o ? o.Over(game) : game;
+        if (entity.IsNone) return null;
+        var key = CurrentKey(entity);
+        if (GameOf(ReadSetup(entity)) is not { } game) return null;
+        return OverlayOf(entity, key) is { } o ? o.Over(game) : game;
     }
 
     // ---- the split ----
@@ -769,6 +789,7 @@ internal static class AppearanceRuntime
         const string api = "CharacterEditor.SetDraft";
         VisualsRuntime.RequireServerTick(api);
         if (entity.IsNone) return false;
+        var key = CurrentKey(entity);
         LookOverlayValue? held = null;
         CharacterLook? heldGame = null;
         lock (Gate)
@@ -781,7 +802,6 @@ internal static class AppearanceRuntime
         }
         if (heldGame is null)
         {
-            var key = _host.KeyOf(entity);
             held = key.IsNone ? null : _host.LoadOverlay(key);
         }
         return SetCore(entity, BarberDraftLook(held, heldGame ?? finalGame, draft, finalGame), LookChangeSource.Barber);
@@ -885,9 +905,9 @@ internal static class AppearanceRuntime
 
     private static bool SetCore(EntityId entity, CharacterLook look, LookChangeSource source)
     {
+        var key = CurrentKey(entity);
         var bytes = ReadSetup(entity);
         if (GameOf(bytes) is not { } game) return false;
-        var key = _host.KeyOf(entity);
         var overlay = OverlayOf(entity, key);
         var old = overlay is { } o ? o.Over(game) : game;
 
@@ -979,7 +999,7 @@ internal static class AppearanceRuntime
     /// <summary>Joins, barber changes and late carried overlays of the players in game (server tick).</summary>
     internal static void Pump(uint serverSession)
     {
-        EnsureImportWatch();
+        if (serverSession != 0) EnsureImportWatch();
         lock (Gate)
         {
             if (serverSession != _session)
@@ -1069,6 +1089,7 @@ internal static class AppearanceRuntime
 
     private static void PumpPlayer(EntityId p)
     {
+        var key = CurrentKey(p);
         var bytes = PumpRead(p, out var failed);
         if (GameOf(bytes) is not { } game) return;
         Seen? s;
@@ -1087,10 +1108,10 @@ internal static class AppearanceRuntime
 
         if (s is null)
         {
-            Join(p, bytes!, game);
+            Join(p, key, bytes!, game);
             return;
         }
-        if (s.Key.IsNone && _host.KeyOf(p) is { IsNone: false } key)
+        if (s.Key.IsNone && !key.IsNone)
         {
             s.Key = key;   // the character became known after the look did
             reload = true;
@@ -1103,9 +1124,8 @@ internal static class AppearanceRuntime
         if (reload) Arrived(p, s);
     }
 
-    private static void Join(EntityId p, byte[] bytes, CharacterLook game)
+    private static void Join(EntityId p, CharacterKey key, byte[] bytes, CharacterLook game)
     {
-        var key = _host.KeyOf(p);
         var overlay = key.IsNone ? null : _host.LoadOverlay(key);
         if (overlay is { IsEmpty: true }) overlay = null;
         var s = new Seen { Bytes = bytes, Game = game, Overlay = overlay, Key = key };
