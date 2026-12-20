@@ -32,6 +32,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -103,7 +104,7 @@ struct SnapshotBuilder {
     std::vector<std::vector<Step>> programs = std::vector<std::vector<Step>>(kFields);
     bool owned[kFields] = {};
     void own(size_t f, const std::vector<Step>& band);  // appends one band (its last step marked band_end)
-    std::shared_ptr<const Snapshot> build(uint64_t world) const;
+    std::shared_ptr<Snapshot> build(uint64_t world) const;  // handed to Channel::publish
 };
 
 // The newest snapshot, for one or more readers that never wait and never free.
@@ -184,5 +185,39 @@ private:
     bool written_[kFields] = {};
     uint32_t last_[kFields] = {};
 };
+
+// ---- this build's layout: fog-live.json's captures paired with the game's reflection ----
+// The resolved sigdb constants of fog-live.json by name (a name that did not resolve is absent).
+using Constants = std::map<std::string, int64_t>;
+// Each field's offset in keen::VolumetricFog3Resource, from the game's reflection by the field's regmap path
+// (regmap/common/fog.json): ok[f] false when the path names nothing 4 bytes long on this build.
+struct Places {
+    bool ok[kFields] = {};
+    uint32_t at[kFields] = {};
+};
+// The renderer's places of the 17 fields: each resource offset mapped through the captured copy that moves it into the object
+// (the five materials, the weather extinctions, the barriers' first 16 bytes, the height material), the height pair's
+// sources from the tail's stores. live / height: whether the build qualifies render.fog_live / render.fog_height. A part
+// whose captures, reflection or consistency fail stays off (l.materials / l.height false) with the reason in *why_live /
+// *why_height; the other part is unaffected.
+Layout derive(const Constants& c, bool live, bool height, const Places& res, std::string* why_live, std::string* why_height);
+
+// ---- what the registry composes for game:fog, as the render side's snapshot ----
+// A field is owned while a live point's row ("live:" source: a WorldLoad entry point or a live change) is in its chain:
+//  - a resource field takes the field's composed value (every registry row in registry order over the value below the
+//    registry, GameStart rows included): the boot back-end already wrote the GameStart rows into the resource the renderer
+//    copies, so evaluating them again over that copy would apply them twice;
+//  - a height field evaluates its rows over the game's fresh sample of each update (a height row only comes from a live
+//    point: GameStart refuses it), generation 0's rows as one band, generation 1's as the next.
+// A field with only GameStart rows is the boot back-end's alone and stays unowned.
+struct Plan {
+    SnapshotBuilder snap;
+    bool owned_any = false;
+    std::string refused[kFields];  // an owned field the snapshot cannot carry (left unowned): why
+};
+// fields: game:fog's outcomes by field name (registry::Result::fields of registry "fog"); l: this build's layout
+Plan plan(const std::map<std::string, const FieldOutcome*>& fields, const Layout& l);
+// Whether `rows` holds a row of a live point (its source starts "live:"), and one of that change (prefix "live:<handle>:")
+bool live_row(const ChainRow& r);
 
 }  // namespace kc::registry::fog

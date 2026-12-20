@@ -100,7 +100,7 @@ std::shared_ptr<Snapshot> snap(uint64_t world, std::initializer_list<std::pair<s
         if (!compile(rows, &steps, &why)) std::abort();
         b.own(f, steps);
     }
-    return std::const_pointer_cast<Snapshot>(b.build(world));
+    return b.build(world);
 }
 
 void layout_checks() {
@@ -461,10 +461,147 @@ void stress() {
 
 }  // namespace
 
+// ---- derive: fog-live.json's captures on client 27410447 (its qualification's values) and the reflection's offsets ----
+Constants client_constants() {
+    return {{"fog/live.generation", 0x50}, {"fog/live.dirty", 0xc8}, {"fog/res.materials", 0x30}, {"fog/live.materials", 0x78},
+            {"fog/res.materials_last", 0x70}, {"fog/live.materials_last", 0xb8}, {"fog/res.rain", 0x80}, {"fog/res.snow", 0x84},
+            {"fog/res.blizzard", 0x88}, {"fog/live.rain", 0xcc}, {"fog/live.snow", 0xd0}, {"fog/live.blizzard", 0xd4},
+            {"fog/res.barrier_dangerous", 0xe0}, {"fog/live.barrier_dangerous", 0x128}, {"fog/res.barrier_deadly", 0xf8},
+            {"fog/live.barrier_deadly", 0x140}, {"fog/live.store1.from", 0x478}, {"fog/live.store1.to", 0xd8},
+            {"fog/live.store2.from", 0x47c}, {"fog/live.store2.to", 0xe0}, {"fog/res.height", 0x8c}, {"fog/live.height", 0xd8},
+            {"fog/res.height_density", 0x94}, {"fog/live.height_density", 0xe0}};
+}
+// keen::VolumetricFog3Resource on that build: materials[i] at 0x30 + 0x10 i (extinction +0, densityScale +8), the weather
+// extinctions at 0x80/84/88, the barrier materials' extinction at 0xe0/0xf8, heightFogMaterial at 0x8c (densityScale +8)
+Places client_places() {
+    Places p;
+    for (size_t m = 0; m < kMaterials; ++m) p.at[2 * m] = 0x38 + 0x10 * m, p.at[2 * m + 1] = 0x30 + 0x10 * m;
+    p.at[WeatherRain] = 0x80, p.at[WeatherSnow] = 0x84, p.at[WeatherBlizzard] = 0x88;
+    p.at[BarrierDangerous] = 0xe0, p.at[BarrierDeadly] = 0xf8, p.at[HeightDensity] = 0x94, p.at[HeightExtinction] = 0x8c;
+    for (bool& ok : p.ok) ok = true;
+    return p;
+}
+bool same(const Layout& a, const Layout& b) {
+    for (size_t f = 0; f < kFields; ++f)
+        if (available(a, f) != available(b, f) || (available(a, f) && offset_of(a, f) != offset_of(b, f))) return false;
+    return a.materials == b.materials && a.height == b.height && (!a.materials || (a.dirty == b.dirty && a.generation == b.generation)) &&
+           (!a.height || (a.height_density_source == b.height_density_source && a.height_extinction_source == b.height_extinction_source));
+}
+
+void derive_from_captures() {
+    std::string wl, wh;
+    const Layout l = derive(client_constants(), true, true, client_places(), &wl, &wh);
+    CHECK(l.materials && l.height && wl.empty() && wh.empty());
+    CHECK(same(l, client_layout()));
+    // a part the build does not qualify stays off; the other is unaffected
+    Layout x = derive(client_constants(), false, true, client_places(), &wl, &wh);
+    CHECK(!x.materials && x.height && wl.find("render.fog_live") != std::string::npos && wh.empty());
+    x = derive(client_constants(), true, false, client_places(), &wl, &wh);
+    CHECK(x.materials && !x.height && wh.find("render.fog_height") != std::string::npos);
+    // a missing capture
+    Constants c = client_constants();
+    c.erase("fog/live.snow");
+    x = derive(c, true, true, client_places(), &wl, &wh);
+    CHECK(!x.materials && x.height && wl.find("fog/res.snow") != std::string::npos);
+    // the materials' copies are not evenly spaced
+    c = client_constants();
+    c["fog/live.materials_last"] = 0xc0;
+    x = derive(c, true, true, client_places(), &wl, &wh);
+    CHECK(!x.materials && !wl.empty());
+    // the reflection puts a field where no captured copy moves it (or the build's resource moved under the captures)
+    Places p = client_places();
+    p.at[WeatherSnow] = 0x90;
+    x = derive(client_constants(), true, true, p, &wl, &wh);
+    CHECK(!x.materials && wl.find("weather.snow") != std::string::npos);
+    p = client_places();
+    p.ok[DeadlyExtinction] = false;
+    x = derive(client_constants(), true, true, p, &wl, &wh);
+    CHECK(!x.materials && x.height);
+    // the materials' fields are not laid out alike: one material's density elsewhere in its copy
+    p = client_places();
+    p.at[CloudDensity] = 0x30 + 0x10 * 3 + 4;
+    x = derive(client_constants(), true, true, p, &wl, &wh);
+    CHECK(!x.materials && wl.find("laid out alike") != std::string::npos);
+    // the height stores in the other order: the sources follow the places they store to
+    c = client_constants();
+    c["fog/live.store1.from"] = 0x47c, c["fog/live.store1.to"] = 0xe0, c["fog/live.store2.from"] = 0x478, c["fog/live.store2.to"] = 0xd8;
+    x = derive(c, true, true, client_places(), &wl, &wh);
+    CHECK(x.height && x.height_extinction_source == 0x478 && x.height_density_source == 0x47c);
+    // the tail stores somewhere else: the height pair stays off
+    c = client_constants();
+    c["fog/live.store2.to"] = 0xe4;
+    x = derive(c, true, true, client_places(), &wl, &wh);
+    CHECK(x.materials && !x.height && !wh.empty());
+    // the reflection's densityScale of the height material is not the copied one
+    p = client_places();
+    p.at[HeightDensity] = 0x98;
+    x = derive(client_constants(), true, true, p, &wl, &wh);
+    CHECK(x.materials && !x.height);
+    // a dirty mask on a field's place fails the layout's own check: both parts off
+    c = client_constants();
+    c["fog/live.dirty"] = 0xcc;
+    x = derive(c, true, true, client_places(), &wl, &wh);
+    CHECK(!x.materials && !x.height && !wl.empty());
+}
+
+// ---- plan: the composed result of game:fog as the snapshot ----
+ChainRow row_from(const char* source, ChainRow r, uint8_t generation = 0) {
+    r.kind = WriterKind::Registry, r.source = source, r.generation = generation;
+    return r;
+}
+void plan_from_result() {
+    const Layout l = client_layout();
+    FieldOutcome boot_only, live_res, live_height, start_height, huge, old_only;
+    boot_only.chain = {row_from("pack:a/fog.json", mul_row(2.0))};
+    boot_only.result = Value::number(0.6);
+    // a GameStart row and a later mod's live row: the snapshot carries the composed value, never the rows again
+    live_res.chain = {row_from("pack:a/fog.json", mul_row(2.0)), row_from("live:7:2:0:code", mul_row(3.0))};
+    live_res.result = Value::number(0.0057);
+    live_height.chain = {row_from("live:9:1:0:code", mul_row(0.5)), row_from("live:9:1:0:code", set_row(1.0), 1)};
+    start_height.chain = {row_from("pack:b/fog.json", set_row(0.2)), row_from("live:9:1:0:code", mul_row(0.5))};
+    huge.chain = {row_from("live:3:2:0:code", set_row(1e39))};
+    huge.result = Value::number(1e39);
+    ChainRow code;
+    code.kind = WriterKind::Code, code.source = "live:5:2:0:code";
+    old_only.chain = {code};
+    old_only.result = Value::number(1.0);
+    const std::map<std::string, const FieldOutcome*> fields = {
+        {"decorative.density", &boot_only}, {"weather.rain", &live_res}, {"height.density", &live_height},
+        {"height.extinction", &start_height}, {"barrier.deadly", &huge}, {"trees.density", &old_only}, {"no.such", &live_res}};
+    Plan p = plan(fields, l);
+    CHECK(p.owned_any);
+    auto s = p.snap.build(4);
+    CHECK(!s->fields[DecorativeDensity].owned && p.refused[DecorativeDensity].empty());  // the boot back-end's alone
+    CHECK(!s->fields[TreesDensity].owned);  // an older writer is no live point's row
+    CHECK(s->fields[WeatherRain].owned && s->fields[WeatherRain].end - s->fields[WeatherRain].begin == 1);
+    float out = 0;
+    const Step* st = s->steps.data();
+    CHECK(evaluate(st + s->fields[WeatherRain].begin, st + s->fields[WeatherRain].end, 123.0f, &out) && out == 0.0057f);
+    CHECK(s->fields[HeightDensity].owned);
+    CHECK(evaluate(st + s->fields[HeightDensity].begin, st + s->fields[HeightDensity].end, 4.0f, &out) && out == 1.0f);
+    CHECK(evaluate(st + s->fields[HeightDensity].begin, st + s->fields[HeightDensity].begin + 1, 4.0f, &out) && out == 2.0f);
+    CHECK(!s->fields[HeightExtinction].owned && !p.refused[HeightExtinction].empty());
+    CHECK(!s->fields[BarrierDeadly].owned && p.refused[BarrierDeadly].find("finite") != std::string::npos);
+    // a layout that does not prove a part: its owned fields are refused, never half-carried
+    Layout off = l;
+    off.height = false;
+    p = plan(fields, off);
+    CHECK(p.snap.build(4)->fields[WeatherRain].owned && !p.snap.build(4)->fields[HeightDensity].owned && !p.refused[HeightDensity].empty());
+    // no live row anywhere: nothing owned
+    p = plan({{"decorative.density", &boot_only}}, l);
+    CHECK(!p.owned_any);
+    // world 0 owns nothing whatever the plan
+    p = plan(fields, l);
+    s = p.snap.build(0);
+    CHECK(!s->fields[WeatherRain].owned && !s->fields[HeightDensity].owned);
+}
+
 int main(int argc, char** argv) {
     const bool stress_only = argc > 1 && std::strcmp(argv[1], "--stress") == 0;
     if (!stress_only) {
         layout_checks();
+        derive_from_captures();
+        plan_from_result();
         arithmetic_parity();
         apply_restore_and_dirty_bits();
         foreign_values_are_kept();

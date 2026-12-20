@@ -6,6 +6,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace kc::registry::fog {
 
@@ -152,7 +153,7 @@ void SnapshotBuilder::own(size_t f, const std::vector<Step>& band) {
     programs[f].back().band_end = true;
 }
 
-std::shared_ptr<const Snapshot> SnapshotBuilder::build(uint64_t world) const {
+std::shared_ptr<Snapshot> SnapshotBuilder::build(uint64_t world) const {
     auto s = std::make_shared<Snapshot>();
     s->world = world;
     for (size_t f = 0; f < kFields; ++f) {
@@ -362,6 +363,160 @@ void Renderer::update(uint8_t* fog, const Layout& l, uint64_t lifetime) {
     board_.write(a);
     channel_->leave();
     busy_.clear(std::memory_order_release);
+}
+
+// ---- the build's layout ----
+namespace {
+struct Copy {
+    int64_t res = -1, size = 0, live = -1;  // a captured resource-to-object copy: [res, res + size) -> [live, live + size)
+};
+bool cst(const Constants& c, const char* name, int64_t* out) {
+    const auto it = c.find(name);
+    if (it == c.end() || it->second <= 0 || it->second > 0x10000) return false;
+    *out = it->second;
+    return true;
+}
+// the object place of a resource offset: the one copy that moves its 4 bytes; -1: none (or more than one)
+int64_t map_place(const std::vector<Copy>& copies, uint32_t res) {
+    int64_t at = -1;
+    int hits = 0;
+    for (const Copy& k : copies)
+        if (k.res >= 0 && k.res <= res && res + 4 <= k.res + k.size) at = k.live + (res - k.res), ++hits;
+    return hits == 1 ? at : -1;
+}
+}  // namespace
+
+Layout derive(const Constants& c, bool live, bool height, const Places& res, std::string* why_live, std::string* why_height) {
+    Layout l;
+    why_live->clear(), why_height->clear();
+    std::vector<Copy> copies;
+    int64_t gen = 0, dirty = 0, r0 = 0, l0 = 0, rl = 0, ll = 0;
+    if (!live) {
+        *why_live = "this game build does not qualify render.fog_live (sigdb client.d/fog-live.json)";
+    } else if (!cst(c, "fog/live.generation", &gen) || !cst(c, "fog/live.dirty", &dirty) || !cst(c, "fog/res.materials", &r0) ||
+               !cst(c, "fog/live.materials", &l0) || !cst(c, "fog/res.materials_last", &rl) || !cst(c, "fog/live.materials_last", &ll)) {
+        *why_live = "a capture of render.fog_live did not resolve";
+    } else {
+        const int64_t span = rl - r0;
+        // five evenly spaced 16-byte copies, the same spacing on both sides (the static test proves bts i before copy i)
+        if (span <= 0 || span % (kMaterials - 1) || span / static_cast<int64_t>(kMaterials - 1) < 16 || ll - l0 != span) {
+            *why_live = "the captured material copies are not five evenly spaced copies";
+        } else {
+            const int64_t stride = span / static_cast<int64_t>(kMaterials - 1);
+            for (size_t m = 0; m < kMaterials; ++m) copies.push_back({r0 + static_cast<int64_t>(m) * stride, 16, l0 + static_cast<int64_t>(m) * stride});
+            const char* names[][3] = {{"fog/res.rain", "fog/live.rain", "4"}, {"fog/res.snow", "fog/live.snow", "4"},
+                                      {"fog/res.blizzard", "fog/live.blizzard", "4"},
+                                      {"fog/res.barrier_dangerous", "fog/live.barrier_dangerous", "16"},
+                                      {"fog/res.barrier_deadly", "fog/live.barrier_deadly", "16"}};
+            for (const auto& n : names) {
+                Copy k;
+                if (!cst(c, n[0], &k.res) || !cst(c, n[1], &k.live)) {
+                    *why_live = std::string("the capture ") + n[0] + " did not resolve";
+                    break;
+                }
+                k.size = n[2][0] == '4' ? 4 : 16;
+                copies.push_back(k);
+            }
+        }
+    }
+    if (why_live->empty()) {
+        int64_t at[kResourceFields];
+        for (size_t f = 0; f < kResourceFields && why_live->empty(); ++f) {
+            at[f] = res.ok[f] ? map_place(copies, res.at[f]) : -1;
+            if (at[f] < 0) *why_live = std::string("the game's reflection places ") + field_name(f) + " outside every captured copy";
+        }
+        if (why_live->empty()) {
+            const int64_t e0 = at[DecorativeExtinction], d0 = at[DecorativeDensity];
+            const int64_t base = std::min(e0, d0), stride = at[DangerousExtinction] - e0;
+            l.material = static_cast<uint32_t>(base), l.material_stride = static_cast<uint32_t>(stride);
+            l.extinction = static_cast<uint32_t>(e0 - base), l.density = static_cast<uint32_t>(d0 - base);
+            for (size_t f = 0; f < 2 * kMaterials; ++f)
+                if (stride <= 0 || at[f] != base + static_cast<int64_t>(f / 2) * stride + (f % 2 ? e0 - base : d0 - base))
+                    *why_live = std::string("the materials' fields are not laid out alike (") + field_name(f) + ")";
+            l.rain = static_cast<uint32_t>(at[WeatherRain]), l.snow = static_cast<uint32_t>(at[WeatherSnow]);
+            l.blizzard = static_cast<uint32_t>(at[WeatherBlizzard]);
+            l.barrier_dangerous = static_cast<uint32_t>(at[BarrierDangerous]), l.barrier_deadly = static_cast<uint32_t>(at[BarrierDeadly]);
+            l.dirty = static_cast<uint32_t>(dirty), l.generation = static_cast<uint32_t>(gen);
+            l.materials = why_live->empty();
+        }
+    }
+    int64_t hr = 0, hl = 0, dr = 0, dl = 0, s1f = 0, s1t = 0, s2f = 0, s2t = 0;
+    if (!height) {
+        *why_height = "this game build does not qualify render.fog_height (sigdb client.d/fog-live.json)";
+    } else if (!cst(c, "fog/res.height", &hr) || !cst(c, "fog/live.height", &hl) || !cst(c, "fog/res.height_density", &dr) ||
+               !cst(c, "fog/live.height_density", &dl) || !cst(c, "fog/live.store1.from", &s1f) || !cst(c, "fog/live.store1.to", &s1t) ||
+               !cst(c, "fog/live.store2.from", &s2f) || !cst(c, "fog/live.store2.to", &s2t)) {
+        *why_height = "a capture of render.fog_height did not resolve";
+    } else {
+        const std::vector<Copy> hc = {{hr, 8, hl}, {dr, 4, dl}};
+        const int64_t ext = res.ok[HeightExtinction] ? map_place(hc, res.at[HeightExtinction]) : -1;
+        const int64_t den = res.ok[HeightDensity] ? map_place(hc, res.at[HeightDensity]) : -1;
+        auto source = [&](int64_t to) { return to == s1t ? s1f : to == s2t ? s2f : -1; };
+        if (ext < 0 || den < 0) *why_height = "the game's reflection places a height field outside the captured height copy";
+        else if (s1t == s2t || source(ext) < 0 || source(den) < 0) *why_height = "the height pair's places are not the ones the update stores fresh";
+        else {
+            l.height_extinction = static_cast<uint32_t>(ext), l.height_density = static_cast<uint32_t>(den);
+            l.height_extinction_source = static_cast<uint32_t>(source(ext)), l.height_density_source = static_cast<uint32_t>(source(den));
+            l.height = true;
+        }
+    }
+    std::string why;
+    if ((l.materials || l.height) && !layout_ok(l, &why)) {
+        if (l.materials) *why_live = why;
+        if (l.height) *why_height = why;
+        l.materials = l.height = false;
+    }
+    return l;
+}
+
+// ---- what the registry composes, as a snapshot ----
+bool live_row(const ChainRow& r) { return r.kind == WriterKind::Registry && r.source.rfind("live:", 0) == 0; }
+
+Plan plan(const std::map<std::string, const FieldOutcome*>& fields, const Layout& l) {
+    Plan p;
+    for (const auto& [name, fo] : fields) {
+        const int fi = field_index(name);
+        if (fi < 0 || !fo) continue;
+        const size_t f = static_cast<size_t>(fi);
+        if (std::none_of(fo->chain.begin(), fo->chain.end(), [](const ChainRow& r) { return live_row(r); })) continue;  // the boot back-end's
+        if (!available(l, f)) {
+            p.refused[f] = "this game build's layout does not prove the field's place";
+            continue;
+        }
+        if (!is_height(f)) {
+            const double v = fo->result.as_double();
+            if (!fo->result.numeric() || !std::isfinite(v) || std::fabs(v) > std::numeric_limits<float>::max()) {
+                p.refused[f] = "the composed value is no finite 32-bit float";
+                continue;
+            }
+            Step s;
+            s.set = true, s.value = v;
+            p.snap.own(f, {s});
+            p.owned_any = true;
+            continue;
+        }
+        std::vector<ChainRow> bands[2];
+        bool other = false;
+        for (const ChainRow& r : fo->chain) {
+            if (r.kind != WriterKind::Registry) continue;
+            if (!live_row(r)) other = true;
+            else bands[r.generation ? 1 : 0].push_back(r);
+        }
+        if (other) {
+            p.refused[f] = "a height value is set only at a world load or live; a GameStart row cannot be evaluated over the game's sample";
+            continue;
+        }
+        std::vector<Step> steps[2];
+        std::string why;
+        if (!compile(bands[0], &steps[0], &why) || !compile(bands[1], &steps[1], &why)) {
+            p.refused[f] = why;
+            continue;
+        }
+        for (const auto& band : steps)
+            if (!band.empty()) p.snap.own(f, band);
+        p.owned_any = true;
+    }
+    return p;
 }
 
 }  // namespace kc::registry::fog
