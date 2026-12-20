@@ -352,9 +352,16 @@ launcher:
 - `https://github.com/frostdev-ops/kiln/releases/download/v<name>/`: github-draft.sh puts both on the draft of the tag
   `v<name>`. A draft's files cannot be downloaded: this address works once publish.sh has published the release.
 
-publish.sh checks both: it stops before it uploads anything when the draft does not hold both files with their whole size, and
-before it moves the first manifest when one of them does not answer on frostdev.io with its whole size. Then no launcher was
-offered, and the same command goes on once they do.
+publish.sh sees to the order. It stops before it uploads anything when the draft does not hold both files whole (size, and the
+SHA-256 GitHub makes). Then: the upload to frostdev.io; both files must answer there with their whole size; the draft is
+published; both must answer on GitHub too (it asks for up to a minute, GitHub may need a moment); and only then the manifests
+move, on frostdev.io and on GitHub. Wherever it stops before that, no launcher was offered (a stable release is the exception
+GitHub makes: its "latest" manifest is there the moment the release is published, with both files in that same release and
+already checked on frostdev.io).
+
+**After a stop, run the same command again.** A release that is published already is taken as it is, and each channel moves to
+it unless one of its two manifests names a newer build by now: that channel stays, and the run says so. When a manifest cannot
+be read, nothing is changed. When github-draft.sh stopped during its upload, it says how to delete that draft; then run it again.
 
 The file names carry the Kiln version without `-beta.<n>`.
 
@@ -712,8 +719,9 @@ Each release:
    build").
 4. `tools/release/github-draft.sh ~/Kiln-release/kiln-$V` → a draft release `v$V` with the files (flat names, its own
    SHA256SUMS). Check it on GitHub.
-5. `tools/release/publish.sh ~/Kiln-release/kiln-$V --host <the web server's ssh name>`: uploads to frostdev.io (files first, then the manifests),
-   publishes the draft, points `updates-dev` at it. Launchers on that channel see it at their next check. Then the
+5. `tools/release/publish.sh ~/Kiln-release/kiln-$V --host <the web server's ssh name>`: it asks twice: to upload the files to
+   frostdev.io, then to publish the draft and offer it (the manifests on frostdev.io, `updates-dev` on GitHub). No launcher is
+   offered before the second yes. Launchers on that channel see it at their next check. Then the
    roadmap ("The roadmap" below): `roadmap.py ship $V`, the commit command for the source (run it), and
    `roadmap.py deploy` of the site checkout in `KILN_SITE_DIR` (default `~/Work/frostdev.io`). A roadmap failure
    prints `WARNING: ROADMAP NOT UPDATED` and the retry commands; the release itself stays published.

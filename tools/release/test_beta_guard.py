@@ -29,3 +29,20 @@ class Guard(unittest.TestCase):
                 result = subprocess.run([sys.executable, str(Path(__file__).parent / 'lib/beta_guard.py'), '0.2.0-dev.29', str(path), str(root / 'github.json')], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn('BETA CHANNEL NOT MOVED', result.stdout)
+
+    def test_a_rerun_never_takes_a_channel_back(self):
+        target = '0.2.0-dev.33.22'
+        for live, code in [((target, target), 0), (('0.2.0-dev.33.21', target), 0), ((target, '0.2.0-dev.33.21'), 0),
+            (('', ''), 0), (('', target), 0), (('0.2.0-dev.33.23', target), 1), ((target, '0.2.0-dev.34'), 1),
+            (('', '0.2.0'), 1), ((None, target), 2), ((target, 'garbage'), 2), (('0.2.0-dev.34', None), 2)]:
+            for channel in ('dev', 'stable', 'beta'):
+                got, why = guard.again(target, live, channel)
+                self.assertEqual(got, code, (live, why))
+                self.assertIn(f'the {channel} channel', why.lower())
+        # a test build: the same version's next number is newer, the release itself too
+        self.assertEqual(guard.again('0.2.0-dev.34+beta.2', ['0.2.0-dev.34+beta.3', ''], 'beta')[0], 1)
+        self.assertEqual(guard.again('0.2.0-dev.34+beta.2', ['0.2.0-dev.34+beta.2', '0.2.0-dev.34+beta.1'], 'beta')[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

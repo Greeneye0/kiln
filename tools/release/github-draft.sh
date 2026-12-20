@@ -104,8 +104,12 @@ if ((dry)); then
   printf 'would run: %q ' "${cmd[@]}"; echo "$stage/*"
   exit 0
 fi
-if gh release view "$tag" --repo "$gh_repo" >/dev/null 2>&1; then
-  echo "$gh_repo already has a release $tag; delete the draft first if you mean to replace it" >&2
+if is_draft=$(gh release view "$tag" --repo "$gh_repo" --json isDraft -q .isDraft 2>/dev/null); then
+  if [[ $is_draft == true ]]; then
+    echo "$gh_repo already has the draft $tag. If its upload stopped before the end, or you mean to replace it, delete it and run this again: gh release delete $tag --repo $gh_repo --yes" >&2
+  else
+    echo "$tag is published on $gh_repo already, so there is nothing to draft: launchers may be downloading its files. If publish.sh stopped, run publish.sh again" >&2
+  fi
   exit 1
 fi
 

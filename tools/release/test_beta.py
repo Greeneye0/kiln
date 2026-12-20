@@ -215,6 +215,10 @@ class Scripts(unittest.TestCase):
         for e in ("tar.zst", "zip"):
             asked = f"would check: https://frostdev.io/kiln/downloads/0.2.0-dev.29-beta.3/runtime/kiln-runtime-0.2.0-dev.29.{e} answers with 1 bytes"
             self.assertIn(asked, out)
+            self.assertLess(out.index(asked), out.index("gh release edit v0.2.0-dev.29-beta.3"))
+            # then at the tag it was just published under
+            asked = f"would check: https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.29-beta.3/kiln-runtime-0.2.0-dev.29.{e} answers with 1 bytes"
+            self.assertLess(out.index("gh release edit v0.2.0-dev.29-beta.3"), out.index(asked))
             self.assertLess(out.index(asked), out.index("updates/beta/.latest.json.new"))
         self.assertIn("gh release edit v0.2.0-dev.29-beta.3 --repo frostdev-ops/kiln --draft=false --prerelease", out)
         self.assertIn("gh release upload updates-beta", out)
