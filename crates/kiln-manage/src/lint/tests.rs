@@ -476,26 +476,30 @@ fn registry_clients_knows_declared_registries() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-// 33.20 (gen-declared-3320): kiln:playerRules' tool fields (0.2.0-dev.32.16) are in KL213's table, serverOnly. Before,
-// declared.g.json lacked them: a registry-only pack that edited one got no advice at all (a field the table lacks ends it).
+// An unknown field suppresses KL213 for the whole pack. Require a positive suggestion for each tool and a mixed pack.
 #[test]
 fn registry_clients_knows_player_rules_tool_fields() {
+    use serde_json::json;
     let root = std::env::temp_dir().join(format!("kiln-lint-player-tools-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let pack = root.join("pack");
-    std::fs::create_dir_all(pack.join("content")).unwrap();
-    std::fs::write(pack.join("kiln.mod.json"), r#"{"id":"pack","name":"P","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"kiln","license":"MIT"}"#).unwrap();
-    let run = |field: &str, op: &str| -> Vec<String> {
-        std::fs::write(pack.join("content/a.json"), format!(r#"{{"format":1,"registry":{{"alter":[{{"registry":"kiln:playerRules","select":{{"id":"server:diggers"}},"field":"{field}","op":{op}}}]}}}}"#)).unwrap();
-        let r = lint_paths(&[root.clone()], &LintOptions { no_catalog: true, ..Default::default() });
-        r.diagnostics.iter().filter(|d| d.code == "KL213" && d.file.contains("pack")).map(|d| d.message.clone()).collect()
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(root.join("kiln.mod.json"), r#"{"id":"pack","name":"P","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","license":"MIT"}"#).unwrap();
+    let edit = |field: &str, op: serde_json::Value| json!({
+        "registry": "kiln:playerRules", "select": {"id": "server:diggers"}, "field": field, "op": op
+    });
+    let check = |edits: serde_json::Value, want: &str| {
+        let doc = json!({"format": 1, "registry": {"alter": edits}});
+        std::fs::write(root.join("content/a.json"), doc.to_string()).unwrap();
+        let r = lint_paths(std::slice::from_ref(&root), &LintOptions { no_catalog: true, ..Default::default() });
+        let advice: Vec<_> = r.diagnostics.iter().filter(|d| d.code == "KL213").collect();
+        assert_eq!(advice.len(), 1, "{doc}: {:?}", r.diagnostics);
+        assert!(advice[0].message.contains(&format!("\"clients\": \"{want}\"")), "{doc}: {advice:?}");
     };
-    for (field, op) in [("digRadius", r#"{"mul":2}"#), ("rakeRadius", "2"), ("overgrowthRadius", "0.5"), ("decayRadius", "4"), ("mineAnyMaterial", "true")] {
-        let got = run(field, op);
-        assert!(got.len() == 1 && got[0].contains("\"clients\": \"none\""), "kiln:playerRules.{field} is serverOnly: {got:?}");
+    for field in ["digRadius", "rakeRadius", "overgrowthRadius", "decayRadius"] {
+        check(json!([edit(field, json!({"mul": 2}))]), "none");
     }
-    // a rule a joined client applies too (flyAnywhere, joinedClient now) still asks for Kiln clients: no advice for "kiln"
-    assert!(run("flyAnywhere", "true").is_empty(), "kiln:playerRules.flyAnywhere asks for Kiln clients");
+    check(json!([edit("mineAnyMaterial", json!(true))]), "none");
+    check(json!([edit("digRadius", json!(2)), edit("flyAnywhere", json!(true))]), "kiln");
     std::fs::remove_dir_all(root).unwrap();
 }
 
