@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.client's aim mailbox (client_aim.h).
+// gate: binder localPlayer (kiln.client's aim mailbox, client_aim.h: the input camera in the local player's ClientPlayerInput)
 #include "client_aim.h"
 
 #include <atomic>
