@@ -86,13 +86,15 @@ bool number_pin(const json& pin, const NumberSnapshot& active) {
 }
 
 // A Kiln entry id: "<mod or game>:<name>", lower case (registrygen KILN_ID without the clash suffix).
-bool entry_id_ok(const std::string& id) {
+// The two read-only pet binders key by PetDefinitionRules.ValidId, which also
+// admits '~' (even before .revive or .s150) and punctuation at the start.
+bool entry_id_ok(const std::string& id, bool pet = false) {
     const size_t colon = id.find(':');
     if (colon == std::string::npos || colon == 0 || colon + 1 >= id.size() || id.size() > 256) return false;
     auto ok = [](unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'; };
-    if (!((id[0] >= 'a' && id[0] <= 'z') || (id[0] >= '0' && id[0] <= '9'))) return false;
+    if (!pet && !((id[0] >= 'a' && id[0] <= 'z') || (id[0] >= '0' && id[0] <= '9'))) return false;
     for (size_t k = 0; k < id.size(); ++k)
-        if (k != colon && !ok(static_cast<unsigned char>(id[k]))) return false;
+        if (k != colon && !(pet && id[k] == '~') && !ok(static_cast<unsigned char>(id[k]))) return false;
     return true;
 }
 
@@ -564,10 +566,11 @@ bool parse_entries(const json& doc, const Declaration& d, std::vector<BaseModel:
     const size_t before = errors->size();
     if (!doc.is_object()) return errors->push_back("entries is an object of \"<kiln id>\": {\"<field>\": <value>}"), false;
     if (doc.size() > kMaxEntries) return errors->push_back("at most " + std::to_string(kMaxEntries) + " entries"), false;
+    const bool pet = d.mod == "kiln" && (d.name == "kiln:itemCosts" || d.name == "kiln:clearance");
     size_t held = 0;  // review-gate-g13 R2: counted while read, refused past kMaxValues (before: entries x defaults, unbounded)
     for (auto it = doc.begin(); it != doc.end(); ++it) {
         const std::string id = it.key();
-        if (!entry_id_ok(id)) {
+        if (!entry_id_ok(id, pet)) {
             errors->push_back("\"" + id + "\" is not a Kiln id (\"<mod>:<name>\", lower case: a-z, 0-9, '.', '_', '-')");
             continue;
         }

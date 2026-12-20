@@ -1066,6 +1066,7 @@ static void kiln_fed_registries(const char* dir) {
     }
     std::string why;
     const json costs = json::parse(R"({"mod-a:wolf.revive": {"item": "game:material_t1_wood_logs", "count": 3},
+        "mod-a:wolf~2.revive": {"item": "game:twig~01234567", "count": 2},
         "mod-a:hound.revive": {"item": "mod-a:twig", "count": 999}})");
     CHECK(!h.provide("kiln:itemCosts", "mod-a", false, costs, &why) && why.find("only its declaring code") != std::string::npos,
           "a mod cannot give Kiln's item costs, not even its own pets'");
@@ -1075,19 +1076,22 @@ static void kiln_fed_registries(const char* dir) {
     CHECK(h.provide("kiln:toolFamilies", "kiln", true, families, &why), ("Kiln.Blocks' tool families: " + why).c_str());
     const json clearance = json::parse(R"({
         "game:enemy_wildbeast_wolf": {"scale": 1, "build": 1287369, "horizontalSpace": 1, "verticalSpace": 2, "byBody": false, "source": "kiln"},
+        "game:fox~ab012345.s100.1": {"scale": 1.001, "build": 4294967295, "horizontalSpace": 0, "verticalSpace": 2, "byBody": false, "source": "mod"},
         "game:enemy_scavenger_hound.s150": {"scale": 1.5, "build": 1287369, "horizontalSpace": 2, "verticalSpace": 3, "byBody": false, "source": "server"},
         "kiln:body_0123456789abcdef": {"scale": 1, "build": 1287369, "horizontalSpace": 0.5, "verticalSpace": 2, "byBody": true, "source": "mod"}})");
     CHECK(h.provide("kiln:clearance", "kiln", true, clearance, &why), ("Kiln.Pets' clearance profiles: " + why).c_str());
-    // what the binders leave out because the host refuses it, and a whole set with it
-    CHECK(!h.provide("kiln:itemCosts", "kiln", true, json::parse(R"({"mod-a:wolf~1.revive": {"item": "game:x", "count": 1}})"), &why),
-          "a definition id with '~' is no declared entry id: PetDeclared leaves that entry out");
+    CHECK(!h.provide("kiln:toolFamilies", "kiln", true, json::parse(R"({"kiln:tool~1": {"tool": 1}})"), &why),
+          "the pet id exception is local to pets");
+    // Pet ids may carry a tilde. Other invalid characters still refuse the whole set.
+    CHECK(!h.provide("kiln:itemCosts", "kiln", true, json::parse(R"({"mod-a:wolf/1.revive": {"item": "game:x", "count": 1}})"), &why),
+          "a slash is no pet id");
     CHECK(!h.provide("kiln:clearance", "kiln", true, json::parse(R"({"game:x": {"source": "file"}})"), &why), "only the schema's three sources");
 
     Schema schema = builtin();
     h.merge_into(&schema);
     BaseModel base;
     h.base_into(&base);
-    CHECK(base.registries["kiln:itemCosts"].size() == 2 && base.registries["kiln:toolFamilies"].size() == 2 && base.registries["kiln:clearance"].size() == 3,
+    CHECK(base.registries["kiln:itemCosts"].size() == 3 && base.registries["kiln:toolFamilies"].size() == 2 && base.registries["kiln:clearance"].size() == 4,
           "the binders' entries are the stage's base");
     // a pack cannot make a revive free or a tool's pool another item, nor add a cost of its own
     std::vector<Refusal> refused;
@@ -1112,6 +1116,13 @@ static void kiln_fed_registries(const char* dir) {
     h.take(compose(schema, base, {}, {m}), {m});
     std::string out;
     CHECK(h.read(2, "kiln:itemCosts", "mod-a:wolf.revive", "count", &out) == KILN_OK && out == "3", ("the definition's count: " + out).c_str());
+    CHECK(h.read(2, "kiln:itemCosts", "mod-a:wolf~2.revive", "item", &out) == KILN_OK && out == R"("game:twig~01234567")", "pet id and item clash suffix survive");
+    CHECK(h.read(2, "kiln:clearance", "game:fox~ab012345.s100.1", "build", &out) == KILN_OK && out == "4294967295", "scaled creature and unsigned build");
+    const auto rows = h.report_json();
+    const auto reported = [&](const char* name, int count) {
+        return std::any_of(rows.begin(), rows.end(), [&](const json& row) { return row["registry"] == name && row["entries"] == count; });
+    };
+    CHECK(reported("kiln:itemCosts", 3) && reported("kiln:toolFamilies", 2) && reported("kiln:clearance", 4), "registry.json declared counts after the stage");
     CHECK(h.read(2, "kiln:itemCosts", "mod-a:hound.revive", "item", &out) == KILN_OK && out.find("mod-a:twig") != std::string::npos, ("a mod's item: " + out).c_str());
     CHECK(h.read(2, "kiln:toolFamilies", "kiln:tool_ffffffff", "tool", &out) == KILN_OK && out == "4294967295", ("all 32 bits of the tool's id: " + out).c_str());
     CHECK(h.read(2, "kiln:toolFamilies", "kiln:tool_ffffffff", "pool", &out) == KILN_OK && out == "2147483648", ("and of the pool's: " + out).c_str());
