@@ -12,6 +12,7 @@
 #include <string>
 
 #include "../registry/declared.h"
+#include "../registry/declared_kiln.g.h"
 #include "../registry/declared_table.h"
 #include "../registry/library_numbers.h"
 #include "../../../core/src/services/boot_gamedata.h"
@@ -510,6 +511,70 @@ static void kiln_schemas(const char* dir) {
     CHECK(text.find("\"rings.allowed\"") != std::string::npos && text.find("g8-lab") != std::string::npos, "registry.json shows g8-lab's layer");
     CHECK(live.revert(5, handle) == KILN_OK, "the mod's unload takes its change back");
     CHECK(live.overlay(stage).fields.count({"kiln:gemSockets", "kiln:sockets", "rings.allowed"}) == 0, "and registry.json no longer shows it");
+}
+
+// 33.20 (gen-declared-3320): kiln.content declares what declared_kiln.g.h holds (declare_kiln_own), not the files kiln_schemas
+// reads. Every compiled-in declaration declares, and the compiled-in kiln:playerRules has the tool fields of 0.2.0-dev.32.16
+// (digRadius, rakeRadius, overgrowthRadius, decayRadius, mineAnyMaterial). Before, the header lacked them: a preset that set
+// one made Kiln.Rules' whole provide refused (one unknown field refuses every entry), and a pack's edit of one had no field.
+static void kiln_compiled_in() {
+    Schema known = builtin();
+    for (const char* extra : {"stations", "creatures"}) {
+        RegistrySpec r;
+        r.name = extra;
+        known.registries[extra] = r;
+    }
+    Host h;
+    size_t declared = 0;
+    for (const auto& [name, text] : kKilnDeclared) {
+        std::vector<std::string> errs;
+        const bool ok = h.declare_text(text, "kiln", std::string("kiln:schema/registry/kiln/") + name + ".json", 0, true, known, &errs);
+        for (const std::string& e : errs) std::printf("  compiled-in %s: %s\n", name, e.c_str());
+        CHECK(ok, (std::string("compiled-in kiln:") + name + " declares").c_str());
+        declared += ok ? 1 : 0;
+    }
+    CHECK(declared == std::size(kKilnDeclared) && h.declared("kiln:playerRules"), "every compiled-in declaration, kiln:playerRules among them");
+
+    // Kiln.Rules' provide (PlayerRulesRegistry.Give): a server preset with the tool fields next to one without
+    const json presets = {{"server:diggers", {{"digRadius", 2.0}, {"rakeRadius", 0.25}, {"overgrowthRadius", 4.0}, {"decayRadius", 1.5},
+                                              {"mineAnyMaterial", true}}},
+                          {"kiln:creative", {{"flyAnywhere", true}, {"digDamage", 1000.0}}}};
+    std::string why;
+    bool given = h.provide("kiln:playerRules", "kiln", true, presets, &why);
+    if (!given) std::printf("  playerRules: %s\n", why.c_str());
+    CHECK(given, "the compiled-in kiln:playerRules takes a preset's tool radii and mineAnyMaterial");
+    // the declaration's bounds are PlayerRules.Problems' (ToolRadiusMinimum..ToolRadiusLimit, 0.25..4); a bool is a bool
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"digRadius", 4.5}}}}, &why), "digRadius above 4 is refused");
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"decayRadius", 0.2}}}}, &why), "decayRadius below 0.25 is refused");
+    CHECK(!h.provide("kiln:playerRules", "kiln", true, json{{"server:x", {{"mineAnyMaterial", 1}}}}, &why), "mineAnyMaterial takes true or false");
+    given = h.provide("kiln:playerRules", "kiln", true, presets, &why);
+    CHECK(given, "the presets again after the refusals");
+
+    // a data pack's edits of the tool fields compose over the presets (before: "kiln:playerRules has no field")
+    Schema schema = known;
+    h.merge_into(&schema);
+    BaseModel base;
+    h.base_into(&base);
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    const bool parsed = parse_batch(std::string(R"({"ir": 1, "mod": "big-tools", "stage": "alter", "source": "content/tools.json", "edits": [
+        {"registry": "kiln:playerRules", "select": {"id": "server:diggers"}, "field": "digRadius", "op": {"mul": 1.5}},
+        {"registry": "kiln:playerRules", "select": {"id": "server:diggers"}, "field": "mineAnyMaterial", "op": false},
+        {"registry": "kiln:playerRules", "select": {"id": "kiln:creative"}, "field": "overgrowthRadius", "op": {"set": 3}}]})"),
+                                    schema, &b, &refused, &err);
+    for (const Refusal& x : refused) std::printf("  refused: %s\n", x.reason.c_str());
+    CHECK(parsed && refused.empty(), ("a pack's edits of kiln:playerRules' tool fields: " + err).c_str());
+    ModInput m;
+    m.id = "big-tools";
+    m.batches.push_back(b);
+    const Result r = compose(schema, base, {}, {m});
+    h.take(r, {m});
+    std::string out;
+    CHECK(h.read(2, "kiln:playerRules", "server:diggers", "digRadius", &out) == KILN_OK && out == "3.0", ("digRadius 2 x 1.5: " + out).c_str());
+    CHECK(h.read(2, "kiln:playerRules", "server:diggers", "mineAnyMaterial", &out) == KILN_OK && out == "false", ("mineAnyMaterial set off: " + out).c_str());
+    CHECK(h.read(2, "kiln:playerRules", "server:diggers", "rakeRadius", &out) == KILN_OK && out == "0.25", ("rakeRadius as the preset gave it: " + out).c_str());
+    CHECK(h.read(2, "kiln:playerRules", "kiln:creative", "overgrowthRadius", &out) == KILN_OK && out == "3.0", ("creative's overgrowthRadius set: " + out).c_str());
 }
 
 
@@ -1060,6 +1125,7 @@ int main(int argc, char** argv) {
     c_table();
     recompose_cost();
     kiln_schemas(argc > 1 ? argv[1] : nullptr);
+    kiln_compiled_in();  // 33.20
     review_hostile_shapes();  // R1
     review_value_bound();  // R2
     review_revert_is_the_owners();  // R3

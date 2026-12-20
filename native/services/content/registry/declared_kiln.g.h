@@ -727,6 +727,45 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule sets. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
+    "digRadius": {
+      "type": "float",
+      "min": 0.25,
+      "max": 4,
+      "ops": "number",
+      "doc": "x the radius of the player's digging; a hit's damage grows with the sphere's volume (1 = the game's; 0.25..4). Multiplied across rule sets. Since 0.2.0-dev.32.16.",
+      "joinedClient": "serverOnly"
+    },
+    "rakeRadius": {
+      "type": "float",
+      "min": 0.25,
+      "max": 4,
+      "ops": "number",
+      "doc": "x the radius of the player's flattening (the rake) (1 = the game's; 0.25..4). Multiplied across rule sets. Since 0.2.0-dev.32.16.",
+      "joinedClient": "serverOnly"
+    },
+    "overgrowthRadius": {
+      "type": "float",
+      "min": 0.25,
+      "max": 4,
+      "ops": "number",
+      "doc": "x the radius in which the player's tools add or remove overgrowth (1 = the game's; 0.25..4). Multiplied across rule sets. Since 0.2.0-dev.32.16.",
+      "joinedClient": "serverOnly"
+    },
+    "decayRadius": {
+      "type": "float",
+      "min": 0.25,
+      "max": 4,
+      "ops": "number",
+      "doc": "x the radius in which the player's tools add or remove decay (1 = the game's; 0.25..4). Multiplied across rule sets. Since 0.2.0-dev.32.16.",
+      "jo)KILN"
+R"KILN(inedClient": "serverOnly"
+    },
+    "mineAnyMaterial": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The player's tools break any material, unbreakable ones included. Since 0.2.0-dev.32.16.",
+      "joinedClient": "serverOnly"
+    },
     "playerCompassDistance": {
       "type": "float",
       "min": 1.401298464324817e-45,

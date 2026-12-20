@@ -476,6 +476,29 @@ fn registry_clients_knows_declared_registries() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+// 33.20 (gen-declared-3320): kiln:playerRules' tool fields (0.2.0-dev.32.16) are in KL213's table, serverOnly. Before,
+// declared.g.json lacked them: a registry-only pack that edited one got no advice at all (a field the table lacks ends it).
+#[test]
+fn registry_clients_knows_player_rules_tool_fields() {
+    let root = std::env::temp_dir().join(format!("kiln-lint-player-tools-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let pack = root.join("pack");
+    std::fs::create_dir_all(pack.join("content")).unwrap();
+    std::fs::write(pack.join("kiln.mod.json"), r#"{"id":"pack","name":"P","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"kiln","license":"MIT"}"#).unwrap();
+    let run = |field: &str, op: &str| -> Vec<String> {
+        std::fs::write(pack.join("content/a.json"), format!(r#"{{"format":1,"registry":{{"alter":[{{"registry":"kiln:playerRules","select":{{"id":"server:diggers"}},"field":"{field}","op":{op}}}]}}}}"#)).unwrap();
+        let r = lint_paths(&[root.clone()], &LintOptions { no_catalog: true, ..Default::default() });
+        r.diagnostics.iter().filter(|d| d.code == "KL213" && d.file.contains("pack")).map(|d| d.message.clone()).collect()
+    };
+    for (field, op) in [("digRadius", r#"{"mul":2}"#), ("rakeRadius", "2"), ("overgrowthRadius", "0.5"), ("decayRadius", "4"), ("mineAnyMaterial", "true")] {
+        let got = run(field, op);
+        assert!(got.len() == 1 && got[0].contains("\"clients\": \"none\""), "kiln:playerRules.{field} is serverOnly: {got:?}");
+    }
+    // a rule a joined client applies too (flyAnywhere, joinedClient now) still asks for Kiln clients: no advice for "kiln"
+    assert!(run("flyAnywhere", "true").is_empty(), "kiln:playerRules.flyAnywhere asks for Kiln clients");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Every registry schema Kiln ships is in KL213's field table (a registry left out gives its packs no guidance at all).
 #[test]
 fn registry_clients_knows_every_shipped_registry() {
