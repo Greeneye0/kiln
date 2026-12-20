@@ -29,8 +29,8 @@ public sealed class ToolMaterialsTestMod : Mod
     private const string PoolKey = "tm-pool", BrushKey = "tm-brush", ToolKey = "tm-tool";
     private const string Rubble = "Build_TerrainMaterial_T1_Rubble", Stone = "Build_TerrainMaterial_T1_Stone";
     private const string MagicChest = "Prop_Decoration_T1_Storage_24_Magic", PlainChest = "Prop_Decoration_T1_Storage_24";
-    private static readonly BuildOptions InBases = new() { Flags = BuildFlags.InBases };
-    private static readonly BuildOptions Altars = new() { Flags = BuildFlags.InBases | BuildFlags.AllowAltars };
+    private static readonly BuildOptions InBases = new() { Flags = BuildFlags.InBases, Journal = false };
+    private static readonly BuildOptions Altars = new() { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false };
     // What setup gives: Magic chest 1, Magic chest 2, the ordinary chest (rubble, stone).
     private static readonly (int Rubble, int Stone)[] Fill = [(20, 5), (3, 0), (999, 999)];
 
@@ -44,7 +44,7 @@ public sealed class ToolMaterialsTestMod : Mod
 
     public override void OnLoad()
     {
-        Commands.Register("tm", OnCommand, usage: "setup | chest 0|1|2 N | snap [entity] | tool brush|item | state | cleanup",
+        Commands.Register("tm", OnCommand, usage: "setup | chest 0|1|2 N | hold | material | away INDEX | snap [entity] | tool brush|item | state | cleanup",
             description: "tool-materials-test (lab bots only)");
         Blocks.Define(PoolKey, new ToolMaterialPoolBlock
         {
@@ -109,12 +109,15 @@ public sealed class ToolMaterialsTestMod : Mod
                 "setup" when ctx.Source.IsPlayer => Start("setup", () => Setup(ctx.Source.Player)),
                 "chest" when ctx.Count >= 3 => Start("chest", () => Chest(int.Parse(ctx.Args[1], CultureInfo.InvariantCulture),
                     int.Parse(ctx.Args[2], CultureInfo.InvariantCulture))),
+                "hold" => Start("hold", () => Hold(ctx.Source.Player)),
+                "material" => Input(ctx.Source.Player, "buildingStockCycleAction", "terrainMaterialItemId.value", Item(Rubble).Value),
+                "away" when ctx.Count == 2 => SelectBar(ctx.Source.Player, byte.Parse(ctx.Args[1], CultureInfo.InvariantCulture)),
                 "snap" => Snap(ctx.Count >= 2 ? new EntityId(uint.Parse(ctx.Args[1], CultureInfo.InvariantCulture))
                     : ctx.Source.IsPlayer ? ctx.Source.Player : EntityId.None),
                 "tool" when ctx.Count >= 2 && ctx.Source.IsPlayer => NotATool(ctx.Source.Player, ctx.Args[1]),
                 "state" => Json(_state),
                 "cleanup" => Cleanup(),
-                _ => Json(new { error = "tm setup | chest 0|1|2 N | snap [entity] | tool brush|item | state | cleanup" }),
+                _ => Json(new { error = "tm setup | chest 0|1|2 N | hold | material | away INDEX | snap [entity] | tool brush|item | state | cleanup" }),
             };
         }
         catch (Exception e)
@@ -147,18 +150,24 @@ public sealed class ToolMaterialsTestMod : Mod
 
     private async Task<object> Setup(EntityId bot)
     {
+        var rubble = Item(Rubble);
+        var stone = Item(Stone);
+        if (rubble == default || stone == default || _tool is null || _brush is null ||
+            Content.Items.Get(_tool.GameName)?.Id != _tool.Id || Content.Items.Get(_brush.GameName)?.Id != _brush.Id)
+            throw new InvalidOperationException("rubble, stone, tool or brush missing from the item catalog");
         var at = World.Position(bot) ?? throw new InvalidOperationException("the bot has no position");
         var home = Bases.At(at);
         if (home is null)
         {
             // A lab save may have no base where the bot stands: a transient Flame Altar makes one (gone at the restart).
             _altar = await Spawn.Entity("Home_Base_FlameAltar", at with { X = at.X + 4 }, 0, new SpawnOptions { Flags = SpawnFlags.Transient });
-            for (var i = 0; i < 30 * 60 && (home = Bases.At(at)) is null; i++) await Context.Scheduler.NextTick();
-            if (home is null) throw new InvalidOperationException($"no base at {at} after spawning a Flame Altar {_altar}");
         }
-        var rubble = Item(Rubble);
-        var stone = Item(Stone);
-        if (rubble == default || stone == default) throw new InvalidOperationException("rubble or stone is not in the item catalog");
+        for (var i = 0; i < 30 * 60 && (home is null || home.Id.IsNone); i++)
+        {
+            await Context.Scheduler.NextTick();
+            home = Bases.At(at);
+        }
+        if (home is null || home.Id.IsNone) throw new InvalidOperationException($"no identified base at {at} (altar {_altar})");
         // What the base's storage held before (the save's own Magic chests count too: they are the base's).
         var before = Bases.Storage(home.Id).Distinct().Sum(c => (long)Count(c, rubble));
         _magic1 = Place(MagicChest, at with { X = at.X + 2, Z = at.Z + 2 });
@@ -207,6 +216,54 @@ public sealed class ToolMaterialsTestMod : Mod
         return new { chest = chest.Value, delta = n, status = r.Status.ToString(), done = r.Done, now = Count(chest, rubble) };
     }
 
+    // Drive the same versioned inputs as the action-holds lab. Observe the game's results separately in Snap.
+    private static ReflectedValue Selection(EntityId bot) => Reflected.Component(bot, "SlotSelection")
+        ?? throw new InvalidOperationException("missing SlotSelection");
+
+    private static string Input(EntityId bot, string action, string field, uint value)
+    {
+        var input = Reflected.Component(bot, "PlayerInput") ?? throw new InvalidOperationException("missing PlayerInput");
+        var path = $"fromClient.{action}.";
+        var version = path + "versionData.version";
+        var next = unchecked(input.Get<uint>(version) + 1);
+        input[path + field] = value;
+        input[version] = next;
+        return Json(new { action, value, version = next });
+    }
+
+    private static string SelectBar(EntityId bot, int index)
+    {
+        if (index is < 0 or >= 16) throw new ArgumentOutOfRangeException(nameof(index));
+        return Input(bot, "actionbarSelectionAction", "selectedIndex.index", (uint)index);
+    }
+
+    private async Task<object> Hold(EntityId bot)
+    {
+        var login = Players.Find(bot) ?? throw new InvalidOperationException("missing bot");
+        var previous = PlayerStates.EquipmentOf(bot)?.HotbarIndex ?? -1;
+        var away = previous is >= 0 and < 16 ? previous : 0;
+        var slots = Items.Read(bot)?.Slots ?? throw new InvalidOperationException("missing bot inventory");
+        var brush = new ItemId(_brush?.Id ?? 0);
+        if (brush.IsNone) throw new InvalidOperationException("no family brush");
+        for (var bar = 0; bar < 2; bar++)
+        {
+            var page = new EntityId(Selection(bot).Get<uint>($"actionbarEntityIds[{bar}].id"));
+            var free = slots.FirstOrDefault(s => s.Slot.Inventory == page && s.IsEmpty && 8 * bar + s.Slot.Index != away);
+            if (free is null || page.IsNone) continue;
+            var index = 8 * bar + free.Slot.Index;
+            var result = await Items.Give(bot, brush, 1, slot: free.Slot);
+            if (Players.Find(bot) is not { } live || !LiveBot(live) || live.Handle != login.Handle ||
+                live.AccountId != login.AccountId || live.JoinedStep != login.JoinedStep)
+                throw new InvalidOperationException("bot login changed during give");
+            if (result.Status != ItemsStatus.Done || result.Done != 1 ||
+                Items.Read(bot)?.Slots.Any(s => s.Slot == free.Slot && s.Item == brush && s.Count == 1) != true)
+                throw new InvalidOperationException($"brush did not reach the requested slot ({result.Status})");
+            SelectBar(bot, index);
+            return new { index, away, brush = brush.Value };
+        }
+        throw new InvalidOperationException("no free alternate hotbar slot for the brush");
+    }
+
     private string Snap(EntityId actor)
     {
         if (actor.IsNone) return Json(new { error = "no actor" });
@@ -224,6 +281,8 @@ public sealed class ToolMaterialsTestMod : Mod
             raw.State != 3 || raw.Entity != actor.Value || raw.Handle != player.Handle || raw.AccountId != player.AccountId ||
             raw.InfoEntity != actor.Value || raw.InfoHandle != player.Handle)
             throw new InvalidOperationException("no matching live player and access record");
+        var equipment = PlayerStates.EquipmentOf(actor) ?? throw new InvalidOperationException("no equipment observation");
+        var terrain = Selection(actor).Get<uint>("materialSelection.terrainMaterialItemId.value");
         var access = new
         {
             group_bit = player.Can(PlayerPermissions.AccessInventories),
@@ -243,6 +302,7 @@ public sealed class ToolMaterialsTestMod : Mod
             cap = new { state = cap.State.ToString(), reason = cap.Reason.ToString(), text = cap.ReasonText },
             truth = new
             {
+                held = equipment.Held.Id, hotbar = equipment.HotbarIndex, terrain,
                 backpack_rubble = Count(actor, rubble), backpack_stone = Count(actor, stone), access,
                 position = Pos(pos), base_id = home?.Id.ToString(), storage_count = storage.Length,
                 storage_rubble = storage.Sum(c => (long)Count(c, rubble)), storage_stone = storage.Sum(c => (long)Count(c, stone)),
@@ -260,12 +320,13 @@ public sealed class ToolMaterialsTestMod : Mod
 
     private string Cleanup()
     {
+        var targets = _placed.Append(_altar).Where(e => !e.IsNone).ToArray();
         var removed = 0;
-        foreach (var e in _placed.Append(_altar).Where(e => !e.IsNone))
+        foreach (var e in targets)
             try { if (World.Exists(e) && Build.RemoveProp(e, Altars)) removed++; } catch (Exception x) { L($"remove {e}: {x.Message}"); }
         _placed.Clear();
         _altar = _magic1 = _magic2 = _plain = EntityId.None;
         _state["setup"] = "cleaned up";
-        return Json(new { removed });
+        return Json(new { expected = targets.Length, removed });
     }
 }

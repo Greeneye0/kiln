@@ -20,8 +20,9 @@ Checks, each printed as one JSON line {"check": ..., ...}; the first failure exi
   outside      A outside every base: Magic chests a known 0, backpack unchanged; back inside: the base's sum again
   not a tool   the family's brush or the pool item as the tool: false
   left         B leaves: its snapshot is refused at once; B logs in again (same name): available, a new revision, the old
-               entity refused
-Recorded, not judged (a bot has no client): the selection fields (a bot sends no terrain-material choice).
+               entity refused if different, access granted, both bots see the same stock change with separate bags
+  selection    A selects the brush and rubble via PlayerInput, then switches away. Check equipment and SlotSelection.
+
 Cleanup: `tm cleanup` removes the placed props (and a spawned altar), the bots leave; the lab itself is disposable.
 """
 import argparse
@@ -34,6 +35,9 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves the script's directory off sys.path
 from labbot import Lab, LabBotError  # noqa: E402
 from verify_ride_inputs import fixture_bot, report, wait_for  # noqa: E402
+
+if not __debug__:
+    raise SystemExit("This trial requires Python assertions. Remove -O or -OO.")
 
 RUBBLE = "Build_TerrainMaterial_T1_Rubble"
 STONE = "Build_TerrainMaterial_T1_Stone"
@@ -77,13 +81,35 @@ def row(snap):
 def verify_counts(sample, actor, setup, backpack, chests, *, inside=True, access=True):
     r, truth = row(sample), sample["truth"]
     assert sample["actor"] == actor.entity and sample["tool"] == setup["tool"], sample
-    assert sample["session"] and sample["revision"] and sample["cap"]["state"] == "Available", sample
+    assert sample["ok"] and sample["session"] == setup["session"] and sample["revision"] and sample["cap"]["state"] == "Available", sample
+    assert truth["access"]["group_bit"] is access and truth["access"]["joined"], truth
+    selected = (truth["held"] in (setup["tool"], setup["brush"]) and truth["terrain"] == setup["rubble"]
+                and (backpack or (access and chests)))
+    expected = (setup["rubble"], 8) if selected else (None, None)
+    assert (sample["selected_item"], sample["selected_material"]) == expected, sample
     assert (r["item"], r["cell"], r["rate"]) == (setup["rubble"], 8, 16), sample
     assert truth["access"]["in_game"] and truth["access"]["live_bit"] is access, truth
     assert truth["base_id"] == (setup["base_id"] if inside else None), truth
     assert r["backpack"] == truth["backpack_rubble"] == actor.count(RUBBLE) == backpack, sample
     assert truth["storage_rubble"] == chests, truth
     assert r["chests"] == (chests if access else 0), sample
+
+
+def give(bot, item, count):
+    result = bot.give(item, count)
+    assert result["status"] == "Done" and result["done"] == count, result
+
+
+def spawned(bot):
+    # wait_ready ends at InGame, before the initial wakeup permits gameplay.
+    wait_for(bot.motion, lambda m: m.get("ready") is True and m.get("spawning") is False,
+             "bot did not finish spawning", seconds=90)
+
+
+def leave(bot):
+    result = bot.leave()
+    assert result["phase"] == "Left" and "dropped" not in result["reason"], (
+        f"logout ended in {result['phase']}: {result['reason']}")
 
 
 def change_chest(a, which, delta, expected):
@@ -109,6 +135,15 @@ def main():
     args.add_argument("--out", default=os.environ.get("KILN_LAB_OUT"),
                       help="also write every check to DIR/tool-materials.jsonl (default: $KILN_LAB_OUT)")
     opts = args.parse_args()
+    if os.environ.get("KILN_LAB_DIR"):
+        root = Path(os.environ["KILN_LAB_DIR"])
+        cfg = json.loads((root / "enshrouded_server.json").read_text())
+        kiln = root / "kiln"
+        settings = json.loads((kiln / "kiln.json").read_text())
+        assert cfg["name"] == "Kiln lab " + root.name and cfg["saveDirectory"] == "./savegame", "wrong lab or save directory"
+        assert cfg["queryPort"] != opts.port and json.loads((kiln / "config/network.json").read_text())["labPort"] == opts.port, "wrong lab port"
+        assert settings.get("server", {}).get("policy", settings.get("policy")) == "any", "wrong lab policy"
+        assert {m.name for m in (kiln / "mods").iterdir() if m.is_dir()} == {"labbot-test", "tool-materials-test"}, "unexpected lab mods"
     if opts.out:
         os.makedirs(opts.out, exist_ok=True)
         with open(os.path.join(opts.out, "tool-materials.jsonl"), "w") as out:
@@ -127,14 +162,25 @@ def run(port, out):
 
     tag = str(int(time.time()) % 100000)
     with Lab(port, name="tool-materials-driver") as lab:
-        check("lab", status=lab.status())
+        status = lab.status()
+        check("lab", status=status)
+        assert status["available"] and not status["bots"] and not lab.players(), "expected an empty, available lab"
         a = b = None
         setup_ran = False
+        s = None
         try:
             a = fixture_bot(lab, f"TM Alder {tag}", group="admin")
             b = fixture_bot(lab, f"TM Birch {tag}", group="least")
             eb = b.entity
             assert eb and a.entity and eb != a.entity, "two different live players required"
+            a.ready()
+            b.ready()
+            spawned(a)
+            spawned(b)
+            assert {p["entity"] for p in lab.players()} == {a.entity, eb}, "unexpected player in lab"
+            ia, ib = a.info(), b.info()
+            assert ia["account"] != ib["account"] and ia["character"] != ib["character"], "bots share an identity"
+            assert ia["permissions"] & 2 and not ib["permissions"] & 2, "need admin with canAccessInventories and least without it"
             first = wait_for(lambda: snap(a), lambda s: s["cap"]["state"] == "Available" and s["ok"],
                              "tools.material_snapshot is not available with a family defined", seconds=60)
             check("capability", cap=first["cap"], snapshot=first)
@@ -142,6 +188,10 @@ def run(port, out):
             setup_ran = True
             tm(a, "setup")
             s = step_result(a, "setup")
+            assert first["session"] and first["tool"] == s["tool"] and first["revision"], first
+            s["session"] = first["session"]
+            assert len({s["rubble"], s["stone"], s["tool"], s["brush"], 0}) == 5, s
+            assert len({s["magic1"], s["magic2"], s["plain"], 0}) == 4, s
             check("setup", setup=s)
             assert s["outside"] is not None, f"no spot outside every base near {s['inside']}"
             before = s["base_rubble_before"]
@@ -151,9 +201,10 @@ def run(port, out):
             # What each bot carries already (a new character's kit): the checks add to it.
             a0, a0s, b0 = a.count(RUBBLE), a.count(STONE), b.count(RUBBLE)
             check("baseline", a_rubble=a0, a_stone=a0s, b_rubble=b0, base_rubble=before)
-            a.give(RUBBLE, 15)
-            a.give(STONE, 4)
-            b.give(RUBBLE, 3)
+            give(a, RUBBLE, 15)
+            give(a, STONE, 4)
+            give(b, RUBBLE, 3)
+            assert b0 + 3 != a0 + 15, "choose a fixture with distinguishable inventories"
 
             # A: both sources, apart; the ordinary chest and the stone never count.
             sa = until(a, None, lambda x: x["ok"] and row(x)["backpack"] == a0 + 15 and row(x)["chests"] == before + 23,
@@ -198,7 +249,7 @@ def run(port, out):
             assert sa["truth"]["plain_rubble"] == 1099, sa["truth"]
             verify_counts(sa, a, s, a0 + 15, before + 25)
             check("ordinary chest +100 counts nowhere", snapshot=sa)
-            a.give(RUBBLE, 2)
+            give(a, RUBBLE, 2)
             sa = until(a, None, lambda x: x["ok"] and row(x)["backpack"] == a0 + 17, "backpack +2 not seen")
             assert row(sa)["chests"] == before + 25 and sa["revision"] > rev, sa
             verify_counts(sa, a, s, a0 + 17, before + 25)
@@ -218,42 +269,90 @@ def run(port, out):
 
             for which in ("brush", "item"):
                 n = tm(a, f"tool {which}")
+                assert n["tool"] == s["brush" if which == "brush" else "rubble"], n
                 assert n["ok"] is False and n["rows"] is None, n
                 check(f"the {which} is not a tool", result=n)
 
             # Leaving and a new login.
-            old = sb
-            b.leave()
+            old = snap(a, eb)
+            verify_counts(old, b, s, b0 + 3, before + 25, access=False)
+            assert old["truth"]["access"]["joined"] == sb["truth"]["access"]["joined"], old
+            check("B still denied after changes", snapshot=old)
+            leave(b)
+            b = None
             gone = snap(a, eb)
             assert gone.get("left") and gone["ok"] is False and gone["rows"] is None, gone
             check("B left: refused at once", snapshot=gone)
-            b = fixture_bot(lab, f"TM Birch {tag}", group="least")  # the same name: the same account, a new login
+            b = fixture_bot(lab, f"TM Birch {tag}", group="admin")
+            b.ready()
+            spawned(b)
+            ib2 = b.info()
+            assert (ib2["account"], ib2["character"]) == (ib["account"], ib["character"]), "B identity changed"
+            assert ib2["permissions"] & 2, "B did not regain inventory access"
             eb2 = b.entity
+            assert eb2 and eb2 != a.entity and {p["entity"] for p in lab.players()} == {a.entity, eb2}
             b.move_to(inside[0] + 1, inside[1], inside[2] + 1)
-            sb = until(a, eb2, lambda x: x["ok"], "B's new login has no snapshot")
-            assert row(sb)["chests"] == 0 and sb["revision"] > old["revision"], (old, sb)
-            assert sb["truth"]["access"]["joined"] > old["truth"]["access"]["joined"], (old, sb)
-            verify_counts(sb, b, s, b.count(RUBBLE), before + 25, access=False)
+            b1 = b.count(RUBBLE)
+            extra = 6 if b1 + 6 != a0 + 17 else 7
+            give(b, RUBBLE, extra)
+            sb = until(a, eb2, lambda x: x["ok"] and row(x)["backpack"] == b1 + extra and row(x)["chests"] == before + 25,
+                       "B's new login has no fresh inventory and shared stock")
+            assert sb["revision"] > old["revision"] and sb["truth"]["access"]["joined"] > old["truth"]["access"]["joined"], (old, sb)
+            verify_counts(sb, b, s, b1 + extra, before + 25)
             if eb2 != eb:
                 gone = snap(a, eb)
                 assert gone.get("left") and gone["ok"] is False and gone["rows"] is None, gone
-            check("B rejoined: a new observation", snapshot=sb, entity=eb2, old_entity=eb)
+            check("B rejoined with access", snapshot=sb, entity=eb2, old_entity=eb, kit=b1, given=extra)
 
-            check("selection (recorded: a bot sends no terrain-material choice)",
-                  a=dict(item=sa["selected_item"], material=sa["selected_material"]))
+            # The same mutation must reach two permitted players, with different backpack counts.
+            change_chest(a, 2, 4, 4)
+            for actor, last, bag in ((a, sa, a0 + 17), (b, sb, b1 + extra)):
+                both = until(a, actor.entity, lambda x: x["ok"] and row(x)["chests"] == before + 29,
+                             "shared chest +4 missing")
+                verify_counts(both, actor, s, bag, before + 29)
+                assert both["revision"] > last["revision"] and both["truth"]["magic2_rubble"] == 4, both
+                check("shared chest +4", snapshot=both)
+
+            tm(a, "hold")
+            held = step_result(a, "hold")
+            assert held["brush"] == s["brush"] and held["index"] != held["away"], held
+            wait_for(lambda: snap(a), lambda x: x["truth"]["held"] == s["brush"] and x["truth"]["hotbar"] == held["index"],
+                     "the server did not equip the brush")
+            assert tm(a, "material")["value"] == s["rubble"]
+            chosen = until(a, None, lambda x: x["ok"] and x["truth"]["terrain"] == s["rubble"] and x["selected_item"] == s["rubble"],
+                           "the server did not observe the rubble choice")
+            verify_counts(chosen, a, s, a0 + 17, before + 29)
+            assert chosen["truth"]["held"] == s["brush"] and chosen["truth"]["hotbar"] == held["index"], chosen
+            check("brush and rubble selected", snapshot=chosen)
+            other = snap(a, eb2)
+            verify_counts(other, b, s, b1 + extra, before + 29)
+            assert other["selected_item"] is None, other
+            check("B has no selection", snapshot=other)
+            assert tm(a, f"away {held['away']}")["value"] == held["away"]
+            away = until(a, None, lambda x: x["ok"] and x["truth"]["hotbar"] == held["away"] and x["selected_item"] is None,
+                         "selection survived switching away")
+            verify_counts(away, a, s, a0 + 17, before + 29)
+            assert away["truth"]["held"] not in (s["brush"], s["tool"]) and away["revision"] > chosen["revision"], away
+            check("switched away", snapshot=away)
         finally:
             try:
                 if setup_ran:
                     cleaned = tm(a, "cleanup")
                     check("cleanup", result=cleaned)
+                    assert cleaned["removed"] == cleaned["expected"], cleaned
+                    if s is not None:
+                        assert cleaned["removed"] == 3 + bool(s["altar"]), cleaned
             finally:
+                failures = []
                 for bot in (b, a):
                     if bot is None:
                         continue
                     try:
-                        bot.leave()
-                    except LabBotError:
-                        pass
+                        leave(bot)
+                    except Exception as exc:
+                        failures.append(str(exc))
+                assert not failures, failures
+                assert not lab.status()["bots"] and not lab.players(), "lab still occupied after logout"
     check("done", passed=True)
 
 
