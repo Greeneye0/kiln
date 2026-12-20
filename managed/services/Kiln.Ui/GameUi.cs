@@ -699,9 +699,12 @@ public static class Menus
     /// your mod's unload takes it back too. The player has a setting of their own for the same entry (Settings &gt; Kiln in the
     /// game, or the Kiln launcher: "Show Kiln in the game's menus and notices"), and it wins: the entry shows only while the player's setting
     /// is on and no mod hid it, so a mod setting this to <c>true</c> never shows an entry the player hid. The Kiln menu's key
-    /// still opens the menu while the entry is hidden. Mods' own entries (<see cref="Add"/>) are not affected by either.</remarks>
+    /// still opens the menu while the entry is hidden. Mods' own entries (<see cref="Add"/>) are not affected by either.
+    /// <para>Reading it answers whether the entry shows now: false while any mod hides it or the player turned it off
+    /// (since 0.2.0-dev.33.23; it could only be set before).</para></remarks>
     public static bool KilnEntryVisible
     {
+        get => KilnEntryShown;
         set
         {
             var mod = UiModCalls.Caller;
@@ -726,6 +729,15 @@ public static class Menus
             if (hidden) KilnEntryHiders.Add(who);
             else KilnEntryHiders.Remove(who);
             SetKilnEntryFlag(KilnEntryHiddenFlag, KilnEntryHiders.Count > 0);
+        }
+    }
+
+    /// <summary>Kiln's entry shows: no mod hides it and the player's setting is on. Any thread.</summary>
+    internal static bool KilnEntryShown
+    {
+        get
+        {
+            lock (KilnEntryLock) return (KilnEntryNativeFlags(_kilnEntryFlags) & KilnEntryHiddenFlag) == 0;
         }
     }
 

@@ -237,3 +237,10 @@ Neither feature has been seen in a running game. Read from the game's code and G
 - the compass marks' place and scale at other UI scales and aspect ratios, and with the game's compass hidden by a setting.
 
 Since 0.2.0-dev.32.13.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Ui.GameHints.Set(id, hint)` / `Remove` / `Clear` → `Ui.GameHints.Get(id)` (new): the calling mod's own entry, or null.
+- `Ui.GameCompass.Set(id, mark)` / `Remove` / `Clear` → `Ui.GameCompass.Get(id)` (new): the calling mod's own mark, or null.

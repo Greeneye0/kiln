@@ -804,3 +804,14 @@ owner isolation, replacement/drop, full-buffer retry, stale/revoked owners, worl
 No Windows/game execution was run in this lane. Managed movement/profile counterparts are follow-up: the older
 hand-written managed native table ends at `target_prefer`, so exposing these coherently also needs its intervening
 slots, owner retirement and command/result models; no existing public C# member changes here.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `CreatureRef.Command.Attack(target)` → `CreatureRef.Target` (the threat system picks the target).
+- `CreatureRef.Command.MoveTo(position)` → `CreatureRef.Home` (MoveTo sets the home).
+- `CreatureRef.Command.Guard(target)` and `StopGuarding(target)` → `Creatures.GuardOrders` (Kiln's guard orders in force) and `CreatureRef.Inspect()?.Guard` (the game's guard target).
+- `CreatureRef.Command.Heal(seconds)` → `Combat.GetHealth(entity)`.
+- `Gameplay.ReplaceNaturalSpawns(from, to)` → `NaturalSpawnEvent.Replaced` on each spawn it replaced.
+- `Arsenals.Timing` can be read as well as set (new).

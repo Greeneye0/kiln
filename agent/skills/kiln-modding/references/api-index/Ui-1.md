@@ -393,6 +393,7 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 ## Hud — HUD lines, self-drawn panels, layout editing and short pop-up messages.
 - `static Available { get; } -> bool` `0.2.57` — Whether this client can arrange panels.
 - `static BeginArrangement() -> HudArrangement?` `0.2.57` — Start an exclusive layout preview as the calling mod.
+- `static Find(string id) -> HudLine?` `upcoming` — The line `Hud.Show` made with `id`, or null when there is none (never shown, or removed).
 - `static IsArranging { get; } -> bool` `0.2.57` — Whether an editor currently has the exclusive arrangement lease.
 - `static Panel(string id, HudPanelOptions options) -> HudPanel` `0.2.57` — Register a self-drawn HUD panel from live mod code.
 - `static Panels { get; } -> IReadOnlyList<HudPanelSnapshot>` `0.2.57` — Detached snapshots of registered panels and measured shared HUD-line boxes, including hidden ones.

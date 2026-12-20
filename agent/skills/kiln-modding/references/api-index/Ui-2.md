@@ -540,3 +540,10 @@ enum: None, Closed, GameMenu, Death, World, Unloaded
 - `IsDown(uint code) -> bool` — A key or button the session took (`ToolInputOptions.Keys`, `ToolInputOptions.Chords`, `ToolInputOptions.Pointer`) is...
 - `Ok { get; } -> bool` — The session began.
 - `Reason { get; } -> string?` — Why it did not begin; null when `ToolInputSession.Ok`.
+
+## ToolInputWheel `0.2.44` — One notch of the mouse wheel a session took (`ToolInputOptions.Wheel`).
+- `ToolInputWheel()`
+- `ToolInputWheel(int Delta, bool Horizontal, KeyMods Mods)`
+- `Delta { get; init; } -> int` — +1 for a notch up (or right, `Horizontal`), -1 for down (or left).
+- `Horizontal { get; init; } -> bool` — A tilt of the wheel (left or right) rather than a turn.
+- `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the notch.

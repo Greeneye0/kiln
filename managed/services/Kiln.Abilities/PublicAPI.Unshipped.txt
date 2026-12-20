@@ -3,3 +3,5 @@ Kiln.AbilityDefinition.DescriptionIn(string? language) -> string?
 Kiln.AbilityDefinition.NameIn(string? language) -> string!
 Kiln.AbilityDefinition.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
 Kiln.AbilityDefinition.Texts.init -> void
+Kiln.DamageCall.Canceled.get -> bool
+static Kiln.Gems.ClientDamageAttributionEnabled.get -> bool

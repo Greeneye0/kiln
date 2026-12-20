@@ -743,9 +743,12 @@ public static unsafe class Arsenals
         }
     }
 
-    /// <summary>Times the job-thread side (<see cref="ArsenalRulesStatus.JobTicks"/>); a few nanoseconds per Kiln kind while on.</summary>
+    /// <summary>Times the job-thread side (<see cref="ArsenalRulesStatus.JobTicks"/>); a few nanoseconds per Kiln kind while on.
+    /// Reads back what was last set (off until a mod turns it on; one switch for every mod). The read since
+    /// 0.2.0-dev.33.23.</summary>
     public static bool Timing
     {
+        get => RulePump.Timing;
         set => RulePump.SetTiming(value);
     }
 
@@ -1229,9 +1232,11 @@ internal static unsafe class RulePump
     private static bool _timing;
     private static uint _flags;
 
+    internal static bool Timing => Volatile.Read(ref _timing);
+
     internal static void SetTiming(bool on)
     {
-        _timing = on;
+        Volatile.Write(ref _timing, on);
         Flags();
     }
 

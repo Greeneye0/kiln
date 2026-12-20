@@ -132,6 +132,13 @@ public static partial class Ui
         [ClientOnly, AnyThread]
         public static void Unmark(EntityId item) => UiInventoryBridge.Unmark(item);
 
+        /// <summary>Your mod's mark on the item (<see cref="Mark"/>), or null when your mod has none on it (never marked,
+        /// <see cref="Unmark"/>, <see cref="ClearMarks"/>). Another mod's marks and the marks of <see cref="MarkWhen"/> rules
+        /// are not seen. Any thread. Since 0.2.0-dev.33.23.</summary>
+        /// <param name="item">The item's entity, as given to <see cref="Mark"/>.</param>
+        [ClientOnly, AnyThread]
+        public static SlotMark? MarkOf(EntityId item) => UiInventoryBridge.MarkOf(item);
+
         /// <summary>Removes every mark of your mod.</summary>
         [ClientOnly, AnyThread]
         public static void ClearMarks() => UiInventoryBridge.ClearMarks();
@@ -522,6 +529,9 @@ internal static unsafe class UiInventoryBridge
         if (UiInventoryNative.T == null)
             throw new KilnUnavailableException(Ui.Inventory.MarkCapability, "kiln.ui.inventory is not there (an older kiln-core)");
     }
+
+    internal static SlotMark? MarkOf(EntityId item) =>
+        Marks.TryGetValue((UiModCalls.Caller, item.Value), out var mark) ? mark : null;
 
     internal static void Unmark(EntityId item)
     {

@@ -342,6 +342,7 @@ enum: Key, Command, Server
 - `Attacker { get; } -> EntityId` — The attacker (argument 1).
 - `AttackMod { get; set; } -> float` — The attack multiplier (variable AttackMod, 1.0 by default).
 - `Cancel() -> void` — The hit does not happen: the program gets 0 and the game's applyDamage does not run.
+- `Canceled { get; } -> bool` `upcoming` — True once a handler canceled the hit (`DamageCall.Cancel`, this handler's or an earlier one's): the game's...
 - `Damage { get; set; } -> DamageSetup` — The damage setup argument (per-type factors), when connected.
 - `HasAttackMod { get; } -> bool` — True when this call site passes an AttackMod.
 - `ImpactId { get; } -> uint` — The id of the instance whose program made the call.

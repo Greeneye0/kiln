@@ -1101,6 +1101,22 @@ public static partial class Hud
         if (UiEngine.FindHud(id) is { } l) UiEngine.RemoveHud(l);
     }
 
+    /// <summary>The line <see cref="Show(string,string,HudAnchor,Color?)"/> made with <paramref name="id"/>, or null when there
+    /// is none (never shown, or removed). Lines are kept by id alone, as <see cref="Show(string,string,HudAnchor,Color?)"/>
+    /// and <see cref="Remove(string)"/> take them: read its <see cref="HudLine.Text"/>, <see cref="HudLine.Anchor"/> and
+    /// <see cref="HudLine.Color"/>, or change them. Any thread. Since 0.2.0-dev.33.23.</summary>
+    /// <param name="id">The line's id.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+    /// <example><code>
+    /// if (Hud.Find("compass") is { } line) line.Text = $"{heading:0} deg";
+    /// </code></example>
+    [AnyThread]
+    public static HudLine? Find(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return UiEngine.FindHud(id);
+    }
+
     /// <summary>A message in the corner of the screen for <paramref name="seconds"/> (any thread).</summary>
     [AnyThread]
     public static void Toast(string text, ToastKind kind = ToastKind.Info, double seconds = 4)

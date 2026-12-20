@@ -415,3 +415,10 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 | `visuals.body_step` | (capability row) | Client and server | Body shapes (KILNX037): movement collider width/height (`Colliders`) and step-up height (`Step`) via per-entity `MovementColliderConfig` copy on `rules.resolveActorCollider` (server and client prediction) |
 | `visuals.body_camera` | (capability row) | Client | Body shapes (KILNX037): local player's 3C camera pivot height, local offset and boom distance follow `Camera` (`visuals.cameraEvaluateProfile` AFTER hook). Off on a server (wrong side) |
 | `visuals.held_glow` | `Visuals.HeldGlowCapability` | Client and server | Since 0.2.0-dev.33.10: held-weapon mesh glows (`Visuals.HeldGlowAvailable`). Active on dedicated servers (replication over `kiln:visuals_glow` v1) and on Kiln clients when `ui.mesh_glow` is active |
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Visuals.SetLocalPreview` / `ClearLocalPreview` / `ClearAllLocalPreview` → `Visuals.Effective(entity, slot)` (the preview is part of the effective look).
+- `Visuals.SetLocalHeldGlowPreview` / `ClearLocalHeldGlowPreview` → `Visuals.EffectiveHeldGlow(entity)`.

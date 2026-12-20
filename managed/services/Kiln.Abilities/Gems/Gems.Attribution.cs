@@ -50,9 +50,16 @@ public static partial class Gems
 
     /// <summary>Opts a joined Kiln client into <c>kiln:gemdmg</c> attribution packets so <see cref="AttributeClientImpact"/>
     /// stays populated without requiring a <see cref="GemDamageEvent"/> subscription. Harmless no-op on servers.</summary>
+    /// <seealso cref="ClientDamageAttributionEnabled"/>
     [AnyThread]
     public static void EnableClientDamageAttribution() =>
         GemDamageTracker.EnableLocalClientAttribution();
+
+    /// <summary>True once <see cref="EnableClientDamageAttribution"/> ran in this process (any mod's call; it stays on). Only
+    /// the switch: a <see cref="GemDamageEvent"/> subscription also asks for the packets while it lasts, without turning it
+    /// on. On a server it says only that it was asked for. Any thread. Since 0.2.0-dev.33.23.</summary>
+    [AnyThread]
+    public static bool ClientDamageAttributionEnabled => GemDamageTracker.LocalClientAttributionSwitch;
 
     /// <summary>Runs <paramref name="action"/> with gem attribution for <paramref name="context"/> active so delayed or
     /// follow-up <see cref="Combat.Damage"/> / <see cref="Abilities.ApplyBuff"/> calls carry <see cref="GemDamageKind.ModHandler"/>

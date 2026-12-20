@@ -713,6 +713,7 @@ public readonly unsafe struct CreatureCommands
     }
 
     /// <summary>"Attack that": adds threat on the target (AddThreatTargetEvent; the threat system picks it).</summary>
+    /// <seealso cref="CreatureRef.Target"/>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public void Attack(EntityId target, float threat = 1000) => Send(CreaturesNative.CmdAttack, target, threat);
@@ -721,6 +722,7 @@ public readonly unsafe struct CreatureCommands
     /// Guard state walks to the target) kept by Kiln with <see cref="GuardOptions.Default"/> (order kept, home follows,
     /// catch-up teleport, defend and assist). The order belongs to the calling mod and ends with
     /// <see cref="StopGuarding"/>, <see cref="Stay"/>, the guard's or the target's despawn, or the mod's unload.</summary>
+    /// <seealso cref="Creatures.GuardOrders"/>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public void Guard(EntityId target) => Guard(target, GuardOptions.Default);
@@ -738,6 +740,7 @@ public readonly unsafe struct CreatureCommands
 
     /// <summary>Stop guarding (StopGuardingEvent, sent again until the game cleared it); ends Kiln's guard order (its
     /// home goes back).</summary>
+    /// <seealso cref="Creatures.GuardOrders"/>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public void StopGuarding(EntityId target)
@@ -762,11 +765,13 @@ public readonly unsafe struct CreatureCommands
 
     /// <summary>Move toward a position: its home zone moves there (roaming / return home walk it over). Not a
     /// direct path command: the enemy AI has none.</summary>
+    /// <seealso cref="CreatureRef.Home"/>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public void MoveTo(WorldPosition position) => new CreatureRef(_e, _owner).Home = position;
 
     /// <summary>Restore health over <paramref name="seconds"/> (RestoreEnemyHealthEvent).</summary>
+    /// <seealso cref="Combat.GetHealth"/>
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
     public void Heal(float seconds = 3) => Send(CreaturesNative.CmdHeal, EntityId.None, seconds);

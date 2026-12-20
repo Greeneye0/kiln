@@ -1,12 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 4
 
-## ToolInputWheel `0.2.44` — One notch of the mouse wheel a session took (`ToolInputOptions.Wheel`).
-- `ToolInputWheel()`
-- `ToolInputWheel(int Delta, bool Horizontal, KeyMods Mods)`
-- `Delta { get; init; } -> int` — +1 for a notch up (or right, `Horizontal`), -1 for down (or left).
-- `Horizontal { get; init; } -> bool` — A tilt of the wheel (left or right) rather than a turn.
-- `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the notch.
-
 ## TooltipColor `0.2.12` — A tooltip line's colour: the game's own palette (the rarity colours of the detail's header), a positive and a negative colour, and a muted one.
 enum: Default, Positive, Negative, Common, Uncommon, Rare, Epic, Legendary, Unique, Muted
 
@@ -122,6 +115,7 @@ enum: End, AfterStats
 - `static Available { get; } -> bool` — Marks can show here (capability `ui.game_compass`): a game client whose compass Kiln found, with kiln-core's...
 - `const Capability = "ui.game_compass" -> string` — The capability row: `ui.game_compass`.
 - `static Clear() -> void` — Takes all of your mod's marks away (unloading the mod does too).
+- `static Get(string id) -> GameCompassMark?` `upcoming` — Your mod's mark `id` as `GameCompass.Set` kept it, or null when there is none (never set, refused, removed, or your...
 - `static Remove(string id) -> bool` — Takes your mod's mark `id` away; false when there was none.
 - `static Set(string id, GameCompassMark mark) -> GameHudResult` — Adds or replaces your mod's mark `id`.
 - `static TryPlace(RenderFrameEvent frame, WorldPosition position, out GameCompassPlace place) -> bool` — Where `position` sits on the game's compass in `frame`, to draw a mark of your own there: false while marks cannot...
@@ -131,6 +125,7 @@ enum: End, AfterStats
 - `static Available { get; } -> bool` — Entries can show here (capability `ui.game_hints`): a game client whose hint bar Kiln found, with kiln-core's...
 - `const Capability = "ui.game_hints" -> string` — The capability row: `ui.game_hints`.
 - `static Clear() -> void` — Takes all of your mod's entries away (unloading the mod does too).
+- `static Get(string id) -> GameHint?` `upcoming` — Your mod's entry `id` as `GameHints.Set` kept it, or null when there is none (never set, refused, removed, or your...
 - `const MaxShown = 8 -> int` — Entries shown in one bar at most (every mod together).
 - `static Remove(string id) -> bool` — Takes your mod's entry `id` away; false when there was none.
 - `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
@@ -151,6 +146,7 @@ enum: End, AfterStats
 - `static CapabilityOf(HudScreen screen) -> string` — The capability row of `screen`: `ui.screen_rows.FlameAltar` for `HudScreen.FlameAltar`.
 - `const CapabilityPrefix = "ui.screen_rows." -> string` — The start of every screen's capability row: `ui.screen_rows.`, then the screen's name.
 - `static Clear() -> void` — Takes all of your mod's rows away (unloading the mod does too).
+- `static Get(string id) -> GameScreenRow?` `upcoming` — Your mod's row `id` as `GameScreenRows.Set` kept it, or null when there is none (never set, refused, removed, or...
 - `static IsAvailable(HudScreen screen) -> bool` — Rows can show on `screen` (`GameScreenRows.Support`).
 - `const MaxRows = 8 -> int` — Rows of one kind on one screen at most, for your mod (a screen shows this many of a kind, every mod together).
 - `const MaxTextBytes = 128 -> int` — UTF-8 bytes of a label, value, next value or tooltip at most.
@@ -169,6 +165,7 @@ enum: End, AfterStats
 - `static Hovered { get; } -> VisibleSlot?` — The slot under the cursor in the game's latest UI frame (null: none, or not known).
 - `static Mark(EntityId item, SlotMark mark) -> void` — Marks the item's slot wherever the game draws it (backpack, chest, hotbar) until `Inventory.Unmark` or your mod unloads.
 - `const MarkCapability = "ui.slots.inspect" -> string` — The capability row of marks and `Inventory.Hovered` (the slot inspection).
+- `static MarkOf(EntityId item) -> SlotMark?` `upcoming` — Your mod's mark on the item (`Inventory.Mark`), or null when your mod has none on it (never marked...
 - `static MarkWhen(Func<VisibleSlot, SlotMark?> rule) -> IDisposable` — A rule asked for each slot the game drew, every overlay frame (render thread: keep it a lookup). null = no mark.
 - `static OnClick(SlotClickOptions options, Action<SlotClick> handler) -> IDisposable` — Calls `handler` (on the client's main thread, after the next UI frame) for each click matching `options` on a slot...
 - `const PanelCapability = "ui.inventory.panels" -> string` — The capability row of `Inventory.AddPanel` (where the slots are drawn, the chest's entity).
@@ -183,7 +180,7 @@ enum: End, AfterStats
 - `static Add(MenuLocation where, UiText text, Action onClick, int order = 0) -> MenuEntry?` — Adds an entry to the main menu or the pause menu.
 - `static AddToBoth(UiText text, Action onClick, int order = 0) -> (MenuEntry? Main, MenuEntry? Pause)` — Adds the same entry to the main menu and the pause menu.
 - `static Available { get; } -> bool` — The game-menu entries work on this build (features ui.main_menu / ui.system_menu).
-- `static KilnEntryVisible { set; }` — Kiln's own "Mods" entry (both menus; opens the Kiln menu).
+- `static KilnEntryVisible { get; set; } -> bool` — Kiln's own "Mods" entry (both menus; opens the Kiln menu).
 
 ## Ui.PlayerBars `0.2.56` — The local player's own HUD bars: each bar's rectangle as the game laid it out this frame (canvas units and window pixels), whether the game drew it, its value and...
 - `static Available { get; } -> bool` — True on a game client whose bar hooks resolved and installed (`PlayerBars.Capability`).

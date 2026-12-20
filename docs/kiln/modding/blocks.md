@@ -957,3 +957,9 @@ kiln blocks list [--mod ID] [--server SERVER]     the mods with blocks, their er
 kiln blocks show frostbolt [--programs]           the items, recipes, templates, buffs and rules it became, its programs as listings
 ```
 From a test: `Blocks.Lowered(name)`, `Blocks.Report()`, `Blocks.Warnings()`, and `Blocks.DumpPrograms(folder)` for `tools/impact/impact.py dis` and `lint`.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Blocks.UseGroundAim(name)` → `ZoneBlock.GroundAim` on the compiled spell or ability.

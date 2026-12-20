@@ -129,6 +129,14 @@ public static class ActionSpeed
     [TickThreadOnly]
     public static void ClearDefault(ActionKind kind) => ActionSpeedState.Write(nameof(ClearDefault), kind, null, null);
 
+    /// <summary>The effective default multiplier of <paramref name="kind"/>: what <see cref="SetDefault"/> set, every mod's
+    /// default multiplied and clamped to [<see cref="Min"/>, <see cref="Max"/>]; 1.0 when no mod set one. A player with a
+    /// value of their own (<see cref="Set"/>) runs at <see cref="Get"/> instead. Readable on any side.</summary>
+    /// <remarks>On a joined client it is the value the server sent (1.0 before it did). Any thread. Since
+    /// 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
+    public static double GetDefault(ActionKind kind) => ActionSpeedState.GetDefault(kind);
+
     /// <summary>Sets this mod's multiplier for one player; it overrides this mod's default for that player.
     /// Server or host only, tick thread.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="multiplier"/> is outside [<see cref="Min"/>,
@@ -192,6 +200,14 @@ public static class ActionSpeed
     [TickThreadOnly]
     public static void ClearCategoryDefault(WeaponCategory category) =>
         ActionSpeedState.WriteClass(nameof(ClearCategoryDefault), category, null, null);
+
+    /// <summary>The effective default multiplier of one weapon class: what <see cref="SetCategoryDefault"/> set, every mod's
+    /// default of that class multiplied and clamped; 1.0 for a class nobody set (or a category with no name). A player with
+    /// a value of their own (<see cref="SetCategory"/>) runs at <see cref="GetCategory"/> instead. Readable on any side (a
+    /// joined client: the server's).</summary>
+    /// <remarks>Any thread. Since 0.2.0-dev.33.23.</remarks>
+    [AnyThread]
+    public static double GetCategoryDefault(WeaponCategory category) => ActionSpeedState.GetDefault(category);
 
     /// <summary>Sets this mod's multiplier for one weapon class and one player; it overrides this mod's default of that class
     /// for that player. Server or host only, tick thread.</summary>

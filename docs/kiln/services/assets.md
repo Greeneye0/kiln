@@ -685,3 +685,9 @@ Client (icons, retextures, meshes): deploy with
    don't rotate it), and unloading the mod in a live session.
 
 `side`: `client` on an entry skips it on a dedicated server (soundcook writes it on sounds and cues, in the manifest the mod ships). A model's entries need no mark: a server skips them by their type.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Assets.OverrideWaterTexture(slot, png)` → `Assets.ReadResource(new AssetKey(guid, "keen::RenderTextureResource", part))` with the GUID of the manifest example above and the slot's part from the table (the two listed builds): the cooked texture Kiln made from the PNG (BC4 or BC5), not the PNG itself.

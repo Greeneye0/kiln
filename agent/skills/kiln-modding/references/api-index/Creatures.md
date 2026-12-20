@@ -219,7 +219,7 @@ enum: Unknown, Invalid, Init, Start, Idle, Roam, Sitting, Sleep, Wakeup, Eating,
 - `static RulesState { get; } -> ArsenalRulesStatus?` — What the arsenal rule system resolved and what ran; null without kiln.creatures.
 - `static SelfTest() -> (int Checked, int Bad)` — Reads every arsenal of the game and writes it back through the writer in memory: how many, and how many differ.
 - `static Status { get; } -> RulesStatus?` — What resolved and what ran; null without kiln.creatures.
-- `static Timing { set; }` — Times the job-thread side (`ArsenalRulesStatus.JobTicks`); a few nanoseconds per Kiln kind while on.
+- `static Timing { get; set; } -> bool` — Times the job-thread side (`ArsenalRulesStatus.JobTicks`); a few nanoseconds per Kiln kind while on.
 
 ## ArsenalSpec — What to write into an arsenal.
 - `Attacks { get; init; } -> List<ArsenalAttack>` — The attacks to write: new ones, or changes to the base arsenal's.

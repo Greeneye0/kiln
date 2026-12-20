@@ -1,1 +1,25 @@
 #nullable enable
+Kiln.PermissionGroupInfo
+Kiln.PermissionGroupInfo.<Clone>$() -> Kiln.PermissionGroupInfo!
+Kiln.PermissionGroupInfo.Admin.get -> bool
+Kiln.PermissionGroupInfo.Admin.init -> void
+Kiln.PermissionGroupInfo.Deconstruct(out string! Name, out bool Admin, out System.Collections.Generic.IReadOnlyList<string!>! Inherits, out System.Collections.Generic.IReadOnlyDictionary<string!, bool>! Nodes) -> void
+Kiln.PermissionGroupInfo.Equals(Kiln.PermissionGroupInfo? other) -> bool
+Kiln.PermissionGroupInfo.Inherits.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.PermissionGroupInfo.Inherits.init -> void
+Kiln.PermissionGroupInfo.Name.get -> string!
+Kiln.PermissionGroupInfo.Name.init -> void
+Kiln.PermissionGroupInfo.Nodes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, bool>!
+Kiln.PermissionGroupInfo.Nodes.init -> void
+Kiln.PermissionGroupInfo.PermissionGroupInfo(string! Name, bool Admin, System.Collections.Generic.IReadOnlyList<string!>! Inherits, System.Collections.Generic.IReadOnlyDictionary<string!, bool>! Nodes) -> void
+override Kiln.PermissionGroupInfo.Equals(object? obj) -> bool
+override Kiln.PermissionGroupInfo.GetHashCode() -> int
+override Kiln.PermissionGroupInfo.ToString() -> string!
+static Kiln.PermissionGroupInfo.operator !=(Kiln.PermissionGroupInfo? left, Kiln.PermissionGroupInfo? right) -> bool
+static Kiln.PermissionGroupInfo.operator ==(Kiln.PermissionGroupInfo? left, Kiln.PermissionGroupInfo? right) -> bool
+static Kiln.Permissions.Group(string! group) -> Kiln.PermissionGroupInfo?
+static Kiln.Permissions.GroupNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static Kiln.Permissions.GroupNode(string! group, string! node) -> bool?
+static Kiln.Permissions.MappedGroups(string! userGroup) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Kiln.Permissions.PlayerGroups(ulong steamId) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Kiln.Permissions.PlayerNode(ulong steamId, string! node) -> bool?

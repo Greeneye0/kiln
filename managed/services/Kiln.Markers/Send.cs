@@ -39,6 +39,7 @@ public static unsafe partial class Markers
     /// <exception cref="KilnUnavailableException"><c>markers.send</c> or <c>markers.anchors.server</c> (a followed marker) is
     /// off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or not on the tick thread.</exception>
+    /// <seealso cref="Changed"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
     public static MarkerResult Send(EntityId player, MarkerSpec marker)
     {
@@ -99,6 +100,7 @@ public static unsafe partial class Markers
     /// <exception cref="ArgumentException"><paramref name="id"/> is not a key (1 to 64 of <c>A-Z a-z 0-9 _ . : -</c>).</exception>
     /// <exception cref="KilnUnavailableException"><c>markers.send</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or not on the tick thread.</exception>
+    /// <seealso cref="Changed"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
     public static MarkerResult Unsend(EntityId player, string id) => Keyed(player, id, nameof(Unsend));
 
@@ -114,6 +116,7 @@ public static unsafe partial class Markers
     /// is not a key.</exception>
     /// <exception cref="KilnUnavailableException"><c>markers.send</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or not on the tick thread.</exception>
+    /// <seealso cref="Changed"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
     public static MarkerResult SuppressSent(EntityId player, string id)
     {
@@ -131,6 +134,7 @@ public static unsafe partial class Markers
     /// than 512 markers in total).</returns>
     /// <exception cref="KilnUnavailableException"><c>markers.send</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, or not on the tick thread.</exception>
+    /// <seealso cref="Changed"/>
     [ServerOnly, TickThreadOnly, RequiresCapability("markers.send")]
     public static MarkerResult ClearSent(EntityId player = default)
     {

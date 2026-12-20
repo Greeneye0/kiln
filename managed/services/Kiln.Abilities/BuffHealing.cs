@@ -17,6 +17,7 @@ public static partial class Abilities
     /// <exception cref="ArgumentException"><paramref name="buff"/> is <see cref="BuffId.None"/>, or <paramref name="share"/>
     /// is not a finite number.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <seealso cref="Combat.HealingReceivedOf"/>
     [ServerOnly]
     [TickThreadOnly]
     public static IDisposable AddHealingReceivedWhile(BuffId buff, double share)

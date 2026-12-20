@@ -215,6 +215,14 @@ public static partial class Ui
         [AnyThread]
         public static GameHudResult Set(string id, GameScreenRow row) => GameScreenRowsRuntime.Set(UiModCalls.Caller, id, row);
 
+        /// <summary>Your mod's row <paramref name="id"/> as <see cref="Set"/> kept it, or null when there is none (never set,
+        /// refused, removed, or your mod's rows were cleared). Another mod's rows are not seen. Any thread. Since
+        /// 0.2.0-dev.33.23.</summary>
+        /// <param name="id">Your mod's name for the row.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+        [AnyThread]
+        public static GameScreenRow? Get(string id) => GameScreenRowsRuntime.Get(UiModCalls.Caller, id);
+
         /// <summary>Takes your mod's row <paramref name="id"/> away (from the next UI frame on); false when there was none.
         /// Any thread.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
@@ -499,6 +507,13 @@ internal static unsafe class GameScreenRowsRuntime
     {
         ArgumentNullException.ThrowIfNull(id);
         lock (Lock) return Entries.RemoveAll(e => ReferenceEquals(e.Mod, mod) && e.Id == id) > 0;
+    }
+
+    /// <summary>The row <paramref name="mod"/> keeps as <paramref name="id"/>, or null.</summary>
+    internal static GameScreenRow? Get(ModContext? mod, string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        lock (Lock) return Entries.Find(e => ReferenceEquals(e.Mod, mod) && e.Id == id)?.Row;
     }
 
     internal static void RemoveOwnedBy(ModContext? mod)
