@@ -389,6 +389,12 @@ internal sealed partial class EffectEmitter
     private int MaxHealthShare(EffectBlock e, int damage, int target, int id, string path)
     {
         if (MaxHealthShares.SpecOf(_ctx, e.Damage, $"{path}.damage") is not { } spec) return damage;
+        if (MaxHealthShares.NativesOff())
+        {
+            // no kiln.MaxHealthShare on this build: a call would stop the program, so the hit deals its own numbers
+            MaxHealthShares.Without(_ctx.Block);
+            return damage;
+        }
         var specId = MaxHealthShares.Add(spec);
         var maxHealth = _b.V($"maxHealth{id}", ImpactType.Sint32);
         _b.Zero(maxHealth);

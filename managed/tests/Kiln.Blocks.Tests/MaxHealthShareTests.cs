@@ -284,6 +284,33 @@ public sealed class MaxHealthShareTests : IDisposable
     }
 
     [Fact]
+    public void Where_kilns_synchronous_natives_are_off_the_hit_compiles_without_its_share()
+    {
+        // a program calling a native that never registers stops (0x1F): the whole hit would be lost, so the share goes instead
+        var was = MaxHealthShares.NativesOff;
+        MaxHealthShares.NativesOff = static () => true;
+        try
+        {
+            var sickened = new StatusBlock { Name = "Sickened", Seconds = 6, TickEvery = 1, OnTick = [new EffectBlock { Damage = Gas with { Flat = true } }] };
+            var (_, _, e, listing) = EffectEmitter.StatusProgram(Ctx(), "sickened", sickened);
+            Assert.DoesNotContain("kiln.MaxHealthShare", listing);
+            Assert.DoesNotContain("attrHealthMax", listing);
+            Assert.DoesNotContain("hitDamage", listing);
+            Assert.Single(Lines(listing), l => l.StartsWith("applyDamage(", StringComparison.Ordinal));   // the effect's own numbers still hit
+            Assert.Empty(e.Shares);
+            // a wrong share is still the author's error there
+            Assert.Throws<BlockError>(() => EffectEmitter.StatusProgram(Ctx(), "bad", sickened with
+            {
+                OnTick = [new EffectBlock { Damage = new DamageBlock { MaxHealthShare = new DamageShares { Poison = -1 } } }],
+            }));
+        }
+        finally
+        {
+            MaxHealthShares.NativesOff = was;
+        }
+    }
+
+    [Fact]
     public void An_areas_targets_each_take_their_own_maximum()
     {
         var (_, _, _, listing) = EffectEmitter.PointProgram(Ctx(), "cloud",

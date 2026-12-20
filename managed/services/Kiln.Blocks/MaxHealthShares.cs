@@ -213,22 +213,47 @@ internal static class MaxHealthShares
     private static void Register()
     {
         // the core registers natives on the server world's thread (a game client's service tick also runs in its main menu
-        // and its client world: there it waits for a hosted world's first step)
-        // (as kiln.AimPoint: where Kiln's synchronous natives are off, the hits deal the effect's own damage, the share nothing)
+        // and its client world: there it waits for a hosted world's first step). Where Kiln's synchronous natives are off the
+        // effects were compiled without their share (NativesOff), so nothing calls the native.
         if (Volatile.Read(ref _registered) != 0 || !ServerWorldLinks.Here || !Capabilities.Is(AbilitiesCaps.NativesSync)) return;
         _registered = 1;
         try
         {
-            // RegisterKiln logs a refusal itself
+            // RegisterKiln logs a refusal itself; a hit that calls a native that never registered stops its program (0x1F)
             if (!Abilities.Natives.RegisterKiln(NativeName, Call, NativeArgs).Ok)
-                Backend.Current.Log(0, LogLevel.Warn, "kiln.blocks: shares of maximum health deal nothing more (no kiln.MaxHealthShare)");
+                Backend.Current.Log(0, LogLevel.Warn, $"kiln.blocks: {NativeName} was refused: hits with a share of maximum health fail (their program stops)");
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {
-            Backend.Current.Log(0, LogLevel.Warn, $"kiln.blocks: {NativeName} is not registered ({e.Message}): shares of maximum health deal nothing more");
+            Backend.Current.Log(0, LogLevel.Warn, $"kiln.blocks: {NativeName} is not registered ({e.Message}): hits with a share of maximum health fail (their program stops)");
         }
         _tick?.Dispose();
         _tick = null;
+    }
+
+    /// <summary>True where Kiln's synchronous natives are off (<c>abilities.natives.sync</c> unavailable, not merely pending):
+    /// kiln.MaxHealthShare can never register there, and a program that calls a native that never registered stops with error
+    /// 0x1F, the whole hit lost. So an effect compiles without its share there and deals its own numbers
+    /// (<see cref="Without"/>). Tests set it.</summary>
+    internal static Func<bool> NativesOff = static () =>
+    {
+        try { return Capabilities.Get(AbilitiesCaps.NativesSync).State == CapabilityState.Unavailable; }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return false; }
+    };
+
+    private static int _withoutLogged;
+
+    /// <summary>An effect of <paramref name="block"/> compiles without its share (<see cref="NativesOff"/>); says so in kiln.log
+    /// once.</summary>
+    internal static void Without(string block)
+    {
+        if (Interlocked.Exchange(ref _withoutLogged, 1) != 0) return;
+        try
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"kiln.blocks: {AbilitiesCaps.NativesSync} is off on this game build ({Capabilities.Why(AbilitiesCaps.NativesSync)}): " +
+                $"shares of maximum health deal nothing, their hits only their own numbers (first: {block})");
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }
     }
 
     /// <summary>A line for <c>kiln blocks</c> and logs: the share, the cap and what elites and bosses take.</summary>

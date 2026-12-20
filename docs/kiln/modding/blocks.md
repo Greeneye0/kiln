@@ -154,8 +154,9 @@ Damage = Damage.Poison(6) with { Flat = true, MaxHealthShare = new DamageShares 
   `area`. A spell's or a weapon's own item damage (`SpellBlock.Damage` with a game delivery, `WeaponStats.Damage`,
   `AmmoBlock.Damage`) is dealt by the game itself, so a share there is refused when the block compiles.
 - In the program it compiles to the game's `fetchOptionalAttribute(Health_Max)` and Kiln's native `kiln.MaxHealthShare`
-  ([impact.md](impact.md)), right before the hit's `applyDamage`. Where Kiln's synchronous natives are off on a game build,
-  the hit deals its fixed numbers only.
+  ([impact.md](impact.md)), right before the hit's `applyDamage`. Where Kiln's synchronous natives are off on a game build
+  (`abilities.natives.sync` unavailable), the effect compiles without its share and the hit deals its fixed numbers only;
+  kiln.log says so once.
 - From C#, the same typed hit for one number is `Combat.Damage(target, amount, DamageType.Poison, attacker)`
   ([combat.md](../services/combat.md)).
 
