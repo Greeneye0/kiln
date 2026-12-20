@@ -419,8 +419,8 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             reason = problem(child, true);
             if (!terminal_loss(reason) && !game_.owner_alive(current.state.owner)) reason = KILN_ATTACH_OWNER_UNLOADED;
         }
-        // Voluntary removal has already withdrawn the worker permit. A lost target upgrades the
-        // recovery route before that expected invalid permit can hide the loss.
+        // Record target loss before the expected withdrawal of the worker permit can hide it.
+        // The receipt changes, but recovery still honors the rider's earlier choice to get off in place.
         if (current.guard && current.state.state == KILN_ATTACH_ENDING &&
             current.state.reason == KILN_ATTACH_VOLUNTARY && !terminal_loss(reason)) {
             const auto parent = problem(game_.inspect(current.state.relation.parent), false);

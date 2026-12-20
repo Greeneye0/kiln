@@ -55,10 +55,10 @@ enum class Place : uint32_t { Refused, Pending, Accepted };
 // Every way a recovery ends. Standing: native verified standing at a Kiln-checked destination (or, after a voluntary
 // exit, where the rider got off); protection is released. Ended: the exact player died, left, was replaced or the world
 // stopped; protection is released and the next life or session never inherits anything. LateStanding: a forced exit
-// found no spot in time and the rider, released where it was, verified standing there. Released: the rider is off with
-// no move (it got off, or a forced exit found no spot in time) and the game had it on the ground (or the landing window
-// passed). The game handles the rest, as after a normal dismount. Stranded is no longer produced (before 0.2.0-dev.33.21 a
-// forced exit without a spot held the rider and new rides); the value keeps the numbering.
+// found no spot in time and the rider, released where it was, verified standing there. Released also covers sustained
+// ground contact, expiry of the landing window, lost protection and a handoff to another ride. Only a handoff keeps
+// the same protection token. Stranded is reserved to keep the numbering stable. Since 0.2.0-dev.33.21 an unsuccessful
+// search releases the rider in place and has no effect on admission.
 enum class Outcome : uint32_t { None, Standing, Ended, LateStanding, Stranded, Released };
 
 // Owns the protection token from successful attachment admission through a terminal outcome. A placement backend

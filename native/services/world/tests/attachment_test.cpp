@@ -297,7 +297,7 @@ void guarded_child() {
     check(f.game.begun == 1, "protect before installing a player relation");
     check(f.service.attach(12, root(f.c, player)).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "guard cannot be transferred by generic reparent");
     f.game.allow_exit = false;
-    check(f.service.end(12, h).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "guard defers voluntary end");
+    check(f.service.end(12, h).reason == KILN_ATTACH_GUARD_UNAVAILABLE, "the test guard can refuse a voluntary request");
     f.game.entities[player.entity].first.player_session = 444;
     f.apply(f.step());
     check(f.game.preparing == 2 && f.game.completed == 1 && f.game.final_reason == KILN_ATTACH_DISCONNECTED,
@@ -364,7 +364,7 @@ void guarded_losses() {
     target.dead = true;
     f.game.guard_valid = false; // the voluntary request has already withdrawn write authority
     f.apply(f.step());
-    check(f.game.final_reason == KILN_ATTACH_PARENT_DIED, "target loss upgrades the pending voluntary recovery");
+    check(f.game.final_reason == KILN_ATTACH_PARENT_DIED, "the pending exit records target loss");
     f.game.guard_valid = true;
     target.dead = false;
     f.step();
@@ -374,14 +374,14 @@ void guarded_losses() {
     f.game.owner = false;
     f.game.guard_valid = false;
     f.apply(f.step());
-    check(f.game.final_reason == KILN_ATTACH_OWNER_UNLOADED, "retiring the owner upgrades voluntary recovery");
+    check(f.game.final_reason == KILN_ATTACH_OWNER_UNLOADED, "the pending exit records owner unload");
     f.step();
     check(f.service.query(12, handle).reason == KILN_ATTACH_OWNER_UNLOADED, "the terminal receipt records unload");
     f.game.guard_valid = f.game.owner = true;
 
     handle = f.attach(f.a, rider);
     f.service.end(12, handle);
-    check(f.service.force_end(12, handle).reason == KILN_ATTACH_FORCED, "forced exit upgrades a voluntary exit");
+    check(f.service.force_end(12, handle).reason == KILN_ATTACH_FORCED, "the pending exit records a later forced end");
     auto& child = f.game.entities[rider.entity].second;
     child.dead = true;
     f.game.owner = false;
