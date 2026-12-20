@@ -46,6 +46,7 @@ from dataclasses import dataclass, field as dc_field
 from pathlib import Path
 
 SCHEMA_DIR = "schema/registry"
+MIGRATIONS_DIR = f"{SCHEMA_DIR}/migrations"
 LOCK = "schema/registry/ids.lock.json"
 NATIVE = "native/services/content/registry/schema.g.h"
 CS_DIR = "managed/services/Kiln.Registry/Generated"
@@ -111,6 +112,7 @@ TIERS = ("raw",)
 # One id grammar (native regmap.cpp is_kiln_id, C# RegistryId, the data section's schema): <namespace>:<name>, lower case,
 # a game entry's clash suffix "~<8 to 32 hex digits>" at the end.
 KILN_ID = re.compile(r"^[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+(~[0-9a-f]{8,32})?$")
+DECLARED_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}:[a-z][A-Za-z0-9]{0,63}$")
 # Kiln.Registry's hand-written types: no generated type may take their names.
 HANDWRITTEN_TYPES = ("RegistryId", "RegistryValueList", "RegistryEntryList", "RegistryFixedList", "RegistrySchema",
                      "RegistryFieldSpec", "RegistryFieldType", "RegistryOps", "RegistryFieldAttribute", "IRegistryEntry",
@@ -283,7 +285,8 @@ def load(root):
     errors += check_gate_class_names(regs, kiln_type_owners(root))
     errors += check_game_words(regs, game_names(root, regs))
     # Kiln's own declared registries (schema/registry/kiln/*.json): checked and locked, kept out of every output of this file
-    declared, declared_errors = _freeze().load_declared(root)
+    definitions = {n for n, r in regs.items() if not (r.instance or r.assets or r.function)}
+    declared, declared_errors = _freeze().load_declared(root, definitions)
     errors += declared_errors
     return Model(regs, errors, str(root), declared)
 
@@ -1314,28 +1317,43 @@ def migration_names(lr, frm, to):
     return old, new
 
 
+def migration_path(name, frm, to):
+    return f"{MIGRATIONS_DIR}/{name}-{frm}-{to}.json"
+
+
 def migration_errors(root, name, frm, to, old_names, new_names):
-    rel = f"migrations/{name}-{frm}-{to}.json"
-    p = Path(root) / SCHEMA_DIR / rel
+    rel = migration_path(name, frm, to)
+    p = Path(root) / rel
     if not p.is_file():
-        return [f"{name}: the breaking step {frm} -> {to} ships schema/registry/{rel} (ids and fields old -> new)"]
+        return [f"{name}: the breaking step {frm} -> {to} ships {rel} (ids and fields old -> new)"]
     try:
         m = json.loads(p.read_text(encoding="utf-8"))
-    except ValueError as e:
-        return [f"{name}: schema/registry/{rel} is not JSON ({e})"]
+    except (OSError, ValueError) as e:
+        return [f"{name}: {rel} is not JSON ({e})"]
+    return check_migration(m, name, frm, to, old_names, new_names)
+
+
+def check_migration(m, name, frm, to, old_names, new_names):
+    """Check a pending or published step against the names available at its endpoints."""
+    rel = migration_path(name, frm, to)
     errs = []
     if not isinstance(m, dict) or m.get("registry") != name or m.get("from") != frm or m.get("to") != to \
             or not isinstance(m.get("ids"), dict) or not isinstance(m.get("fields"), dict):
-        return [f"{name}: schema/registry/{rel} is {{\"registry\": \"{name}\", \"from\": \"{frm}\", \"to\": \"{to}\", \"ids\": {{old: new}}, \"fields\": {{old: new}}}}"]
+        return [f"{name}: {rel} is {{\"registry\": \"{name}\", \"from\": \"{frm}\", \"to\": \"{to}\", \"ids\": {{old: new}}, \"fields\": {{old: new}}}}"]
     for old, new in m["ids"].items():
         for i in (old, new):
-            if not isinstance(i, str) or not KILN_ID.match(i):
-                errs.append(f"{name}: schema/registry/{rel}: {i!r} is not a Kiln id (lower case <namespace>:<name>)")
+            if not isinstance(i, str) or not KILN_ID.fullmatch(i):
+                errs.append(f"{name}: {rel}: {i!r} is not a Kiln id (lower case <namespace>:<name>)")
     for old, new in m["fields"].items():
         if old not in old_names:
-            errs.append(f"{name}: schema/registry/{rel}: field {old!r} was not published before {to}")
+            errs.append(f"{name}: {rel}: field {old!r} was not published before {to}")
+        if old in new_names:
+            # ir.cpp Renamer::field leaves a current name alone, even if a migration names it.
+            errs.append(f"{name}: {rel}: cannot rename field {old!r} while it still exists at {to}")
         if not isinstance(new, str) or new not in new_names:
-            errs.append(f"{name}: schema/registry/{rel}: field {old!r} -> {new!r}: the schema {to} has no field {new!r}")
+            errs.append(f"{name}: {rel}: field {old!r} -> {new!r}: the schema {to} has no field {new!r}")
+        elif ("[]." in old) != ("[]." in new):
+            errs.append(f"{name}: {rel}: field {old!r} -> {new!r}: a list element rename must preserve the index")
     return errs
 
 
@@ -1417,10 +1435,8 @@ def transition(model, lock):
                     if r.spec["stableId"] != expected_sid:
                         refuse.append(f"{r.qualified}: stableId {r.spec['stableId']} does not match locked id "
                                       f"{expected_sid} (0x{expected_sid:08x})")
-                if v2:
-                    add, brk = fz.field_change(old, fz.field_contract(r, reg))
-                else:
-                    add, brk = contract_change(old, contract(r))
+                current = fz.field_contract(r, reg) if v2 else contract(r)
+                add, brk = fz.field_change(old, current) if v2 else contract_change(old, current)
                 if brk and (stable or freeze):
                     refuse.append(fz.breaking_refusal(r.qualified, brk, freeze, stable))
                 elif brk and not step:
@@ -1429,6 +1445,8 @@ def transition(model, lock):
                 if add or brk:
                     changed = True
                     pending.append(f"{r.qualified}: changed ({'; '.join(add + brk)}): run tools/registrygen/registrygen.py lock")
+                elif not fz.matches_record(old, current, v2, reg.function):
+                    pending.append(f"{r.qualified}: refresh the field contract in ids.lock.json (run tools/registrygen/registrygen.py lock)")
         if v2:  # the registry's own contract and its actions (format 2 records them)
             contract_now = fz.registry_contract(reg)
             for what, add, brk in fz.registry_changes(lr, reg, contract_now):
@@ -1703,7 +1721,7 @@ def migration_steps(model, lock):
         for a, b in zip(history, history[1:]):
             if not b.get("breaking"):
                 continue
-            p = Path(model.root) / SCHEMA_DIR / f"migrations/{reg.name}-{a['version']}-{b['version']}.json"
+            p = Path(model.root) / migration_path(reg.name, a["version"], b["version"])
             if p.is_file():
                 m = json.loads(p.read_text(encoding="utf-8"))
                 steps.append((reg.name, a["version"], b["version"], m))
@@ -2357,7 +2375,7 @@ def render_section(model, lock):
     defs["declared"] = {"type": "object", "additionalProperties": False, "required": ["registry"],
                         "description": "An edit of a declared registry (docs/kiln/modding/registries/declared.md): its fields are its declaration's.",
                         "properties": {
-                            "registry": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z][A-Za-z0-9]{0,63}$"},
+                            "registry": {"type": "string", "pattern": DECLARED_NAME.pattern},
                             "select": {"$ref": "#/$defs/select"},
                             "field": {"type": "string", "pattern": "^[a-z][A-Za-z0-9]*(\\[(\\*|[0-9]+)\\])?(\\.[a-z][A-Za-z0-9]*(\\[(\\*|[0-9]+)\\])?)*$"},
                             "op": {"$ref": "#/$defs/op"}, "list": {"$ref": "#/$defs/list"},

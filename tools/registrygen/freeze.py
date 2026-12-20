@@ -30,6 +30,8 @@ The rules (format 2; a stable schema also takes no breaking step under format 1)
     change that needs one is a new registry name, which is an addition.
   - a registry becomes stable in the freeze step only (0.x -> 1.0.0; gameFunctions, stable at 0.x before the conversion,
     keeps that). A 1.x version is stable; a new registry starts at 0.x experimental or at 1.x stable.
+  - the 1.x API check requires all 64 original Kiln schemas to have graduated. New experimental registries may still
+    start at 0.x. The conversion alone does not graduate anything.
   - experimental registries keep the 0.x rules: a breaking change needs the next 0.<minor> and its migration file (a declared
     registry has no run-time migration, so its breaking step needs none).
   - the additive direction of each recorded key: see field_change, registry_change and actions_change.
@@ -49,13 +51,21 @@ import subprocess
 from dataclasses import dataclass, field as dc_field
 from pathlib import Path, PurePosixPath
 
+import declared_gen
 import registrygen as rg
 
 FORMAT = 2
-DECLARED_DIR = "schema/registry/kiln"
-MIGRATIONS_DIR = "schema/registry/migrations"
-# The 33.x releases shipped these declarations outside the format-1 lock. A partial export can
-# drop both a schema and its lock record, so this remains a minimum even after conversion.
+DECLARED_DIR = declared_gen.SRC
+# Kiln's 1.0 commitments, already present in 33.16. A partial export can omit both a schema and
+# its lock record. Keep the names independently of either input. Later additions may start experimental.
+LEGACY_NATIVE = frozenset("""
+    abilities arsenals assets balance buffs clientSkills clientStations creatureState creatures difficulty
+    difficultyPresets difficultyUi drops fog gameFunctions impacts intro inventoryState itemState items knowledge
+    limits localAudio localCamera localMap localMarkers localPlayer localRender localScreen localSurfaces localTexts
+    localUi loot lootRules mapMarkerLooks mapZoom materials movement perks personalPins petState playerAnimation
+    playerCamera playerMarkers playerState randomLoot recipes skills spawns stations storage terrainMaterials world
+    worldState
+""".split())
 LEGACY_DECLARED = {"kiln:" + n for n in ("clearance", "gemSockets", "itemCosts", "lootTables", "modValues",
                                           "movementProfiles", "playerRules", "rarityRolls", "stationMenus", "toolFamilies")}
 FREEZE_TO = "1.0.0"
@@ -114,11 +124,21 @@ def semver(v):
     return isinstance(v, str) and len(v.split(".")) == 3 and all(p.isdigit() for p in v.split("."))
 
 
-class _AnyRegistry:
-    """A declared registry's ref may name any registry (a game one or a declared one): the run time checks it."""
+class _DeclaredTargets:
+    """The stage knows definitions and declarations, including ones loaded after the referring file."""
+
+    def __init__(self, definitions, declared):
+        self.known = set(definitions) | set(declared) | set(rg.LATER_REGISTRIES)
 
     def __contains__(self, name):
-        return isinstance(name, str) and bool(name)
+        if not isinstance(name, str):
+            return False
+        if name in self.known:
+            return True
+        # Only the host can resolve another mod's declarations. Its owner must be a mod
+        # (declared.cpp name_ok, ir.cpp kReservedMods), not a missing kiln:<name>.
+        reserved = (*rg.RESERVED_MODS, "kiln.api", "enshrouded", "native", "permissions")
+        return bool(rg.DECLARED_NAME.fullmatch(name) and name.partition(":")[0] not in reserved)
 
 
 # ---------------------------------------------------------------- contracts (what format 2 records)
@@ -565,41 +585,42 @@ def record_stability(entry, now):
 
 # ---------------------------------------------------------------- Kiln's own declared registries
 
-def load_declared(root):
+def load_declared(root, definitions):
     """{name: Declared}, errors: schema/registry/kiln/*.json (this folder only: migrations and subfolders are never schemas)."""
     out, errors = {}, []
-    folder = Path(root) / DECLARED_DIR
-    if not folder.is_dir():
-        return out, errors
-    for p in sorted(folder.glob("*.json")):
-        src = f"kiln/{p.name}"
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            errors.append(f"{src}: not JSON ({e})")
-            continue
-        name = d.get("registry") if isinstance(d, dict) else None
-        if name != "kiln:" + p.stem:
-            errors.append(f"{src}: \"registry\" is {name!r}, the file's name says 'kiln:{p.stem}'")
-            continue
-        out[name] = parse_declared(d, name, src, errors)
+    try:
+        files = declared_gen.load(Path(root))
+    except SystemExit as e:  # the generator reports bad schema files to its CLI
+        return {}, [str(e)]
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        return {}, [f"{DECLARED_DIR}: invalid declared schema ({e})"]
+    targets = _DeclaredTargets(definitions, (d["registry"] for _, _, d in files))
+    for stem, _, d in files:
+        name = d["registry"]
+        out[name] = parse_declared(d, name, f"kiln/{stem}.json", errors, targets)
     return out, errors
 
 
-def parse_declared(d, name, src, errors):
+def parse_declared(d, name, src, errors, targets):
     issues = check_declared(d, name)
     dreg = Declared(name, src, d)
     fields = d.get("fields")
     if isinstance(fields, dict) and fields:
-        walk_declared(dreg, fields, "", d.get("applies"), "", False, issues)
+        walk_declared(dreg, fields, "", d.get("applies"), "", False, issues, targets)
         if not issues:
             issues += rg.check_lengths({name: dreg})
             for row in dreg.rows:
                 if "default" in row.spec and not _declared_value(row.spec, row.spec["default"]):
                     issues.append(f"{row.qualified}: default does not match the field's type or range")
+            defaults = {r.path: r.spec["default"] for r in dreg.rows if "default" in r.spec}
+            if not issues:
+                issues += _declared_lengths(dreg, defaults)
             for key, entry in d.get("entries", {}).items():
-                if not _declared_values(fields, entry, d.get("traits", {})):
+                values = defaults.copy()
+                if not _declared_values(fields, entry, d.get("traits", {}), values):
                     issues.append(f"{name}: entry {key!r} does not match the declared fields or traits")
+                elif not issues:
+                    issues += _declared_lengths(dreg, values, key)
     else:
         issues.append(f"{name}: fields must be a non-empty object")
     errors.extend(issues)
@@ -662,7 +683,19 @@ def check_declared(d, name):
     return errs
 
 
-def _declared_values(fields, values, traits=None):
+def _declared_lengths(dreg, values, entry=None):
+    """declared.cpp list_length_error checks defaults and then each entry with its defaults filled in."""
+    errors = []
+    for row in dreg.rows:
+        count = row.spec.get("lengthField")
+        if not count or row.path not in values or (entry is None and count not in values):
+            continue
+        if count not in values or len(values[row.path]) != values[count] + row.spec.get("lengthOffset", 0):
+            errors.append(f"{row.qualified}: {entry or 'default'} list length disagrees with lengthField {count}")
+    return errors
+
+
+def _declared_values(fields, values, traits=None, effective=None, prefix=""):
     """Static entries and struct elements accept both nested and dotted field names."""
     if not isinstance(values, dict):
         return False
@@ -677,8 +710,13 @@ def _declared_values(fields, values, traits=None):
             if spec.get("type") != "struct" or key not in spec["fields"]:
                 return False
             spec = spec["fields"][key]
-        if not _declared_value(spec, value):
+        if spec["type"] == "struct":
+            if not _declared_values(spec["fields"], value, None, effective, prefix + path + "."):
+                return False
+        elif not _declared_value(spec, value):
             return False
+        elif effective is not None:
+            effective[prefix + path] = value
     return True
 
 
@@ -727,7 +765,7 @@ def _declared_list(q, spec, of, ops, ro, errors):
         errors.append(f"{q}[]: ops, default and applies belong on the list")
 
 
-def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors):
+def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, targets):
     """The rows of a declared registry, as declared.cpp's Walk reads them (applies and readOnly inherit; every value and list
     says joinedClient, declared_gen's rule for Kiln's own)."""
     for key, spec in fields.items():
@@ -773,7 +811,7 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors):
                     errors.append(f"{q}: a struct has no {k} (its fields have)")
             sub = spec.get("fields")
             if isinstance(sub, dict) and sub:
-                walk_declared(dreg, sub, path + ".", a, list_path, ro, errors)
+                walk_declared(dreg, sub, path + ".", a, list_path, ro, errors, targets)
             else:
                 errors.append(f"{q}: fields must be a non-empty object")
             continue
@@ -792,19 +830,19 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors):
                 continue
             ops = rg.check_ops(q, spec, "list", ro, errors)
             if of["type"] != "struct":
-                rg.check_scalar(q + "[]", of, errors, _AnyRegistry())
+                rg.check_scalar(q + "[]", of, errors, targets)
             _declared_list(q, spec, of, ops, ro, errors)
             enum = of.get("typeName", "") if of["type"] == "enum" else ""
             dreg.rows.append(rg.Row(dreg.name, path, "list", a, ops, ro, dict(spec), element=of["type"], enum_type=enum))
             if of["type"] == "struct":
                 sub = of.get("fields")
                 if isinstance(sub, dict) and sub:
-                    walk_declared(dreg, sub, path + "[].", a, path, ro, errors)
+                    walk_declared(dreg, sub, path + "[].", a, path, ro, errors, targets)
                 else:
                     errors.append(f"{q}[]: fields must be a non-empty object")
             continue
         ops = rg.check_ops(q, spec, t, ro, errors)
-        rg.check_scalar(q, spec, errors, _AnyRegistry())
+        rg.check_scalar(q, spec, errors, targets)
         enum = spec.get("typeName", "") if t in ("enum", "flags") else ""
         dreg.rows.append(rg.Row(dreg.name, path, t, a, ops, ro, dict(spec), list_path=list_path, enum_type=enum))
 
@@ -1219,6 +1257,22 @@ def checked_baseline(model, lock, ref=None, directory=None, *, ci=False):
     return baseline_from_git(root, ref, previous=required or ci)
 
 
+def matches_record(recorded, expected, v2, function):
+    """Use the same sparse format-1 rules for current locks and exported predecessors."""
+    if recorded == expected:
+        return True
+    if v2:
+        return False
+    expected = expected.copy()
+    if "joinedClient" not in recorded and "side" not in recorded:
+        # The old writer omitted timings on default-side fields, including localOnly assets.
+        expected.pop("joinedClient", None)
+    if function and not any(k in recorded for k in rg.FUNCTION_SIGNATURE_KEYS):
+        for k in rg.FUNCTION_SIGNATURE_KEYS:  # pre-0.1.8 signatures are in the schema only
+            expected.pop(k)
+    return recorded == expected
+
+
 def _check_baseline_contract(base, reg, lr):
     """A partial lock alongside a complete schema must not erase published promises."""
     name = reg.name
@@ -1239,17 +1293,11 @@ def _check_baseline_contract(base, reg, lr):
     for row in reg.rows:
         expected = field_contract(row, reg) if base.v2 else rg.contract(row)
         recorded = fields[row.path]
-        if not base.v2 and "joinedClient" not in recorded and "side" not in recorded:
-            # The old writer omitted timings on default-side fields, including localOnly assets.
-            expected.pop("joinedClient", None)
-        if not base.v2 and reg.function and not any(k in recorded for k in rg.FUNCTION_SIGNATURE_KEYS):
-            for k in rg.FUNCTION_SIGNATURE_KEYS:  # pre-0.1.8 signatures are in the schema only
-                expected.pop(k)
         if base.v2:
             keys = FUNCTION_KEYS if reg.function else FIELD_KEYS
         else:
             keys = rg.FUNCTION_CONTRACT_KEYS if reg.function else rg.CONTRACT_KEYS
-        if expected != {k: v for k, v in recorded.items() if k in keys}:
+        if not matches_record({k: v for k, v in recorded.items() if k in keys}, expected, base.v2, reg.function):
             raise rg.LockError(f"baseline {base.label}: {row.qualified} contract disagrees with {rg.LOCK}")
 
 
@@ -1281,11 +1329,12 @@ def baseline_from_files(label, files):
         if lock["format"] == 2 and set(declared) != set(lock.get("declared", {})):
             raise rg.LockError(f"baseline {label}: declared schemas disagree with {rg.LOCK}")
         base = Baseline(label, lock, schemas, declared, migrations)
+        targets = _DeclaredTargets((n for n, d in schemas.items() if d.get("kind", "definitions") == "definitions"), declared)
         for name, doc in {**schemas, **declared}.items():
             if not isinstance(doc, dict) or doc.get("registry") != name or not semver(doc.get("version")):
                 raise rg.LockError(f"baseline {label}: invalid schema for {name}")
             if name in declared:
-                d = parse_declared(doc, name, name, errors)
+                d = parse_declared(doc, name, name, errors, targets)
                 if errors:
                     raise rg.LockError(f"baseline {label}: {errors[0]}")
                 base._declared[name] = d
@@ -1297,13 +1346,14 @@ def baseline_from_files(label, files):
             hist = lr["history"]
             for a, b in zip(hist, hist[1:]):
                 if b.get("breaking"):
-                    rel = f"{MIGRATIONS_DIR}/{name}-{a['version']}-{b['version']}.json"
+                    frm, to = a["version"], b["version"]
+                    rel = rg.migration_path(name, frm, to)
                     if rel not in files:
                         raise rg.LockError(f"baseline {label}: missing {rel}")
                     m = json.loads(files[rel])
-                    if m["registry"] != name or m["from"] != a["version"] or m["to"] != b["version"] \
-                            or not isinstance(m["ids"], dict) or not isinstance(m["fields"], dict):
-                        raise rg.LockError(f"baseline {label}: invalid migration {rel}")
+                    errors = rg.check_migration(m, name, frm, to, *rg.migration_names(lr, frm, to))
+                    if errors:
+                        raise rg.LockError(f"baseline {label}: {errors[0]}")
                     migrations[rel] = m
     except ValueError as e:
         raise rg.LockError(f"baseline {label}: not JSON ({e})")
@@ -1315,7 +1365,7 @@ def baseline_from_files(label, files):
 def baseline_from_dir(root):
     root = Path(root)
     files = {}
-    for folder in (rg.SCHEMA_DIR, DECLARED_DIR, MIGRATIONS_DIR):
+    for folder in (rg.SCHEMA_DIR, DECLARED_DIR, rg.MIGRATIONS_DIR):
         for p in (root / folder).glob("*.json"):
             if p.is_file():
                 files[p.relative_to(root).as_posix()] = p.read_text(encoding="utf-8")
@@ -1340,7 +1390,7 @@ def baseline_from_git(root, ref, *, previous=False):
     if ls.returncode != 0:
         raise rg.LockError(f"baseline {ref}: git ls-tree failed ({ls.stderr.decode(errors='replace').strip()})")
     paths = [p for p in ls.stdout.decode().splitlines()
-             if p.endswith(".json") and str(PurePosixPath(p).parent) in (rg.SCHEMA_DIR, DECLARED_DIR, MIGRATIONS_DIR)]
+             if p.endswith(".json") and str(PurePosixPath(p).parent) in (rg.SCHEMA_DIR, DECLARED_DIR, rg.MIGRATIONS_DIR)]
     out = git("cat-file", "--batch", data="".join(f"{sha}:{p}\n" for p in paths).encode())
     if out.returncode != 0:
         raise rg.LockError(f"baseline {ref}: git cat-file failed")
@@ -1383,6 +1433,18 @@ def baseline_errors(model, lock, base):
         errs += [f"also checked {base.tagged_head.label}: {e}" for e in baseline_errors(model, lock, base.tagged_head)]
     if base.v2 and lock.get("format") != FORMAT:
         errs.append(f"ids.lock.json: cannot downgrade the published format {FORMAT} lock")
+    stable = stable_api(model.root)
+    if stable or (Path(model.root) / "managed/Kiln.Api/Mods.cs").is_file():
+        for names, schemas, folder in ((LEGACY_NATIVE, base.schemas, rg.SCHEMA_DIR),
+                                       (LEGACY_DECLARED, base.declared, DECLARED_DIR)):
+            for name in sorted(names - schemas.keys()):
+                errs.append(f"{name}: missing from format {base.lock['format']} baseline {label}, supply the complete {folder} tree")
+    if stable:
+        registries = {**model.registries, **model.declared}
+        for name in sorted((LEGACY_NATIVE | LEGACY_DECLARED) & registries.keys()):
+            reg = registries[name]
+            if major(reg.version) < 1 or reg.doc.get("stability") != "stable":
+                errs.append(f"{name}: the 1.x API requires graduation to stable {FREEZE_TO} (now {reg.version})")
     for rel, old in base.migrations.items():
         try:
             m = json.loads((Path(model.root) / rel).read_text(encoding="utf-8"))
@@ -1524,10 +1586,6 @@ def _compare_registry(name, olr, clr, reg, base):
 
 def _compare_declared(model, lock, base):
     errs, label = [], base.label
-    # An incomplete offline export would otherwise make a published declaration look brand new.
-    if (Path(model.root) / "managed/Kiln.Api/Mods.cs").is_file():
-        for name in sorted(LEGACY_DECLARED - base.declared.keys()):
-            errs.append(f"{name}: missing from format {base.lock['format']} baseline {label}, supply the complete {DECLARED_DIR} tree")
     old_lock = base.lock.get("declared") or {}
     cur_lock = lock.get("declared") or {}
     for name, odoc in sorted(base.declared.items()):

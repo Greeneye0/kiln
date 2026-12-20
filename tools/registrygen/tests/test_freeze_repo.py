@@ -3,17 +3,19 @@
 """The registry freeze on this repository's own schemas (tests/test_freeze.py has the rules on small fixtures): the opt-in
 upgrade of the real ids.lock.json to format 2 on a disposable copy keeps every id, version and history and changes no
 generated file, it is idempotent, a simulated freeze of every registry to stable 1.0.0 goes through and keeps every id, a
-breaking change cannot ride it, and the tree holds against its own files and the last release tag.
+breaking change cannot ride it, and the tree holds against its own files and an explicit release baseline.
 
 Only schema/ is copied (into a temporary directory); everything else the generator reads is a symlink to the repository,
 which is read and never written. Run: python3 -I tools/registrygen/tests/test_freeze_repo.py
 """
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -274,6 +276,58 @@ class RepoFreeze(unittest.TestCase):
         errors = fz.baseline_errors(self.model, candidate, fz.baseline_from_dir(self.c.root))
         self.assertTrue(any("kiln:playerRules" in e and "baseline" in e for e in errors), errors)
 
+    def test_a_partial_export_cannot_hide_a_gate_registry(self):
+        for fmt in (1, 2):
+            if fmt < self.lock1["format"]:
+                continue
+            with self.subTest(fmt=fmt):
+                candidate = rg.update_lock(self.c.root, fmt=fmt)
+                lock = self.c.lock()
+                path = self.c.schemas()["localAudio"]
+                saved = path.read_bytes()
+                path.unlink()
+                del lock["registries"]["localAudio"]
+                rg.write_lock(self.c.root, lock)
+                base = fz.baseline_from_dir(self.c.root)
+                errors = fz.baseline_errors(self.model, candidate, base)
+                path.write_bytes(saved)
+                (self.c.root / rg.LOCK).write_bytes((REPO / rg.LOCK).read_bytes())
+                self.assertTrue(any("localAudio" in e and "baseline" in e for e in errors), errors)
+
+    def test_cutover_requires_the_original_schemas_to_graduate(self):
+        lock = self.upgraded()
+        base = fz.baseline_from_dir(self.c.root)
+        with patch.object(fz, "stable_api", return_value=True):
+            errors = fz.baseline_errors(self.model, lock, base)
+            registries = {**self.model.registries, **self.model.declared}
+            committed = fz.LEGACY_NATIVE | fz.LEGACY_DECLARED
+            self.assertEqual(len(committed), 64)
+            unpublished = {name for name in committed if fz.major(registries[name].version) == 0}
+            self.assertEqual({e.split(": ", 1)[0] for e in errors}, unpublished)
+            self.freeze_all()
+            # A new experimental registry can still start at 0.x on the stable API.
+            future = json.loads(self.c.declared()["kiln:itemCosts"].read_text())
+            future.update(registry="kiln:future", typeName="KilnFuture", version="0.1.0",
+                          stability="experimental", experimentalId="KILNX031")
+            (self.c.root / fz.DECLARED_DIR / "future.json").write_text(json.dumps(future))
+            frozen = rg.update_lock(self.c.root)
+            self.assertEqual(fz.baseline_errors(rg.load(self.c.root), frozen, base), [])
+
+    def test_no_missing_function_metadata_in_an_apparently_current_lock(self):
+        for fmt in (1, 2):
+            if fmt < self.lock1["format"]:
+                continue
+            with self.subTest(fmt=fmt):
+                lock = rg.update_lock(self.c.root, fmt=fmt)
+                fields = lock["registries"]["gameFunctions"]["fields"]
+                name = next(n for n, f in fields.items() if f["taps"] == [])
+                del fields[name]["taps"]
+                rg.write_lock(self.c.root, lock)
+                errors = rg.lock_errors(self.model, lock)
+                self.assertTrue(any(name in e for e in errors), errors)
+                rg.update_lock(self.c.root)
+                fz.baseline_from_dir(self.c.root)
+
     def test_legacy_declared_patch_is_not_a_break_before_graduation(self):
         if self.lock1["format"] != 1:
             self.skipTest("the repository has already converted, legacy fixtures run in test_freeze")
@@ -310,9 +364,12 @@ class RepoFreeze(unittest.TestCase):
         self.assertTrue(any(f"{name}.{path}" in e and "id" in e for e in errs) or any("history" in e for e in errs), errs)
 
     def test_the_last_release(self):
+        # Runner tag sets vary independently of the checkout. Discovery is covered with
+        # isolated repositories in test_freeze.py. Only compare a supplied predecessor here.
+        if not (os.environ.get("KILN_REGISTRY_BASELINE") or os.environ.get("KILN_REGISTRY_BASELINE_DIR")):
+            self.skipTest("supply KILN_REGISTRY_BASELINE or KILN_REGISTRY_BASELINE_DIR to compare a release")
         base = fz.checked_baseline(self.model, self.lock1, ci=True)
-        if base is None:
-            self.skipTest("legacy 0.x tree without a release baseline")
+        self.assertIsNotNone(base)
         self.assertEqual(fz.baseline_errors(self.model, self.lock1, base), [], f"the tree against {base.label}")
         upgraded = self.upgraded()
         self.assertEqual(fz.baseline_errors(rg.load(self.c.root), upgraded, base), [])

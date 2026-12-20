@@ -117,6 +117,15 @@ class FreezeTree(Tree):
 
 
 class Base(unittest.TestCase):
+    def setUp(self):
+        # TMPDIR can be inside a runner checkout. A fixture sees only its own Git history.
+        env = patch.dict(os.environ, GIT_CEILING_DIRECTORIES=str(Path(tempfile.gettempdir()).resolve()),
+                         GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        env.start()
+        self.addCleanup(env.stop)
+        for key in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"):
+            os.environ.pop(key, None)
+
     def tree(self, **kw):
         t = FreezeTree(**kw)
         self.addCleanup(t.close)
@@ -708,6 +717,36 @@ class FreezeStep(Base):
 # ---------------------------------------------------------------- Kiln's own declared registries
 
 class Declared(Base):
+    def test_declared_lengths_use_effective_defaults_and_entry_values(self):
+        d = copy.deepcopy(DECLARED)
+        d["fields"]["parts"]["fields"]["n"].update(readOnly=True, ops="none", default=1)
+        d["fields"]["items"].update(ops="indexed", lengthField="parts.n", lengthOffset=1,
+                                    default=["game:a", "game:b"])
+        d["entries"] = {"kiln:example": {"parts.n": 0, "items": ["game:a"]}}
+        self.assertEqual(self.tree(declared=d).model().errors, [])
+        for change in (lambda x: x["fields"]["items"].update(default=["game:a"]),
+                       lambda x: x["entries"].update({"kiln:two": {"parts": {"n": 2}}}),
+                       lambda x: x["entries"].update({"kiln:two": {"items": []}})):
+            with self.subTest(change=change):
+                bad = bump(d, "0.1.1", change)
+                self.assertTrue(any("lengthField" in e for e in self.tree(declared=bad).model().errors))
+        del d["fields"]["parts"]["fields"]["n"]["default"]
+        self.assertEqual(self.tree(declared=d).model().errors, [])  # an entry can supply the length
+        d["entries"]["kiln:two"] = {}
+        self.assertTrue(self.tree(declared=d).model().errors)
+
+    def test_declared_references_must_resolve_in_kilns_schemas(self):
+        for target in ("missingGameRegistry", "kiln:missingDeclaration", "kiln::wrong", "Invalid:demo",
+                       "x" * 65 + ":demo", "game:demo", "kiln.api:demo", "permissions:demo"):
+            with self.subTest(target=target):
+                d = copy.deepcopy(DECLARED)
+                d["fields"]["items"]["of"]["registry"] = target
+                self.assertTrue(any(target in e for e in self.tree(declared=d).model().errors))
+        for target in ("kiln:demo", "busy-hands:workshops", "templates"):
+            with self.subTest(target=target):
+                d["fields"]["items"]["of"]["registry"] = target
+                self.assertEqual(self.tree(declared=d).model().errors, [])
+
     def test_a_declared_list_keeps_its_managed_unit(self):
         d = copy.deepcopy(DECLARED)
         d["fields"]["items"].update(unit="metres", of={"type": "float", "min": 0, "max": 50})
@@ -847,6 +886,35 @@ class Declared(Base):
 
 
 class Migrations(Base):
+    def test_migrations_must_be_usable_by_the_field_renamer(self):
+        for fmt in (1, 2):
+            t = self.tree()
+            rg.update_lock(t.root)
+            rg.update_lock(t.root, fmt=fmt)
+            s = bump(MINI, "0.2.0")
+            s["fields"]["height"] = s["fields"].pop("size")
+            leaves = s["fields"]["rows"]["of"]["fields"]
+            leaves["count"] = leaves.pop("n")
+            t.write(s)
+            for source in ("size", "rows[].n"):
+                rg.retire(t.root, "things." + source, "0.2.0")
+            def rename(fields):
+                migration(t, "0.1.0", "0.2.0", fields=fields)
+            # The running schema wins over a rename. An indexed edit needs a leaf on both sides.
+            for bad in ({"fixed": "height"}, {"rows[].n": "height"}, {"size": "rows[].count"}):
+                with self.subTest(fmt=fmt, fields=bad):
+                    rename(bad)
+                    self.assertRefused(t, "things-0.1.0-0.2.0.json")
+            rename({"size": "height", "rows[].n": "rows[].count"})
+            self.assertAccepted(t)
+            rg._freeze().baseline_from_dir(t.root)
+            for bad in ({"fields": {"rows[].n": "height"}}, {"ids": {"game:start": "game:end\n"}}):
+                with self.subTest(fmt=fmt, migration=bad):
+                    migration(t, "0.1.0", "0.2.0", **bad)
+                    self.assertRefused(t, "things-0.1.0-0.2.0.json")
+                    with self.assertRaisesRegex(rg.LockError, "things-0.1.0-0.2.0.json"):
+                        rg._freeze().baseline_from_dir(t.root)
+
     def test_migrations_are_never_schemas(self):
         t = self.tree(declared=DECLARED)
         mig = t.root / "schema" / "registry" / "migrations"
