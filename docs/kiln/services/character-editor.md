@@ -137,11 +137,12 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     that the draft doesn't name stay. Drafting a mod preset, even the same one again, replaces the stored looks and
     body parts and keeps the size. A later vanilla pick that changes a field in the draft bytes wins for that
     field. On the host, Kiln checks the local player, connection, character key and world before applying a queued draft.
-    A handler decides a staged preset or part change once, even if the game sends the preset before the
+    A hairstyle or beard tile the player picks requires its unlock in every draft, also when the mod copies
+    it from `CurrentLook`. If the unlock refuses it, the character keeps the style it had and the rest of the
+    draft still applies. A mod grants a style by setting it in its draft (`look with { Hair = style }`).
+    A handler decides a staged preset, part or copied tile once, even if the game sends the preset before the
     styles and colours. Until the editor finishes, `Appearance.Of` keeps the previous look for a matching
-    update and `Appearance.GameLook` exposes the game component. In a draft with a preset or custom body
-    parts, a hairstyle or beard tile the player picks still requires its unlock, also when the mod copies
-    it from `CurrentLook`. A mod can grant a style directly in its draft.
+    update and `Appearance.GameLook` exposes the game component.
     If the carried layer is unreadable, the draft waits for the next successful read for that player.
     A newer applied choice takes its place. If the game applies a preset after the host decides the draft,
     matching changes keep the approved parts, even after a failed write, or restore the prior look on

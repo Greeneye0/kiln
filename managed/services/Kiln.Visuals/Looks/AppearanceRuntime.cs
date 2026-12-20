@@ -63,6 +63,10 @@ internal sealed class LookOverlayValue
 
     internal bool HasPresetOrParts => Preset != 0 || Parts is { Count: > 0 };
 
+    // A hosted draft Kiln decides as a whole: the game's half can show only the base
+    // of a preset or of a tile the player picked, and must not count as another pick.
+    internal bool OneDecision => HasPresetOrParts || BarberHair && Hair != 0 || BarberBeard && Beard != 0;
+
     internal bool IsEmpty => Extra is not { Count: > 0 } && Body is null && !HasPresetOrParts && Voice == 0 && Hair == 0 &&
                              Beard == 0 && HairColor == 0 && BeardColor == 0 && Skin == 0 && EyeBrows == 0 && Eyes == 0 &&
                              (Shape is null || Shape.ToShape().IsNormal);
@@ -1086,6 +1090,7 @@ internal static class AppearanceRuntime
             // The vanilla half may already be in the component. Decide the complete draft
             // against the last accepted look and restore that look if the handler cancels.
             if (held is not null) held.LateDraft = null;
+            var whole = draft.OneDecision;
             var draftGame = draft.Preset != 0 ? submitted : held?.Accepted(submitted) ?? submitted;
             // SetDraft split a copied game tile into the overlay to keep the
             // live setup vanilla. Decide that tile as game input, while still
@@ -1107,7 +1112,7 @@ internal static class AppearanceRuntime
             accepted = draftGame;
             // A game tile picked after SetDraft can put a mod hairstyle in
             // the bytes. Check that choice before applying the mod's own layer.
-            if ((draft.HasPresetOrParts || draft.BarberHair || draft.BarberBeard) && HoldsModContent(draftGame))
+            if (HoldsModContent(draftGame))
             {
                 lock (Gate) if (!Observing.Add(entity.Value)) return null;
                 try
@@ -1122,9 +1127,9 @@ internal static class AppearanceRuntime
             // Compare the actual component before an old undo or a handler can change
             // the effective base. A preset can share that base and still change a colour.
             // A write in flight can hold the same setup already. The game still sends its own.
-            awaitingGame = draft.HasPresetOrParts ? submitted != component || submitted != GameOf(_host.ReadSetup(entity)) :
+            awaitingGame = whole ? submitted != component || submitted != GameOf(_host.ReadSetup(entity)) :
                 submitted.Preset != game.Preset;
-            if (draft.HasPresetOrParts && held is not null && held.MatchesDraft(component, submitted, out var firstStep))
+            if (whole && held is not null && held.MatchesDraft(component, submitted, out var firstStep))
             {
                 // When all seven styles already match, the first step looks
                 // complete. The game can still repeat it while awaiting knowledge.

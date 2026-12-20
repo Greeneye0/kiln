@@ -520,13 +520,13 @@ internal static unsafe class CharacterEditorRuntime
         {
             if ((Staged.Count == 0 && _pendingBarberDraft is null) || !_host.IsHosting || player != _host.LocalPlayer) return null;
             var owner = DraftKey.Barber;
-            if (_pendingBarberDraft is { } finish && finish.Owner == owner && finish.Draft.Overlay.HasPresetOrParts)
+            if (_pendingBarberDraft is { } finish && finish.Owner == owner && finish.Draft.Overlay.OneDecision)
                 return finish.Draft.Game;
-            if (!Staged.TryGetValue(owner, out var draft) || !draft.Overlay.HasPresetOrParts ||
+            if (!Staged.TryGetValue(owner, out var draft) || !draft.Overlay.OneDecision ||
                 _host.ReadState(out var state) != Ok || state.Mode != CharacterEditorNative.ModeBarber) return null;
             var game = DecodeSetup(state.DraftSetup);
-            // A later vanilla preset discards the staged parts, as at finish.
-            return game.Preset == draft.Game.Preset ? game : null;
+            // A later vanilla preset or style discards the staged one, as at finish.
+            return ResolveEffectiveOverlay(draft, game) is { OneDecision: true } ? game : null;
         }
     }
 
@@ -1185,13 +1185,7 @@ internal static unsafe class CharacterEditorRuntime
                         _openedDraft.Character == Guid.Empty && (_openedDraft.Slot == ev.Slot || _openedDraft.Slot == ushort.MaxValue))
                         closing = _openedDraft;
                     if (Staged.Remove(closing, out var draft) && applied && !staleBarber)
-                    {
                         effectiveOverlay = ResolveEffectiveOverlay(draft, gameLook);
-                        // Only preset and part drafts pass the copied tile to the
-                        // server's preset decision. Keep the style-only handoff intact.
-                        if (effectiveOverlay is not null && !draft.Overlay.HasPresetOrParts)
-                            effectiveOverlay.BarberHair = effectiveOverlay.BarberBeard = false;
-                    }
                     // A newer applied vanilla choice also supersedes a waiting draft.
                     if (mode == CharacterEditorMode.Barber && applied && !staleBarber && _host.IsHosting)
                         _pendingBarberDraft = effectiveOverlay is { IsEmpty: false }
