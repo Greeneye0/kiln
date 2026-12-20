@@ -450,22 +450,9 @@ internal static class BlockJson
                 // A typed converter can reject a superseded field before seeing
                 // its replacement. Collapse repeated fields before both the
                 // preflight and the ordinary compile, retaining key order.
-                if (Value.ValueKind == JsonValueKind.Object)
-                {
-                    var fields = new Dictionary<string, JsonElement>();
-                    var repeated = false;
-                    foreach (var field in Value.EnumerateObject())
-                    {
-                        if (fields.TryAdd(field.Name, field.Value)) continue;
-                        fields[field.Name] = field.Value;
-                        repeated = true;
-                    }
-                    if (repeated) Value = JsonSerializer.SerializeToElement(fields);
-                }
+                Value = LastValues(Value);
                 var block = Value.Deserialize<MaterialBlock>(Options) ?? throw new JsonException("null");
-                foreach (var field in Value.EnumerateObject())
-                    if (field.Name != "comment" && field.Value.ValueKind == JsonValueKind.Null)
-                        return Reject($"{field.Name}: omit the field instead of writing null");
+                if (NullField(Value) is { } missing) return Reject($"{missing}: omit the field instead of writing null");
                 if (block.Kind is { } kind && Value.TryGetProperty("kind", out var raw) &&
                     (raw.ValueKind != JsonValueKind.String || !Enum.IsDefined(kind) || !raw.ValueEquals(JsonNamingPolicy.CamelCase.ConvertName(kind.ToString()))))
                     return Reject("kind: expected the material's lower-case name");
@@ -484,6 +471,33 @@ internal static class BlockJson
             {
                 return false; // the ordinary data pass reports the original block and field
             }
+        }
+
+        // Boot's parser keeps the last value of a repeated member, in the first one's place, inside normal, emissive and dissolve too.
+        private static JsonElement LastValues(JsonElement value)
+        {
+            if (value.ValueKind != JsonValueKind.Object) return value;
+            var fields = new Dictionary<string, JsonElement>();
+            var changed = false;
+            foreach (var field in value.EnumerateObject())
+            {
+                var last = LastValues(field.Value);
+                changed |= fields.ContainsKey(field.Name) || !last.Equals(field.Value);
+                fields[field.Name] = last;
+            }
+            return changed ? JsonSerializer.SerializeToElement(fields) : value;
+        }
+
+        private static string? NullField(JsonElement value)
+        {
+            if (value.ValueKind != JsonValueKind.Object) return null;
+            foreach (var field in value.EnumerateObject())
+            {
+                if (field.Name == "comment") continue;
+                if (field.Value.ValueKind == JsonValueKind.Null) return field.Name;
+                if (NullField(field.Value) is { } inner) return $"{field.Name}.{inner}";
+            }
+            return null;
         }
 
         internal BlockHandle Compile()

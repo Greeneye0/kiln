@@ -145,6 +145,27 @@ public sealed class MaterialTransparentTests
         Assert.Empty(mod.Pending);
     }
 
+    [Theory]
+    [InlineData("""{"width":false,"width":0.1}""", false)]
+    [InlineData("""{"color":null}""", true)]
+    public void Nested_material_fields_select_the_same_particle_source_as_boot(string dissolve, bool grid)
+    {
+        using var dir = new TemporaryBlocks();
+        dir.Write("0.json", """{"vfx":{"mist":{"particles":[{"burst":1,"material":"veil"}]}}}""");
+        dir.Write("a.json", """{"materials":{"veil":{"kind":"metal","dissolve":DISSOLVE}}}""".Replace("DISSOLVE", dissolve, StringComparison.Ordinal));
+        dir.Write("z.json", """{"materials":{"veil":{"kind":"transparent","shader":"veil.spv","was":"pane"}}}""");
+        var mod = new ModBlocks("glassworks", 1);
+        BlockJson.Read(mod, dir.Root);
+        Assert.Equal(grid, BlockJson.IsTransparentMaterial(mod, "veil"));
+        var first = Assert.IsType<MaterialBlockHandle>(mod.Pending["veil"]());
+        BlockJson.LoadMod(mod, dir.Root);
+        Assert.Same(first, mod.Handles["veil"]);
+        Assert.Equal(BlockIds.Derive(mod.Id, "material", grid ? "pane" : "veil"), first.Guid);
+        Assert.Equal(!grid, mod.Handles.ContainsKey("mist"));
+        Assert.Equal(grid ? 2 : 0, mod.Errors.Count);
+        Assert.Empty(mod.VfxRaw);
+    }
+
     [Fact]
     public void A_rejected_alias_cannot_hide_the_later_grid_from_an_early_particle()
     {
