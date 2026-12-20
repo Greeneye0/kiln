@@ -192,6 +192,9 @@ internal static class CarriedSync
         public byte[]? Offer;
         public string? Withheld;
 
+        /// <summary>The id of the snapshot the player's copy is (null: none came, or it does not read).</summary>
+        public string? CopyId;
+
         /// <summary>The largest message the player's game takes on the channel, as its offer said (0: unknown).</summary>
         public int PeerMax;
 
@@ -537,10 +540,14 @@ internal static class CarriedSync
             else Decide(v, unknown ? CarriedVerdict.Parked : CarriedVerdict.Refused, $"the player's copy is not taken: {why}", participates: !unknown);
             return;
         }
+        v.CopyId = snapshot.Id;
+        var settled = record.Ledger.Settled(snapshot.Id);
         if (v.Join is not { } join)
         {
             var reason = $"the player's copy is kept, not taken: kiln.items gave no carried pairs of the join ({v.JoinWhy})";
-            Decide(v, CarriedVerdict.Parked, Keep(v, bytes, snapshot.Entries, snapshot.Revision, $"no carried pairs of the join: {v.JoinWhy}",
+            if (settled) Decide(v, CarriedVerdict.Stale, $"the player's copy is not taken: its offer was claimed or discarded here before, and kiln.items gave " +
+                                                         $"no carried pairs of the join ({v.JoinWhy})", participates: false);
+            else Decide(v, CarriedVerdict.Parked, Keep(v, bytes, snapshot.Entries, snapshot.Revision, $"no carried pairs of the join: {v.JoinWhy}",
                 own: record.Ledger.Had(snapshot.Id)) is { } nk ? $"{reason}; {nk}" : reason, participates: false);
             return;
         }
@@ -563,6 +570,11 @@ internal static class CarriedSync
             }
             case CarriedVerdict.Accept:
                 Accept(v, snapshot, bytes, join, record);
+                return;
+            case CarriedVerdict.Stale or CarriedVerdict.Parked when settled:
+                // somebody decided about this copy here: it is not asked again, and this world's values replace it
+                record.Ledger.Began(snapshot.Id);
+                Decide(v, CarriedVerdict.Stale, d.Reason, participates: true);
                 return;
             case CarriedVerdict.Stale or CarriedVerdict.Parked when record.Ledger.Had(snapshot.Id):
             {
@@ -602,8 +614,21 @@ internal static class CarriedSync
     private static string? Keep(Visit v, byte[] bytes, IReadOnlyList<CarriedEntry>? entries, ulong revision, string reason, bool partial = false,
         bool own = false)
     {
-        var kept = SavesRuntime.Store.Carried.Park(v.Key, bytes, entries, revision, reason, Source(v), partial, own);
+        var kept = SavesRuntime.Store.Carried.Park(v.Key, bytes, entries, revision, reason, Source(v), partial, own, v.CopyId);
         return kept.Kept ? null : own ? $"no copy of it is kept ({kept.Why})" : $"it is not kept here ({kept.Why}): the player's copy stays theirs";
+    }
+
+    /// <summary>The offer <paramref name="character"/>'s visit brought was claimed or discarded while the visit lasts. Nothing keeps
+    /// this world's values from the player's copy any more: the next save replaces it.</summary>
+    internal static void Settled(CharacterKey character, string snapshot)
+    {
+        foreach (var v in Visits.Values)
+        {
+            if (v.Key != character || v.CopyId != snapshot || !v.Decided || v.Participates || v.Older || v.ServerHeld || v.Join is null) continue;
+            v.Participates = true;
+            v.Reason = "the copy the player brought was kept here and is claimed or discarded now: the next save replaces it";
+            SavesRuntime.Log(LogLevel.Info, $"carried: {v}: {v.Reason}");
+        }
     }
 
     private static string Source(Visit v) => v.Local ? "this machine's player" : $"player {v.Name}";

@@ -25,9 +25,10 @@ namespace Kiln;
 /// are set-aside records of the character's own holder (<see cref="Records"/>: InstanceStore's parked records, which
 /// <c>/instances</c> and InstanceData.Parked, Claim and Discard list, claim and discard); bytes that do not read as this
 /// format are kept as they came (<see cref="Opaque"/>), for inspection only. <see cref="Hash"/>: the offer's bytes, one
-/// unresolved copy each.</summary>
+/// unresolved copy each. <see cref="Snapshot"/>: the id of the snapshot it is (null: it did not read, or an older Kiln kept
+/// it); only such an offer joins this world's line once it is resolved (<see cref="CarriedLedger.Settle"/>).</summary>
 internal sealed record CarriedParked(string Id, string Hash, string Reason, string Source, long UnixMs, ulong Revision, byte[]? Opaque,
-    IReadOnlyList<string> Records)
+    IReadOnlyList<string> Records, string? Snapshot = null)
 {
     public JsonObject Write()
     {
@@ -42,6 +43,7 @@ internal sealed record CarriedParked(string Id, string Hash, string Reason, stri
             if (CarriedStore.Utf8(bytes) is not null) o["bytes"] = CarriedStore.Utf8Text(bytes);
             else o["bytes64"] = Convert.ToBase64String(bytes);
         }
+        if (Snapshot is { } snapshot) o["snapshot"] = snapshot;
         return o;
     }
 
@@ -69,8 +71,10 @@ internal sealed record CarriedParked(string Id, string Hash, string Reason, stri
         if (id is null || (bytes is not null && id.Length == 16 && hash.StartsWith(id, StringComparison.Ordinal)))
             id = CarriedStore.HashOf(Encoding.UTF8.GetBytes($"{character.Text}/{position}/{timestamp}/{hash}"))[..16];
         if (!InstanceCommand.LooksLikeRecordId(id)) throw new FormatException("invalid kept offer id");
+        // without a readable id the offer is kept all the same, and joins nothing
+        var snapshot = o["snapshot"] is JsonValue s && s.TryGetValue<string>(out var sid) && CarriedCodec.IsId(sid) ? sid : null;
         return new CarriedParked(id, hash, o["reason"]?.GetValue<string>() ?? "", o["source"]?.GetValue<string>() ?? "",
-            timestamp, o["revision"]?.GetValue<ulong>() ?? 0, bytes, records);
+            timestamp, o["revision"]?.GetValue<ulong>() ?? 0, bytes, records, snapshot);
     }
 }
 
@@ -323,7 +327,7 @@ internal sealed class CarriedStore(WorldStore owner)
             return;
         }
         entries.Sort(CarriedEntry.Compare);
-        var snapshot = r.Last is { } last && last.Holds(map.Witness, entries)
+        var snapshot = r.Last is { } last && !r.Ledger.Joins && last.Holds(map.Witness, entries)
             ? last
             : r.Ledger.Next(character.Id, owner.WorldId ?? "", generation, map.Witness, entries);
         var bytes = CarriedCodec.Encode(snapshot);
@@ -497,9 +501,10 @@ internal sealed class CarriedStore(WorldStore owner)
     /// unresolved already: kept. Not kept, with why: over the account's bound or the holder's record cap (nothing kept is
     /// dropped for it), over the wire bound, or the character's record here is unreadable. A snapshot this world took or made
     /// itself (<paramref name="own"/>) holds nothing it lacks: one is kept for an admin while nothing else of the account
-    /// waits, so any number of them leaves the room to offers this world never had. Tick thread.</summary>
+    /// waits, so any number of them leaves the room to offers this world never had. <paramref name="snapshot"/>: the id of an
+    /// offer that reads. Tick thread.</summary>
     internal CarriedKept Park(CharacterKey character, byte[] bytes, IReadOnlyList<CarriedEntry>? entries, ulong revision, string reason, string source,
-        bool partial = false, bool own = false)
+        bool partial = false, bool own = false, string? snapshot = null)
     {
         var r = RecordOf(character);
         if (r.Unreadable is not null) return new CarriedKept(false, "this world's record of the character is unreadable: nothing more is kept in it", null);
@@ -531,7 +536,8 @@ internal sealed class CarriedStore(WorldStore owner)
             if (owner.Instances.ParkCarried(character, entries, text, out var refused) is not { } made) return new CarriedKept(false, refused, null);
             records = made;
         }
-        var kept = new CarriedParked(id, hash, reason, source, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), revision, entries is null ? bytes : null, records);
+        var kept = new CarriedParked(id, hash, reason, source, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), revision, entries is null ? bytes : null, records,
+            snapshot);
         r.Parked.Add(kept);
         r.ParkedUnstaged = true;
         Write(character, r);
@@ -582,29 +588,55 @@ internal sealed class CarriedStore(WorldStore owner)
         var index = r.Parked.IndexOf(offer);
         if (index < 0) return;
         var remaining = offer.Records.Where(id => !string.Equals(id, record, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (remaining.Length > 0) r.Parked[index] = offer with { Records = remaining };
-        else
+        if (remaining.Length > 0)
         {
-            r.Parked.RemoveAt(index);
-            SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: kept offer {offer.Id} is resolved (its records were claimed or discarded)");
+            r.Parked[index] = offer with { Records = remaining };
+            Write(character, r);
+            return;
         }
+        r.Parked.RemoveAt(index);
+        SavesRuntime.Log(LogLevel.Info, $"carried: character {character}: kept offer {offer.Id} is resolved (its records were claimed or discarded)");
+        Settle(character, r, offer);
+    }
+
+    /// <summary>Nothing of <paramref name="offer"/> is kept any more. The ledger remembers that this world went on from it, in
+    /// the same write as the offer's removal: a save has both or neither, and the next snapshot names it whenever one is
+    /// made.</summary>
+    private void Settle(CharacterKey character, Record r, CarriedParked offer)
+    {
+        var settled = offer.Snapshot is { } id && !r.Parked.Exists(p => p.Snapshot == id) && r.Ledger.Settle(id, offer.Revision);
         Write(character, r);
+        if (settled) CarriedSync.Settled(character, offer.Snapshot!);
+    }
+
+    /// <summary>What the claim or discard of (a part of) <paramref name="offer"/> means in the world it came from, for the
+    /// admin who did it.</summary>
+    internal string EffectElsewhere(CharacterKey character, CarriedParked offer)
+    {
+        var r = RecordOf(character);
+        // one copy can be kept twice: whole, and later the values of it that did not go on their items
+        if (r.Parked.Find(p => p.Id == offer.Id || (p.Snapshot is not null && p.Snapshot == offer.Snapshot)) is { } open)
+            return $"kept offer {open.Id} still has record(s) {string.Join(", ", open.Records)}: nothing changes in another world until each is claimed or discarded";
+        if (offer.Snapshot is not { } id || !r.Ledger.Settled(id))
+            return $"kept offer {offer.Id} is gone here only: its copy did not read or an older Kiln kept it, so nothing changes in another world";
+        return $"kept offer {offer.Id} is settled: from the next save on, the player takes this world's values along, and a world whose last values are the " +
+               "offered ones replaces them with these. A world that was played on since keeps its own and shows a new offer";
     }
 
     /// <summary>The kept offer of a record of <paramref name="character"/>'s holder (null: the record is not one).</summary>
     internal CarriedParked? OfferOfRecord(CharacterKey character, string record) =>
         RecordOf(character).Parked.FirstOrDefault(p => p.Records.Contains(record, StringComparer.OrdinalIgnoreCase));
 
-    /// <summary>Drops one kept offer of bytes that did not read (<see cref="CarriedParked.Opaque"/>): an admin's discard of
-    /// exactly that offer, logged with who and why. An offer with records is discarded record by record (its values are
-    /// InstanceStore's set-aside records). False: no such offer, or it holds records.</summary>
+    /// <summary>Drops one kept offer of bytes that did not read, or of a copy without values (<see cref="CarriedParked.Opaque"/>):
+    /// an admin's discard of exactly that offer, logged with who and why. An offer with records is discarded record by record
+    /// (its values are InstanceStore's set-aside records). False: no such offer, or it holds records.</summary>
     internal bool DiscardOpaque(CharacterKey character, string id, string by)
     {
         var r = RecordOf(character);
         if (r.Unreadable is not null || r.Parked.FirstOrDefault(p => p.Id == id) is not { Opaque: { } bytes } p || p.Records.Count > 0) return false;
         r.Parked.Remove(p);
-        Write(character, r);
         SavesRuntime.Log(LogLevel.Warn, $"carried: character {character}: kept offer {id} ({bytes.Length} bytes, {p.Reason}) discarded by {by}");
+        Settle(character, r, p);
         return true;
     }
 
@@ -620,10 +652,11 @@ internal sealed class CarriedStore(WorldStore owner)
             foreach (var p in r.Parked.Where(p => Unresolved(c, p)))
                 lines.Add($"  kept offer {p.Id} of character {c} from {p.Source}, revision {p.Revision}, " +
                           DateTimeOffset.FromUnixTimeMilliseconds(p.UnixMs).ToString("yyyy-MM-dd HH:mm") + " UTC: " + p.Reason + "; " +
-                          (p.Opaque is { } o ? $"{o.Length} bytes that do not read as carried values (discard {p.Id})"
+                          (p.Opaque is { } o ? $"{(p.Snapshot is null ? $"{o.Length} bytes that do not read as carried values" : "a copy without any values")} (discard {p.Id})"
                               : $"records {string.Join(", ", p.Records.Where(id => owner.Instances.HasRecord(c, id)))} (claim or discard each)"));
         }
-        if (lines.Count > 0) lines.Insert(0, "carried offers kept here:");
+        if (lines.Count > 0)
+            lines.Insert(0, "carried offers kept here (claim: the offered values win, discard: this world's win; both count in the world the offer came from too):");
         return lines;
     }
 }

@@ -379,8 +379,9 @@ internal static class CarriedCodec
         return s;
     }
 
-    private static string Id(string? s) =>
-        s is { Length: 64 } && s.All(char.IsAsciiHexDigitLower) ? s : throw new FormatException("an ancestor is not a snapshot id");
+    private static string Id(string? s) => IsId(s) ? s! : throw new FormatException("an ancestor is not a snapshot id");
+
+    internal static bool IsId(string? s) => s is { Length: 64 } && s.All(char.IsAsciiHexDigitLower);
 
     private static ulong Word(JsonNode? n, string what)
     {
@@ -438,6 +439,12 @@ internal sealed class CarriedLedger
     private IReadOnlyList<string> _taken = [];
     private readonly List<string> _began = [], _made = [];
 
+    // Kept offers that were claimed or discarded, newest first. What this world has came after them, by that decision.
+    private readonly List<(string Id, ulong Revision)> _settled = [];
+
+    /// <summary>The most settled offers the ledger remembers. One forgotten is a dispute again when it comes back.</summary>
+    public const int MaxSettled = 64;
+
     public string? LastId { get; private set; }
 
     public ulong LastRevision { get; private set; }
@@ -449,6 +456,27 @@ internal sealed class CarriedLedger
 
     /// <summary>Whether this world took or made the snapshot itself: the values here are that one's or later.</summary>
     public bool Had(string id) => id == LastId || Known.Contains(id);
+
+    /// <summary>Whether an offer of this snapshot was kept here and every value of it claimed or discarded since
+    /// (<see cref="Settle"/>).</summary>
+    public bool Settled(string id) => _settled.Exists(s => s.Id == id);
+
+    /// <summary>Whether the last snapshot does not name a settled offer yet: the next save makes a new one, also of the same
+    /// values.</summary>
+    public bool Joins => Joining.Any();
+
+    private IEnumerable<(string Id, ulong Revision)> Joining => _settled.Where(s => s.Id != LastId && !LastAncestry.Contains(s.Id));
+
+    /// <summary>The kept offer of snapshot <paramref name="id"/> is claimed or discarded: this world's next snapshot descends
+    /// from it too, so the world that has it as its last takes that one. False: its revision leaves no room for a next.</summary>
+    public bool Settle(string id, ulong revision)
+    {
+        if (revision >= ulong.MaxValue - 1) return false;
+        _settled.RemoveAll(s => s.Id == id);
+        _settled.Insert(0, (id, revision));
+        if (_settled.Count > MaxSettled) _settled.RemoveRange(MaxSettled, _settled.Count - MaxSettled);
+        return true;
+    }
 
     /// <summary>Records <paramref name="s"/>, taken from a visit, as this world's last.</summary>
     public void Take(CarriedSnapshot s)
@@ -462,6 +490,7 @@ internal sealed class CarriedLedger
     /// <summary>Records <paramref name="s"/>, made at a save of this world and staged (<see cref="Next"/>), as its last.</summary>
     public void Made(CarriedSnapshot s)
     {
+        _taken = [.. Joining.Select(j => j.Id).Where(s.Ancestry.Contains), .. _taken];
         Last(s);
         Front(_made, s.Id, MaxMade);
     }
@@ -491,7 +520,8 @@ internal sealed class CarriedLedger
         LastAncestry = s.Ancestry;
     }
 
-    /// <summary>The snapshot of this world's next save: one revision on from the last, descending from it.</summary>
+    /// <summary>The snapshot of this world's next save: one revision on from the last and every offer settled since, descending
+    /// from them.</summary>
     public CarriedSnapshot Next(Guid character, string world, ulong generation, ulong witness, IEnumerable<CarriedEntry> entries)
     {
         // Decode needs a representable successor. Keep the last readable generation on exhaustion.
@@ -499,8 +529,10 @@ internal sealed class CarriedLedger
         // This world's saves come last: after a restart all of these are _taken, and what is cut there must be the oldest saves,
         // not the visits. No id twice: Decode refuses that.
         var made = _made.Except(_began).ToList();
-        var ancestry = _taken.Take(MaxTaken).Concat(_began).Concat(_taken.Skip(MaxTaken)).Except(made).Take(MaxNamed - made.Count).Concat(made);
-        return new CarriedSnapshot(character, world, generation, LastRevision + 1, ancestry, witness, entries);
+        var joining = Joining.ToList();
+        var taken = joining.Select(j => j.Id).Concat(_taken).ToList();
+        var ancestry = taken.Take(MaxTaken).Concat(_began).Concat(taken.Skip(MaxTaken)).Except(made).Take(MaxNamed - made.Count).Concat(made);
+        return new CarriedSnapshot(character, world, generation, joining.Select(j => j.Revision).Append(LastRevision).Max() + 1, ancestry, witness, entries);
     }
 
     /// <summary>A copy, so a staging can advance it while the world's in-memory ledger stays as it was.</summary>
@@ -510,17 +542,24 @@ internal sealed class CarriedLedger
         c.Known.AddRange(Known);
         c._began.AddRange(_began);
         c._made.AddRange(_made);
+        c._settled.AddRange(_settled);
         return c;
     }
 
     /// <summary>The ledger as the world's carried record keeps it.</summary>
-    public JsonObject Write() => new()
+    public JsonObject Write()
     {
-        ["last"] = LastId,
-        ["revision"] = LastRevision,
-        ["ancestry"] = new JsonArray(LastAncestry.Select(a => (JsonNode?)a).ToArray()),
-        ["known"] = new JsonArray(Known.Select(a => (JsonNode?)a).ToArray()),
-    };
+        var o = new JsonObject
+        {
+            ["last"] = LastId,
+            ["revision"] = LastRevision,
+            ["ancestry"] = new JsonArray(LastAncestry.Select(a => (JsonNode?)a).ToArray()),
+            ["known"] = new JsonArray(Known.Select(a => (JsonNode?)a).ToArray()),
+        };
+        if (_settled.Count > 0)
+            o["settled"] = new JsonArray(_settled.Select(s => (JsonNode?)new JsonObject { ["id"] = s.Id, ["revision"] = s.Revision }).ToArray());
+        return o;
+    }
 
     /// <summary>Reads <see cref="Write"/> back. FormatException when it is not one: a damaged ledger never authorizes an
     /// arriving snapshot (the caller keeps the record as it is and refuses imports for the character).</summary>
@@ -528,7 +567,7 @@ internal sealed class CarriedLedger
     {
         static string Id(JsonNode? n) => n?.GetValue<string>() is { Length: 64 } s && s.All(char.IsAsciiHexDigitLower)
             ? s : throw new FormatException("a ledger id is not a snapshot id");
-        // Every version of Write includes all four fields, even before the first snapshot.
+        // Every version of Write includes these four fields, even before the first snapshot.
         // Missing history cannot stand in for an empty ledger or be silently truncated.
         if (!o.ContainsKey("last") || o["revision"] is null || o["ancestry"] is not JsonArray ancestry || o["known"] is not JsonArray known)
             throw new FormatException("incomplete carried ledger");
@@ -543,6 +582,11 @@ internal sealed class CarriedLedger
         l.Known.AddRange(known.Select(Id));
         l._taken = l.LastAncestry;  // in the order Next wrote it: what came first stays first
         if (l.LastId is { } own) l._made.Add(own);
+        // A settled offer missing here costs one more question, never a value: what does not read is left out.
+        foreach (var s in (o["settled"] as JsonArray ?? []).Take(MaxSettled))
+            if (s is JsonObject e && e["id"] is JsonValue i && i.TryGetValue<string>(out var id) && CarriedCodec.IsId(id) && !l.Settled(id) &&
+                e["revision"] is JsonValue r && r.TryGetValue<ulong>(out var revision) && revision < ulong.MaxValue - 1)
+                l._settled.Add((id, revision));
         return l;
     }
 
@@ -555,6 +599,7 @@ internal sealed class CarriedLedger
         if (offer.Id == LastId && offer.Witness == joinWitness)
             return new(CarriedVerdict.Same, "the snapshot this world has already");
         if (Known.Contains(offer.Id)) return new(CarriedVerdict.Stale, "an older snapshot this world had before: values never roll back");
+        if (Settled(offer.Id)) return new(CarriedVerdict.Stale, "its offer was claimed or discarded here: this world's values came after it");
         if (offer.Witness != joinWitness)
             return new(CarriedVerdict.Parked, "the character's saved inventory is not the one the snapshot was made with " +
                                               "(a restored, edited or newer character save)");

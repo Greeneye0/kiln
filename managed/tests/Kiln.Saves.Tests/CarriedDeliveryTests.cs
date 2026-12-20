@@ -3535,4 +3535,343 @@ public sealed class CarriedDeliveryTests : IDisposable
         Assert.Equal((CarriedVerdict.Same, copy.Id), (CarriedSync.VisitOf(back)!.Verdict, RecordHere().Ledger.LastId));
         Assert.Equal(42, Travels(_h.World.At(back, 3)));
     }
+
+    // ---------------------------------------------------------- a settled offer joins the two lines (review 8) ----
+
+    private EntityId Come(string root, string id, uint load)
+    {
+        var e = Join(Enter(root, id, load));
+        Step((e, new TestLink(e)));
+        return e;
+    }
+
+    private CarriedSync.Visit Expect(EntityId player, CarriedVerdict verdict, bool participates, int count)
+    {
+        var v = CarriedSync.VisitOf(player)!;
+        Assert.True((verdict, participates) == (v.Verdict, v.Participates), $"{v.Verdict}, updates {v.Participates}: {v.Reason}");
+        Assert.Equal(count, Travels(_h.World.At(player, 3)));
+        return v;
+    }
+
+    /// <summary>One lost leave update and two worlds each have a line of their own: A's last is 39, B's is 50, which is also the
+    /// player's copy. The player is back on A, where the copy is kept as an offer, on disk.</summary>
+    private EntityId TwoLines(ref uint a, ref uint b)
+    {
+        FirstVisit();
+        a = 1;
+        Stay(Visit(_rootB, "world-b", null, CarriedVerdict.Accept), ref b, 20, 1);
+        var onA = Visit(_h.Root, "world-a", a, CarriedVerdict.Accept);
+        Stay(onA, ref a, 30, 1);
+        ((TestLink)CarriedSync.VisitOf(onA)!.Link!).DropUpdates = true;
+        SetTravels(_h.World.At(onA, 3), 39);
+        Save(onA, ++a);
+        Stay(Visit(_rootB, "world-b", b, CarriedVerdict.Accept), ref b, 50, 1);
+        var home = Come(_h.Root, "world-a", a);
+        Expect(home, CarriedVerdict.Parked, false, 39);
+        Save(home, ++a);
+        Assert.Equal(50, Assert.Single(KeptHere()).Value!.Count);
+        Assert.Equal("world-b", Copy()!.World);
+        return home;
+    }
+
+    private CarriedEntry OnTheBow(EntityId player, CarriedEntry entry)
+    {
+        var bow = PairsOf(_h.World, player).Single(p => p.Slot == 5);
+        return entry with { Index = bow.Index, Item = bow.Item, Record = bow.Record };
+    }
+
+    private void Discard() => Assert.True(TestMods.As(_h.Mod, () => InstanceData.Discard(
+        Assert.Single(InstanceData.Parked(_travels), k => k.State == ParkedState.SetAside))));
+
+    // Claim: the offered value wins. Discard: this world's wins. Both also where the copy was made, as long as that world's
+    // last is still that copy.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CarriedRoundEightASettledOfferGoesOnInTheOtherWorldToo(bool claim)
+    {
+        uint a = 0, b = 0;
+        var home = TwoLines(ref a, ref b);
+        var sword = _h.World.At(home, 3);
+        if (claim)
+        {
+            var kept = Assert.Single(KeptHere());
+            TestMods.As(_h.Mod, () => sword.Remove(_travels));
+            Assert.True(TestMods.As(_h.Mod, () => InstanceData.Claim(kept, sword)).Ok);
+        }
+        else Discard();
+        var last = claim ? 50 : 39;
+        Expect(home, CarriedVerdict.Parked, true, last);
+        Assert.True(TestMods.As(_h.Mod, () => InstanceData.CarriedStatus(home)).CanTravel);
+        Save(home, ++a);
+        Assert.Equal("world-a", Copy()!.World);
+
+        Expect(Come(_rootB, "world-b", b), CarriedVerdict.Accept, true, last);
+        Assert.Empty(KeptHere());
+        Expect(Come(_h.Root, "world-a", a), CarriedVerdict.Same, true, last);
+        Assert.Empty(KeptHere());
+    }
+
+    // The offer is discarded after the player left. What they bring back is the copy somebody decided about.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarriedRoundEightAnOfferDiscardedWhileThePlayerIsAwayIsNotAskedAgain(bool unpaired)
+    {
+        uint a = 0, b = 0;
+        TwoLines(ref a, ref b);
+        Enter(_h.Root, "world-a", a);
+        Discard();
+        Store.Stage(++a, SaveReason.Request, late: false);  // a save without the character makes no snapshot of it
+        Store.Commit(a, 1000 + a, SaveReason.Request);
+        Written();
+        if (unpaired)
+        {
+            _fake.CarriedRefuse = 8;
+            var refused = Join(Enter(_h.Root, "world-a", a));
+            _fake.CarriedRefuse = null;
+            Step((refused, new TestLink(refused)));
+            Expect(refused, CarriedVerdict.Stale, false, 39);
+            Assert.Empty(RecordHere().Parked);
+            Save(refused, ++a);
+        }
+        var home = Come(_h.Root, "world-a", a);
+        Expect(home, CarriedVerdict.Stale, true, 39);
+        Assert.Empty(RecordHere().Parked);
+        Save(home, ++a);
+        Assert.Equal("world-a", Copy()!.World);
+        Expect(Come(_rootB, "world-b", b), CarriedVerdict.Accept, true, 39);
+    }
+
+    // The other world was played on since the copy that was settled: that is a dispute of its own, and nothing of it goes.
+    [Theory]
+    [InlineData(false)]  // its newer copy comes to this world
+    [InlineData(true)]   // this world's comes there
+    public void CarriedRoundEightAWorldPlayedOnSinceKeepsItsOwn(bool there)
+    {
+        uint a = 0, b = 0;
+        if (there)
+        {
+            var home = TwoLines(ref a, ref b);
+            // B's line went on once more, and that update never arrived either
+            var copy = File.ReadAllBytes(CarriedCompanion.PathOf(Hero.Id));
+            Stay(Visit(_rootB, "world-b", b, CarriedVerdict.Same), ref b, 60, 1);
+            CarriedCompanion.ResetForTests();
+            File.WriteAllBytes(CarriedCompanion.PathOf(Hero.Id), copy);
+            home = Come(_h.Root, "world-a", a);
+            Expect(home, CarriedVerdict.Parked, false, 39);
+            Discard();
+            Save(home, ++a);
+            Assert.Equal("world-a", Copy()!.World);
+            var onB = Come(_rootB, "world-b", b);
+            Assert.NotEqual(CarriedVerdict.Accept, CarriedSync.VisitOf(onB)!.Verdict);
+            Assert.Equal(60, Travels(_h.World.At(onB, 3)));
+            Assert.Equal(39, Assert.Single(KeptHere()).Value!.Count);
+            return;
+        }
+        TwoLines(ref a, ref b);
+        Stay(Visit(_rootB, "world-b", b, CarriedVerdict.Same), ref b, 60, 1);
+        Enter(_h.Root, "world-a", a);
+        Discard();
+        Store.Stage(++a, SaveReason.Request, late: false);
+        Store.Commit(a, 1000 + a, SaveReason.Request);
+        Written();
+        var back = Come(_h.Root, "world-a", a);
+        Expect(back, CarriedVerdict.Parked, false, 39);
+        Assert.Equal(60, Assert.Single(KeptHere()).Value!.Count);
+        Save(back, ++a);
+        Assert.Equal("world-b", Copy()!.World);  // still theirs
+    }
+
+    // Nothing of the offer may be open: not another item's record, not another mod's part of one.
+    [Theory]
+    [InlineData("item")]
+    [InlineData("mod")]
+    public void CarriedRoundEightAnOfferWithAnOpenPartJoinsNothing(string part)
+    {
+        var (player, s) = FirstVisit();
+        uint a = 1;
+        var entry = s.Entries[0] with { Json = """{"Count":50,"Tag":null}""" };
+        var other = TestMods.Create("second-mod");
+        other.BuiltForApi = new Version(1, 0, 0);
+        var open = part == "mod" ? entry with { Mod = other.Info.Id } : OnTheBow(player, entry);
+        var theirs = new CarriedSnapshot(Hero.Id, "world-z", 1, 5, [], s.Witness, [entry, open]);
+        Assert.True(CarriedCompanion.Write(Hero.Id, theirs.Wire, out _));
+        var home = Come(_h.Root, "world-a", a);
+        Expect(home, CarriedVerdict.Parked, false, 7);
+        var second = part == "mod" ? _h.Declare<Kills>("travels", CarriedOptions, other) : _travels;
+        var mod = part == "mod" ? other : _h.Mod;
+        Assert.True(TestMods.As(_h.Mod, () => InstanceData.Discard(InstanceData.Parked(_travels)[0])));
+        SetTravels(_h.World.At(home, 3), 8);
+        Save(home, ++a);
+        Assert.False(CarriedSync.VisitOf(home)!.Participates);
+        Assert.Equal(theirs.Id, Copy()!.Id);
+        Assert.DoesNotContain(theirs.Id, RecordHere().Last!.Ancestry);
+
+        Assert.True(TestMods.As(mod, () => InstanceData.Discard(Assert.Single(InstanceData.Parked(second)))));
+        Save(home, ++a);  // the values are the last snapshot's, and there is still a new one
+        Assert.Contains(theirs.Id, Copy()!.Ancestry);
+        Assert.True(Copy()!.Revision > theirs.Revision);
+    }
+
+    // One copy can be kept twice: whole, and later the values of it that did not go on their items.
+    [Fact]
+    public void CarriedRoundEightACopyKeptTwiceJoinsWhenBothAreSettled()
+    {
+        RegisterCommand();
+        var (player, s) = FirstVisit();
+        var entry = s.Entries[0] with { Json = """{"Count":50,"Tag":null}""" };
+        var theirs = new CarriedSnapshot(Hero.Id, "world-z", 1, 5, [], s.Witness, [entry, OnTheBow(player, entry)]);
+        Assert.True(CarriedCompanion.Write(Hero.Id, theirs.Wire, out _));
+        var home = Come(_h.Root, "world-a", 1);
+        Assert.True(Store.Carried.Park(Hero, theirs.Wire, [theirs.Entries[0]], 5, "not attached", "test", partial: true, snapshot: theirs.Id).Kept);
+        var (whole, part) = (RecordHere().Parked[0], RecordHere().Parked[1]);
+        string Last() => Commands.Execute(CommandSource.Console, $"/instances discard {RecordHere().Parked[0].Records[0]} not here").Output[^1];
+        Assert.Contains($"kept offer {whole.Id} still has record(s) {whole.Records[1]}: nothing changes", Last());
+        Assert.Contains($"kept offer {part.Id} still has record(s) {part.Records[0]}: nothing changes", Last());
+        Assert.False(CarriedSync.VisitOf(home)!.Participates);
+        Assert.Contains($"kept offer {part.Id} is settled", Last());
+        Assert.True(CarriedSync.VisitOf(home)!.Participates);
+        Save(home, 2);
+        Assert.Contains(theirs.Id, Copy()!.Ancestry);
+    }
+
+    // Both worlds keep their own line for good without it: every visit brings the other's copy, and four offers fill the room.
+    [Fact]
+    public void CarriedRoundEightTwoLinesMeetAgainAfterOneDecision()
+    {
+        uint a = 0, b = 0;
+        var home = TwoLines(ref a, ref b);
+        Discard();
+        Stay(home, ref a, 70, 1);
+        var last = 70;
+        for (var i = 1; i <= 2 * CarriedStore.MaxParked + 2; i++)
+        {
+            var toB = i % 2 == 1;
+            var e = Come(toB ? _rootB : _h.Root, toB ? "world-b" : "world-a", toB ? b : a);
+            Expect(e, CarriedVerdict.Accept, true, last);
+            Assert.Empty(RecordHere().Parked);
+            last = toB ? Stay(e, ref b, 100 * i, 2) : Stay(e, ref a, 100 * i, 2);
+        }
+    }
+
+    // The decision and what it means elsewhere are in one save, or in none.
+    [Theory]
+    [InlineData("no save")]
+    [InlineData("failed save")]
+    [InlineData("no snapshot")]
+    public void CarriedRoundEightACrashAfterTheDecisionNeverHalvesIt(string then)
+    {
+        uint a = 0, b = 0;
+        var home = TwoLines(ref a, ref b);
+        var copy = Copy()!.Id;
+        Discard();
+        if (then == "failed save")
+        {
+            WorldStore.IoHook = op => { if (op is "create" or "rename") throw new IOException("disk full"); };
+            Save(home, a + 1, commit: false);
+            Written();
+            WorldStore.IoHook = _hook;
+            Store.Commit(a + 1, 1001 + a, SaveReason.Request);
+            Written();
+            Store.Carried.PollWrites();
+        }
+        if (then == "no snapshot")
+        {
+            _fake.CarriedRefuse = 1;
+            Save(home, ++a);
+            _fake.CarriedRefuse = null;
+        }
+        Assert.Equal(copy, Copy()!.Id);
+
+        home = Come(_h.Root, "world-a", a);
+        if (then != "no snapshot")
+        {
+            // as if nobody had decided
+            Expect(home, CarriedVerdict.Parked, false, 39);
+            Assert.Equal(50, Assert.Single(KeptHere()).Value!.Count);
+            Save(home, ++a);
+            Assert.Equal(copy, Copy()!.Id);
+            Expect(Come(_rootB, "world-b", b), CarriedVerdict.Same, true, 50);
+            return;
+        }
+        Expect(home, CarriedVerdict.Stale, true, 39);
+        Save(home, ++a);
+        Expect(Come(_rootB, "world-b", b), CarriedVerdict.Accept, true, 39);
+    }
+
+    // What nobody could read decides nothing, and neither does an offer whose snapshot is not known.
+    [Theory]
+    [InlineData("unreadable")]
+    [InlineData("kept before")]
+    [InlineData("damaged id")]
+    [InlineData("empty")]
+    public void CarriedRoundEightOnlyAnOfferThatReadJoins(string kind)
+    {
+        RegisterCommand();
+        var (_, s) = FirstVisit();
+        uint a = 1;
+        var entries = kind == "empty" ? [] : new[] { s.Entries[0] with { Json = """{"Count":50,"Tag":null}""" } };
+        var theirs = new CarriedSnapshot(Hero.Id, "world-z", 1, 5, [], s.Witness, entries);
+        EntityId home;
+        if (kind == "unreadable")
+        {
+            home = Come(_h.Root, "world-a", a);
+            Assert.True(Store.Carried.Park(Hero, "original"u8.ToArray(), null, 0, "invalid", "test").Kept);
+        }
+        else
+        {
+            Assert.True(CarriedCompanion.Write(Hero.Id, theirs.Wire, out _));
+            home = Come(_h.Root, "world-a", a);
+            Expect(home, CarriedVerdict.Parked, false, 7);
+        }
+        Save(home, ++a);
+        if (kind is "kept before" or "damaged id")
+        {
+            // a record of a development build from before this field, and one whose field is not an id
+            var slot = Store.FindBundle(CarriedStore.Scope(Hero))!.Keys[CarriedStore.Key];
+            var record = JsonNode.Parse(slot.Json!)!.AsObject();
+            var kept = record["parked"]![0]!.AsObject();
+            if (kind == "kept before") kept.Remove("snapshot");
+            else kept["snapshot"] = new JsonArray("x");
+            slot.Json = record.ToJsonString();
+            Store.Carried.Clear();
+            Assert.Null(RecordHere().Unreadable);
+        }
+        var before = RecordHere().Last!;
+        var offer = Assert.Single(RecordHere().Parked);
+        var reply = Commands.Execute(CommandSource.Console, $"/instances discard {(offer.Records.Count > 0 ? offer.Records[0] : offer.Id)} this world's are right");
+        Assert.True(reply.Ok, reply.Error);
+        Assert.Empty(RecordHere().Parked);
+        Save(home, ++a);
+        var joined = kind == "empty";
+        Assert.Contains(joined ? "is settled" : "nothing changes in another world", reply.Output[^1]);
+        Assert.Equal(joined, RecordHere().Last!.Ancestry.Contains(theirs.Id));
+        Assert.Equal(joined, RecordHere().Last!.Id != before.Id);
+    }
+
+    // The admin is told what happens in the other world, and when nothing does yet.
+    [Fact]
+    public void CarriedRoundEightTheCommandSaysWhatASettledOfferMeansElsewhere()
+    {
+        RegisterCommand();
+        var (player, s) = FirstVisit();
+        var entry = s.Entries[0] with { Json = """{"Count":50,"Tag":null}""" };
+        var theirs = new CarriedSnapshot(Hero.Id, "world-z", 1, 5, [], s.Witness, [entry, OnTheBow(player, entry)]);
+        Assert.True(CarriedCompanion.Write(Hero.Id, theirs.Wire, out _));
+        var home = Come(_h.Root, "world-a", 1);
+        var offer = Assert.Single(RecordHere().Parked);
+        var sword = KeptHere().Single(k => k.Reason.Contains("(main 3)"));
+        var other = KeptHere().Single(k => k.RecordId != sword.RecordId);
+        var first = Commands.Execute(CommandSource.Console, $"/instances discard {other.RecordId} not here").Output;
+        Assert.Contains($"kept offer {offer.Id} still has record(s) {sword.RecordId}: nothing changes in another world until", first[^1]);
+        // a refused claim promises nothing
+        var refused = Commands.Execute(CommandSource.Console, $"/instances claim {sword.RecordId} {home.Value} 3 the better one").Output;
+        Assert.Contains("already has", Assert.Single(refused));
+        TestMods.As(_h.Mod, () => _h.World.At(home, 3).Remove(_travels));
+        var claimed = Commands.Execute(CommandSource.Console, $"/instances claim {sword.RecordId} {home.Value} 3 the better one").Output;
+        Assert.Equal(2, claimed.Count);
+        Assert.Contains($"kept offer {offer.Id} is settled: from the next save on, the player takes this world's values along", claimed[1]);
+        Assert.Contains("A world that was played on since keeps its own and shows a new offer", claimed[1]);
+    }
 }

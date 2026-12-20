@@ -167,6 +167,37 @@ public sealed class CarriedRecordTextTests
         Assert.Equal(Make("parked").Last!.Wire.Length, Encoding.UTF8.GetByteCount(snapshot));
     }
 
+    // The ids a settled offer is joined by (CarriedLedger.Settle): there only when used, and one that does not read leaves the
+    // offer and the rest of the record as they are.
+    [Fact]
+    public void CarriedRecordTextKeepsTheIdsOfKeptAndSettledOffersAndNeverFailsForThem()
+    {
+        var r = Make("parked");
+        var before = CarriedStore.Text(Hero, r);
+        Assert.DoesNotContain("\"settled\"", before);
+        Assert.Null(JsonNode.Parse(before)!["parked"]![0]!["snapshot"]);
+        string id = new('a', 64), other = new('b', 64);
+        r.Parked[0] = r.Parked[0] with { Snapshot = id };
+        Assert.True(r.Ledger.Settle(other, 12));
+        var text = CarriedStore.Text(Hero, r);
+        var back = new CarriedStore.Record();
+        CarriedStore.Read(text, Hero, back);
+        Assert.Equal(text, CarriedStore.Text(Hero, back));
+        Assert.Equal((id, true), (back.Parked[0].Snapshot, back.Ledger.Settled(other)));
+        Assert.True(back.Ledger.Joins);
+        foreach (var damage in new[] { "null", "7", "[]", "{}", "\"\"", $"\"{id[1..]}\"", $"\"{id}a\"", $"\"{id.ToUpperInvariant()}\"" })
+        {
+            var o = JsonNode.Parse(text)!;
+            o["parked"]![0]!["snapshot"] = JsonNode.Parse(damage);
+            o["ledger"]!["settled"]![0]!["id"] = JsonNode.Parse(damage);
+            var read = new CarriedStore.Record();
+            CarriedStore.Read(o.ToJsonString(), Hero, read);
+            Assert.Null(read.Parked[0].Snapshot);
+            Assert.False(read.Ledger.Joins);
+            Assert.Equal(before, CarriedStore.Text(Hero, read));  // nothing else changed
+        }
+    }
+
     [Fact]
     public void CarriedRecordTextOfALargeSnapshotIsNotCopiedAgain()
     {

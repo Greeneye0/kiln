@@ -282,7 +282,10 @@ public static partial class InstanceData
     /// still applies). Posts <see cref="InstanceDataRestoredEvent"/> (<see cref="InstanceMatch.Claimed"/>) for each key.
     /// It may be called from a handler of the store's own events: those are delivered when the matching or the save that
     /// raised them is finished, so a claim made from a handler of a save's event is in the next save, not in that one
-    /// (until then the record is still parked on disk). Since 0.2.0-dev.27.</summary>
+    /// (until then the record is still parked on disk). A record can hold <see cref="Persist.Carried"/> values that a player
+    /// brought from another world and this world did not take: once every record of that offer is claimed or discarded, this
+    /// world's values go on from it, and the world it came from takes them at the character's next visit, unless it was
+    /// played on since. Since 0.2.0-dev.27.</summary>
     /// <returns><see cref="InstanceClaimResult.Ok"/> false, nothing moved, when the item already has a value of one of those
     /// keys (remove it first).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="parked"/> is null.</exception>
@@ -302,8 +305,9 @@ public static partial class InstanceData
     }
 
     /// <summary>Drops a parked record of the key's mod: every value the mod has in that record goes (other mods' values stay
-    /// parked). Posts <see cref="InstanceDataLostEvent"/> (<see cref="InstanceLossReason.Discarded"/>). Since
-    /// 0.2.0-dev.27.</summary>
+    /// parked). Posts <see cref="InstanceDataLostEvent"/> (<see cref="InstanceLossReason.Discarded"/>). Of
+    /// <see cref="Persist.Carried"/> values that a player brought from another world, this is the decision for this world's
+    /// own, there too (see <see cref="Claim{T}"/>). Since 0.2.0-dev.27.</summary>
     /// <returns>False when the record is no longer parked (claimed, discarded, matched or dropped since
     /// <see cref="Parked{T}"/>).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="parked"/> is null.</exception>

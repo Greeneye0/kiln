@@ -708,6 +708,23 @@ world changed after the character's last snapshot) is kept here, and the player'
   declaration. Claiming or discarding one mod's part leaves the others parked. `/instances claim` and
   `/instances discard` of a kept offer's record need a reason after the command; an opaque offer is only discarded, by
   its id with a reason. A claimed value is Carried again and travels with the next snapshot.
+- **What a claim or discard means in the other world.** Claim: the offered values win. Discard: this world's values
+  win. Both also count in the world the offer came from. Once every record of the offer is claimed or discarded, this
+  world's next snapshot of the character descends from the offered one too, and the player takes it along. A world
+  whose last snapshot is still the offered one then takes these values at the character's next visit (none, when this
+  world has none: a discard then removes the offered ones there too). A world that was played on since keeps its own
+  and shows a new offer, so nothing made there is lost. While one record is open, another mod's included, nothing
+  changes elsewhere. The player can bring the offered copy again (the decision was made while they were away): it is
+  not kept a second time, and the next save replaces it. An offer that did not read never counts elsewhere, since
+  nobody saw what it held. Worlds further back, which the offered snapshot itself descends from, are not told: their
+  next visit can show an offer once more. The replies of `/instances claim` and `/instances discard` say which of these
+  it is. The decision is in the same save as its record: a crash before that save leaves the offer open in both worlds.
+  A save that makes no snapshot keeps the decision for the next one that does.
+- **The two fields for it.** In the world's record of the character (`carried-items/`, format 1), a kept offer has
+  `snapshot`, the id of the snapshot it is, and the ledger has `settled`, a list of `{ "id", "revision" }` of the
+  offers claimed or discarded here, newest first, at most 64. Both are optional. One that is missing or does not read
+  leaves its offer and the rest of the record as they are, and joins nothing. When the list is full the oldest entry
+  goes: that copy is an offer again if it ever comes back, and is never taken silently.
 - **Storage bound.** Kiln retains up to four unresolved offers across an account's characters. At the channel
   ceiling they can represent 64 MiB of input before JSON and record overhead. Per holder and mod the archive can
   hold up to 256 separate item records. These are accounted separately from the ordinary 256 so a dispute cannot

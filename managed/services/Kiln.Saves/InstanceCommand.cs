@@ -193,20 +193,21 @@ internal static class InstanceCommand
             if (offer.Records.Count > 0)
                 throw Usage($"kept carried offer {offer.Id} of character {character} holds record(s) {string.Join(", ", offer.Records)}: " +
                             $"{(claim ? "claim" : "discard")} each by its record id");
-            if (claim) throw Usage($"kept carried offer {offer.Id} does not read as carried values: it cannot be claimed, only discarded");
+            if (claim) throw Usage($"kept carried offer {offer.Id} {(offer.Snapshot is null ? "does not read as carried values" : "has no values")}: " +
+                                   "it cannot be claimed, only discarded");
             if (reason.Length == 0) throw Usage($"a kept carried offer is discarded with a reason: /{Name} discard {offer.Id} <reason>");
             return SavesRuntime.Store.Carried.DiscardOpaque(character, offer.Id, by)
-                ? [$"kept carried offer {offer.Id} of character {character} discarded"]
+                ? [$"kept carried offer {offer.Id} of character {character} discarded", SavesRuntime.Store.Carried.EffectElsewhere(character, offer)]
                 : [$"kept carried offer {offer.Id} is no longer kept"];
         }
-        if (found.Holder.Key.Kind == HolderKind.Player && SavesRuntime.Store.Carried.OfferOfRecord(found.Holder.Key.Character, found.Record.Id) is { } kept
-            && reason.Length == 0)
+        var kept = found.Holder.Key.Kind == HolderKind.Player ? SavesRuntime.Store.Carried.OfferOfRecord(found.Holder.Key.Character, found.Record.Id) : null;
+        if (kept is not null && reason.Length == 0)
             throw Usage($"record {found.Record.Id} holds values of kept carried offer {kept.Id} (a dispute of character {found.Holder.Key.Character}): " +
                         $"give a reason after the command ({(claim ? $"/{Name} claim {found.Record.Id} {args[2]} {args[3]} <reason>" : $"/{Name} discard {found.Record.Id} <reason>")})");
         if (!claim)
         {
             var gone = store.DiscardRecord(found.Holder, found.Record, null, by);
-            return [$"record {found.Record.Id} discarded: {string.Join("; ", gone.Select(g => $"{g.Mod} [{string.Join(", ", g.Keys)}]"))}"];
+            return [$"record {found.Record.Id} discarded: {string.Join("; ", gone.Select(g => $"{g.Mod} [{string.Join(", ", g.Keys)}]"))}", .. Elsewhere()];
         }
         var w = store.RequireWorld();
         EntityId holder;
@@ -219,12 +220,15 @@ internal static class InstanceCommand
         if (item.Ref.IsNone) throw Usage($"entity {holder} has no item with a stamp at flat slot {slot}");
         try
         {
-            return [store.ClaimRecord(found.Holder, found.Record, null, item.Ref, null, by).ToString()];
+            var result = store.ClaimRecord(found.Holder, found.Record, null, item.Ref, null, by);
+            return result.Ok ? [result.ToString(), .. Elsewhere()] : [result.ToString()];
         }
         catch (ArgumentException e)
         {
             throw Usage(e.Message);
         }
+
+        IReadOnlyList<string> Elsewhere() => kept is null ? [] : [SavesRuntime.Store.Carried.EffectElsewhere(found.Holder.Key.Character, kept)];
     }
 
     /// <summary>Tests: forget the registration state (the test registers against a fresh Commands table).</summary>

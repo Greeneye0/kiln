@@ -322,6 +322,152 @@ public sealed class CarriedItemsTests
         Assert.Contains(read.Id, next.Ancestry);
     }
 
+    // ------------------------------------------------------------------------------------------- settled offers ----
+
+    private static CarriedSnapshot Theirs(int n, ulong revision = 5) => new(Hero, "world-b", 1, revision, [], W1, [E(CarriedPlace.Main, 1, $"{n}")]);
+
+    [Fact]
+    public void CarriedRoundEightASettledOfferIsNamedFirstUntilASnapshotNamesIt()
+    {
+        var here = new CarriedLedger();
+        var last = Snap(here, W1, E(CarriedPlace.Main, 1, "1"));
+        here.Made(last);
+        var (x, y) = (Theirs(10, 40), Theirs(11, 7));
+        Assert.Equal(CarriedVerdict.Parked, here.Decide(x, Hero, W1).Verdict);
+        Assert.True(here.Settle(x.Id, x.Revision));
+        Assert.True(here.Settle(y.Id, y.Revision));
+        Assert.True(here.Joins);
+        here = CarriedLedger.Read(here.Write());  // a save without a snapshot
+        Assert.True(here.Joins);
+        Assert.Equal(CarriedVerdict.Stale, here.Decide(x, Hero, W1).Verdict);
+        Assert.Equal(CarriedVerdict.Stale, here.Decide(x, Hero, W1 + 1).Verdict);  // also with another inventory
+        for (var i = 0; i < 2 * CarriedLedger.MaxNamed; i++)
+        {
+            var next = Snap(here, W1, E(CarriedPlace.Main, 1, $"{100 + i}"));
+            Assert.Equal(41UL + (ulong)i, next.Revision);  // newer than both lines
+            Assert.Equal(new[] { y.Id, x.Id }, next.Ancestry.Take(2));
+            Assert.Contains(here.LastId, next.Ancestry);
+            foreach (var theirs in new[] { x, y, last })
+            {
+                var there = new CarriedLedger();
+                there.Take(theirs);
+                Assert.True(i > 20 && theirs == last || there.Decide(next, Hero, W1).Takes, $"{i}");
+            }
+            here.Made(next);
+            Assert.False(here.Joins);
+            if (i % 50 == 3) here = CarriedLedger.Read(here.Write());
+        }
+    }
+
+    // A decision on a world that has no snapshot of the character yet is one too: the copy is not a first visit's then.
+    [Fact]
+    public void CarriedRoundEightASettledOfferIsNotAFirstVisitsCopy()
+    {
+        var here = new CarriedLedger();
+        var x = Theirs(10, 40);
+        Assert.Equal(CarriedVerdict.Accept, here.Decide(x, Hero, W1).Verdict);
+        here.Settle(x.Id, x.Revision);
+        here = CarriedLedger.Read(here.Write());
+        Assert.Equal(CarriedVerdict.Stale, here.Decide(x, Hero, W1).Verdict);
+        var first = Snap(here, W1);
+        Assert.Equal((41UL, x.Id), (first.Revision, Assert.Single(first.Ancestry)));
+    }
+
+    // A full list forgets the oldest. That one is a dispute again when it comes back, here and where it was made: it is never
+    // taken over the values here, and these are never taken over its own.
+    [Fact]
+    public void CarriedRoundEightAForgottenSettledOfferIsADisputeAgain()
+    {
+        var here = new CarriedLedger();
+        here.Made(Snap(here, W1, E(CarriedPlace.Main, 1, "1")));
+        var offers = Enumerable.Range(0, CarriedLedger.MaxSettled + 1).Select(i => Theirs(10 + i, 5 + (ulong)i)).ToArray();
+        foreach (var o in offers) Assert.True(here.Settle(o.Id, o.Revision));
+        Assert.Equal(CarriedLedger.MaxSettled, here.Write()["settled"]!.AsArray().Count);
+        foreach (var ledger in new[] { here, CarriedLedger.Read(here.Write()) })
+        {
+            Assert.False(ledger.Settled(offers[0].Id));
+            Assert.Equal(CarriedVerdict.Parked, ledger.Decide(offers[0], Hero, W1).Verdict);
+            Assert.All(offers.Skip(1), o => Assert.Equal(CarriedVerdict.Stale, ledger.Decide(o, Hero, W1).Verdict));
+            var next = Snap(ledger, W1, E(CarriedPlace.Main, 1, "2"));
+            foreach (var o in offers)
+            {
+                var there = new CarriedLedger();
+                there.Take(o);
+                Assert.Equal(o != offers[0], there.Decide(next, Hero, W1).Takes);
+            }
+            ledger.Made(next);
+            Assert.Equal(CarriedVerdict.Stale, ledger.Decide(offers[0], Hero, W1).Verdict);  // older than the line now: never taken
+            Assert.False(ledger.Had(offers[0].Id));  // so it is kept as another world's
+        }
+        // settled again: once in the list, the newest
+        Assert.True(here.Settle(offers[5].Id, offers[5].Revision));
+        Assert.Equal(offers[5].Id, here.Write()["settled"]![0]!["id"]!.GetValue<string>());
+        Assert.Equal(CarriedLedger.MaxSettled, here.Write()["settled"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public void CarriedRoundEightARevisionWithoutASuccessorIsNotJoined()
+    {
+        var here = new CarriedLedger();
+        here.Made(Snap(here, W1, E(CarriedPlace.Main, 1, "1")));
+        Assert.False(here.Settle(Theirs(1).Id, ulong.MaxValue - 1));
+        Assert.False(here.Joins);
+        Assert.Null(here.Write()["settled"]);
+        Assert.True(here.Settle(Theirs(2).Id, ulong.MaxValue - 2));
+        var next = Snap(here, W1, E(CarriedPlace.Main, 1, "2"));
+        Assert.True(CarriedCodec.Decode(next.Wire, Hero, out var why, out _) is not null, why);
+    }
+
+    // What does not read in the list joins nothing. The ledger, its last snapshot and the rest of the list stay.
+    [Fact]
+    public void CarriedRoundEightADamagedSettledListOnlyForgets()
+    {
+        var here = new CarriedLedger();
+        here.Made(Snap(here, W1, E(CarriedPlace.Main, 1, "1")));
+        var (good, bad) = (Theirs(1), Theirs(2));
+        here.Settle(good.Id, good.Revision);
+        here.Settle(bad.Id, bad.Revision);
+        string[] whole = ["null", "7", "\"x\"", "{}", "[]", "[[]]", "[null,1,\"x\"]"];
+        foreach (var text in whole)
+        {
+            var doc = here.Write();
+            doc["settled"] = JsonNode.Parse(text);
+            var back = CarriedLedger.Read(doc);
+            Assert.Equal((here.LastId, false), (back.LastId, back.Joins));
+        }
+        string[] ids = ["null", "7", "{}", "\"\"", $"\"{bad.Id[..63]}\"", $"\"{bad.Id.ToUpperInvariant()}z\"", $"\"{good.Id}\""];
+        string[] revisions = ["null", "\"5\"", "-1", "1.5", "1e400", "[]", "18446744073709551614", "18446744073709551616"];
+        foreach (var (id, revision) in ids.Select(i => (i, "5")).Concat(revisions.Select(r => ($"\"{bad.Id}\"", r))))
+        {
+            var doc = here.Write();
+            doc["settled"]![0] = JsonNode.Parse($"{{\"id\":{id},\"revision\":{revision}}}");
+            var back = CarriedLedger.Read(doc);
+            Assert.True(back.Settled(good.Id) && !back.Settled(bad.Id), $"{id} {revision}");
+            Assert.Equal(CarriedVerdict.Parked, back.Decide(bad, Hero, W1).Verdict);
+            Assert.Equal(here.LastId, back.LastId);
+        }
+        var longer = here.Write();
+        for (var i = 0; i < 5000; i++) longer["settled"]!.AsArray().Add(new JsonObject { ["id"] = i.ToString("x64"), ["revision"] = 3UL });
+        Assert.Equal(CarriedLedger.MaxSettled, CarriedLedger.Read(longer).Write()["settled"]!.AsArray().Count);
+        // any byte changed: the list forgets or remembers another id, and the rest reads as before or the ledger is refused
+        var bytes = Encoding.UTF8.GetBytes(here.Write().ToJsonString());
+        var random = new Random(8);
+        for (var i = 0; i < 20_000; i++)
+        {
+            var cut = (byte[])bytes.Clone();
+            cut[random.Next(cut.Length)] = (byte)random.Next(32, 127);
+            CarriedLedger back;
+            try
+            {
+                if (JsonNode.Parse(cut) is not JsonObject o) continue;
+                back = CarriedLedger.Read(o);
+            }
+            catch (Exception e) when (e is JsonException or FormatException or InvalidOperationException or ArgumentException) { continue; }
+            Assert.True(JsonNode.DeepEquals(back.Write(), CarriedLedger.Read(back.Write()).Write()));
+            if (back.LastId is not null) Assert.True(CarriedCodec.Decode(Snap(back, W1, E(CarriedPlace.Main, 1, "3")).Wire, Hero, out var why, out _) is not null, why);
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------- pairing ----
 
     private static CarriedMap Capture(bool complete, params CarriedPair[] pairs) =>

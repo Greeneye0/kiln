@@ -368,6 +368,15 @@ report what happens to stored data: `InstanceDataRestoredEvent` (back on its ite
 `InstanceData.Discard(parked)` (dev.27); an admin does it with `/instances claim <record> <player|holder> <flat slot>`
 and `/instances discard <record>`.
 
+A `Persist.Carried` value (since 1.0.0, below) can be set aside for another reason: the player brought it from another
+world, and this world did not take it, because both worlds changed the value since they last agreed. `Parked` lists it
+like any other record. Your decision counts in both worlds: `Claim` says the offered values win, `Discard` says this
+world's win. Once every record of that offer is claimed or discarded (other mods' parts too), the player takes this
+world's values along, and the other world replaces its own with them at the character's next visit. If the other world
+was played on since, it keeps its own values and gets an offer to decide about. So do not discard these records just to
+clean up: on a world that has no value of its own, a discard removes the player's for good. Look at `Value` first
+([saves.md](../services/saves.md#carried-values-persistcarried)).
+
 ### Showing a value in the player's game (dev.27)
 (dev.28: to draw such a value in the game's own item detail view, slot bar or held indicator, or to list it in Kiln's
 Item details window, see `Ui.Values` in [../ui.md](../ui.md#values-in-the-games-own-ui-dev28). A synced value is keyed by
