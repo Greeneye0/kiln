@@ -220,7 +220,9 @@ For a pose, an `Ok` apply or update with `CameraCommitScope.ClientFrame` require
    The next client Pre can now confirm that revision and identify the frame it used. A foreign replacement,
    failed copy or missing confirmation cannot produce a successful apply. A frame may already have been visible
    on a refusal with `MayHaveApplied`. This includes a shown request interrupted by `End`, a world stop or
-   the previous lease expiring while the update still waits for input.
+   the previous lease expiring while the update still waits for input. On the server, cancelling an
+   `AimToo` request after handing it to the transport also sets `MayHaveApplied` while the server
+   still awaits the answer. Cancelling before handoff leaves the flag clear.
 
 The writer normally runs before client Pre, so the input trails the displayed view. There is no fixed frame
 count. A busy mailbox skips a write. Focus loss alone does not tell you whether the game ran its writer. Some
@@ -308,8 +310,12 @@ still join; at most 16384 bytes a message) and turns the row on. Per player:
   it anyway if you keep its number), a timed-out update ends its lease `TransportTimeout` (`Changed` `Ended`), so the
   player's camera is free again. The client lets go by itself at the lease's duration, when the
   server's heartbeat is missing for 3 s, and when the connection or a world ends. A repeated copy of the same
-  heartbeat cannot extend that deadline. A pending replacement can still fail, so a lost or cancelled replacement
-  alone does not end the current lease. The client reports its own end, which arrives as
+  heartbeat cannot extend that deadline. While the server waits for a replacement's reply, heartbeats keep
+  the current lease alive if every copy of the request is lost. Their serial is lower than the replacement's,
+  so a client that already switched keeps its new view. Once a later heartbeat confirms withdrawal, a
+  delayed copy of the withdrawn request cannot start it again. Either the client's end notice or the
+  replacement's successful acknowledgement retires the old route.
+  The client reports its own end, which arrives as
   `Changed` `Ended` with the client's reason (`Expired`, `TargetLost`, `SafetyRejected` ...). A player who leaves ends
   the lease `PeerDisconnected`. Kiln.Network takes up to its handshake timeout (`HandshakeTimeoutSeconds`, 20 s by
   default) to call a client vanilla; until then a request for a vanilla player is refused `Negotiation`, after it

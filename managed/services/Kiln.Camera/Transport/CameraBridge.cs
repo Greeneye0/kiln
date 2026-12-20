@@ -506,8 +506,15 @@ internal sealed class CameraBridgeHost
     private void ReportLocal(ClientBinding b)
     {
         var (completed, ended) = _endpoint.Take();
+        // Native ends the previous holder before completing its replacement. Preserve that
+        // order across the two queues while the binding still knows the old owner and revision.
+        var previous = b.ReplacingLease;
+        if (previous != 0)
+            foreach (var (lease, endReason, reason, frame) in ended)
+                if (lease == previous) b.LocalEnded(lease, endReason, reason, frame);
         foreach (var (serial, outcome) in completed) b.Complete(serial, outcome);
-        foreach (var (lease, endReason, reason, frame) in ended) b.LocalEnded(lease, endReason, reason, frame);
+        foreach (var (lease, endReason, reason, frame) in ended)
+            if (lease != previous) b.LocalEnded(lease, endReason, reason, frame);
     }
 
     private void CloseBinding()

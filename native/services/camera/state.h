@@ -59,8 +59,8 @@ constexpr uint32_t kMaxPendingWithEnds = 2 * KILN_CAMERA_MAX_PENDING;
 struct Stored {
     KilnCameraRequest req{};  // req.keys points into `keys` (or is null)
     std::vector<KilnCameraKey> keys;
-    // Shared by a pending local AimToo operation and its render plan. The first renderer
-    // write or a refusal claims it, even if the input receipt has not arrived yet.
+    // Shared by a pending AimToo operation and its backend. The first local renderer write
+    // or remote handoff competes with cancellation before the receipt arrives.
     std::shared_ptr<std::atomic<bool>> first_write;
 };
 

@@ -138,8 +138,7 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
     q.key_count = static_cast<uint32_t>(out->keys.size());
     q.keys = out->keys.empty() ? nullptr : out->keys.data();
     out->req = q;
-    out->first_write = q.endpoint == KILN_CAMERA_LOCAL_VISUAL && q.input_policy == KILN_CAMERA_AIM_TOO
-                           ? std::make_shared<std::atomic<bool>>(false) : nullptr;
+    out->first_write = !is_mode(q.parts) && q.input_policy == KILN_CAMERA_AIM_TOO ? std::make_shared<std::atomic<bool>>(false) : nullptr;
     return true;
 }
 
@@ -865,6 +864,8 @@ bool Core::rejected(KilnCameraLease id, uint64_t revision, uint32_t reason_code,
     if (!slot.inflight || slot.inflight->lease != id || slot.inflight->revision != revision) return false;
     std::unique_ptr<Op> op = std::move(slot.inflight);
     if (!reason_code) reason_code = KILN_CAMERA_REASON_BUSY;
+    // Once the bridge answers, its own refusal flags supersede uncertainty about the handoff.
+    if (lease.endpoint == KILN_CAMERA_REMOTE_VISUAL) op->request->first_write.reset();
     flags &= KILN_CAMERA_MAY_HAVE_APPLIED;
     queue_done(w, *op, false, reason_code, flags, KILN_CAMERA_COMMIT_NONE, lease.endpoint, lease.player, lease.epoch, lease.revision, 0, text);
     if (op->type == Op::Apply) {

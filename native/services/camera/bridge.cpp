@@ -213,9 +213,7 @@ bool RemoteBackend::stage(const Staged& st, uint32_t* reason, const char** text)
     o.author = st.owner;
     o.epoch = st.epoch;
     o.alive = st.alive;
-    o.request = std::make_unique<Stored>();
-    o.request->req = st.request->req;
-    o.request->keys = st.request->keys;
+    o.request = std::make_unique<Stored>(*st.request);
     o.request->req.keys = o.request->keys.empty() ? nullptr : o.request->keys.data();
     std::lock_guard<std::mutex> lock(m_);
     if (out_.size() + jobs_.size() >= 2 * KILN_CAMERA_MAX_PENDING) {
@@ -427,6 +425,9 @@ void RemoteBackend::step() {
     std::vector<Report> refused;
     for (Out& o : sends) {
         if (o.op != kEnd && (!o.alive || !o.alive->load(std::memory_order_acquire))) continue;  // ended or retired meanwhile
+        // A server End or world stop can interrupt AimToo before we process the client's
+        // answer. Once handed off it may have drawn. If cancellation won, never submit it.
+        if (call && o.request && o.request->first_write && o.request->first_write->exchange(true, std::memory_order_acq_rel)) continue;
         uint64_t id = 0;
         {
             std::lock_guard<std::mutex> lock(m_);

@@ -599,9 +599,11 @@ public sealed class ProtocolTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void An_aim_candidate_awaiting_input_keeps_the_current_holder_across_a_heartbeat(bool delayed)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void An_aim_candidate_awaiting_input_keeps_the_current_holder_across_a_heartbeat(bool delayed, bool olderServer)
     {
         var rig = Bound();
         rig.Submit(TransportOp.Apply, lease: 1000);
@@ -611,13 +613,17 @@ public sealed class ProtocolTests
         rig.Submit(TransportOp.Apply, lease: 2000, owner: 6,
             request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo, Priority = 100 });
         rig.Pump();
-        rig.DropToClient = (id, _) => delayed && id == CameraMessage.Heartbeat;
+        rig.DropToClient = (id, _) => id == CameraMessage.Heartbeat;
         rig.Advance(50);
+        // Older servers send the candidate's serial and lease while waiting for its ACK.
+        var heartbeat = olderServer ? CameraWire.Heartbeat(new HeartbeatMessage(rig.Client.Binding, 1, rig.Server.HighestSerial, 2000, 1))
+            : rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body;
+        if (!delayed) rig.Client.Receive(CameraMessage.Heartbeat, heartbeat);
         Assert.Equal(1000ul, rig.Client.ActiveLease);
         Assert.Empty(rig.Endpoint.Released);
         rig.Client.Complete(rig.Endpoint.Started[^1].Serial,
             new NativeOutcome(false, CameraReasons.ClientCapability, CameraWireAbi.CommitNone, CameraWireAbi.FlagMayHaveApplied, 0));
-        if (delayed) rig.Client.Receive(CameraMessage.Heartbeat, rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body);
+        if (delayed) rig.Client.Receive(CameraMessage.Heartbeat, heartbeat);
         rig.Tick();
         Assert.False(Last(rig).Ok);
         Assert.Equal(1000ul, rig.Client.ActiveLease);
@@ -654,6 +660,85 @@ public sealed class ProtocolTests
             Assert.Equal(CameraReasons.Busy, Last(rig).Reason);
             Assert.Equal(1000ul, rig.Client.ActiveLease);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Aim_delayed_past_a_withdrawal_cannot_start_even_if_the_End_was_lost(bool holder)
+    {
+        var rig = Bound();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        if (holder)
+        {
+            rig.Submit(TransportOp.Apply, lease: 1000, request: aim);
+            rig.Tick();
+        }
+        rig.DropToClient = (id, _) => id is CameraMessage.Apply or CameraMessage.End;
+        rig.Submit(TransportOp.Apply, lease: 2000, owner: 6, request: aim with { Priority = 100 });
+        rig.Pump();
+        var delayed = rig.SentToClient.Last(m => m.Id == CameraMessage.Apply).Body;
+        rig.Submit(TransportOp.End, lease: 2000, owner: 6);
+        rig.Advance(1000);
+        Assert.True(CameraWire.TryHeartbeat(rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body, out var hb));
+        Assert.Equal(holder ? 1000ul : 0ul, hb.Lease);
+        Assert.Equal(rig.Server.HighestSerial, hb.HighestSerial);
+        rig.Client.Receive(CameraMessage.Apply, delayed);
+        rig.Pump();
+        Assert.DoesNotContain(rig.Endpoint.Started, r => r.Lease == 2000);
+        Assert.Equal(hb.Lease, rig.Client.ActiveLease);
+    }
+
+    [Fact]
+    public void Aim_holder_survives_all_lost_retries_of_a_challenger_while_heartbeats_arrive()
+    {
+        var rig = Bound();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        rig.Submit(TransportOp.Apply, lease: 1000, request: aim);
+        rig.Tick();
+        rig.Advance(950);
+        rig.DropToClient = (id, _) => id == CameraMessage.Apply;
+        rig.Submit(TransportOp.Apply, lease: 2000, owner: 6, request: aim with { Priority = 100 });
+        rig.Advance(3100);
+        Assert.Equal(CameraReasons.TransportTimeout, Last(rig).Reason);
+        Assert.Equal(1000ul, rig.Client.ActiveLease);
+        Assert.Empty(rig.Endpoint.Released);
+    }
+
+    [Fact]
+    public void Aim_replacement_already_confirmed_locally_survives_until_the_ACK_retry()
+    {
+        var rig = Bound();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        rig.Submit(TransportOp.Apply, lease: 1000, request: aim);
+        rig.Tick();
+        rig.Advance(950);
+        rig.DropToServer = (id, _) => id is CameraMessage.Ack or CameraMessage.Ended;
+        rig.Submit(TransportOp.Apply, lease: 2000, owner: 6, request: aim with { Priority = 100 });
+        rig.Tick();
+        rig.Advance(50);
+        Assert.Equal(2000ul, rig.Client.ActiveLease);
+        Assert.Empty(rig.Endpoint.Released);
+        rig.DropToServer = (_, _) => false;
+        rig.Advance(1000);
+        Assert.Equal((true, 2000ul), (Last(rig).Ok, Last(rig).Lease));
+        Assert.Equal(2, rig.Endpoint.Started.Count);
+        Assert.Equal(2000ul, rig.Client.ActiveLease);
+    }
+
+    [Fact]
+    public void Aim_retry_at_the_heartbeat_serial_is_still_eligible()
+    {
+        var rig = Bound();
+        rig.DropToClient = (id, _) => id == CameraMessage.Apply;
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Advance(1100);
+        Assert.Empty(rig.Endpoint.Started);
+        rig.DropToClient = (_, _) => false;
+        rig.Advance(1000);
+        Assert.True(Last(rig).Ok);
+        Assert.Equal(1000ul, rig.Client.ActiveLease);
+        Assert.Single(rig.Endpoint.Started);
     }
 
     [Fact]

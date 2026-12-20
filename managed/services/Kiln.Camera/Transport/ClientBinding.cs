@@ -108,7 +108,7 @@ internal sealed class ClientBinding
     private WireBinding _binding;
     private int _maxBody = CameraWireAbi.MaxBody, _maxKeys = CameraWireAbi.MaxKeys;
     private ulong _allowedCaps;
-    private ulong _highestSerial, _heartbeatSequence;
+    private ulong _highestSerial, _heartbeatSequence, _heartbeatSerial;
     private readonly BindingHistory<ulong> _welcomed = new();
     private long _lastAuthority;
     private PendingRemote? _pending;
@@ -133,6 +133,7 @@ internal sealed class ClientBinding
     /// <summary>The remote lease the client holds (0 when none).</summary>
     public ulong ActiveLease => _active?.Lease ?? 0;
     public ulong ActiveRevision => _active?.Revision ?? 0;
+    internal ulong ReplacingLease => _pending is { Request.Kind: CameraMessage.Apply } ? ActiveLease : 0;
     public int AckCount => _acks.Count;
     public int TombstoneCount => _tombstones.Count;
     public ulong AllowedCaps => _allowedCaps;
@@ -189,7 +190,7 @@ internal sealed class ClientBinding
         _ackOrder.Clear();
         _tombstones.Clear();
         _tombOrder.Clear();
-        _highestSerial = _heartbeatSequence = 0;
+        _highestSerial = _heartbeatSequence = _heartbeatSerial = 0;
         _binding = new WireBinding(w.Token, w.ServerNonce, w.ServerEpoch, w.ClientNonce, w.ClientEpoch, w.Player, w.Incarnation);
         _maxBody = (int)Math.Min(w.MaxBody, (uint)Math.Min(CameraWireAbi.MaxBody, Math.Max(1, _o.ChannelMaxBody)));
         _maxKeys = Math.Min(CameraWireAbi.MaxKeys, (int)w.MaxKeys);
@@ -210,6 +211,9 @@ internal sealed class ClientBinding
         }
         if (_pending is { } waiting && waiting.Request.Serial == h.Serial) return;  // the same request, still pending: its ACK comes
         if (h.Serial <= _highestSerial) return;  // lower: cannot mutate (also after its ACK left the cache)
+        // A later heartbeat can overtake both the request and the End that withdrew it.
+        // Keep the current serial eligible for retry and let late cleanup reach its owner.
+        if (kind != CameraMessage.End && h.Serial < _heartbeatSerial) return;
         _highestSerial = h.Serial;
         if (!CameraWire.TryMutation(kind, body, _maxBody, _maxKeys, out var m))
         {
@@ -361,6 +365,7 @@ internal sealed class ClientBinding
     {
         if (hb.Sequence <= _heartbeatSequence) return;
         _heartbeatSequence = hb.Sequence;
+        _heartbeatSerial = Math.Max(_heartbeatSerial, hb.HighestSerial);
         // A different nonzero lease from an unseen request may still be in transit or
         // need a retry. It neither withdraws nor renews the holder. Zero still withdraws.
         if (hb.HighestSerial > _highestSerial && hb.Lease != 0 && _active is { } held && held.Lease != hb.Lease) return;

@@ -327,6 +327,46 @@ void update_and_end_go_through_the_bridge() {
     std::printf("  update (Preserve/Restart, one in flight, refused keeps the revision) and end through the bridge\n");
 }
 
+void interrupted_remote_aim() {
+    auto q = lens(kGuest);
+    q.parts |= KILN_CAMERA_SHAKE;
+    q.shake.amplitude_metres = 1;
+    q.shake.frequency_hz = 1;
+    q.input_policy = KILN_CAMERA_AIM_TOO;
+    for (bool update : {false, true}) {
+        for (bool sent : {false, true}) {
+            for (bool stop : {false, true}) {
+                Rig rig;
+                const auto lease = apply(rig, kAuthorA, q, kA);
+                if (update) {
+                    rig.pre();
+                    answer(g_sent.back(), true, 0, 0, 5);
+                    rig.pre();
+                    g_log.clear();
+                    CHECK(rig.core.update(kAuthorA, lease, KILN_CAMERA_RESTART_TIMELINE, &q, &on_done, kU, kOnServer) == KILN_OK);
+                }
+                if (sent) {
+                    rig.pre();
+                    // The guest reported the matching frame. The next server Pre has not processed it yet.
+                    answer(g_sent.back(), true, 0, 0, 6);
+                }
+                if (stop) rig.core.world_stopping(kServer, 4);
+                else CHECK(rig.core.end(kAuthorA, lease, &on_done, kE, kOnServer) == KILN_OK);
+                rig.pre();
+                CHECK(saw(std::string("done ") + (update ? kU : kA) + " lease=" + std::to_string(lease) + " ok=0 reason=" +
+                          (stop ? "12" : "24") + " rev=" + (update ? "1" : "0") + " flags=" + (sent ? "1" : "0") + " scope=0 frame=0"));
+            }
+        }
+    }
+    // A negative answer is conclusive when the bridge refused before any client could draw.
+    Rig rig;
+    const auto lease = apply(rig, kAuthorA, q, kA);
+    rig.pre();
+    answer(g_sent.back(), false, KILN_CAMERA_REASON_CLIENT_CAPABILITY, 0, 0);
+    rig.pre();
+    CHECK(saw("done A lease=" + std::to_string(lease) + " ok=0 reason=25 rev=0 flags=0 scope=0 frame=0"));
+}
+
 void end_preempts_a_queued_update_and_apply() {
     Rig rig;
     const auto lease = apply(rig, kAuthorA, lens(kGuest), kA);
@@ -636,6 +676,7 @@ int main() {
     apply_commits_on_the_clients_frame();
     refusals_keep_their_reasons();
     update_and_end_go_through_the_bridge();
+    interrupted_remote_aim();
     end_preempts_a_queued_update_and_apply();
     the_client_ends_a_lease_by_itself();
     transport_ended_cannot_end_another_endpoint();

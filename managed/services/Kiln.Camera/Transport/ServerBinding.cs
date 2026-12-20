@@ -387,6 +387,10 @@ internal sealed class ServerBinding
             }
             else
             {
+                // The ACK can overtake or outlive the previous holder's Ended. Whichever
+                // arrives first retires its route, even if the other message is lost.
+                if (p.Op == TransportOp.Apply && _active is { } prior && prior.Lease != p.Lease)
+                    _ends.Add(new RemoteEnded(prior.Lease, prior.Revision, CameraEndReasons.Superseded, CameraReasons.None, ack.Frame));
                 // a Preserve update keeps the lease's timeline (and so its start); Apply and Restart begin a new one
                 if (p.Op != TransportOp.UpdatePreserve || _active is not { } cur || cur.Lease != p.Lease) _activeSince = now;
                 _active = (p.Lease, p.Revision, p.Owner, bound);
@@ -446,8 +450,8 @@ internal sealed class ServerBinding
         if (_state == ServerBindingState.Bound && now - _lastHeartbeat >= HeartbeatIntervalMs)
         {
             _lastHeartbeat = now;
-            var (lease, revision) = Authorized();
-            _o.Send(CameraMessage.Heartbeat, CameraWire.Heartbeat(new HeartbeatMessage(_binding, ++_heartbeats, _serial, lease, revision)));
+            var (through, lease, revision) = Authorized();
+            _o.Send(CameraMessage.Heartbeat, CameraWire.Heartbeat(new HeartbeatMessage(_binding, ++_heartbeats, through, lease, revision)));
         }
         if (_active is { } a && now - Math.Min(_activeHeard + _activeRemaining, _activeSince + a.DurationMs) >= CleanupGraceMs)
         {
@@ -459,15 +463,21 @@ internal sealed class ServerBinding
         Deliver();
     }
 
-    // What the heartbeat authorizes: the request in flight (so an ACK still on its way does not lose its lease), else the
-    // active lease; never a lease a timeout excluded; 0/0 clears.
-    private (ulong Lease, ulong Revision) Authorized()
+    // While a replacement is unconfirmed, cover the holder through the preceding serial.
+    // This renews the holder even if every Apply is lost. A client already showing the
+    // replacement ignores that authorization because it predates the new Apply.
+    private (ulong Through, ulong Lease, ulong Revision) Authorized()
     {
-        if (_pending is { Bytes: not null, Op: not TransportOp.End } p && !_excluded.Contains(p.Lease)) return (p.Lease, p.Revision);
+        if (_pending is { Bytes: not null, Op: not TransportOp.End } p && !_excluded.Contains(p.Lease))
+        {
+            if (p.Op == TransportOp.Apply && _active is { } held && held.Lease != p.Lease && !_excluded.Contains(held.Lease))
+                return (p.Serial - 1, held.Lease, held.Revision);
+            return (_serial, p.Lease, p.Revision);
+        }
         // End can withdraw an unconfirmed candidate. Keep authorizing the distinct holder.
         if (_active is { } a && !_excluded.Contains(a.Lease) &&
-            !(_pending is { Bytes: not null, Op: TransportOp.End } end && end.Lease == a.Lease)) return (a.Lease, a.Revision);
-        return (0, 0);
+            !(_pending is { Bytes: not null, Op: TransportOp.End } end && end.Lease == a.Lease)) return (_serial, a.Lease, a.Revision);
+        return (_serial, 0, 0);
     }
 
     private void TimeOut(Pending p, long now)

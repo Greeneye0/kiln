@@ -310,6 +310,36 @@ public sealed class BridgeHostTests
         Assert.Equal(2ul, p.Client.ClientBinding!.ActiveRevision);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData((int)CameraMessage.Ack)]
+    [InlineData((int)CameraMessage.Ended)]
+    public void Aim_supersession_retires_the_old_route_even_when_one_reply_is_lost(int lost)
+    {
+        var p = NewPair();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, aim, _results.Add);
+        p.Pump();
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        Assert.True(Assert.Single(_results).Ok);
+        var previous = Assert.Single(p.ClientLocal.Calls);
+        p.ClientNet.Deliver = (_, id, body) =>
+        {
+            if (id != lost) p.Server.OnRaw(p.PeerKey, true, id, body);
+        };
+        p.Server.Submit(12, TransportOp.Apply, 8, 1, Guest, aim with { Priority = 100 }, _results.Add);
+        p.Pump();
+        p.Client.LocalChanged(previous.Lease, 3, CameraEndReasons.Superseded, CameraReasons.None, 42);
+        Answer(p.Client, p.ClientLocal, from: 1, frame: 42);
+        p.Pump(2);
+        Assert.Equal(8ul, p.Client.ClientBinding!.ActiveLease);
+        Assert.Equal(1, p.Server.RouteCount);
+        var ended = Assert.Single(_ended);
+        Assert.Equal((7ul, CameraEndReasons.Superseded), (ended.Lease, ended.EndReason));
+        Assert.Equal(lost == (int)CameraMessage.Ack ? 1 : 2, _results.Count);
+    }
+
     [Fact]
     public void Aim_is_released_on_the_client_when_the_host_server_world_changes_first()
     {
