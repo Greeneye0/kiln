@@ -8118,14 +8118,33 @@
     {
       "version": "0.2.0-dev.33.21",
       "status": "next",
-      "title": "Fixes as they are reviewed",
-      "summary": "The next minor patch: fixes from players' reports and small additions, shipped as each is reviewed.",
+      "title": "Riding switched on, the pack check's kiln-admin fix and stable game-data catalogs",
+      "summary": "Mount mods can now carry players on dedicated servers and in hosted or solo worlds, with one-press dismounts and fall protection until you land. Also fixes the pack check's false missing kiln-admin error for mods such as Kilnwarden, and game-data catalogs now come out the same on every build.",
       "patch": true,
       "features": [
         {
-          "title": "Fixes from players' reports",
-          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
-          "area": "core",
+          "title": "Switched on: riding for players",
+          "text": "Mount mods can carry players on dedicated servers and in hosted or solo worlds. You get off with one press wherever you are, and fall protection lasts until you land. Server owners can turn it off with riding.playerCarry in kiln.json. Flying seats still need a test bot.",
+          "area": "content",
+          "kind": "improved",
+          "gamePending": true,
+          "switchesOn": [
+            {
+              "version": "0.2.0-dev.33",
+              "title": "Riding framework"
+            }
+          ]
+        },
+        {
+          "title": "The pack check counts Kiln.Admin",
+          "text": "Packs with mods that need Kiln's built-in admin mod, such as Kilnwarden, got a false missing dependency error for servers and for players hosting a world. The pack check now counts the Kiln.Admin that comes with Kiln, and still checks a copy a pack ships itself.",
+          "area": "tools",
+          "kind": "fix"
+        },
+        {
+          "title": "Stable game-data catalogs",
+          "text": "Kiln lists the same animation states every time it builds a catalog from the same game files. Older catalogs rebuild once in the background (about a second).",
+          "area": "tools",
           "kind": "fix"
         }
       ]
