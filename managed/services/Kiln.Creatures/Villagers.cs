@@ -260,6 +260,7 @@ public static unsafe partial class Villagers
             Ry = MathF.Sin(half), Rw = MathF.Cos(half),
         };
         Walks.WithdrawStop(npcId); // the owned queue emits after this legacy command
+        Holds.Sent(npcId);         // since 1.0: his worker takes it, so his brain waits (VillagerHolds.Brain.cs)
         Creatures.Check(t->SendNpcCommand(&c), $"npc 0x{npcId:x8}: command {type}");
     }
 
