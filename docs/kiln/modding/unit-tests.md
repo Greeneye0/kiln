@@ -476,6 +476,11 @@ public void BlueprintOwnsTheRightButtonGesture()
   row shows in its place). A test that asserts `Provided` in Append must add those rows, in the provider's order. And a
   `Pick` of such a row after `SetGameRows` set the game's count of it to 0, before the next `Step()`, now returns true
   and raises `Picked` for that mod (the stack left the backpack), where it returned false before.
+  **Since 0.2.0-dev.33.23** `GameInput.Ammo` and `GameInput.AmmoOf` (Kiln.Ui) read the kit's lists as the HUD shows them:
+  each kind's rows (the game's, up to 128, or the composed ones), the selection, and the list of the item in hand, which
+  is the kind the test held last. `Hold`, `Unhold` and `Select` also take an `AmmoKinds`, for the lists no mod adds rows
+  to (`kiln.AmmoList.Hold(AmmoKinds.BuildingMaterial, hammer, new AmmoListRow(stone, 50))`, a fishing rod's bait).
+  `play.SelectAmmo` is not modelled (the kit has no game input).
 
 ```csharp
 [Fact]

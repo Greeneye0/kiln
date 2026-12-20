@@ -158,10 +158,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnCraftMenuApi.describe` @40 — JSON: per workshop the tabs and subcategories (labels as tag ids, recipe counts) and Kiln's additions
 
 ## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
-### KilnUiAmmoApi — 32 bytes
+### KilnUiAmmoApi — 40 bytes
 - kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
 - kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
 - kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `upcoming` — v2.
 
 ## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
 ### KilnUiBlocksApi — 56 bytes

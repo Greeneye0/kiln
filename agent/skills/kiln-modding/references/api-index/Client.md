@@ -136,7 +136,7 @@ enum: None, WhileUnfocused
 - `StepSlot(int step) -> Task<GameInputResult>` — Moves the action bar's (hotbar's) selection by `step` slots (+1 the next, -1 the previous), as a mouse wheel notch does.
 
 ## GameInputRefusal `0.2.68` — Why a `GameInputPlayer` step did not play (`GameInputResult.Refusal`).
-enum: None, Gate, Skipped, Changed, NoPlayer, WorldEnded, Ended, Unsupported, Blocked, Down, NotDown, Fault
+enum: None, Gate, Skipped, Changed, NoPlayer, WorldEnded, Ended, Unsupported, Blocked, Down, NotDown, Fault, NotListed `upcoming`
 
 ## GameInputResult `0.2.68` — The answer to one `GameInputPlayer` step: played, or refused and why.
 - `Gate { get; } -> GameInputGate` — The gate at the sample that decided it (for a step refused at once, the gate then).

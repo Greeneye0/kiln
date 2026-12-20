@@ -7,15 +7,15 @@
 // named filter, ClientActionFilters, as StationGuard does for the station buttons) and this posts it in the next Pre, before
 // the game runs it, so a handler can cancel it (Kiln.Players marks its version consumed and the game skips it). Where
 // Kiln.Players cannot hold one action alone, the generic PlayerClientActionEvent is followed instead (CanCancel says
-// which). The server never sees the client's list, so the event carries the item, never a place in a list.
+// which). The server never sees the client's list, so the event carries the item, never a place in a list. The game's
+// client sends building materials in another action (buildingStockCycleAction, four materials at once), not covered here.
 using System.Buffers.Binary;
 
 namespace Kiln;
 
-/// <summary>A player's game chose ammunition: an arrow, a spell, bait or a building material for the item in hand (the
-/// player's keys, the spell wheel, the HUD list, or a mod's <c>GameInputPlayer.SelectAmmo</c> on that game). Posted on the
-/// server in Pre, before the game equips it, while <see cref="CanCancel"/>. Server only. Since 0.2.0-dev.33.23 (mod API
-/// 0.2.71).</summary>
+/// <summary>A player's game chose ammunition: an arrow, a spell or fishing bait for the item in hand (the player's keys,
+/// the spell wheel, the HUD list, or a mod's <c>GameInputPlayer.SelectAmmo</c> on that game). Posted on the server in Pre,
+/// before the game equips it, while <see cref="CanCancel"/>. Server only. Since 0.2.0-dev.33.23 (mod API 0.2.71).</summary>
 /// <remarks>
 /// <para>A handler can <see cref="CancelableEvent.Cancel"/> it: the game skips the choice (Kiln marks its input consumed, as
 /// for every held client action) and the slot keeps <see cref="Previous"/>. The player's game is not told; its HUD shows
@@ -29,6 +29,9 @@ namespace Kiln;
 /// programs (about 17 ms later with a client joined). Where it cannot hold one action alone (an older kiln-players), the
 /// event follows the generic <see cref="PlayerClientActionEvent"/>, after the game ran the choice:
 /// <see cref="CanCancel"/> is false, a cancel does nothing and <see cref="Previous"/> is null.</para>
+/// <para>Not a building tool's materials: the game's client sends those in another action
+/// (<c>buildingStockCycleAction</c>), which this event does not follow. The client's read covers them
+/// (<c>GameInput.Ammo</c>).</para>
 /// <para>Capability row <c>players.reflection</c>; subscribing throws <see cref="KilnUnavailableException"/> when it is off
 /// or the game's type reflection does not name the action's item field on this build.</para>
 /// </remarks>
@@ -56,9 +59,11 @@ public sealed class PlayerSelectingAmmoEvent : CancelableEvent, IEntityEvent
     /// <summary>The player whose game chose.</summary>
     public EntityId Player { get; }
 
-    /// <summary>Which list: from the item's equipment slot type (one of <see cref="AmmoKinds"/>);
-    /// <see cref="AmmoKinds.None"/> when the item takes none (the game ignores the choice then) or the server's item
-    /// reads cannot tell.</summary>
+    /// <summary>Which list: from the item's equipment slot type (one of <see cref="AmmoKinds"/>, as the game's consumer
+    /// maps it). <see cref="AmmoKinds.Arrow"/>, <see cref="AmmoKinds.Spell"/> or <see cref="AmmoKinds.FishingBait"/> from
+    /// the game's client; a material kind only from a client that sends one in this action (the game equips it too);
+    /// <see cref="AmmoKinds.None"/> when the item takes none (the game ignores the choice then) or the server's item reads
+    /// cannot tell.</summary>
     public AmmoKinds Kind { get; }
 
     /// <summary>The item chosen.</summary>

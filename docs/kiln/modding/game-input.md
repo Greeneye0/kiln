@@ -151,11 +151,84 @@ public async Task<bool> NextSpell(GameInputPlayer player) => (await player.StepA
 The list is the player's own, in the order they sort it by, so the same place can be another spell for someone else. `Ok`
 says the game got the input; it ignores a place past the list's end.
 
+### Read the ammunition list, and pick by item (since 0.2.0-dev.33.23)
+
+`GameInput.Ammo` (or `play.Ammo`, the same) is the list the game shows for the item in hand, in its order: entry `[i]` is
+exactly what `SelectAmmo(i)` picks. Each `AmmoEntry` has its `Index`, `Item`, `DisplayName` and `Count`; `Selected` is the
+one the game has chosen, `Kind` which list it is (`AmmoKinds.Arrow`, `Spell`, `FishingBait`, a building tool's materials,
+or `None` when the item in hand takes none). `GameInput.AmmoOf(AmmoKinds.Arrow)` reads one kind's list whatever is in
+hand. `play.SelectAmmo(item)` picks by item; an item the list does not have answers `GameInputRefusal.NotListed` and sends
+nothing.
+
+```csharp
+// what is nocked, and everything this bow can shoot, in the game's order
+public void ShowArrows()
+{
+    var ammo = GameInput.Ammo;
+    if (!ammo.Known) return;  // a server, or a build Kiln cannot read the list on
+    if (ammo.Selected is { } nocked) Log.Info($"nocked: {nocked.DisplayName} x{nocked.Count}");
+    for (var i = 0; i < ammo.Count; i++) Log.Info($"[{i}] {ammo[i].DisplayName} x{ammo[i].Count}");
+}
+
+// pick by item: its place in that list now
+public async Task<bool> Nock(GameInputPlayer player, ItemId arrow)
+{
+    var r = await player.SelectAmmo(arrow);
+    if (r.Refusal == GameInputRefusal.NotListed) Log.Info("the player carries none of it for this bow");
+    return r.Ok;
+}
+
+// notice a change: the read returns the same list object until something in it changes
+private PlayerAmmo? _seen;
+public void Poll()
+{
+    var now = GameInput.Ammo;
+    if (ReferenceEquals(now, _seen)) return;
+    _seen = now;
+    Log.Info(now.ToString());
+}
+```
+
+- **Cheap to read.** Any thread, never throws, no allocation while nothing changed (compare the object or `Revision`):
+  poll it in an `OnSample` handler or a tick. Not `Known` where Kiln cannot read it (a dedicated server, a game build
+  without the row `ui.ammo.list`); it also works on a game that joined a server without Kiln, since the list is the game's
+  own on this machine.
+- **The place is found when you call.** The game builds the list again every frame; if it re-sorts in that frame (sorted
+  by last use or amount, a stack used up), the pick can land on its neighbour. Check `GameInput.Ammo.Selected` afterwards
+  when that matters.
+- **On the server** the choice arrives as an item, never a place: `PlayerSelectingAmmoEvent` (Kiln.Items) is posted before
+  the game equips it, with the player, the `Kind`, the `Item` and the `Previous` one; `Cancel()` keeps the old one. Arrows,
+  spells and bait only: the game sends a building tool's materials another way.
+
+What the chosen ammunition then does is the server's: `Combat.OnRelease` sees each shot with its `Ammo` (and can change the
+count, spread, direction and speed), `Combat.OnDamageCalculated` each hit with its `Ammunition` and `Source` (the arrow or
+spell projectile; change `Amount`), and an item of your own says what its arrow adds in its `AmmoBlock` (Kiln.Blocks). A
+worked example, the server half of "check the ammo in the bow and change what it does":
+
+```csharp
+// a fire arrow: two more per shot and half again the damage; nobody may choose the cursed one
+if (Capabilities.Is("combat.release"))  // off on a joined client or a build without the shot's hook
+    Combat.OnRelease((ref ReleaseEvent e) =>
+    {
+        if (e.Ammo == fireArrow && e.IsOwnProjectile && !e.IsSkillGated) e.Count = e.GameCount + 2;
+    });
+if (Capabilities.Is("combat.damage_calc"))
+    Combat.OnDamageCalculated((ref DamageCalculation hit) =>
+    {
+        if (hit.Ammunition == fireArrow) hit.Amount = (int)(hit.Amount * 1.5f);
+    });
+Events.On<PlayerSelectingAmmoEvent>(e =>
+{
+    if (e.Item == cursedArrow && e.CanCancel) e.Cancel();
+});
+```
+
 ### Good to know about plays
 
 - **Results.** `result.Ok`, or `result.Refusal` and `result.Reason`: a closed gate (a menu, Kiln's UI), `NoPlayer` (no
   world yet), `Unsupported` (this game build lacks it: the special's names, the stick, the hotbar's or the spell's input), `Blocked`
-  (another mod's tool mode keeps that input), `Down` (a second hold of the same action: release it first), and more
+  (another mod's tool mode keeps that input), `Down` (a second hold of the same action: release it first), `NotListed`
+  (`SelectAmmo(item)` of an item the list does not have), and more
   ([the list](../services/client-game-input.md#plays-since-020-dev3318)).
 - **Nothing gets stuck.** Opening a menu, leaving the world, disposing the player or unloading your mod lets go of
   everything it holds at once; so does dropping the player without disposing it, once .NET collects it. Keep it in a

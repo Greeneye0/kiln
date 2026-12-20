@@ -223,6 +223,8 @@ if (await player.SelectSlot(2) is { Ok: false } slot) Log.Info($"slot: {slot.Rea
 | `StepSlot(step)` | the same as a relative step (+1 next, -1 previous, as a wheel notch); the game wraps it |
 | `SelectAmmo(index)` | the spell of the staff in hand, for one sample: its place in the list the game shows (0 the first), as the game's number keys while aiming. The arrow with a bow, the bait with a fishing rod, the material with a building item. Since 0.2.0-dev.33.22 |
 | `StepAmmo(step)` | the same as a relative step (+1 next, -1 previous); the game wraps it, and takes one for a spell or an arrow only while aiming. Since 0.2.0-dev.33.22 |
+| `SelectAmmo(item)` | Kiln.Ui: the item's place in `play.Ammo` now, then as `SelectAmmo(index)`; `NotListed` at once when the list does not have it. Since 0.2.0-dev.33.23 |
+| `Ammo` | Kiln.Ui: the list `SelectAmmo` picks from (`GameInput.Ammo`, below). Since 0.2.0-dev.33.23 |
 | `Options` | what the player was made with |
 | `Dispose()` | ends the player: what it holds goes up at once, its open steps answer `Ended`; also when the mod unloads, and when the garbage collector finalizes a player dropped without it |
 
@@ -254,6 +256,19 @@ without an answer Kiln could pass on. `SelectAmmo` needs no aim; `StepAmmo` does
 player's is sent, the other answers `Changed`. A build without the input in its reflection answers `Unsupported` (no
 capability row of its own).
 
+**The list (since 0.2.0-dev.33.23).** Kiln.Ui reads the list back: `GameInput.Ammo` (and `play.Ammo`) is a `PlayerAmmo`,
+the list of the item in hand as the game last built it, in its order, so entry `[i]` is the item `SelectAmmo(i)` picks
+([the game side](../../re/game-input.md#the-ammunitions-list-since-020-dev3323)). It has `Known`, `Kind` (`AmmoKinds`),
+`Held` (the item in hand), `SelectedIndex` and `Selected`, `Truncated` (the game has more than 128 rows; a place past
+them is not readable), `Revision`, `Count`, an indexer, `IndexOf(item)`, `Contains(item)`, and it enumerates
+`AmmoEntry` {`Index`, `Item`, `Count`, `DisplayName`}. `GameInput.AmmoOf(kind)` reads one kind's list whatever is in hand
+(the arrows while a staff is up; only the item in hand's list is the one `SelectAmmo` picks from). Any thread, never
+throws: not `Known` on a server, before the HUD's first build in a world, or where the row `ui.ammo.list` is off. The read
+allocates only when the list changed: the same object comes back while `Revision` stands, so poll it. `SelectAmmo(item)`
+looks the place up when it is called; the game builds the list every frame, so a list re-sorted in that frame (by last use
+or amount) can move the item before the sample: read `Selected` afterwards when that matters. What the game does with the
+choice on the server is `PlayerSelectingAmmoEvent` (Kiln.Items; [player state](player-state.md#choosing-ammunition-since-020-dev3323)).
+
 **A direction.** `direction` is the game's movement stick (`ClientPlayerInputData.movementStick`) from the camera: X right
 (-1 left .. 1 right), Y forward (-1 back .. 1 forward). Kiln writes it in place of the keys' own while the step keeps its
 action down (a later step's direction wins) and gives the game's own back after it. For `Dodge` it is a dodge that way,
@@ -281,6 +296,7 @@ Kiln wrote for it).
 | `Unsupported` | not on this build: `Special`'s names, the stick (`client.game_input_stick`), the action bar (`client.actionbar_hold`) or the input of `SelectAmmo`; answered at once |
 | `Blocked` | a Kiln.ToolInput hold releases that action, or holds the action bar |
 | `Down` | `Press` or `Hold` of an action this player holds down: `Release` it first |
+| `NotListed` | Kiln.Ui's `SelectAmmo(item)`: the item is not in the list the game shows for the item in hand (answered at once, nothing sent; managed only: native never answers 12). Since 0.2.0-dev.33.23 |
 | `NotDown` | `Release` of an action this player does not hold down |
 | `Fault` | the game's input record could not be read or written |
 
