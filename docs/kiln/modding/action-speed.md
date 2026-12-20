@@ -160,3 +160,11 @@ refuses the mod at load on an older Kiln and names the missing member. In a game
 game build, another tool that hooks the same places), `ActionSpeed.Available` or the matching `Status` field is false
 and `Status.Reason` says why. Capabilities: `combat.action_speed`, `combat.bow_timing`, `combat.melee_sampling`,
 `combat.action_speed.prediction`.
+
+## Read it back
+
+What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `ActionSpeed.SetDefault(kind, multiplier)` → `ActionSpeed.GetDefault(kind)` (new): the default every player without a value of their own runs at, every mod's default multiplied and clamped.
+- `ActionSpeed.SetCategoryDefault(category, multiplier)` → `ActionSpeed.GetCategoryDefault(category)` (new).
+- `Set`/`SetCategory`/`SetItem` → `Get`/`GetCategory`/`GetItem`, as before.
