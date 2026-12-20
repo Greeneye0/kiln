@@ -259,6 +259,26 @@ public sealed class ShownAsTests : IDisposable
     }
 
     [Fact]
+    public void A_reset_waits_for_the_read_an_earlier_test_started()
+    {
+        // a read still under way would end inside the next test and leave it an old listing and a fresh read time
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        ContentNames.ListingOverride = () =>
+        {
+            started.Set();
+            release.Wait(TimeSpan.FromSeconds(5));
+            return "[]";
+        };
+        Assert.Null(ContentNames.Find(12345));  // a miss reads in the background
+        Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
+        var reset = Task.Run(ContentNames.ResetForTests);
+        Assert.False(SpinWait.SpinUntil(() => reset.IsCompleted, TimeSpan.FromMilliseconds(200)));
+        release.Set();
+        Assert.True(SpinWait.SpinUntil(() => reset.IsCompletedSuccessfully, TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
     public void A_cached_definition_refreshes_its_root_after_construction_and_reload()
     {
         var guid = Guid.Parse("5b0e3c7a-8f21-4d6e-9a43-2c71f08d5e19");

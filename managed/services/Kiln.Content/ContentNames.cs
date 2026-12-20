@@ -125,6 +125,9 @@ internal static class ContentNames
 
     internal static void ResetForTests()
     {
+        Task? running;
+        lock (Gate) running = _reading;
+        running?.Wait(TimeSpan.FromSeconds(10));  // it would end inside the next test otherwise
         lock (Gate)
         {
             _defs = new();
