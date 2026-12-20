@@ -217,6 +217,9 @@ internal sealed class ServerBinding
         }
         if (op == TransportOp.End)
         {
+            // The bridge retires this route at submission. Withdraw its authority now too:
+            // a second End can take the retry slot before the first reaches the client.
+            if (_active is { } held && held.Lease == lease && held.Owner == owner) _active = null;
             // End has priority: whatever is in flight is cancelled (it may have reached the client), and the End goes next
             if (_pending is { } old)
             {
@@ -380,33 +383,26 @@ internal sealed class ServerBinding
         var remaining = Math.Min(ack.RemainingMs, bound);
         var scope = ack.Scope;
         var flags = ack.Flags & (CameraWireAbi.FlagMayHaveApplied | CameraWireAbi.FlagAlreadyEnded);
-        if (ack.Ok)
+        if (visual)
         {
-            if (p.Op == TransportOp.End)
+            // The ACK can overtake or outlive the previous holder's Ended. Whichever
+            // arrives first retires its route, even if the other message is lost.
+            if (p.Op == TransportOp.Apply && _active is { } prior && prior.Lease != p.Lease)
+                _ends.Add(new RemoteEnded(prior.Lease, prior.Revision, CameraEndReasons.Superseded, CameraReasons.None, ack.Frame));
+            // a Preserve update keeps the lease's timeline (and so its start); Apply and Restart begin a new one
+            if (p.Op != TransportOp.UpdatePreserve || _active is not { } cur || cur.Lease != p.Lease) _activeSince = now;
+            if (p.EndBeforeAck is { } ended)
             {
-                if (_active is { } a && a.Lease == p.Lease) _active = null;
+                _active = null;
+                _ends.Add(ended);  // deliver the confirmed revision first, then its end
             }
             else
             {
-                // The ACK can overtake or outlive the previous holder's Ended. Whichever
-                // arrives first retires its route, even if the other message is lost.
-                if (p.Op == TransportOp.Apply && _active is { } prior && prior.Lease != p.Lease)
-                    _ends.Add(new RemoteEnded(prior.Lease, prior.Revision, CameraEndReasons.Superseded, CameraReasons.None, ack.Frame));
-                // a Preserve update keeps the lease's timeline (and so its start); Apply and Restart begin a new one
-                if (p.Op != TransportOp.UpdatePreserve || _active is not { } cur || cur.Lease != p.Lease) _activeSince = now;
-                if (p.EndBeforeAck is { } ended)
-                {
-                    _active = null;
-                    _ends.Add(ended);  // deliver the confirmed revision first, then its end
-                }
-                else
-                {
-                    _active = (p.Lease, p.Revision, p.Owner, bound);
-                    _activeHeard = now;
-                    _activeRemaining = remaining;
-                }
-                scope = CameraWireAbi.CommitClientFrame;  // a successful remote visual result is ClientFrame committed (§4.6)
+                _active = (p.Lease, p.Revision, p.Owner, bound);
+                _activeHeard = now;
+                _activeRemaining = remaining;
             }
+            scope = CameraWireAbi.CommitClientFrame;  // a successful remote visual result is ClientFrame committed (§4.6)
         }
         Queue(p, new TransportResult(ack.Ok, ack.Reason, scope, flags, ack.Frame, elapsed, remaining,
             ack.Diagnostic.Length == 0 ? null : ack.Diagnostic, p.Lease, p.Revision));
@@ -492,8 +488,7 @@ internal sealed class ServerBinding
             return (_serial, p.Lease, p.Revision);
         }
         // End can withdraw an unconfirmed candidate. Keep authorizing the distinct holder.
-        if (_active is { } a && !_excluded.Contains(a.Lease) &&
-            !(_pending is { Bytes: not null, Op: TransportOp.End } end && end.Lease == a.Lease)) return (_serial, a.Lease, a.Revision);
+        if (_active is { } a && !_excluded.Contains(a.Lease)) return (_serial, a.Lease, a.Revision);
         return (_serial, 0, 0);
     }
 
@@ -501,12 +496,15 @@ internal sealed class ServerBinding
     {
         _pending = null;
         // honest uncertainty: the client may have shown it; a higher-serial End follows and the heartbeat stops covering it
-        _excluded.Add(p.Lease);
         (ulong Lease, ulong Revision, ulong Owner, uint DurationMs)? ended = null;
-        if (_active is { } a && a.Lease == p.Lease)
+        if (p.Op != TransportOp.End)
         {
-            _active = null;
-            if (p.Op != TransportOp.End) ended = a;
+            _excluded.Add(p.Lease);
+            if (_active is { } a && a.Lease == p.Lease)
+            {
+                _active = null;
+                ended = a;
+            }
         }
         Queue(p, TransportResult.Refused(CameraReasons.TransportTimeout, p.Lease, p.Revision, CameraWireAbi.FlagMayHaveApplied,
             "the client did not answer within 3 s"));

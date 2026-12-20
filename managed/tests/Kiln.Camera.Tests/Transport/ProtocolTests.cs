@@ -689,6 +689,48 @@ public sealed class ProtocolTests
         Assert.Equal(hb.Lease, rig.Client.ActiveLease);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Aim_withdrawing_both_leases_never_reauthorizes_the_holder(bool candidateReachedClient)
+    {
+        var rig = Bound();
+        var aim = Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo };
+        rig.Submit(TransportOp.Apply, lease: 1000, request: aim);
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        rig.Endpoint.Auto = false;
+        rig.DropToClient = (id, _) => !candidateReachedClient && id == CameraMessage.Apply;
+        rig.Submit(TransportOp.Apply, lease: 2000, owner: 6, request: aim with { Priority = 100 });
+        rig.Pump();
+        // The holder ends while a higher-priority Apply waits for input. Its End is
+        // lost and the candidate's End takes the retry slot before the next tick.
+        rig.DropToClient = (id, _) => id == CameraMessage.End;
+        rig.Submit(TransportOp.End, lease: 1000);
+        rig.Pump();
+        rig.DropToClient = (_, _) => false;
+        rig.Submit(TransportOp.End, lease: 2000, owner: 6);
+        rig.Tick();
+        rig.Advance(ServerBinding.HeartbeatIntervalMs);
+        Assert.True(CameraWire.TryHeartbeat(rig.SentToClient.Last(m => m.Id == CameraMessage.Heartbeat).Body, out var hb));
+        Assert.Equal((0ul, 0ul), (hb.Lease, rig.Client.ActiveLease));
+        Assert.Equal((1000ul, CameraEndReasons.AuthorityTimeout), Assert.Single(rig.Endpoint.Released));
+    }
+
+    [Fact]
+    public void Aim_another_owners_lost_End_cannot_withdraw_the_holder()
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile() with { InputPolicy = CameraWireAbi.AimToo });
+        rig.Tick();
+        rig.DropToClient = (id, _) => id == CameraMessage.End;
+        rig.Submit(TransportOp.End, lease: 1000, owner: 6);
+        rig.Advance(ServerBinding.AckDeadlineMs + ServerBinding.HeartbeatIntervalMs);
+        Assert.Equal(CameraReasons.TransportTimeout, Last(rig).Reason);
+        Assert.Equal(1000ul, rig.Client.ActiveLease);
+        Assert.Empty(rig.Endpoint.Released);
+    }
+
     [Fact]
     public void Aim_holder_survives_all_lost_retries_of_a_challenger_while_heartbeats_arrive()
     {
