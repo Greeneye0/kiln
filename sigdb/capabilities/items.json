@@ -2968,7 +2968,7 @@
         {
           "symbol": "saves/CapturesDone",
           "mode": "steer",
-          "at": "native/services/items/storage.cpp:2004"
+          "at": "native/services/items/storage.cpp:2174"
         }
       ],
       "writes": [
@@ -2996,7 +2996,7 @@
             "items/record.binding.level",
             "items/record.binding.gem"
           ],
-          "at": "native/services/items/storage.cpp:1942-1990"
+          "at": "native/services/items/storage.cpp:2112-2160"
         }
       ],
       "api": [
@@ -3005,8 +3005,8 @@
         "ExtraEquipmentSlot"
       ],
       "evidence": [
-        "native/services/items/storage.cpp:1942-1990",
-        "native/services/items/storage.cpp:173"
+        "native/services/items/storage.cpp:2112-2160",
+        "native/services/items/storage.cpp:187"
       ],
       "confidence": "guess",
       "note": "large service; the resolve lines name every layout; the guard (items/guard.*) and persistence paths were not walked"
@@ -3087,6 +3087,55 @@
       "confidence": "checked",
       "note": "GitHub #186. Static: the entry and the +0x74 lookup call match once on all nine pinned builds, and the lookup callee writes the cell only when it finds the page's Inventory (same shape on all nine). The layouts and the four EquipmentSlot values are checked against kiln.types before the hook is placed (layout_ok; host test storage_ammo_test). Declared in the shared server.d, placed on a game client only (a hosting game's server world holds the page and answers itself). Not run in a game client yet."
     },
+    "items.storage.carried": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.items.storage",
+      "class": 2,
+      "inputs": {
+        "capabilities": [
+          "items.storage"
+        ],
+        "constants": [
+          "characters/struct.equip0",
+          "characters/struct.equip1",
+          "characters/struct.main_pages",
+          "characters/struct.extra_pages",
+          "characters/struct.list",
+          "items/record.stride"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "characters/Capture",
+          "mode": "observe",
+          "at": "native/services/items/storage.cpp:2194"
+        },
+        {
+          "symbol": "items/RecordFromStack",
+          "mode": "observe",
+          "at": "native/services/items/storage.cpp:2195"
+        },
+        {
+          "symbol": "items/PideFromRecord",
+          "mode": "observe",
+          "at": "native/services/items/storage.cpp:2198"
+        }
+      ],
+      "api": [
+        "KilnItemsStorageApi.carried_map"
+      ],
+      "evidence": [
+        "native/services/items/storage.cpp:2185-2212",
+        "native/services/items/carried_map.h:3",
+        "native/services/items/tests/carried_sigdb_test.py:3"
+      ],
+      "confidence": "checked",
+      "note": "Observes the game's two record converters inside a capture and a join apply and keeps, per capture and per join, which item entity each saved record came from or was built into (pairs by place, never by name). Reads and writes nothing of the game beyond what items.storage reads; off (storage unchanged) when a converter cannot be observed. The call sites are checked statically on every archived build (carried_sigdb_test.py); a real capture and join need the server lab."
+    },
     "items.storage.client": {
       "kind": "managed-row",
       "sides": [
@@ -3127,11 +3176,11 @@
       "writes": [
         {
           "what": "the main page's baseline kept for extra pages",
-          "at": "native/services/items/storage.cpp:231"
+          "at": "native/services/items/storage.cpp:245"
         }
       ],
       "evidence": [
-        "native/services/items/storage.cpp:231"
+        "native/services/items/storage.cpp:245"
       ],
       "confidence": "guess",
       "note": "the main page's baseline kept for extra pages; not walked"
@@ -3152,11 +3201,11 @@
       "writes": [
         {
           "what": "extra pages persisted with the character save",
-          "at": "native/services/items/storage.cpp:2011"
+          "at": "native/services/items/storage.cpp:2181"
         }
       ],
       "evidence": [
-        "native/services/items/storage.cpp:2011"
+        "native/services/items/storage.cpp:2181"
       ],
       "confidence": "guess",
       "note": "extra pages persisted with the character save; not walked"
@@ -3175,7 +3224,7 @@
         ]
       },
       "evidence": [
-        "native/services/items/storage.cpp:564"
+        "native/services/items/storage.cpp:677"
       ],
       "confidence": "guess",
       "note": "the persistence's health (failed or late writes); not walked"
@@ -3848,7 +3897,7 @@
             "characters/struct.extra_pages",
             "items/record.stride"
           ],
-          "at": "native/services/items/storage.cpp:1942-1990"
+          "at": "native/services/items/storage.cpp:2112-2160"
         }
       ],
       "api": [

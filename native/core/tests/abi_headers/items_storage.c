@@ -180,7 +180,7 @@ KILN_TEST_ASSERT(offsetof(KilnStorageReturnResult, steps) == 40, "KilnStorageRet
 KILN_TEST_ASSERT(offsetof(KilnStorageReturnResult, reserved) == 44, "KilnStorageReturnResult.reserved");
 KILN_TEST_ASSERT(offsetof(KilnStorageReturnResult, message) == 48, "KilnStorageReturnResult.message");
 
-KILN_TEST_ASSERT(sizeof(KilnItemsStorageApi) == 128 && KILN_TEST_ALIGNOF(KilnItemsStorageApi) == 8, "KilnItemsStorageApi");
+KILN_TEST_ASSERT(sizeof(KilnItemsStorageApi) == 136 && KILN_TEST_ALIGNOF(KilnItemsStorageApi) == 8, "KilnItemsStorageApi");
 KILN_TEST_ASSERT(offsetof(KilnItemsStorageApi, header) == 0, "KilnItemsStorageApi.header");
 KILN_TEST_ASSERT(offsetof(KilnItemsStorageApi, register_storage) == 8, "KilnItemsStorageApi.register_storage");
 KILN_TEST_ASSERT(offsetof(KilnItemsStorageApi, holder) == 16, "KilnItemsStorageApi.holder");
@@ -197,6 +197,34 @@ KILN_TEST_ASSERT(offsetof(KilnItemsStorageApi, witness_of) == 96, "KilnItemsStor
 KILN_TEST_ASSERT(offsetof(KilnItemsStorageApi, restore) == 104, "KilnItemsStorageApi.restore");
 KILN_TEST_ASSERT(offsetof(KilnItemsStorageApi, park) == 112, "KilnItemsStorageApi.park");
 KILN_TEST_ASSERT(offsetof(KilnItemsStorageApi, unpark) == 120, "KilnItemsStorageApi.unpark");
+KILN_TEST_ASSERT(offsetof(KilnItemsStorageApi, carried_map) == 128, "KilnItemsStorageApi.carried_map (appended)");
+
+KILN_TEST_ASSERT(sizeof(KilnCarriedPair) == 40 && KILN_TEST_ALIGNOF(KilnCarriedPair) == 8, "KilnCarriedPair");
+KILN_TEST_ASSERT(offsetof(KilnCarriedPair, size) == 0, "KilnCarriedPair.size");
+KILN_TEST_ASSERT(offsetof(KilnCarriedPair, place) == 4, "KilnCarriedPair.place");
+KILN_TEST_ASSERT(offsetof(KilnCarriedPair, index) == 8, "KilnCarriedPair.index");
+KILN_TEST_ASSERT(offsetof(KilnCarriedPair, flags) == 12, "KilnCarriedPair.flags");
+KILN_TEST_ASSERT(offsetof(KilnCarriedPair, item) == 16, "KilnCarriedPair.item");
+KILN_TEST_ASSERT(offsetof(KilnCarriedPair, count) == 20, "KilnCarriedPair.count");
+KILN_TEST_ASSERT(offsetof(KilnCarriedPair, entity) == 24, "KilnCarriedPair.entity");
+KILN_TEST_ASSERT(offsetof(KilnCarriedPair, slot) == 28, "KilnCarriedPair.slot");
+KILN_TEST_ASSERT(offsetof(KilnCarriedPair, record) == 32, "KilnCarriedPair.record");
+
+KILN_TEST_ASSERT(sizeof(KilnCarriedMap) == 88 && KILN_TEST_ALIGNOF(KilnCarriedMap) == 8, "KilnCarriedMap");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, size) == 0, "KilnCarriedMap.size");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, kind) == 4, "KilnCarriedMap.kind");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, flags) == 8, "KilnCarriedMap.flags");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, reason) == 12, "KilnCarriedMap.reason");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, join) == 16, "KilnCarriedMap.join");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, seq) == 24, "KilnCarriedMap.seq");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, tag) == 32, "KilnCarriedMap.tag");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, witness) == 40, "KilnCarriedMap.witness");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, account) == 48, "KilnCarriedMap.account");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, character) == 56, "KilnCarriedMap.character");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, player) == 72, "KilnCarriedMap.player");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, slot) == 76, "KilnCarriedMap.slot");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, pair_count) == 80, "KilnCarriedMap.pair_count");
+KILN_TEST_ASSERT(offsetof(KilnCarriedMap, reserved) == 84, "KilnCarriedMap.reserved");
 
 KILN_TEST_ASSERT(KILN_ITEMS_STORAGE_VERSION == 1u, "kiln.items.storage v1");
 KILN_TEST_ASSERT(sizeof(((KilnStorageState*)0)->key) == KIS_KEY_MAX && sizeof(((KilnStorageEntry*)0)->key) == KIS_KEY_MAX &&
@@ -221,6 +249,14 @@ KILN_TEST_ASSERT(KIS_REF_RANGED == 0 && KIS_REF_ARROW == 1 && KIS_REF_SPELL == 2
 KILN_TEST_ASSERT(KIS_RECORD_LEVEL == 0x01u && KIS_RECORD_DURABILITY == 0x02u && KIS_RECORD_LIQUID == 0x04u &&
                      KIS_RECORD_DYE == 0x08u && KIS_RECORD_UPGRADES == 0x10u && KIS_RECORD_GEM == 0x20u, "record flags");
 KILN_TEST_ASSERT(KIS_DOC_PAIRED == 1u && KIS_DOC_LOCKED == 2u, "document flags");
+KILN_TEST_ASSERT(KIS_CARRIED_CAPTURE == 1u && KIS_CARRIED_JOIN == 2u, "carried map kinds");
+KILN_TEST_ASSERT(KIS_PLACE_WORN == 1u && KIS_PLACE_MAIN == 2u && KIS_PLACE_EXTRA == 3u, "carried places");
+KILN_TEST_ASSERT(KIS_MAP_COMPLETE == 1u && KIS_MAP_REFUSED == 2u && KIS_PAIR_AMBIGUOUS == 1u, "carried flags");
+KILN_TEST_ASSERT(KIS_MAP_REASON_NONE == 0u && KIS_MAP_REASON_FAILED == 1u && KIS_MAP_REASON_OUTSIDE == 2u &&
+                     KIS_MAP_REASON_DUPLICATE == 3u && KIS_MAP_REASON_INCOMPLETE == 4u && KIS_MAP_REASON_MISMATCH == 5u &&
+                     KIS_MAP_REASON_OVERFLOW == 6u && KIS_MAP_REASON_UNREADABLE == 7u && KIS_MAP_REASON_NOT_APPLIED == 8u,
+                 "carried map reasons");
+KILN_TEST_ASSERT(KIS_CARRIED_MAX_PAIRS == 264u, "carried pairs bound");
 KILN_TEST_ASSERT(KIS_CAPTURE_UNRESTORED == 1u && KIS_CAPTURE_LOCKED == 2u && KIS_CAPTURE_REFUSED == 4u &&
                      KIS_CAPTURE_LEFT == 8u, "capture flags");
 KILN_TEST_ASSERT(KIS_BATCH_COMPLETE == 1u && KIS_BATCH_REFUSED == 2u, "batch flags");

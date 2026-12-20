@@ -1512,6 +1512,335 @@ void leave_timeout_tests() {
     kitems::players_api = nullptr;
     leaving_player_gone = false;
 }
+// Carried pairs through storage.cpp's own hooks, no game: a capture of slot 0 whose conversions the fake game makes as
+// docs/re/player-storage.md "Carried pairs" reads them (worn records into the character's optionals, list records into
+// the vector the page walker grows by one before each), then the same character read at a join in the next world, whose
+// PideFromRecord calls build new item entities (worn records from a temporary list, list records in place). What it
+// proves: the two scopes, the address-to-place mapping, one place per record across capture and join, the carried_map
+// row and its refusals. What it cannot: that the game calls these hooks in this order (carried_sigdb_test.py checks the
+// call sites statically on both builds; a real capture and join need the server lab).
+namespace carried_fixture {
+uint8_t player_records[16 * 0x40]{};
+KilnResult KILN_CALL players_status(KilnPlayersStatus* out) {
+    out->records = 1;
+    out->server_players = reinterpret_cast<uintptr_t>(player_records);
+    return KILN_OK;
+}
+Record rec(uint8_t slot, uint32_t item, uint16_t count = 1, uint8_t level = 0) {
+    Record r;
+    r.slot = slot;
+    r.item = item;
+    r.count = count;
+    if (level) {
+        r.present[0] = true;
+        r.options[0] = {level};
+    }
+    return r;
+}
+// A character struct as the game fills it, and the record vector it owns.
+struct Character {
+    std::vector<uint8_t> bytes = std::vector<uint8_t>(0x5500);
+    std::vector<uint8_t> list = std::vector<uint8_t>(248 * 56);
+    uint64_t len = 0;
+    Character() { sync(); }
+    void sync() {
+        const uint8_t* p = list.data();
+        uint64_t cap = 248;
+        std::memcpy(bytes.data() + S.layout.list, &p, 8);
+        std::memcpy(bytes.data() + S.layout.list + 8, &len, 8);
+        std::memcpy(bytes.data() + S.layout.list + 16, &cap, 8);
+    }
+    uint8_t* worn(unsigned i) { return bytes.data() + S.layout.equip0 + i * S.layout.equip_stride; }
+    void wear(unsigned i, const Record& r) {
+        CHECK(memory_from_record(r, worn(i)));
+        worn(i)[56] = 1;
+    }
+    uint8_t* grow(const Record& r) { // the page walker: one more element, then the conversion writes it
+        ++len;
+        sync();
+        auto at = list.data() + (len - 1) * 56;
+        CHECK(memory_from_record(r, at));
+        return at;
+    }
+    void pages(uint32_t main_first, uint32_t main_count, uint32_t extra_first, uint32_t extra_count) {
+        bytes[S.layout.main_pages] = 5;
+        bytes[S.layout.extra_pages] = extra_count ? 1 : 0;
+        std::memcpy(bytes.data() + S.layout.main_pages + 4, &main_first, 4);
+        std::memcpy(bytes.data() + S.layout.main_pages + 8, &main_count, 4);
+        std::memcpy(bytes.data() + S.layout.extra_pages + 4, &extra_first, 4);
+        std::memcpy(bytes.data() + S.layout.extra_pages + 8, &extra_count, 4);
+    }
+};
+struct Call {
+    KilnCallFrame frame{};
+    uint64_t stack[4]{};
+    KilnGameFuncCall call{};
+    Call() {
+        call.size = sizeof call;
+        call.frame = &frame;
+        frame.stack = stack;
+    }
+};
+void converted(void* record, uint32_t item, uint32_t entity, bool ok = true) {
+    Result8 result{};
+    result.error = ok ? 0 : 1;
+    uint32_t stack[3]{item, 1, entity};
+    Call c;
+    c.frame.gpr[0] = reinterpret_cast<uintptr_t>(&result);
+    c.frame.gpr[1] = reinterpret_cast<uintptr_t>(record);
+    c.frame.gpr[2] = reinterpret_cast<uintptr_t>(stack);
+    kiln::gate::functions::items::recordFromStack::Event ev(&c.call);
+    on_record_from_stack(ev);
+}
+void built(const void* record, uint32_t entity) {
+    Call c;
+    c.frame.gpr[0] = reinterpret_cast<uintptr_t>(record);
+    c.frame.rax = entity;
+    kiln::gate::functions::items::pideFromRecord::Event ev(&c.call);
+    on_pide_from_record(ev);
+}
+// The game's characters/Capture of slot 0: `body` converts, as the game would between the hook's entry and return.
+template <class F> void capture(Character& ch, F&& body, bool ok = true) {
+    Result8 result{};
+    result.error = ok ? 0 : 1;
+    EntityRef entity{1, 0, 0, 0, 0, nullptr};
+    Call c;
+    c.frame.gpr[0] = reinterpret_cast<uintptr_t>(&result);
+    c.frame.gpr[1] = reinterpret_cast<uintptr_t>(ch.bytes.data());
+    c.stack[2] = reinterpret_cast<uintptr_t>(&entity);
+    kiln::gate::functions::characters::capture::BeforeEvent before(&c.call);
+    on_capture_before(before);
+    body();
+    kiln::gate::functions::characters::capture::AfterEvent after(&c.call);
+    on_capture_after(after);
+}
+// The game's characters/JoinApply of slot 0: the read fills `ch`, then `body` builds the item entities.
+template <class F> void join(Character& ch, F&& body, bool applied = true) {
+    Result8 result{}, read{};
+    Call c;
+    c.frame.gpr[0] = reinterpret_cast<uintptr_t>(&result);
+    c.frame.gpr[3] = 0; // slot 0
+    kiln::gate::functions::characters::joinApply::BeforeEvent before(&c.call);
+    on_join_apply_before(before);
+    Call r;
+    r.frame.gpr[0] = reinterpret_cast<uintptr_t>(&read);
+    r.frame.gpr[1] = reinterpret_cast<uintptr_t>(ch.bytes.data());
+    kiln::gate::functions::characters::read::AfterEvent after_read(&r.call);
+    on_read_after(after_read);
+    body();
+    result.error = applied ? 0 : 1;
+    kiln::gate::functions::characters::joinApply::AfterEvent after(&c.call);
+    on_join_apply_after(after);
+}
+struct Got {
+    KilnResult rc = KILN_ERR_NOT_FOUND;
+    KilnCarriedMap map{};
+    std::vector<KilnCarriedPair> pairs;
+};
+Got get(uint32_t kind, uint64_t id, KilnOwner owner = 0) {
+    Got g;
+    g.map.size = sizeof g.map;
+    g.rc = kitems::carried_map(owner, kind, id, &g.map, nullptr, 0);
+    if (g.rc != KILN_ERR_BUFFER_TOO_SMALL && g.rc != KILN_OK)
+        return g;
+    g.pairs.resize(g.map.pair_count);
+    for (auto& p : g.pairs)
+        p.size = sizeof p;
+    g.rc = kitems::carried_map(owner, kind, id, &g.map, g.pairs.data(), static_cast<uint32_t>(g.pairs.size()));
+    return g;
+}
+const KilnCarriedPair* at(const Got& g, uint32_t place, uint32_t index) {
+    for (const auto& p : g.pairs)
+        if (p.place == place && p.index == index)
+            return &p;
+    return nullptr;
+}
+} // namespace carried_fixture
+
+void carried_tests() {
+    using namespace kitems;
+    using namespace kitems::storage;
+    using namespace carried_fixture;
+    kitems::storage_reset();
+    kitems::model = Model{};
+    kitems::enabled = true;
+    kitems::stage_point = true;
+    kitems::carried_on = true;
+    kitems::baseline_authored = true;
+    kitems::saves_api = nullptr;
+    CHECK(kitems::bind(0, &review_stage, &review_hints, nullptr) == KILN_OK);
+    KilnPlayersApi players{};
+    players.header = {sizeof players, 1};
+    players.status = &players_status;
+    kitems::players_api = &players;
+    kitems::player_stride = 0x40;
+    kitems::account_offset = 0;
+    kitems::id_offset = 8;
+    const uint64_t account = 55;
+    std::memcpy(player_records, &account, 8);
+    std::array<uint8_t, 16> id{};
+    for (uint8_t i = 0; i < 16; ++i)
+        player_records[8 + i] = id[i] = static_cast<uint8_t>(0xa0 + i);
+
+    // The saved character: worn ordinals 2 and 7, two identical swords in main slots 0 and 1, a stack of 20 with no
+    // item entity, two backpack records.
+    const Record w2 = rec(0, 0x100, 1, 5), w7 = rec(1, 0x200, 1, 3), sword0 = rec(0, 0x300, 1, 4), sword1 = rec(1, 0x300, 1, 4),
+                 heap = rec(9, 0x400, 20), bag0 = rec(2, 0x500), bag1 = rec(3, 0x600, 1, 1);
+    Character a;
+    kitems::model.join(0, account, id, 1, 1);
+    kitems::model.applied(0, 1);
+    converted(a.worn(2), 0x100, 999); // a conversion outside any capture: never counted
+    capture(a, [&] {
+        a.wear(2, w2);
+        converted(a.worn(2), 0x100, 11);
+        a.wear(7, w7);
+        converted(a.worn(7), 0x200, 12);
+        converted(a.grow(sword0), 0x300, 21);
+        converted(a.grow(sword1), 0x300, 22);
+        converted(a.grow(heap), 0x400, 0);
+        converted(a.grow(bag0), 0x500, 34);
+        converted(a.grow(bag1), 0x600, 35);
+        a.pages(0, 3, 3, 2);
+    });
+    const auto seq = kitems::model.players.at(0).witness.capture_seq;
+    const auto tag = kitems::model.active_tag();
+    uint64_t saved_witness = 0;
+    CHECK(character_witness(a.bytes.data(), &saved_witness));
+    auto cap = get(KIS_CARRIED_CAPTURE, seq);
+    CHECK(cap.rc == KILN_OK && cap.map.flags == KIS_MAP_COMPLETE && cap.map.reason == KIS_MAP_REASON_NONE);
+    CHECK(cap.map.kind == KIS_CARRIED_CAPTURE && cap.map.seq == seq && cap.map.tag == tag && cap.map.slot == 0 &&
+          cap.map.account == account && cap.map.character[0] == 0xa0 && cap.map.witness == saved_witness);
+    CHECK(cap.pairs.size() == 7);
+    CHECK(at(cap, KIS_PLACE_WORN, 2) && at(cap, KIS_PLACE_WORN, 2)->entity == 11);
+    CHECK(at(cap, KIS_PLACE_WORN, 7) && at(cap, KIS_PLACE_WORN, 7)->entity == 12);
+    CHECK(at(cap, KIS_PLACE_MAIN, 0) && at(cap, KIS_PLACE_MAIN, 0)->entity == 21);
+    CHECK(at(cap, KIS_PLACE_MAIN, 1) && at(cap, KIS_PLACE_MAIN, 1)->entity == 22);
+    CHECK(at(cap, KIS_PLACE_MAIN, 2) && at(cap, KIS_PLACE_MAIN, 2)->entity == 0 && at(cap, KIS_PLACE_MAIN, 2)->count == 20);
+    CHECK(at(cap, KIS_PLACE_EXTRA, 0) && at(cap, KIS_PLACE_EXTRA, 0)->entity == 34);
+    CHECK(at(cap, KIS_PLACE_EXTRA, 1) && at(cap, KIS_PLACE_EXTRA, 1)->entity == 35);
+    for (const auto& p : cap.pairs)
+        CHECK(p.size == sizeof p && p.entity != 999);
+    // the row: who may read it, and its argument checks
+    CHECK(get(KIS_CARRIED_CAPTURE, seq, 7).rc == KILN_ERR_UNAVAILABLE); // not the persistence owner
+    CHECK(get(KIS_CARRIED_CAPTURE, seq + 100).rc == KILN_ERR_NOT_FOUND);
+    CHECK(get(KIS_CARRIED_JOIN, seq).rc == KILN_ERR_NOT_FOUND);
+    {
+        KilnCarriedMap m{};
+        m.size = 8;
+        CHECK(kitems::carried_map(0, KIS_CARRIED_CAPTURE, seq, &m, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
+        m.size = sizeof m;
+        CHECK(kitems::carried_map(0, 3, seq, &m, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(kitems::carried_map(0, KIS_CARRIED_CAPTURE, seq, &m, nullptr, 4) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(kitems::carried_map(0, KIS_CARRIED_CAPTURE, seq, nullptr, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
+        kitems::carried_on = false;
+        CHECK(kitems::carried_map(0, KIS_CARRIED_CAPTURE, seq, &m, nullptr, 0) == KILN_ERR_UNAVAILABLE);
+        kitems::carried_on = true;
+    }
+
+    // A capture that missed a conversion is refused with its reason and no pairs; a nested capture proves nothing.
+    Character b;
+    capture(b, [&] {
+        b.wear(2, w2);
+        converted(b.worn(2), 0x100, 11);
+        converted(b.grow(sword0), 0x300, 21);
+        b.grow(sword1); // converted where Kiln could not see it
+        b.pages(0, 2, 0, 0);
+    });
+    auto missing = get(KIS_CARRIED_CAPTURE, kitems::model.players.at(0).witness.capture_seq);
+    CHECK(missing.rc == KILN_OK && missing.map.flags == KIS_MAP_REFUSED && missing.map.reason == KIS_MAP_REASON_INCOMPLETE &&
+          missing.pairs.empty());
+    Character n;
+    uint64_t inner_seq = 0;
+    capture(n, [&] {
+        capture(n, [] {}); // a capture inside a capture: the scope is spoiled and ends at the inner return
+        inner_seq = kitems::model.players.at(0).witness.capture_seq;
+        n.wear(2, w2);
+        converted(n.worn(2), 0x100, 11);
+    });
+    auto inner = get(KIS_CARRIED_CAPTURE, inner_seq);
+    CHECK(inner.rc == KILN_OK && inner.map.flags == KIS_MAP_REFUSED && inner.map.reason == KIS_MAP_REASON_OVERFLOW &&
+          inner.pairs.empty());
+    const auto outer_seq = kitems::model.players.at(0).witness.capture_seq;
+    CHECK(outer_seq != inner_seq && get(KIS_CARRIED_CAPTURE, outer_seq).rc == KILN_ERR_NOT_FOUND); // no scope, no map
+    // a failed capture keeps nothing
+    const auto before_failed = kitems::model.players.at(0).witness.capture_seq;
+    Character f;
+    capture(f, [&] {
+        f.wear(2, w2);
+        converted(f.worn(2), 0x100, 11);
+    }, false);
+    CHECK(kitems::model.players.at(0).witness.capture_seq == before_failed);
+    // the batch's maps go with the batch
+    kitems::model.complete();
+    CHECK(kitems::release(0, tag) == KILN_OK);
+    CHECK(get(KIS_CARRIED_CAPTURE, seq).rc == KILN_ERR_NOT_FOUND);
+
+    // The next world: the same character read at its join. New addresses, new item entities, the same records.
+    kitems::storage_reset();
+    kitems::model = Model{};
+    CHECK(kitems::bind(0, &review_stage, &review_hints, nullptr) == KILN_OK);
+    Character g;
+    g.wear(2, w2);
+    g.wear(7, w7);
+    g.grow(sword0);
+    g.grow(sword1);
+    g.grow(heap);
+    g.grow(bag0);
+    g.grow(bag1);
+    g.pages(0, 3, 3, 2);
+    std::vector<uint8_t> temp(2 * 56); // JoinApply's list of the present worn records, in ordinal order
+    CHECK(memory_from_record(w2, temp.data()) && memory_from_record(w7, temp.data() + 56));
+    join(g, [&] {
+        built(temp.data(), 101);
+        built(temp.data() + 56, 102);
+        built(g.list.data(), 121);
+        built(g.list.data() + 56, 122);
+        built(g.list.data() + 3 * 56, 134);
+        built(g.list.data() + 4 * 56, 135);
+    });
+    const auto first_join = kitems::model.players.at(0).witness.join;
+    CHECK(kitems::model.players.at(0).applied && kitems::model.players.at(0).witness.witness == saved_witness);
+    auto j = get(KIS_CARRIED_JOIN, first_join);
+    CHECK(j.rc == KILN_OK && j.map.flags == KIS_MAP_COMPLETE && j.map.kind == KIS_CARRIED_JOIN &&
+          j.map.join == first_join && j.map.witness == saved_witness && j.map.player == 1 &&
+          j.map.account == account && j.map.character[15] == 0xaf);
+    CHECK(j.pairs.size() == 6 && !at(j, KIS_PLACE_MAIN, 2));
+    for (const auto& p : j.pairs) {
+        auto c = at(cap, p.place, p.index);
+        CHECK(c && c->record == p.record && c->item == p.item && c->entity != p.entity);
+    }
+    CHECK(at(j, KIS_PLACE_WORN, 2) && at(j, KIS_PLACE_WORN, 2)->entity == 101 && !(at(j, KIS_PLACE_WORN, 2)->flags & KIS_PAIR_AMBIGUOUS));
+    CHECK(at(j, KIS_PLACE_MAIN, 0)->entity == 121 && at(j, KIS_PLACE_MAIN, 1)->entity == 122);
+    CHECK(at(j, KIS_PLACE_EXTRA, 1) && at(j, KIS_PLACE_EXTRA, 1)->entity == 135);
+
+    // A join apply that fails after the read: kept as refused (not applied), never as pairs.
+    Character h = g;
+    h.sync();
+    join(h, [&] { built(h.list.data(), 121); }, false);
+    auto refused = get(KIS_CARRIED_JOIN, kitems::model.players.at(0).witness.join);
+    CHECK(refused.rc == KILN_OK && refused.map.flags == KIS_MAP_REFUSED && refused.map.reason == KIS_MAP_REASON_NOT_APPLIED &&
+          refused.pairs.empty());
+    CHECK(get(KIS_CARRIED_JOIN, first_join).rc == KILN_ERR_NOT_FOUND); // the slot's next join replaced its map
+    // A conversion the join cannot place: an address inside the read list's storage but past its length.
+    Character k = g;
+    k.sync();
+    join(k, [&] {
+        built(temp.data(), 101);
+        built(temp.data() + 56, 102);
+        built(k.list.data(), 121);
+        built(k.list.data() + 56, 122);
+        built(k.list.data() + 3 * 56, 134);
+        built(k.list.data() + 4 * 56, 135);
+        built(k.list.data() + 9 * 56, 136);
+    });
+    auto stray = get(KIS_CARRIED_JOIN, kitems::model.players.at(0).witness.join);
+    CHECK(stray.rc == KILN_OK && stray.map.flags == KIS_MAP_REFUSED && stray.pairs.empty());
+
+    kitems::players_api = nullptr;
+    kitems::carried_on = false;
+    kitems::storage_reset();
+    kitems::model = Model{};
+}
 void init_caps_test() {
     fake_caps.header = {sizeof fake_caps, 1};
     fake_caps.report = &record_caps;
@@ -2113,6 +2442,8 @@ int main() {
     world_convention_tests();
     std::puts("storage native: leave_timeout_tests");
     leave_timeout_tests();
+    std::puts("storage native: carried_tests");
+    carried_tests();
     std::puts("storage native: guard_ready_tests");
     guard_ready_tests();
     std::puts("storage native: init_caps_test");

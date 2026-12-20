@@ -14,6 +14,8 @@ pub const KIS_CAPTURE_LEFT: i32 = 8;
 pub const KIS_CAPTURE_LOCKED: i32 = 2;
 pub const KIS_CAPTURE_REFUSED: i32 = 4;
 pub const KIS_CAPTURE_UNRESTORED: i32 = 1;
+pub const KIS_CARRIED_CAPTURE: i32 = 1;
+pub const KIS_CARRIED_JOIN: i32 = 2;
 pub const KIS_DEATH_FOLLOW_GAME: i32 = 2;
 pub const KIS_DEATH_GRAVE: i32 = 1;
 pub const KIS_DEATH_KEEP: i32 = 0;
@@ -36,6 +38,18 @@ pub const KIS_EVENT_RETURNED: i32 = 8;
 pub const KIS_FILTER_AMMO_ARROW: i32 = 1;
 pub const KIS_FILTER_AMMO_SPELL: i32 = 2;
 pub const KIS_FILTER_NO_PIDE: i32 = 4;
+pub const KIS_MAP_COMPLETE: i32 = 1;
+pub const KIS_MAP_REASON_DUPLICATE: i32 = 3;
+pub const KIS_MAP_REASON_FAILED: i32 = 1;
+pub const KIS_MAP_REASON_INCOMPLETE: i32 = 4;
+pub const KIS_MAP_REASON_MISMATCH: i32 = 5;
+pub const KIS_MAP_REASON_NONE: i32 = 0;
+pub const KIS_MAP_REASON_NOT_APPLIED: i32 = 8;
+pub const KIS_MAP_REASON_OUTSIDE: i32 = 2;
+pub const KIS_MAP_REASON_OVERFLOW: i32 = 6;
+pub const KIS_MAP_REASON_UNREADABLE: i32 = 7;
+pub const KIS_MAP_REFUSED: i32 = 2;
+pub const KIS_PAIR_AMBIGUOUS: i32 = 1;
 pub const KIS_PARK_FILTER: i32 = 3;
 pub const KIS_PARK_HELD: i32 = 16;
 pub const KIS_PARK_LOCKED: i32 = 18;
@@ -44,6 +58,9 @@ pub const KIS_PARK_REQUESTED: i32 = 16;
 pub const KIS_PARK_RETURNED: i32 = 19;
 pub const KIS_PARK_STALE: i32 = 17;
 pub const KIS_PARK_UNREGISTERED: i32 = 1;
+pub const KIS_PLACE_EXTRA: i32 = 3;
+pub const KIS_PLACE_MAIN: i32 = 2;
+pub const KIS_PLACE_WORN: i32 = 1;
 pub const KIS_QUARANTINE_COUNT: i32 = 2;
 pub const KIS_QUARANTINE_DECODE: i32 = 4;
 pub const KIS_QUARANTINE_PARKED_FULL: i32 = 6;
@@ -280,6 +297,39 @@ pub struct KilnStorageReturnResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCarriedPair {
+    pub size: u32,
+    pub place: u32,
+    pub index: u32,
+    pub flags: u32,
+    pub item: u32,
+    pub count: u32,
+    pub entity: KilnEntity,
+    pub slot: u32,
+    pub record: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCarriedMap {
+    pub size: u32,
+    pub kind: u32,
+    pub flags: u32,
+    pub reason: u32,
+    pub join: u64,
+    pub seq: u64,
+    pub tag: u64,
+    pub witness: u64,
+    pub account: u64,
+    pub character: [u8; 16],
+    pub player: KilnEntity,
+    pub slot: u32,
+    pub pair_count: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnItemsStorageApi {
     pub header: KilnServiceHeader,
     pub register_storage: Option<unsafe extern "C" fn(KilnOwner, *const KilnStorageDef, *mut u32) -> KilnResult>,
@@ -297,4 +347,5 @@ pub struct KilnItemsStorageApi {
     pub restore: Option<unsafe extern "C" fn(KilnOwner, u32, u64, *const KilnStorageDoc) -> KilnResult>,
     pub park: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr, u32) -> KilnResult>,
     pub unpark: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnStr) -> KilnResult>,
+    pub carried_map: Option<unsafe extern "C" fn(KilnOwner, u32, u64, *mut KilnCarriedMap, *mut KilnCarriedPair, u32) -> KilnResult>,
 }

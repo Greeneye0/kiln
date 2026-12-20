@@ -32,6 +32,11 @@ echo "== equip_in_place_test (host)"
 bash "$here/equip_in_place_test.sh" || fail=1
 echo "== storage_ammo_test (host)"
 bash "$here/storage_ammo_test.sh" || fail=1
+# carried pairs' pure part (carried_map.h): where a converter wrote or read a record, and the capture's and the join's
+# reconciliation with the character's records, on the host (no Wine, no game); the hooks themselves run in
+# items-storage-native-test.exe above ("carried_tests")
+echo "== carried_map_test (host)"
+bash "$here/carried_map_test.sh" || fail=1
 # the move / ledger / transfer rules, handlers, reports and hooks against a fake inventory world (move_test.cpp)
 echo "== xfer_logic_test (host)"
 bash "$here/xfer_logic_test.sh" || fail=1
@@ -82,6 +87,10 @@ python3 -I "$here/wear_catalog_test.py" || fail=1
 # a side without a copy of the qualified build is skipped with a message
 echo "== storage_sigdb_test.py"
 python3 -I "$here/storage_sigdb_test.py" || fail=1
+# the game code the carried pairs rest on (carried_map.h), on every archived build: Capture's worn helper and page walker,
+# JoinApply's page builds of the read character's own list (capstone, pefile; a build without its exe is skipped)
+echo "== carried_sigdb_test.py"
+python3 -I "$here/carried_sigdb_test.py" || fail=1
 # kiln.stations.client's pure part (client_stations_logic.h, 0.2.0-dev.31.13) on the host (no Wine, no game)
 echo "== client_stations_test (host)"
 g++ -std=c++20 -Wall -Wextra -I"$here/../../../core/abi" "$here/client_stations_test.cpp" -o "$KILN_OUT/client_stations_test" &&

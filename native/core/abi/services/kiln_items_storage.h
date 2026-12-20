@@ -447,6 +447,89 @@ typedef struct KilnStorageReturnResult {
     char message[160];         /* NUL-terminated */
 } KilnStorageReturnResult;
 
+/* ------------------------------------------------------------------------------------- carried item pairs ------ */
+
+/* Item data between worlds (Kiln.Saves, Persist.Carried): which live item entity each saved record of a character came
+ * from at a capture, and which item entity the game built from each saved record at a join. Observed with the game's
+ * own converters while the character is in scope: items/RecordFromStack inside characters/Capture (the record's address
+ * is the owned-equipment optional, or an element of the character's record list), items/PideFromRecord inside
+ * characters/JoinApply (an element of the read character's record list, or of the game's temporary list of the present
+ * worn records, which it appends in ordinal order). Never inferred from names, slots or a matching item alone. A pair
+ * holds entity ids, positions and the record's canonical hash: no game pointer outlives the hook that saw it.
+ * Capability items.storage.carried: off on a build where a converter cannot be observed (storage itself keeps working).
+ * docs/re/player-storage.md "Carried pairs" has the call sites of both builds. */
+
+/* KilnCarriedMap.kind; carried_map(kind) */
+enum {
+    KIS_CARRIED_CAPTURE = 1u, /* a game capture of a connected character (id: KilnStorageCapture.seq) */
+    KIS_CARRIED_JOIN = 2u,    /* the game's join apply of a character (id: KilnStorageWitness.join) */
+};
+
+/* KilnCarriedPair.place: where the record sits in the character */
+enum {
+    KIS_PLACE_WORN = 1u,  /* an owned-equipment optional; index = its ordinal 0..15 */
+    KIS_PLACE_MAIN = 2u,  /* the main pages' records; index = its position among them, in saved order */
+    KIS_PLACE_EXTRA = 3u, /* the backpack's records; index = its position among them, in saved order */
+};
+
+/* KilnCarriedMap.flags */
+enum {
+    KIS_MAP_COMPLETE = 1u, /* CAPTURE: every record of the captured character came from exactly one observed conversion.
+                              JOIN: the join apply succeeded and every observed conversion has exactly one place. */
+    KIS_MAP_REFUSED = 2u,  /* the pairs prove nothing (reason: KIS_MAP_REASON_*): never attach anything by them */
+};
+
+/* KilnCarriedMap.reason */
+enum {
+    KIS_MAP_REASON_NONE = 0u,
+    KIS_MAP_REASON_FAILED = 1u,     /* a conversion failed, or its record could not be read */
+    KIS_MAP_REASON_OUTSIDE = 2u,    /* a conversion wrote outside the character's records */
+    KIS_MAP_REASON_DUPLICATE = 3u,  /* two conversions for one place */
+    KIS_MAP_REASON_INCOMPLETE = 4u, /* CAPTURE: a record without a conversion */
+    KIS_MAP_REASON_MISMATCH = 5u,   /* a converted record differs from the final record at its place */
+    KIS_MAP_REASON_OVERFLOW = 6u,   /* more conversions than a character can hold, or nested scopes */
+    KIS_MAP_REASON_UNREADABLE = 7u, /* the character's layout could not be read (characters/struct.*) */
+    KIS_MAP_REASON_NOT_APPLIED = 8u /* JOIN: the join apply failed or was cancelled */
+};
+
+/* KilnCarriedPair.flags */
+enum {
+    KIS_PAIR_AMBIGUOUS = 1u, /* JOIN, WORN: the built record equals more than one worn record of the read character:
+                                which one is not known; never attach by this pair */
+};
+
+#define KIS_CARRIED_MAX_PAIRS 264u /* 16 worn records and 248 list records */
+
+typedef struct KilnCarriedPair {
+    uint32_t size;             /* pairs[0].size, set by the caller: sizeof(KilnCarriedPair); the array's stride */
+    uint32_t place;            /* KIS_PLACE_* */
+    uint32_t index;            /* WORN: the ordinal 0..15; MAIN/EXTRA: the position in that range */
+    uint32_t flags;            /* KIS_PAIR_* */
+    uint32_t item;             /* the record's item id */
+    uint32_t count;            /* the record's count */
+    KilnEntity entity;         /* CAPTURE: the live item entity the record came from (0: the stack had none);
+                                  JOIN: the item entity the game built from the record */
+    uint32_t slot;             /* the record's u8 slot */
+    uint64_t record;           /* xxh3-64 of the record in its KPS1 canonical form: equal records, equal values */
+} KilnCarriedPair;
+
+typedef struct KilnCarriedMap {
+    uint32_t size;             /* in: sizeof(KilnCarriedMap) or more; out: bytes filled */
+    uint32_t kind;             /* KIS_CARRIED_* */
+    uint32_t flags;            /* KIS_MAP_* */
+    uint32_t reason;           /* KIS_MAP_REFUSED: KIS_MAP_REASON_*; else 0 */
+    uint64_t join;             /* the join it belongs to (KilnStorageWitness.join) */
+    uint64_t seq;              /* CAPTURE: KilnStorageCapture.seq; JOIN: 0 */
+    uint64_t tag;              /* CAPTURE: the batch; JOIN: 0 */
+    uint64_t witness;          /* CAPTURE: W of the captured character; JOIN: W_g of the character read at the join */
+    uint64_t account;
+    uint8_t character[16];     /* Windows byte order, as .NET Guid(byte[]) */
+    KilnEntity player;         /* 0 before the join apply spawned the player */
+    uint32_t slot;             /* the game's player slot */
+    uint32_t pair_count;
+    uint32_t reserved;
+} KilnCarriedMap;
+
 typedef void(KILN_CALL* KilnStorageReturnFn)(const KilnStorageReturnResult* result, void* user);
 /* Persistence-only StageFn hints, not raw KilnStorageEvent.kind values and not mod API events. */
 enum { KIS_STAGE_PARKED = 0x100u, KIS_STAGE_RESTORED = 0x101u };
@@ -542,6 +625,18 @@ typedef struct KilnItemsStorageApi {
      * own slot when free, else the first free slot; what does not fit stays parked (KIS_PARK_OVERFLOW). NOT_FOUND: no
      * parked records of that key; UNAVAILABLE: the key is not registered or the player is not restored. */
     KilnResult(KILN_CALL* unpark)(KilnOwner owner, KilnEntity player, KilnStr key);
+
+    /* ---- appended rows: present when header.size covers them ---- */
+
+    /* Carried pairs (items.storage.carried; the persistence owner only). The map of a capture (kind KIS_CARRIED_CAPTURE,
+     * id = KilnStorageCapture.seq; kept while its batch is) or of a join (kind KIS_CARRIED_JOIN, id =
+     * KilnStorageWitness.join; kept until the slot's next join, also after the player left). A JOIN map exists from the
+     * end of the join apply. Two calls: with too little room BUFFER_TOO_SMALL, *out filled (pair_count = pairs needed)
+     * and the array left alone. INVALID_ARGUMENT: a bad size or kind (pairs[0].size must be sizeof(KilnCarriedPair));
+     * NOT_FOUND: no such map (none observed, released, or a newer join); UNAVAILABLE: not the persistence owner, or
+     * items.storage.carried is off. Since 1.0.0. */
+    KilnResult(KILN_CALL* carried_map)(KilnOwner owner, uint32_t kind, uint64_t id, KilnCarriedMap* out,
+                                       KilnCarriedPair* pairs, uint32_t capacity);
     /* Append new rows here. */
 } KilnItemsStorageApi;
 

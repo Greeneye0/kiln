@@ -803,6 +803,7 @@ class Model {
         return batches_.erase(tag) ? KILN_OK : KILN_ERR_NOT_FOUND;
     }
     size_t batch_count() const { return batches_.size(); }
+    bool has_batch(uint64_t tag) const { return batches_.count(tag) != 0; }
     void reset_session() {
         players.clear();
         batches_.clear();

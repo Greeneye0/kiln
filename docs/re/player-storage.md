@@ -260,6 +260,60 @@ Presence is optional **has-value**, not nonzero. A present zero level or zero du
 
 Shared synthetic vectors: `tests/fixtures/player-storage/witness-vectors.json`. The fixture's appearance hex is four **raw little-endian bytes**; socket hex is four raw little-endian item bytes followed by one level byte. They are not integer text requiring a second endian conversion. The vectors cover each option, present zero, a durability-only change, record order, empty inventory and the 16+16-page/248-record limit. Real character files are never committed as fixtures.
 
+## Carried pairs
+
+Since 1.0.0 (`items.storage.carried`, `KilnItemsStorageApi.carried_map`). Kiln.Saves' `Persist.Carried` needs to know
+which saved record of a character came from which live item entity at a capture, and which item entity the game built
+from which saved record at a join. Kiln learns both only from the game's own converters, observed while the character is
+in scope, and records a pair by the record's **place**: an owned-equipment ordinal, or a position in the main or backpack
+range. A name, an item id or a matching record alone never makes a pair. Static evidence on every archived build with
+the converters and the qualified layout (`native/services/items/tests/carried_sigdb_test.py`, 5 clients and 5 servers);
+the addresses below are the current pair.
+
+| Site | Server 27410843 | Client 27410447 |
+|---|---:|---:|
+| `characters/Capture` | `0x731cd0` | `0xe38680` |
+| worn helper, called 16 times (first, last) | `0x730bb0` (`0x73268d`, `0x73296f`) | `0xe37130` (`0xe3903d`, `0xe3931f`) |
+| its `items/RecordFromStack` call | `0x730c7f` | `0xe371ff` |
+| page walker, main then backpack | `0x732e30` (`0x7329f0`, `0x732a80`) | `0xe397e0` (`0xe393a0`, `0xe39430`) |
+| its `items/RecordFromStack` call | `0x7330fb` | `0xe39aab` |
+| `characters/JoinApply` | `0x7b36c0` | `0xe6e230` |
+| its `items/PageBuilder` calls: worn list, main, backpack | `0x7b464a`, `0x7b4984`, `0x7b4a38` | `0xe6f1ba`, `0xe6f4f4`, `0xe6f5a8` |
+| `items/PageBuilder`'s `items/PideFromRecord` call | `0x7bc440` | `0xe76d50` |
+
+**Capture.** The k-th worn call passes `r9 = character + equip0 + k * 0x3c` (`lea rbx, [rsi + 0x1a68]`, then `rbx`,
+`rbx + 0x3c`, ... `rbx + 0x384`). The helper keeps it (`mov rbx, r9`), sets the optional's present byte
+(`mov byte ptr [rbx + 0x38], 1`) and passes the same pointer as RecordFromStack's record (`mov rdx, rbx`). The slot byte
+it passes in `r9b` is a running counter, not the ordinal. The page walker is called with `rdx = character`,
+`r8 = character + main_pages` / `+ extra_pages` and `r9 = character + list`. For each stack it first grows the list by one
+(`inc qword ptr [rdi + 8]`), then passes the new last element (`imul rdx, len, 0x38; add rdx, [rdi]`) as the record; when
+growing fails it passes no record (`xor edx, edx`). So a record's address alone names its place: inside the 16 optionals
+(at an exact stride) or an element of the list as it is at that call. The stack's third u32 is the item entity (0 for a
+stack without one).
+
+**Join.** JoinApply reads the uploaded character into its frame at `rbp + 0x680` on every checked build. The main and
+backpack page builds get a view `{ptr, len}` copied from that character's own list (`[rbp + 0x24d0]`, `[rbp + 0x24d8]`)
+and its ranges (`rbp + 0x24b8`, `rbp + 0x24c4`). PageBuilder hands PideFromRecord the element
+`list.ptr + (range.first + j) * 0x38` and stores the item entity it returns in the stack it builds. It calls PideFromRecord
+only for an item whose ItemInfo has flag 2 at +0x5dc, with components and a nonzero count, so a plain stack gets no pair.
+Worn records are first appended, present ones only, in ordinal order, to a temporary list at `rbp + 0x2c0` (helper
+server `0x7b1880`: ordinals 0 to 5 inlined, 6 to 15 through the helper). Their records are not in the character, so Kiln matches each built
+record **by content** against the read character's worn records; two equal worn records make that pair ambiguous
+(`KIS_PAIR_AMBIGUOUS`), and it is never used to attach.
+
+**Scope and refusals.** `characters/Capture` (before) and `characters/JoinApply` (before/after) open and close the scope
+on the server thread; Kiln's own freeze conversions run after the capture's scope closed. Every observed conversion must
+have exactly one place and every saved record exactly one conversion (capture), with the converted bytes equal to the
+final record there; anything else refuses the whole map with a reason (`KIS_MAP_REASON_*`) and keeps no pairs: a nested
+scope, more than 264 conversions, a conversion outside the character, a failed conversion, a second read, an undecodable
+character, a failed or cancelled join. No game pointer outlives the hook that saw it. A capture's map and a later join's
+map describe the same records only when the join's read witness (W_g) equals the capture's witness (W) and every place
+has the same canonical record hash: whatever attaches carried data checks both.
+
+What this cannot show statically: that nothing else converts inside the two scopes at run time, and the order of calls
+in a real save and join. Kiln refuses a map it cannot reconcile, so a surprise costs the carried data's delivery, not a
+wrong attachment.
+
 ## Remaining runtime evidence
 
 - Save/restart an isolated world with only tracked family-None holders/pages and PIDE contents; compare world entities and encoded world contents before and after restart, before storage restoration. This settles world-copy duplication, rather than trusting the static classification alone.
@@ -267,3 +321,4 @@ Shared synthetic vectors: `tests/fixtures/player-storage/witness-vectors.json`. 
 - Establish an arrow/spell reference to a page outside the player's links, trigger one real use, and inspect both inventories and selection validity. This settles the full external-ammo path, including client replication.
 - Rebuild every optional record field, including a gem PIDE, in a quiescent Post; compare a subsequent game-written record with the input. This settles actual callable ABI and initialization effects.
 - Observe one eligible grave and one death with no eligible vanilla contents; confirm the source row, initialized-state transition and exactly-once storage move. No extra tombstone is expected.
+- Carried pairs: on a server lab, save a character wearing two equal items and carrying twins, a plain stack and backpack records; read `carried_map` for that capture (complete, every record paired, entities equal to the live ones), rejoin the same world and another, and read the join maps (complete, record hashes equal place by place, the equal worn pair marked ambiguous). Repeat on a hosted world (client build).

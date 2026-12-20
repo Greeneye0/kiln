@@ -8934,7 +8934,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.43",
+      "version": "0.1.44",
       "since": "0.1.0",
       "history": [
         {
@@ -9068,6 +9068,9 @@
         },
         {
           "version": "0.1.43"
+        },
+        {
+          "version": "0.1.44"
         }
       ],
       "fields": {
@@ -12499,7 +12502,9 @@
           "stability": "internal",
           "symbol": "items/RecordFromStack",
           "modes": [
-            "call"
+            "call",
+            "observe",
+            "after"
           ],
           "taps": [],
           "thread": "serverTick",
@@ -12567,7 +12572,9 @@
           "stability": "internal",
           "symbol": "items/PideFromRecord",
           "modes": [
-            "call"
+            "call",
+            "observe",
+            "after"
           ],
           "taps": [],
           "thread": "serverTick",
@@ -12612,6 +12619,7 @@
           "symbol": "characters/Capture",
           "modes": [
             "observe",
+            "before",
             "after"
           ],
           "taps": [],

@@ -3,6 +3,7 @@
 // gate: raw-function (non-function template GUID data pointer: items/PageTemplateGuid)
 // Player storage: native-only capture hooks; persistence pumps at captures-done and quiescent Post housekeeping.
 #include "storage.h"
+#include "carried_map.h"
 #include "../characters/kiln_characters.h"
 #include "../spawn/midstep.h"
 #include "game_functions/characters.g.h"
@@ -46,6 +47,19 @@ uint32_t reason = KILN_CAP_REASON_SYMBOL_MISSING;
 std::string detail = "player storage is starting";
 uint64_t step = 0, restore_count = 0, capture_count = 0;
 thread_local int read_slot = -1;
+// Carried pairs (carried_map.h): the scopes the converters are observed in. Server thread only, set and cleared by the
+// Capture and JoinApply hooks around the game's own conversions; a pointer here never outlives the hook pair.
+struct CarriedScope {
+    bool active = false, overflow = false, has_character = false;
+    uint32_t slot = 0;
+    uintptr_t character = 0;
+    std::vector<carried::Seen> seen;
+    Inventory read; // join: the character as the game read it
+};
+thread_local CarriedScope capture_scope, join_scope;
+carried::Store carried_maps;
+std::atomic<bool> carried_on{false};
+std::string carried_detail = "items.storage.carried is starting";
 constexpr size_t kJoinDepth = 4;
 struct JoinSlotFrame {
     void* result_out = nullptr;
@@ -511,7 +525,101 @@ void begin_save() {
     ticks.HighPart = time.dwHighDateTime;
     model.metadata(tag, static_cast<int64_t>(ticks.QuadPart / 10000ull - 11644473600000ull), guid);
 }
+// Carried pairs. The character's record list as it is now: {ptr, length}, read through the layout, never kept.
+bool carried_list(uintptr_t character, uintptr_t* ptr, uint64_t* len) {
+    uint64_t head[2]{};
+    if (!character || S.layout.list <= 0 ||
+        !storage_copy(head, reinterpret_cast<const void*>(character + static_cast<uintptr_t>(S.layout.list)), sizeof head))
+        return false;
+    *ptr = static_cast<uintptr_t>(head[0]);
+    *len = head[1];
+    return true;
+}
+void carried_seen(CarriedScope& scope, carried::Seen seen) {
+    if (scope.seen.size() >= KIS_CARRIED_MAX_PAIRS)
+        scope.overflow = true;
+    else
+        scope.seen.push_back(std::move(seen));
+}
+// characters/Capture opens the scope its record conversions are observed in (the player's slot, its character struct).
+void on_capture_before(gf::characters::capture::BeforeEvent& ev) {
+    if (!carried_on)
+        return;
+    if (capture_scope.active) { // a nested capture: neither proves anything
+        capture_scope.overflow = true;
+        return;
+    }
+    EntityRef entity{};
+    capture_scope = {};
+    if (!storage_copy(&entity, ev.entityRef, sizeof entity) || entity.id < 1 || entity.id > 16)
+        return;
+    capture_scope.active = true;
+    capture_scope.slot = entity.id - 1;
+    capture_scope.character = reinterpret_cast<uintptr_t>(ev.character);
+}
+// items/RecordFromStack inside a capture: the record's address says where it goes (an optional, or an element of the
+// character's list just grown for it); the stack it read says which item entity it came from.
+void on_record_from_stack(const gf::items::recordFromStack::Event& ev) {
+    auto& scope = capture_scope;
+    if (!scope.active)
+        return;
+    carried::Seen seen;
+    Result8 result{};
+    uintptr_t list = 0;
+    uint64_t len = 0;
+    uint32_t stack[3]{};
+    const auto record = reinterpret_cast<uintptr_t>(ev.record);
+    if (!carried_list(scope.character, &list, &len)) {
+        scope.overflow = true;
+        return;
+    }
+    seen.spot = carried::capture_spot(S.layout, scope.character, list, len, record);
+    seen.ok = storage_copy(&result, ev.resultOut, sizeof result) && !result.error && record &&
+              storage_copy(stack, ev.stack, sizeof stack) &&
+              record_from_memory(reinterpret_cast<const uint8_t*>(record), &seen.record);
+    seen.entity = stack[2];
+    carried_seen(scope, std::move(seen));
+}
+// items/PideFromRecord inside a join apply, after the game read the character: the item entity it built from a record of
+// the read list (by address) or of the worn records' temporary list (by content, in reconcile_join).
+void on_pide_from_record(const gf::items::pideFromRecord::Event& ev) {
+    auto& scope = join_scope;
+    if (!scope.active)
+        return;
+    carried::Seen seen;
+    const auto record = reinterpret_cast<uintptr_t>(ev.record);
+    uintptr_t list = 0;
+    uint64_t len = 0;
+    if (!scope.has_character || !carried_list(scope.character, &list, &len)) {
+        scope.overflow = true;
+        return;
+    }
+    seen.spot = carried::join_spot(S.layout, list, len, record);
+    seen.ok = record && record_from_memory(reinterpret_cast<const uint8_t*>(record), &seen.record);
+    seen.entity = ev.result();
+    carried_seen(scope, std::move(seen));
+}
+// The capture's pairs, kept with its batch. Caller holds storage_mu.
+void carried_capture(const CarriedScope& scope, const void* character, const Player& p, uint32_t slot, uint64_t w) {
+    carried::Stored stored;
+    Inventory captured;
+    auto map = inventory_from_character(character, &captured) ? carried::reconcile_capture(captured, scope.seen, scope.overflow)
+                                                           : carried::refused(KIS_MAP_REASON_UNREADABLE);
+    stored.head.size = sizeof stored.head;
+    stored.head.flags = map.flags;
+    stored.head.reason = map.reason;
+    stored.head.join = p.witness.join;
+    stored.head.witness = w;
+    stored.head.account = p.witness.account;
+    std::memcpy(stored.head.character, p.witness.character, 16);
+    stored.head.player = p.witness.player;
+    stored.head.slot = slot;
+    stored.pairs = std::move(map.pairs);
+    carried_maps.put_capture(p.witness.capture_seq, model.active_tag(), std::move(stored));
+}
 void on_capture_after(gf::characters::capture::AfterEvent& ev) {
+    CarriedScope scope = std::move(capture_scope); // the scope ends here, whatever the result: Kiln's own freeze below
+    capture_scope = {};                            // converts too, and must never count as the game's
     if (ev.cancelled())
         return;
     Result8 result{};
@@ -528,7 +636,9 @@ void on_capture_after(gf::characters::capture::AfterEvent& ev) {
         return; // left (or never read by this Kiln): no new pair for this slot
     uint64_t w = 0;
     std::vector<Entry> entries;
-    bool ok = character_witness(ev.character, &w) &&
+    const uint64_t seq_before = p->second.witness.capture_seq;
+    const bool witnessed = character_witness(ev.character, &w);
+    bool ok = witnessed &&
               (!p->second.restored || p->second.locked || freeze(p->second, ev.attrs, ev.bindings, &entity, &entries));
     p->second.witness.step = step;
     begin_save();
@@ -536,6 +646,9 @@ void on_capture_after(gf::characters::capture::AfterEvent& ev) {
     ++capture_count;
     if (!ok)
         refused_capture_slots |= 1u << slot;
+    // only a capture this call added to the batch: an earlier capture's seq must never name these pairs
+    if (carried_on && scope.active && scope.slot == slot && p->second.witness.capture_seq != seq_before)
+        carried_capture(scope, ev.character, p->second, slot, witnessed ? w : 0);
 }
 // After the game read a character inside JoinApply. The slot's previous character never survives the read: its
 // holders go and it is marked left, so a new occupant can neither use its storage nor pair a capture with it.
@@ -571,8 +684,18 @@ void on_read_after(gf::characters::read::AfterEvent& ev) {
     if (ev.cancelled())
         return;
     Result8 r{};
-    if (read_slot >= 0 && storage_copy(&r, ev.resultOut, sizeof r) && !r.error)
+    if (read_slot >= 0 && storage_copy(&r, ev.resultOut, sizeof r) && !r.error) {
         after_read(read_slot, ev.character);
+        auto& scope = join_scope;
+        if (scope.active && scope.slot == static_cast<uint32_t>(read_slot)) {
+            if (scope.has_character || !inventory_from_character(ev.character, &scope.read))
+                scope.overflow = true; // a second read, or one Kiln cannot decode: the join's pairs prove nothing
+            else {
+                scope.has_character = true;
+                scope.character = reinterpret_cast<uintptr_t>(ev.character);
+            }
+        }
+    }
 }
 void on_join_apply_before(gf::characters::joinApply::BeforeEvent& ev) {
     if (ev.cancelled())
@@ -583,6 +706,15 @@ void on_join_apply_before(gf::characters::joinApply::BeforeEvent& ev) {
         join_slot_stack[join_slot_depth++] = JoinSlotFrame{ev.resultOut, read_slot};
     }
     read_slot = ev.slot < 16 ? static_cast<int>(ev.slot) : -1;
+    if (carried_on) {
+        if (join_scope.active)
+            join_scope.overflow = true; // nested join applies: the outer one's pairs prove nothing
+        else if (ev.slot < 16) {
+            join_scope = {};
+            join_scope.active = true;
+            join_scope.slot = ev.slot;
+        }
+    }
 }
 void on_join_apply_after(gf::characters::joinApply::AfterEvent& ev) {
     if (join_slot_overflow > 0) {
@@ -592,12 +724,38 @@ void on_join_apply_after(gf::characters::joinApply::AfterEvent& ev) {
         --join_slot_depth;
         read_slot = join_slot_stack[join_slot_depth].prev_slot;
     }
-    if (ev.cancelled())
-        return;
+    CarriedScope scope;
+    if (join_scope.active && (join_scope.slot == ev.slot || join_scope.overflow)) {
+        scope = std::move(join_scope);
+        join_scope = {};
+    }
     Result8 r{};
-    if (ev.slot < 16 && storage_copy(&r, ev.resultOut, sizeof r) && !r.error) {
+    const bool applied = !ev.cancelled() && ev.slot < 16 && storage_copy(&r, ev.resultOut, sizeof r) && !r.error;
+    if (applied) {
         std::lock_guard lock(storage_mu);
         model.applied(ev.slot, ev.slot + 1);
+    }
+    if (carried_on && scope.active && scope.slot == ev.slot && ev.slot < 16) {
+        std::lock_guard lock(storage_mu);
+        auto p = model.players.find(ev.slot);
+        if (p == model.players.end() || (p->second.witness.flags & KIS_WITNESS_LEFT)) {
+            carried_maps.forget_join(ev.slot);
+            return;
+        }
+        auto map = scope.has_character ? carried::reconcile_join(scope.read, scope.seen, scope.overflow, applied)
+                                       : carried::refused(applied ? KIS_MAP_REASON_UNREADABLE : KIS_MAP_REASON_NOT_APPLIED);
+        carried::Stored stored;
+        stored.head.size = sizeof stored.head;
+        stored.head.flags = map.flags;
+        stored.head.reason = map.reason;
+        stored.head.join = p->second.witness.join;
+        stored.head.witness = p->second.witness.witness;
+        stored.head.account = p->second.witness.account;
+        std::memcpy(stored.head.character, p->second.witness.character, 16);
+        stored.head.player = p->second.witness.player;
+        stored.head.slot = ev.slot;
+        stored.pairs = std::move(map.pairs);
+        carried_maps.put_join(ev.slot, std::move(stored));
     }
 }
 void capture_diagnostics() {
@@ -1083,6 +1241,17 @@ KilnResult KILN_CALL return_parked(KilnOwner owner, uint32_t player, KilnStr key
     returns.push_back(std::move(q));
     return KILN_OK;
 }
+KilnResult KILN_CALL carried_map(KilnOwner owner, uint32_t kind, uint64_t id, KilnCarriedMap* out, KilnCarriedPair* pairs,
+                                 uint32_t capacity) {
+    if (!out || out->size < sizeof *out || (kind != KIS_CARRIED_CAPTURE && kind != KIS_CARRIED_JOIN) || (capacity && !pairs))
+        return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(storage_mu);
+    if (!model.owns_persist(owner) || !carried_on)
+        return KILN_ERR_UNAVAILABLE;
+    carried_maps.keep_batches([](uint64_t tag) { return model.has_batch(tag); });
+    const auto* stored = carried_maps.find(kind, id);
+    return stored ? carried::copy_out(*stored, out, pairs, capacity) : KILN_ERR_NOT_FOUND;
+}
 const KilnItemsStorageApi table{{sizeof table, 1},
                                 &register_storage,
                                 &holder,
@@ -1098,7 +1267,8 @@ const KilnItemsStorageApi table{{sizeof table, 1},
                                 &witness_of,
                                 &restore,
                                 &park,
-                                &unpark};
+                                &unpark,
+                                &carried_map};
 bool slot_free(const Holder& h, uint32_t index) {
     if (index >= h.pages.size() * 8)
         return false;
@@ -2010,6 +2180,36 @@ void storage_init() {
     if (!stage_point)
         report("items.storage.persist", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
                "no captures-done hook on this build");
+    // Carried pairs: the game's two converters observed inside a capture and a join apply (carried_map.h). Without
+    // them storage works as before; only items.storage.carried is off.
+    uintptr_t from_stack_at = 0, from_record_at = 0;
+    carried_on = false;
+    if (!ok || !stage_point)
+        carried_detail = ok ? "no captures-done hook on this build" : "items.storage is off: " + detail;
+    else if (!gf_address("items/RecordFromStack", gf::items::recordFromStack::address(), &from_stack_at) ||
+             !gf_address("items/PideFromRecord", gf::items::pideFromRecord::address(), &from_record_at) ||
+             !qualified(from_stack_at, "items/RecordFromStack") || !qualified(from_record_at, "items/PideFromRecord"))
+        carried_detail = "the record converters cannot be observed on this build: " + detail;
+    else {
+        auto s_before = gf::characters::capture::before(items_owner(), &on_capture_before, 0, 0, "characters/Capture-carried");
+        auto s_stack = s_before.ok() ? gf::items::recordFromStack::observe(items_owner(), &on_record_from_stack, 0, 0,
+                                                                            "items/RecordFromStack-carried")
+                                     : gf::Subscription{};
+        auto s_record = s_stack.ok() ? gf::items::pideFromRecord::observe(items_owner(), &on_pide_from_record, 0, 0,
+                                                                           "items/PideFromRecord-carried")
+                                     : gf::Subscription{};
+        if (s_record.ok()) {
+            s_before.detach();
+            s_stack.detach();
+            s_record.detach();
+            carried_on = true;
+        } else
+            carried_detail = "items.storage.carried: converter observer installation failed";
+    }
+    if (carried_on)
+        report("items.storage.carried", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    else
+        report("items.storage.carried", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, carried_detail.c_str());
     enabled = ok;
     reason = ok ? uint32_t(KILN_CAP_REASON_NONE) : uint32_t(KILN_CAP_REASON_SYMBOL_MISSING);
     if (ok)
@@ -2230,6 +2430,7 @@ void storage_reset() {
     }
     returns.clear();
     model.reset_session();
+    carried_maps.clear();
     holder_retries.clear();
     structural_access = {};
     refs.clear();

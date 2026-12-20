@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.43, stable
+- Version: 0.1.44, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -161,12 +161,12 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.wearItem` | Wear Item | both | jobWorker | service | call, before, after | `items.tool_wear_debit` | `items/WearItem` | - |
 | `items.wearDelta` | Wear Delta | both | jobWorker | service | call, observe, before, after | `items.tool_wear_debit` | `items/WearDelta` | - |
 | `items.enableDurability` | Enable Durability Setting | both | any | internal | call | `items.tool_wear_debit` | `items/EnableDurability` | - |
-| `items.recordFromStack` | Record From Stack | both | serverTick | internal | call | `items.storage` | `items/RecordFromStack` | - |
+| `items.recordFromStack` | Record From Stack | both | serverTick | internal | call, observe, after | `items.storage` | `items/RecordFromStack` | - |
 | `items.recordWrite` | Record Write | both | serverTick | internal | call | `items.storage` | `items/RecordWrite` | - |
 | `items.recordRead` | Record Read | both | serverTick | internal | call | `items.storage` | `items/RecordRead` | - |
-| `items.pideFromRecord` | PIDE From Record | both | serverTick | internal | call | `items.storage` | `items/PideFromRecord` | - |
+| `items.pideFromRecord` | PIDE From Record | both | serverTick | internal | call, observe, after | `items.storage` | `items/PideFromRecord` | - |
 | `items.createEntity` | World Create Entity Wrapper | both | serverTick | internal | call | `items.storage` | `items/CreateEntity` | - |
-| `characters.capture` | Character Save Capture | both | serverTick | internal | observe, after | `items.storage` | `characters/Capture` | - |
+| `characters.capture` | Character Save Capture | both | serverTick | internal | observe, before, after | `items.storage` | `characters/Capture` | - |
 | `characters.read` | Character Save Read | both | serverTick | internal | observe, after | `items.storage` | `characters/Read` | - |
 | `characters.joinApply` | Character Join Apply | both | serverTick | internal | observe, before, after | `items.storage` | `characters/JoinApply` | - |
 | `saves.capturesDone` | Save Captures Done | both | serverTick | internal | observe, after | `items.storage` | `saves/CapturesDone` | - |
