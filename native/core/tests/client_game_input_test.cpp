@@ -6,7 +6,8 @@
 // lazy install and the refusals, the holds (v2: actions released after every subscriber, the action bar's selection input
 // zeroed; the action-bar capture's check and its row's reason), v3's plays (the game mapper's hold, tap and release bits,
 // the weapon special, the movement stick, the action bar's selection, the results and every way a step ends, the
-// unfocused opt-in, the guard over plays) and torn-free reads from other threads. Run by test-client-game-input.sh (asan,
+// unfocused opt-in, the guard over plays), the secondary attack's aim (the bit by device and item in hand, the player's
+// toggle setting, every way an aim ends) and torn-free reads from other threads. Run by test-client-game-input.sh (asan,
 // tsan).
 #include "services/client_game_input.h"
 
@@ -1779,6 +1780,372 @@ void test_play_threads() {
           std::to_string(g_done.results.size()) + " of " + std::to_string(queued.load()));
 }
 
+// ---- SECONDARY_ATTACK's aim: the bit by device and item, and the player's toggle setting (docs/re/game-input.md "Aiming") ----
+constexpr uint32_t kToggles = 0x598, kMode = 0x5a1;  // client 26430625's toggleConfig and inputMode (as layout()'s others)
+constexpr uint64_t kArm = B(50), kBlock = B(30), kCancel = B(13);
+gi::Install aim_installer(gi::Layout* l, const char**) {
+    *l = play_layout();
+    l->toggles = kToggles;
+    l->input_mode = kMode;
+    l->keyboard_mouse = 0;
+    return gi::Install::Bound;
+}
+// The game around it: it writes the player's toggle setting and the device with every sample, and the simulation turns
+// each message's word into the inputs it uses (0xea5b90): a toggle flips at each press, anything else is as held.
+struct Aim {
+    uint64_t setting = 0;  // the player's toggle setting
+    uint8_t mode = 0;      // keen::InputMode: 0 KeyboardMouse, 1 Gamepad
+    uint64_t prev = 0, on = 0;
+    uint64_t toggles() const { uint64_t v; std::memcpy(&v, g_game->record.data() + kToggles, 8); return v; }
+    void taken() {  // the message copies the record
+        const uint64_t word = g_game->digital(), toggle = toggles();
+        on = (word & ~toggle) | (toggle & (on ^ (word & ~prev)));
+        prev = word;
+    }
+    void sample(uint64_t digital = 0) {
+        g_game->set_digital(digital);
+        std::memcpy(g_game->record.data() + kToggles, &setting, 8);
+        g_game->record[kMode] = mode;
+        visit();
+        message_now();
+        taken();
+    }
+    void skipped() {  // the game skips its writer for this step: the message sends the record as it is
+        ++g_version;
+        gi::message(g_game->rec(), kPlayer, g_version, 3, kGame);
+        taken();
+    }
+    bool aiming() const { return (on & (kArm | kBlock)) != 0; }
+};
+void bound_aim() {
+    fresh();
+    gi::actionbar_unbound(nullptr);
+    gi::stick_unbound(nullptr);
+    gi::set_installer(&aim_installer);
+    KilnGameInputSample s{};
+    s.size = sizeof s;
+    gi::last(client(), &s, nullptr);
+    gi::publish_gate(kOpen);
+    g_done = Done{};
+}
+KilnGameInputSample newest() {
+    KilnGameInputSample s{};
+    s.size = sizeof s;
+    gi::last(client(), &s, nullptr);
+    return s;
+}
+
+void test_aim_bits() {
+    struct Case {
+        uint32_t item;
+        uint8_t mode;
+        uint64_t want;
+        const char* text;
+    };
+    const Case cases[] = {
+        {400, 0, kBlock, "aim: a staff with keyboard and mouse: Block, the right mouse button's bit"},
+        {300, 0, kBlock, "aim: a bow with keyboard and mouse: Block"},
+        {500, 0, kBlock, "aim: a wand with keyboard and mouse: Block"},
+        {400, 1, kArm, "aim: a staff with a controller: RangedCombatArm"},
+        {500, 1, kArm, "aim: a wand with a controller: RangedCombatArm"},
+        {100, 0, kArm, "aim: a sword in hand: RangedCombatArm (never a block)"},
+        {200, 0, kArm, "aim: a tool in hand: RangedCombatArm"},
+        {0, 0, kArm, "aim: an empty hand: RangedCombatArm"},
+        {999, 0, kArm, "aim: an item the catalog does not know: RangedCombatArm"},
+    };
+    for (const Case& c : cases) {
+        bound_aim();
+        Aim aim;
+        aim.mode = c.mode;
+        g_game->hold(c.item);
+        aim.sample();
+        const KilnHandle play = new_play();
+        queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+        bool all = true;
+        for (int i = 0; i < 3; ++i) {
+            aim.sample();
+            all = all && g_game->digital() == c.want;
+        }
+        check(all && g_done.results.empty(), c.text, hex(g_game->digital()));
+        queue(play, step_of(KILN_GAME_STEP_RELEASE, S));
+        aim.sample();
+        check(g_game->digital() == 0 && !aim.aiming() && g_done.results.size() == 2 &&
+                  g_done.results[0].status == KILN_GAME_RESULT_ACCEPTED && g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED,
+              "aim: the release ends it, both steps ACCEPTED");
+        gi::unsubscribe(play);
+    }
+    // the item and the device can change while it is held
+    bound_aim();
+    Aim aim;
+    g_game->hold(400);
+    const KilnHandle play = new_play();
+    aim.sample();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P));
+    aim.sample();
+    check(g_game->digital() == (kBlock | kPrimaryDown), "aim: the attack is held beside it", hex(g_game->digital()));
+    g_game->hold(100);
+    aim.sample();
+    check(g_game->digital() == (kArm | kPrimaryDown), "aim: the sword is in hand now: no Block", hex(g_game->digital()));
+    g_game->hold(300);
+    aim.sample();
+    check(g_game->digital() == (kBlock | kPrimaryDown), "aim: the bow is in hand now: Block");
+    aim.mode = 1;
+    aim.sample();
+    check(g_game->digital() == (kArm | kPrimaryDown), "aim: the player took the controller: RangedCombatArm");
+    check(g_done.results.empty(), "aim: the hold goes on through all of it");
+    gi::unsubscribe(play);
+    // a subscriber's press and a repeat press the same bit
+    bound_aim();
+    g_game->hold(400);
+    Seen seen;
+    seen.press = A(S);
+    KilnHandle h = 0;
+    gi::subscribe(client(), kOwner, &on_sample, &seen, &h);
+    aim = Aim{};
+    aim.sample();
+    check(g_game->digital() == kBlock, "aim: a subscriber's press of it with a staff: Block");
+    gi::unsubscribe(h);
+    g_cond = true;
+    gi::repeat(client(), kOwner, S, 100, &cond, nullptr, &h);
+    aim.sample();
+    check(g_game->digital() == kBlock, "aim: a repeat of it with a staff: Block");
+    gi::unsubscribe(h);
+    // a build without the fields: as it was
+    bound_play();
+    g_game->hold(400);
+    visit();
+    const KilnHandle old = new_play();
+    queue(old, step_of(KILN_GAME_STEP_HOLD, S));
+    g_game->set_digital(0);
+    visit();
+    check(g_game->digital() == kArm, "aim: a build without the input mode's field: RangedCombatArm");
+    gi::unsubscribe(old);
+}
+
+void test_aim_read() {
+    bound_aim();
+    Aim aim;
+    g_game->hold(400);
+    aim.sample();
+    aim.sample(kBlock | kCancel);  // the right mouse button by default
+    KilnGameInputSample s = newest();
+    check(s.held == (A(S) | A(BL)) && s.pressed == (A(S) | A(BL)) && s.digital == (kBlock | kCancel),
+          "aim: the right mouse button with a staff is the secondary attack (and Block's input)", hex(s.held));
+    aim.sample(kArm);
+    s = newest();
+    check(s.held == A(S) && s.pressed == 0, "aim: the game's other aim key is too, and going over to it is no new press");
+    g_game->hold(100);
+    aim.sample(kBlock | kCancel);
+    check(newest().held == A(BL), "aim: with a sword the right mouse button blocks");
+    g_game->hold(400);
+    aim.mode = 1;
+    aim.sample(kBlock);
+    check(newest().held == A(BL), "aim: a controller's Block does not aim a staff");
+    // released: every aim key of the item in hand, and only those
+    aim.mode = 0;
+    KilnGameInputHold hold{sizeof(KilnGameInputHold), 0, A(S), 0};
+    KilnHandle h = 0;
+    gi::hold(client(), kOwner, &hold, &h);
+    aim.sample(kBlock | kArm | kCancel);
+    check(g_game->digital() == kCancel && !aim.aiming(), "aim: a hold that releases it keeps a staff from aiming",
+          hex(g_game->digital()));
+    g_game->hold(100);
+    aim.sample(kBlock | kArm);
+    check(g_game->digital() == kBlock, "aim: with a sword it leaves Block alone");
+    gi::unsubscribe(h);
+}
+
+// However an aim ends, the character stops aiming, with the aim keys set to toggle too.
+void test_aim_ends() {
+    const uint64_t other = B(55);  // Sneak, a toggle by default: not Kiln's to change
+    struct Setting {
+        uint64_t toggles;
+        const char* text;
+    };
+    const Setting settings[] = {{other, "held"}, {kArm | kBlock | other, "toggled"}};
+    enum End { Release, Unsubscribe, OwnerGone, Menu, MenuSkipped, Unfocused, Press, Subscriber, kEnds };
+    const char* const names[kEnds] = {"RELEASE", "the play's end", "the mod's unload", "a menu", "a menu the game skips its writer for",
+                                      "the focus lost", "a PRESS", "a subscriber that stops"};
+    for (const Setting& set : settings)
+        for (const uint32_t item : {400u, 100u})  // by Block and by RangedCombatArm
+            for (int end = 0; end < kEnds; ++end) {
+                bound_aim();
+                Aim aim;
+                aim.setting = set.toggles;
+                g_game->hold(item);
+                aim.sample();
+                KilnHandle h = 0;
+                Seen seen;
+                seen.press = A(S);
+                if (end == Subscriber) {
+                    gi::subscribe(client(), kOwner, &on_sample, &seen, &h);
+                } else {
+                    h = new_play();
+                    queue(h, step_of(end == Press ? KILN_GAME_STEP_PRESS : KILN_GAME_STEP_HOLD, S, end == Press ? 5 : 0));
+                }
+                bool on = true;
+                for (int i = 0; i < 5; ++i) {
+                    aim.sample();
+                    on = on && aim.aiming() && (aim.toggles() & other);
+                }
+                switch (end) {
+                    case Release: queue(h, step_of(KILN_GAME_STEP_RELEASE, S)); break;
+                    case Unsubscribe: case Subscriber: gi::unsubscribe(h); break;
+                    case OwnerGone: gi::owner_gone(kOwner); break;
+                    case Menu: case MenuSkipped: gi::publish_gate({true, true, 9, false, true}); break;
+                    case Unfocused: gi::publish_gate({true, true, gi::kHudInGame, false, false}); break;
+                    default: break;
+                }
+                if (end == MenuSkipped) aim.skipped();
+                else aim.sample();
+                bool off = !aim.aiming();
+                for (int i = 0; i < 20; ++i) {
+                    aim.sample();
+                    off = off && !aim.aiming();
+                }
+                const std::string what = std::string("aim, ") + set.text + (item == 400 ? ", a staff: " : ", a sword: ");
+                check(on, (what + "on at every sample of it").c_str());
+                check(off, (what + names[end] + " ends it at once and for good").c_str());
+                check(aim.toggles() == set.toggles, (what + "the player's setting is back").c_str(), hex(aim.toggles()));
+            }
+}
+
+void test_aim_toggle_player() {
+    // the player had toggled the aim on themselves: the play's hold keeps it, its release ends it
+    bound_aim();
+    Aim aim;
+    aim.setting = kArm | kBlock;
+    g_game->hold(400);
+    aim.sample(kBlock);
+    aim.sample();
+    check(aim.aiming(), "toggle: the player's own press turned the aim on");
+    KilnHandle play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+    aim.sample();
+    aim.sample();
+    check(aim.aiming(), "toggle: the hold does not turn it off");
+    queue(play, step_of(KILN_GAME_STEP_RELEASE, S));
+    aim.sample();
+    aim.sample();
+    check(!aim.aiming(), "toggle: the release ends it");
+    for (int i = 0; i < 20; ++i) aim.sample();
+    aim.sample(kBlock);
+    aim.sample();
+    check(aim.aiming(), "toggle: afterwards the player's button toggles as before");
+    aim.sample(kBlock);
+    aim.sample();
+    check(!aim.aiming(), "toggle: on and off");
+    // the player's own button is down when the play ends: theirs until it goes up, then off
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+    aim.sample();
+    gi::unsubscribe(play);
+    bool on = true;
+    for (int i = 0; i < 30; ++i) {
+        aim.sample(kBlock);
+        on = on && aim.aiming();
+    }
+    aim.sample();
+    const bool off = !aim.aiming();
+    for (int i = 0; i < 20; ++i) aim.sample();
+    check(on && off && !aim.aiming(), "toggle: the player's button held over the end aims until it goes up");
+    // without a press of the aim nothing touches the setting
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, P));
+    g_writes = 0;
+    aim.sample(kBlock);
+    check(aim.toggles() == (kArm | kBlock), "toggle: a play of something else leaves the setting alone");
+    gi::unsubscribe(play);
+    // another character (a respawn, another world): nothing is let go there
+    play = new_play();
+    queue(play, step_of(KILN_GAME_STEP_HOLD, S));
+    aim.sample();
+    gi::session_ended(3);
+    g_live = 4;
+    gi::publish_gate(kOpen);
+    g_game->set_digital(0);
+    std::memcpy(g_game->record.data() + kToggles, &aim.setting, 8);
+    visit(4);
+    check(aim.toggles() == aim.setting && g_game->digital() == 0, "toggle: the next world starts with the player's setting");
+}
+
+void test_aim_two() {
+    // Block and the aim by Block share a bit: one play's Block going up does not drop another play's aim
+    bound_aim();
+    Aim aim;
+    g_game->hold(400);
+    aim.sample();
+    const KilnHandle hold = new_play(), press = new_play();
+    queue(hold, step_of(KILN_GAME_STEP_HOLD, S), 1);
+    aim.sample();
+    queue(press, step_of(KILN_GAME_STEP_PRESS, BL), 2);
+    bool on = true;
+    for (int i = 0; i < 4; ++i) {
+        aim.sample();
+        on = on && g_game->digital() == kBlock && aim.aiming();
+    }
+    check(on, "two plays: a Block pressed and let go over an aim by Block: the aim stays", hex(g_game->digital()));
+    check(g_done.results.size() == 1 && g_done.tags[0] == 2 && g_done.results[0].reason == KILN_GAME_REFUSED_CHANGED,
+          "two plays: the Block press says so: CHANGED");
+    gi::unsubscribe(press);
+    gi::unsubscribe(hold);
+    aim.sample();
+    check(!aim.aiming(), "two plays: ended: no aim");
+}
+
+// the names and offsets, from a reflection with the record's fields (27054636's numbers)
+void test_aim_names() {
+    struct Field {
+        const char* name;
+        uint64_t offset;
+        uint32_t size;
+    };
+    static std::vector<Field> fields;
+    static const fake_types::Enum kModes{"keen::InputMode", {{"KeyboardMouse", 0}, {"Gamepad", 1}}};
+    static std::vector<fake_types::Enum> build = fake_types::kNew;
+    static fake_types::Enum kSized[4];
+    build.push_back(kModes);
+    static KilnTypesApi api = *fake_types::types();
+    api.type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
+        const KilnResult rc = fake_types::info(t, out);
+        if (out->kind == KILN_TYPE_STRUCT && out->field_count == 0 && out->type_size == 1544)
+            out->field_count = static_cast<uint32_t>(fields.size());
+        return rc;
+    };
+    api.type_field = [](const KilnType*, uint32_t i, KilnTypeField* out) -> KilnResult {
+        if (i >= fields.size()) return KILN_ERR_NOT_FOUND;
+        kSized[i] = fake_types::Enum{"a field's type", {}, fields[i].size, KILN_TYPE_U8};
+        out->name = KilnStr{fields[i].name, std::strlen(fields[i].name)};
+        out->offset = fields[i].offset;
+        out->type = reinterpret_cast<const KilnType*>(&kSized[i]);
+        return KILN_OK;
+    };
+    fake_types::present = true;
+    fake_types::use(build);
+    auto resolve = [&](std::vector<Field> f) {
+        fields = std::move(f);
+        gi::Bits b{};
+        std::string missing;
+        check(gi::resolve_bits(&api, &b, &missing) && missing.empty(), "aim names: game input resolves", missing);
+        gi::Layout l{};
+        gi::make_layout(b, &l);
+        return l;
+    };
+    gi::Layout l = resolve({{"toggleConfig", 1440, 8}, {"inputMode", 1449, 1}});
+    check(l.toggles == 1440 && l.input_mode == 1449 && l.keyboard_mouse == 0, "aim names: toggleConfig and inputMode by name");
+    const gi::Layout block = gi::aim_layout(l, true), arm = gi::aim_layout(l, false);
+    check(block.down[S] == B(30) && block.family[S] == (B(30) | B(51)) && arm.down[S] == B(51) && arm.family[S] == B(51) &&
+              block.down[BL] == B(30) && block.down[P] == l.down[P],
+          "aim names: Block or RangedCombatArm, by this build's numbers");
+    l = resolve({{"toggleConfig", 1440, 4}, {"inputMode", 1449, 4}});
+    check(l.toggles == 0 && l.input_mode == 0, "aim names: a field of another size is not read");
+    l = resolve({{"toggleConfig", 1540, 8}, {"inputMode", 1544, 1}});
+    check(l.toggles == 0 && l.input_mode == 0, "aim names: nor one outside the record");
+    l = resolve({});
+    check(l.toggles == 0 && l.input_mode == 0 && l.down[S] == B(51), "aim names: a build without them keeps RangedCombatArm");
+    fake_types::use(fake_types::kOld);
+}
+
 int main() {
     test_bits();
     names_per_build();
@@ -1808,6 +2175,12 @@ int main() {
     test_play_results();
     test_play_reentry();
     test_play_threads();
+    test_aim_bits();
+    test_aim_read();
+    test_aim_ends();
+    test_aim_toggle_player();
+    test_aim_two();
+    test_aim_names();
     test_step_register();
     test_threads();
     std::printf("%d passed, %d failed\n", passed, failed);

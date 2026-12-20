@@ -33,6 +33,7 @@ constexpr uint32_t kMaxSubscriptions = 64;
 constexpr uint8_t kSlotMelee = 1;   // keen::EquipmentSlotType MeleeWeapon
 constexpr uint8_t kSlotTool = 2;    // Tool (axes, but also the fishing rods, instruments and the camera)
 constexpr uint8_t kSlotBuildTool = 3;  // BuildTool: pickaxes, but also the Construction Hammer, blueprints, water containers
+constexpr uint8_t kSlotMidRange = 4;  // MidRangeWeapon (wands, throwables)
 constexpr uint8_t kSlotRanged = 5;  // RangeWeapon (bows and staffs; wands are MidRangeWeapon 4)
 // keen::ItemFlag bits (KilnItemInfo.item_flags): a BuildTool item is a tool when it is gear that digs (HasPIDE and
 // IsTerraformer: pickaxes), as kiln.combat.speed classifies it (native/services/combat/speed_core.h item_kind_of)
@@ -53,6 +54,11 @@ struct Bits {
     uint8_t sprint;  // since 0.2.0-dev.33.4 (last, for the same reason)
     // since 0.2.0-dev.33.18, optional (kNoBit: KILN_GAME_ACTION_SPECIAL has no bits on the build): SpecialAbility, _Tap, _Hold
     uint8_t special = kNoBit, special_tap = kNoBit, special_hold = kNoBit;
+    // since 0.2.0-dev.33.22, optional, for SECONDARY_ATTACK's aim: ClientPlayerInput's inputMode (keen::InputMode, 1 byte) and
+    // toggleConfig.configuredAsToggle (one bit per PlayerInputType) as offsets in the record (0: not on this build), and
+    // InputMode's KeyboardMouse
+    uint32_t input_mode = 0, toggles = 0;
+    uint8_t keyboard_mouse = kNoBit;
 };
 
 // The game's input mapper times (docs/re/game-input.md "Holds, taps and releases"; client 27410447 0xeb3510, the same
@@ -83,7 +89,16 @@ struct Layout {
     // ClientPlayerInput.data.movementStick (keen::float2: x, y), KILN_GAME_STEP_STICK's field (sigdb client.movement_input,
     // checked against the reflection at the first use: stick_layout); 0 = not on this build (only the stick is refused)
     uint32_t stick;
+    // SECONDARY_ATTACK's aim (Bits' last ones; aim_layout): 0 = not on this build (it stays RangedCombatArm; a play's aim
+    // follows the player's toggle setting)
+    uint32_t input_mode, toggles;
+    uint8_t keyboard_mouse;
 };
+// SECONDARY_ATTACK is the game's aim, and which input aims depends on the sample (docs/re/game-input.md "Aiming"). With
+// keyboard and mouse and a bow, a staff or a wand in hand the game aims that item by Block, the right mouse button's bit:
+// `block_aims`, the layout whose SECONDARY_ATTACK presses Block (its family keeps RangedCombatArm, the game's other aim
+// key). Otherwise (a controller, anything else in hand) it is RangedCombatArm: the layout as it is.
+Layout aim_layout(const Layout& l, bool block_aims);
 // The action-bar hold's offset: the sigdb capture of the selection (`selection`) and of its value byte (`value`, the
 // writer's second read), checked against the build's reflection (`reflected`: clientOnlyPlayerInput + actionbarSelection,
 // `size` its type's size, `record` the ClientPlayerInput's size). The offset, or 0 with *why set.

@@ -21,6 +21,7 @@ constexpr uint32_t kKnownHolds = KILN_GAME_HOLD_ACTIONBAR;
 constexpr uint32_t kKnownSubFlags = KILN_GAME_INPUT_WHILE_UNFOCUSED;
 constexpr uint32_t kKnownStepFlags = KILN_GAME_STEP_STICK | KILN_GAME_STEP_RELATIVE;
 constexpr int kDispatchSpins = 4096;  // tries to take the list before a dispatch skips its subscribers
+constexpr uint32_t kLetGoSamples = 8;  // samples an aim Kiln held is let go for (settle_aim): one lost input message must not keep it
 
 int64_t steady_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -185,6 +186,9 @@ std::atomic<uint32_t> g_ended{0};
 // A play's down action lost a sample (the dispatch skipped, the game skipped its writer, a write faulted): the next
 // dispatch ends the steps that kept an action down with this reason (0: none). Main thread only.
 uint32_t g_play_gap = 0;
+// Samples left in which RangedCombatArm [0] and Block [1] are let go as held inputs, after Kiln's last press of them
+// (settle_aim). Main thread only.
+uint32_t g_let_go[2] = {};
 
 // ---- binding and the lazy installer ----
 std::atomic<bool> g_bound{false};
@@ -540,6 +544,7 @@ struct Frame {
     float stick_xy[2] = {};
     bool select = false;
     uint16_t selection = 0;
+    uint64_t kept = 0;   // the bits the plays' down actions ask for (an up sample of another action leaves them set)
     bool down = false;   // a play keeps an action down at this sample
     uint32_t downs = 0;  // ... and which (down wins: another play's up sample of one of them writes nothing)
 };
@@ -564,17 +569,19 @@ uint64_t put_down(Frame& f, const Channel& c, uint32_t a) {
     f.clear |= family;
     f.set = (f.downs & (1u << a)) ? f.set | bits : (f.set & ~family) | bits;
     f.downs |= 1u << a;
+    f.kept |= bits;
     f.down = true;
     return bits;
 }
 // Up: its Release bits, and its Tap bits when it was down no longer than the game's tap time. The bits this step asked
-// for (another play keeping the action down at this sample wins: nothing is written for it).
+// for (another play keeping the action down at this sample wins: nothing is written for it; so does a play keeping another
+// action down by the same bit, Block and an aim by Block).
 uint64_t put_up(Frame& f, const Channel& c, uint32_t a) {
     uint64_t bits = f.l->up_bits[a];
     if (f.now - c.since <= f.l->tap_ns[a]) bits |= f.l->tap_bits[a];
     const uint64_t family = f.l->family[a];
     f.clear |= family;
-    if (!(f.downs & (1u << a))) f.set = (f.set & ~family) | bits;
+    if (!(f.downs & (1u << a))) f.set = (f.set & ~(family & ~f.kept)) | bits;
     return bits;
 }
 void put_stick(Frame& f, const PlayStep& st) {
@@ -761,8 +768,20 @@ bool make_layout(const Bits& b, Layout* out) {
         l.hold_bits[KILN_GAME_ACTION_SPECIAL] = bit(b.special_hold);
         l.tap_bits[KILN_GAME_ACTION_SPECIAL] = bit(b.special_tap);
     }
+    l.input_mode = b.keyboard_mouse == kNoBit ? 0 : b.input_mode;
+    l.toggles = b.toggles;
+    l.keyboard_mouse = b.keyboard_mouse;
     *out = l;
     return true;
+}
+
+Layout aim_layout(const Layout& l, bool block_aims) {
+    Layout out = l;
+    if (block_aims) {
+        out.down[KILN_GAME_ACTION_SECONDARY_ATTACK] = l.down[KILN_GAME_ACTION_BLOCK];
+        out.family[KILN_GAME_ACTION_SECONDARY_ATTACK] |= l.down[KILN_GAME_ACTION_BLOCK];
+    }
+    return out;
 }
 
 bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
@@ -789,6 +808,20 @@ bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
         const int64_t v = game_enum::value(types, kInput, w.name);
         *w.out = v >= 0 && v <= 63 ? static_cast<uint8_t>(v) : kNoBit;
     }
+    // the aim's fields of the record (aim_layout, settle_aim), each only as the type Kiln reads
+    const uint32_t record = game_enum::type_size(types, "keen::ecs::ClientPlayerInput");
+    auto offset = [&](std::string_view name, uint32_t want_size) -> uint32_t {
+        uint64_t at = 0;
+        uint32_t size = 0;
+        return game_enum::field(types, "keen::ecs::ClientPlayerInput", name, &at, &size) && size == want_size &&
+                       at + size <= record
+                   ? static_cast<uint32_t>(at)
+                   : 0;
+    };
+    b.input_mode = offset("inputMode", 1);
+    b.toggles = offset("toggleConfig", 8);
+    const int64_t keyboard = game_enum::value(types, "keen::InputMode", "KeyboardMouse");
+    if (keyboard >= 0 && keyboard < kNoBit) b.keyboard_mouse = static_cast<uint8_t>(keyboard);
     bool all = true;
     for (const Want& w : want) {
         const int64_t v = game_enum::value(types, kInput, w.name);
@@ -910,34 +943,76 @@ Step repeat_step(RepeatState& s, bool active, uint64_t now_ms, uint32_t interval
     return Step::None;
 }
 
+namespace {
+// With keyboard and mouse the game aims the bow, staff or wand in hand by Block (aim_layout).
+bool block_aims(const Layout& l, uintptr_t record, const Game& g) {
+    if (!l.input_mode || !g_item.found || (g_item.equip_slot != kSlotMidRange && g_item.equip_slot != kSlotRanged)) return false;
+    uint8_t mode = 0;
+    if (!g.read(&mode, record + l.input_mode, sizeof mode)) {
+        g_faults.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    return mode == l.keyboard_mouse;
+}
+
+// Every sample's last word on the aim: `asked` the bits Kiln pressed at it, `word` the digitalInput it leaves. The player
+// can set RangedCombatArm and Block to toggle; the game then turns each press into on or off, and no release ends it. So
+// while Kiln presses one, and at the samples after it, its bit is taken out of the record's toggle setting: the input is
+// as held as Kiln's press, and ends with it however that ended (the sample writes the player's setting anew each time).
+// A button the player holds down themselves meanwhile is theirs until it goes up.
+void settle_aim(const Layout& l, uintptr_t record, uint64_t asked, uint64_t word, const Game& g) {
+    if (!l.toggles) return;
+    const uint64_t bits[2] = {l.down[KILN_GAME_ACTION_SECONDARY_ATTACK], l.down[KILN_GAME_ACTION_BLOCK]};
+    uint64_t as_held = 0;
+    for (int i = 0; i < 2; ++i) {
+        if (asked & bits[i]) g_let_go[i] = kLetGoSamples;
+        if (!g_let_go[i]) continue;
+        as_held |= bits[i];
+        if (!(word & bits[i])) --g_let_go[i];
+    }
+    uint64_t toggles = 0;
+    if (!as_held) return;
+    if (!g.read(&toggles, record + l.toggles, sizeof toggles)) {
+        g_faults.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (!(toggles & as_held)) return;
+    toggles &= ~as_held;
+    if (!g.write(record + l.toggles, &toggles, sizeof toggles)) g_faults.fetch_add(1, std::memory_order_relaxed);
+}
+}  // namespace
+
 void observe(const Observation& o, const Game& g) {
     if (!g_bound.load(std::memory_order_acquire) || !o.record || !o.session) return;
-    const Layout& l = g_layout;
+    const Layout& base = g_layout;
     uint64_t digital = 0;
-    if (!g.read(&digital, o.record + l.digital, sizeof digital)) {
+    if (!g.read(&digital, o.record + base.digital, sizeof digital)) {
         g_faults.fetch_add(1, std::memory_order_relaxed);
         return;
     }
     // The writer visited: the record holds the game's sample now, whatever Kiln wrote at an earlier one.
     g_guard = Guard{};
     const bool same = o.session == g_prev_session && o.entity == g_prev_entity;
-    const uint32_t held = decode(l, digital);
-    const uint32_t pressed = same ? held & ~g_prev_held : held;
-    g_prev_session = o.session;
-    g_prev_entity = o.entity;
-    g_prev_held = held;
+    if (!same) g_let_go[0] = g_let_go[1] = 0;  // another character's input: nothing of Kiln's is held there
 
     // The held item: the play state's id, the writer's own lookup key (client/play.held_item).
     uint32_t item_id = 0;
     uintptr_t play = 0;
-    if (o.input && g.read(&play, o.input + l.play, sizeof play) && play) {
-        if (!g.read(&item_id, play + l.held, sizeof item_id)) item_id = 0;
+    if (o.input && g.read(&play, o.input + base.play, sizeof play) && play) {
+        if (!g.read(&item_id, play + base.held, sizeof item_id)) item_id = 0;
     }
     if (item_id != g_item_id) {
         g_item_id = item_id;
         g_item = ItemFacts{};
         if (item_id && !g.item(item_id, &g_item)) g_item = ItemFacts{};
     }
+    // the actions, with the aim of the item in hand: held by any of the game's aim keys, pressed as the one that aims it
+    const Layout l = aim_layout(base, block_aims(base, o.record, g));
+    const uint32_t held = decode(base, digital) | decode(l, digital);
+    const uint32_t pressed = same ? held & ~g_prev_held : held;
+    g_prev_session = o.session;
+    g_prev_entity = o.entity;
+    g_prev_held = held;
     Ranged ranged{};
     int64_t now = 0;
     if (item_id && g_item.found && g_item.equip_slot == kSlotRanged && o.world) {
@@ -964,7 +1039,10 @@ void observe(const Observation& o, const Game& g) {
     publish(s);
     g_samples.fetch_add(1, std::memory_order_relaxed);
 
-    if (!g_live_count.load(std::memory_order_acquire)) return;
+    if (!g_live_count.load(std::memory_order_acquire)) {
+        settle_aim(base, o.record, 0, digital, g);
+        return;
+    }
     std::unique_lock lock(g_list_mu, std::try_to_lock);
     for (int spin = 0; !lock.owns_lock() && spin < kDispatchSpins; ++spin) {
         std::this_thread::yield();
@@ -973,6 +1051,7 @@ void observe(const Observation& o, const Game& g) {
     if (!lock.owns_lock()) {
         g_skipped.fetch_add(1, std::memory_order_relaxed);
         g_play_gap = KILN_GAME_REFUSED_SKIPPED;  // a play's down action was not written at this sample
+        settle_aim(base, o.record, 0, digital, g);
         return;
     }
     flush_pending_locked(0);  // what the last sample's input message did not check
@@ -996,6 +1075,7 @@ void observe(const Observation& o, const Game& g) {
             if (g_slots[i].kind == Kind::Play && !g_slots[i].dead)
                 end_steps_locked(g_slots[i], same ? KILN_GAME_REFUSED_GATE : KILN_GAME_REFUSED_NO_PLAYER, s.gate, s.sequence);
         if (!open) {
+            settle_aim(base, o.record, 0, digital, g);
             retire_locked();
             return;
         }
@@ -1076,6 +1156,10 @@ void observe(const Observation& o, const Game& g) {
             g_writes.fetch_add(1, std::memory_order_relaxed);
         }
     }
+    uint64_t asked = f.kept;
+    for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
+        if (s.press & (1u << a)) asked |= l.down[a];
+    settle_aim(base, o.record, asked & written, written, g);
     if (f.clear || f.stick || f.select) g_plays.fetch_add(1, std::memory_order_relaxed);
     if (fault) {
         g_faults.fetch_add(1, std::memory_order_relaxed);
@@ -1178,6 +1262,7 @@ void session_ended(uint32_t session) {
     }
     g_guard = Guard{};
     g_play_gap = 0;
+    g_let_go[0] = g_let_go[1] = 0;
     g_prev_session = 0;
     g_prev_entity = 0;
     g_prev_held = 0;
@@ -1548,6 +1633,7 @@ void reset_for_tests() {
     g_live_count.store(0, std::memory_order_release);
     g_guard = Guard{};
     g_play_gap = 0;
+    g_let_go[0] = g_let_go[1] = 0;
     for (auto& e : g_pending) e = Pending{};
     g_pending_n = 0;
     g_pending_live.store(0, std::memory_order_release);
