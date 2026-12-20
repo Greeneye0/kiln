@@ -4085,10 +4085,10 @@
       "none": "Não há nada para remover.",
       "stay": "Estes ficam",
       "why": {
-        "launcher": "pertence a este launcher",
-        "used": "em uso por {names}",
-        "installing": "sendo instalado agora",
-        "unknown": "pode estar em uso por {names}"
+        "launcher": "Pertence a este launcher",
+        "used": "Em uso por {names}",
+        "installing": "Sendo instalado agora",
+        "unknown": "Pode estar em uso por {names}"
       },
       "remove": {
         "one": "Remover {count} runtime ({size})",
@@ -4104,7 +4104,7 @@
       "failed": "Não foi possível remover {file}. Um antivírus ou outro programa pode estar com ele aberto.",
       "changed": "{file} não é mais o arquivo da lista.",
       "gone": "{file} já não estava lá.",
-      "kept": "{file} fica: {reason}."
+      "kept": "{file} fica. {reason}."
     },
     "uninstallAsk": "Desinstalar o Kiln?",
     "uninstallFiles": "Os arquivos do Kiln não alterados saem da pasta do jogo e os arquivos que ele substituiu voltam, como o dinput8.dll original, a não ser que um arquivo de outro loader tenha pegado o nome dele desde então: esse fica, e o resultado diz onde está o original. As cópias de mods não alteradas que ele colocou fora de kiln/ saem também; as alteradas ficam e são listadas. kiln/ (configurações, dados, logs) fica.",

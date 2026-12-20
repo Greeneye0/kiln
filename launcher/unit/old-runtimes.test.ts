@@ -40,13 +40,13 @@ test("why a runtime stays, and what a removal left", () => {
   expect([
     keptWords(t, { why: "launcher" }), keptWords(t, { why: "installing" }),
     keptWords(t, { why: "used", by: [user("Enshrouded"), user("My server")] }), keptWords(t, { why: "unknown", by: [user("My server")] }),
-  ]).toEqual(["belongs to this launcher", "being installed now", "used by Enshrouded, My server", "could be used by My server"]);
+  ]).toEqual(["Belongs to this launcher", "Being installed now", "Used by Enshrouded, My server", "Could be used by My server"]);
   const file = "replaced/kiln-runtime-1.zip";
   expect([
     stayedWords(t, { file, stayed: "failed", message: "os error 32" }), stayedWords(t, { file, stayed: "gone" }), stayedWords(t, { file, stayed: "changed" }),
     stayedWords(t, { file, stayed: "kept", kept: { why: "used", by: [user("Enshrouded")] } }),
   ]).toEqual([
     "kiln-runtime-1.zip could not be removed. An antivirus or another program may have it open.", "kiln-runtime-1.zip was already gone.",
-    "kiln-runtime-1.zip is no longer the file that was listed.", "kiln-runtime-1.zip stays: used by Enshrouded.",
+    "kiln-runtime-1.zip is no longer the file that was listed.", "kiln-runtime-1.zip stays. Used by Enshrouded.",
   ]);
 });

@@ -4312,7 +4312,7 @@
       "failed": "无法移除 {file}。可能有杀毒软件或其他程序正在打开它。",
       "changed": "{file} 已不是列表中的那个文件。",
       "gone": "{file} 早已不在。",
-      "kept": "{file} 会保留：{reason}。"
+      "kept": "{file} 会保留。{reason}。"
     },
     "uninstallAsk": "卸载 Kiln？",
     "uninstallFiles": "卸载时，Kiln 会移除游戏目录中未经修改的 Kiln 文件，并还原它替换过的文件，例如原来的 dinput8.dll。如果其他加载器后来放入了同名文件，Kiln 会保留现有文件，并在卸载结果中列出原文件的位置。对于 Kiln 放在 kiln/ 以外的模组副本，只移除未经修改的副本，改动过的会保留并列出。kiln/ 目录里的配置、数据和日志都会保留。",

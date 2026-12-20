@@ -5245,10 +5245,10 @@
       "none": "Nie ma nic do usunięcia.",
       "stay": "Te zostają",
       "why": {
-        "launcher": "należy do tego launchera",
-        "used": "używane przez: {names}",
-        "installing": "właśnie instalowane",
-        "unknown": "może być używane przez: {names}"
+        "launcher": "Należy do tego launchera",
+        "used": "Używane przez: {names}",
+        "installing": "Właśnie instalowane",
+        "unknown": "Może być używane przez: {names}"
       },
       "remove": {
         "one": "Usuń {count} środowisko ({size})",
@@ -5268,7 +5268,7 @@
       "failed": "Nie udało się usunąć {file}. Możliwe, że antywirus lub inny program ma ten plik otwarty.",
       "changed": "{file} to już nie ten plik, który był na liście.",
       "gone": "Pliku {file} już nie było.",
-      "kept": "{file} zostaje: {reason}."
+      "kept": "{file} zostaje. {reason}."
     },
     "uninstallAsk": "Odinstalować Kiln?",
     "uninstallFiles": "Niezmienione pliki Kiln znikają z folderu gry, a pliki, które zastąpił, wracają, na przykład oryginalny dinput8.dll, chyba że od tamtej pory jego nazwę zajął plik innego loadera: ten zostaje, a wynik powie, gdzie jest oryginał. Niezmienione kopie modów, które umieścił poza kiln/, też znikają; zmienione zostają i są wymienione. kiln/ (konfiguracje, dane, logi) zostaje.",

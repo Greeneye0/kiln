@@ -81,7 +81,7 @@ function OldRuntimesDialog({ list, onClose }: { list: OldRuntime[]; onClose: () 
       ) : <p className="k-hint" style={{ margin: 0 }}>{t("runtime.old.none")}</p>}
       {view.kept.length > 0 && (
         <div data-testid="old-runtimes-kept">
-          <h3 className="k-card-title" style={{ fontSize: 17 }}>{t("runtime.old.stay")}</h3>
+          <h3 className="k-card-title" data-testid="old-runtimes-stay" style={{ fontSize: 17, margin: "4px 0 10px" }}>{t("runtime.old.stay")}</h3>
           {view.kept.map((r) => <div key={rowId(r)} className="k-list-item" title={r.file}><Row r={r} note={keptWords(t, r.kept!)} /></div>)}
         </div>
       )}
