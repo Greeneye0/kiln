@@ -7,7 +7,7 @@
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "side": "client",
-  "doc": "How the world's volumetric fog looks on this player's game: the density and extinction of its five fog materials (decorative fog, the dangerous and deadly Shroud, clouds and the fog around trees), how much rain, snow and blizzards thicken it, and how thick the walls of fog at the Shroud's borders look. A look, not a rule: the server has no fog, and the Shroud's danger, its timer and where it is are not here. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. The height fog's two values are listed but refused: the game replaces them every frame. Not checked in a real game yet. Since 0.2.0-dev.32.2.",
+  "doc": "Controls fog density and extinction on this client. The Shroud's location, danger and timer stay unchanged. Kiln excludes fog from network messages and join comparisons. GameStart edits require a restart. On qualified clients, WorldLoad and live edits return PendingResource while they wait for the next fog update. Height fields require live fog because the game recalculates them every frame. The visible effect still needs in-game confirmation. Since 0.2.0-dev.32.2.",
   "ids": {
     "game": "game:fog",
     "mod": "(none: one entry)",
@@ -210,13 +210,13 @@
       "type": "struct",
       "applies": "restart",
       "joinedClient": "localOnly",
-      "doc": "The height fog's material. The game replaces both values with its own every frame on this build: an edit of them is refused (unproven). Since 0.2.0-dev.32.2.",
+      "doc": "Controls height fog on clients qualified for live fog. The game recalculates both values from the weather each frame. WorldLoad and live edits use each frame's fresh values. Kiln refuses GameStart edits and edits on unsupported builds. Since 0.2.0-dev.32.2.",
       "fields": {
         "density": {
           "type": "float",
           "applies": "restart",
           "joinedClient": "localOnly",
-          "doc": "The height fog's density scale (0.0012 on this build); refused: see the height group. Since 0.2.0-dev.32.2.",
+          "doc": "Density scale for live height fog (0.0012 on this build). Since 0.2.0-dev.32.2.",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "ops": "number"
@@ -225,7 +225,7 @@
           "type": "float",
           "applies": "restart",
           "joinedClient": "localOnly",
-          "doc": "The height fog's extinction (0.15 on this build); refused: see the height group. Since 0.2.0-dev.32.2.",
+          "doc": "Extinction for live height fog (0.15 on this build). Since 0.2.0-dev.32.2.",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "ops": "number"

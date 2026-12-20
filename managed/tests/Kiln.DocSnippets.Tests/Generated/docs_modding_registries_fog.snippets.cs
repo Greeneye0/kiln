@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_fog_1
 {
-#line 79 "docs/kiln/modding/registries/fog.md"
+#line 91 "docs/kiln/modding/registries/fog.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]
 public sealed class ClearerAir : Mod
 {

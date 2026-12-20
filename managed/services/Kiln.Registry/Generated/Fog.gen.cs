@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln.Registry;
 
-/// <summary>An entry of the fog registry. How the world's volumetric fog looks on this player's game: the density and extinction of its five fog materials (decorative fog, the dangerous and deadly Shroud, clouds and the fog around trees), how much rain, snow and blizzards thicken it, and how thick the walls of fog at the Shroud's borders look. A look, not a rule: the server has no fog, and the Shroud's danger, its timer and where it is are not here. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. The height fog's two values are listed but refused: the game replaces them every frame. Not checked in a real game yet. Since 0.2.0-dev.32.2.</summary>
+/// <summary>An entry of the fog registry. Controls fog density and extinction on this client. The Shroud's location, danger and timer stay unchanged. Kiln excludes fog from network messages and join comparisons. GameStart edits require a restart. On qualified clients, WorldLoad and live edits return PendingResource while they wait for the next fog update. Height fields require live fog because the game recalculates them every frame. The visible effect still needs in-game confirmation. Since 0.2.0-dev.32.2.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogEntry : IRegistryEntry
 {
@@ -44,7 +44,7 @@ public sealed partial class FogEntry : IRegistryEntry
     /// <summary>The walls of fog at the Shroud's borders: how thick each kind looks (its extinction). Since 0.2.0-dev.32.2.</summary>
     public FogBarrier Barrier => new(_c, _i);
 
-    /// <summary>The height fog's material. The game replaces both values with its own every frame on this build: an edit of them is refused (unproven). Since 0.2.0-dev.32.2.</summary>
+    /// <summary>Controls height fog on clients qualified for live fog. The game recalculates both values from the weather each frame. WorldLoad and live edits use each frame's fresh values. Kiln refuses GameStart edits and edits on unsupported builds. Since 0.2.0-dev.32.2.</summary>
     public FogHeight Height => new(_c, _i);
 }
 
@@ -171,7 +171,7 @@ public sealed partial class FogBarrier
     public double Deadly { get => RegistryCells.Double(_c, FogFields.BarrierDeadly, _i); set => RegistryCells.Set(_c, FogFields.BarrierDeadly, _i, value); }
 }
 
-/// <summary>The height fog's material. The game replaces both values with its own every frame on this build: an edit of them is refused (unproven). Since 0.2.0-dev.32.2.</summary>
+/// <summary>Controls height fog on clients qualified for live fog. The game recalculates both values from the weather each frame. WorldLoad and live edits use each frame's fresh values. Kiln refuses GameStart edits and edits on unsupported builds. Since 0.2.0-dev.32.2.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/fog.md")]
 public sealed partial class FogHeight
 {
@@ -179,11 +179,11 @@ public sealed partial class FogHeight
     private readonly int _i;
     internal FogHeight(IRegistryCells cells, int index) { _c = cells; _i = index; }
 
-    /// <summary>The height fog's density scale (0.0012 on this build); refused: see the height group. Since 0.2.0-dev.32.2.</summary>
+    /// <summary>Density scale for live height fog (0.0012 on this build). Since 0.2.0-dev.32.2.</summary>
     [RegistryField("fog.height.density", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public double Density { get => RegistryCells.Double(_c, FogFields.HeightDensity, _i); set => RegistryCells.Set(_c, FogFields.HeightDensity, _i, value); }
 
-    /// <summary>The height fog's extinction (0.15 on this build); refused: see the height group. Since 0.2.0-dev.32.2.</summary>
+    /// <summary>Extinction for live height fog (0.15 on this build). Since 0.2.0-dev.32.2.</summary>
     [RegistryField("fog.height.extinction", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public double Extinction { get => RegistryCells.Double(_c, FogFields.HeightExtinction, _i); set => RegistryCells.Set(_c, FogFields.HeightExtinction, _i, value); }
 }
