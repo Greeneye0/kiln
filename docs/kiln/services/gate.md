@@ -162,7 +162,8 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   released one turn after the new instance appeared. A reload slower than a turn would look like an unload, so Kiln.Host
   calls `mod_reload(mod, BEGIN/END)` around every hot reload of a mod and its dependents (through kiln-content.dll's
   `kiln.internal.registry` v4 `gate_reload`), which keeps everything armed until END; a reload given up (the server stops while
-  its unload waits) still sends END;
+  its unload waits) still sends END. A mod reloaded again before an earlier reload's grace passed keeps what that reload
+  left too: its rows and holds wait for the new END, then the grace, as the first reload's did;
 - **parked**: at world load, a saved record of a mod that is in the order but failed to load is set aside for the session
   and never reverted (owner answer Q2; lane G1b, `gate_host.h` `park`);
 - **a key that is away** (`key_alive` answers AWAY: a character not in game) when its mod is removed mid-session (INT3): the

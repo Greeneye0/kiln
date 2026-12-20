@@ -1872,6 +1872,117 @@ void test_reload_grace() {
     check(h.cr.get(4).stamina == game, "...and the reloaded mod's real removal reverts it");
 }
 
+// Finding 21 of the player Gate review: a mod reloaded again (BEGIN) before its last reload's grace turn passed. The rows that
+// reload left for the new instance are still orphans then, and the new instance is revoked by the second reload: they stay
+// through it too, as gate_internal.h says (between BEGIN and END its ONCE and list rows stay, its holds stay armed), and are
+// the next instance's after its END
+void test_reload_twice() {
+    for (const int gap : {0, 1}) {  // turns between the first reload's END and the second BEGIN: none, or its grace turn
+        const std::string at = gap ? " (in the first reload's grace turn)" : " (right after the first reload's END)";
+        Fixture h;
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        const KilnOwner q1 = h.core.make("mod:twice");
+        h.put(q1, 1, 4, vf(2.5));                   // a ONCE: not reverted on a reload
+        h.hold(q1, 0, 2, KILN_GATE_MIN, vi(800));  // taken again by the third instance
+        h.hold(q1, 0, 5, KILN_GATE_MIN, vi(900));  // taken again by nobody
+        KilnGateWrite lw = wr(h.cr.field(5), Creatures::key(3), KilnContentValue{});
+        lw.json = ks(R"(["haste"])");
+        uint64_t lt = 0;
+        h.g->write(q1, &lw, &lt);                   // a list: not put back on a reload
+        h.turn();
+        // the binder's put-backs of one creature's field (the list is creature 3's, the ONCE creature 4's)
+        auto reverts = [&h](uint64_t id) {
+            std::lock_guard l(h.cr.mu);
+            size_t n = 0;
+            for (const auto& c : h.cr.calls) n += c.bind == KILN_GATE_BIND_REVERT && c.a == id;
+            return n;
+        };
+        const std::string removal = R"({"mod":"twice","ref":)";
+        check(h.cr.get(4).stamina == 2.5 && h.cr.get(2).health == 800 && h.cr.get(3).buffs != "[]", "reload twice: the rows are written" + at);
+        h.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_BEGIN);
+        h.core.revoke(q1);
+        h.turn();
+        const KilnOwner q2 = h.core.make("mod:twice");
+        h.g->owner_info(q2, &info);
+        h.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < gap; ++i) h.turn();
+        h.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_BEGIN);
+        h.core.revoke(q2);
+        h.cr.set_health(2, 10);
+        h.cr.set_health(5, 10);
+        for (int i = 0; i < 4; ++i) h.turn();
+        check(h.cr.get(4).stamina == 2.5, "reloaded again before the last reload's grace passed: the ONCE stays" + at);
+        check(h.cr.get(2).health == 800 && h.cr.get(5).health == 900, "...its holds stay armed" + at);
+        check(reverts(3) == 0 && reverts(4) == 0 && h.cr.get(3).buffs != "[]", "...its list is not put back" + at);
+        check(!has(report(*h.g), removal), "...and the report has no removal of it" + at);
+        const KilnOwner q3 = h.core.make("mod:twice");
+        h.g->owner_info(q3, &info);
+        h.hold(q3, 0, 2, KILN_GATE_MIN, vi(800));
+        h.g->mod_reload(ks("twice"), KILN_GATE_RELOAD_END);
+        h.cr.set_health(2, 10);
+        h.cr.set_health(5, 10);
+        for (int i = 0; i < 5; ++i) h.turn();
+        check(h.cr.get(4).stamina == 2.5 && h.cr.get(3).buffs != "[]" && reverts(3) == 0 && reverts(4) == 0,
+              "...after its END the ONCE and the list are the third instance's" + at);
+        check(h.cr.get(2).health == 800, "...the hold it took again stays" + at);
+        check(h.cr.get(5).health == 10 && has(report(*h.g), "not taken again after a reload"),
+              "...a hold it did not take again is released after the grace, as after one reload" + at);
+        check(h.g->stats(KILN_WORLD_SERVER).orphans == 0, "...and nothing stays orphaned" + at);
+        h.core.revoke(q3);
+        for (int i = 0; i < 4; ++i) h.turn();
+        check(h.cr.get(4).stamina == 50 && h.cr.get(2).health == 10 && h.cr.get(3).buffs == "[]",
+              "...whose real removal reverts the ONCE, the hold and the list" + at);
+    }
+    // a second reload that brings no instance back: the rows go after its END, as after one reload that failed
+    Fixture g;
+    KilnGateOwnerInfo info{};
+    info.size = sizeof info;
+    const KilnOwner p1 = g.core.make("mod:gone");
+    g.put(p1, 1, 6, vf(3.5));
+    g.turn();
+    g.g->mod_reload(ks("gone"), KILN_GATE_RELOAD_BEGIN);
+    g.core.revoke(p1);
+    g.turn();
+    const KilnOwner p2 = g.core.make("mod:gone");
+    g.g->owner_info(p2, &info);
+    g.g->mod_reload(ks("gone"), KILN_GATE_RELOAD_END);
+    g.turn();
+    g.g->mod_reload(ks("gone"), KILN_GATE_RELOAD_BEGIN);
+    g.core.revoke(p2);
+    for (int i = 0; i < 4; ++i) g.turn();
+    check(g.cr.get(6).stamina == 3.5, "a second reload that runs long: the ONCE stays until its END");
+    g.g->mod_reload(ks("gone"), KILN_GATE_RELOAD_END);
+    for (int i = 0; i < 4; ++i) g.turn();
+    check(g.cr.get(6).stamina == 50 && g.g->stats(KILN_WORLD_SERVER).orphans == 0,
+          "...and with no instance back after it, reverted at its END's grace");
+    // owned effects (a binder that owns its effects): the claim of a hold not taken yet survives the second reload too
+    EffectFixture e;
+    const auto b1 = e.mod("b");
+    const auto hb = e.pin(b1, 100);
+    e.turn();
+    e.g->mod_reload(ks("b"), KILN_GATE_RELOAD_BEGIN);
+    e.core.revoke(b1);
+    e.turn();
+    const auto b2 = e.mod("b");
+    e.g->owner_info(b2, &info);
+    e.g->mod_reload(ks("b"), KILN_GATE_RELOAD_END);
+    e.turn();
+    e.g->mod_reload(ks("b"), KILN_GATE_RELOAD_BEGIN);
+    e.core.revoke(b2);
+    for (int i = 0; i < 4; ++i) e.turn();
+    check(!e.last(KILN_GATE_EFFECT_END_HOLD) && e.owned.timer, "owned effects, reloaded twice: the orphan claim stays");
+    const auto b3 = e.mod("b");
+    const auto hb3 = e.pin(b3, 100);
+    e.turn();
+    const auto replacement = e.last(KILN_GATE_EFFECT_REPLACE_HOLD);
+    check(replacement && replacement->claim == hb && replacement->holds.size() == 1 && replacement->holds[0].handle == hb3 && e.owned.timer,
+          "...and the third instance's hold takes it over");
+    e.g->mod_reload(ks("b"), KILN_GATE_RELOAD_END);
+    e.turn(); e.turn();
+    check(!e.last(KILN_GATE_EFFECT_END_HOLD) && e.owned.timer, "...and it survives that reload's end");
+}
+
 // bugs-1206: a Greeneye generation replaced by one that never calls the Gate (no hold, no write, no owner_info, no
 // mod_reload). The replacement's owner exists in the core under the same core id ("greeneye:<id>", kiln-greeneye makes it
 // before the old one is revoked); the Gate has never met it. Its ONCE stays; the mod's real removal still reverts it.
@@ -3492,6 +3603,7 @@ int main() {
     test_same_turn_removal_policy();
     test_removal();
     test_reload_grace();
+    test_reload_twice();
     test_quiet_replacement();
     test_txn_unexpected_pending_completion();
     test_txn();

@@ -4766,9 +4766,15 @@ struct Gate::Impl {
             std::lock_guard l(omu);
             return reloading.count(mod) != 0;
         };
-        // a reload ended (mod_reload END): the grace runs from now; restored rows wait for the mod's live owner
+        // a reload ended (mod_reload END): the grace runs from now; restored rows wait for the mod's live owner. The mod
+        // reloaded again (BEGIN) before an earlier removal's or reload's grace passed: what is still an orphan of it waits for
+        // this reload's END too. Its last instance, the live owner the grace was waiting for, is gone with this reload, and
+        // the next one is not there yet (gate_internal.h: between BEGIN and END its holds stay armed, its ONCE and list rows stay)
         auto settle = [&](const std::string& mod, uint64_t& deadline, KilnOwner& owner, bool& orphan) {
-            if (deadline == kReloadTurn && !reloading_now(mod)) deadline = W.turn_no + cfg.reload_grace_turns;
+            if (deadline != kInfTurn) {
+                if (reloading_now(mod)) deadline = kReloadTurn;
+                else if (deadline == kReloadTurn) deadline = W.turn_no + cfg.reload_grace_turns;
+            }
             if (deadline == kInfTurn) {
                 if (const KilnOwner n = live_of(mod)) {
                     owner = n;
