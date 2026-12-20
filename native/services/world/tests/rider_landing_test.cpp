@@ -786,7 +786,7 @@ static void control3_landing_regressions() {
         // pad_near() skips an unusable closer spawn pad and selects the nearest valid pad.
         fake_pad_count = 2;
         fake_pad_entities[0] = 500;
-        fake_pad_pos[0] = {3047.0, 902.5, 1569.3};  // 10 m away, invalid pad_target
+        fake_pad_pos[0] = {3038.0, 902.5, 1569.3};  // closer, invalid pad_target
         fake_pad_valid[0] = false;
         fake_pad_entities[1] = 501;
         fake_pad_pos[1] = {3087.0, 902.5, 1569.3};  // 50 m away, valid pad_target
@@ -795,7 +795,17 @@ static void control3_landing_regressions() {
         fake_pad_targets[1][1] = m_fixed(902.6);
         fake_pad_targets[1][2] = m_fixed(1569.3);
         Candidate pad{};
+        assert(!pad_near(rider, &pad, &why)); // a forced exit must never send the rider to a distant spawn
+        fake_pad_pos[1].x = 3040.0;
+        assert(!pad_near(rider, &pad, &why)); // check the stock offset too
+        fake_pad_targets[1][0] = m_fixed(3040.0);
         assert(pad_near(rider, &pad, &why) && pad.pad.entity == 501 && pad.feet[0] == fake_pad_targets[1][0]);
+        fake_los_wall = true;
+        assert(check(pad, &why) == Verdict::Blocked && std::string_view(why) == "PathBlocked");
+        fake_los_wall = false;
+        fake_rider_pos.x -= 10;
+        assert(check(pad, &why) == Verdict::Blocked && std::string_view(why) == "RouteChanged");
+        fake_rider_pos.x += 10;
         unenrolled_pad = 501;
         assert(!pad_near(rider, &pad, &why)); // a readable pad without an incarnation cannot prove identity
         unenrolled_pad = 0;
