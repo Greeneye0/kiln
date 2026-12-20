@@ -13,6 +13,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_set>
+#include <utility>
 
 #if defined(__SANITIZE_THREAD__)
 #define KA_TSAN 1
@@ -318,6 +319,31 @@ void flush_res_hooks_sync() {
     else g_res_hooks_failed.fetch_add(1, std::memory_order_acq_rel);
 }
 
+// Puts the game did not take, bound by this thread under g_mu: their kiln.log lines are written once the lock is free (a mod's
+// name comes from the Gate's owner table).
+struct SkippedPut {
+    KilnOwner owner;
+    Key key;
+    std::string mod;
+    uint32_t flags;
+};
+thread_local std::vector<SkippedPut> t_skips;
+void log_skips() {
+    for (const SkippedPut& p : std::exchange(t_skips, {})) {
+        std::string who = p.mod, label;
+        if (who.empty()) who = owner_mod(p.owner, &label);
+        if (who.empty()) who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(p.owner));
+        if (p.flags & KILN_ASSET_PUT_OVERRIDE)
+            LOGW("assets: %s: %s is not in the game; 'override' skipped. Check its GUID, type and part; a resource of your own is put as "
+                 "new (Assets.Register, \"mode\": \"new\")", who.c_str(), key_str(p.key).c_str());
+        else if (p.key.type == KILN_ASSET_TYPE_UI_TEXTURE)  // an icon for a game item: assets.cpp retextures it instead
+            LOGD("assets: %s: %s is a game item's icon texture: retextured instead of a new one", who.c_str(), key_str(p.key).c_str());
+        else
+            LOGW("assets: %s: %s already exists in the game; 'new' skipped, the game keeps its own. To replace it, put it as an override "
+                 "(Assets.Override, \"mode\": \"override\")", who.c_str(), key_str(p.key).c_str());
+    }
+}
+
 struct StoreLock {
     std::unique_lock<std::mutex> lock;
     StoreLock() : lock(g_mu) {}
@@ -325,6 +351,7 @@ struct StoreLock {
         if (lock.owns_lock()) {
             lock.unlock();
             flush_res_hooks_sync();
+            log_skips();
         }
     }
     ~StoreLock() { unlock(); }
@@ -490,35 +517,26 @@ void rebuild_content_locked(bool admitting = false) {
 
 void bind_item_locked(ResItem& it, uintptr_t S, std::vector<ResourceOmission>* reports) {
     if (it.bound || !S) return;
-    if (it.key.type == kVfxType) it.handle = 0, it.is_new = false, it.vfx_refused = false;
+    it.vfx_refused = false;
     const uint32_t gh = game_handle(S, it.key);
     const bool want_new = it.flags & KILN_ASSET_PUT_NEW;
     const bool want_over = it.flags & KILN_ASSET_PUT_OVERRIDE;
     // Bound, but the game does not take it: nothing of it is served (add_served), a handle of the item's earlier put included.
+    // What this owner serves already (it.handle, kept by its next put) is replaced instead, whichever flag that put names.
     const auto skip = [&it](const char* why) {
         it.bound = true, it.is_new = false, it.handle = 0;
         it.skipped = true, it.skip_why = why;
+        t_skips.push_back({it.owner, it.key, it.ctx.mod, it.flags});
     };
     if (gh) {
-        if (want_new) {
-            if (it.key.type == KILN_ASSET_TYPE_UI_TEXTURE)  // an icon for a game item: assets.cpp retextures it instead
-                LOGD("assets: %s is a game item's icon texture: retextured instead of a new one", key_str(it.key).c_str());
-            else
-                LOGW("assets: %s already exists in the game; 'new' skipped", key_str(it.key).c_str());
-            return skip("a new resource whose key the game has");
-        }
+        if (want_new && it.handle != gh) return skip("a new resource whose key the game has");
         it.is_new = false;
         it.handle = gh;
     } else {
         if (want_over) {
-            // The owner's own new resource, served until this put (Assets.Register then Assets.Override, a second Gate write):
-            // the game has it from that owner, so its bytes are replaced and it keeps its handle.
-            if (it.is_new && it.handle) {
-                it.bound = true;
-                return;
-            }
-            LOGW("assets: %s is not in the game; 'override' skipped", key_str(it.key).c_str());
-            return skip("an override of a resource the game does not have");
+            if (!it.is_new) return skip("an override of a resource the game does not have");
+            it.bound = true;  // its own new resource (Assets.Register then Assets.Override, a second Gate write): the same handle
+            return;
         }
         if (it.key.type == kVfxType) {
             std::string why;
@@ -531,7 +549,7 @@ void bind_item_locked(ResItem& it, uintptr_t S, std::vector<ResourceOmission>* r
             else vfx_room_locked(it.key, S, &why);
             if (!why.empty()) {
                 queue_omission_locked(it, why, reports);
-                it.bound = true;
+                it.bound = true, it.is_new = false, it.handle = 0;
                 it.vfx_refused = true;
                 return;
             }
@@ -704,7 +722,10 @@ void put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* copy
         if (ResItem& it = g_items[i]; it.owner == owner) {
             it.bytes = copy;
             it.size = len;
-            it.flags = flags;
+            // Two waiting puts that name different cases are taken as either: the one that fits the game is known at the bind, and
+            // while the game is up it would have been served and then replaced.
+            constexpr uint32_t mode = KILN_ASSET_PUT_NEW | KILN_ASSET_PUT_OVERRIDE;
+            it.flags = !it.bound && ((it.flags ^ flags) & mode) ? flags & ~mode : flags;
             it.mod = std::move(origin);
             it.registration = ++g_next_resource_registration;
             it.omissions.clear();

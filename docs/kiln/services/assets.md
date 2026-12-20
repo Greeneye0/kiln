@@ -351,7 +351,9 @@ the next tick — for workers that read lots of game resource data cheaply (game
 write through it. Both answer what the game gets for the key. A put the game does not take is **skipped** (an override of
 a resource the game does not have, a new resource whose key the game has; kiln.log and the registry's layer say so), and
 its bytes are never returned: the read gives the resource that is served, else the game's own, else `KILN_ERR_NOT_FOUND`
-(`null` from `Assets.ReadResource`). An owner's override of its own new resource is not skipped: it replaces the bytes.
+(`null` from `Assets.ReadResource`). The kiln.log line names the mod, the resource and what to put instead. An owner's next
+put of a resource it already serves is never skipped, whichever of new and override it names: it replaces the bytes (an
+override under the handle the game has). A skipped or refused put leaves every other owner's resource as it is.
 
 Since 0.2.0-dev.29.15 (check `header.size >= offsetof(KilnAssetsApi, texture_rgba) + sizeof(void*)`): `texture_rgba(key,
 min_side, rgba, cap, &w, &h)`, a texture resource's pixels as the game reads them now (`keen::UiTextureResource` or

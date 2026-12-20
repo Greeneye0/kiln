@@ -329,6 +329,32 @@ void provenance_retry() {
     check(op_vfx_resource_put(201, {nullptr, 1}, &k, "X", 1, 0) == KILN_ERR_INVALID_ARGUMENT,
           "named put rejects a missing nonempty mod span");
 }
+// An owner's override of its own VFX (a mod's second Gate write of it): new bytes under the same handle, the same room.
+void own_override() {
+    const Key k = vk(10000), early = vk(10001);
+    const auto handle = [](const Key& key) {
+        ReadGuard g;
+        const Served* sv = g_res.load()->key(key);
+        return sv && sv->is_new ? sv->handle : 0u;
+    };
+    check(put(100, early, "EARLY", KILN_ASSET_PUT_NEW) == KILN_OK && put(100, early, "EARLY-2", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && budget().reserved == 1,
+          "before binding, an override of its own VFX keeps its room");
+    g_S = 1; on_resource_system_ready(1);
+    check(read(early) == "EARLY-2" && handle(early) && by_handle(handle(early)) == "EARLY-2" && listed().size() == 1576, "and is the VFX the game gets");
+    check(put(100, k, "ONE", 0) == KILN_OK, "a new VFX");
+    const uint32_t h = handle(k);
+    check(h && put(100, k, "TWO-LONGER", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && handle(k) == h && by_handle(h) == "TWO-LONGER" && read(k) == "TWO-LONGER",
+          "an override by its owner: new bytes, the same handle (" + read(k) + ")");
+    check(listed().size() == 1577 && budget().reserved == 2, "listed once, no more room taken");
+    check(put(101, k, "OTHER", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && handle(k) == h && by_handle(h) == "TWO-LONGER", "another owner's override of it is skipped and hides nothing");
+    g_fake_vfx_readable = false;
+    check(put(100, k, "REFUSED", 0) == KILN_ERR_UNAVAILABLE && handle(k) == h && by_handle(h) == "TWO-LONGER", "a refused second put leaves the first as it is");
+    g_fake_vfx_readable = true;
+    check(put(100, vk(1), "STOCK-1", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && put(100, vk(1), "STOCK-2", KILN_ASSET_PUT_NEW) == KILN_OK && by_handle(1) == "STOCK-2",
+          "an override of a game VFX put again as new stays this owner's");
+    op_revert_owner(100);
+    check(by_handle(h) == "<not served>" && read(k) == "<result 2>" && read(vk(1)) == "STOCK" && listed().size() == 1575, "its owner gone, the game has its own list back");
+}
 void unknown(const std::filesystem::path& path) {
     vfx_preflight_start(std::filesystem::path(path.string() + ".missing").wstring(), 2048);
     KilnAssetsVfxBudget b{sizeof b, 99, 99, 99};
@@ -399,7 +425,7 @@ int main(int argc, char** argv) {
 #ifndef KILN_ASSETS_VFX_BASELINE
     if (mode != "unknown") start(path, mode == "boundary-any" || mode == "boundary-new" ? 2048 :
                                           mode == "originals" ? 1575 : mode == "concurrent" ? 1600 :
-                                          mode == "provenance-final" ? 1579 : 1576);
+                                          mode == "provenance-final" ? 1579 : mode == "own-override" ? 1577 : 1576);
 #endif
     if (mode == "boundary-any" || mode == "boundary-new") boundary(mode == "boundary-any" ? 0 : KILN_ASSET_PUT_NEW);
 #ifndef KILN_ASSETS_VFX_BASELINE
@@ -408,6 +434,7 @@ int main(int argc, char** argv) {
     else if (mode == "actual") actual_enumeration();
     else if (mode == "bind") bind_fallout(true);
     else if (mode == "bind-unreadable") bind_fallout(false);
+    else if (mode == "own-override") own_override();
     else if (mode == "unknown") unknown(path);
     else if (mode == "capacity") capacity();
     else if (mode == "concurrent") concurrent();
