@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -129,8 +130,7 @@ struct Config {
     const char* trying_file;  // in kiln/state
     uint32_t version;         // a record of another version is not read
     bool record_result;       // the record names the patched copy's hash
-    size_t cache_max;         // distinct candidates kept (the others stay as the game made them)
-    size_t live_max;          // patched module handles remembered (the oldest is forgotten)
+    size_t miss_cache_max;    // past this cache size, don't keep more unrelated candidates
 };
 
 class Swap {
@@ -236,13 +236,6 @@ public:
                     got.entry = e.get();
                     return got;
                 }
-            if (cache_.size() >= c_.cache_max) {
-                if (!said_cache_full_) {
-                    said_cache_full_ = true;
-                    say(KILN_LOG_WARN, "more than %zu %s candidates: the others stay as the game made them", c_.cache_max, c_.what);
-                }
-                return got;
-            }
             auto e = std::make_unique<Entry>();
             e->key = key;
             e->original = std::move(code);
@@ -250,7 +243,7 @@ public:
                 got.off_listed = true;
             } else {
                 const Verdict v = patch(*e);
-                if (v == Verdict::skip) return got;
+                if (v == Verdict::skip || (v == Verdict::leave && cache_.size() >= c_.miss_cache_max)) return got;
                 if (v == Verdict::patched) {
                     if (c_.record_result) e->key.result = fnv64(e->patched.data(), e->patched.size() * 4);
                     got.off_listed = is_off_locked(e->key);
@@ -275,12 +268,25 @@ public:
     bool create_shader_module(const Real& real, VkDevice device, const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks* allocator,
                               VkShaderModule* module, VkResult* out_result, Entry* entry, Refused&& refused) {
         if (!entry || !entry->usable.load(std::memory_order_acquire) || !module) return false;
+        // Reserve the tracking node before asking the driver. A patched handle must never outlive its marker and fallback tracking.
+        std::list<LiveModule> pending;
+        try {
+            pending.push_back({device, VK_NULL_HANDLE, entry});
+        } catch (...) {
+            return false;  // the caller creates the original
+        }
         VkShaderModuleCreateInfo patched = *info;
         patched.codeSize = entry->patched.size() * 4;
         patched.pCode = entry->patched.data();
         const VkResult r = real.create_shader_module(device, &patched, allocator, module);
         if (r == VK_SUCCESS) {
-            remember_live_module(device, *module, entry);
+            if (*module != VK_NULL_HANDLE) {
+                pending.front().module = *module;
+                std::lock_guard<std::mutex> lk(mu_);
+                std::erase_if(live_, [&](const LiveModule& lm) { return lm.device == device && lm.module == *module; });
+                live_.splice(live_.end(), pending);
+                live_count_.store(live_.size(), std::memory_order_release);
+            }
             *out_result = r;
             return true;
         }
@@ -299,14 +305,14 @@ public:
         if (mod == VK_NULL_HANDLE || live_count_.load(std::memory_order_acquire) == 0) return;
         std::lock_guard<std::mutex> lk(mu_);
         std::erase_if(live_, [&](const LiveModule& lm) { return lm.device == device && lm.module == mod; });
-        live_count_.store(static_cast<uint32_t>(live_.size()), std::memory_order_release);
+        live_count_.store(live_.size(), std::memory_order_release);
     }
 
     void device_gone(VkDevice device) {
         if (device == VK_NULL_HANDLE || live_count_.load(std::memory_order_acquire) == 0) return;
         std::lock_guard<std::mutex> lk(mu_);
         std::erase_if(live_, [&](const LiveModule& lm) { return lm.device == device; });
-        live_count_.store(static_cast<uint32_t>(live_.size()), std::memory_order_release);
+        live_count_.store(live_.size(), std::memory_order_release);
     }
 
     // The game's vkCreateGraphicsPipelines through this patch: a batch with a patched module compiles inside the crash marker; on a
@@ -320,7 +326,7 @@ public:
         if (live_count_.load(std::memory_order_acquire) == 0 || !infos || count == 0 || !pipelines)
             return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
 
-        std::vector<std::pair<VkShaderModule, Entry*>> matched;
+        std::vector<Match> matched;
         std::vector<Key> batch_keys;
         try {
             for (uint32_t i = 0; i < count; ++i) {
@@ -328,7 +334,7 @@ public:
                 for (uint32_t s = 0; s < infos[i].stageCount; ++s) {
                     const VkShaderModule m = infos[i].pStages[s].module;
                     if (Entry* e = find_live_module(device, m)) {
-                        matched.emplace_back(m, e);
+                        matched.push_back({m, e, i});
                         bool dup = false;
                         for (const Key& k : batch_keys)
                             if (k == e->key) dup = true;
@@ -337,20 +343,18 @@ public:
                 }
             }
         } catch (...) {
-            matched.clear();
-            batch_keys.clear();
+            for (uint32_t i = 0; i < count; ++i) pipelines[i] = VK_NULL_HANDLE;
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
         }
         if (matched.empty()) return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
 
         // A matched entry put on the off list since its module was made: the batch gets the game's modules.
         bool all_usable = true;
-        for (const auto& [_, e] : matched)
-            if (!e->usable.load(std::memory_order_acquire)) all_usable = false;
-        if (!all_usable) {
-            VkResult fallback = VK_SUCCESS;
-            if (remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, false, matched, &fallback)) return fallback;
-            return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
-        }
+        for (const auto& m : matched)
+            if (!m.entry->usable.load(std::memory_order_acquire)) all_usable = false;
+        // Never forward the patched batch without a marker, even if creating the originals fails.
+        for (uint32_t i = 0; i < count; ++i) pipelines[i] = VK_NULL_HANDLE;
+        if (!all_usable) return remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, false, matched);
 
         if (!marker_begin(batch_keys)) {
             // No crash marker, so no patched compile: the game's shader for this start's batches.
@@ -364,35 +368,44 @@ public:
                 say(KILN_LOG_WARN, "kiln/state/%s cannot be written: the game's own %s is used for this start", c_.trying_file, c_.what);
                 marker_failed();
             }
-            VkResult fallback = VK_SUCCESS;
-            if (remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, false, matched, &fallback)) return fallback;
-            return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
+            return remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, false, matched);
         }
 
-        // Zero the outputs first so an early driver error never leaves handles the fallback would destroy.
-        for (uint32_t i = 0; i < count; ++i) pipelines[i] = VK_NULL_HANDLE;
         const VkResult r = real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
         marker_end(batch_keys);
         if (r == VK_SUCCESS) {
-            for (const auto& [_, e] : matched) runs(*e);
+            for (const auto& m : matched) runs(*m.entry);
             return r;
         }
         // A positive status (VK_PIPELINE_COMPILE_REQUIRED) or a lost device is not the driver refusing the shader.
         if (r > VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) return r;
 
-        for (const auto& [_, e] : matched)
-            if (e->usable.exchange(false, std::memory_order_acq_rel)) {
-                refused(*e, r);
-                add_off(e->key);
+        // A batch can include stock, glow and Grid pipelines. A non-null output succeeded, so don't blame its
+        // shader for another pipeline's failure or destroy a caller-owned partial success just to retry that failure.
+        bool failed = false;
+        for (const auto& m : matched) {
+            if (pipelines[m.pipeline] != VK_NULL_HANDLE) continue;
+            failed = true;
+            if (m.entry->usable.exchange(false, std::memory_order_acq_rel)) {
+                refused(*m.entry, r);
+                add_off(m.entry->key);
             }
-        VkResult fallback = r;
-        if (remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, true, matched, &fallback)) return fallback;
-        return r;
+        }
+        if (!failed) {
+            for (const auto& m : matched) runs(*m.entry);
+            return r;
+        }
+        return remake_with_game_modules(real, device, cache, count, infos, allocator, pipelines, true, matched);
     }
 
     uint32_t candidates() const { return candidates_.load(std::memory_order_acquire); }
 
 private:
+    struct Match {
+        VkShaderModule module;
+        Entry* entry;
+        uint32_t pipeline;
+    };
     struct LiveModule {
         VkDevice device = VK_NULL_HANDLE;
         VkShaderModule module = VK_NULL_HANDLE;
@@ -465,23 +478,6 @@ private:
         write_trying_locked();
     }
 
-    void remember_live_module(VkDevice device, VkShaderModule mod, Entry* entry) {
-        if (mod == VK_NULL_HANDLE || !entry) return;
-        try {
-            std::lock_guard<std::mutex> lk(mu_);
-            for (auto& lm : live_) {
-                if (lm.device == device && lm.module == mod) {
-                    lm.entry = entry;
-                    return;
-                }
-            }
-            if (live_.size() >= c_.live_max) live_.erase(live_.begin());
-            live_.push_back({device, mod, entry});
-            live_count_.store(static_cast<uint32_t>(live_.size()), std::memory_order_release);
-        } catch (...) {  // out of memory: this module's pipelines are made without the crash marker
-        }
-    }
-
     Entry* find_live_module(VkDevice device, VkShaderModule mod) {
         if (mod == VK_NULL_HANDLE) return nullptr;
         std::lock_guard<std::mutex> lk(mu_);
@@ -490,13 +486,13 @@ private:
         return nullptr;
     }
 
-    bool remake_with_game_modules(const Real& real, VkDevice device, VkPipelineCache cache, uint32_t count,
-                                  const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* allocator, VkPipeline* pipelines,
-                                  bool made, const std::vector<std::pair<VkShaderModule, Entry*>>& matched, VkResult* result) {
-        if (!real.gdpa || !real.create_shader_module || !real.create_graphics_pipelines) return false;
+    VkResult remake_with_game_modules(const Real& real, VkDevice device, VkPipelineCache cache, uint32_t count,
+                                      const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* allocator, VkPipeline* pipelines,
+                                      bool made, const std::vector<Match>& matched) {
+        if (!real.gdpa || !real.create_shader_module || !real.create_graphics_pipelines) return VK_ERROR_INITIALIZATION_FAILED;
         const auto destroy_pipeline = reinterpret_cast<PFN_vkDestroyPipeline>(real.gdpa(device, "vkDestroyPipeline"));
         const auto destroy_module = reinterpret_cast<PFN_vkDestroyShaderModule>(real.gdpa(device, "vkDestroyShaderModule"));
-        if (!destroy_pipeline || !destroy_module) return false;
+        if (!destroy_pipeline || !destroy_module) return VK_ERROR_INITIALIZATION_FAILED;
 
         std::vector<VkGraphicsPipelineCreateInfo> copy_infos;
         std::vector<std::vector<VkPipelineShaderStageCreateInfo>> copy_stages;
@@ -504,7 +500,8 @@ private:
         try {
             copy_infos.assign(infos, infos + count);
             copy_stages.resize(count);
-            for (const auto& [patched_mod, entry] : matched) {
+            replacements.reserve(matched.size());  // no allocation between acquiring a module and recording it
+            for (const auto& [patched_mod, entry, index] : matched) {
                 bool dup = false;
                 for (const auto& [k, _] : replacements)
                     if (k == patched_mod) dup = true;
@@ -514,9 +511,10 @@ private:
                 create.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
                 create.codeSize = entry->original.size() * 4;
                 create.pCode = entry->original.data();
-                if (real.create_shader_module(device, &create, allocator, &own) != VK_SUCCESS) {
+                const VkResult created = real.create_shader_module(device, &create, allocator, &own);
+                if (created != VK_SUCCESS) {
                     for (const auto& [_, m] : replacements) destroy_module(device, m, allocator);
-                    return false;
+                    return created;
                 }
                 replacements.emplace_back(patched_mod, own);
             }
@@ -535,26 +533,27 @@ private:
             }
         } catch (...) {
             for (const auto& [_, m] : replacements) destroy_module(device, m, allocator);
-            return false;
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
         }
 
         for (uint32_t i = 0; i < count; ++i) {
             if (made && pipelines[i] != VK_NULL_HANDLE) destroy_pipeline(device, pipelines[i], allocator);
             pipelines[i] = VK_NULL_HANDLE;
         }
-        *result = real.create_graphics_pipelines(device, cache, count, copy_infos.data(), allocator, pipelines);
+        const VkResult result = real.create_graphics_pipelines(device, cache, count, copy_infos.data(), allocator, pipelines);
         for (const auto& [_, m] : replacements) destroy_module(device, m, allocator);
-        return true;
+        return result;
     }
 
     const Config c_;
     mutable std::mutex mu_;
     std::vector<std::unique_ptr<Entry>> cache_;  // never shrinks: an Entry* stays valid for the process
-    std::vector<LiveModule> live_;
+    std::list<LiveModule> live_;
     std::vector<Key> off_, trying_;
     std::filesystem::path off_path_, trying_path_;
-    std::atomic<uint32_t> candidates_{0}, live_count_{0};
-    bool said_cache_full_ = false, said_marker_ = false;
+    std::atomic<uint32_t> candidates_{0};
+    std::atomic<size_t> live_count_{0};
+    bool said_marker_ = false;
 };
 
 }  // namespace kui::shader_swap

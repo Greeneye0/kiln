@@ -25,6 +25,8 @@ struct SurfaceReal {
 // The switch (kiln.json "ui": {"surfacePatch": false}, KILN_SURFACE_PATCH=0) and the state files, read at the first call;
 // no table of kiln.vfx is resolved here (that waits for the first candidate shader).
 bool surface_shader_on();
+// Report a startup switch even when no Vulkan hooks will be installed. Called after services have registered.
+void surface_shader_ready();
 
 // True when `info` was the game's Grid fragment shader and kiln.ui handed the driver the grafted one (`*out_result` holds
 // the driver's result); false otherwise (the caller goes on to the fog patch or the driver).

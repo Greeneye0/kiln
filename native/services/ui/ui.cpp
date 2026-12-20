@@ -36,6 +36,7 @@
 #include "render_texture.h"
 #include "faces.h"
 #include "scene_surface.h"
+#include "surface_shader.h"
 #include "mesh_glow.h"
 #include "gpu_frames.h"
 #include "native_images.h"
@@ -1064,6 +1065,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     mglow::init();          // held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): lazy hooks on first glow request
     info->on_ready = [](void*) {
         game_ready();
+        surface_shader_ready();  // an overlay disabled at startup has no Vulkan present hook to report the switch
         preview_ready(g_api, g_owner);
         gpu_frames::ready(g_api, g_owner);  // after preview_ready: the frame clock reaches the device through its link
         native_images::ready(g_api, g_owner);  // after gpu_frames::ready: its clock, and the preview's frame link

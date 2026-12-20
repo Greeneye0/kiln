@@ -300,6 +300,12 @@ void case_switch_overlay() {
     g_overlay_mode = OverlayMode::drawing_off;
     g_overlay_reason = "KILN_UI_OVERLAY=0";
     EXPECT(!surface_shader_on() && logged("Kiln's overlay hooks are off: KILN_UI_OVERLAY=0") == 1);
+    // A present before kiln.vfx registers cannot consume the only notification. ui.cpp's on_ready runs even without a present.
+    g_vfx_present = false;
+    surface_shader_after_present();
+    g_vfx_present = true;
+    surface_shader_ready();
+    EXPECT(reported(KILN_VFX_SURFACE_OFF, KILN_CAP_REASON_POLICY, "KILN_UI_OVERLAY=0") == 1);
 }
 
 void case_grafted_runs() {
@@ -337,6 +343,26 @@ void case_not_grid_asked_once() {
     EXPECT(V.grafts == 1 && V.reports.empty());
 }
 
+void case_many_modules() {
+    VkShaderModule m = VK_NULL_HANDLE;
+    for (uint32_t salt = 1; salt <= 65; ++salt) {
+        V.not_grid_salts.push_back(salt);
+        EXPECT(create_module_via_hook(spv(true, 40, salt), &m) == VK_SUCCESS && !is_grafted(D.modules.back().code));
+    }
+    EXPECT(create_module_via_hook(spv(), &m) == VK_SUCCESS && is_grafted(D.modules.back().code));
+}
+
+void case_live_handles() {
+    VkShaderModule m = VK_NULL_HANDLE;
+    EXPECT(create_module_via_hook(spv(), &m) == VK_SUCCESS && is_grafted(D.modules.back().code));
+    for (int i = 0; i < 65; ++i) {
+        VkShaderModule another = VK_NULL_HANDLE;
+        EXPECT(create_module_via_hook(spv(), &another) == VK_SUCCESS);
+    }
+    std::vector<VkPipeline> pipes(1);
+    EXPECT(create_pipe_via_hook({m}, pipes) == VK_SUCCESS && D.pipelines.back().marker != "(none)");
+}
+
 void case_no_module_this_start() {
     V.bytes = 0;
     const auto w = spv();
@@ -368,6 +394,8 @@ void case_graft_refused() {
     EXPECT(logged("stays as the game made it: the Grid shader stores its colour twice") == 1);
     EXPECT(create_module_via_hook(w, &m) == VK_SUCCESS && D.modules.back().code == w && V.grafts == 1);  // asked once
     EXPECT(!fs::exists(g_state / "surface-patch.off"));  // the graft's refusal is not the driver's: tried again next start
+    presents(kPresentsWatched);
+    EXPECT(logged("no Grid shader yet") == 0);  // the game did make one and the row has the refusal
 }
 
 void case_buffer_grows() {
@@ -488,6 +516,31 @@ void case_handle_reuse_and_device_gone() {
     EXPECT(create_pipe_via_hook({m2}, pipes, kDev2) == VK_SUCCESS && D.pipelines.back().marker == "(none)");
 }
 
+void case_fallback_device_lost() {
+    VkShaderModule m = VK_NULL_HANDLE;
+    EXPECT(create_module_via_hook(spv(), &m) == VK_SUCCESS && is_grafted(D.modules.back().code));
+    fs::create_directories(g_state / "surface-patch.trying");
+    D.module_result = [](const std::vector<uint32_t>&) { return VK_ERROR_DEVICE_LOST; };
+    std::vector<VkPipeline> pipes(1, reinterpret_cast<VkPipeline>(static_cast<uintptr_t>(0xBAD)));
+    EXPECT(create_pipe_via_hook({m}, pipes) == VK_ERROR_DEVICE_LOST);
+    EXPECT(D.pipelines.empty() && !pipes[0]); // no unmarked retry on the lost device
+}
+
+void case_partial_other_failure() {
+    VkShaderModule m = VK_NULL_HANDLE, other = VK_NULL_HANDLE;
+    EXPECT(create_module_via_hook(spv(), &m) == VK_SUCCESS);
+    EXPECT(create_module_via_hook(spv(false), &other) == VK_SUCCESS);
+    D.pipeline_result = [](size_t, uint32_t, VkPipeline* out) {
+        out[0] = reinterpret_cast<VkPipeline>(static_cast<uintptr_t>(0x7777));
+        return VK_ERROR_UNKNOWN;  // only the unrelated second pipeline failed
+    };
+    std::vector<VkPipeline> pipes(2);
+    EXPECT(create_pipe_via_hook({m, other}, pipes) == VK_ERROR_UNKNOWN);
+    EXPECT(D.pipelines.size() == 1 && D.destroyed_pipelines.empty() && pipes[0] && !pipes[1]);
+    EXPECT(!fs::exists(g_state / "surface-patch.off") && !reported(KILN_VFX_SURFACE_OFF));
+    EXPECT(reported(KILN_VFX_SURFACE_RUNS) == 1);
+}
+
 void case_watch() {
     const auto w = spv();
     presents(kPresentsWatched - 1);
@@ -541,6 +594,10 @@ int main(int argc, char** argv) {
         {"switch_json", case_switch_json},
         {"switch_env_over_json", case_switch_env_over_json},
         {"switch_overlay", case_switch_overlay},
+        {"many_modules", case_many_modules},
+        {"live_handles", case_live_handles},
+        {"fallback_device_lost", case_fallback_device_lost},
+        {"partial_other_failure", case_partial_other_failure},
         {"grafted_runs", case_grafted_runs},
         {"not_grid_asked_once", case_not_grid_asked_once},
         {"no_module_this_start", case_no_module_this_start},

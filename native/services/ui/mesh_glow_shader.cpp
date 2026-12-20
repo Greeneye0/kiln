@@ -43,8 +43,7 @@ shader_swap::Swap g_swap({
     "mesh-glow-patch.trying",
     mesh_glow::kPatchVersion,
     false,
-    32,  // distinct G-buffer fragment shaders (build has 4 distinct, 12 total pipeline refs)
-    64,
+    32,  // cache misses for G-buffer candidates
 });
 
 std::atomic<bool> g_on{false};

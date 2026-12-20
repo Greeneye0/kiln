@@ -52,8 +52,7 @@ shader_swap::Swap g_swap({
     "surface-patch.trying",
     kGraftVersion,
     true,
-    64,  // distinct candidates (fragment shaders with a 40-byte record array); the build has one Grid shader
-    64,
+    64,  // cache misses for unrelated shaders with a 40-byte record array
 });
 
 std::once_flag g_start_once;
@@ -113,6 +112,8 @@ const KilnVfxSurfaceInternalApi* vfx_table() {
 }
 
 void tell_vfx(uint32_t state, uint32_t reason, const std::string& why) {
+    // A matched shader (even one the graft refused) ends the "no Grid shader yet" watch.
+    g_surface_watch.store(false, std::memory_order_relaxed);
     try {
         if (const KilnVfxSurfaceInternalApi* t = vfx_table()) t->report(state, reason, why.c_str());
     } catch (...) {
@@ -151,10 +152,10 @@ Entry* entry_for(const VkShaderModuleCreateInfo* info) noexcept {
     if (!g_on.load(std::memory_order_acquire)) return nullptr;
     std::string refused;
     const auto got = g_swap.entry_for(info, &seh_candidate, [&refused](Entry& e) { return graft_entry(e, &refused); });
-    if (got.fresh && !refused.empty()) {
+    if (!refused.empty()) {
         g_swap.say(KILN_LOG_WARN,
                    "the game's Grid shader (%llu B) stays as the game made it: %s; transparent materials draw the game's grid in their tints",
-                   static_cast<unsigned long long>(got.entry->key.size), refused.c_str());
+                   static_cast<unsigned long long>(info->codeSize), refused.c_str());
         tell_vfx(KILN_VFX_SURFACE_OFF, KILN_CAP_REASON_FAULTED, "kiln.vfx refused the game's Grid shader: " + refused);
     } else if (got.fresh && got.off_listed) {
         tell_vfx(KILN_VFX_SURFACE_OFF, KILN_CAP_REASON_FAULTED,
@@ -221,25 +222,29 @@ bool surface_shader_on() {
     return g_on.load(std::memory_order_acquire);
 }
 
-// Once per present while there is something to say: the switch's off, told to kiln.vfx from the render thread (never while a
-// library loads); and after kPresentsWatched presents with no Grid shader, a line (the row stays pending: the game may make
-// the shader later).
-void surface_shader_present() {
-    if (!surface_shader_on()) {
-        std::string why;
-        {
-            std::lock_guard<std::mutex> lk(g_mu);
-            if (g_told_policy) return;
-            g_told_policy = true;
-            why = g_off_reason;
-        }
-        g_surface_watch.store(false, std::memory_order_relaxed);
-        tell_vfx(KILN_VFX_SURFACE_OFF, KILN_CAP_REASON_POLICY, "kiln.ui's surface patch is " + why);
-        return;
+// No present hook exists in drawing_off mode. Don't consume the notification if a present preceded service registration.
+void surface_shader_ready() {
+    if (surface_shader_on()) return;
+    const auto* t = vfx_table();
+    if (!t) return;
+    std::string why;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (g_told_policy) return;
+        g_told_policy = true;
+        why = g_off_reason;
     }
+    g_surface_watch.store(false, std::memory_order_relaxed);
+    const bool fault = why.empty();
+    why = fault ? "kiln.ui could not start its surface patch" : "kiln.ui's surface patch is " + why;
+    t->report(KILN_VFX_SURFACE_OFF, fault ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_POLICY, why.c_str());
+}
+
+void surface_shader_present() {
+    if (!surface_shader_on()) return surface_shader_ready();
     if (g_presents.fetch_add(1, std::memory_order_relaxed) + 1 < kPresentsWatched) return;
     if (!g_surface_watch.exchange(false, std::memory_order_relaxed)) return;
-    if (g_grafted.load(std::memory_order_relaxed) == 0 && g_swap.candidates() == 0) {
+    if (g_grafted.load(std::memory_order_relaxed) == 0) {
         KilnVfxSurfaceStatus st{};
         st.size = sizeof st;
         const KilnVfxSurfaceInternalApi* t = vfx_table();
