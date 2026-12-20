@@ -24,6 +24,7 @@ import { notifyRuntimeRepair } from "./runtimeChange";
 import { activationBusy } from "../api/oneActivation";
 import { useApplying, type Applying } from "./applying";
 import { gameState, playState, runStarted, type GameStateView } from "./gameState";
+import { featureRead } from "./partialMode";
 import { notifyActivation, notifyActivationOf, notifyInstall } from "./notices";
 import { blockedLine } from "./RuntimeFailure";
 import { isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch, showsProgress, STEAM_WAIT_MS } from "./startProgress";
@@ -232,12 +233,16 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
   const progress = shown && !isVanillaStart(shown) ? shown : null;
   const running_ = !!progress && running;
   const quiet = !exception && running && tl?.phase === "quiet" ? tl : null;
+  // A failed refresh leaves the last boot in the cache. Only the independent progress report can still say
+  // safe idle then. Discard the old warning for display without changing launch or retry decisions.
+  const liveView = state.view.word === "safeIdle" && launchData && featureRead(launchState).error != null
+    ? gameState(s, { ...launchData, boot: null }, false, now) : state.view;
   const view: GameStateView = stoppedStart ? { phase: running ? "running" : "stopped", label: t("shell.play.stoppedStart"), word: "stoppedStart", tone: "warn", pulse: false, detail: stoppedStart.reason } : exception ? state.view
     : running_ ? { phase: "starting", label: t("shell.gameState.starting"), word: "starting", tone: "ember", pulse: true, detail: progress!.running != null ? progress!.steps[progress!.running].label : t("shell.play.waitingForKiln") }
     : quiet ? { phase: "running", label: t("shell.play.noWord"), word: "noWord", tone: "warn", pulse: true, detail: quietText(quiet), detailKiln: quietIsKiln(quiet) }
-    : tl?.phase === "idle" && running && state.view.word !== "safeIdle" ? { phase: "running", label: t("shell.gameState.safeIdle"), word: "safeIdle", tone: "warn", pulse: true, detail: tl.why ?? t("shell.play.hookedNothing"), detailKiln: tl.why == null ? true : undefined }
+    : tl?.phase === "idle" && running && liveView.word !== "safeIdle" ? { phase: "running", label: t("shell.gameState.safeIdle"), word: "safeIdle", tone: "warn", pulse: true, detail: tl.why ?? t("shell.play.hookedNothing"), detailKiln: tl.why == null ? true : undefined }
     : tl?.phase === "failed" && running ? { phase: "running", label: t("shell.play.kilnStopped"), word: "kilnStopped", tone: "warn", pulse: true, detail: tl.why ?? t("shell.play.couldNotGoOn"), detailKiln: tl.why == null ? true : undefined }
-    : state.kilnMissing && spoke ? gameState(game ? s : null, launchState.data, false, now) : state.view;
+    : state.kilnMissing && spoke ? gameState(game ? s : null, launchState.data, false, now) : liveView;
   const launch = useMutation({
     mutationKey: ["launch_play"],
     // Mods with a cook recipe are cooked first when they need it (a start with the profile only), then the boot

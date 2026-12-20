@@ -344,26 +344,59 @@ for (const where of ["Classic", "Hearth Dusk", "server"] as const) {
   });
 }
 
-test("a failed executable check cannot hide a new live boot's unverified status or holds", async ({ page }) => {
-  const panel = await open(page, "client", reservedOnly);
-  await expect(panel).toContainText("0 features off");
-  // The watcher can send a boot without a status when game_status fails. The two reads then refresh independently.
-  const exe = { ...unverified.boot.exe, sha256: "b".repeat(64) };
-  await page.evaluate((result) => {
+for (const wasVerified of [true, false]) {
+  const before = wasVerified ? reservedOnly : unverified;
+  const after = wasVerified ? unverified : reservedOnly;
+  test(`a failed executable check drops the previous ${wasVerified ? "verified" : "unverified"} label and keeps the new run`, async ({ page }) => {
+    const panel = await open(page, "client", before);
+    const header = page.getByTestId("game-build");
+    await expect(header).toContainText(wasVerified ? ", verified" : ", not verified yet");
+    await expect(header).toHaveAttribute("title", /aaaaaaaa/);
+    await expect(page.getByTestId("unknown-build")).toHaveCount(wasVerified ? 0 : 1);
+    // The watcher can send a boot without a status when game_status fails. The two reads then refresh independently.
+    const exe = { ...after.boot.exe, sha256: "b".repeat(64) };
+    await page.evaluate((result) => {
+      const mock = (window as unknown as { __kilnMock: {
+        planCommand: (cmd: string, plan: unknown) => void;
+        emit: (name: string, event: unknown) => void;
+      } }).__kilnMock;
+      mock.planCommand("game_status", { error: { code: "io", message: "Cannot check this install" } });
+      mock.planCommand("game_status", { gate: "install-readable" });
+      mock.planCommand("launch_state", { result });
+      mock.planCommand("launch_state", { gate: "next-boot" });
+      mock.emit("kiln://game", { gameId: "client-steam", kind: "boot" });
+    }, { stale: false, mods: null, native: null, boot: { ...after.boot, exe }, capabilities: { ...after.capabilities, exe } });
+    await expect(panel).toContainText("Cannot check this install");
+    await expect(panel).toContainText(wasVerified ? "Unverified" : "Verified");
+    await expect(panel).toContainText(wasVerified ? "1 feature off" : "0 features off");
+    await expect(panel.getByText("Not in this version", { exact: false })).toHaveCount(wasVerified ? 0 : 1);
+    await expect(header).not.toContainText("verified");
+    await expect(header).not.toHaveAttribute("title", /aaaaaaaa/);
+    await expect(page.getByTestId("unknown-build")).toHaveCount(0);
+  });
+}
+
+test("a failed boot refresh retires the previous safe idle warning until a current read succeeds", async ({ page }) => {
+  const safeIdle = "Previous boot definitions missing";
+  const panel = await open(page, "client", { boot: { ...holds.boot, safeIdle, hooks: false },
+    capabilities: { ...holds.capabilities, safeIdle, hooks: false } });
+  await expect(panel).toContainText(safeIdle);
+  await expect(page.locator(".k-head-state")).toContainText("Safe idle");
+  await page.evaluate((fixture) => {
     const mock = (window as unknown as { __kilnMock: {
       planCommand: (cmd: string, plan: unknown) => void;
-      emit: (name: string, event: unknown) => void;
+      setBuildFeatures: (f: unknown) => void;
     } }).__kilnMock;
-    mock.planCommand("game_status", { error: { code: "io", message: "Cannot check this install" } });
-    mock.planCommand("game_status", { gate: "install-readable" });
-    mock.planCommand("launch_state", { result });
-    mock.planCommand("launch_state", { gate: "next-boot" });
-    mock.emit("kiln://game", { gameId: "client-steam", kind: "boot" });
-  }, { stale: false, mods: null, native: null, boot: { ...unverified.boot, exe }, capabilities: { ...unverified.capabilities, exe } });
-  await expect(panel).toContainText("Cannot check this install");
-  await expect(panel).toContainText("Unverified");
-  await expect(panel).toContainText("1 feature off");
-  await expect(panel).not.toContainText("Not in this version");
+    mock.planCommand("launch_state", { error: { code: "io", message: "Cannot read this boot" } });
+    mock.planCommand("launch_state", { gate: "boot-readable" });
+    mock.setBuildFeatures(fixture);
+  }, reservedOnly);
+  await expect(panel).toContainText("Cannot read this boot");
+  await expect(page.getByText(safeIdle, { exact: false })).toHaveCount(0);
+  await expect(page.locator(".k-head-state")).not.toContainText("Safe idle");
+  await page.evaluate(() => (window as unknown as { __kilnMock: { openGate: (name: string) => void } }).__kilnMock.openGate("boot-readable"));
+  await expect(panel).toContainText("Not in this version");
+  await expect(panel).not.toContainText("Cannot read this boot");
 });
 
 test.describe("Windows panel goldens (new baselines only)", () => {
