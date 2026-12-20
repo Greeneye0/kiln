@@ -5248,6 +5248,13 @@
     "addBundle": "Add a runtime bundle",
     "readingBundle": "Reading the bundle…",
     "bundleFilter": "Kiln runtime",
+    "download": {
+      "pill": "Not downloaded ({size})",
+      "size": "{size} to download",
+      "left": "{left} of {size} left to download",
+      "again": "The file on this PC is not the right one, so it is downloaded again.",
+      "byHand": "No internet on this PC? Get {file} ({size}) on another one and add it here."
+    },
     "uninstallAsk": "Uninstall Kiln?",
     "uninstallFiles": "Kiln's unchanged files leave the game folder and the files it replaced come back, such as the original dinput8.dll, unless another loader's file has taken its name since: that one stays, and the result says where the original is. Unchanged mod copies it placed outside kiln/ go too; changed ones stay and are listed. kiln/ (configs, data, logs) stays.",
     "uninstallEml": "Game archives EML patched stay patched. To undo that, switch the EML mods off and start the game once through Kiln first; that restores only archives Kiln's EML plugin wrote and that are unchanged since. Archives another loader patched stay as they are.",
@@ -7288,6 +7295,7 @@
       "applying": "Putting Kiln {version} into the game…",
       "afterGame": "The game is running: Kiln {version} goes into the game when it closes.",
       "afterSteam": "Steam is updating the game: Kiln {version} goes in when it is done.",
+      "afterDownload": "Kiln {version} is downloading. It goes into the game when it is here.",
       "appliedLead": "It came with the launcher update to {build}."
     },
     "useMods": {

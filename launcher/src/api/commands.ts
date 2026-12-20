@@ -508,6 +508,21 @@ export interface RuntimeBundle {
   components: string[];
   /** Every component with its sides and whether it is a default (kiln_manage::bundle::BundlePart). */
   parts: BundlePart[];
+  /** The runtime this launcher belongs to, while it is not downloaded: an install downloads it first. Absent for
+   *  a bundle that is there, and in builds that ship their runtime. */
+  pending?: RuntimePending;
+}
+/** What the download of a runtime is (kiln_manage::runtime_fetch::PairStatus). */
+export interface RuntimePending {
+  /** "different": a file has its name and is not it (damaged, or another build's). */
+  state: "missing" | "different";
+  /** Bytes to download, and how many of them arrived already. */
+  size: number;
+  arrived: number;
+  /** The file to get by hand on a PC without internet, and where it is. */
+  zipName: string;
+  zipSize: number;
+  zipUrl: string;
 }
 export interface BundlePart {
   name: string;

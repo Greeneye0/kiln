@@ -391,6 +391,24 @@ fn self_update(_: &Path) -> R {
     Ok(format!("distribution nexus: no self-update in this build, new versions on {NEXUS_PAGE}; bundled as {bundle}"))
 }
 
+/// Where Kiln's runtime comes from: the pin a direct release was built with can be read (src/pair.rs), and is this
+/// launcher's.
+#[cfg(feature = "runtime-fetch")]
+fn runtime_source(_: &Path) -> R {
+    let Some(pin) = crate::pair::pin() else {
+        ensure(crate::pair::pin_text().is_empty() && option_env!("KILN_RELEASE_BUILD").is_none(), "the pin of this launcher's Kiln runtime cannot be read")?;
+        return Ok("no paired runtime (not a release build): this launcher uses the runtime zips the player adds".into());
+    };
+    let beta = crate::distribution::beta().map(|n| format!("-beta.{n}")).unwrap_or_default();
+    ensure(pin.release == format!("{}{beta}", pin.kiln()), format!("release {} with Kiln {}", pin.release, pin.version))?;
+    Ok(format!("{}: {} ({} bytes), or {}", pin.version, pin.pack.urls[0], pin.pack.size, pin.zip.name))
+}
+
+#[cfg(not(feature = "runtime-fetch"))]
+fn runtime_source(_: &Path) -> R {
+    Ok("ships its Kiln runtime".into())
+}
+
 pub fn run(args: &[String]) -> i32 {
     let out = args.iter().position(|a| a == "--out").and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let keep = args.iter().any(|a| a == "--keep");
@@ -423,6 +441,7 @@ pub fn run(args: &[String]) -> i32 {
     run("zstd", &zstd);
     run("play_once", &play_once);
     run("self_update", &self_update);
+    run("runtime_source", &runtime_source);
     run("nexus_oauth", &nexus_oauth);
     #[cfg(not(windows))]
     run("winpath", &winpath);
@@ -439,6 +458,7 @@ pub fn run(args: &[String]) -> i32 {
         kiln: kiln_manage::VERSION,
         distribution: crate::distribution::CURRENT.as_str(),
         build_marker: crate::distribution::build_marker(),
+        runtime_marker: crate::distribution::runtime_marker(),
         release_build: option_env!("KILN_RELEASE_BUILD").is_some(),
         nexus_oauth: kiln_manage::nexus::oauth::Config::registered().ok().flatten()
             .map(|c| NexusOAuth { enabled: true, configured: true, client_id: Some(c.client_id), redirect_uri: Some(c.redirect_uri) }).unwrap_or_else(|| NexusOAuth { enabled: kiln_manage::nexus::enabled(), ..Default::default() }),

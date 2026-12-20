@@ -5214,6 +5214,13 @@
     "addBundle": "Dodaj pakiet środowiska",
     "readingBundle": "Odczytywanie pakietu…",
     "bundleFilter": "Środowisko Kiln",
+    "download": {
+      "pill": "Nie pobrano ({size})",
+      "size": "Do pobrania: {size}",
+      "left": "Do pobrania zostało {left} z {size}",
+      "again": "Plik na tym komputerze nie jest właściwy, więc zostanie pobrany ponownie.",
+      "byHand": "Brak internetu na tym komputerze? Pobierz {file} ({size}) na innym i dodaj tutaj."
+    },
     "uninstallAsk": "Odinstalować Kiln?",
     "uninstallFiles": "Niezmienione pliki Kiln znikają z folderu gry, a pliki, które zastąpił, wracają, na przykład oryginalny dinput8.dll, chyba że od tamtej pory jego nazwę zajął plik innego loadera: ten zostaje, a wynik powie, gdzie jest oryginał. Niezmienione kopie modów, które umieścił poza kiln/, też znikają; zmienione zostają i są wymienione. kiln/ (konfiguracje, dane, logi) zostaje.",
     "uninstallEml": "Archiwa gry załatane przez EML zostają załatane. Aby to cofnąć, najpierw wyłącz mody EML i raz uruchom grę przez Kiln; to przywraca tylko archiwa, które zapisała wtyczka EML w Kiln i które od tamtej pory się nie zmieniły. Archiwa załatane przez inny loader zostają bez zmian.",
@@ -7313,6 +7320,7 @@
       "applying": "Umieszczanie Kiln {version} w grze…",
       "afterGame": "Gra działa: Kiln {version} trafi do gry, gdy ją zamkniesz.",
       "afterSteam": "Steam aktualizuje grę: Kiln {version} trafi do niej, gdy skończy.",
+      "afterDownload": "Trwa pobieranie Kiln {version}. Potem trafi do gry.",
       "appliedLead": "Przyszedł z aktualizacją launchera do {build}."
     },
     "useMods": {

@@ -4264,6 +4264,13 @@
     "addBundle": "添加运行时包",
     "readingBundle": "正在读取运行时包…",
     "bundleFilter": "Kiln 运行时",
+    "download": {
+      "pill": "未下载（{size}）",
+      "size": "需下载 {size}",
+      "left": "还需下载 {left}（共 {size}）",
+      "again": "此电脑上的文件不正确，将重新下载。",
+      "byHand": "此电脑没有网络？请在其他电脑上获取 {file}（{size}），然后在此添加。"
+    },
     "uninstallAsk": "卸载 Kiln？",
     "uninstallFiles": "卸载时，Kiln 会移除游戏目录中未经修改的 Kiln 文件，并还原它替换过的文件，例如原来的 dinput8.dll。如果其他加载器后来放入了同名文件，Kiln 会保留现有文件，并在卸载结果中列出原文件的位置。对于 Kiln 放在 kiln/ 以外的模组副本，只移除未经修改的副本，改动过的会保留并列出。kiln/ 目录里的配置、数据和日志都会保留。",
     "uninstallEml": "已被 EML 修改的游戏资源包不会随卸载还原。如需还原，请先停用 EML 模组，再通过 Kiln 启动一次游戏。该操作只会恢复 Kiln 的 EML 插件写入后未被改动的资源包。其他加载器修改的资源包将保留现状。",
@@ -6157,6 +6164,7 @@
       "applying": "正在为游戏安装 Kiln {version}…",
       "afterGame": "游戏正在运行，退出后会安装 Kiln {version}。",
       "afterSteam": "Steam 正在更新游戏，更新完成后会安装 Kiln {version}。",
+      "afterDownload": "正在下载 Kiln {version}，完成后会安装到游戏中。",
       "appliedLead": "此版本随启动器 {build} 更新一同提供。"
     },
     "useMods": {

@@ -13,11 +13,12 @@ import { GREENEYE_DLL, GREENEYE_PART, installedParts, isDefault, partRows, parts
 import { installBundle, isOlder, runRuntimeChange } from "../shell/runtimeChange";
 import { ANTIVIRUS_DOCS, fewPaths, fileProblems } from "../shell/runtimeFiles";
 import { RuntimeFailure, WithoutPart } from "../shell/RuntimeFailure";
+import { DownloadSize, useRuntimeDownload } from "../shell/runtimeDownload";
 import { buildLine, currentBuild, type CurrentBuild } from "../shell/gameBuild";
 import { rich, t, useT } from "../i18n";
 import {
   Banner, Button, Card, ConfirmDanger, DropZone, EmptyState, Modal, Page, PageHeader, Skeleton, Table,
-  TaskProgress, Toggle, errorText, fmtAgo, toast, useTasks, type Column,
+  TaskProgress, Toggle, errorText, fmtAgo, fmtBytes, toast, useTasks, type Column,
 } from "../ui";
 
 export default function RuntimePage() {
@@ -38,6 +39,7 @@ export default function RuntimePage() {
   const [pick, setPick] = useState<{ bundle: RuntimeBundle; mode: "install" | "parts" } | null>(null);
   const [confirmGreeneye, setConfirmGreeneye] = useState(false);
   const change = useRuntimeChanges((s) => (game ? s.last[game.id] : undefined));
+  useRuntimeDownload();
   const { clear } = useRuntimeChanges.getState();
   const busy = change?.state === "running";
 
@@ -91,6 +93,8 @@ export default function RuntimePage() {
   const st = rt;
   const running = !!status.data?.running;
   const newest = bundles.data?.[0];
+  // the launcher's own runtime, while it is not downloaded: the way for a PC without internet
+  const pending = bundles.data?.find((b) => b.pending)?.pending;
   // default parts of the installed bundle that are not in the game (an update that kept an old list skipped them)
   const missing = st?.missingParts ?? [];
   // receipt files that are gone (an antivirus took one) apart from files there with other bytes (29.18, inbox 85)
@@ -114,6 +118,7 @@ export default function RuntimePage() {
       <span className="k-row" style={{ gap: "2px 10px", flexWrap: "nowrap" }}>
         <span className="k-mono k-ellipsis" style={{ fontSize: 15.5 }} title={b.version}>{b.version}</span>
         {b.version === current && <span className="k-pill k-tone-gold">{t("runtime.installed")}</span>}
+        {b.pending && <span className="k-pill k-tone-idle" style={{ flex: "none" }} data-testid="runtime-pending">{t("runtime.download.pill", { size: fmtBytes(b.pending.size) })}</span>}
       </span>
     ) },
     { key: "c", header: t("runtime.built"), width: "100px", render: (b) => <span style={{ fontSize: 16, color: "#d0beac" }}>{fmtAgo(b.created)}</span> },
@@ -226,6 +231,13 @@ export default function RuntimePage() {
         {bundles.isLoading ? <Skeleton /> : bundles.error ? <EmptyState title={t("runtime.bundlesUnreadable")} hint={errorText(bundles.error)} /> : (
           <Table aria-label={t("runtime.bundlesLabel")} columns={cols} rows={bundles.data ?? []} rowKey={(b) => b.version} rowHeight={50}
             empty={<EmptyState title={t("runtime.noBundles")} />} />
+        )}
+        {pending && (
+          <p className="k-hint" style={{ margin: 0 }} data-testid="runtime-by-hand">
+            {rich("runtime.download.byHand", { size: fmtBytes(pending.zipSize), file: (
+              <button type="button" className="k-link" title={pending.zipUrl} data-menu-link={pending.zipUrl} onClick={() => void api.appOpenUrl(pending.zipUrl).catch((e) => toast.error(e))}>{pending.zipName}</button>
+            ) })}
+          </p>
         )}
         <DropZone variant="row" onPaths={(p) => p.forEach((x) => importB.mutate(x))} title={t("runtime.addBundle")} hint={importB.isPending ? t("runtime.readingBundle") : "kiln-runtime-<version>.zip"} pick={{ filters: [{ name: t("runtime.bundleFilter"), extensions: ["zip"] }], kind: "runtimeBundle" }} />
       </Card>
@@ -403,6 +415,7 @@ function InstallModal({ pick, side, receipt, disabled, onClose, onInstall }: {
           {t(mode === "parts" ? "runtime.applyParts" : "common.install")}
         </Button></>}>
       <span className="k-mono k-muted">{bundle.version}</span>
+      <DownloadSize bundle={bundle} />
       {mode === "parts" ? (
         <p className="k-hint" style={{ margin: 0 }}>{t("runtime.changePartsHint")}</p>
       ) : (

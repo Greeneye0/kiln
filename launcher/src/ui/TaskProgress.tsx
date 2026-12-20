@@ -185,7 +185,8 @@ export function ProgressBar({ value }: { value: number | null | undefined }) {
   );
 }
 
-/** One task: title, step track, message, cancel. Pass a task or its id. */
+/** One task: title, step track, message, cancel. Pass a task or its id. While an install downloads the Kiln runtime
+ *  (its stage, shell/runtimeDownload.tsx) it can always be canceled: nothing is in the game yet. */
 export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; taskId?: TaskId; cancel?: boolean }) {
   const t = useT();
   const fromStore = useTasks((s) => (taskId ? s.tasks[taskId] : undefined));
@@ -210,7 +211,7 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
         <span className="k-ellipsis" style={{ flex: 1 }}>{tk.title}</span>
         {word && <span className={`k-word-sm k-tone-${failure ? "warn" : tk.state === "done" ? "ok" : tk.state === "failed" ? "err" : "idle"}`}>{word}</span>}
         {running && tk.progress !== null && tk.progress !== undefined && <span className="k-task-pct">{Math.round(tk.progress * 100)}%</span>}
-        {running && cancel && <IconButton label={t("ui.taskProgress.cancelTask", { title: tk.title })} size="s" icon={<X />} onClick={() => taskCancel(tk.id).catch((e) => toast.error(e))} />}
+        {running && (cancel || tk.stage === "runtime_download") && <IconButton label={t("ui.taskProgress.cancelTask", { title: tk.title })} size="s" icon={<X />} onClick={() => taskCancel(tk.id).catch((e) => toast.error(e))} />}
       </div>
       {message && <div className="k-task-msg" data-menu-copy={message} title={message}>{message}</div>}
     </div>

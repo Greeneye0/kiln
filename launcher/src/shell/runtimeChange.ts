@@ -72,10 +72,16 @@ export async function runRuntimeChange(qc: QueryClient, game: GameInstall, what:
     ok = true;
   } catch (e) {
     const err = api.toKilnError(e);
-    if (err.code !== "canceled") toast.error(err, blockedLine(err, game.platform) ?? undefined);
-    put(gid, { ...(useRuntimeChanges.getState().last[gid] ?? base), state: "failed", error: err });
+    // the player's Cancel is no failure to show: the game is as it was
+    if (err.code === "canceled") useRuntimeChanges.getState().clear(gid);
+    else {
+      toast.error(err, blockedLine(err, game.platform) ?? undefined);
+      put(gid, { ...(useRuntimeChanges.getState().last[gid] ?? base), state: "failed", error: err });
+    }
   }
   invalidateGame(qc, gid);
+  // the launcher's own runtime may have been downloaded for it, or a part of it
+  qc.invalidateQueries({ queryKey: qk.runtimeList });
   qc.invalidateQueries({ queryKey: ["engine_status", gid] });
   qc.invalidateQueries({ queryKey: ["doctor_scan", gid] });
   return ok;

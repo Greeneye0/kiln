@@ -4054,6 +4054,13 @@
     "addBundle": "Añadir un paquete de runtime",
     "readingBundle": "Leyendo el paquete…",
     "bundleFilter": "Runtime de Kiln",
+    "download": {
+      "pill": "Sin descargar ({size})",
+      "size": "{size} por descargar",
+      "left": "Quedan {left} de {size} por descargar",
+      "again": "El archivo de este PC no es el correcto y se descarga de nuevo.",
+      "byHand": "¿Este PC no tiene internet? Descarga {file} ({size}) en otro y añádelo aquí."
+    },
     "uninstallAsk": "¿Desinstalar Kiln?",
     "uninstallFiles": "Los archivos de Kiln sin cambios salen de la carpeta del juego y vuelven los archivos que reemplazó, como el dinput8.dll original, salvo que el archivo de otro cargador haya tomado ese nombre desde entonces: ese se queda, y el resultado indica dónde está el original. También se van las copias de mods sin cambios que puso fuera de kiln/; las modificadas se quedan y se listan. kiln/ (configuraciones, datos, registros) se queda.",
     "uninstallEml": "Los archivos del juego que EML parcheó siguen parcheados. Para deshacerlo, desactiva primero los mods de EML e inicia el juego una vez con Kiln; eso restaura solo los archivos que escribió el plugin EML de Kiln y que no han cambiado desde entonces. Los archivos que parcheó otro cargador se quedan como están.",
@@ -5757,7 +5764,8 @@
       "updatedTo": "Actualizado a {build}",
       "switchBack": "Este juego tiene Kiln {from} de la versión de prueba; esto instala Kiln {to}.",
       "closeGame": "Primero cierra el juego",
-      "updateGame": "Actualizar juego"
+      "updateGame": "Actualizar juego",
+      "afterDownload": "Kiln {version} se está descargando. Se instalará en el juego cuando termine."
     },
     "useMods": {
       "notLoadedNow": "{name} ya no es el perfil cargado",

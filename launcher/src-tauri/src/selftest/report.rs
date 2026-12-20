@@ -19,6 +19,8 @@ pub(super) struct Report {
     /// "direct" (updates itself) or "nexus" (no self-update): crate::distribution.
     pub(super) distribution: &'static str,
     pub(super) build_marker: &'static str,
+    /// Whether it downloads its Kiln runtime or ships it: crate::distribution::runtime_marker.
+    pub(super) runtime_marker: &'static str,
     pub(super) release_build: bool,
     #[serde(rename = "nexusOAuth")]
     pub(super) nexus_oauth: NexusOAuth,
@@ -48,7 +50,7 @@ mod tests {
     fn serialized_report_uses_the_release_checker_oauth_contract() {
         let report = Report {
             format: 1, ok: true, launcher: "unit-test", kiln: "unit-test", distribution: "nexus",
-            build_marker: "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0", release_build: false,
+            build_marker: "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0", runtime_marker: "KILN-LAUNCHER-RUNTIME:carried", release_build: false,
             nexus_oauth: NexusOAuth::default(), platform: "unit-test", arch: "unit-test", temp: String::new(),
             passed: 0, failed: 0, checks: vec![],
         };

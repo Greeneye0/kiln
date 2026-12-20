@@ -4055,6 +4055,13 @@
     "addBundle": "Ajouter un paquet de runtime",
     "readingBundle": "Lecture du paquet…",
     "bundleFilter": "Runtime Kiln",
+    "download": {
+      "pill": "Non téléchargé ({size})",
+      "size": "{size} à télécharger",
+      "left": "Encore {left} sur {size} à télécharger",
+      "again": "Le fichier présent sur ce PC n'est pas le bon : il est téléchargé à nouveau.",
+      "byHand": "Pas d'internet sur ce PC ? Récupérez {file} ({size}) sur un autre et ajoutez-le ici."
+    },
     "uninstallAsk": "Désinstaller Kiln ?",
     "uninstallFiles": "Les fichiers non modifiés de Kiln quittent le dossier du jeu et les fichiers qu'il a remplacés reviennent, comme le dinput8.dll d'origine, sauf si un fichier d'un autre chargeur a pris son nom entre-temps : celui-ci reste, et le résultat indique où est l'original. Les copies de mods non modifiées qu'il a placées hors de kiln/ partent aussi ; celles qui ont été modifiées restent et sont listées. kiln/ (configurations, données, journaux) reste.",
     "uninstallEml": "Les archives du jeu modifiées par EML le restent. Pour annuler cela, désactivez d'abord les mods EML et lancez le jeu une fois via Kiln ; cela ne restaure que les archives écrites par le plugin EML de Kiln et non modifiées depuis. Les archives modifiées par un autre chargeur restent telles quelles.",
@@ -5758,7 +5765,8 @@
       "updatedTo": "Mis à jour vers {build}",
       "switchBack": "Ce jeu a Kiln {from} de la version de test ; ceci installe Kiln {to}.",
       "closeGame": "Fermez d'abord le jeu",
-      "updateGame": "Mettre à jour le jeu"
+      "updateGame": "Mettre à jour le jeu",
+      "afterDownload": "Kiln {version} est en cours de téléchargement. Il sera ensuite installé dans le jeu."
     },
     "useMods": {
       "notLoadedNow": "{name} n'est plus le profil chargé",

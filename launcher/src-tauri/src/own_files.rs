@@ -6,7 +6,7 @@
 //! ran. When one of them is gone, launcher.log says it, the window says it once (`AppInfo.own_files_missing`,
 //! launcher/src/shell/OwnFilesNotice.tsx) and the support report has a finding (`launcher-files-missing`). The setup is
 //! in the player's downloads, which the launcher does not know: not looked at. Other installs (the AppImage, a .deb, a
-//! development build, an MSI, a build's own exe without the runtime the setup puts beside it) are not looked at either.
+//! development build, an MSI, a build's own exe without what the setup puts beside it) are not looked at either.
 
 use kiln_manage::report::{Finding, Level};
 use std::path::Path;
@@ -15,12 +15,16 @@ use std::sync::OnceLock;
 /// What Tauri's NSIS installer names the uninstaller it writes next to the launcher (`$INSTDIR\uninstall.exe`).
 pub const UNINSTALLER: &str = "uninstall.exe";
 
+/// What only the setup puts next to the launcher: its file type icon (nsis/hooks.nsh), and the Kiln runtime of a launcher
+/// that carries it.
+const SET_UP: [&str; 2] = ["filetypes/kiln-mod.ico", crate::commands::runtime::SHIPPED_RUNTIME];
+
 /// The file names of a Windows install's own files that are not in the folder of `exe` (the launcher's exe): the exe
 /// itself, then the uninstaller. Nothing when `nsis` is false (not that installer's install), and nothing in a folder
-/// without the Kiln runtime the setup puts next to the exe (`runtime/kiln-runtime.zip`): the exe a Windows build leaves
-/// beside its setup reports the NSIS bundle too, and a tester runs it on its own.
+/// without what the setup puts next to the exe ([`SET_UP`]): the exe a Windows build leaves beside its setup reports the
+/// NSIS bundle too, and a tester runs it on its own.
 pub fn missing_next_to(exe: &Path, nsis: bool) -> Vec<String> {
-    let Some(dir) = exe.parent().filter(|d| nsis && d.join(crate::commands::runtime::SHIPPED_RUNTIME).is_file()) else { return Vec::new() };
+    let Some(dir) = exe.parent().filter(|d| nsis && SET_UP.iter().any(|f| d.join(f).is_file())) else { return Vec::new() };
     let mut out = Vec::new();
     if !exe.exists() {
         out.extend(exe.file_name().map(|n| n.to_string_lossy().into_owned()));
@@ -34,6 +38,14 @@ pub fn missing_next_to(exe: &Path, nsis: bool) -> Vec<String> {
 /// This launcher was installed by the NSIS installer on Windows.
 fn nsis() -> bool {
     cfg!(windows) && matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Nsis))
+}
+
+/// The runtime zip beside a launcher the Windows setup installed (an earlier one carried it; crate::pair removes it when
+/// this one does not).
+#[cfg(feature = "runtime-fetch")]
+pub fn carried_runtime() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok().filter(|_| nsis())?;
+    Some(exe.parent()?.join(crate::commands::runtime::SHIPPED_RUNTIME)).filter(|p| p.is_file())
 }
 
 /// What [`missing_next_to`] found at this start (looked at once; later calls answer the same).
@@ -81,10 +93,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("Kiln Launcher.exe");
         std::fs::write(&exe, b"MZ").unwrap();
-        // the exe of a build folder (no runtime beside it, as the setup puts there): not an install, nothing is looked at
+        // the exe of a build folder (nothing of the setup's beside it): not an install, nothing is looked at
         assert!(missing_next_to(&exe, true).is_empty());
+        // a launcher that carries its runtime, and one that does not (the setup's icon is there in both)
         std::fs::create_dir_all(dir.join("runtime")).unwrap();
         std::fs::write(dir.join(crate::commands::runtime::SHIPPED_RUNTIME), b"PK").unwrap();
+        assert_eq!(missing_next_to(&exe, true), ["uninstall.exe"]);
+        std::fs::remove_dir_all(dir.join("runtime")).unwrap();
+        std::fs::create_dir_all(dir.join("filetypes")).unwrap();
+        std::fs::write(dir.join("filetypes/kiln-mod.ico"), b"ico").unwrap();
         std::fs::write(dir.join(UNINSTALLER), b"MZ").unwrap();
         assert!(missing_next_to(&exe, true).is_empty());
         std::fs::remove_file(dir.join(UNINSTALLER)).unwrap();

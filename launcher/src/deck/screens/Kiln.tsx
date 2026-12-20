@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import * as api from "../../api/commands";
 import { qk, useGame, useGameStatus, useRuntimeChanges } from "../../api/hooks";
-import { useTasks } from "../../ui";
+import { toast, useTasks } from "../../ui";
 import { useKilnInstall } from "../../shell/firstRun";
 import { installBundle, isOlder, runRuntimeChange } from "../../shell/runtimeChange";
 import { blockedLine } from "../../shell/RuntimeFailure";
@@ -55,6 +55,10 @@ export default function Kiln() {
           {busy && (
             <p className="deck-line" data-testid="deck-kiln-task"><Word tone="ember">{change?.what}</Word> <span className="deck-dim">{task?.message ?? t("deck.shared.starting")}</span>
               {task?.progress != null && <span className="deck-bar" aria-hidden><i style={{ width: `${Math.round(task.progress * 100)}%` }} /></span>}</p>
+          )}
+          {/* while it downloads the runtime nothing is in the game yet */}
+          {busy && task?.stage === "runtime_download" && (
+            <DeckButton id="cancel-download" onClick={() => void api.taskCancel(task.id).catch((e) => toast.error(e))}>{t("common.cancel")}</DeckButton>
           )}
           {!busy && change?.state === "failed" && <p className="deck-line"><Word tone="err">{t("deck.shared.whatFailed", { what: change.what })}</Word> <span className="deck-dim">{blockedLine(change.error, game?.platform) ?? change.error?.message}</span></p>}
           {!busy && change?.state === "done" && <p className="deck-line"><Word tone="ok">{t("deck.kiln.whatDone", { what: change.what })}</Word></p>}

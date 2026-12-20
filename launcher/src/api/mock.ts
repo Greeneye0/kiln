@@ -8,7 +8,7 @@ import type {
   Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, CookJob, CookReason, CookedMod, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
   FoundMod, FoundReport, ModFolder, ModFolders, GameInstall, GameStatus, ImportReport, InstallReceipt, InstallResult, InstallState, Json, KilnError, LastServer, LaunchRequest, NewerKilnMod, GraphicsToolNote, GraphicsStepAside, GraphicsStateFile,
   LaunchResult, LauncherSettings, RenderInfo, SettingsFor, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
-  NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, SaveBackup, SaveSlot,
+  NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, RuntimePending, SaveBackup, SaveSlot,
   LogicalSaveSlot, SaveArchive, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
   TransferScope, TransferProfileMeta, TransferSummary, TransferExportResult, TransferInspectResult, TransferImportResult,
   WorldVoxelEnvelope, VoxelEnvelopeReport,
@@ -224,6 +224,23 @@ const bundles: RuntimeBundle[] = [
     created: "2026-11-01T18:00:00Z", sides: ["server", "client"], components: ["core", "admin", "emf", "samples"],
     parts: [mockPart("core"), mockPart("admin", ["server"]), mockPart("emf"), mockPart("samples", ["server"], false)] },
 ];
+
+/** The bundle is the launcher's own runtime and is not downloaded (RuntimeBundle.pending). */
+function setPending(b: RuntimeBundle, pending: Partial<RuntimePending>) {
+  const zipName = `kiln-runtime-${b.kiln}.zip`;
+  b.pending = { state: "missing", size: 82179657, arrived: 0, zipName, zipSize: 142230211, zipUrl: `https://example.org/${b.kiln}/${zipName}`, ...pending };
+}
+/** `?runtime=download`: a launcher that downloads its runtime, before it did. */
+if (typeof location !== "undefined" && new URLSearchParams(location.search).get("runtime") === "download") setPending(bundles[0], {});
+
+/** The task reports while a runtime that is not there yet is downloaded (src-tauri/src/pair.rs), at an install's start. */
+function downloadSteps(b: RuntimeBundle): TaskStep[] {
+  const p = b.pending;
+  if (!p) return [];
+  const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
+  return [...[0, 0.5, 1].map((f) => ({ stage: "runtime_download", message: `Downloading Kiln ${b.kiln}: ${mb(p.arrived + (p.size - p.arrived) * f)} of ${mb(p.size)}` })),
+    { stage: "runtime_install", message: "Kiln is downloaded and checked" }];
+}
 
 // ---------------------------------------------------------------- library
 
@@ -818,9 +835,11 @@ function emitTask(t: Task) { tasks.set(t.id, t); mockEmit("kiln://task", clone(t
 
 /** Tasks of a kind held before their last step until a test opens the gate (`__kilnMock.holdTasks(kind, gate)`): a slow
  *  activation of that kind. `fail`: the task then fails with this message instead of finishing. */
-const taskHolds = new Map<string, { gate: string; fail?: string }>();
+const taskHolds = new Map<string, TaskHold>();
 
 type TaskStep = string | { stage: string; message: string };
+/** Waits for `gate` before the task's end, or before it leaves `stage`; then goes on, or fails with `fail`. */
+type TaskHold = { gate: string; fail?: string; stage?: string };
 
 /** A fake long task: `steps` progress messages and optional stage IDs, then `finish()` gives the result. `failed`:
  *  called when it fails instead (a held task's `fail`, or `finish` throwing). */
@@ -836,6 +855,9 @@ function startTask(kind: string, title: string, steps: readonly TaskStep[], fini
   else emitTask(t);
   const hold = taskHolds.get(kind);
   let i = 0;
+  const stageAt = (n: number) => { const s = steps[n]; return typeof s === "object" ? s.stage : undefined; };
+  const holds = () => !!hold && !gateOf(hold.gate).open
+    && (hold.stage ? stageAt(i) === hold.stage && stageAt(i + 1) !== hold.stage : i + 1 >= steps.length);
   const end = () => {
     let state: TaskState = "done";
     let result: unknown = null;
@@ -848,16 +870,16 @@ function startTask(kind: string, title: string, steps: readonly TaskStep[], fini
   };
   const tick = () => {
     if (cancels.has(id)) { emitTask({ ...t, state: "canceled", message: "Canceled", finished: now(), error: { code: "canceled", message: "Canceled." } }); return; }
+    // held: a cancel ends it at once (the task feed's Cancel), else it goes on when the gate opens
+    if (hold && holds()) {
+      heldTasks.set(id, tick);
+      gateOf(hold.gate).waiters.push(() => setTimeout(() => { if (heldTasks.delete(id)) (hold.stage && !hold.fail ? tick : end)(); }, 0));
+      return;
+    }
     i++;
     if (i < steps.length) {
       emitStep(steps[i], i / steps.length);
       setTimeout(tick, stepMs);
-      return;
-    }
-    // held: a cancel ends it at once (the task feed's Cancel), else it ends when the gate opens
-    if (hold && !gateOf(hold.gate).open) {
-      heldTasks.set(id, tick);
-      gateOf(hold.gate).waiters.push(() => setTimeout(() => { if (heldTasks.delete(id)) end(); }, 0));
       return;
     }
     end();
@@ -2610,7 +2632,9 @@ const handlers: Record<string, Handler> = {
     runtimeInstallCalls.push({ version: b.version, options: clone(opts) });
     // runtime_rollback's own task, as the backend names it (its kind and "Roll back to <version>")
     const back = a.rollback === true;
-    return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Roll back to ${b.version}` : `Install Kiln ${b.kiln}`, ["Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
+    return startTask(back ? "runtime_rollback" : "runtime_install", back ? `Roll back to ${b.version}` : `Install Kiln ${b.kiln}`, [...downloadSteps(b), "Staging", "Verifying hashes", "Classifying dinput8.dll", "Backing up", "Placing files", "Writing receipt"], () => {
+      if (b.pending && running[gameId]) { delete b.pending; reject("game_running", "Close the game first."); }
+      delete b.pending;
       const st = runtime[gameId];
       if (typeof fail === "string") reject("io", fail);
       if (fail) reject(fail.code, fail.message, fail.detail);
@@ -3680,7 +3704,8 @@ const handlers: Record<string, Handler> = {
     const b = bundles.find((x) => x.version === version) ?? reject("not_found", `No runtime bundle ${version} with a server side. Import one on the Runtime page.`, { page: "runtime" });
     if (rec.inst.kind === "remote") reject("unsupported", "A remote server has no folder on this PC.");
     if (rec.status.pid) reject("conflict", "Stop the server before installing Kiln.");
-    return startTask("server_deploy", `Installing Kiln ${version} on ${rec.inst.id}`, ["Verifying the bundle", "Staging", "Placing files", "Writing receipt"], () => {
+    return startTask("server_deploy", `Installing Kiln ${version} on ${rec.inst.id}`, [...downloadSteps(b), "Verifying the bundle", "Staging", "Placing files", "Writing receipt"], () => {
+      delete b.pending;
       rec.running = { ...rec.running, installed: b.version, kiln: b.kiln };
       setServerStatus(rec, { ...rec.status, installed: b.version });
       const receipt: InstallReceipt = { ...baseReceipt, side: "server", installed: now(), runtime: { version: b.version, sha256: b.sha256, components: resolveParts(b, "server", null), deselected: [] } };
@@ -4865,9 +4890,9 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     liveConfigs.set(`${kind}/${id}`, { file: "config.txt", owner: "kiln", live: null, def: null, kept: [], ...liveConfigs.get(`${kind}/${id}`), ...c });
   },
   setCookPace: (ms: number) => { cookStepMs = ms; },
-  /** Tasks of `kind` started from now on wait before their last step until `openGate(gate)`; with `fail`, they then
-   *  fail with that message. null clears it. */
-  holdTasks: (kind: string, hold: { gate: string; fail?: string } | null) => { if (hold) taskHolds.set(kind, hold); else taskHolds.delete(kind); },
+  /** Tasks of `kind` started from now on wait at their last step (or at the last one of `stage`) until
+   *  `openGate(gate)`; with `fail`, they then fail with that message. null clears it. */
+  holdTasks: (kind: string, hold: TaskHold | null) => { if (hold) taskHolds.set(kind, hold); else taskHolds.delete(kind); },
   /** app_assets_status answers again (`?charArt=error` made it fail). */
   assetsReadable: () => { assetsUnreadable = false; },
   /** Start and restart tasks from now on name their stages (Task.stage), or not (`false`: a backend before stages). */
@@ -4994,6 +5019,18 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   setSaveFiles: (files: SaveSlot[], gameId = "client-steam") => {
     liveSaveFiles[gameId] = clone(files);
     emitGame(gameId, "status");
+  },
+  /** The launcher's own runtime is not downloaded: `version` of the bundle list (null: it is there). */
+  setRuntimePending: (version: string, pending: Partial<RuntimePending> | null = {}) => {
+    const b = bundles.find((x) => x.version === version);
+    if (!b) throw new Error(`no bundle ${version}`);
+    if (pending) setPending(b, pending);
+    else delete b.pending;
+  },
+  /** The download by itself after a launcher update (pair.rs start). */
+  downloadRuntime: (version: string) => {
+    const b = bundles.find((x) => x.version === version)!;
+    return startTask("runtime_download", `Download Kiln ${b.kiln}`, downloadSteps(b), () => { delete b.pending; return b; });
   },
   setRuntimeBundles: (versions: string[], installed?: string, gameId = "client-steam") => {
     bundles.length = 0;

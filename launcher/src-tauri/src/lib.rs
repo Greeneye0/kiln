@@ -35,6 +35,8 @@ pub mod fonthang;
 /// The backend timing harness (ignored tests; tools/launcher/perf.sh).
 #[cfg(test)]
 mod perf;
+/// The runtime a direct build is paired with and downloads (feature `runtime-fetch`); the Nexus Mods build ships its own.
+pub mod pair;
 /// How the window is drawn on Linux (the GPU, or software mode and the fallback to it).
 pub mod render;
 /// "Open folder" / "Show in folder" (app_open_path): a path made safe for Explorer / the file manager, a file shown
