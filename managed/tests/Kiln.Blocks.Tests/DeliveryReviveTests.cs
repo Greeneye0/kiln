@@ -108,6 +108,18 @@ public sealed partial class DeliveryChannelZoneTests
         Assert.NotNull(Spell(Json)["templates"]);
     }
 
+    // review 12-20: an effect with no revive is written as it was (no "revives": null), as the other optional parts since
+    // 0.2.0-dev.32.37 are: every frozen effect of every mod kept its JSON, and a plan of wide effects fits its byte budget
+    // as before (KindCompileTests.A_plan_has_at_most_4096_objects_and_lists went over 1 MiB with the null written)
+    [Fact]
+    public void An_effect_without_a_revive_is_written_as_before_and_one_with_it_names_it()
+    {
+        Assert.DoesNotContain("revives", KindCompiler.Freeze("t", "e", new EffectBlock { Heal = 1 }).Json);
+        var with = KindCompiler.Freeze("t", "e", new EffectBlock { Revives = Half }).Json;
+        Assert.Contains("\"revives\":{", with);
+        Assert.Contains("\"health\":0.5", with);
+    }
+
     [Fact]
     public void A_revive_tag_carries_its_share_in_thousandths_in_a_space_of_its_own()
     {
