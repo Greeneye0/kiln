@@ -494,24 +494,31 @@ void bind_item_locked(ResItem& it, uintptr_t S, std::vector<ResourceOmission>* r
     const uint32_t gh = game_handle(S, it.key);
     const bool want_new = it.flags & KILN_ASSET_PUT_NEW;
     const bool want_over = it.flags & KILN_ASSET_PUT_OVERRIDE;
+    // Bound, but the game does not take it: nothing of it is served (add_served), a handle of the item's earlier put included.
+    const auto skip = [&it](const char* why) {
+        it.bound = true, it.is_new = false, it.handle = 0;
+        it.skipped = true, it.skip_why = why;
+    };
     if (gh) {
         if (want_new) {
             if (it.key.type == KILN_ASSET_TYPE_UI_TEXTURE)  // an icon for a game item: assets.cpp retextures it instead
                 LOGD("assets: %s is a game item's icon texture: retextured instead of a new one", key_str(it.key).c_str());
             else
                 LOGW("assets: %s already exists in the game; 'new' skipped", key_str(it.key).c_str());
-            it.bound = true;
-            it.skipped = true, it.skip_why = "a new resource whose key the game has";
-            return;
+            return skip("a new resource whose key the game has");
         }
         it.is_new = false;
         it.handle = gh;
     } else {
         if (want_over) {
+            // The owner's own new resource, served until this put (Assets.Register then Assets.Override, a second Gate write):
+            // the game has it from that owner, so its bytes are replaced and it keeps its handle.
+            if (it.is_new && it.handle) {
+                it.bound = true;
+                return;
+            }
             LOGW("assets: %s is not in the game; 'override' skipped", key_str(it.key).c_str());
-            it.bound = true;
-            it.skipped = true, it.skip_why = "an override of a resource the game does not have";
-            return;
+            return skip("an override of a resource the game does not have");
         }
         if (it.key.type == kVfxType) {
             std::string why;
@@ -548,7 +555,8 @@ void reindex_locked() {
 
 // One bound item into a level of the index; `known` (the base, for a delta): what the level adds to.
 void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
-    if (it.key.type == kVfxType && !it.handle) return;  // skipped/refused VFX must not leak through resource_read/data
+    // What the game does not get (skipped, a refused VFX) must not be read or served, nor hide what is served for the key.
+    if (it.skipped || (it.key.type == kVfxType && !it.handle)) return;
     const Served sv{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen};
     // the last bound item of a key is served, a generation-1 one over every generation-0 one (two stacks, owner Q1)
     auto serve = [&](Served& at, bool fresh) {
