@@ -65,8 +65,9 @@ public enum CostState
     Refused = 0,
     /// <summary>It happened; the receipt says what moved.</summary>
     Committed = 1,
-    /// <summary>A fault inside the game's change: what the receipt says was read afterwards, and whether the cost was paid
-    /// is not known. Never submit it again as if nothing happened, and never refund it automatically.</summary>
+    /// <summary>A fault inside the game's change (what the receipt says was read afterwards), or a receipt that went before it
+    /// was read (<see cref="CostReceipt.Taken"/> is 0): whether the cost was paid is not known. Never submit it again as if
+    /// nothing happened, and never refund it automatically.</summary>
     Uncertain = 2,
 }
 
@@ -680,6 +681,13 @@ public static unsafe partial class ItemCosts
         };
     }
 
+    /// <summary>The receipt of a cost whose native receipt went before it was read: what it did is not known.</summary>
+    private static CostReceipt Lost(Ask ask, ulong ticket) => new(ask.Item, ask.Amount, 0, false)
+    {
+        RequestId = ask.RequestId, NativeTicket = ticket, Kind = ask.Kind, Selection = ask.Selection, RefundOf = ask.RefundOf, Uncertain = true,
+        Reason = "the cost's receipt was not read within 10 minutes and is gone: whether the cost ran is not known",
+    };
+
     private static CostDisposition DispositionOf(uint d) => d switch
     {
         ItemCostsNative.Exact => CostDisposition.Exact,
@@ -943,9 +951,14 @@ public static unsafe partial class ItemCosts
             }
             foreach (var p in live)
             {
-                if (t.Peek(p.Ticket, out var n) != ItemCostsNative.Ok || n.State == ItemCostsNative.Queued) continue;
-                var receipt = ReceiptOf(n, p.Ask) with { WorldEpoch = p.Cost.WorldEpoch };
-                t.Acknowledge(p.Ticket);
+                var rc = t.Peek(p.Ticket, out var n);
+                // NotFound is final: kiln.item_costs knows a ticket from its submit until its settled receipt is acknowledged
+                // (here) or let go unread after 10 minutes (a world paused right after the step that settled it). The cost ran
+                // or was refused, and nothing says which now. Any other refusal is of this moment: asked again next pump
+                var lost = rc == ItemCostsNative.NotFound;
+                if (!lost && (rc != ItemCostsNative.Ok || n.State == ItemCostsNative.Queued)) continue;
+                var receipt = (lost ? Lost(p.Ask, p.Ticket) : ReceiptOf(n, p.Ask)) with { WorldEpoch = p.Cost.WorldEpoch };
+                if (!lost) t.Acknowledge(p.Ticket);
                 lock (Gate)
                 {
                     InFlight.Remove(p.Ticket);

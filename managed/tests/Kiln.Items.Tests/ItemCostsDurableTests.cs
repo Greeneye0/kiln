@@ -375,6 +375,31 @@ public sealed unsafe class ItemCostsDurableTests : IDisposable
         Assert.Equal(task.Result, ItemCosts.Take(FromChest(ChestLater, SlotLater), 4, id).Result);
     }
 
+    // a receipt the table let go unread was written as "waiting" in every later save, and an exact load then said the cost
+    // never ran, although it may have been paid
+    [Fact]
+    public void A_receipt_the_table_let_go_unread_is_saved_as_uncertain_never_as_one_that_did_not_run()
+    {
+        var id = Guid.NewGuid();
+        var task = ItemCosts.Take(FromChest(Chest, Slot), 4, id);
+        var ticket = _table.Held.Keys.Single();
+        _table.Settle(ticket, ItemCostsNative.Committed, taken: 4);
+        _table.Acknowledge(ticket);  // as its expiry does: the ticket goes, the request id stays closed
+        CostReceipt? seen = null;
+        ItemCosts.Runtime.Observer = r => seen = r;
+        var saved = ItemCosts.Durable.Stage(settled: true);
+        Assert.True(task.IsCompleted, "the cost waits for ever");
+        Assert.Equal((CostState.Uncertain, task.Result), (task.Result.State, seen));
+        Assert.Empty(_events);  // no mod handler runs inside a save's staging
+        ItemCosts.Runtime.Pump();
+        Assert.Single(_events.OfType<ItemCostSettledEvent>());
+
+        Restart(saved);
+        var again = ItemCosts.Take(FromChest(ChestLater, SlotLater), 4, id);
+        Assert.True(again.IsCompleted);
+        Assert.Equal((CostState.Uncertain, 0), (again.Result.State, _table.Submitted.Count));
+    }
+
     [Fact]
     public void Restored_receipts_go_with_every_later_save_of_the_world_and_never_into_another_world()
     {
