@@ -49,6 +49,7 @@ public sealed class PresetPartsTests : IDisposable
         public (CharacterKey Key, ulong Visit) IdentityOf(EntityId entity) => (Keys.GetValueOrDefault(entity.Value), Visit);
         public LookOverlayValue? LoadOverlay(CharacterKey character)
         {
+            if (ImportUnavailable) return null;   // as LiveAppearanceHost.LoadOverlay on failure
             if (FailNextRead)
             {
                 FailNextRead = false;
@@ -91,7 +92,6 @@ public sealed class PresetPartsTests : IDisposable
     private readonly List<CharacterLookChangingEvent> _changing = [];
     private readonly List<IDisposable> _subs = [];
     private readonly Action<CharacterKey, LookOverlayValue?> _oldSave = ProfileLooks.SaveOverlay;
-    private readonly Func<CharacterKey, LookOverlayValue?> _oldLoad = ProfileLooks.LoadOverlay;
     private Action<CharacterLookChangingEvent>? _handler;
 
     public PresetPartsTests()
@@ -102,7 +102,6 @@ public sealed class PresetPartsTests : IDisposable
         VisualsRuntime.TickThreadCheckOverride = () => true;
         VisualsRuntime.CallerOwnerOverride = () => 100;
         AppearanceRuntime.Reset(_host);
-        ProfileLooks.LoadOverlay = k => _host.LoadOverlay(k);
         ProfileLooks.SaveOverlay = (k, v) => _host.SaveOverlay(k, v);
         _subs.Add(Events.On<CharacterLookChangingEvent>(e =>
         {
@@ -114,7 +113,7 @@ public sealed class PresetPartsTests : IDisposable
     public void Dispose()
     {
         foreach (var s in _subs) s.Dispose();
-        (ProfileLooks.LoadOverlay, ProfileLooks.SaveOverlay) = (_oldLoad, _oldSave);
+        ProfileLooks.SaveOverlay = _oldSave;
         AppearanceRuntime.Reset();
         VisualsRuntime.Reset();
         ModLooks.ResetForTests();
@@ -748,10 +747,11 @@ public sealed class PresetPartsTests : IDisposable
         var incoming = game.WithPreset(new(Tiefling));
         _host.Store[Key] = AppearanceRuntime.Split(incoming, game).Overlay;
         _host.ImportUnavailable = true;
+        var reads = _host.ImportReads;
         AppearanceRuntime.OnImported(Key);
         AppearanceRuntime.Pump(1);
         AppearanceRuntime.Pump(1);
-        Assert.Equal(1, _host.ImportReads);
+        Assert.Equal(reads + 1, _host.ImportReads);
         Assert.False(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, new(ModFeet), "BodyParts.Wear"));
         Assert.Equal(incoming, _host.Store[Key].Over(game));
         Assert.Equal(game, Appearance.GameLook(P));
@@ -1125,6 +1125,376 @@ public sealed class PresetPartsTests : IDisposable
         Assert.Null(_host.Store[Key].Parts);
         Assert.Equal(0u, _host.Store[Key].Preset);
         Assert.Equal(size, _host.Store[Key].ShapeOf());
+    }
+
+    [Fact]
+    public void A_profile_partial_edit_aborts_if_the_previous_parts_cannot_be_read()
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        var saved = game.WithPreset(new(Tiefling));
+        _host.Store[Key] = AppearanceRuntime.Split(saved, game).Overlay;
+        var names = new AppearanceNames(Parts: new Dictionary<string, string> { ["feet"] = "none" });
+        new ProfileLooks().Apply(Key, names, game.Encode(), out var commit);
+        _host.ImportUnavailable = true;
+        Assert.Throws<InvalidDataException>(commit!);
+        Assert.Equal(saved, _host.Store[Key].Over(game));
+        _host.ImportUnavailable = false;
+        commit!();
+        Assert.Equal(saved.WithPart(BodyPartSlot.Feet, LookItemRef.None), _host.Store[Key].Over(game));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Editing_a_slot_keeps_unrecognized_carried_data_without_drawing_it(bool profile)
+    {
+        const string json = """{"Preset":8877,"Parts":{"Head":12345,"Hands":0,"FutureSlot":9876},"Future":{"value":42}}""";
+        _host.Store[Key] = JsonSerializer.Deserialize<LookOverlayValue>(json)!;
+        var game = Game(0).Look;
+        if (profile)
+        {
+            var names = new AppearanceNames(Parts: new Dictionary<string, string> { ["feet"] = "none" });
+            new ProfileLooks().Apply(Key, names, game.Encode(), out var commit);
+            commit!();
+        }
+        else
+        {
+            Spawn(game);
+            Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, LookItemRef.None, "BodyParts.Wear"));
+            Assert.Equal(3, Appearance.Of(P)!.Parts.Count);
+        }
+        var result = JsonSerializer.SerializeToElement(_host.Store[Key]);
+        Assert.Equal(8877u, result.GetProperty("Preset").GetUInt32());
+        Assert.Equal(0u, result.GetProperty("Parts").GetProperty("Feet").GetUInt32());
+        Assert.Equal(9876u, result.GetProperty("Parts").GetProperty("FutureSlot").GetUInt32());
+        Assert.Equal(42, result.GetProperty("Future").GetProperty("value").GetInt32());
+    }
+
+    [Fact]
+    public void Seeing_a_different_creator_preset_then_returning_to_the_base_does_not_restore_stale_parts()
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        var editor = new CharacterEditorTests.FakeEditorHost();
+        CharacterEditorRuntime.ResetForTests(editor);
+        try
+        {
+            editor.EnqueueOpened(CharacterEditorNative.ModeCreator, Key.Id, "Aldric", game);
+            CharacterEditorRuntime.Pump();
+            editor.DraftSetup[1] = 0xab;
+            CharacterEditor.SetDraft(game.WithPreset(new(Tiefling)));
+            Assert.Equal(0xab, editor.DraftSetup[1]);
+            SameParts(TieflingParts, CharacterEditor.CurrentLook!.Parts);
+            editor.DraftSetup = Component(Game(1).Look);
+            Assert.Empty(CharacterEditor.CurrentLook!.Parts);
+            editor.DraftSetup = Component(game);
+            editor.EnqueueClosed(CharacterEditorNative.ModeCreator, true, Key.Id, "Aldric");
+            CharacterEditorRuntime.Pump();
+            Assert.Empty(editor.SavedOverlays);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_unowned_write_cannot_supply_a_new_players_setup_before_the_first_pump(bool overlay)
+    {
+        RegisterRaces();
+        AppearanceRuntime.Pump(1);
+        var game = Game(1).Look;
+        _host.Setups[P.Value] = Component(game);
+        _host.HeldWrite = new();
+        Assert.True(Appearance.Set(P, overlay ? game.WithPreset(new(Tiefling)) : Game(0).Look));
+        _host.Visit = 2;
+        _host.Keys[P.Value] = Key;
+        _host.PlayerList.Add(P);
+        Assert.Equal(game, Appearance.GameLook(P));
+        Assert.Equal(game, Appearance.Of(P));
+        Assert.False(_host.Store.ContainsKey(Key));
+        _host.HeldWrite.SetResult(false);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_failed_first_carried_read_cannot_turn_a_partial_edit_into_a_replacement(bool lateKey)
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        var saved = game.WithPreset(new(Tiefling)).WithPart(BodyPartSlot.Feet, new(0xf1234567));
+        _host.Store[Key] = AppearanceRuntime.Split(saved, game).Overlay;
+        _host.Setups[P.Value] = Component(game);
+        _host.PlayerList.Add(P);
+        if (lateKey) AppearanceRuntime.Pump(1);
+        _host.Keys[P.Value] = Key;
+        _host.ImportUnavailable = true;
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        var edited = AppearanceRuntime.WearPart(P, BodyPartSlot.Chest, new(OtherChest), "BodyParts.Wear");
+        Assert.Equal(saved, _host.Store[Key].Over(game));
+        Assert.False(edited);
+        Assert.Null(Appearance.Of(P));
+        _host.ImportUnavailable = false;
+        Assert.Equal(saved, Appearance.Of(P));
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Chest, new(OtherChest), "BodyParts.Wear"));
+        Assert.Equal(saved.WithPart(BodyPartSlot.Chest, new(OtherChest)), _host.Store[Key].Over(game));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_join_handler_replacing_an_incoming_preset_cannot_save_the_rejected_id_on_a_later_edit(bool submitted)
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        _handler = e => e.Look = game;
+        _host.RejectWrites = !submitted;
+        _host.FailSubmittedWrite = submitted;
+        Spawn(game with { Preset = new(Tiefling) });
+        _handler = null;
+        _host.RejectWrites = _host.FailSubmittedWrite = false;
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, new(ModFeet), "BodyParts.Wear"));
+        Assert.Equal(0u, _host.Store[Key].Preset);
+        Assert.Equal(game.WithPart(BodyPartSlot.Feet, new(ModFeet)), Appearance.Of(P));
+        Vanilla(_host.GameLook(P.Value));
+    }
+
+    [Fact]
+    public void Losing_setup_for_a_step_during_a_failed_normalization_does_not_apply_the_preset_again()
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        Spawn(game);
+        _host.FailSubmittedWrite = true;
+        _handler = e => e.Look = e.Look.WithoutPart(BodyPartSlot.Head);
+        var raw = game with { Preset = new(Tiefling) };
+        _host.Setups[P.Value] = Component(raw);
+        AppearanceRuntime.Pump(1);
+        _handler = null;
+        _host.FailSubmittedWrite = false;
+        _host.Setups.Remove(P.Value);
+        AppearanceRuntime.Pump(1);
+        _host.Setups[P.Value] = Component(raw);
+        AppearanceRuntime.Pump(1);
+        var expected = game.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Head);
+        Assert.Equal(expected, Appearance.Of(P));
+        Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+        SameParts(expected.Parts, _host.Store[Key]);
+    }
+
+    [Fact]
+    public void A_departing_players_unowned_setup_cannot_become_the_next_visits_carried_preset()
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        _host.Visit = 1;
+        Spawn(game);
+        _host.PlayerList.Clear();
+        _host.Keys.Clear();
+        _host.Visit = 0;
+        _host.Setups[P.Value] = Component(game with { Preset = new(Tiefling) });
+        _ = Appearance.Of(P);
+        _host.Setups[P.Value] = Component(game);
+        _host.PlayerList.Add(P);
+        _host.Visit = 2;
+        var next = new CharacterKey(Key.Account, Guid.NewGuid());
+        _host.Keys[P.Value] = next;
+        AppearanceRuntime.Pump(1);
+        Assert.False(_host.Store.ContainsKey(next));
+        Assert.Equal(game, Appearance.Of(P));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_hosted_finish_waits_for_an_unreadable_import_before_deciding_the_complete_pick(bool cancel)
+    {
+        RegisterRaces();
+        var game = Game(1).Look;
+        Spawn(game);
+        var incoming = game.WithPart(BodyPartSlot.Feet, new(0xf1234567));
+        var pick = game.WithPreset(new(Tiefling)).WithoutPart(BodyPartSlot.Head);
+        var editor = new CharacterEditorTests.FakeEditorHost
+        {
+            IsHosting = true, ClientWorldSession = 1, LocalPlayer = P, LocalCharacter = Key, ApplyOnHost = true,
+        };
+        CharacterEditorRuntime.ResetForTests(editor);
+        try
+        {
+            _handler = e =>
+            {
+                if (cancel && e.Source == LookChangeSource.Barber && e.Look.Preset.Value == Tiefling) e.Cancel();
+            };
+            editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+            CharacterEditorRuntime.Pump();
+            CharacterEditor.SetDraft(pick);
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            _host.Setups[P.Value] = (byte[])editor.DraftSetup.Clone();
+            _host.Store[Key] = AppearanceRuntime.Split(incoming, game).Overlay;
+            _host.ImportUnavailable = true;
+            AppearanceRuntime.OnImported(Key);
+            AppearanceRuntime.Pump(1);
+            CharacterEditorRuntime.OnServiceTick(default);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(incoming, _host.Store[Key].Over(game));
+            Assert.DoesNotContain(_changing, e => e.Source == LookChangeSource.Barber);
+            _host.ImportUnavailable = false;
+            Assert.Equal(cancel ? incoming : pick, Appearance.Of(P));
+            Assert.Equal(cancel ? incoming : pick, _host.Store[Key].Over(_host.GameLook(P.Value)));
+            var decision = Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+            Assert.Equal(incoming, decision.Old);
+            Assert.Equal(pick, decision.Look);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_discarded_hosted_preset_cannot_return_as_a_late_vanilla_change(bool cancel)
+    {
+        RegisterRaces();
+        var game = Game(1).Look;
+        Spawn(game);
+        var previous = game.WithPart(BodyPartSlot.Feet, new(0xf1234567));
+        Assert.True(Appearance.Set(P, previous));
+        var (final, draft) = AppearanceRuntime.Split(game.WithPreset(new(Tiefling)), game);
+        _handler = e =>
+        {
+            if (e.Source != LookChangeSource.Barber || e.Look.Preset.Value != Tiefling) return;
+            if (cancel) e.Cancel();
+            else e.Look = e.Old!;
+        };
+        AppearanceRuntime.ApplyBarberDraft(P, draft, final);
+        Assert.Equal(previous, Appearance.Of(P));
+        _host.Setups[P.Value] = Component(final);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(previous, Appearance.Of(P));
+        Assert.Equal(previous, _host.Store[Key].Over(_host.GameLook(P.Value)));
+        Assert.Single(_changing, e => e.Source == LookChangeSource.Barber);
+
+        // A later independent pick is still a new change.
+        _host.Setups[P.Value] = Component(final);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(final, Appearance.Of(P));
+        Assert.False(_host.Store.ContainsKey(Key));
+    }
+
+    [Fact]
+    public void A_new_barber_opening_can_pick_the_base_of_a_discarded_draft()
+    {
+        RegisterRaces();
+        var game = Game(1).Look;
+        Spawn(game);
+        var (final, draft) = AppearanceRuntime.Split(game.WithPreset(new(Tiefling)), game);
+        _handler = e => e.Cancel();
+        Assert.False(AppearanceRuntime.ApplyBarberDraft(P, draft, final));
+        _handler = null;
+        var editor = new CharacterEditorTests.FakeEditorHost { IsHosting = true, LocalPlayer = P, LocalCharacter = Key };
+        CharacterEditorRuntime.ResetForTests(editor);
+        try
+        {
+            editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+            CharacterEditorRuntime.Pump();
+            _host.Setups[P.Value] = Component(final);
+            Assert.Equal(final, Appearance.Of(P));
+            Assert.Equal(2, _changing.Count(e => e.Source == LookChangeSource.Barber));
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Fact]
+    public void A_later_vanilla_barber_finish_supersedes_a_draft_waiting_for_the_carried_layer()
+    {
+        RegisterRaces();
+        var game = Game(1).Look;
+        Spawn(game);
+        var editor = new CharacterEditorTests.FakeEditorHost
+        {
+            IsHosting = true, ClientWorldSession = 1, LocalPlayer = P, LocalCharacter = Key, ApplyOnHost = true,
+        };
+        CharacterEditorRuntime.ResetForTests(editor);
+        try
+        {
+            editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+            CharacterEditorRuntime.Pump();
+            CharacterEditor.SetDraft(game.WithPreset(new(Tiefling)));
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            _host.Setups[P.Value] = (byte[])editor.DraftSetup.Clone();
+            _host.ImportUnavailable = true;
+            AppearanceRuntime.OnImported(Key);
+            AppearanceRuntime.Pump(1);
+            var latest = Game(2).Look;
+            editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", Game(0).Look);
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "", latest);
+            _host.Setups[P.Value] = Component(latest);
+            CharacterEditorRuntime.OnServiceTick(default);
+            _host.ImportUnavailable = false;
+            Assert.Equal(latest, Appearance.Of(P));
+            Assert.False(_host.Store.ContainsKey(Key));
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Fact]
+    public void A_separate_refused_style_does_not_strip_an_accepted_presets_parts_when_its_base_write_fails()
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        const uint style = 0x7e5e7901;
+        const uint heldStyle = 0x7e5e7902;
+        ModLooks.Register(new ModStyle("races", "locked-hair", style, LookItemKind.Hair, game.Hair.Value, [], null, LookUnlock.ModOnly));
+        _host.Store[Key] = new LookOverlayValue { Hair = heldStyle };
+        Spawn(game);
+        _host.RejectWrites = true;
+        _host.Setups[P.Value] = Component(game with { Preset = new(Tiefling), Hair = new(style) });
+        AppearanceRuntime.Pump(1);
+        _host.RejectWrites = false;
+        Assert.True(AppearanceRuntime.WearPart(P, BodyPartSlot.Feet, new(ModFeet), "BodyParts.Wear"));
+        Assert.Equal(heldStyle, _host.Store[Key].Hair);
+        var expected = TieflingParts;
+        expected[BodyPartSlot.Feet] = new(ModFeet);
+        SameParts(expected, _host.Store[Key]);
+        Vanilla(_host.GameLook(P.Value));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_new_import_can_resume_a_deferred_barber_draft_but_a_reused_slot_cannot(bool rejoined)
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        _host.Visit = 1;
+        Spawn(game);
+        var editor = new CharacterEditorTests.FakeEditorHost
+        {
+            IsHosting = true, ClientWorldSession = 1, LocalPlayer = P, LocalCharacter = Key, Visit = 1, ApplyOnHost = true,
+        };
+        CharacterEditorRuntime.ResetForTests(editor);
+        try
+        {
+            editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+            CharacterEditorRuntime.Pump();
+            CharacterEditor.SetDraft(game.WithPreset(new(Tiefling)));
+            editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            var reads = _host.ImportReads;
+            _host.ImportUnavailable = true;
+            AppearanceRuntime.OnImported(Key);
+            AppearanceRuntime.Pump(1);
+            CharacterEditorRuntime.OnServiceTick(default);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(reads + 1, _host.ImportReads);
+            if (rejoined) _host.Visit = editor.Visit = 2;
+            _host.ImportUnavailable = false;
+            AppearanceRuntime.OnImported(Key);
+            AppearanceRuntime.Pump(1);
+            Assert.Equal(rejoined ? game : game.WithPreset(new(Tiefling)), Appearance.Of(P));
+            Assert.Equal(!rejoined, _host.Store.ContainsKey(Key));
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
     }
 
     // ---- the character editor's barber draft (host) ----

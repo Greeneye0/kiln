@@ -22,7 +22,7 @@ internal sealed class ProfileLooks : IServerCharacterLooks
     internal static void Register() => ServerCharacterCodec.Looks = new ProfileLooks();
 
     /// <summary>Test seams: the character's carried overlay (Kiln's "kiln-looks" owner).</summary>
-    internal static Func<CharacterKey, LookOverlayValue?> LoadOverlay = static k => LiveAppearanceHost.Instance.LoadOverlay(k);
+    internal static Func<CharacterKey, LookOverlayValue?> LoadOverlay = AppearanceRuntime.ReadProfileLayer;
     internal static Action<CharacterKey, LookOverlayValue?> SaveOverlay = static (k, v) => LiveAppearanceHost.Instance.SaveOverlay(k, v);
 
     public void Validate(AppearanceNames names) => _ = Resolve(names, null);

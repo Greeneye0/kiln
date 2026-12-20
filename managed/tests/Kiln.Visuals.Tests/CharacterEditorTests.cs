@@ -136,10 +136,10 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay) =>
             SavedOverlays.Add((characterId, overlay.Copy()));
 
-        public void ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook)
+        public bool? ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook, bool retry)
         {
             AppliedBarberOverlays.Add((overlay.Copy(), finalGameLook));
-            if (ApplyOnHost) AppearanceRuntime.ApplyBarberDraft(player, overlay, finalGameLook);
+            return ApplyOnHost ? AppearanceRuntime.ApplyBarberDraft(player, overlay, finalGameLook, retry) : true;
         }
 
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
