@@ -7,8 +7,8 @@ import missing from "../unit/fixtures/partial-mode/missing.json" with { type: "j
 import dedicated from "../unit/fixtures/partial-mode/dedicated.json" with { type: "json" };
 import reserved from "../unit/fixtures/partial-mode/reserved.json" with { type: "json" };
 
-async function open(page: Page, target: "client" | "server", fixture: unknown) {
-  await page.goto(`/#${target === "client" ? "/" : "/servers/lab/overview"}`);
+async function open(page: Page, target: "client" | "server", fixture: unknown, look?: "new") {
+  await page.goto(`/${look ? "?look=new" : ""}#${target === "client" ? "/" : "/servers/lab/overview"}`);
   await page.locator(".k-splash").waitFor({ state: "detached" });
   await page.waitForFunction(() => !!(window as unknown as { __kilnMock?: unknown }).__kilnMock);
   await page.evaluate(({ fixture, target }) => {
@@ -267,6 +267,21 @@ for (const target of ["client", "server"] as const) {
     await expect(panel.locator("summary").filter({ hasText: "Not in this version" })).toHaveCount(1);
   });
 }
+
+test("Hearth Dusk keeps the version group reachable with no holds or pending features", async ({ page }) => {
+  const rows = reserved.capabilities.capabilities.filter((r) => r.state !== "pending");
+  const panel = await open(page, "client", { ...reserved, capabilities: { ...reserved.capabilities, capabilities: rows } }, "new");
+  const button = panel.getByRole("button");
+  await expect(button).toContainText("0 features off");
+  await expect(button.getByText("Verified", { exact: true })).toBeVisible();
+  await button.click();
+  const summary = panel.locator("summary").filter({ hasText: "Not in this version" });
+  await expect(summary).toContainText("2 features");
+  await summary.click();
+  await expect(panel.getByText("terrain.baked", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+});
 
 test.describe("Windows panel goldens (new baselines only)", () => {
   test.skip(process.platform !== "win32", "captured by the Windows runner");

@@ -367,7 +367,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     const profileBlocked = !rt?.installed ? t("profilesSettings.installKiln") : starting || ctl.running ? t("profilesSettings.closeGame")
       : loadProfile.isPending ? t("contextMenu.busy") : null;
     const buildView = rt?.installed ? partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build) : null;
-    const showBuildAlert = !!buildView && (buildView.state !== "verified" || !!buildView.safeIdle || (buildView.off?.length ?? 0) > 0 || buildView.pending > 0);
+    const showBuildFeatures = !!buildView && (buildView.state !== "verified" || !!buildView.safeIdle ||
+      (buildView.off?.length ?? 0) > 0 || buildView.pending > 0 || buildView.notInVersion.length > 0);
 
     return (
       <>
@@ -493,7 +494,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                 </button>
 
                 {/* (33.12 owner review) the build's features: one row here, its list in a popover, never a strip above */}
-                {showBuildAlert && <BuildFeatures key={game.id} view={buildView} compact />}
+                {showBuildFeatures && <BuildFeatures key={game.id} view={buildView} compact />}
 
                 <div className="k-d6-stat">
                   <i className={`k-d6-dot ${healthDotTone}`} aria-hidden />
