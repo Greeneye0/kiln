@@ -68,7 +68,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `rarityUpgrades` | object |  | Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, "name") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games. |
 | `recipes` | object |  | Recipes of their own: one more way to make any item at a station, such as a game item at the game's workbench. |
 | `resourcePatches` | object |  | Changes to the game's own resources, made before the game reads them: fields, a template's components, a list's length (a mod with "boot": true; docs/kiln/modding/resource-patches.md). Not blocks: kiln.content applies them. |
-| `routines` | object |  | Day plans for villagers: windows of the game day, each with one of the game's own villager tasks, and a fallback. Bound to a villager by code (Routines.Assign) or by an NPC block's routine. Server; asks nothing of players' games. |
+| `routines` | object |  | A villager's day plan can schedule ordinary tasks, walks to named places and jobs at stations. An NPC block or Routines.Assign binds the plan on the server. |
 | `rules` | object |  | Rules, for behaviours to name. |
 | `scaledShapes` | object |  | The game's own shapes at 2, 3 or 4 times their size, each a hammer entry of its own: a table each game merges at its start, so needs "clients": "mod". |
 | `screenEffects` | object |  | Full-screen effects: colour grading, a tint, a vignette, fades and flashes. Drawn by each Kiln client; players' games need nothing for them. |
@@ -1823,11 +1823,16 @@ The task for a minute no window covers, and after a sleep the game does not allo
 
 ## routineTask
 
-One of the game's own villager tasks. It takes no values in this version: how long an idle lasts and how far a roam goes are the villager's own.
+The villager's task for this window. A goTo needs an anchor, radius and height. A job needs a station, radius, height and minutes. The other tasks take only kind.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `kind` | `"vanilla"` \| `"idle"` \| `"roam"` \| `"sleep"` \| `"sit"` \| `"inspect"` | yes | vanilla: the game's own choice. idle: stand. roam: walk around home. sleep: go to the assigned bed, when the game lets this villager sleep now (else the fallback runs). sit: find a seat. inspect: find something to look at or work on. |
+| `anchor` | [name](#name) |  | Local place name for goTo, set with Routines.SetPlace. |
+| `height` | number |  | Vertical arrival tolerance in metres, rounded to whole millimetres. min 0.0005 |
+| `kind` | `"vanilla"` \| `"idle"` \| `"roam"` \| `"sleep"` \| `"sit"` \| `"inspect"` \| `"goTo"` \| `"job"` | yes | The game chooses the vanilla task. Other choices let the villager stand, roam, sleep when allowed, sit, inspect, walk to a place or work at a station. |
+| `minutes` | integer |  | Game minutes of work before the station calls Work. min 0 max 2147483647 |
+| `radius` | number |  | Horizontal arrival tolerance in metres, rounded to whole millimetres. min 0.0005 |
+| `station` | [name](#name) |  | Local station or place name for job. |
 
 ## routineWindow
 

@@ -238,7 +238,7 @@
     },
     "affixes": {"type": "object", "description": "Affix kinds: rolled modifiers on one item (\"+5 Strength\" on this sword), a stat with tiers and the range each rolls in. A pool rolls them onto an item, and Kiln applies them while it is worn or in hand. Server; asks nothing of players' games. Rolled items keep the id \"mod:name\", the same as Affixes.Define gives.", "propertyNames": {"$ref": "#/$defs/affixName"}, "additionalProperties": {"$ref": "#/$defs/affix"}},
     "affixPools": {"type": "object", "description": "Affix pools: which items roll which affixes, and how many. Code rolls one onto an item (AffixPoolHandle.Roll); its entries name affixes of this mod's code or blocks files, in either order.", "propertyNames": {"$ref": "#/$defs/affixName"}, "additionalProperties": {"$ref": "#/$defs/affixPool"}},
-    "routines": { "type": "object", "description": "Day plans for villagers: windows of the game day, each with one of the game's own villager tasks, and a fallback. Bound to a villager by code (Routines.Assign) or by an NPC block's routine. Server; asks nothing of players' games.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/routine" } },
+    "routines": { "type": "object", "description": "A villager's day plan can schedule ordinary tasks, walks to named places and jobs at stations. An NPC block or Routines.Assign binds the plan on the server.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/routine" } },
     "pets": { "type": "object", "description": "Pets: creatures an owner keeps, summons, orders and revives (docs/kiln/modding/pets.md). Kiln keeps the records, makes and retires the bodies and protects them; every choice is the block's. A pet on a game creature asks nothing of players' games.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/pet" } },
     "tamings": { "type": "object", "description": "Tamings (Kiln.Taming, docs/kiln/modding/taming.md): which creatures, the steps in order (feed, weaken, use a tool, the game's own step), timeouts, the refund policy and the pet a tame makes. Items, creatures and pets are named as every block names them (a game item, an item block of this mod or another). Its id is <mod id>:<name>; Taming.Begin takes it. Server; asks nothing of players' games.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/taming" } },
     "rarityUpgrades": {"type": "object", "description": "Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, \"name\") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityUpgrade"}},
@@ -5705,10 +5705,20 @@
     "routineTask": {
       "type": "object",
       "required": ["kind"],
-      "description": "One of the game's own villager tasks. It takes no values in this version: how long an idle lasts and how far a roam goes are the villager's own.",
+      "description": "The villager's task for this window. A goTo needs an anchor, radius and height. A job needs a station, radius, height and minutes. The other tasks take only kind.",
       "properties": {
-        "kind": { "type": "string", "enum": ["vanilla", "idle", "roam", "sleep", "sit", "inspect"], "description": "vanilla: the game's own choice. idle: stand. roam: walk around home. sleep: go to the assigned bed, when the game lets this villager sleep now (else the fallback runs). sit: find a seat. inspect: find something to look at or work on." }
+        "kind": { "type": "string", "enum": ["vanilla", "idle", "roam", "sleep", "sit", "inspect", "goTo", "job"], "description": "The game chooses the vanilla task. Other choices let the villager stand, roam, sleep when allowed, sit, inspect, walk to a place or work at a station." },
+        "anchor": { "$ref": "#/$defs/name", "description": "Local place name for goTo, set with Routines.SetPlace." },
+        "station": { "$ref": "#/$defs/name", "description": "Local station or place name for job." },
+        "radius": { "type": "number", "minimum": 0.0005, "exclusiveMaximum": 2147483.6475, "description": "Horizontal arrival tolerance in metres, rounded to whole millimetres." },
+        "height": { "type": "number", "minimum": 0.0005, "exclusiveMaximum": 2147483.6475, "description": "Vertical arrival tolerance in metres, rounded to whole millimetres." },
+        "minutes": { "type": "integer", "minimum": 0, "maximum": 2147483647, "description": "Game minutes of work before the station calls Work." }
       },
+      "oneOf": [
+        { "properties": { "kind": { "const": "goTo" } }, "required": ["anchor", "radius", "height"], "not": { "anyOf": [{ "required": ["station"] }, { "required": ["minutes"] }] } },
+        { "properties": { "kind": { "const": "job" } }, "required": ["station", "radius", "height", "minutes"], "not": { "required": ["anchor"] } },
+        { "properties": { "kind": { "enum": ["vanilla", "idle", "roam", "sleep", "sit", "inspect"] } }, "maxProperties": 1 }
+      ],
       "additionalProperties": false
     },
     "routineFallback": {

@@ -144,8 +144,8 @@
         "Routines (Kiln.Blocks.Npc)"
       ],
       "evidence": [
-        "native/services/routines/routines.cpp:915-982",
-        "native/services/routines/routines.cpp:885-913"
+        "native/services/routines/routines.cpp:940-1007",
+        "native/services/routines/routines.cpp:910-938"
       ],
       "confidence": "checked"
     },
@@ -277,7 +277,7 @@
         "Routines (Kiln.Blocks.Npc)"
       ],
       "evidence": [
-        "native/services/routines/routines.cpp:885-913",
+        "native/services/routines/routines.cpp:910-938",
         "native/services/routines/routines.cpp:338-400",
         "native/services/routines/routines.cpp:274-307",
         "native/services/routines/hooks.cpp:313-397",

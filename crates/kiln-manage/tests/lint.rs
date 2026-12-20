@@ -1867,3 +1867,32 @@ fn settings_for_matches_profile_kinds_and_warns_without_refusing_the_mod() {
         assert!(report.diagnostics.iter().all(|d| d.severity != Severity::Error), "{:?}", report.diagnostics);
     }
 }
+
+#[test]
+fn routine_travel_tasks_match_the_authoring_contract() {
+    let dir = tmp("routine-tasks");
+    for (task, expected) in [
+        (r#"{"kind":"goTo","anchor":"market","radius":3,"height":1.5}"#, true),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5,"minutes":30}"#, true),
+        (r#"{"kind":"job","station":"mill","radius":0.001,"height":0.5,"minutes":0}"#, true),
+        (r#"{"kind":"idle"}"#, true),
+        (r#"{"kind":"inspect"}"#, true),
+        (r#"{"kind":"goTo","anchor":"market","radius":3,"height":1.5,"minutes":2}"#, false),
+        (r#"{"kind":"goTo","anchor":"market","radius":0,"height":1}"#, false),
+        (r#"{"kind":"goTo","anchor":"market","radius":3}"#, false),
+        (r#"{"kind":"job","station":"other:mill","radius":2,"height":1.5,"minutes":3}"#, false),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5,"minutes":-1}"#, false),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5}"#, false),
+        (r#"{"kind":"job","station":"mill","anchor":"a","radius":2,"height":1.5,"minutes":0}"#, false),
+        (r#"{"kind":"goTo","anchor":"market","radius":0.0005,"height":1}"#, true),
+        (r#"{"kind":"goTo","anchor":"market","radius":0.00049,"height":1}"#, false),
+        (r#"{"kind":"goTo","anchor":"market","radius":1,"height":2147483.6475}"#, false),
+        (r#"{"kind":"job","station":"mill","radius":2,"height":1.5,"minutes":2147483648}"#, false),
+        (r#"{"kind":"idle","height":1}"#, false),
+        (r#"{"kind":"roam","radius":5}"#, false),
+    ] {
+        let text = r#"{"format":1,"routines":{"day":{"windows":[{"allDay":true,"task":TASK}]}}}"#.replace("TASK", task);
+        let errors = refuses(&lint_as(&dir, "blocks/day.json", &text), &[]);
+        assert_eq!(errors.is_empty(), expected, "{task} {errors:?}");
+    }
+}
